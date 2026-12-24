@@ -13,7 +13,6 @@
   const __canvas2d = g.__canvas2d;
   const __cssom = g.__cssom;
   const __dom = g.__dom;
-  const __wasm = g.__wasm;
   const define = _int.__define;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
 
@@ -922,6 +921,7 @@
       if (!arr || !ArrayBuffer.isView(arr)) throw new TypeError(what + "parameter 1 is not of type 'ArrayBufferView'.");
       const kind = arr[Symbol.toStringTag];
       if (kind === "DataView" || /^Float/.test(kind)) throw new DOMException(what + "The provided ArrayBufferView is of type '" + kind.replace("Array", "") + "', which is not an integer array type.", "TypeMismatchError");
+      if (_int.__isShared(arr)) throw new TypeError(what + "The provided ArrayBufferView value must not be shared.");
       if (arr.byteLength > 65536) throw new DOMException(what + "The ArrayBufferView's byte length (" + arr.byteLength + ") exceeds the number of bytes of entropy available via this API (65536).", "QuotaExceededError");
       const view = new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength);
       const b64 = cryptoHost("random", view.length);
@@ -1522,7 +1522,7 @@
         const each = blobParts[Symbol.iterator], of = blobParts;
         if (typeof each !== "function") fail("The object must have a callable @@iterator property.");
         blobParts = Array.from({ [Symbol.iterator]: () => each.call(of) }, (p) =>
-          p instanceof Blob || p instanceof ArrayBuffer || ArrayBuffer.isView(p) ? p : String(p));
+          _int.__isShared(p) ? fail("Failed to convert value to 'ArrayBuffer'.") : p instanceof Blob || p instanceof ArrayBuffer || ArrayBuffer.isView(p) ? p : String(p));
       }
       if (options != null && typeof options !== "object" && typeof options !== "function") fail("The provided value is not of type '" + kind + "PropertyBag'.");
       let endings = options?.endings;
@@ -3368,10 +3368,12 @@
     }
   }
   class WebGLContextEvent extends Event {
+    #message;
     constructor(type, init = {}) {
       super(type, init);
-      this.statusMessage = init.statusMessage != null ? String(init.statusMessage) : "";
+      this.#message = init.statusMessage !== undefined ? String(init.statusMessage) : "";
     }
+    get statusMessage() { return this.#message; }
   }
 
   const GL_CONSTS = {
@@ -4817,133 +4819,21 @@
   define(g, "print", () => {});
   define(g, "stop", () => {});
 
-  // ---- WebAssembly JS API (backed by wazero via __wasm) -------------------
-  const __wasmImports = new Map();
-  const __wasmMemories = new Map();
-  let __wasmNextId = 1;
-
-  _int.__wasmImportCall = (id, modName, fnName, ...args) => {
-    const imp = __wasmImports.get(id);
-    const fn = imp && imp[modName] && imp[modName][fnName];
-    if (typeof fn === "function") return fn(...args);
-    return 0;
+  // ---- WebAssembly: the engine has it, but for what takes a Response ------
+  // (v8_wasm_response_extensions.cc)
+  const streamed = async (what, source) => {
+    const fail = (why) => new TypeError("Failed to execute '" + what + "' on 'WebAssembly': " + why);
+    const r = await source;
+    if (!(r instanceof Response)) throw fail("An argument must be provided, which must be a Response or Promise<Response> object");
+    if (!r.ok) throw fail("HTTP status code is not ok");
+    if ((r.headers.get("content-type") || "").toLowerCase() !== "application/wasm") throw fail("Incorrect response MIME type. Expected 'application/wasm'.");
+    if (r.bodyUsed || r.body && r.body.locked) throw fail("Cannot compile WebAssembly.Module from an already read Response");
+    return r.arrayBuffer();
   };
-  _int.__wasmMemSyncFromGo = (id, b64) => {
-    const mem = __wasmMemories.get(id);
-    if (!mem || !b64) return;
-    const u8 = __b64ToBytes(b64);
-    if (mem.buffer.byteLength !== u8.byteLength) {
-      mem.buffer = new ArrayBuffer(u8.byteLength);
-    }
-    new Uint8Array(mem.buffer).set(u8);
-  };
-  _int.__wasmMemSyncToGo = (id) => {
-    const mem = __wasmMemories.get(id);
-    if (!mem) return "";
-    return __bytesToB64(new Uint8Array(mem.buffer));
-  };
-
-  class WasmModule {
-    constructor(bytes) { this._b64 = bytesToB64(bytes); }
-  }
-  class WasmMemory {
-    constructor(desc = { initial: 1 }) {
-      this._instId = 0;
-      this.buffer = new ArrayBuffer((desc.initial || 1) * 65536);
-    }
-    grow(delta) {
-      const d = Number(delta) || 0;
-      if (this._instId) {
-        const prev = __wasm("memGrow", this._instId, d);
-        if (prev < 0) throw new RangeError("WebAssembly.Memory.grow failed");
-        const next = new ArrayBuffer((prev + d) * 65536);
-        new Uint8Array(next).set(new Uint8Array(this.buffer));
-        this.buffer = next;
-        return prev;
-      }
-      const old = this.buffer.byteLength / 65536;
-      const next = new ArrayBuffer((old + d) * 65536);
-      new Uint8Array(next).set(new Uint8Array(this.buffer));
-      this.buffer = next;
-      return old;
-    }
-  }
-  class WasmTable {
-    constructor(desc = { initial: 0, element: "anyfunc" }) {
-      this._items = new Array(desc.initial || 0).fill(null);
-      this.element = desc.element || "anyfunc";
-    }
-    get length() { return this._items.length; }
-    get(i) { return this._items[i] ?? null; }
-    set(i, v) { this._items[i] = v; }
-    grow(delta, val = null) {
-      const old = this._items.length;
-      for (let i = 0; i < (Number(delta) || 0); i++) this._items.push(val);
-      return old;
-    }
-  }
-  class WasmGlobal {
-    constructor(desc = { value: "i32", mutable: false }, val = 0) {
-      this._desc = desc;
-      this.value = val;
-    }
-    valueOf() { return this.value; }
-  }
-  class WasmInstance {
-    constructor(mod, imports = {}) {
-      const m = mod instanceof WasmModule ? mod : new WasmModule(mod);
-      const id = __wasmNextId++;
-      __wasmImports.set(id, imports || {});
-      const [instId, fnNames, memName, memSize] = __wasm("instantiate", id, m._b64);
-      this._id = instId;
-      this.exports = {};
-      let mem = null;
-      if (memName) {
-        mem = new WasmMemory({ initial: Math.max(1, Math.ceil((memSize || 65536) / 65536)) });
-        mem._instId = instId;
-        __wasmMemories.set(instId, mem);
-        const initB64 = __wasm("memRead", instId);
-        if (initB64) _int.__wasmMemSyncFromGo(instId, initB64);
-        this.exports[memName] = mem;
-      }
-      for (const name of fnNames || []) {
-        this.exports[name] = (...args) => {
-          if (mem) __wasm("memWrite", instId, __bytesToB64(new Uint8Array(mem.buffer)));
-          const res = __wasm("call", instId, name, ...args);
-          if (mem) {
-            const afterB64 = __wasm("memRead", instId);
-            if (afterB64) _int.__wasmMemSyncFromGo(instId, afterB64);
-          }
-          return res;
-        };
-      }
-    }
-  }
-  define(g, "WebAssembly", {
-    Module: WasmModule,
-    Instance: WasmInstance,
-    Memory: WasmMemory,
-    Table: WasmTable,
-    Global: WasmGlobal,
-    CompileError: class CompileError extends Error {},
-    LinkError: class LinkError extends Error {},
-    RuntimeError: class RuntimeError extends Error {},
-    validate: (bytes) => typeof __wasm === "function" && !!__wasm("validate", bytesToB64(bytes)),
-    compile: (bytes) => Promise.resolve(new WasmModule(bytes)),
-    instantiate: (src, imports) => {
-      try {
-        if (src instanceof WasmModule) {
-          return Promise.resolve(new WasmInstance(src, imports));
-        }
-        const mod = new WasmModule(src);
-        const inst = new WasmInstance(mod, imports);
-        return Promise.resolve({ module: mod, instance: inst });
-      } catch (e) {
-        return Promise.reject(e);
-      }
-    },
-    instantiateStreaming: (respPromise, imports) =>
-      Promise.resolve(respPromise).then((r) => r.arrayBuffer()).then((buf) => g.WebAssembly.instantiate(buf, imports)),
+  const { compile, instantiate } = g.WebAssembly;
+  Object.assign(g.WebAssembly, {
+    compileStreaming(source) { return streamed("compile", source).then((b) => compile(b)); },
+    instantiateStreaming(source, imports) { return streamed("compile", source).then((b) => instantiate(b, imports)); },
   });
 
   // ---- Additional W3C / WHATWG Window & Navigator standard surface ---------

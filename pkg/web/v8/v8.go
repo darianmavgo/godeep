@@ -51,6 +51,7 @@ type Isolate struct {
 	kept         map[V]struct{} // what WeakRefs have shown in this job
 	collected    *collected     // apart: a cleanup that points into the Isolate would keep it
 	tasks        uint64
+	wasm         *wasmStore
 	calls        uint64 // direct calls, to look at the context now and then
 	waiters      []waiter
 	re           regExpState

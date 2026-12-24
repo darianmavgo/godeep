@@ -47,6 +47,12 @@ Not Chromium's way yet, found while deleting:
   (wazero can check for it, which makes loops 3 to 55 times slower), and a product of giant BigInts.
   Chromium ends the whole process. The stop button ends a script of a page that still loads, too;
   in Chromium the script goes on.
+- WebAssembly lacks waiting for promises (`Suspending`, `promising`, `SuspendError`), 64-bit
+  addresses, garbage-collected types and the old exception instructions (`try`, `catch`; wazero has
+  only `try_table`): sites look for these and do without. A module can't catch what a script
+  throws, and an exception that leaves a module has no tag. An error in a function's code has
+  wazero's words, a trap's stack doesn't name the module's functions, an index outside of a table
+  says "null function", and `compile` does its work at once instead of beside the page.
 - `alert`, `confirm` and `prompt` show no dialog; `navigation` (the Navigation API) knows
   only the page's own address.
 - The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".

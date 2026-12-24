@@ -114,3 +114,29 @@ func TestCanceledMousedownDoesNotFocus(t *testing.T) {
 		t.Errorf("mousedown.preventDefault() still focused the input")
 	}
 }
+
+// The keys that a person presses have the old fields too, which pages such as
+// accounts.google.com go by.
+func TestKeyFields(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://a.test/", `<!doctype html><input id=in><script>var seen = [];
+		for (const k of ["keydown", "keypress", "keyup"]) document.body.addEventListener(k, (e) => seen.push([k, e.charCode, e.keyCode, e.which, e.code].join(" ")));</script>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for _, c := range []struct {
+		ev   KeyInputEvent
+		want string
+	}{
+		{KeyInputEvent{Key: "Enter"}, "keydown 0 13 13 Enter,keypress 13 13 13 Enter,keyup 0 13 13 Enter"},
+		{KeyInputEvent{Key: "Backspace"}, "keydown 0 8 8 Backspace,keyup 0 8 8 Backspace"},
+		{KeyInputEvent{Key: "ArrowDown"}, "keydown 0 40 40 ArrowDown,keyup 0 40 40 ArrowDown"},
+		{KeyInputEvent{Text: "a"}, "keydown 0 65 65 KeyA,keypress 97 97 97 KeyA,keyup 0 65 65 KeyA"},
+		{KeyInputEvent{Text: "."}, "keydown 0 190 190 Period,keypress 46 46 46 Period,keyup 0 190 190 Period"},
+	} {
+		p.KeyInput(p.Doc.ByID("in"), c.ev)
+		if got, _ := p.EvalConsole(`seen.splice(0).join()`); strings.Trim(got, `"'`) != c.want {
+			t.Errorf("%+v:\n got %s\nwant %s", c.ev, got, c.want)
+		}
+	}
+}
