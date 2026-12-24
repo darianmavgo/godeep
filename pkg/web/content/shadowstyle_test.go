@@ -71,6 +71,35 @@ func TestShadowTreePictures(t *testing.T) {
 	})
 }
 
+// A component's rules reach parts of itself through its host. The wanted values
+// are what Chrome says.
+func TestPartOfOwnHost(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://example.test/", `<!doctype html>
+<style>x-p.far::part(a){left:5px}</style><x-p id=o class=far on></x-p>
+<script>
+o.attachShadow({mode: "open"}).innerHTML = "<style>:host::part(a){top:1px;margin-bottom:48px} x-p::part(a){right:9px} :host([on])::part(a){bottom:4px} :host::part(b){top:7px} p:host::part(a){top:3px} :host::part(a){color:red} #q{color:blue} :host([far]) i{color:green}</style><p id=q part='a c'>x</p><i>y</i>";
+const q = o.shadowRoot.querySelector("p");
+</script>`, Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const css = `const c = (e) => ["top", "bottom", "left", "right", "marginBottom"].map((k) => getComputedStyle(e)[k]).join(" "); `
+	for _, q := range [][2]string{
+		{`getComputedStyle(q).color`, `rgb(0, 0, 255)`}, // its own rule is more specific
+		{`c(q)`, `1px 4px 5px auto 48px`},
+		{`c(o.shadowRoot.querySelector("i"))`, `auto auto auto auto 0px`},
+		{`(o.removeAttribute("on"), c(q))`, `1px auto 5px auto 48px`},
+		{`(o.setAttribute("far", ""), getComputedStyle(o.shadowRoot.querySelector("i")).color)`, `rgb(0, 128, 0)`},
+		{`(q.setAttribute("part", "b"), c(q))`, `7px auto auto auto 16px`},
+	} {
+		got, err := p.EvalConsole(`(() => { ` + css + `return String(` + q[0] + `) })()`)
+		if err != nil || got != `"`+q[1]+`"` {
+			t.Errorf("%s = %v, %v; want %s", q[0], got, err, q[1])
+		}
+	}
+}
+
 // ::slotted() is also about what comes to a slot through the slot of another
 // tree around it. The wanted values are what Chrome says.
 func TestSlotInSlot(t *testing.T) {
