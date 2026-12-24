@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-848 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+849 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1046,6 +1046,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| 1080p on the Mac | 2026-12-24 10:52 |  |  | selftest TestVP9 measures it, silent and without the hardware decoder: the time of a 1080p picture on one core and on all, with the checksums, then a Gomium window in the mode chromium162 on the real display with 1080p at 30 and at 60 pictures a second, which fails below 95% of them. Not run on the Mac or Parallels yet. The same page on the PC, in a window of 1280x887: 630 pictures at 30 with 3 left out, 1260 at 60 with 13 left out |
 | VP9 in software | 2026-12-24 10:43 | n/a |  | Profiles 0 and 2 on several cores, without unsafe code. Every picture of the ten clips, of Chromium's two test files with known sums and of 720p and 1080p clips encoded and decoded by Google Chrome is the same to the last bit; damaged streams give errors, never panics. On the PC a picture takes 10 ms (720p) and 26 ms (1080p) on one core, 3 and 7 ms on all. Gomium plays VP9 with it from files and MediaSource, in WebM and MP4, wherever the hardware decoder is missing or not to be used. Where that decodes H.264, sites are still told to stream H.264. Not on the Mac yet |
 
 ## `pkg/web`
