@@ -71,6 +71,36 @@ type ShapeTree struct {
 
 	found *[lookupCount]lookup
 	epoch uint32 // goes up when an object that the lookup cache depends on changes
+
+	bySymbol [256]symbolSlot
+}
+
+// symbolSlot says in which slot objects of a shape have the property of a symbol.
+type symbolSlot struct {
+	id    uint64
+	shape uint32
+	slot  int32
+}
+
+// BySymbol returns o's own property s, if it has that and it has no getter.
+func (t *ShapeTree) BySymbol(o *Object, s *Symbol) (Value, bool) {
+	shape := o.Shape
+	c := &t.bySymbol[(uint64(shape.ID)*31+s.ID)&255]
+	if o.Exotic {
+		return Value{}, false
+	}
+	if c.id != s.ID || c.shape != shape.ID || s.ID == 0 {
+		if shape.dict {
+			return Value{}, false
+		}
+		i := shape.Lookup(s.Key)
+		if i < 0 {
+			return Value{}, false
+		}
+		*c = symbolSlot{s.ID, shape.ID, int32(i)}
+	}
+	v := o.Slots[c.slot]
+	return v, v.Kind() != KindAccessor
 }
 
 // Intrinsics are the objects that a realm makes others from.
@@ -288,10 +318,34 @@ func NewObject(tree *ShapeTree, proto *Object) *Object {
 
 // NewObjectFor is NewObject with room for n properties.
 func NewObjectFor(n int32, tree *ShapeTree, proto *Object) *Object {
-	o := NewObject(tree, proto)
-	if n > 0 {
-		o.Slots = make([]Value, 0, n)
+	// A few are in one piece of memory with the object.
+	switch {
+	case n <= 0:
+		return NewObject(tree, proto)
+	case n <= 2:
+		o := &struct {
+			Object
+			room [2]Value
+		}{Object: Object{Tree: tree, Shape: tree.Root, Proto: proto}}
+		o.Slots = o.room[:0]
+		return &o.Object
+	case n <= 4:
+		o := &struct {
+			Object
+			room [4]Value
+		}{Object: Object{Tree: tree, Shape: tree.Root, Proto: proto}}
+		o.Slots = o.room[:0]
+		return &o.Object
+	case n <= 8:
+		o := &struct {
+			Object
+			room [8]Value
+		}{Object: Object{Tree: tree, Shape: tree.Root, Proto: proto}}
+		o.Slots = o.room[:0]
+		return &o.Object
 	}
+	o := NewObject(tree, proto)
+	o.Slots = make([]Value, 0, n)
 	return o
 }
 

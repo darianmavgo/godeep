@@ -191,7 +191,7 @@ func (g *Graph) layOut() {
 // ends reports whether nothing after op in its block runs.
 func ends(op Op) bool {
 	switch op {
-	case OpBranchIfTrue, OpBranchIfNullish, OpBranchIfUndefined, OpJump, OpJumpLoop, OpReturn, OpThrow:
+	case OpBranchIfTrue, OpBranchIfNullish, OpBranchIfUndefined, OpJump, OpJumpLoop, OpReturn, OpThrow, OpExit, OpBail:
 		return true
 	}
 	return false

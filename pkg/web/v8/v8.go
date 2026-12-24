@@ -112,6 +112,7 @@ type Isolate struct {
 	metas        map[*ignition.Source]*value.Object
 	Console      []string
 	OSRCount     int
+	LoopEntries  int // how often a running loop went on in Turboshaft code
 	native       *native.Engine
 }
 
@@ -699,7 +700,13 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 
 // Construct implements `new callee(...args)` and `Reflect.construct(callee, args, newTarget)`.
 func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget V) (v V, err error) {
-	defer iso.contain(iso.depth, &err)
+	if iso.depth == 0 {
+		defer iso.contain(0, &err)
+	}
+	return iso.construct(ctx, callee, args, newTarget)
+}
+
+func (iso *Isolate) construct(ctx Ctx, callee V, args []V, newTarget V) (V, error) {
 	if err := ctx.Err(); err != nil {
 		return V{}, err
 	}
@@ -748,14 +755,26 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	if fn.Bytecode == nil {
 		return iso.callNative(ctx, fn, V{}, args, newTarget)
 	}
+	same := newTarget.Fn() == fn
 	if fn.IsDerived {
-		return iso.callJS(ctx, fn, value.Hole(), args, newTarget)
+		v, err := iso.callJS(ctx, fn, value.Hole(), args, newTarget)
+		if same && err == nil {
+			ignition.Constructed(fn, v)
+		}
+		return v, err
 	}
-	proto, err := ignition.ProtoFromCtor(ctx, iso, newTarget, iso.objProto)
-	if err != nil {
-		return V{}, err
+	var obj *value.Object
+	if f := newTarget.Fn(); f != nil {
+		obj = ignition.NewThis(iso, f)
 	}
-	this := value.FromObject(value.NewObject(iso.shapes, proto))
+	if obj == nil {
+		proto, err := ignition.ProtoFromCtor(ctx, iso, newTarget, iso.objProto)
+		if err != nil {
+			return V{}, err
+		}
+		obj = value.NewObject(iso.shapes, proto)
+	}
+	this := value.FromObject(obj)
 	if fn.IsClass {
 		// The constructor is on the stack while its instance fields run.
 		info := iso.newInfo()
@@ -775,6 +794,9 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 	}
 	if res.IsObject() {
 		return res, nil
+	}
+	if same {
+		ignition.Constructed(fn, this)
 	}
 	return this, nil
 }

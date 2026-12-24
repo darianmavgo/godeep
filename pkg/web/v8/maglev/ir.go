@@ -43,7 +43,7 @@ const (
 	OpCheckedNumberUntag // Tagged -> Float64 (deopts if not a Number)
 	OpTruncateToInt32    // Number -> Int32 as bitwise operators convert (deopts if not a Number)
 	OpCheckMaps          // Guards obj.Shape.ID == ShapeID (deopts on mismatch)
-	OpCheckFunction      // Guards val.Fn == CalleeTarget (deopts on mismatch, used for inlining)
+	OpCheckFunction      // Guards that val is a closure of CalleeTarget's function (deopts on mismatch, used for inlining)
 
 	// Conversions
 	OpInt32ToTagged   // Int32 -> Tagged Smi
@@ -156,6 +156,17 @@ const (
 	OpInt32LessThanBranch
 	OpGenericCompareBranch
 	OpEnd // of a block that does not say where to go on
+
+	// Of code that is entered at a loop (Entry).
+	OpEntryReg // register Imm of the frame that ran until then
+	OpExit     // back to that frame, for a loop around this one
+
+	// In the body of an inlined function.
+	OpLoadSlot     // OpLoadContext in the function that is the input
+	OpStoreSlot    // OpStoreContext in the function that is the second input
+	OpLoadBySymbol // a property without a getter
+	OpLoadLength   // of an array or a string
+	OpBail         // make the call in Ignition: it does what the body can't
 )
 
 // DeoptInfo records the exact Ignition frame state needed to bail out from
@@ -219,7 +230,9 @@ type Node struct {
 	TrueBlock    int
 	FalseBlock   int
 	IC           *value.PropertyIC
-	PC           int // bytecode the node comes from
+	Env          *value.Env // of an OpLoadSlot in the first function that was called
+	Cold         bool       // has not run in Ignition
+	PC           int        // bytecode the node comes from
 	Deopt        *DeoptInfo
 
 	// Set by Finalize.
