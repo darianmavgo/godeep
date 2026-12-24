@@ -94,7 +94,7 @@ func TestStepsScroll(t *testing.T) {
 	w.goBack(1)
 	at("forward", func(y float64) bool { return y > 2900 })
 	w.navigate("https://app.test/#x", true) // typed: the same page
-	b.title("pop false /#low null 2")
+	b.title("pop false /#x null 3") // as Chromium tells of every step to a part
 	if n := len(s.asked("GET https://app.test/")); n != 1 {
 		t.Errorf("the site was asked %d times", n)
 	}
