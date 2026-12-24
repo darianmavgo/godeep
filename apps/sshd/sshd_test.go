@@ -295,6 +295,30 @@ func TestKillSshd(t *testing.T) {
 	}
 }
 
+// A killed command doesn't look like one that succeeded.
+func TestKilledSessionSaysSo(t *testing.T) {
+	s := startServer(t)
+	cl, err := s.connect(t, s.client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	sess, _ := cl.NewSession()
+	if err := sess.Start("sleep 600"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "sleep never started", func() bool { return procsNamed(s.tab, "sleep") == 1 })
+	for _, p := range s.tab.List() {
+		if p.Name == "sh" {
+			p.Kill()
+		}
+	}
+	var exit *ssh.ExitError
+	if err := sess.Wait(); !errors.As(err, &exit) || exit.Signal() != "KILL" {
+		t.Fatalf("a killed session ended with %v", err)
+	}
+}
+
 func TestCRLF(t *testing.T) {
 	var b bytes.Buffer
 	crlf{&b}.Write([]byte("a\nb\r\nc"))
