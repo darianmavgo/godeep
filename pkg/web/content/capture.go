@@ -237,10 +237,7 @@ func (c *capture) show(p *Page, im *yuv.Image) {
 }
 
 func (p *Page) showPicture(n *dom.Node, pic image.Image) {
-	if p.Replaced == nil {
-		p.Replaced = map[*dom.Node]image.Image{}
-	}
-	p.Replaced[n] = pic
+	p.setPicture(n, pic)
 	p.boxDirty = true
 }
 
