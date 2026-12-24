@@ -16,6 +16,8 @@ type press struct {
 	target        *dom.Node // nil over nothing
 	downPrevented bool
 	slider        *dom.Node  // which follows the mouse
+	player        *dom.Node  // whose controls have a slider that does
+	part          string     // which one
 	grab          float64    // from the middle of its thumb to the mouse
 	sized         *dom.Node  // whose corner is held
 	size          [2]float64 // of its box, less where the mouse was
@@ -67,7 +69,12 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		return res
 	}
 	clicks := p.sel.countClick(docX, docY)
-	if p.MenuOpen() {
+	p.playerShut = nil
+	if p.player != nil {
+		if res, took := p.pressPlayerMenu(docX, docY); took {
+			return res
+		}
+	} else if p.menu != nil {
 		return p.clickMenu(docX, docY)
 	}
 	if n, f, x, y := p.frameAt(docX, docY); f != nil {
@@ -160,6 +167,10 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 				p.choose(sel, cur, &res)
 			}
 			return res
+		case layout.HasControls(cur) && p.grabPlayer(cur, docX, docY):
+			focus(cur)
+			res.Changed = true
+			return res
 		case takesFocus(cur) && (host == nil || cur.Tag == "button"): // a link in what is edited doesn't
 			focus(cur)
 			return res
@@ -233,6 +244,11 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	}
 	if s := was.slider; s != nil && nodeValue(s) != was.before {
 		p.dispatchSimpleEvent(s, "change", true)
+	}
+	if was.player != nil { // the page hears of no click
+		p.tellPlayer(was.player, "drag", "drop")
+		res.Changed = p.hoverPlayer(target, docX, docY) || res.Changed
+		clicked = nil
 	}
 	prevented := false
 	if scripts && clicked != nil {

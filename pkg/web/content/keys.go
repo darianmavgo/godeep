@@ -49,6 +49,10 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyDown(f.focus, ev), &res)
 		return res
 	}
+	if p.player != nil && p.keyPlayerMenu(ev, &res) {
+		res.Handled, res.Focus = true, focused
+		return res
+	}
 	defer p.keyOf(ev)()
 	target := p.keyTarget(focused)
 	stopped := p.dispatchKeyEvent(target, "keydown", ev.Key, ev.Text)
@@ -73,6 +77,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 	case ev.Text == " " && spaceWorks(focused):
 		p.keyPressed = focused // the click comes when the key is up again
 	case p.playView(focused, ev):
+	case p.keyPlayer(focused, ev, &res):
 	default:
 		res.Default = !pressStopped
 	}
@@ -218,6 +223,23 @@ func isSubmit(n *dom.Node) bool {
 // spaceWorks reports whether the space bar works n rather than scrolls.
 func spaceWorks(n *dom.Node) bool {
 	return n != nil && (n.Tag == "button" || n.Tag == "summary" || n.Tag == "input" || layout.HasControls(n))
+}
+
+// keyPlayer handles the keys that seek in a video or sound with controls, and
+// set how loud it is.
+func (p *Page) keyPlayer(n *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
+	switch ev.Key {
+	case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End":
+	default:
+		return false
+	}
+	if !layout.HasControls(n) || p.EnsureJS() != nil || p.mediaEls == nil {
+		return false
+	}
+	p.tellPlayer(n, "key", ev.Key)
+	res.Changed = p.ConsumeDOMChanged() || res.Changed
+	p.consumePending(res)
+	return true
 }
 
 // clickByKey clicks n without a mouse: there is a click event only.

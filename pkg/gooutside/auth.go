@@ -22,6 +22,8 @@ type ServerConfig struct {
 	AuthorizedKeys []ed25519.PublicKey
 	// HostKey is the server's Ed25519 private key (ephemeral if nil).
 	HostKey ed25519.PrivateKey
+	// Host, if set, is what the server shows in place of HostKey, and may change.
+	Host *HostCert
 	// TLSConfig overrides ServerTLSConfigWith when already constructed (e.g. ShareServerTLSConfig).
 	TLSConfig *tls.Config
 	// MaxIncomingStreams caps concurrent bidirectional streams per connection
@@ -77,6 +79,9 @@ func ServerTLSConfigWith(cfg ServerConfig) (*tls.Config, error) {
 		Certificates: []tls.Certificate{cert},
 		NextProtos:   []string{ALPN},
 		MinVersion:   tls.VersionTLS13,
+	}
+	if cfg.Host != nil {
+		tc.Certificates, tc.GetCertificate = nil, cfg.Host.get
 	}
 	if len(cfg.AuthorizedKeys) > 0 {
 		allowed := append([]ed25519.PublicKey(nil), cfg.AuthorizedKeys...)

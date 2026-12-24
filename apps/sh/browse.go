@@ -117,7 +117,7 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
-	m, err := st.BrowserMode(ctx, opts.Mode)
+	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		if opts.Mode != "" {
 			return err

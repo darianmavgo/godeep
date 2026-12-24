@@ -11,15 +11,23 @@ import (
 	"godeep/pkg/web/mode"
 )
 
-// GomiumUserAgent is Gomium's own name.
-const GomiumUserAgent = "Mozilla/5.0 (GoDeep; " + runtime.GOARCH + ") Gomium/0.2"
+// GomiumUserAgent is Gomium's own name: own.user_agent, which is the same in
+// every mode.
+var GomiumUserAgent = strings.ReplaceAll(mode.Chromium().Get("own.user_agent"), "{arch}", runtime.GOARCH)
 
 // ownNameHosts want to know which browser they talk to, in every mode. Google
 // doesn't allow another browser's name where people sign in:
 // https://developers.googleblog.com/en/guidance-to-developers-affected-by-our-effort-to-block-less-secure-browsers-and-applications/
 //
-// A mode can name others (identity.more_own_name_hosts).
-var ownNameHosts = map[string]bool{"accounts.google.com": true}
+// They are the row identity.own_name_hosts, which no mode and no edit of
+// godeep.db changes. A mode can name others (identity.more_own_name_hosts).
+var ownNameHosts = func() map[string]bool {
+	hosts := map[string]bool{}
+	for _, h := range strings.Fields(mode.Chromium().Get("identity.own_name_hosts")) {
+		hosts[h] = true
+	}
+	return hosts
+}()
 
 func (f *Fetcher) wantsOwnName(u *url.URL) bool {
 	if u == nil {

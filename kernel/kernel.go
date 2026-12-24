@@ -423,7 +423,7 @@ func Boot(ctx context.Context, b Board) error {
 	}
 	if env.Net != nil && !b.NoNet {
 		env.GoShare = startGoShare(ctx, tab, env, dataLabel, b.Notify)
-		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, b.GoOutsideFallback, con.Input, keys, b.GoOutsideKeys)
+		startGoOutside(ctx, tab, mgr, env, b.GoOutsideAddr, b.GoOutsideFallback, con.Input, keys, b.GoOutsideKeys, dataLabel)
 	}
 	// The native UI apps' service: the board's socket or pipe if it has
 	// one, and sshd's forwards (env.HostIPC) for other computers.

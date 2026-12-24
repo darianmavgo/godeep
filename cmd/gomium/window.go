@@ -63,7 +63,7 @@ func (l *logFile) close() error {
 
 func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store) (err error) {
 	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
-	m, err := st.BrowserMode(ctx, opts.Mode)
+	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		return err
 	}

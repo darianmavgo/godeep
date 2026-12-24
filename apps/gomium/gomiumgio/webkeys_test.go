@@ -140,3 +140,58 @@ func TestShortcutsArePagesFirst(t *testing.T) {
 	mod := map[bool]string{true: "C", false: "M"}[key.ModShortcut == key.ModCtrl]
 	said("paste", "keydown i v/KeyV/86/0"+mod, "paste i", "xy", "beforeinput i insertFromPaste", "input i insertFromPaste")
 }
+
+// The keys for tabs and windows are the browser's: no page hears of them or
+// holds them up, not even one whose script doesn't end.
+func TestReservedKeys(t *testing.T) {
+	waitLikeTheWindow(t)
+	html := strings.Replace(keysPage, "log.push(s);", "log.push(s); e.preventDefault(); if (window.hang) for (const t = Date.now(); Date.now() - t < 1500;);", 1)
+	page := open(t, writeHTML(t, "reserved.html", html))
+	win := page.win
+	r := newRig(image.Pt(900, 700))
+	frames := func(n int) {
+		for range n {
+			r.frame(16*time.Millisecond, win.Frame)
+		}
+	}
+	press := func(n key.Name, m key.Modifiers) {
+		r.router.Queue(key.Event{Name: n, Modifiers: m, State: key.Press}, key.Event{Name: n, Modifiers: m, State: key.Release})
+		frames(3)
+	}
+	frames(3)
+	r.click(400, 400)
+	frames(3)
+	page.takeBack(-1)
+	eval := func(s string) string {
+		page.takeBack(-1)
+		v, err := page.WebPage().EvalV8(t.Context(), s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	eval("log.length = 0")
+	for _, n := range []key.Name{"N", key.NameF4} {
+		press(n, key.ModShortcut)
+	}
+	press("T", key.ModShortcut)
+	if win.Tabs() != 2 {
+		t.Fatalf("%d tabs after the key for a new one", win.Tabs())
+	}
+	press("W", key.ModShortcut)
+	if win.Tabs() != 1 {
+		t.Fatalf("%d tabs after the key to close one", win.Tabs())
+	}
+	if got := eval("log.join()"); got != "" {
+		t.Errorf("the page heard %s", got)
+	}
+	r.click(400, 400)
+	frames(3)
+	eval("log.length = 0; window.hang = true")
+	at := time.Now()
+	press("K", key.ModShortcut)
+	press("T", key.ModShortcut)
+	if d := time.Since(at); win.Tabs() != 2 || d > time.Second {
+		t.Errorf("%d tabs, %v after the key for a new one while a script runs", win.Tabs(), d)
+	}
+}

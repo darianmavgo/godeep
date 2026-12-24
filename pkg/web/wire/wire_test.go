@@ -29,7 +29,7 @@ import (
 
 func theSettings(t testing.TB) Settings {
 	m := mode.Chromium()
-	s, err := ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window")))
+	s, err := Of(m)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -528,7 +528,7 @@ func TestHTTP1InPieces(t *testing.T) {
 		"GET /ws HTTP/1.1\r\nHost: h\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nGET / HTTP/1.1\r\nZ: 1\r\nHost: x\r\n\r\n"
 	for range 300 {
 		w := &writes{}
-		c := HTTP1(w)
+		c := HTTP1(w, theSettings(t))
 		for rest := in; rest != ""; {
 			n := 1 + mrand.IntN(min(len(rest), 1+mrand.IntN(200)))
 			if k, err := c.Write([]byte(rest[:n])); k != n || err != nil {
@@ -542,7 +542,7 @@ func TestHTTP1InPieces(t *testing.T) {
 	}
 	w := &writes{}
 	hello := "\x16\x03\x01\x02\x00GET / HTTP/1.1\r\nB: 1\r\n\r\n"
-	if _, err := HTTP1(w).Write([]byte(hello)); err != nil || w.String() != hello {
+	if _, err := HTTP1(w, theSettings(t)).Write([]byte(hello)); err != nil || w.String() != hello {
 		t.Errorf("TLS was changed: %q", w.String())
 	}
 }

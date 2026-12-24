@@ -157,8 +157,9 @@
     }
     appendBuffer(data) {
       want(arguments, 1, "appendBuffer' on 'SourceBuffer");
-      const of = ArrayBuffer.isView(data) ? data.buffer : data;
-      if (!(of instanceof ArrayBuffer) && Object.prototype.toString.call(of) !== "[object ArrayBuffer]") throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+      const view = ArrayBuffer.isView(data), kind = Object.prototype.toString.call(view ? data.buffer : data), no = (why) => { throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': " + why); };
+      if (kind === "[object SharedArrayBuffer]") no(view ? "The provided ArrayBufferView value must not be shared." : "parameter 1 is not of type 'ArrayBuffer'.");
+      if (kind !== "[object ArrayBuffer]" && !((view ? data.buffer : data) instanceof ArrayBuffer)) no("Overload resolution failed.");
       const p = still(this);
       if (media("broken", priv.get(p.ms).id)) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
       reopen(p.ms);
@@ -361,7 +362,7 @@
     if (was !== "closed") queue(ms, "sourceclose");
   };
 
-  const urls = new Map();
+  const urls = new Map(), revoked = new Set(); // addresses of MediaSources, and those taken back
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
   URL.createObjectURL = function createObjectURL(o) {
     if (!(o instanceof MediaSource)) {
@@ -375,7 +376,7 @@
   };
   URL.revokeObjectURL = function revokeObjectURL(u) {
     u = String(u);
-    if (urls.delete(u)) return;
+    if (urls.delete(u)) { revoked.add(u); return; }
     revoke.call(URL, u);
     media("unblob", 0, u);
   };
@@ -451,7 +452,7 @@
   // load begins anew: the standard's media element load algorithm. With all,
   // everything is fetched at once.
   function load(el, all) {
-    const e = of(el), net = e.net, s = state(el);
+    const e = of(el), net = e.net, s = state(el), was = s[READY] ? s[TIME] : e.start;
     if (s[READY]) e.start = 0; // else it is still where to begin
     e.gen++; e.run++;
     e.later = null; e.waits = false; e.auto = false; e.tell = null; e.told = false;
@@ -459,7 +460,7 @@
     if (net === 1 || net === 2) tell(el, "abort");
     if (net !== 0) {
       tell(el, "emptied");
-      if (s[TIME] > 0) tell(el, "timeupdate");
+      if (was !== 0) tell(el, "timeupdate");
       e.wants = false;
       settle(e, err("AbortError", "The play() request was interrupted by a new load request. https://goo.gl/LdLk22"));
     }
@@ -554,6 +555,7 @@
       e.net = 1; tell(el, "suspend"); free(e);
       return;
     }
+    if (!handle && revoked.has(src)) { fail(el, 4, "the address was revoked"); return; } // known at once, as in Chromium
     const run = ++e.run, rest = !auto && how(el) !== "auto" && el.isConnected;
     e.later = null;
     e.live = true; e.net = 2; e.file = false;
@@ -846,9 +848,30 @@
     for (const el of document.querySelectorAll("video, audio")) { of(el).home = true; texts.sync(el); meet(el); }
   };
   g.addEventListener("DOMContentLoaded", find);
-  // The controls, which package paint draws. A click on the picture plays or
-  // pauses too.
-  // After a failure it tries again.
+  const isFull = (el) => el.getRootNode().fullscreenElement === el;
+  const full = (el) => { if (isFull(el)) document.exitFullscreen().catch(() => {}); else el.requestFullscreen().catch(() => {}); };
+  const mayFull = (el) => isFull(el) || document.fullscreenEnabled && el.readyState > 0 && el.videoWidth > 0 && !el.controlsList.contains("nofullscreen");
+  // onPicture is a click on the picture: one plays or pauses, two make it fill
+  // the screen, or not any more. Playing waits to see which it is.
+  const onPicture = (el) => {
+    const e = of(el);
+    if (!mayFull(el)) return;
+    if (e.tap) {
+      clearTimeout(e.tap);
+      e.tap = 0;
+      full(el);
+      if (e.tapPaused) { e.tapPaused = false; el.play().catch(() => {}); }
+      return;
+    }
+    if (!el.paused) { el.pause(); e.tapPaused = true; }
+    e.tap = setTimeout(() => {
+      e.tap = 0;
+      if (el.paused && !e.tapPaused) el.play().catch(() => {});
+      e.tapPaused = false;
+    }, 300);
+  };
+  // The controls, which package paint draws.
+  // After a failure the play button tries again.
   g.addEventListener("click", (ev) => {
     const el = ev.target, video = el instanceof HTMLVideoElement;
     if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
@@ -856,15 +879,65 @@
     switch (part) {
       case "mute": el.muted = !el.muted; return;
       case "timeline": if (el.duration > 0 && el.duration < Infinity) el.currentTime = along * el.duration; return;
-      case "fullscreen": el.requestFullscreen().catch(() => {}); return;
-      case "menu": return;
+      case "fullscreen": if (mayFull(el)) full(el); return;
+      case "menu": menu(el); return;
       case "play": break;
-      default: if (!video) return;
+      default: if (video) onPicture(el); return;
     }
     const e = els.get(el);
     if (e && (e.error || e.waits)) load(el, true);
     if (el.paused) el.play().catch(() => {}); else el.pause();
   });
+
+  // menu opens the menu of the controls, or one of the lists that it leads to.
+  const menu = (el, list) => {
+    const e = of(el), all = [...el.textTracks].filter((t) => /^(captions|subtitles)$/.test(t.kind) && el instanceof HTMLVideoElement);
+    const name = (t) => t.label || t.language || "Track " + ([...el.textTracks].indexOf(t) + 1);
+    const shown = all.filter((t) => t.mode === "showing");
+    const put = (items) => media("menu", idOf(el), JSON.stringify(items), el, !!list);
+    if (list === "speed") return put([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((r) => ({ label: r === 1 ? "Normal" : String(r), value: "speed " + r, on: el.playbackRate === r })));
+    if (list === "captions") return put([{ label: "Off", value: "captions -1", on: !shown.length }, ...all.map((t, i) => ({ label: name(t), value: "captions " + i, on: shown.includes(t) }))]);
+    if (el instanceof HTMLVideoElement && (e.net === 0 || e.net === 3)) return; // the button is off
+    const items = [];
+    if (all.length) items.push({ label: "Captions", sub: shown.length ? name(shown[0]) : "", icon: "captions", value: "captions" });
+    const live = g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
+    if (!live && !el.controlsList.contains("noplaybackrate")) items.push({ label: "Playback speed", icon: "speed", value: "speed" });
+    put(items);
+  };
+  // took does what was taken in the menu.
+  const took = (el, value) => {
+    const [what, n] = value.split(" ");
+    if (what === "back") return menu(el);
+    if (n === undefined) return menu(el, what);
+    if (what === "speed") { el.defaultPlaybackRate = +n; el.playbackRate = +n; return; }
+    const all = [...el.textTracks].filter((t) => /^(captions|subtitles)$/.test(t.kind));
+    for (const t of el.textTracks) if (t.mode === "showing") t.mode = "disabled";
+    if (all[n]) all[n].mode = "showing";
+  };
+
+  // pressed does what a key does: a hundredth of the time to the side, five of
+  // the loudness up and down, as with sliders.
+  const pressed = (el, key) => {
+    const d = el.duration, way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[key];
+    if (key === "ArrowUp" || key === "ArrowDown") {
+      el.volume = Math.min(1, Math.max(0, Math.round((el.volume + way * 0.05) * 100) / 100));
+      el.muted = false;
+    } else if (d > 0 && d < Infinity) {
+      const to = key === "Home" ? 0 : key === "End" ? d : Math.min(d, Math.max(0, el.currentTime + way * d / 100));
+      if (to !== el.currentTime) el.currentTime = to;
+    }
+  };
+
+  // dragged has a slider of the controls held. While that is the time line, the
+  // element is paused.
+  const dragged = (el, msg) => {
+    const e = of(el), [part, at] = msg.split(" ");
+    if (part === "drop") { if (e.held) { e.held = false; el.play().catch(() => {}); } return; }
+    if (part === "volume") { el.volume = +at; el.muted = false; return; }
+    if (!(el.duration > 0 && el.duration < Infinity)) return;
+    if (!el.paused) { e.held = true; el.pause(); }
+    el.currentTime = at * el.duration;
+  };
 
   // begin1 plays an element that is to begin by itself.
   const begin1 = (el, e) => {
@@ -878,6 +951,9 @@
   return Object.assign((el, type, msg) => {
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
+    if (type === "menu") { took(el, msg); return; }
+    if (type === "key") { pressed(el, msg); return; }
+    if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
       gone();

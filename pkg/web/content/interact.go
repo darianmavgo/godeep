@@ -320,6 +320,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		return f.page.HoverInfo(x, y)
 	}
 	n := p.HitTest(docX, docY)
+	if n != nil && n.Media != nil && n.Media.Away && layout.HasControls(n) {
+		return "", "none"
+	}
 	if cursor = p.pictureCursor(n); cursor != "" {
 		return "", cursor
 	}
@@ -588,6 +591,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		}
 		return res
 	}
+	if p.player != nil && p.keyPlayerMenu(ev, &res) {
+		res.Handled, res.Focus = true, focused
+		return res
+	}
 	if ev.Key == "Escape" && p.CloseMenu() {
 		res.Handled, res.Changed, res.Focus = true, true, focused
 		return res
@@ -719,6 +726,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	had := p.bubble != nil
 	left := p.bubbleTime()
 	imgs = imgs || had && p.bubble == nil
+	p.lookForIcon()
 	if p.Runtime == nil {
 		return imgs, left, false
 	}
@@ -928,11 +936,15 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	return changed
 }
 
-func (p *Page) mouseMove(docX, docY float64) bool {
+func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	if p == nil || p.Doc == nil {
 		return false
 	}
-	if changed, in := p.hoverMenu(docX, docY); in {
+	if p.player != nil {
+		if changed, in := p.hoverPlayerMenu(docX, docY); in {
+			return changed
+		}
+	} else if changed, in := p.hoverMenu(docX, docY); in {
 		return changed
 	}
 	if f := p.press.frame; f != nil && f.page != nil { // all of the way is its own, also outside of it
@@ -952,9 +964,15 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	if target != p.pointer.hover {
 		p.setHover(target)
 	}
+	if p.press.player != nil {
+		p.dragPlayer(docX)
+		changed = true
+	} else if p.hoverPlayer(target, docX, docY) {
+		changed = true
+	}
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
-		return p.ConsumeDOMChanged()
+		return p.ConsumeDOMChanged() || changed
 	}
 	_, f, x, y := p.frameAt(docX, docY)
 	if f != nil {
@@ -984,7 +1002,7 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	if target != nil {
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
-	return p.ConsumeDOMChanged()
+	return p.ConsumeDOMChanged() || changed
 }
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {

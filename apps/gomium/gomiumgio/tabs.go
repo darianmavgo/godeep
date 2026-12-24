@@ -39,6 +39,7 @@ type Window struct {
 	cur     int
 	opened  int // tabs opened from the shown one since it was shown
 	pace    pace
+	icons   *content.Icons
 	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)
@@ -82,6 +83,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	})
 	w.windows.AllowPopups = opt.AllowPopups
 	w.windows.Shares(prof.shared)
+	w.icons = content.NewIcons(w.opt.Store)
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}

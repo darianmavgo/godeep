@@ -1,6 +1,7 @@
 package mode
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,13 +22,11 @@ func TestBuiltin(t *testing.T) {
 		}
 	}
 	for _, k := range b.Keys {
-		if !strings.Contains(" yes partly no fixed ", " "+k.Follows+" ") || k.Source == "" {
+		if !slices.Contains([]string{"used", "partly", "not used yet", "fixed"}, k.Used) || k.Source == "" {
 			t.Errorf("%+v", k)
 		}
-		if k.Follows != "yes" && k.Note == "" {
-			if k.Name != "connection.total" {
-				t.Errorf("%s: %s, but not why", k.Name, k.Follows)
-			}
+		if k.Used != "used" && k.Note == "" {
+			t.Errorf("%s: %s, but not why", k.Name, k.Used)
 		}
 	}
 	m, _ := b.Mode(Default, "windows")

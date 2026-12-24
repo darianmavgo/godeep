@@ -199,6 +199,7 @@ type Fetcher struct {
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
 	conns       openConns
+	early       earlyConns
 	permits     permits
 	blobs       blobs
 	hosts       hosts
@@ -264,7 +265,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	dial := f.logDials(f.conns.dial(tr.DialContext))
+	dial := f.early.use(f.logDials(f.conns.dial(tr.DialContext)))
 	tr.DialContext = f.publicOnly(dial)
 	// Local addresses have connections of their own, so that no request of a
 	// public page gets one that was opened for another.
@@ -275,7 +276,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		local.TLSClientConfig = tr.TLSClientConfig.Clone()
 	}
 	if m.Get("connection.sender") == "chromium" {
-		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
+		if s, err := wire.Of(m); err == nil {
 			wire.Use(tr, s)
 			wire.Use(local, s)
 		} // a table that was changed to nonsense leaves Go's own way

@@ -190,6 +190,7 @@ type mediaPlayer struct {
 	pic                    *mediaPicture
 	stale                  bool // pic is from resting: the decoder begins again
 	late                   late
+	showUntil              time.Time    // the controls, while it plays
 	playing                *playedSound // nil: no sound is on
 	soundAt                time.Time    // when to try again after the sound failed
 	soundErr               string       // the failure last told
@@ -322,6 +323,14 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			return value.FromString(kind + " " + strconv.FormatFloat(along, 'f', 6, 64)), nil
 		}
 		return value.FromString(""), nil
+	case "menu": // [menu, id, items, element, whether it is a list to pick from]
+		if len(args) > 4 {
+			if _, ok := h.els[id]; !ok {
+				h.els[id] = args[3]
+			}
+			p.showPlayerMenu(p.JSDOM.Node(id), id, args[2].Str(), on(4))
+		}
+		return none, nil
 	case "muted": // before there is a player
 		if n := p.JSDOM.Node(id); n != nil && h.players[id] == nil {
 			n.Media = &dom.Media{Muted: on(2)}
@@ -726,9 +735,11 @@ func (p *Page) mediaType(t string) string {
 		k, v, _ := strings.Cut(strings.TrimSpace(f), "=")
 		v = strings.Trim(strings.TrimSpace(v), `"`)
 		n, err := strconv.ParseFloat(v, 64)
-		switch k {
+		switch k = strings.TrimSpace(k); k {
 		case "codecs":
-			codecs = v
+			if codecs == "" { // the first counts
+				codecs = v
+			}
 		case "width", "height", "framerate", "channels":
 			// Upright videos too: the longest side and the area have a limit.
 			if most := map[string]float64{"width": 1920, "height": 1920, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
@@ -743,7 +754,7 @@ func (p *Page) mediaType(t string) string {
 			if k == "eotf" && v != "bt709" {
 				return ""
 			}
-		default: // cryptoblockformat, tunnelmode, decode-to-texture...
+		case "cryptoblockformat", "tunnelmode", "decode-to-texture", "experimental": // what YouTube asks for
 			if v != "false" {
 				return ""
 			}
@@ -983,7 +994,7 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 		}
 	}
 	for _, t := range f.Tracks {
-		b := b.of(t)
+		group, b := b.group, b.of(t)
 		if b == nil || len(t.Samples) == 0 {
 			continue
 		}
@@ -996,7 +1007,7 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 		}
 		if len(add) > 0 {
 			if first < forever {
-				lead(add, first+b.offset)
+				lead(add, group.from(b, first+b.offset))
 			}
 			if err := b.insert(add, add[len(add)-1].end); err != nil {
 				return err
@@ -1505,6 +1516,9 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	case !pl.paused && !running && ready >= 3 && !pl.seeking && !pl.ended && (video == nil || pl.pic != nil && !pl.stale):
 		pl.run(true)
 		pl.notes.add("playing at %.1f s", now.Seconds())
+		if pl.node != nil && (pl.node.Media == nil || !pl.node.Media.Away) {
+			pl.showUntil = time.Now().Add(controlsStay)
+		}
 		fire("playing")
 	case running && ready < 3 && !atEnd:
 		pl.run(false)
@@ -1550,7 +1564,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 		return
 	}
 	pl.mu.Lock()
-	m := dom.Media{Playing: !pl.paused, Muted: pl.volume == 0, At: pl.now().Seconds()}
+	m := dom.Media{Playing: !pl.paused, Muted: pl.volume == 0, At: pl.now().Seconds(), Volume: pl.volume, Sound: pl.ready > 0 && pl.stream(true) != nil}
 	if pl.ready > 0 && pl.duration > 0 {
 		m.Length = length(pl.duration)
 	}
@@ -1558,11 +1572,12 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	if math.IsInf(m.Length, 0) {
 		m.Length = 0
 	}
+	m.Away = p.controlsAway(pl)
 	was := pl.node.Media
 	if was != nil {
-		m.Cues = was.Cues
+		m.Cues, m.Slider, m.Hot = was.Cues, was.Slider, was.Hot
 	}
-	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Length == m.Length &&
+	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Volume == m.Volume && was.Sound == m.Sound && was.Away == m.Away && was.Length == m.Length &&
 		int(was.At) == int(m.At) && math.Abs(was.At-m.At) <= m.Length/1000 {
 		return
 	}
@@ -1673,7 +1688,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						i = -1 // what is there is of another time
 					}
 				}
-				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
+				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode-b.samples[i].lead <= next+gapAllowed) {
 					if seek || again {
 						if gen != pl.gen {
 							from = pl.base

@@ -49,6 +49,7 @@ type awayPage struct {
 	missed atomic.Bool
 
 	url, title string
+	icon       image.Image
 	focused    *dom.Node
 	typing     bool // focused is a text field
 	scripted   *dom.Node
@@ -108,7 +109,7 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 	ws := &w.web
 	p := ws.page
 	a := &awayPage{
-		page: p, since: time.Now(), done: make(chan struct{}), then: then, url: p.URL, title: p.Title, scrollFree: p.ScrollFree, wheel: p.HearsWheelHere(),
+		page: p, since: time.Now(), done: make(chan struct{}), then: then, url: p.URL, title: p.Title, icon: p.Icon(), scrollFree: p.ScrollFree, wheel: p.HearsWheelHere(),
 		focused: ws.focused, typing: ws.takesText(ws.focused), scripted: ws.scriptFocus, box: ws.box, videos: p.LateVideos(),
 	}
 	if len(a.videos) > 0 && w == w.win.tab() {

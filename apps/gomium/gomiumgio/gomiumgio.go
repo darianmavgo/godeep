@@ -117,6 +117,7 @@ var (
 
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
+	icon tabIcon
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
 	th   *material.Theme

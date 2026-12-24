@@ -98,7 +98,7 @@ func chordKey(e key.Event) content.KeyInputEvent {
 func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 	ws := &w.web
 	ev := chordKey(e)
-	if ev.Key == "" && ev.Text == "" {
+	if ev.Key == "" && ev.Text == "" || isReserved(e) {
 		return
 	}
 	_, ev.Again = ws.down[e.Name]
@@ -164,6 +164,21 @@ func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
 			return
 		}
 	}
+}
+
+// isReserved reports whether e is for windows and tabs, of which no page hears
+// in Chromium either (IsReservedCommandOrKey), also of those that do nothing here.
+func isReserved(e key.Event) bool {
+	if !e.Modifiers.Contain(key.ModShortcut) {
+		return e.Name == key.NameTab && e.Modifiers.Contain(key.ModCtrl)
+	}
+	switch e.Name {
+	case "T", "W", "N", key.NameF4, key.NameTab:
+		return e.Modifiers&^(key.ModShortcut|key.ModShift) == 0
+	case key.NamePageUp, key.NamePageDown:
+		return e.Modifiers == key.ModShortcut && key.ModShortcut == key.ModCtrl
+	}
+	return false
 }
 
 func isFunctionKey(n key.Name) bool { return len(n) > 1 && n[0] == 'F' && n[1] >= '1' && n[1] <= '9' }

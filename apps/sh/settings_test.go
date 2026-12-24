@@ -355,3 +355,19 @@ func TestSettingsForTarget(t *testing.T) {
 		t.Fatal("bad target accepted")
 	}
 }
+
+func TestSettingsHidePrivateKey(t *testing.T) {
+	env, data, out := settingsEnv(t)
+	if err := settings.Open(data).Put(t.Context(), settings.GoShareConfig, "identity", map[string]string{"pub": "aa", "priv": "topsecret"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"ls", settings.GoShareConfig}, {"get", settings.GoShareConfig, "identity"}, {"targets", settings.GoShareConfig}, {"sql", "SELECT * FROM goshare_config"}} {
+		out.Reset()
+		if err := settingsCmd(t.Context(), env, nil, args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+		if strings.Contains(out.String(), "topsecret") {
+			t.Errorf("%v shows the private key", args)
+		}
+	}
+}

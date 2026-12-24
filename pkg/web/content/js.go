@@ -1660,6 +1660,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.lookForIcon()
 	}
 }
 
@@ -1967,6 +1968,7 @@ func (p *Page) laidOut() {
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
+	p.placePlayerMenu()
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
@@ -1977,7 +1979,7 @@ func (p *Page) laidOut() {
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
 func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
-	if p.boxDirty || p.lastBox == nil || p.menu != nil || p.bubble != nil {
+	if p.boxDirty || p.lastBox == nil || p.MenuOpen() || p.bubble != nil {
 		return false
 	}
 	if p.svgsDirty {

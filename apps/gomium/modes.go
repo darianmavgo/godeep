@@ -75,10 +75,10 @@ func RunModes(ctx context.Context, o *CLIOptions, st *settings.Store, out io.Wri
 		fmt.Fprintf(w, "%d of %d values differ\n", len(diff), len(t.Keys))
 	}
 	if o.Gaps {
-		fmt.Fprintln(w, "In the table (partly, no: not as Chromium; fixed: on purpose)")
+		fmt.Fprintln(w, "In the table (partly, not used yet: not as Chromium; fixed: on purpose)")
 		for _, k := range t.Keys {
-			if k.Follows != "yes" {
-				fmt.Fprintf(w, "%s\t%s\t%s\n", k.Name, k.Follows, k.Note)
+			if k.Used != "used" {
+				fmt.Fprintf(w, "%s\t%s\t%s\n", k.Name, k.Used, k.Note)
 			}
 		}
 		ds := mode.Differences()
