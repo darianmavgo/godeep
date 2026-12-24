@@ -2168,7 +2168,7 @@
         g.location.hash = rawHref;
         return;
       }
-      if (typeof __host === "function") __host("navigate", a.href);
+      if (typeof __host === "function" && __host("follow", idOf(a), a.href) !== true) __host("navigate", a.href);
     }
   });
 

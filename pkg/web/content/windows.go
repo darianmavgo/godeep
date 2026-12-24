@@ -1,0 +1,582 @@
+package content
+
+import (
+	"maps"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"godeep/pkg/web/dom"
+)
+
+// Windows are the tabs of a browser and the frames in them, as scripts know
+// them: a page can open one, write to it, send it elsewhere and close it, and
+// read where it is if that is on its own site. The pages run on goroutines of
+// their own, so all they share is here, and what the browser is to do for them
+// waits in Take.
+type Windows struct {
+	mu    sync.Mutex
+	last  int
+	group int
+	all   map[int]*Window
+	asks  []WindowAsk
+	wake  func()
+}
+
+// WindowAsk is something a script wants of the browser.
+type WindowAsk struct {
+	Do      WindowDo
+	Window  *Window
+	URL     string
+	Replace bool // the page it leaves is not to go back to
+	Post    *FormSubmission
+}
+
+// WindowDo is what is to be done with WindowAsk.Window.
+type WindowDo int
+
+const (
+	WindowOpen    WindowDo = iota // it's new: show it, with URL or Post
+	WindowGo                      // load URL or Post in it
+	WindowClose                   //
+	WindowShow                    // bring it to the front
+	WindowBlocked                 // its page wanted to open URL, and may not
+)
+
+// Window is one of them. Its page comes and goes; what others know it by stays.
+type Window struct {
+	ws       *Windows
+	id       int // changes when a page wants nothing to do with the others
+	opener   int
+	group    int     // of windows that know of each other
+	tab      *Window // that a frame is in; nil for a tab
+	name     string
+	scripted bool
+	page     *Page
+	mail     []windowMail
+	session  map[string]map[string]string
+
+	// Of the page in it, or of the opener until there is one.
+	url, origin, coop string
+	base              *url.URL
+	loaded            bool
+	written           string // by the opener, into a window without a page
+}
+
+type windowMail struct {
+	data, origin string
+	from         int
+}
+
+// maxMail is how many messages wait for a page.
+const maxMail = 10000
+
+// activeFor is how long after a click or a key a script may open a window.
+const activeFor = 5 * time.Second
+
+// NewWindows returns the windows of a browser. wake is called, on any
+// goroutine, when Take has something or a page has a message.
+func NewWindows(wake func()) *Windows {
+	return &Windows{all: map[int]*Window{}, wake: wake}
+}
+
+// New is a tab that the user opens.
+func (ws *Windows) New() *Window {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	ws.group++
+	return ws.add(&Window{group: ws.group, session: map[string]map[string]string{}})
+}
+
+func (ws *Windows) add(w *Window) *Window {
+	ws.last++
+	w.ws, w.id = ws, ws.last
+	if w.url == "" {
+		w.url = "about:blank"
+	}
+	ws.all[w.id] = w
+	return w
+}
+
+// Take returns what scripts have asked for, in that order.
+func (ws *Windows) Take() []WindowAsk {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	asks := ws.asks
+	ws.asks = nil
+	return asks
+}
+
+func (ws *Windows) ask(a WindowAsk) {
+	ws.mu.Lock()
+	ws.asks = append(ws.asks, a)
+	ws.mu.Unlock()
+	ws.woken()
+}
+
+func (ws *Windows) woken() {
+	if ws.wake != nil {
+		ws.wake()
+	}
+}
+
+// Session is the tab's sessionStorage.
+func (w *Window) Session() map[string]map[string]string { return w.session }
+
+// Scripted reports whether a script opened the window; then one may close it.
+func (w *Window) Scripted() bool { return w.scripted }
+
+// Opener is the tab whose page opened the window, if that is still there.
+func (w *Window) Opener() *Window {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	o := w.ws.all[w.opener]
+	if o != nil && o.tab != nil {
+		o = o.tab
+	}
+	return o
+}
+
+// Linked reports whether scripts elsewhere know of the window, so that its page
+// has to go on while the user looks at another.
+func (w *Window) Linked() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	for _, o := range w.ws.all {
+		if o != w && o.tab == nil && o.group == w.group {
+			return true
+		}
+	}
+	return false
+}
+
+// Closed takes the window away.
+func (w *Window) Closed() {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	w.gone()
+}
+
+func (w *Window) gone() {
+	for id, o := range w.ws.all {
+		if o == w || o.tab == w {
+			delete(w.ws.all, id)
+		}
+	}
+}
+
+// frame is a window in the page of w.
+func (w *Window) frame() *Window {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	tab := w
+	if w.tab != nil {
+		tab = w.tab
+	}
+	return w.ws.add(&Window{tab: tab, group: w.group})
+}
+
+// blank is what an empty document in the window has of its opener's.
+func (w *Window) blank() (base *url.URL, origin string) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.base, w.origin
+}
+
+// Written is what the opener has written into the empty window.
+func (w *Window) Written() string {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.written
+}
+
+// enter puts the page p in the window. coop is the
+// Cross-Origin-Opener-Policy it came with.
+func (w *Window) enter(p *Page, coop string) {
+	coop, _, _ = strings.Cut(strings.ToLower(coop), ";")
+	switch coop = strings.TrimSpace(coop); coop {
+	case "same-origin", "same-origin-allow-popups", "noopener-allow-popups":
+	default:
+		coop = ""
+	}
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.tab == nil && p.URL != "about:blank" {
+		same := coop == w.coop && coop != "noopener-allow-popups" && (coop == "" || p.origin == w.origin)
+		if !same && (w.loaded || coop != "" || w.coop != "same-origin-allow-popups") {
+			w.gone()
+			w.ws.group++
+			w.group, w.opener, w.name = w.ws.group, 0, ""
+			w.ws.add(w)
+		}
+		w.coop, w.loaded = coop, true
+	}
+	w.page, w.mail = p, nil
+	if p.URL != "about:blank" {
+		w.written = ""
+	}
+	w.url, w.origin, w.base = p.URL, p.origin, p.Base
+}
+
+// leave takes the page p out of the window, if it's still there.
+func (w *Window) leave(p *Page) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.page != p {
+		return
+	}
+	w.page, w.mail = nil, nil
+	if w.tab != nil {
+		w.gone()
+	}
+}
+
+// moved notes the address of the page p, which history.pushState changes.
+func (w *Window) moved(p *Page) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.page == p {
+		w.url = p.URL
+	}
+}
+
+// post gives a message to the page in the window id, if that is from the origin
+// to, which can be "*".
+func (w *Window) post(id int, data, to string) {
+	w.ws.mu.Lock()
+	o := w.ws.all[id]
+	origin := w.origin
+	if origin == "" {
+		origin = "null"
+	}
+	ok := o != nil && o.page != nil && len(o.mail) < maxMail && (to == "*" || to != "" && to == o.origin)
+	if ok {
+		o.mail = append(o.mail, windowMail{data, origin, w.id})
+	}
+	w.ws.mu.Unlock()
+	if ok {
+		w.ws.woken()
+	}
+}
+
+// readMail gives p the messages that other windows have sent it.
+func (p *Page) readMail() {
+	w := p.win
+	if w == nil || p.Runtime == nil {
+		return
+	}
+	w.ws.mu.Lock()
+	var mail []windowMail
+	if w.page == p {
+		mail, w.mail = w.mail, nil
+	}
+	w.ws.mu.Unlock()
+	for _, m := range mail {
+		p.Runtime.RunPosted(func() { _, _ = p.Runtime.Call("__deliverWindowMessage", m.data, m.origin, m.from) })
+	}
+}
+
+// touched notes that the user has clicked or pressed a key in the page.
+func (p *Page) touched() { p.usedAt, p.everUsed = time.Now(), true }
+
+func (p *Page) active() bool { return !p.usedAt.IsZero() && time.Since(p.usedAt) < activeFor }
+
+// spend reports whether the user has just done something in the page, which
+// allows one window.
+func (p *Page) spend() bool {
+	if !p.active() {
+		return false
+	}
+	p.spent()
+	if p.onSpend != nil {
+		p.onSpend()
+	}
+	return true
+}
+
+func (p *Page) spent() {
+	p.usedAt = time.Time{}
+	for _, f := range p.frames {
+		if f.page != nil {
+			f.page.spent()
+		}
+	}
+}
+
+// What openWindow returns when there is no new window to know of.
+const (
+	noWindow   = 0
+	thisWindow = -1
+)
+
+// openWindow loads to, or post, in the window with the name, a new one if there
+// is none, and returns its id.
+func (p *Page) openWindow(to, name string, apart bool, post *FormSubmission) int {
+	w := p.win
+	if w == nil || !MayGo(p.URL, to) {
+		return noWindow
+	}
+	switch strings.ToLower(name) {
+	case "_self", "_parent", "_top":
+		if w.tab != nil && !strings.EqualFold(name, "_self") {
+			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post})
+		} else if post != nil {
+			p.PendingPost = post
+		} else if to != "" {
+			p.PendingNav, p.PendingNavReplace = to, false
+		}
+		return thisWindow
+	case "", "_blank", "_new":
+		name = ""
+	}
+	w.ws.mu.Lock()
+	if name != "" {
+		for _, o := range w.ws.all {
+			if o.tab != nil || o.group != w.group || o.name != name {
+				continue
+			}
+			w.ws.mu.Unlock()
+			if to != "" || post != nil {
+				w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: to, Post: post})
+			}
+			switch {
+			case o == w:
+				return thisWindow
+			case apart:
+				return noWindow
+			}
+			return o.id
+		}
+	}
+	w.ws.mu.Unlock()
+	if p.noPopups || !p.spend() {
+		w.ws.ask(WindowAsk{Do: WindowBlocked, Window: w.top(), URL: to, Post: post})
+		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
+		return noWindow
+	}
+	n := &Window{scripted: true, session: map[string]map[string]string{}}
+	w.ws.mu.Lock()
+	if apart {
+		w.ws.group++
+		n.group = w.ws.group
+	} else {
+		n.group, n.opener, n.name = w.group, w.id, name
+		n.origin, n.base, n.coop = w.origin, w.base, w.top().coop
+		sessionMu.Lock()
+		for origin, kept := range p.sessionStorage {
+			n.session[origin] = maps.Clone(kept)
+		}
+		sessionMu.Unlock()
+	}
+	w.ws.add(n)
+	id := n.id
+	w.ws.mu.Unlock()
+	if to == "" && post == nil {
+		to = "about:blank"
+	}
+	w.ws.ask(WindowAsk{Do: WindowOpen, Window: n, URL: to, Post: post})
+	if apart {
+		return noWindow
+	}
+	return id
+}
+
+func (w *Window) top() *Window {
+	if w.tab != nil {
+		return w.tab
+	}
+	return w
+}
+
+// apart reports whether the features of window.open ask for a window that
+// doesn't know who opened it.
+func apart(features string) bool {
+	for _, f := range strings.FieldsFunc(strings.ToLower(features), func(r rune) bool { return r == ',' || r <= ' ' }) {
+		k, v, set := strings.Cut(f, "=")
+		if (k == "noopener" || k == "noreferrer") && (!set || v == "" || v == "yes" || v == "true" || strings.Trim(v, "0123456789") == "" && strings.Trim(v, "0") != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// elsewhere opens to, or post, where the target of the link or form n says, if
+// that isn't the window that n is in.
+func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) bool {
+	if target = strings.TrimSpace(target); target == "" {
+		target = strings.TrimSpace(n.Get("target"))
+	}
+	if target == "" {
+		if b := p.Doc.First("base"); b != nil {
+			target = strings.TrimSpace(b.Get("target"))
+		}
+	}
+	switch strings.ToLower(target) {
+	case "", "_self", "_top", "_parent":
+		return false
+	}
+	if post == nil {
+		var in *dom.Node
+		p.Doc.Walk(func(f *dom.Node) {
+			if in == nil && f.Tag == "iframe" && f.Get("name") == target {
+				in = f
+			}
+		})
+		if in != nil {
+			p.goFrame(in, to)
+			return true
+		}
+	}
+	if p.win == nil {
+		return false
+	}
+	rel := strings.ToLower(n.Get("rel"))
+	alone := hasWord(rel, "noopener") || hasWord(rel, "noreferrer") || strings.EqualFold(target, "_blank") && !hasWord(rel, "opener")
+	p.openWindow(to, target, alone, post)
+	return true
+}
+
+// windowHost answers what scripts ask of windows.
+func (p *Page) windowHost(op string, a []any) any {
+	w := p.win
+	if op == "windowActive" {
+		return map[string]any{"ever": p.everUsed, "now": p.active()}
+	}
+	if w == nil {
+		if op == "windowClosed" {
+			return true
+		}
+		return 0
+	}
+	str := func(i int) string {
+		if i < len(a) {
+			s, _ := a[i].(string)
+			return s
+		}
+		return ""
+	}
+	if op == "windowOpen" {
+		return p.openWindow(str(0), str(1), apart(str(2)), nil)
+	}
+	id := 0
+	if len(a) > 0 {
+		id = toIntAny(a[0])
+	}
+	w.ws.mu.Lock()
+	o := w.ws.all[id]
+	switch op {
+	case "windowOpener":
+		id = 0
+		if w.ws.all[w.opener] != nil {
+			id = w.opener
+		}
+		w.ws.mu.Unlock()
+		return id
+	case "windowName":
+		if len(a) > 0 {
+			w.name = str(0)
+		}
+		name := w.name
+		w.ws.mu.Unlock()
+		return name
+	}
+	own := o != nil && w.origin != "" && o.origin == w.origin && !p.opaque
+	at := ""
+	if o != nil {
+		at = o.url
+	}
+	w.ws.mu.Unlock()
+	switch op {
+	case "windowClosed":
+		return o == nil
+	case "windowAt":
+		if o != nil && !own {
+			return false
+		}
+		return at
+	}
+	if o == nil {
+		return nil
+	}
+	switch op {
+	case "windowPost":
+		w.post(id, str(1), str(2))
+	case "windowGo":
+		if !MayGo(p.URL, str(1)) {
+			return nil
+		}
+		if o.tab == nil {
+			w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: str(1), Replace: len(a) > 2 && a[2] == true})
+		}
+	case "windowClose":
+		if o.tab == nil && o.scripted {
+			o.Closed()
+			w.ws.ask(WindowAsk{Do: WindowClose, Window: o})
+		}
+	case "windowShow":
+		if o.tab == nil && p.active() {
+			w.ws.ask(WindowAsk{Do: WindowShow, Window: o})
+		}
+	case "windowWrite":
+		if o.tab == nil && own && at == "about:blank" {
+			w.ws.mu.Lock()
+			o.written = str(1)
+			w.ws.mu.Unlock()
+			w.ws.ask(WindowAsk{Do: WindowGo, Window: o, URL: "about:blank", Replace: true})
+		}
+	}
+	return nil
+}
+
+// closeWindow is window.close of the page's own.
+func (p *Page) closeWindow() {
+	if p.win != nil && p.win.tab == nil {
+		if p.win.scripted {
+			p.win.Closed()
+		}
+		p.win.ws.ask(WindowAsk{Do: WindowClose, Window: p.win})
+	}
+}
+
+// openerPolicy is what the answer to the document asked of its opener. Only
+// https can.
+func openerPolicy(opt Options, u *url.URL) string {
+	if opt.Header == nil || u == nil || u.Scheme != "https" {
+		return ""
+	}
+	return opt.Header.Get("Cross-Origin-Opener-Policy")
+}
+
+// MayGo reports whether the page at from may take the user to the address to.
+// A site may not reach the browser's own pages and the user's files.
+func MayGo(from, to string) bool {
+	u, err := url.Parse(from)
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "about" || to == "" {
+		return true
+	}
+	u, err = url.Parse(strings.TrimSpace(to))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https" || strings.EqualFold(to, "about:blank"))
+}
+
+// Mail reports whether the page in the window has messages to read.
+func (w *Window) Mail() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return len(w.mail) > 0
+}
+
+// Waits reports whether tasks wait for the page to run them. Any goroutine may
+// ask.
+func (p *Page) Waits() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
+
+// TickUnseen is Tick for a page that isn't shown, and so has no animation
+// frames.
+func (p *Page) TickUnseen() {
+	p.unseen = true
+	p.Tick()
+	p.unseen = false
+}
+
+// Close asks the browser to close the window.
+func (w *Window) Close() { w.ws.ask(WindowAsk{Do: WindowClose, Window: w}) }

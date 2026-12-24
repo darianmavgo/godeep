@@ -100,6 +100,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		finalURL = res.URL
 	}
 	opt.Fetcher = f
+	opt.Header = res.Header
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
@@ -428,6 +429,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 						return res
 					}
 				}
+				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+					return res
+				}
 				res.Navigate = abs
 				return res
 			}
@@ -441,6 +445,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	var res ClickResult
 	if p == nil || p.Doc == nil {
 		return res
+	}
+	if ev.Key != "Escape" {
+		p.touched()
 	}
 	if res, took := p.keyFrame(focused, ev); took {
 		return res
@@ -555,6 +562,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
 	p.tellScrolled()
+	p.readMail()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
@@ -568,7 +576,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		}
 	}
 drained:
-	wf := p.Runtime.WantsFrame()
+	wf := !p.unseen && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
@@ -898,6 +906,10 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if err != nil {
 		return
 	}
+	target := ""
+	if submitter != nil {
+		target = submitter.Get("formtarget")
+	}
 	method := ""
 	if submitter != nil {
 		method = strings.ToUpper(strings.TrimSpace(submitter.Get("formmethod")))
@@ -968,6 +980,9 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 				Origin:      origin,
 			}
 		}
+		if p.elsewhere(form, target, "", p.PendingPost) {
+			p.PendingPost = nil
+		}
 		return
 	}
 	u, err := url.Parse(abs)
@@ -975,7 +990,9 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		return
 	}
 	u.RawQuery = vals.Encode()
-	p.PendingNav = u.String()
+	if !p.elsewhere(form, target, u.String(), nil) {
+		p.PendingNav = u.String()
+	}
 }
 
 func (p *Page) collectFormValues(form, submitter *dom.Node) url.Values {

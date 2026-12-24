@@ -2472,26 +2472,119 @@
       }
     }
   });
-  define(_int, "__deliverWindowMessage", (dataJSON, origin) => {
+  define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
     let data = null;
     try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: host("hasParent") ? g.parent : null }));
+    g.dispatchEvent(new MessageEvent("message", { data, origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
-  if (host("hasOpener")) {
-    const openerWin = {
-      closed: false,
-      focus() {},
-      blur() {},
-      postMessage(data, targetOrigin) {
-        let serialized = "null";
-        try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
-        host("openerPostMessage", serialized, String(targetOrigin || "*"));
-      },
+  // ---- Other windows: what window.open, opener and MessageEvent.source give.
+  // Their pages run elsewhere, so what is on the page's own site there can be
+  // read of its address only.
+  let ownName = "";
+  const windows = new Map();
+  function windowOf(id) {
+    if (!(id > 0)) return null;
+    let w = windows.get(id);
+    if (w) return w;
+    const deny = () => { throw new DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError"); };
+    const at = () => { const u = host("windowAt", id); if (u === false) deny(); return u || "about:blank"; };
+    const go = (v, over) => {
+      let to;
+      try { to = new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
+      host("windowGo", id, to, !!over);
     };
-    define(g, "opener", openerWin);
-  } else {
-    define(g, "opener", null);
+    const quiet = (k) => typeof k === "symbol" || k === "then";
+    const moves = { __proto__: null, assign: (v) => { at(); go(v); }, replace: (v) => go(v, true), reload: () => go(at(), true), toString: () => at(), valueOf: () => location };
+    const location = new Proxy({ __proto__: null }, {
+      get(_, k) {
+        if (k === Symbol.toPrimitive) { const u = at(); return () => u; }
+        if (quiet(k)) return undefined;
+        if (k === "replace") return moves.replace;
+        const u = at();
+        return k in moves ? moves[k] : new URL(u)[k];
+      },
+      set(_, k, v) {
+        if (k === "href") { go(v); return true; }
+        const u = new URL(at());
+        u[k] = v;
+        go(u.href);
+        return true;
+      },
+    });
+    const own = { __proto__: null }; // what the page keeps on it
+    let doc = null, text = "", telling = false;
+    const documentOf = () => {
+      const u = at();
+      if (u !== "about:blank") return { URL: u, documentURI: u, location, domain: new URL(u).hostname, readyState: "complete" };
+      if (doc) return doc;
+      doc = new g.DOMParser().parseFromString("<!doctype html><html><head></head><body></body></html>", "text/html");
+      const write = (...s) => {
+        text += s.join("");
+        if (telling) return;
+        telling = true;
+        Promise.resolve().then(() => { telling = false; host("windowWrite", id, text); });
+      };
+      const set = (k, value) => Object.defineProperty(doc, k, { value, configurable: true, writable: true });
+      set("write", write);
+      set("writeln", (...s) => write(...s, "\n"));
+      set("open", () => { text = ""; return doc; });
+      set("close", () => {});
+      return doc;
+    };
+    const can = {
+      __proto__: null,
+      postMessage(data, to) {
+        if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
+        if (to && typeof to === "object" && !Array.isArray(to)) to = to.targetOrigin;
+        to = to === undefined ? "/" : String(to);
+        if (to === "/") to = g.location.origin;
+        else if (to !== "*") {
+          try { to = new URL(to).origin; } catch (_) { throw new DOMException("Failed to execute 'postMessage' on 'Window': Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
+        }
+        let s = "null";
+        try { s = JSON.stringify(data === undefined ? null : data); } catch (_) { s = JSON.stringify(String(data)); }
+        host("windowPost", id, s, to);
+      },
+      close() { host("windowClose", id); },
+      focus() { host("windowShow", id); },
+      blur() {},
+    };
+    w = new Proxy({ __proto__: null }, {
+      get(_, k) {
+        if (k in can) return can[k];
+        switch (k) {
+          case "closed": return host("windowClosed", id) === true;
+          case "location": return location;
+          case "window": case "self": case "frames": case "parent": case "top": return w;
+          case "length": return 0;
+        }
+        if (quiet(k)) return undefined;
+        at();
+        if (k in own) return own[k];
+        switch (k) {
+          case "document": return documentOf();
+          case "origin": return g.location.origin;
+          case "addEventListener": case "removeEventListener": return () => {};
+        }
+        return undefined;
+      },
+      set(_, k, v) {
+        if (k === "location") { go(v); return true; }
+        at();
+        own[k] = v;
+        return true;
+      },
+      has(_, k) { return k in can || k === "closed" || k === "location"; },
+      getPrototypeOf() { return null; },
+    });
+    windows.set(id, w);
+    return w;
   }
+  Object.defineProperty(g, "opener", {
+    get: () => windowOf(host("windowOpener")),
+    set(v) { Object.defineProperty(g, "opener", { value: v, writable: true, configurable: true, enumerable: true }); },
+    configurable: true, enumerable: true,
+  });
   class Worker extends EventTarget {
     constructor(url) { super(); this._url = String(url); }
     postMessage() {} terminate() {}
@@ -4693,49 +4786,15 @@
   define(g, "alert", (m) => console.log("[alert]", m));
   define(g, "confirm", () => false);
   define(g, "prompt", () => null);
-  function makeWindowProxy(popupId, initialURL, name) {
-    let closed = false;
-    let curURL = initialURL || "about:blank";
-    return {
-      name: String(name || ""),
-      opener: g,
-      get closed() {
-        if (closed) return true;
-        if (popupId > 0 && host("popupClosed", popupId)) {
-          closed = true;
-          return true;
-        }
-        return false;
-      },
-      get location() {
-        return {
-          get href() { return curURL; },
-          set href(v) { curURL = new URL(String(v), g.location.href).href; },
-          toString() { return curURL; },
-        };
-      },
-      focus() {},
-      blur() {},
-      close() {
-        if (closed) return;
-        closed = true;
-        if (popupId > 0) host("popupClose", popupId);
-      },
-      postMessage(data, targetOrigin) {
-        if (this.closed) return;
-        let serialized = "null";
-        try { serialized = JSON.stringify(data === undefined ? null : data); } catch (_) { serialized = JSON.stringify(String(data)); }
-        if (popupId > 0) host("popupPostMessage", popupId, serialized, String(targetOrigin || "*"));
-      },
-    };
-  }
   define(g, "closed", false);
   define(g, "open", (url = "", target = "_blank", features = "") => {
-    const raw = String(url || "");
-    const resolved = raw ? new URL(raw, g.location.href).href : "about:blank";
-    const res = host("windowOpen", resolved, String(target || "_blank"), String(features || ""));
-    const id = typeof res === "number" ? res : 0;
-    return makeWindowProxy(id, resolved, target);
+    let to = "";
+    if (String(url) !== "") {
+      try { to = new URL(String(url), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to execute 'open' on 'Window': Unable to open a window with invalid URL '" + url + "'.", "SyntaxError"); }
+      if (/^javascript:/i.test(to)) to = "";
+    }
+    const id = host("windowOpen", to, String(target), String(features));
+    return id < 0 ? g : windowOf(id);
   });
   define(g, "close", () => {
     g.closed = true;
@@ -5146,7 +5205,7 @@
   if (!("clientInformation" in g)) define(g, "clientInformation", g.navigator);
   if (!("frameElement" in g)) define(g, "frameElement", null);
   if (!("length" in g)) define(g, "length", 0);
-  if (!("name" in g)) define(g, "name", "");
+  Object.defineProperty(g, "name", { get: () => String(host("windowName") || ownName), set(v) { ownName = String(v); host("windowName", ownName); }, configurable: true, enumerable: true });
   if (!("status" in g)) define(g, "status", "");
   if (!("offscreenBuffering" in g)) define(g, "offscreenBuffering", true);
   if (!("originAgentCluster" in g)) define(g, "originAgentCluster", true);
@@ -5216,7 +5275,7 @@
     const navObjs = {
       cpuPerformance: 0,
       globalPrivacyControl: false,
-      userActivation: { hasBeenActive: true, isActive: true },
+      userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
       geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },

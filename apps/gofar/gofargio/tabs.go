@@ -31,6 +31,7 @@ type Window struct {
 	pal      palette
 	wake     chan struct{}
 	fetcher  *fetch.Fetcher
+	windows  *content.Windows // the tabs as scripts know them
 	tabs     []*Tab
 	cur      int
 	opened   int // tabs opened from the shown one since it was shown
@@ -65,8 +66,14 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
 	}
+	w.windows = content.NewWindows(func() {
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	})
 	w.loadBrowserData()
-	w.tabs = []*Tab{newTab(w, target)}
+	w.tabs = []*Tab{newTab(w, target, nil)}
 	return w
 }
 
@@ -116,9 +123,13 @@ func (w *Window) openTab(target string, show bool) {
 		w.tab().navigate(target, true)
 		return
 	}
+	w.place(newTab(w, target, nil), show)
+}
+
+// place puts the new tab t right of the shown one.
+func (w *Window) place(t *Tab, show bool) {
 	// Chromium's order: tabs opened from a page go after it in the order
 	// they were opened, until another tab is shown.
-	t := newTab(w, target)
 	at := min(w.cur+1+w.opened, len(w.tabs))
 	w.tabs = append(w.tabs[:at], append([]*Tab{t}, w.tabs[at:]...)...)
 	if show {
@@ -134,6 +145,7 @@ func (w *Window) closeTab(i int) {
 		return
 	}
 	t := w.tabs[i]
+	opener, shown := t.seat.Opener(), i == w.cur
 	t.close()
 	delete(w.picks, t)
 	delete(w.closes, t)
@@ -147,6 +159,9 @@ func (w *Window) closeTab(i int) {
 	w.opened = 0
 	if w.cur > i || w.cur == len(w.tabs) {
 		w.cur--
+	}
+	if j := w.tabOf(opener); shown && j >= 0 { // as in Chromium, back to who opened it
+		w.setCur(j)
 	}
 }
 
@@ -172,6 +187,12 @@ func (w *Window) setCur(i int) {
 func (w *Window) Frame(gtx layout.Context) {
 	for _, t := range w.tabs {
 		t.receive() // tabs in the back load too
+	}
+	w.serveScripts()
+	for i, t := range w.tabs {
+		if i != w.cur {
+			t.runUnseen(gtx)
+		}
 	}
 	w.menuEvents(gtx)
 	w.keys(gtx)
