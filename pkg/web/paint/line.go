@@ -68,13 +68,11 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 	}
 	if r.Img != nil {
 		var rad skia.Radii
-		cover := false
 		if r.Style != nil {
-			cover = r.Style.ObjectFit == "cover"
 			rad = styleRadii(r.Style, r.ImgW, r.ImgH)
 		}
 		x0, y0, x1, y1 := p.onPixels(r.X, r.Y, r.ImgW, r.ImgH)
-		p.imageStyled(x0, y0, x1, y1, r.Img, rad, cover)
+		p.object(r.Style, r.Node, x0, y0, x1, y1, r.Img, rad)
 		if r.Marked != nil {
 			skia.FillRect(p.dst, x0, y0, x1-x0, y1-y0, p.applyOpacity(r.Marked.Back))
 		}

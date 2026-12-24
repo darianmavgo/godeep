@@ -1261,6 +1261,7 @@ var menuApps = []deskApp{
 	{"Doc", "The latest document, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
 	{"Edit", "Code and notes editor (edit)", func(ctx context.Context, dk *desktop) { dk.openEdit(ctx, "/ram/scratch.txt") }},
 	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
+	{"Sqliter", "Tables of SQLite files (sqliter)", func(ctx context.Context, dk *desktop) { dk.openSqliter(ctx, sqliterHome) }},
 	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
 	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
 	{"Sleep", "Screen and keyboard light off until a key or the trackpad (battery sleep)", func(ctx context.Context, dk *desktop) { dk.sleepNow() }},

@@ -154,6 +154,77 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 }
 
 // wrapLines puts nodes on lines. What is out of the flow becomes a child of b.
+// indent is the text-indent of the first line that nodes give block, 0 if there
+// is something in it before them.
+func (e *engine) indent(nodes []*dom.Node, block *css.Style, w float64) float64 {
+	if block.TextIndent.Value == 0 && block.TextIndent.Unit != css.UnitCalc || len(nodes) == 0 || nodes[0].Parent == nil {
+		return 0
+	}
+	for _, n := range nodes[0].Parent.Children {
+		if n == nodes[0] {
+			break
+		}
+		if n.Type == dom.TypeText && strings.TrimSpace(n.Text) != "" {
+			return 0
+		}
+		if n.Type == dom.TypeElement {
+			if st := e.style(n); st != nil && st.Display != "none" && st.Float != "left" && st.Float != "right" && st.Position != "absolute" && st.Position != "fixed" {
+				return 0
+			}
+		}
+	}
+	in, _ := css.Resolve(block.TextIndent, block.FontSize, max(w, 0))
+	return in
+}
+
+// balanced is the width at which atoms take as many lines as they do in limit,
+// each about as long as the others (text-wrap: balance).
+func balanced(atoms []atom, limit float64) float64 {
+	const most = 6 // lines, as in Chrome
+	widest := 0.0
+	for i := range atoms {
+		switch a := &atoms[i]; a.kind {
+		case atomFloat, atomBreak:
+			return math.Inf(1)
+		case atomSpace, atomGap, atomChance:
+		default:
+			widest = max(widest, clusterWidth(atoms, i))
+		}
+	}
+	lines := func(w float64) int {
+		n, at, empty, space := 1, 0.0, true, false
+		for i := range atoms {
+			a := &atoms[i]
+			if !empty && canBreak(atoms, i) && at+clusterWidth(atoms, i) > w+slack {
+				n, at, empty, space = n+1, 0, true, false
+			}
+			if a.kind == atomSpace && !a.keep {
+				if empty || space {
+					continue
+				}
+				space = true
+			} else if a.kind != atomGap && a.kind != atomChance {
+				empty, space = false, false
+			}
+			at += a.width()
+		}
+		return n
+	}
+	n := lines(limit)
+	if n < 2 || n > most || widest >= limit {
+		return math.Inf(1)
+	}
+	lo, hi := widest, limit
+	for hi-lo > 0.5 {
+		if mid := (lo + hi) / 2; lines(mid) > n {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return hi
+}
+
 func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, maxW, cbH float64) []Line {
 	mark := len(e.held)
 	clamp := e.clamp
@@ -224,6 +295,16 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	}
 
 	lineX, limit, ny := lineBoxBounds(penY)
+	_, beside := e.nextFloatStepY(ny, strutH)
+	if in := e.indent(nodes, block, maxW); in != 0 {
+		if limit -= in; !block.RTL {
+			lineX += in
+		}
+	}
+	wrapAt := math.Inf(1)
+	if block.TextWrap == "balance" && clamp == nil && !beside {
+		wrapAt = balanced(atoms, limit)
+	}
 	least = 24
 	penY = ny
 
@@ -283,7 +364,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
-		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > limit+slack {
+		if !empty && !breakAll && canBreak(atoms, i) && cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack {
 			flush(false)
 		}
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {

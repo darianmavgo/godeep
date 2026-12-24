@@ -18,6 +18,7 @@ import (
 
 	"godeep/apps/gofar"
 	"godeep/apps/gofar/gofargio"
+	"godeep/apps/sqliter"
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/macaudio"
@@ -102,7 +103,7 @@ func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net
 	}
 }
 
-func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	opts, err := gofar.ParseCLIArgs(args)
 	if err != nil {
 		return err
@@ -137,6 +138,12 @@ func browseCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error 
 
 	if len(opts.Targets) == 0 && env.OpenGio == nil {
 		return errors.New(gofar.CLIUsage)
+	}
+	// SQLite files are Sqliter's.
+	if len(opts.Targets) == 1 && !strings.Contains(opts.Targets[0], "://") {
+		if _, ok := sqliter.ParseBanquet(opts.Targets[0]); ok {
+			return sqliterCmd(ctx, env, p, opts.Targets)
+		}
 	}
 	target := gofarHome
 	if len(opts.Targets) == 1 {

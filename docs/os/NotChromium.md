@@ -24,11 +24,12 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | 14 | YouTube clicks sent to a film window | `gofargio/webview.go` `playYouTube`, `apps/sh/youtube.go` | the page plays it (removed in other work) |
 | 15 | Loads cut off after 4 to 10 s (sheets, scripts, pictures, fonts) | `pkg/web/content/progressive.go:39-44`, `webfont.go:15` | a load ends when the server or the user ends it |
 
-## Asked first
+## Moved out
 
-SQLite tables in a tab (Banquet URLs: `apps/gofar/banquet.go`, `sqlgrid.go`,
-`gofargio/grid.go`, "godeep.db" in the menu). Chromium downloads such a file,
-but on the Mac this is the only window that shows tables.
+SQLite tables in a tab (Banquet URLs) are an app of their own now, Sqliter
+(`apps/sqliter`), as Darian decided on 2026-12-24. The browser keeps none of
+it: `apps/gofar/banquet.go`, `sqlgrid.go`, `gofargio/grid.go` and "godeep.db"
+in its menu go.
 
 ## Stays
 

@@ -231,6 +231,27 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Appearance, "none")
 	case "object-fit":
 		return or(st.ObjectFit, "fill")
+	case "object-position":
+		return or(st.ObjectPosition, "50% 50%")
+	case "text-indent":
+		if st.TextIndent.Unit == UnitPercent {
+			return cssNumber(st.TextIndent.Value) + "%"
+		}
+		px, _ := Resolve(st.TextIndent, st.FontSize, 0)
+		return cssPx(px)
+	case "text-wrap", "text-wrap-style":
+		if prop == "text-wrap" && (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") {
+			return "nowrap"
+		}
+		if prop == "text-wrap" && or(st.TextWrap, "auto") == "auto" {
+			return "wrap"
+		}
+		return or(st.TextWrap, "auto")
+	case "text-wrap-mode":
+		if st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre" {
+			return "nowrap"
+		}
+		return "wrap"
 	case "transform":
 		w, h := 0.0, 0.0
 		if used != nil {

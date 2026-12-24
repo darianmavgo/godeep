@@ -38,6 +38,18 @@ func TestBoxesAsInChrome(t *testing.T) {
 				if b.Node != nil && !b.Anon && at[b.Node] == nil {
 					at[b.Node] = b
 				}
+				for _, ln := range b.Lines {
+					for _, r := range ln.Runs {
+						if r.Box != nil {
+							walk(r.Box)
+						}
+					}
+					for i := range ln.Inlines {
+						if in := &ln.Inlines[i]; at[in.Node] == nil {
+							at[in.Node] = in.Box()
+						}
+					}
+				}
 				for _, c := range b.Children {
 					walk(c)
 				}
