@@ -56,6 +56,7 @@ type Box struct {
 	Lines     []Line
 	Layer     bool    // it's among the Layers of a box further out, and not painted with what holds it
 	over      int32   // the place in the top layer of what has no element: a menu
+	rank      int32   // its place among the items it is painted with, 0 if that is the one in Children
 	Layers    []Layer // if it's a stacking context
 	Inside    *Place  // where what is in it goes
 	Turn      *Turn   // what a transform does to it, besides moving it
@@ -678,6 +679,9 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
 	b.H = contentH + pad[0] + pad[2] + bw[0] + bw[2]
 
+	if len(absNodes) > 0 {
+		defer e.rankItems(b, n, st)
+	}
 	for _, an := range absNodes {
 		e.holdItem(an, b, contentX, contentY)
 	}

@@ -146,3 +146,26 @@ func TestTypeInAFrame(t *testing.T) {
 		t.Error("the frame keeps the focus")
 	}
 }
+
+// A frame that a script made too small to show ends in the layout that
+// running it asks for.
+func TestFrameHiddenWhileItRuns(t *testing.T) {
+	p := framed(t, map[string]string{
+		"/":   `<iframe id=f src="/in"></iframe>`,
+		"/in": `<p>in</p>`,
+	}, nil)
+	until(t, p, "the frame has loaded", func() bool {
+		p.LayoutBox(400, nil)
+		f := p.frames[p.Doc.ByID("f")]
+		return f != nil && f.page != nil
+	})
+	if err := p.Eval("document.getElementById('f').style.display = 'none'", "hide"); err != nil {
+		t.Fatal(err)
+	}
+	p.Tick()
+	p.LayoutBox(400, nil)
+	p.Tick()
+	if f := p.frames[p.Doc.ByID("f")]; f != nil && f.page != nil {
+		t.Error("it still runs")
+	}
+}
