@@ -1,0 +1,4 @@
+<!doctype html><html><head><title>Parsing</title>
+<script>R = []; document.write("<meta name=m><p id=w1>w1</p>"); R.push(document.body.id + "|" + document.body.innerHTML + "|" + document.head.children.length);</script>
+<script>R.push(document.currentScript.parentNode.nodeName)</script>
+</head><body id=b><p id=a>a</p><script>R.push([...document.querySelectorAll("p")].map((e) => e.id).join(" "))</script><p id=z>z</p></body></html>

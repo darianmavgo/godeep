@@ -55,7 +55,7 @@ func testPageFiles(ctx context.Context, env Env) error {
 	}
 	var notes []string
 	child := env.Table.Spawn(ctx, 0, proc.Spec{Name: "pageFiles", Main: func(ctx context.Context, p *proc.Proc) error {
-		opts := pageMedia(env)
+		opts := pageMedia(ctx, env)
 		opts.WallClock = true
 		opts.Spawn = func(fn func(context.Context)) { p.Go(fn) }
 		opts.Fetcher = &webfetch.Fetcher{OpenLocal: openLocal(env)}
@@ -93,6 +93,19 @@ func testPageFiles(ctx context.Context, env Env) error {
 			}
 		}
 		for _, name := range []string{"film.mp4", "beep.webm", "beep.mp3", "beep.mp4", "beep.ogg", "beep.wav", "long.mp3"} {
+			if name == "beep.webm" && opts.NoVP9 {
+				if _, err := run(`v.src = "pagefiles-beep.webm"; ""`); err != nil {
+					return err
+				}
+				if err := until("VP9, which is off, ends in an error", `String(why !== "" && v.error.code === 4)`); err != nil {
+					return err
+				}
+				if _, err := run(`why = ""`); err != nil {
+					return err
+				}
+				notes = append(notes, "beep.webm: refused, as VP9 is off (pageVP9)")
+				continue
+			}
 			start := time.Now()
 			if _, err := run(`v.src = "pagefiles-` + name + `"; ""`); err != nil {
 				return err
@@ -127,7 +140,8 @@ func testPageFiles(ctx context.Context, env Env) error {
 			}
 		}
 		// The WebM again, as a site streams it.
-		if _, err := run(`(() => {
+		if !opts.NoVP9 {
+			if _, err := run(`(() => {
 			const file = Uint8Array.from(atob("` + base64.StdEncoding.EncodeToString(beepWebM) + `"), (c) => c.charCodeAt(0)), ms = new MediaSource();
 			ms.addEventListener("sourceopen", () => {
 				const b = ms.addSourceBuffer('video/webm; codecs="vp9, opus"');
@@ -141,18 +155,19 @@ func testPageFiles(ctx context.Context, env Env) error {
 			v.src = URL.createObjectURL(ms);
 			v.play().catch(() => {});
 		})(); ""`); err != nil {
-			return err
+				return err
+			}
+			if err := until("streamed WebM plays", `String(v.currentTime > 1 && v.videoWidth === 1280 && v.getVideoPlaybackQuality().totalVideoFrames > 15)`); err != nil {
+				return err
+			}
+			if _, err := run(`v.currentTime = 2.5; ""`); err != nil {
+				return err
+			}
+			if err := until("streamed WebM goes on from 2.5 s", `String(v.currentTime > 3 && !v.seeking)`); err != nil {
+				return err
+			}
+			notes = append(notes, "streamed WebM plays and seeks")
 		}
-		if err := until("streamed WebM plays", `String(v.currentTime > 1 && v.videoWidth === 1280 && v.getVideoPlaybackQuality().totalVideoFrames > 15)`); err != nil {
-			return err
-		}
-		if _, err := run(`v.currentTime = 2.5; ""`); err != nil {
-			return err
-		}
-		if err := until("streamed WebM goes on from 2.5 s", `String(v.currentTime > 3 && !v.seeking)`); err != nil {
-			return err
-		}
-		notes = append(notes, "streamed WebM plays and seeks")
 		if _, err := run(`v.src = "pagefiles-gone.mp4"; v.play().catch(() => {}); ""`); err != nil {
 			return err
 		}

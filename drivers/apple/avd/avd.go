@@ -81,7 +81,7 @@ const (
 	vp9Queue     = 8 // the only one
 	fifoSlotMask = 15
 
-	iovaBase   = 0x1000_0000
+	iovaBase   = 0x1000_0000   // the queue between VP and PP, then what else isn't a picture
 	cachedBase = 0x1_0000_0000 // picture buffers: this and the 4 GB after it
 	fifoBytes  = 12 << 20
 	bootWait   = 50 * time.Millisecond
@@ -120,7 +120,8 @@ type Codec struct {
 	mapMu  sync.Mutex // the DART and its tables
 	dart   *dart.T8110
 	tables *dart.Tables
-	places space // where the picture buffers are, for the decoder
+	places space         // where the picture buffers are, for the decoder
+	low    space         // and the others
 	kept   []*dma.Buffer // mapped when the decoder got stuck
 	alloc  *dma.Allocator
 	line   *irq.Line
@@ -131,6 +132,7 @@ type Codec struct {
 	version                     uint32
 	pictures, interrupts, reset atomic.Uint64
 	strays                      atomic.Uint64 // messages while nothing ran
+	spills                      atomic.Uint64 // buffers it has written past the end of
 	busy                        atomic.Int64  // ns
 	broken                      atomic.Pointer[string]
 }
@@ -163,17 +165,27 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 				return fmt.Errorf("avd: power domain %s: %w", p.Name, err)
 			}
 		}
-		base, size := d.DMA.Region()
-		tables, err := dart.Build(d.DMA, base, size&^(dart.PageSize-1), iovaBase)
+		// The decoder sees its own buffers only: the memory they are from is
+		// every driver's.
+		fifo, err := d.DMA.Alloc(fifoBytes+spill, dart.PageSize)
 		if err != nil {
 			return err
 		}
-		c := &Codec{places: space{from: cachedBase, to: cachedBase + 4<<30}, mbox: regs(d.Reg[winMbox].Base), ctrl: regs(d.Reg[winCtrl].Base), code: regs(d.Reg[winCode].Base),
+		mark(fifo.Bytes[fifoBytes:])
+		fifo.Bus = iovaBase
+		tables, err := dart.Build(d.DMA, fifo.Phys, fifo.Size(), fifo.Bus)
+		if err != nil {
+			fifo.Free()
+			return err
+		}
+		c := &Codec{places: space{from: cachedBase, to: cachedBase + 4<<30}, low: space{from: iovaBase + uint64(fifo.Size()) + guard, to: cachedBase},
+			fifo: fifo, mbox: regs(d.Reg[winMbox].Base), ctrl: regs(d.Reg[winCtrl].Base), code: regs(d.Reg[winCode].Base),
 			power: regs(cfg.Power[len(cfg.Power)-1].Addr), stream: cfg.Stream, tables: tables, logf: d.Logf,
-			alloc: d.DMA.Translated(iovaBase), jobs: make(chan *job),
+			alloc: d.DMA, jobs: make(chan *job),
 			dart: &dart.T8110{Regs: regs(cfg.DART), Tunables: cfg.Tunables}}
 		if err := c.dart.Attach(cfg.Stream, tables); err != nil {
 			tables.Free()
+			fifo.Free()
 			return err
 		}
 		defer func() {
@@ -188,13 +200,9 @@ func Driver(regs func(base uint64) mmio.Regs) dev.Driver {
 			c.mbox.Write32(FLAG0_CLR, 1)
 			c.dart.Detach(cfg.Stream)
 			tables.Free()
-			if c.fifo != nil {
-				c.fifo.Free()
-			}
+			c.checkSpill("its queue", fifo.Bytes[fifoBytes:])
+			fifo.Free()
 		}()
-		if c.fifo, err = c.alloc.Alloc(fifoBytes, dart.PageSize); err != nil {
-			return err
-		}
 		if err := c.boot(ctx); err != nil {
 			return err
 		}
@@ -420,8 +428,11 @@ func (c *Codec) release(bufs []*dma.Buffer) {
 
 // Devices is for lsdev.
 func (c *Codec) Devices() []string {
-	s := fmt.Sprintf("video decoder, version %#x: H.264, H.265 and VP9, %d pictures, %d interrupts (%d stray), %d resets",
-		c.version, c.pictures.Load(), c.interrupts.Load(), c.strays.Load(), c.reset.Load())
+	s := fmt.Sprintf("video decoder, version %#x: H.264, H.265 and VP9, %d pictures, %d interrupts (%d stray), %d resets, %d buffers too small",
+		c.version, c.pictures.Load(), c.interrupts.Load(), c.strays.Load(), c.reset.Load(), c.spills.Load())
+	if n := spilt(c.fifo.Bytes[fifoBytes:]); n > 0 {
+		s += fmt.Sprintf("; its queue is too small by %d bytes or more", n)
+	}
 	if b := c.broken.Load(); b != nil {
 		s += "; stuck: " + *b
 	}

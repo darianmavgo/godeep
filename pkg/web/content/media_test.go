@@ -3,6 +3,7 @@ package content
 import (
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 func TestMediaType(t *testing.T) {
 	soft := &Page{}
 	hard := &Page{videoDecoder: func(*mp4.Track, func(*yuv.Image) error) (VideoDecoder, error) { return nil, nil }}
+	h264 := &Page{videoDecoder: hard.videoDecoder, noVP9: true}
 	for _, c := range []struct{ typ, soft, hard string }{
 		{`video/mp4`, "maybe", "maybe"},
 		{`video/mp4; codecs="av01.0.05M.08"`, "probably", ""},
@@ -29,6 +31,7 @@ func TestMediaType(t *testing.T) {
 		{`audio/mp4; codecs="mp4a.40.2"; channels=99`, "", ""},
 		{`video/webm; codecs="vp9"`, "", "probably"},
 		{`video/webm; codecs="vp9, opus"`, "", "probably"},
+		{`video/webm; codecs="vp09.00.51.08.01.01.01.01.00"; width=1920; height=1080; framerate=60`, "", "probably"},
 		{`video/webm; codecs="vp8, vorbis"`, "", ""},
 		{`video/webm; codecs="avc1.4d401e"`, "", ""},
 		{`audio/webm; codecs="vorbis"`, "probably", "probably"},
@@ -47,6 +50,13 @@ func TestMediaType(t *testing.T) {
 		}
 		if got := hard.mediaType(c.typ); got != c.hard {
 			t.Errorf("%s: %q with a decoder, want %q", c.typ, got, c.hard)
+		}
+		want := c.hard
+		if strings.Contains(c.typ, "vp9") || strings.Contains(c.typ, "vp09") {
+			want = ""
+		}
+		if got := h264.mediaType(c.typ); got != want {
+			t.Errorf("%s: %q without VP9, want %q", c.typ, got, want)
 		}
 	}
 }
