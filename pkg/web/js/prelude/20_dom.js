@@ -1673,12 +1673,12 @@
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
   function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
-  function iframePostMessage(data, targetOrigin) {
+  function iframePostMessage(data, targetOrigin, transfer) {
     const targetWin = this;
     if (typeof __host === "function" && targetWin.frameElement) {
-      let json;
-      try { json = JSON.stringify(data === undefined ? null : data); } catch (_) { json = JSON.stringify(String(data)); }
-      const to = targetOrigin !== null && typeof targetOrigin === "object" ? targetOrigin.targetOrigin : targetOrigin;
+      let to = targetOrigin;
+      if (to !== null && typeof to === "object") { transfer = to.transfer; to = to.targetOrigin; }
+      const json = _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer);
       if (__host("framePost", idOf(targetWin.frameElement), json, String(to ?? "/")) === true) return;
     }
     const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
@@ -3162,6 +3162,12 @@
   _int.__motionHeard = () => __host("motionHeard");
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
+  // The events of both name the other one, so the focus goes over in one step.
+  _int.__moveFocus = (from, to) => {
+    const old = from && wrap(from), next = to && wrap(to);
+    if (next && next.focus) next.focus();
+    if (old && old.blur) old.blur(); // if it is still there
+  };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
   _int.__submitForm = (fid, sid) => {
     const f = wrap(fid);
@@ -3172,10 +3178,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    let d = null;
-    try { d = JSON.parse(dataJSON); } catch (_) {}
-    const ev = new MessageEvent("message", { data: d, origin, source: el ? el.contentWindow : null });
-    g.dispatchEvent(ev);
+    g.dispatchEvent(_int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON) => {
     const init = JSON.parse(initJSON);
@@ -3214,10 +3217,14 @@
     const el = wrap(id);
     return !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
   };
+  _int.__clickByKey = (id) => {
+    const el = wrap(id);
+    return !!el && !_int.__userInput(el, "pointer", "click", { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "", view: g });
+  };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, repeat: !!repeat, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);

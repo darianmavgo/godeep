@@ -258,8 +258,13 @@
   const fulls = () => top.filter((t) => t.kind === "full");
   const resized = (f) => {
     const w = g.innerWidth, h = g.innerHeight;
-    let left = 20;
-    const look = () => { if (--left && g.innerWidth === w && g.innerHeight === h) g.setTimeout(look, 16); else f(); };
+    const start = g.performance.now();
+    // A window can take several steps, so it says when it is there (2). If it
+    // says nothing (0), a new size is all there is to see.
+    const look = () => {
+      const size = _int.__hostFull("size"), t = g.performance.now() - start;
+      if (size === 2 || t > 2000 || !size && (t > 320 || g.innerWidth !== w || g.innerHeight !== h)) f(); else g.setTimeout(look, 16);
+    };
     g.setTimeout(look, 16);
   };
   const tellFull = (el, how, what) => _int.__dispatchTo(el.isConnected ? el : g.document, new g.Event(how + "fullscreen" + what, { bubbles: true, composed: true }));

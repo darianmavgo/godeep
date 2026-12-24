@@ -103,6 +103,8 @@ type Env struct {
 	// terminal is on, as a process of its own that outlives the command
 	// (nil: no desktop). It returns once the process is started.
 	OpenGio func(ctx context.Context, name string, app func(th *material.Theme, close func()) GioApp) error
+	// desk is that desktop, for its Files windows (nil: none).
+	desk *desktop
 	// Kexec stops everything like Halt, then boots image instead of
 	// powering off (nil: the board can't).
 	Kexec func(image []byte) error
@@ -289,6 +291,15 @@ func firstWord(line string) string {
 		return f[0]
 	}
 	return "sh"
+}
+
+// inWindow reports whether a command that has a window opens it: typed at a
+// terminal of the desktop, with its output not going to a pipe or a file.
+func (e Env) inWindow() bool {
+	if e.OpenGio == nil {
+		return false
+	}
+	return e.In == nil && e.Out == nil || e.TTY != nil && e.Out == io.Writer(e.TTY)
 }
 
 // out is where builtins print: their pipe or file, else the terminal.

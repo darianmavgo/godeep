@@ -13,7 +13,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -99,8 +98,11 @@ func (w *Window) Wake() <-chan struct{} { return w.wake }
 // Loading reports whether the tab shown is loading a page.
 func (w *Window) Loading() bool { return w.tab().loading }
 
-// Doc is the shown tab's page, nil before its first one loads.
-func (w *Window) Doc() (*gofar.Document, error) { return w.tab().doc, w.tab().err }
+// Title is the shown tab's title.
+func (w *Window) Title() string { return w.tab().title() }
+
+// Err is why the shown tab's page could not be opened, or nil.
+func (w *Window) Err() error { return w.tab().err }
 
 // Tabs is how many tabs are open.
 func (w *Window) Tabs() int { return len(w.tabs) }

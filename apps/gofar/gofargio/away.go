@@ -432,7 +432,8 @@ func (w *Tab) holdEvent(gtx layout.Context, ev event.Event, scrollY float64) {
 			return
 		}
 	case key.Event:
-		if e.State != key.Press {
+	case key.FocusEvent:
+		if e.Focus {
 			return
 		}
 	case key.EditEvent, transfer.DataEvent:

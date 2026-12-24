@@ -103,3 +103,14 @@ func TestQuirksModeFormMarginBottom(t *testing.T) {
 		t.Fatalf("standards form margin-bottom = %+v, want 0", sStyles[sf1].Margin[2])
 	}
 }
+
+func TestGridRowSizes(t *testing.T) {
+	for in, want := range map[string]string{
+		`"a""b""c"1fr"d"`: "auto auto 1fr auto", `"a" 10px "b" minmax(0, 1fr)`: "10px minmax(0, 1fr)", `10px 1fr`: "10px 1fr",
+		`[x] "a" [y] "b" 5px [z]`: "[x] auto [y] 5px [z]", `'a' 'b'`: "auto auto", `[x y]"a"2px[z]"b"`: "[x y] 2px[z] auto",
+	} {
+		if got := gridRowSizes(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}

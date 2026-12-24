@@ -239,6 +239,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		win = p.win.frame()
 	}
 	return Options{
+		Load:           p.loading(),
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
@@ -261,6 +262,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Opaque:         p.opaque || sandboxed(n),
 		Window:         win,
 		Hidden:         p.hidden,
+		ports:          p.hub(),
 		onSpend: func() {
 			p.usedAt = time.Time{}
 			if p.onSpend != nil {

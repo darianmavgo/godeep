@@ -73,7 +73,7 @@ func (c *dnsCache) lookup(ctx context.Context, host string) ([]string, error) {
 // parallel subresource connections to CDN hosts skip repeat DNS lookups.
 func cachedDialContext(cache *dnsCache) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	dialer := &net.Dialer{
-		Timeout:   10 * time.Second,
+		Timeout:   4 * time.Minute, // as Chromium
 		KeepAlive: 30 * time.Second,
 	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {

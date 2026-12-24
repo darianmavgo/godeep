@@ -36,7 +36,7 @@ func (p *Page) TakesEscape() bool {
 }
 
 // keyEscape is what Escape does: scripts hear of it first and may stop it,
-// then what is on top closes, or else the focus goes.
+// then what is on top closes.
 func (p *Page) keyEscape(focused *dom.Node) (res ClickResult) {
 	if p.Fullscreen() { // the page doesn't hear of this one
 		p.ExitFullscreen()
@@ -56,13 +56,7 @@ func (p *Page) keyEscape(focused *dom.Node) (res ClickResult) {
 		res.Handled, res.Focus = true, focused
 	case p.escape():
 		res.Handled, res.Changed, res.Focus = true, true, focused
-	case focused != nil:
-		p.dispatchFocus(focused, nil)
-		res.Blur, res.Handled, res.Changed = true, true, true
 	}
-	p.dispatchKeyEvent(target, "keyup", "Escape", "")
-	res.Changed = p.ConsumeDOMChanged() || res.Changed
-	p.consumePending(&res)
 	return res
 }
 
@@ -131,11 +125,34 @@ func (p *Page) ExitFullscreen() {
 		return
 	}
 	p.full = false
+	p.fullSize = min(p.fullSize, sizeMoving)
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__endFullscreen")
 		p.ConsumeDOMChanged()
 	}
 	p.Changed()
+}
+
+// sizeState is what the window says of its size when it changes for the full
+// screen. fullscreenchange waits for the last one.
+type sizeState int
+
+const (
+	sizeUnknown sizeState = iota // it says nothing
+	sizeMoving
+	sizeSettled
+)
+
+// FullSized is told by the window, frame by frame, whether it has the size it
+// gets with the page in the full screen, or out of it.
+func (p *Page) FullSized(settled bool) {
+	if p == nil {
+		return
+	}
+	p.fullSize = sizeMoving
+	if settled {
+		p.fullSize = sizeSettled
+	}
 }
 
 // onFull has the window look at Fullscreen.

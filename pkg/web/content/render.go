@@ -29,7 +29,6 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
-	"godeep/pkg/web/wasm"
 	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/ws"
 )
@@ -85,6 +84,7 @@ type Options struct {
 	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
 	base                *url.URL                                                          // for a document without an address of its own
 	origin              string                                                            // likewise; "" for that of the address
+	ports               *portHub
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
@@ -112,6 +112,10 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Load, made from the context of the load, ends the loading of what the
+	// document names (its sheets, scripts, pictures and frames) while the page
+	// lives on: the stop button. Nil: only the end of the page ends it.
+	Load context.Context
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -139,7 +143,9 @@ type Page struct {
 	press             press
 	sel               selection
 	edits             map[*dom.Node]*edit
-	keyShift, keyCtrl bool                              // held with the key that scripts are told of
+	keyShift, keyCtrl bool
+	keyAgain          bool
+	keyPressed        *dom.Node                         // the space bar is down on it
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
@@ -184,7 +190,8 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool // whether the page can have the full screen, and asks for it
+	canFull, full       bool      // whether the page can have the full screen, and asks for it
+	fullSize            sizeState // of the window, for the full screen
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
@@ -269,6 +276,12 @@ type Page struct {
 	esmImporter                           map[string]string
 	esmPrefetch                           map[string]*scriptFetch // by URL
 	importMap                             map[string]string
+	ports                                 *portHub // see hub
+	inbox                                 inbox
+	workers                               map[int]*worker
+	lastWorker                            int
+	self                                  *worker // that this page is the inside of
+	boss                                  *Page   // that hears of what happens in it, for a worker
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
@@ -276,6 +289,8 @@ type Page struct {
 	crossSiteFrame                        bool // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
+	load                                  context.Context            // see loading
+	shown                                 bool                       // the load has returned
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
 	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
 	keyFocus                              bool                       // the keyboard moved the focus last
@@ -392,7 +407,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		hopOpt.Header = res.Header
-		page, loadErr := LoadHTMLWithOptions(ctx, docURL, string(res.Body), hopOpt)
+		page, loadErr := LoadHTMLWithOptions(ctx, docURL, documentMarkup(res.Header, docURL, res.Body), hopOpt)
 		if page != nil {
 			status := res.StatusCode
 			if status == 0 {
@@ -588,6 +603,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
+		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
 		hidden:              opt.Hidden,
@@ -613,6 +629,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		spawn:               spawner(opt.Spawn),
+	}
+	out.load = ctx
+	if opt.Load != nil {
+		load, stop := context.WithCancel(ctx)
+		out.load = load
+		context.AfterFunc(opt.Load, stop)
 	}
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
@@ -650,7 +672,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var sheetItems []sheetItem
 	var imgItems []imgItem
 	var preloadItems []preloadItem
-	var wasmNodes []*dom.Node
 	var staticIframes []*dom.Node
 	var preconnectHrefs []string
 	scriptSrcSet := map[string]bool{}
@@ -717,9 +738,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				staticIframes = append(staticIframes, n)
 			}
 		case "script":
-			if strings.EqualFold(n.Get("type"), "application/wasm") {
-				wasmNodes = append(wasmNodes, n)
-			} else if src := strings.TrimSpace(n.Get("src")); src != "" {
+			if src := strings.TrimSpace(n.Get("src")); src != "" {
 				if resolved, err := out.Resolve(src); err == nil {
 					scriptSrcSet[resolved] = true
 				}
@@ -737,8 +756,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		f.Preconnect(ctx, preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
-	// Fetch external stylesheets in parallel (bounded pool, sheetTimeout
-	// each); the cascade keeps document order because results land by index.
+	// Fetch external stylesheets in parallel ; the cascade keeps document order because results land by index.
 	sheetTexts := make([]string, len(sheetItems))
 	sheetReadable := make([]bool, len(sheetItems))
 	sheetURLs := make([]*url.URL, len(sheetItems))
@@ -810,17 +828,16 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
 	if hasJS && !opt.SkipExternalScripts {
-		if endScriptPrefetch := out.prefetchExternalScripts(ctx); endScriptPrefetch != nil {
-			defer func() {
-				if hasJS {
-					out.take(func() { out.scriptPrefetch = nil })
-				}
-				endScriptPrefetch()
-			}()
-		}
+		out.prefetchExternalScripts()
+		defer func() {
+			if hasJS {
+				out.take(func() { out.scriptPrefetch = nil })
+			}
+		}()
 	}
 
-	// Synchronous images and non-image preloads download alongside stylesheets;
+	// Synchronous images download alongside stylesheets, and so do preloads,
+	// which nothing waits for;
 	// async images start once the styles are known, together with background images.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
@@ -831,7 +848,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()
-			runPool(ctx, out.spawn, assetWorkers, len(imgJobs), func(ctx context.Context, i int) {
+			runPool(out.load, out.spawn, imageWorkers, len(imgJobs), func(ctx context.Context, i int) {
 				img, err := out.fetchImageJob(ctx, imgJobs[i])
 				if err != nil {
 					imgJobs[i].warn = err.Error()
@@ -846,23 +863,19 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		for i := range activePreloads {
 			froms[i] = out.from(activePreloads[i].node)
 		}
-		wg.Add(1)
 		out.spawn(func(context.Context) {
-			defer wg.Done()
-			runPool(ctx, out.spawn, assetWorkers, len(activePreloads), func(ctx context.Context, i int) {
+			runPool(out.load, out.spawn, len(activePreloads), len(activePreloads), func(ctx context.Context, i int) {
 				pl := activePreloads[i]
-				dest, kind, accept, timeout, forceCORS := pl.as, pl.as, "*/*", sheetTimeout, false
+				dest, kind, accept, forceCORS := pl.as, pl.as, "*/*", false
 				switch pl.as {
 				case "style":
 					kind = "stylesheet"
 					accept = "text/css,*/*;q=0.1"
-				case "script":
-					timeout = scriptTimeout
 				case "font":
 					forceCORS = true
 				}
 				start := time.Now()
-				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, froms[i], accept, timeout, "", "", forceCORS)
+				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, froms[i], accept, "", "", forceCORS)
 				dur := time.Since(start)
 				if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 					entry := NetworkEntry{
@@ -891,10 +904,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, i := range sheetJobs {
 		sheetFroms[i] = out.from(sheetItems[i].node)
 	}
-	runPool(ctx, out.spawn, assetWorkers, len(sheetJobs), func(ctx context.Context, k int) {
+	runPool(out.load, out.spawn, len(sheetJobs), len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
-		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetFroms[i], "text/css,*/*;q=0.1", sheetTimeout, "", "", false)
+		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetFroms[i], "text/css,*/*;q=0.1", "", "", false)
 		dur := time.Since(start)
 		absURL := meta.URL
 		if absURL == "" {
@@ -966,16 +979,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 		}
 	}
-	for _, wn := range wasmNodes {
-		if err := runWasm(ctx, doc, wn, base, f, replaced); err != nil {
-			return nil, err
-		}
-	}
 
 	out.RefreshStyles()
 	if opt.AsyncImages {
 		// Images download while scripts run and after the page is shown.
-		out.startAsyncImages(ctx, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
+		out.startAsyncImages(out.load, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
 	} else {
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
@@ -1001,6 +1009,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		if out.svgsDirty {
 			out.syncInlineSVGs()
 		}
+		out.shown = true
 	})
 	return out, nil
 }
@@ -1034,35 +1043,6 @@ func (p *Page) Resolve(ref string) (string, error) {
 		return "", fmt.Errorf("blocked file URL from %s", p.origin)
 	}
 	return abs.String(), nil
-}
-
-func runWasm(ctx context.Context, doc, script *dom.Node, base *url.URL, f *fetch.Fetcher, replaced map[*dom.Node]image.Image) error {
-	src := strings.TrimSpace(script.Get("src"))
-	if src == "" {
-		return fmt.Errorf("wasm: script has no src")
-	}
-	b, err := readRef(ctx, base, src, f)
-	if err != nil {
-		return fmt.Errorf("wasm: %w", err)
-	}
-	id := script.Get("data-canvas")
-	var canvas *dom.Node
-	if id != "" {
-		canvas = doc.ByID(id)
-	}
-	if canvas == nil {
-		canvas = doc.First("canvas")
-	}
-	if canvas == nil {
-		return fmt.Errorf("wasm: no canvas for %s", src)
-	}
-	w, h := canvasPixels(canvas)
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	if err := wasm.Run(ctx, b, img); err != nil {
-		return err
-	}
-	replaced[canvas] = img
-	return nil
 }
 
 func canvasPixels(n *dom.Node) (int, int) {
@@ -1103,8 +1083,8 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 // fetchSubresource fetches a page subresource (script, stylesheet, image) with
 // Chromium-matching Sec-Fetch-*, Accept, Origin (for CORS), and document
 // Referrer-Policy Referer headers.
-func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration) ([]byte, error) {
-	return p.fetchSubresourceWithReferrer(ctx, ref, dest, from, accept, timeout, "")
+func (p *Page) fetchSubresource(ctx context.Context, ref, dest string, from fetchFrom, accept string) ([]byte, error) {
+	return p.fetchSubresourceWithReferrer(ctx, ref, dest, from, accept, "")
 }
 
 type subresourceMeta struct {
@@ -1116,13 +1096,13 @@ type subresourceMeta struct {
 	ReferrerPolicy string
 }
 
-func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration, referrerOverride string) ([]byte, error) {
-	b, _, err := p.fetchSubresourceWithMeta(ctx, ref, dest, from, accept, timeout, referrerOverride, "", false)
+func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride string) ([]byte, error) {
+	b, _, err := p.fetchSubresourceWithMeta(ctx, ref, dest, from, accept, referrerOverride, "", false)
 	return b, err
 }
 
 // fetchSubresourceWithMeta runs on any goroutine: see fetchFrom.
-func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, timeout time.Duration, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
+func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
 	if strings.HasPrefix(ref, "data:") {
 		b, err := decodeData(ref)
 		return b, subresourceMeta{}, err
@@ -1142,11 +1122,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	}
 	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), abs, dest); err != nil {
 		return nil, meta, err
-	}
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
 	}
 	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()

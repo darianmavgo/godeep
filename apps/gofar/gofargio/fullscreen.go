@@ -22,7 +22,15 @@ type fullState struct {
 	size  image.Point // the window's; it changes when someone else ends it
 	was   bool        // the window had the full screen before the page asked
 	grown bool        // it has got it for the page
+
+	// These stay when the page gives it back.
+	on     bool      // the window is to have the full screen
+	turned time.Time // when the page or the size last changed
 }
+
+// fullSteady is how long the window's size must stay before a page is told
+// that it is there: it can get to the full screen in steps.
+const fullSteady = 150 * time.Millisecond
 
 // fullPage reports whether the page wants the whole window. While its scripts
 // run elsewhere the last answer stands.
@@ -59,9 +67,12 @@ func (w *Window) fullscreen(gtx layout.Context) bool {
 		t.leaveFull() // someone ended it with the window's own keys
 		want = t.web.full
 	}
+	if size != f.size || want != (f.tab != nil) {
+		f.turned = gtx.Now
+	}
 	switch {
 	case want && f.tab == nil:
-		*f = fullState{tab: t, since: gtx.Now}
+		*f = fullState{tab: t, since: gtx.Now, on: true, turned: gtx.Now}
 		if screen != nil {
 			if f.was = screen.On(); !f.was {
 				screen.Set(true)
@@ -73,12 +84,19 @@ func (w *Window) fullscreen(gtx layout.Context) bool {
 		if screen != nil && !f.was && screen.On() {
 			screen.Set(false)
 		}
-		*f = fullState{}
+		*f = fullState{on: f.was, turned: gtx.Now}
 	}
 	if want && !f.grown && screen != nil && screen.On() {
 		f.grown = true
 	}
 	f.size = size
+	if t.web.away == nil {
+		steady := gtx.Now.Sub(f.turned)
+		t.web.page.FullSized(steady >= fullSteady && (screen == nil || screen.On() == f.on))
+		if steady < fullSteady {
+			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(fullSteady - steady)})
+		}
+	}
 	return want
 }
 

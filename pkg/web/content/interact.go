@@ -39,6 +39,7 @@ type ClickResult struct {
 	Navigate string
 	ScrollTo *float64
 	Post     *FormSubmission
+	Default  bool // the page leaves the key to the window, which may scroll
 }
 
 // KeyInputEvent describes a keyboard action routed to a focused DOM element.
@@ -48,6 +49,7 @@ type KeyInputEvent struct {
 	Shift bool
 	Word  bool // Ctrl: by whole words, and to the start and the end of the text
 	Paste bool // Text comes from the clipboard
+	Again bool // the key is held down
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -81,7 +83,11 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		hdr.Set("Origin", origin)
 	}
 	start := time.Now()
-	res, err := f.Do(ctx, fetch.Request{
+	load := ctx
+	if opt.Load != nil {
+		load = opt.Load
+	}
+	res, err := f.Do(load, fetch.Request{
 		Method:          method,
 		URL:             sub.URL,
 		Header:          hdr,
@@ -105,7 +111,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
-	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, string(res.Body), opt)
+	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, documentMarkup(res.Header, finalURL, res.Body), opt)
 	if page != nil {
 		status := res.StatusCode
 		if status == 0 {
@@ -466,6 +472,17 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key == "Tab" {
 		p.CloseMenu()
+		p.keyShift, p.keyAgain = ev.Shift, ev.Again
+		defer func() { p.keyShift, p.keyAgain = false, false }()
+		prevented := p.dispatchKeyEvent(p.keyTarget(focused), "keydown", "Tab", "")
+		res.Changed = p.ConsumeDOMChanged()
+		if p.consumePending(&res) {
+			return res
+		}
+		if prevented {
+			res.Handled, res.Focus = true, focused
+			return res
+		}
 		next := p.nextFocusable(focused, ev.Shift)
 		if next != focused {
 			p.keyFocus = true
@@ -523,7 +540,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if isEditableNode(focused) {
 		if ev.Key == "Enter" && focused.Tag != "textarea" {
 			if form := associatedForm(p.Doc, focused); form != nil {
-				p.activateFormSubmit(form, focused, &res)
+				p.enterForm(focused, &res)
 				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 				return res
 			}
@@ -823,12 +840,14 @@ func (p *Page) dispatchFocus(old, next *dom.Node) {
 		p.setFocusState(next)
 		return
 	}
+	from, to := 0, 0
 	if old != nil && old != next {
-		_, _ = p.Runtime.Call("__blurByID", p.JSDOM.ID(old))
+		from = p.JSDOM.ID(old)
 	}
 	if next != nil {
-		_, _ = p.Runtime.Call("__focusByID", p.JSDOM.ID(next))
+		to = p.JSDOM.ID(next)
 	}
+	_, _ = p.Runtime.Call("__moveFocus", from, to)
 }
 
 func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
@@ -851,7 +870,7 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	}
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl)
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl, p.keyAgain && typ != "keyup")
 	if err != nil {
 		return false
 	}

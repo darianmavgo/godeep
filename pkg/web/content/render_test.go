@@ -27,10 +27,10 @@ func TestRenderSamplePage(t *testing.T) {
 		{22, 32, 51, 255},    // accent card
 		{244, 63, 94, 255},   // mark.png
 		{251, 191, 36, 255},  // mark accent
-		{11, 18, 32, 255},    // wasm clear
-		{125, 211, 252, 255}, // wasm bar
-		{229, 57, 53, 255},   // wasm red
-		{255, 196, 0, 255},   // wasm gold
+		{11, 18, 32, 255},    // canvas clear
+		{125, 211, 252, 255}, // canvas bar
+		{229, 57, 53, 255},   // canvas red
+		{255, 196, 0, 255},   // canvas gold
 	} {
 		if !hasExact(img, c) {
 			t.Fatalf("missing color %+v", c)

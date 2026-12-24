@@ -16,6 +16,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/deskmode"
+	"godeep/apps/gofar/gofargio"
 	"godeep/apps/keybind"
 	"godeep/kernel/dev"
 	"godeep/kernel/font"
@@ -1260,7 +1261,7 @@ var menuApps = []deskApp{
 	{"Screenshots", "The pictures taken (screenshot)", func(ctx context.Context, dk *desktop) { dk.openShots(ctx, "") }},
 	{"Doc", "The latest document, in its own window (doc)", func(ctx context.Context, dk *desktop) { dk.openDoc(ctx) }},
 	{"Edit", "Code and notes editor (edit)", func(ctx context.Context, dk *desktop) { dk.openEdit(ctx, "/ram/scratch.txt") }},
-	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofarHome) }},
+	{"GoFar", "Web browser (gofar)", func(ctx context.Context, dk *desktop) { dk.openGoFar(ctx, gofargio.HomeURL) }},
 	{"Sqliter", "Tables of SQLite files (sqliter)", func(ctx context.Context, dk *desktop) { dk.openSqliter(ctx, sqliterHome) }},
 	{"Agy", "OS-native AI sidecar (agy-ui)", func(ctx context.Context, dk *desktop) { dk.openAgy(ctx) }},
 	{"Bluetooth", "Devices and fast pairing (bt)", func(ctx context.Context, dk *desktop) { dk.openBT(ctx) }},
@@ -1405,6 +1406,7 @@ func (dk *desktop) terminal(ctx context.Context, p *proc.Proc, name string, ws i
 	tt.SetSize(cols, rows)
 	env := dk.env
 	env.TTY, env.Out, env.In = tt, nil, nil
+	env.desk = dk
 	env.OpenGio = func(_ context.Context, name string, mk func(th *material.Theme, close func()) GioApp) error {
 		return dk.openGioApp(name, mk)
 	}

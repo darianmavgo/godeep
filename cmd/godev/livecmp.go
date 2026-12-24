@@ -226,7 +226,7 @@ func livecmpCmd(r *Run, args []string) error {
 		time.Sleep(1 * time.Second)
 	}
 	safeURL := strings.ReplaceAll(f.url, "'", "'\\''")
-	launchCmd := fmt.Sprintf(`look type "gofar --gui '%s'\n"`, safeURL)
+	launchCmd := fmt.Sprintf(`look type "gofar '%s'\n"`, safeURL)
 	if _, err := cl.Exec(r.ctx, launchCmd); err != nil {
 		return fmt.Errorf("livecmp: launch gofar: %w", err)
 	}

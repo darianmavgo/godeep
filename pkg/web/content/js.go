@@ -86,6 +86,10 @@ func (p *Page) AddConsole(level, text string) {
 	if p == nil {
 		return
 	}
+	if p.boss != nil {
+		p.boss.AddConsole(level, text)
+		return
+	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -104,6 +108,10 @@ func (p *Page) AddConsole(level, text string) {
 // AddNetwork appends a network request entry and bumps DevToolsRev.
 func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
+		return
+	}
+	if p.boss != nil {
+		p.boss.AddNetwork(e)
 		return
 	}
 	p.devtoolsMu.Lock()
@@ -372,6 +380,11 @@ func (p *Page) Close() error {
 	}
 	p.stopAsyncImages()
 	p.closeFrames()
+	p.closeWorkers()
+	if p.ports != nil {
+		p.ports.leave(p)
+	}
+	p.inbox.close()
 	if p.win != nil {
 		p.win.leave(p)
 	}
@@ -472,6 +485,7 @@ func (p *Page) EnsureJS() error {
 		p.Runtime = nil
 		return err
 	}
+	p.inbox.start(p, rt)
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
 	}
@@ -1165,11 +1179,9 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	// Fetch every external script in parallel up front unless LoadHTMLWithOptions
 	// already kicked off script prefetching alongside stylesheets.
 	if p.scriptPrefetch == nil {
-		prefetched, endBudget := p.prefetchScripts(ctx, scripts)
-		p.scriptPrefetch = prefetched
+		p.scriptPrefetch = p.prefetchScripts(scripts)
 		defer func() {
 			p.take(func() { p.scriptPrefetch = nil })
-			endBudget()
 		}()
 	}
 	if p.turn != nil {
@@ -1193,8 +1205,10 @@ func settleTimes(settle time.Duration) (limit, wait time.Duration) {
 // whose scripts they can use, piece by piece so as not to hold that up. This
 // goroutine does the waiting.
 func (p *Page) runScriptsInTurn(ctx context.Context, scripts []*dom.Node, settle time.Duration, staticIframes ...[]*dom.Node) error {
-	for _, sf := range p.scriptPrefetch {
-		<-sf.done // bounded by scriptTimeout and scriptBudget
+	for _, n := range scripts {
+		if sf := p.scriptPrefetch[n]; sf != nil && !n.HasAttr("async") {
+			<-sf.done
+		}
 	}
 	var s *js.Settling
 	if !p.turn(func() {
@@ -1241,21 +1255,27 @@ func (p *Page) scriptsSettled() {
 
 // runScripts runs the scripts of the document in their order, up to its load.
 func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframes ...[]*dom.Node) {
+	load := p.loading() // stopping the load is the end of the document too
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	links := p.startLinks()
 	run := func(late bool) {
 		for i, s := range scripts {
-			if ctx.Err() != nil {
+			if load.Err() != nil {
 				break
 			}
 			if afterParsing(s) != late {
 				continue
 			}
-			p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
-			for k := 0; len(p.written) > 0 && ctx.Err() == nil; k++ {
+			if s.HasAttr("async") && strings.TrimSpace(s.Get("src")) != "" && !p.skipExternalScripts {
+				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
+				p.loadScript(s, p.scriptPrefetch[s], nil)
+				continue
+			}
+			p.executeScriptNode(load, s, fmt.Sprintf("script#%d", i))
+			for k := 0; len(p.written) > 0 && load.Err() == nil; k++ {
 				first, rest := p.written[0], p.written[1:]
 				p.written = nil
-				p.executeScriptNode(ctx, first, fmt.Sprintf("script#%d written %d", i, k))
+				p.executeScriptNode(load, first, fmt.Sprintf("script#%d written %d", i, k))
 				p.written = append(p.written, rest...)
 			}
 		}
@@ -1308,6 +1328,82 @@ func (p *Page) holdLoad(n int) {
 	}
 }
 
+// loadScript runs the external script n when it has come, without holding up
+// anything but the load event. sf is its download, if that has begun; complete
+// runs it in its turn (nil: at once).
+func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
+	ctx, base, srcAttr := p.loading(), p.Base, strings.TrimSpace(n.Get("src"))
+	p.Runtime.Begin()
+	p.holdLoad(1)
+	start := time.Now()
+	from := p.from(n)
+	p.spawn(func(context.Context) {
+		if sf == nil {
+			sf = &scriptFetch{}
+			sf.body, sf.err = p.fetchSubresource(ctx, srcAttr, "script", from, "*/*")
+		} else {
+			<-sf.done
+		}
+		b, err := sf.body, sf.err
+		dur := time.Since(start)
+		resolved := srcAttr
+		if base != nil {
+			if u, perr := url.Parse(srcAttr); perr == nil {
+				resolved = base.ResolveReference(u).String()
+			}
+		}
+		p.Runtime.Post(func() {
+			defer p.Runtime.Done()
+			run := func() {
+				defer p.holdLoad(-1)
+				if err != nil {
+					p.AddNetwork(NetworkEntry{
+						Kind:       "script",
+						Method:     "GET",
+						URL:        resolved,
+						Status:     0,
+						DurationMS: dur.Milliseconds(),
+						Error:      err.Error(),
+					})
+					p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
+					_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
+					return
+				}
+				p.AddNetwork(NetworkEntry{
+					Kind:       "script",
+					Method:     "GET",
+					URL:        resolved,
+					Status:     200,
+					DurationMS: dur.Milliseconds(),
+					Bytes:      len(b),
+				})
+				code := string(b)
+				if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
+					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
+					if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
+						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+					}
+					_, _ = p.Runtime.Call("__setCurrentScript", 0)
+				} else if strings.TrimSpace(code) != "" {
+					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
+					p.ScriptsRun++
+					p.muteErrors(resolved, from)
+					if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
+						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
+					}
+					_, _ = p.Runtime.Call("__setCurrentScript", 0)
+				}
+				_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), true)
+			}
+			if complete != nil {
+				complete(run)
+			} else {
+				run()
+			}
+		})
+	})
+}
+
 func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
@@ -1326,11 +1422,13 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 		var err error
 		var dur time.Duration
 		if sf := p.scriptPrefetch[s]; sf != nil {
-			<-sf.done // bounded by scriptTimeout and scriptBudget
+			<-sf.done
 			b, err, dur = sf.body, sf.err, sf.dur
 		} else {
 			start := time.Now()
-			b, err = p.fetchSubresource(ctx, srcAttr, "script", p.from(s), "*/*", scriptTimeout)
+			ctx, cancel := p.brief(ctx)
+			defer cancel()
+			b, err = p.fetchSubresource(ctx, srcAttr, "script", p.from(s), "*/*")
 			dur = time.Since(start)
 		}
 		resolved := srcAttr
@@ -1993,7 +2091,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "fullscreen":
+		if len(a) > 1 && a[1] == "size" {
+			return int(p.fullSize), nil
+		}
 		if len(a) > 1 && a[1] != "can" {
+			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
 			p.onFull()
 		}
@@ -2057,71 +2159,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if written || len(a) > 2 && toBoolAny(a[2]) {
 						complete = p.Runtime.ReserveInOrder()
 					}
-					ctx := p.ctxOrBG()
-					base := p.Base
-					p.Runtime.Begin()
-					p.holdLoad(1)
-					start := time.Now()
-					from := p.from(n)
-					p.spawn(func(context.Context) {
-						b, err := p.fetchSubresource(ctx, srcAttr, "script", from, "*/*", scriptTimeout)
-						dur := time.Since(start)
-						resolved := srcAttr
-						if base != nil {
-							if u, perr := url.Parse(srcAttr); perr == nil {
-								resolved = base.ResolveReference(u).String()
-							}
-						}
-						p.Runtime.Post(func() {
-							defer p.Runtime.Done()
-							run := func() {
-								defer p.holdLoad(-1)
-								if err != nil {
-									p.AddNetwork(NetworkEntry{
-										Kind:       "script",
-										Method:     "GET",
-										URL:        resolved,
-										Status:     0,
-										DurationMS: dur.Milliseconds(),
-										Error:      err.Error(),
-									})
-									p.Warnings = append(p.Warnings, fmt.Sprintf("script %s: %v", srcAttr, err))
-									_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), false)
-									return
-								}
-								p.AddNetwork(NetworkEntry{
-									Kind:       "script",
-									Method:     "GET",
-									URL:        resolved,
-									Status:     200,
-									DurationMS: dur.Milliseconds(),
-									Bytes:      len(b),
-								})
-								code := string(b)
-								if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
-									_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
-									if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
-										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
-									}
-									_, _ = p.Runtime.Call("__setCurrentScript", 0)
-								} else if strings.TrimSpace(code) != "" {
-									_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
-									p.ScriptsRun++
-									p.muteErrors(resolved, from)
-									if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
-										p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
-									}
-									_, _ = p.Runtime.Call("__setCurrentScript", 0)
-								}
-								_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(n), true)
-							}
-							if complete != nil {
-								complete(run)
-							} else {
-								run()
-							}
-						})
-					})
+					p.loadScript(n, nil, complete)
 				}
 			}
 		}
@@ -2413,6 +2451,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sw":
 		return p.handleSWOp(a[1:])
+	case "worker":
+		return p.workerHost(a[1:])
+	case "port":
+		return p.portHost(a[1:])
 	case "wsOpen":
 		if len(a) >= 3 {
 			id := toIntAny(a[1])
@@ -2816,7 +2858,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	targetURL := u.String()
 	iframeOrigin := fetch.Origin(u)
 	parentOrigin := p.initiator()
-	ctx := p.ctxOrBG()
+	ctx := p.loading()
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
@@ -2896,6 +2938,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			})
 		})
 	})
+}
+
+// loading is the context of what the document needs to load: it ends when the
+// load is stopped, while the page lives on.
+func (p *Page) loading() context.Context {
+	if p.loaded || p.load == nil {
+		return p.ctxOrBG()
+	}
+	return p.load
 }
 
 func (p *Page) ctxOrBG() context.Context {

@@ -14,13 +14,12 @@ import (
 // preloads.
 type linkFetch struct {
 	href, dest, accept string
-	timeout            time.Duration
 	cors, sheet        bool
 }
 
 // fetchOf reports what the link n downloads, if anything.
 func fetchOf(n *dom.Node) (linkFetch, bool) {
-	l := linkFetch{href: strings.TrimSpace(n.Get("href")), accept: "*/*", timeout: sheetTimeout}
+	l := linkFetch{href: strings.TrimSpace(n.Get("href")), accept: "*/*"}
 	if l.href == "" {
 		return l, false
 	}
@@ -37,7 +36,6 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 	case "style":
 		l.accept = "text/css,*/*;q=0.1"
 	case "script":
-		l.timeout = scriptTimeout
 	case "font":
 		l.cors = true
 	case "image":
@@ -54,14 +52,14 @@ func (p *Page) loadLink(n *dom.Node) {
 	if !ok || p.fetcher == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
-	ctx, from, rt := p.ctxOrBG(), p.from(n), p.Runtime
+	ctx, from, rt := p.loading(), p.from(n), p.Runtime
 	rt.Begin()
 	if l.sheet {
 		p.holdLoad(1)
 	}
 	p.spawn(func(context.Context) {
 		start := time.Now()
-		b, meta, err := p.fetchSubresourceWithMeta(ctx, l.href, l.dest, from, l.accept, l.timeout, "", "", l.cors)
+		b, meta, err := p.fetchSubresourceWithMeta(ctx, l.href, l.dest, from, l.accept, "", "", l.cors)
 		dur := time.Since(start)
 		rt.Post(func() {
 			defer rt.Done()

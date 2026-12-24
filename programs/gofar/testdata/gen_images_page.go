@@ -386,7 +386,7 @@ func main() {
   <h2>How to use</h2>
   <p class="note">
     From the repo root:
-    <code>go run ./cmd/gofar --gui</code>
+    <code>gofar images.html</code>
     then open
     <code>%s</code>
     (or pass the path on the command line). For a naked-file check of TIFF/WebP/etc.,
