@@ -98,7 +98,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		frame(gtx)
 		router.Frame(&ops)
-		tr.imeSel = router.EditorState().Selection.Range
+		tr.imeSel, tr.unseen, tr.caret = router.EditorState().Selection.Range, false, false
 		pasted := handleClipboard(&router, opt)
 		t.Frame = time.Since(t.Begun)
 		damage := pt.draw(w.Pix(), w.Stride(), b, &ops)
@@ -116,14 +116,20 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		return err
 	}
-	take := func(e kinput.Event) {
+	take := func(e kinput.Event) error {
+		if tr.early(e) {
+			if err := draw(); err != nil {
+				return err
+			}
+		}
 		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {
 			if e.Down {
 				opt.RightClick(tr.pos.Round())
 			}
-			return
+			return nil
 		}
 		router.Queue(tr.events(e)...)
+		return nil
 	}
 	if err := draw(); err != nil {
 		return err
@@ -139,12 +145,16 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 				return err
 			}
 		case e := <-w.Events():
-			take(e)
+			if err := take(e); err != nil {
+				return err
+			}
 			// Take what else is waiting before drawing: one frame per batch.
 			for more := true; more; {
 				select {
 				case e := <-w.Events():
-					take(e)
+					if err := take(e); err != nil {
+						return err
+					}
 				default:
 					more = false
 				}

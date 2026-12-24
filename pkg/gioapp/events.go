@@ -22,6 +22,8 @@ type translator struct {
 	start   time.Time
 	imeSel  key.Range
 	mods    byte // held, as of the last key event
+	unseen  bool // something is queued that may move the focus
+	caret   bool // or just the caret
 }
 
 // wheelStepDp is how far one wheel click scrolls, in dp.
@@ -34,8 +36,52 @@ func (t *translator) when(e input.Event) time.Duration {
 	return e.Time.Sub(t.start)
 }
 
+// early reports whether what is queued must be seen by the app before e is.
+// A click or a key such as Cmd+L or an arrow can move the focus or the caret,
+// which the app does as it draws: letters that waited together with it, after
+// a slow frame, would go to where the focus was.
+func (t *translator) early(e input.Event) bool {
+	if e.Kind != input.KeyDown && e.Kind != input.KeyRepeat || input.IsModifier(e.Code) {
+		return false
+	}
+	name, _ := keyName(byte(e.Code))
+	return t.unseen || t.caret && (textOf(e) != "" || name == key.NameDeleteBackward)
+}
+
+// queued notes what e, now queued, may move.
+func (t *translator) queued(e input.Event) {
+	switch e.Kind {
+	case input.Button:
+		t.unseen = true
+	case input.KeyDown, input.KeyRepeat:
+		if input.IsModifier(e.Code) {
+			return
+		}
+		switch name, _ := keyName(byte(e.Code)); name {
+		case key.NameDeleteBackward:
+		case key.NameLeftArrow, key.NameRightArrow, key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd,
+			key.NamePageUp, key.NamePageDown, key.NameDeleteForward:
+			// Several of these may wait together: a held arrow key.
+			t.caret = true
+		default:
+			if textOf(e) == "" || name == key.NameReturn || name == key.NameEnter || name == key.NameTab {
+				t.unseen = true
+			}
+		}
+	}
+}
+
+// textOf is what a key types.
+func textOf(e input.Event) string {
+	if !e.Typed { // made by a program: a US keyboard
+		return text(byte(e.Code), e.Mods)
+	}
+	return e.Text
+}
+
 // events are e as Gio events: none for what Gio has no use for.
 func (t *translator) events(e input.Event) []event.Event {
+	t.queued(e)
 	switch e.Kind {
 	case input.Absolute: // window coordinates (wm.Window.Events)
 		t.pos = f32.Pt(float32(e.X), float32(e.Y))
@@ -74,10 +120,7 @@ func (t *translator) events(e input.Event) []event.Event {
 			out = append(out, key.Event{Name: name, Modifiers: modifiers(e.Mods), State: state})
 		}
 		if e.Kind != input.KeyUp {
-			s := e.Text
-			if !e.Typed { // made by a program: a US keyboard
-				s = text(byte(e.Code), e.Mods)
-			}
+			s := textOf(e)
 			if s != "" {
 				out = append(out, t.typed(s)...)
 			} else if ok && name == key.NameDeleteBackward {
