@@ -1883,6 +1883,13 @@ func ListFromArrayLike(ctx Ctx, h Host, v V) ([]V, error) {
 	if !v.IsObject() {
 		return nil, Throw(h, "TypeError", "CreateListFromArrayLike called on non-object")
 	}
+	if v.Kind() == value.KindObject && !v.Obj().Exotic {
+		if o := v.Obj(); o.IsArguments {
+			if l := o.Arguments(); l != nil && value.SameValue(o.Slots[len(l)], value.Smi(int32(len(l)))) {
+				return append([]V(nil), l...), nil
+			}
+		}
+	}
 	n, err := LengthOf(ctx, h, v)
 	if err != nil {
 		return nil, err
@@ -1947,11 +1954,61 @@ func Element(obj *V, i int) (V, bool) {
 			return value.FromString(value.UnitString(c)), true
 		}
 	case value.KindObject:
-		if ta := obj.Obj().TypedArrayData(); ta != nil {
+		o := obj.Obj()
+		if l := o.Arguments(); i < len(l) {
+			if m, ok := o.Data.(*MappedArgs); ok && i < len(m.Slots) && m.Slots[i] >= 0 {
+				return m.Env.Slots[m.Slots[i]], true
+			}
+			return l[i], true
+		}
+		if ta := o.TypedArrayData(); ta != nil {
 			return ta.GetElement(i), true
 		}
 	}
 	return V{}, false
+}
+
+// Passed is what a call of f with this and args comes to if f is
+// Function.prototype.call or apply and calls a function with a few arguments that
+// are at hand. The list must not be kept or changed. Other calls, and those that
+// fail, are for f itself.
+func Passed(h Host, f *value.Function, this V, args []V) (fn *value.Function, to V, list []V, ok bool) {
+	t := h.Shapes()
+	if f != t.CallFn && f != t.ApplyFn {
+		return nil, V{}, nil, false
+	}
+	if fn = this.Fn(); fn == nil {
+		return nil, V{}, nil, false
+	}
+	if len(args) > 0 {
+		to = args[0]
+	}
+	if f == t.CallFn {
+		if len(args) > 0 {
+			list = args[1:]
+		}
+		return fn, to, list, true
+	}
+	if len(args) > 1 && !args[1].IsNullish() {
+		switch l := args[1]; l.Kind() {
+		case value.KindArray:
+			if list = l.Arr().Elements; len(list) > 32 || !l.Arr().Dense() {
+				return nil, V{}, nil, false
+			}
+		case value.KindObject:
+			o := l.Obj()
+			list = o.Arguments()
+			if o.Shape == nil || o.Exotic || !o.IsArguments || list == nil {
+				return nil, V{}, nil, false
+			}
+			if n := o.Slots[len(list)]; n.Kind() != value.KindSmi || int(n.Int()) != len(list) {
+				return nil, V{}, nil, false
+			}
+		default:
+			return nil, V{}, nil, false
+		}
+	}
+	return fn, to, list, true
 }
 
 // BySymbol is GetKeyed for a symbol, if that runs no script and doesn't fail.

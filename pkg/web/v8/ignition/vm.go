@@ -1296,21 +1296,28 @@ func NewClosure(ba *BytecodeArray, env *value.Env) *value.Function {
 // 2 strict.
 func (f *frame) arguments(h Host, mode int32) V {
 	t := h.Shapes()
-	o := value.NewObject(t, h.ObjectProto())
+	n := len(f.args)
+	o := value.NewObjectFor(int32(n)+3, t, h.ObjectProto())
 	o.IsArguments = true
-	for i, a := range f.args {
-		o.Set(strconv.Itoa(i), a)
-	}
-	o.Define("length", value.Smi(int32(len(f.args))), value.HiddenFlags)
-	if v, ok := h.ArrayProto().Get("values"); ok {
-		o.Define(value.SymIterator.Key, v, value.HiddenFlags)
-	}
+	callee, flags := value.FromFunc(f.info.Fn), value.HiddenFlags
 	if mode == 2 {
-		o.Define("callee", value.FromAccessor(&value.Accessor{Get: t.ThrowTypeError, Set: t.ThrowTypeError}), value.AccessorProp)
-	} else {
-		o.Define("callee", value.FromFunc(f.info.Fn), value.HiddenFlags)
+		callee, flags = value.FromAccessor(&value.Accessor{Get: t.ThrowTypeError, Set: t.ThrowTypeError}), value.AccessorProp
 	}
-	if mode == 1 && len(f.args) > 0 {
+	values, iterable := h.ArrayProto().Get("values")
+	if s := t.ArgsShape(n, mode == 2); s != nil && iterable {
+		o.Slots = append(append(o.Slots, f.args...), value.Smi(int32(n)), values, callee)
+		o.Shape = s
+	} else {
+		for i, a := range f.args {
+			o.Set(strconv.Itoa(i), a)
+		}
+		o.Define("length", value.Smi(int32(n)), value.HiddenFlags)
+		if iterable {
+			o.Define(value.SymIterator.Key, values, value.HiddenFlags)
+		}
+		o.Define("callee", callee, flags)
+	}
+	if mode == 1 && min(n, len(f.ba.MappedSlots)) > 0 {
 		m := &MappedArgs{Env: f.env, Slots: append([]int(nil), f.ba.MappedSlots[:min(len(f.args), len(f.ba.MappedSlots))]...)}
 		// The parameters have not been stored yet.
 		for i, s := range m.Slots {

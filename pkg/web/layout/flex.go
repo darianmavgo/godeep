@@ -411,7 +411,7 @@ func (e *engine) stretch(b *Box, by float64) {
 	if by <= 0 || st == nil || b.Anon || !strings.HasSuffix(st.Display, "flex") {
 		if n := b.Node; by > 0 && st != nil && !b.Anon && n != nil && !strings.HasSuffix(st.Display, "grid") && (n.Tag == "button" || n.Tag == "input" || IsMenu(n)) {
 			shiftBoxContents(b, 0, by/2) // it stays in the middle
-		} else if by > 0 && st != nil && !b.Anon && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") {
+		} else if by > 0 && st != nil && !b.Anon && asBlock(st.Display) {
 			down := 0.0
 			for _, c := range b.Children {
 				if c.Style != nil && !c.Anon && outOfFlow(c.Style) {
@@ -522,10 +522,20 @@ func columnOfParts(b *Box) bool {
 	})
 }
 
+// asBlock reports whether an item of a flex box or a grid with this display is
+// laid out as a block. An inline element, such as a link, becomes one there.
+func asBlock(display string) bool {
+	switch display {
+	case "block", "inline-block", "list-item", "inline":
+		return true
+	}
+	return false
+}
+
 // blockOfParts reports whether b is a block without a height of its own and
 // with a child whose height is a part of the height of b.
 func blockOfParts(b *Box) bool {
-	if st := b.Style; b.Node == nil || b.Node.Tag == "button" || st.Height.Unit != css.UnitAuto || st.Display != "block" && st.Display != "list-item" && st.Display != "inline-block" {
+	if st := b.Style; b.Node == nil || b.Node.Tag == "button" || st.Height.Unit != css.UnitAuto || !asBlock(st.Display) {
 		return false
 	}
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
@@ -536,7 +546,7 @@ func blockOfParts(b *Box) bool {
 // linesOfParts reports whether b is a block with a box or a picture in a line
 // of its text whose height is a part of the height of b.
 func linesOfParts(b *Box) bool {
-	if b.Anon || b.Style == nil || b.Node == nil || b.Node.Tag == "button" || b.Style.Display != "block" && b.Style.Display != "list-item" {
+	if b.Anon || b.Style == nil || b.Node == nil || b.Node.Tag == "button" || !asBlock(b.Style.Display) {
 		return false
 	}
 	in := func(lines []Line) bool {

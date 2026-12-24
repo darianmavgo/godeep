@@ -24,3 +24,19 @@ func TestPercentOfStretched(t *testing.T) {
 		t.Errorf("what is after a part at %v", y)
 	}
 }
+
+// A link that is a flex or grid item is laid out as a block, so that a part of
+// its height is known once it is stretched: the numbers are Chrome's.
+func TestPercentOfStretchedLink(t *testing.T) {
+	doc, styles := styled(t, `<!doctype html><style>body{margin:0}.r{display:flex;height:40px}i{display:block;width:20px;height:10px}span{display:flex;align-items:center;height:100%}</style>
+<div class=r><a><span id=a><i id=b></i></span></a></div>
+<div class=r><a style="padding:4px;border:1px solid"><span id=c><i id=d></i></span></a></div>
+<div style="display:grid;height:40px"><a><span id=e><i id=f></i></span></a></div>
+<div class=r><a><span id=g style="display:block"><i id=h></i></span></a></div>`)
+	root := Layout(doc, styles, nil, skia.NewFonts(), 500)
+	for id, want := range map[string][2]float64{"a": {0, 40}, "b": {15, 10}, "c": {45, 30}, "d": {55, 10}, "e": {80, 40}, "f": {95, 10}, "g": {120, 40}, "h": {120, 10}} {
+		if b := root.ByID(id); b.Y != want[0] || b.H != want[1] {
+			t.Errorf("%s at %v, %v high, want %v", id, b.Y, b.H, want)
+		}
+	}
+}

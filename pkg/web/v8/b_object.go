@@ -493,14 +493,28 @@ func (iso *Isolate) installObject() {
 		if err != nil {
 			return V{}, err
 		}
+		if o.Kind() == value.KindObject {
+			if names, _, ok := o.Obj().PlainKeys(); ok {
+				return iso.array(append([]V(nil), names...)), nil
+			}
+		}
 		k, err := iso.keysOf(ctx, o, true)
 		return iso.strings(k), err
 	})
-	entries := func(name string, pick func(k string, v V) V) {
+	entries := func(name string, pick func(k, v V) V) {
 		iso.method(c, name, 1, func(ctx Ctx, _ V, a []V) (V, error) {
 			o, err := ignition.ToObj(iso, arg(a, 0))
 			if err != nil {
 				return V{}, err
+			}
+			if o.Kind() == value.KindObject {
+				if names, slots, ok := o.Obj().PlainEntries(); ok {
+					out := make([]V, len(names))
+					for i, k := range names {
+						out[i] = pick(k, o.Obj().Slots[slots[i]])
+					}
+					return iso.array(out), nil
+				}
 			}
 			keys, err := ignition.OwnKeys(ctx, iso, o)
 			if err != nil {
@@ -522,13 +536,13 @@ func (iso *Isolate) installObject() {
 				if err != nil {
 					return V{}, err
 				}
-				out = append(out, pick(k, v))
+				out = append(out, pick(str(k), v))
 			}
 			return iso.array(out), nil
 		})
 	}
-	entries("entries", func(k string, v V) V { return iso.array([]V{str(k), v}) })
-	entries("values", func(_ string, v V) V { return v })
+	entries("entries", func(k, v V) V { return iso.array([]V{k, v}) })
+	entries("values", func(_, v V) V { return v })
 	iso.method(c, "fromEntries", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		it := arg(a, 0)
 		if it.IsNullish() {
@@ -864,7 +878,7 @@ func (iso *Isolate) installFunction() {
 			}),
 		}), value.Configurable|value.AccessorProp)
 	}
-	iso.method(p, "apply", 2, func(ctx Ctx, this V, a []V) (V, error) {
+	apply := iso.method(p, "apply", 2, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsCallable() {
 			return V{}, iso.typeError("Function.prototype.apply was called on %s, which is %s and not a function", ignition.Describe2(this), aType(this))
 		}
@@ -880,6 +894,7 @@ func (iso *Isolate) installFunction() {
 		}
 		return iso.Call(ctx, this, arg(a, 0), l)
 	})
+	t.ApplyFn = apply.Fn()
 	iso.method(p, "bind", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsCallable() {
 			return V{}, iso.typeError("Bind must be called on a function")
@@ -922,7 +937,7 @@ func (iso *Isolate) installFunction() {
 		o.Proto = pr.Object(t)
 		return value.FromFunc(f), nil
 	})
-	iso.method(p, "call", 1, func(ctx Ctx, this V, a []V) (V, error) {
+	call := iso.method(p, "call", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		if !this.IsCallable() {
 			return V{}, iso.typeError("Function.prototype.call was called on %s, which is %s and not a function", ignition.Describe2(this), aType(this))
 		}
@@ -931,6 +946,7 @@ func (iso *Isolate) installFunction() {
 		}
 		return iso.Call(ctx, this, a[0], a[1:])
 	})
+	t.CallFn = call.Fn()
 	iso.method(p, "toString", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		if this.Kind() == value.KindFunction {
 			if this.Fn().Builtin {
