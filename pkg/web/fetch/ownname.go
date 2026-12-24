@@ -13,7 +13,9 @@ const GoFarUserAgent = "Mozilla/5.0 (GoDeep; " + runtime.GOARCH + ") GoFar/0.2"
 // ownNameHosts want to know which browser they talk to. Google doesn't allow
 // another browser's name where people sign in:
 // https://developers.googleblog.com/en/guidance-to-developers-affected-by-our-effort-to-block-less-secure-browsers-and-applications/
-var ownNameHosts = map[string]bool{"accounts.google.com": true}
+//
+// The New York Times refuses GoFar as Chrome, and serves it under its own name.
+var ownNameHosts = map[string]bool{"accounts.google.com": true, "nytimes.com": true, "www.nytimes.com": true}
 
 func wantsOwnName(u *url.URL) bool {
 	return u != nil && ownNameHosts[strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))]
