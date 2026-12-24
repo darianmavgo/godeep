@@ -513,10 +513,10 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 }
 
-// Screenshot renders the current scrolled viewport at Scale to a PNG file.
-func (s *WebSession) Screenshot(path string) (int, error) {
+// Picture is the current scrolled viewport at Scale.
+func (s *WebSession) Picture() (*image.NRGBA, error) {
 	if s.page == nil {
-		return 0, errors.New("no page loaded")
+		return nil, errors.New("no page loaded")
 	}
 	scale := s.opt.Scale
 	if scale <= 0 {
@@ -527,8 +527,15 @@ func (s *WebSession) Screenshot(path string) (int, error) {
 	sy := int(s.scrollY * scale)
 	buf := image.NewNRGBA(image.Rect(0, sy, w, sy+h))
 	s.page.RenderViewport(buf, scale, s.focused)
-	// Encode with zero-origin bounds.
-	outImg := &image.NRGBA{Pix: buf.Pix, Stride: buf.Stride, Rect: image.Rect(0, 0, w, h)}
+	return &image.NRGBA{Pix: buf.Pix, Stride: buf.Stride, Rect: image.Rect(0, 0, w, h)}, nil
+}
+
+// Screenshot is Picture as a PNG file.
+func (s *WebSession) Screenshot(path string) (int, error) {
+	outImg, err := s.Picture()
+	if err != nil {
+		return 0, err
+	}
 	var enc bytesBuf
 	if err := png.Encode(&enc, outImg); err != nil {
 		return 0, err

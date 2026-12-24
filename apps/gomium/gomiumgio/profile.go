@@ -2,6 +2,8 @@ package gomiumgio
 
 import (
 	"context"
+	"log"
+	"runtime/debug"
 	"sync"
 
 	"godeep/apps/gomium"
@@ -89,7 +91,16 @@ func (p *Profile) start(opt Options) {
 			}
 		}
 		p.shared.ClearsFor(p.fetcher, opt.Store)
-		p.shared.Outlive(context.Background(), func(fn func(context.Context)) { start("gomium-service-worker", fn) })
+		p.shared.Outlive(context.Background(), func(fn func(context.Context)) {
+			start("gomium-service-worker", func(ctx context.Context) {
+				defer func() { // it is no tab's, and ends alone
+					if r := recover(); r != nil {
+						log.Printf("gomium: a worker has crashed: %v\n%s", r, debug.Stack())
+					}
+				}()
+				fn(ctx)
+			})
+		})
 	})
 }
 

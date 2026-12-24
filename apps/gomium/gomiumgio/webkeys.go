@@ -148,35 +148,28 @@ func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 			return
 		}
 	}
+	if do := commandIn(shortcuts(), e); do != cmdNone {
+		w.command(gtx, do)
+		return
+	}
 	if slices.Contains([]key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown}, e.Name) {
 		ws.scrollKeys = append(ws.scrollKeys, e)
 		w.runScrollKeys(gtx, ws.viewH)
-		return
-	}
-	w.commandOf(gtx, e)
-}
-
-// commandOf does what e says in the window, if anything.
-func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
-	for _, f := range w.commandFilters(false) {
-		if f := f.(key.Filter); f.Name == e.Name && e.Modifiers.Contain(f.Required) && e.Modifiers&^(f.Required|f.Optional) == 0 {
-			w.command(gtx, e.Name)
-			return
-		}
 	}
 }
 
 // isReserved reports whether e is for windows and tabs, of which no page hears
 // in Chromium either (IsReservedCommandOrKey), also of those that do nothing here.
 func isReserved(e key.Event) bool {
+	if commandIn(shortcuts(), e) >= cmdNewTab {
+		return true
+	}
 	if !e.Modifiers.Contain(key.ModShortcut) {
 		return e.Name == key.NameTab && e.Modifiers.Contain(key.ModCtrl)
 	}
 	switch e.Name {
 	case "T", "W", "N", key.NameF4, key.NameTab:
 		return e.Modifiers&^(key.ModShortcut|key.ModShift) == 0
-	case key.NamePageUp, key.NamePageDown:
-		return e.Modifiers == key.ModShortcut && key.ModShortcut == key.ModCtrl
 	}
 	return false
 }

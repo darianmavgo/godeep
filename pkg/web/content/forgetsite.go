@@ -120,9 +120,9 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 	h.mu.Unlock()
 	if s != nil {
 		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.locks = nil
 		_ = s.remove("", true)
-		s.mu.Unlock()
 		return
 	}
 	if st == nil {

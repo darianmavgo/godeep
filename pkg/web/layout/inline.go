@@ -62,7 +62,7 @@ type upright struct {
 }
 
 func (e *engine) styleFace(st *css.Style) *skia.Face {
-	return e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic").Spaced(st.LetterSpacing).Featured(st.Features())
+	return e.fonts.Face(st.FontFamily, st.FontSize, st.FontWeight, st.FontStyle == "italic").Spaced(st.LetterSpacing).Varied(st.FontAxes.Settings, st.FontAxes.Wide, st.FontAxes.Plain).Featured(st.Features())
 }
 
 // align sets the rise of u, which has style st in an element with style

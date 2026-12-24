@@ -196,6 +196,9 @@ func vault(db *sqlite3.Conn) ([]byte, error) {
 
 // WebSecretSet encrypts and keeps the password of username at an origin.
 func (s *Store) WebSecretSet(ctx context.Context, rawOrigin, username, password string) error {
+	if strings.TrimSpace(username) == "" {
+		return errors.New("settings: username and password required")
+	}
 	return s.WebLoginSave(ctx, WebLogin{WebSecretCredential: WebSecretCredential{WebSecretMeta: WebSecretMeta{Origin: rawOrigin, Username: username}, Password: password}})
 }
 
@@ -262,6 +265,23 @@ func (s *Store) readLogins(ctx context.Context, write bool, fn func(*sqlite3.Con
 func (s *Store) WebLoginList(ctx context.Context) (out []WebLogin, err error) {
 	err = s.readLogins(ctx, false, func(db *sqlite3.Conn) (err error) {
 		out, _, err = webLogins(db, "")
+		return err
+	})
+	return out, err
+}
+
+// WebSecretList says which accounts rawOrigin has a password for, the last used first.
+func (s *Store) WebSecretList(ctx context.Context, rawOrigin string) (out []WebSecretMeta, err error) {
+	origin, err := NormalizeWebOrigin(rawOrigin)
+	if err != nil {
+		return nil, err
+	}
+	err = s.readLogins(ctx, false, func(db *sqlite3.Conn) error {
+		all, _, err := webLogins(db, origin)
+		out = nil
+		for _, l := range all {
+			out = append(out, l.WebSecretMeta)
+		}
 		return err
 	})
 	return out, err

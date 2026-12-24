@@ -1,0 +1,28 @@
+<!doctype html><meta charset=utf-8><style>
+@font-face{font-family:plain;src:url(data:font/ttf;base64,FONT)}
+@font-face{font-family:range;font-weight:200 800;font-stretch:80% 120%;src:url(data:font/ttf;base64,FONT)}
+@font-face{font-family:set;font-weight:100 900;font-variation-settings:"wdth" 80, "opsz" 100;src:url(data:font/ttf;base64,FONT)}
+@font-face{font-family:two;font-stretch:75%;font-variation-settings:"wght" 900;src:url(data:font/ttf;base64,FONT)}
+@font-face{font-family:two;font-stretch:125%;src:url(data:font/ttf;base64,FONT)}
+span{font-size:100px;white-space:pre;position:absolute}
+</style><body><script>
+var done="",log=[];
+const T=["etx","xexet"];
+const styles=["","font-weight:700","font-weight:1000","font-weight:1","font-stretch:75%","font-stretch:condensed","font-stretch:60%","font-stretch:ultra-expanded","font-stretch:110%;font-weight:300",
+"font-variation-settings:'wght' 900","font-variation-settings:'wght' 900;font-weight:100","font-variation-settings:'wdth' 75;font-stretch:125%","font-variation-settings:'opsz' 144","font-variation-settings:'opsz' 8;font-optical-sizing:none","font-optical-sizing:none","font-optical-sizing:auto","font-variation-settings:'zzzz' 5","font-variation-settings:'wght' 5000","font-variation-settings:'WGHT' 900","font-size:20px","font-size:20px;font-optical-sizing:none","font-size:200px","font:italic 700 condensed 100px X","font-variation-settings:'wght' 250.5,'wdth' 90.25"];
+const values=[["fontVariationSettings",["'wght' 400","\"wght\" 400, 'aaaa' -1.5","'wght' 1,'wght' 2","normal","'abc' 1","'wght'","'wght' on","'wght' 1e2","'FILL' calc(1 + 1)","wght 400","inherit"]],["fontOpticalSizing",["none","NONE","auto","1"]],["fontStretch",["condensed","75%","0%","-5%","1000%","normal","50","calc(10% + 5%)","semi-expanded"]]];
+document.fonts.ready.then(()=>Promise.all([...document.fonts].map(f=>f.load()))).then(()=>{
+ for(const f of ["plain","range","set","two"]) for(const s of styles){
+  const e=document.createElement("span");e.style.cssText="font-family:"+f+";"+s;if(s.startsWith("font:"))e.style.fontFamily=f;const w=[];
+  for(const t of T){e.textContent=t;document.body.append(e);w.push(e.getBoundingClientRect().width.toFixed(1))}
+  log.push(f+" | "+s+" | "+w.join(" "));e.remove()}
+ for(const [p,vs] of values)for(const v of vs){const e=document.createElement("span");document.body.append(e);e.style[p]=v;const n=p.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());log.push(n+": "+v+" => "+e.style[p]+" ; "+getComputedStyle(e)[p]+" ; "+CSS.supports(n,v));e.remove()}
+ {const e=document.createElement("span");document.body.append(e);e.style.cssText="font-variation-settings:'wght' 9;font-optical-sizing:none;font-stretch:75%;font:12px serif";const c=getComputedStyle(e);log.push(c.fontVariationSettings+" "+c.fontOpticalSizing+" "+c.fontStretch+" "+e.style.font+" "+c.font);
+  e.innerHTML="<b>x</b>";e.style.cssText="font-variation-settings:'wght' 9;font-optical-sizing:none;font-stretch:75%";const d=getComputedStyle(e.firstChild);log.push(d.fontVariationSettings+" "+d.fontOpticalSizing+" "+d.fontStretch);
+  for(const [a,b] of [["'wght' 100","'wght' 300"],["'wght' 100,'wdth' 80","'wght' 300"],["'wdth' 80,'wght' 100","'wght' 300,'wdth' 100"],["normal","'wght' 300"]]){const an=e.animate({fontVariationSettings:[a,b]},1000);an.pause();an.currentTime=250;log.push(a+" to "+b+": "+getComputedStyle(e).fontVariationSettings);an.cancel()}
+  const an=e.animate({fontStretch:["75%","125%"]},1000);an.pause();an.currentTime=250;log.push(getComputedStyle(e).fontStretch);an.cancel()}
+ for(const f of [...document.fonts])log.push([f.family,f.weight,f.stretch,f.variationSettings,f.style].join(" "));
+ const x=document.createElement("canvas").getContext("2d");x.canvas.style.cssText="font-variation-settings:'wght' 900;font-stretch:75%";document.body.append(x.canvas);
+ x.font="100px plain";log.push("canvas "+x.measureText(T[0]).width.toFixed(1));x.font="condensed 100px plain";log.push("canvas "+x.measureText(T[0]).width.toFixed(1)+" "+x.font+" "+x.fontStretch);x.font="700 20px plain";log.push("canvas "+x.measureText(T[0]).width.toFixed(1));
+}).catch(e=>log.push("FAILED "+e+e.stack)).then(()=>{done=log.join("\n");});
+</script>

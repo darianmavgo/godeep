@@ -23,6 +23,7 @@ type Saver interface {
 	SaveIDB(origin, name string, c Change) error
 	DeleteIDB(origin, name string) error
 	ListIDB(origin string) (map[string]uint64, error)
+	SizeIDB(origin string) (int64, error) // of all its records
 	// OldIDB gives what an older godeep has kept, by store: Key is the text of a
 	// key and Value is JSON. It is nil once SaveIDB or DeleteIDB was called.
 	OldIDB(origin, name string) (map[string][]Row, error)
@@ -161,6 +162,27 @@ func (h *Hub) Busy(owner any) bool {
 		}
 	}
 	return false
+}
+
+// Usage is how many bytes the records of an origin have.
+func (h *Hub) Usage(origin string) (n int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.save != nil {
+		n, _ = h.save.SizeIDB(origin)
+		return n
+	}
+	for k, d := range h.dbs {
+		if k[0] != origin {
+			continue
+		}
+		for _, s := range d.stores {
+			for _, r := range s.recs {
+				n += int64(len(r.key) + len(r.val))
+			}
+		}
+	}
+	return n
 }
 
 // New makes a hub that keeps its databases with save, or only in memory if that

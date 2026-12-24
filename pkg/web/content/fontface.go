@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"maps"
@@ -104,10 +105,13 @@ func (p *Page) fontHost(op string, a []any) any {
 			if src.MaxWeight != src.MinWeight {
 				weight += " " + fmt.Sprint(src.MaxWeight)
 			}
+			if src.AnyWeight {
+				weight = "normal"
+			}
 			if src.Italic {
 				style = "italic"
 			}
-			out = append(out, []any{src.key(n), src.Name, weight, style, p.fonts.WebState(n)})
+			out = append(out, []any{src.key(n), src.Name, weight, style, p.fonts.WebState(n), cmp.Or(src.Stretch, "normal"), cmp.Or(src.Axes, "normal")})
 		}
 		return out
 	case "match": // font, text: the keys of the fonts for it and whether they are all here
@@ -129,7 +133,8 @@ func (p *Page) fontHost(op string, a []any) any {
 }
 
 func webFont(f css.FontFace) skia.WebFont {
-	return skia.WebFont{Family: f.Family, MinWeight: f.MinWeight, MaxWeight: f.MaxWeight, Italic: f.Italic, Ranges: f.Ranges}
+	return skia.WebFont{Family: f.Family, MinWeight: f.MinWeight, MaxWeight: f.MaxWeight, Italic: f.Italic, Ranges: f.Ranges,
+		AnyWeight: f.AnyWeight, AnyStyle: f.AnyStyle, MinSlope: f.MinSlope, MaxSlope: f.MaxSlope, Axes: f.Axes, MinWide: f.MinWide, MaxWide: f.MaxWide}
 }
 
 // fontNews is that a font has come, or that it can't be had.

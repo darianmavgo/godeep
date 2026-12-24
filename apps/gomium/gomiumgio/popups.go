@@ -37,6 +37,7 @@ func (w *Window) serveScripts() {
 			t := newTab(w, a.Window)
 			if i := w.tabOf(a.Window.Opener()); i >= 0 {
 				t.openedBy(w.tabs[i])
+				t.joins(w.tabs[i])
 			} else { // scripts aren't to know: rel=noopener
 				t.openedBy(w.tab())
 			}

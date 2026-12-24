@@ -129,11 +129,11 @@ func (p *Page) tellViolations() {
 	p.violations = nil
 	p.devtoolsMu.Unlock()
 	for _, v := range seen {
-		text := "Refused to use " + v.Blocked + " because it violates the Content-Security-Policy directive " + v.Effective + ": " + v.Policy
+		level := "error"
 		if v.ReportOnly {
-			text = "[Report Only] " + text
+			level = "info"
 		}
-		p.AddConsole("error", text)
+		p.AddConsole(level, v.Message())
 		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly)
 	}
 }
