@@ -186,7 +186,9 @@ type Style struct {
 	Vars *Vars // inherited custom properties
 
 	Motion *Motion // nil if nothing of it takes time
-	Lines  *Lines  // that animations can follow, nil if it names none
+	// animated are the declarations of Step.With.
+	animated []Decl
+	Lines    *Lines // that animations can follow, nil if it names none
 
 	Content        string
 	HasContent     bool

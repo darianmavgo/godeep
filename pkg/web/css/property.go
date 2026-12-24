@@ -4,6 +4,7 @@ import "strings"
 
 // Property is a custom property that the page has registered with @property.
 type Property struct {
+	Syntax   string // what its values look like, "*" for anything
 	Initial  string // what it is where nothing sets it, "" if there is no such value
 	Inherits bool
 }
@@ -29,7 +30,7 @@ func parseProperty(prelude, body string) (name string, p Property, ok bool) {
 		}
 	}
 	ok = strings.HasPrefix(name, "--") && syntax != "" && (inherits == "true" || inherits == "false") && (syntax == "*" || initial != "")
-	return name, Property{Initial: withEnv(initial), Inherits: inherits == "true"}, ok
+	return name, Property{Syntax: syntax, Initial: withEnv(initial), Inherits: inherits == "true"}, ok
 }
 
 // initial is what the root element inherits.
