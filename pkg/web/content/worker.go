@@ -22,15 +22,15 @@ import (
 // runtime belongs to a Page that is never shown. prelude/42_worker.js has the
 // two script sides.
 type worker struct {
-	shared   bool
-	name     string
-	module   bool
-	upgrades bool   // its script asks for upgrade-insecure-requests
-	url      string // after redirects
-	hub      *portHub
-	key      string // in hub.shared
-	ctx      context.Context
-	cancel   context.CancelFunc
+	shared bool
+	name   string
+	module bool
+	url    string      // after redirects
+	header http.Header // its script came with
+	hub    *portHub
+	key    string // in hub.shared
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu     sync.Mutex
 	rt     *js.Runtime
@@ -73,6 +73,11 @@ func (p *Page) startWorker(s workerSource) int {
 		p.post(func() { p.workerFailed(id) })
 		return id
 	}
+	inherits := s.have || strings.HasPrefix(s.url, "blob:") || strings.HasPrefix(s.url, "data:")
+	if u, err := url.Parse(s.url); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}) != nil {
+		p.post(func() { p.workerFailed(id) })
+		return id
+	}
 	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}}
 	if w.shared {
 		w.key = p.origin + "\n" + s.url + "\n" + s.name
@@ -98,6 +103,9 @@ func (p *Page) startWorker(s workerSource) int {
 	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
 	p.workers[id] = w
 	sub := p.workerPage(w)
+	if inherits {
+		sub.csp = p.csp
+	}
 	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}}
 	if w.shared {
 		req.Dest = "sharedworker"
@@ -142,7 +150,6 @@ func (p *Page) workerPage(w *worker) *Page {
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
 		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 	}
-	sub.upgrades.Store(p.upgrades.Load())
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -171,7 +178,7 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		}
 		w.url = withFragmentOf(res.URL, req.URL)
 	}
-	w.upgrades = fetch.AsksUpgrades(res.Header.Values("Content-Security-Policy")...)
+	w.header = res.Header
 	return string(res.Body), nil
 }
 
@@ -202,12 +209,14 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	}()
 	sub.URL = w.url
 	sub.Base, _ = url.Parse(w.url)
+	if sub.csp == nil {
+		sub.csp = fetch.HeaderCSP(w.header, sub.Base)
+	}
+	refused, _ := sub.csp.AllowEval()
+	sub.evalAllowed = refused == nil
 	var err error
 	if sub.Doc, err = dom.ParseString(""); err != nil {
 		return err
-	}
-	if w.upgrades {
-		sub.upgrades.Store(true)
 	}
 	sub.docNow()
 	var from *swVersion
@@ -244,7 +253,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
-		<-sub.fetchImports(src, w.url)
+		<-sub.fetchImports(src, w.url, "")
 		w.evalErr = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
 	} else {
 		w.evalErr = rt.Eval(src, w.url)
@@ -457,12 +466,19 @@ func (p *Page) importScript(ref string) (any, error) {
 	if err != nil || p.fetcher == nil {
 		return nil, nil
 	}
+	may := func(to *url.URL, redirected bool) error {
+		return p.allowed(p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: to, Redirected: redirected, Dynamic: true})
+	}
+	if may(u, false) != nil {
+		return nil, nil
+	}
 	h := http.Header{}
 	if r := p.referrerFor(u); r != "" {
 		h.Set("Referer", r)
 	}
 	begun := time.Now()
-	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h})
+	res, err := p.fetcher.Do(p.withTop(p.ctxOrBG()), fetch.Request{Method: http.MethodGet, URL: ref, Mode: "no-cors", Dest: "script", Credentials: "include", InitiatorOrigin: p.initiator(), Header: h,
+		Allow: func(to *url.URL) error { return may(to, true) }})
 	e := NetworkEntry{Kind: "script", Method: http.MethodGet, URL: ref, DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
 		e.Status, e.Bytes = res.StatusCode, len(res.Body)

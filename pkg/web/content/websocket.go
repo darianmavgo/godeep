@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/ws"
 )
 
@@ -97,8 +98,15 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	if err != nil {
 		return // the script side has parsed it
 	}
+	if p.csp.Upgrades() {
+		u = fetch.Upgraded(u)
+		address = u.String()
+	}
+	if p.connectAllowed(p.csp, u, false) != nil {
+		p.post(func() { _, _ = p.Runtime.Call("__wsClose", id, 1006, "", false, true) })
+		return
+	}
 	u, blocked := p.secured(u, "websocket")
-	address = u.String()
 	hdr := http.Header{"Cache-Control": {"no-cache"}, "Pragma": {"no-cache"}}
 	if o := p.initiator(); o != "" {
 		hdr.Set("Origin", o)

@@ -25,6 +25,9 @@ type fetchFrom struct {
 	crossorigin string // with this value
 	integrity   string
 	policy      string // the referrer policy
+	csp         fetch.CSPs
+	nonce       string
+	dynamic     bool   // a script made it, not the parser
 	charset     string // the attribute of that name
 }
 
@@ -41,9 +44,12 @@ type docInfo struct {
 func (p *Page) from(el *dom.Node) fetchFrom {
 	f := fetchFrom{doc: p.docNow()}
 	f.policy = f.doc.policy
+	f.csp = p.policiesFor(el)
 	if el == nil {
 		return f
 	}
+	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
+	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")
 	_, f.cors = el.Attr["crossorigin"]
 	f.crossorigin = strings.ToLower(strings.TrimSpace(el.Get("crossorigin")))
@@ -58,9 +64,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // docNow describes the document as it is now, also for docSeen. Only the
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
-	if !p.upgrades.Load() && p.Doc != nil && metaUpgrades(p.Doc.First("head")) {
-		p.upgrades.Store(true)
-	}
+	p.upgrades.Store(p.csp.Upgrades())
 	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
 	p.docInfo.Store(&d)
 	return d
@@ -74,20 +78,6 @@ func (p *Page) docSeen() docInfo {
 	return docInfo{}
 }
 
-// metaUpgrades reports whether a meta element of head asks for
-// upgrade-insecure-requests.
-func metaUpgrades(head *dom.Node) bool {
-	if head == nil {
-		return false
-	}
-	for _, n := range head.Children {
-		if n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "content-security-policy") && fetch.AsksUpgrades(n.Get("content")) {
-			return true
-		}
-	}
-	return false
-}
-
 // securePage is the https address that p, or what has started it, has; or nil.
 func (p *Page) securePage() *url.URL {
 	for ; p != nil; p = p.boss {
@@ -98,13 +88,9 @@ func (p *Page) securePage() *url.URL {
 	return nil
 }
 
-// secured is u as p may ask for it: what p wants over https goes there, as pictures
-// and media of a page over https always do, and what else such a page may not ask
-// for over http is refused.
+// secured is u as p may ask for it, once its policy has had its say: a page over
+// https gets pictures and media over https, and may not ask for the rest over http.
 func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
-	if p.upgrades.Load() {
-		return fetch.Upgraded(u), nil
-	}
 	if u.Scheme != "http" && u.Scheme != "ws" {
 		return u, nil
 	}

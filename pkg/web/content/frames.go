@@ -38,11 +38,10 @@ type frame struct {
 // frameSource is what a frame shows.
 type frameSource struct {
 	url, markup, referrerPolicy string
-	upgrades                    bool
 	base                        *url.URL // nil: url
+	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	header                      http.Header
 	charset                     string // what markup was decoded from
 	client                      string // Page.clientID
 	inherits                    bool   // it is markup of the page around it, and so of its origin
@@ -206,7 +205,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
-	sub.noJS = f.src.noScripts
+	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		p.connectFrame(n, f)
 	}
@@ -258,6 +257,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if p.win != nil {
 		win = p.win.frame()
 	}
+	var inherited fetch.CSPs
+	if f.src.inherits {
+		inherited = p.csp
+	}
 	var control *swVersion
 	if h := p.sw.Load(); h != nil && src.inherits && p.ownFrame(n, src) {
 		control = h.controlOf(p)
@@ -281,7 +284,6 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
-		upgrades:       src.upgrades,
 		Header:         src.header,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,
@@ -305,6 +307,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		base:        f.src.base,
+		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
 		OnUpdate:    p.onUpdate,

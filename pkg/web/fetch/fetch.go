@@ -39,6 +39,8 @@ type Request struct {
 	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	// Allow, if set, is asked before a redirect of a page's request is followed.
+	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
 	// this resource. Do sends it as Referer under Chromium's default policy,
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already

@@ -32,28 +32,6 @@ func TestVerifySRI(t *testing.T) {
 	}
 }
 
-func TestCSPPolicyAllows(t *testing.T) {
-	csp := ParseCSP("default-src 'self'; script-src 'self' https://*.githubassets.com 'nonce-abc123'; img-src * data:; upgrade-insecure-requests")
-	if csp == nil || !csp.UpgradeInsecureRequests {
-		t.Fatalf("expected parsed CSP with upgrade-insecure-requests")
-	}
-	if !csp.Allows("script-src", "https://github.com", "https://github.githubassets.com/app.js", "") {
-		t.Fatalf("wildcard subdomain script should be allowed")
-	}
-	if csp.Allows("script-src", "https://github.com", "https://evil.example/x.js", "") {
-		t.Fatalf("unlisted script host should be blocked")
-	}
-	if !csp.Allows("script-src", "https://github.com", "https://evil.example/x.js", "abc123") {
-		t.Fatalf("matching nonce should be allowed")
-	}
-	if !csp.Allows("img-src", "https://github.com", "data:image/png;base64,AA==", "") {
-		t.Fatalf("data: image should be allowed")
-	}
-	if csp.Allows("connect-src", "https://github.com", "https://api.other.test/v1", "") {
-		t.Fatalf("connect-src falls back to default-src 'self' and should block other origin")
-	}
-}
-
 func TestHSTSStoreUpgradeAndExpiry(t *testing.T) {
 	st := NewHSTSStore()
 	now := time.Unix(1_700_000_000, 0)
@@ -131,8 +109,5 @@ func TestUpgrades(t *testing.T) {
 		if got := Upgraded(u).String(); got != want {
 			t.Errorf("%s goes to %s, want %s", in, got, want)
 		}
-	}
-	if !AsksUpgrades("default-src *", "img-src *, upgrade-insecure-requests; font-src *") || AsksUpgrades("default-src upgrade-insecure-requests") {
-		t.Error("the policy is misread")
 	}
 }

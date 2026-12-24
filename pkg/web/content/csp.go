@@ -1,0 +1,223 @@
+package content
+
+import (
+	"errors"
+	"net/url"
+	"strings"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+)
+
+// The Content-Security-Policy of a page: which scripts, styles and addresses it
+// may use. fetch.CSPs decides, and this asks it wherever a page uses one.
+
+// styleCheck is what the policies said of a style element's text.
+type styleCheck struct {
+	text string
+	ok   bool
+}
+
+// documentPolicies are the policies that a document at u starts with. A
+// directive sandbox changes opt.
+func (opt *Options) documentPolicies(u *url.URL) fetch.CSPs {
+	policies := append(opt.policies[:len(opt.policies):len(opt.policies)], fetch.HeaderCSP(opt.Header, u)...)
+	if flags, ok := policies.Sandbox(); ok {
+		flags = strings.ToLower(flags)
+		opt.Opaque = opt.Opaque || !hasWord(flags, "allow-same-origin")
+		opt.NoJS = opt.NoJS || !hasWord(flags, "allow-scripts")
+		opt.noPopups = opt.noPopups || !hasWord(flags, "allow-popups")
+	}
+	return policies
+}
+
+// readPolicies adds the policies that the document says itself, in the
+// elements meta of its head. They count for what comes after them.
+func (p *Page) readPolicies(policies fetch.CSPs, u *url.URL) {
+	if flags, ok := policies.Sandbox(); ok {
+		p.noJS = !hasWord(strings.ToLower(flags), "allow-scripts")
+	}
+	first := len(policies)
+	at := map[*dom.Node]int{}
+	self := p.siteURL(u)
+	var walk func(n *dom.Node, head bool)
+	walk = func(n *dom.Node, head bool) {
+		if n.Type == dom.TypeElement {
+			at[n] = len(policies)
+			if head && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "Content-Security-Policy") {
+				policies = append(policies, fetch.MetaCSP(n.Get("content"), self)...)
+			}
+		}
+		for _, c := range n.Children {
+			walk(c, head || n.Tag == "head")
+		}
+	}
+	walk(p.Doc, false)
+	p.csp = policies
+	if len(policies) > first {
+		for n, count := range at {
+			if count == len(policies) {
+				delete(at, n)
+			}
+		}
+		p.cspAt = at
+	}
+	blocked, _ := p.csp.AllowEval()
+	p.evalAllowed = blocked == nil
+}
+
+// readBase sets the base address: that of the document's element base, or else
+// from.
+func (p *Page) readBase(from *url.URL) {
+	p.Base = from
+	b := p.Doc.First("base")
+	if b == nil {
+		return
+	}
+	if href := strings.TrimSpace(b.Get("href")); href != "" {
+		if u, err := url.Parse(href); err == nil {
+			if u = from.ResolveReference(u); p.allowed(p.policiesFor(b), fetch.CSPUse{Directive: "base-uri", URL: u}) == nil {
+				p.Base = u
+			}
+		}
+	}
+}
+
+// policiesFor are the policies that count for el, or for the page if it is nil.
+func (p *Page) policiesFor(el *dom.Node) fetch.CSPs {
+	if n, ok := p.cspAt[el]; ok && el != nil {
+		return p.csp[:n:n]
+	}
+	return p.csp
+}
+
+// allowed asks the policies for the use of an address. It runs on any
+// goroutine.
+func (p *Page) allowed(policies fetch.CSPs, use fetch.CSPUse) error {
+	if len(policies) == 0 || use.URL == nil {
+		return nil
+	}
+	return p.violated(policies.Allow(use))
+}
+
+// violated notes what the policies have against something, for tellViolations.
+func (p *Page) violated(blocked *fetch.Violation, seen []*fetch.Violation) error {
+	if blocked == nil && len(seen) == 0 {
+		return nil
+	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
+	if blocked != nil {
+		seen = append(seen, blocked)
+	}
+	if len(p.violations) < 200 {
+		p.violations = append(p.violations, seen...)
+	}
+	if blocked != nil {
+		return errors.New(blocked.Error())
+	}
+	return nil
+}
+
+// tellViolations writes the violations to the console and tells the page of
+// them. The page must have a runtime.
+func (p *Page) tellViolations() {
+	p.devtoolsMu.Lock()
+	seen := p.violations
+	p.violations = nil
+	p.devtoolsMu.Unlock()
+	for _, v := range seen {
+		text := "Refused to use " + v.Blocked + " because it violates the Content-Security-Policy directive " + v.Effective + ": " + v.Policy
+		if v.ReportOnly {
+			text = "[Report Only] " + text
+		}
+		p.AddConsole("error", text)
+		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly)
+	}
+}
+
+// subresourceAllowed reports what the policies have against a file of the page
+// from u. It runs on any goroutine.
+func (p *Page) subresourceAllowed(from fetchFrom, dest string, u *url.URL, redirected bool) error {
+	if p == nil || len(from.csp) == 0 {
+		return nil
+	}
+	directive := "connect-src"
+	switch dest {
+	case "script":
+		directive = "script-src-elem"
+	case "style":
+		directive = "style-src-elem"
+	case "image":
+		directive = "img-src"
+	case "font":
+		directive = "font-src"
+	case "audio", "video", "track":
+		directive = "media-src"
+	case "manifest":
+		directive = "manifest-src"
+	case "object", "embed":
+		directive = "object-src"
+	}
+	return p.allowed(from.csp, fetch.CSPUse{Directive: directive, URL: u, Redirected: redirected,
+		Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic})
+}
+
+// connectAllowed is the same for what a script asks for.
+func (p *Page) connectAllowed(policies fetch.CSPs, u *url.URL, redirected bool) error {
+	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: redirected})
+}
+
+// inlineAllowed reports whether text in the document may be used: that of the
+// element el, or if it is nil an event attribute or a javascript: address.
+func (p *Page) inlineAllowed(el *dom.Node, directive, text string) bool {
+	policies := p.policiesFor(el)
+	if len(policies) == 0 || strings.TrimSpace(text) == "" {
+		return true
+	}
+	nonce := ""
+	if el != nil {
+		nonce = strings.TrimSpace(el.Get("nonce"))
+	}
+	return p.violated(policies.AllowInline(directive, nonce, text)) == nil
+}
+
+// mayRun is inlineAllowed for the text of a script, without noting a violation.
+func (p *Page) mayRun(n *dom.Node, code string) bool {
+	blocked, _ := p.policiesFor(n).AllowInline("script-src-elem", nonceOf(n), code)
+	return blocked == nil
+}
+
+func nonceOf(n *dom.Node) string { return strings.TrimSpace(n.Get("nonce")) }
+
+// styleText is the text of a style element, or nothing if the policies are
+// against it.
+func (p *Page) styleText(n *dom.Node) string {
+	text := styleText(n)
+	if len(p.csp) == 0 {
+		return text
+	}
+	c, seen := p.styleSeen[n]
+	if !seen || c.text != text {
+		c = styleCheck{text: text, ok: p.inlineAllowed(n, "style-src-elem", text)}
+		if p.styleSeen == nil {
+			p.styleSeen = map[*dom.Node]styleCheck{}
+		}
+		p.styleSeen[n] = c
+	}
+	if !c.ok {
+		return ""
+	}
+	return text
+}
+
+// restrictEval makes eval throw if the policies say so.
+func (p *Page) restrictEval() { p.Runtime.AllowEval(p.evalAllowed) }
+
+// fromModule is what the modules that a script imports are asked for with:
+// they are as trusted as the script, which has nonce.
+func (p *Page) fromModule(nonce string) fetchFrom {
+	f := p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})
+	f.nonce, f.dynamic = nonce, true
+	return f
+}

@@ -176,6 +176,13 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 	if p.fetcher == nil {
 		return nil, errors.New("this page loads nothing")
 	}
+	if from.csp.Upgrades() {
+		u = fetch.Upgraded(u)
+		abs = u.String()
+	}
+	if err := p.subresourceAllowed(from, dest, u, false); err != nil {
+		return nil, err
+	}
 	if u, err = p.secured(u, dest); err != nil {
 		return nil, err
 	}
@@ -189,7 +196,8 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 			h.Set("Referer", referer)
 		}
 		return p.do(ctx, fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
-			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
+			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most,
+			Allow: func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) }})
 	}, nil
 }
 
