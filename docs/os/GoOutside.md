@@ -16,7 +16,7 @@ Instead of maintaining separate protocols per link, GoOutside separates stream m
 
 ## 2. Authentication & Security Boundaries
 
-- **Admin service (`:5640`)**: `exec`, `put`, `push`, `logs`, `frame`, `type`, `key`, and `desktop`. On hosted builds off loopback, requires Ed25519 mTLS client keys (`GODEEP_GOOUTSIDE_KEYS`).
+- **Admin service (`:5640`)**: `exec`, `put`, `push`, `logs`, `frame`, `type`, `key`, and `desktop`. On hosted builds off loopback, requires Ed25519 mTLS client keys (`GODEEP_GOOUTSIDE_KEYS`). The server shows the same Ed25519 key at every start: the device's identity, `goshare.config` key `identity`. It never waits for that: it begins with a temporary key, and keeps it (with a line in the log) if the database can't be opened or the identity is damaged. Clients can pin the key (`ClientConfig.ServerKey`), but don't remember it by themselves yet.
 - **Share service (`:5644`)**: Serves `StreamHello` (`9`) and `StreamShare` (`8`) only (never shell or arbitrary VFS paths):
   - Every connection uses TLS 1.3 + Ed25519 certificates (`goshare.config` key `identity`).
   - Remote peers are cross-checked against Tailscale (`tailscale.com/client/local` / `tailscale status --json`) for `OnTailnet` and `SameUser`.

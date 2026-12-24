@@ -871,9 +871,30 @@
     for (const el of document.querySelectorAll("video, audio")) { of(el).home = true; texts.sync(el); meet(el); }
   };
   g.addEventListener("DOMContentLoaded", find);
-  // The controls, which package paint draws. A click on the picture plays or
-  // pauses too.
-  // After a failure it tries again.
+  const isFull = (el) => el.getRootNode().fullscreenElement === el;
+  const full = (el) => { if (isFull(el)) document.exitFullscreen().catch(() => {}); else el.requestFullscreen().catch(() => {}); };
+  const mayFull = (el) => isFull(el) || document.fullscreenEnabled && el.readyState > 0 && el.videoWidth > 0 && !el.controlsList.contains("nofullscreen");
+  // onPicture is a click on the picture: one plays or pauses, two make it fill
+  // the screen, or not any more. Playing waits to see which it is.
+  const onPicture = (el) => {
+    const e = of(el);
+    if (!mayFull(el)) return;
+    if (e.tap) {
+      clearTimeout(e.tap);
+      e.tap = 0;
+      full(el);
+      if (e.tapPaused) { e.tapPaused = false; el.play().catch(() => {}); }
+      return;
+    }
+    if (!el.paused) { el.pause(); e.tapPaused = true; }
+    e.tap = setTimeout(() => {
+      e.tap = 0;
+      if (el.paused && !e.tapPaused) el.play().catch(() => {});
+      e.tapPaused = false;
+    }, 300);
+  };
+  // The controls, which package paint draws.
+  // After a failure the play button tries again.
   g.addEventListener("click", (ev) => {
     const el = ev.target, video = el instanceof HTMLVideoElement;
     if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
@@ -881,10 +902,10 @@
     switch (part) {
       case "mute": el.muted = !el.muted; return;
       case "timeline": if (el.duration > 0 && el.duration < Infinity) el.currentTime = along * el.duration; return;
-      case "fullscreen": el.requestFullscreen().catch(() => {}); return;
+      case "fullscreen": if (mayFull(el)) full(el); return;
       case "menu": menu(el); return;
       case "play": break;
-      default: if (!video) return;
+      default: if (video) onPicture(el); return;
     }
     const e = els.get(el);
     if (e && (e.error || e.waits)) load(el, true);
@@ -930,6 +951,17 @@
     }
   };
 
+  // dragged has a slider of the controls held. While that is the time line, the
+  // element is paused.
+  const dragged = (el, msg) => {
+    const e = of(el), [part, at] = msg.split(" ");
+    if (part === "drop") { if (e.held) { e.held = false; el.play().catch(() => {}); } return; }
+    if (part === "volume") { el.volume = +at; el.muted = false; return; }
+    if (!(el.duration > 0 && el.duration < Infinity)) return;
+    if (!el.paused) { e.held = true; el.pause(); }
+    el.currentTime = at * el.duration;
+  };
+
   // begin1 plays an element that is to begin by itself.
   const begin1 = (el, e) => {
     if (!el.hasAttribute("autoplay") || !el.paused || e.auto || barred(el)) return;
@@ -944,6 +976,7 @@
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
     if (type === "key") { pressed(el, msg); return; }
+    if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
       gone();

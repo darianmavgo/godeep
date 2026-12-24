@@ -65,7 +65,7 @@ Only so that the check knows these; the audit of the browser doesn't need them.
 
 ## Planned, for Darian to decide
 
-**GoOutside's clients check the server.** The server will have the same key at
+**GoOutside's clients check the server.** The server has the same key at
 every start (from godeep.db). When every machine runs a build that does, clients
 can remember a server's key on first use, in godeep.db, and refuse another one,
 with a command to forget it, as the shell's `ssh` does. A machine that starts an

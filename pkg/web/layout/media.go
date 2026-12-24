@@ -17,7 +17,7 @@ func HasControls(n *dom.Node) bool {
 // MediaPart is a part of the controls of a media element. Its place is from
 // the corner of what the element shows.
 type MediaPart struct {
-	Kind       string // play, mute, fullscreen, menu, timeline or time
+	Kind       string // play, mute, fullscreen, menu, timeline, volume (its slider), under (what lies below that and the mute button) or time
 	X, Y, W, H float64
 	Text       string // of the time
 }
@@ -31,6 +31,9 @@ const (
 	trackPad   = 16
 	audioMost  = 54 // the height of the bar of audio
 	trackBelow = 20 // under the time line of a video
+	volumeW    = 52 // the slider for the volume
+	volumePad  = 16 // before it
+	mediaThumb = 12 // what is held of a slider
 )
 
 // MediaBar is where the bar of an audio element h high begins, and how high it is.
@@ -46,9 +49,9 @@ func (b *Box) MediaParts(w, h float64) (parts []MediaPart) {
 		return nil
 	}
 	var at, length float64
-	known := false
+	known, slider := false, false
 	if m := b.Node.Media; m != nil {
-		at, length, known = m.At, m.Length, m.Length > 0
+		at, length, known, slider = m.At, m.Length, m.Length > 0, m.Slider
 	}
 	put := func(kind string, x, y, w, h float64) {
 		parts = append(parts, MediaPart{Kind: kind, X: x, Y: y, W: w, H: h})
@@ -57,6 +60,14 @@ func (b *Box) MediaParts(w, h float64) (parts []MediaPart) {
 		w := b.MediaFace.Measure(s)
 		parts = append(parts, MediaPart{Kind: "time", X: x, Y: mid - 8, W: w, H: 16, Text: s})
 		return x + w
+	}
+	volume := func(muteX, mid float64) {
+		if b.Node.Tag == "audio" {
+			put("under", muteX+audioTap-100, mid-16, 100, 32)
+		} else {
+			put("under", muteX+videoTap-4-112, mid-18, 112, 36)
+		}
+		put("volume", muteX-volumeW, mid-trackH/2, volumeW, trackH)
 	}
 	now, whole := MediaTime(at), " / "+MediaTime(length)
 	if b.Node.Tag == "audio" {
@@ -74,8 +85,13 @@ func (b *Box) MediaParts(w, h float64) (parts []MediaPart) {
 		case room >= audioTap+long+audioTap:
 			x = clock(now+whole, x+5, mid)
 			right = max(right-2*audioTap, x+2*trackPad) // the bar cuts off what is too far
-			button("mute", right)
-			button("menu", right+audioTap)
+			mute := right
+			if slider && right-volumeW-volumePad >= x+2*trackPad {
+				volume(mute, mid)
+				right -= volumeW + volumePad
+			}
+			button("mute", mute)
+			button("menu", mute+audioTap)
 		case room >= audioTap+short:
 			x = clock(now, x+5, mid)
 			right = max(right-audioTap, x+2*trackPad)
@@ -121,6 +137,9 @@ func (b *Box) MediaParts(w, h float64) (parts []MediaPart) {
 	}
 	for _, kind := range right {
 		x -= videoTap
+		if kind == "mute" && slider && len(right) == 3 && x-volumeW-volumePad >= videoTap {
+			volume(x, mid)
+		}
 		button(kind, x)
 	}
 	switch room := x - videoTap; {
@@ -157,14 +176,57 @@ func (b *Box) MediaPartAt(x, y float64) (kind string, along float64) {
 	y -= b.BorderW[0] + b.Pad[0]
 	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
 		top, high := m.Y, m.H
-		if m.Kind == "timeline" { // it is thin, so what is near it counts
+		if m.Kind == "timeline" || m.Kind == "volume" { // it is thin, so what is near it counts
 			top, high = top-8, high+16
 		}
-		if m.Kind != "time" && x >= m.X && x < m.X+m.W && y >= top && y < top+high {
+		if m.Kind != "time" && m.Kind != "under" && x >= m.X && x < m.X+m.W && y >= top && y < top+high {
 			return m.Kind, (x - m.X) / m.W
 		}
 	}
 	return "", 0
+}
+
+// along is how far along a slider its thumb is if it is held at x, from the
+// corner of what the element shows.
+func (m MediaPart) along(x float64) float64 {
+	return max(0, min(1, (x-m.X-mediaThumb/2)/(m.W-mediaThumb)))
+}
+
+// MediaAlong is how far along the slider kind is held at x, from the corner of
+// the box of b.
+func (b *Box) MediaAlong(kind string, x float64) float64 {
+	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+		if m.Kind == kind {
+			return m.along(x - b.BorderW[3] - b.Pad[3])
+		}
+	}
+	return 0
+}
+
+// MediaPanelAt reports whether y, from the corner of the box of b, is at the
+// height of the controls.
+func (b *Box) MediaPanelAt(y float64) bool {
+	y -= b.BorderW[0] + b.Pad[0]
+	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+		if (m.Kind == "play" || m.Kind == "timeline") && y >= m.Y-8 && y < m.Y+m.H+8 {
+			return true
+		}
+	}
+	return false
+}
+
+// MediaVolumeAt reports whether x, y, from the corner of the box of b, is where
+// the slider for the volume is open for: the mute button, and the slider itself
+// once it is there.
+func (b *Box) MediaVolumeAt(x, y float64) bool {
+	x -= b.BorderW[3] + b.Pad[3]
+	y -= b.BorderW[0] + b.Pad[0]
+	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+		if (m.Kind == "mute" || m.Kind == "under") && x >= m.X && x < m.X+m.W && y >= m.Y && y < m.Y+m.H {
+			return true
+		}
+	}
+	return false
 }
 
 // ControlsTop is where the buttons of a video begin that is w wide and h high:

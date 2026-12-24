@@ -147,6 +147,9 @@ func (p *Page) scrollerFrom(n *dom.Node, dx, dy float64) *dom.Node {
 // if smooth is set: StepWheel does the rest. took is false if the window is to
 // scroll. What moved is in part.
 func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (part image.Rectangle, took bool) {
+	if p.wheelPlayer(docX, docY, dy) {
+		return part, true
+	}
 	s := &p.scroll
 	if now.Sub(s.wheelAt) > wheelRest || s.wheel != nil && p.boxIndex().Box(s.wheel) == nil {
 		s.wheel, s.going = p.ScrollerAt(docX, docY, dx, dy), false

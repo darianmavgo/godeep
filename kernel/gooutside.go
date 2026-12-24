@@ -47,7 +47,7 @@ type byteTyper interface {
 
 // startGoOutside starts godeep's unified QUIC peer server on UDP :5640 once the
 // network stack is ready. auth, when non-empty, requires those client keys.
-func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, fallback bool, conInput InputHandler, keys *input.Broadcaster, auth []ed25519.PublicKey) *proc.Proc {
+func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env sh.Env, addr string, fallback bool, conInput InputHandler, keys *input.Broadcaster, auth []ed25519.PublicKey, dataLabel string) *proc.Proc {
 	if addr == "" {
 		addr = fmt.Sprintf(":%d", gooutside.DefaultPort)
 	}
@@ -59,6 +59,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 		typer = t
 	}
 
+	host := keepHostKey(ctx, tab, env, dataLabel)
 	return tab.Spawn(ctx, 0, proc.Spec{
 		Name: "gooutside",
 		Main: func(pctx context.Context, p *proc.Proc) error {
@@ -181,6 +182,7 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 						}
 						_ = gooutside.ServeWithConfig(tctx, tpc, gooutside.ServerConfig{
 							AuthorizedKeys: auth,
+							Host:           host,
 							Spawn:          p.Go,
 							TransportName:  "tailscale-quic",
 							TailscaleLookup: func(ip netip.Addr) (gooutside.TailscalePeer, bool) {
@@ -211,10 +213,43 @@ func startGoOutside(ctx context.Context, tab *proc.Table, mgr *dev.Manager, env 
 
 			return gooutside.ServeWithConfig(pctx, pc, gooutside.ServerConfig{
 				AuthorizedKeys: auth,
+				Host:           host,
 				Spawn:          p.Go,
 			}, handlers)
 		},
 	})
+}
+
+// keepHostKey is the server's key: a temporary one, until a proc of its own has
+// the device's identity from godeep.db. Whatever goes wrong there, the server runs.
+func keepHostKey(ctx context.Context, tab *proc.Table, env sh.Env, dataLabel string) *gooutside.HostCert {
+	host, err := gooutside.NewHostCert()
+	if err != nil {
+		return nil
+	}
+	logf := func(string, ...any) {}
+	if env.Log != nil {
+		logf = env.Log.Printf
+	}
+	if env.FS == nil {
+		logf("gooutside: temporary server key: no database")
+		return host
+	}
+	tab.Spawn(ctx, 0, proc.Spec{Name: "gooutside-key", Main: func(ctx context.Context, _ *proc.Proc) error {
+		return host.Keep(ctx, storeOf(env, dataLabel), logf)
+	}})
+	return host
+}
+
+// storeOf opens godeep.db on the volume.
+func storeOf(env sh.Env, dataLabel string) func(context.Context) (*settings.Store, error) {
+	return func(ctx context.Context) (*settings.Store, error) {
+		vol, err := env.FS.Open(ctx, dataLabel)
+		if err != nil {
+			return nil, err
+		}
+		return settings.Open(vol), nil
+	}
 }
 
 // typeKey types what a key sends a terminal. A keyboard's driver does the same:
@@ -265,13 +300,7 @@ func deliverDesktopInput(keys *input.Broadcaster, typer byteTyper, inp gooutside
 func startGoShare(ctx context.Context, tab *proc.Table, env sh.Env, dataLabel string, notify func(title, body, page string)) *gooutside.ShareService {
 	var openStore func(context.Context) (*settings.Store, error)
 	if env.FS != nil {
-		openStore = func(sctx context.Context) (*settings.Store, error) {
-			vol, err := env.FS.Open(sctx, dataLabel)
-			if err != nil {
-				return nil, err
-			}
-			return settings.Open(vol), nil
-		}
+		openStore = storeOf(env, dataLabel)
 	}
 
 	var procMu sync.RWMutex

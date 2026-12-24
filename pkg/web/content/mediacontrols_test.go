@@ -87,4 +87,57 @@ func TestAudioControls(t *testing.T) {
 	if n.Media.Playing || n.Media.At != at {
 		t.Errorf("the menu button did %+v", n.Media)
 	}
+	p.CloseMenu()
+
+	// The slider for the volume opens beside the mute button. What is held
+	// follows the mouse wherever that goes, and the page hears of no click.
+	place := func(kind string) (x, y, w float64, ok bool) {
+		b := layout.FindBox(p.LayoutBox(800, nil), n)
+		for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+			if m.Kind == kind {
+				return b.X + m.X, b.Y + m.Y + m.H/2, m.W, true
+			}
+		}
+		return 0, 0, 0, false
+	}
+	if _, _, _, ok := place("volume"); ok {
+		t.Error("the slider is open")
+	}
+	x, y, w, _ := place("mute")
+	p.MouseMove(x+w/2, y)
+	x, y, w, ok := place("volume")
+	if !ok {
+		t.Fatalf("no slider: %+v", n.Media)
+	}
+	says := func(js, want string) {
+		t.Helper()
+		if got, err := p.EvalV8(t.Context(), js); err != nil || got != want {
+			t.Errorf("%s: %s, want %s (%v)", js, got, want, err)
+		}
+	}
+	says("globalThis.clicks = 0; addEventListener('click', () => clicks++); a.muted = true; clicks", "0")
+	p.MouseMove(x+w/2, y)
+	p.Wheel(x+w/2, y, 0, 40, false, time.Now())
+	says("a.volume.toFixed(2) + ',' + a.muted", "0.00,false")
+	p.Wheel(x+w/2, y, 0, -40, false, time.Now())
+	says("a.volume.toFixed(2)", "0.10")
+	p.Press(x+w/2, y, nil)
+	says("a.volume + ',' + a.muted", "0.5,false")
+	p.MouseMove(x-300, y+200)
+	says("a.volume", "0")
+	p.MouseMove(x+300, y-200)
+	p.Release(x+300, y-200, nil)
+	says("a.volume + ',' + a.paused + ',' + clicks", "1,true,0")
+	if _, _, _, ok := place("volume"); ok {
+		t.Error("the slider stays open")
+	}
+	click("play", 0.5)
+	until("plays again", func() bool { return n.Media.Playing })
+	x, y, w, _ = place("timeline")
+	p.Press(x+w/2, y, nil)
+	says("a.paused", "true")
+	p.MouseMove(x-10, y+100)
+	says("a.currentTime", "0")
+	p.Release(x-10, y+100, nil)
+	says("a.paused + ',' + clicks", "false,1") // the one of play
 }
