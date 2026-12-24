@@ -69,6 +69,7 @@
   add("HTMLFormElement", [["acceptCharset", "text", "accept-charset"], ["autocomplete", "word", "autocomplete", ["on", "off"], "on"], ["noValidate", "bool"], ["rel"]]);
   add("HTMLFrameElement", [...texts("name scrolling frameBorder"), ["src", "url"], ["longDesc", "url"], ["noResize", "bool"], ["marginHeight", "legacy"], ["marginWidth", "legacy"]]);
   add("HTMLFrameSetElement", texts("cols rows"));
+  if (g.HTMLFrameSetElement) g.__internal.__windowHandlers(g.HTMLFrameSetElement);
   add("HTMLHRElement", [["align"], ["color"], ["noShade", "bool"], ["size"], ["width"]]);
   add("HTMLHeadingElement", [["align"]]);
   add("HTMLHtmlElement", [["version"]]);

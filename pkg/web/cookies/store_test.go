@@ -24,7 +24,7 @@ func TestCookieJarPersistsInGodeepDB(t *testing.T) {
 		{Name: "auth", Value: "tok123", Path: "/", HttpOnly: true, Secure: true, MaxAge: 3600},
 		{Name: "pref", Value: "dark", Path: "/", MaxAge: 3600},
 	})
-	if got := jar.DocumentCookie(u, "", true); got != "pref=dark" {
+	if got := jar.DocumentCookie(u, ""); got != "pref=dark" {
 		t.Fatalf("DocumentCookie = %q, want pref=dark", got)
 	}
 

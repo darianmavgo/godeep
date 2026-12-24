@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -370,17 +369,16 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		jar := f.Cookies
 		f.clientMu.Unlock()
 		partition := ""
-		isTopNav, sameSite := true, true
 		if jar != nil && !meta.omitCredentials {
 			partition = meta.partition(r2.Context(), r2.URL, initU)
-			isTopNav, sameSite = (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe", initU == nil || SameSite(initU, r2.URL)
+			isTopNav, sameSite := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe", initU == nil || SameSite(initU, r2.URL)
 			if _, cross, ok := TopLevel(r2.Context()); ok && cross {
 				sameSite = false // another site is around the frame
 			}
 			if cs := jar.CookiesInPartition(r2.URL, partition, sameSite, isTopNav, r2.Method); len(cs) > 0 {
 				parts := make([]string, len(cs))
 				for i, c := range cs {
-					parts[i] = c.Name + "=" + c.Value
+					parts[i] = cookies.Pair(c)
 				}
 				if existing := r2.Header.Get("Cookie"); existing != "" {
 					r2.Header.Set("Cookie", existing+"; "+strings.Join(parts, "; "))
@@ -434,7 +432,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 						_ = resp.Body.Close()
 					}
 					if jar != nil && !meta.omitCredentials {
-						if cs := takes(resp.Cookies(), sameSite || isTopNav); len(cs) > 0 {
+						if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 							jar.SetCookiesInPartition(r2.URL, partition, cs)
 						}
 					}
@@ -459,7 +457,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 			if jar != nil && !meta.omitCredentials {
-				if cs := takes(resp.Cookies(), sameSite || isTopNav); len(cs) > 0 {
+				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
 			}
@@ -472,15 +470,6 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 		return resp, err
 	}
-}
-
-// takes is which of the cookies cs of an answer are kept: of another site's, only
-// those that say they are for that.
-func takes(cs []*http.Cookie, all bool) []*http.Cookie {
-	if all {
-		return cs
-	}
-	return slices.DeleteFunc(cs, func(c *http.Cookie) bool { return c.SameSite != http.SameSiteNoneMode })
 }
 
 // partition is the partition of the Partitioned cookies that go with a request

@@ -58,7 +58,7 @@ func (p *Page) timingOf(address string, res *fetch.Response) map[string]any {
 	}
 	h := res.Header
 	open := own || timingAllowed(h, p.initiator())
-	kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	kind, _, _ := strings.Cut(fetch.ContentType(h), ";")
 	encoding := strings.ToLower(strings.TrimSpace(h.Get("Content-Encoding")))
 	wire := res.WireBytes
 	if wire == 0 || encoding == "" {
@@ -140,7 +140,7 @@ func (p *Page) pageTime() float64 {
 func (p *Page) tellArrival(h http.Header) {
 	v := map[string]any{}
 	if h != nil {
-		kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+		kind, _, _ := strings.Cut(fetch.ContentType(h), ";")
 		v["contentType"] = strings.ToLower(strings.TrimSpace(kind))
 		v["contentEncoding"] = strings.ToLower(strings.TrimSpace(h.Get("Content-Encoding")))
 		if s := h.Values("Server-Timing"); len(s) > 0 {

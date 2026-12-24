@@ -29,6 +29,10 @@ func PartitionKey(top, u *url.URL, crossSiteFrame bool) string {
 	return key
 }
 
+// fromOtherSite says of a PartitionKey that what it is for is in a page of
+// another site. Only cookies with SameSite=None are there, and can be set.
+func fromOtherSite(partition string) bool { return strings.HasSuffix(partition, crossSite) }
+
 func site(u *url.URL) string {
 	if u == nil {
 		return ""
