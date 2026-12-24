@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,63 +221,6 @@ func isRetryableIdleErr(err error) bool {
 		strings.Contains(msg, "server closed idle connection") ||
 		strings.Contains(msg, "broken pipe") ||
 		strings.Contains(msg, "use of closed network connection")
-}
-
-// Preconnect warms up DNS + TCP + TLS/HTTP2 connections for the given origins
-// (e.g. from HTML <link rel="preconnect">). Safe to call concurrently; each
-// origin is warmed at most once per preconnectCooldown.
-func (f *Fetcher) Preconnect(ctx context.Context, rawURLs []string, spawn func(func(context.Context))) {
-	if f == nil || len(rawURLs) == 0 {
-		return
-	}
-	cli := f.client()
-	now := time.Now()
-	var todo []string
-	f.preconnMu.Lock()
-	if f.preconnSeen == nil {
-		f.preconnSeen = make(map[string]time.Time, 16)
-	}
-	for _, raw := range rawURLs {
-		u, err := url.Parse(strings.TrimSpace(raw))
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			continue
-		}
-		origin := u.Scheme + "://" + u.Host
-		if exp, ok := f.preconnSeen[origin]; ok && now.Before(exp) {
-			continue
-		}
-		f.preconnSeen[origin] = now.Add(preconnectCooldown)
-		todo = append(todo, origin+"/")
-		if len(todo) >= 6 {
-			break
-		}
-	}
-	f.preconnMu.Unlock()
-
-	if len(todo) == 0 {
-		return
-	}
-	run := func(target string) {
-		pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		req, err := http.NewRequestWithContext(pctx, http.MethodHead, target, nil)
-		if err != nil {
-			return
-		}
-		resp, err := cli.Do(req)
-		if err == nil && resp != nil && resp.Body != nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-			_ = resp.Body.Close()
-		}
-	}
-	for _, target := range todo {
-		t := target
-		if spawn != nil {
-			spawn(func(context.Context) { run(t) })
-		} else {
-			go run(t)
-		}
-	}
 }
 
 // isZlibHeader reports whether hdr starts an RFC 1950 zlib stream (CM 8 and

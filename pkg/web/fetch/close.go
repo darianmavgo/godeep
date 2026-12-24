@@ -17,6 +17,7 @@ type openConns struct {
 type openConn struct {
 	net.Conn
 	of *openConns
+	to string // "host:port"
 }
 
 func (c *openConn) Close() error {
@@ -34,7 +35,7 @@ func (o *openConns) dial(dial dialFunc) dialFunc {
 		if err != nil {
 			return nil, err
 		}
-		c := &openConn{Conn: conn, of: o}
+		c := &openConn{Conn: conn, of: o, to: addr}
 		o.mu.Lock()
 		closed := o.closed
 		if !closed {
@@ -50,6 +51,18 @@ func (o *openConns) dial(dial dialFunc) dialFunc {
 		}
 		return c, nil
 	}
+}
+
+// has reports whether a connection to addr is open.
+func (o *openConns) has(addr string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for c := range o.open {
+		if c.to == addr {
+			return true
+		}
+	}
+	return false
 }
 
 // Close ends every connection f opened, in use or idle. f can't fetch from

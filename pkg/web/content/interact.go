@@ -671,6 +671,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	had := p.bubble != nil
 	left := p.bubbleTime()
 	imgs = imgs || had && p.bubble == nil
+	p.lookForIcon()
 	if p.Runtime == nil {
 		return imgs, left, false
 	}
