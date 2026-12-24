@@ -2,9 +2,11 @@ package content
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -139,14 +141,17 @@ func noAddress(s string) string {
 }
 
 // noteFailed writes to the log that a script's request failed. The Developer
-// Tools have its address and the answer.
-func (p *Page) noteFailed(method string, status int, err error) {
+// Tools have its address and the whole answer.
+func (p *Page) noteFailed(method string, status int, answer []byte, err error) {
 	const most = 20
 	if p.mediaLog == nil || p.failedNotes >= most || err != nil && errors.Is(err, context.Canceled) {
 		return
 	}
 	p.failedNotes++
 	what := fmt.Sprintf("answered with status %d", status)
+	if why := reasonOf(answer); why != "" {
+		what += ": " + why
+	}
 	if err != nil {
 		what = "failed"
 		var in *url.Error // which tells the address
@@ -161,3 +166,51 @@ func (p *Page) noteFailed(method string, status int, err error) {
 	}
 	p.mediaLog(fmt.Sprintf("request %s %s", method, what))
 }
+
+// reasonOf is the reason in an error answer of the form that Google's servers
+// give ({"error": {"message", "status", …}}), for the log: the plain words and
+// the names of fields. A value may tell who asked, so none is kept.
+func reasonOf(answer []byte) string {
+	var a struct {
+		Error struct {
+			Message string
+			Status  string
+			Details []struct {
+				Reason          string
+				FieldViolations []struct{ Field string }
+			}
+		}
+	}
+	if len(answer) > 64<<10 || json.Unmarshal(answer, &a) != nil {
+		return ""
+	}
+	e := a.Error
+	said := []string{e.Status}
+	said = append(said, strings.Fields(e.Message)...)
+	for _, d := range e.Details {
+		said = append(said, d.Reason)
+		for _, v := range d.FieldViolations {
+			said = append(said, "'"+v.Field+"'")
+		}
+	}
+	const most = 40
+	var out []string
+	for _, w := range said {
+		switch {
+		case w == "" || w == "''":
+			continue
+		case !plainWord.MatchString(w):
+			w = "…"
+		}
+		if w == "…" && len(out) > 0 && out[len(out)-1] == w {
+			continue
+		}
+		if out = append(out, w); len(out) == most {
+			break
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// plainWord is a word, or the quoted path of a field.
+var plainWord = regexp.MustCompile(`^(\(?[A-Za-z_]{1,32}[.,:;)]{0,2}|'[A-Za-z_]{1,32}(\.[A-Za-z_]{1,32}|\[\d{1,3}\])*'[.,:;]?|\(?TYPE_[A-Z0-9]{1,10}[),]{0,2})$`)

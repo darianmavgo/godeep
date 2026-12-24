@@ -2254,9 +2254,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		ans.done = func() {
 			p.AddNetwork(entry)
 			if entry.Status >= 400 {
-				p.noteFailed(method, entry.Status, nil)
+				p.noteFailed(method, entry.Status, []byte(entry.ResBody), nil)
 			} else if failure != nil {
-				p.noteFailed(method, 0, failure)
+				p.noteFailed(method, 0, nil, failure)
 			}
 			if blocked != "" {
 				p.AddConsole("error", blocked)
@@ -2274,7 +2274,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			var res *fetch.Response
 			var err error
 			if sw := p.matchServiceWorker(resolvedURL); sw != nil {
-				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, reqHeader, bodyBytes); handled {
+				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, fetchMode, creds, reqHeader, bodyBytes); handled {
 					res, err = swRes, nil
 				}
 			}
