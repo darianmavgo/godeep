@@ -3,7 +3,7 @@
 // It builds with CGO_ENABLED=0 for macOS (darwin/arm64), Windows 11
 // (windows/amd64, windows/arm64), and Linux (linux/amd64, linux/arm64).
 //
-// Pass URLs, domains, file paths, or Banquet paths to fetch/render them at
+// Pass URLs, domains or file paths to fetch/render them at
 // the command line (using imroc/req with Chrome impersonation by default),
 // or run with no arguments (or --gui) to open the Web Components GUI window.
 package gofar

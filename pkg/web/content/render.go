@@ -230,6 +230,9 @@ type Page struct {
 	shifted             float64 // TakeShift
 	svgCache            map[*dom.Node]svgState
 	lastBox             *layout.Box
+	fitted              *layout.Box // what the containers have their room from
+	refit               bool        // it changed since
+	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
 	viewportW           float64
@@ -303,10 +306,17 @@ func (p *Page) LayoutFocused(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
-	box := layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
-	styling.Unlock()
+	var box *layout.Box
+	for range roomTries {
+		styling.Lock()
+		p.useViewport()
+		box = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, width, focused)
+		styling.Unlock()
+		if !p.fitContainers(box) {
+			break
+		}
+		p.refreshStyles()
+	}
 	p.scrollBoxes(box)
 	p.loadWebFonts()
 	return box

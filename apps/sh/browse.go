@@ -255,6 +255,13 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
 				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
 			},
+			OpenFile: func(target string) bool {
+				db, ok := sqliterTarget(ctx, env, target)
+				if ok {
+					proc.Kthread("gofar-openfile", func() { _ = openSqliterWindow(context.Background(), env, db, open) })
+				}
+				return ok
+			},
 			ReadFile: read,
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
 				return saveGoFarDownload(dctx, env, filename, data)

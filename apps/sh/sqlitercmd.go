@@ -3,6 +3,7 @@ package sh
 import (
 	"context"
 	"io/fs"
+	"net/url"
 	"strings"
 
 	"gioui.org/widget/material"
@@ -70,4 +71,36 @@ func (dk *desktop) openSqliter(ctx context.Context, target string) {
 	if err != nil {
 		_ = dk.m.SetOverlay(ctx, "Sqliter", []string{"", "  " + err.Error()})
 	}
+}
+
+// sqliterTarget reports whether target, an address in the browser, is a SQLite
+// file that is there, and gives it as Sqliter takes it. Bookmarks and history
+// from when the browser showed the tables have "godeep.db" and
+// godeep://banquet/ addresses.
+func sqliterTarget(ctx context.Context, env Env, target string) (string, bool) {
+	target = strings.TrimPrefix(target, "godeep://banquet/")
+	if rest, ok := strings.CutPrefix(target, "file://"); ok {
+		p, err := url.PathUnescape(rest)
+		if err != nil {
+			return "", false
+		}
+		target = p
+	}
+	if strings.Contains(target, "://") {
+		return "", false
+	}
+	b, ok := sqliter.ParseBanquet(target)
+	if !ok {
+		return "", false
+	}
+	if b.Dataset == "godeep.db" {
+		b.Dataset = sqliterHome
+		return b.String(), true
+	}
+	f, rel, err := openPath(ctx, env, b.Dataset)
+	if err != nil {
+		return "", false
+	}
+	st, err := fs.Stat(f, rel)
+	return target, err == nil && !st.IsDir()
 }

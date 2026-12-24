@@ -202,6 +202,10 @@ func inheritProp(st, from *Style, id propID) {
 		st.Resize = from.Resize
 	case propObjectFit:
 		st.ObjectFit = from.ObjectFit
+	case propContainerType:
+		st.ContainerType = from.ContainerType
+	case propContainerName:
+		st.ContainerName = from.ContainerName
 	case propObjectPosition:
 		st.ObjectPosition = from.ObjectPosition
 	case propWidth:

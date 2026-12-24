@@ -33,13 +33,14 @@ type Rule struct {
 	Decls  []Decl
 	Origin Origin
 	Spec   [3]int
-	Media  string     // optional @media query evaluated dynamically against viewport/theme
-	Layer  string     // the  it is in, a.b if that is in another one
-	base   int        // added to the Order of its declarations
-	place  uint16     // of its layer, from the weakest on
-	frames *keyframes // of a @keyframes rule, which has no selector
-	prop   string     // that a @property rule is about
-	reg    Property   // what it says
+	Media  string           // optional @media query evaluated dynamically against viewport/theme
+	In     []containerQuery // the @container rules around it
+	Layer  string           // the  it is in, a.b if that is in another one
+	base   int              // added to the Order of its declarations
+	place  uint16           // of its layer, from the weakest on
+	frames *keyframes       // of a @keyframes rule, which has no selector
+	prop   string           // that a @property rule is about
+	reg    Property         // what it says
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -128,6 +129,13 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 					inner[idx].Media = mq
 				}
 			}
+		}
+		*rules = append(*rules, inner...)
+	case "container":
+		inner := Parse(body, origin, order)
+		q := parseContainerQuery(prelude)
+		for i := range inner {
+			inner[i].In = append([]containerQuery{q}, inner[i].In...)
 		}
 		*rules = append(*rules, inner...)
 	case "layer":
@@ -608,7 +616,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 		return
 	}
-	if names := varShorthands[prop]; names != nil && strings.Contains(val, "var(") {
+	if names := varShorthands[prop]; names != nil && (strings.Contains(val, "var(") || inRoom(val)) {
 		emitWhole(prop, names, val, imp, order, out)
 		return
 	}
@@ -703,7 +711,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
-		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
+		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
@@ -713,6 +721,16 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(prop, val, imp, order, out)
 	case "-webkit-transform", "-webkit-transform-origin":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "container":
+		name, kind, _ := strings.Cut(val, "/")
+		if parseWide(val) != notWide {
+			kind = val
+		}
+		emit("container-name", strings.TrimSpace(name), imp, order, out)
+		if kind = strings.TrimSpace(kind); kind == "" {
+			kind = "normal"
+		}
+		emit("container-type", kind, imp, order, out)
 	case "text-wrap", "text-wrap-mode":
 		style := "auto"
 		for _, w := range strings.Fields(strings.ToLower(val)) {

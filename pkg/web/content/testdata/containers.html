@@ -1,0 +1,30 @@
+<!doctype html><style>
+body{margin:0;font:16px/20px Arial} section{width:400px;margin:0 0 4px} i{display:block;height:10px;width:10px;background:red}
+.c{container-type:inline-size} .n{container:side / inline-size}
+@container (min-width:300px){ .a{width:30px} }
+@container (width > 350px) and (width <= 400px){ .b{width:40px} }
+@container side (width < 200px){ .d{width:50px} }
+@container not (min-width:300px){ .e{width:60px} }
+@container (min-width:300px){ @container (min-width:100px) { .f{width:70px} } @media (min-width:1px) { .g{width:80px} } @media (min-width:9000px) { .g{width:90px} } }
+@container (height > 50px){ .h{width:33px} }
+@container nosuch (width > 0){ .k{width:77px} }
+@container (width > 0){ .c{height:44px} .out{width:88px} }
+@container (inline-size > 100px) or (orientation: portrait){ .m{width:66px} }
+.w{width:10cqw} .q{width:calc(5cqi + 10px);height:10cqh} .z{padding:1cqw 2cqw;width:auto;--y:3cqw} .z b{display:block;height:5px;width:var(--y)}
+.p::before{content:"";display:block;height:7px;width:7px} @container (min-width:300px){ .p::before{height:17px} }
+.r{display:grid;grid-template-columns:100px 1fr;width:400px} .x{display:flex}
+</style>
+<section class=c><i class=a></i><i class=b></i><i class=d></i><i class=e></i><i class=f></i><i class=g></i><i class=h></i><i class=k></i><i class=m></i></section>
+<section class=c style="width:150px"><i class=a></i><i class=b></i><i class=d></i><i class=e></i><i class=f></i><i class=g></i><i class=h></i><i class=m></i></section>
+<section class=n style="width:150px"><i class=d></i></section>
+<section class=n style="width:150px"><div class=c style="width:350px"><i class=a></i><i class=d></i><div class=c style="width:50%;height:auto"><i class=a></i></div></div></section>
+<section style="container-type:size;height:80px"><i class=h></i><i class=q></i></section>
+<section style="container-type:size"><i class=h></i></section>
+<section class=c><i class=w></i><i class=q></i><i class=z><b></b></i></section>
+<section class=c><p class=p style="margin:0"></p></section>
+<section class=r><div class=c><i class=w></i><i class=a></i></div><div class=c><i class=w></i><i class=a></i></div></section>
+<section class=x><div class=c>text</div><div>text</div><div class=c style="flex:1"><i class=w></i></div></section>
+<section><div class=c style="float:left">text</div><span>x</span></section>
+<section class=c style="padding:0 50px;width:280px"><i class=a></i><i class=w></i></section>
+<section><i class="out w"></i></section>
+<section class=c style="margin-top:10px"><p style="margin:15px 0"><i class=a></i></p></section>

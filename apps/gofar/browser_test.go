@@ -7,59 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/ncruces/go-sqlite3"
 )
-
-func TestParseBanquet(t *testing.T) {
-	cases := []struct {
-		in    string
-		want  Banquet
-		canon string
-	}{
-		{"sample.db", Banquet{Dataset: "sample.db"}, "sample.db"},
-		{"/tmp/x/sample.db/telemetry", Banquet{Dataset: "/tmp/x/sample.db", Table: "telemetry"}, "/tmp/x/sample.db/telemetry"},
-		{"sample.db/t/-Open", Banquet{Dataset: "sample.db", Table: "t", Sort: "Open", Desc: true}, "sample.db/t/-Open"},
-		{"sample.db/t/id,-Open,Close", Banquet{Dataset: "sample.db", Table: "t", Select: []string{"id", "Open", "Close"}, Sort: "Open", Desc: true}, "sample.db/t/id,-Open,Close"},
-		{"sample.db/t[100:200]", Banquet{Dataset: "sample.db", Table: "t", Start: 100, End: 200, HasSlice: true}, "sample.db/t[100:200]"},
-		{"sample.db/t/a,b[0:25]", Banquet{Dataset: "sample.db", Table: "t", Select: []string{"a", "b"}, End: 25, HasSlice: true}, "sample.db/t/a,b[0:25]"},
-		{"sample.db/t?device_id=3&temp>=20.5", Banquet{Dataset: "sample.db", Table: "t", Where: []Cond{{"device_id", "=", "3"}, {"temp", ">=", "20.5"}}}, "sample.db/t?device_id=3&temp>=20.5"},
-		{"sample.db/t/id,Close?sort=Open&order=desc", Banquet{Dataset: "sample.db", Table: "t", Select: []string{"id", "Close"}, Sort: "Open", Desc: true}, ""},
-		{"ram:data.sqlite3/my%20table", Banquet{Dataset: "ram:data.sqlite3", Table: "my table"}, "ram:data.sqlite3/my%20table"},
-	}
-	for _, c := range cases {
-		got, ok := ParseBanquet(c.in)
-		if !ok {
-			t.Errorf("%q: not a Banquet URL", c.in)
-			continue
-		}
-		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%q:\n got %+v\nwant %+v", c.in, got, c.want)
-		}
-		if c.canon != "" && got.String() != c.canon {
-			t.Errorf("%q: String() = %q, want %q", c.in, got.String(), c.canon)
-		}
-		if again, _ := ParseBanquet(got.String()); c.canon != "" && !reflect.DeepEqual(again, got) {
-			t.Errorf("%q: round trip %+v", c.in, again)
-		}
-	}
-	for _, s := range []string{"https://example.com", "notes.txt", "darianhickman.com/about"} {
-		if _, ok := ParseBanquet(s); ok {
-			t.Errorf("%q parsed as a Banquet URL", s)
-		}
-	}
-}
-
-func TestBanquetSQLBindsValues(t *testing.T) {
-	b, _ := ParseBanquet(`x.db/t"t/-a?b=1' OR 1=1`)
-	q, args := b.SQL()
-	if want := `SELECT * FROM "t""t" WHERE "b" = ? ORDER BY "a" DESC LIMIT 100 OFFSET 0`; q != want {
-		t.Errorf("SQL = %s\nwant  %s", q, want)
-	}
-	if !reflect.DeepEqual(args, []string{"1' OR 1=1"}) {
-		t.Errorf("args = %q", args)
-	}
-}
 
 func buildPage(t *testing.T, src string) *Block {
 	t.Helper()
@@ -148,54 +96,6 @@ func TestResolveHrefLocal(t *testing.T) {
 		if got := ResolveHref(c[0], c[1]); got != c[2] {
 			t.Errorf("ResolveHref(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
 		}
-	}
-}
-
-// sampleDB writes a small SQLite file and returns its path.
-func sampleDB(t *testing.T) string {
-	t.Helper()
-	conn, err := sqlite3.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	path := filepath.Join(t.TempDir(), "sample.db")
-	if err := conn.Exec(`
-		CREATE TABLE telemetry(id INTEGER PRIMARY KEY, device_id INT, temperature REAL, note TEXT);
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 250)
-		INSERT INTO telemetry SELECT i, i % 5, 20 + (i % 13), CASE WHEN i % 2 THEN 'odd' END FROM n;
-		CREATE TABLE _style(k, v);
-		CREATE VIEW hot AS SELECT * FROM telemetry WHERE temperature > 30;
-		VACUUM INTO '` + path + `';`); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func TestOpenBanquetGrid(t *testing.T) {
-	path := sampleDB(t)
-	ctx := context.Background()
-	doc, err := Open(ctx, path+"/telemetry/id,-temperature[10:15]?device_id=2", os.ReadFile, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := doc.Grid
-	if doc.Kind != KindSQLite || g == nil {
-		t.Fatalf("kind %v grid %v (%v)", doc.Kind, g, doc.Lines)
-	}
-	if !reflect.DeepEqual(g.Columns, []string{"id", "temperature"}) || len(g.Rows) != 5 || g.Total != 50 {
-		t.Errorf("columns %v rows %d total %d", g.Columns, len(g.Rows), g.Total)
-	}
-	if len(g.Tables) != 3 || g.Tables[len(g.Tables)-1].Name != "hot" || !g.Tables[len(g.Tables)-1].View {
-		t.Errorf("tables %+v", g.Tables)
-	}
-	// The file alone: its first table that isn't metadata.
-	doc, err = Open(ctx, path, os.ReadFile, nil)
-	if err != nil || doc.Grid == nil {
-		t.Fatal(err)
-	}
-	if doc.Grid.Banquet.Table != "telemetry" || len(doc.Grid.Rows) != DefaultSlice || doc.Grid.Rows[1][3].Null != true {
-		t.Errorf("first table %q rows %d", doc.Grid.Banquet.Table, len(doc.Grid.Rows))
 	}
 }
 

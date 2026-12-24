@@ -15,6 +15,7 @@ type crule struct {
 	// ancestor filter can reject the rule without walking up the tree.
 	anc    [4]uint32
 	nanc   uint8
+	in     []containerQuery
 	simple bool // being found through the index already proves the match
 }
 
@@ -90,6 +91,7 @@ type RuleSet struct {
 	props                                                         map[string]Property // of the @property rules
 	feat                                                          features
 	darkMode                                                      bool
+	room                                                          bool // a length is in parts of a container
 	darkModeSet                                                   bool
 }
 
@@ -109,6 +111,13 @@ func indexRules(rules []Rule) *RuleSet {
 		r := &rules[i]
 		c := &compiled[i]
 		c.r, c.seq, c.media = r, uint32(i), -1
+		c.in = r.In
+		for j := range r.Decls {
+			if d := r.Decls[j].parsed; d != nil && d.room {
+				rs.room = true
+				break
+			}
+		}
 		if r.Media != "" {
 			m, ok := mediaIdx[r.Media]
 			if !ok {

@@ -17,8 +17,6 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
-	"github.com/ncruces/go-sqlite3"
-
 	"godeep/apps/gofar"
 	"godeep/pkg/panel"
 )
@@ -159,36 +157,6 @@ func TestPageWindow(t *testing.T) {
 	}
 }
 
-func TestGridWindow(t *testing.T) {
-	db := filepath.Join(t.TempDir(), "sample.db")
-	conn, err := sqlite3.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if err := conn.Exec(`
-		CREATE TABLE telemetry(id INTEGER PRIMARY KEY, device_id INT, temperature REAL, note TEXT);
-		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 10000)
-		INSERT INTO telemetry SELECT i, i % 5 + 1, round(18 + (i * 7 % 150) / 10.0, 2), CASE WHEN i % 3 = 0 THEN 'calibrated' END FROM n;
-		CREATE TABLE devices(id, name);
-		CREATE VIEW hot AS SELECT * FROM telemetry WHERE temperature > 30;
-		VACUUM INTO '` + db + `';`); err != nil {
-		t.Fatal(err)
-	}
-	w := open(t, db+"/telemetry/-temperature[100:200]")
-	g := w.grid()
-	if w.err != nil || g == nil {
-		t.Fatalf("err %v grid %v", w.err, g)
-	}
-	if len(g.Rows) != 100 || g.Banquet.Sort != "temperature" || g.Total != 10000 {
-		t.Errorf("rows %d sort %q total %d", len(g.Rows), g.Banquet.Sort, g.Total)
-	}
-	if got, want := w.bar.Text(), db+"/telemetry/-temperature[100:200]"; got != want {
-		t.Errorf("bar %q, want %q", got, want)
-	}
-	shot(t, w.win, "grid", image.Pt(1100, 760))
-}
-
 func TestTabs(t *testing.T) {
 	dir := t.TempDir()
 	pages := map[string]string{
@@ -234,5 +202,40 @@ func TestTabs(t *testing.T) {
 	win.closeTab(0)
 	if !closed {
 		t.Error("closing the last tab didn't close the window")
+	}
+}
+
+// A file of another app's is handed over, and the tab stays where it is.
+func TestOpenFileHandsOver(t *testing.T) {
+	page := writeHTML(t, "a.html", `<!doctype html><title>A</title><p>a`)
+	var closed bool
+	var got []string
+	opt := localOptions(&closed)
+	opt.OpenFile = func(target string) bool {
+		if !strings.HasSuffix(target, ".db") {
+			return false
+		}
+		got = append(got, target)
+		return true
+	}
+	win := New(theme(), opt, page)
+	t.Cleanup(win.Closed)
+	settle(t, win)
+	w := win.tab()
+	shown, n := w.addressNow(), len(w.history)
+	w.navigate("/tmp/x.db", true)
+	win.OpenTab("file:///tmp/y.db", true)
+	w.navigate("https://127.0.0.1:1/z.db", true) // the web's stays the browser's
+	if w.cancel != nil {
+		w.cancel()
+	}
+	if want := []string{"/tmp/x.db", "file:///tmp/y.db"}; strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("handed over %q, want %q", got, want)
+	}
+	if len(win.tabs) != 1 {
+		t.Errorf("%d tabs, want 1", len(win.tabs))
+	}
+	if w.history[n-1] != shown || len(w.history) != n+1 {
+		t.Errorf("history %q", w.history)
 	}
 }
