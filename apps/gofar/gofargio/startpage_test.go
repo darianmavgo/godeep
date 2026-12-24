@@ -76,7 +76,7 @@ func ntpNode(doc *dom.Node, id string) *dom.Node {
 	case "name0":
 		return nth("name", 0)
 	case "img0":
-		return ancestorTag(nth("icon", 0).Children[1], "img")
+		return ancestorTag(nth("icon", 0).Children[0], "img")
 	}
 	return doc.ByID(id)
 }

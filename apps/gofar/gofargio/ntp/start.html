@@ -32,6 +32,9 @@
   button.tile { display: flex; flex-direction: column; } /* a block button would centre its icon and name */
   .icon { position: relative; width: 48px; height: 48px; margin: 0 auto; border-radius: 24px; background: {{.C.Tile}}; }
   .icon img, .icon svg { position: absolute; left: 12px; top: 12px; width: 24px; height: 24px; }
+  .icon img { visibility: hidden; } /* until it has loaded: the letter stands for one that fails */
+  .icon img.has { visibility: visible; }
+  .icon img.has + .letter { display: none; }
   .letter { position: absolute; left: 0; top: 12px; width: 48px; height: 24px; line-height: 24px; text-align: center; font-size: 16px; }
   .name { width: 96px; height: 16px; line-height: 16px; margin: 16px auto 0 auto; text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -70,7 +73,7 @@
     <a class="in" id="lens" href="https://lens.google.com/" title="Search by image"><svg width="21" height="21" viewBox="0 0 20 20"><path fill="#5f6368" fill-rule="evenodd" d="M12 3H8L6 5H3a1 1 0 00-1 1v10a1 1 0 001 1h14a1 1 0 001-1V6a1 1 0 00-1-1h-3l-2-2zM4 7h12v8H4V7z"/><path fill="#5f6368" d="M13 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg></a>
   </form>
   <div id="tiles">
-    {{range $i, $t := .Tiles}}<div class="cell"><a class="tile" href="{{.URL}}" title="{{.Name}}"><div class="icon"><span class="letter">{{.Letter}}</span><img src="{{.Icon}}" alt="" width="24" height="24"></div><div class="name">{{.Name}}</div></a><button class="more" type="button" title="More actions"><svg width="28" height="28" viewBox="0 0 28 28"><g fill="{{$.C.Text}}"><circle cx="14" cy="8" r="1.7"/><circle cx="14" cy="14" r="1.7"/><circle cx="14" cy="20" r="1.7"/></g></svg></button><div class="menu"><button class="edit" type="button" data-name="{{.Name}}" data-url="{{.URL}}">Edit shortcut</button><a class="remove" href="{{index $.Actions "shortcut"}}?op=remove&amp;old={{.URL}}">Remove</a></div></div>{{end}}
+    {{range $i, $t := .Tiles}}<div class="cell"><a class="tile" href="{{.URL}}" title="{{.Name}}"><div class="icon"><img src="{{.Icon}}" alt="" width="24" height="24"><span class="letter">{{.Letter}}</span></div><div class="name">{{.Name}}</div></a><button class="more" type="button" title="More actions"><svg width="28" height="28" viewBox="0 0 28 28"><g fill="{{$.C.Text}}"><circle cx="14" cy="8" r="1.7"/><circle cx="14" cy="14" r="1.7"/><circle cx="14" cy="20" r="1.7"/></g></svg></button><div class="menu"><button class="edit" type="button" data-name="{{.Name}}" data-url="{{.URL}}">Edit shortcut</button><a class="remove" href="{{index $.Actions "shortcut"}}?op=remove&amp;old={{.URL}}">Remove</a></div></div>{{end}}
     {{if .CanAdd}}<div class="cell"><button class="tile" id="add" type="button"><div class="icon"><svg width="24" height="24" viewBox="0 0 24 24"><path fill="{{.C.Plus}}" d="M11.102 12.898H6.898A.872.872 0 0 1 6 12.003c0-.253.086-.464.258-.64a.86.86 0 0 1 .64-.261h4.204V6.898A.872.872 0 0 1 11.997 6c.253 0 .464.086.64.258a.86.86 0 0 1 .261.64v4.204h4.204a.872.872 0 0 1 .898.895.878.878 0 0 1-.258.64.86.86 0 0 1-.64.261h-4.204v4.204a.872.872 0 0 1-.895.898.878.878 0 0 1-.64-.258.86.86 0 0 1-.261-.64Z"/></svg></div><div class="name">Add shortcut</div></button></div>{{end}}
   </div>
 </div>
@@ -97,6 +100,11 @@
   $('voice').addEventListener('click', function () {
     $('toast').style.display = 'block';
     setTimeout(function () { $('toast').style.display = 'none'; }, 4000);
+  });
+  document.querySelectorAll('.icon img').forEach(function (img) {
+    var show = function () { if (img.naturalWidth > 0) img.classList.add('has'); };
+    img.addEventListener('load', show);
+    if (img.complete) show();
   });
   document.querySelectorAll('.cell').forEach(function (cell) {
     var more = cell.querySelector('.more'), menu = cell.querySelector('.menu');

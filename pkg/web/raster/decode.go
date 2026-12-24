@@ -24,7 +24,7 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// Decode decodes a GIF, JPEG, PNG, BMP, WebP, AVIF, or SVG image. A file that
+// Decode decodes a GIF, JPEG, PNG, BMP, WebP, AVIF, ICO, or SVG image. A file that
 // makes a decoder panic is an error like any other bad file.
 func Decode(b []byte) (img image.Image, format string, err error) {
 	defer func() {
@@ -38,6 +38,12 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 			return nil, "", err
 		}
 		return s, "svg", nil
+	}
+	if isICO(b) {
+		if img, err = decodeICO(b); err != nil {
+			return nil, "", err
+		}
+		return img, "ico", nil
 	}
 	return image.Decode(bytes.NewReader(b))
 }
