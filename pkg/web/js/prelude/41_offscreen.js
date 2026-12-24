@@ -109,6 +109,7 @@
     if (k === "constructor" || k === "canvas" || k === Symbol.toStringTag || k === "drawFocusIfNeeded" || k === "getContextAttributes") continue;
     Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, k, Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, k));
   }
+  _int.__copyHidden(OffscreenCanvasRenderingContext2D.prototype, CanvasRenderingContext2D.prototype);
   Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, "canvas", { get() { return this._canvas; }, enumerable: true, configurable: true });
   tag(OffscreenCanvasRenderingContext2D, "OffscreenCanvasRenderingContext2D");
   define(g, "OffscreenCanvasRenderingContext2D", OffscreenCanvasRenderingContext2D);

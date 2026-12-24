@@ -22,11 +22,12 @@ const (
 	fromNoIn
 	fromParams
 	fromEval
+	fromHost
 )
 
 func (p *parser) origin() (o origin) {
 	f := p.fn
-	for i, b := range [...]bool{f.strict, f.async, f.generator, f.isFn, f.superProp, f.superCall, f.noArgs, f.static, p.module != nil, p.noIn, f.params, p.eval} {
+	for i, b := range [...]bool{f.strict, f.async, f.generator, f.isFn, f.superProp, f.superCall, f.noArgs, f.static, p.module != nil, p.noIn, f.params, p.eval, p.hide} {
 		if b {
 			o |= 1 << i
 		}
@@ -67,7 +68,7 @@ func (f *Func) Recall(src string) {
 		return
 	}
 	has := func(o origin) bool { return f.from&o != 0 }
-	p := &parser{lex: &Lexer{src: src, pos: f.at - 1, html: !has(fromModule)}, src: src, cover: -1, dup: -1, eval: has(fromEval), private: true}
+	p := &parser{lex: &Lexer{src: src, pos: f.at - 1, html: !has(fromModule)}, src: src, cover: -1, dup: -1, eval: has(fromEval), hide: has(fromHost), private: true}
 	if has(fromModule) {
 		p.module = &Module{}
 	}

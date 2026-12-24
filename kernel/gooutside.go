@@ -277,24 +277,27 @@ func deliverDesktopInput(keys *input.Broadcaster, typer byteTyper, inp gooutside
 	if keys == nil {
 		return
 	}
-	now := time.Now()
+	send := func(e input.Event) {
+		e.Time, e.Program = time.Now(), inp.Program
+		keys.Send(e)
+	}
 	switch inp.Kind {
 	case "move":
 		if inp.DX != 0 || inp.DY != 0 {
-			keys.Send(input.Event{Kind: input.Motion, DX: int32(inp.DX), DY: int32(inp.DY), Time: now})
+			send(input.Event{Kind: input.Motion, DX: int32(inp.DX), DY: int32(inp.DY)})
 		} else {
-			keys.Send(input.Event{Kind: input.Absolute, X: int32(inp.X), Y: int32(inp.Y), Time: now})
+			send(input.Event{Kind: input.Absolute, X: int32(inp.X), Y: int32(inp.Y)})
 		}
 	case "button":
-		keys.Send(input.Event{Kind: input.Button, Code: uint16(inp.Button), Down: inp.Down, Time: now})
+		send(input.Event{Kind: input.Button, Code: uint16(inp.Button), Down: inp.Down})
 	case "wheel":
-		keys.Send(input.Event{Kind: input.Wheel, DX: int32(inp.DX), DY: int32(inp.DY), Time: now})
+		send(input.Event{Kind: input.Wheel, DX: int32(inp.DX), DY: int32(inp.DY)})
 	case "key":
 		kind := input.KeyUp
 		if inp.Down {
 			kind = input.KeyDown
 		}
-		keys.Send(input.Event{Kind: kind, Code: inp.KeyCode, Down: inp.Down, Mods: inp.Mods, Time: now})
+		send(input.Event{Kind: kind, Code: inp.KeyCode, Down: inp.Down, Mods: inp.Mods})
 		if inp.Down {
 			typeKey(typer, inp.KeyCode, inp.Mods)
 		}

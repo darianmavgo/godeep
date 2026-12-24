@@ -3,6 +3,7 @@
 package netstack
 
 import (
+	"cmp"
 	"context"
 	"net"
 	"strings"
@@ -34,8 +35,12 @@ func (st *Stack) installStdNetLocked(cfg Config) {
 		if ifindex != 0 && ifindex != nicID {
 			return nil, nil
 		}
-		mac := st.nic.MAC()
-		mtu := st.nic.MTU()
+		nic := st.device()
+		if nic == nil {
+			return nil, nil
+		}
+		mac := nic.MAC()
+		mtu := nic.MTU()
 		if mtu <= 0 {
 			mtu = 1500
 		}
@@ -66,7 +71,7 @@ func (st *Stack) installStdNetLocked(cfg Config) {
 	}
 
 	net.SocketFunc = func(ctx context.Context, network string, family, sotype int, laddr, raddr net.Addr) (any, error) {
-		if family == syscall.AF_INET6 {
+		if a := cmp.Or(raddr, laddr); family == syscall.AF_INET6 && (a == nil || !(Local{}).Has(a.String())) {
 			return nil, syscall.EAFNOSUPPORT
 		}
 		switch sotype {

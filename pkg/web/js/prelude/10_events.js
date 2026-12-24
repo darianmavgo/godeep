@@ -8,10 +8,10 @@
   const _int = g.__internal;
   const { __now, __console } = g;
   const define = _int.__define;
-  const L = Symbol("listeners");
+  const L = _int.__secret("listeners");
   // What an event knows is in one object under X: scripts that list or
   // stringify an event see isTrusted and nothing else, as in Chrome.
-  const X = Symbol("event");
+  const X = _int.__secret("event");
   _int.__event = X;
   // isTrusted is an own, unforgeable accessor on every event, as in Chrome
   // ([LegacyUnforgeable]): one shared getter, not on Event.prototype.
@@ -100,7 +100,7 @@
   const more = (proto, o) => {
     const d = Object.getOwnPropertyDescriptors(o);
     for (const k in d) d[k].enumerable = true;
-    Object.defineProperties(proto, d);
+    _int.__copyHidden(Object.defineProperties(proto, d), o);
   };
   const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, sourceCapabilities: null }, function (init) {
     const s = this[X];
@@ -607,12 +607,12 @@
 
   // on* handler properties: element.onclick = fn adds one listener that
   // calls whatever the property holds.
-  const H = Symbol("handlers");
+  const H = _int.__secret("handlers");
   // attrHandler makes the text of an event attribute (onclick="...") the
   // element's handler, as el.onclick = fn would: when it is first needed, and
   // again when the attribute has changed. It runs before the listeners that
   // scripts added, since the parser saw it first.
-  const A = Symbol("handler attributes");
+  const A = _int.__secret("handler attributes");
   function attrHandler(el, type) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
     const src = el.getAttribute("on" + type);
