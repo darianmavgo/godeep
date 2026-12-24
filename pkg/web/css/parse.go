@@ -80,6 +80,11 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 	return rules
 }
 
+// Supports is what evaluates the condition of @supports. Package js sets it once,
+// before any page is open: it knows which values each property takes. Without
+// it the rules in every @supports apply.
+var Supports func(condition string) bool
+
 func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 	j := i + 1
 	name, n := ident(s[j:])
@@ -132,7 +137,9 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		}
 		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
 	case "supports":
-		*rules = append(*rules, Parse(body, origin, order)...)
+		if Supports == nil || Supports(prelude) {
+			*rules = append(*rules, Parse(body, origin, order)...)
+		}
 	}
 	return after
 }

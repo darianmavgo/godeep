@@ -70,6 +70,8 @@ func cssomDashToCamel(d string) string {
 	return b.String()
 }
 
+func init() { css.Supports = cssomSupports }
+
 func (r *Runtime) initCSSOMHost() {
 	_ = r.Register("__cssom", cssomCall)
 }
