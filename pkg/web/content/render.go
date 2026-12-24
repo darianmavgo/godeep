@@ -370,6 +370,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
+		hopOpt.Header = res.Header
 		page, loadErr := LoadHTMLWithOptions(ctx, docURL, string(res.Body), hopOpt)
 		if page != nil {
 			status := res.StatusCode
@@ -513,7 +514,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
 	}
-	if opt.NoJS {
+	if t := XMLType(opt.Header, u); IsPage(t, markup) {
+		doc = dom.ParseXML(markup, t)
+	} else if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
 	} else {
 		doc, err = dom.ParseString(markup)
