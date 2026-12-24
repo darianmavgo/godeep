@@ -18,7 +18,7 @@ var (
 		" sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64" +
 		" sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme"
 	first = "host connection proxy-connection content-length pragma cache-control "
-	fetch = " sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access"
+	fetch = " chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access"
 	last  = " referer accept-encoding accept-language cookie if-none-match if-modified-since priority"
 
 	ofPage = places(first + hintsOfPages + " upgrade-insecure-requests content-type * user-agent origin accept" + fetch + last)

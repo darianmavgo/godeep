@@ -1674,6 +1674,9 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	start := time.Now()
 	from := p.from(n)
 	from.dynamic = dynamic
+	if dynamic && !isModule(n) && !strings.EqualFold(strings.TrimSpace(n.Get("fetchpriority")), "high") {
+		from.priority = "script_deferred"
+	}
 	var module *moduleWalk
 	if isModule(n) {
 		module = p.walkModules(nonceOf(n), n)
@@ -2770,6 +2773,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 9 && a[9] != nil {
 			redirect = fmt.Sprint(a[9])
 		}
+		priority := "" // "low" or "beacon"; "high" is what goes without saying
+		if len(a) > 13 && (a[13] == "low" || a[13] == "beacon") {
+			priority = a[13].(string)
+		}
 		cache := ""
 		if len(a) > 10 && a[10] != nil {
 			cache = fmt.Sprint(a[10])
@@ -2847,6 +2854,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				InitiatorOrigin: initiatorOrigin,
 				Mode:            fetchMode,
 				Dest:            "empty",
+				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
 				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },

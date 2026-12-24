@@ -318,6 +318,8 @@
       r.referrer = referrerOf(r.referrer);
       r.referrerPolicy = String(r.referrerPolicy);
       if (!policies.includes(r.referrerPolicy)) throw new TypeError("Failed to construct 'Request': Failed to read the 'referrerPolicy' property from 'RequestInit': The provided value '" + r.referrerPolicy + "' is not a valid enum value of type ReferrerPolicy.");
+      r.priority = init.priority !== undefined ? String(init.priority) : from ? from._r.priority : "auto"; // scripts can't read it back
+      if (!["high", "low", "auto"].includes(r.priority)) throw new TypeError("Failed to construct 'Request': Failed to read the 'priority' property from 'RequestInit': The provided value '" + r.priority + "' is not a valid enum value of type FetchPriority.");
       r.signal = init.signal !== undefined ? init.signal : from ? from._r.signal : null;
       r.headers = new Headers(init.headers !== undefined ? init.headers : from ? from.headers : undefined);
       define(this, "_r", r);
@@ -526,13 +528,26 @@
       fetches.set(id, { resolve, reject, cleanup, url, net: null, timing: { by, start: performance.now(), responseStart: 0, size: 0, status: 0, type: "" } });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect, req.cache, req.referrer, req.referrerPolicy, by === "beacon" ? by : req._r.priority);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();
         reject(new TypeError("Failed to fetch"));
       }
     });
+  };
+  // navigator.sendBeacon, which goes by nothing that a page can change.
+  _int.__beacon = (at, data) => {
+    const failed = "Failed to execute 'sendBeacon' on 'Navigator': ";
+    let url;
+    try { url = new URL(String(at), g.document && g.document.baseURI || g.location.href); } catch (_) { throw new TypeError(failed + "The URL argument is ill-formed or unsupported."); }
+    if (!/^https?:$/.test(url.protocol)) throw new TypeError(failed + "Beacons are only supported over HTTP(S).");
+    if (data instanceof ReadableStream) throw new TypeError(failed + "sendBeacon cannot have a ReadableStream body.");
+    const body = toBody(data);
+    if (body && bodyBytes(body).length > 65536) return false;
+    const simple = !body || !body.type || /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)\s*(;|$)/i.test(body.type);
+    doFetch(url.href, { method: "POST", body: data === null ? undefined : data, credentials: "include", mode: simple ? "no-cors" : "cors", keepalive: true }, "beacon").catch(() => {});
+    return true;
   };
   define(g, "fetch", function fetch(input, init) { return doFetch(input, init); });
 

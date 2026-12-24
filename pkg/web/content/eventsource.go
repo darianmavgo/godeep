@@ -170,7 +170,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 	parser := &eventParser{retry: eventRetry, event: func(kind, data, last string) { tell("__esEvent", kind, data, last, origin) }}
 	for {
 		parser.reset()
-		req.Header = http.Header{"Accept": {"text/event-stream"}, "Cache-Control": {"no-cache"}}
+		req.Header = http.Header{"Accept": {"text/event-stream"}, "Cache-Control": {"no-cache"}, "Pragma": {"no-cache"}}
 		if referrer != "" {
 			req.Header.Set("Referer", referrer)
 		}

@@ -31,6 +31,7 @@ type fetchFrom struct {
 	nonce       string
 	dynamic     bool   // a script made it, not the parser
 	charset     string // the attribute of that name
+	priority    string // fetch.Request.Priority
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -57,6 +58,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	_, f.cors = el.Attr["crossorigin"]
 	f.crossorigin = strings.ToLower(strings.TrimSpace(el.Get("crossorigin")))
 	f.charset = el.Get("charset")
+	f.priority = p.priorityOf(el)
 	f.integrity = strings.TrimSpace(el.Get("integrity"))
 	if rp := fetch.ParseReferrerPolicy(el.Get("referrerpolicy")); rp != "" {
 		f.policy = rp
