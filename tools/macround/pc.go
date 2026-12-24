@@ -59,6 +59,23 @@ func check(ctx context.Context, only string, pkgs []string) error {
 	return c.Run()
 }
 
+// goInto is goIn that writes to a file as it goes, so that a test that hangs
+// can be seen.
+func goInto(ctx context.Context, file string, args ...string) (string, error) {
+	f, err := os.Create(file)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	c := exec.CommandContext(ctx, "go", args...)
+	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false")
+	c.Stdout, c.Stderr = f, f
+	quietly(c)
+	err = c.Run()
+	out, rerr := os.ReadFile(file)
+	return string(out), errors.Join(err, rerr)
+}
+
 // exported brings the export to commit and returns the commit's whole name.
 func exported(ctx context.Context, commit string) (string, error) {
 	if _, err := git(ctx, "fetch", "-q"); err != nil {
@@ -188,7 +205,9 @@ func build(ctx context.Context, commit string, has []string) error {
 	return nil
 }
 
-func test(ctx context.Context, commit, base string, pkgs []string) error {
+// test runs nofakes, vet and the tests in the export; with only, just the tests
+// whose names match.
+func test(ctx context.Context, commit, base, only string, pkgs []string) error {
 	full, err := exported(ctx, commit)
 	if err != nil {
 		return err
@@ -205,13 +224,14 @@ func test(ctx context.Context, commit, base string, pkgs []string) error {
 		}
 	}
 	bad := false
-	for _, args := range [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1"}, pkgs...)} {
+	rounds := [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1", "-timeout", "40m"}, pkgs...)}
+	if only != "" {
+		rounds = [][]string{append([]string{"test", "-v", "-run", only, "-p", "2", "-count=1", "-timeout", "20m"}, pkgs...)}
+	}
+	for _, args := range rounds {
 		say("go %s", strings.Join(args, " "))
-		out, err := goIn(ctx, args...)
 		file := filepath.Join("bin", "deploy", "test-"+full[:8]+"-"+args[0]+".txt")
-		if werr := os.WriteFile(file, []byte(out), 0o644); werr != nil {
-			return werr
-		}
+		out, err := goInto(ctx, file, args...)
 		show := 0
 		for _, l := range strings.Split(out, "\n") {
 			if t := strings.TrimSpace(l); strings.HasPrefix(t, "--- FAIL") || strings.HasPrefix(t, "FAIL") || strings.HasPrefix(t, "panic") {

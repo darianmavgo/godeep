@@ -1,0 +1,5 @@
+127.0.0.1:PORT/o.css | ref=http://127.0.0.1:PORT/csp.html origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/to-other?o3 | ref=http://127.0.0.1:PORT/o.css origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/to-other?o6 | ref=http://127.0.0.1:PORT/csp.html origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/x.css?o1 | ref=http://127.0.0.1:PORT/o.css origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/x.css?o4 | ref=http://127.0.0.1:PORT/csp.html origin= site=same-origin mode=no-cors

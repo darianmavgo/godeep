@@ -10,7 +10,8 @@
 // What it refuses: a restart while someone uses the Mac (-now needs the
 // owner's own words), an install without a backup that reads well, commands
 // on the Mac that change something (exec), typing anywhere but in a terminal,
-// and input within 15 minutes after somebody else used the Mac. It deletes nothing on the Mac and overwrites nothing in
+// and input within 15 minutes after somebody else used the Mac. It deletes
+// nothing on the Mac and overwrites nothing in
 // godeep-private.
 package main
 
@@ -29,7 +30,8 @@ const usage = `usage: macround COMMAND
   status                         version, unused time so far, windows, last pages
   idle [-for 15m]                wait until nobody has used the Mac for that long
   build COMMIT [HAS...]          export COMMIT, build the Mac image and godeep.exe
-  test COMMIT BASE [PACKAGE...]  nofakes, vet, and the tests of what differs from BASE
+  test COMMIT BASE [-run TESTS] [PACKAGE...]
+                                 nofakes, vet, and the tests of what differs from BASE
   check [-run TESTS] PACKAGE...   tests of the working tree
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
   install COMMIT -backup NAME [-for 15m | -now "the owner's words"]
@@ -40,6 +42,7 @@ const usage = `usage: macround COMMAND
   do [-quiet 20s] STEP...        key:COMBO type:TEXT click:X,Y wait:2s shot:NAME
                                  (X,Y in the picture's pixels; type only in a terminal)
   exec COMMAND                   a command that only reads
+  wasmstop                       try it on the Mac; if it fails, turn it off
   shot NAME                      a picture to bin/deploy/look/NAME.jpg
   watch PART...                  wait for a new page whose address has a PART
   save FOLDER [-m MESSAGE] [-shot] [FILE...]
@@ -77,6 +80,7 @@ func run(ctx context.Context, args []string) error {
 	mode := fs.String("mode", "chromium162", "Gomium's mode")
 	quiet := fs.Duration("quiet", 20*time.Second, "how long nobody may have used the Mac")
 	msg := fs.String("m", "", "message of the commit")
+	forPlace := fs.Duration("place", time.Hour, "how long to wait for a place for heavy jobs")
 	only := fs.String("run", "", "only the tests whose names match")
 	withShot := fs.Bool("shot", false, "a picture too")
 	rest, err := parse(fs, args)
@@ -99,12 +103,22 @@ func run(ctx context.Context, args []string) error {
 		if err := need(1); err != nil {
 			return err
 		}
+		leave, err := place(ctx, *forPlace)
+		if err != nil {
+			return err
+		}
+		defer leave()
 		return build(ctx, rest[0], rest[1:])
 	case "test":
 		if err := need(2); err != nil {
 			return err
 		}
-		return test(ctx, rest[0], rest[1], rest[2:])
+		leave, err := place(ctx, *forPlace)
+		if err != nil {
+			return err
+		}
+		defer leave()
+		return test(ctx, rest[0], rest[1], *only, rest[2:])
 	case "check":
 		if err := need(1); err != nil {
 			return err
@@ -145,6 +159,8 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		return m.shot(ctx, filepath.Join("bin", "deploy", "look", clean(rest[0])+".jpg"))
+	case "wasmstop":
+		return m.wasmstop(ctx)
 	case "watch":
 		if err := need(1); err != nil {
 			return err

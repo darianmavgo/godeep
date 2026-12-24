@@ -1,0 +1,121 @@
+d.dropEffect => none
+d.effectAllowed => none
+{d.dropEffect='copy';d.dropEffect} => none
+{d.effectAllowed='move';d.effectAllowed} => none
+d.items => [object DataTransferItemList]0
+d.items===d.items => false
+d.types => [object Array]0[]
+d.types===d.types => true
+Object.isFrozen(d.types) => true
+d.files => [object FileList]0
+d.files===d.files => true
+d.setData('Text','hallo') => undefined
+d.types => [object Array]1["text/plain"]
+d.getData('text') => hallo
+d.getData('TEXT/plain;charset=utf-8') => hallo
+d.getData('text/plain') => hallo
+d.setData('url','#c\r\nhttps://a.test/x\r\nhttps://b.test') => undefined
+d.getData('URL') => https://a.test/x
+d.getData('text/uri-list').length => 36
+d.types => [object Array]2["text/plain","text/uri-list"]
+d.items.length => 2
+d.items[0] => [object DataTransferItem]
+d.items[0].kind => string
+d.items[1].type => text/uri-list
+d.items[5] => undefined
+d.items.item => undefined
+d.items.add(F) => [object DataTransferItem]
+d.types => [object Array]3["text/plain","text/uri-list","Files"]
+d.files => [object FileList]1
+d.files[0]===F => true
+d.files.item(0)===F => true
+d.files.item(3) => null
+d.files[3] => undefined
+d.items[2].kind => file
+d.items[2].type => text/plain
+d.items[2].getAsFile()===F => true
+d.items[0].getAsFile() => null
+d.items.add('q','Text/HTML') => [object DataTransferItem]
+d.items.add('q','Text/HTML') => NotSupportedError: Failed to execute 'add' on 'DataTransferItemList': An item already exists for type 'Text/HTML'.
+d.items.add('q') => TypeError: Failed to execute 'add' on 'DataTransferItemList': parameter 1 is not of type 'File'.
+d.items.add() => TypeError: Failed to execute 'add' on 'DataTransferItemList': 1 argument required, but only 0 present.
+d.items.remove(0) => undefined
+d.types => [object Array]3["text/uri-list","Text/HTML","Files"]
+d.items.remove(50) => undefined
+d.items.remove() => TypeError: Failed to execute 'remove' on 'DataTransferItemList': 1 argument required, but only 0 present.
+d.clearData('nix') => undefined
+d.clearData('url') => undefined
+d.types => [object Array]2["Text/HTML","Files"]
+d.clearData() => undefined
+d.types => [object Array]1["Files"]
+d.items.length => 1
+d.items.clear() => undefined
+d.items.length => 0
+d.files.length => 0
+d.setData('a') => TypeError: Failed to execute 'setData' on 'DataTransfer': 2 arguments required, but only 1 present.
+d.getData() => TypeError: Failed to execute 'getData' on 'DataTransfer': 1 argument required, but only 0 present.
+d.setDragImage() => TypeError: Failed to execute 'setDragImage' on 'DataTransfer': 3 arguments required, but only 0 present.
+d.setDragImage(1,2,3) => TypeError: Failed to execute 'setDragImage' on 'DataTransfer': parameter 1 is not of type 'Element'.
+d.setDragImage(D('a'),2,3) => undefined
+d.setData('  X/Y ',5) => undefined
+d.types => [object Array]1["x/y"]
+d.getData('x/y') => 5
+Object.keys(d.items).join() => 0
+Object.keys(DataTransfer.prototype).sort().join() => clearData,dropEffect,effectAllowed,files,getData,items,setData,setDragImage,types
+Object.keys(DataTransferItemList.prototype).sort().join() => add,clear,length,remove
+Object.keys(DataTransferItem.prototype).sort().join() => getAsFile,getAsFileSystemHandle,getAsString,kind,type,webkitGetAsEntry
+Object.keys(FileList.prototype).sort().join() => item,length
+DataTransferItemList.prototype[Symbol.iterator]===Array.prototype.values => true
+FileList.prototype[Symbol.iterator]===Array.prototype.values => true
+[...d.items].length => 1
+DataTransfer.prototype.clearData.length => 0
+DataTransferItemList.prototype.add.length => 1
+DataTransfer.prototype.items => TypeError: Illegal invocation
+new DataTransferItemList() => TypeError: Failed to construct 'DataTransferItemList': Illegal constructor
+new FileList() => TypeError: Failed to construct 'FileList': Illegal constructor
+d.items[0].getAsString() => TypeError: Failed to execute 'getAsString' on 'DataTransferItem': 1 argument required, but only 0 present.
+d.items[0].getAsString(null) => undefined
+d.items[0].getAsString(5) => TypeError: Failed to execute 'getAsString' on 'DataTransferItem': parameter 1 is not of type 'Function'.
+{const e=new ClipboardEvent('paste',{clipboardData:d});e.clipboardData===d} => true
+{const e=new DragEvent('drop',{dataTransfer:d});e.dataTransfer===d} => true
+D('f').files => [object FileList]0
+D('f').files===D('f').files => true
+D('x').files => null
+{const e=new DataTransfer();e.items.add(F);D('f').files=e.files;D('f').files.length} => 1
+D('f').files[0]===F => true
+D('f').value => C:\fakepath\a.txt
+D('f').value='x' => InvalidStateError: Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.
+D('f').files=null => null
+D('f').files.length => 1
+D('f').files=[] => TypeError: Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.
+{const f=document.createElement('form');D('f').name='q';f.append(D('f'));const fd=new FormData(f);fd.get('q')&&fd.get('q').name+fd.get('q').size} => a.txt3
+D('s').selectedOptions => [object HTMLCollection]1
+D('s').selectedOptions===D('s').selectedOptions => true
+D('a').getClientRects() => [object DOMRectList]1
+D('a').getClientRects().item(0) => [object DOMRect]
+D('a').getClientRects()[7] => undefined
+D('a').getClientRects().item(7) => null
+Object.keys(D('a').getClientRects()).join() => 0
+DOMRectList.prototype[Symbol.iterator]===Array.prototype.values => true
+Array.isArray(D('a').getClientRects()) => false
+{const r=document.createRange();r.selectNodeContents(D('a'));r.getClientRects()} => [object DOMRectList]1
+NodeList.prototype.entries===Array.prototype.entries => true
+NodeList.prototype.keys===Array.prototype.keys => true
+NodeList.prototype.forEach===Array.prototype.forEach => true
+NodeList.prototype[Symbol.iterator]===Array.prototype.values => true
+HTMLCollection.prototype[Symbol.iterator]===Array.prototype.values => true
+DOMTokenList.prototype.entries===Array.prototype.entries => true
+DOMTokenList.prototype[Symbol.iterator]===Array.prototype.values => true
+JSON.stringify([...document.body.childNodes.entries()].map(x=>x[0])) => [0,1,2]
+{const f=new FormData();f.append('a',1);f.append('b',2);const i=f.entries();const x=[Object.prototype.toString.call(i),JSON.stringify(i.next())];f.append('c',3);x.push(JSON.stringify([...i]));x.join()} => [object FormData Iterator],{"done":false,"value":["a","1"]},[["b","2"],["c","3"]]
+FormData.prototype[Symbol.iterator]===FormData.prototype.entries => true
+JSON.stringify([...new FormData().keys()]) => []
+{const m=document.createElement('marquee');m.constructor.name} => HTMLMarqueeElement
+document.createElement('param').constructor.name => HTMLParamElement
+document.createElement('frame').constructor.name => HTMLFrameElement
+document.createElement('frameset').constructor.name => HTMLFrameSetElement
+document.createElement('dir').constructor.name => HTMLDirectoryElement
+{const u=new SpeechSynthesisUtterance('x');u.rate=99;u.pitch=-1;u.volume=.3;[u.rate,u.pitch,u.volume,u.text,u.voice].join()} => 10,0,0.30000001192092896,x,
+{const u=new SpeechSynthesisUtterance();u.rate='q'} => TypeError: Failed to set the 'rate' property on 'SpeechSynthesisUtterance': The provided float value is non-finite.
+{const u=new SpeechSynthesisUtterance();u.voice=5} => TypeError: Failed to set the 'voice' property on 'SpeechSynthesisUtterance': Failed to convert value to 'SpeechSynthesisVoice'.
+{const n=document.implementation.createHTMLDocument('q');[n.hidden,n.visibilityState,n.hasFocus(),n.cookie,n.title,n.URL,n.documentURI,n.baseURI,n.referrer,n.readyState,n.defaultView,n.location,n.compatMode,n.characterSet,n.contentType,n.domain,n.lastModified.length,n.constructor.name].join('|')} => true|hidden|false||q|about:blank|about:blank|about:blank||complete|||CSS1Compat|UTF-8|text/html|example.test|19|HTMLDocument
