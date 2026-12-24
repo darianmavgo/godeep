@@ -1415,7 +1415,7 @@
     }
 
     // Each of the two holds as many characters as Chrome's; keys count too.
-    const most = 5 * 1024 * 1024;
+    const most = (mode.local || 10) * 512 * 1024;
     let used = 0;
     for (const [k, v] of map) used += k.length + v.length;
     const need = (n, a, name) => { if (a.length < n) throw new TypeError("Failed to execute '" + name + "' on 'Storage': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };

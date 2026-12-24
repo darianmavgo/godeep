@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -97,6 +98,19 @@ func TestStretchSilence(t *testing.T) {
 // The sound stays with the clock when the speed changes as it plays, and so
 // does its pitch.
 func TestSoundStreamSpeeds(t *testing.T) {
+	for try := 0; ; try++ {
+		wrong, late := soundStreamSpeeds(t)
+		if len(wrong) > 0 && late > 50*time.Millisecond && try < 8 {
+			continue // the computer was busy: the clock went on without the sound
+		}
+		for _, w := range wrong {
+			t.Errorf("%s (the test was up to %v late)", w, late)
+		}
+		return
+	}
+}
+
+func soundStreamSpeeds(t *testing.T) (wrong []string, late time.Duration) {
 	const pcm = 48000
 	file, err := mp4.Open(readerOf(beepAudio), int64(len(beepAudio)))
 	if err != nil {
@@ -117,9 +131,9 @@ func TestSoundStreamSpeeds(t *testing.T) {
 		case now > 1700*time.Millisecond:
 			pl.mu.Unlock()
 			if heard < 2 {
-				t.Errorf("%d tones, want 2", heard)
+				wrong = append(wrong, fmt.Sprintf("%d tones, want 2", heard))
 			}
-			return
+			return wrong, late
 		}
 		now := pl.now()
 		pl.mu.Unlock()
@@ -134,7 +148,7 @@ func TestSoundStreamSpeeds(t *testing.T) {
 		}
 		into := (now + 500*time.Millisecond) % time.Second
 		if top > 0.3 && into > 250*time.Millisecond && into < 850*time.Millisecond {
-			t.Errorf("the tone at %v", now)
+			wrong = append(wrong, fmt.Sprintf("the tone at %v", now))
 		}
 		if top < 0.05 && len(tone) > 0 {
 			heard++
@@ -143,10 +157,12 @@ func TestSoundStreamSpeeds(t *testing.T) {
 				loud--
 			}
 			if h := hertz(tone[:loud], pcm); math.Abs(h-1000) > 60 {
-				t.Errorf("a tone of %.0f Hz at %v, want 1000", h, now)
+				wrong = append(wrong, fmt.Sprintf("a tone of %.0f Hz at %v, want 1000", h, now))
 			}
 			tone = nil
 		}
-		time.Sleep(time.Until(pl.since.Add(time.Duration(i%40+1) * 10 * time.Millisecond)))
+		next := pl.since.Add(time.Duration(i%40+1) * 10 * time.Millisecond)
+		time.Sleep(time.Until(next))
+		late = max(late, time.Since(next))
 	}
 }

@@ -79,7 +79,7 @@ a choice.
 
 | # | Setting | Chromium 162 | Gomium | Why it's difficult | Suggested |
 |---|---|---|---|---|---|
-| 39 | Permissions of sites | about 80 content settings, each with a default and exceptions by site (`components/content_settings/core/browser/content_settings_registry.cc`) | five rows `permission.*` | a table of rules by site pattern, and the questions themselves | table `web_site_settings` and Chromium's questions |
+| 39 | Permissions of sites | about 80 content settings, each with a default and exceptions by site (`components/content_settings/core/browser/content_settings_registry.cc`) | rows `site.*` with every default (not used yet), and five rows `permission.*` of what scripts are told | a table of rules by site pattern, and the questions themselves | table `web_site_settings` and Chromium's questions |
 | 40 | Codecs | `proprietary_codecs`, one build option | `media.h264`, `media.aac`, `NoVP9`, `vp9` in godeep.db | a setting there is a build, here a mode | keep the two rows; drop `vp9` when its decoder is good enough |
 | 41 | Priorities of requests | from page state (`net/spdy/spdy_http_utils.cc`) | rows `request.priority.*` | not a value but a rule | the rule in code, the rows only for modes |
 | 42 | Kept about servers | files of the profile: Alt-Svc, HSTS, Accept-CH | in memory only | they are state, not settings | keep them in godeep.db |
@@ -90,7 +90,7 @@ a choice.
 
 ## Maps one to one
 
-Rows of the mode table (`pkg/web/mode/modes.txt`, `gomium --modes`) that say
+Rows of the settings table (`pkg/web/mode/modes.txt`, `browser_settings` in godeep.db) that say
 `used` are done and not repeated. These are fixed values in the code; the ones
 that differ are to be set to Chromium's.
 

@@ -24,7 +24,7 @@ func Use(t *http.Transport, s Settings) {
 		if err != nil {
 			return nil, err
 		}
-		return HTTP1(c), nil
+		return HTTP1(c, s), nil
 	}
 	t.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
@@ -54,7 +54,7 @@ func Use(t *http.Transport, s Settings) {
 		if state.NegotiatedProtocol == "h2" {
 			return known{HTTP2(secure, s), state}, nil
 		}
-		return known{HTTP1(secure), state}, nil
+		return known{HTTP1(secure, s), state}, nil
 	}
 }
 

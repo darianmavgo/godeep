@@ -33,13 +33,35 @@ type frameGroup struct {
 	sequence   bool // frames go after the ones before, whatever time they say
 	begin      bool // the next frame goes to start
 	start, end time.Duration
+	first      time.Duration         // when it begins
+	had        map[*mediaBuffer]bool // the streams that have a frame of it
+}
+
+// from is when the range begins that the next frames of a stream begin, if they
+// do: with the group, of which other streams may have come before, in segments
+// of their own or in the same one cut in pieces. The first of what was added is
+// shown at first.
+func (g *frameGroup) from(b *mediaBuffer, first time.Duration) time.Duration {
+	if g == nil {
+		return first
+	}
+	if g.had == nil || first < g.first || first > g.end+time.Second {
+		g.first, g.had = first, map[*mediaBuffer]bool{}
+	}
+	if g.had[b] {
+		return first
+	}
+	g.had[b] = true
+	return g.first
 }
 
 // stop forgets a segment that was cut short.
 func (b *mediaBuffer) stop() {
 	b.staged, b.pending, b.skip, b.inside = nil, nil, 0, false
-	if g := b.group; g != nil && g.sequence {
-		g.start, g.begin = g.end, true
+	if g := b.group; g != nil {
+		if g.had = nil; g.sequence {
+			g.start, g.begin = g.end, true
+		}
 	}
 }
 

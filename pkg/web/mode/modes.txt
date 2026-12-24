@@ -10,18 +10,18 @@
 # Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
 mode	chromium162	-	Chromium 162.0.8227.0: its own default values
 
-key	pinned.source	used	chrome/VERSION	-	the version of chromium/src that every value below was read in; another version is another mode
+key	pinned.source	used	chrome/VERSION	-	by tools/modecheck and tools/webref, which compare with that browser; the version of chromium/src that every value was read in
 pinned.source	162.0.8227.0
-key	pinned.binary	used	chrome/VERSION	-	the program that tools/modecheck and tools/webref compare with; they refuse others
+key	pinned.binary	used	chrome/VERSION	-	by the same tools: the program that they compare with; they refuse others
 pinned.binary	Chromium 162.0.8227.0, 64 bit, for Windows, built from that source (no Google branding)
 
 key	identity.version	used	chrome/VERSION	-	the full version; the User-Agent has only its first part
 identity.version	162.0.8227.0
 key	identity.brand	used	components/embedder_support/user_agent_utils.cc	-	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"; Google Chrome differs from Chromium here
 identity.brand	
-key	identity.user_agent	used	components/embedder_support/user_agent_utils.cc	-	{os} is identity.os, {major} the first part of identity.version
+key	identity.user_agent	used	components/embedder_support/user_agent_utils.cc	BuildUserAgentFromProduct	{os} is identity.os, {major} the first part of identity.version
 identity.user_agent	Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36
-key	identity.os	used	components/embedder_support/user_agent_utils.cc	-	GetUnifiedPlatform
+key	identity.os	used	components/embedder_support/user_agent_utils.cc	GetUnifiedPlatform	GetUnifiedPlatform
 identity.os@windows	Windows NT 10.0; Win64; x64
 identity.os@macos	Macintosh; Intel Mac OS X 10_15_7
 identity.os@linux	X11; Linux x86_64
@@ -46,29 +46,29 @@ key	navigator.platform	used	third_party/blink/renderer/core/frame/navigator_id.c
 navigator.platform@windows	Win32
 navigator.platform@macos	MacIntel
 navigator.platform@linux	Linux x86_64
-key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	-	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
+key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	ApproximatedDeviceMemory	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
 navigator.device_memory	8
 key	navigator.global_privacy_control	used	third_party/blink/renderer/core/frame/navigator.idl	-	whether scripts see it at all
 navigator.global_privacy_control	true
-key	hints.platform	used	components/embedder_support/user_agent_utils.cc	-	
+key	hints.platform	used	components/embedder_support/user_agent_utils.cc	GetPlatformForUAMetadata	
 hints.platform@windows	Windows
 hints.platform@macos	macOS
 hints.platform@linux	Linux
-key	hints.platform_version	partly	components/embedder_support/user_agent_utils.cc	-	Chromium: the system's own version; Gomium doesn't ask the system
+key	hints.platform_version	partly	components/embedder_support/user_agent_utils.cc	GetPlatformVersion	Chromium: the system's own version; Gomium doesn't ask the system
 hints.platform_version@windows	19.0.0
 hints.platform_version@macos	15.0.0
 hints.platform_version@linux	6.8.0
-key	hints.arch	used	components/embedder_support/user_agent_utils.cc	-	
+key	hints.arch	used	components/embedder_support/user_agent_utils.cc	GetCpuArchitecture	
 hints.arch	x86
 hints.arch@macos	arm
-key	hints.bitness	used	components/embedder_support/user_agent_utils.cc	-	
+key	hints.bitness	used	components/embedder_support/user_agent_utils.cc	GetCpuBitness	
 hints.bitness	64
 
-key	request.accept_language	used	net/http/http_util.cc	-	GenerateAcceptLanguageHeader of en-US, en
+key	request.accept_language	used	net/http/http_util.cc	GenerateAcceptLanguageHeader	GenerateAcceptLanguageHeader of en-US, en
 request.accept_language	en-US,en;q=0.9
 key	request.accept_encoding	used	net/url_request/url_request_http_job.cc	-	
 request.accept_encoding	gzip, deflate, br, zstd
-key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	kFrameAcceptHeaderValue	Gomium leaves image/jxl out, as it can't show JPEG XL yet
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
 key	request.accept.image	partly	third_party/blink/common/loader/network_utils.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
 request.accept.image	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8
@@ -114,69 +114,83 @@ request.priority.preflight	u=1, i
 key	request.search_capabilities	used	components/contextual_tasks/public/features.h	-	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
 request.search_capabilities	1.6
 request.priority.fetch	u=1, i
-key	request.max_redirects	used	net/url_request/url_request.h	-	
+key	request.max_redirects	used	net/url_request/url_request.h	kMaxRedirects	
 request.max_redirects	20
-key	request.header_order	partly	net/http/http_request_headers.cc	-	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
-request.header_order	Chromium's own
+key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.in_page_hints	partly	net/http/http_request_headers.cc	-	the same, with the hints that a server asks for, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.in_page_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.events_hints	partly	net/http/http_request_headers.cc	-	EventSource, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.events_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version accept content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors	partly	net/http/http_request_headers.cc	-	fonts, modules and what has crossorigin, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.cors	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors_hints	partly	net/http/http_request_headers.cc	-	the same, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.cors_hints	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform viewport-width sec-ch-ua-full-version-list device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.worker	partly	net/http/http_request_headers.cc	-	a worker's script, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.worker	host connection proxy-connection content-length pragma cache-control accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer * user-agent accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.preflight	partly	net/http/http_request_headers.cc	-	the question before a request to another site, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.preflight	host connection proxy-connection content-length pragma cache-control accept access-control-request-method access-control-request-headers access-control-request-private-network origin user-agent sec-fetch-mode sec-fetch-site sec-fetch-dest * referer accept-encoding accept-language priority
 
-key	connection.sender	not used yet	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
+key	connection.sender	partly	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
 connection.sender	go
-key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	-	HTTP/1 connections to one host
+key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	g_max_sockets_per_group	HTTP/1 connections to one host
 connection.per_host	6
 key	connection.total	not used yet	net/socket/client_socket_pool_manager.cc	-	Go's transport has no limit for all servers together
 connection.total	256
 key	connection.idle_seconds	used	net/socket/client_socket_pool.cc	-	how long a used one is kept
 connection.idle_seconds	300
-key	http2.settings	used	net/http/http_network_session.cc	-	with connection.sender go: those of Go
+key	http2.settings	partly	net/http/http_network_session.cc	-	with connection.sender go: those of Go
 http2.settings	HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=6291456 MAX_HEADER_LIST_SIZE=262144
-key	http2.connection_window	used	net/spdy/spdy_session.h	-	the first WINDOW_UPDATE
+key	http2.connection_window	partly	net/spdy/spdy_session.h	kSpdySessionMaxRecvWindowSize	the first WINDOW_UPDATE
 http2.connection_window	15663105
-key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
+key	http2.pseudo_headers	partly	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
-key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	-	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
+key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	permute_extensions	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
 tls.hello	BoringSSL
 
-key	cookies.per_domain	used	net/cookies/cookie_monster.cc	-	kDomainMaxCookies
+key	cookies.per_domain	used	net/cookies/cookie_monster.cc	kDomainMaxCookies	kDomainMaxCookies
 cookies.per_domain	180
-key	cookies.purged_per_domain	used	net/cookies/cookie_monster.cc	-	kDomainPurgeCookies: how many go when there are too many
+key	cookies.purged_per_domain	used	net/cookies/cookie_monster.cc	kDomainPurgeCookies	kDomainPurgeCookies: how many go when there are too many
 cookies.purged_per_domain	30
-key	cookies.total	used	net/cookies/cookie_monster.cc	-	kMaxCookies
+key	cookies.total	used	net/cookies/cookie_monster.cc	kMaxCookies	kMaxCookies
 cookies.total	3300
-key	cookies.purged_total	used	net/cookies/cookie_monster.cc	-	kPurgeCookies; those of the last 30 days stay
+key	cookies.purged_total	used	net/cookies/cookie_monster.cc	kPurgeCookies	kPurgeCookies; those of the last 30 days stay
 cookies.purged_total	300
 key	cookies.longest_days	used	net/cookies/canonical_cookie.cc	-	
 cookies.longest_days	400
-key	cookies.lax_post_seconds	used	net/cookies/cookie_constants.cc	-	kLaxAllowUnsafeMaxAge
+key	cookies.lax_post_seconds	used	net/cookies/cookie_constants.cc	kLaxAllowUnsafeMaxAge	kLaxAllowUnsafeMaxAge
 cookies.lax_post_seconds	120
 key	cache.kept	used	net/http/http_cache.cc	-	whether answers are used again
 cache.kept	true
-key	cache.megabytes	partly	net/disk_cache/cache_util.cc	-	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
+key	cache.megabytes	partly	net/disk_cache/cache_util.cc	PreferredCacheSize	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
 cache.megabytes@windows	200
 cache.megabytes@macos	800
 cache.megabytes@linux	800
-key	storage.local_megabytes	partly	components/services/storage/dom_storage/dom_storage_constants.h	-	kPerStorageAreaQuota; the same in Gomium, but not read from here
+key	storage.local_megabytes	used	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota	for each of localStorage and sessionStorage of a site, two bytes to a character
 storage.local_megabytes	10
-key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	-	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
+key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	QuotaSettings	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
 storage.quota_bytes	10737418240
 
-key	permission.accelerometer	used	components/content_settings/core/browser/content_settings_registry.cc	-	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
+key	permission.accelerometer	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
 permission.accelerometer	prompt
-key	permission.gyroscope	used	components/content_settings/core/browser/content_settings_registry.cc	-	
+key	permission.gyroscope	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	
 permission.gyroscope	prompt
-key	permission.magnetometer	used	components/content_settings/core/browser/content_settings_registry.cc	-	
+key	permission.magnetometer	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	
 permission.magnetometer	prompt
-key	permission.background-sync	used	components/content_settings/core/browser/content_settings_registry.cc	-	
+key	permission.background-sync	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BACKGROUND_SYNC	
 permission.background-sync	granted
 key	permission.clipboard-write	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission.clipboard-write	granted
 key	window.chrome.runtime	used	extensions/renderer/native_extension_bindings_system.cc	-	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
 window.chrome.runtime	true
 
-key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	-	kCacheEntryTTLSeconds, for names that the system looked up
+key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds	kCacheEntryTTLSeconds, for names that the system looked up
 dns.cache_seconds	60
-key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	-	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
+key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
 http3.broken_seconds	300
-key	network.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	navigator.connection; Chromium measures these three, Gomium doesn't
+key	network.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't
 network.effective_type	4g
 key	network.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	10 is the most that Chromium says
 network.downlink	10
@@ -190,28 +204,28 @@ key	graphics.renderer	partly	third_party/blink/renderer/modules/webgl/webgl_rend
 graphics.renderer@windows	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
 graphics.renderer@macos	ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)
 graphics.renderer@linux	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
-key	graphics.max_texture	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	this and the rest of graphics: the limits of the same graphics card
+key	graphics.max_texture	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_MAX_TEXTURE_SIZE	this and the rest of graphics: the limits of the same graphics card
 graphics.max_texture	8192
 graphics.max_texture@macos	16384
-key	graphics.max_viewport	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
+key	graphics.max_viewport	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_MAX_VIEWPORT_DIMS	as graphics.max_texture
 graphics.max_viewport@windows	8192
 graphics.max_viewport@macos	16384
 graphics.max_viewport@linux	8192
-key	graphics.max_point	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
+key	graphics.max_point	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_ALIASED_POINT_SIZE_RANGE	as graphics.max_texture
 graphics.max_point@windows	1023
 graphics.max_point@macos	511
 graphics.max_point@linux	1023
-key	graphics.max_vertex_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
+key	graphics.max_vertex_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_MAX_VERTEX_UNIFORM_VECTORS	as graphics.max_texture
 graphics.max_vertex_uniforms	4096
 graphics.max_vertex_uniforms@macos	1024
-key	graphics.max_fragment_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
+key	graphics.max_fragment_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_MAX_FRAGMENT_UNIFORM_VECTORS	as graphics.max_texture
 graphics.max_fragment_uniforms	4096
 graphics.max_fragment_uniforms@macos	1024
-key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
+key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	GL_MAX_VARYING_VECTORS	as graphics.max_texture
 graphics.max_varyings	31
 key	search.engine	used	components/search_engines/template_url_prepopulate_data.cc	-	the engine one starts with, by its key in pkg/web/search/engines.txt; country: the one of the country's list. What the person has chosen comes first
 search.engine	country
-key	search.new_tab	not used yet	chrome/common/webui_url_constants.h	-	the page of a new tab; its address isn't shown
+key	search.new_tab	not used yet	chrome/common/webui_url_constants.h	chrome://newtab	the page of a new tab; its address isn't shown
 search.new_tab	chrome://new-tab-page/
 key	zoom.steps	used	third_party/blink/common/page/page_zoom.cc	kPresetBrowserZoomFactors	the first and the last are the limits
 zoom.steps	0.25,1/3,0.5,2/3,0.75,0.8,0.9,1,1.1,1.25,1.5,1.75,2,2.5,3,4,5
@@ -226,9 +240,9 @@ media.video_buffer_megabytes	150
 key	media.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound that a player keeps; more than Chromium's isn't possible
 media.audio_buffer_megabytes	12
 
-key	media.h264	used	build/config/features.gni	-	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
+key	media.h264	used	build/config/features.gni	proprietary_codecs	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
 media.h264	false
-key	media.aac	used	build/config/features.gni	-	AAC and HE-AAC: proprietary_codecs too
+key	media.aac	used	build/config/features.gni	proprietary_codecs	AAC and HE-AAC: proprietary_codecs too
 media.aac	false
 key	limits.answer_megabytes	not used yet	pkg/web/fetch/fetch.go	-	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
 limits.answer_megabytes	none
@@ -665,6 +679,153 @@ key	pref.browser.voice_typing_press_and_hold_hotkey	not used yet	chrome/browser/
 pref.browser.voice_typing_press_and_hold_hotkey	Ctrl+Shift+Alt+D
 key	pref.browser.voice_typing_on_device_enabled	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
 pref.browser.voice_typing_on_device_enabled	false
+
+# What a site may do before anyone has chosen for it (chrome://settings/content).
+key	site.cookies	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::COOKIES	all are taken, as with this value; it can't be chosen by site
+site.cookies	allow
+key	site.images	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	all are shown, as with this value; it can't be chosen by site
+site.images	allow
+key	site.javascript	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT	scripts run, as with this value; it can't be chosen by site
+site.javascript	allow
+key	site.access-to-get-all-screens-media-in-session	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ALL_SCREEN_CAPTURE	Gomium has no permission by site yet, and no question to ask
+site.access-to-get-all-screens-media-in-session	block
+key	site.popups	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POPUPS	blocked without a click, as with this value; it can't be chosen by site
+site.popups	block
+key	site.geolocation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GEOLOCATION	Gomium has no permission by site yet, and no question to ask
+site.geolocation	ask
+key	site.notifications	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	Gomium has no permission by site yet, and no question to ask
+site.notifications	ask
+key	site.media-stream-mic	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_MIC	ask: the question under the address, whose answers are kept by site in web_site_settings
+site.media-stream-mic	ask
+key	site.media-stream-camera	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_CAMERA	ask: the question under the address, whose answers are kept by site in web_site_settings
+site.media-stream-camera	ask
+key	site.automatic-downloads	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_DOWNLOADS	Gomium has no permission by site yet, and no question to ask
+site.automatic-downloads	ask
+key	site.midi-sysex	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIDI_SYSEX	Gomium has no permission by site yet, and no question to ask
+site.midi-sysex	ask
+key	site.protected-media-identifier	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTECTED_MEDIA_IDENTIFIER	Gomium has no permission by site yet, and no question to ask
+site.protected-media-identifier	allow
+key	site.durable-storage	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PERSISTENT_STORAGE	Gomium has no permission by site yet, and no question to ask
+site.durable-storage	ask
+key	site.background-sync	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BACKGROUND_SYNC	Gomium has no permission by site yet, and no question to ask
+site.background-sync	allow
+key	site.autoplay	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	pkg/web/content/autoplay.go has Chromium's rules; it can't be chosen by site
+site.autoplay	allow
+key	site.sound	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SOUND	Gomium has no permission by site yet, and no question to ask
+site.sound	allow
+key	site.subresource-filter	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ADS	Gomium has no permission by site yet, and no question to ask
+site.subresource-filter	block
+key	site.legacy-cookie-access	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LEGACY_COOKIE_ACCESS	Gomium has no permission by site yet, and no question to ask
+site.legacy-cookie-access	block
+key	site.legacy-cookie-scope	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LEGACY_COOKIE_SCOPE	Gomium has no permission by site yet, and no question to ask
+site.legacy-cookie-scope	block
+key	site.protocol-handler	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PROTOCOL_HANDLERS	Gomium has no permission by site yet, and no question to ask
+site.protocol-handler	default
+key	site.mixed-script	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIXEDSCRIPT	Gomium has no permission by site yet, and no question to ask
+site.mixed-script	block
+key	site.bluetooth-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BLUETOOTH_GUARD	Gomium has no permission by site yet, and no question to ask
+site.bluetooth-guard	ask
+key	site.sensors	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	what the source says; the plain build runs an experiment and asks, see permission.accelerometer
+site.sensors	allow
+key	site.clipboard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CLIPBOARD_READ_WRITE	Gomium has no permission by site yet, and no question to ask
+site.clipboard	ask
+key	site.payment-handler	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PAYMENT_HANDLER	Gomium has no permission by site yet, and no question to ask
+site.payment-handler	allow
+key	site.usb-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::USB_GUARD	Gomium has no permission by site yet, and no question to ask
+site.usb-guard	ask
+key	site.serial-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SERIAL_GUARD	Gomium has no permission by site yet, and no question to ask
+site.serial-guard	ask
+key	site.bluetooth-scanning	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::BLUETOOTH_SCANNING	Gomium has no permission by site yet, and no question to ask
+site.bluetooth-scanning	ask
+key	site.hid-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::HID_GUARD	Gomium has no permission by site yet, and no question to ask
+site.hid-guard	ask
+key	site.file-system-access-extended-permission	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FILE_SYSTEM_ACCESS_EXTENDED_PERMISSION	Gomium has no permission by site yet, and no question to ask
+site.file-system-access-extended-permission	ask
+key	site.file-system-access-restore-permission	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FILE_SYSTEM_ACCESS_RESTORE_PERMISSION	Gomium has no permission by site yet, and no question to ask
+site.file-system-access-restore-permission	ask
+key	site.file-system-write-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FILE_SYSTEM_WRITE_GUARD	Gomium has no permission by site yet, and no question to ask
+site.file-system-write-guard	ask
+key	site.file-system-read-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FILE_SYSTEM_READ_GUARD	Gomium has no permission by site yet, and no question to ask
+site.file-system-read-guard	ask
+key	site.nfc-devices	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NFC	Gomium has no permission by site yet, and no question to ask
+site.nfc-devices	ask
+key	site.vr	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::VR	Gomium has no permission by site yet, and no question to ask
+site.vr	ask
+key	site.ar	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AR	Gomium has no permission by site yet, and no question to ask
+site.ar	ask
+key	site.hand-tracking	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::HAND_TRACKING	Gomium has no permission by site yet, and no question to ask
+site.hand-tracking	ask
+key	site.storage-access	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::STORAGE_ACCESS	Gomium has no permission by site yet, and no question to ask
+site.storage-access	ask
+key	site.camera-pan-tilt-zoom	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAMERA_PAN_TILT_ZOOM	Gomium has no permission by site yet, and no question to ask
+site.camera-pan-tilt-zoom	ask
+key	site.window-placement	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WINDOW_MANAGEMENT	Gomium has no permission by site yet, and no question to ask
+site.window-placement	ask
+key	site.local-fonts	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_FONTS	Gomium has no permission by site yet, and no question to ask
+site.local-fonts	ask
+key	site.idle-detection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IDLE_DETECTION	Gomium has no permission by site yet, and no question to ask
+site.idle-detection	ask
+key	site.javascript-jit	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT_JIT	Gomium has no permission by site yet, and no question to ask
+site.javascript-jit	allow
+key	site.javascript-optimizer	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT_OPTIMIZER	Gomium has no permission by site yet, and no question to ask
+site.javascript-optimizer	allow
+key	site.auto-dark-web-content	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTO_DARK_WEB_CONTENT	Gomium has no permission by site yet, and no question to ask
+site.auto-dark-web-content	allow
+key	site.request-desktop-site	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::REQUEST_DESKTOP_SITE	Gomium has no permission by site yet, and no question to ask
+site.request-desktop-site	block
+key	site.webid-api	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FEDERATED_IDENTITY_API	Gomium has no permission by site yet, and no question to ask
+site.webid-api	allow
+key	site.webid-auto-reauthn	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::FEDERATED_IDENTITY_AUTO_REAUTHN_PERMISSION	Gomium has no permission by site yet, and no question to ask
+site.webid-auto-reauthn	allow
+key	site.anti-abuse	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ANTI_ABUSE	Gomium has no permission by site yet, and no question to ask
+site.anti-abuse	allow
+key	site.auto-picture-in-picture	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTO_PICTURE_IN_PICTURE	Gomium has no permission by site yet, and no question to ask
+site.auto-picture-in-picture	ask
+key	site.captured-surface-control	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CAPTURED_SURFACE_CONTROL	Gomium has no permission by site yet, and no question to ask
+site.captured-surface-control	ask
+key	site.smart-card-guard	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SMART_CARD_GUARD	Gomium has no permission by site yet, and no question to ask
+site.smart-card-guard	ask
+key	site.web-printing	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WEB_PRINTING	Gomium has no permission by site yet, and no question to ask
+site.web-printing	ask
+key	site.automatic-fullscreen	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_FULLSCREEN	Gomium has no permission by site yet, and no question to ask
+site.automatic-fullscreen	block
+key	site.speaker-selection	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SPEAKER_SELECTION	Gomium has no permission by site yet, and no question to ask
+site.speaker-selection	ask
+key	site.direct-sockets	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DIRECT_SOCKETS	Gomium has no permission by site yet, and no question to ask
+site.direct-sockets	allow
+key	site.keyboard-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	Gomium has no permission by site yet, and no question to ask
+site.keyboard-lock	ask
+key	site.pointer-lock	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	Gomium has no permission by site yet, and no question to ask
+site.pointer-lock	ask
+key	site.display-media-system-audio	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DISPLAY_MEDIA_SYSTEM_AUDIO	Gomium has no permission by site yet, and no question to ask
+site.display-media-system-audio	block
+key	site.web-app-installation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::WEB_APP_INSTALLATION	Gomium has no permission by site yet, and no question to ask
+site.web-app-installation	ask
+key	site.controlled-frame	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::CONTROLLED_FRAME	Gomium has no permission by site yet, and no question to ask
+site.controlled-frame	allow
+key	site.local-network-access	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_NETWORK_ACCESS	Gomium refuses public pages every local address, without a question
+site.local-network-access	ask
+key	site.local-network	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOCAL_NETWORK	ask: the question under the address, whose answers are kept by site in web_site_settings
+site.local-network	ask
+key	site.loopback-network	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::LOOPBACK_NETWORK	ask: the question under the address, whose answers are kept by site in web_site_settings
+site.loopback-network	ask
+key	site.device-attributes	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::DEVICE_ATTRIBUTES	Gomium has no permission by site yet, and no question to ask
+site.device-attributes	allow
+key	site.sub-apps-without-prompts	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SUB_APPS_WITHOUT_PROMPTS	Gomium has no permission by site yet, and no question to ask
+site.sub-apps-without-prompts	ask
+key	site.inline-cue-menu	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::INLINE_CUE_MENU	Gomium has no permission by site yet, and no question to ask
+site.inline-cue-menu	allow
+key	site.publickey-credentials-remote-client-data-json	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PUBLIC_KEY_CREDENTIALS_REMOTE_CLIENT_DATA_JSON	Gomium has no permission by site yet, and no question to ask
+site.publickey-credentials-remote-client-data-json	block
+key	site.gpu	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GPU	Gomium has no permission by site yet, and no question to ask
+site.gpu	ask
+
+key	limits.frames	not used yet	third_party/blink/renderer/core/page/page.cc	kMaxNumberOfFrames	frames in a page; Gomium 24 (maxFrames), as everything runs in one address space
+limits.frames	1000
+key	limits.audio_buffer_megabytes	not used yet	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound kept for one player; Gomium 8 (maxAudioBuffer)
+limits.audio_buffer_megabytes	12
+key	limits.video_buffer_megabytes	not used yet	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video kept for one player; Gomium 32 (maxVideoBuffer)
+limits.video_buffer_megabytes	150
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
 search.engine	duckduckgo

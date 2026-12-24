@@ -274,7 +274,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		}
 	}
 	if m.Get("connection.sender") == "chromium" {
-		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
+		if s, err := wire.Of(m); err == nil {
 			wire.Use(tr, s)
 			wire.Use(local, s)
 			for _, t := range ask {
