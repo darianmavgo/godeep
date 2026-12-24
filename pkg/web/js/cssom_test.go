@@ -255,6 +255,7 @@ func TestElementStyleRoundTrip(t *testing.T) {
 		s.setProperty('box-shadow', '0 0 2px red', 'important');
 		r.shadow = [s.getPropertyValue('box-shadow'), s.getPropertyPriority('box-shadow'), s.boxShadow];
 		s.setProperty('--Brand', ' #f00 '); r.custom = s.getPropertyValue('--Brand');
+		s.setProperty('--gone', 'red'); s.setProperty('--gone', ''); s.setProperty('--none', ''); // as React clears one
 		r.removed = s.removeProperty('opacity'); r.afterRemove = s.opacity;
 		s.color = ''; r.colorCleared = s.color;
 		r.attr = el.getAttribute('style');

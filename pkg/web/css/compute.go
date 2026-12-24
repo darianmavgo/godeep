@@ -66,6 +66,8 @@ type Style struct {
 	WordBreak     string // normal, break-all, keep-all, break-word
 	LetterSpacing float64
 	WordSpacing   float64
+	TextIndent    Length // of the first line of a block
+	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
 	TrimOver      string // what is above this goes from the first line: text, cap or ex
 	TrimUnder     string // below the last line: text or alphabetic
@@ -88,7 +90,8 @@ type Style struct {
 	MinWidth, MaxWidth   Length
 	MinHeight, MaxHeight Length
 	AspectRatio          float64     // width / height when > 0
-	ObjectFit            string      // fill, cover, contain
+	ObjectFit            string      // fill, cover, contain, none, scale-down
+	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
 	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
 	Resize               string      // none: the corner of a textarea can't be dragged
@@ -194,7 +197,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && (a.TextWrap == "balance") == (b.TextWrap == "balance") && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -311,6 +314,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		WordBreak:       parent.WordBreak,
 		LetterSpacing:   parent.LetterSpacing,
 		WordSpacing:     parent.WordSpacing,
+		TextIndent:      parent.TextIndent,
+		TextWrap:        parent.TextWrap,
 		SmallCaps:       parent.SmallCaps,
 		TextTransform:   parent.TextTransform,
 		Accent:          parent.Accent,
@@ -367,7 +372,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	var wins [propCount]winner
-	var mask [3]uint64
+	var mask [4]uint64
 	var customWins map[string]winner
 
 	place := uint16(unlayered) // of the layer of what is considered
@@ -834,6 +839,24 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propListStyleType) {
 		st.ListType = listType(strVal(propListStyleType))
+	}
+	if has(propTextIndent) {
+		if l, ok := lenVal(propTextIndent); ok && l.Unit != UnitAuto && !l.ByContent() {
+			if !l.OfRoom() { // it is inherited as it is here
+				px, _ := Resolve(l, st.FontSize, 0)
+				l = Length{Unit: UnitPx, Value: px}
+			}
+			st.TextIndent = l
+		}
+	}
+	if has(propTextWrapStyle) {
+		switch v := strings.ToLower(strings.TrimSpace(strVal(propTextWrapStyle))); v {
+		case "auto", "balance", "pretty", "stable":
+			st.TextWrap = v
+		}
+	}
+	if has(propObjectPosition) {
+		st.ObjectPosition = strings.TrimSpace(strVal(propObjectPosition))
 	}
 	if has(propWordSpacing) {
 		st.WordSpacing = 0
@@ -1448,7 +1471,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		} else {
 			switch f := strings.ToLower(strings.TrimSpace(strVal(propObjectFit))); f {
-			case "cover", "contain", "fill":
+			case "cover", "contain", "fill", "none", "scale-down":
 				st.ObjectFit = f
 			}
 		}

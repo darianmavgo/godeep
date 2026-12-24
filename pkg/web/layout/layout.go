@@ -1206,7 +1206,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			line = 0
 			continue
 		}
-		line += e.intrinsicInlineWidth(seg.inlines, cbW)
+		line += max(e.intrinsicInlineWidth(seg.inlines, cbW)+e.indent(seg.inlines, st, cbW), 0)
 		maxW = max(maxW, line)
 	}
 	if inColumns(st) {

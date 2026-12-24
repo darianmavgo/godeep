@@ -69,7 +69,7 @@ func inLanguage(n *dom.Node, langs []string) bool {
 // turnSides gives what was declared for the start and the end of a line the
 // sides that these are where text runs to the left. They were parsed as if it
 // ran to the right.
-func turnSides(wins *[propCount]winner, mask *[3]uint64, l, r propID) {
+func turnSides(wins *[propCount]winner, mask *[4]uint64, l, r propID) {
 	has := func(id propID) bool { return mask[id>>6]&(1<<(id&63)) != 0 }
 	set := func(id propID, w winner, ok bool) {
 		wins[id] = w
