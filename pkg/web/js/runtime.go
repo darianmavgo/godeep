@@ -80,15 +80,16 @@ type Runtime struct {
 	internalVal value.Value
 	hasInternal bool
 
-	modLoader    func(moduleName string) (string, error)
+	modLoader    func(url, kind string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
 	// DocumentURL is import.meta.url of inline modules.
 	DocumentURL string
 	// Muted has the names of scripts from other origins that did not allow
 	// this page to read them: errors in them are only "Script error.".
 	Muted map[string]bool
-	// ModulePrefetch, if set, starts fetching modules that will be loaded next.
-	ModulePrefetch func(urls []string)
+	// PrepareModule, if set, gets a module and all it imports for the module
+	// loader, and calls ready then, on any goroutine.
+	PrepareModule func(url, kind string, ready func())
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
@@ -213,7 +214,7 @@ func (r *Runtime) Eval(src, name string) error {
 }
 
 // SetModuleLoader registers callbacks for ES module resolution and loading.
-func (r *Runtime) SetModuleLoader(loader func(moduleName string) (string, error), normalize func(baseName, moduleName string) (string, error)) {
+func (r *Runtime) SetModuleLoader(loader func(url, kind string) (string, error), normalize func(baseName, moduleName string) (string, error)) {
 	r.modLoader = loader
 	r.modNormalize = normalize
 	r.v8iso.ModuleHost = moduleHost{r}

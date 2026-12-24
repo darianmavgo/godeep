@@ -42,7 +42,7 @@ type frameSource struct {
 	noScripts                   bool
 	header                      http.Header
 	charset                     string // what markup was decoded from
-	inherits                    bool // it is markup of the page around it, and so of its origin
+	inherits                    bool   // it is markup of the page around it, and so of its origin
 }
 
 // maxFrames is how many frames of a page are kept. Each has a runtime.

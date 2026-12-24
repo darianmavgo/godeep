@@ -29,9 +29,9 @@ type fetchFrom struct {
 
 // docInfo is what a request says of the document it comes from.
 type docInfo struct {
-	policy string   // the referrer policy
-	url    *url.URL // not changed once it's here
-	base   *url.URL // likewise
+	policy  string   // the referrer policy
+	url     *url.URL // not changed once it's here
+	base    *url.URL // likewise
 	charset string
 }
 

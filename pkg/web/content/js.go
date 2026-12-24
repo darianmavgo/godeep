@@ -1186,10 +1186,12 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
-	if p.turn != nil {
-		return p.runScriptsInTurn(ctx, scripts, settle, staticIframes...)
+	if !p.runScripts(ctx, scripts, staticIframes...) {
+		return ctx.Err()
 	}
-	p.runScripts(ctx, scripts, staticIframes...)
+	if p.turn != nil {
+		return p.settleInTurn(ctx, settle)
+	}
 	settle, wait := settleTimes(settle)
 	_ = p.Runtime.Settle(ctx, settle, wait)
 	p.scriptsSettled()
@@ -1203,18 +1205,12 @@ func settleTimes(settle time.Duration) (limit, wait time.Duration) {
 	return settle, max(10*time.Second, settle*2)
 }
 
-// runScriptsInTurn runs them on the goroutine of the page around this one,
+// settleInTurn lets the page settle on the goroutine of the page around this one,
 // whose scripts they can use, piece by piece so as not to hold that up. This
 // goroutine does the waiting.
-func (p *Page) runScriptsInTurn(ctx context.Context, scripts []*dom.Node, settle time.Duration, staticIframes ...[]*dom.Node) error {
-	for _, n := range scripts {
-		if sf := p.scriptPrefetch[n]; sf != nil && !n.HasAttr("async") {
-			<-sf.done
-		}
-	}
+func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 	var s *js.Settling
 	if !p.turn(func() {
-		p.runScripts(ctx, scripts, staticIframes...)
 		s = p.Runtime.Settling(settleTimes(settle))
 	}) {
 		return ctx.Err()
@@ -1256,53 +1252,161 @@ func (p *Page) scriptsSettled() {
 }
 
 // runScripts runs the scripts of the document in their order, up to its load.
-func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframes ...[]*dom.Node) {
-	load := p.loading() // stopping the load is the end of the document too
-	_, _ = p.Runtime.Call("__setReadyState", "loading")
-	links := p.startLinks()
-	run := func(late bool) {
-		for i, s := range scripts {
-			if load.Err() != nil {
-				break
-			}
-			if afterParsing(s) != late {
+// It waits for them on this goroutine, and runs them on the one that has the
+// page (take). It reports false if the page is to go before the end.
+func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframes ...[]*dom.Node) bool {
+	type item struct {
+		n    *dom.Node
+		name string
+	}
+	var early, late []item
+	for i, s := range scripts {
+		it := item{s, fmt.Sprintf("script#%d", i)}
+		if afterParsing(s) {
+			late = append(late, it)
+		} else {
+			early = append(early, it)
+		}
+	}
+	var load context.Context // stopping the load is the end of the document too
+	var links []*dom.Node
+	if !p.take(func() {
+		load = p.loading()
+		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		links = p.startLinks()
+		p.parsing = true
+	}) {
+		return false
+	}
+	// run goes on until a script is still to come, which it returns.
+	run := func(list *[]item) <-chan struct{} {
+		for len(*list) > 0 && load.Err() == nil {
+			it := (*list)[0]
+			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
+				*list = (*list)[1:]
+				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
+				p.loadScript(it.n, p.scriptPrefetch[it.n], nil)
 				continue
 			}
-			if s.HasAttr("async") && strings.TrimSpace(s.Get("src")) != "" && !p.skipExternalScripts {
-				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
-				p.loadScript(s, p.scriptPrefetch[s], nil)
-				continue
+			if wait := p.scriptToCome(load, it.n, it.name); wait != nil {
+				return wait
 			}
-			p.executeScriptNode(load, s, fmt.Sprintf("script#%d", i))
-			for k := 0; len(p.written) > 0 && load.Err() == nil; k++ {
-				first, rest := p.written[0], p.written[1:]
-				p.written = nil
-				p.executeScriptNode(load, first, fmt.Sprintf("script#%d written %d", i, k))
-				p.written = append(p.written, rest...)
+			*list = (*list)[1:]
+			p.executeScriptNode(it.n, it.name)
+			// What it wrote runs next.
+			var written []item
+			for k, n := range p.written {
+				written = append(written, item{n, fmt.Sprintf("%s written %d", it.name, k)})
+			}
+			p.written = nil
+			*list = append(written, *list...)
+		}
+		return nil
+	}
+	all := func(list *[]item, then func()) bool {
+		for {
+			var wait <-chan struct{}
+			if !p.take(func() {
+				if wait = run(list); wait == nil {
+					then()
+				}
+			}) {
+				return false
+			}
+			if wait == nil {
+				return true
+			}
+			select {
+			case <-wait:
+			case <-load.Done():
 			}
 		}
 	}
-	p.parsing = true
-	run(false)
-	_, _ = p.Runtime.Call("__parsed")
-	run(true)
-	p.parsing = false
-	for _, n := range links {
-		p.linkDone(n, p.sheets.of[n] != nil)
-	}
-	_, _ = p.Runtime.Call("__domReady")
+	return all(&early, func() { _, _ = p.Runtime.Call("__parsed") }) && all(&late, func() {
+		p.parsing = false
+		for _, n := range links {
+			p.linkDone(n, p.sheets.of[n] != nil)
+		}
+		_, _ = p.Runtime.Call("__domReady")
 
-	if len(staticIframes) > 0 {
-		for _, ifr := range staticIframes[0] {
-			if ctx.Err() != nil {
-				break
+		if len(staticIframes) > 0 {
+			for _, ifr := range staticIframes[0] {
+				if ctx.Err() != nil {
+					break
+				}
+				p.handleIframeResource(ifr)
 			}
-			p.handleIframeResource(ifr)
+		}
+
+		p.holdLoad(-1)
+		p.startImageEvents()
+	})
+}
+
+// scriptToCome returns what closes when the script n of the document can run:
+// it is downloaded, with what it imports. nil: it can run now.
+func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-chan struct{} {
+	src := strings.TrimSpace(n.Get("src"))
+	if src != "" && p.skipExternalScripts {
+		return nil
+	}
+	come := func(c <-chan struct{}) bool {
+		select {
+		case <-c:
+			return true
+		default:
+			return false
 		}
 	}
+	code := ""
+	if src != "" {
+		sf := p.scriptPrefetch[n]
+		if sf == nil {
+			if p.scriptPrefetch == nil {
+				p.scriptPrefetch = map[*dom.Node]*scriptFetch{}
+			}
+			sf = p.fetchScript(ctx, src, p.from(n))
+			p.scriptPrefetch[n] = sf
+		}
+		if !come(sf.done) {
+			return sf.done
+		}
+		if sf.err != nil {
+			return nil
+		}
+		code = string(sf.body)
+		name = p.scriptURL(src)
+	} else {
+		code = n.TextContent()
+	}
+	if !isModule(n) {
+		return nil
+	}
+	c := p.scriptImports[n]
+	if c == nil {
+		if p.scriptImports == nil {
+			p.scriptImports = map[*dom.Node]<-chan struct{}{}
+		}
+		c = p.fetchImports(code, name)
+		p.scriptImports[n] = c
+	}
+	if !come(c) {
+		return c
+	}
+	delete(p.scriptImports, n)
+	return nil
+}
 
-	p.holdLoad(-1)
-	p.startImageEvents()
+func isModule(n *dom.Node) bool {
+	return strings.EqualFold(strings.TrimSpace(n.Get("type")), "module")
+}
+
+// scriptURL is the address of the script that src names.
+func (p *Page) scriptURL(src string) string {
+	if u, err := url.Parse(src); err == nil && p.Base != nil {
+		return p.Base.ResolveReference(u).String()
+	}
+	return src
 }
 
 // afterParsing reports whether a script of the document runs only once all of
@@ -1311,7 +1415,7 @@ func afterParsing(s *dom.Node) bool {
 	if s.HasAttr("async") {
 		return false
 	}
-	if strings.EqualFold(strings.TrimSpace(s.Get("type")), "module") {
+	if isModule(s) {
 		return true
 	}
 	return s.HasAttr("defer") && s.HasAttr("src")
@@ -1339,6 +1443,10 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
 	p.holdLoad(1)
 	start := time.Now()
 	from := p.from(n)
+	var module *moduleWalk
+	if isModule(n) {
+		module = p.walkModules()
+	}
 	p.spawn(func(context.Context) {
 		if sf == nil {
 			sf = &scriptFetch{}
@@ -1353,6 +1461,10 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
 			if u, perr := url.Parse(srcAttr); perr == nil {
 				resolved = base.ResolveReference(u).String()
 			}
+		}
+		if module != nil && err == nil {
+			module.root(string(b), resolved)
+			<-module.done
 		}
 		p.Runtime.Post(func() {
 			defer p.Runtime.Done()
@@ -1380,9 +1492,9 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
 					Bytes:      len(b),
 				})
 				code := string(b)
-				if strings.EqualFold(strings.TrimSpace(n.Get("type")), "module") {
+				if module != nil {
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
-					if eerr := p.executeESModule(ctx, code, resolved); eerr != nil {
+					if eerr := p.executeESModule(code, resolved); eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
 					_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -1406,7 +1518,30 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, complete func(func())) {
 	})
 }
 
-func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName string) {
+// loadInlineModule runs the module that the element n, which a script added, has
+// in it once what it imports is there. complete is as for loadScript.
+func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func())) {
+	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
+	code := n.TextContent()
+	come := p.fetchImports(code, name)
+	p.Runtime.Begin()
+	p.holdLoad(1)
+	p.spawn(func(context.Context) {
+		<-come
+		p.Runtime.Post(func() {
+			defer p.Runtime.Done()
+			complete(func() {
+				defer p.holdLoad(-1)
+				if err := p.executeESModule(code, name); err != nil {
+					p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
+				}
+			})
+		})
+	})
+}
+
+// executeScriptNode runs the script s, which has come (scriptToCome).
+func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
 	}
@@ -1420,19 +1555,11 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 		if p.skipExternalScripts {
 			return
 		}
-		var b []byte
-		var err error
-		var dur time.Duration
-		if sf := p.scriptPrefetch[s]; sf != nil {
-			<-sf.done
-			b, err, dur = sf.body, sf.err, sf.dur
-		} else {
-			start := time.Now()
-			ctx, cancel := p.brief(ctx)
-			defer cancel()
-			b, err = p.fetchSubresource(ctx, srcAttr, "script", p.from(s), "*/*")
-			dur = time.Since(start)
+		sf := p.scriptPrefetch[s]
+		if sf == nil {
+			return
 		}
+		b, err, dur := sf.body, sf.err, sf.dur
 		resolved := srcAttr
 		var scriptOrigin, scriptReferer string
 		if p.Base != nil {
@@ -1484,14 +1611,14 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 		}
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(s.Get("type")), "module") {
+	if isModule(s) {
 		modURL := name
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
 				modURL = p.Base.ResolveReference(u).String()
 			}
 		}
-		if err := p.executeESModule(ctx, code, modURL); err != nil {
+		if err := p.executeESModule(code, modURL); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
 		if srcAttr != "" {
@@ -2092,10 +2219,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				written := len(a) > 3 && toBoolAny(a[3])
 				if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
 					p.written = append(p.written, n)
+				} else if srcAttr == "" && isModule(n) {
+					complete := func(run func()) { run() }
+					if written {
+						complete = p.Runtime.ReserveInOrder()
+					}
+					p.loadInlineModule(n, "dynamic-script", complete)
 				} else if written && srcAttr == "" {
-					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(p.ctxOrBG(), n, "written-script") })
+					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, "written-script") })
 				} else if srcAttr == "" {
-					p.executeScriptNode(p.ctxOrBG(), n, "dynamic-script")
+					p.executeScriptNode(n, "dynamic-script")
 				} else if !p.skipExternalScripts {
 					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 					// A script whose .async was set to false runs in insertion
