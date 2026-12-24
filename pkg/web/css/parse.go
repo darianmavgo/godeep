@@ -674,6 +674,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("grid-template-columns", c, imp, order, out)
 			}
 		}
+		emit("grid-template-rows", gridRowSizes(rowsPart), imp, order, out)
 		if areas := extractQuotedGridAreas(rowsPart); areas != "" {
 			emit("grid-template-areas", areas, imp, order, out)
 		}
@@ -1209,6 +1210,33 @@ func Inline(style string) []Decl {
 
 // SplitDecls splits a declaration list on top-level semicolons.
 func SplitDecls(s string) []string { return splitSemi(s) }
+
+// gridRowSizes are the rows in the part of grid-template before the slash. A
+// row of areas without a size is auto.
+func gridRowSizes(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '"' || r == '\'' })
+	if !strings.ContainsAny(s, "\"'") {
+		return strings.TrimSpace(s)
+	}
+	var out []string // before, areas, sizes, areas, sizes...
+	first := len(s) - len(strings.TrimLeft(s, " \t\n"))
+	if s[first] != '"' && s[first] != '\'' {
+		out, parts = append(out, strings.TrimSpace(parts[0])), parts[1:]
+	} else if first > 0 {
+		parts = parts[1:]
+	}
+	for i := 0; i < len(parts); i += 2 {
+		size := ""
+		if i+1 < len(parts) {
+			size = strings.TrimSpace(parts[i+1])
+		}
+		if size == "" || strings.HasPrefix(size, "[") {
+			size = strings.TrimSpace("auto " + size)
+		}
+		out = append(out, size)
+	}
+	return strings.Join(out, " ")
+}
 
 func extractQuotedGridAreas(s string) string {
 	var out []string

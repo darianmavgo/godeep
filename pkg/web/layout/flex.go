@@ -500,7 +500,19 @@ func (e *engine) stretchItem(b *Box, by float64) {
 		return
 	}
 	if _, ok := e.replacedElem(b.Node); !ok {
-		e.stretch(b, upTo(b, by, b.H+by))
+		e.stretchTo(b, b.H+by, b.H+by)
+	}
+}
+
+// stretchTo makes b h high with its border, in an area that is room high, as
+// far as it may get higher or lower.
+func (e *engine) stretchTo(b *Box, h, room float64) {
+	least, most := heightLimits(b, room)
+	h = max(min(h, most), least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])
+	if by := h - b.H; by > 0 {
+		e.stretch(b, by)
+	} else if by < -0.01 && b.Image == nil {
+		e.setHeight(b, h, room)
 	}
 }
 
