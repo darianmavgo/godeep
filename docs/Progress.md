@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1006 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1007 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1743,6 +1743,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Chromium's own tests, and counts by date | 2026-12-24 18:15 | n/a | n/a | Suite blink runs Chromium's web_tests from its source in both browsers: 1,023 of the 1,384 tests that Chromium passes in 97 files pass in Gomium (73.9%). Full runs are kept in godeep.db and -history prints them. Left: the run of about 1,000 files, and fixing what it finds. |
 | differences from Chromium found by machine | 2026-12-24 16:57 | n/a | n/a | CSS declarations, members of interfaces and boxes of random pages asked in Chromium 162 and Gomium. 2026-12-24: css 19292 of 34223, members 25676 of 39528, boxes 910 of 1500 small pages the same. Left: Chromium's own web_tests, counts by day. |
 
 ## `tools/macround`
