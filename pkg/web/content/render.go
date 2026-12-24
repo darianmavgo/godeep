@@ -82,6 +82,7 @@ type Options struct {
 	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
 	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
 	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
+	Opaque              bool                                                              // a sandbox whose origin is no other's
 	IframeDepth         int                                                               // nesting guard for sub-frame loading
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
@@ -227,6 +228,10 @@ type Page struct {
 	scrollY                               float64
 	skipExternalScripts                   bool
 	wallClock                             bool
+	opaque                                bool        // a sandbox whose origin is no other's
+	noJS                                  bool        // a sandbox without scripts
+	parsing                               bool        // the scripts of the document run
+	written                               []*dom.Node // scripts that document.write has made meanwhile
 	darkMode                              bool
 	darkModeSet                           bool
 	esmLoaded                             map[string]bool
@@ -551,6 +556,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		opaque:              opt.Opaque,
 		spawn:               spawner(opt.Spawn),
 	}
 	if page, cross, ok := fetch.TopLevel(ctx); ok {

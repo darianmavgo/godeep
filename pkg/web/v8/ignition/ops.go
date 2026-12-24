@@ -1351,6 +1351,24 @@ func IteratorMethod(ctx Ctx, h Host, v V, name string) (V, error) {
 
 // --- Proxies ---
 
+// Far is an object of another Isolate, as an object that stands for it here
+// sees it. What goes in and comes out belongs to the Isolate that asks.
+type Far interface {
+	Get(ctx Ctx, key string, recv V) (V, error)
+	Set(ctx Ctx, key string, val, recv V) (bool, error)
+	Has(ctx Ctx, key string) (bool, error)
+	Delete(ctx Ctx, key string) (bool, error)
+	GetOwn(ctx Ctx, key string) (*Desc, error)
+	Define(ctx Ctx, key string, d Desc) (bool, error)
+	OwnKeys(ctx Ctx) ([]string, error)
+	Proto(ctx Ctx) (V, error)
+	SetProto(ctx Ctx, p V) (bool, error)
+	IsExtensible(ctx Ctx) (bool, error)
+	PreventExtensions(ctx Ctx) (bool, error)
+	Call(ctx Ctx, this V, args []V) (V, error)
+	Construct(ctx Ctx, args []V, newTarget V) (V, error)
+}
+
 // proxyTrap looks up a trap. Unless it fails, the caller has to call Ascend:
 // proxies can stand behind each other without end.
 func proxyTrap(ctx Ctx, h Host, o *value.Object, name string) (trap, target, handler V, err error) {
@@ -1370,6 +1388,9 @@ func proxyTrap(ctx Ctx, h Host, o *value.Object, name string) (trap, target, han
 }
 
 func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Get(ctx, key, recv)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "get")
 	if err != nil {
 		return V{}, err
@@ -1398,6 +1419,9 @@ func proxyGet(ctx Ctx, h Host, o *value.Object, key string, recv V) (V, error) {
 }
 
 func proxySet(ctx Ctx, h Host, o *value.Object, key string, val, recv V) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Set(ctx, key, val, recv)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "set")
 	if err != nil {
 		return false, err
@@ -1426,6 +1450,9 @@ func proxySet(ctx Ctx, h Host, o *value.Object, key string, val, recv V) (bool, 
 }
 
 func proxyHas(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Has(ctx, key)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "has")
 	if err != nil {
 		return false, err
@@ -1453,6 +1480,9 @@ func proxyHas(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 }
 
 func proxyDelete(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Delete(ctx, key)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "deleteProperty")
 	if err != nil {
 		return false, err
@@ -1482,6 +1512,9 @@ func proxyDelete(ctx Ctx, h Host, o *value.Object, key string) (bool, error) {
 func proxyGetOwn(ctx Ctx, h Host, o *value.Object, key string) (*Desc, error) {
 	if value.IsPrivateKey(key) {
 		return o.GetOwnDescriptor(key), nil
+	}
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.GetOwn(ctx, key)
 	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "getOwnPropertyDescriptor")
 	if err != nil {
@@ -1540,6 +1573,9 @@ func proxyDefine(ctx Ctx, h Host, o *value.Object, key string, d Desc) (bool, er
 		o.DefineProperty(key, d)
 		return true, nil
 	}
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Define(ctx, key, d)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "defineProperty")
 	if err != nil {
 		return false, err
@@ -1576,6 +1612,9 @@ func proxyDefine(ctx Ctx, h Host, o *value.Object, key string, d Desc) (bool, er
 }
 
 func proxyOwnKeys(ctx Ctx, h Host, o *value.Object) ([]string, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.OwnKeys(ctx)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "ownKeys")
 	if err != nil {
 		return nil, err
@@ -1628,6 +1667,9 @@ func proxyOwnKeys(ctx Ctx, h Host, o *value.Object) ([]string, error) {
 }
 
 func proxyGetProto(ctx Ctx, h Host, o *value.Object) (V, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.Proto(ctx)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "getPrototypeOf")
 	if err != nil {
 		return V{}, err
@@ -1655,6 +1697,9 @@ func proxyGetProto(ctx Ctx, h Host, o *value.Object) (V, error) {
 }
 
 func proxySetProto(ctx Ctx, h Host, o *value.Object, p V) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.SetProto(ctx, p)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "setPrototypeOf")
 	if err != nil {
 		return false, err
@@ -1679,6 +1724,9 @@ func proxySetProto(ctx Ctx, h Host, o *value.Object, p V) (bool, error) {
 }
 
 func proxyIsExtensible(ctx Ctx, h Host, o *value.Object) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.IsExtensible(ctx)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "isExtensible")
 	if err != nil {
 		return false, err
@@ -1699,6 +1747,9 @@ func proxyIsExtensible(ctx Ctx, h Host, o *value.Object) (bool, error) {
 }
 
 func proxyPreventExtensions(ctx Ctx, h Host, o *value.Object) (bool, error) {
+	if far, _ := o.ProxyData().Far.(Far); far != nil {
+		return far.PreventExtensions(ctx)
+	}
 	trap, t, hd, err := proxyTrap(ctx, h, o, "preventExtensions")
 	if err != nil {
 		return false, err

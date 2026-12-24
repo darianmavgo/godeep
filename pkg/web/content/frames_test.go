@@ -147,11 +147,11 @@ func TestTypeInAFrame(t *testing.T) {
 	}
 }
 
-// A frame that a script made too small to show ends in the layout that
+// A frame that is closed to scripts and that one made too small to show ends in the layout that
 // running it asks for.
 func TestFrameHiddenWhileItRuns(t *testing.T) {
 	p := framed(t, map[string]string{
-		"/":   `<iframe id=f src="/in"></iframe>`,
+		"/":   `<iframe id=f sandbox="allow-scripts" src="/in"></iframe>`,
 		"/in": `<p>in</p>`,
 	}, nil)
 	until(t, p, "the frame has loaded", func() bool {

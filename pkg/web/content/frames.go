@@ -12,6 +12,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 )
@@ -27,8 +28,10 @@ type frame struct {
 	gone   atomic.Bool
 	ticked time.Time
 	focus  *dom.Node
-	spoke  bool     // it has sent a message
-	early  []string // the messages for it from then until it has loaded
+	bridge *js.Bridge // to the scripts of the page around it, if they may
+	used   bool       // those have asked for it
+	spoke  bool       // it has sent a message
+	early  []string   // the messages for it from then until it has loaded
 }
 
 // frameSource is what a frame shows.
@@ -61,6 +64,7 @@ func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
 }
 
 func (f *frame) close() {
+	f.unbridge()
 	f.gone.Store(true)
 	if sub := f.loaded.Swap(nil); sub != nil {
 		_ = sub.Close()
@@ -153,9 +157,45 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	if fw, fh := p.frameSize(n); fw > 2 || fh > 2 {
 		w, h = fw, fh
 	}
+	rt := p.Runtime
+	opt := p.frameOptions(n, f, w, h)
+	p.spawn(func(context.Context) {
+		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
+		if err != nil && sub != nil {
+			_ = sub.Close()
+			sub = nil
+		}
+		f.loaded.Store(sub)
+		if f.gone.Load() { // nothing takes it any more
+			if sub := f.loaded.Swap(nil); sub != nil {
+				_ = sub.Close()
+			}
+		}
+		rt.Post(func() {
+			f.asked = false
+			if sub := f.loaded.Swap(nil); sub != nil {
+				f.page = sub
+				sub.noJS = src.noScripts
+				if sub.Runtime != nil {
+					p.connectFrame(n, f)
+				}
+				p.boxDirty, p.frameDirty = true, true
+				for _, m := range f.early {
+					sub.DeliverMessage(m, p.origin)
+				}
+			}
+			f.early = nil
+			done()
+		})
+	})
+}
+
+// frameOptions are those of the page of f in the iframe n.
+func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
+	src := f.src
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
 	id := p.JSDOM.ID(n)
-	opt := Options{
+	return Options{
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
@@ -173,6 +213,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
+		Opaque:         p.opaque || sandboxed(n),
 		AsyncImages:    p.onUpdate != nil,
 		OnUpdate:       p.onUpdate,
 		Spawn:          p.spawn,
@@ -186,31 +227,6 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			})
 		},
 	}
-	p.spawn(func(context.Context) {
-		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
-		if err != nil && sub != nil {
-			_ = sub.Close()
-			sub = nil
-		}
-		f.loaded.Store(sub)
-		if f.gone.Load() { // nothing takes it any more
-			if sub := f.loaded.Swap(nil); sub != nil {
-				_ = sub.Close()
-			}
-		}
-		rt.Post(func() {
-			f.asked = false
-			if sub := f.loaded.Swap(nil); sub != nil {
-				f.page = sub
-				p.boxDirty, p.frameDirty = true, true
-				for _, m := range f.early {
-					sub.DeliverMessage(m, p.origin)
-				}
-			}
-			f.early = nil
-			done()
-		})
-	})
 }
 
 // closeFrame forgets what n shows.
@@ -261,7 +277,8 @@ func (p *Page) fitFrames() {
 		w, h := p.frameSize(n)
 		switch {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
-			if f.page != nil {
+			if f.page != nil && !f.used && !p.ownFrame(n, f.src.origin) {
+				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil
 			}

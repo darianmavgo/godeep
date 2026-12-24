@@ -558,6 +558,9 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 			iso.depth++
 			iso.slots += iso.minFrame()
 			defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
+			if far, _ := px.Far.(ignition.Far); far != nil {
+				return far.Call(ctx, this, args)
+			}
 			target, handler := px.Target, px.Handler // looking up the trap can revoke the proxy
 			trap, err := ignition.GetMethod(ctx, iso, handler, "apply")
 			if err != nil {
@@ -667,6 +670,9 @@ func (iso *Isolate) Construct(ctx context.Context, callee V, args []V, newTarget
 		iso.depth++
 		iso.slots += iso.minFrame()
 		defer func() { iso.depth--; iso.slots -= iso.minFrame() }()
+		if far, _ := px.Far.(ignition.Far); far != nil {
+			return far.Construct(ctx, args, newTarget)
+		}
 		target, handler := px.Target, px.Handler // looking up the trap can revoke the proxy
 		trap, err := ignition.GetMethod(ctx, iso, handler, "construct")
 		if err != nil {
