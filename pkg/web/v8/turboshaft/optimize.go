@@ -86,25 +86,26 @@ func replaceUses(g *Graph, oldID, newID int) {
 	if oldID == newID {
 		return
 	}
+	eachUse(g, func(id *int) {
+		if *id == oldID {
+			*id = newID
+		}
+	})
+}
+
+// eachUse calls f with every reference to a value in the graph.
+func eachUse(g *Graph, f func(id *int)) {
 	for _, blk := range g.Blocks {
 		for _, phi := range blk.Phis {
-			for i, in := range phi.Inputs {
-				if in == oldID {
-					phi.Inputs[i] = newID
-				}
+			for i := range phi.Inputs {
+				f(&phi.Inputs[i])
 			}
 		}
 		for _, n := range blk.Nodes {
-			for i, in := range n.Inputs {
-				if in == oldID {
-					n.Inputs[i] = newID
-				}
+			for i := range n.Inputs {
+				f(&n.Inputs[i])
 			}
-			n.Deopt.Refs(func(id *int) {
-				if *id == oldID {
-					*id = newID
-				}
-			})
+			n.Deopt.Refs(f)
 		}
 	}
 }
@@ -114,14 +115,36 @@ func replaceUses(g *Graph, oldID, newID int) {
 // uses (such as unused loop-header accumulator Phis on `for (...; ...; i++)`),
 // exposing direct defs to LICM, GVN, and Loop Phi Unboxing.
 func runTrivialPhiElimination(g *Graph) {
+	// to has what stands for a value from now on. The graph is rewritten once
+	// for all of a round.
+	to := make([]int, len(g.AllNodes))
+	for i := range to {
+		to[i] = i
+	}
+	now := func(id int) int {
+		if id < 0 {
+			return id
+		}
+		for to[id] != id {
+			to[id] = to[to[id]]
+			id = to[id]
+		}
+		return id
+	}
+	used := make([]bool, len(g.AllNodes))
 	for {
-		changed := false
-		used := make(map[int]bool)
+		changed, replaced := false, false
+		clear(used)
+		use := func(id *int) {
+			if *id >= 0 {
+				used[*id] = true
+			}
+		}
 		for _, blk := range g.Blocks {
 			for _, p := range blk.Phis {
-				for _, in := range p.Inputs {
+				for i, in := range p.Inputs {
 					if in != p.ID {
-						used[in] = true
+						use(&p.Inputs[i])
 					}
 				}
 			}
@@ -129,10 +152,10 @@ func runTrivialPhiElimination(g *Graph) {
 				if n.Op == maglev.OpNop {
 					continue
 				}
-				for _, in := range n.Inputs {
-					used[in] = true
+				for i := range n.Inputs {
+					use(&n.Inputs[i])
 				}
-				n.Deopt.Refs(func(id *int) { used[*id] = true })
+				n.Deopt.Refs(use)
 			}
 		}
 
@@ -150,7 +173,7 @@ func runTrivialPhiElimination(g *Graph) {
 				base := -1
 				trivial := true
 				for _, inID := range phi.Inputs {
-					if inID == phi.ID {
+					if inID = now(inID); inID == phi.ID {
 						continue
 					}
 					if base == -1 {
@@ -161,14 +184,17 @@ func runTrivialPhiElimination(g *Graph) {
 					}
 				}
 				if trivial && base >= 0 {
-					replaceUses(g, phi.ID, base)
+					to[phi.ID] = base
 					phi.Op = maglev.OpNop
-					changed = true
+					changed, replaced = true, true
 				} else {
 					kept = append(kept, phi)
 				}
 			}
 			blk.Phis = kept
+		}
+		if replaced {
+			eachUse(g, func(id *int) { *id = now(*id) })
 		}
 		if !changed {
 			break
