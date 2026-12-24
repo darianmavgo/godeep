@@ -336,6 +336,7 @@ type Compiled struct {
 	NoOpt         bool // an optimizing compiler has refused it
 	NoInline      bool // it often does what it can't as a part of its callers
 	Bails         int  // how often it did
+	Compiles      int  // how often it was optimized, whole or from a loop on
 	NoLength      bool // a guess that .length is of an array or a string was wrong
 	NoElements    bool // a guess that a numbered property is an element was wrong
 

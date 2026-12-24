@@ -93,7 +93,7 @@ func (p *Page) checkSheets() {
 	for n, s := range p.sheets.of {
 		if !isConnected(n) {
 			delete(p.sheets.of, n)
-			delete(p.styleSeen, n)
+			p.styleSeen.drop(n)
 			p.sheets.dirty = true
 			continue
 		}

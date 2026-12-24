@@ -209,7 +209,7 @@ func compareFiles(two string) error {
 		}
 		fmt.Println(p, "is of", l[i][0].Where)
 	}
-	tell(os.Stdout, two, compare([][]debuglog.Event{atTheEnd(l[0])}, atTheEnd(asChrome(l[1]))))
+	tell(os.Stdout, two, compare([][]debuglog.Event{atTheEnd(l[0])}, atTheEnd(fromFirst(l[1]))))
 	return nil
 }
 
@@ -317,7 +317,7 @@ func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event
 	b.Close()
 	w.Close()
 	<-read
-	return asChrome(l), errors.Join(err, rerr)
+	return fromFirst(l), errors.Join(err, rerr)
 }
 
 // devtools is a connection to Chrome's own debugging port. It is there to open

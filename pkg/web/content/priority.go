@@ -11,8 +11,8 @@ import (
 // parts matter (HTMLPreloadScanner, and ComputeLoadPriority and
 // AdjustImagePriority of ResourceFetcher). Only the page's goroutine uses it.
 type scanned struct {
-	late     map[*dom.Node]bool // scripts and sheets after a picture
-	early    map[*dom.Node]bool // pictures that count as important
+	late     byNode[bool] // scripts and sheets after a picture
+	early    byNode[bool] // pictures that count as important
 	pictures bool
 	boosted  int
 }
@@ -21,22 +21,16 @@ type scanned struct {
 func (s *scanned) scan(n *dom.Node, picture bool) {
 	switch n.Tag {
 	case "script", "link":
-		if s.pictures && !s.late[n] {
-			if s.late == nil {
-				s.late = map[*dom.Node]bool{}
-			}
-			s.late[n] = true
+		if s.pictures && !s.late.get(n) {
+			s.late.put(n, true)
 		}
 	case "img", "video":
 		if !picture || strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy") {
 			return
 		}
 		s.pictures = true
-		if s.boosted < 5 && !s.early[n] && !smallPicture(n) {
-			if s.early == nil {
-				s.early = map[*dom.Node]bool{}
-			}
-			s.early[n] = true
+		if s.boosted < 5 && !s.early.get(n) && !smallPicture(n) {
+			s.early.put(n, true)
 			s.boosted++
 		}
 	}
@@ -78,7 +72,7 @@ func (p *Page) priorityOf(el *dom.Node) string {
 			return ""
 		case hint == "low", classic && (el.HasAttr("async") || el.HasAttr("defer")):
 			return "script_deferred"
-		case classic && p.scanned.late[el]:
+		case classic && p.scanned.late.get(el):
 			return "script_late"
 		}
 	case "style":
@@ -89,11 +83,11 @@ func (p *Page) priorityOf(el *dom.Node) string {
 			return "style_low"
 		case unused:
 			return "style_unused"
-		case p.scanned.late[el] && hint == "high":
+		case p.scanned.late.get(el) && hint == "high":
 			return "style_low"
-		case p.scanned.late[el] && hint == "low":
+		case p.scanned.late.get(el) && hint == "low":
 			return "script_deferred" // none: the same as what goes without saying
-		case p.scanned.late[el]:
+		case p.scanned.late.get(el):
 			return "style_late"
 		case hint == "low":
 			return "style_low"
@@ -116,7 +110,7 @@ func (p *Page) priorityOf(el *dom.Node) string {
 }
 
 func (p *Page) pictureOf(el *dom.Node) string {
-	if p.scanned.early[el] {
+	if p.scanned.early.get(el) {
 		return "image_early"
 	}
 	return ""

@@ -463,7 +463,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 				p.urlImages[j.ref] = j.img
 			}
 			for _, n := range j.nodes {
-				p.Replaced[n] = j.img
+				p.setPicture(n, j.img)
 			}
 			for _, l := range j.layers {
 				l.Img = j.img
@@ -611,7 +611,7 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 		if img != nil {
 			p.restartPicture(img)
 			if p.picture(n) != img {
-				p.Replaced[n] = img
+				p.setPicture(n, img)
 				if n.Parent != nil {
 					p.boxDirty, p.frameDirty = true, true
 				}
@@ -818,13 +818,13 @@ func (p *Page) ApplyAsyncImages() bool {
 		}
 		for _, n := range j.nodes {
 			if j.bg {
-				if _, exists := p.Replaced[n]; exists {
+				if p.picture(n) != nil {
 					continue // JS or an <img> claimed it meanwhile
 				}
 			} else if n.Tag == "img" && p.imageSrc(n) != j.ref {
 				continue // JS changed the src; js.go loads the new one
 			}
-			p.Replaced[n] = j.img
+			p.setPicture(n, j.img)
 			changed = true
 		}
 		for _, l := range j.layers {
