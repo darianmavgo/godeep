@@ -5,10 +5,11 @@ set of those values, and they can be compared.
 
 | Mode | What it is |
 |---|---|
-| **chromium162** (the default) | Chromium 162.0.8227.0, built from its source: no H.264, HEVC or AAC, as there |
+| **gomium162** (Gomium starts in it) | what Gomium really does today, under its own name: with H.264 and AAC |
+| **chromium162** (what it is to come to) | Chromium 162.0.8227.0, built from its source: no H.264, HEVC or AAC, as there |
 | **googlechrome159** | Google Chrome 159.0.8154.113: with those formats, and its own name |
 | **native** | what Gomium said and did before 2026-12-24 (Chrome 136 on a Mac, 16 connections to a host, …) |
-| **dev** | for work on Gomium: its own name, and no cache |
+| **dev** | for work on Gomium: no cache |
 
 (The desktop's modes, macos and omarchy, are something else: [Modes.md](Modes.md).)
 
@@ -16,16 +17,17 @@ set of those values, and they can be compared.
 
 ```
 gomium --modes                        # the modes; * is the one in use
-gomium --compare-modes                # where chromium162 and native differ
+gomium --compare-modes                # where chromium162 and gomium162 differ
 gomium --compare-modes=chromium162,googlechrome159
 gomium --mode-gaps                    # what Gomium does not do as the table says, and what was measured
-gomium --mode=native URL              # that mode, this once
-gomium --choose-mode=native           # from now on
+gomium --mode=native URL              # that mode, for this launch
+gomium --choose-mode=native           # kept, but not used for now
 ```
 
-The choice is kept in the godeep.db of that machine, so it is one for each
-machine, and installing a new godeep doesn't change it. `chromium`, the name before
-modes had versions, is taken as `chromium162`.
+Without `--mode`, Gomium starts in `gomium162`, from the desktop too, with the values
+that the table has then. What `--choose-mode` keeps in godeep.db doesn't change that
+for now. Comparisons with Chromium name `chromium162` (`tools/modecheck` does by
+itself).
 
 In godeep.db, everything is in one table that any SQLite tool opens, and Gomium
 runs from it:
@@ -63,14 +65,15 @@ from `pkg/web/mode/modes.txt`, which is also what Gomium uses where there is no
 database. `browser_modes`, `browser_keys` and `browser_values` are the form before
 2026-12-24: nothing reads them, and they are empty.
 
-## Two things no mode changes
+## The same for every site
 
-- At the hosts of `pkg/web/fetch/ownname.go` (accounts.google.com is one)
-  Gomium says its own name. `TestOwnNameInEveryMode` checks it.
-- `navigator.webdriver` tells the truth when a program drives the browser. It
-  is not a value that can be set.
+No setting and no code is for a single site: each gets the values of the mode.
+Gomium's own name is that of the mode `gomium162`, as its `browser_identity` values
+(`TestOneNameForAllSites`). What Chromium itself does for some sites stays, as the
+header for Google's (`request.search_capabilities`).
 
-They are in the table as `fixed`.
+`navigator.webdriver` tells the truth when a program drives the browser, in every
+mode. It is in the table as `fixed`.
 
 ## Where the values come from, and how they are checked
 

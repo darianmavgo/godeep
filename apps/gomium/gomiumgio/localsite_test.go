@@ -202,20 +202,30 @@ type browser struct {
 // open starts Gomium with what st remembers.
 func (s *webSite) open(t *testing.T, st *settings.Store, target string) *browser {
 	t.Helper()
+	opt := Options{Fetcher: s.fetcher(t), Store: st}
+	return s.window(t, opt, target)
+}
+
+// fetcher finds the site.
+func (s *webSite) fetcher(t *testing.T) *fetch.Fetcher {
 	f := fetch.New()
 	c := *f.Client
 	tr := s.transport()
 	c.Transport = tr
 	f.Client = &c
-	var closed bool
-	opt := localOptions(&closed)
-	opt.Fetcher, opt.Store = f, st
-	b := &browser{t: t, win: New(theme(), opt, target), r: newRig(image.Pt(900, 700))}
 	t.Cleanup(func() {
-		b.quit()
 		tr.CloseIdleConnections()
 		f.Close()
 	})
+	return f
+}
+
+func (s *webSite) window(t *testing.T, opt Options, target string) *browser {
+	var closed bool
+	local := localOptions(&closed)
+	opt.Go, opt.Close = local.Go, local.Close
+	b := &browser{t: t, win: New(theme(), opt, target), r: newRig(image.Pt(900, 700))}
+	t.Cleanup(b.quit)
 	return b
 }
 

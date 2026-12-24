@@ -51,6 +51,12 @@ type Request struct {
 	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
+	// Turn, if set, is asked before a redirect of a navigation is followed. If it
+	// says so, the redirect itself is the answer.
+	Turn func(to *url.URL, method string) bool
+	// Passed is for a navigation that a service worker sends on: Mode is
+	// "same-origin", as its script has it, and the request says what it is for.
+	Passed bool
 	// Referrer is the URL of the document (or style sheet) that asked for
 	// this resource. Do sends it as Referer under Chromium's default policy,
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
@@ -115,6 +121,8 @@ type reqMeta struct {
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
+	turn       func(*url.URL, string) bool
+	passed     bool
 }
 
 // Response is a fetched resource.
@@ -130,6 +138,7 @@ type Response struct {
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
+	Leads      string // where an "opaqueredirect" goes, which the page may not read
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -293,6 +302,9 @@ func (f *Fetcher) buildClient() *http.Client {
 			} else {
 				req.Header.Del("Referer")
 			}
+			if meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta); meta.turn != nil && meta.turn(req.URL, req.Method) {
+				return http.ErrUseLastResponse
+			}
 			return nil
 		},
 	}
@@ -308,8 +320,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		r2 := r.Clone(r.Context())
 		m := f.Mode()
 
-		if ua := f.UserAgentFor(r2.Context(), r2.URL); r2.Header.Get("User-Agent") == "" || ua == GomiumUserAgent {
-			r2.Header.Set("User-Agent", ua)
+		if r2.Header.Get("User-Agent") == "" {
+			r2.Header.Set("User-Agent", f.GetUserAgent())
 		}
 		if r2.Header.Get("Accept-Language") == "" {
 			r2.Header.Set("Accept-Language", m.Get("request.accept_language"))
@@ -354,8 +366,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		} else if mode != "" && mode != "navigate" {
 			r2.Header.Del("Sec-Fetch-User")
-			r2.Header.Del("Upgrade-Insecure-Requests")
 			r2.Header.Set("Sec-Fetch-Mode", mode)
+			if meta.passed {
+				r2.Header.Set("Sec-Fetch-Mode", "navigate")
+			} else {
+				r2.Header.Del("Upgrade-Insecure-Requests")
+			}
 			dest := strings.TrimSpace(meta.dest)
 			if dest == "" || dest == "eventsource" {
 				dest = "empty"
@@ -445,12 +461,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		hinted, itself := toldHow, r2.Header.Get("User-Agent") == GomiumUserAgent
-		if itself {
-			_, own := f.OwnHints(r2.Context(), r2.URL)
-			hinted, wants = hinted && own, ofItself(wants)
-		}
-		applyClientHints(r2.Header, hinted, m, wants, screen)
+		applyClientHints(r2.Header, toldHow, m, wants, screen)
 		f.logRequest(r2)
 
 		var resp *http.Response
@@ -473,7 +484,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
 				// this hop; retry once with the newly recorded hints.
-				if _, ok := hints(r2.Header.Get("User-Agent"), m); ok && hinted {
+				if _, ok := hints(r2.Header.Get("User-Agent"), m); ok {
 					if resp.Body != nil {
 						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 						_ = resp.Body.Close()
@@ -485,9 +496,6 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					}
 					r3 := r2.Clone(r2.Context())
 					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
-					if itself {
-						wants = ofItself(wants)
-					}
 					applyClientHints(r3.Header, true, m, wants, screen)
 					r2 = r3
 					f.logRequest(r2)
@@ -749,6 +757,8 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,
+		turn:              r.Turn,
+		passed:            r.Passed,
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop

@@ -6,6 +6,15 @@ import (
 	"godeep/pkg/web/mode"
 )
 
+// GomiumUserAgent is Gomium's own name, that of the mode gomium162.
+var GomiumUserAgent = func() string {
+	m, err := mode.Builtin().Mode(mode.Today, mode.Platform())
+	if err != nil {
+		panic(err) // a test reads it
+	}
+	return m.UserAgent()
+}()
+
 // ResolveUserAgent resolves a short name (case-insensitive) to its full
 // User-Agent string, or returns the trimmed custom string verbatim.
 // Empty input returns "". The short names are "chrome", Chromium's own form of

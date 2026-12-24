@@ -20,6 +20,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 
+	"godeep/apps/gomium/gomiumgio"
 	"godeep/kernel/cap"
 	"godeep/kernel/dev"
 	"godeep/kernel/dma"
@@ -95,6 +96,8 @@ type Env struct {
 	// Driven is when a program last gave the desktop input (look); nil: no
 	// desktop. Pages in Gomium can ask.
 	Driven *driven
+	// Browsers has what the windows of Gomium on the desktop share; nil: nothing.
+	Browsers *gomiumgio.Profiles
 	// Limits apply to every process this shell starts (restrict narrows
 	// them); with limits set, builtins run as processes too.
 	Limits proc.Limits

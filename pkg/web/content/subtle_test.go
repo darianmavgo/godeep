@@ -8,12 +8,15 @@ import (
 	"time"
 
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 // What scripts do in a page at u, and return in the end.
-func runAt(t *testing.T, u, body string) string {
+func runAt(t *testing.T, u, body string) string { return runWith(t, fetch.New(), u, body) }
+
+func runWith(t *testing.T, f *fetch.Fetcher, u, body string) string {
 	t.Helper()
-	p, err := LoadHTMLWithOptions(t.Context(), u, `<body><pre id=o></pre><script>(async () => {`+body+`})().catch(e => "FAILED " + e + e.stack).then(t => { o.textContent = t; document.title = "done"; })</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true, Fetcher: fetch.New()})
+	p, err := LoadHTMLWithOptions(t.Context(), u, `<body><pre id=o></pre><script>(async () => {`+body+`})().catch(e => "FAILED " + e + e.stack).then(t => { o.textContent = t; document.title = "done"; })</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true, Fetcher: f})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,12 +145,19 @@ true`
 	}
 }
 
-// Where Gomium gives its own name, everything a page can ask agrees with it.
+// In the mode with Gomium's own name every site gets it, and everything a page
+// can ask agrees with it. In the others no site does, also where people sign in.
 func TestOwnNameAgrees(t *testing.T) {
 	const ask = `
 const g = document.createElement("canvas").getContext("webgl"), n = navigator, x = g.getExtension("WEBGL_debug_renderer_info");
 return JSON.stringify([n.userAgent, n.appVersion, n.vendor, n.platform, JSON.stringify(n.userAgentData), typeof chrome, ...[g.VENDOR, g.RENDERER, g.VERSION, g.SHADING_LANGUAGE_VERSION, x.UNMASKED_VENDOR_WEBGL, x.UNMASKED_RENDERER_WEBGL].map((p) => g.getParameter(p))]);`
-	own := runAt(t, "https://accounts.google.com/", ask)
+	m, err := mode.Builtin().Mode(mode.Today, "linux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fetch.New()
+	f.SetMode(m)
+	own := runWith(t, f, "https://key.test/", ask)
 	if !strings.Contains(own, "Gomium/") {
 		t.Errorf("no own name: %s", own)
 	}
@@ -156,7 +166,7 @@ return JSON.stringify([n.userAgent, n.appVersion, n.vendor, n.platform, JSON.str
 			t.Errorf("%q in %s", other, own)
 		}
 	}
-	if other := runInPage(t, ask); !strings.Contains(other, "ANGLE") {
+	if other := runAt(t, "https://accounts.google.com/", ask); !strings.Contains(other, "ANGLE") || strings.Contains(other, "Gomium") {
 		t.Errorf("another site hears %s", other)
 	}
 }

@@ -46,7 +46,7 @@ func TestFixed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range b.Modes {
-		for _, k := range []string{"gomium_identity.hosts", "navigator.webdriver", "navigator.webdriver@windows"} {
+		for _, k := range []string{"navigator.webdriver", "navigator.webdriver@windows"} {
 			if b.Set(m.Name, k, "false") == nil {
 				t.Errorf("%s changed in %s", k, m.Name)
 			}

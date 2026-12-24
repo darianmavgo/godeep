@@ -39,7 +39,7 @@ const WebTermUsage = `usage: webterm [FLAGS] [URL]
   --json                print structured JSON inspection report
   --fail-on-error       exit non-zero if JS console or network errors occurred
   --no-js               disable JavaScript execution
-  --mode NAME           the browser's mode (gomium --modes) instead of the one chosen
+  --mode NAME           the browser's mode (gomium --modes) instead of gomium162
   --no-db               use in-memory cookies/storage instead of godeep.db
   --repl                stay in interactive terminal REPL after running flags`
 
