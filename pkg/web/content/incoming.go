@@ -189,6 +189,21 @@ func (in *Incoming) knowCharset(contentType string) bool {
 	return true
 }
 
+// facts are what is known of the answer so far: its head, when it had ended (zero:
+// not yet), and its length.
+func (in *Incoming) facts() (head *fetch.Response, ended time.Time, size int) {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	head, size = in.head, in.size
+	if in.res != nil {
+		head, size = in.res, max(size, len(in.res.Body))
+	}
+	if in.ended {
+		ended = in.made.Add(in.took)
+	}
+	return head, ended, size
+}
+
 // Ended tells of the end of an answer whose page came in parts: how long it took
 // and how much there was. The page may have been stopped before.
 func (in *Incoming) Ended() (took time.Duration, size int, err error) {
