@@ -51,7 +51,6 @@ type MediaTrackDesc struct {
 // bare metal or host OS capture over hostipc). Nil means no capture hardware.
 type MediaProvider interface {
 	EnumerateDevices() []MediaTrackDesc
-	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
 	StopTrack(id string)
 	SetTrackEnabled(id string, enabled bool)
 	LatestVideo(id string) image.Image
@@ -64,9 +63,11 @@ type Options struct {
 	ViewportHeight float64
 	Fetcher        *fetch.Fetcher
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
+	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
@@ -75,7 +76,7 @@ type Options struct {
 	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
-	NoVP9          bool                                                              // VideoDecoder is not to have VP9: pages are told it isn't supported
+	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -95,6 +96,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
 	clientID            string      // see Page.clientID
@@ -194,6 +196,8 @@ type Page struct {
 	PendingPost       *FormSubmission
 	PendingReload     bool
 	URLDirty          bool
+	history           *History // of the tab
+	steps             []HistoryStep
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
@@ -209,7 +213,9 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
+	squeezers           map[int]*squeezer // the compression streams that are open, by number
+	squeezed            int               // the last of the numbers
+	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
@@ -250,9 +256,11 @@ type Page struct {
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
 	ctx                 context.Context
+	asker               *fetch.Asker // what its requests tell of its screen
 	cookies             map[string]string
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
+	srcdoc              bool
 	broadcast           *BroadcastBus
 	win                 *Window
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
@@ -265,6 +273,7 @@ type Page struct {
 	onHeard             func()
 	onSpend             func()  // tells the page around it that a click is spent
 	noPopups            bool    // its sandbox forbids them
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading // whether it may send the whole tab elsewhere
 	hidden              bool    // see SetHidden
 	quiet, away         bool    // see quietAway and frameAway
@@ -452,8 +461,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		return LoadSource(ctx, at, res, opt)
 	}
+	ask := fetch.WithScreen(ctx, opt.screen())
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
+	alone := false
 	for hop := 0; ; hop++ {
 		hopOpt := opt
 		if hop > 0 {
@@ -463,16 +474,17 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		start := time.Now()
 		var res *fetch.Response
 		if navOrigin != "" {
-			res, err = f.Do(ctx, fetch.Request{
+			res, err = f.Do(ask, fetch.Request{
 				Method:          http.MethodGet,
 				URL:             abs,
 				Mode:            "navigate",
 				Dest:            "document",
 				Referrer:        navReferrer,
 				InitiatorOrigin: navOrigin,
+				Unasked:         alone,
 			})
 		} else {
-			res, err = f.Get(ctx, abs)
+			res, err = f.Get(ask, abs)
 		}
 		dur := time.Since(start)
 		var se *fetch.StatusError
@@ -526,7 +538,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
 		from := page.Referral(nextURL, nil)
-		navReferrer, navOrigin = from.Referrer, from.Origin
+		navReferrer, navOrigin, alone = from.Referrer, from.Origin, from.Alone
 		page.Close()
 		abs = nextURL
 	}
@@ -673,7 +685,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = fetch.WithDocument(ctx, u)
+	ctx = f.WithDocument(ctx, u)
+	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
+		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
 		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
 	}
@@ -692,6 +706,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
+		history:             opt.History,
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
@@ -714,6 +729,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
 		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
+		asker:               asker,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
 		viewportH:           vh,
@@ -728,6 +744,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
+	out.srcdoc = opt.srcdoc
+	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
 	out.load, out.arrival = ctx, opt.Header
@@ -1089,6 +1107,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
+	} else {
+		out.logLoad("parsed")
+		out.logLoad("DOMContentLoaded")
+		out.logLoad("load")
 	}
 	out.take(func() {
 		if out.svgsDirty {
@@ -1221,7 +1243,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
-	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1248,7 +1269,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if refHdr != "" {
 		hdr.Set("Referer", refHdr)
 	}
-	if mode == "cors" && (!sameOrigin || forceCORS) && p.origin != "" {
+	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}

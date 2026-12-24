@@ -1,0 +1,132 @@
+package gomium
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"image/color"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"gioui.org/app"
+	"gioui.org/io/system"
+	"gioui.org/op"
+
+	"godeep/apps/gomium"
+	"godeep/apps/gomium/gomiumgio"
+	"godeep/pkg/panel"
+	"godeep/pkg/settings"
+	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/fetch"
+)
+
+// window is Gomium's window without godeep's desktop around it.
+func window(opts *gomium.CLIOptions) {
+	go func() {
+		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
+			fmt.Fprintln(os.Stderr, "gomium:", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}()
+	app.Main()
+}
+
+// logFile writes a debug log as it comes: a host's file can grow.
+type logFile struct {
+	mu    sync.Mutex
+	f     *os.File
+	w     *bufio.Writer
+	saved time.Time
+}
+
+func (l *logFile) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n, err := l.w.Write(b)
+	if time.Since(l.saved) > time.Second { // a window can stay open for long, or end badly
+		l.saved = time.Now()
+		err = errors.Join(err, l.w.Flush())
+	}
+	return n, err
+}
+
+func (l *logFile) close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return errors.Join(l.w.Flush(), l.f.Close())
+}
+
+func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store) (err error) {
+	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
+	m, err := st.BrowserMode(ctx, opts.Mode)
+	if err != nil {
+		return err
+	}
+	f.SetMode(m)
+	if opts.DebugLog != "" {
+		file, ferr := os.Create(opts.DebugLog)
+		if ferr != nil {
+			return ferr
+		}
+		out := &logFile{f: file, w: bufio.NewWriterSize(file, 1<<16)}
+		defer func() { err = errors.Join(err, out.close()) }()
+		l := debuglog.New(out, "Gomium as "+m.Name+" "+m.Get("identity.version"))
+		if opts.DebugSecrets {
+			l.WithSecrets()
+		}
+		f.SetDebug(l)
+	}
+	vp9, _, _ := settings.ForPackage[bool](st, gomium.ConfigPackage).Get(ctx, "vp9")
+	target := opts.Target
+	if target == "" {
+		target = gomiumgio.HomeURL
+	}
+	win := new(app.Window)
+	win.Option(app.Title("Gomium"), app.Size(1400, 900))
+	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
+	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
+	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
+	w := gomiumgio.New(th, gomiumgio.Options{
+		ReadFile: func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
+		SaveDownload: func(_ context.Context, name string, data []byte) (string, error) {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", err
+			}
+			to := filepath.Join(home, "Downloads", filepath.Base(name))
+			out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) // never over another file
+			if err != nil {
+				return "", err
+			}
+			_, err = out.Write(data)
+			return to, errors.Join(err, out.Close())
+		},
+		Fetcher:  f,
+		Store:    st,
+		NoVP9:    !vp9,
+		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
+		Go:       func(_ string, fn func()) { go fn() },
+		Close:    func() { win.Perform(system.ActionClose) },
+	}, target)
+	defer w.Closed()
+	go func() {
+		for range w.Wake() {
+			win.Invalidate()
+		}
+	}()
+	var ops op.Ops
+	for {
+		switch e := win.Event().(type) {
+		case app.DestroyEvent:
+			return e.Err
+		case app.FrameEvent:
+			w.Frame(app.NewContext(&ops, e))
+			e.Frame(&ops)
+		}
+	}
+}

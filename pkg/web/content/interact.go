@@ -93,6 +93,7 @@ func (sub FormSubmission) Request() fetch.Request {
 		InitiatorOrigin: origin,
 		Mode:            "navigate",
 		Dest:            "document",
+		Unasked:         sub.From.Alone,
 	}
 }
 
@@ -109,7 +110,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.Load != nil {
 		load = opt.Load
 	}
-	res, err := f.Do(load, req)
+	res, err := f.Do(fetch.WithScreen(load, opt.screen()), req)
 	dur := time.Since(start)
 	var se *fetch.StatusError
 	if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -156,6 +157,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
 		p.viewportW, p.viewportH = w, h
+		p.tellScreen()
 		css.SetViewport(w, h)
 		p.stylesDirty = true
 		p.boxDirty = true
@@ -174,6 +176,7 @@ func (p *Page) SetPixelRatio(r float64) {
 		return
 	}
 	p.ratio = r
+	p.tellScreen()
 	p.stylesDirty, p.boxDirty = true, true
 	p.chooseAgain()
 	if p.Runtime != nil {
@@ -425,6 +428,11 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			return res
 		}
+		if cur.Tag == "summary" && p.fold(cur) {
+			res.Changed = true
+			p.consumePending(&res)
+			return res
+		}
 		if cur.Tag == "a" {
 			rawHref := strings.TrimSpace(cur.Get("href"))
 			if rawHref == "" || EditHost(cur) != nil {
@@ -436,15 +444,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				}
 				return res
 			}
-			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
-				code := strings.TrimSpace(rawHref[len("javascript:"):])
-				if code != "" && !p.noJS && p.inlineAllowed(nil, "script-src-elem", code, false) && p.EnsureJS() == nil {
-					_ = p.Eval(code, "javascript:")
-					if p.ConsumeDOMChanged() {
-						res.Changed = true
-					}
-					p.consumePending(&res)
+			if isJavaScript(rawHref) {
+				p.RunAddress(rawHref, false)
+				if p.ConsumeDOMChanged() {
+					res.Changed = true
 				}
+				p.consumePending(&res)
 				return res
 			}
 			if abs, err := p.Resolve(rawHref); err == nil {
@@ -464,6 +469,39 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		}
 	}
 	return res
+}
+
+// fold opens or closes the details that n is the heading of.
+func (p *Page) fold(n *dom.Node) bool {
+	d := n.Parent
+	if d == nil || d.Tag != "details" {
+		return false
+	}
+	for _, c := range d.Children {
+		if c == n {
+			break
+		}
+		if c.Tag == "summary" {
+			return false // that one is the heading
+		}
+	}
+	if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__foldByID", p.JSDOM.ID(n))
+		p.ConsumeDOMChanged()
+	} else if d.HasAttr("open") {
+		d.RemoveAttr("open")
+	} else {
+		d.SetAttr("open", "")
+		if name := d.Get("name"); name != "" {
+			p.Doc.Walk(func(o *dom.Node) {
+				if o != d && o.Tag == "details" && o.HasAttr("open") && o.Get("name") == name {
+					o.RemoveAttr("open")
+				}
+			})
+		}
+	}
+	p.Changed()
+	return true
 }
 
 // tabOn moves the focus as Tab does, into frames and out of them.

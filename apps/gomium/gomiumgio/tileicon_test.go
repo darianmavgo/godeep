@@ -30,6 +30,9 @@ func TestTileIcons(t *testing.T) {
 	bad := httptest.NewServer(http.NotFoundHandler())
 	defer bad.Close()
 	st := settings.Open(memfs.New("GODEEPDATA"))
+	if _, err := startTiles(t.Context(), st, nil); err != nil { // opens the store, for which a save has only 2 s
+		t.Fatal(err)
+	}
 	w := openWithStore(t, st, HomeURL)
 	for _, u := range []string{good.URL, bad.URL} {
 		w.navigate(shortcutURL+"?op=save&old=&name=x&url="+url.QueryEscape(u), true)

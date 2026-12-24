@@ -15,6 +15,7 @@ import (
 type test struct {
 	URL   string `json:"url"`
 	Area  string `json:"area"`
+	File  string `json:"-"`             // its source, from the suite's directory
 	Ref   string `json:"ref,omitempty"` // of a reftest
 	Same  bool   `json:"same,omitempty"`
 	Fuzzy []any  `json:"fuzzy,omitempty"`
@@ -61,7 +62,7 @@ func readManifest(name string) (all []test, left map[string]int, err error) {
 				if err := json.Unmarshal(raw, &item); err != nil {
 					return err
 				}
-				t := test{URL: path, Area: strings.Split(path, "/")[1]}
+				t := test{URL: path, File: path, Area: strings.Split(path, "/")[1]}
 				var url *string
 				if err := json.Unmarshal(item[0], &url); err != nil {
 					return err

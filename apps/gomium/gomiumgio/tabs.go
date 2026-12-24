@@ -159,6 +159,9 @@ func (w *Window) Closed() {
 		case <-ctx.Done():
 		}
 	}
+	if w.opt.OnClosed != nil {
+		w.opt.OnClosed(ctx)
+	}
 	if w.opt.Fetcher == nil && w.fetcher != nil {
 		w.opt.Go("gomium-close", w.fetcher.Close)
 	}
@@ -255,6 +258,9 @@ func (w *Window) setCur(i int) {
 
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
+	// The desktop's text size is not for this window: its bars have fixed
+	// heights, and Chromium's text keeps its size in them too. Pages have zoom.
+	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for i, t := range w.tabs {
 		t.behind.Store(i != w.cur)
 		t.receive() // tabs in the back load too

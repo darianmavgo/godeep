@@ -1,6 +1,6 @@
-// Package aac decodes AAC-LC sound (ISO/IEC 14496-3), as MP4, MOV and M4A
-// files have it. Of HE-AAC it decodes the LC part, which is the lower half
-// of the spectrum at half the sampling rate.
+// Package aac decodes AAC-LC and HE-AAC sound (ISO/IEC 14496-3), as MP4, MOV
+// and M4A files and streams have it. The high half of HE-AAC's spectrum is made
+// in sbr.go, and the two channels of its version 2 in ps.go.
 package aac
 
 import (
@@ -20,7 +20,7 @@ var (
 
 // Decoder decodes one stream.
 type Decoder struct {
-	Rate     int // samples a second
+	Rate     int // samples a second; a frame can show that it is twice that
 	Channels int // as configured; 0 until a frame says
 
 	rate  int // index into rates
@@ -29,7 +29,15 @@ type Decoder struct {
 	short *transform
 	noise uint32
 	out   [][]float32
+
+	high     bool // there is SBR: twice as many samples come out
+	noHigh   bool // the configuration says there is none
+	elements []element
+	sbr      map[int]*sbr
 }
+
+// element is one or two channels of a frame, from out[at] on.
+type element struct{ id, at, n int }
 
 // channel is what a channel carries to the next frame.
 type channel struct {
@@ -64,7 +72,9 @@ func NewDecoder(config []byte) (*Decoder, error) {
 	object := kind()
 	d.rate, d.Rate = frequency()
 	channels := r.U(4)
+	d.sbr = map[int]*sbr{}
 	if object == 5 || object == 29 { // SBR, parametric stereo
+		d.high = true
 		frequency()
 		object = kind()
 	}
@@ -81,6 +91,15 @@ func NewDecoder(config []byte) (*Decoder, error) {
 		return nil, errShort
 	}
 	d.Channels = [16]int{0, 1, 2, 3, 4, 5, 6, 8}[channels]
+	r.Pos += 2 // no core coder, no extension
+	if !d.high && 8*len(config)-r.Pos >= 17 && r.U(11) == 0x2b7 && kind() == 5 {
+		d.high = r.Flag()
+		d.noHigh = !d.high
+	}
+	r.Over = false
+	if d.high {
+		d.Rate *= 2
+	}
 	return d, nil
 }
 
@@ -558,11 +577,19 @@ func (d *Decoder) samples(s *spectrum, st *channel) []float32 {
 	return out
 }
 
-// Decode decodes one frame (raw_data_block): 1024 samples for each channel,
-// between -1 and 1, in the stream's order (centre first, then pairs).
+// Samples is how many samples of each channel a frame has.
+func (d *Decoder) Samples() int {
+	if d.high {
+		return 2 * frame
+	}
+	return frame
+}
+
+// Decode decodes one frame (raw_data_block): 1024 samples for each channel, or
+// 2048 of HE-AAC, between -1 and 1, in the stream's order (centre first, then pairs).
 func (d *Decoder) Decode(b []byte) ([][]float32, error) {
 	r := &h26x.Bits{B: b}
-	d.out = nil
+	d.out, d.elements = nil, d.elements[:0]
 	emit := func(id int, s *spectrum) {
 		s.unshape()
 		st := d.state[id]
@@ -572,6 +599,7 @@ func (d *Decoder) Decode(b []byte) ([][]float32, error) {
 		}
 		d.out = append(d.out, d.samples(s, st))
 	}
+	last := func(id, n int) { d.elements = append(d.elements, element{id, len(d.out) - n, n}) }
 	for n := 0; n < 64; n++ {
 		switch element := r.U(3); element {
 		case 0, 3: // one channel, or the low frequency effects
@@ -582,11 +610,13 @@ func (d *Decoder) Decode(b []byte) ([][]float32, error) {
 			}
 			d.fillNoise(s, nil, nil)
 			emit(id, s)
+			last(id, 1)
 		case 1:
 			id := 1<<8 | int(r.U(4))<<1
 			if err := d.pair(r, id, emit); err != nil {
 				return nil, err
 			}
+			last(id, 2)
 		case 4: // data
 			r.U(4)
 			align := r.Flag()
@@ -600,16 +630,21 @@ func (d *Decoder) Decode(b []byte) ([][]float32, error) {
 			r.Pos += 8 * n
 		case 5:
 			skipProgram(r)
-		case 6: // fill, and the extensions not decoded
+		case 6: // fill, and extensions
 			n := int(r.U(4))
 			if n == 15 {
 				n += int(r.U(8)) - 1
 			}
-			r.Pos += 8 * n
+			end := r.Pos + 8*n
+			if n > 0 && len(d.elements) > 0 && end <= 8*len(b) {
+				d.extension(r, n)
+			}
+			r.Pos = end
 		case 7:
 			if r.Over {
 				return nil, errShort
 			}
+			d.finish()
 			return d.out, nil
 		default:
 			return nil, errors.New("aac: coupling channels aren't supported")
@@ -619,6 +654,48 @@ func (d *Decoder) Decode(b []byte) ([][]float32, error) {
 		}
 	}
 	return nil, errBroken
+}
+
+// extension reads extension_payload of n bytes, which belongs to the element
+// before it. What is wrong in it costs only the high half.
+func (d *Decoder) extension(r *h26x.Bits, n int) {
+	kind := r.U(4)
+	e := d.elements[len(d.elements)-1]
+	if kind != 13 && kind != 14 || d.noHigh || e.id>>8 == 3 {
+		return
+	}
+	if !d.high {
+		if rates[d.rate].hz > 48000 {
+			return
+		}
+		d.high = true
+		d.Rate *= 2
+	}
+	s := d.sbr[e.id]
+	if s == nil {
+		s = &sbr{rate: 2 * rates[d.rate].hz}
+		d.sbr[e.id] = s
+	}
+	if err := s.read(r, e.n == 2, kind == 14, 8*n-4); err != nil {
+		s.had = false
+	}
+}
+
+// finish makes the high half of each element.
+func (d *Decoder) finish() {
+	if !d.high {
+		return
+	}
+	var out [][]float32
+	for _, e := range d.elements {
+		s := d.sbr[e.id]
+		if s == nil {
+			s = &sbr{rate: 2 * rates[d.rate].hz}
+			d.sbr[e.id] = s
+		}
+		out = append(out, s.apply(d.out[e.at:e.at+e.n])...)
+	}
+	d.out = out
 }
 
 // pair reads channel_pair_element (4.4.2.1).

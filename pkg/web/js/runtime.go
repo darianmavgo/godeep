@@ -97,7 +97,7 @@ type Runtime struct {
 	Muted map[string]bool
 	// PrepareModule, if set, gets a module and all it imports for the module
 	// loader, and calls ready then, on any goroutine.
-	PrepareModule func(url, kind string, ready func())
+	PrepareModule func(referrer, url, kind string, ready func())
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
@@ -242,6 +242,22 @@ func (r *Runtime) RunPrelude() error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	return r.RunPreludeV8(ctx)
+}
+
+// EvalText is Eval, and gives what src comes to if that is a string.
+func (r *Runtime) EvalText(src, name string) (text string, ok bool, err error) {
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	r.task(func() {
+		var v value.Value
+		if v, err = r.v8iso.EvalNamed(ctx, src, name); err != nil {
+			r.report(err)
+		} else if v.Kind() == value.KindString {
+			text, ok = v.Str(), true
+		}
+		r.microtasks()
+	})
+	return text, ok, err
 }
 
 // Eval runs a classic script as one task (then its microtasks). An

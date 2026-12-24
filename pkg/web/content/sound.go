@@ -9,6 +9,7 @@ import (
 	"github.com/pion/opus"
 
 	"godeep/pkg/aac"
+	"godeep/pkg/flac"
 	"godeep/pkg/mp4"
 )
 
@@ -16,6 +17,15 @@ import (
 // channels.
 type soundDecoder interface {
 	Decode(sample []byte) ([][]float32, error)
+}
+
+// decodedRate is the rate of what d gave last, if it was opened for rate:
+// only HE-AAC's frames show that they have twice as many samples.
+func decodedRate(d soundDecoder, rate float64) float64 {
+	if d, ok := d.(*aac.Decoder); ok {
+		return float64(d.Rate)
+	}
+	return rate
 }
 
 // openSound returns the decoder for a track, the rate of what it gives, and
@@ -36,6 +46,9 @@ func openSound(t *mp4.Track) (d soundDecoder, rate float64, warm int, err error)
 			return nil, 0, 0, err
 		}
 		return d, float64(d.rate), 0, nil
+	case "fLaC":
+		info, err := flac.ParseInfo(t.Config)
+		return &flacDecoder{flac.Decoder{Info: info}}, float64(info.Rate), 0, err
 	case "mp4a":
 		d, err := aac.NewDecoder(t.Config)
 		if err != nil {

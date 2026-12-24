@@ -374,7 +374,7 @@
       s.q = [];
       if (s.id) { byID.delete(s.id); host("port", "close", s.id); }
       const other = s.peer;
-      if (other) { s.peer = other.peer = null; task(() => { if (!other.gone) other.port.dispatchEvent(new Event("close")); }); }
+      if (other) { s.peer = other.peer = null; task(() => { if (!other.gone) _int.__dispatchTo(other.port, new Event("close")); }); }
     }
   }
   const state = (p) => {
@@ -386,7 +386,7 @@
   const enqueue = (s, m) => { s.q.push(m); if (s.open) task(() => flush(s)); };
   const flush = (s) => {
     if (s.gone || !s.open || !s.q.length) return;
-    s.port.dispatchEvent(eventOf(s.q.shift(), { origin: "" }));
+    _int.__dispatchTo(s.port, eventOf(s.q.shift(), { origin: "" }));
   };
   // leave sends a port away from this runtime and gives its id.
   const leave = (p) => {
@@ -435,12 +435,12 @@
   });
   define(_int, "__portMsg", (id, m) => {
     const s = byID.get(id);
-    if (s && !s.gone) s.port.dispatchEvent(eventOf(m, { origin: "" }));
+    if (s && !s.gone) _int.__dispatchTo(s.port, eventOf(m, { origin: "" }));
   });
   define(_int, "__portClosed", (id) => {
     const s = byID.get(id);
     byID.delete(id);
-    if (s && !s.gone) { s.gone = true; s.port.dispatchEvent(new Event("close")); }
+    if (s && !s.gone) { s.gone = true; _int.__dispatchTo(s.port, new Event("close")); }
   });
   class MessageChannel {
     #a = newPort();
@@ -470,7 +470,7 @@
       host("bcPost", this.#name, m);
     }
     _hear(name, m, origin) {
-      if (name === this.#name) task(() => { if (!this.#closed) this.dispatchEvent(eventOf(m, { origin })); });
+      if (name === this.#name) task(() => { if (!this.#closed) _int.__dispatchTo(this, eventOf(m, { origin })); });
     }
     close() { this.#closed = true; channels.delete(this); }
   }
@@ -532,16 +532,16 @@
   handlers(SharedWorker.prototype, ["onerror"]);
   define(_int, "__workerMsg", (id, m) => {
     const w = workers.get(id);
-    if (w) w.dispatchEvent(eventOf(m, { origin: "" }));
+    if (w) _int.__dispatchTo(w, eventOf(m, { origin: "" }));
   });
   // __workerErr says that a worker did not load (no message) or has an error
   // that it did not handle.
   define(_int, "__workerErr", (id, message, filename, lineno, colno) => {
     const w = workers.get(id);
     if (!w) return;
-    if (message === null) { w.dispatchEvent(new Event("error")); return; }
+    if (message === null) { _int.__dispatchTo(w, new Event("error")); return; }
     const e = new g.ErrorEvent("error", { message, filename, lineno, colno, error: null, cancelable: true });
-    if (w.dispatchEvent(e) && !_int.__dispatchError([message, filename, lineno, colno], null)) host("worker", "complain", message, filename, lineno, colno);
+    if (_int.__dispatchTo(w, e) && !_int.__dispatchError([message, filename, lineno, colno], null)) host("worker", "complain", message, filename, lineno, colno);
   });
   define(_int, "__workerGone", (id) => { workers.delete(id); });
 
@@ -566,7 +566,7 @@
     const m = sent(what, message, transfer, false);
     if (to !== "*" && to !== "/" && to !== g.location.origin) return;
     const origin = g.location.origin;
-    task(() => g.dispatchEvent(eventOf(m, { origin, source: g })));
+    task(() => _int.__dispatchTo(g, eventOf(m, { origin, source: g })));
   });
 
   // ---- Workers, from inside ---------------------------------------------------
@@ -676,10 +676,10 @@
     }
     Object.defineProperty(FileReaderSync.prototype, Symbol.toStringTag, { value: "FileReaderSync", configurable: true });
     define(g, "FileReaderSync", FileReaderSync);
-    define(_int, "__toWorker", (m) => { g.dispatchEvent(eventOf(m, { origin: "" })); });
+    define(_int, "__toWorker", (m) => { _int.__dispatchTo(g, eventOf(m, { origin: "" })); });
     define(_int, "__connect", (id) => {
       const port = arrive(id);
-      g.dispatchEvent(new MessageEvent("connect", { data: "", ports: Object.freeze([port]), source: port }));
+      _int.__dispatchTo(g, new MessageEvent("connect", { data: "", ports: Object.freeze([port]), source: port }));
     });
   };
 })();

@@ -583,8 +583,25 @@
 
   // ---- location & history -------------------------------------------------
   const initialURL = host("url") || "about:blank";
-  const histStack = [{ state: null, url: initialURL }];
-  let histIdx = 0;
+  // The entries of the history that are this document's. In a tab there are
+  // others before and after them, and the tab takes the steps.
+  const tabHistory = JSON.parse(host("historyNow") || "null");
+  const histStack = tabHistory ? tabHistory.entries.map(([url, packed]) => ({ url, packed })) : [{ state: null, url: initialURL }];
+  let histIdx = tabHistory ? tabHistory.at : 0;
+  if (histStack[histIdx]) histStack[histIdx].url = initialURL;
+  const historyPush = (state, url, packed) => {
+    histStack.splice(histIdx + 1);
+    histStack.push({ state, url });
+    histIdx = histStack.length - 1;
+    if (tabHistory) tabHistory.after = 0;
+    host("pushState", url, packed || "");
+  };
+  const historyState = () => {
+    const e = histStack[histIdx];
+    if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}
+    e.packed = "";
+    return e.state === undefined ? null : e.state;
+  };
 
   class Location {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -592,6 +609,14 @@
   }
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
+
+  // moved tells the page that it is at another fragment: popstate now, with
+  // what the entry of the history has, hashchange in a task of its own.
+  const moved = (oldURL, newURL, state) => {
+    _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
+    if (oldURL !== newURL) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL })), 0);
+  };
+  let byPerson = false; // the change of the fragment
 
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
@@ -631,12 +656,14 @@
           cur.hash = nextHash;
           const newURL = curHref();
           cur._raw = newURL;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: newURL });
-          histIdx = histStack.length - 1;
-          host("pushState", newURL);
+          if (_int.__readyState !== "complete" && !byPerson) { // a page that is loading gets no entry more
+            histStack[histIdx] = { state: null, url: newURL };
+            host("replaceState", newURL);
+          } else {
+            historyPush(null, newURL);
+          }
           host("hash", nextHash);
-          g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL }));
+          moved(oldURL, newURL, null);
         },
         enumerable: true,
         configurable: false,
@@ -652,9 +679,11 @@
           }
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack.splice(histIdx + 1);
-          histStack.push({ state: null, url: next.href });
-          histIdx = histStack.length - 1;
+          if (!tabHistory) {
+            histStack.splice(histIdx + 1);
+            histStack.push({ state: null, url: next.href });
+            histIdx = histStack.length - 1;
+          }
           host("navigate", next.href);
         },
         enumerable: true,
@@ -668,11 +697,11 @@
           const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
           cur = parseURL(next.href);
           cur._raw = next.href;
-          histStack[histIdx] = { state: histStack[histIdx] ? histStack[histIdx].state : null, url: next.href };
+          if (isHashOnly || !tabHistory) histStack[histIdx] = { state: null, url: next.href };
           if (isHashOnly) {
             host("replaceState", next.href);
             host("hash", next.hash);
-            g.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL: next.href }));
+            moved(oldURL, next.href, null);
             return;
           }
           host("navigateReplace", next.href);
@@ -688,7 +717,7 @@
   }
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
-  _int.__goToHash = (h) => { pageLocation.hash = h; };
+  _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -708,34 +737,47 @@
   };
   const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
   const ownHistory = {
-    length: () => histStack.length,
-    state: () => histStack[histIdx].state,
+    length: () => tabHistory ? Math.min(50, tabHistory.before + histStack.length + tabHistory.after) : histStack.length,
+    state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
-      state = g.structuredClone(state);
-      histStack.splice(histIdx + 1);
-      histStack.push({ state, url: next });
-      histIdx = histStack.length - 1;
+      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state);
       goTo(next);
-      host("pushState", next);
+      historyPush(_int.__unpackValue(packed), next, packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
-      histStack[histIdx] = { state: g.structuredClone(state), url: next };
+      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state);
+      histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
       goTo(next);
-      host("replaceState", next);
+      host("replaceState", next, packed);
     },
     go(delta) {
-      const ni = histIdx + delta;
-      if (ni < 0 || ni >= histStack.length) return;
-      histIdx = ni;
-      const entry = histStack[histIdx];
-      if (entry && entry.url) {
+      delta = Math.trunc(delta) || 0;
+      if (delta === 0) { host("reload"); return; }
+      if (host("historyGo", delta) === true) return;
+      // The page is there in a task of its own, not when go returns.
+      g.setTimeout(() => {
+        const ni = histIdx + delta;
+        if (ni < 0 || ni >= histStack.length) return;
+        histIdx = ni;
+        const entry = histStack[histIdx], oldURL = g.location.href;
         goTo(entry.url);
         host("replaceState", entry.url);
-      }
-      g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+        const newURL = g.location.href;
+        moved(oldURL.split("#")[0] === newURL.split("#")[0] ? oldURL : newURL, newURL, entry.state);
+      }, 0);
     },
+  };
+  // The tab has gone to the i-th entry of this document.
+  _int.__traverse = (i) => {
+    const entry = histStack[i], old = histStack[histIdx];
+    if (!entry) return;
+    histIdx = i;
+    goTo(entry.url);
+    const [a, b] = [new URL(old.url), new URL(entry.url)];
+    if (a.hash !== b.hash) host("hash", b.hash);
+    moved(a.hash !== b.hash ? old.url : entry.url, entry.url, historyState());
   };
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
@@ -916,7 +958,7 @@
 
   // ---- navigator ----------------------------------------------------------
   // What the browser's mode says (pkg/web/mode).
-  const mode = JSON.parse(host("mode") || "{}");
+  const mode = { graphics: {}, network: {}, ...JSON.parse(host("mode") || "{}") };
   _int.__mode = mode;
   const ua = host("userAgent") || "";
   class MediaStreamTrack extends EventTarget {
@@ -964,13 +1006,6 @@
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
 
-  function __extractConstraintNum(c, key, def) {
-    if (!c || typeof c !== "object") return def;
-    const v = c[key];
-    if (typeof v === "number") return v;
-    if (v && typeof v === "object") return Number(v.exact ?? v.ideal ?? def) || def;
-    return def;
-  }
   const mediaDevices = Object.assign(new EventTarget(), {
     enumerateDevices() {
       const raw = host("mediaEnumerate");
@@ -986,24 +1021,8 @@
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
       if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
-      const w = __extractConstraintNum(constraints.video, "width", 640);
-      const h = __extractConstraintNum(constraints.video, "height", 360);
-      const fps = __extractConstraintNum(constraints.video, "frameRate", 30);
-      const raw = host("mediaGetUserMedia", wantVideo, wantAudio, w, h, fps);
-      if (typeof raw === "string" && raw) {
-        try {
-          const descs = JSON.parse(raw);
-          const tracks = descs.map((d) => new MediaStreamTrack(d.kind, d.label, {
-            id: d.id,
-            hostBacked: true,
-            settings: d.kind === "video"
-              ? { width: d.width, height: d.height, frameRate: d.frameRate }
-              : { sampleRate: d.sampleRate, channelCount: 1 },
-          }));
-          return Promise.resolve(new MediaStream(tracks));
-        } catch (_) {}
-      }
-      return Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
+      // Nobody can be asked yet, so the answer is no.
+      return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
@@ -1148,16 +1167,16 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : "prompt") },
       });
       return Promise.resolve(st);
     }
   }
   class NetworkInformation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get effectiveType() { return "4g"; }
-    get downlink() { return 10; }
-    get rtt() { return 50; }
+    get effectiveType() { return mode.network.effective_type; }
+    get downlink() { return +mode.network.downlink; }
+    get rtt() { return +mode.network.rtt; }
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
@@ -1168,7 +1187,7 @@
   }
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0 }); }
+    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
     persisted() { return Promise.resolve(false); }
     persist() { return Promise.resolve(false); }
   }
@@ -1251,7 +1270,7 @@
     cookieEnabled: true,
     // HTML Â§8.9.1.7: the number of logical processors (Go's runtime.NumCPU).
     get hardwareConcurrency() { return navCPUs; },
-    deviceMemory: mode.memory || 8,
+    deviceMemory: mode.memory,
     // Pointer Events Â§11: no touch screen on the desktop targets.
     get maxTouchPoints() { return 0; },
     doNotTrack: null,
@@ -1517,36 +1536,149 @@
 
   // ---- Blob / File / FileReader / FormData --------------------------------
   class Blob {
-    constructor(parts = [], opts = {}) {
-      this.type = String(opts.type || "").toLowerCase();
+    #type;
+    constructor(blobParts = undefined, options = undefined) {
       const chunks = [];
       const enc = new TextEncoder();
-      for (const p of parts) {
-        if (p instanceof Blob) chunks.push(p._bytes);
-        else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
-        else if (ArrayBuffer.isView(p)) chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
-        else chunks.push(enc.encode(String(p)));
+      const kind = new.target === undefined || !(new.target === File || new.target.prototype instanceof File) ? "Blob" : "File";
+      const fail = (what) => { throw new TypeError("Failed to construct '" + kind + "': " + what); };
+      if (blobParts !== undefined) {
+        if (blobParts === null || typeof blobParts !== "object" && typeof blobParts !== "function") fail("The provided value cannot be converted to a sequence.");
+        const each = blobParts[Symbol.iterator], of = blobParts;
+        if (typeof each !== "function") fail("The object must have a callable @@iterator property.");
+        blobParts = Array.from({ [Symbol.iterator]: () => each.call(of) }, (p) =>
+          p instanceof Blob || p instanceof ArrayBuffer || ArrayBuffer.isView(p) ? p : String(p));
       }
-      const total = chunks.reduce((a, b) => a + b.length, 0);
-      this._bytes = new Uint8Array(total);
+      if (options != null && typeof options !== "object" && typeof options !== "function") fail("The provided value is not of type '" + kind + "PropertyBag'.");
+      let endings = options?.endings;
+      endings = endings === undefined ? "transparent" : String(endings);
+      if (endings !== "transparent" && endings !== "native") {
+        fail("Failed to read the 'endings' property from 'BlobPropertyBag': The provided value '" + endings + "' is not a valid enum value of type EndingType.");
+      }
+      const type = options?.type;
+      this.#type = blobType(type === undefined ? "" : String(type));
+      for (let p of blobParts || []) {
+        if (typeof p === "string") {
+          if (endings === "native") p = p.replace(/\r\n?|\n/g, /^Win/.test(g.navigator?.platform) ? "\r\n" : "\n");
+          chunks.push(enc.encode(p));
+        } else if (p instanceof Blob) chunks.push(p._bytes);
+        else if ((p.buffer || p).detached) continue;
+        else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
+        else chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
+      }
+      const bytes = new Uint8Array(chunks.reduce((a, b) => a + b.length, 0));
       let off = 0;
-      for (const c of chunks) { this._bytes.set(c, off); off += c.length; }
+      for (const c of chunks) { bytes.set(c, off); off += c.length; }
+      define(this, "_bytes", bytes);
     }
     get size() { return this._bytes.length; }
+    get type() { return this.#type; }
     text() { return Promise.resolve(new TextDecoder().decode(this._bytes)); }
     arrayBuffer() { return Promise.resolve(this._bytes.buffer.slice(0)); }
     bytes() { return Promise.resolve(this._bytes.slice()); }
-    slice(start = 0, end = this.size, type = "") { return new Blob([this._bytes.slice(start, end)], { type }); }
+    slice(start = 0, end = Infinity, contentType = "") {
+      const n = this.size;
+      const at = (v) => { v = clamped(v); return Math.min(v < 0 ? Math.max(v + n, 0) : v, n); };
+      start = at(start); end = at(end);
+      return new Blob([this._bytes.subarray(start, Math.max(start, end))], { type: String(contentType) });
+    }
   }
+  // A number as [Clamp] of Web IDL has it: rounded, a half to the even side.
+  const clamped = (v) => {
+    v = Number(v);
+    if (v !== v) return 0;
+    const low = Math.floor(v), over = v - low;
+    return over > 0.5 || over === 0.5 && low % 2 !== 0 ? low + 1 : low;
+  };
+  // What isn't printable ASCII makes a type unknown.
+  const blobType = (t) => t.length > 65535 || /[^\x20-\x7e]/.test(t) ? "" : t.toLowerCase();
   class File extends Blob {
-    constructor(parts, name, opts = {}) { super(parts, opts); this.name = String(name); this.lastModified = opts.lastModified || Date.now(); }
+    #name; #modified;
+    constructor(fileBits, fileName, options) {
+      if (arguments.length < 2) throw new TypeError("Failed to construct 'File': 2 arguments required, but only " + arguments.length + " present.");
+      if (fileBits === undefined) throw new TypeError("Failed to construct 'File': The provided value cannot be converted to a sequence.");
+      super(fileBits, options);
+      this.#name = String(fileName).toWellFormed();
+      const at = options?.lastModified;
+      this.#modified = at === undefined ? Date.now() : Math.trunc(Number(at)) || 0;
+    }
+    get name() { return this.#name; }
+    get lastModified() { return this.#modified; }
+    get lastModifiedDate() { return new Date(this.#modified); }
+    get webkitRelativePath() { return ""; }
   }
+  // FileReader, with the events and their order as in Chromium's
+  // core/fileapi/file_reader.cc: the data comes in tasks of its own.
+  const later = g.setTimeout;
   class FileReader extends EventTarget {
-    constructor() { super(); this.readyState = 0; this.result = null; this.error = null; }
-    readAsText(blob) { blob.text().then((t) => { this.result = t; this.readyState = 2; this.dispatchEvent(new Event("load")); this.dispatchEvent(new Event("loadend")); }); }
-    readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.readyState = 2; this.dispatchEvent(new Event("load")); this.dispatchEvent(new Event("loadend")); }); }
-    abort() {}
+    #state = 0; #result = null; #error = null;
+    #run = null; // the read that is under way
+    get readyState() { return this.#state; }
+    get result() { return this.#state === 2 ? this.#result : null; }
+    get error() { return this.#error; }
+    #fire(type, loaded, total) {
+      _int.__dispatchTo(this, new g.ProgressEvent(type, { lengthComputable: total !== undefined, loaded: loaded || 0, total: total || 0 }));
+    }
+    #read(name, args, make) {
+      const why = "Failed to execute '" + name + "' on 'FileReader': ";
+      if (args.length === 0) throw new TypeError(why + "1 argument required, but only 0 present.");
+      const blob = args[0];
+      if (!(blob instanceof Blob)) throw new TypeError(why + "parameter 1 is not of type 'Blob'.");
+      if (this.#state === 1) throw new DOMException(why + "The object is already busy reading Blobs.", "InvalidStateError");
+      const bytes = blob._bytes, n = bytes.length, run = this.#run = {};
+      this.#state = 1; this.#error = this.#result = null;
+      later(() => {
+        if (this.#run !== run) return;
+        this.#fire("loadstart", 0, n);
+        later(() => {
+          if (this.#run !== run) return;
+          this.#run = null; // from here on there is nothing to abort
+          const result = make(bytes, blob.type);
+          // Each event has a task to itself, so that what a listener has
+          // waiting (promises) comes before the next event.
+          const done = () => {
+            this.#state = 2; this.#result = result;
+            this.#fire("load", n, n);
+            later(() => { if (this.#state !== 1) this.#fire("loadend", n, n); }, 0);
+          };
+          if (n === 0) { done(); return; }
+          this.#fire("progress", n, n);
+          later(done, 0);
+        }, 0);
+      }, 0);
+    }
+    readAsArrayBuffer(blob) { this.#read("readAsArrayBuffer", arguments, (b) => b.slice().buffer); }
+    readAsBinaryString(blob) {
+      this.#read("readAsBinaryString", arguments, (b) => {
+        let s = "";
+        for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+        return s;
+      });
+    }
+    readAsText(blob, encoding) {
+      if (encoding !== undefined) encoding = String(encoding);
+      this.#read("readAsText", arguments, (b) => {
+        let from = "utf-8";
+        try { if (encoding) from = new TextDecoder(encoding).encoding; } catch (_) { /* not one that is known */ }
+        if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) from = "utf-8";
+        else if (b[0] === 0xfe && b[1] === 0xff) from = "utf-16be";
+        else if (b[0] === 0xff && b[1] === 0xfe) from = "utf-16le";
+        return new TextDecoder(from).decode(b);
+      });
+    }
+    readAsDataURL(blob) { this.#read("readAsDataURL", arguments, (b, type) => "data:" + (type || "application/octet-stream") + ";base64," + bytesToB64(b)); }
+    abort() {
+      if (!this.#run) return;
+      this.#run = null; this.#state = 2; this.#result = null;
+      this.#error = new DOMException("An ongoing operation was aborted, typically with a call to abort().", "AbortError");
+      this.#fire("abort");
+      if (this.#state !== 1) this.#fire("loadend");
+    }
   }
+  for (const [i, name] of ["EMPTY", "LOADING", "DONE"].entries()) {
+    for (const o of [FileReader, FileReader.prototype]) Object.defineProperty(o, name, { value: i, enumerable: true });
+  }
+  _int.__defineHandlers(FileReader.prototype, ["onloadstart", "onprogress", "onload", "onabort", "onerror", "onloadend"]);
   class FormData {
     constructor(form, submitter) {
       this._entries = [];
@@ -1697,7 +1829,7 @@
         const ev = typeof MediaQueryListEvent === "function"
           ? new MediaQueryListEvent("change", { media: mql.media, matches: next })
           : Object.assign(new Event("change"), { media: mql.media, matches: next });
-        mql.dispatchEvent(ev);
+        _int.__dispatchTo(mql, ev);
       }
     }
   });
@@ -1705,7 +1837,7 @@
     _int.__notifyMediaChange();
     const ev = new Event("resize");
     if (typeof g.onresize === "function") g.onresize(ev);
-    g.dispatchEvent(ev);
+    _int.__dispatchTo(g, ev);
   });
   // FontFace and document.fonts (css-font-loading). The page (fontface.go in
   // pkg/web/content) has the files; a font of a style sheet has a key below 0.
@@ -1796,7 +1928,7 @@
       if (type === "loadingerror" && !of.length) continue;
       const e = new g.FontFaceSetLoadEvent(type, { fontfaces: of });
       if (typeof fontFaceSet["on" + type] === "function") fontFaceSet["on" + type](e);
-      fontFaceSet.dispatchEvent(e);
+      _int.__dispatchTo(fontFaceSet, e);
     }
     facesDone = [];
     _int.__fontsReady();
@@ -2259,7 +2391,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    g.dispatchEvent(_int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2450,11 +2582,9 @@
   });
 
   // ---- Canvas 2D Context --------------------------------------------------
-  // Two command streams leave each context: _ops (fillRect/clearRect/
-  // strokeRect 7-tuples) is what the page host paints on screen
-  // (host("canvasBatch")), and _g is the full command list for the Go RGBA
-  // bitmap behind getImageData/putImageData/toDataURL (pkg/web/js/canvas2d.go,
-  // __canvas2d). _g is sent when a read needs pixels or when it grows large.
+  // Each context collects its drawing commands in _g, for the RGBA bitmap of
+  // pkg/web/js/canvas2d.go (__canvas2d). They are sent when a read needs pixels,
+  // when there are many, and before the page is shown.
   const __dirtyCanvases = new Set();
   const c2d = (...a) => (typeof __canvas2d === "function" ? __canvas2d(...a) : null);
   const C2D_SEP = "\x1f";
@@ -2629,28 +2759,40 @@
     }
     arcTo(x1, y1, x2, y2, r) { if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
     rect(x, y, w, h) { this._cmds.push(["R", num(x), num(y), num(w), num(h)]); }
-    roundRect(x, y, w, h, radii = 0) { this._cmds.push(["RR", num(x), num(y), num(w), num(h), firstRadius(radii)]); }
+    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._cmds.push(["RR", num(x), num(y), num(w), num(h), ...r]); }
   }
   Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
-  function firstRadius(radii) {
-    const list = Array.isArray(radii) ? radii : [radii];
+  // cornerRadii are the radii of roundRect: across and down for the top left, top
+  // right, bottom right and bottom left corner. null if one is no finite number.
+  function cornerRadii(radii) {
+    const list = radii !== null && typeof radii === "object" && typeof radii[Symbol.iterator] === "function" ? [...radii] : [radii];
     if (list.length < 1 || list.length > 4) throw new RangeError("Failed to execute 'roundRect': " + list.length + " radii provided. Between one and four radii are necessary.");
-    const r0 = list[0];
-    const r = typeof r0 === "object" && r0 !== null ? Math.min(num(r0.x ?? 0), num(r0.y ?? 0)) : num(r0);
-    for (const v of list) {
-      const n = typeof v === "object" && v !== null ? Math.min(num(v.x ?? 0), num(v.y ?? 0)) : num(v);
-      if (n < 0) throw new RangeError("Failed to execute 'roundRect': Radius value " + n + " is negative.");
-    }
-    return r;
+    const all = list.map((v) => (typeof v === "object" && v !== null ? [num(v.x ?? 0), num(v.y ?? 0)] : [num(v), num(v)]));
+    if (!fin(...all.flat())) return null;
+    for (const n of all.flat()) if (n < 0) throw new RangeError("Failed to execute 'roundRect': Radius value " + n + " is negative.");
+    const [a, b = a, c = a, d = b] = all;
+    return [...a, ...b, ...c, ...d];
   }
   const ctxInit = () => ({
     fill: "#000000", fillObj: null, stroke: "#000000", strokeObj: null,
     lineWidth: 1, font: "10px sans-serif", globalAlpha: 1, textAlign: "start", textBaseline: "alphabetic",
-    comp: "source-over",
+    comp: "source-over", lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0,
+    shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0,
+    imageSmoothingEnabled: true, imageSmoothingQuality: "low",
+    filter: "none", direction: "inherit", lang: "inherit", fontKerning: "auto", fontStretch: "normal",
+    fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
   });
+  const few = (name, n, got) => new TypeError("Failed to execute '" + name + "' on 'CanvasRenderingContext2D': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + got + " present.");
+  const fillRule = (v, name) => {
+    if (v === undefined) return "nonzero";
+    v = String(v);
+    if (v !== "nonzero" && v !== "evenodd") throw new TypeError("Failed to execute '" + name + "' on 'CanvasRenderingContext2D': The provided value '" + v + "' is not a valid enum value of type CanvasFillRule.");
+    return v;
+  };
   // What an image source is to __canvas2d: [kind, id], or
   // null when it has no picture yet.
   const bitmaps = new WeakMap(); // ImageBitmap -> { id, width, height }
+  const isA = (v, name) => !!g[name] && v instanceof g[name]; // a worker has no elements
   function imageSource(v, name) {
     const empty = (what) => new DOMException("Failed to execute '" + name + "': The image source is " + what + ".", "InvalidStateError");
     const bm = bitmaps.get(v);
@@ -2658,7 +2800,7 @@
       if (!bm.id) throw empty("detached");
       return ["bitmap", bm.id];
     }
-    if (v instanceof g.HTMLCanvasElement || (g.OffscreenCanvas && v instanceof g.OffscreenCanvas)) {
+    if (isA(v, "HTMLCanvasElement") || isA(v, "OffscreenCanvas")) {
       if (!v.width || !v.height) throw empty("a canvas element with a width or height of 0");
       const ctx = canvasCtxs.get(v) || webglCtxs.get(v);
       if (!ctx) return null;
@@ -2666,8 +2808,9 @@
       ctx._flush();
       return ctx._gid ? ["bitmap", ctx._gid] : null;
     }
-    if (v instanceof g.HTMLImageElement || v instanceof g.HTMLVideoElement) return ["node", _int.__idOf(v)];
-    if (g.SVGImageElement && v instanceof g.SVGImageElement) return null;
+    if (isA(v, "HTMLImageElement") && v.complete && v.getAttribute("src") && !v.naturalWidth) throw new DOMException("Failed to execute '" + name + "': The HTMLImageElement provided is in the 'broken' state.", "InvalidStateError");
+    if (isA(v, "HTMLImageElement") || isA(v, "HTMLVideoElement")) return ["node", _int.__idOf(v)];
+    if (isA(v, "SVGImageElement")) return null;
     throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
   }
   // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says
@@ -2677,12 +2820,13 @@
     return v;
   };
   class CanvasRenderingContext2D {
-    constructor(canvas) {
+    constructor(canvas, attrs) {
       this._canvas = canvas;
+      attrs = Object(attrs);
+      this._attrs = { alpha: attrs.alpha !== false, colorSpace: attrs.colorSpace === "display-p3" ? "display-p3" : "srgb", desynchronized: !!attrs.desynchronized, willReadFrequently: !!attrs.willReadFrequently };
       this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
       Object.defineProperty(this, "_s", { value: ctxInit(), writable: true });
       this._id = _int.__idOf ? _int.__idOf(canvas) : 0;
-      this._ops = [];
       this._dirty = false;
       this._m = [1, 0, 0, 1, 0, 0];
       this._dash = [];
@@ -2691,6 +2835,9 @@
       this._g = [];        // pending Go commands
       this._gms = null;    // matrix last sent to Go
       this._path = [];     // current path, as Go commands (with their transforms)
+      this._pms = null;    // matrix last put into _path
+      this._sent = {};     // shadow and dashes last sent to Go
+      this._keep = [];     // the patterns that _g names
     }
     get fillStyle() { return this._s.fillObj || this._s.fill; }
     set fillStyle(v) { this._paint("fill", v); }
@@ -2698,20 +2845,38 @@
     set strokeStyle(v) { this._paint("stroke", v); }
     _paint(which, v) {
       if (v instanceof CanvasGradient || v instanceof CanvasPattern) {
-        this._s[which + "Obj"] = v; this._s[which] = paintColor(v);
+        this._s[which + "Obj"] = v;
         return;
       }
-      const c = c2dColor(v);
+      const c = this._color(v);
       if (c === null) return; // invalid colours are ignored
       this._s[which + "Obj"] = null; this._s[which] = c;
     }
-    get _fill() { return this._s.fill; }
-    get _stroke() { return this._s.stroke; }
+    _color(v) {
+      v = String(v);
+      if (/currentcolor/i.test(v)) v = v.replace(/currentcolor/gi, this._canvas.isConnected ? g.getComputedStyle(this._canvas).color : "#000000");
+      return c2dColor(v);
+    }
+    get _fill() { return this._ink("fill"); }
+    get _stroke() { return this._ink("stroke"); }
+    _ink(which) {
+      const o = this._s[which + "Obj"];
+      if (!o) return this._s[which];
+      if (o instanceof CanvasGradient) return gradientText(o);
+      this._keep.push(o);
+      const p = patterns.get(o);
+      return ["", "p", p.id, p.repeat, this._s.imageSmoothingEnabled ? 1 : 0, ...p.m].join(PAINT_SEP);
+    }
     get globalAlpha() { return this._s.globalAlpha; }
     set globalAlpha(v) { v = num(v); if (Number.isFinite(v) && v >= 0 && v <= 1) this._s.globalAlpha = v; }
     get globalCompositeOperation() { return this._s.comp || "source-over"; }
     set globalCompositeOperation(v) {
       v = String(v);
+      if (!composites.has(v)) {
+        if (c2d("composite", v) !== true) return;
+        composites.add(v);
+      }
+      if (v === this._s.comp) return;
       this._s.comp = v;
       if (this._gensure()) this._gpush("op", v);
     }
@@ -2726,7 +2891,6 @@
     _flush() {
       this._dirty = false;
       __dirtyCanvases.delete(this);
-      this._ops.length = 0;
       this._gflush();
       if (this._gid && this._id) {
         host("canvasSync", this._id, this._gid);
@@ -2737,13 +2901,13 @@
     _gensure() {
       const [w, h] = this._gsize();
       if (!this._gid) {
-        this._gid = c2d("new", w, h) || 0;
+        this._gid = c2d("new", w, h, this._attrs.alpha ? 0 : 1) || 0;
         this._gw = w; this._gh = h;
         if (this._gid && c2dFree) c2dFree.register(this, this._gid);
       } else if (w !== this._gw || h !== this._gh) {
         this._g.length = 0;
         c2d("size", this._gid, w, h);
-        this._gw = w; this._gh = h; this._gms = null; this._path = [];
+        this._gw = w; this._gh = h; this._gms = this._pms = null; this._path = []; this._sent = {};
       }
       return this._gid;
     }
@@ -2755,8 +2919,22 @@
     }
     _gsyncM() {
       const ms = this._m.join(",");
-      if (ms !== this._gms) { this._gms = ms; this._gpush("T", ...this._m); return ["T", ...this._m]; }
-      return null;
+      if (ms !== this._gms) { this._gms = ms; this._gpush("T", ...this._m); }
+      return ms;
+    }
+    // _gsync sends the transform, the shadow and the dashes if they have changed.
+    _gsync() {
+      this._gensure();
+      this._gsyncM();
+      const s = this._s, was = this._sent;
+      if (s.shadowColor !== was.color || s.shadowBlur !== was.blur || s.shadowOffsetX !== was.x || s.shadowOffsetY !== was.y) {
+        was.color = s.shadowColor; was.blur = s.shadowBlur; was.x = s.shadowOffsetX; was.y = s.shadowOffsetY;
+        this._gpush("sh", was.color, was.blur, was.x, was.y);
+      }
+      if (this._dash !== was.dash && (this._dash.length || was.dash) || this._dash.length && s.lineDashOffset !== was.at) {
+        was.dash = this._dash; was.at = s.lineDashOffset;
+        this._gpush("ds", was.at, was.dash.length, ...was.dash);
+      }
     }
     _gflush() {
       if (!this._gensure()) { this._g.length = 0; return; }
@@ -2764,15 +2942,16 @@
       const payload = this._g.join(C2D_SEP);
       this._g.length = 0;
       c2d("run", this._gid, payload);
+      this._keep.length = 0;
     }
     _pathCmd(...cmd) {
       this._gensure();
-      const t = this._gsyncM();
-      if (t) this._path.push(t);
+      const ms = this._gsyncM();
+      if (ms !== this._pms) { this._pms = ms; this._path.push(["T", ...this._m]); }
       this._path.push(cmd);
       this._gpush(...cmd);
     }
-    _strokeArgs() { return [this._s.lineWidth, this.lineJoin, this.lineCap, this.miterLimit]; }
+    _strokeArgs() { return [this._s.lineWidth, this._s.lineJoin, this._s.lineCap, this._s.miterLimit]; }
     // _withPath runs paint with p (a Path2D) as the current path, then puts
     // the context's own path back.
     _withPath(p, paint) {
@@ -2786,66 +2965,62 @@
       this._gms = null;
     }
     fillRect(x, y, w, h) {
+      if (arguments.length < 4) throw few("fillRect", 4, arguments.length);
       x = num(x); y = num(y); w = num(w); h = num(h);
       if (!fin(x, y, w, h)) return;
-      const ops = this._ops;
-      const n = ops.length;
-      ops[n] = 1; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._s.fill; ops[n + 6] = this._s.globalAlpha;
-      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
-      if (n >= 28000) this._flush();
-      this._gensure(); this._gsyncM();
-      this._gpush("fr", x, y, w, h, this._s.fill, this._s.globalAlpha);
+      this._gsync();
+      this._gpush("fr", x, y, w, h, this._fill, this._s.globalAlpha);
     }
     clearRect(x, y, w, h) {
+      if (arguments.length < 4) throw few("clearRect", 4, arguments.length);
       x = num(x); y = num(y); w = num(w); h = num(h);
       if (!fin(x, y, w, h)) return;
-      if (x <= 0 && y <= 0 && w >= (this.canvas.width || 300) && h >= (this.canvas.height || 150)) {
-        this._ops.length = 0;
-      }
-      const ops = this._ops;
-      const n = ops.length;
-      ops[n] = 2; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = ""; ops[n + 6] = 1;
-      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
       this._gensure(); this._gsyncM();
       this._gpush("cr", x, y, w, h);
     }
     strokeRect(x, y, w, h) {
+      if (arguments.length < 4) throw few("strokeRect", 4, arguments.length);
       x = num(x); y = num(y); w = num(w); h = num(h);
       if (!fin(x, y, w, h)) return;
-      const ops = this._ops;
-      const n = ops.length;
-      ops[n] = 3; ops[n + 1] = x; ops[n + 2] = y; ops[n + 3] = w; ops[n + 4] = h; ops[n + 5] = this._s.stroke; ops[n + 6] = this._s.lineWidth;
-      if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
-      if (n >= 28000) this._flush();
-      this._gensure(); this._gsyncM();
-      this._gpush("sr", x, y, w, h, this._s.stroke, this._s.globalAlpha, ...this._strokeArgs());
+      this._gsync();
+      this._gpush("sr", x, y, w, h, this._stroke, this._s.globalAlpha, ...this._strokeArgs());
+    }
+    // _align is textAlign with start and end as sides.
+    _align() {
+      const a = this._s.textAlign;
+      if (a !== "start" && a !== "end") return a;
+      let d = this._s.direction;
+      if (d === "inherit") {
+        const at = this._canvas.closest && this._canvas.closest("[dir]");
+        d = at && String(at.getAttribute("dir")).toLowerCase() === "rtl" ? "rtl" : "ltr";
+      }
+      return (a === "start") === (d === "ltr") ? "left" : "right";
     }
     _text(op, color, text, x, y, maxWidth) {
       x = num(x); y = num(y);
       if (!fin(x, y)) return;
       let mw = -1;
       if (maxWidth !== undefined) { mw = num(maxWidth); if (!(mw > 0) || !Number.isFinite(mw)) return; }
-      this._gensure(); this._gsyncM();
+      this._gsync();
       this._gpush(op, String(text).split(C2D_SEP).join(" "), x, y, color, this._s.globalAlpha,
-        this._s.font, this._s.textAlign, this._s.textBaseline, mw);
+        this._s.font, this._align(), this._s.textBaseline, mw, this._s.lineWidth);
     }
-    fillText(text, x, y, maxWidth) { this._text("ft", this._s.fill, text, x, y, maxWidth); }
-    // strokeText paints the glyphs in strokeStyle (filled, not outlined).
-    strokeText(text, x, y, maxWidth) { this._text("st", this._s.stroke, text, x, y, maxWidth); }
+    fillText(text, x, y, maxWidth) { this._text("ft", this._fill, text, x, y, maxWidth); }
+    strokeText(text, x, y, maxWidth) { this._text("st", this._stroke, text, x, y, maxWidth); }
     measureText(s) {
-      const v = c2d("measure", this._s.font, String(s), this._s.textAlign, this._s.textBaseline);
+      const v = c2d("measure", this._s.font, String(s), this._align(), this._s.textBaseline);
       if (Array.isArray(v)) return new TextMetrics(v);
       const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this._s.font)) || [0, 10])[1]) || 10;
       return new TextMetrics(String(s).length * px * 0.55, px);
     }
-    beginPath() { this._path = []; this._gensure(); this._gpush("bp"); }
+    beginPath() { this._path = []; this._pms = null; this._gensure(); this._gpush("bp"); }
     closePath() { this._pathCmd("Z"); }
     moveTo(x, y) { this._pathCmd("M", num(x), num(y)); }
     lineTo(x, y) { this._pathCmd("L", num(x), num(y)); }
     quadraticCurveTo(a, b, x, y) { this._pathCmd("Q", num(a), num(b), num(x), num(y)); }
     bezierCurveTo(a, b, c, d, x, y) { this._pathCmd("C", num(a), num(b), num(c), num(d), num(x), num(y)); }
     arc(x, y, r, a0, a1, ccw) {
-      if (num(r) < 0) throw new DOMException("Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
+      if (num(r) < 0 && fin(num(x), num(y), num(r), num(a0), num(a1))) throw new DOMException("Failed to execute 'arc' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
       this._pathCmd("A", num(x), num(y), num(r), num(a0), num(a1), ccw ? 1 : 0);
     }
     ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
@@ -2853,27 +3028,44 @@
       this._pathCmd("E", num(x), num(y), num(rx), num(ry), num(rot), num(a0), num(a1), ccw ? 1 : 0);
     }
     arcTo(x1, y1, x2, y2, r) {
-      if (num(r) < 0) throw new DOMException("Failed to execute 'arcTo' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
+      if (num(r) < 0 && fin(num(x1), num(y1), num(x2), num(y2), num(r))) throw new DOMException("Failed to execute 'arcTo' on 'CanvasRenderingContext2D': The radius provided (" + r + ") is negative.", "IndexSizeError");
       this._pathCmd("AT", num(x1), num(y1), num(x2), num(y2), num(r));
     }
     rect(x, y, w, h) { this._pathCmd("R", num(x), num(y), num(w), num(h)); }
-    roundRect(x, y, w, h, radii = 0) { this._pathCmd("RR", num(x), num(y), num(w), num(h), firstRadius(radii)); }
-    fill(a, b) {
-      const rule = (a instanceof Path2D ? b : a) === "evenodd" ? "evenodd" : "nonzero";
-      const paint = () => this._gpush("f", this._s.fill, this._s.globalAlpha, rule);
+    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._pathCmd("RR", num(x), num(y), num(w), num(h), ...r); }
+    // _on runs paint with the path a, or the context's own.
+    _on(a, paint) {
+      this._gsync();
       if (a instanceof Path2D) this._withPath(a, paint);
-      else { this._gensure(); paint(); }
+      else paint();
+    }
+    fill(a, b) {
+      const own = !(a instanceof Path2D), rule = fillRule(own ? a : b, "fill");
+      this._on(a, () => this._gpush("f", this._fill, this._s.globalAlpha, rule));
     }
     stroke(p) {
-      const paint = () => this._gpush("s", this._s.stroke, this._s.globalAlpha, ...this._strokeArgs());
-      if (p instanceof Path2D) this._withPath(p, paint);
-      else { this._gensure(); this._gsyncM(); paint(); }
+      if (p !== undefined && !(p instanceof Path2D)) throw new TypeError("Failed to execute 'stroke' on 'CanvasRenderingContext2D': parameter 1 is not of type 'Path2D'.");
+      this._on(p, () => this._gpush("s", this._stroke, this._s.globalAlpha, ...this._strokeArgs()));
     }
     clip(a, b) {
-      const rule = (a instanceof Path2D ? b : a) === "evenodd" ? "evenodd" : "nonzero";
-      const paint = () => this._gpush("clip", rule);
-      if (a instanceof Path2D) this._withPath(a, paint);
-      else { this._gensure(); paint(); }
+      const own = !(a instanceof Path2D), rule = fillRule(own ? a : b, "clip");
+      this._on(a, () => this._gpush("clip", rule));
+    }
+    isPointInPath(a, b, c, d) {
+      const own = !(a instanceof Path2D);
+      if (arguments.length < (own ? 2 : 3)) throw few("isPointInPath", own ? 2 : 3, arguments.length);
+      const [x, y, r] = own ? [num(a), num(b), c] : [num(b), num(c), d], rule = fillRule(r, "isPointInPath");
+      let hit = false;
+      if (fin(x, y)) this._on(a, () => { this._gflush(); hit = c2d("hit", this._gid, x, y, rule) === true; });
+      return hit;
+    }
+    isPointInStroke(a, b, c) {
+      const own = !(a instanceof Path2D);
+      if (arguments.length < (own ? 2 : 3)) throw few("isPointInStroke", own ? 2 : 3, arguments.length);
+      const [x, y] = own ? [num(a), num(b)] : [num(b), num(c)];
+      let hit = false;
+      if (fin(x, y)) this._on(a, () => { this._gflush(); hit = c2d("hitline", this._gid, x, y, ...this._strokeArgs()) === true; });
+      return hit;
     }
     save() {
       this._stack.push([this._m.slice(), this._dash.slice(), Object.assign({}, this._s)]);
@@ -2894,7 +3086,7 @@
       this._m = matMul(this._m, n);
     }
     setTransform(a, b, c, d, e, f) {
-      if (a && typeof a === "object") { const m = a; this._m = [m.a ?? 1, m.b ?? 0, m.c ?? 0, m.d ?? 1, m.e ?? 0, m.f ?? 0]; return; }
+      if (a && typeof a === "object") { const m = matrixOf(a); if (fin(...m)) this._m = m; return; }
       if (a === undefined) { this._m = [1, 0, 0, 1, 0, 0]; return; }
       const n = [+a, +b, +c, +d, +e, +f];
       if (!fin(...n)) return;
@@ -2908,23 +3100,31 @@
       this._dash = a.length % 2 ? a.concat(a) : a;
     }
     getLineDash() { return this._dash.slice(); }
-    createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(); }
-    createRadialGradient(x0, y0, r0, x1, y1, r1) {
-      if (r0 < 0 || r1 < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
-      return new CanvasGradient();
+    createLinearGradient(...a) { return makeGradient("createLinearGradient", "l", 4, a); }
+    createRadialGradient(...a) { return makeGradient("createRadialGradient", "r", 6, a); }
+    createConicGradient(...a) { return makeGradient("createConicGradient", "c", 3, a); }
+    createPattern(image, repetition) {
+      if (arguments.length < 2) throw few("createPattern", 2, arguments.length);
+      const repeat = repetition === null ? "repeat" : String(repetition) || "repeat";
+      let src = imageSource(image, "createPattern' on 'CanvasRenderingContext2D"), got = null;
+      if (!["repeat", "repeat-x", "repeat-y", "no-repeat"].includes(repeat)) {
+        throw new DOMException("Failed to execute 'createPattern' on 'CanvasRenderingContext2D': The provided type ('" + repeat + "') is not one of 'repeat', 'no-repeat', 'repeat-x', or 'repeat-y'.", "SyntaxError");
+      }
+      if (src) got = c2d("grab", src[0], src[1]);
+      else if (image.getContext) got = [c2d("new", image.width, image.height)]; // nothing drawn yet
+      if (!got) return null;
+      const p = Object.create(CanvasPattern.prototype);
+      patterns.set(p, { id: got[0], repeat, m: [1, 0, 0, 1, 0, 0] });
+      if (c2dFree) c2dFree.register(p, got[0]);
+      return p;
     }
-    createConicGradient(angle, x, y) { return new CanvasGradient(); }
-    createPattern(image, repetition) { return new CanvasPattern(); }
-    isPointInPath() { return false; }
-    isPointInStroke() { return false; }
     drawFocusIfNeeded() {}
-    getContextAttributes() { return { alpha: true, colorSpace: "srgb", desynchronized: false, willReadFrequently: false }; }
+    getContextAttributes() { return Object.assign({}, this._attrs); }
     isContextLost() { return false; }
     reset() {
-      this._ops.length = 0;
       this._m = [1, 0, 0, 1, 0, 0]; this._dash = []; this._stack = [];
       this._s = ctxInit();
-      this._path = [];
+      this._path = []; this._pms = null; this._sent = {};
       if (this._gid) { this._g.length = 0; this._gpush("reset"); this._gms = null; }
       this.clearRect(0, 0, this.canvas.width || 300, this.canvas.height || 150);
     }
@@ -2934,11 +3134,17 @@
         throw new TypeError("Failed to execute 'drawImage' on 'CanvasRenderingContext2D': " + (r.length < 2 ? "3 arguments required, but only " + arguments.length + " present." : "Valid arities are: [3, 5, 9], but " + arguments.length + " arguments provided."));
       }
       r = r.slice(0, n).map(num);
-      const src = imageSource(image, "drawImage' on 'CanvasRenderingContext2D");
-      if (!src || !fin(...r) || !this._gensure()) return;
-      this._gsyncM();
+      let drop = 0, src = imageSource(image, "drawImage' on 'CanvasRenderingContext2D");
+      if (!fin(...r) || !this._gensure()) return;
+      if (!src) {
+        if (!image.getContext) return;
+        src = ["bitmap", c2d("new", image.width, image.height)]; // nothing drawn yet: transparent
+        drop = src[1];
+      }
+      this._gsync();
       this._gflush();
-      c2d("draw", this._gid, src[0], src[1], this._s.globalAlpha, this.imageSmoothingEnabled === false ? 0 : 1, ...r);
+      c2d("draw", this._gid, src[0], src[1], this._s.globalAlpha, this._s.imageSmoothingEnabled ? 1 : 0, ...r);
+      if (drop) c2d("free", drop);
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     createImageData(a, b, settings) {
@@ -2978,25 +3184,32 @@
       return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)), "toDataURL' on 'HTMLCanvasElement") : null;
     }
   }
-  // Drawing state Chrome exposes as prototype accessors; the values are kept
-  // but (apart from the colours and lineWidth) do not change the rendering yet.
   Object.defineProperty(CanvasRenderingContext2D.prototype, "canvas", {
     get() { if (!(this instanceof CanvasRenderingContext2D)) throw new TypeError("Illegal invocation"); return this._canvas; },
     enumerable: true, configurable: true,
   });
-  const ctxDefaults = {
-    lineCap: "butt", lineJoin: "miter", miterLimit: 10, lineDashOffset: 0,
-    shadowBlur: 0, shadowColor: "rgba(0, 0, 0, 0)", shadowOffsetX: 0, shadowOffsetY: 0,
-    imageSmoothingEnabled: true, imageSmoothingQuality: "low",
-    filter: "none", direction: "inherit", lang: "inherit", fontKerning: "auto", fontStretch: "normal",
-    fontVariantCaps: "normal", letterSpacing: "0px", wordSpacing: "0px", textRendering: "auto",
-  };
+  // The rest of the drawing state, each with what makes a value of it of what a
+  // script sets: undefined if that is to be ignored.
   const is2D = (v) => v instanceof CanvasRenderingContext2D || v instanceof g.OffscreenCanvasRenderingContext2D;
-  for (const [name, def] of Object.entries(ctxDefaults)) {
-    const slot = "_" + name;
+  const oneOf = (...of) => (v) => { v = String(v); return of.includes(v) ? v : undefined; };
+  const finite = (least) => (v) => { v = num(v); return Number.isFinite(v) && v >= least ? v : undefined; };
+  const ctxState = {
+    lineCap: oneOf("butt", "round", "square"), lineJoin: oneOf("round", "bevel", "miter"),
+    miterLimit: (v) => { v = num(v); return Number.isFinite(v) && v > 0 ? v : undefined; }, lineDashOffset: finite(-Infinity),
+    shadowBlur: finite(0), shadowColor: (v, c) => c._color(v) ?? undefined, shadowOffsetX: finite(-Infinity), shadowOffsetY: finite(-Infinity),
+    imageSmoothingEnabled: Boolean, imageSmoothingQuality: oneOf("low", "medium", "high"),
+    filter: String, direction: oneOf("ltr", "rtl", "inherit"), lang: String, fontKerning: oneOf("auto", "normal", "none"),
+    fontStretch: oneOf("ultra-condensed", "extra-condensed", "condensed", "semi-condensed", "normal", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded"),
+    fontVariantCaps: oneOf("normal", "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps"),
+    letterSpacing: String, wordSpacing: String, textRendering: oneOf("auto", "optimizeSpeed", "optimizeLegibility", "geometricPrecision"),
+  };
+  for (const [name, read] of Object.entries(ctxState)) {
     Object.defineProperty(CanvasRenderingContext2D.prototype, name, {
-      get() { if (!is2D(this)) throw new TypeError("Illegal invocation"); return slot in this ? this[slot] : def; },
-      set(v) { if (!is2D(this)) throw new TypeError("Illegal invocation"); Object.defineProperty(this, slot, { value: typeof def === "number" ? +v : (typeof def === "boolean" ? !!v : String(v)), writable: true, configurable: true }); },
+      get() { if (!is2D(this)) throw new TypeError("Illegal invocation"); return this._s[name]; },
+      set(v) {
+        if (!is2D(this)) throw new TypeError("Illegal invocation");
+        if ((v = read(v, this)) !== undefined) this._s[name] = v;
+      },
       enumerable: true, configurable: true,
     });
   }
@@ -3009,25 +3222,53 @@
       m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
     ];
   }
-  // A gradient or pattern paints with its first stop colour until the
-  // renderer can draw them; the object itself is what fillStyle returns.
-  function paintObj(v) { return v instanceof CanvasGradient || v instanceof CanvasPattern ? v : null; }
-  function paintColor(v) {
-    if (v instanceof CanvasGradient) return v._stops.length ? v._stops[0][1] : "#000000";
-    if (v instanceof CanvasPattern) return "#000000";
-    return String(v);
+  // matrixOf is a DOMMatrixInit as six numbers.
+  function matrixOf(m) {
+    for (const [k, l] of [["a", "m11"], ["b", "m12"], ["c", "m21"], ["d", "m22"], ["e", "m41"], ["f", "m42"]]) {
+      if (m[k] !== undefined && m[l] !== undefined && !Object.is(num(m[k]), num(m[l])) && num(m[k]) !== num(m[l])) throw new TypeError("The '" + k + "' property should equal the '" + l + "' property.");
+    }
+    return [m.a ?? m.m11 ?? 1, m.b ?? m.m12 ?? 0, m.c ?? m.m21 ?? 0, m.d ?? m.m22 ?? 1, m.e ?? m.m41 ?? 0, m.f ?? m.m42 ?? 0].map(num);
+  }
+  const composites = new Set(["source-over"]);
+  // Gradients and patterns go to Go as text (canvasHost.paint).
+  const PAINT_SEP = "\x1e";
+  const gradients = new WeakMap(); // CanvasGradient -> { kind, args, stops, text }
+  const patterns = new WeakMap(); // CanvasPattern -> { id, repeat, m }
+  function gradientText(v) {
+    const o = gradients.get(v);
+    if (o.text === null) o.text = ["", o.kind, ...o.args, ...o.stops.flat()].join(PAINT_SEP);
+    return o.text;
+  }
+  function makeGradient(name, kind, n, a) {
+    if (a.length < n) throw few(name, n, a.length);
+    const args = a.slice(0, n).map(num);
+    if (!fin(...args)) throw new TypeError("Failed to execute '" + name + "' on 'CanvasRenderingContext2D': The provided double value is non-finite.");
+    if (kind === "r" && (args[2] < 0 || args[5] < 0)) throw new DOMException("Failed to execute '" + name + "' on 'CanvasRenderingContext2D': The " + (args[2] < 0 ? "r0" : "r1") + " provided is less than 0.", "IndexSizeError");
+    const v = Object.create(CanvasGradient.prototype);
+    gradients.set(v, { kind, args, stops: [], text: null });
+    return v;
   }
   class CanvasGradient {
-    constructor() { Object.defineProperty(this, "_stops", { value: [] }); }
+    constructor() { throw new TypeError("Illegal constructor"); }
     addColorStop(offset, color) {
-      offset = +offset;
-      if (!(offset >= 0 && offset <= 1)) throw new DOMException("The provided value (" + offset + ") is outside the range (0.0, 1.0).", "IndexSizeError");
-      this._stops.push([offset, String(color)]);
+      if (arguments.length < 2) throw new TypeError("Failed to execute 'addColorStop' on 'CanvasGradient': 2 arguments required, but only " + arguments.length + " present.");
+      const o = gradients.get(this);
+      offset = num(offset);
+      if (!Number.isFinite(offset)) throw new TypeError("Failed to execute 'addColorStop' on 'CanvasGradient': The provided double value is non-finite.");
+      if (!(offset >= 0 && offset <= 1)) throw new DOMException("Failed to execute 'addColorStop' on 'CanvasGradient': The provided value (" + offset + ") is outside the range (0.0, 1.0).", "IndexSizeError");
+      const c = c2dColor(color);
+      if (c === null) throw new DOMException("Failed to execute 'addColorStop' on 'CanvasGradient': The value provided ('" + color + "') could not be parsed as a color.", "SyntaxError");
+      o.stops.push([offset, c]); o.text = null;
     }
-    toString() { return "[object CanvasGradient]"; }
   }
   Object.defineProperty(CanvasGradient.prototype, Symbol.toStringTag, { value: "CanvasGradient", configurable: true });
-  class CanvasPattern { setTransform() {} }
+  class CanvasPattern {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    setTransform(m) {
+      const p = patterns.get(this), v = m === undefined || m === null ? [1, 0, 0, 1, 0, 0] : matrixOf(Object(m));
+      if (fin(...v)) p.m = v;
+    }
+  }
   Object.defineProperty(CanvasPattern.prototype, Symbol.toStringTag, { value: "CanvasPattern", configurable: true });
   const tmKeys = ["width", "actualBoundingBoxLeft", "actualBoundingBoxRight", "actualBoundingBoxAscent",
     "actualBoundingBoxDescent", "fontBoundingBoxAscent", "fontBoundingBoxDescent", "emHeightAscent",
@@ -3098,7 +3339,7 @@
     if (wgl) { wgl._resetFB(); return; }
     const ctx = canvasCtxs.get(canvas);
     if (!ctx) return;
-    ctx._m = [1, 0, 0, 1, 0, 0]; ctx._dash = []; ctx._stack = []; ctx._s = ctxInit(); ctx._path = [];
+    ctx._m = [1, 0, 0, 1, 0, 0]; ctx._dash = []; ctx._stack = []; ctx._s = ctxInit(); ctx._path = []; ctx._pms = null; ctx._sent = {};
     if (ctx._gid) {
       const [w, h] = ctx._gsize();
       ctx._g.length = 0;
@@ -3357,16 +3598,18 @@
         case 0x1F01: return "WebKit WebGL";
         case 0x1F02: return this._version === 2 ? "WebGL 2.0 (OpenGL ES 3.0 Chromium)" : "WebGL 1.0 (OpenGL ES 2.0 Chromium)";
         case 0x8B8C: return this._version === 2 ? "WebGL GLSL ES 3.00 (OpenGL ES GLSL ES 3.0 Chromium)" : "WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)";
-        case 0x9245: return "Google Inc. (Apple)";
-        case 0x9246: return "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)";
-        case 0x0D33: case 0x851C: case 0x84E8: return 16384;
-        case 0x0D3A: return new Int32Array([16384, 16384]);
+        case 0x9245: return mode.graphics.vendor;
+        case 0x9246: return mode.graphics.renderer;
+        case 0x0D33: case 0x84E8: return +mode.graphics.max_texture;
+        case 0x851C: return 16384;
+        case 0x0D3A: return new Int32Array([+mode.graphics.max_viewport, +mode.graphics.max_viewport]);
         case 0x846E: return new Float32Array([1, 1]);
-        case 0x846D: return new Float32Array([1, 511]);
+        case 0x846D: return new Float32Array([1, +mode.graphics.max_point]);
         case 0x8869: case 0x8872: case 0x8B4C: return 16;
         case 0x8B4D: return 32;
-        case 0x8DFB: case 0x8DFD: return 1024;
-        case 0x8DFC: return 31;
+        case 0x8DFB: return +mode.graphics.max_vertex_uniforms;
+        case 0x8DFD: return +mode.graphics.max_fragment_uniforms;
+        case 0x8DFC: return +mode.graphics.max_varyings;
         case 0x0D52: case 0x0D53: case 0x0D54: case 0x0D50: return 8;
         case 0x0D55: return this._attrs.alpha ? 8 : 0;
         case 0x0D56: return this._attrs.depth ? 24 : 0;
@@ -3868,7 +4111,7 @@
     if (kind === "2d") {
       if (webglCtxs.has(canvas)) return null;
       let c = canvasCtxs.get(canvas);
-      if (!c) { c = new CanvasRenderingContext2D(canvas); canvasCtxs.set(canvas, c); }
+      if (!c) { c = new CanvasRenderingContext2D(canvas, attrs); canvasCtxs.set(canvas, c); }
       return c;
     }
     if (kind === "webgl" || kind === "experimental-webgl" || kind === "webgl2") {
@@ -4053,7 +4296,7 @@
     }
     const ev = new Event("icecandidate");
     ev.candidate = cand;
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__rtcState = (pcId, conn, ice, gather, sig) => {
     const pc = __rtcPeers.get(pcId);
@@ -4065,9 +4308,9 @@
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
     if (sig) pc.signalingState = sig;
-    if (conn && conn !== prevConn) pc.dispatchEvent(new Event("connectionstatechange"));
-    if (ice && ice !== prevIce) pc.dispatchEvent(new Event("iceconnectionstatechange"));
-    if (sig && sig !== prevSig) pc.dispatchEvent(new Event("signalingstatechange"));
+    if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
+    if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
+    if (sig && sig !== prevSig) _int.__dispatchTo(pc, new Event("signalingstatechange"));
   };
   _int.__rtcDC = (pcId, dcId, label) => {
     const pc = __rtcPeers.get(pcId);
@@ -4076,26 +4319,26 @@
     __rtcDCs.set(dcId, dc);
     const ev = new Event("datachannel");
     ev.channel = dc;
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__rtcDCOpen = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     dc.readyState = "open";
-    dc.dispatchEvent(new Event("open"));
+    _int.__dispatchTo(dc, new Event("open"));
   };
   _int.__rtcDCMsg = (dcId, isBin, data) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     const payload = isBin ? __b64ToBytes(data).buffer : data;
-    dc.dispatchEvent(new MessageEvent("message", { data: payload }));
+    _int.__dispatchTo(dc, new MessageEvent("message", { data: payload }));
   };
   _int.__rtcDCClose = (dcId) => {
     const dc = __rtcDCs.get(dcId);
     if (!dc) return;
     __rtcDCs.delete(dcId);
     dc.readyState = "closed";
-    dc.dispatchEvent(new Event("close"));
+    _int.__dispatchTo(dc, new Event("close"));
   };
   _int.__rtcTrack = (pcId, trackId, kind, streamId) => {
     const pc = __rtcPeers.get(pcId);
@@ -4106,7 +4349,7 @@
     const ev = new Event("track");
     ev.track = track;
     ev.streams = [stream];
-    pc.dispatchEvent(ev);
+    _int.__dispatchTo(pc, ev);
   };
   _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
@@ -4387,7 +4630,7 @@
     if (c._state === state || c._state === "closed") return;
     if (state === "running") c._startMs = performance.now(); else if (c._state === "running") c._played += performance.now() - c._startMs;
     c._state = state;
-    audioTask(() => c.dispatchEvent(new Event("statechange")));
+    audioTask(() => _int.__dispatchTo(c, new Event("statechange")));
   };
   const audioRuns = (c) => {
     audioState(c, "running");
@@ -4560,7 +4803,7 @@
         queueMicrotask(() => {
           const ev = new Event("complete");
           ev.renderedBuffer = buf;
-          this.dispatchEvent(ev);
+          _int.__dispatchTo(this, ev);
           resolve(buf);
         });
       });
@@ -4916,8 +5159,6 @@
     clearData(t) { if (t === undefined) this._data.clear(); else this._data.delete(String(t)); this.types = Array.from(this._data.keys()); }
     setDragImage() {}
   }
-  class ByteLengthQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size(c) { return c ? c.byteLength : 0; } }
-  class CountQueuingStrategy { constructor(opts = {}) { this.highWaterMark = Number(opts.highWaterMark) || 0; } size() { return 1; } }
   class SpeechSynthesisUtterance extends EventTarget {
     constructor(text = "") { super(); this.text = String(text); this.lang = ""; this.voice = null; this.volume = 1; this.rate = 1; this.pitch = 1; }
   }
@@ -4926,7 +5167,7 @@
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
     DOMPointReadOnly, DOMQuad, DataTransfer,
-    ByteLengthQueuingStrategy, CountQueuingStrategy, SpeechSynthesisUtterance,
+    SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
     if (!(k in g)) define(g, k, C);

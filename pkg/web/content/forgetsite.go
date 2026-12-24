@@ -67,6 +67,7 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	h := b.serviceWorkers()
 	h.files.forgetSite(ctx, st, origin)
 	h.mu.Lock()
+	h.open(ctx, st, origin)
 	for id, c := range h.caches {
 		if c.origin == origin && !c.gone {
 			c.gone = true
@@ -79,14 +80,16 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	var ended, idle []*swReg
 	for _, r := range h.regs {
 		if r.origin == origin && !r.gone {
-			r.gone = true
+			r.gone, r.saved = true, ""
 			ended = append(ended, r)
 			if !h.used(r.active) {
 				idle = append(idle, r)
 			}
 		}
 	}
+	h.later(func(t *settings.WebWorkerTx) { t.Forget(siteOf(origin)) })
 	h.mu.Unlock()
+	h.save()
 	for _, r := range ended {
 		r.cookies.end()
 	}

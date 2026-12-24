@@ -741,6 +741,10 @@ var migrations = []string{
 	webFilesSchema,
 	// The browser's modes and their default values (modes.go).
 	modesSchema,
+	// web_service_workers, web_caches: what sites install and cache (webworkers.go).
+	webWorkersSchema,
+	// web_cookie_jar: cookies with their priority, last use and source (webcookies.go).
+	webJarSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

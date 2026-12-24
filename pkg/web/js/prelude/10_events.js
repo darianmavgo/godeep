@@ -144,7 +144,7 @@
   sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
-  sub("PopStateEvent", Event, { state: null });
+  sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
   sub("PageTransitionEvent", Event, { persisted: false });
   sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
   sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
@@ -167,7 +167,7 @@
   };
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
-  define(_int, "__userInput", (el, kind, type, init) => (el ? el.dispatchEvent(userEvent(kind, type, init)) : true));
+  define(_int, "__userInput", (el, kind, type, init) => (el ? _int.__dispatchTo(el, userEvent(kind, type, init)) : true));
   // __userHover moves the pointer from oldEl to newEl the way Chrome does:
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
@@ -181,7 +181,7 @@
     for (const kind of ["pointer", "mouse"]) {
       const which = { which: init.buttons || button === 0 ? 1 : 0 };
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
-      const send = (el, what, other, bubbles, at = init) => el.dispatchEvent(userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
+      const send = (el, what, other, bubbles, at = init) => _int.__dispatchTo(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
         send(oldEl, "out", newEl, true, was);
         for (const n of left) send(n, "leave", newEl, false);
@@ -261,6 +261,7 @@
       }
       if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
       if (ev[X].dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
+      ev[X].trusted = false; // a script sends it, maybe one it has got
       return dispatch(self, ev);
     }
     when(type, opts) {
@@ -330,7 +331,11 @@
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
-  _int.__dispatchTo = (target, ev) => { ev[X].trusted = true; return dispatch(target, ev); };
+  _int.__dispatchTo = (target, ev) => {
+    if (moved?.get(target) || !(ev instanceof Event)) return target.dispatchEvent(ev); // of another page
+    ev[X].trusted = true;
+    return dispatch(target, ev);
+  };
 
   function dispatch(target, ev) {
     ev[X].dispatching = true;
@@ -449,7 +454,7 @@
       if (s._aborted) return;
       s._aborted = true;
       s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
-      s.dispatchEvent(new Event("abort"));
+      _int.__dispatchTo(s, new Event("abort"));
     }
   }
   define(g, "AbortSignal", AbortSignal);

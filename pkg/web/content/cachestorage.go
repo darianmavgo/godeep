@@ -1,23 +1,29 @@
 package content
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
+
+	"godeep/pkg/settings"
 )
 
 // The caches that scripts keep (caches, W3C CacheStorage). A profile's pages and
-// workers of one origin share them, for as long as the profile is open. What a
+// workers of one origin share them, and godeep.db keeps them (swkeep.go). What a
 // request matches is for prelude/44_serviceworker.js to say; here are the entries.
 
 // maxCaches is how much all origins together may keep.
 const maxCaches = 256 << 20
 
 type cacheEntry struct {
-	id   int
-	url  string // without its fragment
-	meta string // JSON: the request and the response, without its body
-	body string // base64
+	id    int
+	url   string // without its fragment
+	meta  string // JSON: the request and the response, without its body
+	body  string // base64, until it is in the database
+	size  int
+	saved bool
 }
 
 type swCache struct {
@@ -26,8 +32,6 @@ type swCache struct {
 	gone         bool           // deleted, but some page may still use it
 	users        map[*Page]bool // that have opened it
 }
-
-func (e *cacheEntry) size() int { return len(e.meta) + len(e.body) }
 
 // closeCaches forgets p. It is called with mu held.
 func (h *swHub) closeCaches(p *Page) {
@@ -40,8 +44,13 @@ func (h *swHub) closeCaches(p *Page) {
 }
 
 func (h *swHub) dropCache(id int) {
+	h.forgetCache(id)
+	h.later(func(t *settings.WebWorkerTx) { t.DeleteCache(int64(id)) })
+}
+
+func (h *swHub) forgetCache(id int) {
 	for _, e := range h.caches[id].entries {
-		h.cached -= e.size()
+		h.cached -= e.size
 	}
 	delete(h.caches, id)
 }
@@ -60,7 +69,8 @@ func (c *swCache) remove(h *swHub, ids []int) {
 		if !slices.Contains(ids, e.id) {
 			return false
 		}
-		h.cached -= e.size()
+		h.cached -= e.size
+		h.later(func(t *settings.WebWorkerTx) { t.DeleteEntry(int64(e.id)) })
 		return true
 	})
 }
@@ -100,12 +110,19 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 					h.caches = map[int]*swCache{}
 				}
 				h.caches[id] = c
+				of, name := siteOf(c.origin), c.name
+				h.later(func(t *settings.WebWorkerTx) {
+					t.PutCache(of, int64(id), name)
+					t.Used(of, time.Now().UnixMilli())
+				})
 			}
 			c.users[p] = true
 		case op == "drop" && c != nil:
 			c.gone = true
 			if len(c.users) == 0 {
 				h.dropCache(id)
+			} else {
+				h.later(func(t *settings.WebWorkerTx) { t.HideCache(int64(id)) })
 			}
 		}
 		return id
@@ -136,7 +153,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 	case "body":
 		for _, e := range c.entries {
 			if e.id == num(3) {
-				return e.body
+				return h.bodyOf(e)
 			}
 		}
 	case "remove":
@@ -146,11 +163,20 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 	case "put":
 		h.last++
 		e := &cacheEntry{id: h.last, url: str(3), meta: str(4), body: str(5)}
-		if !json.Valid([]byte(e.meta)) || h.cached+e.size() > maxCaches {
+		e.size = len(e.url) + len(e.meta) + base64.StdEncoding.DecodedLen(len(e.body))
+		if !json.Valid([]byte(e.meta)) || !h.room(e.size) {
 			return false
 		}
-		h.cached += e.size()
+		h.cached += e.size
 		c.entries = append(c.entries, e)
+		if h.store != nil {
+			id, row, body := int64(num(2)), settings.WebCacheEntry{ID: int64(e.id), URL: e.url, Meta: e.meta, Size: int64(e.size)}, e.body
+			h.bodies = append(h.bodies, e)
+			h.later(func(t *settings.WebWorkerTx) {
+				b, _ := base64.StdEncoding.DecodeString(body)
+				t.PutEntry(id, row, b)
+			})
+		}
 		return true
 	}
 	return nil

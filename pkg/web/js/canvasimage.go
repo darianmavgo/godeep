@@ -160,7 +160,7 @@ func (c *canvas2d) drawImage(img image.Image, size image.Point, s, d [4]float64,
 		return
 	}
 	if op := c.st.comp; m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 1 && s[2] == d[2] && s[3] == d[3] &&
-		c.st.clip == nil && alpha == 1 && (op == "" || op == "source-over") {
+		c.st.clip == nil && alpha == 1 && !c.shadow.shown() && (op == "" || op == "source-over") {
 		x, y := d[0]+m[4], d[1]+m[5]
 		if whole(x) && whole(y) && whole(s[0]) && whole(s[1]) && whole(s[2]) && whole(s[3]) &&
 			math.Abs(x) < 1<<30 && math.Abs(y) < 1<<30 {
@@ -171,13 +171,6 @@ func (c *canvas2d) drawImage(img image.Image, size image.Point, s, d [4]float64,
 			draw.Draw(c.img, image.Rectangle{Min: at, Max: at.Add(area.Size())}, img, area.Min, draw.Over)
 			return
 		}
-	}
-	mk := c.coverage([][]pt{c.rectPoly(d[0], d[1], d[2], d[3])}, false)
-	if mk == nil {
-		if op := c.st.comp; op == "source-in" || op == "destination-in" || op == "copy" {
-			clear(c.img.Pix)
-		}
-		return
 	}
 	// Bitmap pixel (x, y) shows the picture's point (ax*x+bx*y+cx, ay*x+by*y+cy).
 	kx, ky := s[2]/d[2], s[3]/d[3]
@@ -207,7 +200,7 @@ func (c *canvas2d) drawImage(img image.Image, size image.Point, s, d [4]float64,
 		o := min(max(y, 0), h-1)*pic.Stride + min(max(x, 0), w-1)*4
 		return pic.Pix[o : o+4 : o+4]
 	}
-	c.compositeWith(mk, func(x, y int) (r, g, b, a float64) {
+	c.draw(c.polyShape([][]pt{c.rectPoly(d[0], d[1], d[2], d[3])}, false), paint{at: func(x, y int) (r, g, b, a float64) {
 		fx, fy := float64(x)+0.5, float64(y)+0.5
 		u, v := ax*fx+bx*fy+cx, ay*fx+by*fy+cy
 		if !smooth {
@@ -229,7 +222,7 @@ func (c *canvas2d) drawImage(img image.Image, size image.Point, s, d [4]float64,
 			return 0, 0, 0, 0
 		}
 		return r * 255 / a, g * 255 / a, b * 255 / a, a / 255
-	}, alpha)
+	}}, alpha)
 }
 
 func whole(v float64) bool { return v == math.Trunc(v) }

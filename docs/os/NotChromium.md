@@ -33,7 +33,6 @@ Not Chromium's way yet, found while deleting:
 - Files of pages are kept on disk between starts (`pkg/web/fetch/kept.go`), but
   pages themselves are always asked for again, whatever their headers allow, and
   so is what sets a cookie or varies by it. The reload button asks as a visit does.
-- A visit is in the history once its page has loaded; in Chromium once it shows.
 - PDF files are saved instead of shown.
 - A page wider than the window can't be scrolled sideways; only boxes in it can.
   (A picture shown alone in its own size sits in such a box.)
@@ -41,10 +40,25 @@ Not Chromium's way yet, found while deleting:
   that a click zooms it is a hand: Gio has no magnifying glass.
 - A video in a page without a script shows no first picture until it is played,
   unless it has `autoplay`: the player is a part of the script engine.
-- `javascript:` typed in the address bar doesn't run, and `mailto:` and `tel:` open no
-  other app. The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
+- `mailto:`, `tel:` and other apps' addresses open none, and the console says so, as in a
+  Chromium for whose computer no app has registered. Gomium doesn't ask whether one has.
+- A script of a page that never ends stops when the page is left, its tab closes or "Exit page" is
+  chosen. Two kinds go on and keep a core until they end by themselves: a loop in WebAssembly
+  (wazero can check for it, which makes loops 3 to 55 times slower), and a product of giant BigInts.
+  Chromium ends the whole process. The stop button ends a script of a page that still loads, too;
+  in Chromium the script goes on.
+- `alert`, `confirm` and `prompt` show no dialog; `navigation` (the Navigation API) knows
+  only the page's own address.
+- The source of a page (`view-source:`, Ctrl+U) doesn't remember "Line wrap".
 - A film whose coding only a hardware decoder has (H.264, on a machine without
   one) plays its sound alone.
+- In the mode `googlechrome159` on a Mac whose hardware decodes H.264, `MediaSource.isTypeSupported`,
+  `addSourceBuffer` and `decodingInfo` say no to VP9 and AV1, where Chrome says yes. YouTube
+  prefers them to H.264, and software decodes them: the hardware's VP9 is off (`pageVP9`) since
+  the Mac reset itself twice while it ran, and it has no AV1. `canPlayType` says yes, and files
+  play. In `chromium162`, which has no H.264, all of them say yes.
+- Videos of more than 1920x1080 are refused by type (`canPlayType`, `isTypeSupported`), where
+  Chromium says yes: software isn't known to be fast enough for them.
 
 ## Pure Go
 
@@ -66,7 +80,7 @@ it; the SQLite files that bookmarks, history and links name open in Sqliter.
 - What a browser needs from its system: Gio's window, the network, storage in
   godeep.db, sound with its speaker protection, the hardware video decoder.
 - `webterm`, `tools/webref`, `livecmp`, `look` and the selftests: they test it.
-- Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com` and `nytimes.com`
+- Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com`
   (`pkg/web/fetch/ownname.go`).
 - DuckDuckGo for searches: it is on Chromium's own list of engines, and Google
   answers the browser's searches with a CAPTCHA (`gomiumgio/startpage.go:30-36`).

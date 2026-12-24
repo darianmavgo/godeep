@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/pkg/web/wire"
 )
@@ -42,6 +43,8 @@ type Request struct {
 	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
+	Unasked         bool   // a navigation that a page began without a click or key of the user
+	FrameAllow      string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -102,6 +105,8 @@ type reqMeta struct {
 	// navigation is a document load the user started: a typed URL or link
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
+	unasked    bool
+	frameAllow string
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
@@ -162,6 +167,7 @@ type Fetcher struct {
 	// included) and its response or error. It must not modify req or resp or
 	// read resp.Body; req.GetBody returns a fresh copy of the request body.
 	Observe func(req *http.Request, resp *http.Response, err error)
+	debug   *debuglog.Log // SetDebug
 
 	cacheOnce   sync.Once
 	respCache   *lruCache
@@ -174,6 +180,7 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	quic        quicPool
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
 	conns       openConns
@@ -213,10 +220,10 @@ func New() *Fetcher {
 }
 
 func (f *Fetcher) buildClient() *http.Client {
-	if f.dns == nil {
-		f.dns = newDNSCache()
-	}
 	m := f.Mode()
+	if keep := time.Duration(m.Int("dns.cache_seconds")) * time.Second; f.dns == nil || f.dns.keep != keep {
+		f.dns = newDNSCache(keep)
+	}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		MaxIdleConns:          128,
@@ -235,7 +242,7 @@ func (f *Fetcher) buildClient() *http.Client {
 	} else {
 		tr.DialContext = cachedDialContext(f.dns)
 	}
-	tr.DialContext = f.conns.dial(tr.DialContext)
+	tr.DialContext = f.logDials(f.conns.dial(tr.DialContext))
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
@@ -315,7 +322,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				site = fetchSiteValue(initU, r2.URL)
 			}
-			applyNavigationHeaders(r2.Header, meta.dest, site, true, r2.URL, m)
+			applyNavigationHeaders(r2.Header, meta.dest, site, !meta.unasked, r2.URL, m)
 			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
 				r2.Header.Del("Origin")
 				if r2.Body == nil {
@@ -357,6 +364,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					r2.Header.Del("Content-Type")
 				}
 			}
+		}
+
+		if meta.thirdParty(r2.Context(), r2.URL, initU) {
+			r2.Header.Set("Sec-Fetch-Storage-Access", "active") // cookies of other sites aren't blocked
+		} else {
+			r2.Header.Del("Sec-Fetch-Storage-Access")
 		}
 
 		// Browsers tell only secure sites, and this computer, how they ask.
@@ -406,39 +419,26 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		// high-entropy hints previously requested by this origin via Accept-CH.
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := trustworthy(r2.URL) && !isWorker(meta.dest)
-		applyClientHints(r2.Header, toldHow, m, f.acceptedHintsFor(r2.URL))
+		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
+		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		f.logRequest(r2)
 
 		var resp *http.Response
 		var err error
 		usedH3 := false
 		if secure && f.Dial == nil && f.shouldTryH3(r2) {
-			if h3rt := f.http3Transport(); h3rt != nil {
-				usedH3 = true
-				// It has a body of its own, so that r2's is whole if r2 is sent after it.
-				if r3, berr := again(r2); berr == nil {
-					resp, err = apart{h3rt}.RoundTrip(r3)
-				} else {
-					err = berr
-				}
-				if err != nil {
-					if r2.Context().Err() != nil { // the page has given it up
-						return nil, err
-					}
-					f.markH3Failed(r2.URL)
-					usedH3 = false
-					resp = nil
-					err = nil
-				}
-			}
-		}
-		if !usedH3 {
+			resp, usedH3, err = f.sendRacing(rt, r2)
+		} else {
 			resp, err = sendAgain(rt, r2)
+		}
+		if secure && !usedH3 && err == nil {
+			f.answeredByTCP(r2.URL, resp.ProtoMajor)
 		}
 		if err == nil && resp != nil && toldHow {
 			if secure {
 				f.recordAltSvc(r2.URL, resp.Header)
 			}
-			if f.recordAcceptCH(r2.URL, resp.Header, r2.Header) &&
+			if meta.isTopLevelNav && f.recordAcceptCH(r2.URL, resp.Header) &&
 				(r2.Method == http.MethodGet || r2.Method == http.MethodHead) &&
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
@@ -454,15 +454,18 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 						}
 					}
 					r3 := r2.Clone(r2.Context())
-					applyClientHints(r3.Header, true, m, f.acceptedHintsFor(r3.URL))
+					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
+					applyClientHints(r3.Header, true, m, wants, screen)
 					r2 = r3
+					f.logRequest(r2)
 					resp, err = rt.RoundTrip(r2)
 					if err == nil && resp != nil {
-						f.recordAcceptCH(r2.URL, resp.Header, r2.Header)
+						f.recordAcceptCH(r2.URL, resp.Header)
 					}
 				}
 			}
 		}
+		f.logResponse(r2, resp, err)
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
 		}
@@ -488,6 +491,19 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 		return resp, err
 	}
+}
+
+// thirdParty reports whether a request for u that takes cookies along in any case
+// is one of another site than the page in the address bar, or in a frame of one
+// (CookieSettingsBase::GetStorageAccessStatus).
+func (m reqMeta) thirdParty(ctx context.Context, u, initiator *url.URL) bool {
+	if m.isTopLevelNav || m.omitCredentials || m.crossing != nil && m.crossing.credentials != "include" {
+		return false
+	}
+	if page, cross, ok := TopLevel(ctx); ok {
+		return cross || page != nil && !SameSite(page, u)
+	}
+	return initiator != nil && !SameSite(initiator, u)
 }
 
 // partition is the partition of the Partitioned cookies that go with a request
@@ -533,6 +549,7 @@ func (f *Fetcher) SetCookieJar(jar *cookies.CookieJar) {
 	f.clientMu.Unlock()
 	if jar != nil {
 		jar.SetMode(f.Mode())
+		jar.SetDebug(f.debug)
 	}
 	// A new jar may be a different user: start the cache over.
 	f.PurgeCache()
@@ -677,6 +694,8 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		dest:              dest,
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
+		unasked:           r.Unasked,
+		frameAllow:        r.FrameAllow,
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,

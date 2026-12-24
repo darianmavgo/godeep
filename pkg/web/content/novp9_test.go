@@ -9,12 +9,11 @@ import (
 	"time"
 
 	"godeep/pkg/mp4"
-	"godeep/pkg/web/fetch"
 	"godeep/pkg/yuv"
 )
 
-// With Options.NoVP9 a page is told that VP9 isn't supported, wherever it
-// asks, and what it plays anyway ends in an error before the decoder.
+// With Options.NoVP9 a page is told not to stream VP9, but it can play it: the
+// hardware decoder isn't asked.
 func TestNoVP9(t *testing.T) {
 	film, err := os.ReadFile("../../../apps/sh/testdata/beep.webm") // VP9 with Opus
 	if err != nil {
@@ -32,7 +31,7 @@ func TestNoVP9(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: fetch.New(), WallClock: true, NoVP9: true,
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: withAAC(), WallClock: true, NoVP9: true,
 		VideoDecoder: func(track *mp4.Track, _ func(*yuv.Image) error) (VideoDecoder, error) {
 			t.Errorf("a decoder was asked for, for %s", track.Codec)
 			return nil, os.ErrInvalid
@@ -41,7 +40,7 @@ func TestNoVP9(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	const want = "types false,,false,true,true;decodingInfo false true;add NotSupportedError;change NotSupportedError;file 4;streamed error"
+	const want = "types false,probably,false,true,true;decodingInfo false true;add NotSupportedError;change NotSupportedError;file 1280x720;streamed error"
 	got := ""
 	for end := time.Now().Add(15 * time.Second); got != want && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		p.Tick()
@@ -62,6 +61,7 @@ said.types = "types " + [can('video/webm; codecs="vp09.00.51.08"; width=1920; he
 const info = (contentType) => navigator.mediaCapabilities.decodingInfo({ type: "media-source", video: { contentType, width: 1920, height: 1080, bitrate: 4e6, framerate: 60 } });
 Promise.all([info(vp9), info('video/mp4; codecs="avc1.64002a"')]).then((a) => { said.info = "decodingInfo " + a.map((x) => x.supported).join(" "); });
 v.onerror = () => { said.file = "file " + v.error.code; };
+v.ontimeupdate = () => { if (v.getVideoPlaybackQuality().totalVideoFrames > 3) said.file = "file " + v.videoWidth + "x" + v.videoHeight; };
 v.src = "/film.webm"; v.play().catch(() => {});
 const ms = new MediaSource();
 ms.onsourceopen = () => {

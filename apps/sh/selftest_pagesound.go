@@ -61,6 +61,9 @@ func testPageSound(ctx context.Context, env Env) error {
 		defer cancel()
 		html := strings.NewReplacer("VIDEO", base64.StdEncoding.EncodeToString(beepVideo), "AUDIO", base64.StdEncoding.EncodeToString(beepAudio)).Replace(beepPage)
 		opts := pageMedia(ctx, env)
+		if err := playsAll(&opts); err != nil {
+			return err
+		}
 		opts.WallClock = true
 		opts.Spawn = func(fn func(context.Context)) { p.Go(fn) }
 		opts.Sound = func(ctx context.Context, next func() (float64, float64, bool)) error {

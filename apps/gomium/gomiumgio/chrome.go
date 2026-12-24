@@ -37,6 +37,8 @@ const (
 	fieldLeft  = unit.Dp(121)
 	fieldRight = unit.Dp(85)
 	fieldH     = unit.Dp(34)
+
+	addressSize = unit.Sp(14) // and of the suggestions
 )
 
 // pick is the palette: Chromium's dark or light one, whichever the
@@ -55,12 +57,24 @@ func pick(th *material.Theme) palette {
 		head: rgb(0x44474e), accent: rgb(0xa8c7fa), link: rgb(0xa8c7fa), chosen: rgb(0x004a77), code: house.Bad, body: rgb(0xe8eaed)}
 }
 
+// onAccent is the color of text on accent.
+func (p palette) onAccent() color.NRGBA {
+	if p.light {
+		return rgb(0xffffff)
+	}
+	return rgb(0x000000)
+}
+
 func (w *Window) label(gtx layout.Context, s string, size unit.Sp, c color.NRGBA) layout.Dimensions {
 	l := material.Label(w.th, size, s)
 	l.Font, l.Color, l.MaxLines = prose, c, 1
 	gtx.Constraints.Min = image.Point{}
 	return l.Layout(gtx)
 }
+
+// textDrop is how far below the middle of its line text is set, so that its
+// capitals and digits are in the middle, level with the icons beside them.
+const textDrop = unit.Dp(1)
 
 // labelMid draws s on one line, clipped to r and centered in its height.
 func (w *Window) labelMid(gtx layout.Context, s string, size unit.Sp, c color.NRGBA, r image.Rectangle) {
@@ -69,7 +83,7 @@ func (w *Window) labelMid(gtx layout.Context, s string, size unit.Sp, c color.NR
 	m := op.Record(gtx.Ops)
 	d := w.label(gtx, s, size, c)
 	call := m.Stop()
-	defer op.Offset(image.Pt(r.Min.X, r.Min.Y+(r.Dy()-d.Size.Y)/2)).Push(gtx.Ops).Pop()
+	defer op.Offset(image.Pt(r.Min.X, r.Min.Y+(r.Dy()-d.Size.Y)/2+gtx.Dp(textDrop))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
 }
 
@@ -208,8 +222,8 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		}
 		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
 	}
-	button(&w.backBtn, gtx.Dp(23), "back", w.at > 0)
-	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.at+1 < len(w.history))
+	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
+	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.can(1))
 	reload := "reload"
 	if w.loading {
 		reload = "close"
@@ -281,6 +295,7 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	}
 
 	left := gtx.Dp(37)
+	host, rest := w.shownAddress(focused)
 	w.omni.right = right
 	switch {
 	case gtx.Focused(&w.bar):
@@ -293,15 +308,24 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 		defer clip.Rect{Min: image.Pt(left, 0), Max: image.Pt(max(left, right), sz.Y)}.Push(gtx.Ops).Pop()
 		egtx := gtx
 		egtx.Constraints = layout.Exact(image.Pt(max(0, right-left), sz.Y))
-		defer op.Offset(image.Pt(left, gtx.Dp(2))).Push(gtx.Ops).Pop()
+		if host != "" {
+			w.restingAddress(gtx, host, rest, image.Rect(left, 0, max(left, right), sz.Y))
+		}
+		defer op.Offset(image.Pt(left, gtx.Dp(textDrop))).Push(gtx.Ops).Pop()
 		layout.W.Layout(egtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
 			e := material.Editor(w.th, &w.bar, searchHint())
-			e.Font, e.TextSize = prose, 14
-			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.ink, withAlpha(w.pal.accent, 0x60)
+			e.Font, e.TextSize = prose, addressSize
+			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.ink, w.pal.accent
+			if host != "" { // drawn already
+				e.Color = color.NRGBA{}
+			}
 			d := e.Layout(gtx)
-			top := gtx.Dp(2) + (sz.Y-d.Size.Y)/2
+			m := op.Record(gtx.Ops)
+			paint.ColorOp{Color: w.pal.onAccent()}.Add(gtx.Ops)
+			w.bar.PaintSelected(gtx, m.Stop())
+			top := gtx.Dp(textDrop) + (sz.Y-d.Size.Y)/2
 			w.omni.editor = image.Rect(left, top, left+d.Size.X, top+d.Size.Y)
 			return d
 		})

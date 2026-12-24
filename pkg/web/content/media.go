@@ -348,6 +348,9 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return none, nil
 	case "type":
 		answer := p.mediaType(args[1].Str())
+		if len(args) > 2 && args[2].Truthy() {
+			answer = p.streamType(args[1].Str())
+		}
 		if t := args[1].Str(); p.mediaLog != nil && answer == "" && !h.refused[t] && len(h.refused) < 12 {
 			if h.refused == nil {
 				h.refused = map[string]bool{}
@@ -681,7 +684,10 @@ func length(d time.Duration) float64 {
 func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
-	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" {
+	if p.barredType(mime) {
+		return ""
+	}
+	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" || mime == "audio/flac" {
 		switch c := codecsParam(rest); {
 		case c == "", mime == "audio/mpeg" && isMP3Name(c):
 			return "probably"
@@ -689,7 +695,7 @@ func (p *Page) mediaType(t string) string {
 		return ""
 	}
 	switch mime {
-	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/ogg", "application/ogg":
+	case "audio/wav", "audio/x-wav", "audio/ogg", "video/ogg", "application/ogg":
 		_, c, has := strings.Cut(rest, "codecs=")
 		if !has {
 			return "maybe"
@@ -698,14 +704,18 @@ func (p *Page) mediaType(t string) string {
 			if c = strings.TrimSpace(c); c == "" {
 				return "maybe"
 			}
-			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" || !ogg && c != "1" {
+			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" && c != "flac" || !ogg && c != "1" {
 				return ""
 			}
 		}
 		return "probably"
 	}
 	webm := mime == "video/webm" || mime == "audio/webm"
-	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
+	mkv := strings.HasSuffix(mime, "/matroska") || strings.HasSuffix(mime, "/x-matroska")
+	if mkv && !strings.HasPrefix(mime, "video/") && !strings.HasPrefix(mime, "audio/") {
+		return ""
+	}
+	if !webm && !mkv && mime != "video/x-m4v" && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
 		return ""
 	}
 	codecs, area := "", 1.0
@@ -746,16 +756,19 @@ func (p *Page) mediaType(t string) string {
 	for _, c := range strings.Split(codecs, ",") {
 		c = strings.TrimSpace(c)
 		switch {
+		case p.barred(c):
+			return ""
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
-		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || c == "vp9" || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
+		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || strings.HasPrefix(c, "vp9") || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
 			return ""
-		case c == "opus", webm && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
-		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
-			if p.videoDecoder == nil || p.noVP9 {
-				return ""
-			}
+		case (mkv || strings.HasSuffix(mime, "/mp4")) && c == "flac" && !strings.Contains(t, "FLAC"):
+		case mkv && c == "1": // numbers, as in a WAV file
+		case c == "opus", (webm || mkv) && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
+		case (webm || mkv) && (c == "vp9" || c == "vp9.0"), isVP9Name(c):
 		case !webm && isMP3Name(c), p.mediaCodec(c):
+		case !webm && (c == "avc1" || c == "avc3") && p.videoDecoder != nil && !p.barred(c):
+			answer = "maybe" // of an unknown kind
 		case c == "avc1.42001e" || c == "avc1.42e01e":
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
 			// take "" for baseline H.264 to mean there is no video at all, and
@@ -781,17 +794,45 @@ func codecsParam(rest string) string {
 // isMP3Name is whether a type means MP3 by codec c.
 func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
 
+// isVP9Name is whether c names VP9 of a kind that plays: 4:2:0, 8 to 12 bits.
+func isVP9Name(c string) bool {
+	f := strings.Split(c, ".")
+	if len(f) < 4 || len(f) > 9 || f[0] != "vp09" {
+		return false
+	}
+	var v [8]int
+	for i, s := range f[1:] {
+		n, err := strconv.ParseUint(s, 10, 31)
+		if err != nil {
+			return false
+		}
+		v[i] = int(n)
+	}
+	return (v[0] == 0 || v[0] == 2) && slices.Contains([]int{10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62}, v[1]) &&
+		(v[2] == 8 || v[2] == 10 || v[2] == 12) && v[3] <= 3 && v[7] <= 1
+}
+
+// streamType is mediaType for what a page feeds a MediaSource. A machine that
+// decodes H.264 in hardware is better off with it: sites (YouTube) send that if
+// they are told that VP9 and AV1 can't be had.
+func (p *Page) streamType(t string) string {
+	if c := strings.ToLower(t); p.videoDecoder != nil && !p.barred("avc1") && (strings.Contains(c, "av01") || p.noVP9 && (strings.Contains(c, "vp9") || strings.Contains(c, "vp09"))) {
+		return ""
+	}
+	return p.mediaType(t)
+}
+
 func (p *Page) mediaCodec(c string) bool {
 	switch {
-	case c == "mp4a.40.2" || c == "mp4a.40.02" || c == "mp4a.67":
+	case c == "mp4a.40.2" || c == "mp4a.40.02" || c == "mp4a.67" ||
+		c == "mp4a.40.5" || c == "mp4a.40.05" || c == "mp4a.40.29": // HE-AAC of versions 1 and 2
 		return true
 	case strings.HasPrefix(c, "avc1.") || strings.HasPrefix(c, "avc3."):
 		return p.videoDecoder != nil
 	case strings.HasPrefix(c, "av01.0."): // Main profile; levels to 5.1
-		// A machine that decodes H.264 in hardware is better off with it.
 		f := strings.Split(c, ".")
 		level, err := strconv.Atoi(strings.TrimRight(f[2], "mh"))
-		return p.videoDecoder == nil && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
+		return err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
 	}
 	return false
 }
@@ -911,14 +952,12 @@ func (b *mediaBuffer) append(data []byte) error {
 	return nil
 }
 
-// errNoVP9 is what comes of VP9 where it is turned off.
-var errNoVP9 = errors.New("VP9 video isn't supported")
-
-// refused is why nothing of a stream with these tracks is taken, if it isn't.
+// refused is why nothing that a script adds with these tracks is taken, if it
+// isn't. A file plays the tracks that it can.
 func (pl *mediaPlayer) refused(tracks []*mp4.Track) error {
 	for _, t := range tracks {
-		if pl.noVP9 && t.Codec == "vp09" {
-			return errNoVP9
+		if pl.page.barred(t.Codec) {
+			return fmt.Errorf("%s isn't supported", t.Codec)
 		}
 	}
 	return nil
@@ -1667,7 +1706,12 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				d = newAV1Decoder(show)
 			} else if track.Codec == "vp08" {
 				d = &vp8Decoder{show: show}
-			} else if pl.open != nil && !(pl.noVP9 && track.Codec == "vp09") {
+			} else if track.Codec == "vp09" && (pl.open == nil || pl.noVP9) {
+				if helpers == nil {
+					helpers = startDrawers(pl.spawn)
+				}
+				d = newVP9Decoder(helpers.strips, show)
+			} else if pl.open != nil {
 				d, err = pl.open(track, show)
 			} else {
 				err = errors.New(track.Codec + " video isn't supported")
@@ -1894,6 +1938,9 @@ func (s *soundStream) fillSome() bool {
 		return s.quiet()
 	}
 	s.left, s.right = aac.Stereo(out)
+	if rate := decodedRate(s.d, s.frameRate); rate != s.frameRate {
+		s.frameRate, s.stretch = rate, nil
+	}
 	s.step = s.frameRate / soundRate * rate
 	if bends || math.Abs(rate-1) < 0.001 {
 		return true

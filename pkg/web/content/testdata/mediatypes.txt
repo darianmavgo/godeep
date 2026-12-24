@@ -1,0 +1,136 @@
+# What two browsers answered on 2026-12-24 to canPlayType and MediaSource.isTypeSupported:
+# type, Chromium 162.0.8227.0, Google Chrome 159.0.8154.113.
+audio/mpeg	probably true	probably true
+audio/mp3	probably false	probably false
+audio/x-mp3	probably false	probably false
+audio/mpeg; codecs=mp3	probably false	probably false
+audio/mpeg; codecs="mp4a.69"	probably false	probably false
+audio/aac	 false	probably true
+audio/aacp	 false	 false
+audio/x-m4a	 false	maybe false
+audio/mp4	maybe false	maybe false
+video/mp4	maybe false	maybe false
+video/x-m4v	 false	maybe false
+video/3gpp	 false	maybe false
+video/quicktime	 false	 false
+video/webm	maybe false	maybe false
+audio/webm	maybe false	maybe false
+audio/ogg	maybe false	maybe false
+video/ogg	maybe false	maybe false
+application/ogg	maybe false	maybe false
+audio/wav	maybe false	maybe false
+audio/x-wav	maybe false	maybe false
+audio/wave	 false	 false
+audio/vnd.wave	 false	 false
+audio/flac	probably false	probably false
+audio/x-flac	 false	 false
+application/x-mpegurl	 false	maybe false
+application/vnd.apple.mpegurl	 false	maybe false
+audio/mpegurl	 false	maybe false
+video/mp2t	 false	 true
+video/x-matroska	maybe false	maybe false
+audio/x-matroska	maybe false	maybe false
+video/matroska	maybe false	maybe false
+audio/wav; codecs=1	probably false	probably false
+audio/ogg; codecs=vorbis	probably false	probably false
+audio/ogg; codecs=opus	probably false	probably false
+audio/ogg; codecs=flac	probably false	probably false
+video/ogg; codecs=theora	 false	 false
+video/ogg; codecs=opus	probably false	probably false
+application/ogg; codecs=vorbis	probably false	probably false
+video/mp4; codecs="avc1.42001e"	 false	probably true
+audio/mp4; codecs="avc1.42001e"	 false	 false
+video/mp4; codecs="avc1.42E01E"	 false	probably true
+audio/mp4; codecs="avc1.42E01E"	 false	 false
+video/mp4; codecs="avc1.4d401f"	 false	probably true
+audio/mp4; codecs="avc1.4d401f"	 false	 false
+video/mp4; codecs="avc1.640028"	 false	probably true
+audio/mp4; codecs="avc1.640028"	 false	 false
+video/mp4; codecs="avc3.640028"	 false	probably true
+audio/mp4; codecs="avc3.640028"	 false	 false
+video/mp4; codecs="avc1"	 false	maybe false
+audio/mp4; codecs="avc1"	 false	 false
+video/mp4; codecs="hvc1.1.6.L93.B0"	 false	probably true
+audio/mp4; codecs="hvc1.1.6.L93.B0"	 false	 false
+video/mp4; codecs="hev1.1.6.L93.B0"	 false	probably true
+audio/mp4; codecs="hev1.1.6.L93.B0"	 false	 false
+video/mp4; codecs="av01.0.05M.08"	probably true	probably true
+audio/mp4; codecs="av01.0.05M.08"	 false	 false
+video/mp4; codecs="av01.0.12M.10"	probably true	probably true
+audio/mp4; codecs="av01.0.12M.10"	 false	 false
+video/mp4; codecs="av01"	 false	 false
+audio/mp4; codecs="av01"	 false	 false
+video/mp4; codecs="vp09.00.10.08"	probably true	probably true
+audio/mp4; codecs="vp09.00.10.08"	 false	 false
+video/mp4; codecs="vp09.02.10.10"	probably true	probably true
+audio/mp4; codecs="vp09.02.10.10"	 false	 false
+video/mp4; codecs="vp9"	 false	 false
+audio/mp4; codecs="vp9"	 false	 false
+video/mp4; codecs="vp8"	 false	 false
+audio/mp4; codecs="vp8"	 false	 false
+video/mp4; codecs="mp4a.40.2"	 false	probably true
+audio/mp4; codecs="mp4a.40.2"	 false	probably true
+video/mp4; codecs="mp4a.40.02"	 false	probably true
+audio/mp4; codecs="mp4a.40.02"	 false	probably true
+video/mp4; codecs="mp4a.40.5"	 false	probably true
+audio/mp4; codecs="mp4a.40.5"	 false	probably true
+video/mp4; codecs="mp4a.40.29"	 false	probably true
+audio/mp4; codecs="mp4a.40.29"	 false	probably true
+video/mp4; codecs="mp4a.67"	 false	probably true
+audio/mp4; codecs="mp4a.67"	 false	probably true
+video/mp4; codecs="mp4a.69"	probably false	probably false
+audio/mp4; codecs="mp4a.69"	probably false	probably false
+video/mp4; codecs="mp4a.6B"	probably false	probably false
+audio/mp4; codecs="mp4a.6B"	probably false	probably false
+video/mp4; codecs="mp4a"	 false	 false
+audio/mp4; codecs="mp4a"	 false	 false
+video/mp4; codecs="mp3"	probably false	probably false
+audio/mp4; codecs="mp3"	probably false	probably false
+video/mp4; codecs="opus"	probably true	probably true
+audio/mp4; codecs="opus"	probably true	probably true
+video/mp4; codecs="Opus"	probably true	probably true
+audio/mp4; codecs="Opus"	probably true	probably true
+video/mp4; codecs="flac"	probably true	probably true
+audio/mp4; codecs="flac"	probably true	probably true
+video/mp4; codecs="fLaC"	probably true	probably true
+audio/mp4; codecs="fLaC"	probably true	probably true
+video/mp4; codecs="ac-3"	 false	 false
+audio/mp4; codecs="ac-3"	 false	 false
+video/mp4; codecs="ec-3"	 false	 false
+audio/mp4; codecs="ec-3"	 false	 false
+video/mp4; codecs="avc1.42E01E, mp4a.40.2"	 false	probably true
+audio/mp4; codecs="avc1.42E01E, mp4a.40.2"	 false	 false
+video/mp4; codecs="avc1.42E01E, opus"	 false	probably true
+audio/mp4; codecs="avc1.42E01E, opus"	 false	 false
+video/mp4; codecs="av01.0.05M.08, opus"	probably true	probably true
+audio/mp4; codecs="av01.0.05M.08, opus"	 false	 false
+video/mp4; codecs="vp09.00.10.08, mp4a.40.2"	 false	probably true
+audio/mp4; codecs="vp09.00.10.08, mp4a.40.2"	 false	 false
+video/webm; codecs="vp8"	probably true	probably true
+audio/webm; codecs="vp8"	 false	 false
+video/webm; codecs="vp8.0"	probably false	probably false
+audio/webm; codecs="vp8.0"	 false	 false
+video/webm; codecs="vp9"	probably true	probably true
+audio/webm; codecs="vp9"	 false	 false
+video/webm; codecs="vp9.0"	probably false	probably false
+audio/webm; codecs="vp9.0"	 false	 false
+video/webm; codecs="vp09.00.10.08"	probably true	probably true
+audio/webm; codecs="vp09.00.10.08"	 false	 false
+video/webm; codecs="vp09.02.10.10"	probably true	probably true
+audio/webm; codecs="vp09.02.10.10"	 false	 false
+video/webm; codecs="av01.0.05M.08"	probably true	probably true
+audio/webm; codecs="av01.0.05M.08"	 false	 false
+video/webm; codecs="opus"	probably true	probably true
+audio/webm; codecs="opus"	probably true	probably true
+video/webm; codecs="vorbis"	probably true	probably true
+audio/webm; codecs="vorbis"	probably true	probably true
+video/webm; codecs="vp9, opus"	probably true	probably true
+audio/webm; codecs="vp9, opus"	 false	 false
+video/webm; codecs="vp8, vorbis"	probably true	probably true
+audio/webm; codecs="vp8, vorbis"	 false	 false
+video/webm; codecs="avc1.42E01E"	 false	 false
+audio/webm; codecs="avc1.42E01E"	 false	 false
+video/webm; codecs="mp4a.40.2"	 false	 false
+audio/webm; codecs="mp4a.40.2"	 false	 false
+text/html	 false	 false
+foo/bar	 false	 false

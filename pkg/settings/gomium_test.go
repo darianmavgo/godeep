@@ -24,7 +24,7 @@ func TestGoFarBecomesGomium(t *testing.T) {
 	if err := old.PutFor(ctx, Target{"godeep", "arm64"}, Package(was+"/gofargio"), "pages", "mine"); err != nil {
 		t.Fatal(err)
 	}
-	if err := old.WebCookiePut(ctx, WebCookie{Domain: "example.com", Path: "/", Name: "sid", Value: "1"}); err != nil {
+	if _, err := old.Query(ctx, `INSERT INTO web_cookies(domain, path, name, value, host_only, secure, http_only, same_site, expires_ms, created_ms) VALUES('example.com', '/', 'sid', '1', 0, 0, 0, 0, 0, 0)`, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Upgrade(ctx); err != nil { // as the window does: reads alone don't

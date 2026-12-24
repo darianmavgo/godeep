@@ -1,0 +1,519 @@
+package main
+
+import (
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"godeep/apps/gomium"
+	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/mode"
+	"godeep/tools/webref"
+)
+
+type logOptions struct {
+	chrome, mode, out   string
+	session             string // a folder: a person uses Chrome
+	anyVersion, private bool
+	behind              bool // with session: the window opens minimized
+}
+
+const (
+	chromeRuns = 2 // what they don't agree on is chance
+	quietFor   = 1500 * time.Millisecond
+	longest    = 15 * time.Second
+)
+
+// compareLogs has both browsers open the same pages and log what they do, and
+// tells where the logs part.
+func compareLogs(as *mode.Mode, o logOptions, pages []string) error {
+	want := "Chromium "
+	if as.Get("identity.brand") == "Google Chrome" {
+		want = "Google Chrome "
+	}
+	want += as.Get("pinned.source")
+	if o.chrome == "" {
+		var err error
+		if o.chrome, err = webref.FindFor(as); err != nil {
+			return err
+		}
+	}
+	if o.session != "" {
+		return session(o, want, o.session, pages)
+	}
+	if len(pages) == 0 {
+		for _, p := range logPages {
+			pages = append(pages, p.name)
+		}
+	}
+	cert, err := theCert()
+	if err != nil {
+		return err
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert.Leaf)
+	x509.SetFallbackRoots(pool)
+	texts := make([]strings.Builder, len(pages))
+	errs := make([]error, len(pages))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 2) // pages at once: each is three browsers
+	for i, page := range pages {
+		wg.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			errs[i] = comparePage(o, want, page, &texts[i])
+		})
+	}
+	wg.Wait()
+	for i := range texts {
+		fmt.Print(texts[i].String())
+	}
+	fmt.Printf("\nThe logs are in %s\n", o.out)
+	return errors.Join(errs...)
+}
+
+func comparePage(o logOptions, want, page string, w io.Writer) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	name := strings.Trim(notInNames.Replace(page), "-")
+	dir := filepath.Join(o.out, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	var wg sync.WaitGroup
+	chromes := make([][]debuglog.Event, chromeRuns)
+	errs := make([]error, chromeRuns+1)
+	var ours []debuglog.Event
+	for i := range chromeRuns + 1 {
+		wg.Go(func() {
+			s, err := openLogSite(page)
+			if err != nil {
+				errs[i] = err
+				return
+			}
+			defer s.close()
+			var l []debuglog.Event
+			file := "gomium.jsonl"
+			if i < chromeRuns {
+				file = fmt.Sprintf("chromium%d.jsonl", i+1)
+				l, err = chromeLog(ctx, o, want, s)
+				chromes[i] = s.clean(l)
+				l = chromes[i]
+			} else {
+				l, err = gomiumLog(ctx, o.mode, s)
+				ours = s.clean(l)
+				l = ours
+			}
+			if err != nil {
+				errs[i] = fmt.Errorf("%s, %s: %w", page, file, err)
+				return
+			}
+			errs[i] = writeLog(filepath.Join(dir, file), l)
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s against %s\n", ours[0].Where, chromes[0][0].Where)
+	tell(&b, name, compare(chromes, ours))
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "differences.txt"), []byte(b.String()), 0o644)
+}
+
+var notInNames = strings.NewReplacer("://", "-", "/", "-", `\`, "-", ":", "-", "?", "-", "&", "-", "*", "-", "|", "-", "<", "-", ">", "-", `"`, "-")
+
+func writeLog(path string, l []debuglog.Event) error {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	for _, v := range l {
+		if err := e.Encode(v); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(path, []byte(b.String()), 0o644)
+}
+
+// compareFiles compares logs that are there: Chrome's, Gomium's.
+func compareFiles(two string) error {
+	a, b, _ := strings.Cut(two, ",")
+	var l [2][]debuglog.Event
+	for i, p := range []string{a, b} {
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		var r io.Reader = f
+		if strings.HasSuffix(p, ".gz") {
+			r, err = gzip.NewReader(f)
+		}
+		if err == nil {
+			l[i], err = debuglog.Read(r)
+		}
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if len(l[i]) == 0 || l[i][0].What != debuglog.Version {
+			return fmt.Errorf("%s doesn't say which browser it is of", p)
+		}
+		fmt.Println(p, "is of", l[i][0].Where)
+	}
+	tell(os.Stdout, two, compare([][]debuglog.Event{atTheEnd(l[0])}, atTheEnd(asChrome(l[1]))))
+	return nil
+}
+
+// chromeLog has Chrome open the page of s, and reads what it wrote of it.
+func chromeLog(ctx context.Context, o logOptions, want string, s *logSite) ([]debuglog.Event, error) {
+	dir, err := os.MkdirTemp("", "modecheck-logs-*")
+	if err != nil {
+		return nil, err
+	}
+	defer removeSoon(dir) // with what it wrote, which has values of cookies
+	capture := "IncludeSensitive"
+	if o.private {
+		capture = "Default"
+	}
+	file := func(name string) string { return filepath.Join(dir, name) }
+	// Trusted by its key: with --ignore-certificate-errors nothing is cached.
+	cert, err := theCert()
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(cert.Leaf.RawSubjectPublicKeyInfo)
+	pin := base64.StdEncoding.EncodeToString(sum[:])
+	cmd := exec.CommandContext(ctx, o.chrome, "--headless=new", "--mute-audio", "--user-data-dir="+file("profile"), "--no-first-run",
+		"--no-default-browser-check", "--ignore-certificate-errors-spki-list="+pin, "--window-size=1280,800", "--disable-extensions",
+		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--remote-debugging-port=0",
+		"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1",
+		"--enable-logging", "--v=0", "--log-file="+file("chrome.log"),
+		"--log-net-log="+file("net.json"), "--net-log-capture-mode="+capture,
+		"--trace-startup=-*,devtools.timeline,blink.user_timing,v8", "--trace-startup-duration=0",
+		"--trace-startup-file="+file("trace.json"), "--trace-startup-format=json", "about:blank")
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	ended := make(chan error, 1)
+	go func() { ended <- cmd.Wait() }()
+	stop := func() error {
+		_ = cmd.Process.Kill()
+		<-ended
+		return errors.New("Chrome was stopped before it had written its logs")
+	}
+	tools, err := attach(ctx, file("profile"))
+	if err != nil {
+		return nil, errors.Join(err, stop())
+	}
+	defer tools.close()
+	if err := tools.open(ctx, s.start); err != nil {
+		return nil, errors.Join(err, stop())
+	}
+	for slow := true; slow; { // a page that is at work, or waits for Chrome's storage, asks for nothing either
+		s.quiet(ctx, time.Sleep)
+		begun := time.Now()
+		if err := tools.send(ctx, tools.tab, "Runtime.evaluate", map[string]any{"expression": "1"}); err != nil {
+			return nil, errors.Join(err, stop())
+		}
+		slow = time.Since(begun) > 300*time.Millisecond
+	}
+	_ = tools.send(ctx, "", "Browser.close", nil)
+	select {
+	case <-ended:
+	case <-time.After(20 * time.Second):
+		return nil, stop()
+	}
+	events, browser, err := readLogs(dir, false, tools.storage)
+	if err != nil {
+		return nil, err
+	}
+	return events, versionOK(browser, want, o.anyVersion)
+}
+
+func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event, error) {
+	r, w := io.Pipe()
+	var l []debuglog.Event
+	var rerr error
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		l, rerr = debuglog.Read(r)
+		_, _ = io.Copy(io.Discard, r)
+	}()
+	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, Mode: inMode}, gomium.WebTermEnv{})
+	if err != nil {
+		return nil, err
+	}
+	b.Debug(debuglog.New(w, "Gomium as "+inMode))
+	err = b.Open(ctx, s.start, true)
+	if err == nil {
+		s.quiet(ctx, func(d time.Duration) { b.Tick(ctx, d) })
+	}
+	b.Close()
+	w.Close()
+	<-read
+	return asChrome(l), errors.Join(err, rerr)
+}
+
+// devtools is a connection to Chrome's own debugging port. It is there to open
+// the page, to hear of changed storage, which no log tells, and to have Chrome
+// end by itself, so that it writes its logs to the end.
+type devtools struct {
+	c    *websocket.Conn
+	tab  string // the session of the page
+	id   int
+	done chan struct{}
+	come chan message // answers
+
+	mu     sync.Mutex
+	stored []stored
+}
+
+type stored struct {
+	at    time.Time
+	where string
+}
+
+type message struct {
+	ID     int
+	Method string
+	Error  *struct{ Message string }
+	Result struct {
+		SessionID   string
+		TargetInfos []struct{ TargetID, Type, URL string }
+	}
+	Params struct {
+		StorageID struct{ IsLocalStorage bool }
+		Key       string
+	}
+}
+
+func attach(ctx context.Context, profile string) (*devtools, error) {
+	var b []byte
+	for range 100 {
+		var err error
+		if b, err = os.ReadFile(filepath.Join(profile, "DevToolsActivePort")); err == nil && strings.Contains(string(b), "\n") {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	port, path, ok := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	if !ok {
+		return nil, errors.New("Chrome didn't start")
+	}
+	c, _, err := websocket.Dial(ctx, "ws://127.0.0.1:"+strings.TrimSpace(port)+strings.TrimSpace(path), nil)
+	if err != nil {
+		return nil, err
+	}
+	c.SetReadLimit(64 << 20)
+	d := &devtools{c: c, done: make(chan struct{}), come: make(chan message, 16)}
+	go func() {
+		defer close(d.done)
+		for {
+			_, b, err := c.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var m message
+			_ = json.Unmarshal(b, &m) // other messages have other types
+			if m.ID != 0 {
+				d.come <- m
+				continue
+			}
+			what := map[string]string{"DOMStorage.domStorageItemAdded": "set", "DOMStorage.domStorageItemUpdated": "set",
+				"DOMStorage.domStorageItemRemoved": "remove", "DOMStorage.domStorageItemsCleared": "clear"}[m.Method]
+			if what != "" {
+				d.mu.Lock()
+				d.stored = append(d.stored, stored{time.Now(), pick(m.Params.StorageID.IsLocalStorage, "local ", "session ") + what + " " + debuglog.Text("http://localhost/", m.Params.Key)})
+				d.mu.Unlock()
+			}
+		}
+	}()
+	return d, nil
+}
+
+func (d *devtools) close() {
+	_ = d.c.CloseNow()
+	<-d.done
+}
+
+func (d *devtools) send(ctx context.Context, session, method string, params map[string]any) error {
+	_, err := d.call(ctx, session, method, params)
+	return err
+}
+
+func (d *devtools) call(ctx context.Context, session, method string, params map[string]any) (message, error) {
+	d.id++
+	q := map[string]any{"id": d.id, "method": method}
+	if session != "" {
+		q["sessionId"] = session
+	}
+	if params != nil {
+		q["params"] = params
+	}
+	b, err := json.Marshal(q)
+	if err != nil {
+		return message{}, err
+	}
+	if err := d.c.Write(ctx, websocket.MessageText, b); err != nil {
+		return message{}, err
+	}
+	for {
+		select {
+		case m := <-d.come:
+			if m.ID != d.id {
+				continue
+			}
+			if m.Error != nil {
+				return m, fmt.Errorf("%s: %s", method, m.Error.Message)
+			}
+			return m, nil
+		case <-d.done:
+			return message{}, fmt.Errorf("%s: Chrome is gone", method)
+		case <-ctx.Done():
+			return message{}, ctx.Err()
+		}
+	}
+}
+
+// open opens address in Chrome's first tab.
+func (d *devtools) open(ctx context.Context, address string) error {
+	m, err := d.call(ctx, "", "Target.getTargets", nil)
+	if err != nil {
+		return err
+	}
+	for _, t := range m.Result.TargetInfos {
+		if t.Type != "page" || t.URL != "about:blank" {
+			continue
+		}
+		if m, err = d.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": t.TargetID, "flatten": true}); err != nil {
+			return err
+		}
+		d.tab = m.Result.SessionID
+		if err := d.send(ctx, d.tab, "DOMStorage.enable", nil); err != nil {
+			return err
+		}
+		return d.send(ctx, d.tab, "Page.navigate", map[string]any{"url": address})
+	}
+	return errors.New("Chrome has no tab")
+}
+
+// storage is what was stored, in Chrome's time.
+func (d *devtools) storage(offset float64) (out []ticks) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, s := range d.stored {
+		out = append(out, event(float64(s.at.UnixMicro())/1000-offset, debuglog.Storage, s.where))
+	}
+	return out
+}
+
+// logSite is where one browser gets a page from.
+type logSite struct {
+	start string
+	s     *Server // nil: another program's
+	clear *strings.Replacer
+	mu    sync.Mutex
+	last  time.Time
+	asks  int
+}
+
+// openLogSite serves the made-up page of that name or the folder; an address
+// has to be of this computer.
+func openLogSite(page string) (*logSite, error) {
+	l := &logSite{clear: strings.NewReplacer(), last: time.Now()}
+	if strings.Contains(page, "://") {
+		u, err := url.Parse(page)
+		if err != nil {
+			return nil, err
+		}
+		if !debuglog.Local(u) {
+			return nil, fmt.Errorf("%s isn't of this computer, and pages of others aren't opened by a program: see docs/os/BrowserLogs.md for how to do it by hand", page)
+		}
+		l.start = page
+		return l, nil
+	}
+	i := slices.IndexFunc(logPages, func(p logPage) bool { return p.name == page })
+	var answer func(*Seen) Answer
+	path := "/"
+	other := func() string { return "https://127.0.0.1:" + port(l.s.TLS.Addr().String()) }
+	if i >= 0 {
+		answer, path = logPages[i].answer(other), "/start"
+	} else {
+		st, err := os.Stat(page)
+		if err != nil {
+			return nil, fmt.Errorf("%s is no made-up page, address or folder", page)
+		}
+		if !st.IsDir() {
+			page, path = filepath.Dir(page), "/"+url.PathEscape(filepath.Base(page))
+		}
+		answer = folder(page)
+	}
+	s, err := newServer(newRecord())
+	if err != nil {
+		return nil, err
+	}
+	l.s = s
+	s.answer = func(q *Seen) Answer {
+		l.mu.Lock()
+		l.asks++
+		l.last = time.Now()
+		l.mu.Unlock()
+		return answer(q)
+	}
+	l.start = "https://localhost:" + port(s.TLS.Addr().String()) + path
+	l.clear = strings.NewReplacer(":"+port(s.TLS.Addr().String()), "", ":"+port(s.Plain.Addr().String()), ":80")
+	return l, nil
+}
+
+func (l *logSite) close() {
+	if l.s != nil {
+		l.s.Close()
+	}
+}
+
+// quiet waits until the browser has asked for nothing for a while. wait lets the
+// time pass.
+func (l *logSite) quiet(ctx context.Context, wait func(time.Duration)) {
+	begun := time.Now()
+	for ctx.Err() == nil && time.Since(begun) < longest {
+		wait(50 * time.Millisecond)
+		l.mu.Lock()
+		still, asks := min(time.Since(l.last), time.Since(begun)), l.asks
+		l.mu.Unlock()
+		if l.s == nil && time.Since(begun) > 4*time.Second || asks > 0 && still > quietFor {
+			return
+		}
+	}
+}
+
+// clean takes out what differs with each run.
+func (l *logSite) clean(in []debuglog.Event) []debuglog.Event {
+	for i, e := range in {
+		in[i].Where = l.clear.Replace(e.Where)
+		for k, v := range e.Facts {
+			v = headless.ReplaceAllString(l.clear.Replace(v), "Chrome/")
+			e.Facts[k] = v
+		}
+	}
+	return in
+}

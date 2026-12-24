@@ -101,7 +101,7 @@ func (p *Page) startWorker(s workerSource) int {
 		p.broadcast = NewBroadcastBus()
 		p.broadcast.Register(p)
 	}
-	w.ctx, w.cancel = context.WithCancel(p.ctxOrBG())
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	p.workers[id] = w
 	sub := p.workerPage(w)
 	if inherits {
@@ -113,6 +113,9 @@ func (p *Page) startWorker(s workerSource) int {
 	}
 	if s.module {
 		req.Credentials = s.credentials
+		if p.origin != "" {
+			req.Header.Set("Origin", p.origin) // as every module
+		}
 	}
 	if u, err := url.Parse(s.url); err == nil {
 		if ref := p.referrerFor(u); ref != "" {
@@ -255,7 +258,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
-		<-sub.fetchImports(src, w.url, "").done
+		<-sub.fetchImports(src, w.url, "", nil).done
 		w.evalErr = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
 	} else {
 		w.evalErr = rt.Eval(src, w.url)

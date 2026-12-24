@@ -21,6 +21,14 @@ func (p *places) drop(i int) {
 	}
 }
 
+// forget forgets the place of the i-th page.
+func (p *places) forget(i int) {
+	delete(p.y, i)
+	if p.shown == i+1 {
+		p.shown = 0
+	}
+}
+
 // placeOf is the place of the i-th page of the history. The one in the window
 // is still being scrolled.
 func (w *Tab) placeOf(i int) float64 {

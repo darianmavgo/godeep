@@ -17,14 +17,11 @@ import (
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
 	"godeep/apps/sqliter"
-	"godeep/drivers/apple/aop"
-	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/proc"
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
-	"godeep/pkg/yuv"
 )
 
 func init() {
@@ -110,14 +107,14 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	if env.OpenGio == nil {
 		return errors.New("gomium: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
 	}
-	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts.Mode, env.OpenGio)
+	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts, env.OpenGio)
 }
 
 // openGomiumWindow opens Gomium on target in a Gio window of the desktop, in
-// the mode inMode ("": the one that was chosen)
+// the mode of opts and with its debug log
 // (open is Env.OpenGio). The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
-func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
 	jar := webcookies.NewCookieJar()
@@ -128,14 +125,24 @@ func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open 
 		OpenLocal: openLocal(env),
 		Automated: env.Driven.since,
 	}
-	m, err := st.BrowserMode(ctx, inMode)
+	m, err := st.BrowserMode(ctx, opts.Mode)
 	if err != nil {
-		if inMode != "" {
+		if opts.Mode != "" {
 			return err
 		}
 		fmt.Fprintln(env.errOut(), "gomium:", err)
 	}
 	webFetcher.SetMode(m)
+	var debug *gomium.DebugFile
+	if opts.DebugLog != "" {
+		debug = gomium.DebugTo(webFetcher, opts.DebugLog, opts.DebugSecrets, func(path string, data []byte) error {
+			return writeShellFile(context.Background(), env, path, data)
+		})
+		if err := debug.Save(); err != nil { // better now than when the window closes
+			return err
+		}
+		debug.Keep(proc.Kthread)
+	}
 	// The window is built later, when ctx may have ended with the command.
 	vp9 := pageVP9(ctx, env)
 	return open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
@@ -165,6 +172,11 @@ func openGomiumWindow(ctx context.Context, env Env, target, inMode string, open 
 			},
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
+			},
+			OnClosed: func(ctx context.Context) {
+				if debug != nil {
+					_ = debug.Close(ctx)
+				}
 			},
 			Go:    proc.Kthread,
 			Close: close,
@@ -207,61 +219,8 @@ func (a *gomiumApp) isFull() bool {
 	return on
 }
 
-// ispCameraAdapter adapts drivers/apple/isp.Camera to webrtc.CameraSource.
-type ispCameraAdapter struct {
-	cam *isp.Camera
-}
-
-func (a ispCameraAdapter) Stream(ctx context.Context, f func(*yuv.Image) bool) error {
-	var first time.Time
-	return a.cam.Stream(ctx, func(fr isp.Frame) bool {
-		if fr.Width <= 0 || fr.Height <= 0 || fr.StrideY < fr.Width {
-			return true
-		}
-		ySize := fr.StrideY * fr.Height
-		uvRows := (fr.Height + 1) / 2
-		uvStride := fr.StrideUV
-		if uvStride <= 0 {
-			uvStride = fr.StrideY
-		}
-		uvSize := uvStride * uvRows
-		if len(fr.NV12) < ySize+uvSize {
-			return true
-		}
-		if first.IsZero() && !fr.At.IsZero() {
-			first = fr.At
-		}
-		var at time.Duration
-		if !first.IsZero() && !fr.At.IsZero() && fr.At.After(first) {
-			at = fr.At.Sub(first)
-		}
-		yPlane := fr.NV12[:ySize]
-		uvPlane := fr.NV12[ySize : ySize+uvSize]
-		stride := fr.StrideY
-		if uvStride != stride {
-			repacked := make([]byte, stride*uvRows)
-			copyW := min(stride, uvStride)
-			for r := range uvRows {
-				copy(repacked[r*stride:r*stride+copyW], uvPlane[r*uvStride:r*uvStride+copyW])
-			}
-			uvPlane = repacked
-		}
-		return f(&yuv.Image{
-			Width:  fr.Width,
-			Height: fr.Height,
-			Depth:  8,
-			Stride: stride,
-			Y:      yPlane,
-			CbCr:   uvPlane,
-			Matrix: 6, // BT.601 limited range
-			At:     at,
-		})
-	})
-}
-
-// bindGomiumWebRTC attaches real M1 Pro hardware media capabilities
-// (drivers/apple/isp.Camera, drivers/apple/aop.Mic, drivers/apple/macaudio.Card)
-// to a live WebRTC PeerConnection created by JavaScript in Gomium.
+// bindGomiumWebRTC plays the sound of a page's WebRTC connection pcID. The camera
+// and the microphone aren't there for pages: Gomium can't ask the user yet.
 func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID string) error {
 	if mgr == nil || env.Dev == nil {
 		return nil
@@ -271,16 +230,10 @@ func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID st
 		return fmt.Errorf("webrtc: invalid peer id %q: %w", pcID, err)
 	}
 	var cfg webrtc.MediaBridgeConfig
-	if cam, ok := find[*isp.Camera](env); ok && cam != nil {
-		cfg.Camera = ispCameraAdapter{cam: cam}
-	}
-	if mic, ok := find[*aop.Mic](env); ok && mic != nil {
-		cfg.Mic = mic
-	}
 	if spk, ok := find[*macaudio.Card](env); ok && spk != nil {
 		cfg.AudioSink = spk
 	}
-	if cfg.Camera == nil && cfg.Mic == nil && cfg.AudioSink == nil {
+	if cfg.AudioSink == nil {
 		return nil
 	}
 	cfg.Spawn = func(fn func(context.Context)) {

@@ -25,6 +25,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/forms"
@@ -89,6 +90,7 @@ func (p *Page) AddConsole(level, text string) {
 		p.boss.AddConsole(level, text)
 		return
 	}
+	p.logConsole(level, text)
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -379,8 +381,10 @@ func (p *Page) Close() error {
 		return nil
 	}
 	p.stopAsyncImages()
+	p.endPictureWait()
 	p.closeFrames()
 	p.closeWorkers()
+	p.closeSqueezers()
 	if p.ports != nil {
 		p.ports.leave(p)
 	}
@@ -601,6 +605,7 @@ func (p *Page) SetColorScheme(dark bool) {
 	}
 	p.darkMode = dark
 	p.darkModeSet = true
+	p.tellScreen()
 	if p.styler != nil {
 		p.styler.SetDarkMode(dark)
 	}
@@ -694,6 +699,7 @@ func (p *Page) refreshStyles() {
 	}
 	res := p.styler.Update(p.Doc)
 	styling.Unlock()
+	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
@@ -1553,6 +1559,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		if load.Err() == nil { // else the parser has stopped where it was
 			p.bring(nil, came)
 		}
+		p.logLoad("parsed")
 		_, _ = p.Runtime.Call("__parsed")
 	}) && all(&late, func() {
 		p.parsing = false
@@ -1560,6 +1567,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.arriving, p.scriptPrefetch = nil, nil
 		}
 		tellLinks()
+		p.logLoad("DOMContentLoaded")
 		_, _ = p.Runtime.Call("__domReady")
 		startFrames()
 
@@ -1615,7 +1623,7 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 		if p.scriptImports == nil {
 			p.scriptImports = map[*dom.Node]*moduleWalk{}
 		}
-		w = p.fetchImports(code, name, nonceOf(n))
+		w = p.fetchImports(code, name, nonceOf(n), n)
 		p.scriptImports[n] = w
 	}
 	if !come(w.done) {
@@ -1649,15 +1657,17 @@ func afterParsing(s *dom.Node) bool {
 }
 
 // holdLoad counts what the load event of the window waits for: the page itself,
-// and the scripts, stylesheets and frames that scripts have added to it meanwhile. The
-// event fires when nothing is left, once.
+// its pictures, and the scripts, stylesheets, pictures and frames that scripts
+// have added to it meanwhile. The event fires when nothing is left, once.
 func (p *Page) holdLoad(n int) {
 	if p.loaded {
 		return
 	}
-	if p.loadHolds += n; p.loadHolds < 0 {
+	if p.loadHolds += n; p.loadHolds < 0 && p.picturesCame() {
 		p.loaded = true
+		p.endPictureWait()
 		p.tellDownloads()
+		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
 	}
 }
@@ -1675,7 +1685,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	from.dynamic = dynamic
 	var module *moduleWalk
 	if isModule(n) {
-		module = p.walkModules(nonceOf(n))
+		module = p.walkModules(nonceOf(n), n)
 		if !n.HasAttr("integrity") {
 			from.integrity = p.names.integrityOf(p.scriptURL(srcAttr))
 		}
@@ -1683,7 +1693,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	p.spawn(func(context.Context) {
 		if sf == nil {
 			sf = &scriptFetch{}
-			sf.body, sf.err = p.fetchSubresource(ctx, srcAttr, "script", from, "*/*")
+			sf.get(p, ctx, srcAttr, from)
 		} else {
 			<-sf.done
 		}
@@ -1696,7 +1706,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			}
 		}
 		if module != nil && err == nil {
-			module.root(string(b), resolved)
+			module.root(string(b), resolved, sf.policy)
 			<-module.done
 			err = module.failure()
 		}
@@ -1736,6 +1746,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 					_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(n))
 					p.ScriptsRun++
 					p.muteErrors(resolved, from)
+					p.logScript(resolved)
 					if eerr := p.Runtime.Eval(code, resolved); eerr != nil {
 						p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", srcAttr, eerr))
 					}
@@ -1761,7 +1772,7 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		complete(func() {})
 		return
 	}
-	come := p.fetchImports(code, name, nonceOf(n))
+	come := p.fetchImports(code, name, nonceOf(n), n)
 	rt := p.Runtime
 	rt.Begin()
 	p.holdLoad(1)
@@ -1889,6 +1900,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
+	p.logScript(name)
 	line, col := int(s.Line), int(s.Col)
 	if srcAttr != "" {
 		line, col = 0, 0
@@ -1947,6 +1959,7 @@ func (p *Page) layoutPage(w float64) {
 	p.useViewport()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	styling.Unlock()
+	p.logWork(debuglog.Layout, 1)
 	p.laidOut()
 	p.lastWidth = w
 	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
@@ -2410,6 +2423,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 2 {
 			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
 			p.localStorage[k] = v
+			p.logStorage("local", "set", k, v)
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageSet(p.ctxOrBG(), p.origin, k, v)
 				return nil, nil
@@ -2420,6 +2434,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
 			delete(p.localStorage, k)
+			p.logStorage("local", "remove", k, "")
 			if p.store != nil && p.origin != "" {
 				_ = p.store.WebStorageDelete(p.ctxOrBG(), p.origin, k)
 				return nil, nil
@@ -2427,6 +2442,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "storageClear":
+		p.logStorage("local", "clear", "", "")
 		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.origin)
@@ -2451,6 +2467,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Lock()
 			p.sessionBucket()[fmt.Sprint(a[1])] = fmt.Sprint(a[2])
 			sessionMu.Unlock()
+			p.logStorage("session", "set", fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "sessionDel":
@@ -2458,9 +2475,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Lock()
 			delete(p.sessionBucket(), fmt.Sprint(a[1]))
 			sessionMu.Unlock()
+			p.logStorage("session", "remove", fmt.Sprint(a[1]), "")
 		}
 		return nil, nil
 	case "sessionClear":
+		p.logStorage("session", "clear", "", "")
 		if p.sessionStorage != nil {
 			sessionMu.Lock()
 			p.sessionStorage[p.sessionOriginKey()] = map[string]string{}
@@ -2542,6 +2561,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
+			if n != nil && p.isChanging(n) {
+				return nil, nil
+			}
 			if img := p.picture(n); img != nil {
 				b := img.Bounds()
 				if d := float64(n.Density); d > 0 && n.Tag == "img" {
@@ -2744,7 +2766,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		initiatorOrigin := p.initiator()
-		if ref := p.referrerFor(u); ref != "" {
+		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
 		creds := "same-origin"
@@ -2875,19 +2897,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "compress", "decompress":
-		if len(a) < 3 {
-			return nil, nil
-		}
-		in, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2]))
-		if err != nil {
-			return nil, nil
-		}
-		out, err := squeeze(op == "compress", fmt.Sprint(a[1]), in)
-		if err != nil {
-			return nil, nil // the page gets a TypeError
-		}
-		return base64.StdEncoding.EncodeToString(out), nil
+	case "squeeze":
+		return p.squeezeHost(a[1:]), nil
 	case "fetchAbort":
 		if len(a) > 1 {
 			id := toIntAny(a[1])
@@ -2919,28 +2930,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "[]", nil
 		}
 		b, _ := json.Marshal(p.media.EnumerateDevices())
-		return string(b), nil
-	case "mediaGetUserMedia":
-		if p.media == nil {
-			return "", nil
-		}
-		wantVideo := len(a) > 1 && toBoolAny(a[1])
-		wantAudio := len(a) > 2 && toBoolAny(a[2])
-		w, h, fps := 640, 360, 30
-		if len(a) > 3 {
-			w = toIntAny(a[3])
-		}
-		if len(a) > 4 {
-			h = toIntAny(a[4])
-		}
-		if len(a) > 5 {
-			fps = toIntAny(a[5])
-		}
-		tracks, err := p.media.GetUserMedia(wantVideo, wantAudio, w, h, fps)
-		if err != nil {
-			return "", nil
-		}
-		b, _ := json.Marshal(tracks)
 		return string(b), nil
 	case "mediaTrackStop":
 		if len(a) > 1 && p.media != nil {
@@ -3094,7 +3083,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "navigate":
 		if len(a) > 1 {
-			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
+				p.Runtime.Post(func() { p.RunAddress(target, false) })
+			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = false
 			}
@@ -3107,7 +3098,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "navigateReplace":
 		if len(a) > 1 {
-			if target := strings.TrimSpace(fmt.Sprint(a[1])); target != "" {
+			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
+				p.Runtime.Post(func() { p.RunAddress(target, false) })
+			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = true
 			}
@@ -3157,24 +3150,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
 		return nil, nil
+	case "historyNow":
+		return p.historyNow(), nil
+	case "historyGo":
+		if p.history == nil || len(a) < 2 {
+			return false, nil
+		}
+		p.steps = append(p.steps, HistoryStep{Go: toIntAny(a[1])})
+		return true, nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
 			if u, err := url.Parse(next); err != nil || p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
 			}
-			if next != "" && next != p.URL {
-				if p.cameFrom == nil {
-					p.cameFrom = p.documentURL()
+			p.moveTo(next)
+			if p.history != nil && next != "" {
+				state := ""
+				if len(a) > 2 {
+					state = fmt.Sprint(a[2])
 				}
-				p.URL = next
-				if p.win != nil {
-					p.win.moved(p)
-				}
-				if u, err := url.Parse(next); err == nil {
-					p.readBase(u)
-				}
-				p.URLDirty = true
+				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: next, State: state}, Push: op == "pushState", Y: p.scrollY})
 			}
 		}
 		return nil, nil
@@ -3221,7 +3217,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		}
 	}
 	// The window's load comes after those of its frames.
-	if !p.loaded && !strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy") {
+	if !p.loaded && !isLazy(n) {
 		fire := fireLoad
 		p.holdLoad(1)
 		fireLoad = func() {
@@ -3298,6 +3294,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	rt := p.Runtime
 	rt.Begin()
 	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
+	allow := n.Get("allow")
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -3311,6 +3308,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
+			FrameAllow:      allow,
 		}
 		if post != nil {
 			sent := post.Request()

@@ -219,6 +219,6 @@
     const frame = g.frameElement;
     if (!frame || firing) return;
     firing = true;
-    try { frame.dispatchEvent(new frame.ownerDocument.defaultView.Event("load")); } finally { firing = false; }
+    try { _int.__dispatchTo(frame, new frame.ownerDocument.defaultView.Event("load")); } finally { firing = false; }
   };
 })();

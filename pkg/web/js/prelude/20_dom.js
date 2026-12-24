@@ -505,7 +505,7 @@
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
       if (!extended && t !== "script" && !t.includes("-")) {
         if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
-          wrap(id).dispatchEvent(new Event("load"));
+          _int.__dispatchTo(wrap(id), new Event("load"));
           moved = true;
         }
         continue;
@@ -584,7 +584,7 @@
   define(_int, "__markStarted", (id) => started.add(wrap(id)));
   define(_int, "__loaded", (id, ok) => {
     const e = wrap(id);
-    e.dispatchEvent(new Event(ok ? "load" : "error"));
+    _int.__dispatchTo(e, new Event(ok ? "load" : "error"));
   });
 
   // ---- Node ---------------------------------------------------------------
@@ -1008,7 +1008,7 @@
         const was = had.get(slot) || [], is = assigned(slot, false);
         if (was.length === is.length && was.every((n, i) => n === is[i])) continue;
         had.set(slot, is);
-        slot.dispatchEvent(new Event("slotchange", { bubbles: true }));
+        _int.__dispatchTo(slot, new Event("slotchange", { bubbles: true }));
       }
     };
     const o = new MutationObserver(check);
@@ -1521,7 +1521,9 @@
       const mine = def !== undefined && def.observed.has(low);
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
+      const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       D("setAttr", checkNode(this), n, v);
+      if (opens) _int.__opened(this, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
@@ -1538,6 +1540,7 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       D("removeAttr", checkNode(this), n);
+      if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -1758,13 +1761,13 @@
   const isFrame = (el) => !!el && el.localName === "iframe";
   const leaveFrame = (el, on) => {
     if (!byUser) __host("frameFocus", idOf(el), false);
-    if (!on) g.dispatchEvent(new FocusEvent("focus"));
+    if (!on) _int.__dispatchTo(g, new FocusEvent("focus"));
   };
   // __windowFocus: the focus comes into this frame, or leaves it.
   _int.__windowFocus = (on) => {
     if (!on && focused) focused.blur();
     outside = !on;
-    g.dispatchEvent(new FocusEvent(on ? "focus" : "blur"));
+    _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
   };
   const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
   class HTMLElement extends Element {
@@ -1808,19 +1811,19 @@
       if (focused === this) return;
       const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
       if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
-      if (old) { __host("focus", 0); old.dispatchEvent(new FocusEvent("blur", { relatedTarget: to })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+      if (old) { __host("focus", 0); _int.__dispatchTo(old, new FocusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, new FocusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
       if (focused) return; // a listener gave it to another
       setFocused(this);
       _int.__focusedArea(this);
       if (into) {
-        if (!was) g.dispatchEvent(new FocusEvent("blur"));
+        if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
         if (inside) return;
         __host("frameFocus", idOf(this), true);
       }
-      this.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
-      this.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
+      _int.__dispatchTo(this, new FocusEvent("focus", { relatedTarget: old }));
+      _int.__dispatchTo(this, new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
-    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; this.dispatchEvent(new FocusEvent("blur")); this.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } }
+    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, new FocusEvent("blur")); _int.__dispatchTo(this, new FocusEvent("focusout", { bubbles: true })); } }
     click() {
       if (this.hasAttribute("disabled")) return;
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
@@ -1984,7 +1987,14 @@
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
     currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
-  Img.prototype.decode = function () { return Promise.resolve(); };
+  Img.prototype.decode = function () {
+    return new Promise((yes, no) => {
+      const end = () => { if (__host("imageSize", this[ID])?.[0]) yes(); else no(new DOMException("The source image cannot be decoded.", "EncodingError")); };
+      if (this.complete) { end(); return; }
+      this.addEventListener("load", end, { once: true });
+      this.addEventListener("error", end, { once: true });
+    });
+  };
   define(g, "Image", function Image(w, h) {
     const img = g.document.createElement("img");
     if (w !== undefined) img.width = w;
@@ -2021,7 +2031,7 @@
       if (__host("framePost", idOf(targetWin.frameElement), json, String(to ?? "/")) === true) return;
     }
     const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
-    g.queueMicrotask(() => targetWin.dispatchEvent(ev));
+    g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
   Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });
   Object.defineProperty(iframeDocWrite, "name", { value: "write", configurable: true });
@@ -2401,7 +2411,7 @@
   const checkField = (el) => {
     unhandled = false;
     if (!flawsOf(el)) return true;
-    unhandled = el.dispatchEvent(new Event("invalid", { cancelable: true }));
+    unhandled = _int.__dispatchTo(el, new Event("invalid", { cancelable: true }));
     return false;
   };
   // report tells the person about the first of the fields that are wrong and
@@ -2465,8 +2475,8 @@
     };
     const news = (el, select) => {
       const e = ex(el);
-      if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; el.dispatchEvent(new g.Event("select", { bubbles: true })); }, 0); }
-      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; el.dispatchEvent(new g.Event("selectionchange", { bubbles: true })); }, 0); }
+      if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }, 0); }
+      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; _int.__dispatchTo(el, new g.Event("selectionchange", { bubbles: true })); }, 0); }
     };
     const set = "Failed to set the '";
     defProps(C.prototype, {
@@ -2581,7 +2591,7 @@
     if (ex(form).resets) return;
     ex(form).resets = true;
     try {
-      if (!form.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true }))) return;
+      if (!_int.__dispatchTo(form, new Event("reset", { bubbles: true, cancelable: true }))) return;
     } finally { ex(form).resets = false; }
     for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else ex(e).indeterminate = false; }
     __host("resetForm", form[ID]);
@@ -2600,7 +2610,7 @@
         if (!reportForm(this)) return;
       }
       const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
-      if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
+      if (_int.__dispatchTo(this, ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
     },
     reset() { resetForm(this); },
     checkValidity() { checkNode(this); return checkForm(this)[0]; }, reportValidity() { checkNode(this); return reportForm(this); },
@@ -2646,15 +2656,13 @@
       return;
     }
     const a = tag === "a" ? el : (el.closest ? el.closest("a[href]") : null);
+    const s = tag === "a" ? null : el.closest("summary");
+    if (s && !(a && s.contains(a)) && _int.__fold(s)) return;
     if (a && a.hasAttribute("href")) {
       const rawHref = (a.getAttribute("href") || "").trim();
       if (!rawHref) return;
       if (/^javascript:/i.test(rawHref)) {
-        if (_int.__noScripts) return;
-        const code = rawHref.slice("javascript:".length).trim();
-        if (code && (typeof __host !== "function" || __host("inlineAllowed", "script-src-elem", code) !== false)) {
-          try { runAddress(code); } catch (e) { _int.__reportError && _int.__reportError(e); }
-        }
+        if (!_int.__noScripts) __host("navigate", rawHref);
         return;
       }
       if (rawHref.startsWith("#")) {
@@ -3258,7 +3266,7 @@
     if (r) _int.__picked(told);
     if (selectionNews) return;
     selectionNews = true;
-    g.setTimeout(() => { selectionNews = false; g.document.dispatchEvent(new g.Event("selectionchange")); }, 0);
+    g.setTimeout(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); }, 0);
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
@@ -3597,20 +3605,16 @@
     try { return new Fn(...a); } finally { __host("codegen", false); }
   };
   _int.__handlerOf = (src, error) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : error ? compile("event", "source", "lineno", "colno", "error", src) : compile("event", src);
-  function runAddress(code) {
-    if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
-    else compile(code).call(g);
-  }
   _int.__violation = (directive, blocked, text, only) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });
-    g.document.dispatchEvent(e);
+    _int.__dispatchTo(g.document, e);
   };
   // __setHidden: the tab is behind another, or is shown again.
   _int.__setHidden = (v, tell) => {
     unseen = !!v;
     _int.__timeVisible(v ? "hidden" : "visible", tell ? __now() : 0);
-    if (tell) g.document.dispatchEvent(new g.Event("visibilitychange", { bubbles: true }));
+    if (tell) _int.__dispatchTo(g.document, new g.Event("visibilitychange", { bubbles: true }));
   };
   _int.__setReadyState = (s, noScripts) => { _int.__readyState = s; _int.__noScripts = !!noScripts; };
   // __parsed: the document is all there, the scripts with defer come next.
@@ -3618,12 +3622,12 @@
     if (_int.__readyState !== "loading") return;
     _int.__readyState = "interactive";
     _int.__navNow("domInteractive");
-    g.document.dispatchEvent(new Event("readystatechange"));
+    _int.__dispatchTo(g.document, new Event("readystatechange"));
   };
   _int.__domReady = () => {
     if (_int.__readyState === "loading") _int.__parsed();
     _int.__navNow("domContentLoadedEventStart");
-    g.document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+    _int.__dispatchTo(g.document, new Event("DOMContentLoaded", { bubbles: true }));
     _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
@@ -3631,15 +3635,15 @@
     _int.__readyState = "complete";
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
-    g.document.dispatchEvent(new Event("readystatechange"));
+    _int.__dispatchTo(g.document, new Event("readystatechange"));
     _int.__navNow("loadEventStart");
-    g.dispatchEvent(new Event("load"));
+    _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
-    if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));
+    if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
   // __motion tells the page of a transition or an animation.
   _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
@@ -3668,11 +3672,11 @@
     if (!f) return 1;
     const s = sid ? wrap(sid) : null;
     const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
-    return f.dispatchEvent(ev) ? 1 : 0;
+    return _int.__dispatchTo(f, ev) ? 1 : 0;
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    g.dispatchEvent(_int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON) => {
     const init = JSON.parse(initJSON);
@@ -3748,7 +3752,7 @@
     if (!f) return false;
     const s = submitterId ? wrap(submitterId) : null;
     const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
-    return !f.dispatchEvent(ev);
+    return !_int.__dispatchTo(f, ev);
   };
   _int.__idOfSelector = (sel) => idOf(g.document.querySelector(sel));
 })();

@@ -18,7 +18,7 @@ const (
 // Parse reads the value of a Set-Cookie header, or what a script gives to
 // document.cookie, as RFC 6265bis and Chromium do: a value keeps its quotes
 // and may hold any character but the control characters, and a cookie may have
-// no name. net/http drops such cookies. It returns nil if there is no cookie.
+// no name. Tabs around a part are left out, one inside refuses the cookie. net/http drops such cookies. It returns nil if there is no cookie.
 func Parse(line string) *http.Cookie {
 	for i := 0; i < len(line); i++ {
 		if c := line[i]; c < ' ' && c != '\t' || c == 0x7f {
@@ -38,7 +38,11 @@ func Parse(line string) *http.Cookie {
 		var attr string
 		attr, rest, _ = strings.Cut(rest, ";")
 		k, v, _ := strings.Cut(attr, "=")
-		if k, v = strings.ToLower(trim(k)), trim(v); len(v) > maxAttribute {
+		k, v = strings.ToLower(trim(k)), trim(v)
+		if strings.Contains(k+v, "\t") {
+			return nil
+		}
+		if len(v) > maxAttribute {
 			continue
 		}
 		switch k {
@@ -58,6 +62,8 @@ func Parse(line string) *http.Cookie {
 			c.HttpOnly = true
 		case "partitioned":
 			c.Partitioned = true
+		case "priority":
+			c.Unparsed = []string{"priority=" + v} // the last one counts; see priorityOf
 		case "samesite":
 			c.SameSite = map[string]http.SameSite{"lax": http.SameSiteLaxMode, "strict": http.SameSiteStrictMode, "none": http.SameSiteNoneMode}[strings.ToLower(v)]
 		}
@@ -94,7 +100,7 @@ func storable(name, value string) bool {
 	}
 	for _, s := range [2]string{name, value} {
 		for i := 0; i < len(s); i++ {
-			if s[i] < ' ' && s[i] != '\t' || s[i] == 0x7f {
+			if s[i] < ' ' || s[i] == 0x7f {
 				return false
 			}
 		}
