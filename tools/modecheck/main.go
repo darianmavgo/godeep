@@ -266,7 +266,7 @@ func chrome(ctx context.Context, program, url string, done <-chan struct{}) {
 }
 
 func ours(ctx context.Context, url, inMode string, env gomium.WebTermEnv, done <-chan struct{}) {
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1262, Height: 800, Dark: true, Scale: 1, Settle: time.Second, AsyncImages: true, Mode: inMode}, env)
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1262, Height: 800, Dark: true, Scale: 1, Settle: time.Second, AsyncImages: true, Mode: inMode, NoFreeSound: true}, env)
 	check(err)
 	defer s.Close()
 	if err := s.Open(ctx, url, true); err != nil {

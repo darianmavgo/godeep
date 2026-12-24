@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -61,6 +62,7 @@ type WebTermOptions struct {
 	AsyncImages bool   // load pictures beside the scripts, as the window does
 	Dark        bool   // the system has dark colors, as the window says
 	Mode        string // of the browser; "": the one chosen
+	NoFreeSound bool   // pages play sound only after a click, as in a new window; for comparisons
 	Help        bool
 }
 
@@ -388,6 +390,7 @@ func (s *WebSession) open(ctx context.Context, target string, push bool, cache s
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
 		DarkMode:       s.opt.Dark,
+		Engaged:        s.engaged(),
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
@@ -413,6 +416,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
 		DarkMode:       s.opt.Dark,
+		Engaged:        s.engaged(),
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
@@ -420,6 +424,14 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 	}
 	s.installPage(p, time.Since(start), true)
 	return nil
+}
+
+// engaged is content.Options.Engaged: nil lets pages play sound at once.
+func (s *WebSession) engaged() func(*url.URL) bool {
+	if !s.opt.NoFreeSound {
+		return nil
+	}
+	return func(*url.URL) bool { return false }
 }
 
 // bus is what the pages of the session have together.

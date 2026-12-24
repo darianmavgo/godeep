@@ -305,7 +305,7 @@ func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event
 	if s.saved != nil {
 		env.Dial = s.saved.dial
 	}
-	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode}, env)
+	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode, NoFreeSound: true}, env)
 	if err != nil {
 		return nil, err
 	}
