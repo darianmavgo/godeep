@@ -269,9 +269,12 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool // a sandbox whose origin is no other's
-	noJS                bool // a sandbox without scripts
-	parsing             bool // the scripts of the document run
+	opaque              bool                 // a sandbox whose origin is no other's
+	noJS                bool                 // a sandbox without scripts
+	parsing             bool                 // the scripts of the document run
+	held                []heldPart           // what follows the script that the parser waits for
+	heldSheets          map[*dom.Node]*sheet // in there
+	opensBody           func()               // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
 	area    area               // the caret in what is edited of the page
@@ -1014,6 +1017,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 
+	if hasJS {
+		out.holdRest()
+	}
 	out.RefreshStyles()
 	if opt.AsyncImages {
 		// Images download while scripts run and after the page is shown.
