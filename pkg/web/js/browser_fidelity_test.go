@@ -295,37 +295,14 @@ func TestIntlTimeZoneAgreesWithDate(t *testing.T) {
 	}
 }
 
+// A key event that a script makes has only what it says (Chromium 162). The
+// browser's own have the old fields for the key: content's TestKeyFields.
 func TestKeyboardEventLegacyKeyFields(t *testing.T) {
 	rt := fidelityRuntime(t, uaChrome, nil)
-	cases := map[string]string{
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Enter" }); return [e.keyCode, e.which, e.code].join(","); })()`:  "13,13,Enter",
-		`(() => { const e = new KeyboardEvent("keyup", { key: "a" }); return [e.keyCode, e.which, e.code].join(","); })()`:        "65,65,KeyA",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "7" }); return [e.keyCode, e.code].join(","); })()`:               "55,Digit7",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Backspace" }); return [e.keyCode, e.code].join(","); })()`:       "8,Backspace",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "ArrowDown" }); return e.keyCode; })()`:                           "40",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "." }); return [e.keyCode, e.code].join(","); })()`:               "190,Period",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "F5" }); return e.keyCode; })()`:                                  "116",
-		`(() => { const e = new KeyboardEvent("keypress", { key: "a" }); return [e.charCode, e.keyCode, e.which].join(","); })()`: "97,97,97",
-		`(() => { const e = new KeyboardEvent("keypress", { key: "Enter" }); return e.charCode; })()`:                             "13",
-		// What the page gives wins.
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Enter", keyCode: 0 }); return [e.keyCode, e.which].join(","); })()`: "0,0",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "a", code: "KeyQ" }); return [e.keyCode, e.code].join(","); })()`:    "65,KeyQ",
-		`(() => { const e = new KeyboardEvent("keydown"); return [e.keyCode, e.which, e.code === ""].join(","); })()`:                "0,0,true",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Unidentified" }); return e.keyCode; })()`:                           "0",
-	}
-	for src, want := range cases {
-		if got := evalString(t, rt, src); got != want {
-			t.Errorf("%s = %q, want %q", src, got, want)
+	for init, want := range map[string]string{`{ key: "Enter" }`: "0,0,0,", `{ key: "a", keyCode: 65 }`: "0,65,65,", `{ key: "a", which: 3 }`: "0,0,0,"} {
+		if got := evalString(t, rt, `(() => { const e = new KeyboardEvent("keydown", `+init+`); return [e.charCode, e.keyCode, e.which, e.code].join(","); })()`); got != want {
+			t.Errorf("a script's %s = %q, want %q", init, got, want)
 		}
-	}
-	// A Closure-style keydown handler sees Enter as keyCode 13 when the
-	// event bubbles from a focused input (accounts.google.com's identifier).
-	got := evalString(t, rt, `(() => { let seen = -1;
-		document.body.addEventListener("keydown", (e) => { seen = e.keyCode; });
-		document.getElementById("in").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-		return seen; })()`)
-	if got != "13" {
-		t.Fatalf("bubbled keyCode = %s", got)
 	}
 }
 

@@ -3368,10 +3368,12 @@
     }
   }
   class WebGLContextEvent extends Event {
+    #message;
     constructor(type, init = {}) {
       super(type, init);
-      this.statusMessage = init.statusMessage != null ? String(init.statusMessage) : "";
+      this.#message = init.statusMessage !== undefined ? String(init.statusMessage) : "";
     }
+    get statusMessage() { return this.#message; }
   }
 
   const GL_CONSTS = {

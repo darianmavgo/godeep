@@ -1855,7 +1855,7 @@
     blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, new FocusEvent("blur")); _int.__dispatchTo(this, new FocusEvent("focusout", { bubbles: true })); } }
     click() {
       if (this.hasAttribute("disabled")) return;
-      const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
+      const ev = _int.__stillClick();
       if (this.dispatchEvent(ev)) _int.__activate && _int.__activate(this);
     }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
@@ -3723,17 +3723,17 @@
   _int.__interactHover = (oldId, newId, initJSON) => {
     const init = JSON.parse(initJSON);
     if (!diverted) told = oldId ? wrap(oldId) : null;
-    capture({ ...init, button: -1, which: 0 });
+    capture({ ...init, button: -1 });
     hoverTo(caught(newId ? wrap(newId) : null), place(init));
   };
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;
     let init = JSON.parse(initJSON);
-    capture({ ...init, button: -1, which: 0 });
+    capture({ ...init, button: -1 });
     init = place(init);
     if (catcher || diverted) hoverTo(caught(el), init);
-    _int.__userInput(caught(el), "pointer", "pointermove", { ...init, button: -1, which: 0 });
-    if (!quiet) _int.__userInput(caught(el), "mouse", "mousemove", { ...init, which: init.buttons ? 1 : 0 });
+    _int.__userInput(caught(el), "pointer", "pointermove", { ...init, button: -1 });
+    if (!quiet) _int.__userInput(caught(el), "mouse", "mousemove", { ...init, button: init.buttons ? 0 : -1 });
   };
   // The press, and the release and the click after it.
   _int.__interactDown = (id, downJSON, downMJSON) => {

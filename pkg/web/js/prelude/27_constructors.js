@@ -10,33 +10,41 @@
 
   // Events whose fields are what their init dictionary says.
   const events = {
+    CanvasPaintEvent: { changedElements: [] }, CharacterBoundsUpdateEvent: { rangeStart: 0, rangeEnd: 0 },
+    DeviceMotionEvent: { acceleration: null, accelerationIncludingGravity: null, rotationRate: null, interval: 0 },
+    DeviceOrientationEvent: { alpha: null, beta: null, gamma: null, absolute: false }, ElementGeometryUpdateEvent: { elements: [] },
+    InstallResultEvent: { result: "aborted" }, InterestEvent: { source: null }, MIDIConnectionEvent: { port: null }, MIDIMessageEvent: { data: null },
+    PaymentRequestUpdateEvent: {}, SpeechRecognitionErrorEvent: { error: "", message: "" }, SpeechRecognitionEvent: { resultIndex: 0, results: null },
+    TextFormatUpdateEvent: {}, TextUpdateEvent: { updateRangeStart: 0, updateRangeEnd: 0, text: "", selectionStart: 0, selectionEnd: 0 },
+    VirtualKeyboardGeometryChangeEvent: {},
     BeforeInstallPromptEvent: {}, BlobEvent: { data: null, timecode: 0 }, ContentVisibilityAutoStateChangeEvent: { skipped: false },
     FontFaceSetLoadEvent: { fontfaces: [] }, FormDataEvent: { formData: null }, GamepadEvent: { gamepad: null },
     IDBVersionChangeEvent: { oldVersion: 0, newVersion: null }, MediaEncryptedEvent: { initDataType: "", initData: null },
     MediaStreamEvent: { stream: null }, MediaStreamTrackEvent: { track: null }, NavigationCurrentEntryChangeEvent: { navigationType: null, from: null },
     PageRevealEvent: { viewTransition: null }, PageSwapEvent: { activation: null, viewTransition: null },
     PictureInPictureEvent: { pictureInPictureWindow: null }, RTCDataChannelEvent: { channel: null }, RTCDTMFToneChangeEvent: { tone: "" },
-    RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null, url: null },
+    RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null },
     RTCPeerConnectionIceErrorEvent: { address: null, port: null, url: "", errorCode: 0, errorText: "" },
     RTCTrackEvent: { receiver: null, track: null, streams: [], transceiver: null },
     SpeechSynthesisEvent: { utterance: null, charIndex: 0, charLength: 0, elapsedTime: 0, name: "" },
     TaskPriorityChangeEvent: { previousPriority: "user-visible" }, TrackEvent: { track: null },
   };
-  for (const [name, fields] of Object.entries(events)) {
-    if (name in g) continue;
-    const vals = new WeakMap();
-    const C = { [name]: class extends Event {
-      constructor(type, init) {
-        if (!arguments.length) throw new TypeError("Failed to construct '" + name + "': 1 argument required, but only 0 present.");
-        super(type, init || {});
-        vals.set(this, Object.assign({}, fields, init));
-      }
-    } }[name];
-    for (const f of Object.keys(fields)) {
-      Object.defineProperty(C.prototype, f, { get() { if (!vals.has(this)) throw new TypeError("Illegal invocation"); return vals.get(this)[f]; }, enumerable: true, configurable: true });
-    }
-    put(name, C);
-  }
+  const eventClass = _int.__eventClass;
+  delete _int.__eventClass;
+  for (const [name, fields] of Object.entries(events)) if (!(name in g)) eventClass(name, Event, fields);
+  // Nothing here installs apps, asks for payments or has another keyboard, so
+  // only a page's own scripts make these.
+  const notOurs = (what) => Promise.reject(new DOMException(what, "InvalidStateError"));
+  Object.defineProperties(BeforeInstallPromptEvent.prototype, Object.getOwnPropertyDescriptors({
+    get platforms() { return []; },
+    get userChoice() { return new Promise(() => {}); },
+    prompt() { return notOurs("The prompt() method must be called with a user gesture"); },
+  }));
+  Object.defineProperties(PaymentRequestUpdateEvent.prototype, Object.getOwnPropertyDescriptors({
+    updateWith() { throw new DOMException("Failed to execute 'updateWith' on 'PaymentRequestUpdateEvent': Cannot update details when the event is not trusted", "InvalidStateError"); },
+  }));
+  eventClass("PaymentMethodChangeEvent", PaymentRequestUpdateEvent, { methodName: "", methodDetails: null });
+  Object.defineProperties(TextFormatUpdateEvent.prototype, Object.getOwnPropertyDescriptors({ getTextFormats() { return []; } }));
 
   class MediaMetadata {
     #art = Object.freeze([]);

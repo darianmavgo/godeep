@@ -861,7 +861,7 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
 		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
-		"detail": detail, "which": 1,
+		"detail":    detail,
 		"pointerId": 1, "pointerType": "mouse", "isPrimary": true, "pressure": pressure, "width": 1, "height": 1,
 	}
 	b, _ := json.Marshal(m)

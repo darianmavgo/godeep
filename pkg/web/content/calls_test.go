@@ -53,3 +53,33 @@ func saysAsChromium(t *testing.T, list string) {
 		}
 	}
 }
+
+var (
+	//go:embed testdata/events.js
+	eventsJS string
+	//go:embed testdata/events.txt
+	eventsAsked string
+)
+
+// Every kind of event with its fields and what is in them, as Chromium 162
+// says (events.txt).
+func TestEventsAsChromium(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", "<!doctype html><body>", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	v, err := p.EvalV8(t.Context(), eventsJS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, want := strings.Split(strings.TrimSpace(v), "\n"), strings.Split(strings.TrimSpace(strings.ReplaceAll(eventsAsked, "\r", "")), "\n")
+	if len(got) != len(want) {
+		t.Errorf("%d lines, want %d", len(got), len(want))
+	}
+	for i := range min(len(got), len(want)) {
+		if got[i] != want[i] {
+			t.Errorf("got  %s\nwant %s", got[i], want[i])
+		}
+	}
+}

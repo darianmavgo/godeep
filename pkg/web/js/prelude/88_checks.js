@@ -56,7 +56,8 @@
     oneOf(init, "RequestInit", "redirect", "RequestRedirect", ["follow", "error", "manual"]);
   };
 
-  const view = (t, o) => { const v = o?.view; if (v !== undefined && v !== null && (typeof v !== "object" || v.window !== v)) member("UIEventInit", "view", "Failed to convert value to 'Window'."); };
+  const view = (t, o) => { const v = o?.view; if (v !== undefined && v !== null && (typeof v !== "object" || v.window !== v)) member("UIEventInit", "view", "Failed to convert value to 'Window'.");
+    const c = o?.sourceCapabilities; if (c !== undefined && c !== null && !(c instanceof InputDeviceCapabilities)) member("UIEventInit", "sourceCapabilities", "Failed to convert value to 'InputDeviceCapabilities'."); };
 
   _int.__checks = {
     "Document.createElementNS"(ns, q) { qualified(q, false, space(ns)); },

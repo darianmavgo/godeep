@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-891 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+892 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1333,6 +1333,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | element and attribute names | 2026-12-23 02:15 |  |  | createElement and setAttribute take every name Chromium takes, such as _ and a quoted attribute name; a BBC script failed on createElement('_'). Host tests only. |
 | element offsets and scroll sizes | 2026-12-23 07:23 |  |  | offsetParent, offsetLeft and Top, client and scroll sizes give Chrome's numbers, so YouTube's "more" is in its place; scroll bars take no room. Compared with Chrome on Windows; not run on the Mac yet |
 | elements as window properties | 2026-12-23 01:29 |  | 2026-12-23 01:39 | An element's id, and the name of a form, image, frame, embed or object, is a global and a window property, as in Chrome. Own globals and assignments win. On the M1 Pro with bb67ff82 a page draws on a canvas through its id and finds a form by its name |
+| event classes as Chromium 162 | 2026-12-24 13:31 |  |  | All 111 kinds of events have Chromium's fields, values and old init functions (TestEventsAsChromium; 51 differed). A mouse event of a script works out pageX, offsetX and layerX itself, a pen's lean and angles go together, el.click() makes a PointerEvent, touches are a TouchList. The browser's own key events keep keyCode; a script's have only what it says. Not run on Parallels or the Mac yet; an animation's events don't name the animation |
 | files and blobs in pages | 2026-12-24 10:59 |  |  | Blob, File and FileReader follow Chromium 162's core/fileapi: every way of reading, the events and their order, abort, and what may be a part of a blob. Of the suite's 408 checks 406 pass on the PC, and Chromium fails the other 2 as well. Not run on Parallels or the Mac. |
 | form.elements by name | 2026-12-23 20:50 | n/a |  | form.elements is an HTMLFormControlsCollection: namedItem(), fields as properties by id and name, RadioNodeList with its value, no image buttons. Fields outside of the form that name it with form= are not in it yet. Not tried on the Mac yet. |
 | frames of a page by number | 2026-12-23 20:33 | n/a |  | window[0], window.frames[0] and window.length: the same windows as iframe.contentWindow, and as in Chrome a script may put something else there. Left: a frame's own frames, seen from the page around it, count as none; what an iframe's document holds. Not tried on the Mac yet. |

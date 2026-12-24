@@ -65,8 +65,13 @@
       constructor(type, init = {}) {
         super(type, init);
         const s = this[X];
-        for (const k of names) { const v = init[k]; s[k] = v !== undefined ? v : fields[k]; }
-        if (post) post.call(this, init || {});
+        init ??= {};
+        for (let i = 0; i < names.length; i++) {
+          const k = names[i], d = fields[k], v = init[k];
+          s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
+            : typeof d === "boolean" ? !!v : typeof d === "string" ? String(v) : typeof d === "number" ? +v : v;
+        }
+        if (post) post(s, init, this);
       }
     };
     for (const k of names) {
@@ -77,27 +82,149 @@
     return C;
   };
   define(g, "Event", Event);
+  _int.__eventClass = sub;
+  // add puts more on the prototype of a class.
+  const add = (C, from) => { for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from))) Object.defineProperty(C.prototype, k, d); };
+  const consts = (C, of) => { for (const k in of) for (const o of [C, C.prototype]) Object.defineProperty(o, k, { value: of[k], enumerable: true }); };
+  // The old ways to fill in an event made by document.createEvent. They do
+  // nothing while it is on its way.
+  const initUI = (e, type, bubbles, cancelable, view, detail) => {
+    if (e[X].dispatching) return false;
+    e.initEvent(type, bubbles, cancelable);
+    Object.assign(e[X], { view: view ?? null, detail: detail | 0, sourceCapabilities: null });
+    return true;
+  };
   sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
-  const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, which: 0 });
-  const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, x: 0, y: 0,
-    movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null };
+  const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, sourceCapabilities: null });
+  add(UIEvent, {
+    get which() { checkEvent(this); return 0; },
+    get pseudoTarget() { checkEvent(this); return null; },
+    initUIEvent(type, bubbles, cancelable, view, detail) { initUI(this, type, bubbles, cancelable, view, detail); },
+  });
+  // What says of the browser's own events that no finger made them.
+  class InputDeviceCapabilities {
+    #touch;
+    constructor(init) { this.#touch = !!init?.firesTouchEvents; }
+    get firesTouchEvents() { return this.#touch; }
+  }
+  Object.defineProperty(InputDeviceCapabilities.prototype, Symbol.toStringTag, { value: "InputDeviceCapabilities", configurable: true });
+  define(g, "InputDeviceCapabilities", InputDeviceCapabilities);
+  let noTouch = null;
+
   // Positions are whole numbers, as in Chromium, but for pointer events that
   // aren't a click.
   const wholeClicks = { __proto__: null, click: true, auxclick: true, contextmenu: true };
-  const MouseEvent = sub("MouseEvent", UIEvent, mouse, function (init) {
-    const s = this[X];
-    if (init.x === undefined) s.x = s.clientX;
-    if (init.y === undefined) s.y = s.clientY;
+  const whole = (s) => !s.pointer || wholeClicks[s.type];
+  const at = (e, k) => { checkEvent(e); const s = e[X]; return whole(s) ? Math.floor(s[k]) || 0 : s[k]; };
+  // positioned works out the page's position from the window's.
+  const positioned = (s) => {
+    const v = s.view && s.view === g ? g : null;
+    s.pageX = s.clientX + (v ? v.scrollX : 0);
+    s.pageY = s.clientY + (v ? v.scrollY : 0);
+    s.relTo = s.given = undefined;
+  };
+  // relative works out the position in the target, inside of its border, and
+  // in the layer that it is painted in. The browser's own events come with the first.
+  const relative = (s) => {
+    let el = s.target;
+    if (el?.nodeType !== 1) el = null;
+    if (!s.given && s.relTo !== el) {
+      s.relTo = el;
+      s.offsetX = s.pageX; s.offsetY = s.pageY;
+      if (el) {
+        while (el.ownerSVGElement) el = el.ownerSVGElement;
+        if (el.getClientRects().length) {
+          const r = el.getBoundingClientRect();
+          s.offsetX = s.clientX - r.left - el.clientLeft; s.offsetY = s.clientY - r.top - el.clientTop;
+        }
+      }
+    }
+    return s;
+  };
+  const layer = (s) => {
+    let el = s.target;
+    if (el?.nodeType !== 1) return [s.pageX, s.pageY];
+    for (; el && el !== g.document.documentElement; el = el.parentElement) {
+      const c = g.getComputedStyle(el);
+      if (c.position !== "static" || c.opacity !== "1" || c.transform !== "none" || c.filter !== "none") {
+        const r = el.getBoundingClientRect();
+        return [s.clientX - r.left, s.clientY - r.top];
+      }
+    }
+    return [s.pageX, s.pageY];
+  };
+  const offset = (e, k) => { checkEvent(e); const s = e[X]; if (s.still) return 0; const v = relative(s)[k]; return whole(s) ? Math.round(v) || 0 : v; };
+  const node = (t) => (t && t.nodeType ? t : null);
+  const moves = { __proto__: null, mousemove: true, mouseleave: true, mouseenter: true, mouseover: true, mouseout: true };
+  const leaves = (s) => s.type === "mouseout" || s.type === "mouseleave";
+  const MouseEvent = sub("MouseEvent", UIEvent, { screenX: 0, screenY: 0, clientX: 0, clientY: 0, movementX: 0, movementY: 0,
+    ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null }, (s) => {
     s.movementX = Math.trunc(s.movementX) || 0;
     s.movementY = Math.trunc(s.movementY) || 0;
-    if (g.PointerEvent && this instanceof g.PointerEvent && !wholeClicks[s.type]) return;
-    for (const k of ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "x", "y"]) s[k] = Math.floor(s[k]) || 0;
-    s.offsetX = Math.round(s.offsetX) || 0;
-    s.offsetY = Math.round(s.offsetY) || 0;
+    positioned(s);
   });
-  MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
-  sub("PointerEvent", MouseEvent, { pointerId: 1, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "mouse", isPrimary: true });
-  sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
+  add(MouseEvent, {
+    get screenX() { return at(this, "screenX"); }, get screenY() { return at(this, "screenY"); },
+    get clientX() { return at(this, "clientX"); }, get clientY() { return at(this, "clientY"); },
+    get pageX() { return at(this, "pageX"); }, get pageY() { return at(this, "pageY"); },
+    get x() { return at(this, "clientX"); }, get y() { return at(this, "clientY"); },
+    get offsetX() { return offset(this, "offsetX"); }, get offsetY() { return offset(this, "offsetY"); },
+    get layerX() { checkEvent(this); return Math.floor(layer(this[X])[0]); }, get layerY() { checkEvent(this); return Math.floor(layer(this[X])[1]); },
+    // -1 is that no button changed; only pointer events say so.
+    get button() { checkEvent(this); const s = this[X]; return s.pointer ? s.button : s.button === -1 || moves[s.type] ? 0 : s.button; },
+    get which() { checkEvent(this); return (this[X].button + 1) >>> 0; },
+    get toElement() { checkEvent(this); const s = this[X]; return node(leaves(s) ? s.relatedTarget : s.target); },
+    get fromElement() { checkEvent(this); const s = this[X]; return node(leaves(s) ? s.target : s.relatedTarget); },
+    getModifierState(k) { checkEvent(this); return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; },
+    initMouseEvent(type, bubbles, cancelable, view, detail, screenX, screenY, clientX, clientY, ctrlKey, altKey, shiftKey, metaKey, button, relatedTarget) {
+      if (!initUI(this, type, bubbles, cancelable, view, detail)) return;
+      const s = this[X];
+      Object.assign(s, { screenX: screenX | 0, screenY: screenY | 0, clientX: clientX | 0, clientY: clientY | 0, ctrlKey: !!ctrlKey, altKey: !!altKey,
+        shiftKey: !!shiftKey, metaKey: !!metaKey, button: button << 16 >> 16, buttons: 0, relatedTarget: relatedTarget ?? null });
+      positioned(s);
+    },
+  });
+
+  // A pen's lean, as two angles from upright or as a direction and a height.
+  const deg = (r) => (r * 180) / Math.PI, rad = (d) => (d * Math.PI) / 180;
+  const lean = (d) => { d = Math.trunc(d); while (d > 90) d -= 180; while (d < -90) d += 180; return d; };
+  const azimuth = (x, y) => {
+    if (x === 0) return y > 0 ? Math.PI / 2 : y < 0 ? 1.5 * Math.PI : 0;
+    if (y === 0) return x < 0 ? Math.PI : 0;
+    if (Math.abs(x) === 90 || Math.abs(y) === 90) return 0;
+    const a = Math.atan2(Math.tan(rad(y)), Math.tan(rad(x)));
+    return a >= 0 ? a : a + 2 * Math.PI;
+  };
+  const altitude = (x, y) => {
+    if (Math.abs(x) === 90 || Math.abs(y) === 90) return 0;
+    if (x === 0 || y === 0) return Math.PI / 2 - Math.abs(rad(x || y));
+    return Math.atan(1 / Math.hypot(Math.tan(rad(x)), Math.tan(rad(y))));
+  };
+  const tilt = (part, high) => (high !== 0 ? Math.floor(deg(Math.atan(part / Math.tan(high))) + 0.5) : Math.abs(part) < 1e-9 ? 0 : part > 0 ? 90 : -90);
+  const PointerEvent = sub("PointerEvent", MouseEvent, { pointerId: 0, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0,
+    azimuthAngle: 0, altitudeAngle: Math.PI / 2, pointerType: "", isPrimary: false, persistentDeviceId: 0 }, (s, init) => {
+    s.pointer = true;
+    const tilted = init.tiltX !== undefined || init.tiltY !== undefined, angled = init.azimuthAngle !== undefined || init.altitudeAngle !== undefined;
+    if (tilted && !angled) {
+      const x = lean(s.tiltX), y = lean(s.tiltY);
+      s.azimuthAngle = azimuth(x, y); s.altitudeAngle = altitude(x, y);
+    } else if (angled && !tilted) {
+      s.tiltX = tilt(Math.cos(s.azimuthAngle), s.altitudeAngle); s.tiltY = tilt(Math.sin(s.azimuthAngle), s.altitudeAngle);
+    }
+    s.coalesced = init.coalescedEvents ? [...init.coalescedEvents] : [];
+    s.predicted = init.predictedEvents ? [...init.predictedEvents] : [];
+  });
+  add(PointerEvent, {
+    getCoalescedEvents() { checkEvent(this); return this[X].coalesced.slice(); },
+    getPredictedEvents() { checkEvent(this); return this[X].predicted.slice(); },
+  });
+  const WheelEvent = sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0, momentum: false, wheelDeltaX: 0, wheelDeltaY: 0 }, (s) => {
+    const x = s.wheelDeltaX | 0, y = s.wheelDeltaY | 0;
+    s.wheelDeltaX = x || Math.trunc(s.deltaX) || 0; s.wheelDeltaY = y || Math.trunc(s.deltaY) || 0;
+    s.deltaX ||= -x || 0; s.deltaY ||= -y || 0;
+  });
+  add(WheelEvent, { get wheelDelta() { checkEvent(this); const s = this[X]; return s.wheelDeltaY || s.wheelDeltaX; } });
+  consts(WheelEvent, { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
   sub("DragEvent", MouseEvent, { dataTransfer: null });
   // Legacy key fields for a key name, as Chrome reports them for a US
   // keyboard: [keyCode, code]. Gomium's own input path (content.KeyInput)
@@ -122,34 +249,84 @@
     if (/^[0-9]$/.test(key)) return [key.charCodeAt(0), "Digit" + key];
     return [0, ""];
   };
-  const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 }, function (init) {
-    // Only what the init dictionary left out is filled in.
-    if (typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
-    const [kc, code] = legacyKey(this.key);
-    if (this[X].type === "keypress") {
-      const cc = this.key === "Enter" ? 13 : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
-      const s = this[X]; s.charCode = cc; s.keyCode = cc; s.which = cc;
-    } else {
-      this[X].keyCode = kc; this[X].which = kc;
-    }
-    if (init.code === undefined && this.code === "") this[X].code = code;
+  // keyed fills in what a key pressed by the person left out.
+  const keyed = (s, init) => {
+    if (s.key === "" || init.keyCode !== undefined || init.charCode !== undefined) return;
+    const [kc, code] = legacyKey(s.key);
+    if (s.type === "keypress") s.charCode = s.keyCode = s.key === "Enter" ? 13 : [...s.key].length === 1 ? s.key.codePointAt(0) : 0;
+    else s.keyCode = kc;
+    if (init.code === undefined && s.code === "") s.code = code;
+  };
+  const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 });
+  add(KeyboardEvent, {
+    get which() { checkEvent(this); return this[X].keyCode >>> 0; },
+    getModifierState: MouseEvent.prototype.getModifierState,
+    initKeyboardEvent(type, bubbles, cancelable, view, key, location, ctrlKey, altKey, shiftKey, metaKey) {
+      if (!initUI(this, type, bubbles, cancelable, view, 0)) return;
+      Object.assign(this[X], { location: location >>> 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey });
+    },
   });
-  KeyboardEvent.prototype.getModifierState = MouseEvent.prototype.getModifierState;
+  consts(KeyboardEvent, { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 });
   sub("FocusEvent", UIEvent, { relatedTarget: null });
   sub("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null });
-  sub("CompositionEvent", UIEvent, { data: "" });
-  sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
-  _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: null });
+  add(sub("CompositionEvent", UIEvent, { data: "" }), {
+    initCompositionEvent(type, bubbles, cancelable, view, data) { if (initUI(this, type, bubbles, cancelable, view, 0)) this[X].data = data === undefined ? "undefined" : String(data); },
+  });
+  const spots = { identifier: 0, target: null, screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, radiusX: 0, radiusY: 0, rotationAngle: 0, force: 0 };
+  class Touch {
+    constructor(init) {
+      const s = this[X] = Object.assign({}, spots);
+      for (const k in spots) if (init[k] !== undefined) s[k] = k === "target" ? init[k] : +init[k];
+      s.identifier |= 0;
+    }
+  }
+  for (const k in spots) Object.defineProperty(Touch.prototype, k, { get() { checkEvent(this); return this[X][k]; }, enumerable: true, configurable: true });
+  let making = false;
+  class TouchList {
+    constructor() { if (!making) throw new TypeError("Illegal constructor"); }
+    get length() { return this[X].length; }
+    item(i) { return this[X][i >>> 0] ?? null; }
+    [Symbol.iterator]() { return this[X].values(); }
+  }
+  for (const [name, C] of [["Touch", Touch], ["TouchList", TouchList]]) {
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    define(g, name, C);
+  }
+  const touchList = (of) => {
+    making = true;
+    let l;
+    try { l = new TouchList(); } finally { making = false; }
+    l[X] = [...of];
+    for (let i = 0; i < l[X].length; i++) Object.defineProperty(l, i, { value: l[X][i], enumerable: true, configurable: true });
+    return l;
+  };
+  sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false }, (s) => {
+    for (const k of ["touches", "targetTouches", "changedTouches"]) s[k] = touchList(s[k]);
+  });
+  _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined });
   _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
-  sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
+  add(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }, (s) => { s.ports = Object.freeze([...s.ports]); }), {
+    initMessageEvent(type, bubbles, cancelable, data, origin, lastEventId, source, ports) {
+      if (this[X].dispatching) return;
+      this.initEvent(type, bubbles, cancelable);
+      Object.assign(this[X], { data: data === undefined ? null : data, origin: origin === undefined ? "" : String(origin), lastEventId: lastEventId === undefined ? "" : String(lastEventId), source: source ?? null, ports: Object.freeze([...ports || []]) });
+    },
+  });
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
   sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
   sub("PageTransitionEvent", Event, { persisted: false });
-  sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
-  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
+  add(sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null }), {
+    initStorageEvent(type, bubbles, cancelable, key, oldValue, newValue, url, storageArea) {
+      if (this[X].dispatching) return;
+      this.initEvent(type, bubbles, cancelable);
+      const text = (v) => (v == null ? null : String(v));
+      Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: url === undefined ? "" : String(url), storageArea: storageArea ?? null });
+    },
+  });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
-  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("SubmitEvent", Event, { submitter: null });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
@@ -161,10 +338,20 @@
   // and carry the window as view.
   const userEvent = (kind, type, init) => {
     const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
-    const ev = new C(type, Object.assign({ view: g }, init));
-    ev[X].trusted = true;
+    const ev = new C(type, Object.assign({ view: g }, init)), s = ev[X];
+    s.trusted = true;
+    if (kind === "key") keyed(s, init);
+    if (kind === "key" || kind === "mouse" || wholeClicks[type]) s.sourceCapabilities = noTouch ||= new InputDeviceCapabilities();
+    if (init.pageX !== undefined) { s.pageX = init.pageX; s.pageY = init.pageY; }
+    if (init.offsetX !== undefined) { s.offsetX = init.offsetX; s.offsetY = init.offsetY; s.given = true; }
     return ev;
   };
+  // __stillClick is the click of el.click(), which has no position.
+  define(_int, "__stillClick", () => {
+    const ev = new PointerEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, pointerId: -1 });
+    ev[X].still = true;
+    return ev;
+  });
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
   define(_int, "__userInput", (el, kind, type, init) => (el ? _int.__dispatchTo(el, userEvent(kind, type, init)) : true));
@@ -179,8 +366,7 @@
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
     for (const kind of ["pointer", "mouse"]) {
-      const which = { which: init.buttons || button === 0 ? 1 : 0 };
-      if (kind === "pointer") { which.button = button; which.which = button + 1; }
+      const which = { button: kind === "pointer" ? button : init.buttons || button === 0 ? 0 : -1 };
       const send = (el, what, other, bubbles, at = init) => _int.__dispatchTo(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
         send(oldEl, "out", newEl, true, was);
