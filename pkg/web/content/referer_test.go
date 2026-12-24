@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Subresources (style sheets, scripts, images, frames, CSS url()s) carry the
@@ -298,11 +299,51 @@ func TestHTMLPreloadScanner(t *testing.T) {
 	}
 	defer p.Close()
 
+	// As in Chromium, preloads don't hold up the load event ("Preload requests
+	// should not block the load event", resource_fetcher.cc), so they may be
+	// asked for after it.
+	paths := []string{"/dup.css", "/extra.css", "/pre.js", "/hero.png", "/dup.png", "/font.woff2"}
+	asked := func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(counts)
+	}
+	for end := time.Now().Add(10 * time.Second); asked() < len(paths)+1 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, path := range []string{"/dup.css", "/extra.css", "/pre.js", "/hero.png", "/dup.png", "/font.woff2"} {
+	for _, path := range paths {
 		if got := counts[path]; got != 1 {
 			t.Errorf("%s requested %d times, want 1", path, got)
 		}
+	}
+}
+
+// A file preloaded but never answered doesn't keep the page from loading.
+func TestPreloadDoesNotHoldTheLoad(t *testing.T) {
+	asked, end := make(chan struct{}), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/font.woff2" {
+			close(asked)
+			<-end
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><link rel="preload" href="/font.woff2" as="font" crossorigin><p>shown`))
+	}))
+	defer srv.Close()
+	defer close(end)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p, err := LoadWithOptions(ctx, srv.URL+"/", Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatalf("the load waited for the preload: %v", err)
+	}
+	defer p.Close()
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Error("the preload was never asked for")
 	}
 }

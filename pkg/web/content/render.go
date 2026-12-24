@@ -25,6 +25,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
@@ -273,12 +274,12 @@ type Page struct {
 	written                               []*dom.Node // scripts that document.write has made meanwhile
 	darkMode                              bool
 	darkModeSet                           bool
-	esmLoaded                             map[string]bool
-	esmImporter                           map[string]string
-	esmPrefetch                           map[string]*scriptFetch // by URL
+	modules                               moduleFiles
 	importMap                             map[string]string
 	ports                                 *portHub // see hub
 	inbox                                 inbox
+	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
+	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
 	self                                  *worker // that this page is the inside of
@@ -290,12 +291,13 @@ type Page struct {
 	crossSiteFrame                        bool // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
-	load                                  context.Context            // see loading
-	shown                                 bool                       // the load has returned
-	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
-	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
-	keyFocus                              bool                       // the keyboard moved the focus last
-	pointer                               pointerState               // native mouse position and hover target
+	load                                  context.Context               // see loading
+	shown                                 bool                          // the load has returned
+	scriptPrefetch                        map[*dom.Node]*scriptFetch    // during runDocumentScripts
+	scriptImports                         map[*dom.Node]<-chan struct{} // of modules, as above
+	hovered, focusOn, focusShown, focusIn []*dom.Node                   // what has these states
+	keyFocus                              bool                          // the keyboard moved the focus last
+	pointer                               pointerState                  // native mouse position and hover target
 }
 
 // Render loads raw (an http(s) URL, a file URL, or a filesystem path) and
