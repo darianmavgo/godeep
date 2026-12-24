@@ -5,6 +5,7 @@ package yuv
 import (
 	"encoding/binary"
 	"image"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,34 @@ type Image struct {
 	Full          bool  // samples use the whole range, not 16 to 235
 	Matrix        uint8 // ISO/IEC 23091-2: 1 BT.709, 5 and 6 BT.601, 9 BT.2020; 0 and 2: not said
 	At            time.Duration
+	lent          bool // by NewImage
+}
+
+var spare sync.Pool // of *Image that were given back
+
+// NewImage is an 8 or 16 bit picture of these lines, whose samples are not
+// cleared: they may be of a picture that was given back (Free).
+func NewImage(height, stride int) *Image {
+	im, _ := spare.Get().(*Image)
+	if im == nil {
+		im = &Image{}
+	}
+	y, c := stride*height, stride*((height+1)/2)
+	if cap(im.Y) < y || cap(im.CbCr) < c {
+		im.Y, im.CbCr = make([]byte, y), make([]byte, c)
+	}
+	*im = Image{Height: height, Stride: stride, Y: im.Y[:y], CbCr: im.CbCr[:c], lent: true}
+	return im
+}
+
+// Free gives back a picture of NewImage, for the next one: nobody may use it any
+// more. It does nothing to others, which the collector takes, as it does
+// pictures that nobody gives back.
+func (im *Image) Free() {
+	if im.lent {
+		im.lent = false
+		spare.Put(im)
+	}
 }
 
 // Size is the picture's size once turned clockwise by rotation (0, 90, 180
@@ -120,6 +149,14 @@ var clamped = func() (out [1024]uint8) {
 	return out
 }()
 
+// row is what Draw makes one row of; all of it is written before it is read.
+type row struct {
+	line  []int
+	tints []tint
+}
+
+var rows sync.Pool // of *row: strips are many, and each needs one
+
 // tint is what the chroma samples add to the luma, for the bytes of a pixel.
 type tint [3]int
 
@@ -166,7 +203,15 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 		// Each row of the target is made of one that blends two of the source,
 		// ready but for the colour. Two more samples on each side spare the
 		// loop a look at where it is.
-		line, tints := make([]int, size.X+4), make([]tint, (size.X+1)/2+2)
+		s, _ := rows.Get().(*row)
+		if s == nil {
+			s = &row{}
+		}
+		defer rows.Put(s)
+		if cap(s.line) < size.X+4 {
+			s.line, s.tints = make([]int, size.X+4), make([]tint, (size.X+1)/2+2)
+		}
+		line, tints := s.line[:size.X+4], s.tints[:(size.X+1)/2+2]
 		tinted := int32(-1)
 		from, step := stepX/2-1<<15, stepX
 		if rotation == 180 {
@@ -191,13 +236,13 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 				tints[0], tints[len(tints)-1] = own[0], own[len(own)-1]
 			}
 			o := (r.Min.Y+y0+i)*stride + 4*r.Min.X
-			row := dst[o : o+4*r.Dx()]
-			for p := from; len(row) >= 4; p += step {
+			to := dst[o : o+4*r.Dx()]
+			for p := from; len(to) >= 4; p += step {
 				two := line[p>>16:][:2]
 				l := two[0] + (two[1]-two[0])*(p>>8&255)>>8
 				c := &tints[p>>17]
-				binary.LittleEndian.PutUint32(row, uint32(clamped[uint(l+c[0])>>16&1023])|uint32(clamped[uint(l+c[1])>>16&1023])<<8|uint32(clamped[uint(l+c[2])>>16&1023])<<16|255<<24)
-				row = row[4:]
+				binary.LittleEndian.PutUint32(to, uint32(clamped[uint(l+c[0])>>16&1023])|uint32(clamped[uint(l+c[1])>>16&1023])<<8|uint32(clamped[uint(l+c[2])>>16&1023])<<16|255<<24)
+				to = to[4:]
 			}
 		}
 		return

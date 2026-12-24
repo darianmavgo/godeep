@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-749 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+750 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1415,6 +1415,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| reused picture memory | 2026-12-24 04:45 |  |  | Playing a video makes less waste: decoded pictures, the drawing of video, the outlines of a window's shapes and the screen copies for remote viewing now reuse their memory. On the Mac these four were 83% of about 500 MB taken anew each second (profiles of 2026-12-24 04:14 to 04:17). Unit tests on the PC; the change itself not yet run on the Mac. |
 | video drawing | 2026-12-24 00:51 |  |  | Turning decoded pictures into pixels takes about a fifth less time when a video is shown larger than it is (1080p to 3456x1944 on one core of the PC: 24 to 30 ms, was 29 to 35), with the same picture but for rounding; not measured on the Mac |
 | video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
 

@@ -18,16 +18,16 @@ import (
 // swap_complete callback has not yet been retired. While active, bufIdx is the
 // buffer queued for the next vsync and front (if >= 0) is still scanning out.
 type pendingSwap struct {
-	active  bool
-	id      uint32
-	t0      time.Time
-	bufIdx  int
-	dirty   gpu.Areas // to mark stale on the other buffer once completed
-	width   int
-	height  int
-	stride  int
-	scaled  bool
-	direct  bool // drawn past the surface's own pixels (presentScaled)
+	active bool
+	id     uint32
+	t0     time.Time
+	bufIdx int
+	dirty  gpu.Areas // to mark stale on the other buffer once completed
+	width  int
+	height int
+	stride int
+	scaled bool
+	direct bool // drawn past the surface's own pixels (presentScaled)
 }
 
 // screen is dcp0's gpu.Display once IOMFB is up: the whole panel, notch
@@ -47,29 +47,29 @@ type screen struct {
 	size  image.Point
 	notch image.Rectangle
 
-	mu        sync.Mutex
-	bufs      [2]*dma.Buffer
-	stale     [2]gpu.Areas // per buffer: what it lacks
-	front       int                // the buffer on the panel; -1: iBoot's
-	frontW      int                // active width/height/stride in bufs[front]
+	mu          sync.Mutex
+	bufs        [2]*dma.Buffer
+	stale       [2]gpu.Areas // per buffer: what it lacks
+	front       int          // the buffer on the panel; -1: iBoot's
+	frontW      int          // active width/height/stride in bufs[front]
 	frontH      int
 	frontStride int
-	pending     pendingSwap        // in-flight async swap (at most one at a time)
-	noHWScale   bool               // set if DCP firmware rejects a hardware-scaled swap
-	hwScaled    bool               // whether the last swap used DCP hardware scaling
-	shown     *surface
-	followers map[chan struct{}]struct{} // mirror.go
-	history   []*surface // shown, oldest first, still alive
-	ptr       pointer       // the hardware pointer (pointer.go)
-	ptrOn     bool          // it is on the panel
-	ptrDirty  bool          // it changed since the last swap
-	ptrErr    error         // the firmware refused it
-	ptrWake   chan struct{} // for runPointer
-	ptrSwaps  int           // swaps that only moved the pointer
-	frames    int
-	last      time.Duration // the last swap's submit-to-complete
-	copyT     time.Duration // the last present's copy into the scanout buffer
-	copyB     int           // its bytes
+	pending     pendingSwap // in-flight async swap (at most one at a time)
+	noHWScale   bool        // set if DCP firmware rejects a hardware-scaled swap
+	hwScaled    bool        // whether the last swap used DCP hardware scaling
+	shown       *surface
+	followers   map[chan struct{}]struct{} // mirror.go
+	history     []*surface                 // shown, oldest first, still alive
+	ptr         pointer                    // the hardware pointer (pointer.go)
+	ptrOn       bool                       // it is on the panel
+	ptrDirty    bool                       // it changed since the last swap
+	ptrErr      error                      // the firmware refused it
+	ptrWake     chan struct{}              // for runPointer
+	ptrSwaps    int                        // swaps that only moved the pointer
+	frames      int
+	last        time.Duration // the last swap's submit-to-complete
+	copyT       time.Duration // the last present's copy into the scanout buffer
+	copyB       int           // its bytes
 }
 
 // notchMargin widens the measured notch on both sides: its edges were
@@ -472,13 +472,16 @@ func (s *screen) status() string {
 }
 
 // SnapshotPixels copies the shown surface as B, G, R, X bytes (debugd).
-func (s *screen) SnapshotPixels() ([]byte, int, image.Point) {
+func (s *screen) SnapshotPixels() ([]byte, int, image.Point) { return s.SnapshotInto(nil) }
+
+// SnapshotInto is SnapshotPixels in the memory of buf, if that is enough.
+func (s *screen) SnapshotInto(buf []byte) ([]byte, int, image.Point) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.shown == nil {
 		return nil, 0, image.Point{}
 	}
-	return append([]byte(nil), s.shown.pix...), 4 * s.shown.w, image.Pt(s.shown.w, s.shown.h)
+	return append(buf[:0], s.shown.pix...), 4 * s.shown.w, image.Pt(s.shown.w, s.shown.h)
 }
 
 type surface struct {
