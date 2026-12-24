@@ -465,7 +465,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.RefreshStyles()
+		p.settleStyles()
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -619,6 +619,36 @@ func (p *Page) useViewport() {
 
 // RefreshStyles recomputes CSS styles from current <style> and <link> elements.
 func (p *Page) RefreshStyles() {
+	for range roomTries {
+		p.refreshStyles()
+		if p.boxDirty || p.lastBox == nil || !p.fitContainers(p.lastBox) {
+			return
+		}
+	}
+}
+
+// roomTries is how often the styles and the layout that depend on each other
+// through container queries are done over, one container in another at most.
+const roomTries = 5
+
+// fitContainers tells the styles how much room root has in the containers. It
+// reports whether some depend on it and have to be done again.
+func (p *Page) fitContainers(root *layout.Box) bool {
+	if p.styler == nil || root == nil || root == p.fitted && !p.refit || len(p.styler.Containers()) == 0 {
+		return false
+	}
+	p.fitted, p.refit = root, false
+	at := layout.BoxesOf(root, p.styler.Containers())
+	return p.styler.Fit(func(n *dom.Node) (w, h float64, ok bool) {
+		b := at[n]
+		if b == nil {
+			return 0, 0, false
+		}
+		return b.ContentW, b.ContentH, true
+	})
+}
+
+func (p *Page) refreshStyles() {
 	styling.Lock()
 	p.useViewport()
 	p.checkSheets()
@@ -1361,10 +1391,18 @@ func (p *Page) layoutPage(w float64) {
 	styling.Unlock()
 	p.laidOut()
 	p.lastWidth = w
+	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
+		p.roomTry++
+		defer func() { p.roomTry-- }()
+		if p.RefreshStyles(); p.boxDirty {
+			p.layoutPage(w)
+		}
+	}
 }
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
+	p.refit = true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
@@ -1558,11 +1596,20 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// ComputedStyle returns a computed CSS property string for n.
-func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+// settleStyles brings the styles up to date for a script that asks for one,
+// which takes a layout if they depend on it.
+func (p *Page) settleStyles() {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
+	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+		p.ensureBox()
+	}
+}
+
+// ComputedStyle returns a computed CSS property string for n.
+func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+	p.settleStyles()
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1586,9 +1633,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	if p.stylesDirty || p.Styles == nil {
-		p.RefreshStyles()
-	}
+	p.settleStyles()
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {

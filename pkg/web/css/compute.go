@@ -66,6 +66,8 @@ type Style struct {
 	WordBreak     string // normal, break-all, keep-all, break-word
 	LetterSpacing float64
 	WordSpacing   float64
+	ContainerType string // "", inline-size or size
+	ContainerName string
 	TextIndent    Length // of the first line of a block
 	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
@@ -197,7 +199,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && (a.TextWrap == "balance") == (b.TextWrap == "balance") && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.ContainerName == b.ContainerName && (a.TextWrap == "balance") == (b.TextWrap == "balance") && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -292,6 +294,10 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, dark bool, rootFont float64, remCache map[*declParsed]*remDecl) *Style {
 	if parent == nil {
 		parent = Initial()
+	}
+	around := n // whose container the lengths are parts of
+	if pseudoElem == "" {
+		around = n.Up()
 	}
 	st := &Style{
 		Display:         "inline",
@@ -645,10 +651,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		for left := mask[word]; left != 0; left &= left - 1 {
 			id := propID(word<<6 + bits.TrailingZeros64(left))
 			w := &wins[id]
-			if !w.parsed.hasVar || !strings.Contains(w.val, "var(") {
+			if !w.parsed.hasVar {
+				continue
+			}
+			if w.parsed.room && w.parsed.whole == "" {
+				w.val = roomToPx(w.val, around)
+			}
+			if !strings.Contains(w.val, "var(") && w.parsed.whole == "" {
 				continue
 			}
 			v, ok := substVars(w.val, 0, func(name string, depth int) string { return resolveVars(st.Vars.Get(name), st.Vars, depth) })
+			v = roomToPx(v, around)
 			if !ok || strings.TrimSpace(v) == "" {
 				widen(id, wideUnset)
 			} else if wide := parseWide(v); wide != notWide {
@@ -670,7 +683,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 
 	has := func(id propID) bool { return (mask[id>>6] & (uint64(1) << (id & 63))) != 0 }
 	expand := func(v string) string {
-		v = resolveVars(v, st.Vars, 0)
+		v = roomToPx(resolveVars(v, st.Vars, 0), around)
 		if rootFont != RootFontSize {
 			v = remToPx(v, rootFont)
 		}
@@ -853,6 +866,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propTextWrapStyle))); v {
 		case "auto", "balance", "pretty", "stable":
 			st.TextWrap = v
+		}
+	}
+	if has(propContainerType) {
+		if v := strings.ToLower(strings.TrimSpace(strVal(propContainerType))); v == "inline-size" || v == "size" {
+			st.ContainerType = v
+		}
+	}
+	if has(propContainerName) {
+		if v := strings.TrimSpace(strVal(propContainerName)); !strings.EqualFold(v, "none") {
+			st.ContainerName = v
 		}
 	}
 	if has(propObjectPosition) {

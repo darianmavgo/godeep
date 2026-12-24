@@ -231,6 +231,10 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Appearance, "none")
 	case "object-fit":
 		return or(st.ObjectFit, "fill")
+	case "container-type":
+		return or(st.ContainerType, "normal")
+	case "container-name":
+		return or(st.ContainerName, "none")
 	case "object-position":
 		return or(st.ObjectPosition, "50% 50%")
 	case "text-indent":
