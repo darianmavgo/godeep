@@ -168,7 +168,11 @@ func TestEveryRow(t *testing.T) {
 	}
 	for _, k := range mode.Builtin().Keys {
 		if strings.HasPrefix(k.Name, "permission_answer.") {
-			effects[k.Name] = effect{"denied", inJS + "more." + k.Name, "denied"}
+			other := "denied"
+			if m, err := mode.Builtin().Mode(mode.Default, "any"); err == nil && m.Get(k.Name) == other {
+				other = "prompt"
+			}
+			effects[k.Name] = effect{other, inJS + "more." + k.Name, other}
 		}
 		if kind, ok := strings.CutPrefix(k.Name, "request.header_order."); ok {
 			effects[k.Name] = effect{"", "", "pkg/web/wire: TestRowsOfOrder " + kind}
@@ -228,7 +232,7 @@ func TestEveryRow(t *testing.T) {
 			t.Fatal(err)
 		}
 		if in == mode.Today {
-			if _, err := st.Query(ctx, `UPDATE browser_settings SET value = (SELECT value FROM browser_settings c WHERE c.mode = 'chromium162' AND c.setting = browser_settings.setting AND c.platform IN (browser_settings.platform, 'any')) WHERE mode = 'gomium162' AND area IN ('browser_identity', 'media')`, true); err != nil {
+			if _, err := st.Query(ctx, `UPDATE browser_settings SET value = (SELECT value FROM browser_settings c WHERE c.mode = 'chromium162' AND c.setting = browser_settings.setting AND c.platform IN (browser_settings.platform, 'any')) WHERE mode = 'gomium162' AND area IN ('browser_identity', 'media', 'permission_answer')`, true); err != nil {
 				t.Fatal(err)
 			}
 		}
