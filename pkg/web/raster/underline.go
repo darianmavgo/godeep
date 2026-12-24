@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 )
 
 // Inked are the parts of s, drawn from x on the baseline y, whose letters reach
@@ -145,20 +146,34 @@ func dashGap(long, on, off float64) float64 {
 	return many
 }
 
-// PathPoints are the polygons that the d of an SVG path makes, each of whose
-// units is k pixels, and the rectangle around them.
-func PathPoints(d string, k float64) (points [][][2]float64, x0, y0, x1, y1 float64) {
-	subs := flattenSVGPath(d, k)
-	if points = polygons(subs); len(points) == 0 {
-		return nil, 0, 0, 0, 0
-	}
-	at := bounds(subs)
-	return points, at[0], at[1], at[0] + at[2], at[1] + at[3]
+// Cutout is a shape made of polygons.
+type Cutout struct {
+	Points  [][][2]float64
+	EvenOdd bool // which part of lines that cross is inside
 }
 
-// ClipPolygon keeps what is painted next inside polygons: the function it
+// CutoutOf is the outline of an SVG shape, turned by each of turns (transform
+// attributes, the outer one first). Curves are smooth where a unit is k pixels.
+func CutoutOf(tag string, attrs map[string]string, k float64, turns ...string) Cutout {
+	m := svgMatrix{1, 0, 0, 1, 0, 0}
+	for _, t := range turns {
+		if t != "" {
+			m = m.mul(parseSVGTransform(t))
+		}
+	}
+	c := Cutout{Points: polygons(svgOutline(tag, attrs, k)), EvenOdd: strings.EqualFold(attrs["clip-rule"], "evenodd")}
+	for _, part := range c.Points {
+		for i, p := range part {
+			x, y := m.at(p[0], p[1])
+			part[i] = [2]float64{x, y}
+		}
+	}
+	return c
+}
+
+// ClipShapes keeps what is painted next inside of any of shapes: the function it
 // returns puts back what lies outside of it.
-func ClipPolygon(dst *image.NRGBA, points ...[][2]float64) (restore func()) {
+func ClipShapes(dst *image.NRGBA, shapes []Cutout) (restore func()) {
 	r := dst.Rect
 	old := make([]byte, 0, 4*r.Dx()*r.Dy())
 	for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -166,7 +181,9 @@ func ClipPolygon(dst *image.NRGBA, points ...[][2]float64) (restore func()) {
 	}
 	return func() {
 		in := image.NewNRGBA(r)
-		fillPolygons(in, points, color.NRGBA{A: 255})
+		for _, s := range shapes {
+			fillShape(in, s.Points, s.EvenOdd, func(_, _ int) color.NRGBA { return color.NRGBA{A: 255} })
+		}
 		for y := r.Min.Y; y < r.Max.Y; y++ {
 			pix, was := dst.Pix[dst.PixOffset(r.Min.X, y):][:4*r.Dx()], old[4*r.Dx()*(y-r.Min.Y):]
 			cover := in.Pix[in.PixOffset(r.Min.X, y):]

@@ -73,3 +73,33 @@ func TestPageBackground(t *testing.T) {
 		}
 	}
 }
+
+// TestBreakClears has the places that Chromium 149 gives what comes after a
+// <br> with clear, and clip-path with the shapes of an SVG element.
+func TestBreakClears(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `<!doctype html><style>body{margin:0;font:16px/20px Arial}i{float:left;width:60px;height:50px}u{float:right;width:40px;height:90px}s{display:inline-block;width:20px;height:20px;vertical-align:top;background:#f00}</style>
+<div style="height:60px"><i></i>one<br clear=all><s></s></div>
+<div style="float:left;width:120px;height:100px"><i></i><u></u>a<br clear=left><s></s><br clear=all><s></s></div>
+<div style="position:absolute;left:200px;top:0;width:60px;background:#00f"><i></i>x<br clear=all></div>
+<svg width=0 height=0 style="position:absolute"><clipPath id=Half clipPathUnits=objectBoundingBox><path d="M0 0H.5V1H0z"/></clipPath></svg>
+<div style="position:absolute;left:200px;top:100px;width:60px;height:60px;background:#0f0;clip-path:url(#Half)"></div>
+<div style="position:absolute;left:200px;top:170px;width:60px;height:60px;background:#0f0;clip-path:url(#none)"></div>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	img := renderPage(p)
+	for _, c := range []struct {
+		x, y int
+		want string
+	}{
+		{10, 45, "ffffff"}, {10, 60, "ff0000"}, {250, 45, "0000ff"}, {250, 55, "0000ff"},
+		{10, 105, "ffffff"}, {10, 125, "ff0000"}, {10, 145, "ffffff"}, {10, 165, "ff0000"},
+		{210, 130, "00ff00"}, {250, 130, "ffffff"}, {250, 200, "00ff00"},
+	} {
+		at := img.NRGBAAt(c.x, c.y)
+		if got := fmt.Sprintf("%02x%02x%02x", at.R, at.G, at.B); got != c.want {
+			t.Errorf("%d,%d: %s, want %s", c.x, c.y, got, c.want)
+		}
+	}
+}

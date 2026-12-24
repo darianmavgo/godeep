@@ -256,6 +256,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	type placedLine struct {
 		built
 		x, y, maxW float64
+		cleared    float64
 	}
 	var lines []placedLine
 	newLine := func() built {
@@ -276,7 +277,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	least := 24.0
 	for i := range atoms {
 		if k := atoms[i].kind; k != atomSpace && k != atomFloat && k != atomGap {
-			if k != atomBreak && k != atomChance {
+			if k == atomBreak {
+				least = 0
+			} else if k != atomChance {
 				least = min(least, clusterWidth(atoms, i)-0.5)
 			}
 			break
@@ -409,6 +412,12 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			cur.trimSpace()
 			cur.add(Run{Color: a.st.Ink(), Node: a.node, upright: a.upright})
 			flush(true)
+			if side := a.st.Clear; side == "left" || side == "right" || side == "both" {
+				if y := e.nextFloatClearY(penY, side); y > penY {
+					lines[len(lines)-1].cleared = y - penY
+					lineX, limit, penY = lineBoxBounds(y)
+				}
+			}
 		case atomChance:
 		case atomFloat:
 			if a.box == nil {
@@ -521,6 +530,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			H:        ln.height,
 			Baseline: ln.y + ln.ascent,
 			Full:     full,
+			Cleared:  ln.cleared,
 		}
 		px := ln.x + shift
 		if len(ln.over) > 0 {

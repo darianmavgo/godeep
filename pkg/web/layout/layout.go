@@ -82,6 +82,7 @@ type Line struct {
 	Runs           []Run
 	Inlines        []Inline // the inline elements on it, outer ones first
 	Full           float64  // its width before "…" took the place of its end, else 0
+	Cleared        float64  // the room below it, up to where a <br> with clear goes on
 }
 
 // Run is text, an atomic image, or an atomic inline box (inline-block/inline-flex) on a line.
@@ -646,7 +647,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		} else if len(segs) == 1 && segs[0].block == nil {
 			b.Lines = e.wrapLines(b, segs[0].inlines, st, contentX, contentY, contentW, childCBH)
 			for _, ln := range b.Lines {
-				if bottom := ln.Y + ln.H - contentY; bottom > contentH {
+				if bottom := ln.Y + ln.H + ln.Cleared - contentY; bottom > contentH {
 					contentH = bottom
 				}
 			}
