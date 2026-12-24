@@ -309,6 +309,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
 		Fetcher:        p.fetcher,
+		asks:           p.asks.of(p, n, f),
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,

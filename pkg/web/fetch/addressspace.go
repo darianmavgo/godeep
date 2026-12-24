@@ -14,7 +14,7 @@ import (
 // Local network access, after Chromium's services/network
 // (local_network_access_checker.cc, ip_address_space_util.cc): what a page of
 // a public address asks for may not come from this machine or the network it
-// is in. Chromium asks the person; here it is refused. The connection's
+// is in, unless the person allows it (WithAsk). The connection's
 // address decides, so names and redirects that lead there are no way around,
 // and it is known before anything is sent. Not held to it: main-frame
 // navigations, pages that are local themselves, a secure page's own origin,
@@ -97,6 +97,22 @@ func WithClient(ctx context.Context, document *url.URL) context.Context {
 	return context.WithValue(ctx, clientKey{}, document)
 }
 
+type askKey struct{}
+
+// WithAsk says how to ask whether the document may get at a space: "local",
+// the network, or "loopback", this machine. ask waits for the answer; nil asks
+// nobody and refuses.
+func WithAsk(ctx context.Context, ask func(ctx context.Context, space string) bool) context.Context {
+	return context.WithValue(ctx, askKey{}, ask)
+}
+
+// allowed asks for a request that is held back. Only a secure page may ask.
+func allowed(ctx context.Context, space string) bool {
+	client, _ := clientOf(ctx)
+	ask, _ := ctx.Value(askKey{}).(func(context.Context, string) bool)
+	return ask != nil && client != nil && trustworthy(client) && ask(ctx, space)
+}
+
 // hosts is what is known of the hosts that answered in this run.
 type hosts struct {
 	mu      sync.Mutex
@@ -170,6 +186,24 @@ func (h *hosts) isLocal(host string) bool {
 	return h.local[host] != "" && !h.public[host]
 }
 
+// clientOf is the document that a request with ctx is for, if any: nil for one
+// that has no address.
+func clientOf(ctx context.Context) (client *url.URL, known bool) {
+	if client, known = ctx.Value(clientKey{}).(*url.URL); known {
+		return client, true
+	}
+	meta, _ := ctx.Value(reqMetaKey{}).(reqMeta)
+	from := meta.initiatorOrigin
+	if from == "" {
+		from = meta.referrer
+	}
+	if from == "" {
+		return nil, false
+	}
+	client, _ = url.Parse(from)
+	return client, true
+}
+
 // heldBack reports whether a request made with ctx for u may only go to
 // public addresses.
 func (f *Fetcher) heldBack(ctx context.Context, u *url.URL) bool {
@@ -177,16 +211,9 @@ func (f *Fetcher) heldBack(ctx context.Context, u *url.URL) bool {
 	if meta.navigation {
 		return false
 	}
-	client, known := ctx.Value(clientKey{}).(*url.URL)
+	client, known := clientOf(ctx)
 	if !known {
-		from := meta.initiatorOrigin
-		if from == "" {
-			from = meta.referrer
-		}
-		if from == "" {
-			return false // no page asks
-		}
-		client, _ = url.Parse(from)
+		return false // no page asks
 	}
 	if client == nil {
 		return true
@@ -221,6 +248,22 @@ func (f *Fetcher) publicOnly(dial dialFunc) dialFunc {
 	}
 }
 
+// only is dial for what the person allowed: addresses in that space. A name
+// may lead elsewhere by the time it is dialed.
+func (f *Fetcher) only(space string, dial dialFunc) dialFunc {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil || f.hosts.isProxy(addr) {
+			return conn, err
+		}
+		if at := remoteSpace(conn); at != "" && at != space {
+			_ = conn.Close()
+			return nil, &errLocalAddress{at}
+		}
+		return conn, nil
+	}
+}
+
 // Dialer is the dial function for a connection of the page that ctx is for
 // (WithClient), such as a WebSocket's to u.
 func (f *Fetcher) Dialer(ctx context.Context, u *url.URL) func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -236,10 +279,16 @@ func (f *Fetcher) Dialer(ctx context.Context, u *url.URL) func(ctx context.Conte
 	public := f.publicOnly(dial)
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if space := hostSpace(at.Hostname()); space != "" {
+			if allowed(ctx, space) {
+				return f.only(space, dial)(ctx, network, addr)
+			}
 			return nil, refusedLocal(space)
 		}
 		conn, err := public(ctx, network, addr)
 		if e := (*errLocalAddress)(nil); errors.As(err, &e) {
+			if allowed(ctx, e.space) {
+				return f.only(e.space, dial)(ctx, network, addr)
+			}
 			return nil, refusedLocal(e.space)
 		}
 		return conn, err
@@ -265,6 +314,7 @@ func (f *Fetcher) noting(dial dialFunc) dialFunc {
 type spaced struct {
 	f           *Fetcher
 	public, any http.RoundTripper
+	asked       map[string]http.RoundTripper // by the space that was allowed
 }
 
 func (s spaced) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -275,7 +325,10 @@ func (s spaced) RoundTrip(r *http.Request) (*http.Response, error) {
 		space = "local"
 	}
 	if held && space != "" {
-		return nil, refusedLocal(space)
+		if !allowed(r.Context(), space) {
+			return nil, refusedLocal(space)
+		}
+		return s.allowed(r, space)
 	}
 	if !held {
 		if space == "" {
@@ -285,12 +338,12 @@ func (s spaced) RoundTrip(r *http.Request) (*http.Response, error) {
 			return s.anywhere(r, space)
 		}
 	}
-	first := r
-	if !held {
-		var err error
-		if first, err = again(r); err != nil { // its body is there only once
+	first, once := again(r)
+	if once != nil { // its body is there only once
+		if !held {
 			return s.any.RoundTrip(r)
 		}
+		first = r
 	}
 	resp, err := s.public.RoundTrip(first)
 	if err == nil {
@@ -298,12 +351,24 @@ func (s spaced) RoundTrip(r *http.Request) (*http.Response, error) {
 		return resp, nil
 	}
 	if e := (*errLocalAddress)(nil); errors.As(err, &e) {
-		if held {
+		if held && (once != nil || !allowed(r.Context(), e.space)) {
 			return nil, refusedLocal(e.space)
+		}
+		if held {
+			return s.allowed(r, e.space)
 		}
 		return s.anywhere(r, e.space)
 	}
 	return nil, err
+}
+
+// allowed sends r, which the person allowed to get at space.
+func (s spaced) allowed(r *http.Request, space string) (*http.Response, error) {
+	resp, err := s.asked[space].RoundTrip(r)
+	if e := (*errLocalAddress)(nil); errors.As(err, &e) {
+		return nil, refusedLocal(e.space)
+	}
+	return resp, err
 }
 
 // anywhere sends r to a host that was local; noting finds out if it isn't any

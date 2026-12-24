@@ -747,6 +747,8 @@ var migrations = []string{
 	webJarSchema,
 	// browser_settings: the browser's settings in each of its modes (modes.go).
 	browserSettingsSchema,
+	// web_site_settings: what sites were allowed and refused (websites.go).
+	webSitesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

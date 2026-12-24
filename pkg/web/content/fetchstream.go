@@ -65,7 +65,8 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 // as long, as it does in Chrome.
 func (p *Page) fetchNow(req fetch.Request) any {
 	begun := time.Now()
-	res, err := p.do(p.ctxOrBG(), req)
+	// The page stands still meanwhile, and the window may: nobody could answer.
+	res, err := p.do(fetch.WithAsk(p.ctxOrBG(), nil), req)
 	e := NetworkEntry{Kind: "fetch", Method: req.Method, URL: req.URL, ReqBody: previewText(string(req.Body), 16384), DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
 		e.Status, e.Bytes, e.ResBody = res.StatusCode, len(res.Body), previewText(string(res.Body), 4096)

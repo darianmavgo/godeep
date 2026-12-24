@@ -2970,6 +2970,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "permissionState":
+		if len(a) < 2 {
+			return "", nil
+		}
+		if a[1] == "local-network-access" { // the old name of both
+			return p.asks.answer(LocalNetwork), nil
+		}
+		return p.asks.answer(fmt.Sprint(a[1])), nil
 	case "rtcNew":
 		cfgJSON := "{}"
 		if len(a) > 1 {

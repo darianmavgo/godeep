@@ -262,18 +262,28 @@ func (f *Fetcher) buildClient() *http.Client {
 	// public page gets one that was opened for another.
 	local := tr.Clone()
 	local.DialContext = f.noting(dial)
+	ask := map[string]*http.Transport{"local": tr.Clone(), "loopback": tr.Clone()}
+	for space, t := range ask {
+		t.DialContext = f.only(space, dial)
+	}
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 		local.TLSClientConfig = tr.TLSClientConfig.Clone()
+		for _, t := range ask {
+			t.TLSClientConfig = tr.TLSClientConfig.Clone()
+		}
 	}
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
 			wire.Use(tr, s)
 			wire.Use(local, s)
+			for _, t := range ask {
+				wire.Use(t, s)
+			}
 		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
-		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}})},
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}, map[string]http.RoundTripper{"local": apart{ask["local"]}, "loopback": apart{ask["loopback"]}}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("stopped after %d redirects", most)
@@ -701,7 +711,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if res != nil && res.FromCache {
 		if res.local == "" {
 			f.hosts.add(u.Hostname(), "")
-		} else if f.heldBack(withMeta(ctx, r), u) {
+		} else if f.heldBack(withMeta(ctx, r), u) && !allowed(withMeta(ctx, r), res.local) {
 			return nil, refusedLocal(res.local)
 		}
 	}
