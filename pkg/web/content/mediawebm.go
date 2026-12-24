@@ -72,8 +72,9 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 		b.pending = nil
 	}
 	for _, t := range order {
-		lead(got[t], got[order[0]][0].show)
-		if err := b.of(t).insertRuns(got[t]); err != nil {
+		to := b.of(t)
+		lead(got[t], b.group.from(to, got[order[0]][0].show))
+		if err := to.insertRuns(got[t]); err != nil {
 			return err
 		}
 	}
