@@ -1,0 +1,62 @@
+# Security audit log
+
+What a security audit has to look at. Work on Gomium's parity with Chromium 159
+doesn't stop for it: whoever does one of these things adds a row, and the audit
+comes after perfect parity.
+
+A row is due for
+
+- **unsafe**: a file that imports Go's `unsafe` package
+- **old package**: a security package that is outdated, unmaintained or has a known vulnerability
+- **old cipher**: an old protocol, cipher or hash
+- **copied weakness**: something that is weak because Chromium 159 does it that way
+
+State is **open**, **checked** (looked at, and fine as it is) or **fixed**; say
+the date and the commit with the last two. Rows aren't deleted. The commit is
+the one that brought the thing in, the first of them for a group.
+
+This file is public. A hole that can be attacked today doesn't go here: tell
+Darian. No secrets, and nothing about anybody's machines or accounts.
+
+`go run ./cmd/godeep nofakes` (in `make test` and the pre-commit hook) warns of
+each Go file that imports `unsafe` and isn't in a "Where" column below. There
+`dir/` stands for the files in a directory and `dir/...` for those below it too.
+It doesn't look into the Go fork, or into packages of others.
+
+## The browser and what it uses
+
+| Date | Where | Commit | Kind | Why it's needed | What could go wrong | State |
+|---|---|---|---|---|---|---|
+| 2026-12-24 | `kernel/dma/atomic.go` (`word`, `word64`), `kernel/dma/ram.go` | 75d62aa4 | unsafe | single 32 and 64 bit accesses to memory shared with a device; the browser gets it only through the file systems under godeep.db | an offset past the end or not aligned | open |
+| 2026-12-24 | `third_party/gioui/internal/byteslice/byteslice.go`, `third_party/gioui/internal/scene/scene.go` | 1c29eab7 | unsafe | Gio (the window's drawing) sees its numbers as bytes without copying | reading past a slice if a length is wrong | open |
+| 2026-12-24 | `third_party/gioui/app/...`, `third_party/gioui/gpu/...`, `third_party/gioui/internal/...` | 1c29eab7 | unsafe | Gio's calls to the window system and the graphics driver of each OS | sizes and lifetimes of what C code holds on to; the pictures come from pages, the calls don't | open |
+| 2026-12-24 | wazero v1.12.0 (compiler, memory, file calls), used by `pkg/web/js` and `pkg/web/v8/native` | 13d581a5 | unsafe | runs WebAssembly, and the hot parts of scripts, as machine code that it makes itself | **look here first**: the code comes from pages. A fault in the compiler lets a page out of its memory, and godeep has one address space | open |
+| 2026-12-24 | go-sqlite3 (ncruces) v0.38.2 and its wasm package | 588557e3 | unsafe | SQLite for godeep.db | page data (cookies, storage, history) goes through it | open |
+| 2026-12-24 | modernc.org sqlite v1.64.0, libc v1.83.0, memory v1.13.1 | a8653c32 | unsafe | SQLite translated from C, with C's memory rules; the browser links it through `pkg/sqlvfs` | C's kind of memory faults, which Go doesn't catch | open |
+| 2026-12-24 | gav1d v0.4.1 (`av1`) | 57fb6820 | unsafe | AV1 films and AVIF pictures at a usable speed | decodes files from pages: a bad file could read or write past a buffer. Second to look at | open |
+| 2026-12-24 | klauspost/compress v1.20.2 (`internal/le`) | ad499416 | unsafe | fast reads of numbers when unpacking zstd | unpacks what servers send | open |
+| 2026-12-24 | quic-go v0.61.0 (sockets, `handshake`, `jsontext`) | 10346db6 | unsafe | HTTP/3: socket options of the OS | handles packets from the network | open |
+| 2026-12-24 | pion rtcp v1.2.21, srtp v3.1.3 | 4a44b05c | unsafe | WebRTC packets | handles packets from other people | open |
+| 2026-12-24 | golang.org/x crypto (`alias`), net (`socket`, `ipv4`, `ipv6`), sys v0.50.0 (`cpu`, `unix`, `windows`) | 13d581a5 | unsafe | calls to the OS, and the check that buffers don't overlap | maintained by the Go project; keep up to date | open |
+| 2026-12-24 | bigfft, go-isatty | a8653c32 | unsafe | big numbers, and "is this a terminal"; both come with other packages | bigfft is from 2023 and has no releases | open |
+| 2026-12-24 | Go 1.27.4 and golang.org/x/net v0.63.0: [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), [GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049), [GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038), [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) | 13d581a5 | old package | the versions in go.mod | govulncheck finds the browser's code calling these: a host name or JSON that takes much CPU or memory, and connections through an HTTPS proxy put under the wrong name. Go 1.27.5 and x/net v0.64.0 fix them. (7052 is about servers that forward; the browser isn't one) | open |
+| 2026-12-24 | golang.org/x/crypto v0.59.0 and its `x509roots/fallback`, quic-go v0.61.0 | 13d581a5 | old package | the versions in go.mod | no known vulnerability, but v0.62.0 and v0.67.0 are out, and the list of trusted roots is a month old | open |
+| 2026-12-24 | `pkg/web/fetch/fetch.go`, `pkg/web/ws/ws.go` (TLS settings) | 4a44b05c | old cipher | Go's defaults: TLS 1.2 still allowed, in it also AES-CBC with SHA-1 | only if a server has nothing better; nothing below TLS 1.2, no RC4, no 3DES, no RSA key exchange | open |
+| 2026-12-24 | pion webrtc v4.2.30, dtls v3.1.16 | 4a44b05c | old cipher | WebRTC's standard has every browser offer SRTP with HMAC-SHA1, and pion offers AES-CBC with SHA-1 | used if the other side has nothing better | open |
+| 2026-12-24 | `pkg/web/ws/ws.go` (`ComputeAcceptKey`) | 4a44b05c | old cipher | SHA-1 is what the WebSocket standard asks for | none known: it isn't there to keep anything secret | open |
+| 2026-12-24 | `pkg/web/js/crypto.go` (digest, HMAC, RSA with SHA-1) | 4a44b05c | old cipher | scripts may ask for SHA-1 (WebCrypto standard) | the page's choice; the browser itself doesn't rely on it | open |
+| 2026-12-24 | `pkg/web/cookies/cookies.go`, `cookies.lax_post_seconds` in `pkg/web/mode/modes.txt` | cb62271a | copied weakness | Chromium sends a cookie that names no SameSite with another site's POST for its first 120 seconds | another site can post in the user's name in those two minutes | open |
+
+## The rest of godeep
+
+Only so that the check knows these; the audit of the browser doesn't need them.
+
+| Date | Where | Commit | Kind | Why it's needed | What could go wrong | State |
+|---|---|---|---|---|---|---|
+| 2026-12-24 | `arch/arm64/...`, `board/applem1/`, `board/goboot/`, `board/virt/` | dd2ff543 | unsafe | the kernel's own: page tables, device registers, starting cores | anything; it is the lowest layer | open |
+| 2026-12-24 | `board/hosted/`, `cmd/godeep-ios/`, `kernel/mmio/devmem_linux.go`, `kernel/mmio/window_godeep.go` | dd2ff543 | unsafe | calls to the host's OS, and device registers | wrong sizes or addresses | open |
+| 2026-12-24 | `tools/godeep-overlay/` | 7c6c1001 | unsafe | godeep's part of modernc's libc and memory, under SQLite | as for modernc above | open |
+| 2026-12-24 | `pkg/hostipc/hostipc.pb.go` | ce457331 | unsafe | generated by protoc | none known | open |
+| 2026-12-24 | `tools/capability3d/`, `tools/v8conf/` | b2fd5e65 | unsafe | tools for development, not in the browser | wrong sizes in calls to Windows | open |
+| 2026-12-24 | `tools/webref/version_windows.go` | 4bde08d3 | unsafe | asks Windows for the version of chrome.exe, for tools that compare with it; not in the browser | a wrong size in a call to Windows | open |
+| 2026-12-24 | `goos-godeep-goarch-arm64/...` | dd2ff543 | unsafe | the fork of Go: its runtime and standard library use it throughout, godeep's own files are `src/runtime/*_godeep*` | as for the kernel | open |
