@@ -21,7 +21,6 @@ its arguments, the arch directory) with air's own flags (`-build.cmd`,
 | `make launch macos` (`macos-hot`) | `.air.macos.toml` | godeep + GoDeep.app (Swift); `make stop macos` |
 | `make launch win11` (`win11-hot`) | `.air.win11.toml` | godeep.exe + GoDeepUI.exe (WPF); `make stop win11` |
 | `make parallels-hot` (alias `make hot`) | `.air.toml` | `make parallels` (reboots the VM; starts clipd) |
-| `make gofar-hot` (alias `make hot-gofar`) | `.air.gofar.toml` | `godeep gofar --gui` on 127.0.0.1:8088 |
 | `make hosted-hot` (alias `make hot-hosted`) | `.air.hosted.toml` | `godeep` running here |
 | `make gooutside-hot` | `.air.gooutside.toml` | `godeep gooutside $GOOUTSIDE_ADDR $GOOUTSIDE_SUB [CMD]` |
 | `make logrecv-hot` | `.air.logrecv.toml` | `godeep logrecv` |

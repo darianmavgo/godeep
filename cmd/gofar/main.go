@@ -1,18 +1,10 @@
-// Command gofar is GoFar, the standalone cross-platform pure-Go web browser
-// and command-line HTTP/document client backed by github.com/imroc/req/v3.
-// It builds with CGO_ENABLED=0 for macOS (darwin/arm64), Windows 11
-// (windows/amd64, windows/arm64), and Linux (linux/amd64, linux/arm64).
-//
-// Pass URLs, domains or file paths to fetch/render them at
-// the command line (using imroc/req with Chrome impersonation by default),
-// or run with no arguments (or --gui) to open the Web Components GUI window.
+// Package gofar is `godeep gofar` and `godeep webterm` on a host: the browser
+// without its window, which is in godeep's desktop.
 package gofar
 
 import (
 	"context"
 	"fmt"
-	"net"
-	"net/http"
 	"os"
 
 	"godeep/apps/gofar"
@@ -23,62 +15,34 @@ import (
 func Main() {
 	opts, err := gofar.ParseCLIArgs(os.Args[1:])
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
 	if opts.Help {
 		fmt.Println(gofar.CLIUsage)
 		return
 	}
-
-	st := hostStore(opts.NoCache)
-	ro := opts.RequestOptions(os.Stderr)
-	client := gofar.NewReqClient(ro)
-
-	if opts.GUI || (!opts.WantsCLI() && len(opts.Targets) == 0) {
-		ln, err := net.Listen("tcp", opts.Addr)
-		if err != nil {
-			// Fall back to an ephemeral port if the default port is already in use.
-			ln, err = net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-				os.Exit(1)
-			}
-		}
-		u := "http://" + ln.Addr().String()
-		fmt.Printf("GoFar running at %s\n", u)
-		if !opts.NoOpen {
-			openAppWindow(u)
-		}
-		fetch := gofar.CachedReqFetch(st, client, ro)
-		h := gofar.NewHTTPHandler(os.ReadFile, fetch)
-		if err := http.Serve(ln, h); err != nil {
-			fmt.Fprintf(os.Stderr, "gofar: %v\n", err)
-			os.Exit(1)
-		}
-		return
+	if !opts.Headless {
+		fmt.Fprintln(os.Stderr, "gofar: its window is in godeep's desktop; here use --headless with --dump-dom or --screenshot")
+		os.Exit(2)
 	}
-
-	err = gofar.RunCLI(context.Background(), opts, gofar.CLIEnv{
-		Out:      os.Stdout,
-		Err:      os.Stderr,
-		ReadFile: os.ReadFile,
-		WriteFile: func(p string, data []byte) error {
-			return os.WriteFile(p, data, 0o644)
+	err = gofar.RunHeadless(context.Background(), opts, gofar.WebTermEnv{
+		Out: os.Stdout,
+		Err: os.Stderr,
+		ReadFile: func(_ context.Context, path string) ([]byte, error) {
+			return os.ReadFile(path)
 		},
-		Store:   st,
-		Client:  client,
-		ReqOpts: ro,
+		Store: hostStore(false),
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-// hostStore opens this host's godeep.db for GoFar's HTTP cache unless noCache is set.
-func hostStore(noCache bool) *settings.Store {
-	if noCache {
+// hostStore opens this host's godeep.db, unless without is set.
+func hostStore(without bool) *settings.Store {
+	if without {
 		return nil
 	}
 	vol, err := hostdir.OpenUserData()

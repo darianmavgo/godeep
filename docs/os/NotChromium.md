@@ -12,17 +12,26 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | ~~2~~ | Made-up microphone, speaker and camera ("ChromiumGo Virtual …") | `pkg/web/js/prelude/30_bom.js:1195-1197,1221-1222` | without a device: an empty list, and `NotFoundError` |
 | ~~3~~ | Safari, Firefox and iPhone names; ChromiumGo's; Safari's as the default | `pkg/web/fetch/ua.go`, `content/js.go:1638`, `apps/gofar/req.go:70-78`, `cli.go` `--impersonate` | one name of its own |
 | ~~4~~ | A stale copy shown as if it were the page when the network is down | `apps/gofar/httpcache.go:38,218` | the "No internet" error |
-| 5 | JSON and source pages with a header, badge, line numbers and colors | `gofargio/viewer.go`, `webview.go:327-334` | the text in one `<pre>`, as sent |
+| ~~5~~ | JSON and source pages with a header, badge, line numbers and colors | `gofargio/viewer.go`, `webview.go:327-334` | the text in one `<pre>`, as sent |
 | ~~6~~ | Navigator: OUTLINE, IMAGES, LINKS, HISTORY; Cmd+\\ and "Page outline" | `gofargio/gofargio.go:817-1010`, `chrome.go` | none |
-| 7 | Cyan bar over a loading page; "◌" in the tab's title | `gofargio/gofargio.go:773-815`, `chrome.go` `tabButton` | the throbber in the tab |
-| 8 | "[Hardware Video]" tag on links | `gofargio/webview.go:1687-1770` | the address alone |
+| ~~7~~ | Cyan bar over a loading page; "◌" in the tab's title | `gofargio/gofargio.go:773-815`, `chrome.go` `tabButton` | the throbber in the tab |
+| ~~8~~ | "[Hardware Video]" tag on links | `gofargio/webview.go:1687-1770` | the address alone |
 | 9 | `godeep://home`, `bookmarks`, `history`, `go`, `shortcut`, `customize` | `gofargio/startpage.go:21-27`, `bookmarks.go:16-18` | `chrome://newtab`, `chrome://bookmarks`, `chrome://history`; old addresses still open |
-| 10 | The first renderer: pages as lines and boxes four layers deep | `apps/gofar/blocks.go`, `render.go`, `gofar.go`, `gofargio/page.go`, `apps/sh/browse.go` `parseHTMLDoc`, `renderDoc` | the engine in `pkg/web` for every page |
-| 11 | A second browser window made of web components, opened in Chrome or Edge | `apps/gofar/ui.go`, `ui/index.html`, `cmd/gofar/launch.go`, `--gui` on a host | none |
-| 12 | curl's options on the browser's command | `apps/gofar/cli.go`, `req.go` | `--headless`, `--dump-dom`, `--screenshot`; the shell has `curl` |
-| 13 | "Boot showcase" page | `kernel/hostipc_views_gofar.go:52-141` | none |
-| 14 | YouTube clicks sent to a film window | `gofargio/webview.go` `playYouTube`, `apps/sh/youtube.go` | the page plays it (removed in other work) |
+| ~~10~~ | The first renderer: pages as lines and boxes four layers deep | `apps/gofar/blocks.go`, `render.go`, `gofar.go`, `gofargio/page.go`, `apps/sh/browse.go` `parseHTMLDoc`, `renderDoc` | the engine in `pkg/web` for every page |
+| ~~11~~ | A second browser window made of web components, opened in Chrome or Edge | `apps/gofar/ui.go`, `ui/index.html`, `cmd/gofar/launch.go`, `--gui` on a host | none |
+| ~~12~~ | curl's options on the browser's command | `apps/gofar/cli.go`, `req.go` | `--headless`, `--dump-dom`, `--screenshot`; the shell has `curl` |
+| ~~13~~ | "Boot showcase" page | `kernel/hostipc_views_gofar.go:52-141` | none |
+| ~~14~~ | YouTube clicks sent to a film window | `gofargio/webview.go` `playYouTube`, `apps/sh/youtube.go` | the page plays it (removed in other work) |
 | 15 | Loads cut off after 4 to 10 s (sheets, scripts, pictures, fonts) | `pkg/web/content/progressive.go:39-44`, `webfont.go:15` | a load ends when the server or the user ends it |
+
+Not Chromium's way yet, found while deleting:
+
+- `apps/gofar/httpcache.go`, a disk cache in godeep.db with Chromium's rules,
+  served the first renderer only. The window's own loads keep theirs in memory.
+  It stays, with its tests, to be given to `pkg/web/fetch`.
+- A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
+  box, and video and PDF files are saved instead of shown.
+- SVG files are drawn as part of an HTML page.
 
 ## Moved out
 

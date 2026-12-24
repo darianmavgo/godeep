@@ -876,15 +876,7 @@ func TestWebViewKeyboardNavigationAndSmoothScroll(t *testing.T) {
 }
 
 func TestWebViewHoverURLPill(t *testing.T) {
-	if got := hoverPreviewText("https://example.com/docs"); got != "https://example.com/docs" {
-		t.Errorf("hoverPreviewText(regular) = %q", got)
-	}
 	ytURL := "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-	film := "https://example.com/film.mp4"
-	if got := hoverPreviewText(film); !strings.Contains(got, "[Hardware Video]") || !strings.Contains(got, film) {
-		t.Errorf("hoverPreviewText(film) = %q, want [Hardware Video] and URL", got)
-	}
-
 	dir := t.TempDir()
 	htmlPath := filepath.Join(dir, "hover.html")
 	html := `<!doctype html><html><body style="margin:0;background:#101216;color:#eef1f6">
@@ -914,7 +906,7 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	}
 	regImg := shot(t, w.win, "hover-reg", size)
 
-	// Hover YouTube video link -> floating bottom-left pill renders with accent border & [Hardware Video].
+	// Hover YouTube video link -> floating bottom-left pill shows its address.
 	ytBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("yt"))
 	if ytBox == nil {
 		t.Fatal("missing #yt box")
@@ -946,6 +938,6 @@ func TestWebViewHoverURLPill(t *testing.T) {
 		t.Errorf("expected floating hover pill pixels for YouTube link, got only %d changed pixels", d)
 	}
 	if d := diffCount(regImg, ytImg); d < 20 {
-		t.Errorf("expected YouTube [Hardware Video] pill to differ visually from regular pill, got only %d changed pixels", d)
+		t.Errorf("expected the two links to show different addresses, got only %d changed pixels", d)
 	}
 }

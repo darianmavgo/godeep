@@ -382,7 +382,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		page, loadErr := LoadHTMLWithOptions(ctx, docURL, string(res.Body), hopOpt)
+		page, loadErr := LoadHTMLWithOptions(ctx, docURL, documentMarkup(res.Header, docURL, res.Body), hopOpt)
 		if page != nil {
 			status := res.StatusCode
 			if status == 0 {

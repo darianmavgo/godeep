@@ -19,8 +19,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/image/draw"
-
 	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
@@ -32,7 +30,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar"
 	house "godeep/kernel/style"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
@@ -42,12 +39,6 @@ import (
 
 // Options are what the window needs from its host.
 type Options struct {
-	// Open reads a target as typed in the bar (a URL, a path, a domain)
-	// without its images.
-	Open func(ctx context.Context, target string) (*gofar.Document, error)
-	// Images loads doc's inline images (gofar.LoadImages), calling put
-	// for each from its own goroutine.
-	Images func(ctx context.Context, doc *gofar.Document, put func(src string, img image.Image))
 	// OpenFile is offered every address that isn't on the web, before the tab
 	// goes there. It reports whether another app opens it, as Chromium hands
 	// files it doesn't show to the system; the tab then stays as it is.
@@ -92,14 +83,6 @@ type Fullscreen struct {
 	On  func() bool
 }
 
-// Sizes of a page.
-const (
-	rowH      = unit.Dp(28)
-	pageMaxW  = unit.Dp(760) // a page's text column
-	indentW   = unit.Dp(22)
-	maxImageW = 1600 // pixels an image keeps after loading
-)
-
 // palette is what the window is painted in (pick, in chrome.go).
 type palette struct {
 	light                                        bool
@@ -137,9 +120,9 @@ type Tab struct {
 	seq      int
 	pages    chan loaded
 	previews chan loadedPreview
-	imgs     chan loadedImage
 	loading  bool
 	started  time.Time
+	answered atomic.Bool // the site has answered the load
 
 	bar                 widget.Editor
 	address             string // what the bar shows, unless something is typed in it
@@ -164,21 +147,14 @@ type Tab struct {
 	shownAt       time.Time   // when it was last the one shown
 	unseenAt      time.Time   // when its scripts last ran behind another tab
 
-	doc    *gofar.Document
-	err    error
-	rows   []row
-	images map[string]paint.ImageOp
-	sizes  map[string]image.Point
+	err error
 
-	pageList widget.List
-	links    map[linkKey]*widget.Clickable
-	hover    string
+	hover string
 }
 
 type loaded struct {
 	seq           int
 	target        string
-	doc           *gofar.Document
 	webPage       *content.Page
 	download      *downloadResult
 	pushedHistory bool
@@ -191,20 +167,6 @@ type loadedPreview struct {
 	seq   int
 	img   *image.NRGBA
 	title string
-}
-
-type loadedImage struct {
-	seq int
-	src string
-	img image.Image
-}
-
-type linkKey struct {
-	b      *gofar.Block
-	span   int
-	word   int
-	row    int
-	inCell bool
 }
 
 // newTab makes a tab of win and starts loading target.
@@ -220,12 +182,8 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		ctx:  ctx, stop: stop,
 		pages:    make(chan loaded, 4),
 		previews: make(chan loadedPreview, 4),
-		imgs:     make(chan loadedImage, 64),
-		links:    map[linkKey]*widget.Clickable{},
-		images:   map[string]paint.ImageOp{}, sizes: map[string]image.Point{},
 	}
 	w.bar.SingleLine, w.bar.Submit = true, true
-	w.pageList.Axis = layout.Vertical
 	w.find.init()
 	w.devtools.init()
 	w.ac.init()
@@ -257,8 +215,6 @@ func (w *Tab) title() string {
 		return strings.TrimSpace(w.web.title())
 	case w.web.url() != "":
 		return w.web.url()
-	case w.doc != nil && strings.TrimSpace(w.doc.Title) != "":
-		return strings.TrimSpace(w.doc.Title)
 	case w.err != nil:
 		return "Could not open it"
 	case w.loading && w.addressNow() != "":
@@ -316,6 +272,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
+	w.answered.Store(false)
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
 	onPreview := w.previewCallback(ctx, seq)
@@ -323,11 +280,10 @@ func (w *Tab) navigate(target string, push bool) {
 		onPreview = nil
 	}
 	w.opt.Go("gofar-load", func() {
-		doc, page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, target, w.awaitView(ctx), bms, hist, onPreview)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
-			doc:           doc,
 			webPage:       page,
 			download:      dl,
 			pushedHistory: push,
@@ -344,35 +300,10 @@ func (w *Tab) navigate(target string, push bool) {
 			return
 		}
 		w.poke()
-		if err != nil || doc == nil || doc.Kind != gofar.KindHTML || w.opt.Images == nil {
-			return
-		}
-		w.opt.Images(ctx, doc, func(src string, img image.Image) {
-			img = shrink(img)
-			select {
-			case w.imgs <- loadedImage{seq: seq, src: src, img: img}:
-				w.poke()
-			case <-ctx.Done():
-			}
-		})
 	})
 }
 
-// shrink scales an image wider than maxImageW down once, so frames don't
-// scale the whole of it every time.
-func shrink(img image.Image) image.Image {
-	b := img.Bounds()
-	if b.Dx() <= maxImageW {
-		return img
-	}
-	h := max(1, b.Dy()*maxImageW/b.Dx())
-	dst := image.NewRGBA(image.Rect(0, 0, maxImageW, h))
-	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, draw.Src, nil)
-	return dst
-}
-
-// receive takes the finished loads: pages first, then first-paint previews,
-// then a page's images.
+// receive takes the finished loads: pages first, then first-paint previews.
 func (w *Tab) receive() {
 	for {
 		select {
@@ -392,15 +323,7 @@ func (w *Tab) receive() {
 			continue
 		default:
 		}
-		select {
-		case li := <-w.imgs:
-			if li.seq == w.seq {
-				w.images[li.src] = paint.NewImageOp(li.img)
-				w.sizes[li.src] = li.img.Bounds().Size()
-			}
-		default:
-			return
-		}
+		return
 	}
 }
 
@@ -441,12 +364,7 @@ func (w *Tab) showPage(l loaded) {
 	w.web.rawBytes = l.rawSize
 	w.web.dirtyLayout = l.webPage != nil
 	w.web.dirtyPaint = l.webPage != nil
-	w.doc, w.err = l.doc, l.err
-	w.rows = nil
-	w.links = map[linkKey]*widget.Clickable{}
-	w.images = map[string]paint.ImageOp{}
-	w.sizes = map[string]image.Point{}
-	w.pageList.Position = layout.Position{}
+	w.err = l.err
 	w.hover = ""
 	if l.webPage != nil {
 		if y, been := w.places.y[w.at]; been {
@@ -468,21 +386,6 @@ func (w *Tab) showPage(l loaded) {
 		if l.err == nil {
 			w.win.recordHistory(shown, w.title())
 		}
-		return
-	}
-	if l.doc == nil {
-		return
-	}
-	shown := l.doc.Target
-	if w.at < len(w.history) {
-		w.history[w.at] = shown
-	}
-	w.setAddress(shown)
-	if l.err == nil {
-		w.win.recordHistory(shown, w.title())
-	}
-	if l.doc.Blocks != nil {
-		w.rows = flatten(l.doc.Blocks)
 	}
 }
 
@@ -723,50 +626,6 @@ func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensi
 	return d
 }
 
-// progressCyan is the load progress bar's color.
-var progressCyan = color.NRGBA{R: 0x22, G: 0xd3, B: 0xee, A: 0xff}
-
-// loadProgress is how far the tab's load is, in [0, 1], and whether to show
-// it: 0.15..0.50 while the document, stylesheets and scripts load, 0.55 at
-// first paint, 0.60..0.95 while images stream in, hidden when complete.
-func (w *Tab) loadProgress(now time.Time) (float64, bool) {
-	if w.loading {
-		if w.web.previewImg != nil {
-			return 0.55, true
-		}
-		// Creeps towards 0.50 the longer the fetch takes.
-		t := now.Sub(w.started).Seconds()
-		return 0.15 + 0.35*(1-1/(1+t)), true
-	}
-	if !w.web.has() {
-		return 0, false
-	}
-	done, total, finished := w.web.shown().AsyncImageProgress()
-	if finished || total == 0 {
-		return 0, false
-	}
-	if done == 0 {
-		return 0.55, true
-	}
-	return 0.60 + 0.35*float64(done)/float64(total), true
-}
-
-// progress paints a thin cyan load bar along the top of the content area,
-// over the page (so showing and hiding it never moves the layout).
-func (w *Tab) progress(gtx layout.Context) {
-	f, ok := w.loadProgress(gtx.Now)
-	if !ok {
-		return
-	}
-	h := gtx.Dp(3)
-	width := gtx.Constraints.Max.X
-	fill(gtx, withAlpha(progressCyan, 0x40), image.Pt(width, h))
-	fill(gtx, progressCyan, image.Pt(int(float64(width)*f), h))
-	// Keep animating while the fetch creeps; image arrivals wake the
-	// window themselves (content.Options.OnUpdate).
-	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(100 * time.Millisecond)})
-}
-
 // ---- the content
 
 func (w *Tab) content(gtx layout.Context) layout.Dimensions {
@@ -778,20 +637,9 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.loading && w.web.previewImg != nil:
 		w.previewView(gtx)
-	case !w.web.has() && w.doc == nil && w.loading:
-		w.message(gtx, "Loading…", w.addressNow())
 	case w.web.has():
 		w.webView(gtx)
-	case w.doc == nil:
-		w.message(gtx, "GoFar", "Type a URL or a path in the bar (⌘L).")
-	case w.doc.Kind == gofar.KindImage && w.doc.Image != nil:
-		w.imageView(gtx)
-	case len(w.rows) > 0:
-		w.pageView(gtx)
-	default:
-		w.linesView(gtx)
 	}
-	w.progress(gtx)
 	return layout.Dimensions{Size: size}
 }
 
@@ -810,61 +658,6 @@ func (w *Tab) message(gtx layout.Context, title, detail string) {
 				return l.Layout(gtx)
 			}),
 		)
-	})
-}
-
-// imageView shows an image file, scaled down to fit.
-func (w *Tab) imageView(gtx layout.Context) {
-	img := w.doc.Image
-	src := w.doc.Target
-	if _, ok := w.images[src]; !ok {
-		img = shrink(img)
-		w.images[src] = paint.NewImageOp(img)
-		w.sizes[src] = img.Bounds().Size()
-	}
-	sz := w.sizes[src]
-	maxSz := gtx.Constraints.Max.Sub(image.Pt(gtx.Dp(48), gtx.Dp(48)))
-	fit := fitIn(image.Pt(gtx.Dp(unit.Dp(sz.X)), gtx.Dp(unit.Dp(sz.Y))), maxSz)
-	layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints = layout.Exact(fit)
-		return widget.Image{Src: w.images[src], Fit: widget.Fill}.Layout(gtx)
-	})
-}
-
-func fitIn(sz, max image.Point) image.Point {
-	if sz.X <= 0 || sz.Y <= 0 {
-		return image.Point{}
-	}
-	if sz.X > max.X {
-		sz = image.Pt(max.X, sz.Y*max.X/sz.X)
-	}
-	if sz.Y > max.Y && max.Y > 0 {
-		sz = image.Pt(sz.X*max.Y/sz.Y, max.Y)
-	}
-	return sz
-}
-
-// linesView is a text, Markdown or PDF document: its lines.
-func (w *Tab) linesView(gtx layout.Context) {
-	lines := w.doc.Lines
-	material.List(w.th, &w.pageList).Layout(gtx, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
-		l := lines[i]
-		return layout.Inset{Left: 24, Right: 24, Top: 1}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if l.Text == "" {
-				return layout.Dimensions{Size: image.Pt(0, gtx.Dp(10))}
-			}
-			f, size, col, wt := mono, unit.Sp(13), w.pal.ink, font.Normal
-			if l.Heading {
-				f, size, wt = sans, 18, font.Bold
-			}
-			if len(l.Cells) > 0 {
-				return w.text(gtx, strings.Join(l.Cells, "  │  "), mono, 13, col, wt)
-			}
-			lb := material.Label(w.th, size, l.Text)
-			lb.Font, lb.Color = f, col
-			lb.Font.Weight = wt
-			return lb.Layout(gtx)
-		})
 	})
 }
 

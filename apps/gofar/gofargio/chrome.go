@@ -171,7 +171,9 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 	}
 	title := t.title()
 	if t.loading && !isHomeURL(t.currentURL()) {
-		title = "◌ " + title
+		box := gtx.Dp(16)
+		w.throbber(gtx, t, image.Pt(x, mid-box/2), box)
+		x = gtx.Dp(32)
 	}
 	box := gtx.Dp(16)
 	cl := image.Rect(0, 0, box, box).Add(image.Pt(sz.X-gtx.Dp(23), mid-box/2))

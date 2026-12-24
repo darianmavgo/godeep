@@ -13,6 +13,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/unit"
 	"gioui.org/widget"
+
+	"godeep/pkg/web/content"
 )
 
 const downloadToastH = unit.Dp(34)
@@ -147,7 +149,7 @@ func parseMediaType(raw string) string {
 
 // isDownloadResponse reports whether an HTTP response should be saved as a
 // file download instead of rendered in the tab.
-func isDownloadResponse(contentType, contentDisposition, _ string) bool {
+func isDownloadResponse(contentType, contentDisposition string, body []byte) bool {
 	if cd := strings.TrimSpace(contentDisposition); cd != "" {
 		if disp, _, err := mime.ParseMediaType(cd); err == nil {
 			if strings.EqualFold(disp, "attachment") {
@@ -158,50 +160,7 @@ func isDownloadResponse(contentType, contentDisposition, _ string) bool {
 		}
 	}
 
-	mt := parseMediaType(contentType)
-	if mt == "" {
-		return false
-	}
-
-	// Never treat web documents, styles, scripts, JSON, XML, plain text, or
-	// standard images as downloads unless Content-Disposition: attachment was set.
-	if mt == "text/html" || mt == "application/xhtml+xml" ||
-		mt == "text/css" ||
-		mt == "application/javascript" || mt == "text/javascript" || mt == "application/x-javascript" ||
-		mt == "application/json" || strings.HasSuffix(mt, "+json") ||
-		mt == "text/xml" || mt == "application/xml" || strings.HasSuffix(mt, "+xml") ||
-		strings.HasPrefix(mt, "text/") ||
-		strings.HasPrefix(mt, "image/") {
-		return false
-	}
-
-	if strings.HasPrefix(mt, "audio/") || strings.HasPrefix(mt, "video/") {
-		return true
-	}
-
-	switch mt {
-	case "application/zip",
-		"application/x-zip-compressed",
-		"application/gzip",
-		"application/x-gzip",
-		"application/x-tar",
-		"application/x-gtar",
-		"application/pdf",
-		"application/octet-stream",
-		"application/x-bzip2",
-		"application/x-xz",
-		"application/zstd",
-		"application/x-7z-compressed",
-		"application/vnd.rar",
-		"application/wasm",
-		"application/x-executable",
-		"application/x-mach-binary",
-		"application/x-msdownload",
-		"application/dmg",
-		"application/x-apple-diskimage":
-		return true
-	}
-	return false
+	return !content.Shown(contentType, body)
 }
 
 // downloadFilename determines a safe filename from Content-Disposition, the
@@ -298,4 +257,3 @@ func extForMIME(mt string) string {
 	}
 	return ""
 }
-

@@ -35,7 +35,7 @@ var targetGroup = map[string]string{
 	"hosted-run": "apps", "ssh": "apps", "clipd": "apps", "logrecv": "apps",
 	"gooutside": "apps", "gooutside-view": "apps", "gooutside-demo": "apps",
 
-	"parallels-hot": "watch", "hosted-hot": "watch", "gofar-hot": "watch",
+	"parallels-hot": "watch", "hosted-hot": "watch",
 	"linux-hot": "watch", "macos-hot": "watch", "win11-hot": "watch",
 	"gooutside-hot": "watch", "logrecv-hot": "watch", "launch": "watch", "stop": "watch",
 	"fleet": "watch",

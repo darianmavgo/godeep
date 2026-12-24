@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"gioui.org/io/key"
-
 )
 
 const fullHTML = `<!doctype html><style>body{margin:0} #b{display:block;width:300px;height:100px} #box{width:300px;height:150px;transform:scale(.5);margin:7px} #box:fullscreen{color:rgb(1, 2, 3)}</style>

@@ -1,7 +1,6 @@
 package gofargio
 
 import (
-	"context"
 	"image"
 	"image/png"
 	"os"
@@ -17,7 +16,6 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar"
 	"godeep/pkg/panel"
 )
 
@@ -57,14 +55,7 @@ func theme() *material.Theme {
 }
 
 func localOptions(closed *bool) Options {
-	read := os.ReadFile
 	return Options{
-		Open: func(ctx context.Context, target string) (*gofar.Document, error) {
-			return gofar.OpenPage(ctx, target, read, nil)
-		},
-		Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
-			gofar.LoadImages(ctx, doc, read, nil, put)
-		},
 		Go:    func(_ string, fn func()) { go fn() },
 		Close: func() { *closed = true },
 	}

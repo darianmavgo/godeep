@@ -10,55 +10,29 @@ App Menu's GoFar) opens a Gio window (`gofargio/`), laid out like Chromium (size
 | Part | What it is |
 |---|---|
 | Tab strip (40 dp) | one tab per page, each with its own history and loads (tabs in the back keep loading). ⌘T new tab, ⌘W closes one (the last closes the window), ⌃Tab / ⌃⇧Tab next and previous, ⌘1–⌘8 pick, ⌘9 the last, ⌘-click a link opens it in a tab behind, ⌘⇧-click in front; new tabs go right of the shown one in the order opened, as Chromium |
-| Toolbar (47 dp) | back, forward, reload, the address field, account, ⋮ (history, bookmarks, zoom, find, developer tools, settings). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, ⌘\\ hides the navigator, Esc stops a load |
+| Toolbar (47 dp) | back, forward, reload, the address field, account, ⋮ (history, bookmarks, zoom, find, developer tools, settings). ⌘L focuses it, ⌘R reloads, ⌘[ ⌘] go back and forward, Esc stops a load |
 | New tab page | Chromium's (`ntp/start.html`): logo, search box (it searches DuckDuckGo: Google answers GoFar with a CAPTCHA), shortcuts kept in godeep.db |
 | Content | an HTML page, an image or text; SQLite files open in Sqliter (`apps/sqliter`) |
 
 The address is a URL, a path (`ram:site/index.html`) or a domain
 (`example.com` becomes `https://example.com`).
 
-Outside the desktop (a pipe, ssh, the console) it draws full screen or
-prints text, as before.
+Without a window (a script, ssh, a host's terminal) it takes Chromium's
+headless switches: `gofar --headless --dump-dom URL` prints the page's
+document after its scripts ran, and `--screenshot=PATH` saves a picture
+(`--window-size=W,H`). `webterm` is a terminal on a page with its console.
 
-### HTML: four layers of tags
-
-`blocks.go` lays a page out as boxes **four layers deep**, counting from
-`<body>`'s children (`MaxLayers`). A deeper element gets no box: its text,
-links and images flow into its layer-4 ancestor, a line apart, so deep
-markup still reads and still clicks. Inline tags (`<a>`, `<em>`,
-`<code>`, …) and tags the parser makes up (`<tbody>`) aren't layers. Boxes
-are headings, paragraphs, lists, quotes, tables, `<pre>`, rules and
-images; `<script>`, `<style>`, hidden elements and form controls aren't
-drawn. Images (`<img>`, `srcset`, `data:` URLs, files beside a local page)
-load after the text, up to 48 a page.
-
-### JavaScript (goja)
-
-Page scripts run with [goja](https://github.com/dop251/goja) (pure Go) on
-the parsed page before it is laid out (`script.go`): inline and `src`
-scripts in order, then `DOMContentLoaded`, `load` and the timers they set
-(run in order on a clock of their own, at most 500 callbacks). A page's
-scripts get 3 s in all (`ScriptBudget`); a script that throws is logged
-and the next one runs. The DOM covers finding elements (`getElementById`,
-`querySelector(All)` with tag, id, class, attribute, descendant and child
-selectors), text, HTML, attributes, `classList`, `style`, `dataset`,
-building and moving nodes, `document.write`, `title`, `location`,
-`console`, and `localStorage` for the visit. Not yet: layout
-(sizes, `getComputedStyle` values), events after the load (a click runs
-no handler), `fetch`/`XMLHttpRequest`, ES modules (`type="module"` is
-skipped).
+An answer that isn't HTML is shown as Chromium shows it: text, JSON and
+scripts in one `<pre>`, a picture on a dark page (`pkg/web/content/document.go`).
+Anything else is saved. A tab that loads has Chromium's spinner
+(`gofargio/throbber.go`).
 
 ## The engine
 
-It has two parts:
-
-- **`gofar.go` / `ui.go`**: the browser that ships today. It flattens
-  HTML into styled text lines (`parseHTML` → `[]Line`) and draws them with
-  `RenderText` / `RenderDisplay`. It also opens images, PDFs and
-  plain text. `--gui` (`cmd/gofar`) serves `ui/index.html`.
-- **`engine/`**: a new rendering engine in pure Go, still in progress. It
-  turns HTML into a DOM, runs the CSS cascade, lays out boxes and paints
-  pixels. Once it works, it will replace the text-line renderer for HTML pages.
+`pkg/web`, for every page: the parser and DOM (`dom`), styles (`css`),
+`layout`, `paint`, `raster`, scripts (`js`), the network (`fetch`) and
+the page that joins them (`content`). What the browser still has that
+Chromium doesn't is listed in `docs/os/NotChromium.md`.
 
 ## Test suite
 
@@ -109,46 +83,3 @@ margins/padding/borders, normal flow, floats, positioning,
 colors/backgrounds, fonts/text, tables, lists, selectors), and Acid2
 rendering correctly.
 
-## What has passed so far
-
-**No WPT reftests have been run yet, so none have passed.** The engine
-builds, but it cannot render a page yet:
-
-| Piece | State |
-|---|---|
-| CSS tokenizer/parser (`csstoken.go`) | written |
-| Selectors + specificity (`selector.go`) | written, unit-tested |
-| Property parsing and shorthands (`values.go`, `colors.go`) | written |
-| Cascade and computed values (`style.go`) | written |
-| HTML/XHTML parsing, stylesheets, `@import`/`@media` (`dom.go`) | written |
-| Fonts, `@font-face`, Ahem registration (`fonts.go`) | written |
-| Box tree, anonymous boxes, generated content, counters (`box.go`) | written |
-| Block layout, margin collapsing, floats, clearance (`layout.go`) | written |
-| Inline layout (line breaking, `vertical-align`, `text-align`) | **not yet**. `layout_types.go` has placeholder stubs so the package compiles |
-| Tables, intrinsic widths, absolute positioning | **not yet** |
-| Painting (backgrounds, borders, text, stacking order) | **not yet** |
-| Public `Render` API | **not yet** |
-| Reftest harness `tools/wptrun` | **not yet** |
-
-These Go unit tests pass today:
-
-```
-go test ./apps/gofar/...
-  engine:  TestAttrSkipsForeignID, TestParseNth   PASS
-  gofar (text-line renderer, UI handler)          PASS
-```
-
-## How the reftests will run (planned)
-
-- `tools/wptrun` will find every reftest, render the test and its reference
-  at 800×600, compare the pixels (honoring `<meta name="fuzzy">`), and print
-  a pass table per chapter. Results go to `bin/wpt/out/report.json`, and each
-  failure gets `test.png`, `ref.png` and `diff.png`.
-- `tools/wptrun/baseline.txt` will hold the set of passing tests, so the run
-  can flag any test that used to pass and now fails. `-update-baseline`
-  rewrites it, and `-run <glob>` runs only matching tests.
-- `make gofar-hot` (alias `make hot-gofar`; air, .air.gofar.toml) hot-reloads the `--gui` server; it
-  will rerun the suite on every save once the harness exists.
-
-This file will be updated with real per-chapter pass rates after the first
-suite run.

@@ -104,7 +104,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
-	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, string(res.Body), opt)
+	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, documentMarkup(res.Header, finalURL, res.Body), opt)
 	if page != nil {
 		status := res.StatusCode
 		if status == 0 {
