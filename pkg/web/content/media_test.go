@@ -38,7 +38,7 @@ func TestMediaType(t *testing.T) {
 		{`video/webm; codecs="vp9"`, "", "probably"},
 		{`video/webm; codecs="vp9, opus"`, "", "probably"},
 		{`video/webm; codecs="vp09.00.51.08.01.01.01.01.00"; width=1920; height=1080; framerate=60`, "", "probably"},
-		{`video/webm; codecs="vp8, vorbis"`, "", ""},
+		{`video/webm; codecs="vp8, vorbis"`, "probably", "probably"},
 		{`video/webm; codecs="avc1.4d401e"`, "", ""},
 		{`audio/webm; codecs="vorbis"`, "probably", "probably"},
 		{`audio/ogg`, "maybe", "maybe"},

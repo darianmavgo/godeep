@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-730 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+732 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -347,6 +347,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | H.264 decode | 2026-12-16 15:08 | n/a | 2026-12-16 15:08 | Boot 7: 78 pictures of 5 clips (baseline, main, high, high 10-bit, 1080p) are exactly ffmpeg's, 1.72 ms per 1080p picture in the decoder. Explicit weights are right in 10 bits, where Linux's driver is wrong (it doesn't scale the offsets). Left: copying pictures out of uncached memory is slow (37 a second at 1080p), no program plays video yet, interlaced and 4:2:2 unsupported, recovery from a damaged stream not tried. |
 | H.265 decode | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | All 90 pictures of 7 clips exactly software's; 1.21 ms per 1080p picture. Deblocking in streams without its parameters is right here and wrong in Linux's driver. 10 bits and tiles are written but untested: no encoder here makes them. |
+| Reset of the decoder | 2026-12-24 04:04 |  |  | While the decoder is reset after a failed picture, nobody else may map or unmap its memory: the address unit in front of it is reset too, and freeing a video's pictures just then used it. Found by reading the code; the reset hasn't been run on the Mac with this change. |
 | VP9 decode | 2026-12-16 15:44 | n/a | 2026-12-16 15:44 | All 242 pictures of 10 clips exactly software's, with 10 bits, tiles, segments, lossless and references of another size; 3.26 ms per 1080p picture. A damaged stream resets the decoder and the next one is right. Temporal segment prediction without new segment data has no clip. |
 | pictures in cached memory | 2026-12-16 15:19 | n/a | 2026-12-16 15:33 | Picture buffers get their device addresses from a list of free ranges. They were made from the low 32 bits of the physical address, which two buffers can share now that the heap may use more than 4 GB: the second one was refused, so its picture wasn't decoded. All three codecs use this. The list has host tests; the driver builds, not yet run on the Mac with it. |
 | recovery from damaged streams | 2026-12-16 15:35 | n/a | 2026-12-16 15:33 | A damaged H.264 and a damaged H.265 stream each stopped the decoder; it was reset after 500 ms and decoded every later clip exactly. The rest of the damaged stream is given up, not resumed at the next key picture. |
@@ -1002,6 +1003,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | empty-ui-container | 2026-12-14 11:00 |  |  | Root app view (xaml/swiftui/qml) with sys event subscriptions; windows-app stripped to empty GoDeepView container and built+checked (34/34); mac-app stripped to empty GoDeepView container (not compiled on Windows) |
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
 
+## `pkg/vp8`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
+
 ## `pkg/web`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1075,7 +1082,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | press, drag, release | 2026-12-23 19:07 |  | 2026-12-23 19:28 | On the Mac a slider follows a drag and the arrow keys, and text fields still take focus and typing by click. The mouse button goes down, moves and comes up as in Chromium: sliders follow it (and the arrow keys), pages can drag, setPointerCapture works, letting go elsewhere is no click, and a press moves the focus. |
 | pure Go and Chromium only | 2026-12-24 00:12 |  |  | Deleted script type application/wasm with data-canvas, a way to draw that only this browser had; WebAssembly in scripts stays. Checked that nothing the browser runs is cgo or another language's library (docs/os/NotChromium.md) |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
-| scripts written with defer | 2026-12-24 04:04 | n/a |  | A script that document.write adds with defer waits for the end of the document and keeps its place among the deferred ones, as in Chrome. Tumblr's saved copy fills in again. Tested on the PC only. |
+| scripts written with defer | 2026-12-24 04:09 | n/a |  | A script that document.write adds with defer waits for the end of the document and keeps its place among the deferred ones, as in Chrome. Tumblr's saved copy fills in again. Tested on the PC only. |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 | video of other proportions than its element | 2026-12-24 00:36 |  |  | Only the bars beside the video are painted black, by the goroutines that draw it, not first the whole picture by the one that decodes; 1080p in 3456x1986 takes 9.8 ms instead of 13.2 on the PC; not measured on the Mac |
 | video while scripts run | 2026-12-24 00:17 |  |  | The window goes on with a page's videos while its scripts run, below the controls over them; on the PC with 720p60 AV1 and a script busy 150 ms twice a second, 36 of 480 pictures left out instead of 150 (Chrome almost none); not for videos in frames; not tested on the Mac |
