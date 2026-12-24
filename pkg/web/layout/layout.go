@@ -49,16 +49,18 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	Bare        bool      // it is seen from the side, so only what is in it is painted
-	spaced      bool      // its Turn is that of the space it is in
-	depth       float64   // how near it is to the eye there
-	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
-	GridCols    []float64 // how wide the columns of a grid are
-	gridRows    []float64 // see GridRows
-	least, most float64   // the least and the greatest height of its content
-	tracks      *tracks   // the rows of a grid, or the lines of a flex box that wraps
-	base        float64   // the baseline, when no line has it (an empty text field)
-	strut       float64   // how high a line of a field is
+	Bare        bool        // it is seen from the side, so only what is in it is painted
+	spaced      bool        // its Turn is that of the space it is in
+	depth       float64     // how near it is to the eye there
+	Between     []Rule      // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64   // how wide the columns of a grid are
+	gridRows    []float64   // see GridRows
+	shares      bool        // it is a subgrid
+	rowsAsked   []gridShare // what a subgrid asks of the rows it shares
+	least, most float64     // the least and the greatest height of its content
+	tracks      *tracks     // the rows of a grid, or the lines of a flex box that wraps
+	base        float64     // the baseline, when no line has it (an empty text field)
+	strut       float64     // how high a line of a field is
 
 	Children []*Box // in the order of the document
 	Lines    []Line
@@ -92,7 +94,8 @@ type Run struct {
 	Face       *skia.Face
 	Color      color.NRGBA
 	Shadows    []css.BoxShadow
-	Emphasis   *css.Emphasis // the marks at its letters, nil if there are none
+	Emphasis   *css.Emphasis   // the marks at its letters, nil if there are none
+	Stroke     *css.TextStroke // the line around them, with its color, nil if there is none
 	Img        image.Image
 	ImgW, ImgH float64
 	Y          float64    // the top of a picture
@@ -244,8 +247,9 @@ type engine struct {
 	inside       *dom.Node             // the positioned inline element whose content is being collected
 	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
 	stands       map[*dom.Node]upright // what standing has worked out
-	fill         *dom.Node             // the form field that is about to be made as wide as what holds it
-	inFlow       *dom.Node             // the block that is about to be laid out between others
+	subs         map[*dom.Node]*subgrid
+	fill         *dom.Node // the form field that is about to be made as wide as what holds it
+	inFlow       *dom.Node // the block that is about to be laid out between others
 	tables       map[intrKey]*table
 	anons        map[anonKey]*dom.Node
 	item         *dom.Node // the item of a flex box or a grid that is about to be laid out
