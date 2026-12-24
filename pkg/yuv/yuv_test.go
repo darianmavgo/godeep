@@ -51,6 +51,14 @@ func TestDraw(t *testing.T) {
 				for y := 0; y < size.Y; y += 5 { // in strips
 					tab.Draw(dst, 4*w, r, im, c.rotation, y, min(y+5, size.Y))
 				}
+				other := make([]byte, len(dst))
+				tab.RGBA = true
+				tab.Draw(other, 4*w, r, im, c.rotation, 0, size.Y)
+				for i := 0; i < len(dst); i += 4 {
+					if [4]byte(other[i:i+4]) != [4]byte{dst[i+2], dst[i+1], dst[i], dst[i+3]} {
+						t.Fatalf("pixel %d: RGBA %v, BGRA %v", i/4, other[i:i+4], dst[i:i+4])
+					}
+				}
 				for i, want := range c.want {
 					x, y := pad+size.X/4+i%2*size.X/2, pad+size.Y/4+i/2*size.Y/2
 					p := dst[4*(y*w+x):]

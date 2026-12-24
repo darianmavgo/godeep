@@ -200,7 +200,7 @@ func (p *Page) redrawn(n *dom.Node) bool {
 	if !p.motions.shown {
 		return false // nobody asks for the parts
 	}
-	r, ok := p.reach(mover{n: n})
+	r, ok := p.reachOf(mover{n: n}, true)
 	if r = r.Intersect(p.windowPart()); ok && !r.Empty() {
 		p.motions.moved(r)
 	}
@@ -276,7 +276,11 @@ func (p *Page) oldIndex() *layout.Index {
 
 // reach is the part of the document that who is drawn in. ok is false if it
 // isn't known.
-func (p *Page) reach(who mover) (r image.Rectangle, ok bool) {
+func (p *Page) reach(who mover) (r image.Rectangle, ok bool) { return p.reachOf(who, svgPart(who.n)) }
+
+// reachOf is reach, of only the picture that who is if it is in a line and
+// picture is set.
+func (p *Page) reachOf(who mover, picture bool) (r image.Rectangle, ok bool) {
 	if p.lastBox == nil {
 		return r, false
 	}
@@ -294,7 +298,7 @@ func (p *Page) reach(who mover) (r image.Rectangle, ok bool) {
 		if x0, y0, x1, y1, seen = paint.Reach(b); !seen {
 			x0, y0, x1, y1 = b.X, b.Y, b.X+b.W, b.Y+b.H
 		}
-	} else if p.Replaced[n] != nil && who.n != n { // a picture in a line
+	} else if p.Replaced[n] != nil && picture { // a picture in a line
 		var w, h float64
 		if x0, y0, w, h, ok = ix.NodeRect(n); !ok {
 			return r, false

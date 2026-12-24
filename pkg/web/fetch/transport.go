@@ -10,9 +10,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/andybalholm/brotli"
@@ -167,6 +169,43 @@ type closerFunc func() error
 
 func (fn closerFunc) Close() error { return fn() }
 
+// again is a copy of r to send, with its whole body.
+func again(r *http.Request) (*http.Request, error) {
+	c := r.Clone(r.Context())
+	if r.Body == nil || r.Body == http.NoBody {
+		return c, nil
+	}
+	if r.GetBody == nil {
+		return nil, errors.New("the body can be sent only once")
+	}
+	var err error
+	c.Body, err = r.GetBody()
+	return c, err
+}
+
+// sendAgain sends r, and once more if the connection breaks before anything is
+// answered: like Chromium, whatever the method is if the connection was in use
+// before, as the other side may have closed it just then.
+func sendAgain(rt http.RoundTripper, r *http.Request) (*http.Response, error) {
+	var reused, answered atomic.Bool
+	ctx := httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
+		GotConn:              func(c httptrace.GotConnInfo) { reused.Store(c.Reused) },
+		GotFirstResponseByte: func() { answered.Store(true) },
+	})
+	resp, err := rt.RoundTrip(r.WithContext(ctx))
+	if err == nil || r.Context().Err() != nil || !isRetryableIdleErr(err) {
+		return resp, err
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && (!reused.Load() || answered.Load()) {
+		return resp, err
+	}
+	c, berr := again(r)
+	if berr != nil {
+		return resp, err
+	}
+	return rt.RoundTrip(c)
+}
+
 // isRetryableIdleErr reports whether err is a transient stale keep-alive
 // socket drop safe to retry once on idempotent GET/HEAD requests.
 func isRetryableIdleErr(err error) bool {
@@ -178,6 +217,10 @@ func isRetryableIdleErr(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "connection reset by peer") ||
+		strings.Contains(msg, "forcibly closed") || // Windows says it so
+		strings.Contains(msg, "connection was aborted") ||
+		strings.Contains(msg, "client connection lost") || // HTTP/2's ping
+		strings.Contains(msg, "server closed idle connection") ||
 		strings.Contains(msg, "broken pipe") ||
 		strings.Contains(msg, "use of closed network connection")
 }

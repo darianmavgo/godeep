@@ -46,6 +46,7 @@ func Fit(size image.Point, r image.Rectangle) image.Rectangle {
 
 // Table converts one kind of picture's samples, in 16.16.
 type Table struct {
+	RGBA       bool  // pixels are RGBA, not the BGRA of surfaces
 	luma       int32 // for a luma sample with 8 bits of fraction, less black
 	black      int32
 	crR, cbB   [256]int32
@@ -66,7 +67,7 @@ func (t *Table) For(im *Image) {
 	if t.calculated && t.full == im.Full && t.matrix == matrix {
 		return
 	}
-	*t = Table{full: im.Full, matrix: matrix, calculated: true}
+	*t = Table{RGBA: t.RGBA, full: im.Full, matrix: matrix, calculated: true}
 	kr, kb := 0.2126, 0.0722
 	switch matrix {
 	case 5, 6:
@@ -106,7 +107,7 @@ func clamp(v int32) uint8 {
 	return uint8(v)
 }
 
-// Draw draws im, turned clockwise by rotation, to fill r of the BGRA pixels
+// Draw draws im, turned clockwise by rotation, to fill r of the pixels
 // dst. Only the rows y0 to y1 of r are drawn, so that several goroutines
 // can share a picture. Luma is interpolated. r must lie within dst.
 func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotation, y0, y1 int) {
@@ -138,6 +139,10 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 	if im.Depth > 8 {
 		bytes, high = 2, 1
 	}
+	blue, red := 0, 2
+	if t.RGBA {
+		blue, red = 2, 0
+	}
 	luma, chroma := im.Y[high:], im.CbCr[high:]
 	lines := int32(im.Stride)
 	for i, v := range ys {
@@ -154,7 +159,7 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 				c := u.at / 2 * 2 * bytes
 				cb, cr := pairs[c], pairs[c+bytes]
 				p := row[4*x : 4*x+4 : 4*x+4]
-				p[0], p[1], p[2], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+				p[blue&3], p[1], p[red&3], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
 			}
 			continue
 		}
@@ -168,7 +173,7 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 			c := u.at/2*lines + cx
 			cb, cr := chroma[c], chroma[c+bytes]
 			p := row[4*x : 4*x+4 : 4*x+4]
-			p[0], p[1], p[2], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+			p[blue&3], p[1], p[red&3], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
 		}
 	}
 }

@@ -36,6 +36,8 @@ type swCmd struct {
 	kind       string // "fetch", "message", "unregister"
 	method     string
 	url        string
+	mode       string // of the page's request, as are the credentials
+	creds      string
 	headers    map[string]string
 	body       []byte
 	dataJSON   string
@@ -53,6 +55,10 @@ const swGlobalPrelude = `
 (() => {
   const g = globalThis;
   g.self = g;
+
+  // Bodies cross to Go and back as base64, for they may be any bytes.
+  const toB64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 4096) s += String.fromCharCode(...u8.subarray(i, i + 4096)); return btoa(s); };
+  const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
 
   class ExtendableEvent extends Event {
     constructor(type, init) {
@@ -128,11 +134,11 @@ const swGlobalPrelude = `
         req.headers.forEach((v, k) => { hdrs[k] = v; });
       }
       const sent = req._body;
-      const bodyStr = !sent ? "" : sent.bytes ? new TextDecoder().decode(sent.bytes) : sent.text || "";
-      const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), bodyStr, req.mode, req.credentials);
+      const body64 = !sent ? "" : toB64(sent.bytes ? sent.bytes : new TextEncoder().encode(sent.text || ""));
+      const raw = g.__swFetchSync(req.method || "GET", req.url || "", JSON.stringify(hdrs), body64, req.mode, req.credentials);
       const parsed = JSON.parse(raw);
       if (!parsed.ok) return Promise.reject(new TypeError(parsed.err || "Failed to fetch"));
-      const body = parsed.bodyB64 ? Uint8Array.from(atob(parsed.bodyB64), (c) => c.charCodeAt(0)) : (parsed.body || "");
+      const body = parsed.bodyB64 ? fromB64(parsed.bodyB64) : (parsed.body || "");
       const opaque = parsed.type === "opaque", status = opaque ? 200 : parsed.status || 200;
       const resp = new Response(opaque || [204, 205, 304].includes(status) ? null : body, { status, headers: parsed.headers || {} });
       if (parsed.type) resp._r.type = parsed.type;
@@ -167,13 +173,13 @@ const swGlobalPrelude = `
 
   g.__swFetchDone = false;
   g.__swFetchResult = "";
-  g.__swRunFetch = (method, url, hdrJSON, bodyStr) => {
+  g.__swRunFetch = (method, url, hdrJSON, body64, mode, credentials) => {
     g.__swFetchDone = false;
     g.__swFetchResult = "";
     let hdrs = {};
     try { hdrs = JSON.parse(hdrJSON || "{}"); } catch (_) {}
-    const init = { method: method || "GET", headers: hdrs };
-    if (bodyStr && init.method !== "GET" && init.method !== "HEAD") init.body = bodyStr;
+    const init = { method: method || "GET", headers: hdrs, mode, credentials };
+    if (body64 && init.method !== "GET" && init.method !== "HEAD") init.body = fromB64(body64);
     const req = new Request(url, init);
     const ev = new FetchEvent("fetch", { request: req, clientId: "client-1" });
     try {
@@ -199,18 +205,19 @@ const swGlobalPrelude = `
       if (resp.headers && typeof resp.headers.forEach === "function") {
         resp.headers.forEach((v, k) => { outHdrs[k] = v; });
       }
-      const finish = (text) => {
+      const finish = (bytes) => {
         g.__swFetchResult = JSON.stringify({
           handled: true,
           status: resp.status || 200,
           url: resp.url || url,
           headers: outHdrs,
-          body: String(text == null ? "" : text),
+          bodyB64: bytes ? toB64(new Uint8Array(bytes)) : "",
+          type: resp.type === "default" ? "" : resp.type,
         });
         g.__swFetchDone = true;
       };
-      if (typeof resp.text === "function") {
-        resp.text().then(finish, (e) => {
+      if (typeof resp.arrayBuffer === "function") {
+        resp.arrayBuffer().then(finish, (e) => {
           g.__swFetchResult = JSON.stringify({ handled: true, status: 500, url, headers: {}, body: "", err: String(e) });
           g.__swFetchDone = true;
         });
@@ -305,7 +312,10 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 		}
 		rawURL := fmt.Sprint(a[1])
 		hdrJSON := fmt.Sprint(a[2])
-		bodyStr := fmt.Sprint(a[3])
+		body, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[3]))
+		if err != nil {
+			return `{"ok":false,"err":"Failed to fetch"}`, nil
+		}
 		base, _ := url.Parse(sw.scriptURL)
 		u, err := url.Parse(rawURL)
 		if err != nil {
@@ -339,7 +349,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 			Method:          method,
 			URL:             u.String(),
 			Header:          hdr,
-			Body:            []byte(bodyStr),
+			Body:            body,
 			Credentials:     creds,
 			InitiatorOrigin: sw.page.initiator(),
 			Mode:            mode,
@@ -448,7 +458,7 @@ func (sw *serviceWorker) run(scriptSrc string, initReply chan<- error) {
 
 func (sw *serviceWorker) execFetch(rt *js.Runtime, cmd swCmd) swFetchReply {
 	hb, _ := json.Marshal(cmd.headers)
-	if _, err := rt.Call("__swRunFetch", cmd.method, cmd.url, string(hb), string(cmd.body)); err != nil {
+	if _, err := rt.Call("__swRunFetch", cmd.method, cmd.url, string(hb), base64.StdEncoding.EncodeToString(cmd.body), cmd.mode, cmd.creds); err != nil {
 		return swFetchReply{handled: false, err: err}
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -462,7 +472,8 @@ func (sw *serviceWorker) execFetch(rt *js.Runtime, cmd swCmd) swFetchReply {
 				Status  int               `json:"status"`
 				URL     string            `json:"url"`
 				Headers map[string]string `json:"headers"`
-				Body    string            `json:"body"`
+				Body    []byte            `json:"bodyB64"`
+				Type    string            `json:"type"`
 				Err     string            `json:"err"`
 			}
 			if json.Unmarshal([]byte(s), &parsed) != nil || !parsed.Handled {
@@ -486,7 +497,8 @@ func (sw *serviceWorker) execFetch(rt *js.Runtime, cmd swCmd) swFetchReply {
 					StatusCode: status,
 					URL:        finalURL,
 					Header:     hdr,
-					Body:       []byte(parsed.Body),
+					Body:       parsed.Body,
+					Type:       parsed.Type,
 				},
 			}
 		}
@@ -499,7 +511,7 @@ func (sw *serviceWorker) execFetch(rt *js.Runtime, cmd swCmd) swFetchReply {
 	return swFetchReply{handled: false}
 }
 
-func (sw *serviceWorker) handleFetch(ctx context.Context, method, rawURL string, reqHeader http.Header, body []byte) (*fetch.Response, bool) {
+func (sw *serviceWorker) handleFetch(ctx context.Context, method, rawURL, mode, creds string, reqHeader http.Header, body []byte) (*fetch.Response, bool) {
 	hdrs := make(map[string]string, len(reqHeader))
 	for k, vs := range reqHeader {
 		if len(vs) > 0 {
@@ -511,6 +523,8 @@ func (sw *serviceWorker) handleFetch(ctx context.Context, method, rawURL string,
 		kind:       "fetch",
 		method:     method,
 		url:        rawURL,
+		mode:       mode,
+		creds:      creds,
 		headers:    hdrs,
 		body:       body,
 		fetchReply: reply,
