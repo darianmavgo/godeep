@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-745 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+746 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1150,6 +1150,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | siblings styled again only when needed | 2026-12-24 01:10 | n/a |  | Which conditions about siblings hold is noted when an element is styled, not at the first change after it: AP's saved page has 42,000 elements styled instead of 193,000 while it loads. Not measured on the Mac yet. Left: a class change on html or body still styles the whole page. |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
+| wrong keywords | 2026-12-24 04:40 |  |  | A declaration with a word that its property doesn't have is dropped, for 20 properties with the words of Chromium 149; list-style and overflow give each of theirs its own word |
 
 ## `pkg/web/fetch`
 
