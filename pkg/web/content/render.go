@@ -400,6 +400,7 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
+	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -897,6 +898,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
 		case "link":
 			out.scanned.scan(n, false)
+			out.loadManifest(n)
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
 			if href != "" && hasWord(rel, "stylesheet") {
@@ -1377,6 +1379,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if err != nil {
+		if errors.Is(err, fetch.ErrCORS) {
+			p.refused(err, dest, meta.URL)
+		}
 		return nil, meta, err
 	}
 	if meta.Status == 0 {
