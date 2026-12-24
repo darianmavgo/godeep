@@ -172,6 +172,7 @@ const (
 	propOverscroll
 	propScrollMargin
 	propScrollPad
+	propOverflowAnchor
 	propTextShadow
 	propFilter
 	propBackdropFilter
@@ -229,6 +230,7 @@ var propByName = map[string]propID{
 	"scroll-margin-top":          propScrollMargin,
 	"scroll-padding":             propScrollPad,
 	"scroll-padding-top":         propScrollPad,
+	"overflow-anchor":            propOverflowAnchor,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
 	"box-sizing":                 propBoxSizing,

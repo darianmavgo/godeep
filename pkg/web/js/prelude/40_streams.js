@@ -761,7 +761,7 @@
   let nextFetch = 1;
   const fetches = new Map();
   const abortReasonOf = (sig) => (sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
-  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64) => {
+  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type) => {
     const p = fetches.get(id);
     if (!p) return;
     fetches.delete(id);
@@ -770,8 +770,12 @@
     let headers = {};
     try { headers = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
     const body = typeof bodyB64 === "string" && bodyB64.length > 0 ? { bytes: b64ToBytes(bodyB64), type: "" } : { text: bodyOrErr || "", type: "" };
+    if (type === "opaque" || type === "opaqueredirect") {
+      p.resolve(received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type }));
+      return;
+    }
     const url = finalURL || p.url;
-    p.resolve(received(body, { status: Number(status) || 200, headers, url, redirected: url.split("#")[0] !== p.url.split("#")[0] }));
+    p.resolve(received(body, { status: Number(status) || 200, headers, url, type: type || "basic", redirected: url.split("#")[0] !== p.url.split("#")[0] }));
   });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
@@ -804,6 +808,8 @@
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
+    if (/^(connect|trace|track)$/i.test(req.method)) throw new TypeError("'" + req.method + "' HTTP method is unsupported.");
+    if (req.mode === "no-cors" && !/^(GET|HEAD|POST)$/.test(req.method)) throw new TypeError("'" + req.method + "' is unsupported in no-cors mode.");
     const body = req._body ? await take(req) : null;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
@@ -821,7 +827,7 @@
       fetches.set(id, { resolve, reject, cleanup, url });
       const binary = !!(body && body.bytes);
       const res = host("fetch", id, req.method, url, JSON.stringify(Object.fromEntries(req.headers)),
-        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode);
+        binary ? bytesToB64(body.bytes) : body ? body.text : "", binary, req.credentials, req.mode, req.redirect);
       if (res === false || res === null) {
         fetches.delete(id);
         if (cleanup) cleanup();
@@ -839,17 +845,15 @@
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
     constructor() {
       super();
-      this.readyState = 0; this.status = 0; this.statusText = ""; this.responseType = "";
-      this.responseURL = ""; this.withCredentials = false; this.timeout = 0;
-      this.upload = new XMLHttpRequestUpload();
+      define(this, "_v", { readyState: 0, status: 0, statusText: "", responseType: "", responseURL: "", withCredentials: false, timeout: 0, upload: new XMLHttpRequestUpload() });
       define(this, "_req", null); // {method, url, headers}
       define(this, "_run", null); // the AbortController of the request that is under way
       define(this, "_res", null); // {text} or {value}
       define(this, "_respHeaders", new Headers());
       define(this, "_mime", "");
     }
-    _state(n) { this.readyState = n; this.dispatchEvent(new Event("readystatechange")); }
-    _reset() { this.status = 0; this.statusText = ""; this.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
+    _state(n) { this._v.readyState = n; this.dispatchEvent(new Event("readystatechange")); }
+    _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
     _end(type, loaded = 0) {
       this._run = null;
       const p = { lengthComputable: loaded > 0, loaded, total: loaded };
@@ -869,49 +873,49 @@
       this._state(1);
     }
     setRequestHeader(k, v) {
-      if (this.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
+      if (this._v.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
       this._req.headers.append(k, v);
     }
     overrideMimeType(m) { this._mime = String(m); }
     getResponseHeader(k) { return this._respHeaders.get(k); }
     getAllResponseHeaders() { return Array.from(this._respHeaders, ([k, v]) => k + ": " + v + "\r\n").join(""); }
     get responseText() {
-      if (this.responseType !== "" && this.responseType !== "text") throw new DOMException("The value is only accessible if the object's 'responseType' is '' or 'text'.", "InvalidStateError");
+      if (this._v.responseType !== "" && this._v.responseType !== "text") throw new DOMException("The value is only accessible if the object's 'responseType' is '' or 'text'.", "InvalidStateError");
       return this._res ? this._res.text : "";
     }
     get response() {
-      if (this.responseType === "" || this.responseType === "text") return this.responseText;
+      if (this._v.responseType === "" || this._v.responseType === "text") return this.responseText;
       return this._res ? this._res.value : null;
     }
     get responseXML() {
-      if (this.responseType !== "" && this.responseType !== "document") throw new DOMException("Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '" + this.responseType + "').", "InvalidStateError");
+      if (this._v.responseType !== "" && this._v.responseType !== "document") throw new DOMException("Failed to read the 'responseXML' property from 'XMLHttpRequest': The value is only accessible if the object's 'responseType' is '' or 'document' (was '" + this._v.responseType + "').", "InvalidStateError");
       const r = this._res;
-      if (!r || this.readyState !== 4) return null;
-      return this.responseType === "document" ? r.value : r.xml ? r.doc ??= xmlOf(r) : null;
+      if (!r || this._v.readyState !== 4) return null;
+      return this._v.responseType === "document" ? r.value : r.xml ? r.doc ??= xmlOf(r) : null;
     }
     abort() {
       const run = this._run;
       if (run) { this._run = null; run.abort(); this._reset(); this._end("abort"); }
       this._reset();
-      this.readyState = 0;
+      this._v.readyState = 0;
     }
     send(body = null) {
-      if (this.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
-      const { method: m, url, headers } = this._req, run = new AbortController(), kind = this.responseType;
+      if (this._v.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
+      const { method: m, url, headers } = this._req, run = new AbortController(), kind = this._v.responseType;
       this._run = run;
       let timer = 0;
       const mine = () => this._run === run;
-      if (this.timeout > 0) {
-        timer = setTimeout(() => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout"); } }, this.timeout);
+      if (this._v.timeout > 0) {
+        timer = setTimeout(() => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout"); } }, this._v.timeout);
       }
       this.dispatchEvent(new ProgressEvent("loadstart"));
       if (m === "GET" || m === "HEAD") body = null;
       (async () => {
         try {
-          const resp = await doFetch(url, { method: m, headers, body, credentials: this.withCredentials ? "include" : "same-origin", signal: run.signal });
+          const resp = await doFetch(url, { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin", signal: run.signal });
           if (!mine()) return;
-          this.status = resp.status; this.statusText = resp.statusText;
-          this.responseURL = resp.url; this._respHeaders = resp.headers;
+          this._v.status = resp.status; this._v.statusText = resp.statusText;
+          this._v.responseURL = resp.url; this._respHeaders = resp.headers;
           this._state(2);
           if (!mine()) return;
           const got = await take(resp);
@@ -944,6 +948,19 @@
         }
       })();
     }
+  }
+  // Pages read these from the prototype too, to wrap them.
+  const asked = (x, name) => { if (!x || !x._v) throw new TypeError("Illegal invocation"); return x._v; };
+  for (const name of ["readyState", "status", "statusText", "responseURL", "upload"]) {
+    Object.defineProperty(XMLHttpRequest.prototype, name, { get() { return asked(this)[name]; }, enumerable: true, configurable: true });
+  }
+  const kinds = ["", "arraybuffer", "blob", "document", "json", "text"];
+  for (const [name, to] of Object.entries({ responseType: String, timeout: (v) => v >>> 0, withCredentials: Boolean })) {
+    Object.defineProperty(XMLHttpRequest.prototype, name, {
+      get() { return asked(this)[name]; },
+      set(v) { v = to(v); if (name !== "responseType" || kinds.includes(v)) asked(this)[name] = v; },
+      enumerable: true, configurable: true,
+    });
   }
   ["UNSENT", "OPENED", "HEADERS_RECEIVED", "LOADING", "DONE"].forEach((name, i) => {
     for (const o of [XMLHttpRequest, XMLHttpRequest.prototype]) Object.defineProperty(o, name, { value: i, enumerable: true });

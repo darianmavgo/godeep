@@ -679,43 +679,69 @@
   define(g, "origin", g.location.origin);
 
   let scrollRestorationMode = "auto";
-  class History {
-    constructor() { throw new TypeError("Illegal constructor"); }
-    get length() { return histStack.length; }
-    get state() { return histStack[histIdx].state; }
-    get scrollRestoration() { return scrollRestorationMode; }
-    set scrollRestoration(v) { if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); } }
-    pushState(state, _title, url) {
-      const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
+  // historyURL is where a script may say that the page is: at its own site.
+  const historyURL = (url, name) => {
+    const at = g.location;
+    if (url == null) return at.href;
+    const u = new URL(String(url), g.document.baseURI);
+    if (u.protocol !== at.protocol || u.host !== at.host || u.username || u.password) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + at.origin + "' and URL '" + at.href + "'.", "SecurityError");
+    return u.href;
+  };
+  const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  const ownHistory = {
+    length: () => histStack.length,
+    state: () => histStack[histIdx].state,
+    push(state, url) {
+      const next = historyURL(url, "pushState");
+      state = g.structuredClone(state);
       histStack.splice(histIdx + 1);
       histStack.push({ state, url: next });
       histIdx = histStack.length - 1;
-      const setH = locationSetFromHistory.get(g.location);
-      if (setH) setH(next);
+      goTo(next);
       host("pushState", next);
-    }
-    replaceState(state, _title, url) {
-      const next = url != null ? new URL(String(url), g.location.href).href : g.location.href;
-      histStack[histIdx] = { state, url: next };
-      const setH = locationSetFromHistory.get(g.location);
-      if (setH) setH(next);
+    },
+    replace(state, url) {
+      const next = historyURL(url, "replaceState");
+      histStack[histIdx] = { state: g.structuredClone(state), url: next };
+      goTo(next);
       host("replaceState", next);
-    }
-    back() { this.go(-1); }
-    forward() { this.go(1); }
-    go(delta = 0) {
-      const ni = histIdx + Number(delta);
-      if (ni >= 0 && ni < histStack.length) {
-        histIdx = ni;
-        const entry = histStack[histIdx];
-        if (entry && entry.url) {
-          const setH = locationSetFromHistory.get(g.location);
-          if (setH) setH(entry.url);
-          host("replaceState", entry.url);
-        }
-        g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+    },
+    go(delta) {
+      const ni = histIdx + delta;
+      if (ni < 0 || ni >= histStack.length) return;
+      histIdx = ni;
+      const entry = histStack[histIdx];
+      if (entry && entry.url) {
+        goTo(entry.url);
+        host("replaceState", entry.url);
       }
+      g.dispatchEvent(new PopStateEvent("popstate", { state: entry ? entry.state : null }));
+    },
+  };
+  // historyOf is what the methods of h work on. A page may use the methods of
+  // a frame's History for its own, which it or another script has replaced: h
+  // is of another window then, and hands over its ownHistory.
+  const historyOf = (h) => {
+    if (!_int.__isFar(h)) return ownHistory;
+    let its;
+    h.scrollRestoration = (v) => { its = v; };
+    if (!its) throw new TypeError("Illegal invocation");
+    return its;
+  };
+  class History {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { return historyOf(this).length(); }
+    get state() { return historyOf(this).state(); }
+    get scrollRestoration() { return scrollRestorationMode; }
+    set scrollRestoration(v) {
+      if (typeof v === "function" && _int.__isFar(v)) v(ownHistory);
+      else if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); }
     }
+    pushState(state, _title, url) { historyOf(this).push(state, url); }
+    replaceState(state, _title, url) { historyOf(this).replace(state, url); }
+    back() { historyOf(this).go(-1); }
+    forward() { historyOf(this).go(1); }
+    go(delta = 0) { historyOf(this).go(Number(delta)); }
   }
   define(g, "History", History);
   define(g, "history", Object.create(History.prototype));
@@ -1592,7 +1618,7 @@
             body = String(data);
             headers["Content-Type"] = "text/plain;charset=UTF-8";
           }
-          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: "cors", keepalive: true }).catch(() => {});
+          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/i.test(headers["Content-Type"] || "text/plain") ? "no-cors" : "cors", keepalive: true }).catch(() => {});
         }
         return true;
       } catch (_) {
@@ -5346,11 +5372,14 @@
     if (!(k in g)) define(g, k, C);
   }
 
+  // Left out are those a page looks for before it constructs one and GoFar can't
+  // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
+  // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
   const webidlIfaces = (
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
-    "AudioData AudioDecoder AudioEncoder AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet AudioWorkletNode " +
+    "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
     "BatteryManager BeforeInstallPromptEvent BeforeUnloadEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
@@ -5361,11 +5390,11 @@
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
-    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CloseWatcher CommandEvent " +
+    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
     "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
     "DelegatedInkTrailPresenter DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent DevicePosture " +
-    "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline EditContext ElementGeometryUpdateEvent " +
+    "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline ElementGeometryUpdateEvent " +
     "ElementImage ElementInternals EncodedAudioChunk EncodedVideoChunk EventCounts External EyeDropper FeaturePolicy FederatedCredential FetchLaterResult " +
     "FileList FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemObserver FileSystemWritableFileStream FontData FontFaceSet " +
     "FontFaceSetLoadEvent FormDataEvent FragmentDirective GPUAdapter GPUAdapterInfo GPUBindGroup GPUBindGroupLayout GPUBuffer GPUCanvasContext " +
@@ -5379,16 +5408,16 @@
     "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
     "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
-    "ImageCapture ImageDecoder ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
+    "ImageCapture ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
     "InteractionContentfulPaint InterestEvent Keyboard KeyboardLayoutMap KeyframeEffect LanguageDetector LanguageModel LargestContentfulPaint " +
     "LaunchParams LaunchQueue LayoutShift LayoutShiftAttribution LinearAccelerationSensor Lock MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap " +
     "MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaCapabilities MediaDeviceInfo MediaDevices MediaElementAudioSourceNode MediaEncryptedEvent " +
-    "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaRecorder MediaSession " +
+    "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaSession " +
     "MediaSource MediaSourceHandle MediaStreamAudioDestinationNode MediaStreamAudioSourceNode MediaStreamEvent MediaStreamTrackAudioStats " +
     "MediaStreamTrackEvent MediaStreamTrackGenerator MediaStreamTrackProcessor MediaStreamTrackVideoStats NamedNodeMap NavigateEvent Navigation " +
     "NavigationActivation NavigationCurrentEntryChangeEvent NavigationDestination NavigationHistoryEntry NavigationPrecommitController " +
     "NavigationPreloadManager NavigationTransition NavigatorLogin NavigatorManagedData NodeFilter NodeIterator NodeRange NotRestoredReasonDetails " +
-    "NotRestoredReasons OTPCredential Observable OfflineAudioCompletionEvent OpaqueRange " +
+    "NotRestoredReasons OTPCredential OfflineAudioCompletionEvent OpaqueRange " +
     "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PannerNode PasswordCredential PaymentAddress PaymentManager " +
     "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
     "PerformanceLongAnimationFrameTiming PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming PerformanceScriptTiming " +
@@ -5410,17 +5439,17 @@
     "SVGLength SVGLengthList SVGLinearGradientElement SVGMPathElement SVGMarkerElement SVGMaskElement SVGMatrix SVGMetadataElement SVGNumber SVGNumberList " +
     "SVGPatternElement SVGPoint SVGPointList SVGPreserveAspectRatio SVGRadialGradientElement SVGRect SVGScriptElement SVGSetElement SVGStopElement " +
     "SVGStringList SVGStyleElement SVGSwitchElement SVGTextContentElement SVGTextPathElement SVGTextPositioningElement SVGTitleElement SVGTransform " +
-    "SVGTransformList SVGUnitTypes SVGViewElement Sanitizer Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode ScrollTimeline Selection " +
-    "Sensor SensorErrorEvent Serial SerialPort SharedWorker SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
-    "SpeechGrammarList SpeechRecognition SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
+    "SVGTransformList SVGUnitTypes SVGViewElement Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode Selection " +
+    "Sensor SensorErrorEvent Serial SerialPort SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
+    "SpeechGrammarList SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
     "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StereoPannerNode StorageBucket StorageBucketManager StylePropertyMap " +
-    "StylePropertyMapReadOnly StyleSheetList Subscriber Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
+    "StylePropertyMapReadOnly StyleSheetList Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
     "TaskPriorityChangeEvent TaskSignal TextEvent TextFormat TextFormatUpdateEvent TextTrack TextTrackCue TextTrackCueList TextTrackList TextUpdateEvent " +
     "TimeRanges TimelineTrigger TimelineTriggerRange TimelineTriggerRangeList ToggleEvent Touch TouchList TrackEvent TransformStreamDefaultController " +
-    "Translator TrustedHTMLParserOptions TrustedTypePolicy TrustedTypePolicyFactory URLPattern USBAlternateInterface USBConfiguration USBConnectionEvent " +
+    "Translator TrustedHTMLParserOptions TrustedTypePolicy TrustedTypePolicyFactory USBAlternateInterface USBConfiguration USBConnectionEvent " +
     "USBDevice USBEndpoint USBInTransferResult USBInterface USBIsochronousInTransferPacket USBIsochronousInTransferResult USBIsochronousOutTransferPacket " +
-    "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace VideoDecoder VideoEncoder VideoFrame " +
-    "VideoPlaybackQuality ViewTimeline ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
+    "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace " +
+    "VideoPlaybackQuality ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
     "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
     "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
     "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
@@ -5430,7 +5459,7 @@
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +
     "XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource " +
     "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage " +
-    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognition webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
+    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
   ).split(" ");
   for (const name of webidlIfaces) {
     if (name in g) continue;

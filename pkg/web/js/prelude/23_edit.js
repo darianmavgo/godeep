@@ -784,8 +784,8 @@
     get() { const v = this.getAttribute("contenteditable"); if (v === null) return "inherit"; const l = v.toLowerCase(); return l === "" || l === "true" ? "true" : l === "false" || l === "plaintext-only" ? l : "inherit"; },
     set(v) {
       const l = String(v).toLowerCase();
-      if (l === "inherit") this.removeAttribute("contenteditable");
-      else if (l === "true" || l === "false" || l === "plaintext-only") this.setAttribute("contenteditable", l);
+      if (l === "inherit") _int.__removeAttr(this, "contenteditable");
+      else if (l === "true" || l === "false" || l === "plaintext-only") _int.__setAttr(this, "contenteditable", l);
       else throw new g.DOMException("Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('" + v + "') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.", "SyntaxError");
     }, enumerable: true, configurable: true });
   // The caret is in what has got the focus, at its start if it wasn't there.
