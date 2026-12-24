@@ -468,8 +468,8 @@
   function arrivedAll(els, i) {
     let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
-      const id = els[i], t = els[i + 1];
-      if (t !== "script" && !t.includes("-")) {
+      const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
+      if (!extended && t !== "script" && !t.includes("-")) {
         if ((!moved || wrap(id).isConnected) && __host("resource", id) === true) {
           wrap(id).dispatchEvent(new Event("load"));
           moved = true;
@@ -478,7 +478,7 @@
       }
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
-      if (t === "script") {
+      if (t === "script" && !extended) {
         if (!started.has(e)) {
           started.add(e);
           const mine = turn;
@@ -489,7 +489,7 @@
         continue;
       }
       const def = e[DEF];
-      if (!def) { if (registry.has(t)) owe(e, () => upgrade(e)); }
+      if (!def) { if (defOf(e)) owe(e, () => upgrade(e)); }
       else if (def.connected) react(e, def.connected, []);
       if (!turn) moved = true;
     }
@@ -497,7 +497,7 @@
   function leaving(els) {
     const begun = begin();
     for (let i = 0; i < els.length; i += 3) {
-      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
+      const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (def && def.disconnected) react(e, def.disconnected, []);
     }
     finish(begun);
@@ -510,10 +510,19 @@
   // it has been constructed.
   const DEF = Symbol("definition");
   const registry = new Map(), definitions = new Map(); // by name, by class
+  // An element that extends a built-in one (is="my-button") comes with "=" in
+  // front of its tag in the lists of the DOM.
+  const tagOf = (t) => (t[0] === "=" ? t.slice(1) : t);
+  const defOf = (el) => {
+    const t = el[LN], own = registry.get(t);
+    if (own && !own.extends) return own;
+    const is = registry.size ? rawD("getAttr", el[ID], "is") : null, def = is === null ? undefined : registry.get(is);
+    return def && def.extends === t ? def : undefined;
+  };
   // upgrade constructs el if its name is defined, and calls the callbacks for
   // what it has already.
   function upgrade(el) {
-    const def = registry.get(el[LN]);
+    const def = defOf(el);
     if (!def || el[DEF] || el[NS] !== "") return false;
     if (otherDocuments && el.ownerDocument !== g.document) return false;
     def.stack.push(el);
@@ -532,7 +541,7 @@
     if (!registry.size || node[NT] !== 1 && node[NT] !== 11) return;
     if (otherDocuments && node.ownerDocument !== g.document) return;
     const els = rawD("customs", node[ID]);
-    for (let i = 0; i < els.length; i += 3) upgrade(wrapKnown(els[i], 1, els[i + 1], els[i + 2]));
+    for (let i = 0; i < els.length; i += 3) upgrade(wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]));
   }
   // Until a script gets at another document, or at what is in a template,
   // every node belongs to g.document.
@@ -914,7 +923,7 @@
   function left(n, els) {
     const begun = begin();
     for (let i = 0; i < els.length; i += 3) {
-      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
+      const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (e !== n && def && def.disconnected && !rawD("connected", e[ID])) react(e, def.disconnected, []);
     }
     finish(begun);
@@ -1481,13 +1490,6 @@
       set(v) { if (v === null) removeAttr(this, attr); else setAttr(this, attr, String(v)); },
     });
   }
-  for (const prop of ["ariaActionsElements", "ariaActiveDescendantElement", "ariaControlsElements", "ariaDescribedByElements", "ariaDetailsElements", "ariaErrorMessageElements", "ariaFlowToElements", "ariaLabelledByElements"]) {
-    Object.defineProperty(Element.prototype, prop, {
-      configurable: true, enumerable: true,
-      get() { checkNode(this); return null; },
-      set() { checkNode(this); },
-    });
-  }
   _int.__defineHandlers(Element.prototype, ["onbeforecopy", "onbeforecut", "onbeforepaste", "onfullscreenchange", "onfullscreenerror", "onsearch", "onwebkitfullscreenchange", "onwebkitfullscreenerror"]);
   mix(Element, parentNode);
   mix(Element, childNode);
@@ -1538,7 +1540,8 @@
         def.stack[def.stack.length - 1] = null;
         return up;
       }
-      const el = wrapKnown(rawD("create", def.name), 1, def.name, "");
+      const tag = def.extends || def.name, el = wrapKnown(rawD("create", tag), 1, tag, "");
+      if (def.extends) rawD("setAttr", el[ID], "is", def.name);
       Object.setPrototypeOf(el, new.target.prototype);
       el[DEF] = def;
       return el;
@@ -2509,15 +2512,18 @@
   const whenDefined = new Map();
   let defining = false;
   define(g, "customElements", {
-    define(name, C) {
+    define(name, C, options) {
       const failed = "Failed to execute 'define' on 'CustomElementRegistry': ";
       if (typeof C !== "function") throw new TypeError(failed + "parameter 2 is not of type 'Function'.");
       name = String(name);
       if (!/^[a-z][^\0\t\n\f\r \/>A-Z]*$/.test(name) || !name.includes("-")) throw new DOMException(failed + "\"" + name + "\" is not a valid custom element name", "SyntaxError");
       if (registry.has(name)) throw new DOMException(failed + "the name \"" + name + "\" has already been used with this registry", "NotSupportedError");
       if (definitions.has(C)) throw new DOMException(failed + "this constructor has already been used with this registry", "NotSupportedError");
+      const ext = options && options.extends !== undefined ? String(options.extends) : null;
+      if (ext !== null && ext.includes("-")) throw new DOMException(failed + "\"" + ext + "\" is a valid custom element name", "NotSupportedError");
+      if (ext !== null && protoFor(1, ext, "") === g.HTMLUnknownElement.prototype) throw new DOMException(failed + "\"" + ext + "\" is an HTMLUnknownElement", "NotSupportedError");
       if (defining) throw new DOMException(failed + "definition is already running", "NotSupportedError");
-      const def = { name, C, stack: [], observed: new Set(), connected: undefined, disconnected: undefined, adopted: undefined, attribute: undefined };
+      const def = { name, C, extends: ext, stack: [], observed: new Set(), connected: undefined, disconnected: undefined, adopted: undefined, attribute: undefined };
       defining = true;
       try {
         const proto = C.prototype;
@@ -2535,7 +2541,8 @@
       } finally { defining = false; }
       registry.set(name, def);
       definitions.set(C, def);
-      for (const id of rawD("named", name)) upgrade(wrap(id));
+      if (ext === null) for (const id of rawD("named", name)) upgrade(wrap(id));
+      else for (const id of rawD("named", ext)) if (rawD("getAttr", id, "is") === name) upgrade(wrap(id));
       const w = whenDefined.get(name);
       if (w) { whenDefined.delete(name); w.resolve(C); }
     },
@@ -2962,7 +2969,7 @@
         const is = typeof opts === "string" ? opts : opts.is;
         if (is) setAttr(el, "is", is);
       }
-      if (!other && registry.has(low)) upgrade(el);
+      if (!other && registry.size && (opts || registry.has(low))) upgrade(el);
       return el;
     }
     createElementNS(ns, qname, opts) {
@@ -3181,30 +3188,42 @@
 
   define(g, "document", wrap(rawD("doc")));
   define(_int, "__connected", connected);
-  // __came: the parser has added the last n nodes in the one with this id.
-  _int.__came = (id, n) => {
+  // __came: the parser has added n nodes in the one with this id, the last of them
+  // before the one at end.
+  _int.__came = (id, n, end) => {
     if (!observing && !registry.size) return;
-    const kids = kidsOf(wrap(id)), added = kids.slice(-n);
+    const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
     // The parser adds each element before what is in it.
-    const tell = (to, added, before) => {
+    const tell = (to, added, before, after) => {
       if (!watched(to, "childList")) return;
       for (const c of added) {
-        record("childList", to, { addedNodes: [c], previousSibling: before });
+        record("childList", to, { addedNodes: [c], previousSibling: before, nextSibling: after });
         before = c;
-        if (c[NT] === 1) tell(c, kidsOf(c), null);
+        if (c[NT] === 1) tell(c, kidsOf(c), null, null);
       }
     };
-    if (observing) tell(wrap(id), added, kids[kids.length - n - 1] || null);
+    if (observing) tell(wrap(id), added, kids[end - n - 1] || null, kids[end] || null);
     if (!registry.size || !rawD("connected", id)) return;
     const begun = begin();
     for (const c of added) if (c[NT] === 1) {
       const els = rawD("customs", c[ID]);
       for (let i = 0; i < els.length; i += 3) {
-        const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
-        if (!e[DEF] && registry.has(els[i + 1])) owe(e, () => upgrade(e));
+        const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]);
+        if (!e[DEF] && defOf(e)) owe(e, () => upgrade(e));
       }
     }
     finish(begun);
+  };
+
+  // __left: the parser has moved a node out of the one with this id. __grew: it
+  // has added to a text.
+  _int.__left = (id, kid) => {
+    const from = wrap(id);
+    if (watched(from, "childList")) record("childList", from, { removedNodes: [wrap(kid)] });
+  };
+  _int.__grew = (id, old) => {
+    const text = wrap(id);
+    if (watched(text, "characterData")) record("characterData", text, { oldValue: old });
   };
 
   // Event path: node → parent → … → document → window.

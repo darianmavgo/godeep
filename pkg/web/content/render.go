@@ -109,6 +109,9 @@ type Options struct {
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
 	OnUpdate func()
+	// Incoming, if not nil, is where the markup comes from: a document that is still
+	// coming in (Incoming.Begin).
+	Incoming *Incoming
 	// OnLive is called when the page can be shown but its load goes on: a script
 	// has to come first, or the page has yet to settle. The page is its owner's
 	// from then on, although the load goes on. What that does to the page it hands
@@ -282,6 +285,7 @@ type Page struct {
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
+	arriving            *arriving            // the parser, until all of the document has come
 	opensBody           func()               // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
@@ -580,7 +584,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
-	if t := XMLType(opt.Header, u); IsPage(t, markup) {
+	var a *arriving
+	if opt.Incoming != nil {
+		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
+		doc = a.firstPart()
+	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
@@ -668,6 +676,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.readPolicies(policies, u)
 	out.readBase(base)
+	if a != nil {
+		a.base = base
+		doc.Walk(func(n *dom.Node) { a.based = a.based || isBase(n) })
+		out.arriving = a
+	}
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
 			out.sessionStorage = opt.Window.session
@@ -679,8 +692,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else if origin != "" {
 		out.top = base
 	}
-	head := doc.First("head")
-	out.bodyPolicy = metaPolicy(doc, head)
+	out.bodyPolicy = metaPolicy(doc, doc.First("head"))
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
 	out.enterSW("window", opt.control)
@@ -688,8 +700,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	type sheetItem struct {
 		node   *dom.Node
 		inline string
-		href   string
-		media  string
+		file   *sheetFetch
 	}
 	type imgItem struct {
 		node *dom.Node
@@ -721,11 +732,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		switch n.Tag {
 		case "style":
-			media := strings.TrimSpace(n.Get("media"))
-			if shadow > 0 || isNonScreenMedia(media) {
+			if shadow > 0 || isNonScreenMedia(strings.TrimSpace(n.Get("media"))) {
 				break
 			}
-			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n), media: media})
+			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
 		case "link":
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
@@ -733,11 +743,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if shadow > 0 {
 					break
 				}
-				media := strings.TrimSpace(n.Get("media"))
-				if isNonScreenMedia(media) {
+				if isNonScreenMedia(strings.TrimSpace(n.Get("media"))) {
 					break
 				}
-				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
+				sheetItems = append(sheetItems, sheetItem{node: n, file: &sheetFetch{href: href}})
 			} else if hasWord(rel, "preload") {
 				media := strings.TrimSpace(n.Get("media"))
 				if isNonScreenMedia(media) || strings.TrimSpace(media) != "" && !out.screen().Matches(media) {
@@ -787,20 +796,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		f.Preconnect(ctx, preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
-	// Fetch external stylesheets in parallel ; the cascade keeps document order because results land by index.
-	sheetTexts := make([]string, len(sheetItems))
-	sheetReadable := make([]bool, len(sheetItems))
-	sheetURLs := make([]*url.URL, len(sheetItems))
-	sheetPolicies := make([]string, len(sheetItems))
-	sheetWarns := make([]string, len(sheetItems))
 	sheetHrefSet := map[string]bool{}
-	var sheetJobs []int
-	for i, it := range sheetItems {
-		if it.href == "" {
-			sheetTexts[i] = it.inline
-		} else {
-			sheetJobs = append(sheetJobs, i)
-			if resolved, err := out.Resolve(it.href); err == nil {
+	var files []*sheetFetch
+	for _, it := range sheetItems {
+		if it.file != nil {
+			it.file.from = out.from(it.node)
+			files = append(files, it.file)
+			if resolved, err := out.Resolve(it.file.href); err == nil {
 				sheetHrefSet[resolved] = true
 			}
 		}
@@ -931,62 +933,29 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			})
 		})
 	}
-	sheetFroms := make([]fetchFrom, len(sheetItems))
-	for _, i := range sheetJobs {
-		sheetFroms[i] = out.from(sheetItems[i].node)
-	}
 	var engine chan struct{} // the scripts' engine starts while the sheets come
-	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(sheetJobs) > 0 {
+	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(files) > 0 {
 		engine = make(chan struct{})
 		out.spawn(func(context.Context) {
 			defer close(engine)
 			_ = out.EnsureJS() // runDocumentScripts tries again, and tells
 		})
 	}
-	runPool(out.load, out.spawn, len(sheetJobs), len(sheetJobs), func(ctx context.Context, k int) {
-		i := sheetJobs[k]
-		start := time.Now()
-		b, meta, err := out.fetchSubresourceWithMeta(ctx, sheetItems[i].href, "style", sheetFroms[i], "text/css,*/*;q=0.1", "", "", false)
-		dur := time.Since(start)
-		absURL := meta.URL
-		if absURL == "" {
-			absURL = sheetItems[i].href
-		}
-		if pu, perr := url.Parse(absURL); perr == nil && pu.Scheme != "" {
-			sheetURLs[i] = pu
-		}
-		sheetPolicies[i] = meta.ReferrerPolicy
-		if err != nil {
-			sheetWarns[i] = err.Error()
-			status := meta.Status
-			var se *fetch.StatusError
-			if errors.As(err, &se) && se.Status != 0 {
-				status = se.Status
-			}
-			out.AddNetwork(NetworkEntry{
-				Kind:       "stylesheet",
-				Method:     http.MethodGet,
-				URL:        absURL,
-				Status:     status,
-				DurationMS: dur.Milliseconds(),
-				Referer:    meta.Referer,
-				Origin:     meta.Origin,
-				Error:      err.Error(),
-			})
-			return
-		}
-		out.AddNetwork(NetworkEntry{
-			Kind:       "stylesheet",
-			Method:     http.MethodGet,
-			URL:        absURL,
-			Status:     meta.Status,
-			DurationMS: dur.Milliseconds(),
-			Bytes:      len(b),
-			Referer:    meta.Referer,
-			Origin:     meta.Origin,
+	// The stylesheets come in parallel. Meanwhile the parser of a document that is
+	// still coming in looks ahead.
+	getSheets := func() {
+		runPool(out.load, out.spawn, len(files), len(files), func(ctx context.Context, i int) { out.fetchSheet(ctx, files[i]) })
+	}
+	if a != nil && len(files) > 0 {
+		come := make(chan struct{})
+		out.spawn(func(context.Context) {
+			defer close(come)
+			getSheets()
 		})
-		sheetTexts[i], sheetReadable[i] = sheetText(b), meta.Readable
-	})
+		out.lookAheadUntil(engine, come)
+	} else {
+		getSheets()
+	}
 	wg.Wait()
 	if engine != nil {
 		<-engine
@@ -997,17 +966,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		return nil, err
 	}
 	out.cssReferrers = map[string]cssReferrer{}
-	for i := range sheetItems {
-		if sheetWarns[i] != "" {
-			out.Warnings = append(out.Warnings, sheetWarns[i])
-		} else if sheetTexts[i] != "" || sheetItems[i].href != "" {
-			txt := sheetTexts[i]
-			if sheetURLs[i] != nil {
-				txt = rewriteStylesheetURLs(txt, sheetURLs[i], sheetPolicies[i], out.cssReferrers)
-			} else if out.Base != nil {
-				clearInlineStylesheetReferrers(txt, out.Base, out.cssReferrers)
+	for _, it := range sheetItems {
+		if it.file != nil {
+			out.useSheet(it.node, it.file)
+		} else if it.inline != "" {
+			if out.Base != nil {
+				clearInlineStylesheetReferrers(it.inline, out.Base, out.cssReferrers)
 			}
-			out.setSheet(sheetItems[i].node, txt).opaque = sheetItems[i].href != "" && !sheetReadable[i]
+			out.setSheet(it.node, it.inline)
 		}
 	}
 	if !opt.AsyncImages {
@@ -1029,12 +995,26 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.RefreshStyles()
 	if opt.AsyncImages {
 		// Images download while scripts run and after the page is shown.
+		if a != nil {
+			imgJobs = append(imgJobs, a.images...)
+		}
 		out.startAsyncImages(out.load, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
 	} else {
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
+	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc)))
+	if a != nil && !needsJS {
+		out.onLive = opt.OnLive
+		var ok bool
+		if needsJS, ok = out.arriveQuietly(opt.NoJS); !ok {
+			return out, ctx.Err()
+		}
+		if !needsJS {
+			out.take(func() { out.arriving = nil })
+		}
+	}
+	if needsJS {
 		if err := out.runDocumentScripts(ctx, opt.OnLive, opt.Settle, staticIframes); err != nil {
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}

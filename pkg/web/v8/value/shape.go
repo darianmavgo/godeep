@@ -427,6 +427,20 @@ func (o *Object) Define(key string, v Value, flags PropFlags) {
 	o.add(key, v, flags)
 }
 
+// List makes the own configurable properties of o enumerable, other than
+// symbols and those that skip reports.
+func (o *Object) List(skip func(key string) bool) {
+	if o == nil {
+		return
+	}
+	for i := 0; i < len(o.Shape.entries); i++ {
+		e := o.Shape.entries[i]
+		if e.flags&(deletedProp|Enumerable|Configurable) == Configurable && !IsSymbolKey(e.key) && !skip(e.key) {
+			o.setFlags(i, e.flags|Enumerable)
+		}
+	}
+}
+
 // DefineProperty is Define taking a descriptor. An accessor keeps the half of
 // an existing pair that desc does not give.
 func (o *Object) DefineProperty(key string, desc PropDesc) {
