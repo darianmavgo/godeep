@@ -74,6 +74,8 @@ type Options struct {
 	// Fullscreen gives the window the whole screen for a page that asks; nil
 	// leaves such a page with the whole window.
 	Fullscreen *Fullscreen
+	// Frame makes the tab strip the window's title bar; nil when it has another.
+	Frame *Frame
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
 	MediaLog func(string)
 	// OnClosed, when set, is called when the window has closed, until ctx ends.
@@ -98,7 +100,7 @@ type Fullscreen struct {
 // palette is what the window is painted in (pick, in chrome.go).
 type palette struct {
 	light                                        bool
-	page, bar, strip, field, chip                color.NRGBA
+	page, bar, strip, stripIdle, field, chip     color.NRGBA
 	ink, icon, dim, off                          color.NRGBA // text, buttons, details, a button that does nothing now
 	rule, ruleStrong, head, chosen, accent, link color.NRGBA
 	code                                         color.NRGBA

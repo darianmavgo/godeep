@@ -5,10 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"godeep/pkg/mp4"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 	"godeep/pkg/yuv"
 )
 
@@ -52,6 +56,54 @@ func TestNoVP9(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// Where the hardware decoder isn't to have VP9, a mode without H.264 offers it
+// all the same, and software decodes it.
+func TestVP9InSoftwareWithoutH264(t *testing.T) {
+	film, err := os.ReadFile("../../../apps/sh/testdata/beep.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/film.webm" {
+			http.ServeContent(w, r, "film.webm", time.Time{}, bytes.NewReader(film))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<video id=v src=/film.webm></video><script>
+			const said = { can: MediaSource.isTypeSupported('video/webm; codecs="vp9"') + "," + MediaSource.isTypeSupported('video/mp4; codecs="avc1.64002a"') };
+			v.play().catch(() => {});</script>`))
+	}))
+	defer srv.Close()
+	m, err := mode.Builtin().Mode("chromium162", mode.Platform())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fetch.New()
+	f.SetMode(m)
+	var mu sync.Mutex
+	log := ""
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: f, WallClock: true, NoVP9: true,
+		MediaLog: func(s string) { mu.Lock(); log += s + "\n"; mu.Unlock() },
+		VideoDecoder: func(track *mp4.Track, _ func(*yuv.Image) error) (VideoDecoder, error) {
+			t.Errorf("a decoder was asked for, for %s", track.Codec)
+			return nil, os.ErrInvalid
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	said := func() string { mu.Lock(); defer mu.Unlock(); return log }
+	for end := time.Now().Add(15 * time.Second); !strings.Contains(said(), "decodes") && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		p.Tick()
+	}
+	if !strings.Contains(said(), "decodes vp09 in software") {
+		t.Errorf("the log:\n%s", said())
+	}
+	if can, err := p.EvalV8(t.Context(), "said.can"); err != nil || can != "true,false" {
+		t.Errorf("VP9 and H.264: %s, %v", can, err)
 	}
 }
 
