@@ -748,11 +748,14 @@
 
   // ---- viewport, screen, scroll -------------------------------------------
   const vp = () => (typeof __dom === "function" ? __dom("viewport") : [1280, 720, 0, 0]) || [1280, 720, 0, 0];
+  // A window can be any number of device pixels wide, but these are whole
+  // numbers (CSSOM View: long). Sites send them to servers that want such.
+  const vpWidth = () => Math.round(vp()[0]), vpHeight = () => Math.round(vp()[1]);
   Object.defineProperties(g, {
-    innerWidth: { get: () => vp()[0], configurable: true },
-    innerHeight: { get: () => vp()[1], configurable: true },
-    outerWidth: { get: () => vp()[0], configurable: true },
-    outerHeight: { get: () => vp()[1], configurable: true },
+    innerWidth: { get: () => vpWidth(), configurable: true },
+    innerHeight: { get: () => vpHeight(), configurable: true },
+    outerWidth: { get: () => vpWidth(), configurable: true },
+    outerHeight: { get: () => vpHeight(), configurable: true },
     scrollX: { get: () => vp()[2], configurable: true },
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
@@ -787,10 +790,10 @@
   _int.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
   class Screen extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get width() { return vp()[0]; }
-    get height() { return vp()[1]; }
-    get availWidth() { return vp()[0]; }
-    get availHeight() { return vp()[1]; }
+    get width() { return vpWidth(); }
+    get height() { return vpHeight(); }
+    get availWidth() { return vpWidth(); }
+    get availHeight() { return vpHeight(); }
     get availLeft() { return 0; }
     get availTop() { return 0; }
     get colorDepth() { return 24; }

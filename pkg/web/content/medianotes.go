@@ -1,10 +1,15 @@
 package content
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // mediaNotes tells Options.MediaLog how the playback of one element goes. A
@@ -131,4 +136,28 @@ func noAddress(s string) string {
 		}
 	}
 	return strings.Join(words, " ")
+}
+
+// noteFailed writes to the log that a script's request failed. The Developer
+// Tools have its address and the answer.
+func (p *Page) noteFailed(method string, status int, err error) {
+	const most = 20
+	if p.mediaLog == nil || p.failedNotes >= most || err != nil && errors.Is(err, context.Canceled) {
+		return
+	}
+	p.failedNotes++
+	what := fmt.Sprintf("answered with status %d", status)
+	if err != nil {
+		what = "failed"
+		var in *url.Error // which tells the address
+		if errors.As(err, &in) {
+			err = in.Err
+		}
+		if !errors.Is(err, fetch.ErrCORS) {
+			what += ": " + noAddress(err.Error())
+		} else {
+			what += ": " + fetch.ErrCORS.Error()
+		}
+	}
+	p.mediaLog(fmt.Sprintf("request %s %s", method, what))
 }

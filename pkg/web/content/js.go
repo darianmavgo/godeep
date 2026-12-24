@@ -2236,6 +2236,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						Error:      err.Error(),
 						ReqBody:    reqPreview,
 					})
+					p.noteFailed(method, 0, err)
 					if errors.Is(err, fetch.ErrCORS) {
 						p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err)))
 					}
@@ -2245,6 +2246,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				errMsg := ""
 				if err != nil {
 					errMsg = err.Error()
+				}
+				if res.StatusCode >= 400 {
+					p.noteFailed(method, res.StatusCode, nil)
 				}
 				finalURL := resolvedURL
 				if res.URL != "" {

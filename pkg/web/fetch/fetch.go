@@ -367,8 +367,16 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		if secure && f.Dial == nil && f.shouldTryH3(r2) {
 			if h3rt := f.http3Transport(); h3rt != nil {
 				usedH3 = true
-				resp, err = h3rt.RoundTrip(r2.Clone(r2.Context()))
+				// It has a body of its own, so that r2's is whole if r2 is sent after it.
+				if r3, berr := again(r2); berr == nil {
+					resp, err = h3rt.RoundTrip(r3)
+				} else {
+					err = berr
+				}
 				if err != nil {
+					if r2.Context().Err() != nil { // the page has given it up
+						return nil, err
+					}
 					f.markH3Failed(r2.URL)
 					usedH3 = false
 					resp = nil
@@ -377,10 +385,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 		if !usedH3 {
-			resp, err = rt.RoundTrip(r2)
-			if err != nil && (r2.Method == http.MethodGet || r2.Method == http.MethodHead) && isRetryableIdleErr(err) && r2.Context().Err() == nil {
-				resp, err = rt.RoundTrip(r2.Clone(r2.Context()))
-			}
+			resp, err = sendAgain(rt, r2)
 		}
 		if err == nil && resp != nil && secure {
 			f.recordAltSvc(r2.URL, resp.Header)

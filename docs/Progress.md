@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-627 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+629 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1072,6 +1072,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Fetch §4.4 redirect Referer preservation | 2026-12-21 21:26 |  |  | Added CheckRedirect in buildClient preserving original request Referer across 302 redirects instead of Go net/http synthesizing intermediate Referer; verified by TestRedirectPreservesOriginalReferer and nofakes |
 | HTTP/3 QUIC Alt-Svc transport, RFC 9218 Priority, and Chrome Accept parity | 2026-12-22 10:08 |  |  | Implemented RFC 7838 Alt-Svc parser + per-origin HTTP/3 (quic-go/http3) upgrade with automatic HTTP/2 fallback and failure backoff (http3.go), RFC 9218 Priority headers on subresources/fetch (u=0/u=1/u=1, i/u=4, i), and image/avif in ChromeNavAccept. Verified with 50x pkg/web/fetch tests, nofakes, and live authcheck google (priority header diff eliminated). |
 | Network I/O parity: CSP3, SRI, HSTS, CORS preflight/check, Mixed Content, CHIPS cookies, ES-module Referer, sendBeacon, stylesheet/wire-byte telemetry | 2026-12-22 13:07 |  |  | Closed Chromium vs GoFar Network I/O gaps: added CSP3 parser/matcher, W3C SRI (sha256/sha384/sha512) verification, RFC 6797 HSTS store with automatic http->https upgrade, WHATWG CORS preflight/response checks, and active Mixed Content blocking (pkg/web/fetch/security.go, wired into fetch.go and content/render.go); added CHIPS Partitioned cookie isolation (pkg/web/cookies/cookies.go); fixed ES-module Referer to inherit document URL matching Chromium (content/esmodule.go); fixed navigator.sendBeacon Blob/URLSearchParams/TypedArray/Content-Type encoding (30_bom.js); logged parallel stylesheets into Page.NetworkSnapshot and added Protocol/FromCache/WireBytes telemetry to fetch.Response, content.NetworkEntry, and godev livenet. Verified 50x stress tests + full pkg/web/{fetch,cookies,content,js} and tools/webref suites, go vet, and nofakes. |
+| resend | 2026-12-23 23:35 |  |  | A request whose HTTP/3 connection breaks goes out again over HTTP/2 with its whole body (it was empty), and a POST is resent like Chrome when a reused connection drops before an answer; failed page requests are logged without addresses; tested against a local HTTP/3 server; not tested on the Mac |
 
 ## `pkg/web/forms`
 
@@ -1124,6 +1125,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | properties of elements | 2026-12-23 18:09 |  |  | Pages can redefine checked, type, value, files, sheet, width and all other properties of element interfaces, and those show up in for-in, as in Chrome. YouTube got 'Cannot redefine property: checked'; not yet seen gone on YouTube itself |
 | regular expressions in pages | 2026-12-23 14:43 |  | 2026-12-23 15:07 | Text search in pages is over 200 times faster on the Mac: the regular expression job of the speed page takes 2.9 ms on cfc8aa6c and took 642 to 685 ms on 20b7bfad; the whole page takes 0.2 s instead of 0.9 s. exec and test over long text no longer check the whole text again on every match. The old shortcut also matched ^ and word starts in the wrong place |
 | uncaught errors and rejections | 2026-12-23 07:39 |  |  | window.onerror and error listeners now get every uncaught error, also those of scripts themselves, once, with Chrome's message (Uncaught TypeError: ...), file, line and column; scripts of other origins loaded without CORS only give Script error.; unhandledrejection and rejectionhandled are sent; a rethrown value keeps its place; frames of godeep's own prelude are not in stack traces. import defer: then, async cycles; for-in under a proxy or namespace named keys twice. V8's message tests, new in tools/v8conf (-suite message/fail): 143 of 269. A script that is redirected to another origin is not muted yet. Not tested on Parallels or the Mac. |
+| whole sizes | 2026-12-23 23:35 |  |  | innerWidth/Height, outerWidth/Height, screen sizes and mouse positions are whole numbers as in Chrome (compared at scales 1.1, 1.25, 1.5 and 2); fractions there most likely made YouTube answer 400 and show its offline page; not tested on the Mac or live YouTube |
 
 ## `pkg/web/layout`
 
