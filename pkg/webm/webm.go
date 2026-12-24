@@ -628,6 +628,10 @@ func mapCodecID(codecID string) string {
 		return "Opus"
 	case "A_VORBIS":
 		return "vorb"
+	case "A_FLAC":
+		return "fLaC"
+	case "A_MPEG/L3":
+		return "mp3"
 	}
 	if strings.HasPrefix(codecID, "A_AAC/") {
 		return "mp4a"

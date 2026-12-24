@@ -26,5 +26,5 @@ func (p *Page) barred(codec string) bool {
 
 // barredType is barred for the types that Chromium knows only with these codecs.
 func (p *Page) barredType(mime string) bool {
-	return (mime == "audio/aac" || mime == "audio/x-m4a") && p.barred("mp4a") || mime == "video/3gpp" && p.barred("avc1")
+	return (mime == "audio/aac" || mime == "audio/x-m4a") && p.barred("mp4a") || (mime == "video/3gpp" || mime == "video/x-m4v") && p.barred("avc1")
 }
