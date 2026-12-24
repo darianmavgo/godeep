@@ -46,7 +46,9 @@ type VirtualClock struct{ t time.Duration }
 func (c *VirtualClock) Now() time.Duration { return c.t }
 
 // Console receives console output and uncaught errors.
-type Console func(level, msg string)
+// text is what the developer tools show, "" for what they don't; log is what
+// Chromium has of it in its log.
+type Console func(level, text, log string)
 
 // Runtime is one page's JavaScript world, backed solely by the pure-Go V8 Isolate.
 type Runtime struct {
@@ -136,7 +138,7 @@ func New(opt Options) (*Runtime, error) {
 		r.clock = wallClock{time.Now()}
 	}
 	if r.console == nil {
-		r.console = func(string, string) {}
+		r.console = func(string, string, string) {}
 	}
 	cfg := v8.DefaultTierConfig()
 	if opt.Engine != nil {
@@ -474,10 +476,10 @@ func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.")
+		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.", "")
 		return
 	case errors.Is(err, context.Canceled):
-		r.console("warning", "A script was stopped.")
+		r.console("warning", "A script was stopped.", "")
 		return
 	}
 	if r.dispatchUncaught(err) {
@@ -490,7 +492,9 @@ func (r *Runtime) report(err error) {
 			msg = "Uncaught " + strings.TrimRight(sv.Str(), "\n")
 		}
 	}
-	r.console("error", msg)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	r.console("error", msg, r.errorText(ctx, err))
 }
 
 // Post queues fn to run on the owner goroutine as a task. It is safe from
@@ -577,14 +581,18 @@ func (r *Runtime) registerCore() {
 		return float64(r.clock.Now()) / float64(time.Millisecond), nil
 	})
 	r.Register("__console", func(a []any) (any, error) {
-		level, msg := "log", ""
+		level, msg, log := "log", "", ""
 		if len(a) > 0 {
 			level = fmt.Sprint(a[0])
 		}
-		if len(a) > 1 {
+		if len(a) > 1 && a[1] != nil {
 			msg = fmt.Sprint(a[1])
+			log = msg
 		}
-		r.console(level, msg)
+		if len(a) > 2 {
+			log = fmt.Sprint(a[2])
+		}
+		r.console(level, msg, log)
 		return nil, nil
 	})
 }
