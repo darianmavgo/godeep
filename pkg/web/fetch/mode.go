@@ -10,8 +10,7 @@ import (
 )
 
 // SetMode has f and its cookies take their values from m (nil: Chromium's),
-// and gives f the name of m. Where people sign in it stays Gomium's own name
-// (UserAgentFor), whatever m says.
+// and gives f the name of m, which every site gets.
 func (f *Fetcher) SetMode(m *mode.Mode) {
 	f.uaMu.Lock()
 	f.mode, f.UserAgent = m, ResolveUserAgent(m.UserAgent())
@@ -44,23 +43,26 @@ func (f *Fetcher) AcceptImage() string { return shown(f.Mode().Get("request.acce
 func shown(accept string) string { return strings.ReplaceAll(accept, "image/jxl,", "") }
 
 // hints are the client hints that go with the name ua: those of the mode with
-// its own name, else what the name says of itself. Whether Gomium's own name
-// has any beside it, OwnHints says.
+// its own name, else what the name says of itself.
 func hints(ua string, m *mode.Mode) (ClientHints, bool) {
-	if ua == GomiumUserAgent {
-		return ownHints(m), true
-	}
 	ch, ok := ClientHintsFor(ua)
-	if !ok || ua != m.UserAgent() {
+	if ua != m.UserAgent() {
 		return ch, ok
 	}
 	full := normalizeFullVersion(m.Get("browser_identity.version"))
 	major, _, _ := strings.Cut(full, ".")
 	seed, _ := strconv.Atoi(major)
 	brand := m.Get("browser_identity.brand")
-	ch.UA = chromiumBrandList(seed, brand, major, major, false)
+	if ok {
+		ch.UA = chromiumBrandList(seed, brand, major, major, false)
+		ch.FullVersionList = chromiumBrandList(seed, brand, full, full, true)
+	} else { // a name of its own: no Chromium beside it
+		if brand == "" {
+			return ch, false
+		}
+		ch = ClientHints{UA: ownBrandList(seed, brand, major, false), FullVersionList: ownBrandList(seed, brand, full, true), Mobile: "?0", FormFactors: `"Desktop"`, Model: `""`, WoW64: "?0"}
+	}
 	ch.FullVersion = strconv.Quote(full)
-	ch.FullVersionList = chromiumBrandList(seed, brand, full, full, true)
 	ch.Platform = strconv.Quote(m.Get("client_hints.platform"))
 	ch.PlatformVersion = strconv.Quote(m.Get("client_hints.platform_version"))
 	ch.Arch = strconv.Quote(m.Get("client_hints.arch"))
@@ -104,4 +106,14 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 // isWorker: a worker's own script is asked for without hints.
 func isWorker(dest string) bool {
 	return strings.EqualFold(dest, "worker") || strings.EqualFold(dest, "sharedworker")
+}
+
+// OwnHints are the client hints of a mode whose name isn't of a Chromium, for
+// scripts; ok is false for others.
+func (f *Fetcher) OwnHints() (h ClientHints, ok bool) {
+	ua := f.GetUserAgent()
+	if _, chromium := ClientHintsFor(ua); chromium {
+		return h, false
+	}
+	return hints(ua, f.Mode())
 }

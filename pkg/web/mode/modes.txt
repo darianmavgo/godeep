@@ -10,7 +10,6 @@
 #
 # Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
 area	browser_identity	The name and version that Gomium tells sites: Chromium's, or Chrome's, in this mode
-area	gomium_identity	Gomium's own name, and the few sites that get it instead of the browser_identity
 area	client_hints	What sites are told of the computer in the headers Sec-CH-UA-*, and by navigator.userAgentData
 area	navigator	What scripts read in the object navigator
 area	window	What scripts find in the object window
@@ -47,29 +46,12 @@ key	browser_identity.version	used	chrome/VERSION	-	the full version; the User-Ag
 browser_identity.version	162.0.8227.0
 key	browser_identity.brand	used	components/embedder_support/user_agent_utils.cc	-	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"; Google Chrome differs from Chromium here
 browser_identity.brand	
-key	browser_identity.user_agent	used	components/embedder_support/user_agent_utils.cc	BuildUserAgentFromProduct	{os} is browser_identity.os, {major} the first part of browser_identity.version
+key	browser_identity.user_agent	used	components/embedder_support/user_agent_utils.cc	BuildUserAgentFromProduct	{os} is browser_identity.os, {major} the first part of browser_identity.version; {arch} is the processor, amd64 or arm64. Every site gets the same
 browser_identity.user_agent	Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36
 key	browser_identity.os	used	components/embedder_support/user_agent_utils.cc	GetUnifiedPlatform	GetUnifiedPlatform
 browser_identity.os@windows	Windows NT 10.0; Win64; x64
 browser_identity.os@macos	Macintosh; Intel Mac OS X 10_15_7
 browser_identity.os@linux	X11; Linux x86_64
-key	gomium_identity.hosts	fixed	pkg/web/fetch/ownname.go	-	the sites where Gomium says its own name instead of Chromium's, on purpose: Google asks browsers to be truthful where people sign in
-gomium_identity.hosts	accounts.google.com
-key	gomium_identity.more_hosts	used	pkg/web/fetch/ownname.go	-	other sites where Gomium says its own name, separated by spaces; Chromium has no such thing
-gomium_identity.more_hosts	
-key	gomium_identity.user_agent	fixed	pkg/web/fetch/ownname.go	-	the User-Agent Gomium has under its own name. Sent to accounts.google.com, and with everything that page loads from other servers; its scripts read it too. No other site gets it. {arch} is the processor: amd64 on most PCs, arm64 on a Mac
-gomium_identity.user_agent	Mozilla/5.0 (GoDeep; {arch}) Gomium/0.2
-key	gomium_identity.brands	fixed	pkg/web/fetch/ownname.go	-	the same name in short, as the header Sec-CH-UA. Sent beside gomium_identity.user_agent, to the same places. The second name is made up, as the specification asks
-gomium_identity.brands	"Gomium";v="0", "Not/A)Brand";v="8"
-key	gomium_identity.full_version	fixed	pkg/web/fetch/ownname.go	-	Gomium's version, as the header Sec-CH-UA-Full-Version. Sent to the same places, only if the server asks for it
-gomium_identity.full_version	0.2
-key	gomium_identity.full_version_list	fixed	pkg/web/fetch/ownname.go	-	gomium_identity.brands with whole versions, as the header Sec-CH-UA-Full-Version-List. Sent to the same places, only if the server asks for it
-gomium_identity.full_version_list	"Gomium";v="0.2", "Not/A)Brand";v="8.0.0.0"
-key	gomium_identity.platform	fixed	pkg/web/fetch/ownname.go	-	the operating system, as the header Sec-CH-UA-Platform. Sent to the same places. Unknown on GoDeep itself, which the specification's list hasn't got
-gomium_identity.platform	Unknown
-gomium_identity.platform@windows	Windows
-gomium_identity.platform@macos	macOS
-gomium_identity.platform@linux	Linux
 key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	-	true whenever a program drives the browser
 navigator.webdriver	the truth
 key	navigator.platform	used	third_party/blink/renderer/core/frame/navigator_id.cc	-	
@@ -901,7 +883,6 @@ permission_answer.magnetometer	prompt
 permission_answer.background-sync	prompt
 permission_answer.clipboard-write	prompt
 window.chrome.runtime	true
-gomium_identity.more_hosts	nytimes.com www.nytimes.com
 cache.megabytes	1024
 dns.cache_seconds	300
 http3.broken_seconds	600
@@ -928,7 +909,5 @@ permission_answer.gyroscope	granted
 permission_answer.magnetometer	granted
 window.chrome.runtime	false
 
-mode	dev	chromium162	For work on Gomium and on sites: its own name, and nothing kept in the cache
-request.search_capabilities	-
-browser_identity.user_agent	gomium
+mode	dev	chromium162	For work on Gomium and on sites: nothing is kept in the cache
 cache.kept	false

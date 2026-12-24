@@ -81,5 +81,5 @@ it; the SQLite files that bookmarks, history and links name open in Sqliter.
 - What a browser needs from its system: Gio's window, the network, storage in
   godeep.db, sound with its speaker protection, the hardware video decoder.
 - `webterm`, `tools/webref`, `livecmp`, `look` and the selftests: they test it.
-- Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com`
-  (`pkg/web/fetch/ownname.go`).
+- Its own honest name, as the mode `gomium162` ([BrowserModes.md](BrowserModes.md)). No site
+  has values of its own.

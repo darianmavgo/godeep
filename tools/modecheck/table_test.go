@@ -33,7 +33,6 @@ var effects = map[string]effect{
 	"browser_identity.brand":           {"Row Brand", inJS + "navigator.userAgentData", "Row Brand"},
 	"browser_identity.user_agent":      {"Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36 Row", inJS + "navigator.userAgent", "Chrome/163.0.0.0 Safari/537.36 Row"},
 	"browser_identity.os":              {"Row OS", inJS + "navigator.userAgent", "Row OS"},
-	"gomium_identity.more_hosts":       {"127.0.0.1", inReq + "/image-cross.png user-agent", "Gomium"},
 	"navigator.platform":               {"RowPlatform", inJS + "navigator.platform", "RowPlatform"},
 	"navigator.device_memory":          {"4", inJS + "navigator.deviceMemory", "4"},
 	"navigator.global_privacy_control": {"false", inJS + "navigator.globalPrivacyControl", "undefined"},
@@ -190,6 +189,11 @@ func TestEveryRow(t *testing.T) {
 		if _, err := st.BrowserModes(ctx); err != nil {
 			t.Fatal(err)
 		}
+		if in == mode.Today {
+			if _, err := st.Query(ctx, `UPDATE browser_settings SET value = (SELECT value FROM browser_settings c WHERE c.mode = 'chromium162' AND c.setting = browser_settings.setting AND c.platform = browser_settings.platform) WHERE mode = 'gomium162' AND area IN ('browser_identity', 'media')`, true); err != nil {
+				t.Fatal(err)
+			}
+		}
 		for k, v := range change {
 			if _, err := st.Query(ctx, fmt.Sprintf(`UPDATE browser_settings SET value = '%s' WHERE mode = 'chromium162' AND setting = '%s'`, v, k), true); err != nil {
 				t.Fatal(err)
@@ -197,8 +201,8 @@ func TestEveryRow(t *testing.T) {
 		}
 		return measure(ctx, true, more, func(url string, done <-chan struct{}) { ours(ctx, url, in, st, done) })
 	}
-	before := run("", nil)
-	// The mode of what Gomium does today is what it does in the default one.
+	before := run(mode.Default, nil)
+	// The mode of what Gomium does today is what it does in the default one, but for the name and the formats.
 	now := run(mode.Today, nil)
 	for _, k := range slices.Sorted(maps.Keys(before)) {
 		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") && k != inReq+"/icon.png cookie" { // the order is by chance over HTTP/2, and how many cookies the script has set by then
@@ -206,14 +210,14 @@ func TestEveryRow(t *testing.T) {
 		}
 	}
 	// Those that hide what others do go in a round of their own.
-	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}, {"gomium_identity.more_hosts": "127.0.0.1"}}
+	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}}
 	for k, e := range effects {
 		if e.in != "" && !slices.ContainsFunc(rounds[1:], func(r map[string]string) bool { _, ok := r[k]; return ok }) {
 			rounds[0][k] = e.value
 		}
 	}
 	for _, round := range rounds {
-		after := run("", round)
+		after := run(mode.Default, round)
 		for _, k := range slices.Sorted(maps.Keys(round)) {
 			e := effects[k]
 			if a, b := before[e.in], after[e.in]; a == b || !strings.Contains(b, e.want) {

@@ -5,15 +5,18 @@
 #
 # "=" is Chromium 162's value, "none" that Gomium has no such thing. Every setting
 # has a line that isn't "used" in modes.txt; those that are used are the same.
+# One that is used can have a line too: Gomium's own name.
 # When Gomium comes to do something as Chromium does, its line changes in the
 # same commit.
 
-gomium_identity.hosts	=	the sites where Gomium says its own name, because Google asks browsers to be truthful where people sign in. Chromium says its own name everywhere
+browser_identity.user_agent	Mozilla/5.0 (GoDeep; {arch}) Gomium/0.2	Gomium's own name, for every site. Chromium162 has Chromium's
+browser_identity.version	0.2	the version of Gomium
+browser_identity.brand	Gomium	in the header Sec-CH-UA and in navigator.userAgentData, without "Chromium" beside it
 
-gomium_identity.brands	=	Gomium's own name in short, as the header Sec-CH-UA, sent to the same places. Chromium says its own there
-gomium_identity.full_version	=	Gomium's version, as the header Sec-CH-UA-Full-Version, sent to the same places if the server asks. Chromium says its own there
-gomium_identity.full_version_list	=	Gomium's name and whole version, as the header Sec-CH-UA-Full-Version-List, sent to the same places if the server asks. Chromium says its own there
-gomium_identity.platform	=	the operating system, as the header Sec-CH-UA-Platform, sent to the same places: the true one, as in Chromium
+request.search_capabilities	none	only Chromium tells Google's sites its version of this
+
+media.h264	true	and HEVC, where the computer has a decoder (a Mac's own). Sites are then told that VP9 and AV1 can't be had, which only software would decode
+media.aac	true	Gomium decodes it itself
 
 navigator.webdriver	=	true when a program drives it, as in Chromium
 
@@ -335,5 +338,3 @@ site_permission.publickey-credentials-remote-client-data-json	none	no permission
 site_permission.gpu	none	no permission by site, and no question to ask
 
 limits.frames	=	no more than fit in a quarter of the memory, at 10 MB each
-
-gomium_identity.user_agent	=	Gomium's own name. Sent to accounts.google.com, and with everything that page loads from other servers; no other site gets it. Chromium has only one name, and says that there too

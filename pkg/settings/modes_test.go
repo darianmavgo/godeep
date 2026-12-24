@@ -168,7 +168,7 @@ func TestGomium162View(t *testing.T) {
 	}
 	for setting, want := range map[string]string{
 		"limits.frames":                    "1000|1000|no",
-		"gomium_identity.full_version":     "0.2|0.2|no",
+		"browser_identity.brand":           "|Gomium|no",
 		"navigator.webdriver":              "the truth|the truth|yes",
 		"network_quality.rtt":              "50|50|no",
 		"connection.per_host":              "6|6|yes",
@@ -204,7 +204,7 @@ func TestGomium162View(t *testing.T) {
 func TestChooseBrowserMode(t *testing.T) {
 	ctx := t.Context()
 	st := Open(memfs.New("GODEEPDATA"))
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Default {
+	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today {
 		t.Fatalf("%+v, %v", m, err)
 	}
 	if err := st.ChooseBrowserMode(ctx, "nonsense"); err == nil {
@@ -213,7 +213,7 @@ func TestChooseBrowserMode(t *testing.T) {
 	if err := st.ChooseBrowserMode(ctx, "native"); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != "native" {
+	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today || st.ChosenBrowserMode(ctx) != "native" {
 		t.Errorf("%+v, %v", m, err)
 	}
 	if m, err := st.BrowserMode(ctx, "dev"); err != nil || m.Name != "dev" {
@@ -223,8 +223,8 @@ func TestChooseBrowserMode(t *testing.T) {
 	if err := ForPackage[string](st, ModePackage).Put(ctx, "mode", "chromium"); err != nil {
 		t.Fatal(err)
 	}
-	if m, err := st.BrowserMode(ctx, ""); err != nil || m.Name != "chromium162" {
-		t.Errorf("chromium is now %+v, %v", m, err)
+	if m := st.ChosenBrowserMode(ctx); m != "chromium162" {
+		t.Errorf("the choice is %q", m)
 	}
 	// What no mode may change stays, even if a row says otherwise.
 	if err := st.tx(ctx, true, func(db *sqlite3.Conn) error {
@@ -236,7 +236,7 @@ func TestChooseBrowserMode(t *testing.T) {
 		t.Errorf("%q, %v", m.Get("navigator.webdriver"), err)
 	}
 	var none *Store
-	if m, err := none.BrowserMode(ctx, ""); err != nil || m.Name != mode.Default {
+	if m, err := none.BrowserMode(ctx, ""); err != nil || m.Name != mode.Today {
 		t.Errorf("without a database: %+v, %v", m, err)
 	}
 }

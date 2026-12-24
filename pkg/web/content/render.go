@@ -686,7 +686,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = f.WithDocument(ctx, u)
 	ask := opt.asks
 	if opt.IframeDepth == 0 {
 		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}

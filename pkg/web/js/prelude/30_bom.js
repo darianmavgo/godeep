@@ -1147,8 +1147,8 @@
   // The hints beside Gomium's own name (fetch.OwnHints) are header values.
   const ownUAData = (h) => {
     const list = (s) => s.split(", ").map((x) => { const [brand, version] = x.split(";v=").map((v) => JSON.parse(v)); return { brand, version }; });
-    const [platform, full, arch, bits] = [h.Platform, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
-    return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, "", full, arch, bits);
+    const [platform, version, full, arch, bits] = [h.Platform, h.PlatformVersion, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
+    return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, version, full, arch, bits);
   };
   const uaData = mode.own ? ownUAData(mode.own) : isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
 

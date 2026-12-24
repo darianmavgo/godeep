@@ -86,7 +86,7 @@ a choice.
 | 43 | Limits only Gomium has | none | `limits.*` (frames, answers and socket messages: a part of the memory), `maxWorkers` 64, `maxTabs` 64, `maxWebFonts`, `maxInflated` | one address space: a page could take all of the memory | raise them step by step with a budget for a whole tab; frames, answers and buffers are done |
 | 44 | Who sends requests | Chromium's own network code | `connection.sender`, `tls.hello` | exists only while there are two ways | the row goes with the old way |
 | 45 | JIT | `JAVASCRIPT_JIT`, `JAVASCRIPT_OPTIMIZER`, by site | `native_loops` in godeep.db, for all | another meaning | map to the optimizer setting once the engine has more than loops |
-| 46 | On purpose | | `gomium_identity.hosts`, `navigator.webdriver` | Gomium says its own name where people sign in, and says truly when a program drives it | stays |
+| 46 | On purpose | | `navigator.webdriver` | says truly when a program drives it | stays |
 
 ## Maps one to one
 
