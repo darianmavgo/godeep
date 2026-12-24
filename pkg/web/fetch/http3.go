@@ -13,7 +13,8 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/http3"
+	"godeep/pkg/web/http3"
+	"godeep/pkg/web/wire"
 )
 
 // AltSvcEntry is a parsed RFC 7838 Alt-Svc advertisement.
@@ -257,7 +258,7 @@ func (f *Fetcher) h3Worked(u *url.URL) {
 
 func (f *Fetcher) http3Transport() http.RoundTripper {
 	f.h3Once.Do(func() {
-		f.h3RT = &http3.Transport{
+		t := &http3.Transport{
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS13,
 				Time:       f.Now,
@@ -268,6 +269,13 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 				return f.openQUIC(ctx, addr, tc, qc, false)
 			},
 		}
+		if m := f.Mode(); m.Get("connection.sender") == "chromium" {
+			t.MaxResponseHeaderBytes = m.Int("http3.max_header_list")
+			if s, err := wire.Of(m); err == nil {
+				t.Arrange = s.Arrange3
+			}
+		}
+		f.h3RT = t
 	})
 	return f.h3RT
 }

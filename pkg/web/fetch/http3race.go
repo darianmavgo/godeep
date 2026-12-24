@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/http3"
+	"godeep/pkg/web/http3"
 )
 
 // A server that says with Alt-Svc that it has HTTP/3 gets requests that way

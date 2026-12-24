@@ -254,6 +254,8 @@ key	http3.server_streams	used	net/third_party/quiche/src/quiche/quic/core/quic_c
 http3.server_streams	103
 key	http3.idle_seconds	used	net/quic/quic_context.h	kIdleConnectionTimeout	a connection on which nothing has come for so long ends
 http3.idle_seconds	30
+key	http3.max_header_list	used	net/quic/quic_chromium_client_session.cc	kQuicMaxHeaderListSize	the largest headers of an answer over HTTP/3, in bytes, which servers are told
+http3.max_header_list	262144
 key	network_quality.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't
 network_quality.effective_type	4g
 key	network_quality.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	10 is the most that Chromium says

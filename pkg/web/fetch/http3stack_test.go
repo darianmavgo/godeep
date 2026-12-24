@@ -12,6 +12,8 @@ import (
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 
+	client "godeep/pkg/web/http3"
+
 	"godeep/net/netstack"
 )
 
@@ -43,7 +45,7 @@ func TestHTTP3OnOwnStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://site.test/", nil)
-	res, err := new(http3.Transport).NewClientConn(conn).RoundTrip(r)
+	res, err := new(client.Transport).NewClientConn(conn).RoundTrip(r)
 	if err != nil {
 		t.Fatal(err)
 	}
