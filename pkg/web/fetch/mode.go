@@ -1,0 +1,96 @@
+package fetch
+
+import (
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/mode"
+)
+
+// SetMode has f and its cookies take their values from m (nil: Chromium's),
+// and gives f the name of m. Where people sign in it stays Gomium's own name
+// (UserAgentFor), whatever m says.
+func (f *Fetcher) SetMode(m *mode.Mode) {
+	f.uaMu.Lock()
+	f.mode, f.UserAgent = m, ResolveUserAgent(m.UserAgent())
+	f.uaMu.Unlock()
+	f.clientMu.Lock()
+	if f.Client != nil && f.Client == f.built { // its connections were made for the mode before
+		f.Client = nil
+	}
+	jar := f.Cookies
+	f.clientMu.Unlock()
+	if jar != nil {
+		jar.SetMode(m)
+	}
+}
+
+// Mode is what SetMode was given: nil is Chromium's, and can be asked too.
+func (f *Fetcher) Mode() *mode.Mode {
+	if f == nil {
+		return nil
+	}
+	f.uaMu.RLock()
+	defer f.uaMu.RUnlock()
+	return f.mode
+}
+
+// AcceptImage is the Accept header of a request for a picture.
+func (f *Fetcher) AcceptImage() string { return shown(f.Mode().Get("request.accept.image")) }
+
+// shown leaves out what Gomium can't show: a server would send it.
+func shown(accept string) string { return strings.ReplaceAll(accept, "image/jxl,", "") }
+
+// hints are the client hints that go with the name ua: those of the mode with
+// its own name, else what the name says of itself.
+func hints(ua string, m *mode.Mode) (ClientHints, bool) {
+	ch, ok := ClientHintsFor(ua)
+	if !ok || ua != m.UserAgent() {
+		return ch, ok
+	}
+	full := normalizeFullVersion(m.Get("identity.version"))
+	major, _, _ := strings.Cut(full, ".")
+	seed, _ := strconv.Atoi(major)
+	brand := m.Get("identity.brand")
+	ch.UA = chromiumBrandList(seed, brand, major, major, false)
+	ch.FullVersion = strconv.Quote(full)
+	ch.FullVersionList = chromiumBrandList(seed, brand, full, full, true)
+	ch.Platform = strconv.Quote(m.Get("hints.platform"))
+	ch.PlatformVersion = strconv.Quote(m.Get("hints.platform_version"))
+	ch.Arch = strconv.Quote(m.Get("hints.arch"))
+	ch.Bitness = strconv.Quote(m.Get("hints.bitness"))
+	return ch, true
+}
+
+// trustworthy reports whether u is one that hints go to: https, or this
+// computer.
+func trustworthy(u *url.URL) bool {
+	return strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
+}
+
+// applyPriority sets the Priority header of RFC 9218 for what is loaded.
+// HTTP/1 has none; over https the server may still turn out to speak only that.
+func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
+	if h.Get("Priority") != "" {
+		return
+	}
+	what := "fetch"
+	switch dest = strings.ToLower(strings.TrimSpace(dest)); dest {
+	case "document", "iframe", "style", "font", "script", "image":
+		what = dest
+	case "audio", "video", "track":
+		what = "media"
+	case "worker", "sharedworker":
+		what = "worker"
+	}
+	if v := m.Get("request.priority." + what); v != "-" && v != "" && !strings.EqualFold(u.Scheme, "http") {
+		h.Set("Priority", v)
+	}
+}
+
+// isWorker: a worker's own script is asked for without hints.
+func isWorker(dest string) bool {
+	return strings.EqualFold(dest, "worker") || strings.EqualFold(dest, "sharedworker")
+}

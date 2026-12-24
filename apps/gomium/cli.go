@@ -23,6 +23,12 @@ const CLIUsage = `usage: gomium [SWITCHES] [URL|PATH]
   --window-size=W,H       the page's size (default 800,600)
   --force-device-scale-factor=N
   --timeout=MS            how long scripts may go on after loading (default 1000)
+  --mode=NAME             this time in another mode than the one chosen
+  --modes                 the modes there are, and which one is chosen
+  --choose-mode=NAME      start in that mode from now on
+  --compare-modes[=A,B]   what two modes have otherwise (default: chromium and
+                          the one chosen, or native)
+  --mode-gaps             where the browser isn't as Chromium yet
   --signin-log            print what happened at the last sign-ins, without
                           anything private: addresses, statuses, errors
   --help                  this text
@@ -39,6 +45,11 @@ type CLIOptions struct {
 	Timeout       time.Duration
 	Help          bool
 	SignInLog     bool
+	Mode          string // this time; "": the one chosen
+	Modes, Gaps   bool
+	Compare       bool
+	ChooseMode    string
+	CompareModes  [2]string // with Compare; "": as CLIUsage says
 }
 
 // ParseCLIArgs reads Chromium's switches.
@@ -90,6 +101,27 @@ func ParseCLIArgs(args []string) (*CLIOptions, error) {
 				return nil, bad
 			}
 			o.Timeout = time.Duration(ms) * time.Millisecond
+		case "mode":
+			if o.Mode = val; val == "" {
+				return nil, bad
+			}
+		case "modes":
+			o.Modes = true
+		case "mode-gaps":
+			o.Gaps = true
+		case "choose-mode":
+			if o.ChooseMode = val; val == "" {
+				return nil, bad
+			}
+		case "compare-modes":
+			o.Compare = true
+			if val != "" {
+				a, b, ok := strings.Cut(val, ",")
+				if !ok || a == "" || b == "" {
+					return nil, bad
+				}
+				o.CompareModes = [2]string{a, b}
+			}
 		case "signin-log":
 			o.SignInLog = true
 		case "help", "h":
@@ -105,7 +137,7 @@ func RunHeadless(ctx context.Context, o *CLIOptions, env WebTermEnv) error {
 		return errors.New(CLIUsage)
 	}
 	s, err := NewWebSession(ctx, &WebTermOptions{
-		Width: float64(o.Width), Height: float64(o.Height), Scale: o.Scale, Settle: o.Timeout,
+		Width: float64(o.Width), Height: float64(o.Height), Scale: o.Scale, Settle: o.Timeout, Mode: o.Mode,
 	}, env)
 	if err != nil {
 		return err

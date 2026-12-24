@@ -6,9 +6,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"godeep/pkg/web/mode"
 )
 
-// ChromeNavAccept is the Accept header Chromium sends on document navigations.
+// ChromeNavAccept is the Accept header of document navigations in Chromium mode:
+// Chromium's without image/jxl (shown).
 const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
 
 // ClientHints are the User-Agent Client Hints a Chromium browser sends to a
@@ -212,8 +215,8 @@ func platformHint(ua string) string {
 // with the User-Agent in h: a Chromium UA gets its own low-entropy brand list
 // plus any origin-accepted high-entropy hints on secure origins; any other UA
 // (or plain http) gets none, even if a caller set them.
-func applyClientHints(h http.Header, secure bool, accepted ...map[string]struct{}) {
-	ch, ok := ClientHintsFor(h.Get("User-Agent"))
+func applyClientHints(h http.Header, secure bool, m *mode.Mode, accepted ...map[string]struct{}) {
+	ch, ok := hints(h.Get("User-Agent"), m)
 	if !ok || !secure {
 		for _, name := range allClientHintHeaders {
 			h.Del(name)
@@ -273,12 +276,15 @@ func parseClientHintTokens(vals []string) map[string]struct{} {
 }
 
 // originKey returns the normalized scheme://host[:port] key for u, or "" if
-// u is not a secure (https) URL with a host.
+// u isn't of a server that hints go to.
 func originKey(u *url.URL) string {
-	if u == nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+	if u == nil || !trustworthy(u) || u.Hostname() == "" {
 		return ""
 	}
 	host := strings.ToLower(u.Hostname())
+	if strings.EqualFold(u.Scheme, "http") {
+		return "http://" + strings.ToLower(u.Host)
+	}
 	if port := u.Port(); port != "" && port != "443" {
 		return "https://" + host + ":" + port
 	}
@@ -386,9 +392,9 @@ func (f *Fetcher) recordAcceptCH(u *url.URL, respHdr, reqHdr http.Header) bool {
 // applyNavigationHeaders stamps the headers Chromium sends on a document
 // navigation the user started (typed URL, link, form) when the caller did not
 // set them: Accept, Upgrade-Insecure-Requests, Sec-Fetch-* and Priority.
-func applyNavigationHeaders(h http.Header, dest string, initiatorSite string, userActivated bool) {
+func applyNavigationHeaders(h http.Header, dest string, initiatorSite string, userActivated bool, u *url.URL, m *mode.Mode) {
 	if h.Get("Accept") == "" {
-		h.Set("Accept", ChromeNavAccept)
+		h.Set("Accept", shown(m.Get("request.accept.document")))
 	}
 	h.Set("Upgrade-Insecure-Requests", "1")
 	if dest == "" {
@@ -405,7 +411,5 @@ func applyNavigationHeaders(h http.Header, dest string, initiatorSite string, us
 	} else {
 		h.Del("Sec-Fetch-User")
 	}
-	if h.Get("Priority") == "" && dest == "document" {
-		h.Set("Priority", "u=0, i")
-	}
+	applyPriority(h, dest, u, m)
 }

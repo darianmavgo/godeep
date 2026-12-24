@@ -14,26 +14,6 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
-// applySubresourcePriority sets the RFC 9218 Priority header on non-navigation
-// requests to match Chromium's resource-priority mapping.
-func applySubresourcePriority(h http.Header, dest string) {
-	if h.Get("Priority") != "" {
-		return
-	}
-	switch strings.ToLower(strings.TrimSpace(dest)) {
-	case "style", "font":
-		h.Set("Priority", "u=0")
-	case "script":
-		h.Set("Priority", "u=1")
-	case "image":
-		h.Set("Priority", "u=4, i")
-	case "audio", "video":
-		h.Set("Priority", "u=3, i")
-	default: // "empty" (fetch / XHR) and others
-		h.Set("Priority", "u=1, i")
-	}
-}
-
 // AltSvcEntry is a parsed RFC 7838 Alt-Svc advertisement.
 type AltSvcEntry struct {
 	Proto  string        // e.g. "h3", "h3-29"

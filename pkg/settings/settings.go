@@ -739,6 +739,8 @@ var migrations = []string{
 	gomiumSchema,
 	// web_files: the private files of sites (webfiles.go).
 	webFilesSchema,
+	// The browser's modes and their default values (modes.go).
+	modesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

@@ -38,8 +38,6 @@ const (
 	imgCacheMaxBytes   = 48 << 20 // 48 MiB pixel budget
 	// updateDebounce coalesces OnUpdate calls while images stream in.
 	updateDebounce = 60 * time.Millisecond
-	// imageAcceptHeader matches Chromium's Accept header for image subresources.
-	imageAcceptHeader = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 )
 
 // spawnFunc starts fn on a goroutine accounted to the caller (Options.Spawn).
@@ -283,7 +281,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		}
 	}
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, imageAcceptHeader, j.referrer, j.referrerPolicy, j.mask)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, j.ref, "image", j.from, p.fetcher.AcceptImage(), j.referrer, j.referrerPolicy, j.mask)
 	dur := time.Since(start)
 	if meta.URL != "" && (strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://")) {
 		entry := NetworkEntry{

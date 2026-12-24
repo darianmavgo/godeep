@@ -23,6 +23,7 @@ type appending struct {
 	mime     string   // the type that the page named
 	held     string   // what the last initialization segment has, in words
 	codecs   []string // that the type names, nil if it doesn't
+	raw      string   // mp3 or aac, for frames without a container
 	kinds    [2]int   // how many pictures and sounds the first initialization segment had
 }
 
@@ -44,7 +45,7 @@ func (b *mediaBuffer) stop() {
 
 // parsing reports whether a media segment has begun and not ended.
 func (b *mediaBuffer) parsing() bool {
-	if b.webm != nil || len(b.pending) < 8 {
+	if b.webm != nil || b.raw != "" || len(b.pending) < 8 {
 		return b.inside
 	}
 	switch string(b.pending[4:8]) {
