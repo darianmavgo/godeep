@@ -366,12 +366,11 @@ func (p painter) straight(b *layout.Box) {
 	by := b.Y + p.offY
 	out := outside(b)
 	inView := (b.H <= 0 || by+b.H+out >= p.minY && by-out <= p.maxY) && (b.W <= 0 || b.X+b.W+out >= p.minX && b.X-out <= p.maxX)
-	// Its lines may be wider, and letters taller than their line.
+	// Letters may be taller than their line, and lines may lie outside of b.
 	tall := 0.0
 	if b.Style != nil {
 		tall = b.Style.FontSize
 	}
-	near := b.H <= 0 || by+b.H+tall >= p.minY && by-tall <= p.maxY
 
 	// If what it clips can't be seen, only layers that are placed further out can.
 	if !inView && len(b.Layers) == 0 && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
@@ -450,7 +449,7 @@ func (p painter) straight(b *layout.Box) {
 	}
 	childPainter.layers(b, b.Layers[:over], clippedOut)
 
-	if near && !clippedOut {
+	if !clippedOut {
 		for _, ln := range b.Lines {
 			ly := ln.Y + childPainter.offY
 			if ly+ln.H+max(tall, ln.H) < childPainter.minY || ly-max(tall, ln.H) > childPainter.maxY {

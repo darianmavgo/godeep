@@ -77,6 +77,8 @@ type Result struct {
 	Layout bool
 	// Resized are the elements it is set for.
 	Resized []Move
+	// Nodes are the elements that Changed is of.
+	Nodes []*dom.Node
 	// Elements is how many elements were restyled.
 	Elements int
 }
@@ -507,6 +509,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		s.res.Elements++
 		if st != old {
 			s.res.Changed = append(s.res.Changed, st)
+			s.res.Nodes = append(s.res.Nodes, n)
 			if base != wasBase && base != st {
 				s.res.Changed = append(s.res.Changed, base) // for the pictures it has
 			}
@@ -593,6 +596,7 @@ func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool 
 		}
 	}
 	s.res.Changed = append(s.res.Changed, res.Changed...)
+	s.res.Nodes = append(s.res.Nodes, res.Nodes...)
 	s.res.Moves = append(s.res.Moves, res.Moves...)
 	s.res.Turned = append(s.res.Turned, res.Turned...)
 	s.res.Recolored = append(s.res.Recolored, res.Recolored...)

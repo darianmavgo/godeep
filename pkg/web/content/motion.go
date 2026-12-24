@@ -25,8 +25,12 @@ type motions struct {
 	seq   int               // the last number that a motion got
 	parts []image.Rectangle // what has moved since TakeMoved
 	last  time.Duration     // when they were moved on
-	cost  time.Duration     // how long it takes to move and draw them
-	step  time.Duration     // how long it took to move them last
+
+	restyled bool // parts has what else looks different since ConsumeDOMChanged
+	stale    bool // and since TakeRestyled
+
+	cost time.Duration // how long it takes to move and draw them
+	step time.Duration // how long it took to move them last
 }
 
 // mover is an element, or its pseudo-element ::before or ::after.
