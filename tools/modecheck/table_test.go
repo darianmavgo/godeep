@@ -185,7 +185,7 @@ func TestEveryRow(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
-	run := func(change map[string]string) map[string]string {
+	run := func(in string, change map[string]string) map[string]string {
 		st := settings.Open(memfs.New("GODEEPDATA"))
 		if _, err := st.BrowserModes(ctx); err != nil {
 			t.Fatal(err)
@@ -195,9 +195,16 @@ func TestEveryRow(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return measure(ctx, true, more, func(url string, done <-chan struct{}) { ours(ctx, url, "", st, done) })
+		return measure(ctx, true, more, func(url string, done <-chan struct{}) { ours(ctx, url, in, st, done) })
 	}
-	before := run(nil)
+	before := run("", nil)
+	// The mode of what Gomium does today is what it does in the default one.
+	now := run(mode.Today, nil)
+	for _, k := range slices.Sorted(maps.Keys(before)) {
+		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") { // which is by chance over HTTP/2
+			t.Errorf("%s: %q, and in %s %q", k, a, mode.Today, b)
+		}
+	}
 	// Those that hide what others do go in a round of their own.
 	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}, {"identity.more_own_name_hosts": "127.0.0.1"}}
 	for k, e := range effects {
@@ -206,7 +213,7 @@ func TestEveryRow(t *testing.T) {
 		}
 	}
 	for _, round := range rounds {
-		after := run(round)
+		after := run("", round)
 		for _, k := range slices.Sorted(maps.Keys(round)) {
 			e := effects[k]
 			if a, b := before[e.in], after[e.in]; a == b || !strings.Contains(b, e.want) {

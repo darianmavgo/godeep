@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-878 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+879 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1422,6 +1422,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Chromium's own settings (pref.*) in the table | 2026-12-24 12:14 | n/a |  | the 206 settings of chrome://settings that Gomium lacks are rows of browser_settings with Chromium 162's defaults, the file that registers each and why it isn't used yet; tests of the table pass. Three defaults that the list had wrong are corrected. None is read by Gomium yet. |
 | Modes chromium162 and googlechrome159 | 2026-12-24 10:37 |  |  | chromium162 is the default: Chromium 162.0.8227.0 built from source, so no H.264, HEVC or AAC anywhere (rows media.h264, media.aac). googlechrome159 is Google Chrome 159.0.8154.113 with them. Each has its own measurement from its own browser (pkg/web/mode/measured), and a saved choice of chromium carries over. A file opened by its address with type audio/aac is still shown, not saved. Not yet run on the Mac. |
 | Old fixed values from the table | 2026-12-24 10:27 |  |  | DNS, HTTP/3 and cache times, WebGL and network values, YouTube's browser name and nytimes.com's own-name rule come from the mode or are gone. Rows search.* are written down only: the window still asks DuckDuckGo. |
+| gomium162, a mode of what Gomium does today | 2026-12-24 12:36 |  |  | 380 settings with the values that Gomium uses today and its own User-Agent; 121 are as in chromium162, 259 not. Pages see the same in both modes (host test). The view chromium162_vs_gomium162 compares the two modes |
 | one table of settings | 2026-12-24 12:06 |  |  | 379 settings in each mode: 55 used, 30 partly, 286 not used yet, 8 fixed. Every one marked used or partly has a test that changes its row and sees the effect. Chromium's 206 preferences, 69 site settings and its limits are in with its defaults. Tested on the PC, not on the Mac |
 | values of the computer | 2026-12-24 12:29 |  |  | Memory, system version and size of the disk are asked on Windows, macOS and Linux (board/computer), and the memory on bare metal. Seen on Windows 11 only; not tested on a Mac. Network quality is still fixed |
 

@@ -5,7 +5,7 @@
 #	key KEY USED SOURCE NAME NOTE	USED: used, partly, not used yet, or fixed (no mode can change it);
 #					for the last three the note says why.
 #					NAME: what Chromium calls it; "-": no name, or with "pref." the rest of KEY
-#	KEY[@PLATFORM] VALUE		of the mode above it; PLATFORM: windows, macos or linux
+#	KEY[@PLATFORM] VALUE [NOTE]	of the mode above it; PLATFORM: windows, macos or linux. NOTE is instead of the key's
 #
 # Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
 mode	chromium162	-	Chromium 162.0.8227.0: its own default values
@@ -29,6 +29,8 @@ key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	-	Gomium says its own
 identity.own_name_hosts	accounts.google.com
 key	identity.more_own_name_hosts	used	pkg/web/fetch/ownname.go	-	other hosts where Gomium says its own name; Chromium has no such thing
 identity.more_own_name_hosts	
+key	own.user_agent	fixed	pkg/web/fetch/ownname.go	-	Gomium's own User-Agent: what identity.own_name_hosts get, and nobody else, in every mode. {arch} is the processor: amd64 on most PCs, arm64 on a Mac
+own.user_agent	Mozilla/5.0 (GoDeep; {arch}) Gomium/0.2
 key	own.brands	fixed	pkg/web/fetch/ownname.go	-	client hints for documents of identity.own_name_hosts: Gomium's own name and a made-up one, as the specification asks; not "Chromium", whose engine it hasn't
 own.brands	"Gomium";v="0", "Not/A)Brand";v="8"
 key	own.full_version	fixed	pkg/web/fetch/ownname.go	-	as in Gomium's own User-Agent
@@ -134,7 +136,7 @@ key	request.header_order.preflight	partly	net/http/http_request_headers.cc	-	the
 request.header_order.preflight	host connection proxy-connection content-length pragma cache-control accept access-control-request-method access-control-request-headers access-control-request-private-network origin user-agent sec-fetch-mode sec-fetch-site sec-fetch-dest * referer accept-encoding accept-language priority
 
 key	connection.sender	partly	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
-connection.sender	go
+connection.sender	not yet: chromium
 key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	g_max_sockets_per_group	HTTP/1 connections to one host
 connection.per_host	6
 key	connection.total	not used yet	net/socket/client_socket_pool_manager.cc	-	Go's transport has no limit for all servers together
