@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const g = globalThis;
+  const _int = g.__internal;
   const put = (name, C) => {
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     Object.defineProperty(g, name, { value: C, writable: true, configurable: true });
@@ -87,7 +88,7 @@
       priority.set(s, String(p));
       const ev = new g.TaskPriorityChangeEvent("prioritychange", { previousPriority: was });
       if (typeof s.onprioritychange === "function") s.onprioritychange(ev);
-      s.dispatchEvent(ev);
+      _int.__dispatchTo(s, ev);
     }
   }
   put("TaskSignal", TaskSignal);
