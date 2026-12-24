@@ -39,6 +39,7 @@ type ClickResult struct {
 	Navigate string
 	ScrollTo *float64
 	Post     *FormSubmission
+	Default  bool // the page leaves the key to the window, which may scroll
 }
 
 // KeyInputEvent describes a keyboard action routed to a focused DOM element.
@@ -48,6 +49,7 @@ type KeyInputEvent struct {
 	Shift bool
 	Word  bool // Ctrl: by whole words, and to the start and the end of the text
 	Paste bool // Text comes from the clipboard
+	Again bool // the key is held down
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -465,6 +467,17 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	}
 	if ev.Key == "Tab" {
 		p.CloseMenu()
+		p.keyShift, p.keyAgain = ev.Shift, ev.Again
+		defer func() { p.keyShift, p.keyAgain = false, false }()
+		prevented := p.dispatchKeyEvent(p.keyTarget(focused), "keydown", "Tab", "")
+		res.Changed = p.ConsumeDOMChanged()
+		if p.consumePending(&res) {
+			return res
+		}
+		if prevented {
+			res.Handled, res.Focus = true, focused
+			return res
+		}
 		next := p.nextFocusable(focused, ev.Shift)
 		if next != focused {
 			p.keyFocus = true
@@ -522,7 +535,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if isEditableNode(focused) {
 		if ev.Key == "Enter" && focused.Tag != "textarea" {
 			if form := associatedForm(p.Doc, focused); form != nil {
-				p.activateFormSubmit(form, focused, &res)
+				p.enterForm(focused, &res)
 				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 				return res
 			}
@@ -821,12 +834,14 @@ func (p *Page) dispatchFocus(old, next *dom.Node) {
 		p.setFocusState(next)
 		return
 	}
+	from, to := 0, 0
 	if old != nil && old != next {
-		_, _ = p.Runtime.Call("__blurByID", p.JSDOM.ID(old))
+		from = p.JSDOM.ID(old)
 	}
 	if next != nil {
-		_, _ = p.Runtime.Call("__focusByID", p.JSDOM.ID(next))
+		to = p.JSDOM.ID(next)
 	}
+	_, _ = p.Runtime.Call("__moveFocus", from, to)
 }
 
 func (p *Page) dispatchSimpleEvent(target *dom.Node, typ string, bubbles bool) {
@@ -849,7 +864,7 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	}
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl)
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl, p.keyAgain && typ != "keyup")
 	if err != nil {
 		return false
 	}

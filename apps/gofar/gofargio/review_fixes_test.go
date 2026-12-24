@@ -308,11 +308,11 @@ func TestWebInputFocusTypingAndCaret(t *testing.T) {
 		}
 	}
 
-	// Escape blurs the field.
+	// Escape leaves the focus where it is, as in Chromium.
 	r.router.Queue(key.Event{Name: key.NameEscape, State: key.Press})
 	run()
-	if w.web.focused != nil {
-		t.Fatalf("Escape left focus on %v", w.web.focused)
+	if w.web.focused == nil {
+		t.Fatal("Escape took the focus from the field")
 	}
 }
 
