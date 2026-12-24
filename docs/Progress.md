@@ -1419,7 +1419,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | A script's referrer and referrerPolicy | 2026-12-24 10:28 |  |  | fetch and Request obey them, and refuse what Chromium refuses; before, the page's address went out even with no-referrer. |
 | Modes chromium162 and googlechrome159 | 2026-12-24 10:37 |  |  | chromium162 is the default: Chromium 162.0.8227.0 built from source, so no H.264, HEVC or AAC anywhere (rows media.h264, media.aac). googlechrome159 is Google Chrome 159.0.8154.113 with them. Each has its own measurement from its own browser (pkg/web/mode/measured), and a saved choice of chromium carries over. A file opened by its address with type audio/aac is still shown, not saved. Not yet run on the Mac. |
 | Old fixed values from the table | 2026-12-24 10:27 |  |  | DNS, HTTP/3 and cache times, WebGL and network values, YouTube's browser name and nytimes.com's own-name rule come from the mode or are gone. Rows search.* are written down only: the window still asks DuckDuckGo. |
-| one table of settings | 2026-12-24 12:06 |  |  | browser_settings in godeep.db has a row for every setting of every mode; any godeep program fills it, and Gomium runs from it. A changed value stays over builds. Tested on the PC, not on the Mac; a test of each row's effect is left. Joined with main Joined with main at 9d6a1ef1. |
+| one table of settings | 2026-12-24 12:06 |  |  | Every setting marked used or partly has a test that changes its row and sees the effect (tools/modecheck TestEveryRow and the TestRow tests it names). Header orders and localStorage's limit come from the table now |
 
 ## `pkg/web/paint`
 

@@ -10,9 +10,9 @@
 # Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
 mode	chromium162	-	Chromium 162.0.8227.0: its own default values
 
-key	pinned.source	used	chrome/VERSION	-	the version of chromium/src that every value below was read in; another version is another mode
+key	pinned.source	used	chrome/VERSION	-	by tools/modecheck and tools/webref, which compare with that browser; the version of chromium/src that every value was read in
 pinned.source	162.0.8227.0
-key	pinned.binary	used	chrome/VERSION	-	the program that tools/modecheck and tools/webref compare with; they refuse others
+key	pinned.binary	used	chrome/VERSION	-	by the same tools: the program that they compare with; they refuse others
 pinned.binary	Chromium 162.0.8227.0, 64 bit, for Windows, built from that source (no Google branding)
 
 key	identity.version	used	chrome/VERSION	-	the full version; the User-Agent has only its first part
@@ -116,10 +116,24 @@ request.search_capabilities	1.6
 request.priority.fetch	u=1, i
 key	request.max_redirects	used	net/url_request/url_request.h	-	
 request.max_redirects	20
-key	request.header_order	partly	net/http/http_request_headers.cc	-	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
-request.header_order	Chromium's own
+key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.in_page_hints	partly	net/http/http_request_headers.cc	-	the same, with the hints that a server asks for, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.in_page_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.events_hints	partly	net/http/http_request_headers.cc	-	EventSource, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.events_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version accept content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors	partly	net/http/http_request_headers.cc	-	fonts, modules and what has crossorigin, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.cors	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors_hints	partly	net/http/http_request_headers.cc	-	the same, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.cors_hints	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform viewport-width sec-ch-ua-full-version-list device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.worker	partly	net/http/http_request_headers.cc	-	a worker's script, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.worker	host connection proxy-connection content-length pragma cache-control accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer * user-agent accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.preflight	partly	net/http/http_request_headers.cc	-	the question before a request to another site, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+request.header_order.preflight	host connection proxy-connection content-length pragma cache-control accept access-control-request-method access-control-request-headers access-control-request-private-network origin user-agent sec-fetch-mode sec-fetch-site sec-fetch-dest * referer accept-encoding accept-language priority
 
-key	connection.sender	not used yet	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
+key	connection.sender	partly	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
 connection.sender	go
 key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	-	HTTP/1 connections to one host
 connection.per_host	6
@@ -127,11 +141,11 @@ key	connection.total	not used yet	net/socket/client_socket_pool_manager.cc	-	Go'
 connection.total	256
 key	connection.idle_seconds	used	net/socket/client_socket_pool.cc	-	how long a used one is kept
 connection.idle_seconds	300
-key	http2.settings	used	net/http/http_network_session.cc	-	with connection.sender go: those of Go
+key	http2.settings	partly	net/http/http_network_session.cc	-	with connection.sender go: those of Go
 http2.settings	HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=6291456 MAX_HEADER_LIST_SIZE=262144
-key	http2.connection_window	used	net/spdy/spdy_session.h	-	the first WINDOW_UPDATE
+key	http2.connection_window	partly	net/spdy/spdy_session.h	-	the first WINDOW_UPDATE
 http2.connection_window	15663105
-key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
+key	http2.pseudo_headers	partly	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
 key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	-	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
 tls.hello	BoringSSL
@@ -154,7 +168,7 @@ key	cache.megabytes	partly	net/disk_cache/cache_util.cc	-	PreferredCacheSize wit
 cache.megabytes@windows	200
 cache.megabytes@macos	800
 cache.megabytes@linux	800
-key	storage.local_megabytes	partly	components/services/storage/dom_storage/dom_storage_constants.h	-	kPerStorageAreaQuota; the same in Gomium, but not read from here
+key	storage.local_megabytes	used	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota	for each of localStorage and sessionStorage of a site, two bytes to a character
 storage.local_megabytes	10
 key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	-	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
 storage.quota_bytes	10737418240

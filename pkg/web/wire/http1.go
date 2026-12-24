@@ -15,10 +15,11 @@ const maxHead = 1 << 20
 // it puts in Chromium's order. Anything else that is written, TLS or what
 // follows a CONNECT or an Upgrade, passes as it is. As with every connection
 // of a Transport one goroutine writes at a time.
-func HTTP1(c net.Conn) net.Conn { return &conn1{Conn: c} }
+func HTTP1(c net.Conn, s Settings) net.Conn { return &conn1{Conn: c, order: s.order} }
 
 type conn1 struct {
 	net.Conn
+	order orders
 	raw   bool   // no more requests that are known
 	head  []byte // what there is of a head that is not complete
 	body  int64  // how much of the body is still to come
@@ -117,7 +118,7 @@ func (c *conn1) request(head []byte) []byte {
 		}
 		hs = append(hs, field{name, "keep-alive"})
 	}
-	arrange(hs)
+	c.order.arrange(hs)
 	out := make([]byte, 0, len(head)+32)
 	out = append(append(out, lines[0]...), "\r\n"...)
 	for _, h := range hs {

@@ -9,37 +9,12 @@ import (
 	"strings"
 )
 
-// The orders are those of Chromium 159 as tools/modecheck saw them. "*" is
-// where headers go that a page made up. A page's own requests have their
-// headers in the order of Blink's hash table, so there is no reason to look
-// for in it.
-var (
-	hintsOfPages = "device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch" +
-		" sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64" +
-		" sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme"
-	first = "host connection proxy-connection content-length pragma cache-control "
-	fetch = " chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access"
-	last  = " referer accept-encoding accept-language cookie if-none-match if-modified-since priority"
-
-	ofPage = places(first + hintsOfPages + " upgrade-insecure-requests content-type * user-agent origin accept" + fetch + last)
-	// Without the hints that a server asks for, the hash table is smaller, and
-	// its order another one.
-	inPage     = places(first + "sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin" + fetch + last)
-	inPageFull = places(first + "sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width " + full +
-		" content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept origin" + fetch + last)
-	events = places(first + "sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width " + full +
-		" accept content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version origin" + fetch + last)
-	// Fonts, modules and what has a crossorigin attribute.
-	withCORS     = places(first + "origin sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept" + fetch + last)
-	withCORSFull = places(first + "origin sec-ch-ua-platform viewport-width sec-ch-ua-full-version-list " + full +
-		" content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept" + fetch + last)
-	ofWorker  = places(first + "accept" + fetch + " referer * user-agent accept-encoding accept-language cookie if-none-match if-modified-since priority")
-	preflight = places(first + "accept access-control-request-method access-control-request-headers access-control-request-private-network" +
-		" origin user-agent sec-fetch-mode sec-fetch-site sec-fetch-dest * referer accept-encoding accept-language priority")
-)
-
-const full = "device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness" +
-	" sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version"
+// orders are where each header goes, by kind of request: request.header_order.*
+// of the browser's mode. "*" is where headers go that a page made up. A page's
+// own requests have their headers in the order of Blink's hash table, so there
+// is no reason to look for in it. Without the hints that a server asks for the
+// table is smaller, and its order another one ("_hints" is with them).
+type orders map[string]map[string]int
 
 func places(s string) map[string]int {
 	m := map[string]int{}
@@ -54,7 +29,7 @@ type field struct{ name, value string }
 
 // arrange puts the headers of one request in Chromium's order. Headers of the
 // same name stay as they are among each other.
-func arrange(hs []field) {
+func (o orders) arrange(hs []field) {
 	has := func(name string) (string, bool) {
 		for _, h := range hs {
 			if strings.EqualFold(h.name, name) {
@@ -70,29 +45,29 @@ func arrange(hs []field) {
 	_, asks := has("Access-Control-Request-Method")
 	_, page := has("Upgrade-Insecure-Requests")
 	_, hints := has("Sec-Ch-Ua")
-	at := inPage
+	at := "in_page"
 	switch {
 	case asks:
-		at = preflight
+		at = "preflight"
 	case page:
-		at = ofPage
+		at = "page"
 	case !hints && strings.HasSuffix(dest, "worker"):
-		at = ofWorker
+		at = "worker"
 	case origin && dest != "" && dest != "empty":
-		at = withCORS
+		at = "cors"
 		if asked {
-			at = withCORSFull
+			at = "cors_hints"
 		}
 	case asked && accept == "text/event-stream":
-		at = events
+		at = "events_hints"
 	case asked:
-		at = inPageFull
+		at = "in_page_hints"
 	}
 	place := func(h field) int {
-		if i, ok := at[strings.ToLower(h.name)]; ok {
+		if i, ok := o[at][strings.ToLower(h.name)]; ok {
 			return i
 		}
-		return at["*"]
+		return o[at]["*"]
 	}
 	slices.SortStableFunc(hs, func(a, b field) int { return place(a) - place(b) })
 }

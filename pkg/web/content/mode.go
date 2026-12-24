@@ -33,6 +33,7 @@ func (p *Page) modeForScripts() string {
 		"memory":   m.Int("navigator.device_memory"),
 		"gpc":      m.Bool("navigator.global_privacy_control"),
 		"quota":    m.Int("storage.quota_bytes"),
+		"local":    m.Int("storage.local_megabytes"),
 		"allowed":  m.Under("permission."),
 		"runtime":  m.Bool("window.chrome.runtime"),
 		"graphics": m.Under("graphics."),
