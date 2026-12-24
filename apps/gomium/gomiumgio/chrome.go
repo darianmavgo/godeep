@@ -73,6 +73,14 @@ func (w *Window) labelMid(gtx layout.Context, s string, size unit.Sp, c color.NR
 	call.Add(gtx.Ops)
 }
 
+// labelWidth is how wide labelMid draws s.
+func (w *Window) labelWidth(gtx layout.Context, s string, size unit.Sp) int {
+	gtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, 1<<20)}
+	m := op.Record(gtx.Ops)
+	defer m.Stop()
+	return w.label(gtx, s, size, w.pal.ink).Size.X
+}
+
 // iconButton is a round (or r-cornered) button at r with an icon in it.
 func (w *Window) iconButton(gtx layout.Context, c *widget.Clickable, r image.Rectangle, name string, px unit.Dp, rad int, bg, col color.NRGBA, enabled bool) {
 	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
@@ -392,12 +400,17 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 	all.Pop()
 	row, pad, line := gtx.Dp(32), gtx.Dp(8), gtx.Dp(9)
 	sz := image.Pt(gtx.Dp(m.w), 2*pad)
+	keys := 0 // how wide the shortcuts are
 	for _, it := range m.items {
+		if it.keys != "" {
+			keys = max(keys, w.labelWidth(gtx, it.keys, 12))
+		}
 		sz.Y += row
 		if it.line {
 			sz.Y += line
 		}
 	}
+	right := sz.X - gtx.Dp(16)
 	at := m.at
 	if at.X < 0 {
 		at.X += gtx.Constraints.Max.X - sz.X
@@ -426,9 +439,9 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 			if m.clicks[i].Hovered() {
 				fill(gtx, withAlpha(w.pal.ink, 0x16), gtx.Constraints.Max)
 			}
-			w.labelMid(gtx, it.label, 13, w.pal.ink, image.Rect(gtx.Dp(16), 0, sz.X-gtx.Dp(100), row))
+			w.labelMid(gtx, it.label, 13, w.pal.ink, image.Rect(gtx.Dp(16), 0, right-keys-gtx.Dp(4), row))
 			if it.keys != "" {
-				w.labelMid(gtx, it.keys, 12, w.pal.dim, image.Rect(sz.X-gtx.Dp(96), 0, sz.X-gtx.Dp(8), row))
+				w.labelMid(gtx, it.keys, 12, w.pal.dim, image.Rect(right-keys, 0, right, row))
 			}
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})

@@ -138,8 +138,12 @@ func TestWindow(t *testing.T) {
 
 	// Only some rows, and all again.
 	d.w.filter.SetText("temperature > 30 AND note IS NOT NULL")
+	d.w.filter.SetCaret(11, 11)
 	d.w.apply.Click()
 	d.settle()
+	if at, _ := d.w.filter.Selection(); at != 11 {
+		t.Errorf("the caret of the filter went to %d", at)
+	}
 	shown("/telemetry/+id?where=temperature%20%3E%2030%20AND%20note%20IS%20NOT%20NULL")
 	if n := d.w.grid.Total; n == 0 || n >= 1000 {
 		t.Errorf("%d rows are left", n)
