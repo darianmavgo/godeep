@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-728 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+729 capabilities of 146 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1001,6 +1001,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | empty-ui-container | 2026-12-14 11:00 |  |  | Root app view (xaml/swiftui/qml) with sys event subscriptions; windows-app stripped to empty GoDeepView container and built+checked (34/34); mac-app stripped to empty GoDeepView container (not compiled on Windows) |
 | native views from templates | 2026-12-10 04:39 |  |  | Files and Devices join Focus as views godeep renders for every native UI. All three markups render; the Qt host on Omarchy loaded both against a real daemon (a volume click changes the listing, Volumes returns, devices/ports/features render). WPF GoDeepView and SwiftUI DocView/ViewDoc are still not compiled here (no .NET or Swift); needs a Windows build and a Mac build. iOS has no Focus page yet. |
+
+## `pkg/vp8`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
 
 ## `pkg/web`
 
