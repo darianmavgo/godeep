@@ -195,6 +195,7 @@ type Page struct {
 	fitting                               bool                 // fitFrames runs
 	stylesDirty                           bool
 	styler                                *css.Styler
+	opened                                time.Time
 	svgUses                               bool // an svg shows parts of others
 	svgsDirty                             bool // syncInlineSVGs has work before the next layout
 	boxes                                 *layout.Index
@@ -507,7 +508,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if base != nil && (base.Scheme == "http" || base.Scheme == "https") && base.Host != "" {
 		origin = base.Scheme + "://" + base.Host
 	}
+	ctx = fetch.WithDocument(ctx, u)
 	out := &Page{
+		opened:              time.Now(),
 		URL:                 abs,
 		Doc:                 doc,
 		Base:                base,

@@ -91,6 +91,9 @@ type Env struct {
 	Sh *State
 	// Ports are the named ipc services this shell may find and offer.
 	Ports *ipc.Namespace
+	// Driven is when a program last gave the desktop input (look); nil: no
+	// desktop. Pages in GoFar can ask.
+	Driven *driven
 	// Limits apply to every process this shell starts (restrict narrows
 	// them); with limits set, builtins run as processes too.
 	Limits proc.Limits
