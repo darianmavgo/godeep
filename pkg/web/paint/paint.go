@@ -271,7 +271,10 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 	if st == nil || side <= 0 {
 		return r
 	}
-	r = st.Corners(w, h)
+	r.R = st.Corners(w, h)
+	if st.CornerShape != [4]float64{} {
+		r.Shape = &skia.Shape{K: st.CornerShape}
+	}
 	return r.Fit(w, h)
 }
 

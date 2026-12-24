@@ -368,6 +368,7 @@ func init() {
 	cssomReg(cssomKeywords("fill", "contain", "cover", "none", "scale-down"), "object-fit")
 	cssomReg(cssomKeywords("normal", "inline-size", "size"), "container-type")
 	cssomReg(css.ContainText, "contain")
+	cssomReg(func(v string) (string, bool) { return strings.ToLower(v), css.IsArea(v) }, "position-area")
 	cssomReg(cssomKeywords("visible", "auto", "hidden"), "content-visibility")
 	cssomReg(cssomKeywords("auto", "balance", "pretty", "stable"), "text-wrap-style")
 	cssomReg(cssomKeywords("auto", "isolate"), "isolation")

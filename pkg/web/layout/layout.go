@@ -177,7 +177,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	}
 	e.spare = spareRooms.Get().(*rooms)
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
-	e.placeRest(viewport, vh)
+	e.placeRest(b, viewport, vh)
 	if b != nil {
 		b.settled()
 		findSticky(b)
@@ -201,6 +201,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		tops:      map[*dom.Node]knownTop{},
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    isQuirksDoc(doc),
+		doc:       doc,
 		laid:      map[*dom.Node]*call{},
 		spare:     new(rooms),
 	}
@@ -222,6 +223,8 @@ type floatRect struct {
 }
 
 type engine struct {
+	doc          *dom.Node
+	tied         bool // something is placed by an anchor
 	styles       map[*dom.Node]*css.Style
 	pseudoStyles map[*dom.Node]*css.Style
 	pseudoMarker map[*dom.Node]*dom.Node
@@ -1270,6 +1273,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		availH := usedH
 		if heightSet {
 			availH = specH
+		} else if h, ok := e.basisHeight(boxes, gap); ok {
+			availH = h
 		}
 		availH = max(min(availH, b.most), b.least)
 		if len(boxes) > 0 && (heightSet || availH != usedH) {

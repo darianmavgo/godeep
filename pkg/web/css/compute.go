@@ -121,6 +121,8 @@ type Style struct {
 	TextOverflow         string    // clip, ellipsis
 	ListType             string    // of the marker of a list item; "" is disc
 	Numerals             *Numerals // the counter styles of the page
+	Anchor               *Anchor   // what it says of anchors, nil for nothing
+	tries                map[string][]Decl
 	ListInside           bool      // the marker is on the first line
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
@@ -134,6 +136,7 @@ type Style struct {
 	CornersDiffer        bool
 	CornerTall           [4]Length // how far down the corners go, if HasCornerTall. Otherwise it is by the same lengths as across
 	HasCornerTall        bool
+	CornerShape          [4]float64 // one less than the parameter of superellipse(), so that 0 is round
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
@@ -233,7 +236,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Anchor.Equal(b.Anchor) && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -365,6 +368,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		HasCaret:        parent.HasCaret,
 		ListType:        parent.ListType,
 		Numerals:        parent.Numerals,
+		tries:           parent.tries,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
 		Quotes:          parent.Quotes,
@@ -1545,6 +1549,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
 		}
 	}
+	for i := range st.CornerShape {
+		if id := propCornerTL + propID(i); has(id) {
+			if k, ok := cornerShape(strVal(id)); ok {
+				st.CornerShape[i] = k - 1
+			}
+		}
+	}
 	var corners, tall [4]Length
 	uneven := false
 	for i, id := range [4]propID{propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL} {
@@ -1818,6 +1829,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	st.computeEmphasis(has, strVal)
 	st.computeTextStroke(has, strVal)
+	for _, id := range anchorProps {
+		if has(id) {
+			val := wins[id].val
+			if wins[id].parsed.hasVar {
+				val = expand(val)
+			}
+			if st.Anchor != nil || id != propJustifySelf && id != propAlignSelf || strings.HasSuffix(strings.ToLower(val), "anchor-center") {
+				st.setAnchor(id, val, st.tries)
+			}
+		}
+	}
 	if has(propCursor) {
 		if st.Cursor = cursorWord(strVal(propCursor)); st.Cursor == "auto" {
 			st.Cursor = ""

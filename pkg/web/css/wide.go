@@ -139,10 +139,14 @@ func inheritProp(st, from *Style, id propID) {
 		st.JustifyItems = from.JustifyItems
 	case propJustifySelf:
 		st.JustifySelf = from.JustifySelf
+		st.copyAnchor(id, from)
 	case propAlignItems:
 		st.AlignItems = from.AlignItems
 	case propAlignSelf:
 		st.AlignSelf = from.AlignSelf
+		st.copyAnchor(id, from)
+	case propAnchorName, propAnchorScope, propPositionAnchor, propPositionArea, propPositionTry:
+		st.copyAnchor(id, from)
 	case propFlexGrow:
 		st.FlexGrow = from.FlexGrow
 	case propFlexShrink:
@@ -279,6 +283,8 @@ func inheritProp(st, from *Style, id propID) {
 		if id == propBorderTopColor {
 			st.BorderColor = from.BorderColors[0]
 		}
+	case propCornerTL, propCornerTR, propCornerBR, propCornerBL:
+		st.CornerShape[id-propCornerTL] = from.CornerShape[id-propCornerTL]
 	case propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL:
 		mine, theirs := st.corners(), from.corners()
 		mine[id-propRadiusTL] = theirs[id-propRadiusTL]

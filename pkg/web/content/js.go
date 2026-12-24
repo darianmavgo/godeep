@@ -630,6 +630,7 @@ var styling sync.Mutex
 func (p *Page) useViewport() {
 	css.SetPixelRatio(p.PixelRatio())
 	p.fonts.SetPixelRatio(p.PixelRatio())
+	p.Doc.Scrolled = p.scrollY
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
@@ -2162,7 +2163,11 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
-	return p.styler.Computed(n, pseudo, st, prop, used)
+	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
+	if v, ok := css.ComputedShorthand(strings.ToLower(prop), say); ok {
+		return v
+	}
+	return say(prop)
 }
 
 // standsAlone reports whether n is a block whatever its display says.
