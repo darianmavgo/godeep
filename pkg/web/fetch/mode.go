@@ -117,3 +117,11 @@ func (f *Fetcher) OwnHints() (h ClientHints, ok bool) {
 	}
 	return hints(ua, f.Mode())
 }
+
+// Prefer changes one setting of the mode, such as what the person has chosen.
+// Connections stay: it is not for how requests are sent.
+func (f *Fetcher) Prefer(key, value string) {
+	f.uaMu.Lock()
+	defer f.uaMu.Unlock()
+	f.mode = f.mode.With(key, value)
+}

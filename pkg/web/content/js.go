@@ -641,6 +641,8 @@ func (p *Page) InvalidateSheets() {
 var styling sync.Mutex
 
 func (p *Page) useViewport() {
+	m := p.fetcher.Mode()
+	css.SetFontSizes(m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size"))
 	css.SetPixelRatio(p.PixelRatio())
 	p.fonts.SetPixelRatio(p.PixelRatio())
 	p.Doc.Scrolled = p.scrollY

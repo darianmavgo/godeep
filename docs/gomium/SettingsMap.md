@@ -104,8 +104,8 @@ that differ are to be set to Chromium's.
 | Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 (row `newtab.shortcuts`) | same |
 | Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 (row `newtab.most_visited`) | same |
 | Media engagement | 20 visits, 0.2 and 0.3, 90 days (`chrome/browser/media/media_engagement_score.cc:31`) | the same | same |
-| Text, fixed text | 16 and 13 px (`chrome/browser/ui/prefs/prefs_tab_helper.cc:548`) | the same | same |
-| On startup | a new tab (`chrome/browser/prefs/session_startup_pref.cc:67`) | the same | same |
+| Text, fixed text | 16 and 13 px (`chrome/browser/ui/prefs/prefs_tab_helper.cc:548`) | the same (rows `preference.webkit.webprefs.default_font_size` and `default_fixed_font_size`) | same |
+| On startup | a new tab (`chrome/browser/prefs/session_startup_pref.cc:67`) | the same (row `preference.session.restore_on_startup`) | same |
 | Ask where to save | no (`chrome/browser/download/download_prefs.cc:377`) | the same | same |
 | Do Not Track | off (`chrome/browser/ui/browser_ui_prefs.cc:151`) | never sent | same, no switch |
 
@@ -138,11 +138,24 @@ Chromium's words, order, lines, shortcuts, letters and greyed-out rules
 | A picture under something transparent | picture | Chromium looks through; Gomium shows the menu for what is on top |
 | The menu key and Shift+F10 | all | the window isn't told of the first; no script hears `contextmenu` from keys yet |
 
+## chrome://settings
+
+`chrome://settings` has Appearance, Search engine and On startup, drawn as Chromium 162 draws
+them, with the controls that do something in Gomium and no others
+(`apps/gomium/gomiumgio/settings.go`). A control changes `value` in the row of
+`browser_settings` of the mode that runs; `default_value` stays Chromium's. Not the same:
+
+- An engine is chosen on the page itself, in Chromium in a dialog.
+- `preference.browser.show_forward_button` works, but there is no control for it: Chromium has it in
+  the button's own menu and in the panel for the toolbar.
+- Continue where you left off keeps the addresses of the tabs of one window, not their history,
+  scroll places or forms, and only from when it is chosen.
+
 ## Missing in Gomium
 
 What `chrome://settings` may change in Chromium 162 on Windows
 (`chrome/browser/extensions/api/settings_private/prefs_util.cc`) and Gomium has no
-switch for: 206 settings. They are rows of the settings table, named `preference.` and the
+switch for: 197 settings of 206. All are rows of the settings table, named `preference.` and the
 path of Chromium's preference, each with its default, the file that registers it and
 why Gomium doesn't use it yet:
 

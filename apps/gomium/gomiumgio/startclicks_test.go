@@ -160,7 +160,7 @@ func TestStartPageClicks(t *testing.T) {
 		y := m.at.Y + 8
 		for _, it := range m.items {
 			if it.line {
-				y += 9
+				y += 17
 			}
 			if it.label == label {
 				right := m.at.X
@@ -206,8 +206,8 @@ func TestStartPageClicks(t *testing.T) {
 	}
 	menu("more", 1241, 63)
 	item("Settings")
-	if customized != 2 {
-		t.Error("Settings did not open")
+	if got := win.tab().currentURL(); got != SettingsURL || win.Tabs() != 3 {
+		t.Errorf("Settings opened %s in %d tabs", got, win.Tabs())
 	}
 	menu("account", 1205, 63)
 	item("Bookmarks")

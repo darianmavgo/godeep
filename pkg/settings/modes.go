@@ -254,6 +254,21 @@ func (s *Store) BrowserModes(ctx context.Context) (*mode.Table, error) {
 	return have, nil
 }
 
+// SetBrowserSetting changes a setting of a mode on every platform. The next
+// BrowserModes has it, and a new build leaves it.
+func (s *Store) SetBrowserSetting(ctx context.Context, name, setting, value string) error {
+	if _, err := s.BrowserModes(ctx); err != nil { // the rows have to be there
+		return err
+	}
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		err := insertTexts(db, `UPDATE browser_settings SET value = ? WHERE mode = ? AND setting = ? AND used <> 'fixed'`, value, name, setting)
+		if err == nil && db.Changes() == 0 {
+			err = fmt.Errorf("%s: there is no setting %s to change", name, setting)
+		}
+		return err
+	})
+}
+
 // settingsWhole reports whether every mode has every setting, and what is
 // fixed is as it was.
 func settingsWhole(db *sqlite3.Conn) (bool, error) {
