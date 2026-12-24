@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-569 capabilities of 137 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
+570 capabilities of 137 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -97,6 +97,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Escape reaches the page | 2026-12-23 19:57 |  |  | Escape closes dialogs, popovers and drop-down lists again: the window took the key and dropped it. Scripts hear keydown first and can keep it. Seen failing on the Mac at 59b6a817; the fix is tested in a window on the host, not on the Mac yet |
+| click highlight ends on time | 2026-12-23 20:17 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
 
 ## `apps/initd`
 
