@@ -10,7 +10,6 @@ import (
 	"godeep/pkg/web/layout"
 )
 
-
 // cursorOf is the cursor over (docX, docY), where n is: a keyword of CSS that
 // isn't auto.
 func (p *Page) cursorOf(n *dom.Node, docX, docY float64) string {

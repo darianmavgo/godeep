@@ -44,6 +44,10 @@ type Rule struct {
 	prop   string           // that a @property rule is about
 	reg    Property         // what it says
 	count  *numeral         // of a @counter-style rule
+	try    string           // that a @position-try rule is about, with its Decls
+	scopes []*scoping       // the @scope rules around it, outermost first
+	traced Selector         // stands for Sel in features then
+	near   uint16           // how close the root of the scope is, of a rule that matched
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -65,7 +69,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 			break
 		}
 		if s[i] == '@' {
-			i = consumeAt(s, i, origin, order, &rules, func(body string) []Rule { return Parse(body, origin, order) })
+			i = consumeAt(s, i, nil, origin, order, &rules, func(body string) []Rule { return Parse(body, origin, order) })
 			continue
 		}
 		j := i
@@ -102,7 +106,8 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 // it the rules in every @supports apply.
 var Supports func(condition string) bool
 
-func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse func(body string) []Rule) int {
+// consumeAt reads the at-rule at i, which may be in the rule p.
+func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]Rule, parse func(body string) []Rule) int {
 	j := i + 1
 	name, n := ident(s[j:])
 	j += n
@@ -164,6 +169,10 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 		if name, p, ok := parseProperty(prelude, body); ok {
 			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
 		}
+	case "position-try":
+		if name, set := parseTry(prelude, body); name != "" {
+			*rules = append(*rules, Rule{Origin: origin, try: name, Decls: set})
+		}
 	case "counter-style":
 		if name := numeralName(strings.TrimSpace(prelude)); name != "" && !fixedNumerals[name] && !strings.ContainsAny(name, " \t\"'") {
 			if n := parseNumeral(body, numeralName); n != nil {
@@ -171,6 +180,8 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 				*rules = append(*rules, Rule{Origin: origin, count: n})
 			}
 		}
+	case "scope":
+		*rules = append(*rules, parseScope(prelude, body, p, origin, order)...)
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, parse(body)...)
@@ -691,6 +702,9 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	if val = spaced(val); !strings.Contains(val, "var(") {
 		val = plainMath(prop, val)
 	}
+	if strings.HasPrefix(prop, "corner-") && expandCorners(prop, val, imp, order, out) {
+		return
+	}
 	if all, ok := wideShorthands[prop]; ok && parseWide(val) != notWide {
 		for _, name := range all {
 			emit(name, val, imp, order, out)
@@ -798,7 +812,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
 		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "-webkit-text-stroke-width", "-webkit-text-stroke-color", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
-		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
+		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
@@ -914,13 +928,13 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("flex-shrink", "1", imp, order, out)
 			emit("flex-basis", "auto", imp, order, out)
 		default:
-			fields := strings.Fields(val)
+			fields := tokenize(val)
 			switch len(fields) {
 			case 1:
 				if f, err := strconv.ParseFloat(fields[0], 64); err == nil && f >= 0 {
 					emit("flex-grow", fields[0], imp, order, out)
 					emit("flex-shrink", "1", imp, order, out)
-					emit("flex-basis", "0px", imp, order, out)
+					emit("flex-basis", "0%", imp, order, out)
 				} else {
 					emit("flex-grow", "1", imp, order, out)
 					emit("flex-shrink", "1", imp, order, out)
@@ -930,7 +944,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("flex-grow", fields[0], imp, order, out)
 				if f, err := strconv.ParseFloat(fields[1], 64); err == nil && f >= 0 {
 					emit("flex-shrink", fields[1], imp, order, out)
-					emit("flex-basis", "0px", imp, order, out)
+					emit("flex-basis", "0%", imp, order, out)
 				} else {
 					emit("flex-shrink", "1", imp, order, out)
 					emit("flex-basis", fields[1], imp, order, out)
@@ -1142,6 +1156,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("align-items", parts[0], imp, order, out)
 			emit("justify-items", parts[1], imp, order, out)
 		}
+	case "position-try":
+		f := strings.Fields(val)
+		if len(f) > 1 && (strings.EqualFold(f[0], "normal") || strings.HasPrefix(strings.ToLower(f[0]), "most-")) {
+			f = f[1:]
+		}
+		emit("position-try-fallbacks", strings.Join(f, " "), imp, order, out)
 	case "place-self":
 		parts := alignments(val)
 		if len(parts) == 1 {
@@ -1150,6 +1170,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		} else if len(parts) >= 2 {
 			emit("align-self", parts[0], imp, order, out)
 			emit("justify-self", parts[1], imp, order, out)
+		}
+	case "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape":
+		if _, ok := cornerShape(val); ok || strings.Contains(val, "var(") || parseWide(val) != notWide {
+			emit(prop, val, imp, order, out)
 		}
 	case "border-radius":
 		each := cornersOf(val)
@@ -1433,6 +1457,8 @@ func (dp *declParsed) wrong(val string) bool {
 	switch dp.id {
 	case propCursor:
 		return cursorWord(val) == ""
+	case propPositionArea:
+		return !IsArea(val)
 	case propPosition, propFlexDirection, propFlexWrap, propJustifyContent, propAlignContent,
 		propAlignItems, propAlignSelf, propJustifyItems, propJustifySelf, propGridAutoFlow:
 		return dp.strVal == ""

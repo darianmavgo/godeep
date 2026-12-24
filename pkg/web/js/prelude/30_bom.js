@@ -4824,7 +4824,16 @@
       registerProtocolHandler() {},
       unregisterProtocolHandler() {},
       requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
-      requestMediaKeySystemAccess() { return Promise.reject(new DOMException("EME not supported", "NotSupportedError")); },
+      // As a Chromium without a module for protected video, and here also for
+      // org.w3.clearkey: nothing is decrypted.
+      requestMediaKeySystemAccess(name, configs) {
+        const no = (m) => Promise.reject(new TypeError("Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': " + m));
+        if (arguments.length < 2) return no("2 arguments required, but only " + arguments.length + " present.");
+        if (configs === null || typeof configs !== "object" || typeof configs[Symbol.iterator] !== "function") return no("The provided value cannot be converted to a sequence.");
+        if (String(name) === "") return no("The keySystem parameter is empty.");
+        if ([...configs].length === 0) return no("The supportedConfigurations parameter is empty.");
+        return Promise.reject(new DOMException("Unsupported keySystem or supportedConfigurations.", "NotSupportedError"));
+      },
     };
     for (const [k, fn] of Object.entries(navMethods)) {
       if (!(k in navProto)) Object.defineProperty(navProto, k, { value: fn, writable: true, enumerable: true, configurable: true });

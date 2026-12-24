@@ -21,7 +21,7 @@ func TestBackgroundShorthand(t *testing.T) {
 	px := func(v float64) Length { return Length{Unit: UnitPx, Value: v} }
 	pc := func(v float64) Length { return Length{Unit: UnitPercent, Value: v} }
 	for v, want := range map[string]BGPlace{ // of the last picture
-		`url(a.png)`:                                     {X: px(0), Y: px(0)},
+		`url(a.png)`:                                     {X: pc(0), Y: pc(0)},
 		`url(a.png) no-repeat center/cover`:              {Fit: "cover", X: pc(50), Y: pc(50), OnceX: true, Once: true},
 		`#fff url("a b/c.png") right 5px / 10px 20px`:    {W: px(10), H: px(20), Right: true, Y: px(5)},
 		`url(a.png) right 4px bottom 6px repeat-x`:       {X: px(4), Y: px(6), Right: true, Bottom: true, Once: true},

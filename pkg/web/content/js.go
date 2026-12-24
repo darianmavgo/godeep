@@ -634,6 +634,7 @@ var styling sync.Mutex
 func (p *Page) useViewport() {
 	css.SetPixelRatio(p.PixelRatio())
 	p.fonts.SetPixelRatio(p.PixelRatio())
+	p.Doc.Scrolled = p.scrollY
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
@@ -2166,7 +2167,11 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
-	return p.styler.Computed(n, pseudo, st, prop, used)
+	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
+	if v, ok := css.ComputedShorthand(strings.ToLower(prop), say); ok {
+		return v
+	}
+	return say(prop)
 }
 
 // standsAlone reports whether n is a block whatever its display says.
@@ -2306,7 +2311,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return "", nil
 	case "referrer":
-		return "", nil
+		return p.referrer, nil
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
@@ -3206,13 +3211,14 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.Runtime.Begin()
 		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
+		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
 			defer rt.Done()
 			fireLoad()
 		})
 		return
 	}
-	p.fetchFrame(n, strings.TrimSpace(n.Get("src")), fireLoad)
+	src := strings.TrimSpace(n.Get("src"))
+	p.fetchFrame(n, src, p.Referral(src, n), fireLoad)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3222,7 +3228,7 @@ func noFrameScripts(n *dom.Node) bool {
 
 // fetchFrame loads the document at src into the iframe n, and calls fireLoad
 // then.
-func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
+func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.closeFrame(n)
@@ -3267,7 +3273,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
-	referrer := p.referrerFor(u)
+	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -3278,7 +3284,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
-			InitiatorOrigin: parentOrigin,
+			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
 		}
@@ -3337,7 +3343,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
+		source := frameSource{client: client, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header

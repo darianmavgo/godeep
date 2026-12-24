@@ -2073,7 +2073,7 @@
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
   html("HTMLDialogElement", ["dialog"], [["open", "bool"]]);
   define(_int, "__wrapID", (id) => wrap(id));
-  define(_int, "__setTop", (el, order, kind) => D("setTop", el[ID], order, kind));
+  define(_int, "__setTop", (el, order, kind, by) => D("setTop", el[ID], order, kind, by ? by[ID] : -1));
   html("HTMLMenuElement", ["menu"]);
   html("HTMLDataElement", ["data"], [["value"]]);
   html("HTMLTimeElement", ["time"], [["dateTime", "", "datetime"]]);
@@ -2445,6 +2445,7 @@
 
   // media: what elements answer until pkg/web/content/media.js adds playback.
   const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"]]);
+  _int.__defineHandlers(Media.prototype, ["onencrypted", "onwaitingforkey"]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },

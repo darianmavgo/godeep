@@ -55,6 +55,10 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
+	// Opener is what showed the popover, and Scrolled how far down the page of
+	// a document is: both matter for what is placed by an anchor.
+	Opener   *Node
+	Scrolled float64
 	// Density is how many pixels of an img's file make a CSS pixel; 0 is one.
 	Density float32
 	// Spent is that a script won't run any more: it came by innerHTML or the
@@ -72,6 +76,24 @@ type Node struct {
 type Media struct {
 	Playing, Muted bool
 	At, Length     float64 // seconds; Length is 0 if it isn't known
+	Cues           []Cue   // the subtitles that show now
+}
+
+// Cue is a subtitle over a video, its settings worked out as WebVTT says.
+type Cue struct {
+	Text []CueRun
+	// Snap has Line count lines, from the bottom if it is negative; else it is
+	// in percent, as the others are.
+	Snap        bool
+	Line        float64
+	Left, Width float64
+	Align       float64 // 0 for text at the left, 0.5 in the middle, 1 at the right
+}
+
+// CueRun is text of one kind.
+type CueRun struct {
+	Text                    string
+	Bold, Italic, Underline bool
 }
 
 // State is a set of what selectors like :hover ask about.

@@ -217,7 +217,7 @@ func splitBackground(val string) bgParts {
 }
 
 func splitLayer(val string) bgParts {
-	p := bgParts{image: "none", size: "auto", repeat: "repeat", x: "0", y: "0", origin: "auto", clip: "border-box", attached: "scroll"}
+	p := bgParts{image: "none", size: "auto", repeat: "repeat", x: "0%", y: "0%", origin: "auto", clip: "border-box", attached: "scroll"}
 	var pos, size, repeat, box []string
 	sizing := false
 	for _, tok := range bgTokens(val) {

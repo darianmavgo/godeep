@@ -42,6 +42,7 @@ func (rs *RuleSet) initial() *Style {
 		}
 		st.Vars = &Vars{own: own, props: rs.props}
 	}
+	st.tries = rs.tries
 	if len(rs.counts) > 0 {
 		st.Numerals = &Numerals{rs.counts}
 	}

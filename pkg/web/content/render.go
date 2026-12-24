@@ -4,6 +4,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -82,6 +83,7 @@ type Options struct {
 	MediaLog            func(string)                        // told the steps of playback, without names or addresses
 	NoJS                bool                                // disable JavaScript execution
 	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
 	Settle              time.Duration                       // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
 	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
@@ -233,6 +235,7 @@ type Page struct {
 	store               *settings.Store
 	origin              string
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	referrer            string // as scripts see it
 	ctx                 context.Context
 	cookies             map[string]string
 	localStorage        map[string]string
@@ -420,10 +423,11 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		hopOpt := opt
 		if hop > 0 {
 			hopOpt.ReferrerPolicy = ""
+			hopOpt.Referrer = navReferrer
 		}
 		start := time.Now()
 		var res *fetch.Response
-		if navReferrer != "" {
+		if navOrigin != "" {
 			res, err = f.Do(ctx, fetch.Request{
 				Method:          http.MethodGet,
 				URL:             abs,
@@ -486,8 +490,8 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			return page, loadErr
 		}
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
-		navReferrer = page.URL
-		navOrigin = page.origin
+		from := page.Referral(nextURL, nil)
+		navReferrer, navOrigin = from.Referrer, from.Origin
 		page.Close()
 		abs = nextURL
 	}
@@ -664,7 +668,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
-		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),
+		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
+		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,

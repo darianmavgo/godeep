@@ -121,6 +121,8 @@ type Style struct {
 	TextOverflow         string    // clip, ellipsis
 	ListType             string    // of the marker of a list item; "" is disc
 	Numerals             *Numerals // the counter styles of the page
+	Anchor               *Anchor   // what it says of anchors, nil for nothing
+	tries                map[string][]Decl
 	ListInside           bool      // the marker is on the first line
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
@@ -134,6 +136,7 @@ type Style struct {
 	CornersDiffer        bool
 	CornerTall           [4]Length // how far down the corners go, if HasCornerTall. Otherwise it is by the same lengths as across
 	HasCornerTall        bool
+	CornerShape          [4]float64 // one less than the parameter of superellipse(), so that 0 is round
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
@@ -233,7 +236,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Anchor.Equal(b.Anchor) && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -287,6 +290,7 @@ func Initial() *Style {
 // rank and specificity so comparing two is one integer comparison.
 type winner struct {
 	key    uint64
+	near   uint16
 	order  int
 	val    string
 	parsed *declParsed
@@ -296,8 +300,8 @@ func cascadeKey(rank int, spec [3]int) uint64 {
 	return uint64(rank)<<48 | uint64(min(spec[0], 0xffff))<<32 | uint64(min(spec[1], 0xffff))<<16 | uint64(min(spec[2], 0xffff))
 }
 
-func (w *winner) beatenBy(key uint64, order int) bool {
-	return key > w.key || key == w.key && order > w.order
+func (w *winner) beatenBy(key uint64, near uint16, order int) bool {
+	return key > w.key || key == w.key && (near > w.near || near == w.near && order > w.order)
 }
 
 // Compute returns the computed style of element n.
@@ -307,7 +311,7 @@ func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
 	var matched []*Rule
 	for i := range rules {
 		r := &rules[i]
-		if (r.Media == "" || EvalMediaFor(r.Media, vw, vh, dark)) && Match(r.Sel, n) {
+		if (r.Media == "" || EvalMediaFor(r.Media, vw, vh, dark)) && r.Matches(n) {
 			matched = append(matched, r)
 		}
 	}
@@ -364,6 +368,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		HasCaret:        parent.HasCaret,
 		ListType:        parent.ListType,
 		Numerals:        parent.Numerals,
+		tries:           parent.tries,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
 		Quotes:          parent.Quotes,
@@ -421,6 +426,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	var customWins map[string]winner
 
 	place := uint16(unlayered) // of the layer of what is considered
+	near := uint16(0)          // of the rule
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
 		// Of what isn't important, the tree around comes last, and first of
 		// what is.
@@ -444,15 +450,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if customWins == nil {
 				customWins = map[string]winner{}
 			}
-			if old, ok := customWins[d.Prop]; !ok || old.beatenBy(key, order) {
-				customWins[d.Prop] = winner{key: key, order: order, val: val, parsed: dp}
+			if old, ok := customWins[d.Prop]; !ok || old.beatenBy(key, near, order) {
+				customWins[d.Prop] = winner{key: key, near: near, order: order, val: val, parsed: dp}
 			}
 			return
 		}
 		word := dp.id >> 6
 		bit := uint64(1) << (dp.id & 63)
 		w := &wins[dp.id]
-		if (mask[word]&bit) != 0 && !w.beatenBy(key, order) {
+		if (mask[word]&bit) != 0 && !w.beatenBy(key, near, order) {
 			return
 		}
 		if dp.hasRem && rootFont != RootFontSize {
@@ -467,7 +473,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 			dp, val = rd.parsed, rd.val
 		}
-		*w = winner{key: key, order: order, val: val, parsed: dp}
+		*w = winner{key: key, near: near, order: order, val: val, parsed: dp}
 		mask[word] |= bit
 	}
 
@@ -475,11 +481,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if place = r.place; r.Layer == "" {
 			place = unlayered
 		}
+		near = r.near
 		for i := range r.Decls {
 			consider(&r.Decls[i], r.Origin, r.Spec, r.base+r.Decls[i].Order)
 		}
 	}
-	place = 0 // what attributes say is weaker than any layer
+	place, near = 0, 0 // what attributes say is weaker than any layer
 	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
 	// form has margin-block-end: 1em (margin-bottom: 1em).
 	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
@@ -1542,6 +1549,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
 		}
 	}
+	for i := range st.CornerShape {
+		if id := propCornerTL + propID(i); has(id) {
+			if k, ok := cornerShape(strVal(id)); ok {
+				st.CornerShape[i] = k - 1
+			}
+		}
+	}
 	var corners, tall [4]Length
 	uneven := false
 	for i, id := range [4]propID{propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL} {
@@ -1815,6 +1829,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	st.computeEmphasis(has, strVal)
 	st.computeTextStroke(has, strVal)
+	for _, id := range anchorProps {
+		if has(id) {
+			val := wins[id].val
+			if wins[id].parsed.hasVar {
+				val = expand(val)
+			}
+			if st.Anchor != nil || id != propJustifySelf && id != propAlignSelf || strings.HasSuffix(strings.ToLower(val), "anchor-center") {
+				st.setAnchor(id, val, st.tries)
+			}
+		}
+	}
 	if has(propCursor) {
 		if st.Cursor = cursorWord(strVal(propCursor)); st.Cursor == "auto" {
 			st.Cursor = ""

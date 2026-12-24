@@ -16,7 +16,8 @@ type crule struct {
 	anc    [4]uint32
 	nanc   uint8
 	in     []containerQuery
-	simple bool // being found through the index already proves the match
+	nearer map[uint16]*crule // it, for elements so near to the root of its scope
+	simple bool              // being found through the index already proves the match
 }
 
 // ruleIndex files rules by one feature of the rightmost compound (as Blink's
@@ -91,6 +92,7 @@ type RuleSet struct {
 	frames                                                        []*crule            // the @keyframes rules
 	props                                                         map[string]Property // of the @property rules
 	counts                                                        map[string]*numeral // the @counter-style rules
+	tries                                                         map[string][]Decl   // of the @position-try rules
 	feat                                                          features
 	darkMode                                                      bool
 	room                                                          bool // a length is in parts of a container
@@ -134,6 +136,13 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.props = map[string]Property{}
 			}
 			rs.props[r.prop] = r.reg // the last one counts
+			continue
+		}
+		if r.try != "" {
+			if rs.tries == nil {
+				rs.tries = map[string][]Decl{}
+			}
+			rs.tries[r.try] = r.Decls
 			continue
 		}
 		if r.count != nil {
@@ -453,8 +462,12 @@ func (f *features) collect(rules []Rule) {
 		f.attr[k] = u
 	}
 	for i := range rules {
-		f.rule = newSubjectRule(&rules[i].Sel)
-		f.selector(&rules[i].Sel, 0, false)
+		sel := &rules[i].Sel
+		if rules[i].scopes != nil {
+			sel = &rules[i].traced
+		}
+		f.rule = newSubjectRule(sel)
+		f.selector(sel, 0, false)
 	}
 }
 

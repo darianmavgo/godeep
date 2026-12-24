@@ -1,0 +1,54 @@
+<!doctype html><style>
+body{margin:0;font:16px Arial;height:3000px}.w{position:relative;width:600px;height:400px;background:#eee}
+.a{position:absolute;left:200px;top:150px;width:100px;height:50px;background:#8cf;anchor-name:--a}
+.t{position:absolute;width:60px;height:20px;background:#fc8;position-anchor:--a}
+.sc{anchor-scope:--i;position:static;height:40px}.i{anchor-name:--i;width:50px;height:20px}
+@position-try --right{position-area:right;margin-left:5px;width:70px}
+@position-try --low{top:anchor(bottom);bottom:auto;left:anchor(left)}
+[popover]{border:0;padding:0;width:80px;height:30px}
+</style>
+<div class=w><div class=a></div>
+<div class=t style="position-area:left;width:250px"></div>
+<div class=t style="position-area:left;width:700px"></div>
+<div class=t style="position-area:top;height:200px"></div>
+<div class=t style="position-area:bottom;width:500px"></div>
+<div class=t style="justify-self:anchor-center;width:500px;top:0"></div>
+<div class=t style="inset:0;justify-self:center;align-self:end"></div>
+<div class=t style="inset:10px;justify-self:end"></div>
+<div class=t style="inset:0;place-self:center;width:auto;height:auto">hello</div>
+<div class=t style="position-area:left;width:210px;position-try-fallbacks:--right"></div>
+<div class=t style="position-area:top;height:160px;position-try-fallbacks:left,bottom"></div>
+<div class=t style="bottom:anchor(top);top:auto;left:0;height:170px;position-try-fallbacks:--low"></div>
+<div class=t style="bottom:anchor(top);right:anchor(left);height:170px;width:230px;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline"></div>
+<div class=t style="position-area:bottom right;margin:4px;position-try-fallbacks:flip-inline"></div>
+<div class=t style="position-area:bottom;inset:5px"></div>
+<div class=t style="position-area:bottom;left:5px"></div>
+<div class=t style="position-area:bottom;margin:auto"></div>
+<div class=t style="position-area:top left;height:50%;width:50%"></div>
+<div class=t style="position-area:bottom;justify-self:start"></div>
+<div class=t style="position-area:bottom;justify-self:end;align-self:end"></div>
+<div class=t style="min-width:anchor-size(width);top:0;left:0;height:anchor-size(self-block)"></div>
+<div class=t style="margin-left:anchor-size(height);top:0;left:0"></div>
+<div class=t style="top:anchor(150%);left:anchor(-50%)"></div>
+<div class=t style="top:anchor(left);left:anchor(top)"></div>
+<div class=t style="position-area:x-start y-end"></div>
+<div class=t style="position-area:start end"></div>
+<div class=t style="position-area:end"></div>
+<div class=t style="position-area:left right"></div>
+<div class=t style="position-area:left;left:5px"></div><div class=t style="position-area:right;right:5px;bottom:9px"></div><div class=t style="position-area:center;top:5px"></div>
+</div>
+<div class=w style="height:200px">
+<div class=sc><div class=i></div><div class=t style="position-anchor:--i;position-area:right"></div></div>
+<div class=sc><div class=i></div><div class=t style="position-anchor:--i;position-area:right"></div></div>
+<div class=i style="margin-left:100px;transform:translate(30px,10px)"></div><div class=t style="position-anchor:--i;position-area:right"></div>
+<div class=t style="position-anchor:--late;position-area:right"></div>
+<div style="anchor-name:--late;height:10px;width:30px"></div>
+<div class=t style="position-anchor:--l2;position-area:right"></div>
+<div style="position:absolute;top:0;left:400px;anchor-name:--l2;height:10px;width:30px"></div>
+</div>
+<button id=bt style="margin:0 0 0 50px;width:100px;height:30px;border:0" popovertarget=p1>x</button>
+<div popover id=p1 class=q style="position-area:bottom"></div>
+<button id=b2 style="position:absolute;top:700px;left:300px;width:100px;height:30px;border:0" popovertarget=p2>x</button>
+<div popover id=p2 class=q style="margin:0;inset:auto;top:anchor(bottom);left:anchor(left);position-anchor:auto;position-try-fallbacks:flip-block;height:100px"></div>
+<div popover id=p3 class=q style="margin:0;inset:auto;position-anchor:--a;position-area:right"></div>
+<script>bt.click();b2.click();p3.showPopover();p1.popover="manual";p1.showPopover({source:bt});p2.popover="manual";p2.showPopover({source:b2})</script>
