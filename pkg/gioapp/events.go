@@ -108,7 +108,11 @@ func (t *translator) events(e input.Event) []event.Event {
 	case input.KeyDown, input.KeyUp, input.KeyRepeat:
 		t.mods = e.Mods
 		if input.IsModifier(e.Code) {
-			return nil
+			state := key.Press
+			if e.Kind == input.KeyUp {
+				state = key.Release
+			}
+			return []event.Event{key.Event{Name: modifierNames[(e.Code-input.ModifierUsage)%4], Modifiers: modifiers(e.Mods), State: state}}
 		}
 		name, ok := keyName(byte(e.Code))
 		state := key.Press
@@ -169,6 +173,9 @@ func buttonOf(code uint16) pointer.Buttons {
 	}
 	return 0
 }
+
+// modifierNames are the held keys as Gio calls them, in HID's order.
+var modifierNames = [4]key.Name{key.NameCtrl, key.NameShift, key.NameAlt, key.NameCommand}
 
 // modifiers maps HID modifier bits; the Mac's Command (GUI) is Gio's
 // ModCommand, its shortcut key on godeep (third_party/gioui io/key).

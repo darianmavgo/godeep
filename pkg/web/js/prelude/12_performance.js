@@ -225,6 +225,8 @@
   _int.__navTiming = (v) => {
     v = typeof v === "string" ? JSON.parse(v) : v;
     if (v.serverTiming) v.serverTiming = servers(v.serverTiming);
+    if (v.asked) nav.workerStart = Math.max(nav.fetchStart, 0.1);
+    delete v.asked;
     Object.assign(nav, v);
   };
   _int.__navNow = (...names) => {
@@ -469,11 +471,11 @@
     }
   };
   let frameAsked = false;
-  _int.__timeEvent = (target, ev) => {
+  _int.__timeEvent = (target, ev, passedOn) => {
     if (!inWindow() || !counts.has(ev.type)) return null;
     counts.set(ev.type, counts.get(ev.type) + 1);
     const f = { name: ev.type, startTime: ev.timeStamp, processingStart: __now(), processingEnd: 0, cancelable: ev.cancelable, target, interactionId: 0, end: 0 };
-    f.interactionId = interactionOf(f, ev);
+    if (!passedOn) f.interactionId = interactionOf(f, ev);
     waiting.push(f);
     active.push(f);
     return (to) => {

@@ -1051,12 +1051,14 @@
     setHTML(n, String(html));
     D("attachRoots", checkNode(n));
   }
+  const hasDetails = /<details\b/i;
   function setHTML(n, html) {
     const who = watched(n, "childList");
     const removed = who && kidsOf(n);
     const inPage = rawD("connected", n[ID]);
     const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
     call("setInnerHTML", n[ID], html);
+    if (hasDetails.test(html)) _int.__openedByMarkup(n);
     const begun = begin();
     if (gone) left(n, gone);
     if (onMedia !== null && plays(n)) onMedia(n, "~child");
@@ -1603,6 +1605,7 @@
       const p = this.parentNode;
       if (!p) return;
       const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
+      if (hasDetails.test(v)) _int.__openedByMarkup(f);
       p.replaceChild(f, this);
     }
     insertAdjacentHTML(pos, html) {
@@ -1612,6 +1615,7 @@
       if (!ctx || ctx.nodeType === 9) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
       if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
       const f = wrap(call("parseFragment", ctx[ID], String(html), true));
+      if (hasDetails.test(html)) _int.__openedByMarkup(f);
       this.insertAdjacentElement(pos, f);
     }
     insertAdjacentElement(pos, el) {
@@ -1792,6 +1796,23 @@
     _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
   };
   const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
+  const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
+  const off = (el) => el.hasAttribute("disabled") && /^(button|input|select|textarea|optgroup|option|fieldset)$/.test(el.localName);
+  // simulate clicks el without a pointer: for a key, for click(), or for the
+  // click from on its label. It reports whether nobody has cancelled that.
+  const clicking = new Set();
+  const simulate = (el, from, trusted, keys) => {
+    if (off(el) || clicking.has(el)) return true;
+    const init = { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "" };
+    if (from) {
+      for (const k of ["ctrlKey", "shiftKey", "altKey", "metaKey", "screenX", "screenY", "clientX", "clientY"]) init[k] = from[k];
+      init.sourceCapabilities = _int.__aMouse;
+      if (from instanceof PointerEvent) for (const k of ["detail", "pointerId", "pointerType"]) init[k] = from[k];
+    } else { init.offsetX = init.offsetY = init.pageX = init.pageY = 0; Object.assign(init, keys); }
+    const ev = _int.__userEvent("pointer", "click", init);
+    clicking.add(el);
+    try { return trusted ? _int.__sendTimed(el, ev, !!from) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
+  };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
@@ -1833,7 +1854,7 @@
       if (focused === this) return;
       const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
       if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
-      if (old) { __host("focus", 0); _int.__dispatchTo(old, new FocusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, new FocusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+      if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
       if (focused) return; // a listener gave it to another
       setFocused(this);
       _int.__focusedArea(this);
@@ -1842,15 +1863,11 @@
         if (inside) return;
         __host("frameFocus", idOf(this), true);
       }
-      _int.__dispatchTo(this, new FocusEvent("focus", { relatedTarget: old }));
-      _int.__dispatchTo(this, new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
+      _int.__dispatchTo(this, focusEvent("focus", { relatedTarget: old }));
+      _int.__dispatchTo(this, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
-    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, new FocusEvent("blur")); _int.__dispatchTo(this, new FocusEvent("focusout", { bubbles: true })); } }
-    click() {
-      if (this.hasAttribute("disabled")) return;
-      const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
-      if (this.dispatchEvent(ev)) _int.__activate && _int.__activate(this);
-    }
+    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, focusEvent("blur")); _int.__dispatchTo(this, focusEvent("focusout", { bubbles: true })); } }
+    click() { const there = _int.__movedTo(this); if (there) there.click(); else simulate(this, null, false); }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
     set autofocus(v) { this.toggleAttribute("autofocus", !!v); }
@@ -2356,7 +2373,7 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); return live(this, "value") ?? (this.localName === "textarea" ? this.textContent : ""); },
+    value: { get() { checkNode(this); const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
         const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
@@ -2641,24 +2658,31 @@
     checkValidity() { checkNode(this); return checkForm(this)[0]; }, reportValidity() { checkNode(this); return reportForm(this); },
   });
 
-  define(_int, "__activate", (el) => {
-    if (!el || el.nodeType !== 1) return;
+  // __activate does what a script's click ev on target does by itself.
+  define(_int, "__activate", (target, ev) => {
+    let busy = false; // something between target and here is for clicks itself
+    for (let el = target; el; el = ev.bubbles ? _int.__eventParent(el, ev) : null) {
+      if (el.nodeType !== 1) continue;
+      if (activate(el, busy, ev)) return;
+      busy ||= /^(details|iframe|embed)$/.test(el.localName) || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+    }
+  });
+  // activate reports whether el takes the click, so that nothing around does.
+  const activate = (el, busy, ev) => {
     const tag = el.localName;
+    if (tag === "select" || tag === "textarea" || off(el)) return true;
     if (tag === "input") {
       const t = (el.getAttribute("type") || "text").toLowerCase();
-      if (t === "checkbox" || t === "radio") return; // __clicked did it
       if (t === "submit" || t === "image") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
-        return;
-      }
-      if (t === "reset") {
+      } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
-        return;
       }
+      return true; // __clicked did it for a checkbox
     }
     if (tag === "button") {
       const t = el.type;
@@ -2666,37 +2690,30 @@
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
-        return;
-      }
-      if (t === "reset") {
+      } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
-        return;
       }
+      return true;
     }
     if (tag === "label") {
-      const ctrl = el.control;
-      if (ctrl && ctrl !== el && typeof ctrl.click === "function") ctrl.click();
-      return;
+      const c = busy ? null : el.control;
+      if (!c || off(c)) return false;
+      if (c.type !== "hidden" && c.getClientRects().length) c.focus();
+      simulate(c, ev, false);
+      return true;
     }
-    const a = tag === "a" ? el : (el.closest ? el.closest("a[href]") : null);
-    const s = tag === "a" ? null : el.closest("summary");
-    if (s && !(a && s.contains(a)) && _int.__fold(s)) return;
-    if (a && a.hasAttribute("href")) {
-      const rawHref = (a.getAttribute("href") || "").trim();
-      if (!rawHref) return;
-      if (/^javascript:/i.test(rawHref)) {
-        if (!_int.__noScripts) __host("navigate", rawHref);
-        return;
-      }
-      if (rawHref.startsWith("#")) {
-        g.location.hash = rawHref;
-        return;
-      }
-      if (typeof __host === "function" && __host("follow", idOf(a), a.href) !== true) __host("navigate", a.href);
-    }
-  });
+    if (tag === "summary") return _int.__fold(el);
+    if (tag !== "a" && tag !== "area" || !el.hasAttribute("href")) return false;
+    const rawHref = el.getAttribute("href").trim();
+    if (!rawHref) return true;
+    if (/^javascript:/i.test(rawHref)) {
+      if (!_int.__noScripts) __host("navigate", rawHref);
+    } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
+    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href);
+    return true;
+  };
 
   // media: what elements answer until pkg/web/content/media.js adds playback.
   const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"]]);
@@ -3364,7 +3381,7 @@
       return newAttr(null, this[NS] === "xml" ? n : n.toLowerCase(), "", null);
     }
     createEvent(type) {
-      const map = { event: Event, events: Event, htmlevents: Event, customevent: CustomEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
+      const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
@@ -3680,6 +3697,7 @@
   };
   _int.__domReady = () => {
     if (_int.__readyState === "loading") _int.__parsed();
+    _int.__openedByMarkup(g.document);
     _int.__navNow("domContentLoadedEventStart");
     _int.__dispatchTo(g.document, new Event("DOMContentLoaded", { bubbles: true }));
     _int.__navNow("domContentLoadedEventEnd");
@@ -3709,8 +3727,16 @@
       : new AnimationEvent(type, Object.assign(init, { animationName: name })));
   };
   _int.__motionHeard = () => __host("motionHeard");
+  _int.__wheelHeard = (o) => {
+    if (o === g || o === g.document) __host("wheelHeard", 0, Math.max(_int.__hearing(g), _int.__hearing(g.document)));
+    else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
+  };
+  _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
-  _int.__clickByID = (id) => { const el = wrap(id); if (el && el.click) el.click(); };
+  // __clickLabelled passes the last click, on a label, on to its control. It
+  // reports whether a script has cancelled that.
+  let lastClick = null;
+  _int.__clickLabelled = (id) => { const el = wrap(id); return !!el && !!lastClick && !simulate(el, lastClick, true); };
   // The events of both name the other one, so the focus goes over in one step.
   _int.__moveFocus = (from, to) => {
     const old = from && wrap(from), next = to && wrap(to);
@@ -3755,7 +3781,8 @@
     asked = null;
     _int.__pressed(el, JSON.parse(downJSON));
     quiet = !_int.__userInput(el, "pointer", "pointerdown", JSON.parse(downJSON));
-    return !quiet && !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
+    // A prevented pointerdown keeps the focus where it is, too.
+    return quiet || !_int.__userInput(el, "mouse", "mousedown", JSON.parse(downMJSON));
   };
   _int.__interactUp = (id, upJSON, upMJSON) => {
     const under = id ? wrap(id) : null, up = JSON.parse(upJSON);
@@ -3784,18 +3811,17 @@
   };
   _int.__interactClick = (id, initJSON) => {
     const el = wrap(id);
-    const stopped = !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
+    lastClick = el ? _int.__userEvent("pointer", "click", { ...JSON.parse(initJSON), isPrimary: false }) : null;
+    const stopped = !!el && !_int.__sendTimed(el, lastClick);
     if (goBack) goBack();
     return stopped;
   };
-  _int.__clickByKey = (id) => {
-    const el = wrap(id);
-    return !!el && !_int.__userInput(el, "pointer", "click", { bubbles: true, cancelable: true, composed: true, detail: 0, pointerId: -1, pointerType: "", view: g });
-  };
+  _int.__interactOther = (id, type, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "pointer", type, { ...JSON.parse(initJSON), isPrimary: false }); };
+  _int.__clickByKey = (id, shiftKey, ctrlKey) => { const el = wrap(id); return !!el && !simulate(el, null, true, { shiftKey: !!shiftKey, ctrlKey: !!ctrlKey }); };
   _int.__interactDouble = (id, initJSON) => { const el = wrap(id); if (el) _int.__userInput(el, "mouse", "dblclick", JSON.parse(initJSON)); };
-  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat) => {
+  _int.__interactKey = (id, typ, key, shiftKey, ctrlKey, repeat, altKey, metaKey) => {
     const el = id ? wrap(id) : g.document.body || g.document.documentElement;
-    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, repeat: !!repeat, bubbles: true, cancelable: true, composed: true });
+    return !_int.__userInput(el, "key", typ, { key, shiftKey: !!shiftKey, ctrlKey: !!ctrlKey, altKey: !!altKey, metaKey: !!metaKey, repeat: !!repeat, location: /^(Shift|Control|Alt|Meta)$/.test(key) ? 1 : 0, bubbles: true, cancelable: true, composed: true });
   };
   _int.__interactInput = (id, typ, inputType, hasData, data, cancelable) => {
     const el = wrap(id);

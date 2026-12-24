@@ -49,6 +49,9 @@ type answer struct {
 // headOf is what a page may read of the head of res.
 func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[string]string) {
 	hdrs = map[string]string{}
+	if res.Type == "opaqueredirect" { // for the browser: see leads in 40_streams.js
+		return res.StatusCode, res.Leads, hdrs
+	}
 	if opaque(res) {
 		return 0, "", hdrs
 	}

@@ -79,7 +79,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	}
 	if n, f, x, y := p.frameAt(docX, docY); f != nil {
 		p.press = press{held: true, frame: f, in: n, dx: docX - x, dy: docY - y}
-		return p.inFrame(p.press, currentFocus, func() ClickResult { return f.page.Press(x, y, f.focus) })
+		return p.inFrame(p.press, currentFocus, func() ClickResult { f.page.Held = p.Held; return f.page.Press(x, y, f.focus) })
 	}
 	target := p.under(docX, docY)
 	p.press = press{held: target == nil}
@@ -167,8 +167,6 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 				p.choose(sel, cur, &res)
 			}
 			return res
-		case cur.Tag == "label" && p.labelTarget(cur) != nil: // the click gives it to that
-			return res
 		case layout.HasControls(cur) && p.grabPlayer(cur, docX, docY):
 			focus(cur)
 			res.Changed = true
@@ -214,6 +212,9 @@ func takesFocus(n *dom.Node) bool {
 	_, err := strconv.Atoi(strings.TrimSpace(n.Get("tabindex")))
 	return err == nil
 }
+
+// Held says which of the keys are down that events tell of.
+type Held struct{ Shift, Ctrl, Alt, Meta bool }
 
 // Release handles the primary button coming up: a click, if that is over
 // what it went down on.
@@ -291,6 +292,7 @@ func (p *Page) releaseFrame(was press, docX, docY float64, currentFocus *dom.Nod
 		return res
 	}
 	return p.inFrame(was, currentFocus, func() ClickResult {
+		was.frame.page.Held = p.Held
 		return was.frame.page.Release(docX-was.dx, docY-was.dy, was.frame.focus)
 	})
 }

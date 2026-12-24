@@ -117,14 +117,6 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
-	jar := webcookies.NewCookieJar()
-	webFetcher := &webfetch.Fetcher{
-		Cookies:   jar,
-		Dial:      gomiumDial(env),
-		Now:       wallNow(env),
-		OpenLocal: openLocal(env),
-		Automated: env.Driven.since,
-	}
 	m, err := gomium.ModeHere(ctx, st, opts.Mode)
 	if err != nil {
 		if opts.Mode != "" {
@@ -132,9 +124,23 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		}
 		fmt.Fprintln(env.errOut(), "gomium:", err)
 	}
-	webFetcher.SetMode(m)
+	newFetcher := func() *webfetch.Fetcher {
+		f := &webfetch.Fetcher{
+			Cookies:   webcookies.NewCookieJar(),
+			Dial:      gomiumDial(env),
+			Now:       wallNow(env),
+			OpenLocal: openLocal(env),
+			Automated: env.Driven.since,
+		}
+		f.SetMode(m)
+		return f
+	}
+	// All windows of a mode are one browser. One with a log is apart from them,
+	// so that the log is about this window.
+	profile, webFetcher := (*gomiumgio.Profile)(nil), (*webfetch.Fetcher)(nil)
 	var debug *gomium.DebugFile
 	if opts.DebugLog != "" {
+		webFetcher = newFetcher()
 		debug = gomium.DebugTo(webFetcher, opts.DebugLog, opts.DebugSecrets, func(path string, data []byte) error {
 			return writeShellFile(context.Background(), env, path, data)
 		})
@@ -142,10 +148,14 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			return err
 		}
 		debug.Keep(proc.Kthread)
+	} else {
+		profile = env.Browsers.Use(fmt.Sprint(m.Under("")), newFetcher)
 	}
 	// The window is built later, when ctx may have ended with the command.
 	vp9 := pageVP9(ctx, env)
-	return open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
+	built := false
+	err = open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
+		built = true
 		app := &gomiumApp{}
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
 			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
@@ -161,6 +171,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 				return saveGomiumDownload(dctx, env, filename, data)
 			},
 			Fetcher:      webFetcher,
+			Profile:      profile,
 			Store:        st,
 			Sound:        pageSound(env),
 			SoundDelay:   macaudio.Delay,
@@ -183,6 +194,10 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		}, target)
 		return app
 	})
+	if err != nil && !built && profile != nil {
+		profile.Unused()
+	}
+	return err
 }
 
 // gomiumApp is Gomium with what it asks of its window on the desktop.

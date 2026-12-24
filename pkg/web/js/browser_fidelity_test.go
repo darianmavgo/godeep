@@ -295,37 +295,31 @@ func TestIntlTimeZoneAgreesWithDate(t *testing.T) {
 	}
 }
 
+// The browser's own key events have the old fields filled in for a US keyboard:
+// a Closure-style handler sees Enter as keyCode 13. A script's have what it
+// says, as in Chromium.
 func TestKeyboardEventLegacyKeyFields(t *testing.T) {
 	rt := fidelityRuntime(t, uaChrome, nil)
-	cases := map[string]string{
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Enter" }); return [e.keyCode, e.which, e.code].join(","); })()`:  "13,13,Enter",
-		`(() => { const e = new KeyboardEvent("keyup", { key: "a" }); return [e.keyCode, e.which, e.code].join(","); })()`:        "65,65,KeyA",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "7" }); return [e.keyCode, e.code].join(","); })()`:               "55,Digit7",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Backspace" }); return [e.keyCode, e.code].join(","); })()`:       "8,Backspace",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "ArrowDown" }); return e.keyCode; })()`:                           "40",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "." }); return [e.keyCode, e.code].join(","); })()`:               "190,Period",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "F5" }); return e.keyCode; })()`:                                  "116",
-		`(() => { const e = new KeyboardEvent("keypress", { key: "a" }); return [e.charCode, e.keyCode, e.which].join(","); })()`: "97,97,97",
-		`(() => { const e = new KeyboardEvent("keypress", { key: "Enter" }); return e.charCode; })()`:                             "13",
-		// What the page gives wins.
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Enter", keyCode: 0 }); return [e.keyCode, e.which].join(","); })()`: "0,0",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "a", code: "KeyQ" }); return [e.keyCode, e.code].join(","); })()`:    "65,KeyQ",
-		`(() => { const e = new KeyboardEvent("keydown"); return [e.keyCode, e.which, e.code === ""].join(","); })()`:                "0,0,true",
-		`(() => { const e = new KeyboardEvent("keydown", { key: "Unidentified" }); return e.keyCode; })()`:                           "0",
-	}
-	for src, want := range cases {
-		if got := evalString(t, rt, src); got != want {
-			t.Errorf("%s = %q, want %q", src, got, want)
+	evalString(t, rt, `(() => { globalThis.seen = ""; const hear = (e) => { seen = [e.keyCode, e.which, e.charCode, e.code].join(","); };
+		for (const type of ["keydown", "keypress", "keyup"]) document.body.addEventListener(type, hear); return ""; })()`)
+	for _, c := range []struct{ typ, key, want string }{
+		{"keydown", "Enter", "13,13,0,Enter"}, {"keyup", "a", "65,65,0,KeyA"}, {"keydown", "7", "55,55,0,Digit7"},
+		{"keydown", "Backspace", "8,8,0,Backspace"}, {"keydown", "ArrowDown", "40,40,0,ArrowDown"}, {"keydown", ".", "190,190,0,Period"},
+		{"keydown", "F5", "116,116,0,F5"}, {"keypress", "a", "97,97,97,KeyA"}, {"keypress", "Enter", "13,13,13,Enter"},
+	} {
+		if _, err := rt.Call("__interactKey", 0, c.typ, c.key, false, false, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := evalString(t, rt, "seen"); got != c.want {
+			t.Errorf("%s %s = %s, want %s", c.typ, c.key, got, c.want)
 		}
 	}
-	// A Closure-style keydown handler sees Enter as keyCode 13 when the
-	// event bubbles from a focused input (accounts.google.com's identifier).
-	got := evalString(t, rt, `(() => { let seen = -1;
-		document.body.addEventListener("keydown", (e) => { seen = e.keyCode; });
-		document.getElementById("in").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-		return seen; })()`)
-	if got != "13" {
-		t.Fatalf("bubbled keyCode = %s", got)
+	for init, want := range map[string]string{
+		`{ key: "Enter" }`: "0,0,0,", `{ key: "Enter", keyCode: 13 }`: "13,13,0,", `{ key: "a", code: "KeyQ" }`: "0,0,0,KeyQ", `{}`: "0,0,0,",
+	} {
+		if got := evalString(t, rt, `(() => { const e = new KeyboardEvent("keydown", `+init+`); return [e.keyCode, e.which, e.charCode, e.code].join(","); })()`); got != want {
+			t.Errorf("%s = %s, want %s", init, got, want)
+		}
 	}
 }
 
