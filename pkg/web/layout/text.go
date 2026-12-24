@@ -254,9 +254,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if e.quirks {
 			// W3C Quirks Mode §3.4: in quirks mode, the block's strut does not
 			// inflate a line box that contains only replaced or smaller inline elements.
-			return built{}
+			return built{runs: e.runRoom()}
 		}
-		return built{ascent: strutA, descent: strutD}
+		return built{runs: e.runRoom(), ascent: strutA, descent: strutD}
 	}
 	cur := newLine()
 	empty := true  // nothing on the line but gaps
@@ -337,6 +337,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}()
 		cur.trimSpace()
 		if len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank() {
+			e.releaseRuns(cur.runs)
 			if !force {
 				cur = newLine()
 				empty, space = true, false
@@ -463,6 +464,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	}
 	note(len(atoms))
 	flush(false)
+	e.releaseRuns(cur.runs)
 
 	if clamp != nil {
 		if len(lines) > *clamp {
@@ -473,7 +475,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		*clamp -= len(lines)
 	}
-	var out []Line
+	out := make([]Line, 0, len(lines))
 	for i := range lines {
 		ln := &lines[i]
 		full := 0.0
@@ -508,6 +510,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if turned {
 			turnLine(ln.runs, block.RTL)
 		}
+		line.Runs = make([]Run, 0, len(ln.runs))
 		for _, r := range ln.runs {
 			r.X = px + r.lead
 			px += r.W
@@ -528,6 +531,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			line.Runs = append(line.Runs, r)
 		}
 		out = append(out, line)
+		e.releaseRuns(ln.runs)
 	}
 	e.inlines(out)
 	e.placeHeld(held, out, x, y, maxW, block.LineAlign())

@@ -163,6 +163,7 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if icbH <= 0 {
 		icbH = -1
 	}
+	e.spare = spareRooms.Get().(*rooms)
 	b := e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(viewport, vh)
 	if b != nil {
@@ -171,6 +172,8 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 		Stack(b)
 		b.known = e.remember(doc, viewport)
 	}
+	spareRooms.Put(e.spare)
+	e.spare = new(rooms)
 	return b
 }
 
@@ -187,6 +190,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    isQuirksDoc(doc),
 		laid:      map[*dom.Node]*call{},
+		spare:     new(rooms),
 	}
 }
 
@@ -211,7 +215,7 @@ type engine struct {
 	pseudoAlt    map[*dom.Node]*dom.Node
 	pseudoRuby   map[*dom.Node][]*dom.Node
 	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
-	numbers      map[*dom.Node]int // of the items of the lists that have been counted
+	numbers      map[*dom.Node]int         // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
 	pseudoBefore map[*dom.Node]*dom.Node
@@ -239,7 +243,7 @@ type engine struct {
 	wordsOf      map[wordsKey][]atom
 	segments     map[*dom.Node][]segment
 	byRoom       map[*dom.Node]bool
-	spare        [][]atom
+	spare        *rooms
 	unstyled     *css.Style
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
 }
