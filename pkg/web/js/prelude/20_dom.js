@@ -564,7 +564,7 @@
   const farThis = (o) => o && !o[ID] && _int.__isFar(o);
   // What media.js wants to know of: (element, what, more).
   let onMedia = null;
-  _int.__onMedia = (fn) => { onMedia = fn; };
+  _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
