@@ -454,7 +454,6 @@ func (p *Page) EnsureJS() error {
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
-	p.unwatchLoad = context.AfterFunc(p.loading(), rt.StopScript)
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.SetPictures(p.canvasSource)
@@ -517,6 +516,11 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.motions.missed {
 		p.stylesDirty = true // to begin them, after the scripts that listen for it
+	}
+	// From here on: the engine's own start is not to be cut off, and a load that
+	// was stopped before has no script to end.
+	if load := p.loading(); load.Err() == nil {
+		p.unwatchLoad = context.AfterFunc(load, rt.StopScript)
 	}
 	return nil
 }
