@@ -97,7 +97,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 	}
 	w.spawnFor(ctx, "gomium-document")(func(context.Context) { in.Fetch(load, f, req) })
 	res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
-		return !isDownloadResponse(head.Header.Get("Content-Type"), head.Header.Get("Content-Disposition"), start)
+		return !isDownloadResponse(fetch.ContentType(head.Header), head.Header.Get("Content-Disposition"), start)
 	})
 	dur := time.Since(start)
 	var se *fetch.StatusError
@@ -108,7 +108,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 	if res.URL != "" {
 		finalURL = withFragment(res.URL, req.URL)
 	}
-	ct, cd := res.Header.Get("Content-Type"), res.Header.Get("Content-Disposition")
+	ct, cd := fetch.ContentType(res.Header), res.Header.Get("Content-Disposition")
 	if whole && isDownloadResponse(ct, cd, res.Body) {
 		dl := &downloadResult{filename: downloadFilename(cd, finalURL, ct), size: len(res.Body)}
 		if w.opt.SaveDownload != nil {

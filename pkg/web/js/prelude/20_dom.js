@@ -35,13 +35,15 @@
       cacheGen = domGen;
     }
   }
-  const D = (op, id, a, b, c) => {
-    const isMut = MUT_OPS.has(op);
-    if (isMut) { domGen++; if (listed) moved(op, id, a, b); }
+  // change is D for one of MUT_OPS.
+  const change = (op, id, a, b, c) => {
+    domGen++;
+    if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
-    if (isMut && _int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
+  const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = Symbol("id");
@@ -151,16 +153,16 @@
   }
   // Observers that have targets.
   class Observers {
-    constructor() { this._m = new Map(); }
-    add(o) { if (!this._m.has(o._targets._no)) this._m.set(o._targets._no, new WeakRef(o)); }
-    delete(o) { this._m.delete(o._targets._no); }
-    get size() { return this._m.size; }
+    constructor() { this._m = new Map(); this.size = 0; }
+    add(o) { if (!this._m.has(o._targets._no)) this._m.set(o._targets._no, new WeakRef(o)); this.size = this._m.size; }
+    delete(o) { this._m.delete(o._targets._no); this.size = this._m.size; }
     list() {
       const out = [];
       for (const [no, ref] of this._m) {
         const o = ref.deref();
         if (o) out.push(o); else this._m.delete(no);
       }
+      this.size = this._m.size;
       return out;
     }
   }
@@ -306,7 +308,7 @@
   // only from a change until the list is read again. Then its elements are its
   // properties, and a loop over it runs no script here.
   const LISTS = Symbol("lists");
-  let listed = false; // there is a live list
+  let listed = false, ownListed = false; // there is a live list; one of a node's own children
   const deepLists = [], classLists = []; // that have been read since the last change
   class LiveList {
     constructor(target, id, op, a, b) {
@@ -368,6 +370,7 @@
     let all = n[LISTS];
     if (!all) { checkNode(n); define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
     const own = op === "children" || op === "elements";
+    if (own) ownListed = true;
     let key = op;
     if (!own) {
       key = op + "\0" + a + "\0" + b;
@@ -396,15 +399,16 @@
       case "setData": return;
       case "setAttr": case "removeAttr": if (String(a).toLowerCase() === "class") allStale(classLists); return;
       case "classOp": allStale(classLists); return;
-      case "insert": case "replace": ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); break;
-      case "remove": case "adopt": ownStale(rawD("parentNode", id)); break;
+      case "insert": case "replace": if (ownListed) { ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); } break;
+      case "remove": case "adopt": if (ownListed) ownStale(rawD("parentNode", id)); break;
       default: { // setInnerHTML, setText
         ownStale(id);
         const w = wrapperOf(id);
         if (w && w[LN] === "template") ownStale(rawD("content", id));
       }
     }
-    allStale(deepLists); allStale(classLists);
+    if (deepLists.length) allStale(deepLists);
+    if (classLists.length) allStale(classLists);
   }
   const kidsOf = (n) => wrapList(rawD("children", checkNode(n)));
 
@@ -564,7 +568,7 @@
   const farThis = (o) => o && !o[ID] && _int.__isFar(o);
   // What media.js wants to know of: (element, what, more).
   let onMedia = null;
-  _int.__onMedia = (fn) => { onMedia = fn; };
+  _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   let anyXML = false; // whether a document was made from XML
   class Node extends EventTarget {
@@ -664,7 +668,7 @@
       const who = watched(this, "childList");
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
-      D("remove", c[ID]);
+      change("remove", c[ID]);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
@@ -1014,24 +1018,43 @@
     styleNames.set(d, d);
     if (c.startsWith("webkit")) styleNames.set("W" + c.slice(1), d); // WebkitTransform
   }
+  const canons = new Map(); // what a script called properties -> what they are called
   const styleProp = (n) => {
-    n = String(n).trim();
-    return n.startsWith("--") ? n : __cssom("canon", n);
+    let p = canons.get(n);
+    if (p !== undefined) return p;
+    const s = String(n).trim();
+    p = s.startsWith("--") ? s : __cssom("canon", s);
+    if (typeof n === "string" && p && canons.size < 2000) canons.set(n, p);
+    return p;
+  };
+  const declText = (d) => {
+    let s = "";
+    for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
+    return s;
   };
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
     _src() { return this._el ? this._el.getAttribute("style") || "" : this._text; }
+    // _decls are the declarations, for reading only: a change is made in a copy
+    // of the list and with new declarations.
     _decls() {
-      const s = this._src();
-      if (!this._cache || this._cache.src !== s) this._cache = { src: s, decls: s ? __cssom("parse", s) : [] };
-      return this._cache.decls.map((d) => d.slice());
+      const s = this._src(), c = this._cache;
+      if (c && c.src === s) return c.decls;
+      const decls = s ? __cssom("parse", s) : [];
+      this._cache = { src: s, decls };
+      return decls;
+    }
+    _at(p) {
+      const l = this._decls();
+      for (let i = 0; i < l.length; i++) if (l[i][0] === p) return i;
+      return -1;
     }
     _write(d) {
-      const s = d.map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" ");
+      const s = declText(d);
       if (this._el) setAttr(this._el, "style", s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
-    get cssText() { return this._decls().map(([n, v, p]) => n + ": " + v + (p ? " !important" : "") + ";").join(" "); }
+    get cssText() { return declText(this._decls()); }
     set cssText(v) {
       const d = __cssom("parse", v === null ? "" : String(v));
       if (!d.length && this._el) { setAttr(this._el, "style", ""); this._cache = null; return; }
@@ -1043,8 +1066,8 @@
     getPropertyValue(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const d = this._decls().find((x) => x[0] === p);
-      return d ? d[1] : longhandFromShorthand(this, p);
+      const i = this._at(p);
+      return i >= 0 ? this._decls()[i][1] : longhandFromShorthand(this, p);
     }
     getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
     setProperty(n, v, prio = "") {
@@ -1056,8 +1079,7 @@
       if (prio !== "" && prio !== "important") return;
       const val = __cssom("value", p, v);
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const d = this._decls();
-      const i = d.findIndex((x) => x[0] === p);
+      const i = this._at(p), d = this._decls().slice();
       const e = [p, val, prio];
       if (i >= 0) d[i] = e; else d.push(e);
       this._write(d);
@@ -1065,9 +1087,9 @@
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const d = this._decls();
-      const i = d.findIndex((x) => x[0] === p);
+      const i = this._at(p);
       if (i < 0) return "";
+      const d = this._decls().slice();
       const old = d[i][1];
       d.splice(i, 1);
       this._write(d);
@@ -1689,14 +1711,42 @@
   html("HTMLHtmlElement", ["html"], [["version"]]);
   html("HTMLHeadElement", ["head"]);
   html("HTMLBodyElement", ["body"], [["aLink", "", "alink"], ["background"], ["bgColor", "", "bgcolor"], ["link"], ["text"], ["vLink", "", "vlink"]]);
-  _int.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled"]);
-  for (const h of ["onerror", "onunhandledrejection"]) {
-    Object.defineProperty(g.HTMLBodyElement.prototype, h, {
+  // These handlers of a body or frameset are the window's, also when an
+  // attribute has the text of one: it is read before the next script and before
+  // an event of the window.
+  const ofWindow = new Set(["onblur", "onfocus", "onload", "onresize", "onscroll", "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled", "onerror", "onunhandledrejection"]);
+  _int.__ofWindow = (el, name) => ofWindow.has(name) && (el.localName === "body" || el.localName === "frameset");
+  const bodyTexts = new WeakMap(); // body → the attributes read
+  const bodyRead = (b, name, take) => {
+    const src = b.getAttribute(name);
+    let seen = bodyTexts.get(b);
+    if (src === (seen?.[name] ?? null)) return;
+    if (!seen) bodyTexts.set(b, seen = {});
+    seen[name] = src;
+    if (!take) return;
+    let fn = null;
+    if (src !== null) {
+      try { fn = _int.__handlerOf(src, name === "onerror"); } catch (e) { _int.__reportError(e); }
+    }
+    g[name] = fn;
+  };
+  let bodyDone = null;
+  _int.__bodyHandlers = (type) => {
+    const b = !_int.__noScripts && g.document && g.document.body;
+    if (!b) return;
+    if (type !== undefined) { if (ofWindow.has("on" + type)) bodyRead(b, "on" + type, true); return; }
+    if (b === bodyDone) return;
+    bodyDone = b;
+    for (const name of ofWindow) bodyRead(b, name, true);
+  };
+  _int.__windowHandlers = (C) => { for (const h of ofWindow) {
+    Object.defineProperty(C.prototype, h, {
       configurable: true, enumerable: true,
-      get() { checkNode(this); return g[h] || null; },
-      set(v) { checkNode(this); g[h] = v; },
+      get() { checkNode(this); if (this === g.document.body) bodyRead(this, h, true); return g[h] || null; },
+      set(v) { checkNode(this); bodyRead(this, h, false); g[h] = v; },
     });
-  }
+  } };
+  _int.__windowHandlers(g.HTMLBodyElement);
   html("HTMLTitleElement", ["title"]);
   defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
@@ -2968,7 +3018,7 @@
     }
     get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
-    get body() { const h = this.documentElement; if (!h) return null; for (const c of h.children) if (c.localName === "body" || c.localName === "frameset") return c; return null; }
+    get body() { const h = this.documentElement; if (!h) return null; for (const id of rawD("elements", h[ID])) { const c = wrap(id), n = c.localName; if (n === "body" || n === "frameset") return c; } return null; }
     set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
     get doctype() { for (const c of this.childNodes) if (c.nodeType === 10) return c; return null; }
     get title() { const t = titleOf(this); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
@@ -3267,7 +3317,7 @@
     __host("codegen", true);
     try { return new Fn(...a); } finally { __host("codegen", false); }
   };
-  _int.__handlerOf = (src) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : compile("event", src);
+  _int.__handlerOf = (src, error) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : error ? compile("event", "source", "lineno", "colno", "error", src) : compile("event", src);
   function runAddress(code) {
     if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
     else compile(code).call(g);
@@ -3303,19 +3353,11 @@
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     g.document.dispatchEvent(new Event("readystatechange"));
-    const b = g.document.body;
-    if (b) {
-      const ol = b.getAttribute("onload");
-      if (ol && !g.onload) {
-        try { const f = _int.__handlerOf(ol); if (f) g.addEventListener("load", f); }
-        catch (e) { _int.__reportError && _int.__reportError(e); }
-      }
-    }
     _int.__navNow("loadEventStart");
     g.dispatchEvent(new Event("load"));
     _int.__navNow("loadEventEnd");
   };
-  _int.__setCurrentScript = (id) => { _int.__currentScript = id ? wrap(id) : null; };
+  _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
     if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));

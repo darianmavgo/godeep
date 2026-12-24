@@ -180,7 +180,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 		begun, open := time.Now(), false
 		e := NetworkEntry{Kind: "eventsource", Method: req.Method, URL: req.URL}
 		req.OnHead = func(r *fetch.Response) {
-			kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			kind, _, err := mime.ParseMediaType(fetch.ContentType(r.Header))
 			if errors.Is(err, mime.ErrInvalidMediaParameter) {
 				err = nil
 			}

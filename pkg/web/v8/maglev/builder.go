@@ -14,8 +14,14 @@ const maxCode = 3000
 // generators and async functions stay in Ignition and Sparkplug. Compile fails for the few others that use an instruction it does
 // not know.
 func CanCompile(ba *ignition.BytecodeArray) bool {
+	return CanCompileLoops(ba) && !ba.NoOpt
+}
+
+// CanCompileLoops is CanCompile for the loops of ba: they may do without the
+// instruction that keeps the whole from being compiled.
+func CanCompileLoops(ba *ignition.BytecodeArray) bool {
 	return ba != nil && len(ba.Code) > 0 && len(ba.Code) <= maxCode &&
-		!ba.IgnitionOnly && !ba.IsAsync && !ba.IsGenerator && !ba.NoOpt
+		!ba.IgnitionOnly && !ba.IsAsync && !ba.IsGenerator
 }
 
 // Compile builds a Maglev SSA graph from Ignition bytecode and its feedback.
@@ -28,15 +34,25 @@ func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error
 	return &Code{Graph: g}, nil
 }
 
+// Entry is where code starts that a running function goes on in: at the head of
+// a loop, inside Tries handlers.
+type Entry struct{ PC, Tries int }
+
 // Build makes the graph without readying it for execution.
 func Build(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Graph, error) {
-	if !CanCompile(ba) {
+	return BuildAt(ba, fb, nil)
+}
+
+// BuildAt is Build for code that starts at a loop, unless at is nil.
+func BuildAt(ba *ignition.BytecodeArray, fb *value.FeedbackVector, at *Entry) (*Graph, error) {
+	if !CanCompileLoops(ba) || at == nil && ba.NoOpt {
 		return nil, fmt.Errorf("maglev: bytecode %q not eligible", ba.Name)
 	}
 	b := &builder{
 		ba: ba,
 		fb: fb,
 		g:  &Graph{Bytecode: ba},
+		at: at,
 	}
 	if err := b.build(); err != nil {
 		return nil, err
@@ -52,6 +68,7 @@ type inEdge struct {
 }
 
 type builder struct {
+	at       *Entry
 	live     *liveness
 	ba       *ignition.BytecodeArray
 	fb       *value.FeedbackVector
@@ -67,6 +84,7 @@ type builder struct {
 // call emits a call, with its target if it has always been the same.
 func (b *builder) call(op Op, pc int, slot int32, inputs []int) int {
 	call := b.emit(op, RepTagged, inputs...)
+	call.Cold = b.ran() && slot >= 0 && int(slot) < len(b.fb.CallICs) && b.fb.CallICs[slot].State == value.ICUninitialized
 	if b.fb != nil && slot >= 0 && int(slot) < len(b.fb.CallICs) {
 		if ic := &b.fb.CallICs[slot]; ic.State == value.ICMonomorphic && ic.Target != nil {
 			call.CalleeTarget = ic.Target
@@ -75,6 +93,10 @@ func (b *builder) call(op Op, pc int, slot int32, inputs []int) int {
 	}
 	return call.ID
 }
+
+// ran reports whether the function has run often enough in Ignition for code that
+// has no feedback to be code that is hardly ever needed.
+func (b *builder) ran() bool { return b.fb != nil && b.fb.InvocationCount >= 16 }
 
 func (b *builder) newNode(op Op, rep Rep, inputs ...int) *Node {
 	n := &Node{
@@ -225,7 +247,10 @@ func (b *builder) build() error {
 
 	b.pcToBlk = make(map[int]int)
 	var starts []int
-	if loopHeaders[0] {
+	if b.at != nil && !loopHeaders[b.at.PC] {
+		return fmt.Errorf("maglev: no loop at pc=%d", b.at.PC)
+	}
+	if loopHeaders[0] || b.at != nil {
 		// The loop needs a block in front of it, which its Phis start from.
 		starts = append(starts, 0)
 		b.g.Blocks = append(b.g.Blocks, &Block{})
@@ -265,7 +290,14 @@ func (b *builder) build() error {
 	undef := b.emit(OpConstTagged, RepTagged)
 	undef.ConstVal = Ref(value.Undefined())
 	for i := range b.regState {
-		if i < len(b.ba.Params) {
+		if b.at != nil {
+			b.regState[i] = undef.ID
+			if b.live == nil || b.live.has(b.at.PC, i) {
+				p := b.emit(OpEntryReg, RepTagged)
+				p.Imm = int32(i)
+				b.regState[i] = p.ID
+			}
+		} else if i < len(b.ba.Params) {
 			p := b.emit(OpParam, RepTagged)
 			p.Imm = int32(i)
 			b.regState[i] = p.ID
@@ -275,6 +307,10 @@ func (b *builder) build() error {
 	}
 	b.accNode = undef.ID
 	incoming[0] = []inEdge{{pred: -1, regs: append([]int(nil), b.regState...), acc: b.accNode}}
+	if b.at != nil {
+		b.try = b.at.Tries
+		incoming[0][0].try = b.try
+	}
 
 	loopRegPhis := make(map[int][]*Node)
 	loopAccPhi := make(map[int]*Node)
@@ -365,6 +401,12 @@ func (b *builder) build() error {
 		}
 
 		terminated := false
+		if bi == 0 && b.at != nil {
+			target := b.pcToBlk[b.at.PC]
+			b.emit(OpJump, RepTagged).TrueBlock = target
+			addForwardEdge(bi, target)
+			terminated = true
+		}
 		for pc := startPC; pc < endPC && !terminated; pc++ {
 			ins := code[pc]
 			b.pc = pc
@@ -566,6 +608,11 @@ func (b *builder) build() error {
 				terminated = true
 
 			case ignition.OpJumpLoop:
+				if b.at != nil && int(ins.A) < b.at.PC {
+					b.emit(OpExit, RepTagged).Deopt = b.snapshotDeopt(pc, "")
+					terminated = true
+					break
+				}
 				target := b.pcToBlk[int(ins.A)]
 				if phis, ok := loopRegPhis[target]; ok {
 					for r, phi := range phis {
@@ -1022,7 +1069,9 @@ func (b *builder) lowerGetNamed(pc int, ins ignition.Instruction) {
 		}
 	}
 	ld := b.emit(OpGenericLoadNamed, RepTagged, objNode)
-	ld.Name, ld.IC = b.ba.Names[ins.B], b.ic(ins)
+	ic := b.ic(ins)
+	ld.Cold = b.ran() && ic.State == value.ICUninitialized && ic.Chain == nil
+	ld.Name, ld.IC = b.ba.Names[ins.B], ic
 	b.accNode = ld.ID
 }
 

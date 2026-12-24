@@ -309,6 +309,8 @@ type Page struct {
 	darkModeSet                           bool
 	modules                               moduleFiles
 	names                                 moduleNames
+	unwatchCookies                        func()
+	cameFrom                              *url.URL // before pushState; nil: p.URL
 	timingMu                              sync.Mutex
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
@@ -1233,7 +1235,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		meta.Status = http.StatusOK
 	}
 	if dest == "script" && res.Header != nil && !runnable(res.Header, from.module) {
-		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, res.Header.Get("Content-Type"))
+		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
 	}
 	if from.integrity != "" {
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
@@ -1241,7 +1243,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		}
 	}
 	if (dest == "script" || dest == "style") && !from.module {
-		return textOf(dest, res.Header.Get("Content-Type"), res.Body, from.charset, from.doc.charset), meta, nil
+		return textOf(dest, fetch.ContentType(res.Header), res.Body, from.charset, from.doc.charset), meta, nil
 	}
 	return res.Body, meta, nil
 }
@@ -1249,7 +1251,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 // runnable reports whether a browser runs what came with h as a script (Fetch,
 // "should response to request be blocked due to its MIME type" and nosniff).
 func runnable(h http.Header, module bool) bool {
-	kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	kind, _, _ := strings.Cut(fetch.ContentType(h), ";")
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	switch major, _, _ := strings.Cut(kind, "/"); {
 	case major == "image", major == "audio", major == "video", kind == "text/csv":

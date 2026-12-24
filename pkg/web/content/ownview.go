@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"godeep/pkg/web/fetch"
 	"math"
 	"net/http"
 	"strconv"
@@ -30,7 +31,7 @@ type ownView struct {
 
 // ShowAnswer sets o up for an answer and returns the markup of its document.
 func (o *Options) ShowAnswer(h http.Header, docURL string, body []byte) (markup string) {
-	ct := h.Get("Content-Type")
+	ct := fetch.ContentType(h)
 	markup, o.Charset = DocumentMarkup(ct, docURL, body)
 	o.Header, o.view = h, nil
 	if _, own := Markup(ct, docURL, body); own {

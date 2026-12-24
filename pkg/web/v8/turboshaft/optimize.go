@@ -13,7 +13,12 @@ import (
 // Compile builds a Turboshaft CFG-SSA graph from Ignition bytecode + FeedbackVector,
 // runs the full Turboshaft optimization pipeline, and allocates unboxed registers.
 func Compile(ba *ignition.BytecodeArray, fb *value.FeedbackVector) (*Code, error) {
-	mg, err := maglev.Build(ba, fb)
+	return CompileAt(ba, fb, nil)
+}
+
+// CompileAt compiles the code from a loop on, for a function that is in it.
+func CompileAt(ba *ignition.BytecodeArray, fb *value.FeedbackVector, at *maglev.Entry) (*Code, error) {
+	mg, err := maglev.BuildAt(ba, fb, at)
 	if err != nil {
 		return nil, fmt.Errorf("turboshaft: %w", err)
 	}
@@ -59,7 +64,7 @@ func insertBeforeTerminator(blk *maglev.Block, n *maglev.Node) {
 	termIdx := len(blk.Nodes)
 	if termIdx > 0 {
 		switch blk.Nodes[termIdx-1].Op {
-		case maglev.OpJump, maglev.OpJumpLoop, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpReturn, maglev.OpThrow:
+		case maglev.OpJump, maglev.OpJumpLoop, maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail:
 			termIdx--
 		}
 	}
@@ -174,175 +179,6 @@ func sameRealm(a, b *ignition.BytecodeArray) bool {
 	return s == t || s != nil && t != nil && s.Realm == t.Realm
 }
 
-// runFunctionInlining inlines monomorphic single-block non-recursive callees
-// recorded in CallICs, guarded by OpCheckFunction with exact deoptimization back
-// to the caller's call site if the callee or any speculative guard mismatches.
-func runFunctionInlining(g *Graph) {
-	for _, blk := range g.Blocks {
-		var out []*maglev.Node
-		for _, n := range blk.Nodes {
-			if n.Op != maglev.OpCall && n.Op != maglev.OpCallMethod || n.CalleeTarget == nil || n.Deopt == nil || len(n.Inputs) == 0 {
-				out = append(out, n)
-				continue
-			}
-			calleeFn := n.CalleeTarget
-			calleeBA, ok := calleeFn.Bytecode.(*ignition.BytecodeArray)
-			if !ok || calleeBA == nil || calleeBA == g.Bytecode || !sameRealm(calleeBA, g.Bytecode) || calleeBA.IsClass || calleeBA.RestParam || !maglev.CanCompile(calleeBA) {
-				out = append(out, n)
-				continue
-			}
-			calleeG, err := maglev.Build(calleeBA, calleeFn.Feedback)
-			if err != nil || len(calleeG.Blocks) == 0 {
-				out = append(out, n)
-				continue
-			}
-			cblk := calleeG.Blocks[0]
-			if len(cblk.Succs) != 0 || len(cblk.Phis) > 0 || len(cblk.Nodes) == 0 || len(cblk.Nodes) > 40 ||
-				cblk.Nodes[len(cblk.Nodes)-1].Op != maglev.OpReturn {
-				out = append(out, n)
-				continue
-			}
-			inlinable := true
-			hasReturn := false
-			for _, cn := range cblk.Nodes {
-				if !isInlinableCalleeOp(cn.Op) {
-					inlinable = false
-					break
-				}
-				if cn.Op == maglev.OpReturn {
-					hasReturn = true
-				}
-			}
-			callee := 0 // input with the function; the arguments follow
-			if n.Op == maglev.OpCallMethod {
-				callee = 1
-			}
-			if !inlinable || !hasReturn || !passesThis(calleeBA, cblk, callee == 1) {
-				out = append(out, n)
-				continue
-			}
-
-			// Emit OpCheckFunction guard before the inlined body.
-			chk := newGraphNode(g, maglev.OpCheckFunction, maglev.RepTagged, n.Inputs[callee])
-			chk.CalleeTarget = calleeFn
-			chk.Deopt = cloneDeopt(n.Deopt, "CallIC target mismatch")
-			out = append(out, chk)
-
-			idMap := make(map[int]int, len(calleeG.AllNodes))
-			undefID := -1
-			getUndef := func() int {
-				if undefID < 0 {
-					u := newGraphNode(g, maglev.OpConstTagged, maglev.RepTagged)
-					u.ConstVal = maglev.Ref(value.Undefined())
-					out = append(out, u)
-					undefID = u.ID
-				}
-				return undefID
-			}
-
-			retNodeID := -1
-			for _, cn := range cblk.Nodes {
-				switch cn.Op {
-				case maglev.OpNop:
-					continue
-				case maglev.OpParam:
-					argPos := callee + 1 + int(cn.Imm)
-					if argPos < len(n.Inputs) {
-						idMap[cn.ID] = n.Inputs[argPos]
-					} else {
-						idMap[cn.ID] = getUndef()
-					}
-				case maglev.OpLoadThis:
-					if callee == 1 {
-						idMap[cn.ID] = n.Inputs[0]
-					} else {
-						idMap[cn.ID] = getUndef()
-					}
-				case maglev.OpReturn:
-					retNodeID = idMap[cn.Inputs[0]]
-				default:
-					mappedInputs := make([]int, len(cn.Inputs))
-					for i, inID := range cn.Inputs {
-						mappedInputs[i] = idMap[inID]
-					}
-					cloned := newGraphNode(g, cn.Op, cn.Rep, mappedInputs...)
-					id := cloned.ID
-					*cloned = *cn
-					cloned.ID, cloned.Inputs, cloned.PC = id, mappedInputs, n.PC
-					if cn.Deopt != nil {
-						cloned.Deopt = cloneDeopt(n.Deopt, "inlined: "+cn.Deopt.Reason)
-						cloned.Deopt.Site = cn.Deopt.Site
-					}
-					idMap[cn.ID] = cloned.ID
-					out = append(out, cloned)
-				}
-			}
-			if retNodeID < 0 {
-				retNodeID = getUndef()
-			}
-			replaceUses(g, n.ID, retNodeID)
-			n.Op = maglev.OpNop
-			g.Stats.InlinedCalls++
-		}
-		blk.Nodes = out
-	}
-}
-
-// passesThis reports whether this in the body blk of ba is just what the caller
-// passes. A sloppy function makes an object of it, which does not matter if the
-// body only uses it as an object whose shape it checks.
-func passesThis(ba *ignition.BytecodeArray, blk *maglev.Block, method bool) bool {
-	this := map[int]bool{}
-	checked := map[int]bool{}
-	for _, n := range blk.Nodes {
-		if n.Op == maglev.OpLoadThis {
-			this[n.ID] = true
-			if ba.IsArrow || !ba.Strict && !method {
-				return false
-			}
-			continue
-		}
-		for i, in := range n.Inputs {
-			if !this[in] || ba.Strict {
-				continue
-			}
-			switch {
-			case n.Op == maglev.OpCheckMaps:
-				checked[in] = true
-			case n.Op == maglev.OpLoadTaggedField && i == 0 && checked[in]:
-			default:
-				return false
-			}
-		}
-	}
-	return true
-}
-
-// isInlinableCalleeOp allows only what a script cannot observe: when a guard in
-// the inlined body fails, the whole call is made again in Ignition.
-func isInlinableCalleeOp(op maglev.Op) bool {
-	switch op {
-	case maglev.OpNop, maglev.OpParam, maglev.OpLoadThis, maglev.OpReturn,
-		maglev.OpConstInt32, maglev.OpConstFloat64, maglev.OpConstTagged,
-		maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpCheckMaps,
-		maglev.OpInt32ToTagged, maglev.OpFloat64ToTagged, maglev.OpBoolToTagged, maglev.OpInt32ToFloat64,
-		maglev.OpInt32AddWithOverflow, maglev.OpInt32SubWithOverflow, maglev.OpInt32MulWithOverflow,
-		maglev.OpInt32AddImmWithOverflow, maglev.OpInt32SubImmWithOverflow, maglev.OpInt32MulImmWithOverflow,
-		maglev.OpInt32NegateWithOverflow,
-		maglev.OpInt32BitAnd, maglev.OpInt32BitOr, maglev.OpInt32BitXor, maglev.OpInt32BitNot,
-		maglev.OpInt32Shl, maglev.OpInt32Shr, maglev.OpInt32UShr,
-		maglev.OpFloat64Add, maglev.OpFloat64Sub, maglev.OpFloat64Mul, maglev.OpFloat64Div,
-		maglev.OpFloat64Pow, maglev.OpFloat64Negate,
-		maglev.OpInt32LessThan, maglev.OpInt32LessEqual, maglev.OpInt32GreaterThan, maglev.OpInt32GreaterEqual, maglev.OpInt32Equal,
-		maglev.OpFloat64LessThan, maglev.OpFloat64LessEqual, maglev.OpFloat64GreaterThan, maglev.OpFloat64GreaterEqual, maglev.OpFloat64Equal,
-		maglev.OpTruncateToInt32, maglev.OpInt32Mod, maglev.OpFloat64Mod,
-		maglev.OpLoadTaggedField, maglev.OpLoadPolymorphicField, maglev.OpLogicalNot, maglev.OpTypeOf, maglev.OpTypeOfIs:
-		return true
-	default:
-		return false
-	}
-}
-
 // clobbers reports whether op may run script or change the shape of an object.
 func clobbers(op maglev.Op) bool {
 	if isGVNEligible(op) || isPureOp(op) {
@@ -356,7 +192,7 @@ func clobbers(op maglev.Op) bool {
 		maglev.OpEnterTry, maglev.OpLeaveTry,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
-		maglev.OpReturn, maglev.OpThrow:
+		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength:
 		return false
 	}
 	return true
@@ -1012,8 +848,10 @@ func runLICM(g *Graph) {
 				g.Stats.LICMHoisted++
 				continue
 			}
-			if !isPureOp(n.Op) && !isGVNEligible(n.Op) && n.Op != maglev.OpCheckMaps && n.Op != maglev.OpCheckFunction {
-				effects = true
+			switch n.Op {
+			case maglev.OpCheckMaps, maglev.OpCheckFunction, maglev.OpLoadSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength:
+			default:
+				effects = effects || !isPureOp(n.Op) && !isGVNEligible(n.Op)
 			}
 			kept = append(kept, n)
 		}
@@ -1059,7 +897,7 @@ func runDCE(g *Graph) {
 
 func isPureOp(op maglev.Op) bool {
 	switch op {
-	case maglev.OpParam, maglev.OpLoadThis,
+	case maglev.OpParam, maglev.OpLoadThis, maglev.OpEntryReg,
 		maglev.OpConstInt32, maglev.OpConstFloat64, maglev.OpConstTagged,
 		maglev.OpInt32ToTagged, maglev.OpFloat64ToTagged, maglev.OpBoolToTagged,
 		maglev.OpInt32ToFloat64,

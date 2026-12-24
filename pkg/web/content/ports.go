@@ -16,6 +16,7 @@ type portHub struct {
 	last   int
 	ports  map[int]*portEnd
 	shared map[string]*worker // by origin, address and name
+	media  map[int]*worker    // whose MediaSource a MediaSourceHandle is for, until it plays
 }
 
 type portEnd struct {
