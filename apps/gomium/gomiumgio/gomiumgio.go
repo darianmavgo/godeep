@@ -128,6 +128,7 @@ type Tab struct {
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
+	shown    int // when it was shown last, by Window.shows
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
@@ -164,6 +165,7 @@ type Tab struct {
 	backBtn, fwdBtn     widget.Clickable
 	accountBtn, menuBtn widget.Clickable
 	reloadBtn           widget.Clickable
+	homeBtn             widget.Clickable
 	starBtn, zoomBtn    widget.Clickable
 	history             []string
 	at                  int // history[at] is shown
@@ -732,6 +734,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 	}
 	if w.fwdBtn.Clicked(gtx) {
 		w.goBack(1)
+	}
+	if w.homeBtn.Clicked(gtx) {
+		w.navigate(w.win.home(), true)
 	}
 	if w.reloadBtn.Clicked(gtx) {
 		if w.loading { // the button is a stop button then

@@ -10,6 +10,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/op/clip"
 	"gioui.org/op/paint"
 	"gioui.org/widget"
@@ -54,6 +55,8 @@ type Window struct {
 	frameBtns frameButtons
 	menu      menuState
 	started   bool // the first frame is done
+	kept      tabKeeper
+	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
 	plusRect  image.Rectangle // the + button in the strip, from the last frame
@@ -94,7 +97,13 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
-	if target != "" {
+	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && (target == "" || isHomeURL(target)) {
+		w.tab().navigate(first[0], true)
+		for _, at := range first[1:] {
+			w.openTab(at, false)
+		}
+		w.setCur(max(0, min(cur, len(w.tabs)-1)))
+	} else if target != "" {
 		w.tab().navigate(target, true)
 	}
 	return w
@@ -130,11 +139,12 @@ const closeWait = 3 * time.Second
 // Closed stops every tab's loads and closes the window's connections. The program
 // may end after it, so what the window stores is stored then.
 func (w *Window) Closed() {
+	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
+	defer cancel()
+	w.closeTabs(ctx)
 	for _, t := range w.tabs {
 		t.close()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
-	defer cancel()
 	w.awaitHistory(ctx)
 	w.profile.leave(ctx)
 	if w.opt.OnClosed != nil {
@@ -232,6 +242,29 @@ func (w *Window) setCur(i int) {
 		}
 	}
 	w.cur = i
+	w.shows++
+	w.tabs[i].shown = w.shows
+}
+
+// lastTab is the tab that was shown before the one shown.
+func (w *Window) lastTab() int {
+	last := w.cur
+	for i, t := range w.tabs {
+		if i != w.cur && (last == w.cur || t.shown > w.tabs[last].shown) {
+			last = i
+		}
+	}
+	return last
+}
+
+// homeKey with homeMods leads to the home page.
+var homeKey, homeMods = homeShortcut()
+
+func homeShortcut() (key.Name, key.Modifiers) {
+	if onMac {
+		return "H", key.ModShortcut | key.ModShift
+	}
+	return key.NameHome, key.ModAlt
 }
 
 // Frame lays out one frame.
@@ -249,6 +282,9 @@ func (w *Window) Frame(gtx layout.Context) {
 		if i != w.cur {
 			t.runUnseen(gtx)
 		}
+	}
+	if at := w.keepTabs(gtx.Now); !at.IsZero() {
+		gtx.Execute(op.InvalidateCmd{At: at})
 	}
 	w.departures(gtx)
 	w.menuEvents(gtx)
@@ -285,6 +321,7 @@ func (w *Window) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	filters := []event.Filter{
 		key.Filter{Name: "T", Required: key.ModShortcut},
+		key.Filter{Name: homeKey, Required: homeMods},
 		key.Filter{Name: "W", Required: key.ModShortcut},
 		key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift},
 	}
@@ -301,13 +338,17 @@ func (w *Window) keys(gtx layout.Context) {
 			continue
 		}
 		switch e.Name {
+		case homeKey:
+			w.tab().navigate(w.home(), true)
 		case "T":
 			w.newTab(gtx)
 		case "W":
 			w.closeTab(w.cur)
 		case key.NameTab:
 			n := len(w.tabs)
-			if e.Modifiers.Contain(key.ModShift) {
+			if w.ensureFetcher().Mode().Bool(ctrlTabMRU) { // with Shift too, as Chromium
+				w.setCur(w.lastTab())
+			} else if e.Modifiers.Contain(key.ModShift) {
 				w.setCur((w.cur + n - 1) % n)
 			} else {
 				w.setCur((w.cur + 1) % n)

@@ -3,7 +3,6 @@ package gomiumgio
 import (
 	"cmp"
 	"context"
-	"html/template"
 	"net/url"
 	"slices"
 	"strconv"
@@ -157,41 +156,3 @@ const (
 	SearchEnginesURL = "chrome://settings/search"
 	engineURL        = "chrome://settings/search/set" // engine: its key
 )
-
-var enginesPage = template.Must(template.New("engines").Parse(`<!doctype html>
-<html><head><meta charset="utf-8"><title>Settings - Search engine</title><style>
-body{margin:0;background:{{if .Light}}#fff;color:#1f1f1f{{else}}#202124;color:#e8eaed{{end}};font:13px Roboto,system-ui,sans-serif}
-main{max-width:680px;margin:40px auto}
-h1{font-size:18px;font-weight:500;margin:0 0 8px}
-p{margin:0 0 16px;opacity:.75}
-label{display:flex;align-items:center;gap:16px;padding:12px 20px;border-top:1px solid #8884}
-label span{opacity:.75}
-button{margin:16px 20px;padding:8px 16px;border:0;border-radius:18px;background:#0b57d0;color:#fff;font:inherit;font-weight:500}
-</style></head><body><main><h1>Search engine</h1><p>Used in the address bar and on the new tab page</p>
-<form action="{{.Action}}">{{range .Engines}}<label><input type="radio" name="engine" value="{{.Key}}"{{if eq .Key $.Now}} checked{{end}}><b>{{.Name}}</b><span>{{.Keyword}}</span></label>{{end}}
-<button>Set as default</button></form></main></body></html>`))
-
-func enginesPageHTML(m *mode.Mode, p searchPrefs, light bool) string {
-	now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
-	has := func(key string) bool {
-		for _, e := range list {
-			if e.Key == key {
-				return true
-			}
-		}
-		return false
-	}
-	for _, key := range []string{now.Key, "duckduckgo"} {
-		if e, ok := p.byKey(key); ok && !has(key) {
-			list = append(list, e)
-		}
-	}
-	var b strings.Builder
-	_ = enginesPage.Execute(&b, struct {
-		Light   bool
-		Action  template.URL
-		Engines []search.Engine
-		Now     string
-	}{light, engineURL, list, now.Key})
-	return b.String()
-}

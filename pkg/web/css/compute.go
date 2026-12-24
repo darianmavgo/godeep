@@ -257,7 +257,7 @@ func Initial() *Style {
 		Display:        "block",
 		Color:          black,
 		Opacity:        1,
-		FontSize:       16,
+		FontSize:       InitialFontSize(),
 		FontWeight:     400,
 		FontStyle:      "normal",
 		FontFamily:     "serif", // Chrome's standard font
@@ -2279,21 +2279,21 @@ func resolveFontSize(s string, parent float64) float64 {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
 	case "xx-small":
-		return 9
+		return keywordSize(0)
 	case "x-small":
-		return 10
+		return keywordSize(1)
 	case "small":
-		return 13
+		return keywordSize(2)
 	case "medium":
-		return 16
+		return keywordSize(3)
 	case "large":
-		return 18
+		return keywordSize(4)
 	case "x-large":
-		return 24
+		return keywordSize(5)
 	case "xx-large":
-		return 32
+		return keywordSize(6)
 	case "xxx-large":
-		return 48
+		return keywordSize(7)
 	case "smaller":
 		return parent / 1.2
 	case "larger":
