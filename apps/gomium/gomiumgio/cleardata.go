@@ -114,7 +114,7 @@ func clearCounts(k settings.WebKept, all bool, cookieHosts []string) map[string]
 		hosts[h] = true
 	}
 	for _, o := range k.Origins {
-		if u, err := url.Parse(o); err == nil && u.Hostname() != "" {
+		if u, err := url.Parse(settings.WebWorkerSiteOf(o).Origin); err == nil && u.Hostname() != "" {
 			hosts[u.Hostname()] = true
 		}
 	}

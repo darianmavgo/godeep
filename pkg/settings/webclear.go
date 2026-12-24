@@ -92,12 +92,12 @@ func origins(db *sqlite3.Conn, t time.Time) (out []string, err error) {
 		return out, eachRow(db, `SELECT origin FROM web_site_changed WHERE changed >= ? - 30 ORDER BY origin`, row, t.Unix())
 	}
 	err = eachRow(db, `SELECT origin FROM web_local_storage UNION SELECT origin FROM web_indexeddb UNION SELECT origin FROM web_idb_stores
-		UNION SELECT origin FROM web_idb_records UNION SELECT origin FROM web_files UNION SELECT origin FROM web_service_workers
-		UNION SELECT origin FROM web_caches UNION SELECT origin FROM web_worker_sites ORDER BY origin`, row)
+		UNION SELECT origin FROM web_idb_records UNION SELECT origin FROM web_files UNION SELECT iif(top = '', origin, origin || '^' || top) FROM web_service_workers
+		UNION SELECT iif(top = '', origin, origin || '^' || top) FROM web_caches UNION SELECT iif(top = '', origin, origin || '^' || top) FROM web_worker_sites ORDER BY 1`, row)
 	return out, err
 }
 
-// WebOrigins lists the sites that changed what they keep since t; for the zero
+// WebOrigins lists the sites (by WebWorkerSite.Key) that changed what they keep since t; for the zero
 // time all that keep something.
 func (s *Store) WebOrigins(ctx context.Context, t time.Time) (out []string, err error) {
 	err = s.tx(ctx, false, func(db *sqlite3.Conn) (err error) {
