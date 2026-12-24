@@ -54,17 +54,17 @@ func hints(ua string, m *mode.Mode) (ClientHints, bool) {
 	if !ok || ua != m.UserAgent() {
 		return ch, ok
 	}
-	full := normalizeFullVersion(m.Get("identity.version"))
+	full := normalizeFullVersion(m.Get("browser_identity.version"))
 	major, _, _ := strings.Cut(full, ".")
 	seed, _ := strconv.Atoi(major)
-	brand := m.Get("identity.brand")
+	brand := m.Get("browser_identity.brand")
 	ch.UA = chromiumBrandList(seed, brand, major, major, false)
 	ch.FullVersion = strconv.Quote(full)
 	ch.FullVersionList = chromiumBrandList(seed, brand, full, full, true)
-	ch.Platform = strconv.Quote(m.Get("hints.platform"))
-	ch.PlatformVersion = strconv.Quote(m.Get("hints.platform_version"))
-	ch.Arch = strconv.Quote(m.Get("hints.arch"))
-	ch.Bitness = strconv.Quote(m.Get("hints.bitness"))
+	ch.Platform = strconv.Quote(m.Get("client_hints.platform"))
+	ch.PlatformVersion = strconv.Quote(m.Get("client_hints.platform_version"))
+	ch.Arch = strconv.Quote(m.Get("client_hints.arch"))
+	ch.Bitness = strconv.Quote(m.Get("client_hints.bitness"))
 	return ch, true
 }
 

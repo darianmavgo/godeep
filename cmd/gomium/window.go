@@ -75,7 +75,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		}
 		out := &logFile{f: file, w: bufio.NewWriterSize(file, 1<<16)}
 		defer func() { err = errors.Join(err, out.close()) }()
-		l := debuglog.New(out, "Gomium as "+m.Name+" "+m.Get("identity.version"))
+		l := debuglog.New(out, "Gomium as "+m.Name+" "+m.Get("browser_identity.version"))
 		if opts.DebugSecrets {
 			l.WithSecrets()
 		}

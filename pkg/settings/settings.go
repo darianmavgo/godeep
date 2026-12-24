@@ -750,6 +750,8 @@ var migrations = []string{
 	compareSchema,
 	// chromium162_vs_gomium162: one mode beside the other (modes.go).
 	besideSchema,
+	// browser_areas: what each area of those settings is about (modes.go).
+	areasSchema,
 	// web_site_settings: what sites were allowed and refused (websites.go).
 	webSitesSchema,
 }
@@ -913,7 +915,7 @@ func migrate(db *sqlite3.Conn, known int) error {
 		if err := db.Exec(migrations[v]); err != nil {
 			return fmt.Errorf("settings: schema %d: %w", v+1, err)
 		}
-		fill = fill || migrations[v] == besideSchema
+		fill = fill || migrations[v] == areasSchema
 	}
 	if fill { // the settings are there to read before the browser has run
 		if err := writeBrowserSettings(db); err != nil {

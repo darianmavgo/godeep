@@ -362,7 +362,7 @@ var allHints = []hint{
 	{"Sec-Ch-Prefers-Color-Scheme", "ch-prefers-color-scheme", ofScreen(func(s *Screen) string { return either(s.Dark, "dark", "light") })},
 	{"Sec-Ch-Prefers-Reduced-Motion", "ch-prefers-reduced-motion", ofScreen(func(s *Screen) string { return either(s.Calm, "reduce", "no-preference") })},
 	{"Sec-Ch-Prefers-Reduced-Transparency", "ch-prefers-reduced-transparency", ofScreen(func(*Screen) string { return "no-preference" })},
-	{"Rtt", "ch-rtt", ofMode("network.rtt")},
-	{"Downlink", "ch-downlink", ofMode("network.downlink")},
-	{"Ect", "ch-ect", ofMode("network.effective_type")},
+	{"Rtt", "ch-rtt", ofMode("network_quality.rtt")},
+	{"Downlink", "ch-downlink", ofMode("network_quality.downlink")},
+	{"Ect", "ch-ect", ofMode("network_quality.effective_type")},
 }

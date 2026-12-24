@@ -44,11 +44,11 @@ var permissionKinds = map[string]struct {
 	setting    string // the row of browser_settings with what counts before anybody answers
 	once       bool   // can be allowed for this time only
 }{
-	content.LocalNetwork:    {"Access other devices on your local network", "router", "Local network", "site.local-network", false},
-	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site.loopback-network", false},
-	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site.media-stream-mic", true},
-	content.Camera:          {"Use your cameras", "videocam", "Camera", "site.media-stream-camera", true},
-	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site.automatic-downloads", false},
+	content.LocalNetwork:    {"Access other devices on your local network", "router", "Local network", "site_permission.local-network", false},
+	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
+	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
+	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
+	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 
 type siteKind struct{ site, kind string }
