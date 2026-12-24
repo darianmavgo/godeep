@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-801 capabilities of 148 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+800 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1074,7 +1074,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
 | Tab through frames | 2026-12-24 03:30 | n/a |  | Tab goes into a frame, through it and out again in both directions, as in Chrome on a test page; it never came out before. Not tried on the Mac. Left: focus() called inside a frame that hasn't the focus |
 | Video and audio files in the page | 2026-12-23 19:13 |  | 2026-12-23 19:28 | On the Mac selftest TestPageFiles passes (1080p60 film: 80 to 86 pictures, 7 left out), and a web MP4 and MP3 play, pause and seek in the page. <video src> and <audio src> play in the page from web and local pages in place of the separate player: MP4, MP3 and WebM (VP9 or AV1), read in 1 MB parts so films of any length start and seek at once; a failed file goes back to the play button and says why in the console; scripts can't fetch file URLs, as in Chromium. WAV and Vorbis have their own row |
-| Video at other speeds | 2026-12-24 07:27 | n/a |  | The sound of a video keeps its pitch at speeds other than 1 (WSOLA, as Chromium does it: stretch.go; preservesPitch turns it off), and is in step within 30 ms after a change of speed. Before, it was resampled and got higher or lower. A playbackRate outside 0.0625 to 16 is refused as in Chrome. Not heard on real speakers or on the Mac |
 | Video drawn on several cores | 2026-12-23 23:08 |  |  | Each picture is drawn in strips on up to 6 cores, straight to the page's pixel order; a new one has only the video painted again, also one in a line of text; no pictures left out at the start; 1080p to 2560x1440 took 28 ms on the PC and now takes 5; not measured on the Mac |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
@@ -1312,6 +1311,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | parts of flex items | 2026-12-24 04:38 | n/a |  | Inline SVGs shrink in a narrow flex row, and boxes in a line of a stretched item may be as high as the item gets: menu links are centered and icons are not too big. Same places as Chrome in 25 cases in tests. Not tested on Parallels or the Mac. |
 | percent heights in stretched items | 2026-12-23 02:48 |  |  | A box whose height is a percentage of a stretched flex or grid item now gets that height, as in Chrome: YouTube's search box was 26 px high instead of 40. Seen on the PC against live YouTube, not on the Mac |
 | percent heights inside limited heights | 2026-12-24 06:47 | n/a |  | What is sized in percent goes by the height its box gets after max-height and min-height, not by the one it was set to, also in items of flex columns that grow; and content taller than its block stays at the top with align-content, unless that says unsafe. On the saved pages Figma's top part appears, which was missing, and Bing's search box has its plus sign and its icons in place. Same answers as Chrome in 191 cases in a test; growing columns inside growing columns were only checked on Substack's saved page. Missing: align-content: last baseline in blocks, percent heights in columns without a height. Not tested on Parallels or the Mac. |
+| percent margins and paddings | 2026-12-24 07:22 | n/a |  | Margins, paddings and offsets in percent of an item in a row of a flex box are parts of the whole box and no longer of the item's own place, and in a box that is as wide as its content they count as nothing, like percent limits there. IKEA's top strip is where Chrome has it on its saved page. Same answers as Chrome in 272 cases in a test. Missing: limits in percent of pictures in a box with width: min-content. Not tested on Parallels or the Mac. |
 | percentage-wide pictures | 2026-12-23 08:49 |  |  | A picture or a box on a line whose width is a part of its room no longer holds a grid column or a table open: BBC News is 1280 wide again in a 1280 window, from 3792. documentElement.scrollWidth counts what sticks out, as in Chrome. Not run on Parallels or the Mac yet |
 | pictures with a shape but no size | 2026-12-24 01:10 | n/a |  | An svg in an img that has only a viewBox takes the width there is; without that too it is 300 by 150. 31 boxes are where Chrome has them. Left: such a picture that is absolutely positioned. |
 | position: relative in lines | 2026-12-23 07:23 |  |  | left, top, right and bottom move text, pictures and inline boxes, and floats and items at the end of a column keep their offset. Compared with Chrome on Windows; not seen on the Mac yet |
@@ -1506,12 +1506,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | wasm module URLs | 2026-12-23 07:55 |  |  | v8conf rejects a module URL that ends in .wasm, the way d8 does, so import and import.defer of data:text/javascript,//.wasm fail. regress-572815316 passes. Not confirmed on a native boot script. |
-
-## `tools/videosession`
-
-| Capability | Started | Parallels | Native | Notes |
-|---|---|---|---|---|
-| Long video session compared with Chrome | 2026-12-24 07:27 | n/a |  | A page with a small player of its own changes the quality while it plays, jumps 60 times, plays at 0.25 to 2, plays 30 minutes at 8 times the speed with old parts removed, fills the buffer until an append is refused, has a slow and a broken connection and changes to another video. With VP8, AV1, Vorbis and Opus on Windows Gomium says the same as Chrome in all of it, but leaves out about 4 of 295 pictures at 60 a second. With ?kind=mp4 it uses H.264 and AAC: run in Chrome only, needs the Mac |
 
 ## `tools/webref`
 
