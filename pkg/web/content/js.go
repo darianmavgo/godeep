@@ -1121,19 +1121,27 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 	}
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	links := p.startLinks()
-	p.parsing = true
-	for i, s := range scripts {
-		if ctx.Err() != nil {
-			break
-		}
-		p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
-		for k := 0; len(p.written) > 0 && ctx.Err() == nil; k++ {
-			first, rest := p.written[0], p.written[1:]
-			p.written = nil
-			p.executeScriptNode(ctx, first, fmt.Sprintf("script#%d written %d", i, k))
-			p.written = append(p.written, rest...)
+	run := func(late bool) {
+		for i, s := range scripts {
+			if ctx.Err() != nil {
+				break
+			}
+			if afterParsing(s) != late {
+				continue
+			}
+			p.executeScriptNode(ctx, s, fmt.Sprintf("script#%d", i))
+			for k := 0; len(p.written) > 0 && ctx.Err() == nil; k++ {
+				first, rest := p.written[0], p.written[1:]
+				p.written = nil
+				p.executeScriptNode(ctx, first, fmt.Sprintf("script#%d written %d", i, k))
+				p.written = append(p.written, rest...)
+			}
 		}
 	}
+	p.parsing = true
+	run(false)
+	_, _ = p.Runtime.Call("__parsed")
+	run(true)
 	p.parsing = false
 	for _, n := range links {
 		p.linkDone(n, p.sheets.of[n] != nil)
@@ -1162,6 +1170,18 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		p.RefreshStyles()
 	}
 	return nil
+}
+
+// afterParsing reports whether a script of the document runs only once all of
+// the document is there: one with defer, and a module.
+func afterParsing(s *dom.Node) bool {
+	if s.HasAttr("async") {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(s.Get("type")), "module") {
+		return true
+	}
+	return s.HasAttr("defer") && s.HasAttr("src")
 }
 
 // holdLoad counts what the load event of the window waits for: the page itself,
@@ -1260,11 +1280,9 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				modURL = p.Base.ResolveReference(u).String()
 			}
 		}
-		_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 		if err := p.executeESModule(ctx, code, modURL); err != nil {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 		}
-		_, _ = p.Runtime.Call("__setCurrentScript", 0)
 		if srcAttr != "" {
 			_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), true)
 		}

@@ -127,6 +127,8 @@ type webState struct {
 	// fallback for platforms that send no key.EditEvent.
 	caretAt     time.Time // last keystroke or focus change: the caret shows solid
 	scriptFocus *dom.Node // what syncWebFocus last saw focused by the page's scripts
+	wantKeys    bool      // a script has focused something: the page takes the keyboard
+	opened      bool      // the page has just come: it takes the keyboard from the address too
 	used        bool      // the user has clicked or typed in this page
 	editSeen    bool      // an EditEvent arrived: printable key.Events are not typed
 	pendingKey  string    // a printable key.Event's text, waiting a frame for its EditEvent
@@ -964,6 +966,7 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &ws.viewTag)
+	w.takeKeys(gtx)
 	ws.waitUntil = time.Now().Add(tickWait)
 	w.handleWebEvents(gtx, size, scale, viewCSSH)
 	if ws.away == nil {
@@ -1343,8 +1346,25 @@ func (w *Tab) syncWebFocus() {
 		return
 	}
 	ws.focused = n
+	ws.wantKeys = n != nil
 	ws.caretAt = time.Now()
 	ws.dirtyLayout, ws.dirtyPaint = true, true
+}
+
+// takeKeys gives the page the window's keyboard when it has just opened or its
+// script has focused a field. A person who is typing somewhere else in the
+// window goes on there.
+func (w *Tab) takeKeys(gtx layout.Context) {
+	ws := &w.web
+	if !ws.wantKeys && !ws.opened {
+		return
+	}
+	busy := gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) ||
+		gtx.Focused(&w.bar) && (!ws.opened || w.ac.open || isHomeURL(w.currentURL()))
+	ws.wantKeys, ws.opened = false, false
+	if !busy && !gtx.Focused(&ws.viewTag) {
+		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
+	}
 }
 
 // nextWebEvent is the next event for the page.
