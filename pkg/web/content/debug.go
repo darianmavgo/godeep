@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/debuglog"
+	"godeep/pkg/web/js"
 )
 
 // What a page does, for the log that its fetcher has (fetch.Fetcher.SetDebug).
@@ -57,5 +58,51 @@ func (p *Page) logStorage(which, what, key, value string) {
 func (p *Page) logWork(what string, n int) {
 	if l := p.fetcher.Debug(); n > 0 && l.On() {
 		l.Add(what, p.debugAddress(), "elements", strconv.Itoa(n))
+	}
+}
+
+// logThrown is told of an error that nothing has caught.
+func (p *Page) logThrown(t js.Thrown) {
+	l := p.fetcher.Debug()
+	if !l.On() {
+		return
+	}
+	at := ""
+	if t.Script != "" {
+		at = "in the document"
+		if strings.Contains(t.Script, "://") && t.Script != p.URL {
+			at = debuglog.AddressOf(t.Script)
+		}
+		at += " " + strconv.Itoa(t.Line) + ":" + strconv.Itoa(t.Column)
+	}
+	text := func(s string) string { return debuglog.Text(p.URL, s) }
+	var stack []string
+	for i, line := range strings.Split(t.Stack, "\n") {
+		if i > 0 && len(stack) < 12 {
+			stack = append(stack, text(line))
+		}
+	}
+	keys := make([]string, len(t.Keys))
+	for i, k := range t.Keys {
+		keys[i] = text(k)
+	}
+	facts := []string{"kind", t.Kind, "at", at, "type", t.Type, "name", text(t.Name), "message", text(t.Message), "stack", strings.Join(stack, " | "), "keys", strings.Join(keys, " | ")}
+	facts = append(facts, l.Secret("message", t.Message)...)
+	facts = append(facts, l.Secret("stack", t.Stack)...)
+	facts = append(facts, l.Secret("keys", strings.Join(t.Keys, "\n"))...)
+	l.Add(debuglog.Thrown, p.debugAddress(), facts...)
+}
+
+// logMessage is told of a message from p to another window, or to p from there.
+// result says what became of it.
+func (p *Page) logMessage(step, data, from, to, result string) {
+	if l := p.fetcher.Debug(); l.On() {
+		l.Add(debuglog.Message, step+"; "+p.debugAddress(), "bytes", strconv.Itoa(len(data)), "from", from, "to", to, "result", result)
+	}
+}
+
+func (p *Page) logWorker(step, address, why string) {
+	if l := p.fetcher.Debug(); l.On() {
+		l.Add(debuglog.Worker, step+"; "+debuglog.AddressOf(address), "of", p.debugAddress(), "error", debuglog.Text(p.URL, why))
 	}
 }

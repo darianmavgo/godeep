@@ -205,7 +205,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	n := st.Node
 	parent := st.parent
 	if parent == nil {
-		parent = s.rs.initial()
+		parent = s.rs.initial(s.on)
 	}
 	s.hits = s.hits[:0]
 	idx, part := &s.rs.main, 0
@@ -224,9 +224,9 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	rules = append(rules, &Rule{Decls: decls, Origin: OriginOuter, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
-		root = InitialFontSize()
+		root = s.on.medium()
 	}
-	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.dark, root, s.remCache, s.units)
+	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.on, root, s.remCache, s.units)
 }
 
 // Tick makes the next Update ask Animate again for the style of n.
