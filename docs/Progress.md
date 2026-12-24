@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-716 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+717 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1232,6 +1232,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | margins that touch | 2026-12-23 02:54 |  |  | The margins of a box and of its first and last blocks become one, as in Chrome, and so do those of empty boxes: 24 boxes of a test page are where Chrome has them. What is bigger than the flex box it is centered in sticks out on both sides, as YouTube's clear-search button does. display: flow-root and space-evenly work. Tables have no spacing between cells and no rowspan yet. Seen on the PC only, not on the Mac |
 | named grid lines | 2026-12-23 23:43 | n/a |  | Lines with names in a grid's template, also in repeat(), and of its areas; items go by names, counts, spans and ends in any order as Chrome puts them (57 boxes). grid-row, grid-column and grid-area set the lines, so the last one said counts. Left: lines before the grid, subgrid. |
 | paint order of positioned flex and grid items | 2026-12-23 19:57 | n/a |  | A positioned item of a flex or grid box is painted at its place in the document, not over everything after it. The simple sign-in page that Google sends to a browser it doesn't know was drawn almost blank because of this; a saved copy of it now draws in full. Not run on the Mac yet. |
+| parts of flex items | 2026-12-24 03:58 | n/a |  | Inline SVGs shrink in a narrow flex row, and boxes in a line of a stretched item may be as high as the item gets: menu links are centered and icons are not too big. Same places as Chrome in 25 cases in tests. Not tested on Parallels or the Mac. |
 | percent heights in stretched items | 2026-12-23 02:48 |  |  | A box whose height is a percentage of a stretched flex or grid item now gets that height, as in Chrome: YouTube's search box was 26 px high instead of 40. Seen on the PC against live YouTube, not on the Mac |
 | percentage-wide pictures | 2026-12-23 08:49 |  |  | A picture or a box on a line whose width is a part of its room no longer holds a grid column or a table open: BBC News is 1280 wide again in a 1280 window, from 3792. documentElement.scrollWidth counts what sticks out, as in Chrome. Not run on Parallels or the Mac yet |
 | pictures with a shape but no size | 2026-12-24 01:10 | n/a |  | An svg in an img that has only a viewBox takes the width there is; without that too it is 300 by 150. 31 boxes are where Chrome has them. Left: such a picture that is absolutely positioned. |
