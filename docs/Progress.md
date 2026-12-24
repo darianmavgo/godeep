@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-810 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+811 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -143,6 +143,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Escape reaches the page | 2026-12-23 19:57 |  | 2026-12-23 20:15 | On the Mac Escape closes a dialog, a popover and an open drop-down list; at 59b6a817 it closed neither of the first two, because the window took the key and dropped it. Scripts hear keydown first and can keep it |
+| address bar text as in Chrome | 2026-12-24 08:43 |  |  | The address no longer grows with the desktop's text size (150% on the Mac made it 21 points in a 34 point field); it is 14 points as in Chromium, in Roboto, with its baseline on the same pixel as Chromium's at scale 2. At rest it leaves out https:// and www. and dims what follows the site; http:// stays. Selected text is dark on the accent, suggestions are one line of title and address. Compared with pictures of Chromium 162 on the PC. Not run on Parallels or the Mac. |
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
 | typing in the address while a page loads | 2026-12-23 22:11 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |

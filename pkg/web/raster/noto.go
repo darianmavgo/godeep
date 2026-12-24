@@ -2,7 +2,11 @@
 
 package skia
 
-import _ "embed"
+import (
+	_ "embed"
+
+	"godeep/pkg/web/raster/roboto"
+)
 
 // The emoji and the Arabic letters, where no system brings a font for them.
 // Licences: noto/OFL-emoji.txt and noto/OFL-arabic.txt.
@@ -20,8 +24,6 @@ var (
 	dejaVu []byte
 	//go:embed more/NotoSansSymbols2-Regular.ttf
 	notoSymbols []byte
-	//go:embed more/Roboto-Regular.ttf
-	roboto []byte
 	//go:embed more/STIXTwoMath-Regular.ttf
 	stixMath []byte
 )
@@ -34,7 +36,7 @@ func init() {
 		}
 		return notoArabic, nil
 	}})
-	for _, b := range [][]byte{dejaVu, notoSymbols, roboto, stixMath} {
+	for _, b := range [][]byte{dejaVu, notoSymbols, roboto.TTF, stixMath} {
 		fallbacks = append(fallbacks, &fallback{load: func(bool) ([]byte, error) { return b, nil }})
 	}
 }

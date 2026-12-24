@@ -99,12 +99,12 @@ func rgb(c uint32) color.NRGBA {
 	return color.NRGBA{R: uint8(c >> 16), G: uint8(c >> 8), B: uint8(c), A: 0xff}
 }
 
-// Tables and tools are in the theme's face; the window, as Chromium's, and a
-// page's running text are in a proportional one.
+// Tables and tools are in the theme's face; the window is in Roboto, which is
+// Chromium's own where the system has no typeface for windows.
 var (
 	sans  = font.Font{}
 	mono  = font.Font{}
-	prose = font.Font{Typeface: "Go"}
+	prose = font.Font{Typeface: "Roboto"}
 )
 
 // Tab is one tab's state: its page, history and loads.

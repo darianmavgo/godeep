@@ -246,6 +246,9 @@ func (w *Window) setCur(i int) {
 
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
+	// The desktop's text size is not for this window: its bars have fixed
+	// heights, and Chromium's text keeps its size in them too. Pages have zoom.
+	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for i, t := range w.tabs {
 		t.behind.Store(i != w.cur)
 		t.receive() // tabs in the back load too
