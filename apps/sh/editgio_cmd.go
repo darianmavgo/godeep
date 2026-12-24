@@ -26,7 +26,7 @@ func init() {
 				if len(args) > 0 && (args[0] == "-t" || args[0] == "--tty") {
 					return termEdit(ctx, env, pr, args[1:])
 				}
-				if env.OpenGio != nil && env.In == nil && env.Out == nil {
+				if env.inWindow() {
 					return editGuiCmd(ctx, env, pr, args)
 				}
 				return termEdit(ctx, env, pr, args)

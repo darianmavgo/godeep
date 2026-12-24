@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	fontTimeout = 10 * time.Second
 	// maxWebFonts bounds the @font-face rules of one page.
 	maxWebFonts = 2000
 )
@@ -119,7 +118,7 @@ func (p *Page) applyWebFonts() bool {
 
 func (p *Page) fetchFont(ctx context.Context, ref string, from fetchFrom, sr cssReferrer) ([]byte, error) {
 	start := time.Now()
-	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", from, "*/*", fontTimeout, sr.url, sr.policy, true)
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, ref, "font", from, "*/*", sr.url, sr.policy, true)
 	if u, perr := url.Parse(meta.URL); perr == nil && strings.HasPrefix(u.Scheme, "http") {
 		e := NetworkEntry{Kind: "font", Method: http.MethodGet, URL: meta.URL, Status: meta.Status, DurationMS: time.Since(start).Milliseconds(),
 			Bytes: len(b), Referer: meta.Referer, Origin: meta.Origin}

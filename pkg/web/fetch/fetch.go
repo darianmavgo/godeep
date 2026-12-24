@@ -183,7 +183,7 @@ type wrappedTransport struct {
 func (w *wrappedTransport) RoundTrip(r *http.Request) (*http.Response, error) { return w.fn(r) }
 
 // New returns a Fetcher configured with Go's standard library net/http,
-// a 30s timeout, high-concurrency connection pooling, and an in-memory
+// high-concurrency connection pooling, and an in-memory
 // RFC 6265 cookie jar.
 func New() *Fetcher {
 	jar := cookies.NewCookieJar()
@@ -207,8 +207,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		MaxIdleConnsPerHost:   16,
 		MaxConnsPerHost:       16,
 		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   5 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		TLSHandshakeTimeout:   30 * time.Second, // as Chromium
 		ExpectContinueTimeout: 1 * time.Second,
 		ReadBufferSize:        transportBufSize,
 		WriteBufferSize:       transportBufSize,
@@ -225,7 +224,6 @@ func (f *Fetcher) buildClient() *http.Client {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
 	}
 	return &http.Client{
-		Timeout:   30 * time.Second,
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {

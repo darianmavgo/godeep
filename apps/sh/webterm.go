@@ -20,23 +20,27 @@ func webtermCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error
 	if err != nil {
 		return err
 	}
-	read, _ := gofarIO(env)
+	return gofar.RunWebTerm(ctx, opts, webTermEnv(ctx, env, p, opts.NoDB))
+}
+
+// webTermEnv is what a page without a window uses of the shell.
+func webTermEnv(ctx context.Context, env Env, p *proc.Proc, noDB bool) gofar.WebTermEnv {
 	var st *settings.Store
-	if !opts.NoDB {
+	if !noDB {
 		st, _ = godeepDB(ctx, env)
 	}
-	return gofar.RunWebTerm(ctx, opts, gofar.WebTermEnv{
+	return gofar.WebTermEnv{
 		In:        env.In,
 		Out:       env.out(),
 		Err:       env.errOut(),
-		ReadFile:  read,
+		ReadFile:  gofarRead(env),
 		WriteFile: func(p string, data []byte) error { return writeShellFile(ctx, env, p, data) },
 		Dial:      gofarDial(env),
 		Now:       wallNow(env),
 		Store:     st,
 		TTY:       env.TTY != nil,
 		Spawn:     spawnOn(p),
-	})
+	}
 }
 
 // spawnOn starts background work on p, or as the callee likes without one.

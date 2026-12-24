@@ -45,7 +45,7 @@ func (dk *desktop) openPath(ctx context.Context, p string, dir bool) {
 	case isPicture(p):
 		dk.openFiles(ctx, p) // its folder, with the picture shown
 	default:
-		dk.openApp(ctx, 0, "edit "+shQuote(p))
+		dk.openEdit(ctx, p)
 	}
 }
 

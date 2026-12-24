@@ -69,7 +69,7 @@ func docCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 			}
 		}
 	}
-	if env.OpenGio != nil && env.In == nil && env.Out == nil {
+	if env.inWindow() {
 		return openDocWindow(ctx, st, d, env.OpenGio)
 	}
 	ed := doc.New(d)

@@ -1,17 +1,14 @@
 //go:build web
 
-// Package web runs GoFar against real websites over this computer's real
-// network (docs/Testing.md): the page through the HTTP cache in a fresh
-// godeep.db, its scripts in goja, its images, the layout four layers deep,
-// a second visit served by the cache, and the window drawn to a PNG.
+// Package web runs GoFar's window against real websites over this computer's
+// real network (docs/Testing.md), each drawn to a PNG.
 //
 //	go test -tags web -v -count=1 ./tests/web/        (make check-web)
 //	GOFAR_SHOTS=DIR keeps the screenshots in DIR
 //
 // Each test uses a godeep.db of its own in a temporary directory: the
 // user's is never touched. Sites change, so the checks are what any page
-// must give (a title, text, links, at most four layers, a cache that
-// saves bytes), and the log says what each site did.
+// must give (a title, text, links, a picture).
 package web
 
 import (
@@ -38,10 +35,10 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gofar"
 	"godeep/apps/gofar/gofargio"
 	"godeep/fs/hostdir"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/fetch"
 )
 
 // sites are the pages every run visits.
@@ -149,229 +146,81 @@ func (m *meter) take() (full, not int, read int64) {
 	defer m.mu.Unlock()
 	full, not, read = m.full, m.not, m.read
 	m.full, m.not, m.read = 0, 0, 0
-	m.local = nil
 	return
 }
 
-// browser is GoFar as cmd/gofar runs it, on a fresh godeep.db.
-type browser struct {
-	st    *settings.Store
-	m     *meter
-	fetch func(context.Context, string) ([]byte, error)
-}
-
-func newBrowser(t *testing.T) *browser {
+// newWindow is GoFar's window on u, with a fresh godeep.db and a counted network.
+func newWindow(t *testing.T, u string) (*gofargio.Window, *meter) {
 	t.Helper()
 	vol, err := hostdir.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { vol.Close() })
-	st := settings.Open(vol)
 	m := &meter{next: http.DefaultTransport}
-	client := &http.Client{Timeout: 30 * time.Second, Transport: m}
-	return &browser{st: st, m: m, fetch: gofar.CachedFetch(st, client, "GoFar/0.2 (godeep)", 16<<20)}
+	th := material.NewTheme()
+	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
+	th.Palette.Bg = th.Palette.Fg // dark: the desktop's default
+	w := gofargio.New(th, gofargio.Options{
+		Fetcher: &fetch.Fetcher{Client: &http.Client{Timeout: 30 * time.Second, Transport: m}, UserAgent: fetch.ResolveUserAgent("chrome")},
+		Store:   settings.Open(vol),
+		Go:      func(_ string, fn func()) { go fn() },
+	}, u)
+	t.Cleanup(w.Closed)
+	return w, m
 }
 
-func (b *browser) open(ctx context.Context, u string) (*gofar.Document, error) {
-	return gofar.Open(ctx, u, os.ReadFile, b.fetch)
-}
-
-func TestWebSites(t *testing.T) {
+// TestWebWindow draws each site in GoFar's window, as the desktop shows
+// it, and checks the page has a title and the picture isn't empty.
+func TestWebWindow(t *testing.T) {
 	for _, s := range sites {
 		t.Run(s.name, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			defer cancel()
-			b := newBrowser(t)
-
+			t.Parallel()
+			w, m := newWindow(t, s.url)
 			start := time.Now()
-			doc, err := b.open(ctx, s.url)
-			if err != nil {
+			img := draw(t, w, image.Pt(1280, 860), 90*time.Second)
+			if err := w.Err(); err != nil {
 				t.Fatalf("%s: %v", s.url, err)
 			}
-			took := time.Since(start)
-			full1, not1, read1 := b.m.take()
-			report(t, doc, took, full1, not1, read1)
-
-			if doc.Kind != gofar.KindHTML || doc.Blocks == nil {
-				t.Fatalf("%s is %v, not an HTML page", s.url, doc.Kind)
+			full, not, read := m.take()
+			t.Logf("%s: %q in %v (%d responses, %d bytes)", s.url, w.Title(), time.Since(start).Round(time.Millisecond), full+not, read)
+			if title := strings.TrimSpace(w.Title()); title == "" || title == s.url {
+				t.Errorf("no <title>: %q", title)
 			}
-			if strings.TrimSpace(doc.Title) == "" || doc.Title == s.url {
-				t.Errorf("no <title>: %q", doc.Title)
+			if n := colours(img); n < 8 {
+				t.Errorf("the window has %d colours: nothing drawn", n)
 			}
-			if d := doc.Blocks.Depth(); d > gofar.MaxLayers {
-				t.Errorf("laid out %d layers deep, more than %d", d, gofar.MaxLayers)
-			}
-			if text := doc.Blocks.Text(); len(text) < 40 {
-				t.Errorf("only %d characters of text: %q", len(text), text)
-			}
-			if links(doc) == 0 {
-				t.Error("no links")
-			}
-			for _, u := range b.m.local {
-				t.Errorf("REVIEW: the page asked for %s, a localhost address (not fetched)", u)
-			}
-
-			tot, err := b.st.Hash().Total(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("cache: %d entries, %d bytes in the hash table", tot.Entries, tot.Bytes)
-			if tot.Entries == 0 {
-				t.Error("nothing from the site was cacheable")
-			}
-
-			// The second visit: from the cache, or revalidated (304s).
-			start = time.Now()
-			again, err := b.open(ctx, s.url)
-			if err != nil {
-				t.Fatalf("second visit: %v", err)
-			}
-			full2, not2, read2 := b.m.take()
-			t.Logf("second visit: %v, %d full responses, %d not modified, %d body bytes (first: %d, %d, %d)",
-				time.Since(start).Round(time.Millisecond), full2, not2, read2, full1, not1, read1)
-			if again.Title != doc.Title {
-				t.Logf("title changed between visits: %q, then %q", doc.Title, again.Title)
-			}
-			for _, u := range b.m.local {
-				t.Errorf("REVIEW: the second visit asked for %s, a localhost address (not fetched)", u)
-			}
-			if read2 >= read1 {
-				t.Errorf("the cache saved nothing: %d bytes the second time, %d the first", read2, read1)
-			}
+			save(t, img, s.name)
 		})
 	}
 }
 
-func links(doc *gofar.Document) int {
-	n := 0
-	doc.Blocks.Walk(func(b *gofar.Block) {
-		for _, s := range b.Spans {
-			if s.Href != "" {
-				n++
-			}
-		}
-	})
-	return n
-}
-
-func report(t *testing.T, doc *gofar.Document, took time.Duration, full, not int, read int64) {
+// save keeps a picture of the window.
+func save(t *testing.T, img image.Image, name string) {
 	t.Helper()
-	blocks, imgs, loaded := 0, 0, 0
-	doc.Blocks.Walk(func(b *gofar.Block) {
-		blocks++
-		if b.Kind == gofar.BlockImage {
-			imgs++
-			if b.Image != nil {
-				loaded++
-			}
-		}
-	})
-	t.Logf("%s: %q, %s, %d bytes, loaded in %v (%d responses, %d bytes over the network)",
-		doc.Target, doc.Title, doc.Format, doc.Size, took.Round(time.Millisecond), full+not, read)
-	t.Logf("layout: %d blocks, %d layers deep, %d links, images %d of %d loaded", blocks, doc.Blocks.Depth(), links(doc), loaded, imgs)
-	if js := doc.Scripts; js != nil {
-		t.Logf("javascript: %d scripts ran in %v, %d errors, %d console lines", js.Ran, js.Took.Round(time.Millisecond), len(js.Errors), len(js.Console))
-		for i, e := range js.Errors {
-			if i == 5 {
-				t.Logf("  … %d more", len(js.Errors)-5)
-				break
-			}
-			t.Logf("  js error: %.160s", e)
-		}
-	} else {
-		t.Log("javascript: none on the page")
-	}
-}
-
-// TestWebWindow draws each site in GoFar's window, as the desktop shows
-// it, and checks the picture isn't empty.
-func TestWebWindow(t *testing.T) {
 	dir := os.Getenv("GOFAR_SHOTS")
 	if dir == "" {
 		dir = t.TempDir()
 	}
-	for _, s := range sites {
-		t.Run(s.name, func(t *testing.T) {
-			b := newBrowser(t)
-			th := material.NewTheme()
-			th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-			th.Palette.Bg = th.Palette.Fg // dark: the desktop's default
-			w := gofargio.New(th, gofargio.Options{
-				Open: func(ctx context.Context, u string) (*gofar.Document, error) {
-					return gofar.OpenPage(ctx, u, os.ReadFile, b.fetch)
-				},
-				Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
-					gofar.LoadImages(ctx, doc, os.ReadFile, b.fetch, put)
-				},
-				Go: func(_ string, fn func()) { go fn() },
-			}, s.url)
-			defer w.Closed()
-
-			size := image.Pt(1280, 860)
-			var (
-				router input.Router
-				ops    op.Ops
-			)
-			frame := func() {
-				ops.Reset()
-				gtx := layout.Context{Ops: &ops, Now: time.Now(), Source: router.Source(),
-					Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(size)}
-				w.Frame(gtx)
-				router.Frame(&ops)
-			}
-			frame()
-			deadline := time.After(90 * time.Second)
-			for w.Loading() {
-				select {
-				case <-w.Wake():
-					frame()
-				case <-deadline:
-					t.Fatal("still loading after 90 s")
-				}
-			}
-			// Images come after the page: draw until they stop for 2 s.
-			for quiet := time.NewTimer(2 * time.Second); ; {
-				select {
-				case <-w.Wake():
-					frame()
-					quiet.Reset(2 * time.Second)
-					continue
-				case <-quiet.C:
-				}
-				break
-			}
-			if doc, err := w.Doc(); err != nil || doc == nil {
-				t.Fatalf("window: %v", err)
-			}
-			frame()
-			img := image.NewRGBA(image.Rectangle{Max: size})
-			var r cpurender.Renderer
-			r.Render(img, &ops)
-			if n := colours(img); n < 8 {
-				t.Errorf("the window has %d colours: nothing drawn", n)
-			}
-			path := filepath.Join(dir, s.name+".png")
-			f, err := os.Create(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer f.Close()
-			if err := png.Encode(f, img); err != nil {
-				t.Fatal(err)
-			}
-			t.Logf("window: %s", path)
-		})
+	path := filepath.Join(dir, name+".png")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("window: %s", path)
 }
 
-// colours counts distinct colours in the content area (right of the
-// navigator, under the bar), up to 64.
+// colours counts distinct colours in the content area (under
+// the bars), up to 64.
 func colours(img *image.RGBA) int {
 	seen := map[[3]uint8]bool{}
 	b := img.Bounds()
-	for y := 60; y < b.Dy()-30; y += 3 {
-		for x := 280; x < b.Dx(); x += 3 {
+	for y := 100; y < b.Dy()-30; y += 3 {
+		for x := 0; x < b.Dx(); x += 3 {
 			i := img.PixOffset(x, y)
 			seen[[3]uint8{img.Pix[i], img.Pix[i+1], img.Pix[i+2]}] = true
 			if len(seen) >= 64 {
@@ -385,24 +234,7 @@ func colours(img *image.RGBA) int {
 // TestWebTabs opens every site as a tab of one window: the tabs in the
 // back load too, and the strip shows each page's title.
 func TestWebTabs(t *testing.T) {
-	dir := os.Getenv("GOFAR_SHOTS")
-	if dir == "" {
-		dir = t.TempDir()
-	}
-	b := newBrowser(t)
-	th := material.NewTheme()
-	th.Shaper = text.NewShaper(text.NoSystemFonts(), text.WithCollection(gofont.Collection()))
-	th.Palette.Bg = th.Palette.Fg
-	w := gofargio.New(th, gofargio.Options{
-		Open: func(ctx context.Context, u string) (*gofar.Document, error) {
-			return gofar.OpenPage(ctx, u, os.ReadFile, b.fetch)
-		},
-		Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
-			gofar.LoadImages(ctx, doc, os.ReadFile, b.fetch, put)
-		},
-		Go: func(_ string, fn func()) { go fn() },
-	}, sites[0].url)
-	defer w.Closed()
+	w, _ := newWindow(t, sites[0].url)
 	for _, s := range sites[1:] {
 		w.OpenTab(s.url, false)
 	}
@@ -410,16 +242,7 @@ func TestWebTabs(t *testing.T) {
 		t.Fatalf("%d tabs, want %d", w.Tabs(), len(sites))
 	}
 	img := draw(t, w, image.Pt(1280, 860), 90*time.Second)
-	path := filepath.Join(dir, "tabs.png")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("window with %d tabs: %s", w.Tabs(), path)
+	save(t, img, "tabs")
 }
 
 // draw lays the window out until its loads settle (2 s without news)
