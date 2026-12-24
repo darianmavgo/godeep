@@ -16,8 +16,6 @@ import (
 	"godeep/pkg/settings"
 )
 
-const maxAutocompleteItems = 6
-
 // suggestionH is the height of a suggestion: one line, as in Chrome.
 const suggestionH = unit.Dp(40)
 
@@ -40,7 +38,7 @@ type autocompleteState struct {
 	items    []urlSuggestion
 	selected int // -1 when nothing is highlighted via keyboard
 	hovered  int // last row under the pointer, -1 when none
-	clicks   [maxAutocompleteItems]widget.Clickable
+	clicks   []widget.Clickable
 	anchorX  int
 	anchorW  int
 }
@@ -133,7 +131,10 @@ func filterSuggestions(query string, bookmarks []settings.WebBookmark, history [
 func (w *Tab) updateAutocomplete() {
 	q := w.bar.Text()
 	w.ac.query = q
-	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), maxAutocompleteItems)
+	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), w.win.ensureFetcher().Mode().Int("suggestions.most"))
+	if more := len(w.ac.items) - len(w.ac.clicks); more > 0 {
+		w.ac.clicks = append(w.ac.clicks, make([]widget.Clickable, more)...)
+	}
 	w.ac.open = len(w.ac.items) > 0
 	if !w.ac.open {
 		w.ac.selected = -1

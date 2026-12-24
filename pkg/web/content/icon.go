@@ -176,10 +176,8 @@ func (p *Page) iconCandidates() []iconCandidate {
 			out = append(out, c)
 		}
 	}
-	// The last one counts most; the others stay in their order after it.
-	if n := len(out); n > 0 {
-		out = append([]iconCandidate{out[n-1]}, out[:n-1]...)
-	} else if u := p.documentURL(); u != nil && (u.Scheme == "http" || u.Scheme == "https") {
+	slices.Reverse(out) // the last one counts most
+	if u := p.documentURL(); len(out) == 0 && u != nil && (u.Scheme == "http" || u.Scheme == "https") {
 		// The page has not asked for it, so it isn't told if its policy is against
 		// that (DefaultFaviconAllowedByCSP).
 		at := &url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/favicon.ico"}
@@ -289,6 +287,11 @@ func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) sit
 	kept, enough := p.icons.find(ctx, address, p.iconClock())
 	if enough {
 		return kept
+	}
+	// The page's service worker answers for its own site alone: icons are kept
+	// by their address, for all sites.
+	if u, err := url.Parse(address); err == nil && !p.sameOrigin(u) {
+		ctx = context.WithValue(ctx, pastWorker{}, true)
 	}
 	b, meta, err := p.fetchSubresourceWithMeta(ctx, address, "image", from, p.fetcher.AcceptImage(), "", "", false)
 	if err != nil || meta.Status != 0 && meta.Status != 200 {

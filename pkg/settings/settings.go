@@ -752,6 +752,8 @@ var migrations = []string{
 	besideSchema,
 	// browser_areas: what each area of those settings is about (modes.go).
 	areasSchema,
+	// web_site_settings: what sites were allowed and refused (websites.go).
+	webSitesSchema,
 	// web_icon_pages: which pages have which icon (web.go).
 	iconPagesSchema,
 }

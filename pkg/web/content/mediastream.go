@@ -131,10 +131,7 @@ func (pl *mediaPlayer) loadStream(ctx context.Context, st mediaStream) error {
 		}
 		full := pl.eos || to >= now+ahead
 		for _, b := range bufs {
-			most := maxVideoBuffer
-			if b.audio {
-				most = maxAudioBuffer
-			}
+			most := b.most()
 			if b.size > most/2 {
 				b.cut(0, b.keyTime(now-keepBehind))
 			}

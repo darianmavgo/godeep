@@ -23,22 +23,15 @@ const HomeURL = "chrome://newtab"
 
 // What the start page's forms and buttons go to: startPageAction does them.
 const (
-	goURL        = "chrome://newtab/go"        // q: what was typed in the search box
+	goURL        = "chrome://newtab/go"        // q: what was typed in the search box; t: for how many ms
 	shortcutURL  = "chrome://newtab/shortcut"  // op: save or remove; old, name, url
 	customizeURL = "chrome://newtab/customize" // the desktop's appearance settings
 )
 
-// The search engine. Not Google, as Chromium's: Google answers Gomium's
-// searches with a CAPTCHA (429 from /sorry, seen 2026-12-22). The page and
-// the address field name the engine that is really asked.
-const (
-	searchName  = "DuckDuckGo"
-	searchQuery = "https://duckduckgo.com/?q="
-)
-
-func searchURL(q string) string { return searchQuery + url.QueryEscape(q) }
-
-func searchHint() string { return "Search " + searchName + " or type a URL" }
+// isSearch reports whether u is a page of results, of whichever engine.
+func isSearch(u *url.URL) bool {
+	return u.Query().Get("q") != "" && (u.Path == "" || u.Path == "/" || u.Path == "/search")
+}
 
 // isBuiltInURL reports whether target is one of the browser's own pages.
 func isBuiltInURL(target string) bool {
@@ -104,11 +97,6 @@ type startPrefs struct {
 	Shortcuts []shortcut `json:"shortcuts"`
 }
 
-const (
-	maxVisitedTiles = 8
-	maxShortcuts    = 10
-)
-
 func startTable(st *settings.Store) settings.Table[startPrefs] {
 	return settings.ForPackage[startPrefs](st, "godeep/apps/gomium/gomiumgio")
 }
@@ -126,7 +114,8 @@ func pageTable(st *settings.Store) settings.Table[pagePrefs] {
 
 // startTiles is what the start page shows. With an error it is not known
 // whether the person has a list of their own, so it must not be saved as one.
-func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) ([]shortcut, error) {
+// Until they have one it is the pages visited most, up to visited.
+func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry, visited int) ([]shortcut, error) {
 	var failed error
 	if st != nil {
 		p, ok, err := startTable(st).Get(ctx, "start")
@@ -135,7 +124,7 @@ func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHist
 		}
 		failed = err
 	}
-	if t := mostVisited(hist, maxVisitedTiles); len(t) > 0 {
+	if t := mostVisited(hist, visited); len(t) > 0 {
 		return t, failed
 	}
 	return []shortcut{{"Web Store", webStoreURL}}, failed // Chromium's first tile
@@ -153,7 +142,7 @@ func mostVisited(hist []settings.WebHistoryEntry, limit int) []shortcut {
 	var order []*site
 	for _, h := range hist {
 		u, err := url.Parse(h.URL)
-		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || strings.HasPrefix(h.URL, searchQuery) {
+		if err != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" || isSearch(u) {
 			continue
 		}
 		host := strings.TrimPrefix(strings.ToLower(u.Host), "www.")
@@ -181,8 +170,8 @@ func mostVisited(hist []settings.WebHistoryEntry, limit int) []shortcut {
 }
 
 // editShortcuts applies the start page's save (add, or change old) or
-// remove to tiles.
-func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
+// remove to tiles, of which there are at most most.
+func editShortcuts(tiles []shortcut, most int, op, old, name, target string) []shortcut {
 	tiles = slices.Clone(tiles)
 	at := slices.IndexFunc(tiles, func(s shortcut) bool { return old != "" && s.URL == old })
 	switch op {
@@ -205,7 +194,7 @@ func editShortcuts(tiles []shortcut, op, old, name, target string) []shortcut {
 		s := shortcut{cmp.Or(strings.TrimSpace(name), u.Host), target}
 		if at >= 0 {
 			tiles[at] = s
-		} else if len(tiles) < maxShortcuts {
+		} else if len(tiles) < most {
 			tiles = append(tiles, s)
 		}
 	}
@@ -226,7 +215,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -237,6 +226,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	case goURL:
 		s := strings.TrimSpace(q.Get("q"))
 		return s, s == ""
+	case engineURL:
+		if at := builtInURL(w.currentURL()); at != SearchEnginesURL {
+			return HomeURL, false
+		}
+		w.chooseEngine(q.Get("engine"))
+		return SearchEnginesURL, false
 	case customizeURL:
 		if w.opt.OnCustomize != nil {
 			w.opt.OnCustomize()
@@ -246,9 +241,10 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	if w.opt.Store != nil {
 		ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 		defer cancel()
-		tiles, err := startTiles(ctx, w.opt.Store, w.win.recentHistory())
+		m := w.win.ensureFetcher().Mode()
+		tiles, err := startTiles(ctx, w.opt.Store, w.win.recentHistory(), m.Int("newtab.most_visited"))
 		if err == nil {
-			tiles = editShortcuts(tiles, q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
+			tiles = editShortcuts(tiles, m.Int("newtab.shortcuts"), q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
 			err = startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles})
 		}
 		if err != nil {
@@ -282,8 +278,15 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = historyPageHTML(items)
 	case HomeURL:
-		tiles, _ := startTiles(ctx, st, fallbackHist)
-		markup = startPageHTML(tiles, light)
+		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
+		p, _ := readSearch(ctx, st)
+		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
+	case SearchEnginesURL:
+		p, err := readSearch(ctx, st)
+		if err != nil {
+			return nil, 0, err
+		}
+		markup = enginesPageHTML(f.Mode(), p, light)
 	default:
 		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
 	}
@@ -337,7 +340,7 @@ type startTile struct {
 	Icon   template.URL
 }
 
-func startPageHTML(tiles []shortcut, light bool) string {
+func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
 	d := struct {
 		C       startColors
 		Logo    template.HTML
@@ -347,7 +350,7 @@ func startPageHTML(tiles []shortcut, light bool) string {
 		Actions map[string]template.URL // typed, or the template blanks chrome: links
 	}{
 		C:    startColors{"#363840", "#e8eaed", "#22242a", "#ffffff", "#004a77", "#c2e7ff", "#ffffff", "#26282e", "#5d5f68"},
-		Logo: template.HTML(logoSVG), Hint: searchHint(), CanAdd: len(tiles) < maxShortcuts,
+		Logo: template.HTML(logoSVG), Hint: hint, CanAdd: canAdd,
 		Actions: map[string]template.URL{"go": goURL, "shortcut": shortcutURL, "customize": customizeURL},
 	}
 	if light {
