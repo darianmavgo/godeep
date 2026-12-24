@@ -2885,7 +2885,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 			if errors.Is(err, fetch.ErrCORS) {
-				blocked = fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err))
+				by := "fetch"
+				if len(a) > 14 && a[14] == "xmlhttprequest" {
+					by = "xmlhttprequest"
+				}
+				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)
 		})
@@ -3738,14 +3742,6 @@ func (p *Page) siteURL(u *url.URL) *url.URL {
 func (p *Page) sameSite(u *url.URL) bool {
 	own, err := url.Parse(p.origin)
 	return err == nil && !p.crossSiteFrame && fetch.SameSite(own, u)
-}
-
-// corsReason is what err says about CORS, without the request around it.
-func corsReason(err error) error {
-	for errors.Unwrap(err) != nil && errors.Is(errors.Unwrap(err), fetch.ErrCORS) && errors.Unwrap(err) != fetch.ErrCORS {
-		err = errors.Unwrap(err)
-	}
-	return err
 }
 
 func (p *Page) documentURL() *url.URL {

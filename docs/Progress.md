@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-900 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+901 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1278,6 +1278,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Sec-Fetch-Storage-Access and Sec-Fetch-User | 2026-12-24 10:47 |  |  | The first goes to other sites whose cookies come along, the second only when a click, a key or the address bar began the navigation. 468 of 1922 local facts still differ from Chromium 162. Not yet run on the Mac. |
 | closed pages leave memory | 2026-12-24 03:34 |  |  | A page's memory goes as soon as it is closed: Go's HTTP transport kept the context of the request that asked for a connection, and with it the whole page, until the idle connection ended 90 s later. Requests are sent with a context of their own now. On the PC, nine loads of CNN, AP and Amazon one after the other left 3340 MB in use after they were closed, now 297 MB, and took 6.2 GB from the system, now 2.0 GB. Expected to end the slow video after heavy pages on the M1 Pro (19 pictures a second); not run there yet. Mac: runs without a new fault, but no gain seen there. After nine loads of CNN, AP and Amazon 3.4 GB taken from the system, 3.3 without it; heap in use 0.7 to 1.6 GB while video plays, with and without. |
 | preconnect | 2026-12-24 12:06 |  |  | rel=preconnect opens a TCP connection and sends no request any more; the first request takes it. TLS ahead of the request, as in Chromium, comes with the new sending |
+| refused requests in the console | 2026-12-24 13:27 | n/a |  | the console says why another site's answer can't be read in the words of Chromium 162's cors_error_string.cc, for fetch and XMLHttpRequest; TestRefusedRequestsInConsole. Left: manifests, compression dictionaries; not yet compared on the saved sites |
 | resend | 2026-12-23 23:35 |  |  | A request whose HTTP/3 connection breaks goes out again over HTTP/2 with its whole body (it was empty), and a POST is resent like Chrome when a reused connection drops before an answer; failed page requests are logged without addresses; tested against a local HTTP/3 server; not tested on the Mac |
 | several content types | 2026-12-24 06:18 |  |  | An answer with two Content-Type headers is what the last valid one says, as in Chrome; before the page stayed empty of scripts. Host test; not run on Parallels or the Mac. |
 
