@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-988 capabilities of 161 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+989 capabilities of 161 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1734,6 +1734,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a test for every used setting | 2026-12-24 13:54 |  |  | Every row marked used names a test of its effect again: 15 new ones had none named, and three of their effects (search engine, new tab, length of WebSocket messages) had no test. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 | compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
+| loading times of saved sites in both browsers | 2026-12-24 18:01 | n/a | n/a | modecheck -speed loads saved sites in Chromium and in Gomium's window, in turns and from this computer: first picture, DOMContentLoaded, load, files and busy time; -profile writes CPU profiles. Tried on go.dev and github.com on Windows. Also: TestServiceWorkerOutlivesPage gives its worker a minute of rest until that is what it tests, as a busy computer took longer than 300 ms. |
 | sign-in on practice sites | 2026-12-24 16:41 | n/a | n/a | go test -tags signin ./tools/modecheck (make check-login): Chromium 162 and Gomium as chromium162 sign in, every byte of both is recorded by tools/wiretap and compared. Both signed in on a site of this computer; at three practice sites only the sign-in pages were opened. A part for GitHub takes its account from web_secrets; it has not been run. Found: Gomium doesn't load @import of style sheets; its TLS hello is Go's. |
 
 ## `tools/nofakes`
