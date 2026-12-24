@@ -170,7 +170,7 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		return "", err
 	}
 	if !strings.HasPrefix(req.URL, "blob:") && !isScriptType(res.Header) {
-		return "", fmt.Errorf("its type is %q", res.Header.Get("Content-Type"))
+		return "", fmt.Errorf("its type is %q", fetch.ContentType(res.Header))
 	}
 	if res.URL != "" {
 		if a, err := url.Parse(res.URL); err == nil && p.origin != "" && fetch.Origin(a) != p.origin {
@@ -192,7 +192,7 @@ func withFragmentOf(to, from string) string {
 
 // isScriptType reports whether an answer may be a script of a worker.
 func isScriptType(h http.Header) bool {
-	t, _, _ := mime.ParseMediaType(h.Get("Content-Type"))
+	t, _, _ := mime.ParseMediaType(fetch.ContentType(h))
 	switch t {
 	case "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript", "application/x-ecmascript",
 		"text/x-javascript", "text/x-ecmascript", "text/jscript", "text/livescript":

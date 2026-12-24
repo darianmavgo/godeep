@@ -242,7 +242,7 @@ func cacheTTL(key string, res *Response) (time.Duration, bool) {
 		}
 		maxAge, hasMaxAge = n, true
 	}
-	ct := mediaType(h.Get("Content-Type"))
+	ct := mediaType(ContentType(h))
 	if ct == "text/html" || ct == "application/xhtml+xml" {
 		if _, ok := cc["immutable"]; !ok {
 			return 0, false

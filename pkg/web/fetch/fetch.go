@@ -370,7 +370,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if cs := jar.CookiesInPartition(r2.URL, partition, sameSite, isTopNav, r2.Method); len(cs) > 0 {
 				parts := make([]string, len(cs))
 				for i, c := range cs {
-					parts[i] = c.Name + "=" + c.Value
+					parts[i] = cookies.Pair(c)
 				}
 				if existing := r2.Header.Get("Cookie"); existing != "" {
 					r2.Header.Set("Cookie", existing+"; "+strings.Join(parts, "; "))
@@ -424,7 +424,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 						_ = resp.Body.Close()
 					}
 					if jar != nil && !meta.omitCredentials {
-						if cs := resp.Cookies(); len(cs) > 0 {
+						if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 							jar.SetCookiesInPartition(r2.URL, partition, cs)
 						}
 					}
@@ -449,7 +449,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 			}
 			if jar != nil && !meta.omitCredentials {
-				if cs := resp.Cookies(); len(cs) > 0 {
+				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
 			}

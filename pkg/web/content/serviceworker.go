@@ -46,6 +46,7 @@ type swReg struct {
 	gone                        bool // unregistered, but pages may still have its worker
 	preload                     bool
 	preloadHeader               string
+	cookies                     swCookies
 }
 
 // swVersion is one script of a registration: a ServiceWorker.
@@ -508,7 +509,7 @@ func (h *swHub) script(p *Page, address, scope string) (*swVersion, error) {
 	case err != nil:
 		return fail("TypeError", "An unknown error occurred when fetching the script.")
 	case !isScriptType(res.Header):
-		return fail("SecurityError", fmt.Sprintf("The script has an unsupported MIME type ('%s').", res.Header.Get("Content-Type")))
+		return fail("SecurityError", fmt.Sprintf("The script has an unsupported MIME type ('%s').", fetch.ContentType(res.Header)))
 	}
 	u, _ := url.Parse(address)
 	s, _ := url.Parse(scope)
@@ -733,6 +734,7 @@ func (h *swHub) unregister(reg *swReg) bool {
 	reg.gone = true
 	used := h.used(reg.active)
 	h.mu.Unlock()
+	reg.cookies.end()
 	if !was && !used {
 		h.clear(reg)
 	}
@@ -1126,6 +1128,29 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		}
 		h.mu.Unlock()
 		reply(out, nil)
+	case "cookies":
+		r := reg(1)
+		if r == nil {
+			var err error
+			if str(2) == "add" {
+				err = &swError{"UnknownError", "An unknown error occurred while subscribing to cookie changes."}
+			}
+			reply([]cookieSub{}, err)
+			return nil
+		}
+		if what := str(2); what != "get" {
+			var subs []cookieSub
+			if err := json.Unmarshal([]byte(str(3)), &subs); err != nil {
+				return err
+			}
+			h.subscribe(p, r, subs, what == "add")
+			reply(nil, nil)
+			return nil
+		}
+		h.mu.Lock()
+		subs := append([]cookieSub{}, r.cookies.subs...)
+		h.mu.Unlock()
+		reply(subs, nil)
 	case "preload":
 		r := reg(1)
 		if r == nil {

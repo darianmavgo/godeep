@@ -1689,14 +1689,42 @@
   html("HTMLHtmlElement", ["html"], [["version"]]);
   html("HTMLHeadElement", ["head"]);
   html("HTMLBodyElement", ["body"], [["aLink", "", "alink"], ["background"], ["bgColor", "", "bgcolor"], ["link"], ["text"], ["vLink", "", "vlink"]]);
-  _int.__defineHandlers(g.HTMLBodyElement.prototype, ["onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled"]);
-  for (const h of ["onerror", "onunhandledrejection"]) {
-    Object.defineProperty(g.HTMLBodyElement.prototype, h, {
+  // These handlers of a body or frameset are the window's, also when an
+  // attribute has the text of one: it is read before the next script and before
+  // an event of the window.
+  const ofWindow = new Set(["onblur", "onfocus", "onload", "onresize", "onscroll", "onhashchange", "onpopstate", "onunload", "onbeforeunload", "onmessage", "onmessageerror", "onstorage", "onpageshow", "onpagehide", "ononline", "onoffline", "onafterprint", "onbeforeprint", "ongamepadconnected", "ongamepaddisconnected", "onlanguagechange", "onrejectionhandled", "onerror", "onunhandledrejection"]);
+  _int.__ofWindow = (el, name) => ofWindow.has(name) && (el.localName === "body" || el.localName === "frameset");
+  const bodyTexts = new WeakMap(); // body → the attributes read
+  const bodyRead = (b, name, take) => {
+    const src = b.getAttribute(name);
+    let seen = bodyTexts.get(b);
+    if (src === (seen?.[name] ?? null)) return;
+    if (!seen) bodyTexts.set(b, seen = {});
+    seen[name] = src;
+    if (!take) return;
+    let fn = null;
+    if (src !== null) {
+      try { fn = _int.__handlerOf(src, name === "onerror"); } catch (e) { _int.__reportError(e); }
+    }
+    g[name] = fn;
+  };
+  let bodyDone = null;
+  _int.__bodyHandlers = (type) => {
+    const b = !_int.__noScripts && g.document && g.document.body;
+    if (!b) return;
+    if (type !== undefined) { if (ofWindow.has("on" + type)) bodyRead(b, "on" + type, true); return; }
+    if (b === bodyDone) return;
+    bodyDone = b;
+    for (const name of ofWindow) bodyRead(b, name, true);
+  };
+  _int.__windowHandlers = (C) => { for (const h of ofWindow) {
+    Object.defineProperty(C.prototype, h, {
       configurable: true, enumerable: true,
-      get() { checkNode(this); return g[h] || null; },
-      set(v) { checkNode(this); g[h] = v; },
+      get() { checkNode(this); if (this === g.document.body) bodyRead(this, h, true); return g[h] || null; },
+      set(v) { checkNode(this); bodyRead(this, h, false); g[h] = v; },
     });
-  }
+  } };
+  _int.__windowHandlers(g.HTMLBodyElement);
   html("HTMLTitleElement", ["title"]);
   defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
@@ -3266,7 +3294,7 @@
     __host("codegen", true);
     try { return new Fn(...a); } finally { __host("codegen", false); }
   };
-  _int.__handlerOf = (src) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : compile("event", src);
+  _int.__handlerOf = (src, error) => typeof __host === "function" && __host("inlineAllowed", "script-src-attr", src) === false ? null : error ? compile("event", "source", "lineno", "colno", "error", src) : compile("event", src);
   function runAddress(code) {
     if (typeof __host !== "function" || __host("codegen", false) !== false) (0, eval)(code);
     else compile(code).call(g);
@@ -3302,19 +3330,11 @@
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     g.document.dispatchEvent(new Event("readystatechange"));
-    const b = g.document.body;
-    if (b) {
-      const ol = b.getAttribute("onload");
-      if (ol && !g.onload) {
-        try { const f = _int.__handlerOf(ol); if (f) g.addEventListener("load", f); }
-        catch (e) { _int.__reportError && _int.__reportError(e); }
-      }
-    }
     _int.__navNow("loadEventStart");
     g.dispatchEvent(new Event("load"));
     _int.__navNow("loadEventEnd");
   };
-  _int.__setCurrentScript = (id) => { _int.__currentScript = id ? wrap(id) : null; };
+  _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
     if (el) el.dispatchEvent(new Event(typ, { bubbles: !!bubbles }));

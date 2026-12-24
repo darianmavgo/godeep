@@ -4786,13 +4786,6 @@
     speaking: false, pending: false, paused: false, onvoiceschanged: null,
     getVoices() { return []; }, speak() {}, cancel() {}, pause() {}, resume() {},
   }));
-  if (!("cookieStore" in g)) define(g, "cookieStore", Object.assign(new EventTarget(), {
-    onchange: null,
-    get() { return Promise.resolve(null); },
-    getAll() { return Promise.resolve([]); },
-    set() { return Promise.resolve(); },
-    delete() { return Promise.resolve(); },
-  }));
   if (!("navigation" in g)) define(g, "navigation", Object.assign(new EventTarget(), {
     canGoBack: false, canGoForward: false, transition: null,
     get currentEntry() { return { url: g.location ? g.location.href : "", index: 0, key: "0", id: "0", sameDocument: true, getState() {} }; },

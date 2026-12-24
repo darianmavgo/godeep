@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/ws"
 )
@@ -126,11 +127,11 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 			h.Scheme = strings.Replace(h.Scheme, "ws", "http", 1)
 			site, jar := p.partition(&h), p.fetcher.Cookies
 			store = func(answer http.Header) {
-				jar.SetCookiesInPartition(&h, site, (&http.Response{Header: answer}).Cookies())
+				jar.SetCookiesInPartition(&h, site, cookies.FromHeader(answer))
 			}
 			var parts []string
 			for _, c := range p.fetcher.Cookies.CookiesInPartition(&h, p.partition(&h), p.sameSite(&h), false, http.MethodGet) {
-				parts = append(parts, c.Name+"="+c.Value)
+				parts = append(parts, cookies.Pair(c))
 			}
 			if len(parts) > 0 {
 				hdr.Set("Cookie", strings.Join(parts, "; "))

@@ -297,6 +297,7 @@
     let found = false;
     // A handler is not for the capture phase.
     if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev[X].type);
+    else if (target === g && _int.__bodyHandlers) _int.__bodyHandlers(ev[X].type);
     const map = target[L];
     const list = map && map.get(ev[X].type);
     ev[X].current = target;
@@ -361,7 +362,7 @@
   // scripts added, since the parser saw it first.
   const A = Symbol("handler attributes");
   function attrHandler(el, type) {
-    if (_int.__noScripts) return;
+    if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
     const src = el.getAttribute("on" + type);
     const seen = el[A] ? el[A][type] : undefined;
     if (src === (seen ?? null)) return;

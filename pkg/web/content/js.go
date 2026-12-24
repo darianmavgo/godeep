@@ -250,7 +250,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())))
+		raw := p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL()))
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -385,6 +385,10 @@ func (p *Page) Close() error {
 		p.ports.leave(p)
 	}
 	p.inbox.close()
+	if p.unwatchCookies != nil {
+		p.unwatchCookies()
+		p.unwatchCookies = nil
+	}
 	if p.idb != nil {
 		p.idb.Leave(p)
 	}
@@ -2310,13 +2314,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-			return p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL()))), nil
+			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL())), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
 			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, "; "), nil
+	case "cookies":
+		at := ""
+		if len(a) > 1 {
+			at = fmt.Sprint(a[1])
+		}
+		return p.readableCookies(at), nil
+	case "storeCookie":
+		if len(a) > 1 {
+			return p.storeCookie(fmt.Sprint(a[1])), nil
+		}
+		return false, nil
+	case "watchCookies":
+		p.watchCookies()
+		return nil, nil
 	case "setCookie":
 		if p.opaque {
 			return nil, nil
@@ -2324,7 +2342,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-				p.fetcher.Cookies.SetDocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.partition(p.cookieURL()), raw)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
@@ -3120,6 +3138,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return nil, nil // the script was told
 			}
 			if next != "" && next != p.URL {
+				if p.cameFrom == nil {
+					p.cameFrom = p.documentURL()
+				}
 				p.URL = next
 				if p.win != nil {
 					p.win.moved(p)
@@ -3318,14 +3339,14 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		}
 		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
-		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
+		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
 			if whole {
 				own := ""
 				if iframeOrigin == parentOrigin {
 					own = cmp.Or(charset, "UTF-8")
 				}
-				source.charset = documentCharset(res.Header.Get("Content-Type"), finalURL, res.Body, own)
+				source.charset = documentCharset(fetch.ContentType(res.Header), finalURL, res.Body, own)
 				if source.markup = decodeAs(source.charset, res.Body); strings.TrimSpace(source.markup) == "" && !xml {
 					source.markup = "<html></html>" // an empty page is one too
 				}
