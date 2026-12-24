@@ -37,12 +37,13 @@ aside{position:sticky;top:40px;float:left;width:70px;height:120px;background:#df
 	root := layout.Layout(doc, css.NewRuleSet(rules).Apply(doc), nil, skia.NewFonts(), 320)
 	for _, s := range []float64{1, 1.5, 2} {
 		w, h := int(320*s), int(240*s)
-		got, at := image.NewNRGBA(image.Rect(0, 0, w, h)), 0
+		var in Sliding
+		got, at := in.New(image.Pt(w, h)), 0
 		PaintScaled(got, root, s)
-		for _, by := range []int{20, 7, 60, -11, 300, 45, -90, 1, 0, -200, 33} {
+		for _, by := range []int{20, 7, 60, -11, 300, 45, -90, 1, 0, -200, 33, 50, 50, 50, 50, -40, -40, -40, -40, -40, 9} {
 			y := max(0, at+int(float64(by)*s))
 			got.Rect = image.Rect(0, y, w, y+h)
-			Scroll(got, root, s, at)
+			Scroll(got, &in, root, s, at)
 			at = y
 			want := image.NewNRGBA(got.Rect)
 			PaintScaled(want, root, s)
