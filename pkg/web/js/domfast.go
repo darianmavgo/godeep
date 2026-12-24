@@ -153,3 +153,20 @@ func (d *DOM) fast(op string, n *dom.Node, a []value.Value) (value.Value, bool) 
 	}
 	return value.Value{}, false
 }
+
+// Parsed has add put kids at the end of parent, which is what the parser of the
+// document does while scripts run, and lets scripts know.
+func (d *DOM) Parsed(parent *dom.Node, kids []*dom.Node, add func() bool) {
+	id := d.ID(parent)
+	_, _ = d.r.Call("__stale", id)
+	if !add() {
+		return
+	}
+	d.learn(&dom.Node{Children: kids})
+	for _, k := range kids {
+		k.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
+	}
+	d.invalidateIdx()
+	d.changedIn(parent)
+	_, _ = d.r.Call("__came", id, len(kids))
+}
