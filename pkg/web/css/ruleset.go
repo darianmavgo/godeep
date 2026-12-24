@@ -254,8 +254,8 @@ type features struct {
 	// attribute styles nothing.
 	class, id, attr map[string]featUse
 	// moved are compounds whose match depends on an element's siblings
-	// (:first-child, or right of + and ~).
-	moved placedSet
+	// (:first-child, or right of + and ~), without that condition; full has it.
+	moved compoundSet
 	// empty are compounds with :empty, without it.
 	empty compoundSet
 	// has are compounds with :has(), with it (full) and without.
@@ -297,30 +297,28 @@ type stateCompound struct {
 type compoundSet struct {
 	byKey map[string][]looseCompound
 	any   []looseCompound
+	count uint64
 }
 
 type looseCompound struct {
 	c     Compound
 	below bool // it styles descendants of what it matches
+	full  Selector
+	id    uint64 // in its set
 }
 
-// bucket is a name that whatever matches c has, or "".
-func (c *Compound) bucket() string {
+func (cs *compoundSet) add(c Compound, below bool, full Selector) {
+	cs.count++
+	lc := looseCompound{c, below, full, cs.count}
+	key := ""
 	switch {
 	case c.ID != "":
-		return "#" + c.ID
+		key = "#" + c.ID
 	case len(c.Classes) > 0:
-		return "." + c.Classes[0]
+		key = "." + c.Classes[0]
 	case c.Tag != "" && c.Tag != "*":
-		return c.Tag
-	}
-	return ""
-}
-
-func (cs *compoundSet) add(c Compound, below bool) {
-	lc := looseCompound{c, below}
-	key := c.bucket()
-	if key == "" {
+		key = c.Tag
+	default:
 		cs.any = append(cs.any, lc)
 		return
 	}
@@ -328,6 +326,25 @@ func (cs *compoundSet) add(c Compound, below bool) {
 		cs.byKey = map[string][]looseCompound{}
 	}
 	cs.byKey[key] = append(cs.byKey[key], lc)
+}
+
+// merge adds those of o.
+func (cs *compoundSet) merge(o *compoundSet) {
+	more := func(to, from []looseCompound) []looseCompound {
+		for _, lc := range from {
+			lc.id += cs.count
+			to = append(to, lc)
+		}
+		return to
+	}
+	cs.any = more(cs.any, o.any)
+	for k, l := range o.byKey {
+		if cs.byKey == nil {
+			cs.byKey = map[string][]looseCompound{}
+		}
+		cs.byKey[k] = more(cs.byKey[k], l)
+	}
+	cs.count += o.count
 }
 
 func (cs *compoundSet) none() bool { return len(cs.byKey) == 0 && len(cs.any) == 0 }
@@ -349,110 +366,49 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 			}
 		}
 	}
-	try(cs.any)
-	if len(cs.byKey) > 0 {
-		try(cs.byKey[n.Tag])
-		if id := n.Get("id"); id != "" {
-			try(cs.byKey["#"+id])
-		}
-		if cl := n.Get("class"); cl != "" {
-			eachClass(cl, func(c string) { try(cs.byKey["."+c]) })
-		}
-	}
+	cs.each(n, try)
 	return need
 }
 
-// placedSet finds the compounds that match an element where it is among its
-// siblings.
-type placedSet struct {
-	byKey map[string][]placed
-	any   []placed
-	n     uint64
-}
-
-type placed struct {
-	sel   Selector // the compound, after those about earlier siblings
-	below bool     // it styles descendants of what it matches
-	hash  uint64
-}
-
-// spread makes a hash of a small number (splitmix64), such that no sum of a few
-// is another one.
-func spread(n uint64) uint64 {
-	n *= 0x9E3779B97F4A7C15
-	n = (n ^ n>>30) * 0xBF58476D1CE4E5B9
-	n = (n ^ n>>27) * 0x94D049BB133111EB
-	return n ^ n>>31
-}
-
-func (ps *placedSet) add(sel Selector, below bool) {
-	ps.n++
-	p := placed{sel, below, spread(ps.n)}
-	key := subject(&sel).bucket()
-	if key == "" {
-		ps.any = append(ps.any, p)
-		return
-	}
-	if ps.byKey == nil {
-		ps.byKey = map[string][]placed{}
-	}
-	ps.byKey[key] = append(ps.byKey[key], p)
-}
-
-// merge adds the compounds of o to ps, and leaves in o what they are there.
-func (ps *placedSet) merge(o *placedSet) {
-	all := o.any
-	for _, l := range o.byKey {
-		all = append(all, l...)
-	}
-	from := ps.n
-	for _, p := range all {
-		ps.add(p.sel, p.below)
-	}
-	*o = placedSet{n: from}
-	for _, p := range all {
-		o.add(p.sel, p.below)
-	}
-}
-
-func (ps *placedSet) none() bool { return len(ps.byKey) == 0 && len(ps.any) == 0 }
-
-// place says which of the compounds match n: those that style n, and those
-// that style what is below it.
-func (ps *placedSet) place(n *dom.Node) (at place) {
-	try := func(list []placed) {
-		for i := range list {
-			p := &list[i]
-			if !matchFrom(&p.sel, len(p.sel.Parts)-1, n, nil) {
-				continue
-			}
-			if p.below {
-				at.below += p.hash
-			} else {
-				at.self += p.hash
-			}
-		}
-	}
-	try(ps.any)
-	if len(ps.byKey) > 0 {
-		try(ps.byKey[n.Tag])
-		if n.NS != "" {
-			if low := strings.ToLower(dom.Local(n.Tag)); low != n.Tag {
-				try(ps.byKey[low])
-			}
-		}
+// each gives do the lists that may have a compound that matches n.
+func (cs *compoundSet) each(n *dom.Node, do func([]looseCompound)) {
+	do(cs.any)
+	if len(cs.byKey) > 0 {
+		do(cs.byKey[n.Tag])
 		if id := n.Get("id"); id != "" {
-			try(ps.byKey["#"+id])
+			do(cs.byKey["#"+id])
 		}
 		if cl := n.Get("class"); cl != "" {
-			eachClass(cl, func(c string) { try(ps.byKey["."+c]) })
+			eachClass(cl, func(c string) { do(cs.byKey["."+c]) })
 		}
 	}
-	return at
 }
 
-// place sums up the compounds of a placedSet that match an element.
-type place struct{ self, below uint64 }
+// holding says which of the full conditions hold for n: those that style what
+// is below it, and all. need is what is to be restyled if that isn't known of before.
+func (cs *compoundSet) holding(n *dom.Node) (self, below uint64, need restyle) {
+	cs.each(n, func(list []looseCompound) {
+		for i := range list {
+			lc := &list[i]
+			if !matchCompound(&lc.c, n, nil) {
+				continue
+			}
+			need = max(need, restyleSelf)
+			if lc.below {
+				need = restyleTree
+			}
+			if !Match(lc.full, n) {
+				continue
+			}
+			h := (lc.id + 1) * 0x9e3779b97f4a7c15
+			h ^= h >> 29
+			if self += h * 0xbf58476d1ce4e5b9; lc.below {
+				below += h * 0xbf58476d1ce4e5b9
+			}
+		}
+	})
+	return self, below, need
+}
 
 // alwaysAttrs style an element without a selector naming them: inline style,
 // presentational attributes, and the state pseudo-classes read.
@@ -510,11 +466,11 @@ func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 		c := &sel.Parts[i]
 		if i > 0 && (sel.Combs[i-1] == '+' || sel.Combs[i-1] == '~') {
 			f.siblings = true
-			j := i - 1
-			for j > 0 && (sel.Combs[j-1] == '+' || sel.Combs[j-1] == '~') {
-				j--
+			from := i // of the siblings that it is right of
+			for from > 0 && (sel.Combs[from-1] == '+' || sel.Combs[from-1] == '~') {
+				from--
 			}
-			f.moved.add(Selector{Parts: sel.Parts[j : i+1], Combs: sel.Combs[j:i]}, u&useBelow != 0)
+			f.moved.add(strip(*c, isMoving), u&useBelow != 0, Selector{Parts: sel.Parts[from : i+1], Combs: sel.Combs[from:i]})
 		}
 		f.compound(c, u, alone)
 	}
@@ -548,10 +504,10 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	f.stateful(*c, u)
 	below := u&useBelow != 0
 	if anyPseudo(*c, isMoving) {
-		f.moved.add(Selector{Parts: []Compound{*c}}, below)
+		f.moved.add(strip(*c, isMoving), below, Selector{Parts: []Compound{*c}})
 	}
 	if anyPseudo(*c, isEmpty) {
-		f.empty.add(strip(*c, isEmpty), below)
+		f.empty.add(strip(*c, isEmpty), below, Selector{})
 	}
 	if anyPseudo(*c, isHas) {
 		f.has = append(f.has, hasCompound{full: *c, stripped: strip(*c, isHas), below: below})
@@ -639,17 +595,28 @@ func (f *features) stateful(c Compound, u featUse) {
 	}
 	f.stateUsed |= bits
 	c = strip(c, func(p *Pseudo) bool { return isState(p) || isMoving(p) || isEmpty(p) || isHas(p) })
-	f.addState(stateCompound{c: c, bits: bits, u: u})
-}
-
-func (f *features) addState(sc stateCompound) {
+	key := ""
+	switch {
+	case c.ID != "":
+		key = "#" + c.ID
+	case len(c.Classes) > 0:
+		key = "." + c.Classes[0]
+	case c.Tag != "" && c.Tag != "*":
+		key = c.Tag
+	}
 	if f.state == nil {
 		f.state = map[string][]stateCompound{}
 	}
 	f.count++
-	sc.hash = spread(f.count)
-	key := sc.c.bucket()
-	f.state[key] = append(f.state[key], sc)
+	f.state[key] = append(f.state[key], stateCompound{c, bits, u, stateHash(f.count)})
+}
+
+// stateHash makes a hash of a small number, such that sums of them differ.
+func stateHash(n uint64) uint64 {
+	n *= 0x9E3779B97F4A7C15
+	n = (n ^ n>>30) * 0xBF58476D1CE4E5B9
+	n = (n ^ n>>27) * 0x94D049BB133111EB
+	return n ^ n>>31
 }
 
 // eachState calls fn for the compounds that a change of n's state is about.

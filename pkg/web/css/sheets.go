@@ -101,7 +101,7 @@ func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
 	if ok && s.built && (len(added)+len(removed))*4 < total+100 && s.stale < 4096 {
 		var more features
 		more.collect(added)
-		if len(more.has) == 0 && more.empty.none() && !more.opaque && s.swap(doc, rules, append(added, removed...), &more) {
+		if !more.opaque && s.swap(doc, rules, append(added, removed...), &more) {
 			return
 		}
 	}
@@ -133,6 +133,10 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 	rs.darkMode, rs.darkModeSet = s.rs.darkMode, s.rs.darkModeSet
 	fresh := rs.feat.merge(more)
 	s.rs = rs
+	s.root = doc
+	if len(more.has) > 0 {
+		s.has = nil // it knows the names that the old ones look for
+	}
 	s.shared = map[shareKey]*Style{} // they are found by rule numbers
 	eval := func(media []string) []bool {
 		on := make([]bool, len(media))
@@ -158,9 +162,14 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 				rec.self, rec.below, rec.next = s.names(c)
 			}
 			if !more.moved.none() {
-				at := more.moved.place(c)
-				rec.at.self += at.self
-				rec.at.below += at.below
+				rec.placedAt = 0 // the new conditions aren't part of it
+			}
+			// What the new rules match is found below.
+			if len(more.has) > 0 {
+				rec.has, _ = s.matchHasRules(c, rec.has)
+			}
+			if !rec.watched && more.empty.match(c) != restyleNone {
+				s.watch(c, rec)
 			}
 			if rec.need != restyleTree {
 				s.hits = s.hits[:0]
@@ -221,7 +230,7 @@ func diffBlocks(old, now []*Block) (added, removed []Rule, ok bool) {
 }
 
 // merge adds what o looks at to f, and reports whether that is anything new in
-// names. o has no :has() and no :empty.
+// names.
 func (f *features) merge(o *features) (fresh bool) {
 	names := func(to, from map[string]featUse) {
 		for k, u := range from {
@@ -235,13 +244,26 @@ func (f *features) merge(o *features) (fresh bool) {
 	names(f.id, o.id)
 	names(f.attr, o.attr)
 	f.moved.merge(&o.moved)
-	f.stateUsed |= o.stateUsed
-	for _, l := range o.state {
-		for _, sc := range l {
-			f.addState(sc)
-			fresh = true
-		}
+	f.empty.merge(&o.empty)
+	if len(o.has) > 0 {
+		f.has = append(f.has[:len(f.has):len(f.has)], o.has...)
+		f.anchors = newAnchors(f.has)
+		f.hasSibling = f.hasSibling || o.hasSibling
 	}
 	f.siblings = f.siblings || o.siblings
+	if o.stateUsed != 0 {
+		f.stateUsed |= o.stateUsed
+		if f.state == nil {
+			f.state = map[string][]stateCompound{}
+		}
+		for k, l := range o.state {
+			for _, sc := range l {
+				f.count++
+				sc.hash = stateHash(f.count)
+				f.state[k] = append(f.state[k], sc)
+			}
+		}
+		fresh = true // names has them in its hashes
+	}
 	return fresh
 }

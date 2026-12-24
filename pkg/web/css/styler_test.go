@@ -321,33 +321,28 @@ func TestRemToPx(t *testing.T) {
 	}
 }
 
-// Only the siblings whose place matters to a rule, and differs, are styled
-// again when a child comes or goes.
-func TestSiblingsRestyleWhenTheirPlaceChanges(t *testing.T) {
+// Adding an element restyles those of its siblings for which a condition about
+// siblings changes, and not all that such a condition could be about.
+func TestAddingRestylesOnlyAffectedSiblings(t *testing.T) {
 	order := 0
-	rules := append(Parse(UserAgent, OriginUA, &order), Parse(`li:first-child b { width: 1px } li:last-child { width: 2px }
-.lead + li b { height: 3px } li:not(:first-child) { margin-top: 4px } * + li { margin-left: 1px }`, OriginAuthor, &order)...)
-	doc, _ := dom.ParseString("<!DOCTYPE html><body><ul>" + strings.Repeat("<li class=item><b>x</b></li>", 500) + "</ul>")
+	rules := append(Parse(UserAgent, OriginUA, &order), Parse(`div:last-child b { width: 5px } div + div { height: 6px } div:nth-child(2) i { top: 1px } p ~ div b { left: 2px }`, OriginAuthor, &order)...)
+	doc, _ := dom.ParseString("<!DOCTYPE html><body>" + strings.Repeat("<div>"+strings.Repeat("<b>x</b>", 100)+"</div>", 50))
 	s := NewStyler(NewRuleSet(rules))
 	s.Update(doc)
-	ul := doc.First("ul")
-	kid := func() *dom.Node { return dom.NewElement(doc, "li") }
-	_ = ul.InsertBefore(kid(), nil)
-	if n := s.Update(doc).Elements; n != 2 { // the new one, and the last until now
-		t.Errorf("one more at the end: %d restyled", n)
+	body := doc.First("body")
+	add := func(tag string, before *dom.Node) int {
+		_ = body.InsertBefore(dom.NewElement(doc, tag), before)
+		return s.Update(doc).Elements
 	}
-	_ = ul.InsertBefore(kid(), ul.Children[250])
-	if n := s.Update(doc).Elements; n != 1 {
-		t.Errorf("one more in the middle: %d restyled", n)
+	add("script", nil) // finds out what holds
+	if n := add("script", nil); n != 1 {
+		t.Errorf("another script at the end: %d restyled, want 1", n)
 	}
-	lead := kid()
-	lead.SetAttr("class", "lead")
-	_ = ul.InsertBefore(lead, ul.Children[100])
-	if n := s.Update(doc).Elements; n != 3 {
-		t.Errorf("one that a rule looks for on the sibling before: %d restyled", n)
+	// The new one, and with all in it those that aren't second any more or are now.
+	if n := add("div", body.Children[0]); n > 1+3*101 {
+		t.Errorf("a div at the start: %d restyled", n)
 	}
-	_ = ul.InsertBefore(kid(), ul.Children[0])
-	if n := s.Update(doc).Elements; n != 3 {
-		t.Errorf("one more in front: %d restyled", n)
+	if n := add("p", body.Children[0]); n < 5000 {
+		t.Errorf("a p before them all: %d restyled, want all", n)
 	}
 }

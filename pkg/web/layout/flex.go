@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -373,6 +374,10 @@ func justify(boxes []*Box, how string, freeX, freeY float64) {
 // stretch makes a box higher that was laid out with the height of its
 // content, and places the content of a flex box anew.
 func (e *engine) stretch(b *Box, by float64) {
+	if by > 0 && columnOfParts(b) {
+		e.setHeight(b, b.H+by, -1)
+		return
+	}
 	b.H += by
 	b.ContentH += by
 	defer e.placeAgain(b)
@@ -479,6 +484,17 @@ func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
 	case (align == "stretch" || align == "") && (c.Anon || c.Style == nil || c.Style.Height.Unit == css.UnitAuto):
 		e.stretch(c, upTo(c, by, room))
 	}
+}
+
+// columnOfParts reports whether b is a flex column with an item whose height
+// is a part of the height of b.
+func columnOfParts(b *Box) bool {
+	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
+		return false
+	}
+	return slices.ContainsFunc(b.Children, func(c *Box) bool {
+		return !c.Anon && c.Style != nil && !outOfFlow(c.Style) && c.Style.Height.Unit == css.UnitPercent
+	})
 }
 
 // stretchPart makes a box whose height is a part of h higher, now that h is

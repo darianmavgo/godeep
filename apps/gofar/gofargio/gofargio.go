@@ -79,6 +79,8 @@ type Options struct {
 	MediaLog func(string)
 	// OnCustomize, when set, opens godeep's appearance settings.
 	OnCustomize func()
+	// AllowPopups lets scripts open windows without a click, for tests.
+	AllowPopups bool
 	// Go starts fn on a goroutine accounted to the window's process.
 	Go func(name string, fn func())
 	// Close closes the window.

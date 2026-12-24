@@ -1,6 +1,10 @@
 package maglev
 
-import "slices"
+import (
+	"slices"
+
+	"godeep/pkg/web/v8/value"
+)
 
 // Finalize readies a graph for execution: every input gets the representation
 // its user expects, every node a register, and every jump the moves into the
@@ -120,13 +124,25 @@ func Finalize(g *Graph) {
 
 // layOut writes the code that is executed.
 func (g *Graph) layOut() {
-	n := 0
+	n, loops := 1, false
 	for _, blk := range g.Blocks {
 		n += len(blk.Nodes)
+		loops = loops || slices.ContainsFunc(blk.Nodes, func(n *Node) bool { return n.Op == OpJumpLoop })
 	}
 	code := make([]Ins, 0, n)
-	for _, blk := range g.Blocks {
-		start := len(code)
+	index := map[value.Value]int32{}
+	constant := func(v value.Value) int32 {
+		if k := v.Kind(); k <= value.KindNull {
+			if i, ok := index[v]; ok {
+				return i
+			}
+			index[v] = int32(len(g.Consts))
+		}
+		g.Consts = append(g.Consts, v)
+		return int32(len(g.Consts) - 1)
+	}
+	for b, blk := range g.Blocks {
+		blk.Start = len(code)
 		for _, n := range blk.Nodes {
 			in := Ins{Op: n.Op, InRep: n.InRep, Reg: int32(n.Reg), Imm: n.Imm, Slot: int32(n.Slot), ShapeID: n.ShapeID, Node: n}
 			for i, r := range []*int32{&in.R0, &in.R1, &in.R2} {
@@ -134,19 +150,51 @@ func (g *Graph) layOut() {
 					*r = n.Args[i]
 				}
 			}
+			switch n.Op {
+			case OpConstTagged:
+				in.Slot = constant(*n.ConstVal)
+			case OpGenericCompare:
+				if in.Slot = 0; n.ConstVal != nil {
+					in.Slot, in.R1 = 1, constant(*n.ConstVal)
+				}
+			case OpJump:
+				if !loops && b+1 < len(g.Blocks) && n.T.Block == g.Blocks[b+1] && len(n.T.Moves) == 0 {
+					continue // it is next; the compiler of loops wants to see all jumps
+				}
+			}
 			code = append(code, in)
 		}
-		blk.Code = code[start:len(code):len(code)]
-		blk.Run = blk.Code
-		if n := len(blk.Code) - 1; n >= 0 && blk.Code[n].Op == OpJump {
-			blk.Run, blk.Fall = blk.Code[:n], blk.Code[n].T
+		if n := len(blk.Nodes); n == 0 || !ends(blk.Nodes[n-1].Op) {
+			code = append(code, Ins{Op: OpEnd, Node: &Node{Op: OpEnd}})
 		}
+		blk.Code = code[blk.Start:len(code):len(code)]
 		for i := 0; i+1 < len(blk.Code); i++ {
 			if op := pair(&blk.Code[i], &blk.Code[i+1]); op != OpNop {
 				blk.Code[i].Op = op
 			}
 		}
 	}
+	g.Run = code
+	to := func(e *Edge) int32 {
+		if e == nil || len(e.Moves) > 0 {
+			return -1
+		}
+		return int32(e.Block.Start)
+	}
+	for i := range code {
+		if n := &code[i]; n.T != nil {
+			n.R1, n.R2 = to(n.T), to(n.F)
+		}
+	}
+}
+
+// ends reports whether nothing after op in its block runs.
+func ends(op Op) bool {
+	switch op {
+	case OpBranchIfTrue, OpBranchIfNullish, OpBranchIfUndefined, OpJump, OpJumpLoop, OpReturn, OpThrow:
+		return true
+	}
+	return false
 }
 
 // pair is the operation that does both a and the b after it, or OpNop.

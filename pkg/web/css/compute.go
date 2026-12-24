@@ -2195,7 +2195,7 @@ func isQuirksMode(n *dom.Node) bool {
 			}
 		}
 	}
-	if doc == nil || doc.Type != dom.TypeDocument {
+	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
 		return false
 	}
 	for _, c := range doc.Children {

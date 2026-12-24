@@ -94,6 +94,8 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 		return
 	}
 	pic, _ := src.(*Picture)
+	isOpaque := pic != nil && pic.opaque
+	op, asks := src.(interface{ Opaque() bool })
 	if pic != nil {
 		src = pic.Image
 		if c := pic.scaled(r.Size(), cover); c != nil {
@@ -102,6 +104,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 	} else if s, ok := src.(*SVG); ok {
 		src = s.at(r.Size())
 	} else if s, ok := src.(interface{ ForSize(image.Point) image.Image }); ok {
+		isOpaque = asks && op.Opaque() // a video, whose frame would look at every pixel
 		src = s.ForSize(r.Size()) // a video frame
 		if src == nil {
 			return
@@ -115,8 +118,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 	radii = radii.Fit(float64(r.Dx()), float64(r.Dy()))
 	radius := radii.Max()
 
-	isOpaque := pic != nil && pic.opaque
-	if op, ok := src.(interface{ Opaque() bool }); ok && pic == nil {
+	if op, ok := src.(interface{ Opaque() bool }); ok && pic == nil && !isOpaque {
 		isOpaque = op.Opaque()
 	}
 

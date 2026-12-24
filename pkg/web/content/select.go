@@ -380,6 +380,10 @@ func (p *Page) between(from, to point, v visitor) {
 		}
 		return true
 	}
+	if from.n == to.n { // the rest of the document isn't between them
+		visit(from.n)
+		return
+	}
 	visit(p.Doc)
 }
 

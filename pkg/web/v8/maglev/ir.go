@@ -155,6 +155,7 @@ const (
 	OpInt32EqualBranch
 	OpInt32LessThanBranch
 	OpGenericCompareBranch
+	OpEnd // of a block that does not say where to go on
 )
 
 // DeoptInfo records the exact Ignition frame state needed to bail out from
@@ -228,7 +229,10 @@ type Node struct {
 }
 
 // Ins is a Node as it is executed: what most operations need is next to each
-// other in memory, in the order of execution. The rest is in the Node.
+// other in memory, in the order of execution. The rest is in the Node. R1 of a
+// jump is where in Graph.Run it goes, and R2 if the condition is false, or -1 if
+// something has to move into Phis first. Slot of a constant is its index in
+// Graph.Consts, and R1 that of the right side of a comparison if Slot is 1.
 type Ins struct {
 	Op         Op
 	InRep      Rep
@@ -262,10 +266,9 @@ type Block struct {
 	Succs         []int
 	Phis          []*Node
 	Nodes         []*Node
-	Code          []Ins // of Nodes, made by Finalize
-	Run           []Ins // Code without a jump at its end, which goes to Fall
-	Fall          *Edge
-	Native        any // for the Native of the graph
+	Code          []Ins // of Nodes, made by Finalize: a part of Run
+	Start         int   // where that is in Run
+	Native        any   // for the Native of the graph
 }
 
 // Graph is the SSA CFG built by Maglev.
@@ -277,7 +280,9 @@ type Graph struct {
 	NumF64Regs int
 	NumValRegs int
 	NumBoolReg int
-	SpecOps    int // count of feedback-specialized ops emitted
+	Run        []Ins         // the code of all blocks, made by Finalize
+	Consts     []value.Value // of Run
+	SpecOps    int           // count of feedback-specialized ops emitted
 	Native     Native
 }
 

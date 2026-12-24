@@ -323,8 +323,24 @@ func (w *Tab) devNetworkList(gtx layout.Context, entries []content.NetworkEntry)
 			if e.Error != "" {
 				line += " (" + e.Error + ")"
 			}
+			answer := "" // the server's own words
+			if e.Error != "" || e.Status >= 400 {
+				answer = strings.Join(strings.Fields(e.ResBody), " ")
+			}
 			return layout.Inset{Top: 2, Bottom: 2, Left: 4, Right: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, line, mono, 11.5, col, font.Normal)
+				if answer == "" {
+					return w.text(gtx, line, mono, 11.5, col, font.Normal)
+				}
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						return w.text(gtx, line, mono, 11.5, col, font.Normal)
+					}),
+					layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+						l := material.Label(w.th, 11.5, answer)
+						l.Font, l.Color, l.MaxLines = mono, w.pal.dim, 4
+						return layout.Inset{Left: 36}.Layout(gtx, l.Layout)
+					}),
+				)
 			})
 		})
 	})

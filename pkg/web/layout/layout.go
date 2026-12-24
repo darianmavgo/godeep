@@ -149,6 +149,12 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 	if doc != nil && doc.Type == dom.TypeDocument {
 		if h := doc.First("html"); h != nil {
 			el = h
+		} else {
+			for _, c := range doc.Children {
+				if c.Type == dom.TypeElement { // of an SVG document
+					el = c
+				}
+			}
 		}
 	}
 	_, vh := css.Viewport()
@@ -238,7 +244,7 @@ type engine struct {
 }
 
 func isQuirksDoc(doc *dom.Node) bool {
-	if doc == nil || doc.Type != dom.TypeDocument {
+	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
 		return false
 	}
 	for _, c := range doc.Children {

@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"image"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gen2brain/gav1d/av1"
@@ -101,8 +104,9 @@ func (d *av1Decoder) convert(p *av1.Picture) {
 	}
 }
 
-// drawVideo fills dst with im, in its proportions, on black.
-func drawVideo(dst *image.NRGBA, im *yuv.Image, t *yuv.Table) {
+// drawVideo fills dst with im, in its proportions, on black. strips calls a
+// function for 0 to n, on several cores if it can.
+func drawVideo(dst *image.NRGBA, im *yuv.Image, t *yuv.Table, strips func(n int, draw func(i int))) {
 	r := yuv.Fit(image.Pt(im.Width, im.Height), dst.Rect)
 	// An element made for the video is a pixel off by rounding, not barred.
 	if d := dst.Rect.Size().Sub(r.Size()); d.X <= 2 && d.Y <= 2 {
@@ -112,12 +116,60 @@ func drawVideo(dst *image.NRGBA, im *yuv.Image, t *yuv.Table) {
 			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = 0, 0, 0, 255
 		}
 	}
+	t.RGBA = true
 	t.For(im)
-	t.Draw(dst.Pix, dst.Stride, r, im, 0, 0, r.Dy())
-	for y := r.Min.Y; y < r.Max.Y; y++ { // Draw writes BGRA
-		row := dst.Pix[dst.PixOffset(r.Min.X, y):][:4*r.Dx()]
-		for x := 0; x+3 < len(row); x += 4 {
-			row[x], row[x+2] = row[x+2], row[x]
+	n := max(1, r.Dy()/32) // small, so that a slow core holds up little
+	strips(n, func(i int) { t.Draw(dst.Pix, dst.Stride, r, im, 0, i*r.Dy()/n, (i+1)*r.Dy()/n) })
+}
+
+// drawers are goroutines that draw strips of pictures along with the one that
+// decodes them. They end with their channel.
+type drawers struct {
+	jobs chan *drawJob
+}
+
+type drawJob struct {
+	draw func(i int)
+	next atomic.Int32
+	n    int32
+	left sync.WaitGroup
+}
+
+func (j *drawJob) run() {
+	for i := j.next.Add(1) - 1; i < j.n; i = j.next.Add(1) - 1 {
+		j.draw(int(i))
+		j.left.Done()
+	}
+}
+
+// mostDrawers leaves cores for the page, the window and the sound.
+const mostDrawers = 5
+
+func startDrawers(spawn func(func(context.Context))) *drawers {
+	d := &drawers{jobs: make(chan *drawJob)}
+	for range min(mostDrawers, runtime.GOMAXPROCS(0)/2) {
+		spawn(func(context.Context) {
+			for j := range d.jobs {
+				j.run()
+			}
+		})
+	}
+	return d
+}
+
+func (d *drawers) stop() { close(d.jobs) }
+
+// strips draws the strips 0 to n, and returns when all are.
+func (d *drawers) strips(n int, draw func(i int)) {
+	j := &drawJob{draw: draw, n: int32(n)}
+	j.left.Add(n)
+	for more := true; more; { // whoever is free
+		select {
+		case d.jobs <- j:
+		default:
+			more = false
 		}
 	}
+	j.run()
+	j.left.Wait()
 }

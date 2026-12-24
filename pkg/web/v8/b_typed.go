@@ -839,7 +839,7 @@ func (iso *Isolate) installTypedArrays() {
 			slices.SortStableFunc(l, func(a, b V) int { return int(c(a, b)) })
 			return l, nil
 		}
-		return sortList(l, func(a, b V) (float64, error) {
+		return l, sortList(l, func(a, b V) (float64, error) {
 			r, err := iso.Call(ctx, fn, V{}, []V{a, b})
 			if err != nil {
 				return 0, err

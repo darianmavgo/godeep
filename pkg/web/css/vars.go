@@ -1,6 +1,7 @@
 package css
 
 import (
+	"hash/maphash"
 	"maps"
 	"strconv"
 	"strings"
@@ -14,6 +15,24 @@ type Vars struct {
 	own    map[string]string
 	local  bool                // own isn't inherited
 	props  map[string]Property // the ones the page has registered
+	// over is what declare made of large sets over this, by varsKey: a site
+	// may give every element the same hundreds.
+	over map[uint64]*Vars
+}
+
+const (
+	manyVars = 16 // a set of so many is worth remembering
+	maxOver  = 64
+)
+
+// varsKey is a hash of the properties that an element declares.
+func varsKey(own map[string]string) (h uint64) {
+	for name, val := range own {
+		x := maphash.String(nameSeed, name)*0x9e3779b97f4a7c15 ^ maphash.String(nameSeed, val)
+		x ^= x >> 29
+		h += x * 0xbf58476d1ce4e5b9
+	}
+	return h
 }
 
 // Get returns the value of the custom property name ("--x"), or "".
@@ -30,7 +49,7 @@ func (v *Vars) Get(name string) string {
 // nothing. own must not be modified afterwards.
 func (v *Vars) With(own map[string]string) *Vars {
 	for name, val := range own {
-		if val == "" || v.Get(name) != val {
+		if v.Get(name) != val {
 			nv := &Vars{parent: v, own: own}
 			if v != nil {
 				nv.props = v.props

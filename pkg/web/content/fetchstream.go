@@ -1,0 +1,180 @@
+package content
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
+)
+
+// maxUnread is how much of an answer waits for the page that asked for it.
+// The rest stays in the connection until the page reads.
+const maxUnread = fetch.MaxBody
+
+// An answer hands the answer to a script's request to the page as it comes in:
+// __fetchHead, __fetchChunk for each part and __fetchEnd, or __fetchDone when
+// all of it is there before the page has seen anything.
+//
+// The goroutine of the request calls head, body and end. deliver and took run
+// on the page's own.
+type answer struct {
+	rt    *js.Runtime
+	id    int
+	creds bool   // the request may carry credentials
+	done  func() // runs on the page's goroutine after the last call
+
+	mu     sync.Mutex
+	res    *fetch.Response // its Body is not used
+	buf    []byte          // not yet given to the page
+	unread int             // given to the page and not yet read by it
+	size   int             // of all that came
+	start  []byte          // the first bytes, for the network panel
+	ended  bool
+	failed bool
+	posted bool          // deliver is on its way
+	room   chan struct{} // has a value once the page has read something
+
+	begun bool // the page has the head; deliver's own
+}
+
+// post asks for deliver. It unlocks mu.
+func (s *answer) post() {
+	ask := !s.posted
+	s.posted = true
+	s.mu.Unlock()
+	if ask {
+		s.rt.Post(s.deliver)
+	}
+}
+
+func (s *answer) head(res *fetch.Response) {
+	s.mu.Lock()
+	s.res = res
+	s.post()
+}
+
+func (s *answer) body(ctx context.Context, b []byte) error {
+	s.mu.Lock()
+	for len(s.buf)+s.unread >= maxUnread {
+		s.mu.Unlock()
+		select {
+		case <-s.room:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		s.mu.Lock()
+	}
+	if n := min(4097-len(s.start), len(b)); n > 0 {
+		s.start = append(s.start, b[:n]...)
+	}
+	s.size += len(b)
+	if opaque(s.res) {
+		s.mu.Unlock()
+		return nil
+	}
+	s.buf = append(s.buf, b...)
+	s.post()
+	return nil
+}
+
+func (s *answer) end(failed bool) {
+	s.mu.Lock()
+	s.ended, s.failed = true, failed
+	s.post()
+}
+
+// took is that the page has read n bytes.
+func (s *answer) took(n int) {
+	s.mu.Lock()
+	s.unread -= n
+	s.mu.Unlock()
+	select {
+	case s.room <- struct{}{}:
+	default:
+	}
+}
+
+func opaque(res *fetch.Response) bool {
+	return res != nil && (res.Type == "opaque" || res.Type == "opaqueredirect")
+}
+
+// asText is how much of b can go to the page as a string: all of it but the
+// start of a character that is cut off at the end, or nothing for other data.
+func asText(b []byte) int {
+	n := len(b)
+	for i := 1; i <= min(3, len(b)); i++ {
+		if c := b[len(b)-i]; utf8.RuneStart(c) {
+			if !utf8.FullRune(b[len(b)-i:]) {
+				n -= i
+			}
+			break
+		}
+	}
+	if !utf8.Valid(b[:n]) {
+		return 0
+	}
+	return n
+}
+
+func (s *answer) deliver() {
+	s.mu.Lock()
+	s.posted = false
+	res, buf, ended, failed := s.res, s.buf, s.ended, s.failed
+	s.buf = nil
+	whole := ended && !failed && !s.begun
+	if !ended && !opaque(res) {
+		if n := asText(buf); n > 0 && n < len(buf) {
+			s.buf = append(s.buf, buf[n:]...) // the rest of the character is coming
+			buf = buf[:n]
+		}
+	}
+	if !whole {
+		s.unread += len(buf)
+	}
+	s.mu.Unlock()
+	if ended {
+		defer s.done()
+	}
+	if res == nil {
+		if ended {
+			_, _ = s.rt.Call("__fetchDone", s.id, false, 0, "", "", "Failed to fetch")
+		}
+		return
+	}
+	text, b64 := "", ""
+	if asText(buf) == len(buf) {
+		text = string(buf)
+	} else {
+		b64 = base64.StdEncoding.EncodeToString(buf)
+	}
+	if !s.begun {
+		s.begun = true
+		status, url, hdrs := res.StatusCode, res.URL, map[string]string{}
+		if opaque(res) {
+			status, url = 0, ""
+		} else {
+			for k, vs := range fetch.Readable(res.Type, res.Header, s.creds) {
+				if len(vs) > 0 {
+					hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
+				}
+			}
+		}
+		hb, _ := json.Marshal(hdrs)
+		if whole {
+			_, _ = s.rt.Call("__fetchDone", s.id, true, status, url, string(hb), text, b64, res.Type, res.StatusText, res.Protocol)
+			return
+		}
+		_, _ = s.rt.Call("__fetchHead", s.id, status, url, string(hb), res.Type, res.StatusText, res.Protocol)
+	}
+	if len(buf) > 0 {
+		_, _ = s.rt.Call("__fetchChunk", s.id, text, b64, len(buf))
+	}
+	if ended {
+		_, _ = s.rt.Call("__fetchEnd", s.id, failed)
+	}
+}

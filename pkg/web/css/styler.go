@@ -131,17 +131,20 @@ type record struct {
 	self, below, next uint64 // hashes of the names selectors test, by use
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
-	at                place  // which RuleSet.feat.moved compounds match
 	need              restyle
 	empty, watched    bool
 	room              *room
 	contains, settle  bool // it is among the containers; it got its room only now
 	gen               uint32
-	shadow            *Styler
-	shadowCSS         string
-	shadowRoot        *dom.Node
-	foreign           uint64 // foreignNames
-	from              *Style // what it inherits from, if it is in a slot
+	// Which conditions about siblings hold (compoundSet.holding), if placedAt
+	// isn't 0: the gen of the trace that found it.
+	placed, placedBelow uint64
+	placedAt            uint32
+	shadow              *Styler
+	shadowCSS           string
+	shadowRoot          *dom.Node
+	foreign             uint64 // foreignNames
+	from                *Style // what it inherits from, if it is in a slot
 }
 
 // restyle is how much of an element's subtree a change affects.
@@ -360,6 +363,9 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 				}
 				siblings = siblings || next != rec.next
 				rec.self, rec.below, rec.next = self, below, next
+				if rec.placedAt != 0 {
+					s.place(c, rec)
+				}
 			}
 		}
 		if s.traceNode(c) {
@@ -381,19 +387,28 @@ func (s *Styler) traceSiblings(parent *dom.Node) {
 		if c.Type != dom.TypeElement {
 			continue
 		}
-		rec := s.rec(c)
-		if rec == nil || rec.need == restyleTree {
-			continue
+		if rec := s.rec(c); rec != nil && rec.need != restyleTree {
+			s.place(c, rec)
 		}
-		at := f.moved.place(c)
-		if at.self != rec.at.self {
-			rec.need = max(rec.need, restyleSelf)
-		}
-		if at.below != rec.at.below {
-			rec.need = restyleTree
-		}
-		rec.at = at
 	}
+}
+
+// place finds which conditions about siblings hold for n now, and what of it is
+// to be restyled because others did before, or because that isn't known.
+func (s *Styler) place(n *dom.Node, rec *record) {
+	self, below, need := s.rs.feat.moved.holding(n)
+	if rec.placedAt != 0 {
+		switch {
+		case below != rec.placedBelow:
+			need = restyleTree
+		case self != rec.placed:
+			need = restyleSelf
+		default:
+			need = restyleNone
+		}
+	}
+	rec.need = max(rec.need, need)
+	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
 }
 
 // forget drops the styles of n, which left its place in the document, and of
@@ -465,6 +480,15 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 // Uses reports whether some rule asks for one of these states.
 func (s *Styler) Uses(st dom.State) bool { return s.rs.feat.stateUsed&st != 0 || s.inShadow&st != 0 }
 
+// watch notes whether n is empty, to see when that changes.
+func (s *Styler) watch(n *dom.Node, rec *record) {
+	rec.empty = isEmptyElement(n)
+	if !rec.watched {
+		rec.watched = true
+		s.empties = append(s.empties, n)
+	}
+}
+
 func isEmptyElement(n *dom.Node) bool { return matchPseudo(&Pseudo{Name: "empty"}, n, nil) }
 
 // children visits the children of n. all is set when selectors may match
@@ -506,6 +530,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		} else if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
 			sub.rs.SetDarkMode(s.dark)
 		}
+	}
+	if all && rec.placedAt != s.gen {
+		rec.placedAt = 0 // something above has changed, which may be part of them
 	}
 	st := rec.style
 	below := false // whether what children inherit changed
@@ -714,15 +741,8 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if len(f.has) > 0 {
 		rec.has, _ = s.matchHasRules(n, rec.has)
 	}
-	if !f.moved.none() {
-		rec.at = f.moved.place(n)
-	}
 	if !f.empty.none() && f.empty.match(n) != restyleNone {
-		rec.empty = isEmptyElement(n)
-		if !rec.watched {
-			rec.watched = true
-			s.empties = append(s.empties, n)
-		}
+		s.watch(n, rec)
 	}
 	if parent == nil {
 		parent = s.rs.initial()
