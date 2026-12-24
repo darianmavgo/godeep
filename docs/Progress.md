@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-758 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+759 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -113,6 +113,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | place in a page | 2026-12-23 20:52 |  | 2026-12-23 21:49 | Mac, b291cc43: a reload keeps the scroll position, and Wikipedia's Go article opened at #Concurrency starts at that heading. Left: a window made wider or narrower keeps the scroll offset, not the text that was at the top (seen when switching to full screen). |
 | progressive page loads, streaming images and load progress bar | 2026-12-21 13:57 |  |  | Implemented parallel stylesheets (6 workers, 4s timeout, cascade order), parallel script prefetch (6 workers, 5s doc budget, doc execution order), race-free AsyncImages/OnUpdate/Spawn streaming (pkg/web/content/progressive.go: first paint <300ms while <img> and CSS background-image stream in live, 60ms debounced wake, clean Close cancel), and 3dp cyan overlay progress bar + 'images n/m' pill in apps/gomium/gomiumgio; 3x content/gomium tests, nofakes, go vet, and applem1 image build pass |
 | real screen scale for pages (Retina) | 2026-12-23 21:11 |  | 2026-12-23 21:29 | Mac, d7d2374c, beside Chrome at scale 2: Wikipedia's gopher picture is as sharp as Chrome's; a key shows after 50 ms (median of 22). Left: pkg.go.dev's Details, Repository and Links rows are about 3 CSS px closer together than in Chrome on Windows, perhaps by its other font. |
+| sandboxed frames | 2026-12-24 05:14 |  |  | A frame in a sandbox can no longer use storage or cookies, and can't send the whole tab elsewhere by window.open, links or forms unless the page lets it. A frame of another site can now send the tab elsewhere by top.location, as in Chrome: once the user has clicked in it. Tested on the PC in the window against local sites; not on the Mac. A form without a target in a sandboxed frame does nothing yet, where Chrome loads the answer in the frame. |
 | scroll anchoring | 2026-12-23 21:24 |  |  | late banners and pictures above the window no longer push what is in it, same offsets as Chrome in 7 steps; meant for Wikipedia #Concurrency on the Mac, which I could not reproduce on Windows; hosted only so far |
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |

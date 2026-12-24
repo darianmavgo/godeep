@@ -2259,6 +2259,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return "", nil
 	case "referrer":
 		return "", nil
+	case "opaque":
+		return p.opaque, nil
 	case "cookie":
 		if p.opaque {
 			return "", nil
@@ -2431,7 +2433,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		return p.windowHost(op, a[1:]), nil
-	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowShow", "windowWrite", "windowActive":
+	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
 		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
