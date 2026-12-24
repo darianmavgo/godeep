@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-995 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+996 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1048,6 +1048,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | protobuf | 2026-12-09 10:54 |  |  | Windows GoDeep.Checks built and ran here: 80 passed, including tty.open (the shell printed a command), proc.list, and vfs.read of a file just written. The iOS embedded kernel test opened a shell, listed processes, and read a file. Mac GoDeepChecks now does that vfs write and read; it was not built here. Not seen on Parallels or a native boot. |
+
+## `pkg/jxl`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| JPEG XL | 2026-12-24 17:35 | n/a |  | JPEG XL decoder in Go: lossy and lossless, alpha, animation, HDR, patches, splines, noise, files cut off at their end. Shows in pages, in the picture element and through ImageDecoder. Of Chromium's 63 test files 61 look as in Chromium 162; left: the table of CMYK profiles, and a 16 bit file that Chromium shows as nothing. Damaged files give an error or a picture. Accept headers don't name it yet. Not seen on the Mac yet |
 
 ## `pkg/machw`
 
