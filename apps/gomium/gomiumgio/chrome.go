@@ -358,9 +358,14 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	w.omni.right = right
 	switch {
 	case gtx.Focused(&w.bar):
+		if !w.omni.told {
+			w.omni.told = true
+			w.focusedBar()
+		}
 		w.omni.focused = true
 		w.omni.focusAsked = false
 	case !w.omni.focusAsked:
+		w.omni.told = false
 		w.omni.focused = false
 	}
 	func() {
@@ -492,6 +497,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			w.reopenItem(),
 			{label: "&Downloads", keys: downloadsKeys, act: func(layout.Context) { w.showOwn(DownloadsURL) }},
 			{label: "Bookmarks", keys: "Ctrl+Shift+O", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "&Delete browsing data...", keys: clearKeys, act: func(layout.Context) { w.showOwn(clearDataURL) }},
 			{label: "Zoom in", keys: "Ctrl++", line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: "Ctrl+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Ctrl+F", line: true, act: t.OpenFind},

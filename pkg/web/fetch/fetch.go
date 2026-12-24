@@ -52,6 +52,9 @@ type Request struct {
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	Unasked         bool   // a navigation that a page began without a click or key of the user
+	// Own is a question of the browser itself, such as for suggestions. It says
+	// nothing of what it accepts, has no hints, and its cookies aren't kept.
+	Own bool
 	// Priority is which of the mode's values request.priority.* goes, where Dest
 	// doesn't tell: "script_late", say.
 	Priority   string
@@ -123,6 +126,7 @@ type reqMeta struct {
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
 	unasked    bool
+	own        bool
 	frameAllow string
 	priority   string
 	referrer   string
@@ -395,7 +399,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			} else {
 				r2.Header.Set("Sec-Fetch-Site", "none")
 			}
-			if !meta.hasExplicitAccept {
+			if !meta.hasExplicitAccept && !meta.own {
 				r2.Header.Set("Accept", "*/*")
 			}
 			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
@@ -474,7 +478,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		applyClientHints(r2.Header, toldHow, m, wants, screen)
+		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
 		f.logRequest(r2)
 
 		var resp *http.Response
@@ -530,7 +534,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					return nil, derr
 				}
 			}
-			if jar != nil && !meta.omitCredentials {
+			if jar != nil && !meta.omitCredentials && !meta.own {
 				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
 				}
@@ -765,6 +769,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
 		unasked:           r.Unasked,
+		own:               r.Own,
 		frameAllow:        r.FrameAllow,
 		priority:          r.Priority,
 		referrer:          r.Referrer,

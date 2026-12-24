@@ -105,9 +105,12 @@ func Default(country string) Engine {
 
 // By says how a search came about; Google's address tells it.
 type By struct {
-	Page  int           // the kind of page it was typed on
-	Took  time.Duration // since the first key; negative if none is known
-	Shown []Subtype     // the rows of suggestions
+	Page   int           // the kind of page it was typed on
+	Took   time.Duration // since the first key; negative if none is known
+	Shown  []Row         // the rows of suggestions, without the one for what was typed
+	Typed  string        // if a row was chosen: what was typed before
+	Chosen int           // that row, counted from 1; 0 for what was typed
+	Before bool          // suggestions were asked for before anything was typed
 }
 
 // Chromium's metrics::OmniboxEventProto::PageClassification.
@@ -131,9 +134,41 @@ const (
 
 // URL is the address that searches for words.
 func (e Engine) URL(words string, by By) string {
-	path, _, _ := strings.Cut(e.Search, "?")
+	return fill(e.Search, words, func(name string) string {
+		switch name {
+		case "language":
+			return "en-US"
+		case "yandex:searchPath":
+			return "search/"
+		case "google:baseURL":
+			return "https://www.google.com/"
+		case "google:originalQueryForSuggestion":
+			if by.Chosen > 0 {
+				return "oq=" + escapeQuery(by.Typed) + "&"
+			}
+			return "oq=" + escapeQuery(words) + "&"
+		case "google:assistedQueryStats":
+			return "gs_lcrp=" + base64.RawURLEncoding.EncodeToString(by.stats()) + "&"
+		case "google:sourceId":
+			return "sourceid=chrome&"
+		case "google:searchSource":
+			switch by.Page {
+			case OnNewTab, OnOther, OnResults:
+				return "source=chrome.ob&"
+			case InNewTab:
+				return "source=chrome.rb&"
+			}
+		}
+		return "" // the others are empty in a Chromium that has none of Google's own parts
+	})
+}
+
+// fill puts words into address where it has {searchTerms}, and what value gives
+// for its other names.
+func fill(address, words string, value func(name string) string) string {
+	path, _, _ := strings.Cut(address, "?")
 	var b strings.Builder
-	for s := e.Search; s != ""; {
+	for s := address; s != ""; {
 		before, rest, found := strings.Cut(s, "{")
 		b.WriteString(before)
 		if !found {
@@ -150,26 +185,9 @@ func (e Engine) URL(words string, by By) string {
 			}
 		case "inputEncoding", "outputEncoding":
 			b.WriteString("UTF-8")
-		case "language":
-			b.WriteString("en-US")
-		case "yandex:searchPath":
-			b.WriteString("search/")
-		case "google:baseURL":
-			b.WriteString("https://www.google.com/")
-		case "google:originalQueryForSuggestion":
-			b.WriteString("oq=" + escapeQuery(words) + "&")
-		case "google:assistedQueryStats":
-			b.WriteString("gs_lcrp=" + base64.RawURLEncoding.EncodeToString(by.stats()) + "&")
-		case "google:sourceId":
-			b.WriteString("sourceid=chrome&")
-		case "google:searchSource":
-			switch by.Page {
-			case OnNewTab, OnOther, OnResults:
-				b.WriteString("source=chrome.ob&")
-			case InNewTab:
-				b.WriteString("source=chrome.rb&")
-			}
-		} // the others are empty in a Chromium that has none of Google's own parts
+		default:
+			b.WriteString(value(name))
+		}
 	}
 	return b.String()
 }
@@ -177,13 +195,21 @@ func (e Engine) URL(words string, by By) string {
 // stats is by as Chromium's ChromeSearchboxStats, for a search with the words as
 // they were typed (AutocompleteController::UpdateSearchboxStats).
 func (by By) stats() []byte {
-	const nativeChrome = 69 // omnibox::TYPE_NATIVE_CHROME
 	b := append([]byte{2<<3 | 2, 6}, "chrome"...)
-	for i, sub := range append([]Subtype{EchoSearch}, by.Shown...) {
+	rows := append([]Row{{Type: TypeNative, Subtypes: []Subtype{EchoSearch}}}, by.Shown...)
+	add := func(field byte, i int) {
 		row := binary.AppendUvarint([]byte{1 << 3}, uint64(i))
-		row = binary.AppendUvarint(append(row, 2<<3), nativeChrome)
-		row = binary.AppendUvarint(append(row, 3<<3), uint64(sub))
-		b = append(append(b, 6<<3|2, byte(len(row))), row...)
+		row = binary.AppendUvarint(append(row, 2<<3), uint64(rows[i].Type))
+		for _, sub := range rows[i].Subtypes {
+			row = binary.AppendUvarint(append(row, 3<<3), uint64(sub))
+		}
+		b = append(append(b, field<<3|2, byte(len(row))), row...)
+	}
+	if by.Chosen > 0 && by.Chosen < len(rows) {
+		add(5, by.Chosen)
+	}
+	for i := range rows {
+		add(6, i)
 	}
 	ms := int64(-1)
 	if by.Took >= 0 {
@@ -191,8 +217,11 @@ func (by By) stats() []byte {
 	}
 	how := fmt.Sprintf("%dj0j%d", ms, by.Page)
 	b = append(append(binary.AppendUvarint(b, 26<<3|2), byte(len(how))), how...)
-	b = append(binary.AppendUvarint(b, 37<<3), 0)    // suggestions shown before anything was typed
-	return append(binary.AppendUvarint(b, 38<<3), 0) // whether there could be any
+	b = append(binary.AppendUvarint(b, 37<<3), 0) // suggestions shown before anything was typed
+	if by.Before {                                // there could have been some
+		return append(binary.AppendUvarint(b, 38<<3), 1)
+	}
+	return append(binary.AppendUvarint(b, 38<<3), 0)
 }
 
 // escapeQuery is base::EscapeQueryParamValue, which leaves more as it is than Go.
@@ -207,10 +236,6 @@ func (e Engine) Words(u *url.URL) string {
 	if err != nil || !strings.EqualFold(own.Host, u.Host) || strings.TrimSuffix(own.Path, "/") != strings.TrimSuffix(u.Path, "/") {
 		return ""
 	}
-	for k, v := range own.Query() {
-		if v[0] == "words" {
-			return u.Query().Get(k)
-		}
-	}
-	return ""
+	before, _, _ := strings.Cut(e.Search, "={searchTerms}")
+	return u.Query().Get(before[strings.LastIndexAny(before, "?&#}")+1:]) // and not that of what was typed (oq)
 }
