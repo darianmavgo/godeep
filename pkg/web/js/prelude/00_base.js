@@ -401,38 +401,6 @@
     return r;
   });
 
-  define(g, "structuredClone", (v) => {
-    const seen = new Map();
-    const clone = (x) => {
-      if (x === null || typeof x !== "object") {
-        if (typeof x === "function" || typeof x === "symbol") throw new DOMException("could not be cloned", "DataCloneError");
-        return x;
-      }
-      if (seen.has(x)) return seen.get(x);
-      let out;
-      if (x instanceof Date) out = new Date(x.getTime());
-      else if (x instanceof RegExp) out = new RegExp(x.source, x.flags);
-      else if (x instanceof DataView) out = new DataView(x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength));
-      else if (ArrayBuffer.isView(x)) out = new x.constructor(x);
-      else if (x instanceof ArrayBuffer) out = x.slice(0);
-      else if (typeof g.Blob === "function" && x instanceof g.Blob) {
-        out = (typeof g.File === "function" && x instanceof g.File)
-          ? new g.File([x._bytes.slice()], x.name, { type: x.type, lastModified: x.lastModified })
-          : new g.Blob([x._bytes.slice()], { type: x.type });
-      }
-      else if (x instanceof Map) { out = new Map(); seen.set(x, out); for (const [k, val] of x) out.set(clone(k), clone(val)); return out; }
-      else if (x instanceof Set) { out = new Set(); seen.set(x, out); for (const val of x) out.add(clone(val)); return out; }
-      else if (Array.isArray(x)) { out = []; seen.set(x, out); x.forEach((val, i) => { out[i] = clone(val); }); return out; }
-      else if (typeof g.CryptoKey === "function" && x instanceof g.CryptoKey) out = x; // immutable: share it
-      else if (x instanceof DOMException) { out = new DOMException(x.message, x.name); if (x.stack) out.stack = x.stack; }
-      else if (x instanceof Error) { out = new x.constructor(x.message); out.name = x.name; if (x.stack) out.stack = x.stack; }
-      else { out = {}; seen.set(x, out); for (const k of Object.keys(x)) out[k] = clone(x[k]); return out; }
-      seen.set(x, out);
-      return out;
-    };
-    return clone(v);
-  });
-
   if (typeof g.reportError !== "function") define(g, "reportError", function (e) {
     if (arguments.length === 0) throw new TypeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
     _int.__reportError(e);
