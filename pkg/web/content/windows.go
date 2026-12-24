@@ -45,13 +45,14 @@ type Referral struct {
 	Referrer string // the header Referer
 	Origin   string // "" for the user, and for the browser's own pages
 	by       *use   // what the user has done in the page
+	Alone    bool   // the page does it by itself: no click or key came just before
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
 func (p *Page) Referral(to string, by *dom.Node) Referral {
 	did := p.use()
-	from := Referral{Origin: p.initiator(), by: &did}
+	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active()}
 	base := p.Base
 	if base == nil {
 		base = &url.URL{}

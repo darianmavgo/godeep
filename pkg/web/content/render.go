@@ -51,7 +51,6 @@ type MediaTrackDesc struct {
 // bare metal or host OS capture over hostipc). Nil means no capture hardware.
 type MediaProvider interface {
 	EnumerateDevices() []MediaTrackDesc
-	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
 	StopTrack(id string)
 	SetTrackEnabled(id string, enabled bool)
 	LatestVideo(id string) image.Image
@@ -456,6 +455,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
+	alone := false
 	for hop := 0; ; hop++ {
 		hopOpt := opt
 		if hop > 0 {
@@ -472,6 +472,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Dest:            "document",
 				Referrer:        navReferrer,
 				InitiatorOrigin: navOrigin,
+				Unasked:         alone,
 			})
 		} else {
 			res, err = f.Get(ctx, abs)
@@ -528,7 +529,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
 		from := page.Referral(nextURL, nil)
-		navReferrer, navOrigin = from.Referrer, from.Origin
+		navReferrer, navOrigin, alone = from.Referrer, from.Origin, from.Alone
 		page.Close()
 		abs = nextURL
 	}
@@ -1224,7 +1225,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
-	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1251,7 +1251,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if refHdr != "" {
 		hdr.Set("Referer", refHdr)
 	}
-	if mode == "cors" && (!sameOrigin || forceCORS) && p.origin != "" {
+	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
