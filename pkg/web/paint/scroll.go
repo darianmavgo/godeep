@@ -162,6 +162,7 @@ func (e *reach) own(b *layout.Box) {
 	}
 	if b.Clips() {
 		if p := b.Style.Position; p != "" && p != "static" || b.Style.Transform != "" && b.Style.Transform != "none" {
+			e.rect(b.X, b.Y, b.W, b.H)
 			return
 		}
 		// It doesn't clip the absolute boxes in it.

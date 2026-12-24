@@ -899,7 +899,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	if hasJS || (!opt.NoJS && len(staticIframes) > 0) {
+	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
 		if opt.OnPreview != nil && ctx.Err() == nil {
 			scale := opt.PreviewScale
 			if scale <= 0 {
