@@ -473,6 +473,15 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 // Uses reports whether some rule asks for one of these states.
 func (s *Styler) Uses(st dom.State) bool { return s.rs.feat.stateUsed&st != 0 || s.inShadow&st != 0 }
 
+// watch notes whether n is empty, to see when that changes.
+func (s *Styler) watch(n *dom.Node, rec *record) {
+	rec.empty = isEmptyElement(n)
+	if !rec.watched {
+		rec.watched = true
+		s.empties = append(s.empties, n)
+	}
+}
+
 func isEmptyElement(n *dom.Node) bool { return matchPseudo(&Pseudo{Name: "empty"}, n, nil) }
 
 // children visits the children of n. all is set when selectors may match
@@ -712,11 +721,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		rec.has, _ = s.matchHasRules(n, rec.has)
 	}
 	if !f.empty.none() && f.empty.match(n) != restyleNone {
-		rec.empty = isEmptyElement(n)
-		if !rec.watched {
-			rec.watched = true
-			s.empties = append(s.empties, n)
-		}
+		s.watch(n, rec)
 	}
 	if parent == nil {
 		parent = s.rs.initial()

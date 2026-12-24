@@ -319,6 +319,25 @@ func (cs *compoundSet) add(c Compound, below bool, full Selector) {
 	cs.byKey[key] = append(cs.byKey[key], lc)
 }
 
+// merge adds those of o.
+func (cs *compoundSet) merge(o *compoundSet) {
+	more := func(to, from []looseCompound) []looseCompound {
+		for _, lc := range from {
+			lc.id += cs.count
+			to = append(to, lc)
+		}
+		return to
+	}
+	cs.any = more(cs.any, o.any)
+	for k, l := range o.byKey {
+		if cs.byKey == nil {
+			cs.byKey = map[string][]looseCompound{}
+		}
+		cs.byKey[k] = more(cs.byKey[k], l)
+	}
+	cs.count += o.count
+}
+
 func (cs *compoundSet) none() bool { return len(cs.byKey) == 0 && len(cs.any) == 0 }
 
 // match reports how much of n must be restyled when the condition that was
@@ -580,8 +599,10 @@ func (f *features) stateful(c Compound, u featUse) {
 		f.state = map[string][]stateCompound{}
 	}
 	f.count++
-	f.state[key] = append(f.state[key], stateCompound{c, bits, u, f.count * 0x9E3779B97F4A7C15})
+	f.state[key] = append(f.state[key], stateCompound{c, bits, u, f.count * stateHash})
 }
+
+const stateHash = 0x9E3779B97F4A7C15
 
 // eachState calls fn for the compounds that a change of n's state is about.
 func (f *features) eachState(n *dom.Node, fn func(*stateCompound)) {

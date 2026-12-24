@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-626 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+627 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1054,6 +1054,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | restyling only what a change touches | 2026-12-23 21:53 | n/a |  | Conditions inside :is() and :not() of several parts, which is what CSS nesting makes, are traced now: one such rule made every change restyle the whole page (7 of 20 saved sites). Elements try only the :has() rules that name them, and look below themselves only if something is there. CNN's saved copy loads in 15 s instead of 38, AP's in 17 instead of 36, on the PC; the rest is scripts. Checked against a full restyle on 4000 random pages. Not timed on the Mac yet. |
 | restyling siblings of what is added | 2026-12-23 23:01 |  |  | When an element is added, taken away or changed, only the siblings for which a condition about siblings (:last-child, a + b) comes out differently are restyled, not all it could be about: apnews.com restyled its 10,000 elements some 45 times for scripts added to its body and loads in 14.9 s instead of 20.5 s (saved copy, this PC, three rounds each). 6,000 random documents match a full restyle. Tests on the host; not seen on Parallels or the Mac |
 | same custom properties shared | 2026-12-23 23:14 |  |  | Elements that declare the same large set of custom properties over the same ones share one set: a rule for * gives each element of nytimes.com the same 182, which were worked out and stacked anew for each. Styling that page takes 0.41 s instead of 0.72 s, five times in a load (saved copy, this PC). Tests on the host; not seen on Parallels or the Mac |
+| sheets added later | 2026-12-23 23:26 |  |  | A sheet with :has() or :empty that is added later restyles what its rules match, not the document (three times in a load of nytimes.com, twice for cnn.com). Its rules about :hover and other states, and about siblings, are followed when those change, which was missed. 3,000 random sequences match a full restyle. Tests on the host; not seen on Parallels or the Mac |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 
 ## `pkg/web/fetch`

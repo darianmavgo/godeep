@@ -49,7 +49,10 @@ func TestSetSheetsMatchesFullRestyle(t *testing.T) {
 		for step := range 25 {
 			for range r.IntN(3) {
 				els, _ := elements(body)
-				switch pick := els[r.IntN(len(els))]; r.IntN(4) {
+				switch pick := els[r.IntN(len(els))]; r.IntN(6) {
+				case 4, 5:
+					pick.State ^= []dom.State{dom.Hover, dom.Focus, dom.FocusWithin}[r.IntN(3)]
+					pick.MarkStyle(dom.StyleAttr)
 				case 0:
 					_ = pick.InsertBefore(randomTree(r, doc, 2), nil)
 				case 1:
@@ -75,6 +78,10 @@ func TestSetSheetsMatchesFullRestyle(t *testing.T) {
 			}
 			s.Update(doc)
 			clone := doc.Clone(true)
+			was, _ := elements(doc)
+			for i, n := range first(elements(clone)) {
+				n.State = was[i].State
+			}
 			fresh := NewStyler(NewRuleSet(nil))
 			fresh.SetSheets(clone, blocks)
 			fresh.Update(clone)
@@ -122,5 +129,30 @@ func BenchmarkInsertRule(b *testing.B) {
 	for i := 0; b.Loop(); i++ {
 		s.SetSheets(doc, append(blocks, NewBlock(fmt.Sprintf(".new%d { width: 5px }", i%100), OriginAuthor)))
 		s.Update(doc)
+	}
+}
+
+// A condition about siblings that came with a later sheet is followed too.
+func TestLaterSheetAboutSiblings(t *testing.T) {
+	doc, _ := dom.ParseString("<!DOCTYPE html><body>" + strings.Repeat("<p>x</p>", 60) + "<b></b>")
+	blocks := []*Block{NewBlock(UserAgent, OriginUA), NewBlock("b:first-child { height: 3px }", OriginAuthor)}
+	s := NewStyler(NewRuleSet(nil))
+	s.SetSheets(doc, blocks)
+	s.Update(doc)
+	body, b := doc.First("body"), doc.First("b")
+	add := func() {
+		_ = body.InsertBefore(dom.NewElement(doc, "i"), nil)
+		s.Update(doc)
+	}
+	_ = body.InsertBefore(dom.NewElement(doc, "i"), body.Children[0])
+	s.Update(doc) // finds out what holds for b
+	s.SetSheets(doc, append(blocks, NewBlock("b:nth-last-child(1) { width: 5px }", OriginAuthor)))
+	s.Update(doc)
+	if s.Styles[b].Width.Value != 5 {
+		t.Fatalf("the last: width %v, want 5", s.Styles[b].Width)
+	}
+	add()
+	if s.Styles[b].Width.Unit != UnitAuto {
+		t.Errorf("no longer the last: width %v, want auto", s.Styles[b].Width)
 	}
 }
