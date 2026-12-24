@@ -491,6 +491,20 @@ func (p *Page) mediaType(t string) string {
 		}
 		return ""
 	}
+	switch mime {
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/ogg", "application/ogg":
+		_, c, has := strings.Cut(rest, "codecs=")
+		if !has {
+			return "maybe"
+		}
+		for _, c := range strings.Split(strings.Trim(strings.TrimSpace(c), `"`), ",") {
+			c = strings.TrimSpace(c)
+			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" || !ogg && c != "1" {
+				return ""
+			}
+		}
+		return "probably"
+	}
 	webm := mime == "video/webm" || mime == "audio/webm"
 	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
 		return ""
@@ -529,7 +543,7 @@ func (p *Page) mediaType(t string) string {
 		switch {
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
-		case c == "opus":
+		case c == "opus", webm && c == "vorbis":
 		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
 			if p.videoDecoder == nil {
 				return ""
@@ -1328,6 +1342,7 @@ type soundStream struct {
 	place, step float64 // in left
 	volume      float64
 	at          time.Duration // the next frame to decode
+	last        time.Duration // the one decoded last
 }
 
 func (s *soundStream) next() (l, r float64, ok bool) {
@@ -1368,6 +1383,10 @@ func (s *soundStream) fill() {
 		jumped = true
 	}
 	i := b.after(s.at - 5*time.Millisecond)
+	if !jumped && s.d != nil {
+		// The one after the last, however short they are.
+		i = b.after(s.last + 1)
+	}
 	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed {
 		pl.mu.Unlock()
 		s.left, s.right, s.step = silence, silence, 1
@@ -1387,7 +1406,7 @@ func (s *soundStream) fill() {
 		before = append(before, b.samples[max(0, i-s.warm):i]...)
 	}
 	pl.mu.Unlock()
-	s.at = f.end
+	s.at, s.last = f.end, f.decode
 	s.left, s.right, s.step = silence, silence, 1
 	if s.d == nil {
 		return
@@ -1395,7 +1414,7 @@ func (s *soundStream) fill() {
 	for _, b := range before {
 		_, _ = s.d.Decode(b.data)
 	}
-	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 && len(out[0]) > 0 {
+	if out, err := s.d.Decode(f.data); err == nil && len(out) > 0 { // maybe none yet, then the next follows
 		s.left, s.right = aac.Stereo(out)
 		s.step = s.frameRate / soundRate * rate
 	}

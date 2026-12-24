@@ -206,14 +206,18 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	if _, err := f.ReadAt(head, 0); err != nil {
 		return err
 	}
-	if f.whole != nil || isMP3(head) || webm.IsEBML(head) {
+	if f.whole != nil || isMP3(head) || webm.IsEBML(head) || bytes.HasPrefix(head, []byte("OggS")) {
 		b, err := f.all()
 		if err != nil {
 			return err
 		}
 		return pl.file(b)
 	}
-	index, err := mp4.Open(f, f.size)
+	open := mp4.Open
+	if isWAV(head) {
+		open = openWAV
+	}
+	index, err := open(f, f.size)
 	if err != nil {
 		return err
 	}
@@ -287,7 +291,7 @@ func (pl *mediaPlayer) playable(f *mp4.File) ([]*mp4.Track, error) {
 		}
 		switch t.Codec {
 		case "av01":
-		case "mp4a", "Opus", "mp3":
+		case "mp4a", "Opus", "vorb", "pcm", "mp3":
 			if _, _, _, err := openSound(t); err != nil {
 				not = append(not, err.Error())
 				continue
@@ -386,9 +390,16 @@ func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (b
 func (pl *mediaPlayer) file(b []byte) error {
 	var bufs []*mediaBuffer
 	var length time.Duration
-	if isMP3(b) {
-		t, samples, err := openMP3(b)
+	if ogg := bytes.HasPrefix(b, []byte("OggS")); ogg || isMP3(b) {
+		open := openMP3
+		if ogg {
+			open = openOgg
+		}
+		t, samples, err := open(b)
 		if err != nil {
+			return err
+		}
+		if _, _, _, err := openSound(t); err != nil {
 			return err
 		}
 		length = samples[len(samples)-1].end
@@ -397,6 +408,8 @@ func (pl *mediaPlayer) file(b []byte) error {
 		open := mp4.Open
 		if webm.IsEBML(b) {
 			open = webm.Open
+		} else if isWAV(b) {
+			open = openWAV
 		}
 		f, err := open(bytes.NewReader(b), int64(len(b)))
 		if err != nil {
