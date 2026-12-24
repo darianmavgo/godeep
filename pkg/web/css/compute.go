@@ -71,6 +71,9 @@ type Style struct {
 	TextIndent    Length // of the first line of a block
 	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
+	FontNumeric   string // font-variant-numeric, "" for normal
+	FontLigatures string // font-variant-ligatures, "" for normal
+	FontFeatures  string // font-feature-settings, "" for normal
 	TrimOver      string // what is above this goes from the first line: text, cap or ex
 	TrimUnder     string // below the last line: text or alphabetic
 	TextTransform string // uppercase, lowercase, capitalize, or none of them
@@ -196,7 +199,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.ContainerName == b.ContainerName && (a.TextWrap == "balance") == (b.TextWrap == "balance") && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -319,6 +322,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		TextIndent:      parent.TextIndent,
 		TextWrap:        parent.TextWrap,
 		SmallCaps:       parent.SmallCaps,
+		FontNumeric:     parent.FontNumeric,
+		FontLigatures:   parent.FontLigatures,
+		FontFeatures:    parent.FontFeatures,
 		TextTransform:   parent.TextTransform,
 		Accent:          parent.Accent,
 		ListType:        parent.ListType,
@@ -557,9 +563,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "svg" { // a number or px is the size it is drawn at, which layout asks for
+		if n.Tag == "svg" { // they are also its size if CSS says auto
 			for _, a := range [2]string{"width", "height"} {
-				if v := strings.TrimSpace(n.Get(a)); v != "" && !strings.HasSuffix(strings.ToLower(v), "px") && !(v[len(v)-1] >= '0' && v[len(v)-1] <= '9') && v[len(v)-1] != '.' {
+				if v := strings.TrimSpace(n.Get(a)); v != "" {
+					if _, err := strconv.ParseFloat(v, 64); err == nil {
+						v += "px"
+					}
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
@@ -887,6 +896,21 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.SmallCaps = ""
 		if v := strings.ToLower(strings.TrimSpace(strVal(propFontVariantCaps))); v == "small-caps" || v == "all-small-caps" {
 			st.SmallCaps = v
+		}
+	}
+	if has(propFontNumeric) {
+		if v, ok := fontWords(strVal(propFontNumeric), numericTags); ok {
+			st.FontNumeric = v
+		}
+	}
+	if has(propFontLigatures) {
+		if v, ok := fontWords(strVal(propFontLigatures), ligatureTags); ok {
+			st.FontLigatures = v
+		}
+	}
+	if has(propFontFeatures) {
+		if v, ok := fontFeatures(strVal(propFontFeatures)); ok {
+			st.FontFeatures = v
 		}
 	}
 	if has(propTextBox) {
@@ -1481,8 +1505,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			return imageLayers(strVal(id), st.UsedDarkScheme)
 		}
 	}
-	st.BG = layersOf(st.BG, &bgIDs, has, strVal, pictures(propBackgroundImage))
-	st.Masks = layersOf(st.Masks, &maskIDs, has, strVal, pictures(propMaskImage))
+	st.BG = layersOf(st.BG, bgIDs, has, strVal, pictures(propBackgroundImage))
+	st.Masks = layersOf(st.Masks, maskIDs, has, strVal, pictures(propMaskImage))
 	if has(propMaskComposite) {
 		op, _, _ := strings.Cut(strings.ToLower(strVal(propMaskComposite)), ",")
 		switch op = strings.TrimSpace(op); op {

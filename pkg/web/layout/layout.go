@@ -210,6 +210,7 @@ type engine struct {
 	pseudoBehind map[*dom.Node]*dom.Node
 	pseudoAlt    map[*dom.Node]*dom.Node
 	pseudoRuby   map[*dom.Node][]*dom.Node
+	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
 	numbers      map[*dom.Node]int // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
@@ -978,7 +979,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		var items []*dom.Node
 		var collectIntrFlex func(parent *dom.Node)
 		collectIntrFlex = func(parent *dom.Node) {
-			for _, c := range e.composedChildren(parent) {
+			for _, c := range e.flexKids(parent) {
 				if c.Type == dom.TypeElement {
 					cst := e.style(c)
 					if cst.Display == "none" || cst.Position == "absolute" || cst.Position == "fixed" {
@@ -989,7 +990,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 						continue
 					}
 					items = append(items, c)
-				} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+				} else {
 					items = append(items, c)
 				}
 			}
@@ -1058,14 +1059,14 @@ func (e *engine) intrinsicItemWidth(it *dom.Node, parentSt *css.Style, cbW float
 		mr, _ := marginUsed(cst.Margin[1], cst.FontSize, cbW)
 		return e.intrinsicBorderBoxWidth(it, cbW) + ml + mr
 	}
-	return e.intrinsicInlineWidth([]*dom.Node{it}, cbW)
+	return e.intrinsicInlineWidth(e.texts(it), cbW)
 }
 
 func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, contentY, contentW, specH float64, heightSet bool, absNodes *[]*dom.Node) float64 {
 	var items []*dom.Node
 	var collectFlexItems func(parent *dom.Node)
 	collectFlexItems = func(parent *dom.Node) {
-		for _, c := range e.composedChildren(parent) {
+		for _, c := range e.flexKids(parent) {
 			if c.Type == dom.TypeElement {
 				cst := e.style(c)
 				if cst.Display == "none" {
@@ -1080,7 +1081,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 					continue
 				}
 				items = append(items, c)
-			} else if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+			} else {
 				items = append(items, c)
 			}
 		}
@@ -1157,11 +1158,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			} else {
 				itemW := contentW
 				if st.AlignItems != "stretch" {
-					if iw := e.intrinsicInlineWidth([]*dom.Node{it}, contentW); iw > 0 && iw < itemW {
+					if iw := e.intrinsicInlineWidth(e.texts(it), contentW); iw > 0 && iw < itemW {
 						itemW = iw
 					}
 				}
-				lines := e.wrapLines(b, []*dom.Node{it}, st, contentX, cy, itemW, -1)
+				lines := e.wrapLines(b, e.texts(it), st, contentX, cy, itemW, -1)
 				if len(lines) > 0 {
 					h := lines[len(lines)-1].Y + lines[len(lines)-1].H - cy
 					child = &Box{Anon: true, Style: st, X: contentX, Y: cy, W: itemW, H: h, ContentW: itemW, ContentH: h, Lines: lines}
@@ -1324,7 +1325,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if it.Type == dom.TypeElement {
 				child = e.layoutFlexItem(it, cx, cy, baseW[i], flexCBH)
 			} else {
-				wrapped := e.wrapLines(b, []*dom.Node{it}, st, cx, cy, baseW[i], -1)
+				wrapped := e.wrapLines(b, e.texts(it), st, cx, cy, baseW[i], -1)
 				if len(wrapped) > 0 {
 					h := wrapped[len(wrapped)-1].Y + wrapped[len(wrapped)-1].H - cy
 					child = &Box{Anon: true, Style: st, X: cx, Y: cy, W: baseW[i], H: h, ContentW: baseW[i], ContentH: h, Lines: wrapped}
@@ -1505,6 +1506,9 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 		return specW, specH
 	}
 	iw, ih := intrinsic(n, img)
+	if w, h := svgShape(n); img != nil && w > 0 && h > 0 {
+		iw, ih = max(iw, 1), max(iw, 1)*h/w // the picture of it has whole pixels
+	}
 	switch {
 	case wSet && hSet:
 		return specW, specH
@@ -1519,6 +1523,23 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 	default:
 		return iw, ih
 	}
+}
+
+// svgShape is the shape of an svg element that doesn't say how large it is:
+// that of its viewBox.
+func svgShape(n *dom.Node) (w, h float64) {
+	if n.Tag != "svg" {
+		return 0, 0
+	}
+	_, wide := attrPx(n, "width")
+	_, high := attrPx(n, "height")
+	vb := strings.Fields(strings.ReplaceAll(n.Get("viewBox"), ",", " "))
+	if wide && high || len(vb) != 4 {
+		return 0, 0
+	}
+	w, _ = strconv.ParseFloat(vb[2], 64)
+	h, _ = strconv.ParseFloat(vb[3], 64)
+	return w, h
 }
 
 func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
@@ -1896,6 +1917,9 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	}
 	if h < 0 {
 		h = 0
+	}
+	if explicitLH {
+		h = math.Floor(h*64+1e-6) / 64 // Chromium counts lengths in parts of 64
 	}
 	extra := h - (face.Ascent + face.Descent)
 	if !explicitLH && extra < 0 {

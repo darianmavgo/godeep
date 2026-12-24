@@ -126,7 +126,7 @@ func (p painter) picture(b *layout.Box, l *css.BGLayer, clip, origin string, rad
 				origin, place.OnceX, place.Once = "border-box", false, false
 			}
 		}
-		p.tiled(b, place, edges(b, origin), in, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle, opacity float64) {
+		p.tiled(b, place, p.room(b, l, origin), in, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle, opacity float64) {
 			p.gradient(dst, l.Grad, b.Style, r, opacity)
 		})
 		return
@@ -146,7 +146,7 @@ func (p painter) picture(b *layout.Box, l *css.BGLayer, clip, origin string, rad
 	if s, ok := l.Img.(interface{ Sized() bool }); ok {
 		shape = !s.Sized()
 	}
-	p.tiled(b, place, edges(b, origin), in, rad, float64(size.X)/density, float64(size.Y)/density, shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
+	p.tiled(b, place, p.room(b, l, origin), in, rad, float64(size.X)/density, float64(size.Y)/density, shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
 		skia.DrawImageStyled(dst, r, l.Img, skia.Radii{}, false)
 	})
 }
@@ -308,14 +308,26 @@ func bgOffset(l css.Length, end bool, font, room float64) float64 {
 	return v
 }
 
+// area is a part of the page.
+type area struct{ x, y, w, h float64 }
+
+// room is where the layer l of b is placed: in the box called origin, or in the
+// window if it is fixed to that. In a turned box nothing is.
+func (p painter) room(b *layout.Box, l *css.BGLayer, origin string) area {
+	if l.Fixed && p.base == nil && !p.view.Still {
+		return area{0, p.view.Top, p.wide, p.view.H}
+	}
+	e := edges(b, origin)
+	return area{b.X + e[3], b.Y + p.offY + e[0], b.W - e[1] - e[3], b.H - e[0] - e[2]}
+}
+
 // tiled puts a picture in b, w by h by itself, as bg sizes, places and repeats
-// it in what is inside the edges, and shows what is inside clip. draw draws it
+// it in room, and shows what is inside clip. draw draws it
 // into r, and is told how solid.
-func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge, clip [4]float64, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle, opacity float64)) {
+func (p painter) tiled(b *layout.Box, bg css.BGPlace, room area, clip [4]float64, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle, opacity float64)) {
 	grad := w <= 0
 	font := b.Style.FontSize
-	x, y := b.X+edge[3], b.Y+p.offY+edge[0]
-	inW, inH := b.W-edge[1]-edge[3], b.H-edge[0]-edge[2]
+	x, y, inW, inH := room.x, room.y, room.w, room.h
 	w, h = bgSize(bg, font, w, h, inW, inH, shape)
 	x += bgOffset(bg.X, bg.Right, font, inW-w)
 	y += bgOffset(bg.Y, bg.Bottom, font, inH-h)
