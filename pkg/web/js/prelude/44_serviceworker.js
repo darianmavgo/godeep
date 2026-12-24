@@ -378,6 +378,8 @@
   idl(CacheStorage, "CacheStorage");
   Object.defineProperty(g, "caches", { get() { return caches; }, enumerable: true, configurable: true });
 
+  _int.__tools = { b64ToBytes, bytesToB64, idl, badArgs }; // for 46_live.js
+
   // ---- Inside a service worker ----------------------------------------------------
   define(_int, "__serviceScope", () => {
     delete _int.__serviceScope;

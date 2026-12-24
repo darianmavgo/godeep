@@ -6,10 +6,12 @@ import (
 	"sync"
 	"unicode"
 
+	gotext "github.com/go-text/typesetting/font"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"
+	"golang.org/x/image/vector"
 
 	jet "godeep/kernel/font"
 )
@@ -60,11 +62,52 @@ type fallbackFace struct {
 	data      *fontData
 	size      float64
 	bold      bool
+	slanted   bool // the text is italic
+	italic    bool // and so is the font
 
 	mu    sync.Mutex
 	buf   sfnt.Buffer
 	from  map[rune]ownFace // for the characters it was asked for
 	faces map[*fallback]font.Face
+	lean  map[*fontData]*shapeFont
+	pen   vector.Rasterizer
+}
+
+// slant is how far Chrome leans the letters of a font without an italic, for
+// their height.
+const slant = 0.25
+
+// leans reports whether the letters of own are to be leant.
+func (f *fallbackFace) leans(own ownFace) bool {
+	return f.slanted && (!f.italic || own.data != f.data)
+}
+
+// leaning is the leant shape of r, false if the font has none.
+func (f *fallbackFace) leaning(own ownFace, dot fixed.Point26_6, r rune) (at image.Rectangle, mask *image.Alpha, ok bool) {
+	s := f.lean[own.data]
+	if s == nil {
+		x := own.data.font()
+		if x == nil {
+			return at, nil, false
+		}
+		s = &shapeFont{face: gotext.NewFace(x), scale: float32(f.size) / float32(max(x.Upem(), 1)), slant: slant}
+		if f.lean == nil {
+			f.lean = map[*fontData]*shapeFont{}
+		}
+		f.lean[own.data] = s
+	}
+	gid, ok := s.face.NominalGlyph(r)
+	if !ok {
+		return at, nil, false
+	}
+	defer func() {
+		if recover() != nil { // a damaged glyph
+			ok = false
+		}
+	}()
+	x, y := dot.X.Floor(), dot.Y.Round()
+	at, mask = s.mask(&f.pen, gid, float32(dot.X&63)/64)
+	return at.Add(image.Pt(x, y)), mask, mask != nil
 }
 
 // ignorable reports whether r shows nothing by itself: joiners, direction
@@ -133,7 +176,14 @@ func (f *fallbackFace) Glyph(dot fixed.Point26_6, r rune) (image.Rectangle, imag
 	if ignorable(r) {
 		return image.Rectangle{}, image.Transparent, image.Point{}, 0, true
 	}
-	return f.face(r).Glyph(dot, r)
+	own := f.find(r)
+	if f.leans(own) {
+		if at, mask, ok := f.leaning(own, dot, r); ok {
+			adv, _ := own.GlyphAdvance(r)
+			return at, mask, image.Point{}, adv, true
+		}
+	}
+	return own.Glyph(dot, r)
 }
 
 func (f *fallbackFace) GlyphBounds(r rune) (fixed.Rectangle26_6, fixed.Int26_6, bool) {

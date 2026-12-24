@@ -948,6 +948,7 @@
   class XMLHttpRequestEventTarget extends EventTarget {}
   class XMLHttpRequestUpload extends XMLHttpRequestEventTarget {}
   const none = { lengthComputable: false, loaded: 0, total: 0 };
+  const isToken = (s) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(s);
   // xmlOf is the document in a response, or null if it has an error.
   const xmlOf = (r) => { const d = new DOMParser().parseFromString(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
@@ -959,6 +960,9 @@
       define(this, "_res", null); // {text} or {value}
       define(this, "_respHeaders", new Headers());
       define(this, "_mime", "");
+      define(this, "_sync", false);
+      define(this, "_up", -1); // how long the body is that is on its way
+      define(this, "_clock", null);
     }
     _state(n) { this._v.readyState = n; this.dispatchEvent(new Event("readystatechange")); }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
@@ -969,25 +973,57 @@
         if (this._run !== run) return;
       }
       this._run = null;
+      const up = this._up;
+      this._up = -1;
       this._state(4);
+      if (up >= 0) for (const t of [type, "loadend"]) this._v.upload.dispatchEvent(new ProgressEvent(t, none));
       this.dispatchEvent(new ProgressEvent(type, p));
       this.dispatchEvent(new ProgressEvent("loadend", p));
     }
-    open(m, url) {
-      if (this._run) { const c = this._run; this._run = null; c.abort(); }
+    // _sent tells upload that all of the body has gone.
+    _sent() {
+      const n = this._up;
+      if (n < 0) return;
+      this._up = -1;
+      for (const t of ["progress", "load", "loadend"]) this._v.upload.dispatchEvent(new ProgressEvent(t, { lengthComputable: true, loaded: n, total: n }));
+    }
+    open(m, url, async = true, user = null, password = null) {
+      const what = "Failed to execute 'open' on 'XMLHttpRequest': ";
+      if (arguments.length < 2) throw new TypeError(what + "2 arguments required, but only " + arguments.length + " present.");
       m = String(m);
-      this._req = {
-        method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m,
-        url: new URL(String(url), g.document && g.document.baseURI || g.location.href).href, headers: new Headers(),
-      };
+      url = String(url);
+      if (!isToken(m)) throw new DOMException(what + "'" + m + "' is not a valid HTTP method.", "SyntaxError");
+      if (/^(connect|trace|track)$/i.test(m)) throw new DOMException(what + "'" + m + "' HTTP method is unsupported.", "SecurityError");
+      let u;
+      try { u = new URL(url, g.document && g.document.baseURI || g.location.href); } catch (_) { throw new DOMException(what + "Invalid URL", "SyntaxError"); }
+      if (u.host) {
+        if (user !== null && user !== undefined) u.username = String(user);
+        if (password !== null && password !== undefined) u.password = String(password);
+      }
+      if (!async && g.document && (this._v.timeout || this._v.responseType)) throw new DOMException(what + "Synchronous requests from a document must not set a " + (this._v.timeout ? "timeout" : "response type") + ".", "InvalidAccessError");
+      if (this._run) { const c = this._run; this._run = null; c.abort(); }
+      this._req = { method: /^(delete|get|head|options|post|put)$/i.test(m) ? m.toUpperCase() : m, url: u.href, headers: new Headers() };
+      this._sync = !async;
+      this._up = -1;
       this._reset();
-      this._state(1);
+      if (this._v.readyState !== 1) this._state(1);
     }
     setRequestHeader(k, v) {
-      if (this._v.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
+      const what = "Failed to execute 'setRequestHeader' on 'XMLHttpRequest': ";
+      if (arguments.length < 2) throw new TypeError(what + "2 arguments required, but only " + arguments.length + " present.");
+      if (this._v.readyState !== 1 || this._run) throw new DOMException(what + "The object's state must be OPENED.", "InvalidStateError");
+      k = String(k);
+      v = String(v).replace(/^[\t\n\r ]+|[\t\n\r ]+$/g, "");
+      if (/[^\0-\xff]/.test(k) || /[^\0-\xff]/.test(v)) throw new TypeError(what + "String contains non ISO-8859-1 code point.");
+      if (!isToken(k)) throw new DOMException(what + "'" + k + "' is not a valid HTTP header field name.", "SyntaxError");
+      if (/[\0\r\n]/.test(v)) throw new DOMException(what + "'" + v + "' is not a valid HTTP header field value.", "SyntaxError");
       this._req.headers.append(k, v);
     }
-    overrideMimeType(m) { this._mime = String(m); }
+    overrideMimeType(m) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'overrideMimeType' on 'XMLHttpRequest': 1 argument required, but only 0 present.");
+      if (this._v.readyState >= 3) throw new DOMException("Failed to execute 'overrideMimeType' on 'XMLHttpRequest': MimeType cannot be overridden when the state is LOADING or DONE.", "InvalidStateError");
+      this._mime = String(m);
+    }
     getResponseHeader(k) { return this._respHeaders.get(k); }
     getAllResponseHeaders() { return Array.from(this._respHeaders, ([k, v]) => k + ": " + v + "\r\n").join(""); }
     get responseText() {
@@ -1007,29 +1043,111 @@
     abort() {
       const run = this._run;
       if (run) { this._run = null; run.abort(); this._reset(); this._end("abort", none); }
-      this._reset();
-      this._v.readyState = 0;
+      if (this._v.readyState === 4) { this._reset(); this._v.readyState = 0; }
+    }
+    _charset(resp) {
+      for (const type of [this._mime, resp.headers.get("content-type") || ""]) {
+        const m = /;\s*charset\s*=\s*["']?([^"';\s]+)/i.exec(type);
+        if (m) { try { new TextDecoder(m[1]); return m[1]; } catch (_) {} }
+      }
+      return "";
+    }
+    // _result is what scripts get of a body, {res, size}.
+    _result(resp, got) {
+      const kind = this._v.responseType;
+      if (kind === "arraybuffer" || kind === "blob") {
+        const bytes = bodyBytes(got);
+        return { size: bytes.length, res: { value: kind === "blob" ? new Blob([bytes], { type: this._mime || resp.headers.get("content-type") || "text/xml" }) : bytes.slice().buffer } };
+      }
+      const charset = kind === "json" ? "" : this._charset(resp);
+      const text = charset ? new TextDecoder(charset).decode(bodyBytes(got)) : got.bytes ? new TextDecoder().decode(got.bytes) : got.text.replace(/^\uFEFF/, "");
+      const size = got.bytes ? got.bytes.length : bodyBytes(got).length;
+      if (kind === "json") { try { return { size, res: { value: JSON.parse(text) } }; } catch (_) { return { size, res: { value: null } }; } }
+      const res = { text }, type = (this._mime || resp.headers.get("content-type") || "text/xml").split(";")[0].trim().toLowerCase();
+      if (type === "image/svg+xml" || type === "application/xhtml+xml") res.xml = type;
+      else if (/^(text|application)\/xml$|\+xml$/.test(type)) res.xml = "application/xml";
+      if (kind === "document") return { size, res: { value: res.xml ? xmlOf(res) : type === "text/html" ? new DOMParser().parseFromString(text, type) : null } };
+      return { size, res };
+    }
+    _head(resp) {
+      this._v.status = resp.status; this._v.statusText = resp.statusText;
+      this._v.responseURL = resp.url.split("#")[0]; this._respHeaders = resp.headers;
+    }
+    // _wait is send for a request that is synchronous.
+    _wait(init) {
+      const { url } = this._req;
+      let resp = null;
+      try {
+        const req = new Request(url, init);
+        if (req._r.blob) resp = blobAnswer(req, "xmlhttprequest");
+        else if (url.startsWith("data:")) {
+          const b = dataURL(url);
+          resp = b && received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
+        } else {
+          const b = req._body, start = performance.now();
+          const j = host("fetchNow", 0, req.method, url, JSON.stringify(Object.fromEntries(req.headers)), !b ? "" : b.bytes ? bytesToB64(b.bytes) : b.text, !!(b && b.bytes), req.credentials, req.mode, req.redirect);
+          if (j) {
+            const a = JSON.parse(j), got = a.b64 ? { bytes: b64ToBytes(a.b64) } : { text: a.text || "" };
+            resp = received({ ...got, type: "" }, { status: a.status, statusText: a.statusText, headers: a.headers, url: a.url || url, type: a.type || "basic" });
+            addResourceTiming(url, { by: "xmlhttprequest", start, responseStart: performance.now(), size: bodyBytes(got).length, status: a.status, type: a.type, protocol: "" });
+          }
+        }
+      } catch (_) { resp = null; }
+      if (!resp) {
+        this._v.readyState = 4;
+        this._reset();
+        throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': Failed to load '" + url + "'.", "NetworkError");
+      }
+      this._head(resp);
+      const { res, size } = this._result(resp, resp._body);
+      this._res = res;
+      const p = { lengthComputable: false, loaded: size, total: 0 };
+      this._state(4);
+      this.dispatchEvent(new ProgressEvent("load", p));
+      this.dispatchEvent(new ProgressEvent("loadend", p));
     }
     send(body = null) {
-      if (this._v.readyState !== 1 || this._run) throw new DOMException("The object's state must be OPENED.", "InvalidStateError");
-      const { method: m, url, headers } = this._req, run = new AbortController(), kind = this._v.responseType;
+      if (this._v.readyState !== 1 || this._run) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
+      const { method: m, url } = this._req, headers = new Headers(this._req.headers), kind = this._v.responseType;
+      if (m === "GET" || m === "HEAD" || body === undefined) body = null;
+      if (body !== null) {
+        const doc = g.Document && body instanceof g.Document, html = doc && body.contentType === "text/html";
+        if (doc) body = html ? (body.doctype ? "<!DOCTYPE " + body.doctype.name + ">" : "") + body.documentElement.outerHTML : new g.XMLSerializer().serializeToString(body);
+        else if (body instanceof ReadableStream) body = String(body);
+        if (doc && !headers.has("content-type")) headers.set("content-type", (html ? "text/html" : "application/xml") + ";charset=UTF-8");
+        else if (typeof body === "string" && headers.has("content-type")) headers.set("content-type", headers.get("content-type").replace(/(;\s*charset\s*=\s*)("[^"]*"|[^;]*)/ig, (all, k, v) => (/^"?utf-8"?$/i.test(v.trim()) ? all : k + "UTF-8")));
+      }
+      const init = { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin" };
+      if (this._sync) { this._wait(init); return; }
+      const run = new AbortController();
+      const req = new Request(url, { ...init, signal: run.signal });
       this._run = run;
       let timer = 0;
-      const mine = () => this._run === run;
-      if (this._v.timeout > 0) {
-        timer = setTimeout(() => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout", none); } }, this._v.timeout);
+      const mine = () => this._run === run, begun = performance.now();
+      const late = () => { if (mine()) { this._run = null; run.abort(); this._reset(); this._end("timeout", none); } };
+      // timeout may be set while the request is under way; it counts from its start.
+      this._clock = () => {
+        clearTimeout(timer);
+        if (mine() && this._v.timeout > 0) timer = setTimeout(late, Math.max(0, begun + this._v.timeout - performance.now()));
+      };
+      this._clock();
+      if (req._body) this._up = bodyBytes(req._body).length;
+      this.dispatchEvent(new ProgressEvent("loadstart", none));
+      if (!mine()) return;
+      if (this._up >= 0) {
+        this._v.upload.dispatchEvent(new ProgressEvent("loadstart", { lengthComputable: true, loaded: 0, total: this._up }));
+        if (!mine()) return;
       }
-      this.dispatchEvent(new ProgressEvent("loadstart"));
-      if (m === "GET" || m === "HEAD") body = null;
       (async () => {
         try {
-          const resp = await doFetch(url, { method: m, headers, body, credentials: this._v.withCredentials ? "include" : "same-origin", signal: run.signal }, "xmlhttprequest");
+          const resp = await doFetch(req, undefined, "xmlhttprequest");
           if (!mine()) return;
-          this._v.status = resp.status; this._v.statusText = resp.statusText;
-          this._v.responseURL = resp.url; this._respHeaders = resp.headers;
+          this._sent();
+          if (!mine()) return;
+          this._head(resp);
           this._state(2);
           if (!mine()) return;
-          const charset = /charset=["']?([^"';\s]+)/i.exec(this._mime);
+          const charset = this._charset(resp);
           const length = resp.headers.has("content-encoding") ? 0 : Number(resp.headers.get("content-length")) || 0;
           const progress = () => ({ lengthComputable: length > 0 && loaded <= length, loaded, total: loaded <= length ? length : 0 });
           let loaded = 0, dec = null, told = 0;
@@ -1038,7 +1156,7 @@
             loaded += part.size;
             if (kind === "" || kind === "text") {
               // As strings for as long as they are; a decoder keeps the start of a split character.
-              if (!dec && (charset || part.bytes)) dec = new TextDecoder(charset ? charset[1] : "utf-8", { ignoreBOM: loaded > part.size });
+              if (!dec && (charset || part.bytes)) dec = new TextDecoder(charset || "utf-8", { ignoreBOM: loaded > part.size });
               const text = dec ? dec.decode(bodyBytes(part), { stream: true }) : part.text;
               this._res = { text: this._res ? this._res.text + text : text.replace(/^\uFEFF/, "") };
             }
@@ -1046,31 +1164,15 @@
             if (mine() && performance.now() - told >= 50) { told = performance.now(); this.dispatchEvent(new ProgressEvent("progress", progress())); }
           };
           const got = await take(resp, each);
-          let res, size;
-          if (kind === "arraybuffer" || kind === "blob") {
-            const bytes = bodyBytes(got);
-            size = bytes.length;
-            res = { value: kind === "blob" ? new Blob([bytes], { type: this._mime || resp.headers.get("content-type") || "" }) : bytes.slice().buffer };
-          } else {
-            const text = charset ? new TextDecoder(charset[1]).decode(bodyBytes(got)) : got.bytes ? new TextDecoder().decode(got.bytes) : got.text.replace(/^\uFEFF/, "");
-            size = got.bytes ? got.bytes.length : text.length;
-            res = { text };
-            if (kind === "json") { try { res = { value: JSON.parse(text) }; } catch (_) { res = { value: null }; } }
-            else {
-              const type = (this._mime || resp.headers.get("content-type") || "text/xml").split(";")[0].trim().toLowerCase();
-              if (type === "image/svg+xml" || type === "application/xhtml+xml") res.xml = type;
-              else if (/^(text|application)\/xml$|\+xml$/.test(type)) res.xml = "application/xml";
-              if (kind === "document") res = { value: res.xml ? xmlOf(res) : type === "text/html" ? new DOMParser().parseFromString(text, type) : null };
-            }
-          }
           if (!mine()) return;
+          const { res, size } = this._result(resp, got);
           this._res = res;
           if (!loaded && size) { loaded = size; this._state(3); }
           if (mine()) this._end("load", progress());
         } catch (_) {
           if (mine()) { this._reset(); this._end("error", none); }
         } finally {
-          if (timer) clearTimeout(timer);
+          clearTimeout(timer);
         }
       })();
     }
@@ -1084,7 +1186,21 @@
   for (const [name, to] of Object.entries({ responseType: String, timeout: (v) => v >>> 0, withCredentials: Boolean })) {
     Object.defineProperty(XMLHttpRequest.prototype, name, {
       get() { return asked(this)[name]; },
-      set(v) { v = to(v); if (name !== "responseType" || kinds.includes(v)) asked(this)[name] = v; },
+      set(v) {
+        v = to(v);
+        const s = asked(this), what = "Failed to set the '" + name + "' property on 'XMLHttpRequest': ";
+        if (name === "withCredentials") {
+          if (s.readyState > 1 || this._run) throw new DOMException(what + "The value may only be set if the object's state is UNSENT or OPENED.", "InvalidStateError");
+        } else {
+          if (name === "responseType") {
+            if (!kinds.includes(v) || v === "document" && !g.document) return;
+            if (s.readyState >= 3) throw new DOMException(what + "The response type cannot be set if the object's state is LOADING or DONE.", "InvalidStateError");
+          }
+          if (this._sync && g.document && s.readyState) throw new DOMException(what + (name === "timeout" ? "Timeouts" : "The response type") + " cannot be set for synchronous requests made from a document.", "InvalidAccessError");
+        }
+        s[name] = v;
+        if (name === "timeout" && this._run && this._clock) this._clock();
+      },
       enumerable: true, configurable: true,
     });
   }
