@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-615 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+616 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -87,6 +87,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | live node lists | 2026-12-23 20:52 |  |  | childNodes, children and getElementsBy lists follow the tree as in Chrome (TestLiveLists has Chrome's answers); a loop over 2001 children 20 times takes 0.02 s, was 16.6 s. Not seen on Parallels or the Mac |
 | live web tests (tests/web) | 2026-12-10 14:31 |  |  | make check-web: GoFar against mavgo.com, darianhickman.com and google.com/gmail over the real network on a temporary godeep.db, run on Linux 2026-12-10: all 3 sites load, have a title, text and links, at most 4 layers, and are drawn by cpurender. Second visits fetched fewer bytes (37 KB -> 34 KB, 788 KB -> 68 KB, 947 KB -> 944 KB: Gmail's sign-in page is no-store). Gmail's script error (atob) is fixed: atob and btoa were added. Page requests to localhost are refused and flagged. TestWebLocalhostListeners fails with REVIEW lines for every localhost listener (Linux /proc; the macOS lsof and Windows netstat paths have not been run). |
 | omnibox hover and click-to-select like Chrome on macOS | 2026-12-23 00:06 |  |  | Address field darkens on hover, shows the I-beam left of the star, and the focusing click selects all on release unless dragged; icon and padding clicks and drags behave like Chrome; suggestion rows become active on hover. TestOmniboxHoverAndClickSelect passed 50x on the host; not yet checked visually on the Mac. |
+| only Chromium's behaviour | 2026-12-23 22:58 |  |  | The list of what the browser has that Chromium doesn't: docs/os/NotChromium.md. Tracker and ad blocking by host list is deleted: every request a page makes is sent, as in Chromium. Not seen on the Mac; watch memory and load time of news and shop pages there |
 | overlapped script prefetch, decoded image LRU, OnPreview instant paint, and default tracker blocking | 2026-12-21 17:58 |  |  | Overlapped external script prefetch with stylesheet fetch, skipped non-screen (media=print) sheets, bumped assetWorkers 6->12, added 48 MiB / 256-entry decoded image LRU cache, wired race-free OnPreview instant first paint before JS runs, and enabled BlockTrackers by default in GoFar; verified 3x across pkg/web/content and apps/gofar |
 | override Accept-Language to en-US in NewReqClient | 2026-12-21 18:31 |  |  | Fixed apps/gofar/req.go NewReqClient (used by GoFar on the Mac) to override imroc/req ImpersonateChrome's default Accept-Language: zh-CN,zh;q=0.9 to en-US,en;q=0.9; verified 3x across apps/gofar/... |
 | picture of a page while it loads | 2026-12-23 18:29 | n/a |  | Drawn for the window's real size and the screen's density: it was laid out 1280 wide at one pixel per CSS px and stretched. GoFar's cyan ring around a focused field is gone: the page draws its own. Not seen on the Mac yet. |

@@ -14,15 +14,6 @@ import (
 	"gioui.org/widget/material"
 )
 
-func TestDefaultFetcherBlocksTrackers(t *testing.T) {
-	w := New(material.NewTheme(), Options{}, "")
-	defer w.Closed()
-	f := w.ensureFetcher()
-	if !f.BlockTrackers {
-		t.Fatal("default GoFar fetcher must have BlockTrackers enabled")
-	}
-}
-
 func TestTabShowsPreviewBeforeJSFinishes(t *testing.T) {
 	releaseJS := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
