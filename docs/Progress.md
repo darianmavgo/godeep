@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-971 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+973 capabilities of 161 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1697,6 +1697,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
+
+## `tools/gapcheck`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| differences from Chromium found by machine | 2026-12-24 16:57 | n/a | n/a | CSS declarations, members of interfaces and boxes of random pages asked in Chromium 162 and Gomium. 2026-12-24: css 19292 of 34223, members 25676 of 39528, boxes 910 of 1500 small pages the same. Left: Chromium's own web_tests, counts by day. |
 
 ## `tools/macround`
 
