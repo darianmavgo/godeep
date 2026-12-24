@@ -11,7 +11,7 @@ func TestOldAttributes(t *testing.T) {
 <ol type=a id=ol><li id=l1>one<li type=I id=l2>two</ol><p id=j style="width:200px;text-align:justify">Some words that need more than one line to stand on <span id=e>it</span></p>`)
 	p.LayoutBox(800, nil)
 	evals(t, p, [][2]string{
-		{`((s) => [s.color, s.fontSize, s.fontFamily])(getComputedStyle(f)).join()`, `rgb(255, 0, 0),24px,courier`},
+		{`((s) => [s.color, s.fontSize, s.fontFamily])(getComputedStyle(f)).join()`, `rgb(255, 0, 0),24px,Courier`},
 		{`getComputedStyle(a).color + getComputedStyle(document.body).color + getComputedStyle(document.body).backgroundColor`, "rgb(0, 128, 0)rgb(51, 51, 102)rgb(255, 255, 240)"},
 		{`[c, t, b2.parentNode, j].map((n) => getComputedStyle(n).textAlign).join()`, "-webkit-center,start,-webkit-right,justify"},
 		{`[b1, b2].map((n) => n.getBoundingClientRect().x).join() + getComputedStyle(td).whiteSpace`, "350,700nowrap"},

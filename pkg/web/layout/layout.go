@@ -49,6 +49,8 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
+	GridCols    []float64  // how wide the columns of a grid are
+	gridRows    []float64  // see GridRows
 	least, most float64 // the least and the greatest height of its content
 	tracks      *tracks // the rows of a grid, or the lines of a flex box that wraps
 	base        float64 // the baseline, when no line has it (an empty text field)

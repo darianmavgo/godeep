@@ -809,6 +809,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
+	b.GridCols, b.gridRows = colW, rowH
 	if !heightSet { // it may be stretched
 		b.tracks = &tracks{size: rowH, gap: st.RowGap, how: st.AlignContent, share: rowShares(rows)}
 	}
@@ -920,4 +921,12 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 		shiftBox(child, dx, 0)
 	}
 	return child
+}
+
+// GridRows is how tall the rows of a grid are.
+func (b *Box) GridRows() []float64 {
+	if b.tracks != nil && len(b.tracks.size) == len(b.gridRows) {
+		return b.tracks.size
+	}
+	return b.gridRows
 }

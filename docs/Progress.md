@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-701 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+703 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1095,6 +1095,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | custom properties that need others | 2026-12-23 07:09 |  |  | var() in a custom property is resolved where it is declared, and one that needs itself is dropped so the fallback applies: Wikipedia's icons have their full size. Compared with Chrome on Windows; not seen on the Mac yet |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | form field text | 2026-12-22 22:07 |  | 2026-12-23 01:31 | Fields and buttons no longer take the alignment, size and colour of the text around them: what is typed in GitHub's sign-in field starts at the left, on Windows and on the M1 Pro with 940487b0 |
+| getComputedStyle | 2026-12-24 02:43 |  |  | scroll-margin and scroll-padding with several values are read again. Reading style sheets costs what it did before. 17 of 12,480 values differ from Chromium on one test page and 19 of 10,122 on another, 8,593 before. Not drawn yet: text-emphasis marks, vertical writing. |
 | getComputedStyle values | 2026-12-22 21:26 |  |  | Page scripts get the computed value of custom properties and of every property Gomium styles with, in Chromium's format, and used sizes from layout; they got an empty string for all but 11 before. YouTube's scripts read such values to size the player. Checked on Windows with a local page, not on YouTube itself. transform is given as written, not as a matrix |
 | grid areas written without spaces | 2026-12-24 00:20 | n/a |  | Rows of areas that touch in a grid-template each keep their own size, as on Spotify, which had an empty strip below its banner. |
 | grid-template with variables keeps its rows | 2026-12-23 23:43 | n/a |  | A grid-template that has a var() lost its row sizes. |

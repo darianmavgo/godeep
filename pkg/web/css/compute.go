@@ -141,12 +141,14 @@ type Style struct {
 	Visibility        string // visible, hidden, collapse
 	PointerEvents     string // auto, none
 	UserSelect        string // auto, text, none, contain, all
+	moves             int    // how much of Transform isn't of the property transform
 	Transform         string // the functions of translate, rotate, scale and transform, as they are written
 	TransformOrigin   string
 	Gap               float64
 	RowGap            float64
 	ColGap            float64
 	HasColGap         bool    // it isn't normal, which is 1em between columns of text
+	HasRowGap         bool    // it isn't normal
 	ColumnCount       int     // 0: auto
 	ColumnWidth       float64 // 0: auto
 	ColumnSpan        bool    // over all columns
@@ -759,7 +761,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if st.RTL {
-		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight}} {
+		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
+			{propBorderLeftWidth, propBorderRightWidth}, {propBorderLeftStyle, propBorderRightStyle}, {propBorderLeftColor, propBorderRightColor},
+			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR}} {
 			turnSides(&wins, &mask, side[0], side[1])
 		}
 	}
@@ -1287,7 +1291,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if st.Transform == "none" {
 				st.Transform = ""
 			}
-			st.Transform = first + st.Transform
+			st.Transform, st.moves = first+st.Transform, len(first)
 		}
 	}
 	if has(propTransformOrigin) {
@@ -1299,7 +1303,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if l, ok := parseLen(fields[0]); ok {
 				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
 					st.Gap = px
-					st.RowGap = px
+					st.RowGap, st.HasRowGap = px, true
 					st.ColGap, st.HasColGap = px, true
 				}
 			}
@@ -1315,7 +1319,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propRowGap) {
 		if l, ok := parseLen(strVal(propRowGap)); ok {
 			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-				st.RowGap = px
+				st.RowGap, st.HasRowGap = px, true
 			}
 		}
 	}

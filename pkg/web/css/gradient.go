@@ -33,6 +33,7 @@ type Gradient struct {
 	Center BGPlace // its X and Y are where the center is
 	Stops  []GradientStop
 	oklab  bool
+	side   string // what AngleDeg was given as, as in "to right"
 }
 
 // GradientStop is a color of a gradient and where it is, in degrees for a
@@ -210,6 +211,8 @@ func (g *Gradient) shape(s string, old bool) bool {
 		}
 		if !to {
 			g.Corner[0], g.Corner[1] = -g.Corner[0], -g.Corner[1]
+		} else if len(f) == 1 {
+			g.side = "to " + f[0]
 		}
 		switch g.Corner {
 		case [2]int8{0, -1}:
@@ -480,6 +483,8 @@ func (g *Gradient) text(current color.NRGBA) string {
 		switch {
 		case g.Corner != [2]int8{}:
 			head = append(head, "to", [3]string{"left", "", "right"}[g.Corner[0]+1], [3]string{"top", "", "bottom"}[g.Corner[1]+1])
+		case g.side != "" && g.AngleDeg != 180:
+			head = append(head, g.side)
 		case g.AngleDeg != 180:
 			head = append(head, cssNumber(g.AngleDeg)+"deg")
 		}
