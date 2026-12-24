@@ -396,6 +396,43 @@
   // (accounts.google.com) depend on it.
   const forceAsync = new WeakSet(), explicitSync = new WeakSet();
   const inOrderScript = (e) => explicitSync.has(e) && !e.hasAttribute("async") && e.hasAttribute("src") && String(e.getAttribute("type") || "").trim().toLowerCase() !== "module";
+  // The callbacks of custom elements run once the change that a script made is
+  // done: turn has the elements of the change that is being made, and owed what
+  // to call for each element, which it gets all at once.
+  let turn = null;
+  const owed = new Map();
+  function begin() {
+    if (turn || !registry.size) return false;
+    turn = [];
+    return true;
+  }
+  function finish(begun) {
+    if (!begun) return;
+    const els = turn;
+    turn = null;
+    for (const e of els) {
+      const q = owed.get(e);
+      if (!q) continue;
+      while (q.length) q.shift()();
+      if (owed.get(e) === q) owed.delete(e);
+    }
+  }
+  function owe(e, fn) {
+    const begun = begin();
+    const q = owed.get(e);
+    if (q) q.push(fn); else owed.set(e, [fn]);
+    if (turn) turn.push(e);
+    finish(begun);
+  }
+  function react(e, fn, args) {
+    if (turn || owed.size) owe(e, () => _int.__guard(fn, e, args));
+    else _int.__guard(fn, e, args);
+  }
+  // together is what does several changes that count as one.
+  const together = (fn) => Object.defineProperty(function (...a) {
+    const begun = begin();
+    try { return fn.apply(this, a); } finally { finish(begun); }
+  }, "name", { value: fn.name, configurable: true });
   function connected(node) {
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
@@ -403,7 +440,11 @@
   // arrived does what elements that got into the page have to do. els has
   // the id, tag and namespace of each, from index i on.
   function arrived(els, i) {
-    let moved = false; // a callback may have taken a later element out again
+    const begun = begin();
+    try { arrivedAll(els, i); } finally { finish(begun); }
+  }
+  function arrivedAll(els, i) {
+    let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
       const id = els[i], t = els[i + 1];
       if (t !== "script" && !t.includes("-")) {
@@ -413,22 +454,32 @@
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
       if (t === "script") {
-        if (!started.has(e)) { started.add(e); __host("script", id, inOrderScript(e), _int.__isWritten(e)); moved = true; }
+        if (!started.has(e)) {
+          started.add(e);
+          const mine = turn;
+          turn = null;
+          try { __host("script", id, inOrderScript(e), _int.__isWritten(e)); } finally { turn = mine; }
+          moved = true;
+        }
         continue;
       }
-      moved = true;
       const def = e[DEF];
-      if (!def) upgrade(e);
-      else if (def.connected) _int.__guard(def.connected, e, []);
+      if (!def) { if (registry.has(t)) owe(e, () => upgrade(e)); }
+      else if (def.connected) react(e, def.connected, []);
+      if (!turn) moved = true;
     }
+  }
+  function leaving(els) {
+    const begun = begin();
+    for (let i = 0; i < els.length; i += 3) {
+      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
+      if (def && def.disconnected) react(e, def.disconnected, []);
+    }
+    finish(begun);
   }
   function disconnected(node) {
     if (!node || node[NT] !== 1 || !registry.size) return;
-    const els = rawD("customs", node[ID]);
-    for (let i = 0; i < els.length; i += 3) {
-      const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
-      if (def && def.disconnected) _int.__guard(def.disconnected, e, []);
-    }
+    leaving(rawD("customs", node[ID]));
   }
   // The registry of custom elements. DEF of an element is its definition once
   // it has been constructed.
@@ -547,6 +598,7 @@
       }
       const res = call("insert", this[ID], c[ID], idOf(ref), registry.size > 0);
       const flags = typeof res === "number" ? res : res[0];
+      const begun = flags === 3 && begin();
       if (flags & 1) disconnected(c);
       if (oldWho) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
@@ -554,6 +606,7 @@
         if (res !== flags) arrived(res, 1);
         if (this[LN] === "script" && !started.has(this)) connected(this);
       }
+      finish(begun);
       return c;
     }
     removeChild(c) {
@@ -580,6 +633,7 @@
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", this[ID], n[ID], old[ID]);
+      const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
       if (oldWho) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
@@ -587,6 +641,7 @@
       if (rawD("connected", this[ID])) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
+      finish(begun);
       return old;
     }
     cloneNode(deep = false) { const c = wrap(rawD("clone", this[ID], !!deep)); upgradeCopy(c); return c; }
@@ -634,9 +689,9 @@
     get childElementCount() { return rawD("elements", this[ID]).length; },
     get firstElementChild() { const e = rawD("elements", this[ID]); return wrap(e[0] || 0); },
     get lastElementChild() { const e = rawD("elements", this[ID]); return wrap(e[e.length - 1] || 0); },
-    append(...a) { this.appendChild(oneNode(a)); },
-    prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); },
-    replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); },
+    append: together({ append(...a) { this.appendChild(oneNode(a)); } }.append),
+    prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
+    replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); } }.replaceChildren),
     querySelector(s) {
       const sel = String(s), key = this[ID] + "\0" + sel;
       syncCache();
@@ -662,9 +717,9 @@
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
     remove() { const p = this.parentNode; if (p) p.removeChild(this); },
-    before(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); },
-    after(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); },
-    replaceWith(...a) { const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); },
+    before: together({ before(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); } }.before),
+    after: together({ after(...a) { const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); } }.after),
+    replaceWith: together({ replaceWith(...a) { const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); } }.replaceWith),
   };
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
@@ -796,20 +851,24 @@
     const inPage = rawD("connected", n[ID]);
     const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
     call("setInnerHTML", n[ID], html);
+    const begun = begin();
     if (gone) left(n, gone);
     if (who) {
       const added = kidsOf(n);
       if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
     }
     if (inPage) for (const c of kidsOf(n)) connected(c);
+    finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
   // were below n, that are not in the page any more.
   function left(n, els) {
+    const begun = begin();
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]), def = e[DEF];
-      if (e !== n && def && def.disconnected && !rawD("connected", e[ID])) _int.__guard(def.disconnected, e, []);
+      if (e !== n && def && def.disconnected && !rawD("connected", e[ID])) react(e, def.disconnected, []);
     }
+    finish(begun);
   }
   // classWatched reports whether a script wants to know when the class
   // attribute of e changes.
@@ -1125,7 +1184,7 @@
       const relink = tag === "link" && (low === "href" || low === "rel") && this.getAttribute(n) !== v;
       D("setAttr", this[ID], n, v);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
-      if (mine) _int.__guard(def.attribute, this, [low, old, v, null]);
+      if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
     }
     setAttributeNS(ns, n, v) { if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v); }
@@ -1137,7 +1196,7 @@
       const who = watched(this, "attributes");
       D("removeAttr", this[ID], n);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
-      if (def !== undefined && def.observed.has(low)) _int.__guard(def.attribute, this, [low, old, null, null]);
+      if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
     removeAttributeNS(ns, n) { removeAttr(this, n); }
     toggleAttribute(n, force) {
@@ -2690,7 +2749,9 @@
     createContextualFragment(html) {
       let n = this.startContainer;
       if (n.nodeType !== 1) n = n.parentElement || g.document.body || g.document.documentElement;
-      return wrap(call("parseFragment", n[ID], String(html)));
+      const f = wrap(call("parseFragment", n[ID], String(html)));
+      upgradeCopy(f);
+      return f;
     }
     getClientRects() {
       const out = [];

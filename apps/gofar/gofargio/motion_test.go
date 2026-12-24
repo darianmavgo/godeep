@@ -152,3 +152,64 @@ func TestReducedMotionSetting(t *testing.T) {
 		t.Errorf("the box is at %v, want 308 at once", x)
 	}
 }
+
+// What moves does so too in a window that was there while the page loaded,
+// and has shown it before its scripts ran.
+func TestMotionInANewWindow(t *testing.T) {
+	waitLikeTheWindow(t)
+	const spin = "animation: spin 1s linear infinite"
+	for name, c := range map[string]struct {
+		style, body string
+		moves       bool
+	}{
+		"only listens":  {spin, "", true},
+		"scripts":       {spin, "<script>setTimeout(() => 0, 1)</script>", true},
+		"slow script":   {spin, "<script>for (let t = Date.now(); Date.now() - t < 300;);</script>", true},
+		"::before":      {"} #a::before { content: 'x'; display: block; " + spin, "<script>1</script>", true},
+		"a transition":  {"transition: transform 9s linear", "<script>setTimeout(() => { a.style.transform = 'rotate(300deg)' }, 100)</script>", true},
+		"it is stopped": {spin, "<script>a.style.animation = 'none'</script>", false},
+		"still":         {"", "<script>1</script>", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var closed bool
+			win := New(theme(), localOptions(&closed), writeHTML(t, "x.html", `<!doctype html><title>x</title><style>@keyframes spin { to { transform: rotate(360deg) } }
+				#a { width: 50px; height: 50px; background: red; `+c.style+` }</style><div id=a></div><script>
+				window.begun = 0; addEventListener('animationstart', () => begun++)</script>`+c.body))
+			defer win.Closed()
+			w := win.tab()
+			r := newRig(image.Pt(500, 400))
+			run := func(d time.Duration, until func() bool) (frames int) {
+				for end := time.Now().Add(d); time.Now().Before(end) && !until(); frames++ {
+					r.now = time.Now()
+					r.ops.Reset()
+					win.Frame(r.gtx())
+					r.router.Frame(&r.ops)
+					wait := time.Until(end)
+					if at, ok := r.router.WakeupTime(); ok {
+						wait = min(wait, time.Until(at))
+					}
+					select {
+					case <-w.wake:
+					case <-time.After(wait):
+					}
+				}
+				return frames
+			}
+			run(20*time.Second, func() bool { return w.web.page != nil && !w.loading })
+			never := func() bool { return false }
+			run(time.Second, never)
+			frames := run(500*time.Millisecond, never)
+			if c.moves != (frames >= 12) {
+				t.Errorf("%d frames in half a second, moves: %v", frames, c.moves)
+			}
+			if w.web.away != nil {
+				w.takeBack(-1)
+			}
+			if want := map[bool]string{true: "1", false: "0"}[c.moves && name != "a transition"]; true {
+				if err := w.web.page.Eval("if (begun != "+want+") throw begun", "begun"); err != nil {
+					t.Errorf("animationstart, want %s: %v", want, err)
+				}
+			}
+		})
+	}
+}

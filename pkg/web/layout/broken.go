@@ -17,6 +17,9 @@ func (e *engine) showsAlt(n *dom.Node) bool {
 		return false
 	}
 	st := e.style(n)
+	if n.HasAttr("alt") && n.Get("alt") == "" && st.Width.Unit == css.UnitAuto && st.Height.Unit == css.UnitAuto {
+		return false // there is nothing to see of it
+	}
 	return n.Get("alt") != "" || st.Width.Unit == css.UnitAuto || st.Height.Unit == css.UnitAuto
 }
 

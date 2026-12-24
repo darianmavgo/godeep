@@ -49,7 +49,7 @@ func (b *Box) Mark(sel map[*dom.Node]Selected) {
 		for i := range b.Lines {
 			runs := inOrder(&b.Lines[i])
 			final := len(runs) - 1
-			for final > 0 && runs[final].Text == "" && runs[final].Box == nil && runs[final].ImgW == 0 { // of a <br>
+			for final > 0 && runs[final].Text == "" && runs[final].Box == nil && !runs[final].picture() { // of a <br>
 				final--
 			}
 			for j, r := range runs {

@@ -163,7 +163,7 @@ func (w *Tab) currentURL() string {
 	if w.at >= 0 && w.at < len(w.history) && strings.TrimSpace(w.history[w.at]) != "" {
 		return strings.TrimSpace(w.history[w.at])
 	}
-	return strings.TrimSpace(w.bar.Text())
+	return strings.TrimSpace(w.addressNow())
 }
 
 // IsBookmarked reports whether the tab's current URL is bookmarked.

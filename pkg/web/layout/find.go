@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -182,7 +184,7 @@ func (ix *Index) NodeRect(target *dom.Node) (x, y, w, h float64, ok bool) {
 		if f.atomic {
 			return
 		}
-		for _, c := range n.Children {
+		for _, c := range shownIn(n) {
 			walk(c)
 		}
 	}
@@ -202,7 +204,7 @@ func (ix *Index) blocksIn(n *dom.Node, parts [][4]float64) [][4]float64 {
 	out := parts[:len(parts):len(parts)]
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
-		for _, c := range n.Children {
+		for _, c := range shownIn(n) {
 			b := ix.boxes[c]
 			if b == nil {
 				if c.Type == dom.TypeElement {
@@ -216,7 +218,30 @@ func (ix *Index) blocksIn(n *dom.Node, parts [][4]float64) [][4]float64 {
 		}
 	}
 	walk(n)
+	slices.SortStableFunc(out, func(a, b [4]float64) int { return cmp.Compare(a[1], b[1]) })
 	return out
+}
+
+// shownIn are the children of n in the flat tree, those of its shadow tree or
+// what is in the slot n.
+func shownIn(n *dom.Node) []*dom.Node {
+	if n.ShadowRoot != nil {
+		return n.ShadowRoot.Children
+	}
+	if n.Tag == "slot" {
+		if host := n.Root().ShadowHost; host != nil {
+			var in []*dom.Node
+			for _, c := range host.Children {
+				if c.AssignedSlot() == n {
+					in = append(in, c)
+				}
+			}
+			if len(in) > 0 {
+				return in
+			}
+		}
+	}
+	return n.Children
 }
 
 // Pieces are the boxes n is in, one for each line of an inline element, as x,

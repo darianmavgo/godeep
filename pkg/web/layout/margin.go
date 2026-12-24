@@ -60,7 +60,7 @@ func (e *engine) topMargins(n *dom.Node, w float64) topMargin {
 			m = e.topMarginsIn(n, m, w)
 		}
 		if m.through {
-			some := func(l css.Length) bool { return l.Unit != css.UnitAuto && l.Value != 0 }
+			some := func(l css.Length) bool { return l.Unit == css.UnitCalc || l.Unit != css.UnitAuto && l.Value != 0 }
 			if pad[0]+pad[2]+st.BorderWidth[0]+st.BorderWidth[2] != 0 || some(st.Height) || some(st.MinHeight) || st.AspectRatio > 0 {
 				m.through = false
 			} else {

@@ -1,0 +1,38 @@
+<!doctype html><style>
+body{margin:0;width:1000px;font:16px/20px Arial} section{width:300px;height:200px;margin:0 0 4px}
+.f{display:flex} .g{display:grid} b{display:block;width:60px;height:30px} i{display:block;min-width:20px;min-height:10px}
+.w{flex-wrap:wrap} .w b{width:120px} .n{height:20px;width:40px}
+</style>
+<section class="f w" id=a1><b></b><b></b><b></b></section>
+<section class="f w" id=a2 style="align-content:center"><b></b><b></b><b></b></section>
+<section class="f w" id=a3 style="align-content:flex-end;gap:10px"><b></b><b></b><b></b></section>
+<section class="f w" id=a4 style="align-content:space-between"><b></b><b></b><b></b><b></b><b></b></section>
+<section class="f w" id=a5 style="align-content:space-around"><b></b><b></b><b></b></section>
+<section class="f w" id=a6 style="place-content:space-evenly center"><b></b><b></b><b></b></section>
+<section class="f w" id=a7><i style="width:200px"></i><i style="width:200px"></i></section>
+<section class="f w" id=a8 style="align-items:center"><b></b><b></b><b></b></section>
+<section class="f w" id=a9 style="flex-wrap:wrap-reverse;align-content:flex-start"><b></b><b></b><b></b></section>
+<section class="f" id=s1 style="justify-content:safe center;width:100px"><b style="flex:none"></b><b style="flex:none"></b></section>
+<section class="f" id=s2 style="justify-content:center;width:100px;margin-left:50px"><b style="flex:none"></b><b style="flex:none"></b></section>
+<section class="f n" id=s3 style="align-items:safe center"><b></b></section>
+<section class="f" id=s4 style="align-items:safe center;justify-content:safe end"><b></b></section>
+<section class="g n" id=s5 style="place-items:safe center"><b></b></section>
+<section class="g" id=g1 style="grid-auto-flow:column"><i></i><i></i><i></i></section>
+<section class="g" id=g2 style="grid-auto-flow:column;grid-auto-columns:50px;gap:5px"><i></i><i></i><i></i></section>
+<section class="g" id=g3 style="grid-auto-flow:column;grid-template-rows:40px 60px;grid-auto-columns:minmax(0,1fr)"><i></i><i></i><i></i><i></i><i></i></section>
+<section class="g" id=g4 style="grid-template-columns:1fr 1fr;grid-auto-rows:30px 50px"><i></i><i></i><i></i><i></i><i></i><i></i></section>
+<section class="g" id=g5 style="grid-template-columns:repeat(3,1fr);grid-auto-flow:dense;grid-auto-rows:20px"><i style="grid-column:span 2"></i><i style="grid-column:span 2"></i><i></i><i></i></section>
+<section class="g" id=g6 style="grid-template-columns:100px 100px;place-content:center"><b></b><b></b><b></b></section>
+<section class="g" id=g7 style="align-content:space-between;grid-template-rows:20px 20px 20px"><i></i><i></i><i></i></section>
+<section class="g" id=g8 style="grid:auto-flow 25px / 80px 1fr"><i></i><i></i><i></i></section>
+<section class="g" id=g9 style="grid:30px / auto-flow 70px"><i></i><i></i><i></i></section>
+<section class="g" id=h1 style="grid-auto-flow:column;grid-template-rows:repeat(3,20px)"><i style="grid-row:2"></i><i></i><i style="grid-column:2"></i><i></i><i style="grid-row:span 2"></i></section>
+<section class="g" id=h2 style="height:auto;min-height:150px;align-content:end"><i></i><i></i></section>
+<section class="f" id=t1><div class="g" id=t1g style="flex:1"><i></i><i></i></div><div class="g" id=t1h style="flex:1;align-items:center"><b></b></div></section>
+<section class="f" id=t2><div class="g" style="flex:1;grid-template-rows:auto 1fr auto"><i></i><i></i><i></i></div><div class="f w" style="flex:1;align-content:center"><b></b><b></b></div></section>
+<section class="f" id=t3><div class="g" style="flex:1;align-content:center"><i></i><i></i></div><div class="f w" style="flex:1"><b></b><b></b><i></i></div></section>
+<section id=k1 style="align-content:center"><b></b></section>
+<section class="f" id=r1 style="align-items:center;align-items:normal"><i></i></section>
+<section class="f" id=r2 style="flex-direction:row-reverse;justify-content:safe flex-end;"><b></b></section>
+<section class="f w" id=m1 style="height:auto;min-height:100px"><b></b><i></i></section>
+<section class="g" id=c1 style="justify-content:space-between;grid-template-columns:50px 50px 50px"><i></i><i></i><i></i></section>

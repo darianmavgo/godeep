@@ -122,6 +122,14 @@ func inheritProp(st, from *Style, id propID) {
 		st.FlexWrap = from.FlexWrap
 	case propJustifyContent:
 		st.JustifyContent = from.JustifyContent
+	case propAlignContent:
+		st.AlignContent = from.AlignContent
+	case propGridAutoFlow:
+		st.GridAutoFlow = from.GridAutoFlow
+	case propGridAutoCols:
+		st.GridAutoCols = from.GridAutoCols
+	case propGridAutoRows:
+		st.GridAutoRows = from.GridAutoRows
 	case propJustifyItems:
 		st.JustifyItems = from.JustifyItems
 	case propJustifySelf:

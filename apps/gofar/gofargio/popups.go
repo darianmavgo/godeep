@@ -63,6 +63,8 @@ func (w *Window) serveScripts() {
 
 // follow loads what a script wants in the tab.
 func (w *Tab) follow(a content.WindowAsk) {
+	w.byPage = true
+	defer func() { w.byPage = false }()
 	blank := w.at < len(w.history) && w.history[w.at] == "about:blank"
 	switch {
 	case a.Post != nil:

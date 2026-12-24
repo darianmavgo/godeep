@@ -689,6 +689,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"font-size", "font-weight", "font-style", "font-family",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
+		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
@@ -707,6 +708,42 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		for i, name := range names {
 			emit(name, sides[i], imp, order, out)
 		}
+	case "grid":
+		rows, cols, _ := strings.Cut(val, "/")
+		flow, autoRows, autoCols := "row", "auto", "auto"
+		// auto-flow takes the place of the template that isn't given.
+		auto := func(side string) (sizes, dense string, ok bool) {
+			var keep []string
+			for _, w := range strings.Fields(side) {
+				switch strings.ToLower(w) {
+				case "auto-flow":
+					ok = true
+				case "dense":
+					dense = " dense"
+				default:
+					keep = append(keep, w)
+				}
+			}
+			if sizes = strings.Join(keep, " "); sizes == "" {
+				sizes = "auto"
+			}
+			return sizes, dense, ok
+		}
+		if sizes, dense, ok := auto(rows); ok {
+			flow, autoRows, rows = "row"+dense, sizes, "none"
+		} else if sizes, dense, ok := auto(cols); ok {
+			flow, autoCols, cols = "column"+dense, sizes, "none"
+		}
+		if strings.TrimSpace(cols) == "" {
+			cols = "none"
+		}
+		emit("grid-auto-flow", flow, imp, order, out)
+		emit("grid-auto-rows", autoRows, imp, order, out)
+		emit("grid-auto-columns", autoCols, imp, order, out)
+		if extractQuotedGridAreas(rows) == "" {
+			emit("grid-template-areas", "none", imp, order, out)
+		}
+		expand("grid-template", rows+"/"+cols, imp, order, out)
 	case "grid-template":
 		rowsPart, colsPart, hasSlash := strings.Cut(val, "/")
 		if hasSlash {
@@ -880,8 +917,15 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "border-block":
 		expandSideBorder("border-top", val, imp, order, out)
 		expandSideBorder("border-bottom", val, imp, order, out)
+	case "place-content":
+		parts := alignments(val)
+		if len(parts) == 0 {
+			return
+		}
+		emit("align-content", parts[0], imp, order, out)
+		emit("justify-content", parts[len(parts)-1], imp, order, out)
 	case "place-items":
-		parts := tokenize(val)
+		parts := alignments(val)
 		if len(parts) == 1 {
 			emit("align-items", parts[0], imp, order, out)
 			emit("justify-items", parts[0], imp, order, out)
@@ -890,7 +934,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("justify-items", parts[1], imp, order, out)
 		}
 	case "place-self":
-		parts := tokenize(val)
+		parts := alignments(val)
 		if len(parts) == 1 {
 			emit("align-self", parts[0], imp, order, out)
 			emit("justify-self", parts[0], imp, order, out)
@@ -901,7 +945,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "border-radius":
 		// With a slash the vertical radii follow; corners are drawn round, by
 		// the horizontal ones.
-		across, _, _ := strings.Cut(val, "/")
+		across := splitTop(val, '/')[0]
 		sides := boxSides(across)
 		if strings.Contains(val, "var(") {
 			sides = []string{val, val, val, val} // split once it is known
@@ -1147,14 +1191,36 @@ func sideOf(id propID, val string) string {
 }
 
 func emit(prop, val string, imp bool, order *int, out *[]Decl) {
+	dp := preparseDecl(prop, val)
+	if dp.wrong(val) {
+		return // the one before it stays, as pages count on
+	}
 	*order++
 	*out = append(*out, Decl{
 		Prop:      prop,
 		Value:     val,
 		Important: imp,
 		Order:     *order,
-		parsed:    preparseDecl(prop, val),
+		parsed:    dp,
 	})
+}
+
+// wrong reports whether a declaration has a value that its property can't have.
+// Only some properties are looked at: those whose values are known in full.
+func (dp *declParsed) wrong(val string) bool {
+	if dp.hasVar || dp.wide != 0 {
+		return false
+	}
+	switch dp.id {
+	case propPosition, propFlexDirection, propFlexWrap, propJustifyContent, propAlignContent,
+		propAlignItems, propAlignSelf, propJustifyItems, propJustifySelf, propGridAutoFlow:
+		return dp.strVal == ""
+	case propDisplay:
+		return strings.HasPrefix(val, "-ms-") || strings.HasPrefix(val, "-moz-")
+	case propColor, propBackgroundColor:
+		return !dp.colOK && !dp.colCurrent
+	}
+	return false
 }
 
 func tokenize(s string) []string {
@@ -1262,6 +1328,21 @@ func Inline(style string) []Decl {
 
 // SplitDecls splits a declaration list on top-level semicolons.
 func SplitDecls(s string) []string { return splitSemi(s) }
+
+// alignments splits the value of place-items and the like, where one alignment
+// may be two words: safe center, last baseline.
+func alignments(val string) (out []string) {
+	first := ""
+	for _, w := range tokenize(val) {
+		switch strings.ToLower(w) {
+		case "safe", "unsafe", "first", "last":
+			first = w + " "
+			continue
+		}
+		out, first = append(out, first+w), ""
+	}
+	return out
+}
 
 // gridRowSizes are the rows in the part of grid-template before the slash. A
 // row of areas without a size is auto.

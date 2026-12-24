@@ -1,148 +1,112 @@
 package gofargio
 
 import (
-	"fmt"
 	"image"
-	"strings"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
-	"gioui.org/cpurender"
 	"gioui.org/io/key"
+	"gioui.org/layout"
 )
 
-// typingPage is a page with a field, a lot of text and, with busy, scripts
-// that take 8 ms of every animation frame.
-func typingPage(busy bool) string {
-	var b strings.Builder
-	b.WriteString(`<!doctype html><title>x</title><script>var loaded=1</script><body style="margin:0"><input id=in style="display:block;width:300px;height:30px">`)
-	for i := range 300 {
-		fmt.Fprintf(&b, `<div style="padding:4px;border-bottom:1px solid #ccc"><b>Row %d</b> <span>some text about the row</span> <a href="/%d">more</a></div>`, i, i)
-	}
-	if busy {
-		b.WriteString(`<script>(function f(){const t=performance.now();while(performance.now()-t<8);requestAnimationFrame(f)})()</script>`)
-	}
-	return b.String()
-}
-
-func openTyping(t testing.TB, r *rig, busy bool) *Tab {
-	tt := t.(*testing.T)
-	w := open(tt, writeHTML(tt, "typing.html", typingPage(busy)))
-	for range 3 {
-		r.frame(16*time.Millisecond, w.webView)
-	}
-	r.router.Source().Execute(key.FocusCmd{Tag: &w.web.viewTag})
-	r.click(20, 15)
-	for i := 0; i < 50 && !w.web.typing(); i++ {
-		r.frame(16*time.Millisecond, w.webView)
-		w.takeBack(-1)
-	}
-	if !w.web.typing() {
-		t.Fatal("the field didn't get the keyboard")
-	}
-	return w
-}
-
-// What is typed is in the picture of the frame that takes the key.
-func TestTypedInTheSameFrame(t *testing.T) {
-	r := newRig(image.Pt(800, 600))
-	w := openTyping(t, r, false)
-	r.router.Queue(key.EditEvent{Text: "m"})
-	before := w.web.paints
-	r.frame(16*time.Millisecond, w.webView)
-	if w.web.away != nil || w.web.focused == nil || w.web.focused.Get("value") != "m" {
-		t.Fatal("the key wasn't taken in the first frame")
-	}
-	if w.web.paints == before {
-		t.Error("the frame shows the page as it was")
-	}
-}
-
-// A page with nothing to do doesn't ask for frame after frame, and what a
-// script posts later wakes the window.
-func TestQuietPageLetsTheWindowRest(t *testing.T) {
-	r := newRig(image.Pt(800, 600))
-	w := openTyping(t, r, false)
-	w.web.caretAt = r.now // its blinks are by the frames' clock too
-	for range 60 {        // the margin around the window is painted in pieces
-		r.frame(16*time.Millisecond, w.webView)
-	}
-	select {
-	case <-w.wake:
-	default:
-	}
-	r.router.WakeupTime()
-	r.frame(16*time.Millisecond, w.webView)
-	select {
-	case <-w.wake:
-		t.Error("a frame of a quiet page asks for another at once")
-	default:
-	}
-	if at, ok := r.router.WakeupTime(); !ok || at.Sub(r.now) < 50*time.Millisecond {
-		t.Errorf("the next frame is wanted in %v (%v)", at.Sub(r.now), ok)
-	}
-	w.web.page.Runtime.Post(func() {})
-	select {
-	case <-w.wake:
-	default:
-		t.Error("a posted task didn't wake the window")
-	}
-}
-
-// TestTypingSpeed prints how long a key takes from the queue to the picture
-// of the page at the size of the Mac's panel.
-func TestTypingSpeed(t *testing.T) {
-	waitLikeTheWindow(t)
-	for _, busy := range []bool{false, true} {
-		r := newRig(image.Pt(3456, 2000))
-		w := openTyping(t, r, busy)
-		var took []time.Duration
-		for i := range 20 {
-			r.frame(16*time.Millisecond, w.webView)
-			want := strings.Repeat("m", i+1)
-			t0 := time.Now()
-			r.router.Queue(key.EditEvent{Text: "m"})
-			for range 100 {
-				r.frame(16*time.Millisecond, w.webView)
-				if w.web.away == nil && w.web.focused != nil && w.web.focused.Get("value") == want {
-					break
+// What is typed in the address while a page loads is still there when the page
+// has come, in the real window with its keys, until Enter or Escape.
+func TestTypingWhileAPageLoads(t *testing.T) {
+	arrive := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/slow":
+			<-arrive
+			_, _ = rw.Write([]byte("<!doctype html><title>slow</title><input autofocus><script>history.replaceState(0, '', '/moved')</script>"))
+		case "/on":
+			_, _ = rw.Write([]byte("<!doctype html><title>on</title><script>setTimeout(() => { location = '/last' }, 300)</script>"))
+		default:
+			_, _ = rw.Write([]byte("<!doctype html><title>" + r.URL.Path + "</title><p>page"))
+		}
+	}))
+	defer srv.Close()
+	come := sync.OnceFunc(func() { close(arrive) })
+	defer come() // or the server never closes
+	var closed bool
+	win := New(theme(), localOptions(&closed), srv.URL+"/slow")
+	defer win.Closed()
+	w := win.tab()
+	r := newRig(image.Pt(1000, 700))
+	frames := func(until func() bool) {
+		t.Helper()
+		for range 500 {
+			r.frame(16*time.Millisecond, func(gtx layout.Context) { win.Frame(gtx) })
+			if until() {
+				for range 3 {
+					r.frame(16*time.Millisecond, func(gtx layout.Context) { win.Frame(gtx) })
 				}
+				return
 			}
-			took = append(took, time.Since(t0))
+			time.Sleep(10 * time.Millisecond)
 		}
-		var sum time.Duration
-		worst := time.Duration(0)
-		for _, d := range took {
-			sum, worst = sum+d, max(worst, d)
-		}
-		t.Logf("busy %v: %v on average, %v at worst", busy, sum/time.Duration(len(took)), worst)
+		t.Fatalf("the page %q didn't come; the address is %q", w.address, w.bar.Text())
 	}
-}
+	press := func(name key.Name) {
+		r.router.Queue(key.Event{Name: name, State: key.Press}, key.Event{Name: name, State: key.Release})
+		frames(func() bool { return true })
+	}
+	typing := func(s string) {
+		for _, c := range s {
+			from, to := w.bar.Selection()
+			at := min(from, to)
+			// As a window does: the letter, and then where the caret is.
+			r.router.Queue(key.EditEvent{Range: key.Range{Start: at, End: max(from, to)}, Text: string(c)},
+				key.SelectionEvent{Start: at + 1, End: at + 1})
+			frames(func() bool { return true })
+		}
+	}
+	check := func(when, want string) {
+		t.Helper()
+		a, b := w.bar.Selection()
+		if w.bar.Text() != want || a != len(want) || a != b {
+			t.Fatalf("%s: the address has %q and the caret %d to %d, want %q and its end", when, w.bar.Text(), a, b, want)
+		}
+	}
+	frames(func() bool { return true })
+	r.router.Source().Execute(key.FocusCmd{Tag: &w.bar})
+	frames(func() bool { return true })
+	w.bar.SetCaret(w.bar.Len(), 0)
+	typing("hel")
+	check("while the page loads", "hel")
+	come()
+	frames(func() bool { return !w.loading && w.address == srv.URL+"/moved" })
+	check("when the page has come", "hel")
+	typing("lo")
+	check("after more letters", "hello")
 
-// What turns in a page is all that the window draws again.
-func TestSpinnerDrawsOnlyItself(t *testing.T) {
-	w := open(t, writeHTML(t, "spinner.html", `<!doctype html><title>x</title><style>@keyframes s{to{transform:rotate(360deg)}}</style>
-		<body style="margin:0;height:3000px"><div style="position:absolute;left:300px;top:200px;width:40px;height:40px;box-sizing:border-box;border:4px solid #ddd;border-top-color:#1a73e8;border-radius:50%;animation:s 1s linear infinite"></div>`))
-	r := newRig(image.Pt(1600, 1200))
-	r.scale = 2
-	b := image.Rectangle{Max: r.size}
-	var d cpurender.Renderer
-	drawn := 0
-	for end := time.Now().Add(20 * time.Second); drawn < 10; {
-		if time.Now().After(end) {
-			t.Fatalf("it turned in only %d frames", drawn)
-		}
-		r.frame(16*time.Millisecond, w.webView)
-		first := !w.web.cacheValid || w.web.paints == 0
-		var got image.Rectangle
-		d.Damage(b, &r.ops, func(r image.Rectangle) { got = got.Union(r) })
-		if !first && !got.Empty() && w.web.away == nil && w.web.margin.hi > 0 {
-			if around := image.Rect(570, 370, 710, 510); got.In(around) {
-				drawn++
-			} else if drawn > 0 {
-				t.Fatalf("%v is drawn again, which is more than the spinner", got)
-			}
-		}
-		time.Sleep(4 * time.Millisecond)
+	press(key.NameEscape)
+	if w.ac.open {
+		press(key.NameEscape)
+	}
+	if got := w.bar.Text(); got != srv.URL+"/moved" {
+		t.Fatalf("after Escape the address is %q", got)
+	}
+
+	// Enter goes there. A page that goes on by itself leaves it alone too.
+	w.bar.SetCaret(w.bar.Len(), 0)
+	typing(srv.URL + "/on")
+	press(key.NameReturn)
+	frames(func() bool { return !w.loading && w.title() == "on" })
+	if got := w.bar.Text(); got != srv.URL+"/on" {
+		t.Fatalf("after Enter the address is %q", got)
+	}
+	r.router.Source().Execute(key.FocusCmd{Tag: &w.bar})
+	frames(func() bool { return true })
+	w.bar.SetCaret(w.bar.Len(), 0)
+	typing("hi")
+	frames(func() bool { return !w.loading && w.title() == "/last" })
+	check("when the page went on", "hi")
+	w.goBack(-1)
+	if got := w.bar.Text(); got == "hi" {
+		t.Fatal("after Back the address still has what was typed")
 	}
 }

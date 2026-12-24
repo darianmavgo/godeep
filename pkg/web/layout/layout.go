@@ -50,6 +50,7 @@ type Box struct {
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
 	least, most float64 // the least and the greatest height of its content
+	tracks      *tracks // the rows of a grid, or the lines of a flex box that wraps
 	base        float64 // the baseline, when no line has it (an empty text field)
 	strut       float64 // how high a line of a field is
 
@@ -683,6 +684,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if n.Tag == "button" && contentH > natural && !strings.HasSuffix(st.Display, "flex") && !strings.HasSuffix(st.Display, "grid") {
 		shiftBoxContents(b, 0, (contentH-natural)/2)
 	}
+	if how := st.AlignContent; how != "" && how != "normal" && (st.Display == "block" || st.Display == "inline-block" || st.Display == "list-item") && n.Tag != "button" && !inColumns(st) {
+		one := tracks{size: []float64{natural}, how: how}
+		shiftBoxContents(b, 0, one.spread(contentH - natural)[0])
+	}
 	b.ContentH = contentH
 	b.W = contentW + pad[1] + pad[3] + bw[1] + bw[3]
 	b.H = contentH + pad[0] + pad[2] + bw[0] + bw[2]
@@ -824,7 +829,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 
 // resolveGridItemPlacement parses explicit row/column placement from grid-area
 // (numeric row/col syntax such as "1/1" or "1 / 1 / 2 / 3"), grid-row*, and grid-column*.
-func resolveGridItemPlacement(st *css.Style, ncols int) (rowStart, rowSpan int, hasExpRow bool, colStart, colSpan int, hasExpCol bool) {
+func resolveGridItemPlacement(st *css.Style, ncols, nrows int) (rowStart, rowSpan int, hasExpRow bool, colStart, colSpan int, hasExpCol bool) {
 	colStart, colSpan, hasExpCol = resolveGridColPlacement(st, ncols)
 	rowSpan = 1
 	if st == nil {
@@ -865,12 +870,13 @@ func resolveGridItemPlacement(st *css.Style, ncols int) (rowStart, rowSpan int, 
 		}
 	}
 	if rStartStr != "" || rEndStr != "" {
-		rs, sp, exp := resolveGridColPlacement(&css.Style{GridColumnStart: rStartStr, GridColumnEnd: rEndStr}, 1000)
+		rs, sp, exp := resolveGridColPlacement(&css.Style{GridColumnStart: rStartStr, GridColumnEnd: rEndStr}, max(nrows, 1))
 		if exp {
 			return rs, sp, true, colStart, colSpan, hasExpCol
 		}
+		rowSpan = max(sp, 1) // grid-row: span 2
 	}
-	return 0, 1, false, colStart, colSpan, hasExpCol
+	return 0, rowSpan, false, colStart, colSpan, hasExpCol
 }
 
 // resolveGridColPlacement parses grid-column / grid-column-start / grid-column-end
@@ -1331,7 +1337,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				if child.Style != nil && child.Style.AlignSelf != "" && child.Style.AlignSelf != "auto" {
 					align = child.Style.AlignSelf
 				}
-				switch align {
+				switch aligned(align, contentW-child.W) {
 				case "center":
 					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
 				case "flex-end":
@@ -1452,7 +1458,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	if heightSet {
 		flexCBH = specH
 	}
-	for li, fl := range lines {
+	var rows tracks
+	for _, fl := range lines {
 		lineItems := items[fl.start:fl.end]
 		nItems := len(lineItems)
 		totalGap := gap * float64(max(nItems-1, 0))
@@ -1526,17 +1533,42 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		} else {
 			justify(boxes, mainJustify(st), extraW, 0)
 		}
-		crossH := maxH
-		if len(lines) == 1 && heightSet && (specH > crossH || st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse") {
+		for _, ch := range boxes {
+			rows.items = append(rows.items, trackItem{box: ch, start: len(rows.size), span: 1})
+		}
+		rows.size = append(rows.size, maxH)
+		cy += maxH + rowGap
+	}
+	usedH := cy - rowGap - contentY
+	if !wrap { // the one line is as high as the box
+		crossH := usedH
+		if heightSet {
 			crossH = specH
 		}
-		if len(lines) == 1 {
-			if !wrap {
-				crossH = min(crossH, b.most)
-			}
-			crossH = max(crossH, b.least)
+		rows.size[0] = max(min(crossH, b.most), b.least)
+	} else {
+		rows.how, rows.gap = st.AlignContent, rowGap
+		if st.FlexWrap == "wrap-reverse" {
+			rows.how = opposite(rows.how)
 		}
-		for _, ch := range boxes {
+		rows.share = make([]float64, len(rows.size))
+		for i := range rows.share {
+			rows.share[i] = 1
+		}
+		b.tracks = &rows
+	}
+	at := make([]float64, len(rows.size)) // how far each line moves
+	if wrap {
+		room := usedH
+		if heightSet {
+			room = specH
+		}
+		at = rows.spread(max(min(room, b.most), b.least) - usedH)
+	}
+	for _, it := range rows.items {
+		{
+			ch, crossH := it.box, rows.size[it.start]
+			shiftBox(ch, 0, at[it.start])
 			mtAuto := ch.Style != nil && ch.Style.Margin[0].Unit == css.UnitAuto
 			mbAuto := ch.Style != nil && ch.Style.Margin[2].Unit == css.UnitAuto
 			free := crossH - ch.Margin[0] - ch.H - ch.Margin[2]
@@ -1553,7 +1585,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if ch.Style != nil && ch.Style.AlignSelf != "" && ch.Style.AlignSelf != "auto" {
 				align = ch.Style.AlignSelf
 			}
-			switch align {
+			switch aligned(align, free) {
 			case "stretch", "":
 				if ch.Style == nil || ch.Style.Height.Unit == css.UnitAuto {
 					e.stretchTo(ch, crossH-ch.Margin[0]-ch.Margin[2], crossH)
@@ -1564,12 +1596,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 				shiftBox(ch, 0, free)
 			}
 		}
-		cy += maxH
-		if li+1 < len(lines) {
-			cy += rowGap
-		}
 	}
-	return cy - contentY
+	return usedH
 }
 
 func shiftBoxContents(b *Box, dx, dy float64) {
@@ -1638,14 +1666,8 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 	case hSet && iw > 0 && ih > 0:
 		return iw * specH / ih, specH
 	case wSet:
-		if ih == 0 {
-			ih = specW
-		}
 		return specW, ih
 	case hSet:
-		if iw == 0 {
-			iw = specH
-		}
 		return iw, specH
 	default:
 		return iw, ih
@@ -1708,9 +1730,9 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	case n.Tag == "canvas" || n.Tag == "video":
 		return 300, 150
 	case aok:
-		return aw, aw
+		return aw, 0
 	case bok:
-		return ah, ah
+		return 0, ah
 	default:
 		return 0, 0
 	}

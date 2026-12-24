@@ -38,6 +38,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
+	webpaint "godeep/pkg/web/paint"
 	"godeep/pkg/youtube"
 )
 
@@ -92,6 +93,7 @@ type webState struct {
 
 	// Cached painted viewport slice (paint.ImageOp).
 	cacheImg     *image.NRGBA
+	cachePix     webpaint.Sliding // the pixels of cacheImg
 	cacheOp      paint.ImageOp
 	cacheValid   bool
 	cacheScrollY int
@@ -128,7 +130,7 @@ type webState struct {
 	caretAt     time.Time // last keystroke or focus change: the caret shows solid
 	scriptFocus *dom.Node // what syncWebFocus last saw focused by the page's scripts
 	wantKeys    bool      // a script has focused something: the page takes the keyboard
-	opened      bool      // the page has just come: it takes the keyboard from the address too
+	opened      bool      // the page has just come: it does so too
 	used        bool      // the user has clicked or typed in this page
 	editSeen    bool      // an EditEvent arrived: printable key.Events are not typed
 	pendingKey  string    // a printable key.Event's text, waiting a frame for its EditEvent
@@ -823,13 +825,13 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		return ws.cacheImg
 	}
 	if ws.cacheImg == nil || ws.cacheImg.Bounds().Size() != viewPx {
-		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
+		ws.cacheImg = ws.cachePix.New(viewPx)
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
 	var parts []image.Rectangle // of cacheImg, if no more than those are painted
 	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
-		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
+		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, &ws.cachePix, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
 			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
 			ws.paints++
@@ -1294,10 +1296,12 @@ func (w *Tab) drainPageSignals() {
 	if ws.page == nil {
 		return
 	}
+	w.byPage = true
+	defer func() { w.byPage = false }()
 	if ws.page.URLDirty {
 		ws.page.URLDirty = false
 		if ws.page.URL != "" {
-			w.bar.SetText(addressText(ws.page.URL))
+			w.setAddress(addressText(ws.page.URL))
 			if w.at >= 0 && w.at < len(w.history) {
 				w.history[w.at] = ws.page.URL
 			}
@@ -1366,8 +1370,7 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 	if !ws.wantKeys && !ws.opened {
 		return
 	}
-	busy := gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) ||
-		gtx.Focused(&w.bar) && (!ws.opened || w.ac.open || isHomeURL(w.currentURL()))
+	busy := gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
 	ws.wantKeys, ws.opened = false, false
 	if !busy && !gtx.Focused(&ws.viewTag) {
 		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
@@ -2544,7 +2547,8 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
-	w.bar.SetText(sub.URL)
+	w.sentOn()
+	w.setAddress(sub.URL)
 	f := w.webFetcher(ctx)
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
