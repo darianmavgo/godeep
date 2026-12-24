@@ -125,7 +125,9 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 			w.answered.Store(true)
 		}
 	}
-	w.spawnFor(ctx, "gomium-document")(func(context.Context) { in.Fetch(load, f, req) })
+	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
+	fetchPage := opt.FetchPage(in)
+	w.spawnFor(ctx, "gomium-document")(func(context.Context) { fetchPage(load, req) })
 	res, whole, ferr := in.Begin(load, func(head *fetch.Response, start []byte) bool {
 		return !isDownloadResponse(fetch.ContentType(head.Header), head.Header.Get("Content-Disposition"), start)
 	})
@@ -148,7 +150,6 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 		}
 		return nil, dl, len(res.Body), finalURL, nil
 	}
-	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
 	opt.Referrer = req.Referrer
 	markup, size := "", len(res.Body)
 	if whole {

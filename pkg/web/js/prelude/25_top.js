@@ -143,10 +143,14 @@
   // <details>: it tells of every change of its attribute open, and those with
   // the same name in a tree are open one at a time.
   _int.__opened = (d, open) => {
+    unfolded.add(d);
     after(d, open ? "open" : "closed", null);
     const name = open && d.getAttribute("name");
     if (name) for (const o of d.getRootNode().querySelectorAll("details[open]")) if (o !== d && o.getAttribute("name") === name) removeAttr(o, "open");
   };
+  // Those that markup has open tell of that once, too.
+  const unfolded = new WeakSet();
+  _int.__openedByMarkup = (root) => { for (const d of root.querySelectorAll("details[open]")) if (!unfolded.has(d) && !waiting.has(d)) { unfolded.add(d); after(d, "open", null); } };
   // __fold opens or closes the details that s is the heading of.
   _int.__fold = (s) => {
     const d = s.parentNode;

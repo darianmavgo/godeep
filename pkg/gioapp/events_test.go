@@ -86,8 +86,13 @@ func TestKeys(t *testing.T) {
 	if _, s = get(input.Event{Kind: input.KeyDown, Code: 0x2c}); s != " " {
 		t.Errorf("space types %q", s)
 	}
-	if out := tr.events(input.Event{Kind: input.KeyDown, Code: input.ModifierUsage}); out != nil {
-		t.Errorf("a modifier alone: %v", out)
+	k, s = get(input.Event{Kind: input.KeyDown, Code: input.ModifierUsage + 1, Mods: input.ModLShift})
+	if len(k) != 1 || k[0] != (key.Event{Name: key.NameShift, Modifiers: key.ModShift, State: key.Press}) || s != "" {
+		t.Errorf("shift alone: %+v %q", k, s)
+	}
+	k, s = get(input.Event{Kind: input.KeyUp, Code: input.ModifierUsage + 4})
+	if len(k) != 1 || k[0] != (key.Event{Name: key.NameCtrl, State: key.Release}) || s != "" {
+		t.Errorf("right control going up: %+v %q", k, s)
 	}
 	var _ event.Event = key.Event{}
 }

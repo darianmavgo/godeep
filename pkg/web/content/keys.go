@@ -1,6 +1,7 @@
 package content
 
 import (
+	"fmt"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -52,8 +53,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		res.Handled, res.Focus = true, focused
 		return res
 	}
-	p.keyShift, p.keyCtrl, p.keyAgain = ev.Shift, ev.Word, ev.Again
-	defer func() { p.keyShift, p.keyCtrl, p.keyAgain = false, false, false }()
+	defer p.keyOf(ev)()
 	target := p.keyTarget(focused)
 	stopped := p.dispatchKeyEvent(target, "keydown", ev.Key, ev.Text)
 	pressStopped := stopped
@@ -84,6 +84,55 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 	return res
 }
 
+// Shortcut tells the page of a key that is no typing: one that is held with
+// others, or such a key itself. ClickResult.Default is false if a script keeps
+// the window from what the key does. KeyUp follows.
+func (p *Page) Shortcut(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
+	res.Default = true
+	if p == nil || p.Doc == nil {
+		return res
+	}
+	if f := p.frames[focused]; f != nil && f.page != nil {
+		p.frameResult(focused, f, f.page.Shortcut(f.focus, ev), &res)
+		return res
+	}
+	defer p.keyOf(ev)()
+	res.Default = !p.dispatchKeyEvent(p.keyTarget(focused), "keydown", ev.Key, ev.Text)
+	res.Changed = p.ConsumeDOMChanged()
+	p.consumePending(&res)
+	return res
+}
+
+// Clip tells the page of a "copy", a "cut" or a "paste" of text, for one that
+// no field takes. text is then what a script has put on the clipboard; stopped
+// says that the page wants no more than that.
+func (p *Page) Clip(focused *dom.Node, typ, text string) (put string, stopped bool, res ClickResult) {
+	if p == nil || p.Doc == nil {
+		return "", false, res
+	}
+	if f := p.frames[focused]; f != nil && f.page != nil {
+		put, stopped, in := f.page.Clip(f.focus, typ, text)
+		p.frameResult(focused, f, in, &res)
+		return put, stopped, res
+	}
+	put, stopped = p.clipEvent(focused, typ, text)
+	res.Changed = p.ConsumeDOMChanged()
+	p.consumePending(&res)
+	return put, stopped, res
+}
+
+func (p *Page) clipEvent(focused *dom.Node, typ, text string) (put string, stopped bool) {
+	if p.Runtime == nil || p.JSDOM == nil {
+		return "", false
+	}
+	id := 0
+	if focused != nil {
+		id = p.JSDOM.ID(focused)
+	}
+	v, _ := p.Runtime.Call("__userClip", id, typ, text)
+	return strings.CutPrefix(fmt.Sprint(v), "own ")
+}
+
 // KeyUp is a key going up again.
 func (p *Page) KeyUp(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 	if p == nil || p.Doc == nil {
@@ -93,8 +142,7 @@ func (p *Page) KeyUp(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyUp(f.focus, ev), &res)
 		return res
 	}
-	p.keyShift, p.keyCtrl = ev.Shift, ev.Word
-	defer func() { p.keyShift, p.keyCtrl = false, false }()
+	defer p.keyOf(ev)()
 	pressed := p.keyPressed
 	p.keyPressed = nil
 	stopped := p.dispatchKeyEvent(p.keyTarget(focused), "keyup", ev.Key, ev.Text)
@@ -207,7 +255,7 @@ func (p *Page) clickByKey(n *dom.Node, res *ClickResult) {
 	}
 	stopped := false
 	if p.Runtime != nil && p.JSDOM != nil {
-		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n))
+		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n), p.key.held.Shift, p.key.held.Ctrl)
 		stopped = v == true
 	}
 	res.Changed = p.ConsumeDOMChanged() || res.Changed

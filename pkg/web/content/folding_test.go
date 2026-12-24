@@ -99,3 +99,33 @@ group: n1 false, ., n2 closed>open, n1 closed>closed`
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// Details that markup has open tell of it, once the page is there.
+func TestOpenFromMarkup(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `<!doctype html><details open id=a><summary>x</summary></details><details id=b>y</details><script>
+		const L = [];
+		addEventListener("toggle", (e) => L.push(e.target.id + " " + e.oldState + ">" + e.newState), true);
+		document.addEventListener("DOMContentLoaded", () => {
+			L.push("ready");
+			const d = document.createElement("div");
+			d.innerHTML = "<details open id=c></details>";
+			document.body.append(d);
+			document.body.insertAdjacentHTML("beforeend", "<details open id=e></details>");
+		});
+	</script>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if err := p.EnsureJS(); err != nil {
+		t.Fatal(err)
+	}
+	got, want := "", "ready|a closed>open|c closed>open|e closed>open"
+	for end := time.Now().Add(5 * time.Second); got != want && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		p.Runtime.Tick(true)
+		got, _ = p.EvalV8(t.Context(), `L.join("|")`)
+	}
+	if got != want {
+		t.Errorf("%s, not %s", got, want)
+	}
+}

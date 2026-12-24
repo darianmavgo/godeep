@@ -123,7 +123,7 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	}
 	p.hub() // which others may want
 	h := p.broadcast.serviceWorkers()
-	c := &swClient{id: p.clientID, url: p.URL, kind: kind, frame: "top-level", origin: p.origin, control: from}
+	c := &swClient{id: p.came.name(), url: p.URL, kind: kind, frame: "top-level", origin: p.origin, control: from}
 	if c.id == "" {
 		c.id = newClientID()
 	}
@@ -399,6 +399,7 @@ func (h *swHub) control(v *swVersion, fits func(*swClient) bool) {
 type swAnswer struct {
 	ok, gone   bool // gone: the worker ended before
 	json, body string
+	part       int // 1: the head of an answer that comes in parts, 2: one of them
 }
 
 // running gives the worker of v, which it starts with p if need be.
@@ -411,7 +412,9 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	if v.state == "redundant" || p.inbox.closed() && h.home == nil || h.home != nil && h.home.ctx.Err() != nil {
 		return nil
 	}
-	p = h.host(p)
+	if q := h.host(p); q != p {
+		p, q.origin = q, v.reg.origin // not that of the page around a frame
+	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	v.w = w
@@ -428,30 +431,68 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 
 // event sends an event to v and waits for what comes of it.
 func (h *swHub) event(ctx context.Context, p *Page, v *swVersion, kind string, data any) swAnswer {
+	return h.eventInParts(ctx, p, v, kind, data, nil, nil)
+}
+
+// eventInParts is event for an answer that can come in parts, which it gives to
+// part. pre, if not nil, is the preloaded answer that goes with the event.
+func (h *swHub) eventInParts(ctx context.Context, p *Page, v *swVersion, kind string, data any, part func(swAnswer) error, pre *preload) swAnswer {
 	text := jsonOf(data)
 	for range 2 {
 		w := h.running(p, v)
 		if w == nil {
 			break
 		}
-		ch := make(chan swAnswer, 1)
-		id := w.expect(func(a swAnswer) { ch <- a })
+		var mu sync.Mutex
+		var come []swAnswer
+		ch := make(chan struct{}, 1)
+		id := w.expect(func(a swAnswer) {
+			mu.Lock()
+			come = append(come, a)
+			mu.Unlock()
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		})
+		w.preloads(id, pre)
 		w.tell(func(sub *Page) {
 			if _, err := sub.Runtime.Call("__swEvent", id, kind, text); err != nil {
 				w.answer(id, swAnswer{})
 				w.rest(id)
 			}
 		})
-		select {
-		case a := <-ch:
-			if a.gone && (p != w.boss || h.home != nil) {
-				continue // it ended with another page
+		again, parted := false, false
+		for !again {
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				w.forget(id)
+				return swAnswer{gone: true}
 			}
-			return a
-		case <-ctx.Done():
-			return swAnswer{gone: true}
+			mu.Lock()
+			l := come
+			come = nil
+			mu.Unlock()
+			for _, a := range l {
+				switch {
+				case a.part != 0:
+					parted = true
+					if part == nil || part(a) != nil {
+						w.forget(id)
+						return swAnswer{json: a.json}
+					}
+				case a.gone && parted:
+					return swAnswer{json: "{}"}
+				case a.gone && (p != w.boss || h.home != nil):
+					again = true // it ended with another page
+				default:
+					return a
+				}
+			}
 		}
 	}
+	pre.cancel()
 	return swAnswer{gone: true}
 }
 
@@ -506,15 +547,30 @@ func (w *worker) expect(fn func(swAnswer)) int {
 	return w.lastEvent
 }
 
-func (w *worker) answer(id int, a swAnswer) {
+// answer gives a to who waits for it; false: nobody does.
+func (w *worker) answer(id int, a swAnswer) bool {
 	w.mu.Lock()
 	fn := w.events[id]
-	delete(w.events, id)
+	if a.part == 0 {
+		delete(w.events, id)
+	}
 	last := w.retired && len(w.events) == 0
 	w.mu.Unlock()
 	if fn != nil {
 		fn(a)
 	}
+	if last {
+		w.end()
+	}
+	return fn != nil
+}
+
+// forget is that nobody waits for the answer to an event any more.
+func (w *worker) forget(id int) {
+	w.mu.Lock()
+	delete(w.events, id)
+	last := w.retired && len(w.events) == 0
+	w.mu.Unlock()
 	if last {
 		w.end()
 	}
@@ -827,14 +883,23 @@ type swRequest struct {
 	Dest      string      `json:"destination"`
 	Client    string      `json:"clientId"`
 	Resulting string      `json:"resultingClientId"`
+	Referrer  string      `json:"referrer,omitempty"`
+	Cache     string      `json:"cache,omitempty"`
+	Reload    bool        `json:"reload,omitempty"`
+	Preload   bool        `json:"preload,omitempty"`
+	History   bool        `json:"history,omitempty"`
 }
 
 var errWorkerSaid = errors.New("the service worker answered with an error")
 
-// intercept asks v for the answer to a request. ok is false if it is to go to the
-// network.
-func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.Request, client, resulting string) (res *fetch.Response, ok bool, err error) {
-	q := swRequest{Method: req.Method, URL: req.URL, Body: base64.StdEncoding.EncodeToString(req.Body), Mode: req.Mode, Creds: req.Credentials, Redirect: req.Redirect, Dest: req.Dest, Client: client, Resulting: resulting}
+// intercept asks v for the answer to a request of client. ok is false if it is to
+// go to the network. nav is what else the event tells of a navigation, or nil.
+func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.Request, client string, nav *swRequest, pre *preload) (res *fetch.Response, ok bool, err error) {
+	q := swRequest{}
+	if nav != nil {
+		q = *nav
+	}
+	q.Method, q.URL, q.Body, q.Mode, q.Creds, q.Redirect, q.Dest, q.Client = req.Method, req.URL, base64.StdEncoding.EncodeToString(req.Body), req.Mode, req.Credentials, req.Redirect, req.Dest, client
 	if q.Creds == "" {
 		q.Creds = "include"
 	}
@@ -846,7 +911,31 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 			q.Headers = append(q.Headers, [2]string{strings.ToLower(k), strings.Join(vs, ", ")})
 		}
 	}
-	a := h.event(ctx, p, v, "fetch", q)
+	streams := req.OnHead != nil && req.OnBody != nil
+	size := 0
+	a := h.eventInParts(ctx, p, v, "fetch", q, func(a swAnswer) error {
+		if a.part == 1 {
+			var err error
+			if res, err = swResponse(a.json, req.URL); err == nil && streams {
+				told := *res
+				req.OnHead(&told)
+			}
+			return err
+		}
+		b, err := base64.StdEncoding.DecodeString(a.body)
+		if err != nil {
+			return err
+		}
+		size += len(b)
+		if streams {
+			return req.OnBody(b)
+		}
+		if size > fetch.MaxBody {
+			return errors.New("the answer is too long")
+		}
+		res.Body = append(res.Body, b...)
+		return nil
+	}, pre)
 	if ctx.Err() != nil {
 		return nil, true, ctx.Err()
 	}
@@ -856,6 +945,25 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 	if !a.ok {
 		return nil, true, errWorkerSaid
 	}
+	if res == nil {
+		body, err := base64.StdEncoding.DecodeString(a.body)
+		if err != nil {
+			return nil, true, err
+		}
+		if res, err = swResponse(a.json, req.URL); err != nil {
+			return nil, true, err
+		}
+		res.Body, size = body, len(body)
+	}
+	res.WireBytes = size
+	if res.StatusCode >= 400 {
+		err = &fetch.StatusError{URL: res.URL, Status: res.StatusCode}
+	}
+	return res, true, err
+}
+
+// swResponse is the answer that a service worker describes, without its body.
+func swResponse(text, address string) (*fetch.Response, error) {
 	var r struct {
 		Status     int         `json:"status"`
 		StatusText string      `json:"statusText"`
@@ -863,24 +971,17 @@ func (h *swHub) intercept(ctx context.Context, p *Page, v *swVersion, req fetch.
 		Type       string      `json:"type"`
 		URL        string      `json:"url"`
 	}
-	if err := json.Unmarshal([]byte(a.json), &r); err != nil {
-		return nil, true, err
+	if err := json.Unmarshal([]byte(text), &r); err != nil {
+		return nil, err
 	}
-	body, err := base64.StdEncoding.DecodeString(a.body)
-	if err != nil {
-		return nil, true, err
-	}
-	res = &fetch.Response{URL: r.URL, StatusCode: r.Status, StatusText: r.StatusText, Type: r.Type, Header: http.Header{}, Body: body, WireBytes: len(body)}
+	res := &fetch.Response{URL: r.URL, StatusCode: r.Status, StatusText: r.StatusText, Type: r.Type, Header: http.Header{}}
 	if res.URL == "" {
-		res.URL = req.URL
+		res.URL = address
 	}
 	for _, kv := range r.Headers {
 		res.Header.Add(kv[0], kv[1])
 	}
-	if r.Status >= 400 {
-		err = &fetch.StatusError{URL: res.URL, Status: r.Status}
-	}
-	return res, true, err
+	return res, nil
 }
 
 // do makes a request of p, by way of the service worker that controls p. It may be
@@ -911,51 +1012,10 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 		}
 		h.mu.Unlock()
 		if v != nil {
-			if res, ok, err := h.intercept(ctx, p, v, req, id, ""); ok {
+			if res, ok, err := h.intercept(ctx, p, v, req, id, nil, nil); ok {
 				return res, err
 			}
 		}
-	}
-	return p.fetcher.Do(p.withTop(ctx), req)
-}
-
-// open makes the request for the document of a frame of p, by way of the service
-// worker for its address. client is what the document is to be called.
-func (p *Page) open(ctx context.Context, req fetch.Request, client string) (*fetch.Response, error) {
-	h := p.sw.Load()
-	for range 10 {
-		u, err := url.Parse(req.URL)
-		if h == nil || err != nil || u.Scheme != "http" && u.Scheme != "https" {
-			break
-		}
-		h.mu.Lock()
-		var v *swVersion
-		h.open(p.ctxOrBG(), p.store, fetch.Origin(u))
-		if reg := h.match(fetch.Origin(u), req.URL); reg != nil && reg.active != nil && reg.active.fetches {
-			v = reg.active
-		}
-		h.mu.Unlock()
-		if v == nil {
-			break
-		}
-		frag := u.Fragment
-		req.Redirect = "manual"
-		res, ok, err := h.intercept(ctx, p, v, req, "", client)
-		req.Redirect = ""
-		if !ok {
-			break
-		}
-		if res == nil || res.StatusCode < 300 || res.StatusCode >= 400 || res.Header.Get("Location") == "" {
-			return res, err
-		}
-		to, err := u.Parse(res.Header.Get("Location"))
-		if err != nil {
-			return nil, err
-		}
-		if to.Fragment == "" {
-			to.Fragment = frag
-		}
-		req.URL = to.String()
 	}
 	return p.fetcher.Do(p.withTop(ctx), req)
 }
@@ -1040,6 +1100,14 @@ func (p *Page) swHost(a []any) (any, error) {
 	case "done":
 		if p.self != nil {
 			p.self.answer(num(1), swAnswer{ok: on(2), json: str(3), body: str(4)})
+		}
+	case "part":
+		if p.self != nil {
+			return p.self.answer(num(1), swAnswer{part: num(2), json: str(3), body: str(4)}), nil
+		}
+	case "preload":
+		if p.self != nil {
+			p.self.preloaded(p, num(1), num(2))
 		}
 	case "rest":
 		if p.self != nil {

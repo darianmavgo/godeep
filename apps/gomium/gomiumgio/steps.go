@@ -145,7 +145,9 @@ func (w *Tab) traverse(i int) {
 	if i < first || i >= end || !w.showsAt() || w.loading && !w.live || !w.takeBack(awayWait) || w.web.page == nil {
 		w.mark()
 		w.at = i
-		w.navigateBy(w.history[i], false, "force-cache")
+		w.comes = "back_forward"
+		w.navigate(w.history[i], false)
+		w.comes = ""
 		return
 	}
 	w.keepPlace()

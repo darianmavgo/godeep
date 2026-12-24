@@ -52,8 +52,8 @@ func TestSecurityHSTS(t *testing.T) {
 	b.title("below")
 	b.win.tab().navigate("http://app.test/", true)
 	b.title("safe")
-	if got := s.asked("GET http://"); len(got) != 1 {
-		t.Errorf("asked over http: %v", got)
+	if n := s.pages("http://"); n != 1 {
+		t.Errorf("asked over http: %v", s.asked("GET http://"))
 	}
 }
 

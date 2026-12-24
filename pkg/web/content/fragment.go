@@ -95,3 +95,19 @@ func (p *Page) Fragment() string {
 	_, frag, _ := strings.Cut(p.URL, "#")
 	return frag
 }
+
+// focusFragment gives the focus, which was has, to what frag means. If that
+// can't take it, nothing has it then.
+func (p *Page) focusFragment(frag string, was *dom.Node, res *ClickResult) {
+	n, _ := p.target(frag)
+	if n == nil {
+		return
+	}
+	if !takesFocus(n) {
+		n = nil
+	}
+	if n != was {
+		p.dispatchFocus(was, n)
+		res.Focus, res.Blur, res.Changed = n, n == nil, true
+	}
+}
