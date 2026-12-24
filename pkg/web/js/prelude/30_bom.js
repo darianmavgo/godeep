@@ -1141,7 +1141,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : "prompt" },
       });
       return Promise.resolve(st);
     }
@@ -1382,7 +1382,7 @@
 
   // ---- Storage (localStorage / sessionStorage) ----------------------------
   class Storage {
-    constructor() { throw new TypeError("Illegal constructor"); }
+    constructor() { throw new TypeError("Failed to construct 'Storage': Illegal constructor"); }
     get length() { return 0; }
     key() { return null; }
     getItem() { return null; }
@@ -1412,35 +1412,54 @@
       } catch (_) {}
     }
 
+    // Each of the two holds as many characters as Chrome's; keys count too.
+    const most = 5 * 1024 * 1024;
+    let used = 0;
+    for (const [k, v] of map) used += k.length + v.length;
+    const need = (n, a, name) => { if (a.length < n) throw new TypeError("Failed to execute '" + name + "' on 'Storage': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
+    const size = (k) => (map.has(k) ? k.length + map.get(k).length : 0);
     const methods = {
       key(i) {
+        need(1, arguments, "key");
         const idx = Number(i);
         if (!Number.isFinite(idx) || idx < 0) return null;
         const keys = Array.from(map.keys());
         return idx < keys.length ? keys[idx] : null;
       },
       getItem(k) {
+        need(1, arguments, "getItem");
         k = String(k);
         const v = host(getOp, k);
         if (v !== null && v !== undefined) {
           const sv = String(v);
+          used += k.length + sv.length - size(k);
           map.set(k, sv);
           return sv;
         }
         return map.has(k) ? map.get(k) : null;
       },
       setItem(k, v) {
+        need(2, arguments, "setItem");
         k = String(k); v = String(v);
+        const grown = k.length + v.length - size(k);
+        if (grown > 0 && used + grown > most) {
+          const what = "Failed to execute 'setItem' on 'Storage': Setting the value of '" + k + "' exceeded the quota.";
+          throw typeof g.QuotaExceededError === "function" ? new g.QuotaExceededError(what) : new DOMException(what, "QuotaExceededError");
+        }
+        used += grown;
         map.set(k, v);
         host(setOp, k, v);
       },
       removeItem(k) {
+        need(1, arguments, "removeItem");
         k = String(k);
+        used -= size(k);
         map.delete(k);
         host(delOp, k);
       },
       clear() {
         map.clear();
+        used = 0;
         host(clrOp);
       },
     };

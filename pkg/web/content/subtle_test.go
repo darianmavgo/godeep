@@ -160,3 +160,27 @@ return JSON.stringify([n.userAgent, n.appVersion, n.vendor, n.platform, String(n
 		t.Errorf("another site hears %s", other)
 	}
 }
+
+// localStorage holds five million characters and a bit, as in Chrome; what
+// doesn't fit changes nothing.
+func TestStorageIsLimited(t *testing.T) {
+	got := runInPage(t, `
+const L = localStorage, most = 5 * 1024 * 1024, out = [];
+const t = (f) => { try { out.push(String(f())); } catch (e) { out.push(e.name); } };
+t(() => L.setItem("k", "x".repeat(most)));
+t(() => L.length);
+t(() => L.setItem("k", "x".repeat(most - 1)));
+t(() => L.setItem("a", ""));
+t(() => L.setItem("k", "y"));
+t(() => { L.a = "x".repeat(most - 3); return L.a.length; });
+t(() => { L.a = "x".repeat(most); });
+t(() => L.a.length);
+t(() => { L.removeItem("a"); return L.setItem("b", "x".repeat(most - 3)); });
+t(() => { L.clear(); return L.setItem("c", "x".repeat(most - 1)); });
+t(() => L.getItem());
+t(() => L.setItem("a"));
+return out.join();`)
+	if want := "QuotaExceededError,0,undefined,QuotaExceededError,undefined,5242877,QuotaExceededError,5242877,undefined,undefined,TypeError,TypeError"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
