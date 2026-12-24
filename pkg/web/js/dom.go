@@ -201,6 +201,7 @@ func (d *DOM) registerLegacy() {
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
+	r.dom = d
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	r.Register("__dom", d.call)

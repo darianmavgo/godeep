@@ -35,6 +35,7 @@ type codecJob struct {
 	n     float64 // a flush's number, or when the data is for, in microseconds
 	codec codecConfig
 	data  []byte
+	piece piece // for a recorder
 }
 
 type codecQueue struct {
@@ -122,7 +123,17 @@ func (p *Page) startCodecs() error {
 		return err
 	}
 	_, err = p.Runtime.Call("__videoFrames", page)
-	p.Runtime.Added("AudioData", "AudioDecoder", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "VideoColorSpace", "VideoDecoder", "VideoFrame")
+	if err != nil {
+		return err
+	}
+	if _, err = p.Runtime.Call("__recording", page); err != nil {
+		return err
+	}
+	if setup, err = iso.EvalInternal(ctx, webrecordJS, "webrecord.js"); err != nil {
+		return err
+	}
+	_, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, page})
+	p.Runtime.Added("AudioData", "AudioDecoder", "BlobEvent", "CanvasCaptureMediaStreamTrack", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "MediaRecorder", "VideoColorSpace", "VideoDecoder", "VideoFrame")
 	return err
 }
 
@@ -196,6 +207,35 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 				j.data = slices.Clone(bufferBytes(args[4]))
 			}
 			q.add(j)
+		}
+	case "record":
+		p.record(h, id, args[2:])
+	case "record pause", "record resume", "record take", "record stop":
+		if q != nil {
+			q.add(codecJob{what: strings.Replace(what[len("record "):], "stop", "end", 1)})
+		}
+	case "canvas": // [canvas, pictures a second] -> their source
+		if n := p.nodeOf(args); n != nil {
+			return value.FromString(p.captureCanvas(n, num(3)))
+		}
+	case "canvas frame": // [source]
+		if len(args) > 2 {
+			p.canvasFrame(args[2].Str())
+		}
+	case "media", "media foreign": // [element] -> the sources of its picture and its sound; whether it is another site's
+		n := p.nodeOf(args)
+		if n == nil || p.mediaEls == nil {
+			return none
+		}
+		for _, pl := range p.mediaEls.players {
+			if pl.node != n {
+				continue
+			}
+			if what != "media" {
+				return value.FromBool(pl.foreign != nil && pl.foreign())
+			}
+			video, sound := p.captureMedia(pl)
+			return value.FromArray(value.NewArray([]value.Value{value.FromString(video), value.FromString(sound)}, p.Runtime.V8().ArrayProto()))
 		}
 	case "stop":
 		if q != nil {

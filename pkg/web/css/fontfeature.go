@@ -71,11 +71,14 @@ func fontVariant(val string) (caps, numeric, ligatures string) {
 
 // plainFont gives the properties their first values that the shorthand font
 // sets without a way to say them.
-func plainFont(caps string, imp bool, order *int, out *[]Decl) {
+func plainFont(caps, wide string, imp bool, order *int, out *[]Decl) {
 	emit("font-variant-caps", caps, imp, order, out)
 	emit("font-variant-numeric", "normal", imp, order, out)
 	emit("font-variant-ligatures", "normal", imp, order, out)
 	emit("font-feature-settings", "normal", imp, order, out)
+	emit("font-variation-settings", "normal", imp, order, out)
+	emit("font-optical-sizing", "auto", imp, order, out)
+	emit("font-stretch", wide, imp, order, out)
 }
 
 // fontFeatures checks a value of font-feature-settings and returns it as
@@ -145,6 +148,21 @@ func (st *Style) Features() string {
 func FontValue(prop, val string) (string, bool) {
 	var ok bool
 	switch prop {
+	case "font-variation-settings":
+		return writtenAxes(val)
+	case "font-optical-sizing":
+		val = strings.ToLower(strings.TrimSpace(val))
+		return val, val == "auto" || val == "none"
+	case "font-stretch":
+		v, ok := fontWide(val)
+		switch val = strings.ToLower(strings.TrimSpace(val)); {
+		case stretches[val] != "":
+		case strings.HasPrefix(val, "calc"):
+			val = "calc(" + cssNumber(v) + "%)"
+		default:
+			val = cssNumber(v) + "%"
+		}
+		return val, ok
 	case "font-variant-numeric":
 		val, ok = fontWords(val, numericTags)
 	case "font-variant-ligatures":
