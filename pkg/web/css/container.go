@@ -188,6 +188,26 @@ func (s *Styler) contain(n *dom.Node, rec *record, old *Style) bool {
 // Containers are the elements that Fit wants the room in.
 func (s *Styler) Containers() []*dom.Node { return s.containers }
 
+// InContainer reports whether the styles of what is in n may depend on the room
+// in a container.
+func (s *Styler) InContainer(n *dom.Node) bool {
+	if len(s.containers) == 0 {
+		return false
+	}
+	for ; n != nil; n = n.Parent {
+		if n.ShadowRoot != nil {
+			return true // n may be shown in a container of the shadow tree
+		}
+		if rec, _ := n.StyleRec.(*record); rec != nil && rec.contains {
+			return true
+		}
+		if n.ShadowHost != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // Fit takes the room there is in each container, without its padding, after a
 // layout. It reports whether a style depends on what changed: then Update has
 // something to do.

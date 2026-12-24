@@ -480,7 +480,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.settleStyles()
+		p.settleStyles(nil)
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -1889,20 +1889,24 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// settleStyles brings the styles up to date for a script that asks for one,
-// which takes a layout if they depend on it.
-func (p *Page) settleStyles() {
+// settleStyles brings the styles up to date for a script that asks for one of
+// what is in n, or any if n is nil, which takes a layout if they depend on it.
+func (p *Page) settleStyles(n *dom.Node) {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
-	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+	if p.styler != nil && (p.boxDirty || p.lastBox == nil) && (n == nil && len(p.styler.Containers()) > 0 || p.styler.InContainer(n)) {
 		p.ensureBox()
 	}
 }
 
 // ComputedStyle returns a computed CSS property string for n.
 func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
-	p.settleStyles()
+	in := n.Parent
+	if in == nil {
+		in = n
+	}
+	p.settleStyles(in)
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1926,7 +1930,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	p.settleStyles()
+	p.settleStyles(n)
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {
