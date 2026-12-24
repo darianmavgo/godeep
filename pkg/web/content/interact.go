@@ -222,8 +222,8 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 
 // ScrollViewport is RenderViewport for a dst that holds what RenderViewport
 // painted when its top was at from, if only the scroll position has changed
-// since.
-func (p *Page) ScrollViewport(dst *image.NRGBA, scale float64, focused *dom.Node, from int) (extentW, extentH float64) {
+// since. The pixels of dst are in in.
+func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64, focused *dom.Node, from int) (extentW, extentH float64) {
 	was := p.lastBox
 	vw := float64(dst.Bounds().Dx()) / scale
 	p.SetPixelRatio(scale)
@@ -232,7 +232,7 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	if box == nil || box != was {
 		return p.RenderViewport(dst, scale, focused)
 	}
-	paint.Scroll(dst, box, scale, from)
+	paint.Scroll(dst, in, box, scale, from)
 	return box.Extent()
 }
 

@@ -272,22 +272,30 @@ func (r *Renderer) changed(a, b []item, add func(image.Rectangle)) {
 	}
 }
 
+// opaque is how many bytes at the start of s, a row of an image, are of pixels
+// that hide what is below. It can be a few too low.
+func opaque(s []uint8) (n int) {
+	const both = 0xff000000ff000000
+	for t := s; len(t) >= 32; t = t[32:] {
+		if binary.LittleEndian.Uint64(t)&binary.LittleEndian.Uint64(t[8:])&binary.LittleEndian.Uint64(t[16:])&binary.LittleEndian.Uint64(t[24:])&both != both {
+			return n
+		}
+		n += 32
+	}
+	for ; n+8 <= len(s) && binary.LittleEndian.Uint64(s[n:])&both == both; n += 8 {
+	}
+	return n
+}
+
 // blit draws img over area of dst, unscaled, with its top left at p.
 func blit(dst *image.RGBA, area image.Rectangle, img *image.RGBA, p image.Point) {
-	const both = 0xff000000ff000000
 	sp := area.Min.Sub(p).Add(img.Rect.Min)
 	n := 4 * area.Dx()
 	for y := 0; y < area.Dy(); y++ {
 		d := dst.Pix[dst.PixOffset(area.Min.X, area.Min.Y+y):][:n]
 		s := img.Pix[img.PixOffset(sp.X, sp.Y+y):][:n]
-		i := 0
-		for ; i+8 <= len(d) && i+8 <= len(s); i += 8 {
-			v := binary.LittleEndian.Uint64(s[i:])
-			if v&both != both {
-				break
-			}
-			binary.LittleEndian.PutUint64(d[i:], v)
-		}
+		i := opaque(s)
+		copy(d, s[:i])
 		if i < n { // some of it shows what is below
 			x := i / 4
 			r := image.Rect(area.Min.X+x, area.Min.Y+y, area.Max.X, area.Min.Y+y+1)

@@ -38,6 +38,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
+	webpaint "godeep/pkg/web/paint"
 	"godeep/pkg/youtube"
 )
 
@@ -92,6 +93,7 @@ type webState struct {
 
 	// Cached painted viewport slice (paint.ImageOp).
 	cacheImg     *image.NRGBA
+	cachePix     webpaint.Sliding // the pixels of cacheImg
 	cacheOp      paint.ImageOp
 	cacheValid   bool
 	cacheScrollY int
@@ -822,13 +824,13 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		return ws.cacheImg
 	}
 	if ws.cacheImg == nil || ws.cacheImg.Bounds().Size() != viewPx {
-		ws.cacheImg = image.NewNRGBA(image.Rect(0, 0, viewPx.X, viewPx.Y))
+		ws.cacheImg = ws.cachePix.New(viewPx)
 	}
 	ws.cacheImg.Rect = image.Rect(0, scrollPx, viewPx.X, scrollPx+viewPx.Y)
 	var parts []image.Rectangle // of cacheImg, if no more than those are painted
 	whole := false
 	if ws.cacheValid && !ws.dirtyPaint && ws.cacheSize == viewPx && math.Abs(ws.cacheScale-scale) < 0.001 && ws.cacheFocused == ws.focused {
-		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, scale, ws.focused, ws.cacheScrollY)
+		ws.docW, ws.docH = ws.page.ScrollViewport(ws.cacheImg, &ws.cachePix, scale, ws.focused, ws.cacheScrollY)
 		if !ws.inner.part.Empty() {
 			parts = append(parts, ws.page.PaintPart(ws.cacheImg, scale, ws.inner.part))
 			ws.paints++
