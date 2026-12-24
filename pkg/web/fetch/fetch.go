@@ -163,6 +163,7 @@ type Fetcher struct {
 	hstsStore   *HSTSStore
 	conns       openConns
 	permits     permits
+	blobs       blobs
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -565,6 +566,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 			Header:     http.Header{"Content-Type": []string{http.DetectContentType(b)}},
 			Body:       b,
 		}, nil
+	}
+	if u.Scheme == "blob" {
+		return f.blob(ctx, r, method, u)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)

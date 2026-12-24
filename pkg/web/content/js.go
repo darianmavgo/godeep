@@ -2350,9 +2350,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		ans.done = func() {
 			p.AddNetwork(entry)
 			if entry.Status >= 400 {
-				p.noteFailed(method, entry.Status, []byte(entry.ResBody), nil)
+				p.noteFailed(entry, start, nil)
 			} else if failure != nil {
-				p.noteFailed(method, 0, nil, failure)
+				p.noteFailed(entry, start, failure)
 			}
 			if blocked != "" {
 				p.AddConsole("error", blocked)
@@ -2850,7 +2850,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	if p.Base != nil {
 		u = p.Base.ResolveReference(u)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" {
 		p.Runtime.Post(fireLoad)
 		return
 	}

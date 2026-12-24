@@ -22,8 +22,14 @@ import (
 var ErrCORS = errors.New("blocked by CORS policy")
 
 // Origin is the origin of u as pages and headers write it, "null" if it has
-// none of its own.
+// none of its own. A blob: address has that of the page that made it.
 func Origin(u *url.URL) string {
+	if u != nil && strings.EqualFold(u.Scheme, "blob") {
+		if in, err := url.Parse(u.Opaque); err == nil && !strings.EqualFold(in.Scheme, "blob") {
+			return Origin(in)
+		}
+		return "null"
+	}
 	if u == nil || u.Host == "" || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
 		return "null"
 	}
