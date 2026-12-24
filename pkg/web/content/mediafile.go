@@ -286,7 +286,12 @@ func (pl *mediaPlayer) playable(f *mp4.File) ([]*mp4.Track, error) {
 			continue
 		}
 		switch t.Codec {
-		case "mp4a", "av01":
+		case "av01":
+		case "mp4a", "Opus", "mp3":
+			if _, _, _, err := openSound(t); err != nil {
+				not = append(not, err.Error())
+				continue
+			}
 		case "avc1", "avc3", "hvc1", "hev1", "vp09":
 			if pl.open == nil {
 				not = append(not, t.Codec)

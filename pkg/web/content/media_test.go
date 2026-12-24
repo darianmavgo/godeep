@@ -27,7 +27,13 @@ func TestMediaType(t *testing.T) {
 		{`video/mp4; codecs="avc1.4d401e"; decode-to-texture=false`, "", "probably"},
 		{`audio/mp4; codecs="mp4a.40.2"; channels=2`, "probably", "probably"},
 		{`audio/mp4; codecs="mp4a.40.2"; channels=99`, "", ""},
-		{`video/webm; codecs="vp9"`, "", ""},
+		{`video/webm; codecs="vp9"`, "", "probably"},
+		{`video/webm; codecs="vp9, opus"`, "", "probably"},
+		{`video/webm; codecs="vp8, vorbis"`, "", ""},
+		{`video/webm; codecs="avc1.4d401e"`, "", ""},
+		{`audio/webm; codecs=opus`, "probably", "probably"},
+		{`video/webm`, "maybe", "maybe"},
+		{`audio/mpeg`, "probably", "probably"},
 		{``, "", ""},
 	} {
 		if got := soft.mediaType(c.typ); got != c.soft {

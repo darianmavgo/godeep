@@ -22,6 +22,7 @@ require (
 	github.com/hajimehoshi/go-mp3 v0.3.4
 	github.com/klauspost/compress v1.20.2
 	github.com/ncruces/go-sqlite3 v0.38.2
+	github.com/pion/opus v0.2.0
 	github.com/pion/rtp v1.10.6
 	github.com/pion/webrtc/v4 v4.2.30
 	github.com/pkg/sftp v1.13.13
