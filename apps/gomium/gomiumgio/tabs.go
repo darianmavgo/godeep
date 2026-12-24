@@ -121,13 +121,24 @@ func (w *Window) Err() error { return w.tab().err }
 // Tabs is how many tabs are open.
 func (w *Window) Tabs() int { return len(w.tabs) }
 
-// Closed stops every tab's loads and closes the window's connections.
+// closeWait is the longest that closing a window waits for its last visits and
+// files to be stored.
+const closeWait = 3 * time.Second
+
+// Closed stops every tab's loads and closes the window's connections. The program
+// may end after it, so what the window stores is stored then.
 func (w *Window) Closed() {
 	for _, t := range w.tabs {
 		t.close()
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
+	defer cancel()
+	w.awaitHistory(ctx)
 	if w.stopCache != nil {
-		w.stopCache()
+		select {
+		case <-w.stopCache():
+		case <-ctx.Done(): // the files are fetched again
+		}
 	}
 	if w.opt.Fetcher == nil && w.fetcher != nil {
 		w.opt.Go("gomium-close", w.fetcher.Close)

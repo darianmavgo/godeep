@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -27,6 +28,8 @@ type HashFile struct {
 	// OnError is told what could not be read or written. Set it before Read
 	// and Write run.
 	OnError func(error)
+
+	running atomic.Int32 // Read and Write
 
 	mu      sync.Mutex
 	known   map[int64]bool // the slots that are taken; all of them once loaded
@@ -62,15 +65,24 @@ const (
 // once. The caller runs Read and
 // Write, each on a goroutine, and ends both with Close.
 func (c HashCache) File(high func(context.Context) int64) *HashFile {
-	return &HashFile{c: c, high: high, known: map[int64]bool{},
+	f := &HashFile{c: c, high: high, known: map[int64]bool{},
 		gets: make(chan hashGet), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	f.running.Store(2)
+	return f
 }
 
 // Close ends Read, and Write once it has written what there is.
 func (f *HashFile) Close() { f.once.Do(func() { close(f.stop) }) }
 
-// Done is closed when Write has ended.
+// Done is closed when Read and Write have ended: nothing uses the database then.
 func (f *HashFile) Done() <-chan struct{} { return f.done }
+
+// ended is the end of Read or Write.
+func (f *HashFile) ended() {
+	if f.running.Add(-1) == 0 {
+		close(f.done)
+	}
+}
 
 func (f *HashFile) failed(ctx context.Context, err error) {
 	if err != nil && f.OnError != nil && ctx.Err() == nil {
@@ -102,6 +114,7 @@ func (f *HashFile) Get(ctx context.Context, key string) (HashEntry, bool) {
 
 // Read answers Get until ctx ends or Close.
 func (f *HashFile) Read(ctx context.Context) {
+	defer f.ended()
 	// The slots are read now, so that the first Get needn't wait for them.
 	for g, more := (hashGet{}), true; more; g, more = f.next(ctx, nil) {
 		answered := g.reply == nil
@@ -259,7 +272,7 @@ func (f *HashFile) write(w hashWrite) {
 // Write writes what Put and the others leave, until Close, or at once until ctx
 // ends.
 func (f *HashFile) Write(ctx context.Context) {
-	defer close(f.done)
+	defer f.ended()
 	high := int64(0)
 	for stopped := false; ; {
 		select {
