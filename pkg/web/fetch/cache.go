@@ -90,7 +90,7 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	key = partitionOf(ctx) + key
 	mode := strings.ToLower(r.Cache)
 	old := c.find(key)
-	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) {
+	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
 		f.logKept(u, "in memory")
 		return cloneResponse(old.res, true), nil
@@ -360,7 +360,8 @@ type cacheEntry struct {
 	res     *Response // owned by the cache, never handed out
 	size    int64
 	fresh   time.Time // used without asking until then
-	expires time.Time // and until then by the page that got it, and by what is of no page
+	expires time.Time // and until then by the page that got it
+	varies  string    // what the request had of the headers that the answer varies by (Fetcher.varies)
 	page    *url.URL  // of the page that got it: one of its own for each load
 }
 
@@ -376,8 +377,6 @@ func newEntry(key string, res *Response, now time.Time, page *url.URL) *cacheEnt
 // usable reports whether e answers a request of page for dest without asking.
 func (e *cacheEntry) usable(now time.Time, page *url.URL, dest string) bool {
 	switch {
-	case page == nil && e.page == nil:
-		return now.Before(e.expires)
 	case now.Before(e.fresh):
 		return true
 	case page != nil && page == e.page && dest != "" && !strings.EqualFold(dest, "empty"):

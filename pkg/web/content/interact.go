@@ -94,6 +94,9 @@ func (sub FormSubmission) Request() fetch.Request {
 	if sub.ContentType != "" {
 		hdr.Set("Content-Type", sub.ContentType)
 	}
+	if method == http.MethodPost {
+		hdr.Set("Cache-Control", "max-age=0") // as Chromium sends a form
+	}
 	origin := strings.TrimSpace(sub.Origin)
 	if origin == "" && sub.Referrer != "" {
 		origin = originOfURL(sub.Referrer)
