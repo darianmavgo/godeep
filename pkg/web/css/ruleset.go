@@ -245,7 +245,7 @@ type features struct {
 	// attribute styles nothing.
 	class, id, attr map[string]featUse
 	// moved are compounds whose match depends on an element's siblings
-	// (:first-child, or right of + and ~), without that condition.
+	// (:first-child, or right of + and ~), without that condition; full has it.
 	moved compoundSet
 	// empty are compounds with :empty, without it.
 	empty compoundSet
@@ -288,15 +288,19 @@ type stateCompound struct {
 type compoundSet struct {
 	byKey map[string][]looseCompound
 	any   []looseCompound
+	count uint64
 }
 
 type looseCompound struct {
 	c     Compound
 	below bool // it styles descendants of what it matches
+	full  Selector
+	id    uint64 // in its set
 }
 
-func (cs *compoundSet) add(c Compound, below bool) {
-	lc := looseCompound{c, below}
+func (cs *compoundSet) add(c Compound, below bool, full Selector) {
+	cs.count++
+	lc := looseCompound{c, below, full, cs.count}
 	key := ""
 	switch {
 	case c.ID != "":
@@ -334,17 +338,48 @@ func (cs *compoundSet) match(n *dom.Node) restyle {
 			}
 		}
 	}
-	try(cs.any)
+	cs.each(n, try)
+	return need
+}
+
+// each gives do the lists that may have a compound that matches n.
+func (cs *compoundSet) each(n *dom.Node, do func([]looseCompound)) {
+	do(cs.any)
 	if len(cs.byKey) > 0 {
-		try(cs.byKey[n.Tag])
+		do(cs.byKey[n.Tag])
 		if id := n.Get("id"); id != "" {
-			try(cs.byKey["#"+id])
+			do(cs.byKey["#"+id])
 		}
 		if cl := n.Get("class"); cl != "" {
-			eachClass(cl, func(c string) { try(cs.byKey["."+c]) })
+			eachClass(cl, func(c string) { do(cs.byKey["."+c]) })
 		}
 	}
-	return need
+}
+
+// holding says which of the full conditions hold for n: those that style what
+// is below it, and all. need is what is to be restyled if that isn't known of before.
+func (cs *compoundSet) holding(n *dom.Node) (self, below uint64, need restyle) {
+	cs.each(n, func(list []looseCompound) {
+		for i := range list {
+			lc := &list[i]
+			if !matchCompound(&lc.c, n, nil) {
+				continue
+			}
+			need = max(need, restyleSelf)
+			if lc.below {
+				need = restyleTree
+			}
+			if !Match(lc.full, n) {
+				continue
+			}
+			h := (lc.id + 1) * 0x9e3779b97f4a7c15
+			h ^= h >> 29
+			if self += h * 0xbf58476d1ce4e5b9; lc.below {
+				below += h * 0xbf58476d1ce4e5b9
+			}
+		}
+	})
+	return self, below, need
 }
 
 // alwaysAttrs style an element without a selector naming them: inline style,
@@ -403,7 +438,11 @@ func (f *features) selector(sel *Selector, outer featUse, alone bool) {
 		c := &sel.Parts[i]
 		if i > 0 && (sel.Combs[i-1] == '+' || sel.Combs[i-1] == '~') {
 			f.siblings = true
-			f.moved.add(strip(*c, isMoving), u&useBelow != 0)
+			from := i // of the siblings that it is right of
+			for from > 0 && (sel.Combs[from-1] == '+' || sel.Combs[from-1] == '~') {
+				from--
+			}
+			f.moved.add(strip(*c, isMoving), u&useBelow != 0, Selector{Parts: sel.Parts[from : i+1], Combs: sel.Combs[from:i]})
 		}
 		f.compound(c, u, alone)
 	}
@@ -437,10 +476,10 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	f.stateful(*c, u)
 	below := u&useBelow != 0
 	if anyPseudo(*c, isMoving) {
-		f.moved.add(strip(*c, isMoving), below)
+		f.moved.add(strip(*c, isMoving), below, Selector{Parts: []Compound{*c}})
 	}
 	if anyPseudo(*c, isEmpty) {
-		f.empty.add(strip(*c, isEmpty), below)
+		f.empty.add(strip(*c, isEmpty), below, Selector{})
 	}
 	if anyPseudo(*c, isHas) {
 		f.has = append(f.has, hasCompound{full: *c, stripped: strip(*c, isHas), below: below})

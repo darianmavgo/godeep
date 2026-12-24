@@ -229,13 +229,21 @@ func (f *features) merge(o *features) (fresh bool) {
 	names(f.class, o.class)
 	names(f.id, o.id)
 	names(f.attr, o.attr)
-	f.moved.any = append(f.moved.any, o.moved.any...)
+	more := func(to, from []looseCompound) []looseCompound {
+		for _, lc := range from {
+			lc.id += f.moved.count
+			to = append(to, lc)
+		}
+		return to
+	}
+	f.moved.any = more(f.moved.any, o.moved.any)
 	for k, l := range o.moved.byKey {
 		if f.moved.byKey == nil {
 			f.moved.byKey = map[string][]looseCompound{}
 		}
-		f.moved.byKey[k] = append(f.moved.byKey[k], l...)
+		f.moved.byKey[k] = more(f.moved.byKey[k], l)
 	}
+	f.moved.count += o.moved.count
 	f.siblings = f.siblings || o.siblings
 	return fresh
 }

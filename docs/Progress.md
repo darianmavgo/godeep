@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-617 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+618 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1047,6 +1047,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | lazy calc/viewport units, dynamic @media, font fallback lists | 2026-12-20 16:08 |  |  | UnitCalc lazy evaluation with real containing-block percentBase, dvh/svh/lvh/dvw/vmin/vmax/ch units, dynamic viewport-reactive @media rules in RuleSet/RefreshStyles, full comma-separated font-family fallback; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 | registered properties and env() | 2026-12-23 20:50 | n/a | 2026-12-23 21:02 | Mac, 8a9dcf01: tailwindcss.com (Tailwind 4) shows its borders and lines. |
 | restyling only what a change touches | 2026-12-23 21:53 | n/a |  | Conditions inside :is() and :not() of several parts, which is what CSS nesting makes, are traced now: one such rule made every change restyle the whole page (7 of 20 saved sites). Elements try only the :has() rules that name them, and look below themselves only if something is there. CNN's saved copy loads in 15 s instead of 38, AP's in 17 instead of 36, on the PC; the rest is scripts. Checked against a full restyle on 4000 random pages. Not timed on the Mac yet. |
+| restyling siblings of what is added | 2026-12-23 23:01 |  |  | When an element is added, taken away or changed, only the siblings for which a condition about siblings (:last-child, a + b) comes out differently are restyled, not all it could be about: apnews.com restyled its 10,000 elements some 45 times for scripts added to its body and loads in 14.9 s instead of 20.5 s (saved copy, this PC, three rounds each). 6,000 random documents match a full restyle. Tests on the host; not seen on Parallels or the Mac |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 
 ## `pkg/web/fetch`

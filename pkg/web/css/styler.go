@@ -99,11 +99,15 @@ type record struct {
 	need              restyle
 	empty, watched    bool
 	gen               uint32
-	shadow            *Styler
-	shadowCSS         string
-	shadowRoot        *dom.Node
-	foreign           uint64 // foreignNames
-	from              *Style // what it inherits from, if it is in a slot
+	// Which conditions about siblings hold (compoundSet.holding), if placedAt
+	// isn't 0: the gen of the trace that found it.
+	placed, placedBelow uint64
+	placedAt            uint32
+	shadow              *Styler
+	shadowCSS           string
+	shadowRoot          *dom.Node
+	foreign             uint64 // foreignNames
+	from                *Style // what it inherits from, if it is in a slot
 }
 
 // restyle is how much of an element's subtree a change affects.
@@ -322,6 +326,9 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 				}
 				siblings = siblings || next != rec.next
 				rec.self, rec.below, rec.next = self, below, next
+				if rec.placedAt != 0 {
+					s.place(c, rec)
+				}
 			}
 		}
 		if s.traceNode(c) {
@@ -344,9 +351,27 @@ func (s *Styler) traceSiblings(parent *dom.Node) {
 			continue
 		}
 		if rec := s.rec(c); rec != nil && rec.need != restyleTree {
-			rec.need = max(rec.need, f.moved.match(c))
+			s.place(c, rec)
 		}
 	}
+}
+
+// place finds which conditions about siblings hold for n now, and what of it is
+// to be restyled because others did before, or because that isn't known.
+func (s *Styler) place(n *dom.Node, rec *record) {
+	self, below, need := s.rs.feat.moved.holding(n)
+	if rec.placedAt != 0 {
+		switch {
+		case below != rec.placedBelow:
+			need = restyleTree
+		case self != rec.placed:
+			need = restyleSelf
+		default:
+			need = restyleNone
+		}
+	}
+	rec.need = max(rec.need, need)
+	rec.placed, rec.placedBelow, rec.placedAt = self, below, s.gen
 }
 
 // forget drops the styles of n, which left its place in the document, and of
@@ -454,6 +479,9 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		} else if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
 			sub.rs.SetDarkMode(s.dark)
 		}
+	}
+	if all && rec.placedAt != s.gen {
+		rec.placedAt = 0 // something above has changed, which may be part of them
 	}
 	st := rec.style
 	below := false // whether what children inherit changed
