@@ -136,6 +136,7 @@ func New(opt Options) (*Runtime, error) {
 	r.initCanvasHost()
 	r.initWebAPIHost()
 	r.initTextHost()
+	r.initWorkerHost()
 	return r, nil
 }
 
