@@ -20,7 +20,7 @@ type heldPart struct {
 
 // holdsUp reports whether the parser waits for the script n.
 func holdsUp(n *dom.Node) bool {
-	return isExecutableScript(n) && !afterParsing(n) && !(n.HasAttr("async") && strings.TrimSpace(n.Get("src")) != "")
+	return isExecutableScript(n) && !afterParsing(n) && (isImportMap(n) || !(n.HasAttr("async") && strings.TrimSpace(n.Get("src")) != ""))
 }
 
 // holdRest takes out what follows the first script that the parser waits for.

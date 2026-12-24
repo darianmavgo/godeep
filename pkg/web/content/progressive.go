@@ -270,6 +270,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if cacheKey != "" {
 		if img, ok := defaultImageCache.get(cacheKey); ok {
 			if u, err := url.Parse(resolveImageCacheKey(base, j.ref)); err == nil {
+				u, _ = p.secured(u, "image")
 				if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
 					return nil, err
 				}
@@ -855,7 +856,7 @@ func (p *Page) prefetchScripts(scripts []*dom.Node) map[*dom.Node]*scriptFetch {
 	ctx := p.loading()
 	out := map[*dom.Node]*scriptFetch{}
 	for _, s := range scripts {
-		if src := strings.TrimSpace(s.Get("src")); src != "" {
+		if src := strings.TrimSpace(s.Get("src")); src != "" && !isImportMap(s) {
 			out[s] = p.fetchScript(ctx, src, p.from(s))
 		}
 	}

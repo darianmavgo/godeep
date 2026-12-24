@@ -101,7 +101,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 			switch n.Tag {
 			case "script":
 				src := strings.TrimSpace(n.Get("src"))
-				if src == "" || !isExecutableScript(n) || p.noJS || p.skipExternalScripts || p.scriptPrefetch[n] != nil {
+				if src == "" || !isExecutableScript(n) || isImportMap(n) || p.noJS || p.skipExternalScripts || p.scriptPrefetch[n] != nil {
 					break
 				}
 				if p.scriptPrefetch == nil {
