@@ -54,6 +54,23 @@ func (v *Vars) declare(own map[string]string, inherit []string) *Vars {
 			own[name] = val
 		}
 	}
+	if base == nil || len(own) < manyVars {
+		return base.put(own)
+	}
+	key := varsKey(own)
+	st, ok := base.over[key]
+	if !ok {
+		st = base.put(own)
+		if base.over == nil || len(base.over) >= maxOver {
+			base.over = map[uint64]*Vars{}
+		}
+		base.over[key] = st
+	}
+	return st
+}
+
+// put returns base with what an element declares.
+func (base *Vars) put(own map[string]string) *Vars {
 	base.expand(own)
 	if base == nil || len(base.props) == 0 {
 		return base.With(own)
