@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"testing"
 
@@ -158,5 +159,31 @@ func TestRendition(t *testing.T) {
 	}
 	if Rendition(src, image.Pt(100, 100)) != nil {
 		t.Error("rendition of a picture smaller than the screen")
+	}
+}
+
+// A lossy WebP wallpaper has its full colors: white is white, not gray.
+func TestDecodePictureLossyWebPColors(t *testing.T) {
+	want := []color.RGBA{{255, 255, 255, 255}, {0, 0, 0, 255}, {255, 153, 24, 255}}
+	src := image.NewRGBA(image.Rect(0, 0, 48, 16))
+	for i, c := range want {
+		draw.Draw(src, image.Rect(16*i, 0, 16*i+16, 16), image.NewUniform(c), image.Point{}, draw.Src)
+	}
+	var b bytes.Buffer
+	if err := webpenc.Encode(&b, src, &webpenc.EncoderOptions{Quality: 90, Method: 4}); err != nil {
+		t.Fatal(err)
+	}
+	img, err := DecodePicture(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, w := range want {
+		got := color.RGBAModel.Convert(img.At(16*i+8, 8)).(color.RGBA)
+		for _, d := range [3]int{int(got.R) - int(w.R), int(got.G) - int(w.G), int(got.B) - int(w.B)} {
+			if d < -3 || d > 3 {
+				t.Errorf("color %d is %v, want %v", i, got, w)
+				break
+			}
+		}
 	}
 }
