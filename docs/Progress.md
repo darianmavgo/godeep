@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-756 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+757 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1330,6 +1330,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  | 2026-12-22 21:30 | On the M1 Pro with 93dbe1f4 YouTube draws in Roboto, and w3schools in its own font with its icons. Still wrong there: ecstuning.com's phone, chat, search and cart icons are empty boxes |
 | Windows Verdana and Arial system font loading | 2026-12-22 07:50 |  |  | Loaded native Windows arial.ttf and verdana.ttf families in sysfont_windows.go; verified via pkg/web/raster (50x) and HN/Wikipedia webref diffs. |
 | blending and gradients as Skia | 2026-12-24 00:45 |  |  | See-through colors round as Skia does and gradients are dithered with its 8 by 8 pattern; React's start page went from 18.6 to 2.8 percent of pixels with any difference. A gradient takes up to twice as long to paint (1280x800 slanting: 15 to 23 ms). Left: edges of letters, dithering in canvas and SVG |
+| corner-shape | 2026-12-24 05:59 |  |  | Squircle, bevel, scoop, notch, square and superellipse() corners for backgrounds, borders, outlines, shadows and clipping; 30 boxes look like Chromium's. Clicks and shape-outside still take corners as round. Not run on GoDeep yet |
 | emoji and Arabic fonts in GoDeep | 2026-12-23 19:57 |  | 2026-12-23 20:15 | Seen on the Mac: emoji in colour, Arabic letters drawn. GoDeep and Linux have Noto Color Emoji and Noto Sans Arabic (regular, bold) built in, 10.7 MB, with their OFL licences; Windows and macOS use their own |
 | fallback fonts | 2026-12-23 02:16 |  |  | A character that a page's fonts lack comes from another font: on every godeep the terminals' font (arrows, check marks and other symbols: w3schools' Home and Next buttons), on Windows and macOS also the system's symbol, Japanese, Chinese and Korean fonts. Joiners and variation selectors draw nothing. Same characters as Chrome on Windows; not run on macOS. Bare metal still has no Japanese, Chinese or Korean font: that needs a font file in the image |
 | font features | 2026-12-24 00:45 |  |  | font-feature-settings, font-variant-numeric and font-variant-ligatures reach the font. 21 text widths and 12 computed values are Chrome's. Left: menus of select, canvas text, font-variant-alternates, -position and -east-asian |

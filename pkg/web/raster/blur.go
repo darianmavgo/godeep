@@ -53,7 +53,8 @@ func (b *blurredBox) row(py float64) {
 	t := normals()
 	weight := func(from, to float64) float64 { return normal(t, (to-py)*b.unit) - normal(t, (from-py)*b.unit) }
 	b.parts = b.parts[:0]
-	corner := func(left, right, leftDown, rightDown float64, down bool) float64 {
+	corner := func(l, r int, down bool) float64 {
+		left, right, leftDown, rightDown := b.radii.reach(l), b.radii.reach(r), b.radii.reach(l+4), b.radii.reach(r+4)
 		high := max(leftDown, rightDown)
 		if high <= 0 {
 			return 0
@@ -70,18 +71,21 @@ func (b *blurredBox) row(py float64) {
 			if w < 1e-4 {
 				continue
 			}
-			in := func(across, r float64) float64 {
+			in := func(i int, across, r float64) float64 {
 				if d >= r {
 					return 0
 				}
+				if b.radii.shaped(i) {
+					return b.radii.cut(i, d)
+				}
 				return (r - math.Sqrt(r*r-(r-d)*(r-d))) * across / r
 			}
-			b.parts = append(b.parts, blurredPart{w, b.x0 + in(left, leftDown), b.x1 - in(right, rightDown)})
+			b.parts = append(b.parts, blurredPart{w, b.x0 + in(l, left, leftDown), b.x1 - in(r, right, rightDown)})
 		}
 		return high
 	}
-	top := corner(b.radii[0], b.radii[1], b.radii[4], b.radii[5], false)
-	bottom := corner(b.radii[3], b.radii[2], b.radii[7], b.radii[6], true)
+	top := corner(0, 1, false)
+	bottom := corner(3, 2, true)
 	b.all = max(0, weight(b.y0+top, b.y1-bottom))
 }
 

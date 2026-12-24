@@ -161,7 +161,7 @@ func (p painter) within(b *layout.Box) (in painter, undo func(), ok bool) {
 		}
 		return p, skia.ClipShapes(p.dst, shapes), true
 	}
-	if rad := skia.Radii(radii); rad.Max() > 0 {
+	if rad := (skia.Radii{R: radii}); rad.Max() > 0 {
 		undo = skia.ClipCorners(p.dst, box, rad.Scale(p.s))
 	}
 	return p, undo, true

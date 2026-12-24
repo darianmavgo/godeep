@@ -192,8 +192,8 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 	if round {
 		mid = radii.Inner([4]float64{bw[0] / 2, bw[1] / 2, bw[2] / 2, bw[3] / 2}).Fit(mx1-mx0, my1-my0)
 		for i := range bend {
-			bend[i] = quarter(mid[i], mid[i+4])
-			around += bend[i] - mid[i] - mid[i+4]
+			bend[i] = quarter(mid.R[i], mid.R[i+4])
+			around += bend[i] - mid.R[i] - mid.R[i+4]
 		}
 		around += 2 * (mx1 - mx0 + my1 - my0)
 	}
@@ -247,13 +247,13 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 	in := radii.Inner(bw).Fit(w-bw[1]-bw[3], h-bw[0]-bw[2])
 	var arcs [4]*arc
 	starts := [4]float64{} // where along the path the top, right, bottom and left lines start
-	starts[1] = mx1 - mx0 - mid[0] - mid[1] + bend[1]
-	starts[2] = starts[1] + my1 - my0 - mid[5] - mid[6] + bend[2]
-	starts[3] = starts[2] + mx1 - mx0 - mid[2] - mid[3] + bend[3]
+	starts[1] = mx1 - mx0 - mid.R[0] - mid.R[1] + bend[1]
+	starts[2] = starts[1] + my1 - my0 - mid.R[5] - mid.R[6] + bend[2]
+	starts[3] = starts[2] + mx1 - mx0 - mid.R[2] - mid.R[3] + bend[3]
 	for py := area.Min.Y; py < area.Max.Y; py++ {
 		for px := area.Min.X; px < area.Max.X; px++ {
 			cx, cy := float64(px)+0.5, float64(py)+0.5
-			if cx > x+bw[3]+radii[0]+1 && cx > x+bw[3]+radii[3]+1 && cx < x+w-bw[1]-radii[1]-1 && cx < x+w-bw[1]-radii[2]-1 && cy > y+bw[0]+1 && cy < y+h-bw[2]-1 {
+			if cx > x+bw[3]+radii.R[0]+1 && cx > x+bw[3]+radii.R[3]+1 && cx < x+w-bw[1]-radii.R[1]-1 && cx < x+w-bw[1]-radii.R[2]-1 && cy > y+bw[0]+1 && cy < y+h-bw[2]-1 {
 				continue
 			}
 			ring := roundedRectCoverage(cx, cy, x, y, x+w, y+h, radii)
@@ -268,7 +268,7 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 			// The path starts at the left of the top. Around corner n it is at
 			// far, of the quarter it turns there.
 			turn := func(n int, dx, dy float64) {
-				rx, ry := mid[n], mid[n+4]
+				rx, ry := mid.R[n], mid.R[n+4]
 				var far float64 // from the end of the horizontal radius
 				if rx == ry {
 					off = math.Hypot(dx, dy) - rx
@@ -289,22 +289,22 @@ func (b Border) broken(dst *image.NRGBA, x, y, w, h float64, radii Radii, which 
 				along = from + bend[n]*far
 			}
 			switch {
-			case cx < mx0+mid[0] && cy < my0+mid[4]:
-				turn(0, cx-mx0-mid[0], cy-my0-mid[4])
-			case cx > mx1-mid[1] && cy < my0+mid[5]:
-				turn(1, cx-mx1+mid[1], cy-my0-mid[5])
-			case cx > mx1-mid[2] && cy > my1-mid[6]:
-				turn(2, cx-mx1+mid[2], cy-my1+mid[6])
-			case cx < mx0+mid[3] && cy > my1-mid[7]:
-				turn(3, cx-mx0-mid[3], cy-my1+mid[7])
+			case cx < mx0+mid.R[0] && cy < my0+mid.R[4]:
+				turn(0, cx-mx0-mid.R[0], cy-my0-mid.R[4])
+			case cx > mx1-mid.R[1] && cy < my0+mid.R[5]:
+				turn(1, cx-mx1+mid.R[1], cy-my0-mid.R[5])
+			case cx > mx1-mid.R[2] && cy > my1-mid.R[6]:
+				turn(2, cx-mx1+mid.R[2], cy-my1+mid.R[6])
+			case cx < mx0+mid.R[3] && cy > my1-mid.R[7]:
+				turn(3, cx-mx0-mid.R[3], cy-my1+mid.R[7])
 			case i == 0:
-				along, off = cx-mx0-mid[0], cy-my0
+				along, off = cx-mx0-mid.R[0], cy-my0
 			case i == 1:
-				along, off = starts[1]+cy-my0-mid[5], cx-mx1
+				along, off = starts[1]+cy-my0-mid.R[5], cx-mx1
 			case i == 2:
-				along, off = starts[2]+mx1-mid[2]-cx, cy-my1
+				along, off = starts[2]+mx1-mid.R[2]-cx, cy-my1
 			default:
-				along, off = starts[3]+my1-mid[7]-cy, cx-mx0
+				along, off = starts[3]+my1-mid.R[7]-cy, cx-mx0
 			}
 			if lines[i].dot > 0 {
 				along += lines[i].dot // the first dot is around the start

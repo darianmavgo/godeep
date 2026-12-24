@@ -283,6 +283,8 @@ func inheritProp(st, from *Style, id propID) {
 		if id == propBorderTopColor {
 			st.BorderColor = from.BorderColors[0]
 		}
+	case propCornerTL, propCornerTR, propCornerBR, propCornerBL:
+		st.CornerShape[id-propCornerTL] = from.CornerShape[id-propCornerTL]
 	case propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL:
 		mine, theirs := st.corners(), from.corners()
 		mine[id-propRadiusTL] = theirs[id-propRadiusTL]
