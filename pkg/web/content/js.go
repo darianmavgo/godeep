@@ -3306,6 +3306,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			reqHeader.Set("Referer", ref)
 		}
 		client, in := newClientID(), NewIncoming()
+		in.most = p.fetcher.MaxBody()
 		req := fetch.Request{
 			Method:          http.MethodGet,
 			URL:             targetURL,

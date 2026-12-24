@@ -89,8 +89,10 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	Opaque              bool // a sandbox whose origin is no other's
-	IframeDepth         int  // nesting guard for sub-frame loading
+	Opaque              bool          // a sandbox whose origin is no other's
+	IframeDepth         int           // how many pages it is in
+	around              []string      // their addresses
+	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -356,6 +358,8 @@ type Page struct {
 	boss                                  *Page   // that hears of what happens in it, for a worker
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	around                                []string
+	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
 	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
@@ -743,6 +747,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		around:              opt.around,
+		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
 		clientID:            opt.clientID,

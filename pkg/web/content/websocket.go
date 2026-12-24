@@ -19,7 +19,7 @@ import (
 
 // Web sockets of scripts. The script side is prelude/46_live.js.
 
-// maxSocketMessage is the longest message that a page may get.
+// maxSocketMessage is the longest message that a page may get on any computer.
 const maxSocketMessage = 64 << 20
 
 // A socket is one WebSocket. What it sends waits in out, so that the messages
@@ -112,7 +112,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	if o := p.initiator(); o != "" {
 		hdr.Set("Origin", o)
 	}
-	opts := ws.DialOptions{Header: hdr, Protocols: protocols, MaxMessageBytes: maxSocketMessage}
+	opts := ws.DialOptions{Header: hdr, Protocols: protocols, MaxMessageBytes: int64(p.fetcher.Mode().Most("limits.socket_message_megabytes", 1<<20, 16, maxSocketMessage>>20)) << 20}
 	store := func(http.Header) {}
 	if p.fetcher != nil {
 		opts.Dial = p.fetcher.Dialer(p.withClient(p.ctxOrBG()), u)

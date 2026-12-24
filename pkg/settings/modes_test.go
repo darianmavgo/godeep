@@ -156,7 +156,7 @@ func TestGomium162View(t *testing.T) {
 		return strings.Join(r[0], "|")
 	}
 	for setting, want := range map[string]string{
-		"limits.frames":            "1000|24|no",
+		"limits.frames":            "1000|1000|no",
 		"own.full_version":         "0.2|0.2|no",
 		"navigator.webdriver":      "the truth|the truth|yes",
 		"network.rtt":              "50|50|no",

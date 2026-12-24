@@ -57,8 +57,8 @@ graphics.max_varyings	=	always this; Chromium asks the graphics card
 
 search.new_tab	none	Gomium's own page
 
-limits.answer_megabytes	32	everything runs in one address space
-limits.socket_message_megabytes	64	everything runs in one address space
+limits.answer_megabytes	=	a 16th of the memory: everything runs in one address space
+limits.socket_message_megabytes	=	a 16th of the memory: everything runs in one address space
 limits.site_files_megabytes	1024	for a site
 limits.cache_storage_megabytes	256	for all sites together
 
@@ -334,8 +334,6 @@ site.inline-cue-menu	none	no permission by site, and no question to ask
 site.publickey-credentials-remote-client-data-json	none	no permission by site, and no question to ask
 site.gpu	none	no permission by site, and no question to ask
 
-limits.frames	24	everything runs in one address space
-limits.audio_buffer_megabytes	8	for one player
-limits.video_buffer_megabytes	32	for one player
+limits.frames	=	no more than fit in a quarter of the memory, at 10 MB each
 
 own.user_agent	=	Chromium has one name for all; this one goes to identity.own_name_hosts and nowhere else

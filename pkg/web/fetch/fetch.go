@@ -26,8 +26,14 @@ import (
 	"godeep/pkg/web/wire"
 )
 
-// MaxBody is the largest response body that will be kept.
+// MaxBody is the longest answer that is kept whole on any computer.
 const MaxBody = 32 << 20
+
+// MaxBody is the longest answer that is kept whole: Chromium has no limit, here
+// it is a 16th of the memory.
+func (f *Fetcher) MaxBody() int {
+	return f.Mode().Most("limits.answer_megabytes", 1<<20, 16, MaxBody>>20) << 20
+}
 
 // DefaultUserAgent identifies this engine when no impersonation preset is set.
 const DefaultUserAgent = "Gomium/0.2 (pure Go)"
@@ -73,7 +79,7 @@ type Request struct {
 	Cache string
 }
 
-// ErrTooLong is that a body is longer than Request.MaxLength.
+// ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
 var ErrTooLong = errors.New("fetch: the body is too long")
 
 type topLevelKey struct{}
@@ -812,23 +818,21 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 	}
 
 	var body []byte
-	limit := int64(MaxBody)
+	most := int64(f.MaxBody())
+	limit := most
 	if r.MaxLength > 0 && resp.StatusCode == http.StatusOK {
 		if resp.ContentLength > r.MaxLength {
 			return nil, ErrTooLong
 		}
-		limit = r.MaxLength
+		limit = min(r.MaxLength, most)
 	}
 	if resp.Body != nil {
 		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
 			return nil, err
 		}
-		if r.MaxLength > 0 && int64(len(body)) > limit && limit < MaxBody {
+		if int64(len(body)) > limit { // a part of it isn't what was asked for
 			return nil, ErrTooLong
-		}
-		if int64(len(body)) > MaxBody {
-			body = body[:MaxBody]
 		}
 	}
 	res := f.head(meta, resp)

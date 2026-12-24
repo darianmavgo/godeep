@@ -83,7 +83,7 @@ a choice.
 | 40 | Codecs | `proprietary_codecs`, one build option | `media.h264`, `media.aac`, `NoVP9`, `vp9` in godeep.db | a setting there is a build, here a mode | keep the two rows; drop `vp9` when its decoder is good enough |
 | 41 | Priorities of requests | from page state (`net/spdy/spdy_http_utils.cc`) | rows `request.priority.*` | not a value but a rule | the rule in code, the rows only for modes |
 | 42 | Kept about servers | files of the profile: Alt-Svc, HSTS, Accept-CH | in memory only | they are state, not settings | keep them in godeep.db |
-| 43 | Limits only Gomium has | none | `limits.*`, `MaxBody` 32 MB, `maxFrames` 24, `maxWorkers` 64, `maxTabs` 64, `maxWebFonts`, `maxInflated` | one address space: a page could take all of the memory | raise them step by step with a budget for a whole tab; the frames first |
+| 43 | Limits only Gomium has | none | `limits.*` (frames, answers and socket messages: a part of the memory), `maxWorkers` 64, `maxTabs` 64, `maxWebFonts`, `maxInflated` | one address space: a page could take all of the memory | raise them step by step with a budget for a whole tab; frames, answers and buffers are done |
 | 44 | Who sends requests | Chromium's own network code | `connection.sender`, `tls.hello` | exists only while there are two ways | the row goes with the old way |
 | 45 | JIT | `JAVASCRIPT_JIT`, `JAVASCRIPT_OPTIMIZER`, by site | `native_loops` in godeep.db, for all | another meaning | map to the optimizer setting once the engine has more than loops |
 | 46 | On purpose | | `identity.own_name_hosts`, `navigator.webdriver` | Gomium says its own name where people sign in, and says truly when a program drives it | stays |
@@ -99,8 +99,8 @@ that differ are to be set to Chromium's.
 | Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (row `zoom.steps`) | same |
 | Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (row `suggestions.most`) | same |
 | Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 24 (`frames.go:55`) | differs, row 43 |
-| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (row `media.video_buffer_megabytes`) | same |
-| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (row `media.audio_buffer_megabytes`) | same |
+| Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (row `limits.video_buffer_megabytes`) | same |
+| Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (row `limits.audio_buffer_megabytes`) | same |
 | Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 (row `newtab.shortcuts`) | same |
 | Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 (row `newtab.most_visited`) | same |
 | Media engagement | 20 visits, 0.2 and 0.3, 90 days (`chrome/browser/media/media_engagement_score.cc:31`) | the same | same |

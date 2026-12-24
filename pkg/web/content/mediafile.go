@@ -2,6 +2,7 @@ package content
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,7 @@ type mediaFile struct {
 	step   int64 // the length of a block
 	most   int64 // give up on a longer file that can't be read in parts; 0: no limit
 	size   int64
+	limit  int64  // of one that is read whole; 0: fetch.MaxBody
 	whole  []byte // all of it, if the server gave that
 	blocks map[int64][]byte
 	order  []int64
@@ -154,8 +156,8 @@ func (f *mediaFile) all() ([]byte, error) {
 	if f.most > 0 && f.size > f.most {
 		return nil, fetch.ErrTooLong
 	}
-	if f.size > fetch.MaxBody {
-		return nil, fmt.Errorf("a file of this kind can have %d MB, this one has %d", fetch.MaxBody>>20, f.size>>20)
+	if most := cmp.Or(f.limit, fetch.MaxBody); f.size > most {
+		return nil, fmt.Errorf("a file of this kind can have %d MB, this one has %d", most>>20, f.size>>20)
 	}
 	b := make([]byte, f.size)
 	_, err := f.ReadAt(b, 0)

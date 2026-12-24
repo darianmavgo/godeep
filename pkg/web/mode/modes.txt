@@ -237,18 +237,14 @@ key	newtab.shortcuts	used	components/ntp_tiles/constants.cc	kMaxNumCustomLinks
 newtab.shortcuts	10
 key	newtab.most_visited	used	components/ntp_tiles/constants.cc	kMaxNumMostVisited	pages shown until the person has shortcuts of their own
 newtab.most_visited	8
-key	media.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video that a player keeps; more than Chromium's isn't possible
-media.video_buffer_megabytes	150
-key	media.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound that a player keeps; more than Chromium's isn't possible
-media.audio_buffer_megabytes	12
 
 key	media.h264	used	build/config/features.gni	proprietary_codecs	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
 media.h264	false
 key	media.aac	used	build/config/features.gni	proprietary_codecs	AAC and HE-AAC: proprietary_codecs too
 media.aac	false
-key	limits.answer_megabytes	not used yet	pkg/web/fetch/fetch.go	-	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
+key	limits.answer_megabytes	partly	pkg/web/fetch/fetch.go	-	the longest answer that is kept whole; Chromium has no limit, here it is a 16th of the memory: everything runs in one address space
 limits.answer_megabytes	none
-key	limits.socket_message_megabytes	not used yet	pkg/web/content/websocket.go	-	the longest WebSocket message; Gomium 64
+key	limits.socket_message_megabytes	partly	pkg/web/content/websocket.go	-	the longest WebSocket message; as limits.answer_megabytes, and never less than 64
 limits.socket_message_megabytes	none
 key	limits.site_files_megabytes	not used yet	pkg/web/content/filesystem.go	-	a site's files; Chromium: the quota, Gomium 1024
 limits.site_files_megabytes	the quota
@@ -822,11 +818,11 @@ site.publickey-credentials-remote-client-data-json	block
 key	site.gpu	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GPU	Gomium has no permission by site yet, and no question to ask
 site.gpu	ask
 
-key	limits.frames	not used yet	third_party/blink/renderer/core/page/page.cc	kMaxNumberOfFrames	frames in a page; Gomium 24 (maxFrames), as everything runs in one address space
+key	limits.frames	partly	third_party/blink/renderer/core/page/page.cc	kMaxNumberOfFrames	frames in a tab, those in frames too; no more than fit in a quarter of the memory at 10 MB each, but always 24
 limits.frames	1000
-key	limits.audio_buffer_megabytes	not used yet	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound kept for one player; Gomium 8 (maxAudioBuffer)
+key	limits.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound kept for one player; more than Chromium's isn't possible
 limits.audio_buffer_megabytes	12
-key	limits.video_buffer_megabytes	not used yet	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video kept for one player; Gomium 32 (maxVideoBuffer)
+key	limits.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video kept for one player; more than Chromium's isn't possible
 limits.video_buffer_megabytes	150
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own

@@ -469,7 +469,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			if err != nil {
 				return none, err
 			}
-			base, f := p.Base, &mediaFile{get: get, ctx: pl.ctx}
+			base, f := p.Base, &mediaFile{get: get, ctx: pl.ctx, limit: int64(p.fetcher.MaxBody())}
 			rest := on(3)
 			if rest {
 				f.most = restingFile
@@ -1061,9 +1061,9 @@ func (b *mediaBuffer) of(t *mp4.Track) *mediaBuffer {
 
 // most is how many bytes are kept of the stream, by the browser's mode.
 func (b *mediaBuffer) most() int {
-	key, bound := "media.video_buffer_megabytes", maxVideoBuffer
+	key, bound := "limits.video_buffer_megabytes", maxVideoBuffer
 	if b.audio {
-		key, bound = "media.audio_buffer_megabytes", maxAudioBuffer
+		key, bound = "limits.audio_buffer_megabytes", maxAudioBuffer
 	}
 	if b.pl.page == nil || b.pl.page.fetcher == nil {
 		return bound

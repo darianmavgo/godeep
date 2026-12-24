@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/bits"
 	"runtime"
 	"slices"
@@ -206,6 +207,7 @@ func Platform() string {
 type Mode struct {
 	Info
 	values map[string]string
+	memory uint64 // of the computer, 0: not known
 }
 
 // Mode is the mode of that name with all its values, its parents' too.
@@ -361,7 +363,7 @@ func (m *Mode) With(key, value string) *Mode {
 	if m == nil {
 		m = Chromium()
 	}
-	c := &Mode{Info: m.Info, values: maps.Clone(m.values)}
+	c := &Mode{Info: m.Info, values: maps.Clone(m.values), memory: m.memory}
 	c.values[key] = value
 	return c
 }
@@ -391,7 +393,24 @@ func (m *Mode) On(c Computer) *Mode {
 			m = m.With(key, value)
 		}
 	}
-	return m
+	return &Mode{Info: m.Info, values: m.values, memory: c.Memory}
+}
+
+// Most is the value of key, a number of things that take each bytes, or as many
+// as fit in the part 1/share of the computer's memory if that's less: everything
+// is in one address space, so a page must not get to take all of it. A value
+// that isn't a number is no limit of its own. least is always allowed, and all
+// there is where the memory isn't known.
+func (m *Mode) Most(key string, each, share uint64, least int) int {
+	n, err := strconv.Atoi(m.Get(key))
+	if err != nil {
+		n = math.MaxInt
+	}
+	room := 0
+	if m != nil {
+		room = int(m.memory / share / each)
+	}
+	return min(n, max(room, least))
 }
 
 // deviceMemory is Chromium's ApproximatedDeviceMemory: the closest power of
