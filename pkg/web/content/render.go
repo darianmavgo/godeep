@@ -162,6 +162,7 @@ type Page struct {
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
 	parked            byNode[image.Image] // of elements outside the document
+	hadImages         sync.Map            // the names in the image cache of the pictures that the page has loaded
 	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
@@ -305,6 +306,7 @@ type Page struct {
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
 	scroll              scrolling
+	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
 	stylesDirty         bool
@@ -862,6 +864,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var preconnectHrefs []string
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
+	out.lazy.on = opt.AsyncImages && !opt.NoJS
 
 	if out.own != nil {
 		out.own.find(doc)
@@ -916,6 +919,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		case "img":
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
+				if out.loadsLater(n, src) {
+					break
+				}
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 			}
 		case "video":

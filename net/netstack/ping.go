@@ -22,9 +22,12 @@ func (st *Stack) Ping(ctx context.Context, host string, seq uint16, size int) (n
 	if size < 0 || size > 65000 {
 		return netip.Addr{}, 0, fmt.Errorf("ping: size %d", size)
 	}
-	fa, err := st.fullAddr(ctx, net.JoinHostPort(host, "0"), false)
+	fa, proto, err := st.fullAddr(ctx, net.JoinHostPort(host, "0"), false)
 	if err != nil {
 		return netip.Addr{}, 0, err
+	}
+	if proto != ipv4.ProtocolNumber {
+		return netip.Addr{}, 0, fmt.Errorf("ping %s: only IPv4", host)
 	}
 	to := netip.AddrFrom4(fa.Addr.As4())
 	var wq waiter.Queue

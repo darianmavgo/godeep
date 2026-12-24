@@ -419,11 +419,12 @@ func TestStreamDesktopRoundTripOverQUIC(t *testing.T) {
 	defer cl.Close()
 
 	st, err := cl.OpenDesktopStream(ctx, DesktopConfig{
-		Width:  1920,
-		Height: 1080,
-		Scale:  2.0,
-		MaxFPS: 60,
-		Codecs: []string{"jpeg"},
+		Width:   1920,
+		Height:  1080,
+		Scale:   2.0,
+		MaxFPS:  60,
+		Codecs:  []string{"jpeg"},
+		Program: true,
 	})
 	if err != nil {
 		t.Fatalf("OpenDesktopStream: %v", err)
@@ -454,7 +455,7 @@ func TestStreamDesktopRoundTripOverQUIC(t *testing.T) {
 	for i, w := range want {
 		select {
 		case inp := <-inputGot:
-			if inp.Kind != w.Kind || inp.X != w.X || inp.Y != w.Y || inp.Button != w.Button || inp.Down != w.Down {
+			if inp.Kind != w.Kind || inp.X != w.X || inp.Y != w.Y || inp.Button != w.Button || inp.Down != w.Down || !inp.Program {
 				t.Fatalf("input %d = %+v, want %+v", i, inp, w)
 			}
 		case <-time.After(3 * time.Second):

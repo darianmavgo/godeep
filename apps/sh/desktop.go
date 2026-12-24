@@ -761,7 +761,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	}
 	if env.Dev != nil {
 		p.Go(func(context.Context) {
-			wmInput(ctx, env.Dev, dk.m, p, dk.touched, func(action string) {
+			wmInput(ctx, env.Dev, dk.m, p, dk.did, func(action string) {
 				if kind, arg, ok := macFnKind(action); ok {
 					act(kind, arg, false)
 				}
