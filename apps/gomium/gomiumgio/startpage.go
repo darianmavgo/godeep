@@ -6,7 +6,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
-	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -324,7 +323,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
 	default:
-		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
+		return nil, 0, errNoPage
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,

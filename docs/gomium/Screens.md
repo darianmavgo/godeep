@@ -8,8 +8,8 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 
 | # | Screen | Chromium 162 | Gomium | How |
 |---|---|---|---|---|
-| 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | "Could not open it" and an internal error text in a typewriter font | seen |
-| 2 | Error page | the title of the tab is the site's name | "Could not open it" | seen |
+| 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | the same; left out are running the network diagnostics of Windows or macOS, and the game while offline | done |
+| 2 | Error page | the title of the tab is the site's name | the same | done |
 | 3 | Find | a small bubble at the top right over the page | a grey bar over the whole width, which moves the page down, in a typewriter font | seen |
 | 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | "Find", "0 / 0" | seen |
 | 5 | History | side menu, search field, days as headings, one card for each day | a list of cards with the text "in godeep.db" | seen |
@@ -65,5 +65,5 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 55 | Shortcuts | 80 rows in `accelerator_table.cc`, some for the same thing | a part of them; the sign-in thread keeps the tables | source |
 | 56 | Leaving a page | "Leave site?" | another thread's work | source |
 | 57 | HTTP passwords | a dialog for name and password | none | source |
-| 58 | Certificates | a warning page with "Advanced" | the error text of row 1 | source |
-| 59 | A page that crashed | the sad tab, "Aw, Snap!" | none; a page that hangs has Chromium's "Page Unresponsive" | source |
+| 58 | Certificates | a warning page with "Advanced", from where one can go on to the site; the button "Turn on enhanced protection" | the page is the same without that button; there is no way on to the site | seen |
+| 59 | A page that crashed | the sad tab, "Aw, Snap!" | the same | done |
