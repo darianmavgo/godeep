@@ -106,7 +106,7 @@ func TestMediaSourceRaw(t *testing.T) {
 			try { b.mode = "segments"; } catch (e) { log.push(e.name); }
 			b.changeType("audio/mp4"); b.mode = "segments"; log.push(b.mode);
 			b.changeType("audio/aac"); log.push(b.mode, "done");
-		};</script>`, Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+		};</script>`, Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}

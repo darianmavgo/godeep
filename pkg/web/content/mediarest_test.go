@@ -46,7 +46,7 @@ func TestMediaBeforePlay(t *testing.T) {
 		<audio id=a controls src=beep.mp3></audio><audio id=parts controls src=parts.mp3></audio><audio id=long controls src=long.mp3></audio><div id=d></div>
 		<script>const $ = (id) => document.getElementById(id), len = (id) => $(id).duration;
 		globalThis.log = []; for (const e of ["loadedmetadata", "loadeddata", "error", "playing"]) $("v").addEventListener(e, () => log.push(e))</script>`,
-		Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+		Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}

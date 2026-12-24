@@ -10,12 +10,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"godeep/pkg/web/mode"
 )
+
+// webUserAgent is the browser's name, which its pages have too.
+func webUserAgent() string { return mode.Chromium().UserAgent() }
 
 const (
 	browseEndpoint   = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"
 	webClientVersion = "2.20250310.01.00"
-	webUserAgent     = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
 )
 
 // BrowseVideo is one YouTube video card extracted from ytInitialData or an
@@ -584,7 +588,7 @@ func (c *Client) postInnerTubeWEB(ctx context.Context, endpoint string, payload 
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", webUserAgent)
+	req.Header.Set("User-Agent", webUserAgent())
 	req.Header.Set("X-YouTube-Client-Name", "1")
 	req.Header.Set("X-YouTube-Client-Version", webClientVersion)
 

@@ -59,6 +59,9 @@ func testPageFiles(ctx context.Context, env Env) error {
 		opts.WallClock = true
 		opts.Spawn = func(fn func(context.Context)) { p.Go(fn) }
 		opts.Fetcher = &webfetch.Fetcher{OpenLocal: openLocal(env)}
+		if err := playsAll(&opts); err != nil {
+			return err
+		}
 		opts.Sound = func(ctx context.Context, next func() (float64, float64, bool)) error {
 			return onSpeakers(ctx, env, quieter(0.2, next))
 		}

@@ -37,7 +37,7 @@ func TestMediaNotes(t *testing.T) {
 			b.onupdateend = () => { v.currentTime = 3.5; v.play(); };
 		};
 		v.src = URL.createObjectURL(ms);
-	</script>`, Options{WallClock: true, MediaLog: func(s string) {
+	</script>`, Options{Fetcher: withAAC(), WallClock: true, MediaLog: func(s string) {
 		mu.Lock()
 		notes = append(notes, s)
 		mu.Unlock()
@@ -110,7 +110,7 @@ func TestMediaBeforeSource(t *testing.T) {
 			out.empty = [v.duration, v.seekable.length, v.seekable.end(0), v.readyState, v.seeking, v.currentTime, String(v.buffered), told()];
 			out.done = true;
 		})().catch((e) => { out.error = String(e); out.done = true; });
-	</script>`, Options{WallClock: true})
+	</script>`, Options{Fetcher: withAAC(), WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestMediaChangeType(t *testing.T) {
 			out.end = [told(), v.error];
 			out.done = true;
 		})().catch((e) => { out.error = String(e); out.done = true; });
-	</script>`, Options{WallClock: true})
+	</script>`, Options{Fetcher: withAAC(), WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestVideoPaintsItself(t *testing.T) {
 			const ms = new MediaSource(), v = document.getElementById("v"); v.src = URL.createObjectURL(ms);
 			ms.onsourceopen = () => ms.addSourceBuffer('video/mp4; codecs="av01.0.00M.08"').appendBuffer(Uint8Array.from(atob("`+base64.StdEncoding.EncodeToString(picturesAV1)+`"), (c) => c.charCodeAt(0)));
 			v.play();
-		</script>`, Options{WallClock: true})
+		</script>`, Options{Fetcher: withAAC(), WallClock: true})
 		if err != nil {
 			t.Fatal(err)
 		}

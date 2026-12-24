@@ -2731,7 +2731,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		initiatorOrigin := p.initiator()
-		if ref := p.referrerFor(u); ref != "" {
+		if ref := p.chosenReferrer(u, a); ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
 		creds := "same-origin"

@@ -681,6 +681,9 @@ func length(d time.Duration) float64 {
 func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
+	if p.barredType(mime) {
+		return ""
+	}
 	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" {
 		switch c := codecsParam(rest); {
 		case c == "", mime == "audio/mpeg" && isMP3Name(c):
@@ -746,6 +749,8 @@ func (p *Page) mediaType(t string) string {
 	for _, c := range strings.Split(codecs, ",") {
 		c = strings.TrimSpace(c)
 		switch {
+		case p.barred(c):
+			return ""
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
 		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || c == "vp9" || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
@@ -791,7 +796,7 @@ func (p *Page) mediaCodec(c string) bool {
 		// A machine that decodes H.264 in hardware is better off with it.
 		f := strings.Split(c, ".")
 		level, err := strconv.Atoi(strings.TrimRight(f[2], "mh"))
-		return p.videoDecoder == nil && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
+		return (p.videoDecoder == nil || p.barred("avc1")) && err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
 	}
 	return false
 }
@@ -878,7 +883,7 @@ func (b *mediaBuffer) append(data []byte) error {
 				b.pending = nil
 				return err
 			}
-			if err := b.pl.refused(f.Tracks); err != nil {
+			if err := b.pl.refused(b, f.Tracks); err != nil {
 				b.pending = nil
 				return err
 			}
@@ -914,9 +919,13 @@ func (b *mediaBuffer) append(data []byte) error {
 // errNoVP9 is what comes of VP9 where it is turned off.
 var errNoVP9 = errors.New("VP9 video isn't supported")
 
-// refused is why nothing of a stream with these tracks is taken, if it isn't.
-func (pl *mediaPlayer) refused(tracks []*mp4.Track) error {
+// refused is why nothing of a stream with these tracks is taken, if it isn't. b is
+// the buffer that a script fills, nil for a file: that plays the tracks that it can.
+func (pl *mediaPlayer) refused(b *mediaBuffer, tracks []*mp4.Track) error {
 	for _, t := range tracks {
+		if b != nil && pl.page.barred(t.Codec) {
+			return fmt.Errorf("%s isn't supported", t.Codec)
+		}
 		if pl.noVP9 && t.Codec == "vp09" {
 			return errNoVP9
 		}

@@ -213,10 +213,10 @@ func New() *Fetcher {
 }
 
 func (f *Fetcher) buildClient() *http.Client {
-	if f.dns == nil {
-		f.dns = newDNSCache()
-	}
 	m := f.Mode()
+	if keep := time.Duration(m.Int("dns.cache_seconds")) * time.Second; f.dns == nil || f.dns.keep != keep {
+		f.dns = newDNSCache(keep)
+	}
 	tr := &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		MaxIdleConns:          128,
@@ -428,6 +428,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					usedH3 = false
 					resp = nil
 					err = nil
+				} else {
+					f.h3Worked(r2.URL)
 				}
 			}
 		}

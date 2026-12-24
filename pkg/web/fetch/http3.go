@@ -24,7 +24,6 @@ type AltSvcEntry struct {
 
 const (
 	defaultAltSvcMaxAge = 24 * time.Hour
-	h3FailureBackoff    = 10 * time.Minute
 )
 
 // ParseAltSvc parses an RFC 7838 Alt-Svc header value and returns any HTTP/3
@@ -117,6 +116,7 @@ type altSvcRecord struct {
 	entry     AltSvcEntry
 	expires   time.Time
 	failUntil time.Time
+	failed    int // how often, since it worked
 }
 
 type altSvcCache struct {
@@ -218,8 +218,21 @@ func (f *Fetcher) markH3Failed(u *url.URL) {
 	now := f.now()
 	c.mu.Lock()
 	rec := c.records[origin]
-	rec.failUntil = now.Add(h3FailureBackoff)
+	rec.failUntil = now.Add(min(time.Duration(f.Mode().Int("http3.broken_seconds"))*time.Second<<min(rec.failed, 10), 48*time.Hour))
+	rec.failed++
 	c.records[origin] = rec
+	c.mu.Unlock()
+}
+
+// h3Worked has the next failure count as the first.
+func (f *Fetcher) h3Worked(u *url.URL) {
+	c := f.altSvcStore()
+	origin := strings.ToLower(u.Host)
+	c.mu.Lock()
+	if rec, ok := c.records[origin]; ok && rec.failed > 0 {
+		rec.failed = 0
+		c.records[origin] = rec
+	}
 	c.mu.Unlock()
 }
 

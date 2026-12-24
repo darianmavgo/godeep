@@ -18,14 +18,14 @@ import (
 //	browser_keys      a value: whether the browser follows it, and the file of
 //	                  Chromium's source that says it
 //	browser_values    a mode's own values; key can end in @windows, @macos, @linux
-//	browser_measured  where Gomium in Chromium mode and Chrome differed when both
+//	browser_measured  where Gomium in its default mode and Chromium differed when both
 //	                  loaded the same pages (tools/modecheck)
 //
 // Rows with own = 0 are the build's, and each build writes its own again
 // (BrowserModes). Rows with own = 1 are the user's: they stay, and win.
 //
-//	SELECT * FROM browser_mode_values WHERE mode = 'chromium' AND platform = 'macos'
-//	SELECT * FROM browser_mode_diff WHERE a = 'chromium' AND b = 'native' AND platform = 'macos'
+//	SELECT * FROM browser_mode_values WHERE mode = 'chromium162' AND platform = 'macos'
+//	SELECT * FROM browser_mode_diff WHERE a = 'chromium162' AND b = 'native' AND platform = 'macos'
 //	SELECT * FROM browser_gaps
 const modesSchema = `
 CREATE TABLE IF NOT EXISTS browser_modes (
@@ -100,7 +100,15 @@ func (s *Store) BrowserModes(ctx context.Context) (*mode.Table, error) {
 	if err != nil {
 		return t, err
 	}
-	if kept != here {
+	old := false // whether the user's rows still have a mode's old name
+	if err := s.read(ctx, func(db *sqlite3.Conn) error {
+		rows, err := texts(db, `SELECT 1 FROM browser_modes WHERE own = 1 AND parent = 'chromium' UNION ALL SELECT 1 FROM browser_values WHERE own = 1 AND mode = 'chromium'`)
+		old = len(rows) > 0
+		return err
+	}); err != nil {
+		return t, err
+	}
+	if kept != here || old {
 		if err := s.tx(ctx, true, writeModes); err != nil {
 			return t, err
 		}
@@ -150,6 +158,16 @@ func writeModes(db *sqlite3.Conn) error {
 	if err := db.Exec(`DELETE FROM browser_modes WHERE own = 0; DELETE FROM browser_values WHERE own = 0; DELETE FROM browser_keys; DELETE FROM browser_measured`); err != nil {
 		return err
 	}
+	now := mode.Renamed("chromium")
+	if err := insertTexts(db, `UPDATE browser_modes SET parent = ? WHERE own = 1 AND parent = 'chromium'`, now); err != nil {
+		return err
+	}
+	if err := insertTexts(db, `UPDATE OR IGNORE browser_values SET mode = ? WHERE own = 1 AND mode = 'chromium'`, now); err != nil {
+		return err
+	}
+	if err := db.Exec(`DELETE FROM browser_values WHERE own = 1 AND mode = 'chromium'`); err != nil {
+		return err
+	}
 	t := mode.Builtin()
 	for _, m := range t.Modes {
 		// The build's mode takes the place of a user's of the same name.
@@ -176,6 +194,7 @@ func writeModes(db *sqlite3.Conn) error {
 	return nil
 }
 
+// insertTexts runs a statement with args as its texts.
 func insertTexts(db *sqlite3.Conn, sql string, args ...string) error {
 	st, _, err := db.Prepare(sql)
 	if err != nil {
@@ -214,7 +233,7 @@ func (s *Store) BrowserMode(ctx context.Context, name string) (*mode.Mode, error
 		name = mode.Default
 		if s != nil {
 			if n, ok, _ := ForPackage[string](s, ModePackage).Get(ctx, "mode"); ok {
-				name = n
+				name = mode.Renamed(n)
 			}
 		}
 	}

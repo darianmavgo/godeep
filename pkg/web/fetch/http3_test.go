@@ -79,7 +79,7 @@ func TestAltSvcRecordAndBackoff(t *testing.T) {
 	if f.shouldTryH3(req) {
 		t.Fatal("expected shouldTryH3=false during failure backoff")
 	}
-	now = now.Add(h3FailureBackoff + time.Second)
+	now = now.Add(300*time.Second + time.Second)
 	if !f.shouldTryH3(req) {
 		t.Fatal("expected shouldTryH3=true after failure backoff expires")
 	}

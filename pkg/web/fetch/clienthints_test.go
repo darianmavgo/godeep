@@ -143,8 +143,8 @@ func TestIsZlibHeader(t *testing.T) {
 func TestResolveUserAgentChromeVersion(t *testing.T) {
 	for _, id := range []string{"chrome", "chrome-linux"} {
 		ua := ResolveUserAgent(id)
-		if !strings.Contains(ua, "Chrome/159.0.0.0") {
-			t.Errorf("ResolveUserAgent(%q) = %q, want Chrome/159.0.0.0", id, ua)
+		if !strings.Contains(ua, "Chrome/162.0.0.0") {
+			t.Errorf("ResolveUserAgent(%q) = %q, want Chrome/162.0.0.0", id, ua)
 		}
 	}
 }

@@ -107,7 +107,7 @@ func TestMediaLetsGoOfSound(t *testing.T) {
 			v.src = URL.createObjectURL(ms);
 			v.play();
 		}
-	</script>`, "AUDIO", base64.StdEncoding.EncodeToString(beepAudio), 1), Options{Sound: sound, WallClock: true})
+	</script>`, "AUDIO", base64.StdEncoding.EncodeToString(beepAudio), 1), Options{Fetcher: withAAC(), Sound: sound, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}

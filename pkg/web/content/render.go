@@ -672,7 +672,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = fetch.WithDocument(ctx, u)
+	ctx = f.WithDocument(ctx, u)
 	if opt.Broadcast == nil {
 		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
 	}
