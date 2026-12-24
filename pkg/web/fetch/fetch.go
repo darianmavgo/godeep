@@ -35,7 +35,9 @@ type Request struct {
 	Header          http.Header
 	Body            []byte
 	OmitCredentials bool
-	InitiatorOrigin string // page origin ("scheme://host") for JS fetch/subresources; empty for direct top-level nav
+	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
+	Redirect        string // "follow", which "" is, "error" or "manual"
+	InitiatorOrigin string // page origin ("scheme://host", or "null") for JS fetch/subresources; empty for direct top-level nav
 	Mode            string // "navigate", "cors", "same-origin", "no-cors" (empty defaults to "navigate")
 	Dest            string // "document", "empty", "script", "style", "image", "iframe"
 	// Referrer is the URL of the document (or style sheet) that asked for
@@ -85,6 +87,7 @@ type reqMeta struct {
 	// (Get with no referrer) or a form submission (Mode "navigate").
 	navigation bool
 	referrer   string
+	crossing   *crossing // nil for navigations and what no page asked for
 }
 
 // Response is a fetched resource.
@@ -96,6 +99,7 @@ type Response struct {
 	FromCache  bool
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
+	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -152,6 +156,7 @@ type Fetcher struct {
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
 	conns       openConns
+	permits     permits
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -319,6 +324,16 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
+		if meta.crossing != nil {
+			if err := meta.crossing.asks(r2); err != nil {
+				return nil, err
+			}
+			if err := f.preflight(r2.Context(), meta.crossing, r2, rt); err != nil {
+				return nil, err
+			}
+			meta.omitCredentials = !meta.crossing.sends()
+		}
+
 		// Enforce RFC 6265bis SameSite on outbound cookies for every hop.
 		f.clientMu.Lock()
 		jar := f.Cookies
@@ -410,6 +425,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if jar != nil && !meta.omitCredentials {
 				if cs := resp.Cookies(); len(cs) > 0 {
 					jar.SetCookiesInPartition(r2.URL, partition, cs)
+				}
+			}
+			if meta.crossing != nil {
+				if err := meta.crossing.answered(resp); err != nil {
+					_ = resp.Body.Close()
+					return nil, err
 				}
 			}
 		}
@@ -544,7 +565,21 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		f.BlockedCount.Add(1)
 		return &Response{URL: u.String(), StatusCode: 204, Header: http.Header{}}, nil
 	}
-	return f.doCached(ctx, r, method, u)
+	res, err := f.doCached(ctx, r, method, u)
+	if c := newCrossing(r, strings.ToLower(strings.TrimSpace(r.Mode))); c != nil && res != nil && res.FromCache {
+		// What is kept came without a redirect.
+		c.crossed = Origin(u) != c.origin || c.origin == "null"
+		if c.crossed && c.mode == "same-origin" {
+			return nil, fmt.Errorf("%w: %s is of another origin", ErrCORS, u.Redacted())
+		}
+		if c.crossed && c.mode == "cors" {
+			if err := CheckCORSResponse(c.origin, c.sends(), res.Header); err != nil {
+				return nil, err
+			}
+		}
+		res.Type = c.kind()
+	}
+	return res, err
 }
 
 // doHTTP sends r over the network, with no cache in front of it.
@@ -561,6 +596,10 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		hasExplicitAccept: r.Header != nil && r.Header.Get("Accept") != "",
 		navigation:        isUserNavigation(r, mode),
 		referrer:          r.Referrer,
+		crossing:          newCrossing(r, mode),
+	}
+	if meta.crossing != nil {
+		meta.omitCredentials = false // it says so for each hop
 	}
 	reqCtx := context.WithValue(ctx, reqMetaKey{}, meta)
 	var bodyReader io.Reader
@@ -638,6 +677,9 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		Body:       body,
 		Protocol:   proto,
 		WireBytes:  wireBytes,
+	}
+	if meta.crossing != nil {
+		res.Type = meta.crossing.kind()
 	}
 	if resp.StatusCode >= 400 {
 		return res, &StatusError{URL: finalURL, Status: resp.StatusCode}
