@@ -138,29 +138,12 @@ func unnamedAs(chrome, l []debuglog.Event) []debuglog.Event {
 	return l
 }
 
-var (
-	object   = regexp.MustCompile(`\{"[^}]*\}|\{\}`)
-	array    = regexp.MustCompile(`\[([^\[\]]*,[^\[\]]*)\]`)
-	position = regexp.MustCompile(` at \S+:\d+:\d+$`)
-)
-
-// asChrome writes what is in Gomium's console as Chrome does in its log, which
-// has less of it than the developer tools show. The log begins with its first
-// event.
-func asChrome(l []debuglog.Event) []debuglog.Event {
+// fromFirst counts the time in Gomium's log from its first event, as Chrome's
+// does.
+func fromFirst(l []debuglog.Event) []debuglog.Event {
 	begin := l[min(1, len(l)-1)].MS
 	for i, e := range l {
 		l[i].MS = max(0, e.MS-begin)
-		if e.What != debuglog.Console {
-			continue
-		}
-		s := strings.TrimPrefix(e.Where, "Assertion failed: ")
-		if strings.HasPrefix(s, "Uncaught ") {
-			s = position.ReplaceAllString(s, "")
-		} else {
-			s = array.ReplaceAllString(object.ReplaceAllString(s, "[object Object]"), "$1")
-		}
-		l[i].Where = s
 	}
 	return l
 }

@@ -103,7 +103,7 @@ func (r *Runtime) bindV8Console() {
 			}
 			msg := strings.Join(parts, " ")
 			r.v8iso.Console = append(r.v8iso.Console, msg)
-			r.console(level, msg)
+			r.console(level, msg, msg)
 			return value.Undefined(), nil
 		}))
 	}

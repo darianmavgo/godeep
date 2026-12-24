@@ -34,22 +34,25 @@ func (r *Runtime) errorInfo(ctx context.Context, err error) value.Value {
 	if r.muted(script) {
 		return value.Null()
 	}
-	var msg string
+	msg := r.errorText(ctx, err)
+	if script != "" && !strings.Contains(script, ":") {
+		script = r.DocumentURL // of an inline script
+	}
+	l := []value.Value{value.FromString(msg), value.FromString(script), value.Smi(int32(line)), value.Smi(int32(col))}
+	return value.FromArray(value.NewArray(l, r.v8iso.ArrayProto()))
+}
+
+// errorText is what V8 says of an error that nothing caught.
+func (r *Runtime) errorText(ctx context.Context, err error) string {
 	var se *ast.SyntaxError
 	if errors.As(err, &se) {
 		kind := se.Kind
 		if kind == "" {
 			kind = "SyntaxError"
 		}
-		msg = "Uncaught " + kind + ": " + se.Msg
-	} else {
-		msg = r.v8iso.Uncaught(ctx, err)
+		return "Uncaught " + kind + ": " + se.Msg
 	}
-	if script != "" && !strings.Contains(script, ":") {
-		script = r.DocumentURL // of an inline script
-	}
-	l := []value.Value{value.FromString(msg), value.FromString(script), value.Smi(int32(line)), value.Smi(int32(col))}
-	return value.FromArray(value.NewArray(l, r.v8iso.ArrayProto()))
+	return r.v8iso.Uncaught(ctx, err)
 }
 
 // dispatchUncaught gives err to the page's "error" listeners. It reports

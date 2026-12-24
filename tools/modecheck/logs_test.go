@@ -74,10 +74,9 @@ func TestCookiesWithoutNames(t *testing.T) {
 	}
 }
 
-func TestAsChrome(t *testing.T) {
-	got := asChrome([]debuglog.Event{ev(0, debuglog.Version, "x"), ev(10, debuglog.Load, "y"),
-		ev(12, debuglog.Console, `log {"a":1} [1,2]`), ev(13, debuglog.Console, "Uncaught Error: a at script#6:2:75")})
-	if got[1].MS != 0 || got[2].MS != 2 || got[2].Where != "log [object Object] 1,2" || got[3].Where != "Uncaught Error: a" {
+func TestFromFirst(t *testing.T) {
+	got := fromFirst([]debuglog.Event{ev(0, debuglog.Version, "x"), ev(10, debuglog.Load, "y"), ev(12, debuglog.Console, "z")})
+	if got[1].MS != 0 || got[2].MS != 2 {
 		t.Errorf("%+v", got)
 	}
 }
