@@ -249,6 +249,25 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		}
 		return nil
 	}
+	// Not only for media: images, scripts, style sheets and frames load them
+	// too.
+	switch args[0].Str() {
+	case "blob":
+		if p.fetcher != nil && len(args) > 4 {
+			if p.blobs == nil {
+				p.blobs = map[string]bool{}
+			}
+			p.blobs[args[2].Str()] = true
+			p.fetcher.PutBlob(args[2].Str(), args[3].Str(), bytes(4))
+		}
+		return value.Undefined(), nil
+	case "unblob":
+		if u := args[2].Str(); p.blobs[u] {
+			delete(p.blobs, u)
+			p.fetcher.DropBlob(u)
+		}
+		return value.Undefined(), nil
+	}
 	// Lists go back in the empty array that media.js passes last.
 	fill := func(out ...value.Value) (value.Value, error) {
 		a := args[len(args)-1]
@@ -1623,6 +1642,10 @@ func (p *Page) HasMedia() bool {
 
 // closeMedia stops every player.
 func (p *Page) closeMedia() {
+	for u := range p.blobs {
+		p.fetcher.DropBlob(u)
+	}
+	p.blobs = nil
 	if p.mediaEls == nil {
 		return
 	}

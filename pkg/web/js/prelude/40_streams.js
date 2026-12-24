@@ -721,6 +721,7 @@
       init = init || {};
       const from = input instanceof Request ? input : null;
       const r = { url: from ? from.url : new URL(String(input), g.document && g.document.baseURI || g.location.href).href };
+      r.blob = from ? from._r.blob : blobOf(r.url); // it may be revoked before the request is sent
       let m = init.method !== undefined ? String(init.method) : from ? from.method : "GET";
       if (/^(delete|get|head|options|post|put)$/i.test(m)) m = m.toUpperCase();
       r.method = m;
@@ -744,6 +745,7 @@
     clone() {
       const body = copyBody(this);
       const c = new Request(this.url, { ...this._r, headers: this.headers });
+      c._r.blob = this._r.blob;
       c._body = body;
       return c;
     }
@@ -875,17 +877,36 @@
     }
     return { bytes, type: m[1] || "text/plain;charset=US-ASCII" };
   };
+  const blobOf = (url) => (url.startsWith("blob:") ? objectURLs.get(url.split("#")[0]) : undefined);
+  const blobAnswer = (req, by) => {
+    const obj = req._r.blob;
+    if (!(obj instanceof Blob) || req.method !== "GET") throw new TypeError("Failed to fetch");
+    let bytes = obj._bytes, status = 200, statusText = "OK";
+    const headers = {}, size = bytes.length, span = req.headers.get("range");
+    if (span !== null) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(span);
+      if (!m || !m[1] && !m[2]) throw new TypeError("Failed to fetch");
+      const from = m[1] ? +m[1] : Math.max(0, size - m[2]), to = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1;
+      if (from > to) throw new TypeError("Failed to fetch");
+      bytes = bytes.subarray(from, to + 1);
+      status = 206;
+      if (by !== "fetch") statusText = "Partial Content"; // as Chrome has it
+      headers["content-range"] = "bytes " + from + "-" + to + "/" + size;
+    }
+    headers["content-length"] = String(bytes.length);
+    headers["content-type"] = obj.type;
+    return received({ bytes, type: obj.type }, { status, statusText, headers, url: req.url.split("#")[0] });
+  };
   const doFetch = async (input, init, by = "fetch") => {
     const req = new Request(input, init);
     const sig = req._r.signal;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     const url = req.url;
-    if (url.startsWith("blob:") || url.startsWith("data:")) {
+    // A blob of another realm, a page's in its worker, is known to the host.
+    if (url.startsWith("blob:") && req._r.blob || url.startsWith("data:")) {
       let b;
-      if (url.startsWith("blob:")) {
-        const obj = objectURLs.get(url.split("#")[0]);
-        b = obj instanceof Blob ? { bytes: obj._bytes, type: obj.type } : null;
-      } else b = dataURL(url);
+      if (req._r.blob) return blobAnswer(req, by);
+      b = dataURL(url);
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
