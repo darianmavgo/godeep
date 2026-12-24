@@ -11,9 +11,10 @@ import (
 
 // shaper shapes text with one font, at any of its variations.
 type shaper struct {
-	mu    sync.Mutex
-	hb    *harfbuzz.Font
-	spare []spareBuffer
+	mu     sync.Mutex
+	hb     *harfbuzz.Font
+	spare  []spareBuffer
+	widest float64 // the room for any letter, in parts of the size, 0 if that isn't known
 }
 
 // spareBuffer is a buffer that nobody uses now, and the variation of the font

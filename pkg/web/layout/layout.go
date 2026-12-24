@@ -916,9 +916,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	if n.Tag == "input" && heightSet && specH > strutH {
 		lineY = contentY + (specH-strutH)*0.5
 	}
-	if n.Tag == "input" {
-		b.base = lineY + strutA
-	}
+	b.base = lineY + strutA
 	if isBtn {
 		if display != "" && contentW > 0 {
 			w := face.Measure(display)
@@ -1157,7 +1155,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			line = 0
 			continue
 		}
-		line += max(e.intrinsicInlineWidth(seg.inlines, cbW)+e.indent(seg.inlines, st, cbW), 0)
+		line += max(e.intrinsicInlineWidth(seg.inlines, cbW)+e.indent(seg.inlines, st, 0), 0)
 		maxW = max(maxW, line)
 	}
 	if inColumns(st) {
@@ -2213,14 +2211,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			room := max(0, cbW-m[1]-m[3])
 			w, h = room, h*room/w
 		}
-		if given(st.MaxWidth) {
-			if mw, ok := css.Resolve(st.MaxWidth, st.FontSize, cbW); ok && mw > 0 && w > mw {
-				if st.Height.Unit == css.UnitAuto && w > 0 {
-					h = h * mw / w
-				}
-				w = mw
-			}
-		}
+		w, h = pictureLimits(st, w, h, cbW, cbH, given)
 		m := resolveSides(st.Margin, st.FontSize, side)
 		framedPicture = framed(st) || HasControls(n) || n.Tag == "video" || n.State&dom.Broken != 0
 		if !framedPicture {
@@ -2246,6 +2237,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		slotW := cbW
 		if st.Width.Unit == css.UnitAuto && !(framedPicture && e.fluid(n, st)) {
 			slotW = max(0, e.shrunk(n, cbW-ml-mr, cbW)+ml+mr)
+		}
+		if (isField(n) || n.Tag == "button") && partOfRoom(st) && st.Margin[1].Unit != css.UnitAuto && st.Margin[3].Unit != css.UnitAuto {
+			slotW = cbW // it knows its width
 		}
 		as := st
 		if slotW != cbW && !isTable(st) && !framedPicture && !isField(n) && n.Tag != "button" && (slotW > cbW || partOfRoom(st)) {
@@ -2280,6 +2274,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	marL, _ := css.Resolve(st.Margin[3], st.FontSize, side)
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, side)
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, side)
+	frame := [2]float64{st.BorderWidth[3], st.BorderWidth[1]}
+	if st.Display == "contents" { // it has no box
+		padL, marL, padR, marR, frame = 0, 0, 0, 0, [2]float64{}
+	}
 	// The margin is around the element, so it belongs to the parent's box.
 	gap := func(w float64, n *dom.Node, clone int8) {
 		if w == 0 && clone == 0 {
@@ -2288,7 +2286,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		face := e.styleFace(st)
 		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n, clone: clone}
 		if clone > 0 {
-			a.tail = padR + st.BorderWidth[1]
+			a.tail = padR + frame[1]
 		}
 		if !forMeasure && !e.quirks {
 			a.upright = e.standing(n)
@@ -2297,11 +2295,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	first := len(*out)
 	clone := int8(0)
-	if st.Cloned && padL+padR+st.BorderWidth[1]+st.BorderWidth[3] > 0 {
+	if st.Cloned && padL+padR+frame[0]+frame[1] > 0 {
 		clone = 1
 	}
 	gap(marL, parent(n), 0)
-	gap(padL+st.BorderWidth[3], n, clone)
+	margin := len(*out)
+	gap(padL+frame[0], n, clone)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -2311,15 +2310,15 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	gap(padR+st.BorderWidth[1], n, -clone)
-	gap(marR, parent(n), 0)
-	if before == first && !forMeasure && hollow((*out)[before:]) { // it has a place, though there is nothing in it
+	gap(padR+frame[1], n, -clone)
+	if st.Display != "contents" && before == margin && !forMeasure && hollow((*out)[before:]) { // it has a place, though there is nothing in it
 		a := atom{kind: atomGap, st: st, face: e.styleFace(st), node: n}
 		if !e.quirks {
 			a.upright = e.standing(n)
 		}
 		*out = append(*out, a)
 	}
+	gap(marR, parent(n), 0)
 	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
 		for i := first; i < len(*out); i++ {
 			a := &(*out)[i]
@@ -2394,5 +2393,53 @@ func hollow(atoms []atom) bool {
 // partOfRoom reports whether the padding or a limit of the width is a part of
 // the room.
 func partOfRoom(st *css.Style) bool {
-	return st.Padding[1].OfRoom() || st.Padding[3].OfRoom() || st.Margin[1].OfRoom() || st.Margin[3].OfRoom() || st.MinWidth.OfRoom()
+	return st.Padding[1].OfRoom() || st.Padding[3].OfRoom() || st.Margin[1].OfRoom() || st.Margin[3].OfRoom() || st.MinWidth.OfRoom() || st.MaxWidth.OfRoom()
+}
+
+// pictureLimits keeps the size of a picture on a line in the least and the
+// greatest one it may have. What isn't set follows in its shape (CSS 2, 10.4).
+func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length) bool) (float64, float64) {
+	limit := func(l css.Length, of, none float64) float64 {
+		if !given(l) || l.Unit == css.UnitPercent && of < 0 {
+			return none
+		}
+		if v, ok := css.Resolve(l, st.FontSize, of); ok && v >= 0 {
+			return v
+		}
+		return none
+	}
+	minW, maxW := limit(st.MinWidth, cbW, 0), limit(st.MaxWidth, cbW, math.Inf(1))
+	minH, maxH := limit(st.MinHeight, cbH, 0), limit(st.MaxHeight, cbH, math.Inf(1))
+	maxW, maxH = max(maxW, minW), max(maxH, minH)
+	autoW, autoH := !given(st.Width), st.Height.Unit == css.UnitAuto
+	fitW := func(v float64) float64 { return min(max(v, minW), maxW) }
+	fitH := func(v float64) float64 { return min(max(v, minH), maxH) }
+	if w <= 0 || h <= 0 || !autoW && !autoH {
+		return fitW(w), fitH(h)
+	}
+	shape := h / w
+	switch {
+	case !autoW:
+		w = fitW(w)
+		return w, fitH(w * shape)
+	case !autoH:
+		h = fitH(h)
+		return fitW(h / shape), h
+	}
+	wide, high, small, low := w > maxW, h > maxH, w < minW, h < minH
+	switch {
+	case wide && high && maxW/w > maxH/h:
+		return max(minW, maxH/shape), maxH
+	case wide && !low:
+		return maxW, max(maxW*shape, minH)
+	case small && low && minW/w <= minH/h:
+		return min(maxW, minH/shape), minH
+	case small && !high:
+		return minW, min(minW*shape, maxH)
+	case high && !small:
+		return max(maxH/shape, minW), maxH
+	case low && !wide:
+		return min(minH/shape, maxW), minH
+	}
+	return fitW(w), fitH(h)
 }

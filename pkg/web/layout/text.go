@@ -389,7 +389,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}()
 		cur.trimSpace()
-		if len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank() {
+		marked := len(cur.runs) > 0 && len(lines) == 0 && len(b.Children) == 0 && !b.Anon && b.Node != nil && e.markedOutside(b.Node, block)
+		if !marked && (len(cur.runs) == 0 && len(cur.over) == 0 || !force && cur.blank()) {
 			if len(cur.runs) > 0 {
 				at := lineX
 				switch block.LineAlign() {

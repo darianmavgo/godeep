@@ -25,7 +25,8 @@ func (m margins) size() float64 { return m.pos + m.neg }
 // topMargin is what is known of the top of a block before it's laid out.
 type topMargin struct {
 	margins
-	through bool // it has nothing in it, so what is after it touches it as well
+	through bool    // it has nothing in it, so what is after it touches it as well
+	start   margins // those without its own at the bottom, which don't move it then
 }
 
 // opens reports whether the margins of what is in a block touch the block's
@@ -67,9 +68,10 @@ func (e *engine) topMargins(n *dom.Node, w float64) topMargin {
 		}
 		if m.through {
 			some := func(l css.Length) bool { return l.Unit == css.UnitCalc || l.Unit != css.UnitAuto && l.Value != 0 }
-			if pad[0]+pad[2]+st.BorderWidth[0]+st.BorderWidth[2] != 0 || some(st.Height) && (st.Height.Unit != css.UnitPercent || e.definite) || some(st.MinHeight) || st.AspectRatio > 0 {
+			if pad[0]+pad[2]+st.BorderWidth[0]+st.BorderWidth[2] != 0 || some(st.Height) && (st.Height.Unit != css.UnitPercent || e.definite) || some(st.MinHeight) || st.AspectRatio > 0 || e.markedOutside(n, st) {
 				m.through = false
 			} else {
+				m.start = m.margins
 				mb, _ := marginUsed(st.Margin[2], st.FontSize, w)
 				m.margins = m.with(mb)
 			}
@@ -200,8 +202,11 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 		e.definite = cbH >= 0
 		m := e.topMargins(seg.block, w)
 		edge := cy // where the border of the block begins
-		if !top {
-			edge += last.and(m.margins).size()
+		if touching := m.margins; !top {
+			if m.through {
+				touching = m.start
+			}
+			edge += last.and(touching).size()
 		}
 		cleared := false
 		if cst.Clear == "left" || cst.Clear == "right" || cst.Clear == "both" {

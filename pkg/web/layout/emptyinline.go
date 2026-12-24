@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"strings"
+
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
@@ -157,3 +159,76 @@ func (e *engine) selfPlace(n *dom.Node, st *css.Style) string {
 	}
 	return how
 }
+
+// markedOutside reports whether n is an item of a list with its marker beside
+// it, which makes a line there even if nothing else is on it.
+func (e *engine) markedOutside(n *dom.Node, st *css.Style) bool {
+	return st.Display == "list-item" && !st.ListInside && e.markerStyle(n, st) != nil
+}
+
+// isItem reports whether n is an item of a flex box or a grid.
+func (e *engine) isItem(n *dom.Node) bool {
+	up := parent(n)
+	for up != nil && up.Type == dom.TypeElement && e.style(up).Display == "contents" {
+		up = parent(up)
+	}
+	if up == nil || up.Type != dom.TypeElement {
+		return false
+	}
+	d := e.style(up).Display
+	return strings.HasSuffix(d, "flex") || strings.HasSuffix(d, "grid")
+}
+
+// takeIn makes inline elements as high as those in them that have padding or
+// borders, as Blink does: one that shows nothing itself has no box, and is
+// where what is in it is.
+func (e *engine) takeIn(on []Inline) {
+	for i := len(on) - 1; i > 0; i-- {
+		in := &on[i]
+		if in.BorderW[0]+in.BorderW[2] == 0 && noLength(in.Style.Padding[0]) && noLength(in.Style.Padding[2]) && !in.taller {
+			continue
+		}
+		up := parent(in.Node)
+		for j := i - 1; j >= 0; j-- {
+			if o := &on[j]; o.Node == up {
+				if e.boxless(o, in) {
+					bottom := max(o.Y+o.H, in.Y+in.H)
+					o.Y = min(o.Y, in.Y)
+					o.H, o.taller = bottom-o.Y, true
+				}
+				break
+			}
+		}
+	}
+}
+
+// boxless reports whether o shows nothing itself, and in, an element in it,
+// stands there as text of its own would.
+func (e *engine) boxless(o, in *Inline) bool {
+	st, cst := o.Style, in.Style
+	if o.Painted() || st.Position == "relative" || st.Opacity < 1 || st.Filters != nil || st.Anchor != nil {
+		return false
+	}
+	for i := range 4 {
+		if !noLength(st.Padding[i]) || !noLength(st.Margin[i]) || !noLength(cst.Margin[i]) {
+			return false
+		}
+	}
+	if cst.VerticalAlign != "" && cst.VerticalAlign != "baseline" {
+		return false
+	}
+	f, g := e.styleFace(st), e.styleFace(cst)
+	if f.Ascent != g.Ascent || f.Descent != g.Descent {
+		return false
+	}
+	for _, c := range e.composedChildren(o.Node) {
+		if c.Type == dom.TypeElement && c.Tag != "br" {
+			if d := e.style(c); d.Display != "inline" && d.Display != "none" && d.Display != "contents" || replacedTag(c.Tag) {
+				return false // a box on the line gives it one
+			}
+		}
+	}
+	return true
+}
+
+func noLength(l css.Length) bool { return l.Value == 0 && l.Unit != css.UnitCalc }
