@@ -56,7 +56,7 @@ func (f *Fetcher) tellSearchVersion(ctx context.Context, h http.Header, u *url.U
 	const name = "Chrome-Search-Capabilities-Version"
 	h.Del(name)
 	v := f.Mode().Get("request.search_capabilities")
-	own, _ := ctx.Value(ownNameKey{}).(bool)
+	_, own := ctx.Value(ownNameKey{}).(bool)
 	if v == "" || v == "-" || own || f.wantsOwnName(u) || !ofGoogle(u) {
 		return
 	}
