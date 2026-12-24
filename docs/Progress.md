@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-616 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+617 capabilities of 141 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -181,6 +181,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | volume keys unmute speaker icon | 2026-12-21 16:57 |  |  | Fixed volup/voldown in apps/sh/player.go to clear d.muted when volume > 0 (matching macOS and vol:+N slider behavior) so pressing F11/F12 or tray Louder/Quieter unmutes and updates the speaker icon immediately; verified 3x with TestDeckVolKeysUnmute |
 | wifi auto address | 2026-12-14 20:44 |  |  | wifi auto ignores the address it already had. The 2026-12-14 banner printed 169.254.15.15/16, the USB gadget link-local, as the Wi-Fi address. It now waits for a prefix the stack did not already have, and otherwise says it is waiting for DHCP. Host test TestFreshAddr passes (-race x20). Not booted. The stack still stays on the first NIC, so no lease is requested on wlan0 while the gadget holds the link. |
 | wifi auto early boot connect (no selftest delay, no re-join) | 2026-12-21 10:05 |  |  | Added wifi auto as a concurrent NativeAutorun chain in kernel/autorun.go so Wi-Fi joins immediately when wlan0 finishes firmware boot (~1.4s) instead of waiting ~13s for sleep 5 + selftest; updated wifiAuto in apps/sh/wificmd.go to wait up to 10s for GODEEPDATA/wlan0 and skip re-scanning/re-joining if already associated with a saved SSID; 3x initd/sh tests, nofakes, go vet, and applem1 image build pass |
+
+## `apps/sqliter`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| SQLite tables in a window | 2026-12-23 23:04 |  |  | Sqliter: the Banquet addresses and table view that were in GoFar, as an app with its own window, menu entry and shell command; Files, open, browse and gofar FILE.db lead there. Window test with a real input router (TestWindow). Not run in the desktop on Parallels or the Mac; no race detector on this PC. GoTable's SQL box and filter are still to be folded in |
 
 ## `apps/sshd`
 
