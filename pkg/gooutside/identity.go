@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"sync"
 
 	"godeep/pkg/settings"
 )
@@ -48,35 +49,52 @@ func GenerateIdentity() (Identity, error) {
 	}, nil
 }
 
-// LoadOrCreateIdentity loads this device's Ed25519 identity from settings.GoShareConfig
-// (key "identity"), or generates and persists one on first run.
-func LoadOrCreateIdentity(ctx context.Context, st *settings.Store) (Identity, error) {
-	if st != nil {
-		var saved storedIdentity
-		ok, err := st.Get(ctx, settings.GoShareConfig, "identity", &saved)
-		if err == nil && ok && saved.Pub != "" && saved.Priv != "" {
-			pub, err1 := hex.DecodeString(saved.Pub)
-			priv, err2 := hex.DecodeString(saved.Priv)
-			if err1 == nil && err2 == nil && len(pub) == ed25519.PublicKeySize && len(priv) == ed25519.PrivateKeySize {
-				return Identity{
-					ID:   Fingerprint(ed25519.PublicKey(pub)),
-					Pub:  ed25519.PublicKey(pub),
-					Priv: ed25519.PrivateKey(priv),
-				}, nil
-			}
+// identities is held while one is read or made: GoShare and the GoOutside server
+// ask at the same time on the first start, and get the same.
+var identities sync.Mutex
+
+// StoredIdentity is this device's Ed25519 identity from settings.GoShareConfig
+// (key "identity"), made and stored on the first run. One that can't be read is
+// an error, and stays as it is.
+func StoredIdentity(ctx context.Context, st *settings.Store) (Identity, error) {
+	if st == nil {
+		return Identity{}, errors.New("gooutside: no database")
+	}
+	identities.Lock()
+	defer identities.Unlock()
+	var saved storedIdentity
+	ok, err := st.Get(ctx, settings.GoShareConfig, "identity", &saved)
+	if err != nil {
+		return Identity{}, fmt.Errorf("gooutside: identity: %w", err)
+	}
+	if ok {
+		pub, err1 := hex.DecodeString(saved.Pub)
+		priv, err2 := hex.DecodeString(saved.Priv)
+		if err1 != nil || err2 != nil || len(priv) != ed25519.PrivateKeySize || !ed25519.PrivateKey(priv).Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(pub)) {
+			return Identity{}, errors.New("gooutside: the stored identity is damaged")
 		}
+		return Identity{ID: Fingerprint(pub), Pub: pub, Priv: priv}, nil
 	}
 	id, err := GenerateIdentity()
 	if err != nil {
 		return Identity{}, err
 	}
-	if st != nil {
-		_ = st.Put(ctx, settings.GoShareConfig, "identity", storedIdentity{
-			Pub:  hex.EncodeToString(id.Pub),
-			Priv: hex.EncodeToString(id.Priv),
-		})
+	if err := st.Put(ctx, settings.GoShareConfig, "identity", storedIdentity{
+		Pub:  hex.EncodeToString(id.Pub),
+		Priv: hex.EncodeToString(id.Priv),
+	}); err != nil {
+		return Identity{}, fmt.Errorf("gooutside: identity: %w", err)
 	}
 	return id, nil
+}
+
+// LoadOrCreateIdentity is StoredIdentity, or a temporary identity where that
+// can't be had.
+func LoadOrCreateIdentity(ctx context.Context, st *settings.Store) (Identity, error) {
+	if id, err := StoredIdentity(ctx, st); err == nil {
+		return id, nil
+	}
+	return GenerateIdentity()
 }
 
 // ShareServerTLSConfig builds a TLS 1.3 server config for GoShare/GoOutside peer

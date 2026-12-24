@@ -11,19 +11,19 @@ import (
 	"godeep/pkg/web/mode"
 )
 
-// GomiumUserAgent is Gomium's own name: own.user_agent, which is the same in
+// GomiumUserAgent is Gomium's own name: gomium_identity.user_agent, which is the same in
 // every mode.
-var GomiumUserAgent = strings.ReplaceAll(mode.Chromium().Get("own.user_agent"), "{arch}", runtime.GOARCH)
+var GomiumUserAgent = strings.ReplaceAll(mode.Chromium().Get("gomium_identity.user_agent"), "{arch}", runtime.GOARCH)
 
 // ownNameHosts want to know which browser they talk to, in every mode. Google
 // doesn't allow another browser's name where people sign in:
 // https://developers.googleblog.com/en/guidance-to-developers-affected-by-our-effort-to-block-less-secure-browsers-and-applications/
 //
-// They are the row identity.own_name_hosts, which no mode and no edit of
-// godeep.db changes. A mode can name others (identity.more_own_name_hosts).
+// They are the row gomium_identity.hosts, which no mode and no edit of
+// godeep.db changes. A mode can name others (gomium_identity.more_hosts).
 var ownNameHosts = func() map[string]bool {
 	hosts := map[string]bool{}
-	for _, h := range strings.Fields(mode.Chromium().Get("identity.own_name_hosts")) {
+	for _, h := range strings.Fields(mode.Chromium().Get("gomium_identity.hosts")) {
 		hosts[h] = true
 	}
 	return hosts
@@ -34,7 +34,7 @@ func (f *Fetcher) wantsOwnName(u *url.URL) bool {
 		return false
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	return ownNameHosts[host] || slices.Contains(strings.Fields(f.Mode().Get("identity.more_own_name_hosts")), host)
+	return ownNameHosts[host] || slices.Contains(strings.Fields(f.Mode().Get("gomium_identity.more_hosts")), host)
 }
 
 // tellsHints is whether documents of u have client hints beside Gomium's own
@@ -79,7 +79,7 @@ func (f *Fetcher) OwnHints(ctx context.Context, u *url.URL) (ClientHints, bool) 
 }
 
 func ownHints(m *mode.Mode) ClientHints {
-	platform, arch := m.Get("own.platform"), ""
+	platform, arch := m.Get("gomium_identity.platform"), ""
 	if runtime.GOOS == "godeep" {
 		platform = "Unknown"
 	}
@@ -90,14 +90,14 @@ func ownHints(m *mode.Mode) ClientHints {
 		arch = "x86"
 	}
 	return ClientHints{
-		UA:              m.Get("own.brands"),
+		UA:              m.Get("gomium_identity.brands"),
 		Mobile:          "?0",
 		Platform:        strconv.Quote(platform),
 		Arch:            strconv.Quote(arch),
 		Bitness:         strconv.Quote(strconv.Itoa(strconv.IntSize)),
 		FormFactors:     strconv.Quote("Desktop"),
-		FullVersion:     strconv.Quote(m.Get("own.full_version")),
-		FullVersionList: m.Get("own.full_version_list"),
+		FullVersion:     strconv.Quote(m.Get("gomium_identity.full_version")),
+		FullVersionList: m.Get("gomium_identity.full_version_list"),
 		Model:           strconv.Quote(""),
 		PlatformVersion: strconv.Quote(""),
 		WoW64:           "?0",

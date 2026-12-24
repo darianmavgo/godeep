@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-885 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+886 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -996,6 +996,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | injected keys reach terminals | 2026-12-23 19:32 |  | 2026-12-23 19:47 | On the Mac all 30 sent keys appeared in a terminal. Keys sent over GoOutside (Key, and the remote desktop's) also type their bytes, as a keyboard's do. Which bytes is host-tested; |
 | native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
+| server keeps its key | 2026-12-24 12:58 |  |  | The server on :5640 shows the device's identity from godeep.db at every start. It never waits for the database: it begins with a temporary key and keeps it, with a line in the log, if the identity can't be read, made or is damaged. On Windows an older client connects as before, and a restart shows the same key. The settings command hides the private key. Not run on the Mac or Parallels. Left: clients that remember the key. |
 
 ## `pkg/hostipc`
 
@@ -1041,6 +1042,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
+| names of the browser's areas of settings | 2026-12-24 13:04 |  |  | The areas of browser_settings have names that say what they are: gomium_identity (Gomium's own name, before: own), browser_identity, client_hints, preference, site_permission, permission_answer, network_quality, compared_with. The table browser_areas and a column of the view chromium162_vs_gomium162 say what each is about. Changed values keep under the new names. Host tests only. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/speech`
@@ -1124,7 +1126,6 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
-| WebCodecs sound: AudioDecoder, AudioData | 2026-12-24 13:06 |  |  | AudioDecoder, AudioData and EncodedAudioChunk for scripts, with the player's decoders behind them (Opus, Vorbis, FLAC, MP3, plain numbers; AAC where the mode has it). Same samples as the player's decoders in host tests; 165,000 damaged inputs fuzzed. Not compared with a running Chromium 162 yet; not in workers; Opus of more than 2 channels isn't decoded; video, pictures and encoders are missing |
 | WebM added in pieces | 2026-12-24 00:36 |  | 2026-12-24 00:58 | VP9 videos no longer stop where the page adds more: what is added makes the video longer than its WebM header says, and the picture after the last one of a piece isn't skipped when the guessed length of that one is too long; reproduced with AV1 on the PC. Mac, 61ac9fd8: the VP9 1080p60 page and the VP9 part of the small streaming page run to the end; both stopped on c91e87a0. |
 | XHTML and SVG documents | 2026-12-23 23:49 |  |  | A document sent as XHTML is read as XML, not as HTML, so styles and scripts in CDATA work; an SVG file opened by its address, or in a frame, is a page with a picture and scripts, not its source. In the shared web tests many style tests compare with an XHTML page. Not done: text in SVG on several lines, percentages of an SVG page. Seen in Gomium's window code on the PC, not on Parallels or the Mac. |
 | a small change repaints only what is around it | 2026-12-24 04:30 |  |  | A page whose scripts change classes or styles has only the parts around those elements painted again, before and after. The same pictures as whole repaints on 3,500 random pages. Whole still: more than 100 elements, html or body, backdrop filters, columns, another page height, hover and clicks. Also: lines that hang out of a box with a set height are no longer lost when the box itself is out of the window, and the reader's place is kept when only a part is laid out again. Scrolling Wikipedia on the PC: no gain that stands out from the noise. Not run on the Mac yet. |

@@ -19,8 +19,8 @@ func TestOnThisComputer(t *testing.T) {
 		{"navigator.device_memory", Computer{Memory: 6*gb + 1<<20}, "8"},
 		{"navigator.device_memory", Computer{Memory: 16*gb - 300<<20}, "16"},
 		{"navigator.device_memory", Computer{Memory: 128 * gb}, "32"},
-		{"hints.platform_version", Computer{}, "19.0.0"},
-		{"hints.platform_version", Computer{System: "15.0.0"}, "15.0.0"},
+		{"client_hints.platform_version", Computer{}, "19.0.0"},
+		{"client_hints.platform_version", Computer{System: "15.0.0"}, "15.0.0"},
 		{"storage.quota_bytes", Computer{Disk: 500 * gb}, "10737418240"},
 		{"storage.quota_bytes", Computer{Disk: 3*gb + 1}, "4294967296"},
 	} {

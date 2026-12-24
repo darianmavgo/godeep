@@ -32,8 +32,8 @@ func checkVersion(path, want string) error {
 // mode's version and no other: a build of Chromium, or Google Chrome for a mode
 // of that brand.
 func FindFor(m *mode.Mode) (string, error) {
-	version := m.Get("pinned.source")
-	if m.Get("identity.brand") == "Google Chrome" && m.Get("identity.version") == version {
+	version := m.Get("compared_with.source")
+	if m.Get("browser_identity.brand") == "Google Chrome" && m.Get("browser_identity.version") == version {
 		return findOf(googleChrome(version), version)
 	}
 	return findOf(nil, version)
