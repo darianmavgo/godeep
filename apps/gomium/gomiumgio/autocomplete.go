@@ -131,7 +131,7 @@ func filterSuggestions(query string, bookmarks []settings.WebBookmark, history [
 func (w *Tab) updateAutocomplete() {
 	q := w.bar.Text()
 	w.ac.query = q
-	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.historyEntries, w.win.ensureFetcher().Mode().Int("suggestions.most"))
+	w.ac.items = filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), w.win.ensureFetcher().Mode().Int("suggestions.most"))
 	if more := len(w.ac.items) - len(w.ac.clicks); more > 0 {
 		w.ac.clicks = append(w.ac.clicks, make([]widget.Clickable, more)...)
 	}

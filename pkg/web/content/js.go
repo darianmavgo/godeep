@@ -2911,6 +2911,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "idna":
+		if s, ok := a[1].(string); ok {
+			if name, err := hostNames.ToASCII(s); err == nil && name != "" {
+				return name, nil
+			}
+		}
+		return nil, nil
 	case "squeeze":
 		return p.squeezeHost(a[1:]), nil
 	case "fetchAbort":

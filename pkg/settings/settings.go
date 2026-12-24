@@ -754,6 +754,8 @@ var migrations = []string{
 	areasSchema,
 	// web_site_settings: what sites were allowed and refused (websites.go).
 	webSitesSchema,
+	// web_icon_pages: which pages have which icon (web.go).
+	iconPagesSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

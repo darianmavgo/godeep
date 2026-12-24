@@ -28,6 +28,7 @@ type Profile struct {
 	sites     toldSites
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	signIns   *gomium.SignInLog      // nil: none is kept
+	forgets   forgetting
 	run       func(name string, fn func())
 	own       bool // the fetcher was made here
 }
@@ -75,6 +76,7 @@ func (p *Profile) start(opt Options) {
 			opt.Go(name, func() { fn(context.Background()) })
 		}
 		if f := p.fetcher; opt.Store != nil {
+			p.forgets.start(f, opt.Store, start)
 			if f.Keeper == nil {
 				p.stopCache = gomium.KeepOnDisk(f, opt.Store, start)
 			}
@@ -106,6 +108,7 @@ func (p *Profile) leave(ctx context.Context) {
 			return
 		}
 	}
+	p.forgets.end()
 	p.shared.Close()
 	if p.stopCache != nil {
 		select {
