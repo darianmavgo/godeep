@@ -155,6 +155,7 @@ func TestVorbisHeaders(t *testing.T) {
 // FuzzSoundFile opens damaged Ogg and WAV files and decodes them.
 func FuzzSoundFile(f *testing.F) {
 	f.Add(beepOgg)
+	f.Add(sixOgg)
 	f.Add(beepWAV[:2000])
 	f.Fuzz(func(t *testing.T, b []byte) {
 		var track *mp4.Track
@@ -182,4 +183,42 @@ func FuzzSoundFile(f *testing.F) {
 			_, _ = d.Decode(s.data)
 		}
 	})
+}
+
+// sixOgg has a tone of its own on each channel of 5.1: left 0.1, right 0.2,
+// centre 0.3, surround 0.5 and 0.6, and the subwoofer 0.4, which the encoder
+// made 0.53 (ffmpeg decodes it to that too).
+//
+//go:embed testdata/six.ogg
+var sixOgg []byte
+
+func TestVorbisChannels(t *testing.T) {
+	track, samples, err := openOgg(sixOgg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, _, err := openSound(track)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top [6]float64
+	for i, s := range samples {
+		out, err := d.Decode(s.data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i < len(samples)/4 || i > len(samples)*3/4 {
+			continue
+		}
+		for c := range out {
+			for _, v := range out[c] {
+				top[c] = max(top[c], math.Abs(float64(v)))
+			}
+		}
+	}
+	for c, want := range [6]float64{0.3, 0.1, 0.2, 0.5, 0.6, 0.53} { // as aac.Stereo takes them
+		if math.Abs(top[c]-want) > 0.05 {
+			t.Errorf("channel %d: %.2f, want %.2f", c, top[c], want)
+		}
+	}
 }
