@@ -26,21 +26,21 @@ const (
 )
 
 var effects = map[string]effect{
-	"pinned.source": {"", "", "tools/webref: FindFor"},
-	"pinned.binary": {"", "", "tools/webref: FindFor"},
+	"compared_with.source": {"", "", "tools/webref: FindFor"},
+	"compared_with.binary": {"", "", "tools/webref: FindFor"},
 
-	"identity.version":                 {"163.4.5.6", inJS + "navigator.userAgentData.high", "163.4.5.6"},
-	"identity.brand":                   {"Row Brand", inJS + "navigator.userAgentData", "Row Brand"},
-	"identity.user_agent":              {"Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36 Row", inJS + "navigator.userAgent", "Chrome/163.0.0.0 Safari/537.36 Row"},
-	"identity.os":                      {"Row OS", inJS + "navigator.userAgent", "Row OS"},
-	"identity.more_own_name_hosts":     {"127.0.0.1", inReq + "/image-cross.png user-agent", "Gomium"},
+	"browser_identity.version":         {"163.4.5.6", inJS + "navigator.userAgentData.high", "163.4.5.6"},
+	"browser_identity.brand":           {"Row Brand", inJS + "navigator.userAgentData", "Row Brand"},
+	"browser_identity.user_agent":      {"Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36 Row", inJS + "navigator.userAgent", "Chrome/163.0.0.0 Safari/537.36 Row"},
+	"browser_identity.os":              {"Row OS", inJS + "navigator.userAgent", "Row OS"},
+	"gomium_identity.more_hosts":       {"127.0.0.1", inReq + "/image-cross.png user-agent", "Gomium"},
 	"navigator.platform":               {"RowPlatform", inJS + "navigator.platform", "RowPlatform"},
 	"navigator.device_memory":          {"4", inJS + "navigator.deviceMemory", "4"},
 	"navigator.global_privacy_control": {"false", inJS + "navigator.globalPrivacyControl", "undefined"},
-	"hints.platform":                   {"RowOS", inJS + "navigator.userAgentData", "RowOS"},
-	"hints.platform_version":           {"9.8.7", inJS + "navigator.userAgentData.high", "9.8.7"},
-	"hints.arch":                       {"rowarch", inJS + "navigator.userAgentData.high", "rowarch"},
-	"hints.bitness":                    {"128", inJS + "navigator.userAgentData.high", "128"},
+	"client_hints.platform":            {"RowOS", inJS + "navigator.userAgentData", "RowOS"},
+	"client_hints.platform_version":    {"9.8.7", inJS + "navigator.userAgentData.high", "9.8.7"},
+	"client_hints.arch":                {"rowarch", inJS + "navigator.userAgentData.high", "rowarch"},
+	"client_hints.bitness":             {"128", inJS + "navigator.userAgentData.high", "128"},
 	"request.accept_language":          {"xx-YY,xx;q=0.9", inReq + "/index.html accept-language", "xx-YY"},
 	"request.accept_encoding":          {"gzip, row", inReq + "/index.html accept-encoding", "row"},
 	"request.accept.document":          {"text/html,row/document", inReq + "/index.html accept", "row/document"},
@@ -90,9 +90,9 @@ var effects = map[string]effect{
 	"storage.quota_bytes":     {"123456789", inJS + "more.quota", "123456789"},
 	"window.chrome.runtime":   {"false", inJS + "window.chrome", "app csi loadTimes"},
 
-	"network.effective_type": {"3g", inJS + "navigator.connection", "3g"},
-	"network.downlink":       {"7.25", inJS + "more.connection", "7.25"},
-	"network.rtt":            {"175", inJS + "more.connection", "175"},
+	"network_quality.effective_type": {"3g", inJS + "navigator.connection", "3g"},
+	"network_quality.downlink":       {"7.25", inJS + "more.connection", "7.25"},
+	"network_quality.rtt":            {"175", inJS + "more.connection", "175"},
 
 	"graphics.vendor":                {"Row Vendor", inJS + "more.webgl", "Row Vendor"},
 	"graphics.renderer":              {"Row Renderer", inJS + "more.webgl", "Row Renderer"},
@@ -130,7 +130,7 @@ func TestEveryRow(t *testing.T) {
 		t.Skip("some seconds")
 	}
 	for _, k := range mode.Builtin().Keys {
-		if strings.HasPrefix(k.Name, "permission.") {
+		if strings.HasPrefix(k.Name, "permission_answer.") {
 			effects[k.Name] = effect{"denied", inJS + "more." + k.Name, "denied"}
 		}
 		if kind, ok := strings.CutPrefix(k.Name, "request.header_order."); ok {
@@ -156,7 +156,7 @@ func TestEveryRow(t *testing.T) {
 	x509.SetFallbackRoots(pool)
 	probe := moreJS
 	for k, e := range effects {
-		if name, ok := strings.CutPrefix(k, "permission."); ok && e.in != "" {
+		if name, ok := strings.CutPrefix(k, "permission_answer."); ok && e.in != "" {
 			probe = fmt.Sprintf("\n  await put(%q, async () => (await n.permissions.query({ name: %q })).state);", "more."+k, name) + probe
 		}
 	}
@@ -206,7 +206,7 @@ func TestEveryRow(t *testing.T) {
 		}
 	}
 	// Those that hide what others do go in a round of their own.
-	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}, {"identity.more_own_name_hosts": "127.0.0.1"}}
+	rounds := []map[string]string{{}, {"cookies.per_domain": "60"}, {"cookies.purged_per_domain": "25"}, {"gomium_identity.more_hosts": "127.0.0.1"}}
 	for k, e := range effects {
 		if e.in != "" && !slices.ContainsFunc(rounds[1:], func(r map[string]string) bool { _, ok := r[k]; return ok }) {
 			rounds[0][k] = e.value

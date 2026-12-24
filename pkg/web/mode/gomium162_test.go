@@ -2,6 +2,7 @@ package mode
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -33,5 +34,24 @@ func TestGomium162(t *testing.T) {
 	}
 	if !slices.ContainsFunc(b.Modes, func(m Info) bool { return m.Name == Today }) {
 		t.Error("no mode " + Today)
+	}
+}
+
+// Every setting is of an area that says what it is about, and none is empty.
+func TestAreas(t *testing.T) {
+	b := Builtin()
+	has := map[string]int{}
+	for _, k := range b.Keys {
+		area, _, _ := strings.Cut(k.Name, ".")
+		has[area]++
+	}
+	for _, a := range b.Areas {
+		if has[a.Name] == 0 || a.Meaning == "" {
+			t.Errorf("%s: %d settings, %q", a.Name, has[a.Name], a.Meaning)
+		}
+		delete(has, a.Name)
+	}
+	for a := range has {
+		t.Errorf("no line of the area %s", a)
 	}
 }

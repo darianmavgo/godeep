@@ -34,7 +34,7 @@ type DebugFile struct {
 // cookies and storage and whole addresses too.
 func DebugTo(f *fetch.Fetcher, path string, secrets bool, write func(path string, data []byte) error) *DebugFile {
 	d := &DebugFile{path: path, write: write, quit: make(chan struct{})}
-	l := debuglog.New(d, "Gomium as "+f.Mode().Name+" "+f.Mode().Get("identity.version"))
+	l := debuglog.New(d, "Gomium as "+f.Mode().Name+" "+f.Mode().Get("browser_identity.version"))
 	if secrets {
 		l.WithSecrets()
 	}
