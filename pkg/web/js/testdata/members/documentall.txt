@@ -1,0 +1,62 @@
+typeof A => undefined
+A==null => true
+null==A => true
+A==undefined => true
+A===undefined => false
+A!=null => false
+!A => true
+A?1:2 => 2
+A||5 => 5
+A&&5 => [object HTMLAllCollection]
+A??5 => [object HTMLAllCollection]
+A?.length>3 => true
+Boolean(A) => false
+A==A => true
+A===A => true
+A=={} => false
+A.length===document.querySelectorAll('*').length => true
+A.a => P
+A('a') => P
+A[0] => HTML
+A.item(0) => HTML
+A.item('a') => P
+A.namedItem('b') => A
+A.c => [object HTMLCollection]2
+A.d => undefined
+A('zz') => null
+A.zz => undefined
+A() => null
+A.item() => null
+A[99] => undefined
+A(99) => null
+'a' in A => true
+'zz' in A => false
+A instanceof HTMLAllCollection => true
+A instanceof HTMLCollection => false
+Object.prototype.toString.call(A) => [object HTMLAllCollection]
+String(A) => [object HTMLAllCollection]
+Object.keys(A).join() => 0,1,2,3,4,5,6,7,8
+Object.getOwnPropertyNames(A).join() => 0,1,2,3,4,5,6,7,8,a,b,c
+[...A].length===A.length => true
+JSON.stringify([A]).length>4 => true
+document.all===A => true
+loop(x=>x) => 10000
+loop(x=>x==null) => 10000
+loop(x=>typeof x==='undefined') => 10000
+loop(x=>typeof x==='object') => 10000
+loop(x=>{if(x)return 1;return 0}) => 10000
+loop(x=>!x) => 10000
+loop(x=>x!=undefined) => 10000
+loop(x=>x||0) => 10000
+document.links => [object HTMLCollection]0
+document.links===document.links => true
+document.anchors => [object HTMLCollection]1
+new HTMLAllCollection() => TypeError: Failed to construct 'HTMLAllCollection': Illegal constructor
+typeof document.createElement('p').onclick => object
+{const p=document.createElement('p');p.onclick=[];p.onclick} => [object Array]0
+{const p=document.createElement('p');p.onclick=[];p.click();p.onclick=5;p.onclick} => null
+Object.prototype.hasOwnProperty.call(A,'a') => true
+HTMLAllCollection.prototype.item.length => 0
+A.item.name => item
+Object.getPrototypeOf(A)===HTMLAllCollection.prototype => true
+Function.prototype.toString.call(A) => function () { [native code] }

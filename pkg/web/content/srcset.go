@@ -78,7 +78,7 @@ func parseSrcset(s string) []candidate {
 }
 
 // slotSize is how wide a picture is by a sizes attribute.
-func slotSize(sizes string, vw float64, media func(string) bool) float64 {
+func slotSize(sizes string, on css.Screen) float64 {
 	depth, start := 0, 0
 	for i := 0; i <= len(sizes); i++ {
 		if i < len(sizes) {
@@ -112,14 +112,14 @@ func slotSize(sizes string, vw float64, media func(string) bool) float64 {
 		if !ok || length.Unit == css.UnitAuto || length.Unit == css.UnitNumber && length.Value != 0 {
 			continue
 		}
-		if cond := strings.TrimSpace(part[:cut]); cond != "" && !media(cond) {
+		if cond := strings.TrimSpace(part[:cut]); cond != "" && !on.Matches(cond) {
 			continue
 		}
-		if v, ok := css.Resolve(length, css.InitialFontSize(), vw); ok && v >= 0 {
+		if v, ok := on.Px(length, on.W); ok && v >= 0 {
 			return v
 		}
 	}
-	return vw
+	return on.W
 }
 
 // pick is the file for a screen with ratio pixels for each CSS pixel, by the
@@ -162,7 +162,7 @@ func pick(all []candidate, slot, ratio float64) candidate {
 // imageTypes are the types of pictures that Gomium shows.
 var imageTypes = map[string]bool{
 	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/gif": true, "image/webp": true,
-	"image/avif": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"image/avif": true, "image/jxl": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
 }
 
 // choosePicture works out which file img n shows, and remembers it if there was a
@@ -176,13 +176,12 @@ func (p *Page) choosePicture(n *dom.Node) string {
 		n.Density = 0
 		return src
 	}
-	css.SetViewport(p.viewportW, p.viewportH) // vw is of this page, not of the one styled last
-	media := p.screen().Matches
+	screen := p.screen()
 	slot := func(sizes string) float64 {
 		if w := p.autoSize(n, sizes); w > 0 {
 			return w
 		}
-		return slotSize(sizes, p.viewportW, media)
+		return slotSize(sizes, screen)
 	}
 	from := func(set, sizes string) candidate {
 		all := parseSrcset(set)
@@ -206,7 +205,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 			if s.Tag != "source" || s.Get("srcset") == "" {
 				continue
 			}
-			if m := strings.TrimSpace(s.Get("media")); m != "" && !media(m) {
+			if m := strings.TrimSpace(s.Get("media")); m != "" && !screen.Matches(m) {
 				continue
 			}
 			typ, _, _ := strings.Cut(strings.ToLower(s.Get("type")), ";")

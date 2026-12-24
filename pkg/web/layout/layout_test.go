@@ -10,6 +10,11 @@ import (
 
 func styled(t *testing.T, html string) (*dom.Node, map[*dom.Node]*css.Style) {
 	t.Helper()
+	return styledOn(t, css.Screen{}, html)
+}
+
+func styledOn(t *testing.T, on css.Screen, html string) (*dom.Node, map[*dom.Node]*css.Style) {
+	t.Helper()
 	doc, err := dom.ParseString(html)
 	if err != nil {
 		t.Fatal(err)
@@ -19,7 +24,7 @@ func styled(t *testing.T, html string) (*dom.Node, map[*dom.Node]*css.Style) {
 	if st := doc.First("style"); st != nil {
 		rules = append(rules, css.Parse(st.TextContent(), css.OriginAuthor, &order)...)
 	}
-	return doc, css.Apply(doc, rules)
+	return doc, css.ApplyOn(doc, rules, on)
 }
 
 func TestBlockStackAndBoxModel(t *testing.T) {

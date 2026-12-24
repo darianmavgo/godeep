@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -98,6 +97,15 @@ func (p *Page) addConsole(level, text, log string) {
 	p.logConsole(level, log)
 	if text == "" && log != "" {
 		return
+	}
+	p.showConsole(level, text)
+}
+
+// showConsole adds a line to the console of the developer tools, and to that of
+// the page around a frame, which has the lines of all its frames.
+func (p *Page) showConsole(level, text string) {
+	if p.onConsole != nil {
+		p.onConsole(level, text)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -487,6 +495,14 @@ func (p *Page) EnsureJS() error {
 	}
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
+	rt.Near = p.near
+	if p.fetcher.Debug().On() {
+		rt.Threw = p.logThrown
+	}
+	if p.place != nil {
+		p.place.holds(p, p.place.parent == nil)
+		p.place.appears()
+	}
 	rt.SetPictures(p.canvasSource)
 	rt.SetFonts(func() *skia.Fonts { return p.fonts })
 	if p.cookies == nil {
@@ -677,18 +693,12 @@ func (p *Page) InvalidateSheets() {
 	p.styler = nil
 }
 
-// styling is held while a page is styled or laid out: what vw and vh are is the
-// same for all of them, and pages load beside each other.
-var styling sync.Mutex
-
-func (p *Page) useViewport() {
-	m := p.fetcher.Mode()
-	css.SetFontSizes(m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size"))
-	css.SetPixelRatio(p.PixelRatio())
+// useScreen readies the page to be styled or laid out for what it is shown on.
+func (p *Page) useScreen() {
 	p.fonts.SetPixelRatio(p.PixelRatio())
 	p.Doc.Scrolled = p.scrollY
-	if p.viewportW > 0 && p.viewportH > 0 {
-		css.SetViewport(p.viewportW, p.viewportH)
+	if p.styler != nil {
+		p.styler.SetScreen(p.screen())
 	}
 }
 
@@ -724,18 +734,16 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
-	styling.Lock()
-	p.useViewport()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
 	}
+	p.useScreen()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
 	}
 	res := p.styler.Update(p.Doc)
-	styling.Unlock()
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
@@ -1484,7 +1492,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		done := links
 		links = nil
 		for _, n := range done {
-			p.linkDone(n, p.sheets.of[n] != nil)
+			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
 	startFrames := func() {
@@ -1607,6 +1615,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		p.logLoad("DOMContentLoaded")
 		p.tellSizes()
 		_, _ = p.Runtime.Call("__domReady")
+		p.passwordNotes()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -1707,6 +1716,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.passwordNotes()
 		p.loadEnded = true
 		p.lookForIcon()
 	}
@@ -2000,10 +2010,8 @@ func (p *Page) layoutPage(w float64) {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
-	styling.Unlock()
 	p.logWork(debuglog.Layout, 1)
 	p.laidOut()
 	p.lastWidth = w
@@ -2039,11 +2047,9 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
-	styling.Unlock()
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false
@@ -2401,6 +2407,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, "; "), nil
+	case "storageUsage":
+		return p.storageUsage(), nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
@@ -2433,6 +2441,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "farMe", "farFrames", "farParent", "farElement", "farChild", "farSite":
+		id := 0
+		if len(a) > 1 {
+			id = toIntAny(a[1])
+		}
+		return p.farWindow(op, id), nil
+	case "farPost":
+		if len(a) > 3 {
+			p.farPost(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
 	case "nested":
 		return p.iframeDepth > 1, nil
 	case "ancestors": // the origins of the pages around it, from the nearest on
@@ -2443,26 +2462,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
-	case "windowAbove": // a message for the page that is so many around this one
-		if len(a) > 3 {
-			p.tellAbove(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
-		}
-		return nil, nil
-	case "windowBelow": // the answer to one of those
-		if len(a) > 3 {
-			p.tellBelow(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
-		}
-		return nil, nil
-	case "framesAbove":
-		if i := toIntAny(a[1]) - 1; i >= 0 && i < len(p.outsides) {
-			return p.outsides[i].dom.Frames(), nil
-		}
-		return 0, nil
-	case "frameAbove":
-		if i := toIntAny(a[1]) - 1; len(a) > 2 && i >= 0 && i < len(p.outsides) {
-			return p.outsides[i].dom.HasFrame(fmt.Sprint(a[2])), nil
-		}
-		return false, nil
 	case "parentPostMessage":
 		if p.parentPostMessage != nil && len(a) > 1 {
 			targetOrigin := "*"
@@ -2470,6 +2469,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				targetOrigin = fmt.Sprint(a[2])
 			}
 			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
+			p.logMessage("to the page around it", fmt.Sprint(a[1]), p.origin, targetOrigin, "")
 		}
 		return nil, nil
 	case "idb":
@@ -2625,6 +2625,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "fontAxes": // of the text on a canvas
+		if len(a) < 2 || p.fonts == nil || len(p.webFonts) == 0 {
+			return "", nil
+		}
+		p.settleStyles(nil)
+		st := p.Styles[p.JSDOM.Node(toIntAny(a[1]))]
+		if st == nil {
+			return "", nil
+		}
+		if st.FontAxes.Plain {
+			return st.FontAxes.Settings + "\x1eplain", nil
+		}
+		return st.FontAxes.Settings, nil
 	case "loading":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
@@ -2726,7 +2739,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, p.styleText(n))
+					p.changeStyle(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadManifest(n)
@@ -2786,6 +2799,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					maps.DeleteFunc(p.canvasIDs, func(at weak.Pointer[dom.Node], _ int) bool { return at.Value() == nil })
 				}
 				p.canvasIDs[weak.Make(n)] = toIntAny(a[2])
+				p.drewCanvas(n, img)
 			}
 		}
 		return nil, nil
@@ -2834,8 +2848,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if csp.Upgrades() {
 			u = fetch.Upgraded(u)
 		}
-		if err := p.connectAllowed(csp, u, false); err != nil {
+		if err := p.connectAllowed(csp, u, nil); err != nil {
 			p.Runtime.Post(func() {
+				if len(a) < 15 || a[14] != "xmlhttprequest" {
+					p.tellViolations()
+					p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
+				}
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
@@ -2963,7 +2981,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u) },
 			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))

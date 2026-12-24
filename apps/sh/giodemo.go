@@ -173,9 +173,14 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		if a, ok := app.(interface{ Drawn(gioapp.Times) }); ok {
 			drawn = a.Drawn
 		}
+		var mayClose func() bool
+		if a, ok := app.(interface{ MayClose() bool }); ok {
+			mayClose = a.MayClose
+		}
 		lastGen := st.gen
 		err = gioapp.Run(ctx, win, gioapp.Options{
 			Drawn:      drawn,
+			MayClose:   mayClose,
 			Wake:       wake,
 			Drop:       drop,
 			RightClick: rightClick,

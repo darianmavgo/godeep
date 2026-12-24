@@ -186,7 +186,6 @@ func (p *Page) SetViewport(w, h float64) {
 		p.viewportW, p.viewportH = w, h
 		p.excused()
 		p.tellScreen()
-		css.SetViewport(w, h)
 		p.stylesDirty = true
 		p.boxDirty = true
 		p.chooseAgain()
@@ -223,7 +222,9 @@ func (p *Page) PixelRatio() float64 {
 
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
-	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode()}
+	m := p.fetcher.Mode()
+	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(),
+		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
 }
 
 // LayoutBox returns the cached layout tree for width and focused, recomputing

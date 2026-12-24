@@ -351,18 +351,8 @@ func (d *Decoder) reconstructMacroblock(m *motion, mbx, mby int) {
 			p := checkTopLeftPred(mbx, mby, d.predY16)
 			predFunc16[p](d, 1, 8)
 		}
-		for j := 0; j < 4; j++ {
-			for i := 0; i < 4; i++ {
-				n := 4*j + i
-				y := 4*j + 1
-				x := 4*i + 8
-				mask := uint32(1) << uint(n)
-				if d.nzACMask&mask != 0 {
-					d.inverseDCT4(y, x, 16*n)
-				} else if d.nzDCMask&mask != 0 {
-					d.inverseDCT4DCOnly(y, x, 16*n)
-				}
-			}
+		for n := range 16 {
+			d.addLuma(n)
 		}
 	} else {
 		for j := 0; j < 4; j++ {
@@ -371,12 +361,7 @@ func (d *Decoder) reconstructMacroblock(m *motion, mbx, mby int) {
 				y := 4*j + 1
 				x := 4*i + 8
 				predFunc4[d.predY4[j][i]](d, y, x)
-				mask := uint32(1) << uint(n)
-				if d.nzACMask&mask != 0 {
-					d.inverseDCT4(y, x, 16*n)
-				} else if d.nzDCMask&mask != 0 {
-					d.inverseDCT4DCOnly(y, x, 16*n)
-				}
+				d.addLuma(n)
 			}
 		}
 	}
@@ -385,6 +370,21 @@ func (d *Decoder) reconstructMacroblock(m *motion, mbx, mby int) {
 		predFunc8[p](d, ybrBY, ybrBX)
 		predFunc8[p](d, ybrRY, ybrRX)
 	}
+	d.addChroma()
+}
+
+// addLuma adds the residual of luma block n to its prediction.
+func (d *Decoder) addLuma(n int) {
+	y, x, mask := n&^3+1, n&3*4+8, uint32(1)<<n
+	if d.nzACMask&mask != 0 {
+		d.inverseDCT4(y, x, 16*n)
+	} else if d.nzDCMask&mask != 0 {
+		d.inverseDCT4DCOnly(y, x, 16*n)
+	}
+}
+
+// addChroma adds the residuals of the chroma blocks.
+func (d *Decoder) addChroma() {
 	if d.nzACMask&0x0f0000 != 0 {
 		d.inverseDCT8(ybrBY, ybrBX, bCoeffBase)
 	} else if d.nzDCMask&0x0f0000 != 0 {
@@ -470,6 +470,11 @@ func (d *Decoder) reconstruct(mbx, mby int) {
 	f.inner = !skip || !d.usePredY16
 	// Reconstruct the YCbCr data and copy it to the image.
 	d.reconstructMacroblock(m, mbx, mby)
+	d.store(mbx, mby)
+}
+
+// store copies the workspace to the picture.
+func (d *Decoder) store(mbx, mby int) {
 	for i, y := (mby*d.img.YStride+mbx)*16, 0; y < 16; i, y = i+d.img.YStride, y+1 {
 		copy(d.img.Y[i:i+16], d.ybr[ybrYY+y][ybrYX:ybrYX+16])
 	}

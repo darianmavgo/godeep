@@ -1050,6 +1050,11 @@ type canvasFont struct {
 	size   float64
 	weight int
 	italic bool
+
+	// What the font shorthand doesn't say: see _face in prelude/30_bom.js.
+	axes  string
+	wide  float64
+	plain bool
 }
 
 // fontRe splits a CSS font shorthand into its leading keywords, size,
@@ -1060,6 +1065,11 @@ var fontRe = regexp.MustCompile(`^\s*((?:[a-zA-Z0-9-]+\s+)*?)([0-9]*\.?[0-9]+(?:
 // sans-serif"). Relative sizes resolve against the 10px canvas default.
 func parseCanvasFont(s string) canvasFont {
 	f := canvasFont{family: "sans-serif", size: 10, weight: 400}
+	if font, more, ok := strings.Cut(s, "\x1e"); ok {
+		s = font
+		part := append(strings.Split(more, "\x1e"), "", "")
+		f.wide, f.axes, f.plain = css.FontStretch(part[0])-100, part[1], part[2] != ""
+	}
 	m := fontRe.FindStringSubmatch(s)
 	if m == nil {
 		return f
@@ -1109,7 +1119,7 @@ func (h *canvasHost) face(fnt string, scale float64) *skia.Face {
 	f := parseCanvasFont(fnt)
 	if h.page != nil {
 		if fs := h.page(); fs != nil && fs.HasWeb(f.family) {
-			return fs.Face(f.family, f.size*scale, f.weight, f.italic)
+			return fs.Face(f.family, f.size, f.weight, f.italic).Varied(f.axes, f.wide, f.plain).Scaled(scale)
 		}
 	}
 	return h.fonts.Face(f.family, f.size*scale, f.weight, f.italic)
@@ -1236,9 +1246,8 @@ func glyphs(df *skia.Face, text string, o pt, area image.Rectangle) *mask {
 		return nil
 	}
 	type glyph struct {
-		dr image.Rectangle
-		m  image.Image
-		mp image.Point
+		dr  image.Rectangle
+		cov []float32
 	}
 	var gs []glyph
 	var bounds image.Rectangle
@@ -1246,7 +1255,17 @@ func glyphs(df *skia.Face, text string, o pt, area image.Rectangle) *mask {
 	for _, r := range text {
 		dr, gm, mp, adv, ok := df.Face.Glyph(dot, r)
 		if ok && gm != nil && !dr.Empty() {
-			gs = append(gs, glyph{dr, gm, mp})
+			g := glyph{dr: dr}
+			if dr.Overlaps(area) { // copied: the face draws the next one in the same mask
+				g.cov = make([]float32, 0, dr.Dx()*dr.Dy())
+				for y := range dr.Dy() {
+					for x := range dr.Dx() {
+						_, _, _, a := gm.At(mp.X+x, mp.Y+y).RGBA()
+						g.cov = append(g.cov, float32(a)/0xffff)
+					}
+				}
+				gs = append(gs, g)
+			}
 			bounds = bounds.Union(dr)
 		}
 		dot.X += adv
@@ -1261,8 +1280,7 @@ func glyphs(df *skia.Face, text string, o pt, area image.Rectangle) *mask {
 		r := g.dr.Intersect(bounds)
 		for py := r.Min.Y; py < r.Max.Y; py++ {
 			for px := r.Min.X; px < r.Max.X; px++ {
-				_, _, _, ma := g.m.At(g.mp.X+px-g.dr.Min.X, g.mp.Y+py-g.dr.Min.Y).RGBA()
-				m.cov[(py-m.y0)*m.w+px-m.x0] += float32(ma) / 0xffff
+				m.cov[(py-m.y0)*m.w+px-m.x0] += g.cov[(py-g.dr.Min.Y)*g.dr.Dx()+px-g.dr.Min.X]
 			}
 		}
 	}

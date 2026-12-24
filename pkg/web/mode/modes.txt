@@ -212,7 +212,7 @@ cache.megabytes@macos	800
 cache.megabytes@linux	800
 key	storage.local_megabytes	used	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota	for each of localStorage and sessionStorage of a site, two bytes to a character
 storage.local_megabytes	10
-key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	QuotaSettings	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
+key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	QuotaSettings	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says the same for every disk, and counts the data where Chromium counts the files that have it
 storage.quota_bytes	ask, else 10737418240
 
 key	permission_answer.accelerometer	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
@@ -894,6 +894,8 @@ site_permission.gpu	ask
 
 key	limits.frames	partly	third_party/blink/renderer/core/page/page.cc	kMaxNumberOfFrames	frames in a tab, those in frames too; no more than fit in a quarter of the memory at 10 MB each, but always 24
 limits.frames	1000
+key	limits.script_memory_megabytes	used	v8/src/heap/heap.h	kDefaultMaxHeapSize	what the scripts of a page or worker may hold; no more than half of the memory
+limits.script_memory_megabytes	4096
 key	limits.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound kept for one player; more than Chromium's isn't possible
 limits.audio_buffer_megabytes	12
 key	limits.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video kept for one player; more than Chromium's isn't possible

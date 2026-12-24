@@ -16,7 +16,7 @@ func (st *Style) computeTextStroke(has func(propID) bool, strVal func(propID) st
 	if has(propTextStrokeWidth) {
 		for _, w := range tokenize(strVal(propTextStrokeWidth)) {
 			if w == "thin" || w == "medium" || w == "thick" {
-				st.TextStroke.Width = parseBorderWidth(w, 0) * st.FontSize / 48
+				st.TextStroke.Width = st.on.borderWidth(w, 0) * st.FontSize / 48
 			} else if l, ok := parseLen(w); ok {
 				st.TextStroke.Width, _ = Resolve(l, st.FontSize, 0)
 			}

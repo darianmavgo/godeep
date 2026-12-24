@@ -35,6 +35,7 @@ type fetchFrom struct {
 	charset     string    // the attribute of that name
 	priority    string    // fetch.Request.Priority
 	begun       time.Time // but for pictures, which start a moment later
+	turn        *turn     // among the files of the document, or nil
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -43,6 +44,7 @@ type docInfo struct {
 	url     *url.URL // not changed once it's here
 	base    *url.URL // likewise
 	charset string
+	quirks  bool // it has no doctype
 }
 
 // from describes el (nil for none) and the page as they are now. Only the
@@ -55,6 +57,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	f.tag = el.Tag
+	if f.turn = p.turns[el]; f.turn != nil {
+		delete(p.turns, el)
+	}
 	if el.Tag != "img" {
 		f.begun = time.Now()
 	}
@@ -76,7 +81,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
 	p.upgrades.Store(p.csp.Upgrades())
-	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
+	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset, quirks: quirky(p.Doc)}
 	p.docInfo.Store(&d)
 	return d
 }

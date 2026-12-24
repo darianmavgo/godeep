@@ -33,11 +33,11 @@ type frame struct {
 	counted *atomic.Int32 // Page.frameCount, while it counts there
 	ticked  time.Time
 	focus   *dom.Node
-	bridge  *js.Bridge // to the scripts of the page around it, if they may
-	used    bool       // those have asked for it
-	spoke   bool       // it has sent a message
-	early   []string   // the messages for it from then until it has a page
-	before  use        // of the page that was there before
+	bridge  *js.Bridge     // to the scripts of the page around it, if they may
+	used    bool           // those have asked for it
+	spoke   bool           // it has sent a message
+	early   []earlyMessage // the messages for it from then until it has a page
+	before  use            // of the page that was there before
 	name    *frameName
 }
 
@@ -317,13 +317,23 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
+		if sub.place != nil {
+			sub.place.holds(sub, true)
+		}
 		p.connectFrame(n, f)
+		if f.bridge == nil {
+			_, _ = p.Runtime.Call("__farFrame", p.JSDOM.ID(n))
+		}
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	for _, m := range f.early {
-		sub.DeliverMessage(m, p.origin)
+		if m.from == 0 {
+			sub.DeliverMessage(m.data, m.origin)
+		} else if rt := sub.Runtime; rt != nil {
+			rt.PostAll(func() { _, _ = rt.Call("__deliverFarMessage", m.data, m.origin, m.from) })
+		}
 	}
 	f.early = nil
 }
@@ -338,6 +348,9 @@ func (p *Page) turnOf(ctx context.Context, rt *js.Runtime, n *dom.Node, f *frame
 		defer close(done)
 		if begun.Swap(true) || f.gone.Load() || ctx.Err() != nil {
 			return
+		}
+		if sub.place != nil {
+			sub.place.holds(sub, true)
 		}
 		if p.ownFrame(n, f.src) {
 			p.bridgeTo(n, f, sub)
@@ -414,7 +427,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
 		ancestors:      append([]string{own}, p.ancestors...),
-		outsides:       append([]outside{{p, rt, p.JSDOM, own}}, p.outsides...),
+		place:          p.windowIn(n),
+		onConsole:      p.showConsole,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),
@@ -451,9 +465,11 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 				targetOrigin = f.told(p, n)
 			}
 			if targetOrigin != "*" && (sealed || targetOrigin == "null" || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
+				p.logMessage("from a frame", dataJSON, f.told(p, n), targetOrigin, "dropped: this page is of "+parentOrigin)
 				return
 			}
 			rt.PostAll(func() {
+				p.logMessage("from a frame", dataJSON, f.told(p, n), targetOrigin, "received")
 				f.spoke = true
 				_, _ = rt.Call("__deliverIframeMessage", id, dataJSON, f.told(p, n))
 			})
@@ -811,11 +827,14 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		target = p.origin
 	}
 	if target != "*" && (target == "null" || !strings.EqualFold(target, f.told(p, n))) {
+		p.logMessage("to a frame", dataJSON, p.origin, target, "dropped: the frame is of "+f.told(p, n))
 		return true
 	}
 	if f.page == nil {
 		if f.spoke && len(f.early) < 1<<16 {
-			f.early = append(f.early, dataJSON)
+			f.early = append(f.early, earlyMessage{dataJSON, p.origin, 0})
+			p.logMessage("to a frame", dataJSON, p.origin, target, "kept until the frame has its page")
+			return true
 		}
 		return true
 	}
@@ -824,6 +843,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		from = "null"
 	}
 	f.page.DeliverMessage(dataJSON, from)
+	p.logMessage("to a frame", dataJSON, from, target, "sent")
 	return true
 }
 

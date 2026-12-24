@@ -66,7 +66,7 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 		if !ownB {
 			b = st.now(prop)
 		}
-		if v, ok := mixText(a, b, k, st.New.FontSize, custom && reg.Syntax == "<integer>" || wholeProps[prop], notBelowZero[prop]); ok {
+		if v, ok := mixText(st.New.on.toPx(a), st.New.on.toPx(b), k, st.New.FontSize, custom && reg.Syntax == "<integer>" || wholeProps[prop], notBelowZero[prop]); ok {
 			return v
 		}
 	}

@@ -797,7 +797,7 @@
   Object.defineProperty(P, "designMode", { get() { return this === doc && design ? "on" : "off"; }, set(v) { if (this !== doc) return; design = String(v).toLowerCase() === "on"; rawD("designMode", idOf(doc), design); }, enumerable: true, configurable: true });
   const placeAt = (x, y) => { const r = rawD("textPoint", idOf(doc), +x, +y); const n = r[0] ? wrap(r[0]) : null; return n ? [n, r[1]] : null; };
   method("caretRangeFromPoint", function caretRangeFromPoint(x, y) { const p = placeAt(x, y); return p && rangeOf(p[0], p[1], p[0], p[1]); });
-  method("caretPositionFromPoint", function caretPositionFromPoint(x, y) { const p = placeAt(x, y); return p && { offsetNode: p[0], offset: p[1], getClientRect: () => rangeOf(p[0], p[1], p[0], p[1]).getBoundingClientRect() }; });
+  method("caretPositionFromPoint", function caretPositionFromPoint(x, y) { const p = placeAt(x, y); return p && _int.__as("CaretPosition", { offsetNode: p[0], offset: p[1], getClientRect: () => rangeOf(p[0], p[1], p[0], p[1]).getBoundingClientRect() }); });
 
   // ---- The editable elements themselves -----------------------------------
   const E = g.HTMLElement.prototype;

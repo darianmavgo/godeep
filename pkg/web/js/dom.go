@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -67,11 +65,6 @@ type DOM struct {
 	docNames map[string]struct{}
 	newNames []string
 	tells    bool
-	// frameNames has the names of the iframes, and frameCount how many there are
-	// or were, for the pages in them: they run elsewhere.
-	frameNames sync.Map
-	frameCount atomic.Int32
-	frames     map[*dom.Node]bool
 
 	shadows bool // there are or were shadow roots
 }
@@ -93,15 +86,6 @@ func (d *DOM) nameDoc(e *dom.Node) {
 		return
 	}
 	name := e.Get("name")
-	if e.Tag == "iframe" {
-		if !d.frames[e] {
-			d.frames[e] = true
-			d.frameCount.Add(1)
-		}
-		if name != "" {
-			d.frameNames.Store(name, true)
-		}
-	}
 	if e.Tag == "img" && name != "" {
 		id = e.Get("id")
 	}
@@ -111,23 +95,6 @@ func (d *DOM) nameDoc(e *dom.Node) {
 			d.newNames = append(d.newNames, s)
 		}
 	}
-}
-
-// HasFrame reports whether the page had an iframe of that name. Any goroutine may ask.
-func (d *DOM) HasFrame(name string) bool {
-	if d == nil {
-		return false
-	}
-	_, ok := d.frameNames.Load(name)
-	return ok
-}
-
-// Frames is how many iframes the page had. Any goroutine may ask.
-func (d *DOM) Frames() int {
-	if d == nil {
-		return 0
-	}
-	return int(d.frameCount.Load())
 }
 
 func (d *DOM) tellNames() {
@@ -233,7 +200,8 @@ func (d *DOM) registerLegacy() {
 
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
-	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}, frames: map[*dom.Node]bool{}}
+	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
+	r.dom = d
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	r.Register("__dom", d.call)

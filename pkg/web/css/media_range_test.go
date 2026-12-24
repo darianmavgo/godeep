@@ -21,8 +21,8 @@ func TestMediaQueriesLevel4RangeSyntax(t *testing.T) {
 		{"screen and (width < 40rem)", false},
 	}
 	for _, tc := range cases {
-		if got := mediaOK(tc.query); got != tc.want {
-			t.Errorf("mediaOK(%q) = %v, want %v", tc.query, got, tc.want)
+		if got := EvalMediaFor(tc.query, DefaultViewportW, DefaultViewportH, false); got != tc.want {
+			t.Errorf("EvalMediaFor(%q) = %v, want %v", tc.query, got, tc.want)
 		}
 	}
 }
