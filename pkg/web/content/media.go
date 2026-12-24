@@ -763,6 +763,7 @@ func (p *Page) mediaType(t string) string {
 		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || strings.HasPrefix(c, "vp9") || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
 			return ""
 		case (mkv || strings.HasSuffix(mime, "/mp4")) && c == "flac" && !strings.Contains(t, "FLAC"):
+		case mkv && c == "1": // numbers, as in a WAV file
 		case c == "opus", (webm || mkv) && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
 		case (webm || mkv) && (c == "vp9" || c == "vp9.0"), isVP9Name(c):
 		case !webm && isMP3Name(c), p.mediaCodec(c):
