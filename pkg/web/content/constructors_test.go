@@ -31,7 +31,7 @@ func TestConstructors(t *testing.T) {
 		k.addCue(q);
 		was.track = v.textTracks === l && l.length === 1 && [...l][0] === k && k.cues.length === 1 && q.track === k && q.getCueAsHTML().textContent === "hi";
 		k.removeCue(q); was.removed = k.cues.length === 0 && q.track === null;
-		was.event = new RTCPeerConnectionIceEvent("icecandidate", { candidate: null, bubbles: true }).bubbles && new BlobEvent("x", { data: 3 }).data === 3;
+		was.event = new RTCPeerConnectionIceEvent("icecandidate", { candidate: null, bubbles: true }).bubbles && new BlobEvent("x", { data: new Blob(["abc"]) }).data.size === 3;
 		was.quota = new QuotaExceededError("full", { quota: 5 }).quota === 5 && new QuotaExceededError() instanceof DOMException && new QuotaExceededError().name === "QuotaExceededError";
 		was.highlight = new Highlight(new Range(), new Range()).size === 2;
 		was.absent = typeof MediaRecorder === "undefined";
