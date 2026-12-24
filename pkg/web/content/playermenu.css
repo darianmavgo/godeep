@@ -1,0 +1,20 @@
+/* Of the menus in Chromium's mediaControls.css. */
+body { margin: 0; color-scheme: light; --face: #fff; --ink: rgba(0,0,0,.87); --hot: #e0e0e0; --icon: #000; --faint: rgba(0,0,0,.54); }
+body.dark { --face: #3b3b3b; --ink: rgba(255,255,255,.87); --hot: #545454; --icon: #fff; }
+#list { position: absolute; width: 200px; max-height: 250px; overflow-x: hidden; overflow-y: auto; white-space: nowrap; background: var(--face); box-shadow: 0 1px 9px 0 rgba(0,0,0,.4); border-radius: 2px; }
+.item { display: flex; align-items: center; justify-content: flex-start; font: 12px Roboto-Regular, Roboto, sans-serif; line-height: 48px; padding: 0 16px; background: var(--face); color: var(--ink); cursor: pointer; }
+.item.hot { background: var(--hot); }
+.item.ring { border: 1px solid currentColor; }
+.item svg { fill: var(--icon); flex: none; }
+.main svg { width: 24px; height: 24px; margin: 0 16px 0 0; }
+.audio .main svg { width: 20px; height: 20px; margin: 6px 12px 6px -3px; }
+.main div { display: grid; margin: 16px 0; overflow: hidden; }
+.main div.two { margin: 8px 0; }
+.main span { line-height: normal; overflow: hidden; text-overflow: ellipsis; }
+.main span.sub { color: var(--faint); }
+.head { padding-left: 20px; }
+.head svg { width: 18px; height: 18px; margin-right: 20px; }
+.pick { padding-left: 58px; justify-content: space-between; }
+.pick span { line-height: normal; overflow: hidden; text-overflow: ellipsis; max-width: 78px; }
+.pick b { flex: none; width: 18px; height: 18px; margin: 15px; }
+.pick b svg { display: block; width: 18px; height: 18px; fill: #4285f4; }

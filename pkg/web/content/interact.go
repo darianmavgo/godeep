@@ -560,6 +560,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		}
 		return res
 	}
+	if p.player != nil && p.keyPlayerMenu(ev, &res) {
+		res.Handled, res.Focus = true, focused
+		return res
+	}
 	if ev.Key == "Escape" && p.CloseMenu() {
 		res.Handled, res.Changed, res.Focus = true, true, focused
 		return res
@@ -881,7 +885,11 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	if p == nil || p.Doc == nil {
 		return false
 	}
-	if changed, in := p.hoverMenu(docX, docY); in {
+	if p.player != nil {
+		if changed, in := p.hoverPlayerMenu(docX, docY); in {
+			return changed
+		}
+	} else if changed, in := p.hoverMenu(docX, docY); in {
 		return changed
 	}
 	if f := p.press.frame; f != nil && f.page != nil { // all of the way is its own, also outside of it
