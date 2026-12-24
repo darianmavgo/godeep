@@ -88,7 +88,7 @@ func TestMediaFileInParts(t *testing.T) {
 	}))
 	defer srv.Close()
 	fetcher := fetch.New()
-	f := &mediaFile{ctx: t.Context(), step: 700, get: func(ctx context.Context, h http.Header) (*fetch.Response, error) {
+	f := &mediaFile{ctx: t.Context(), step: 700, get: func(ctx context.Context, h http.Header, _ int64) (*fetch.Response, error) {
 		return fetcher.Do(ctx, fetch.Request{URL: srv.URL, Header: h})
 	}}
 	if err := f.open(); err != nil {
@@ -215,6 +215,12 @@ func TestMediaFilesPlay(t *testing.T) {
 				t.Fatal(err)
 			}
 			return s
+		}
+		if !c.plays { // it fails before that, and when tried again
+			until("fails first", func() bool { return strings.Contains(log(), "error") })
+			if _, err := p.EvalV8(t.Context(), `log.length = 0; ""`); err != nil {
+				t.Fatal(err)
+			}
 		}
 		p.Click(b.X+200, b.Y+80, nil)
 		if !c.plays {

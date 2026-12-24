@@ -43,7 +43,13 @@ type Request struct {
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
 	// has a Referer.
 	Referrer string
+	// MaxLength, if not 0, refuses a whole body that is longer, with
+	// ErrTooLong, before it is read. It needs a request that isn't cached.
+	MaxLength int64
 }
+
+// ErrTooLong is that a body is longer than Request.MaxLength.
+var ErrTooLong = errors.New("fetch: the body is too long")
 
 type topLevelKey struct{}
 
@@ -585,10 +591,20 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 	}
 
 	var body []byte
+	limit := int64(MaxBody)
+	if r.MaxLength > 0 && resp.StatusCode == http.StatusOK {
+		if resp.ContentLength > r.MaxLength {
+			return nil, ErrTooLong
+		}
+		limit = r.MaxLength
+	}
 	if resp.Body != nil {
-		body, err = io.ReadAll(io.LimitReader(resp.Body, MaxBody+1))
+		body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 		if err != nil {
 			return nil, err
+		}
+		if r.MaxLength > 0 && int64(len(body)) > limit && limit < MaxBody {
+			return nil, ErrTooLong
 		}
 		if int64(len(body)) > MaxBody {
 			body = body[:MaxBody]
