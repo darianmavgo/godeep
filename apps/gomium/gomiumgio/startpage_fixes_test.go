@@ -75,7 +75,7 @@ func TestBackSkipsRedirect(t *testing.T) {
 	r.click(100, 87+50)
 	run()
 	until("Page")
-	if len(tab.history) != 3 || tab.at != 2 {
+	if len(tab.history) != 4 || tab.at != 3 { // /search is in it, and Back passes by it
 		t.Fatalf("history %q at %d", tab.history, tab.at)
 	}
 	back := func() { r.click(23, 63) }
