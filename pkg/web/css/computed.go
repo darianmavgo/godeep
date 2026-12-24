@@ -281,6 +281,15 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return cmp.Or(st.FontLigatures, "normal")
 	case "font-feature-settings":
 		return cmp.Or(st.FontFeatures, "normal")
+	case "font-variation-settings":
+		return cmp.Or(st.FontAxes.Settings, "normal")
+	case "font-optical-sizing":
+		if st.FontAxes.Plain {
+			return "none"
+		}
+		return "auto"
+	case "font-stretch":
+		return cssNumber(st.FontAxes.Wide+100) + "%"
 	case "tab-size":
 		switch st.TabSize.Unit {
 		case UnitNumber:
@@ -399,7 +408,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if st.TextIndent.Unit == UnitPercent {
 			return cssNumber(st.TextIndent.Value) + "%" + how
 		}
-		px, _ := Resolve(st.TextIndent, st.FontSize, 0)
+		px, _ := st.px(st.TextIndent, 0)
 		return cssPx(px) + how
 	case "text-wrap", "text-wrap-style":
 		if prop == "text-wrap" && (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") {
@@ -640,7 +649,7 @@ func (st *Style) length(l Length, base float64, auto string) string {
 	case l.Unit == UnitCalc && base < 0 && l.OfRoom():
 		return st.sumText(l.Expr)
 	}
-	v, ok := Resolve(l, st.FontSize, base)
+	v, ok := st.px(l, base)
 	if !ok {
 		return auto
 	}

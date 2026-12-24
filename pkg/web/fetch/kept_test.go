@@ -39,7 +39,7 @@ func TestFreshUntil(t *testing.T) {
 		for k, v := range c.h {
 			h.Set(k, v)
 		}
-		got := freshUntil(h, now)
+		got := freshUntil(200, h, now)
 		if c.fresh == 0 && got.After(now) || c.fresh != 0 && got.Sub(now) != c.fresh {
 			t.Errorf("%s: until %v, want %v from %v", c.name, got, c.fresh, now)
 		}

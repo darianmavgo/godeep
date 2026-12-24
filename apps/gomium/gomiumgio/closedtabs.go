@@ -32,7 +32,7 @@ type closedEntry struct {
 // asClosed is what is needed to open the tab again, or a copy of it. A tab that has
 // shown only the new tab page is not worth it, as in Chromium.
 func (w *Tab) asClosed() (keptTab, bool) {
-	w.keepPlace()
+	w.do(w.keepPlace)
 	now := trail{w.history, w.at, w.places, w.steps, w.froms}
 	if w.before != nil && w.loading && !w.live && len(w.before.history) > 0 {
 		now = *w.before // the page that was still loading had not been shown
@@ -186,7 +186,7 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 		}},
 		{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
 		{label: "Duplicate", off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
-		{label: "Close", keys: "Ctrl+W", line: true, act: on(w.closeTab)},
+		{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
 		{label: "Close other tabs", off: len(w.tabs) < 2, act: shutAll(func(i, of int) bool { return i != of })},
 		{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},
 	})
@@ -256,7 +256,7 @@ func (w *Window) reopenItem() menuItem {
 	if e.window {
 		label = "R&eopen closed window"
 	}
-	return menuItem{label: label, keys: "Ctrl+Shift+T", off: !ok, act: func(layout.Context) { w.reopen() }}
+	return menuItem{label: label, keys: keysFor(cmdReopen), off: !ok, act: func(layout.Context) { w.reopen() }}
 }
 
 // showOwn shows one of the browser's own pages as ShowSingletonTab does: in the

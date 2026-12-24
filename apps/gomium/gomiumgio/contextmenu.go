@@ -94,11 +94,11 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		sep()
 	}
 	if page {
-		add(menuItem{label: "&Back", keys: "Alt+Left Arrow", act: func(layout.Context) { w.goBack(-1) }}, w.can(-1))
-		add(menuItem{label: "&Forward", keys: "Alt+Right Arrow", act: func(layout.Context) { w.goBack(1) }}, w.can(1))
-		add(menuItem{label: "&Reload", keys: "Ctrl+R", act: func(layout.Context) { w.reload() }}, true)
+		add(menuItem{label: "&Back", keys: keysFor(cmdBack), act: func(layout.Context) { w.goBack(-1) }}, w.can(-1))
+		add(menuItem{label: "&Forward", keys: keysFor(cmdForward), act: func(layout.Context) { w.goBack(1) }}, w.can(1))
+		add(menuItem{label: "&Reload", keys: keysFor(cmdReload), act: func(layout.Context) { w.reload() }}, true)
 		sep()
-		add(menuItem{label: "Save &as...", keys: "Ctrl+S", act: func(layout.Context) { w.savePage() }}, !builtIn)
+		add(menuItem{label: "Save &as...", keys: keysFor(cmdSave), act: func(layout.Context) { w.savePage() }}, !builtIn)
 	}
 	if m.Link != "" {
 		add(menuItem{label: "Open link in new &tab", act: open(m.Link)}, true)
@@ -178,7 +178,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	}
 	if page {
 		act, can := source(w.web.url())
-		add(menuItem{label: "&View page source", keys: "Ctrl+U", act: act}, can)
+		add(menuItem{label: "&View page source", keys: keysFor(cmdSource), act: act}, can)
 	}
 	if m.Frame != "" && page {
 		act, can := source(m.Frame)

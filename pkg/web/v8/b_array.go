@@ -1473,6 +1473,9 @@ type arrayIter struct {
 	done bool
 }
 
+// EachValue gives what the iterator holds (value.Holder).
+func (a *arrayIter) EachValue(yield func(V)) { yield(a.o) }
+
 func (iso *Isolate) newArrayIter(o V, kind iterKind) V {
 	it := iso.newObj(iso.shapes.ArrayIterProto)
 	it.Data = &arrayIter{o: o, kind: kind}

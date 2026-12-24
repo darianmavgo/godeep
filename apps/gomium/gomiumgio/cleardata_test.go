@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"gioui.org/io/key"
-
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/cookies"
@@ -45,7 +43,7 @@ func TestClearData(t *testing.T) {
 
 	open := func() {
 		t.Helper()
-		r.press(clearKey.Name, key.ModShortcut|key.ModShift)
+		r.press(chordOf(cmdClearData).name, chordOf(cmdClearData).mods)
 		if got := builtInURL(win.tab().currentURL()); got != clearDataURL {
 			t.Fatal("it opened", got)
 		}

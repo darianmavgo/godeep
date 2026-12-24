@@ -142,6 +142,9 @@ const (
 	propFontNumeric
 	propFontLigatures
 	propFontFeatures
+	propFontAxes
+	propFontOptical
+	propFontWide
 	propDirection
 	propUnicodeBidi
 	propTextBox
@@ -459,6 +462,9 @@ var propByName = map[string]propID{
 	"font-variant-numeric":       propFontNumeric,
 	"font-variant-ligatures":     propFontLigatures,
 	"font-feature-settings":      propFontFeatures,
+	"font-variation-settings":    propFontAxes,
+	"font-optical-sizing":        propFontOptical,
+	"font-stretch":               propFontWide,
 	"direction":                  propDirection,
 	"unicode-bidi":               propUnicodeBidi,
 	"text-box":                   propTextBox,
@@ -527,6 +533,7 @@ type declParsed struct {
 	inline     bool        // it was said of the start or the end of a line, not of a side
 	room       bool        // it has a length in parts of a container
 	hasRem     bool        // rewritten when the root font size is not 16px
+	hasView    bool        // rewritten for the window
 	lenVal     Length
 	lenOK      bool
 	colVal     color.NRGBA
@@ -549,6 +556,7 @@ func preparseDecl(prop, val string) *declParsed {
 	}
 	dp.hasVar = dp.hasVar || dp.room || hasFontUnit(val)
 	dp.hasRem = !dp.hasVar && hasRemUnit(val)
+	dp.hasView = !dp.hasVar && hasViewUnit(val)
 	if dp.hasVar || id == propCustom {
 		return dp
 	}
@@ -570,10 +578,10 @@ func preparseDecl(prop, val string) *declParsed {
 			dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
 		}
 	case propBackgroundImage, propMaskImage:
-		if strings.Contains(strings.ToLower(val), "light-dark(") {
+		if low := strings.ToLower(val); strings.Contains(low, "light-dark(") || strings.Contains(low, "image-set(") {
 			dp.hasVar = true
 		} else {
-			dp.layers = imageLayers(val, false)
+			dp.layers = imageLayers(val, false, nil)
 		}
 	case propBoxShadow:
 		dp.shadows = parseBoxShadows(val, RootFontSize)

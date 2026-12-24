@@ -159,11 +159,8 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 		add("text-box-edge", edge)
 		return
 	}
-	if prop == "font" || prop == "offset" {
-		part := map[string]string{"font-stretch": "normal"}
-		if prop == "offset" {
-			part = map[string]string{"offset-path": "none", "offset-distance": "0px", "offset-rotate": "auto", "offset-position": "normal", "offset-anchor": "auto"}
-		}
+	if prop == "offset" {
+		part := map[string]string{"offset-path": "none", "offset-distance": "0px", "offset-rotate": "auto", "offset-position": "normal", "offset-anchor": "auto"}
 		if parseWide(val) != notWide || strings.Contains(val, "var(") {
 			for name := range part {
 				part[name] = val
@@ -174,10 +171,6 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 				_, turn := parseAngle(low)
 				_, long := parseLen(low)
 				switch {
-				case prop == "font":
-					if _, ok := stretches[low]; ok && low != "normal" {
-						part["font-stretch"] = low
-					}
 				case low == "auto" || low == "reverse" || turn && low != "0":
 					part["offset-rotate"] = low
 				case long:
@@ -354,11 +347,10 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		best, from, found = winner{key: key, near: near, order: order, val: d.Value}, origin, true
 	}
 	if of := s.of(n); of != nil {
-		vw, vh := Viewport()
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
 				continue
 			}
 			near, ok := r.matches(n, nil)
@@ -475,6 +467,9 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 	}
 	if !written[prop] || strings.HasPrefix(prop, "animation-") && strings.Contains(st.Motion.computed(prop), "auto") {
 		if v := st.Computed(prop, used); v != "" {
+			if prop == "text-decoration-color" && !st.Decoration.HasColor {
+				return s.wrote(n, part, st, prop, computedProps[prop])
+			}
 			if of := vague[prop]; hasWord(of.said, v) {
 				if w := s.wrote(n, part, st, prop, computedProps[prop]); hasWord(of.words, w) {
 					return w
@@ -627,11 +622,6 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	if prop == "counter-reset" || prop == "counter-increment" || prop == "counter-set" {
 		return counterText(val, prop == "counter-increment"), true
 	}
-	if prop == "font-stretch" {
-		if p, ok := stretches[strings.ToLower(val)]; ok {
-			return p, true
-		}
-	}
 	if prop == "text-emphasis-style" {
 		val = strings.TrimSpace(strings.Replace(strings.ToLower(val), "filled", "", 1))
 		if val == "" {
@@ -644,6 +634,8 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	}
 	val = st.wordsOf(val, namesKept[prop])
 	switch prop {
+	case "cursor":
+		val = strings.TrimPrefix(val, "-webkit-")
 	case "stroke-dasharray":
 		val = strings.Join(strings.FieldsFunc(val, func(r rune) bool { return r == ' ' || r == ',' }), ", ")
 	case "align-items", "justify-items", "align-self", "justify-self", "align-content", "justify-content":
@@ -789,7 +781,7 @@ func (st *Style) word(w string, names bool) string {
 			}
 		}
 		if l, ok := parseLen(w); ok && l.Unit != UnitPercent && l.Unit != UnitAuto && l.Unit != UnitNumber {
-			if px, ok := Resolve(l, st.FontSize, 0); ok {
+			if px, ok := st.px(l, 0); ok {
 				return cssPx(px)
 			}
 		}

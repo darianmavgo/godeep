@@ -18,6 +18,7 @@
   _int.__define = define;
   _int.__front = g.__front;
   _int.__aim = g.__aim;
+  _int.__near = g.__near;
   _int.__isFar = g.__isFar;
   _int.__farNode = g.__farNode;
   _int.__take = g.__take;
@@ -130,7 +131,7 @@
   const rejection = (type, promise, reason) =>
     !_int.__PromiseRejectionEvent || _int.__dispatchTo(g, new _int.__PromiseRejectionEvent(type, { promise, reason, cancelable: type === "unhandledrejection" }));
   _int.__reportRejection = (promise, reason) => {
-    if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason), reason, "Uncaught (in promise) ");
+    if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ");
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {

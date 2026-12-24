@@ -297,7 +297,7 @@ func cssomValue(name, v string) (string, bool) {
 		return cssomGeneric(v), true
 	}
 	switch canon {
-	case "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
+	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		return css.FontValue(canon, v)
 	case "animation-timeline", "animation-range", "animation-range-start", "animation-range-end", "timeline-scope",
 		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",

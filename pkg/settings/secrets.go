@@ -89,7 +89,7 @@ type SecretCopy struct {
 	Updated time.Time `json:"updated"`
 }
 
-// ExportSecrets is every secret, with values.
+// ExportSecrets is every secret, with values, but for the key of the passwords.
 func (s *Store) ExportSecrets(ctx context.Context) (map[string]SecretCopy, error) {
 	items, err := s.List(ctx, Secrets)
 	if err != nil {
@@ -97,6 +97,9 @@ func (s *Store) ExportSecrets(ctx context.Context) (map[string]SecretCopy, error
 	}
 	out := map[string]SecretCopy{}
 	for _, it := range items {
+		if it.Key == oldVaultKey {
+			continue // of this machine's passwords
+		}
 		var v Secret
 		if json.Unmarshal(it.Value, &v) == nil && v.Value != "" {
 			out[it.Key] = SecretCopy{Value: v.Value, Source: v.Source, Updated: it.Updated}
@@ -111,7 +114,7 @@ func (s *Store) ExportSecrets(ctx context.Context) (map[string]SecretCopy, error
 func (s *Store) MergeSecrets(ctx context.Context, m map[string]SecretCopy, via string) ([]string, error) {
 	var stored []string
 	for name, c := range m {
-		if c.Value == "" {
+		if c.Value == "" || name == oldVaultKey {
 			continue
 		}
 		it, ok, err := s.Lookup(ctx, Secrets, name)

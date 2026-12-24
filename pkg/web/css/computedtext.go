@@ -29,7 +29,7 @@ func (st *Style) inPx(l Length) Length {
 			return l
 		}
 	}
-	if v, ok := Resolve(l, st.FontSize, 0); ok {
+	if v, ok := st.px(l, 0); ok {
 		return Length{Unit: UnitPx, Value: v}
 	}
 	return l
@@ -88,4 +88,10 @@ func plainName(s string) bool {
 		}
 	}
 	return s != "" && s != "-"
+}
+
+// px is l in pixels in text of this size, in the window that st is for.
+func (st *Style) px(l Length, base float64) (float64, bool) {
+	w, h := st.Window()
+	return ResolveViewport(l, st.FontSize, base, w, h)
 }

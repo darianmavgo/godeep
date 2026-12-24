@@ -246,6 +246,10 @@ func ask(j job) (o outcome) {
 			if json.Unmarshal([]byte(v), &quoted) == nil {
 				v = quoted
 			}
+			if v == "" {
+				s.Tick(ctx, 20*time.Millisecond)
+				continue
+			}
 			if err := json.Unmarshal([]byte(v), &o.Answers); err != nil {
 				o.Broken = err.Error()
 			}

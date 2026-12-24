@@ -138,9 +138,7 @@ func (p *Page) stepMotions() {
 		was[i], ok = p.reach(who)
 		whole = whole || !ok
 	}
-	if p.viewportW > 0 && p.viewportH > 0 {
-		css.SetViewport(p.viewportW, p.viewportH)
-	}
+	p.styler.SetScreen(p.screen())
 	res := p.styler.Update(p.Doc)
 	p.Styles = p.styler.Styles
 	if p.startMotions(res.Moves) {

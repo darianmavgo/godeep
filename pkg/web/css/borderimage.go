@@ -75,7 +75,7 @@ func (st *Style) borderImage(has func(propID) bool, val func(propID) string) *Bo
 			parts[i] = val(id)
 		}
 	}
-	b := &BorderImage{Of: imageLayers(parts[0], st.UsedDarkScheme), Repeat: [2]string{"stretch", "stretch"}}
+	b := &BorderImage{Of: imageLayers(parts[0], st.UsedDarkScheme, st.on), Repeat: [2]string{"stretch", "stretch"}}
 	if len(b.Of) == 0 {
 		return nil
 	}

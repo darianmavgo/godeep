@@ -119,12 +119,12 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 		s.ruleSets[css] = rs
 	}
 	if s.rs.darkModeSet {
-		rs.SetDarkMode(s.dark)
+		rs.SetDarkMode(s.on.Dark)
 	}
 	sub = NewStyler(rs)
 	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
-	sub.units = s.units
+	sub.units, sub.on = s.units, s.on
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
 	s.context = s.context || rs.foreign.context

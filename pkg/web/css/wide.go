@@ -37,7 +37,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propCursor: "auto", propTextStrokeWidth: "0px", propTextStrokeColor: "currentcolor", propTextEmphasisStyle: "none", propTextEmphasisColor: "currentcolor", propTextEmphasisPosition: "over", propDirection: "ltr",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal", propFontAxes: "normal", propFontOptical: "auto", propFontWide: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top", propEmptyCells: "show",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -58,7 +58,7 @@ var initialDecls = func() map[propID]*declParsed {
 // keyword doesn't fit.
 var wideShorthands = func() map[string][]string {
 	m := map[string][]string{
-		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height", "font-variant-caps", "font-variant-numeric", "font-variant-ligatures", "font-feature-settings"},
+		"font":       {"font-size", "font-weight", "font-style", "font-family", "line-height", "font-variant-caps", "font-variant-numeric", "font-variant-ligatures", "font-feature-settings", "font-variation-settings", "font-optical-sizing", "font-stretch"},
 		"background": append([]string{"background-color"}, bgProps...),
 		"mask":       maskProps, "-webkit-mask": maskProps,
 	}
