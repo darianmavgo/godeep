@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-642 capabilities of 142 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+643 capabilities of 142 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1040,6 +1040,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | loads without cut-offs | 2026-12-24 00:10 |  |  | Sheets, scripts, pictures and fonts are no longer cut off after 4 to 10 s: a load ends when the server or the user ends it, async scripts and preloads hold nothing up, and Escape or the stop button keeps what has come and leaves the page alive. Tested against local servers that never answer; not tested on the Mac |
 | pictures in several sizes (srcset, sizes, picture) | 2026-12-23 15:08 |  | 2026-12-23 15:14 | w3schools.com/js on the Mac now differs from Chrome in 23% of pixels (48% before) on 889bb92a at 1728x993: the green panel, menu arrows, right column and header room are there; the rest is mostly ads and the video box. An img takes the file that Chrome would for the window's width, and another one when the window changes; that change was not tried on the Mac. Style files and pages that begin with a byte order mark keep their first rule. Left: devicePixelRatio is always 1, so a Retina screen gets the smaller files |
 | press, drag, release | 2026-12-23 19:07 |  | 2026-12-23 19:28 | On the Mac a slider follows a drag and the arrow keys, and text fields still take focus and typing by click. The mouse button goes down, moves and comes up as in Chromium: sliders follow it (and the arrow keys), pages can drag, setPointerCapture works, letting go elsewhere is no click, and a press moves the focus. |
+| pure Go and Chromium only | 2026-12-24 00:12 |  |  | Deleted script type application/wasm with data-canvas, a way to draw that only this browser had; WebAssembly in scripts stays. Checked that nothing the browser runs is cgo or another language's library (docs/os/NotChromium.md) |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
 

@@ -24,6 +24,10 @@ Gomium, and make it the purest Go port of Chromium possible. This is the list
 | ~~14~~ | YouTube clicks sent to a film window | `gofargio/webview.go` `playYouTube`, `apps/sh/youtube.go` | the page plays it (removed in other work) |
 | ~~15~~ | Loads cut off after 4 to 10 s (sheets, scripts, pictures, fonts) | `pkg/web/content/progressive.go:39-44`, `webfont.go:15` | a load ends when the server or the user ends it |
 
+Deleted later: `<script type="application/wasm" data-canvas>`, a way to draw on a
+canvas that only this browser had (`pkg/web/wasm`). `WebAssembly` in scripts is
+the way, and works.
+
 Not Chromium's way yet, found while deleting:
 
 - `apps/gofar/httpcache.go`, a disk cache in godeep.db with Chromium's rules,
@@ -35,6 +39,15 @@ Not Chromium's way yet, found while deleting:
   modules on the goroutine that draws the window (`moduleWait`).
 - A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
   box, and video and PDF files are saved instead of shown.
+
+## Pure Go
+
+Everything the browser runs is Go or Go assembly: no cgo, no `os/exec`, no
+library of another language in the binary (checked with `go list -deps` on
+`apps/gofar` on 2026-12-24). WebAssembly of pages runs in wazero, which is Go.
+Not code, but shipped as data: fonts, Unicode tables, pictures, the pages
+and scripts of the browser itself (HTML, CSS and JavaScript, as in Chromium).
+SQLite, for godeep.db, is a Go translation of its C code.
 
 ## Moved out
 

@@ -29,7 +29,6 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
-	"godeep/pkg/web/wasm"
 	"godeep/pkg/web/webrtc"
 	"godeep/pkg/web/ws"
 )
@@ -652,7 +651,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var sheetItems []sheetItem
 	var imgItems []imgItem
 	var preloadItems []preloadItem
-	var wasmNodes []*dom.Node
 	var staticIframes []*dom.Node
 	var preconnectHrefs []string
 	scriptSrcSet := map[string]bool{}
@@ -719,9 +717,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				staticIframes = append(staticIframes, n)
 			}
 		case "script":
-			if strings.EqualFold(n.Get("type"), "application/wasm") {
-				wasmNodes = append(wasmNodes, n)
-			} else if src := strings.TrimSpace(n.Get("src")); src != "" {
+			if src := strings.TrimSpace(n.Get("src")); src != "" {
 				if resolved, err := out.Resolve(src); err == nil {
 					scriptSrcSet[resolved] = true
 				}
@@ -958,11 +954,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			}
 		}
 	}
-	for _, wn := range wasmNodes {
-		if err := runWasm(ctx, doc, wn, base, f, replaced); err != nil {
-			return nil, err
-		}
-	}
 
 	out.RefreshStyles()
 	if opt.AsyncImages {
@@ -1020,35 +1011,6 @@ func (p *Page) Resolve(ref string) (string, error) {
 		return "", fmt.Errorf("blocked file URL from %s", p.origin)
 	}
 	return abs.String(), nil
-}
-
-func runWasm(ctx context.Context, doc, script *dom.Node, base *url.URL, f *fetch.Fetcher, replaced map[*dom.Node]image.Image) error {
-	src := strings.TrimSpace(script.Get("src"))
-	if src == "" {
-		return fmt.Errorf("wasm: script has no src")
-	}
-	b, err := readRef(ctx, base, src, f)
-	if err != nil {
-		return fmt.Errorf("wasm: %w", err)
-	}
-	id := script.Get("data-canvas")
-	var canvas *dom.Node
-	if id != "" {
-		canvas = doc.ByID(id)
-	}
-	if canvas == nil {
-		canvas = doc.First("canvas")
-	}
-	if canvas == nil {
-		return fmt.Errorf("wasm: no canvas for %s", src)
-	}
-	w, h := canvasPixels(canvas)
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	if err := wasm.Run(ctx, b, img); err != nil {
-		return err
-	}
-	replaced[canvas] = img
-	return nil
 }
 
 func canvasPixels(n *dom.Node) (int, int) {
