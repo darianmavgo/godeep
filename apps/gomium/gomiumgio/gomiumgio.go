@@ -316,8 +316,12 @@ func (w *Tab) navigate(target string, push bool) {
 	} else if to != target {
 		target, push = to, push && to != HomeURL
 	}
+	cache := map[string]string{"reload": "no-cache", "back_forward": "force-cache"}[w.comes] // content.Options.Cache
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
+		if w.from == nil {
+			cache = "no-cache" // the user wants it again
+		}
 	}
 	prevBar := w.addressNow()
 	if push {
@@ -336,7 +340,7 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
-		view.past, view.visit = past, visit
+		view.past, view.visit, view.cache = past, visit, cache
 		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,

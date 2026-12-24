@@ -243,8 +243,10 @@ func port(addr string) string { return portRE.FindStringSubmatch(addr)[1] }
 func chrome(ctx context.Context, program, url string, done <-chan struct{}) {
 	dir, err := os.MkdirTemp("", "modecheck-chrome-*")
 	check(err)
+	pin, err := thePin() // with --ignore-certificate-errors nothing is cached
+	check(err)
 	cmd := exec.CommandContext(ctx, program, "--headless=new", "--mute-audio", "--user-data-dir="+dir, "--no-first-run",
-		"--no-default-browser-check", "--ignore-certificate-errors", "--window-size=1280,800",
+		"--no-default-browser-check", "--ignore-certificate-errors-spki-list="+pin, "--window-size=1280,800",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync",
 		"--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1", url)
 	check(cmd.Start())

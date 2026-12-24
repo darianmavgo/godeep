@@ -59,7 +59,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	case "about", "view-source", "javascript", "mailto", "tel":
 		return nil, nil, 0, norm, fmt.Errorf("Gomium doesn't open %s: addresses", s)
 	case "http", "https", "data", "blob":
-		ask := fetch.Request{Method: http.MethodGet, URL: norm}
+		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked = from.Alone

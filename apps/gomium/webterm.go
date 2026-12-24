@@ -344,6 +344,11 @@ func (s *WebSession) Close() {
 
 // Open loads target into the session, settling timers and async fetches.
 func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
+	return s.open(ctx, target, push, "")
+}
+
+// open is Open with how the page is asked for: content.Options.Cache.
+func (s *WebSession) open(ctx context.Context, target string, push bool, cache string) error {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return errors.New("empty URL")
@@ -368,6 +373,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 	}
 	start := time.Now()
 	p, err := content.LoadWithOptions(ctx, target, content.Options{
+		Cache:          cache,
 		ViewportWidth:  s.opt.Width,
 		ViewportHeight: s.opt.Height,
 		PixelRatio:     s.opt.Scale,
@@ -456,7 +462,7 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 		}
 		if s.page.PendingReload {
 			s.page.PendingReload = false
-			_ = s.Open(ctx, s.page.URL, false)
+			_ = s.open(ctx, s.page.URL, false, "no-cache")
 			return changes + 1
 		}
 		if s.page.PendingPost != nil {
@@ -728,7 +734,7 @@ func (s *WebSession) Exec(ctx context.Context, line string) error {
 			return errors.New("no previous page in history")
 		}
 		s.histAt--
-		if err := s.Open(ctx, s.history[s.histAt], false); err != nil {
+		if err := s.open(ctx, s.history[s.histAt], false, "force-cache"); err != nil {
 			return err
 		}
 		s.printSummary(s.env.Out, s.Report())
@@ -738,7 +744,7 @@ func (s *WebSession) Exec(ctx context.Context, line string) error {
 		if s.page == nil {
 			return errors.New("no page loaded")
 		}
-		if err := s.Open(ctx, s.page.URL, false); err != nil {
+		if err := s.open(ctx, s.page.URL, false, "no-cache"); err != nil {
 			return err
 		}
 		s.printSummary(s.env.Out, s.Report())

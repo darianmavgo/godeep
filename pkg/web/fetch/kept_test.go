@@ -25,11 +25,14 @@ func TestFreshUntil(t *testing.T) {
 		{"max-age=0", map[string]string{"Cache-Control": "max-age=0", "Expires": at(time.Hour)}, 0},
 		{"no-cache", map[string]string{"Cache-Control": "no-cache, max-age=60"}, 0},
 		{"Expires", map[string]string{"Expires": at(2 * time.Hour), "Date": at(0)}, 2 * time.Hour},
-		{"Expires by the server's clock", map[string]string{"Expires": at(time.Hour), "Date": at(-time.Hour)}, 2 * time.Hour},
+		{"Expires by the server's clock", map[string]string{"Expires": at(time.Hour), "Date": at(-time.Hour)}, time.Hour},
 		{"bad Expires", map[string]string{"Expires": "0", "Last-Modified": at(-time.Hour)}, 0},
 		{"a tenth", map[string]string{"Last-Modified": at(-10 * time.Hour), "Date": at(0)}, time.Hour},
 		{"Pragma", map[string]string{"Pragma": "no-cache", "Expires": at(time.Hour), "Date": at(0)}, 0},
-		{"Pragma after Cache-Control", map[string]string{"Pragma": "no-cache", "Cache-Control": "max-age=60"}, time.Minute},
+		{"Pragma beside max-age", map[string]string{"Pragma": "no-cache", "Cache-Control": "max-age=60"}, 0},
+		{"immutable beside Pragma", map[string]string{"Pragma": "no-cache", "Cache-Control": "max-age=60, immutable"}, time.Minute},
+		{"must-revalidate", map[string]string{"Cache-Control": "must-revalidate", "Last-Modified": at(-10 * time.Hour), "Date": at(0)}, 0},
+		{"an old Date", map[string]string{"Cache-Control": "max-age=600", "Date": at(-time.Minute), "Age": "5"}, 9 * time.Minute},
 		{"nothing", nil, 0},
 	} {
 		h := http.Header{}

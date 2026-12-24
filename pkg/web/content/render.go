@@ -85,6 +85,7 @@ type Options struct {
 	MediaLog            func(string)                        // told the steps of playback, without names or addresses
 	NoJS                bool                                // disable JavaScript execution
 	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Cache               string                              // how the document is asked for, as fetch.Request.Cache: "no-cache" to load it again, "force-cache" to go back to it
 	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
 	Settle              time.Duration                       // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
@@ -483,7 +484,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	}
 	ask := fetch.WithScreen(ctx, opt.screen())
 	var priorNet []NetworkEntry
-	var navReferrer, navOrigin string
+	var navReferrer, navOrigin, again string
 	alone := false
 	for hop := 0; ; hop++ {
 		hopOpt := opt
@@ -502,9 +503,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Referrer:        navReferrer,
 				InitiatorOrigin: navOrigin,
 				Unasked:         alone,
+				Cache:           again,
 			})
 		} else {
-			res, err = f.Get(ask, abs)
+			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
 		}
 		dur := time.Since(start)
 		var se *fetch.StatusError
@@ -559,6 +561,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
 		from := page.Referral(nextURL, nil)
 		navReferrer, navOrigin, alone = from.Referrer, from.Origin, from.Alone
+		if again = ""; page.PendingNav == "" && page.PendingReload {
+			again = "no-cache"
+		}
 		page.Close()
 		abs = nextURL
 	}
