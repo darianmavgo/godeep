@@ -401,11 +401,14 @@ func (w *Tab) navigate(target string, push bool) {
 			stopped:       page == nil && dl == nil && load.Err() != nil,
 			err:           err,
 		}
+		if page == nil && dl == nil {
+			l.webPage = w.errorPage(ctx, load, view, finalTarget, err, false)
+		}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil && !page.Live() { // or the window has it
-				_ = page.Close()
+			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				_ = l.webPage.Close()
 			}
 			return
 		}
@@ -784,7 +787,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	switch code, ok := lost(w.err); {
 	case ok:
 		w.awSnap(gtx, code)
-	case w.err != nil:
+	case w.err != nil && !w.web.has():
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():
 		w.webView(gtx)
