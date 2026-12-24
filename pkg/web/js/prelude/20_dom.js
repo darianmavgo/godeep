@@ -1655,6 +1655,9 @@
           d.close = iframeDocClose;
         }
         Object.defineProperty(d, "defaultView", { get: () => ensureIframeWin(el), configurable: true });
+        const at = el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank";
+        for (const k of ["URL", "documentURI"]) Object.defineProperty(d, k, { get: () => at, configurable: true });
+        Object.defineProperty(d, "location", { get: () => frameLocation(el), set: (v) => { frameLocation(el).href = v; }, configurable: true });
       }
       iframeDocs.set(el, d);
     }
@@ -1828,6 +1831,23 @@
     for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
     return w;
   }
+  // frameLocation is the address of a frame whose document scripts can't use,
+  // or don't have yet. They can send it somewhere else all the same.
+  const frameLocations = new WeakMap();
+  function frameLocation(el) {
+    let l = frameLocations.get(el);
+    if (l) return l;
+    const go = (v) => setAttr(el, "src", new g.URL(String(v), g.document.baseURI).href);
+    const read = (k) => {
+      if (__host("frameState", idOf(el)) === "other") throw new g.DOMException("Failed to read a named property '" + k + "' from 'Location': Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
+      const u = new g.URL(el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank");
+      return k === "origin" ? "null" : u[k];
+    };
+    l = { assign: go, replace: go, reload() { go(el.src); }, toString() { return read("href"); } };
+    for (const k of ["href", "origin", "protocol", "host", "hostname", "port", "pathname", "search", "hash"]) Object.defineProperty(l, k, { get: () => read(k), set: k === "href" ? go : undefined, enumerable: true, configurable: true });
+    frameLocations.set(el, l);
+    return l;
+  }
   // blankWin is the window of the empty page that is in an iframe at first.
   function blankWin(el) {
     let w;
@@ -1844,7 +1864,7 @@
       w.removeEventListener = iframeRemoveEventListener;
       w.dispatchEvent = iframeDispatchEvent;
       Object.defineProperty(w, "document", { get: () => ensureIframeDoc(el), configurable: true });
-      Object.defineProperty(w, "location", { get: () => g.location, configurable: true });
+      Object.defineProperty(w, "location", { get: () => frameLocation(el), set: (v) => { frameLocation(el).href = v; }, configurable: true });
       Object.defineProperty(w, "navigator", { get: () => g.navigator, configurable: true });
       Object.defineProperty(w, "crypto", { get: () => g.crypto, configurable: true });
       Object.defineProperty(w, "performance", { get: () => g.performance, configurable: true });

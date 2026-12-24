@@ -9,9 +9,10 @@ import (
 )
 
 // ownFrame reports whether the scripts of p may use what is in the iframe n if
-// that is from origin.
-func (p *Page) ownFrame(n *dom.Node, origin string) bool {
-	return !p.opaque && !sandboxed(n) && origin != "" && origin != "null" && strings.EqualFold(origin, p.origin)
+// that is src: markup of p itself, or from its origin.
+func (p *Page) ownFrame(n *dom.Node, src frameSource) bool {
+	origin := src.origin
+	return !p.opaque && !sandboxed(n) && (src.inherits || origin != "" && origin != "null" && strings.EqualFold(origin, p.origin))
 }
 
 // sandboxed reports whether what is in n is of no origin.
@@ -22,7 +23,7 @@ func sandboxed(n *dom.Node) bool {
 // connectFrame lets the scripts of p and those of the frame in n use each
 // other's documents, if the two are of one origin.
 func (p *Page) connectFrame(n *dom.Node, f *frame) {
-	if f.page == nil || f.bridge != nil || p.JSDOM == nil || !p.ownFrame(n, f.src.origin) {
+	if f.page == nil || f.bridge != nil || p.JSDOM == nil || !p.ownFrame(n, f.src) {
 		return
 	}
 	if sub := f.page; sub.Runtime == nil { // it has no scripts of its own
@@ -57,16 +58,16 @@ func (p *Page) frameState(n *dom.Node) string {
 		p.connectFrame(n, f)
 	}
 	switch {
-	case f == nil && (p.opaque || sandboxed(n)):
+	case f == nil && (p.opaque || sandboxed(n) || p.shut[n]):
 		return "other"
 	case f == nil || f.asked:
 		return "" // what it shows until its page is here
-	case f.page == nil && p.ownFrame(n, f.src.origin):
+	case f.page == nil && p.ownFrame(n, f.src):
 		return ""
 	case f.bridge != nil:
 		f.used = true
 		return "own"
-	case p.ownFrame(n, f.src.origin):
+	case p.ownFrame(n, f.src):
 		return ""
 	}
 	return "other"
@@ -79,10 +80,10 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 		return f.bridge != nil
 	}
 	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
-	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || !p.inDocument(n) || !p.ownFrame(n, p.origin) {
+	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
 		return false
 	}
-	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", origin: p.origin, noScripts: noFrameScripts(n)}, used: true}
+	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
 	sub, err := LoadHTMLWithOptions(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame), f.src.url, f.src.markup, opt)

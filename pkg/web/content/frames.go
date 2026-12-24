@@ -40,6 +40,7 @@ type frameSource struct {
 	base                        *url.URL // nil: url
 	origin                      string
 	noScripts                   bool
+	inherits                    bool // it is markup of the page around it, and so of its origin
 }
 
 // maxFrames is how many frames of a page are kept. Each has a runtime.
@@ -141,6 +142,9 @@ func sourceAllows(s, origin string) bool {
 func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	p.closeFrame(n)
 	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" {
+		if !p.ownFrame(n, src) {
+			p.shutFrame(n)
+		}
 		done()
 		return
 	}
@@ -243,8 +247,18 @@ func (f *frame) told(p *Page, n *dom.Node) string {
 	return f.src.origin
 }
 
+// shutFrame notes that n shows no document, because it failed, refused or was
+// one too many: scripts get none either.
+func (p *Page) shutFrame(n *dom.Node) {
+	if p.shut == nil {
+		p.shut = map[*dom.Node]bool{}
+	}
+	p.shut[n] = true
+}
+
 // closeFrame forgets what n shows.
 func (p *Page) closeFrame(n *dom.Node) {
+	delete(p.shut, n)
 	if f := p.frames[n]; f != nil {
 		f.close()
 		delete(p.frames, n)
@@ -291,7 +305,7 @@ func (p *Page) fitFrames() {
 		w, h := p.frameSize(n)
 		switch {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
-			if f.page != nil && !f.used && !p.ownFrame(n, f.src.origin) {
+			if f.page != nil && !f.used && !p.ownFrame(n, f.src) {
 				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil

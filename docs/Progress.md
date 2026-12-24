@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-600 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
+601 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1299,6 +1299,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | contenteditable | 2026-12-23 21:36 |  |  | Editable parts of the page: caret, keys, clicks, undo and paste, beforeinput and input events, and document.execCommand; 117 of 121 commands give what Chromium gives. Not seen on the Mac yet |
+| frames and scripts | 2026-12-23 21:47 |  |  | A frame that failed, refuses or is too deep gives scripts null and no address; what a page writes into a frame is its own on file pages too; functions taken from a frame work on the page's own objects. Left: inline scripts of a frame can't reach parent while it loads |
 
 ## `web/css`
 

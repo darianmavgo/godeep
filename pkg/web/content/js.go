@@ -2646,7 +2646,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.Runtime.Begin()
 		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, noScripts: noFrameScripts(n)}, func() {
+		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
 			defer rt.Done()
 			fireLoad()
 		})
@@ -2717,6 +2717,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 					DurationMS: dur.Milliseconds(),
 					Error:      errMsg,
 				})
+				p.closeFrame(n)
+				p.shutFrame(n)
 				fireLoad()
 			})
 			return
@@ -2743,13 +2745,17 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			source.markup = string(res.Body)
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		if refusesFrame(res.Header, finalURL, parentOrigin) {
+		refused := refusesFrame(res.Header, finalURL, parentOrigin)
+		if refused {
 			source.markup = ""
 		}
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
 				defer rt.Done()
+				if refused {
+					p.shutFrame(n)
+				}
 				fireLoad()
 			})
 		})
