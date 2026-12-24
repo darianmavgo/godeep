@@ -77,7 +77,8 @@ func TestColorSchemeAndLightDark(t *testing.T) {
 	if got, want := lightStyles[darkEl].Background, (color.NRGBA{16, 16, 16, 255}); got != want {
 		t.Errorf("force-dark bg = %v, want %v", got, want)
 	}
-	if got, want := lightStyles[darkEl].Color, (color.NRGBA{0xff, 0xff, 0xff, 0xff}); got != want {
+	// The text's colour is inherited from the light page, as in Chromium.
+	if got, want := lightStyles[darkEl].Color, (color.NRGBA{0, 0, 0, 0xff}); got != want {
 		t.Errorf("force-dark default color = %v, want %v", got, want)
 	}
 }

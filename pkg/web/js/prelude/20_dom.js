@@ -1950,9 +1950,53 @@
     return null;
   };
   const control = { get form() { checkNode(this); return this.closest("form"); }, get labels() { checkNode(this); return this.id ? g.document.querySelectorAll("label[for='" + this.id + "']") : []; },
-    checkValidity() { return true; }, reportValidity() { return true; }, setCustomValidity() {},
-    get validity() { checkNode(this); return { valid: true, valueMissing: false, typeMismatch: false, patternMismatch: false, tooLong: false, tooShort: false, rangeUnderflow: false, rangeOverflow: false, stepMismatch: false, badInput: false, customError: false }; },
-    get validationMessage() { checkNode(this); return ""; }, get willValidate() { checkNode(this); return true; } };
+    checkValidity() { checkNode(this); return checkField(this); }, reportValidity() { checkNode(this); return report(checkField(this) ? [] : [this]); },
+    setCustomValidity(s) { const id = checkNode(this); ex(this).custom = String(s); rawD("setCustom", id, String(s) !== ""); },
+    get validity() { checkNode(this); const e = ex(this); return e.validity || (e.validity = Object.create(ValidityState.prototype, { _el: { value: this } })); },
+    get validationMessage() { checkNode(this); return flawText(this)[0]; }, get willValidate() { return rawD("flaws", checkNode(this))[0]; } };
+  // Whether what is in the fields is what the page asks for (package forms).
+  class ValidityState { get valid() { return !flawsOf(this._el); } }
+  ["valueMissing", "typeMismatch", "patternMismatch", "tooLong", "tooShort", "rangeUnderflow", "rangeOverflow", "stepMismatch", "badInput", "customError"].forEach((name, i) =>
+    Object.defineProperty(ValidityState.prototype, name, { get() { return !!(flawsOf(this._el) & 1 << i); }, enumerable: true, configurable: true }));
+  define(g, "ValidityState", ValidityState);
+  const flawsOf = (el) => rawD("flaws", el[ID])[1];
+  const flawText = (el) => {
+    const [checked, , text, sub] = rawD("flaws", el[ID]), own = ex(el).custom;
+    return !checked ? ["", ""] : own ? [own, ""] : [text, sub];
+  };
+  let unhandled = false; // whether the last field that was wrong is left to the browser
+  const checkField = (el) => {
+    unhandled = false;
+    if (!flawsOf(el)) return true;
+    unhandled = el.dispatchEvent(new Event("invalid", { cancelable: true }));
+    return false;
+  };
+  // report tells the person about the first of the fields that are wrong and
+  // that no script has handled.
+  const report = (wrong) => {
+    if (!wrong.length) return true;
+    const el = wrong.length > 1 || unhandled ? wrong.find((e) => e.isConnected && e.getClientRects().length) : null;
+    if (el) {
+      el.scrollIntoView({ block: "nearest" });
+      el.focus();
+      const [text, sub] = flawText(el);
+      if (text) __host("bubble", el[ID], text, sub);
+    }
+    return false;
+  };
+  const checkForm = (form) => {
+    const l = form.elements.filter ? form.elements : Array.from(form.elements);
+    let ok = true;
+    const left = l.filter((e) => typeof e.checkValidity === "function" && e.localName !== "fieldset" && e.localName !== "output" && !checkField(e) && ((ok = false), unhandled));
+    unhandled = left.length > 0;
+    return [ok, left];
+  };
+  const reportForm = (form) => {
+    const [ok, left] = checkForm(form);
+    if (!ok) report(left);
+    return ok;
+  };
+  _int.__validate = (id) => reportForm(wrap(id));
   const numberOr = (s, or) => { const v = s === null || s.trim() === "" ? NaN : Number(s); return isFinite(v) ? v : or; };
   const step = (el, name, by) => {
     checkNode(el);
@@ -2106,11 +2150,15 @@
         const owner = formAttr ? g.document.getElementById(formAttr) : (submitter.closest ? submitter.closest("form") : null);
         if (owner !== this) throw new DOMException("The specified element is not owned by this form element.", "NotFoundError");
       }
+      if (!this.noValidate && !(submitter && submitter.hasAttribute("formnovalidate"))) {
+        __host("touch", this[ID]);
+        if (!reportForm(this)) return;
+      }
       const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
       if (this.dispatchEvent(ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
     },
     reset() { this.dispatchEvent(new Event("reset", { bubbles: true, cancelable: true })); },
-    checkValidity() { return true; }, reportValidity() { return true; },
+    checkValidity() { checkNode(this); return checkForm(this)[0]; }, reportValidity() { checkNode(this); return reportForm(this); },
   });
 
   define(_int, "__activate", (el) => {

@@ -28,6 +28,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
@@ -616,6 +617,9 @@ func (p *Page) RefreshStyles() {
 		p.loadSheets()
 	}
 	p.styler.SetDarkMode(p.DarkMode())
+	if p.styler.Uses(dom.Valid | dom.Invalid) {
+		forms.Mark(p.Doc)
+	}
 	res := p.styler.Update(p.Doc)
 	styling.Unlock()
 	p.Styles = p.styler.Styles
@@ -1325,6 +1329,7 @@ func (p *Page) layoutPage(w float64) {
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
+	p.placeBubble()
 	p.lastWidth = w
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
@@ -1980,6 +1985,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "written": // the end of what document.write has written
 		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
+		return nil, nil
+	case "bubble":
+		if len(a) > 3 {
+			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "touch":
+		if len(a) > 1 {
+			if f := p.JSDOM.Node(toIntAny(a[1])); f != nil {
+				p.touch(forms.Controls(f))
+			}
+		}
 		return nil, nil
 	case "focus":
 		if len(a) > 1 {

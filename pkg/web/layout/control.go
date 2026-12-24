@@ -307,3 +307,11 @@ func Disabled(r *dom.Node) bool {
 
 // MenuLen is how many rows the list of sel has.
 func MenuLen(sel *dom.Node) int { return len(menuRows(sel)) }
+
+// PutOver adds a box of another layout to page, over all that is in it. The
+// elements of that one aren't found at a point.
+func PutOver(page, b *Box) {
+	b.over = math.MaxInt32
+	page.Children = append(page.Children, b)
+	Stack(page)
+}
