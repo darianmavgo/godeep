@@ -1,0 +1,48 @@
+# Tests what each push to main changed, and names the push that broke a test
+# (tools/mainguard). It needs no secrets and tells nobody: a red run is the message.
+name: Main guard
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      before:
+        description: Compare with this commit
+        default: HEAD^
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 100
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - shell: bash
+        env:
+          before: ${{ github.event.before || inputs.before }}
+        run: |
+          git cat-file -e "$before^{commit}" 2>/dev/null || before=HEAD^
+          go run ./tools/mainguard -before "$before" -part ${{ matrix.part }}/4
+  mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./pkg/... ./apps/... ./tools/...
+      - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/godeep

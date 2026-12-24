@@ -163,3 +163,10 @@ Still host-tested (run `go test ./...`): the shell language and builtins that ne
 3. **Mac hardware?** A guest test with `where: "mac"`. The Mac's autorun runs it; `tests/native` reads the result. Record it in `docs/mac/NativeMac.md` and the progress table (`godev progress set ... --native`).
 4. **Linux's behaviour on this Mac** (the reference)? A `TestOmarchy…` in `tests/omarchy`.
 5. **None of these yet?** No test. Write it down in the tables above and in the status doc: **not tested against real X; needs Y**. Never fake it.
+
+## The guard of main
+
+GitHub tests every push to main (`.github/workflows/main-guard.yml`, `tools/mainguard`): the packages with changed files and
+those that import them, on Windows in four parts. What fails twice is run on the commit before the push too, so that the
+summary of a red run names the tests that this push broke and its commits. `go run ./tools/mainguard -before origin/main`
+does the same here.

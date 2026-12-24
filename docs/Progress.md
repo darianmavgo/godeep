@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-974 capabilities of 161 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
+975 capabilities of 162 drivers and subsystems: 268 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1710,6 +1710,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
+
+## `tools/mainguard`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| tests of each push to main on GitHub | 2026-12-24 17:03 | n/a | n/a | Tests of touched packages and their importers on Windows; names the push that broke one. First run on GitHub not seen yet. |
 
 ## `tools/modecheck`
 
