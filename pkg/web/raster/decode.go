@@ -11,7 +11,6 @@
 package skia
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/color"
@@ -21,7 +20,8 @@ import (
 
 	_ "github.com/gen2brain/gav1d/avif"
 	_ "golang.org/x/image/bmp"
-	_ "golang.org/x/image/webp"
+
+	"godeep/pkg/pic"
 )
 
 // Decode decodes a GIF, JPEG, PNG, BMP, WebP, AVIF, ICO, or SVG image. A file that
@@ -45,11 +45,8 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 		}
 		return img, "ico", nil
 	}
-	if img, format, err = image.Decode(bytes.NewReader(b)); err != nil {
+	if img, format, err = pic.Decode(b); err != nil {
 		return img, format, err
-	}
-	if format == "webp" {
-		widenWebP(img)
 	}
 	return inSRGB(img, b), format, nil
 }
