@@ -31,7 +31,6 @@ import (
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
 	"godeep/pkg/web/webrtc"
-	"godeep/pkg/web/ws"
 )
 
 // DefaultViewport is the layout width when none is configured.
@@ -187,11 +186,11 @@ type Page struct {
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
 	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
-	wsMu                sync.Mutex
-	wsConns             map[int]*ws.Conn
-	sw                  atomic.Pointer[swHub] // set once p is one of its clients
-	clientID            string                // what service workers call p
-	unseen              atomic.Bool           // hidden, for other goroutines
+	sockets             map[int]*socket
+	eventStops          map[int]context.CancelFunc // of each EventSource
+	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
+	clientID            string                     // what service workers call p
+	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
 	soundDelay          time.Duration

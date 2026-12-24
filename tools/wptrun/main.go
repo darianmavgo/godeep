@@ -55,6 +55,9 @@ func main() {
 		report(os.Stdout, *out, tests, sizes)
 		return
 	}
+	if *in != "chrome" && *in != "gomium" {
+		check(fmt.Errorf("there is no browser %q here: chrome or gomium", *in))
+	}
 	file := filepath.Join(*out, *in+".jsonl")
 	had := readResults(file)
 	todo := slices.DeleteFunc(slices.Clone(tests), func(t test) bool { _, ok := had[t.URL]; return ok })
