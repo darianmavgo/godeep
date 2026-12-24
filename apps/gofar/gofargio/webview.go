@@ -1335,6 +1335,7 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 		key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: key.NameEscape},
 		key.Filter{Focus: tag, Name: "C", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "A", Required: key.ModShortcut},
 		// Every other unmodified (or shifted) key: the printable ones
 		// type when no EditEvent comes for them (flushPendingKey).
 		key.Filter{Focus: tag, Optional: key.ModShift},
@@ -1425,7 +1426,11 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				w.click(docX, docY, e.Modifiers, nil, (*content.Page).Press)
+				extend := e.Modifiers.Contain(key.ModShift)
+				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
+					p.Extend = extend
+					return p.Press(x, y, focused)
+				})
 			}
 		case pointer.Drag: // the way of the mouse while its button is down
 			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
@@ -1695,7 +1700,7 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 		txt := ""
 		if ws.focused != nil && isTextInput(ws.focused) {
 			txt = ws.focused.Get("value")
-		} else if w.hover != "" {
+		} else if txt = ws.page.SelectedText(); txt == "" {
 			txt = w.hover
 		}
 		if txt != "" {
@@ -1707,6 +1712,13 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 		return
 	}
 	inText := ws.focused != nil && takesText(ws.focused)
+	if e.Name == "A" && e.Modifiers.Contain(key.ModShortcut) {
+		if !inText {
+			ws.page.SelectAll()
+			ws.dirtyPaint = true
+		}
+		return
+	}
 	if inText {
 		switch e.Name {
 		case key.NameDeleteBackward:
@@ -1822,6 +1834,16 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 	}
 	m.moved, m.since = false, time.Time{}
 	ws.moveAt = gtx.Now
+	// A selection that is dragged past an edge scrolls the page.
+	if ws.pressed && ws.page.Selecting() {
+		past := min(float64(m.at.Y)/scale, 0) + max(float64(m.at.Y)/scale-ws.viewH, 0)
+		if was := ws.scrollY; past != 0 {
+			if w.scrollWebBy(max(-60, min(60, past/2))); ws.scrollY != was {
+				m.moved = true
+				gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+			}
+		}
+	}
 	if !m.in {
 		ws.inner.shown = ws.inner.drag != nil
 		w.clearWebHover()

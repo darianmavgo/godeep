@@ -382,6 +382,28 @@ func (d *DOM) call(a []any) (res any, err error) {
 		n.MarkStyle(dom.StyleAttr)
 		d.attrChanged(n, "open")
 		return nil, nil
+	case "select": // from the place arg(1) in n to arg(3) in the node arg(2), or nothing
+		if host, ok := d.host.(interface {
+			SetSelected(*dom.Node, int, *dom.Node, int) bool
+		}); ok {
+			if to := d.Node(toInt(arg(2))); to != nil {
+				host.SetSelected(n, toInt(arg(1)), to, toInt(arg(3)))
+			} else {
+				host.SetSelected(nil, 0, nil, 0)
+			}
+		}
+		return nil, nil
+	case "selectedText", "innerText":
+		if host, ok := d.host.(interface {
+			SelectedText() string
+			InnerText(*dom.Node) string
+		}); ok {
+			if op == "innerText" {
+				return host.InnerText(n), nil
+			}
+			return host.SelectedText(), nil
+		}
+		return n.TextContent(), nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {

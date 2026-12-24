@@ -60,6 +60,7 @@ type Box struct {
 	Layers   []Layer // if it's a stacking context
 	Inside   *Place  // where what is in it goes
 	Turn     *Turn   // what a transform does to it, besides moving it
+	Marked   *Mark   // a picture that is selected
 	Image    image.Image
 	On       *Line // the line that the box of an inline element is on
 }
@@ -88,6 +89,7 @@ type Run struct {
 	Style      *css.Style // computed style for replaced inline runs
 
 	upright
+	Marked     *Mark
 	level      uint8   // odd: its text runs to the left
 	order      int     // which of its line it is in the text, if that isn't its place
 	hangs      bool    // a space past the end of the line that is still part of its element

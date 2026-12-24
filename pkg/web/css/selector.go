@@ -382,8 +382,10 @@ func (p *selParser) compound() (Compound, string, error) {
 				name := strings.ToLower(p.ident())
 				if name == "-webkit-input-placeholder" {
 					name = "placeholder"
+				} else if name == "-moz-selection" {
+					return c, "", errSel
 				}
-				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection") && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}
