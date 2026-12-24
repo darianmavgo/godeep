@@ -164,6 +164,11 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 func (d *DOM) invalidateIdx() {
 	d.idxValid = false
 	d.walked = 0
+	if len(d.bridges) > 0 { // a frame may be out of the page now
+		if h, ok := d.host.(interface{ FramesMoved() }); ok {
+			h.FramesMoved()
+		}
+	}
 }
 
 // useIdx reports whether a search below n should use the index. A change
