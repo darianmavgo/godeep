@@ -2555,15 +2555,9 @@
     };
     const can = {
       __proto__: null,
-      postMessage(data, to, transfer) {
-        if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
-        if (to === null || typeof to === "object" || typeof to === "function") { transfer = to?.transfer; to = to?.targetOrigin; }
-        to = to === undefined ? "/" : String(to);
-        if (to === "/") to = g.location.origin;
-        else if (to !== "*") {
-          try { to = new URL(to).origin; } catch (_) { throw new DOMException("Failed to execute 'postMessage' on 'Window': Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
-        }
-        host("windowPost", id, _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), to);
+      postMessage(message, targetOrigin, transfer) {
+        const m = _int.__toWindow(arguments);
+        host("windowPost", id, _int.__pack(m.what, message, m.transfer), m.to === "/" ? g.location.origin : m.to);
       },
       close() { host("windowClose", id); },
       focus() { host("windowShow", id); },
@@ -2605,6 +2599,19 @@
     set(v) { Object.defineProperty(g, "opener", { value: v, writable: true, configurable: true, enumerable: true }); },
     configurable: true, enumerable: true,
   });
+  // __toWindow reads the arguments of a window's postMessage: to is the origin
+  // that the message is for, "*" or "/", which is the sender's own.
+  _int.__toWindow = (args) => {
+    const what = "Failed to execute 'postMessage' on 'Window': ";
+    if (!args.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+    let [, to, transfer] = args;
+    if (to === null || typeof to === "object" || typeof to === "function") { transfer = to?.transfer; to = to?.targetOrigin; } // options, even an array
+    to = to === undefined ? "/" : String(to);
+    if (to !== "*" && to !== "/") {
+      try { to = new URL(to).origin; } catch (_) { throw new DOMException(what + "Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
+    }
+    return { what, to, transfer };
+  };
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
@@ -2627,9 +2634,9 @@
       },
     });
     const parentWin = {
-      postMessage(data, targetOrigin, transfer) {
-        if (targetOrigin && typeof targetOrigin === "object") { transfer = targetOrigin.transfer; targetOrigin = targetOrigin.targetOrigin; }
-        host("parentPostMessage", _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer), String(targetOrigin || "*"));
+      postMessage(message, targetOrigin, transfer) {
+        const m = _int.__toWindow(arguments);
+        host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
       },
     };
     const topWin = Object.defineProperty({ postMessage: parentWin.postMessage }, "location", { get: () => away, set: (v) => lead(v), enumerable: true });

@@ -2096,15 +2096,12 @@
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
   function iframeDispatchEvent(ev) { const et = iframeETs.get(this); return et ? et.dispatchEvent(ev) : false; }
-  function iframePostMessage(data, targetOrigin, transfer) {
-    const targetWin = this;
+  function iframePostMessage(message, targetOrigin, transfer) {
+    const targetWin = this, m = _int.__toWindow(arguments);
     if (typeof __host === "function" && targetWin.frameElement) {
-      let to = targetOrigin;
-      if (to !== null && typeof to === "object") { transfer = to.transfer; to = to.targetOrigin; }
-      const json = _int.__pack("Failed to execute 'postMessage' on 'Window': ", data, transfer);
-      if (__host("framePost", idOf(targetWin.frameElement), json, String(to ?? "/")) === true) return;
+      if (__host("framePost", idOf(targetWin.frameElement), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
-    const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: g });
+    const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
   Object.defineProperty(iframeDocOpen, "name", { value: "open", configurable: true });

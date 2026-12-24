@@ -593,18 +593,9 @@
   define(g, "SharedWorker", SharedWorker);
 
   // ---- Messages to the window itself ------------------------------------------
-  const aim = (what, to) => {
-    if (to === null || typeof to === "object" || typeof to === "function") to = to?.targetOrigin; // options, even an array
-    to = to === undefined ? "/" : String(to);
-    if (to === "*" || to === "/") return to;
-    try { return new URL(to).origin; } catch (_) { throw new DOMException(what + "Invalid target origin '" + to + "' in a call to 'postMessage'.", "SyntaxError"); }
-  };
   define(g, "postMessage", function postMessage(message, targetOrigin, transfer) {
-    const what = "Failed to execute 'postMessage' on 'Window': ";
-    if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
-    const to = aim(what, targetOrigin);
-    if (targetOrigin === null || typeof targetOrigin === "object" || typeof targetOrigin === "function") transfer = targetOrigin?.transfer;
-    const m = sent(what, message, transfer, false);
+    const { what, to, transfer: given } = _int.__toWindow(arguments);
+    const m = sent(what, message, given, false);
     if (to !== "*" && to !== "/" && to !== g.location.origin) return;
     const origin = g.location.origin;
     task(() => _int.__dispatchTo(g, eventOf(m, { origin, source: g })));
