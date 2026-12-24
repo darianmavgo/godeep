@@ -2740,6 +2740,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.setSheet(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
+						p.loadManifest(n)
 						p.loadLink(n)
 					}
 				case "img":

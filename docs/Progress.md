@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-974 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+976 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1251,6 +1251,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | video while scripts run | 2026-12-24 00:17 |  |  | The window goes on with a page's videos while its scripts run, below the controls over them; on the PC with 720p60 AV1 and a script busy 150 ms twice a second, 36 of 480 pictures left out instead of 150 (Chrome almost none); not for videos in frames; not tested on the Mac |
 | video: data race at the start | 2026-12-24 03:47 |  |  | The script's goroutine told a player to rest without its lock, when the decoder had begun already. Found by the race detector on Linux. Also: gomium --gui from a terminal reads the VP9 setting before its command ends, and opens database files after that. Tests pass on the PC; the race detector hasn't run on the fix yet. |
 | volume slider of the player's own controls | 2026-12-24 12:48 |  |  | opens beside the mute button while the mouse is there and the media has sound; click, drag and wheel set the volume and unmute; the time line can be dragged too, paused meanwhile; buttons and sliders show the mouse, with sizes and colours from Chromium's source. TestAudioControls has it, picture looked at. It opens at once, without Chromium's 0.2 s wait and slide. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
+| web app manifest and refused files | 2026-12-24 16:24 | n/a |  | The manifest a page names is asked for as Chromium 162 asks (15 of 47 saved sites), and the console says when it failed and when another site refuses a script, style sheet, font, picture or manifest, in Chromium's words. Left: the icon of the manifest, warnings about what is in it. |
 | windows of frames in frames | 2026-12-24 16:07 | n/a |  | A frame reaches every window above it: parent.parent, top, postMessage to and from them, named frames, and the SecurityErrors of a window of another site, as Chromium 162 (77 checks side by side on one PC). Ends the script errors of yahoo.com's saved page. Left: windows of an iframe of another site still show some of the page's own properties. |
 | workers and closed windows | 2026-12-24 13:38 | n/a |  | What a page may ask the person ends with the page, so a worker or a database that stays doesn't keep its window in memory. A worker without a page can't ask: it has what the site was allowed before. Answers count at once in all windows of a profile. Host tests only. |
 
@@ -1716,6 +1717,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a test for every used setting | 2026-12-24 13:54 |  |  | Every row marked used names a test of its effect again: 15 new ones had none named, and three of their effects (search engine, new tab, length of WebSocket messages) had no test. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 | compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
+| sign-in on practice sites | 2026-12-24 16:29 | n/a | n/a | go test -tags signin ./tools/modecheck (make check-login): Chromium 162 and Gomium as chromium162 sign in, every byte of both recorded by tools/wiretap and compared. Both signed in on a site of this computer; the pages of three practice sites were opened in both, with no sign-in there yet. |
 
 ## `tools/nofakes`
 

@@ -115,6 +115,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 				p.scriptPrefetch[n] = p.fetchScript(p.loading(), src, p.from(n))
 			case "link":
 				p.scanned.scan(n, false)
+				p.loadManifest(n)
 				if isSheetLink(n) && a.sheets[n] == nil {
 					a.sheets[n] = p.startSheet(n)
 				}
