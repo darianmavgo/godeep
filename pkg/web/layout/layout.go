@@ -1266,6 +1266,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		availH := usedH
 		if heightSet {
 			availH = specH
+		} else if h, ok := e.basisHeight(boxes, gap); ok {
+			availH = h
 		}
 		availH = max(min(availH, b.most), b.least)
 		if len(boxes) > 0 && (heightSet || availH != usedH) {

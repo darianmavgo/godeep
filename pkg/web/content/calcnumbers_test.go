@@ -38,8 +38,7 @@ func TestCalculatedNumbers(t *testing.T) {
 	}
 	// What isn't as in Chromium yet, for reasons of its own.
 	open := map[string]string{
-		"flex: calc(1 + 1) 0 0px": "shorthands have no computed value", "flex: calc(1 + 1)": "shorthands have no computed value",
-		"grid-column: span calc(var(--n))": "shorthands have no computed value", "grid-column: calc(var(--n) + 1) / span max(1,2)": "shorthands have no computed value",
+
 		"background-color: oklch(calc(.5) .1 calc(10 * 3))": "colors are kept as sRGB",
 		"animation-delay: calc(-1 * .5s)":                   "times without an animation's name aren't kept",
 		"stroke-width: calc(1 + 1)":                         "it is written as 2px, not calc(2px)",

@@ -914,13 +914,13 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("flex-shrink", "1", imp, order, out)
 			emit("flex-basis", "auto", imp, order, out)
 		default:
-			fields := strings.Fields(val)
+			fields := tokenize(val)
 			switch len(fields) {
 			case 1:
 				if f, err := strconv.ParseFloat(fields[0], 64); err == nil && f >= 0 {
 					emit("flex-grow", fields[0], imp, order, out)
 					emit("flex-shrink", "1", imp, order, out)
-					emit("flex-basis", "0px", imp, order, out)
+					emit("flex-basis", "0%", imp, order, out)
 				} else {
 					emit("flex-grow", "1", imp, order, out)
 					emit("flex-shrink", "1", imp, order, out)
@@ -930,7 +930,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("flex-grow", fields[0], imp, order, out)
 				if f, err := strconv.ParseFloat(fields[1], 64); err == nil && f >= 0 {
 					emit("flex-shrink", fields[1], imp, order, out)
-					emit("flex-basis", "0px", imp, order, out)
+					emit("flex-basis", "0%", imp, order, out)
 				} else {
 					emit("flex-shrink", "1", imp, order, out)
 					emit("flex-basis", fields[1], imp, order, out)

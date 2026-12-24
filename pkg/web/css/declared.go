@@ -51,7 +51,7 @@ var ValueText func(prop, val string) (string, bool)
 // written are the properties that are answered as they were declared,
 // although a Style knows something of them.
 var written = map[string]bool{
-	"align-items": true, "justify-items": true, "isolation": true, "aspect-ratio": true, "font-family": true,
+	"align-items": true, "justify-items": true, "align-self": true, "justify-self": true, "isolation": true, "aspect-ratio": true, "font-family": true,
 	"animation-timing-function": true, "animation-iteration-count": true, "animation-direction": true,
 	"animation-fill-mode": true, "animation-play-state": true, "transition-timing-function": true, "-webkit-line-clamp": true,
 }
@@ -105,6 +105,39 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 			if name != "" {
 				add(name, part[i])
 			}
+		}
+		return
+	}
+	if prop == "font" || prop == "offset" {
+		part := map[string]string{"font-stretch": "normal"}
+		if prop == "offset" {
+			part = map[string]string{"offset-path": "none", "offset-distance": "0px", "offset-rotate": "auto", "offset-position": "normal", "offset-anchor": "auto"}
+		}
+		if parseWide(val) != notWide || strings.Contains(val, "var(") {
+			for name := range part {
+				part[name] = val
+			}
+		} else {
+			for _, w := range tokenize(val) {
+				low := strings.ToLower(w)
+				_, turn := parseAngle(low)
+				_, long := parseLen(low)
+				switch {
+				case prop == "font":
+					if _, ok := stretches[low]; ok && low != "normal" {
+						part["font-stretch"] = low
+					}
+				case low == "auto" || low == "reverse" || turn && low != "0":
+					part["offset-rotate"] = low
+				case long:
+					part["offset-distance"] = low
+				case strings.HasSuffix(w, ")"):
+					part["offset-path"] = w
+				}
+			}
+		}
+		for name, v := range part {
+			add(name, v)
 		}
 		return
 	}
@@ -497,6 +530,9 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			return "", false
 		}
 		val = v
+	}
+	if prop == "offset-rotate" && (val == "auto" || val == "reverse") {
+		return val + " 0deg", true
 	}
 	if prop == "aspect-ratio" {
 		if last := val[strings.LastIndexByte(val, ' ')+1:]; !strings.Contains(val, "/") && numberLen(last) == len(last) && last != "" {
