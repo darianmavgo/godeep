@@ -7,6 +7,25 @@ import "strconv"
 
 const maxArgsShape = 8
 
+// indexKey is a number that was a key, and its string.
+type indexKey struct {
+	n   int
+	key string
+}
+
+// IndexKey returns n as a key. Scripts look up the same numbers over and over,
+// such as those of a bundle's modules, so the last ones are kept.
+func (t *ShapeTree) IndexKey(n int) string {
+	if t.indexKeys == nil {
+		t.indexKeys = new([256]indexKey)
+	}
+	e := &t.indexKeys[uint(n)%uint(len(t.indexKeys))]
+	if e.n != n || e.key == "" {
+		*e = indexKey{n, strconv.Itoa(n)}
+	}
+	return e.key
+}
+
 // ArgsShape is the shape of a new arguments object with n arguments: these,
 // length, the iterator and callee, which is an accessor in strict code. It is nil
 // if there are too many for one that is kept.
