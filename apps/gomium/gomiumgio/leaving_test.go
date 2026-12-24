@@ -85,6 +85,35 @@ func TestLeaveSite(t *testing.T) {
 		b.tabs(1)
 		b.title("next")
 	})
+	t.Run("close the window", func(t *testing.T) {
+		b := open(t, asks)
+		closed := 0
+		b.win.opt.Close = func() { closed++ }
+		b.click("b")
+		b.win.openTab("https://app.test/next", true)
+		b.title("next")
+		for range 2 {
+			if b.win.MayClose() {
+				t.Fatal("the window closes without a question")
+			}
+		}
+		asked(t, b)
+		if b.win.MayClose() || b.win.cur != 0 {
+			t.Fatalf("closed again: tab %d is shown", b.win.cur)
+		}
+		escape(b)
+		if closed != 0 || len(b.win.tabs) != 2 || b.win.tab().departs != nil {
+			t.Fatalf("after Escape: closed %d times, %d tabs", closed, len(b.win.tabs))
+		}
+		if b.win.MayClose() {
+			t.Fatal("the window closes without a second question")
+		}
+		asked(t, b)
+		b.enter()
+		if !b.wait(5*time.Second, func() bool { return closed == 1 }) || !b.win.MayClose() {
+			t.Errorf("after Enter: closed %d times", closed)
+		}
+	})
 	t.Run("a page that hangs", func(t *testing.T) {
 		waitLikeTheWindow(t)
 		b := open(t, `onbeforeunload = () => { for (const end = Date.now() + 4000; Date.now() < end;); return "no" }`)

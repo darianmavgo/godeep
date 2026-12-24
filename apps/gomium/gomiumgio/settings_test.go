@@ -135,7 +135,8 @@ func TestSettingsPage(t *testing.T) {
 	}
 	win.tab().navigate(HistoryURL, true)
 	r.run()
-	r.router.Queue(key.Event{Name: homeKey, Modifiers: homeMods, State: key.Press})
+	home := chordOf(cmdHome)
+	r.router.Queue(key.Event{Name: home.name, Modifiers: home.mods, State: key.Press})
 	r.run()
 	if got := win.tab().currentURL(); got != BookmarksURL {
 		t.Errorf("the keys lead to %s", got)

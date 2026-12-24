@@ -25,12 +25,12 @@ type BGLayer struct {
 func (l *BGLayer) Shows() bool { return l.Img != nil || l.Grad != nil }
 
 // imageLayers reads a background-image or mask-image.
-func imageLayers(v string, dark bool) []BGLayer {
+func imageLayers(v string, dark bool, on *Screen) []BGLayer {
 	parts := splitTopCommas(v)
 	out := make([]BGLayer, len(parts))
 	any := false
 	for i, part := range parts {
-		if pic, d, ok := imageSet(part, PixelRatio()); ok {
+		if pic, d, ok := imageSet(part, on.ratio()); ok {
 			part, out[i].Density = pic, d
 		}
 		if out[i].Grad = parseGradient(part, dark); out[i].Grad == nil {

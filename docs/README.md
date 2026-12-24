@@ -50,6 +50,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 |---|---|
 | [`tooling/BinBuilds.md`](tooling/BinBuilds.md) | The `bin/` layout and every host binary |
 | [`tooling/DevTools.md`](tooling/DevTools.md) | Assessment: Delve, `go test` and the `go` command for godeep |
+| [`tooling/GapCheck.md`](tooling/GapCheck.md) | `tools/gapcheck`: finding by machine where Gomium answers otherwise than Chromium |
 | [`tooling/GoToolchain.md`](tooling/GoToolchain.md) | What it takes to run the Go toolchain inside godeep |
 | [`tooling/SQLiteGit.md`](tooling/SQLiteGit.md) | `make hooks`: sqldiff diffs and 3-way merges for `docs/progress.db` |
 

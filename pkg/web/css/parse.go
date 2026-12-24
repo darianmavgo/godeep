@@ -209,11 +209,10 @@ func SetDarkMode(on bool) { darkModeEnabled.Store(on) }
 // DarkMode reports whether prefers-color-scheme: dark is currently active.
 func DarkMode() bool { return darkModeEnabled.Load() }
 
-func mediaOK(s string) bool { return activeScreen(darkModeEnabled.Load()).Matches(s) }
-
-// EvalMediaFor is Matches for a window of a size on the active screen.
+// EvalMediaFor is Matches for a window of a size, on a screen with a pixel for each
+// CSS pixel.
 func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
-	return Screen{vw, vh, PixelRatio(), dark}.Matches(s)
+	return Screen{W: vw, H: vh, Dark: dark}.Matches(s)
 }
 
 // mediaWithin is between the conditions of @media rules that are in one
@@ -414,22 +413,22 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 			}
 			return val == "landscape"
 		case "max-width", "max-device-width":
-			if px, ok := mediaLengthPx(val, vw); ok {
+			if px, ok := on.mediaLengthPx(val, vw); ok {
 				return vw <= px
 			}
 			return false
 		case "min-width", "min-device-width":
-			if px, ok := mediaLengthPx(val, vw); ok {
+			if px, ok := on.mediaLengthPx(val, vw); ok {
 				return vw >= px
 			}
 			return false
 		case "max-height", "max-device-height":
-			if px, ok := mediaLengthPx(val, vh); ok {
+			if px, ok := on.mediaLengthPx(val, vh); ok {
 				return vh <= px
 			}
 			return false
 		case "min-height", "min-device-height":
-			if px, ok := mediaLengthPx(val, vh); ok {
+			if px, ok := on.mediaLengthPx(val, vh); ok {
 				return vh >= px
 			}
 			return false
@@ -491,12 +490,12 @@ func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
 		case "height", "device-height":
 			return vh, true
 		case "resolution":
-			return on.Ratio, true
+			return on.ratio(), true
 		default:
 			if r, ok := resolution(tok); ok {
 				return r, true
 			}
-			return mediaLengthPx(tok, vw)
+			return on.mediaLengthPx(tok, vw)
 		}
 	}
 	vals := make([]float64, len(tokens))
@@ -535,14 +534,14 @@ func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
 	return true, true
 }
 
-func mediaLengthPx(val string, basis float64) (float64, bool) {
+func (on Screen) mediaLengthPx(val string, basis float64) (float64, bool) {
 	val = strings.TrimSpace(val)
 	if val == "0" {
 		return 0, true
 	}
 	if strings.HasPrefix(val, "calc(") || strings.HasPrefix(val, "min(") || strings.HasPrefix(val, "max(") {
 		if l, ok := parseLen(val); ok {
-			return Resolve(l, InitialFontSize(), basis)
+			return ResolveViewport(l, on.medium(), basis, on.W, on.H)
 		}
 		return 0, false
 	}
@@ -552,10 +551,10 @@ func mediaLengthPx(val string, basis float64) (float64, bool) {
 		mult = 1
 		val = strings.TrimSuffix(val, "px")
 	case strings.HasSuffix(val, "rem"):
-		mult = InitialFontSize()
+		mult = on.medium()
 		val = strings.TrimSuffix(val, "rem")
 	case strings.HasSuffix(val, "em"):
-		mult = InitialFontSize()
+		mult = on.medium()
 		val = strings.TrimSuffix(val, "em")
 	default:
 		return 0, false
@@ -999,7 +998,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
 		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
 		expandTimeline(prop, val, imp, order, out)
-	case "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
+	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		if parseWide(val) == notWide && !strings.Contains(val, "var(") {
 			if _, ok := FontValue(prop, val); !ok {
 				return
@@ -1282,7 +1281,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 		emit("font-size", size, imp, order, out)
 		emit("line-height", "normal", imp, order, out)
 		emit("font-family", family, imp, order, out)
-		plainFont("normal", imp, order, out)
+		plainFont("normal", "normal", imp, order, out)
 		return
 	}
 	// Split tokens while keeping quoted font family names intact.
@@ -1295,7 +1294,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	sizeIdx := -1
 	sizeVal := ""
 	lhVal := "normal"
-	caps := "normal"
+	caps, wide := "normal", "normal"
 
 	for i, tok := range toks {
 		low := strings.ToLower(tok)
@@ -1330,9 +1329,10 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 			weightVal = low
 		case "small-caps":
 			caps = low
-		case "normal", "ultra-condensed", "extra-condensed", "condensed",
+		case "normal":
+		case "ultra-condensed", "extra-condensed", "condensed",
 			"semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded":
-			// valid pre-size keywords
+			wide = low
 		}
 	}
 	if sizeIdx < 0 || sizeIdx+1 >= len(toks) {
@@ -1344,7 +1344,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	emit("font-size", sizeVal, imp, order, out)
 	emit("line-height", lhVal, imp, order, out)
 	emit("font-family", familyVal, imp, order, out)
-	plainFont(caps, imp, order, out)
+	plainFont(caps, wide, imp, order, out)
 }
 
 func isFontSizeToken(tok string) bool {

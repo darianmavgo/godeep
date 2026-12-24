@@ -27,7 +27,7 @@ func TestSecurityReferrer(t *testing.T) {
 			<a id=tab target=_blank href="https://bank.test/next">3</a> <a id=secret target=_blank rel=noreferrer href="https://bank.test/next">4</a>
 			<a id=silent rel=noreferrer href="/next">5</a> <a id=said referrerpolicy=origin href="/next">6</a> <a id=http href="http://bank.test/next">7</a>
 			<button id=script onclick="location.href = '/next'">8</button> <button id=popup onclick="window.open('https://bank.test/next')">9</button>
-			<button id=quiet onclick="window.open('https://bank.test/next', '', 'noreferrer')">10</button> <a id=redirect href="/away">11</a>
+			<button id=quiet onclick="open('https://bank.test/next', '', 'noreferrer')">10</button> <a id=redirect href="/away">11</a>
 			<form action="https://bank.test/next"><button id=get>12</button></form> <form method=post action="https://bank.test/next"><button id=post>13</button></form>`,
 			"Referrer-Policy", policy)
 	}

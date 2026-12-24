@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
@@ -102,11 +103,15 @@ type Isolate struct {
 	ReadFile func(name string) (string, error)
 	// PrepareWorker, if set, runs on each new worker isolate before its script.
 	PrepareWorker func(*Isolate)
-	wake          chan struct{}
-	pendMu        sync.Mutex
-	pending       []waiter
-	kids          []*d8Worker
-	nextWait      uint64
+	// Round, if set, changes when scripts are to look at their context at the
+	// next call of a built-in: one can take much memory.
+	Round    *atomic.Uint32
+	round    uint32
+	wake     chan struct{}
+	pendMu   sync.Mutex
+	pending  []waiter
+	kids     []*d8Worker
+	nextWait uint64
 
 	// ModuleHost loads modules; without it every import fails.
 	ModuleHost   ModuleHost
@@ -697,6 +702,12 @@ func (iso *Isolate) callNative(ctx Ctx, fn *value.Function, this V, args []V, ta
 	if fn.Quick != nil && target.Kind() == value.KindUndefined {
 		if v, ok := fn.Quick(this, args); ok {
 			return v, nil
+		}
+	}
+	if iso.Round != nil && iso.Round.Load() != iso.round {
+		iso.round = iso.Round.Load()
+		if err := ctx.Err(); err != nil {
+			return V{}, err
 		}
 	}
 	c := iso.newInfo()

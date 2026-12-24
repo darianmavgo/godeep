@@ -147,6 +147,9 @@ type fontKey struct {
 	gap      fixed.Int26_6 // what letter-spacing adds after each character
 	caps     uint8         // 1: small letters are small capitals of the font, 2: all letters are
 	way      int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
+	axes     string        // of a web font, as in font-variation-settings
+	wide     float64       // how many percent wider than normal a web font is
+	plain    bool          // a web font isn't cut for its size
 	features string        // that are on or off, as in CSS
 	grid     float64       // pixels of the screen for one of the font's, 0 is 1
 }
@@ -222,6 +225,9 @@ func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face
 func (fs *Fonts) faceLocked(key fontKey) *Face {
 	if f, ok := fs.cache[key]; ok {
 		return f
+	}
+	if len(fs.cache) >= maxFaces {
+		clear(fs.cache)
 	}
 	if strings.HasPrefix(key.family, webPrefix) {
 		wf, ascent, descent, gap := fs.newWebFaceLocked(key)
