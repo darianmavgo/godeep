@@ -1451,9 +1451,21 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			*list = (*list)[1:]
 			p.executeScriptNode(it.n, it.name)
 			// What it wrote runs next.
-			var written []item
+			var written, deferred []item
 			for k, n := range p.written {
-				written = append(written, item{n, fmt.Sprintf("%s written %d", it.name, k)})
+				w := item{n, fmt.Sprintf("%s written %d", it.name, k)}
+				if list == &early && afterParsing(n) {
+					deferred = append(deferred, w)
+				} else {
+					written = append(written, w)
+				}
+			}
+			if len(deferred) > 0 { // before those that the parser hasn't come to
+				at := slices.IndexFunc(late, func(l item) bool { return !isConnected(l.n) })
+				if at < 0 {
+					at = len(late)
+				}
+				late = slices.Insert(late, at, deferred...)
 			}
 			p.written = nil
 			*list = append(written, *list...)
