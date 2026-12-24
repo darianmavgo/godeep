@@ -284,7 +284,7 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 		}
 		pl.mu.Unlock()
 		select {
-		case <-time.After(250 * time.Millisecond):
+		case <-time.After(50 * time.Millisecond):
 		case <-ctx.Done():
 		}
 	}
