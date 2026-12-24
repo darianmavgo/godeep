@@ -662,6 +662,7 @@ func (p *Page) refreshStyles() {
 	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	if p.startMotions(res.Moves) {
 		more := p.styler.Update(p.Doc)
 		p.Styles = p.styler.Styles

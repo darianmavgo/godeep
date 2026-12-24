@@ -45,5 +45,8 @@ func Decode(b []byte) (img image.Image, format string, err error) {
 		}
 		return img, "ico", nil
 	}
-	return image.Decode(bytes.NewReader(b))
+	if img, format, err = image.Decode(bytes.NewReader(b)); err != nil {
+		return img, format, err
+	}
+	return inSRGB(img, b), format, nil
 }

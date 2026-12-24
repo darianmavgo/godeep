@@ -40,8 +40,14 @@ func opens(n *dom.Node, st *css.Style) bool {
 	case "html", "button", "fieldset", "input", "select", "textarea":
 		return false
 	}
-	return !inColumns(st) && st.Overflow != "hidden" && !st.ScrollY && !st.FlowRoot && st.ContainerType == "" && st.LineClamp == 0 &&
+	return !inColumns(st) && st.Overflow != "hidden" && !st.ScrollY && !flowRoot(st) && st.LineClamp == 0 &&
 		st.Float != "left" && st.Float != "right" && !outOfFlow(st)
+}
+
+// flowRoot reports whether display, a container or containment keeps floats
+// and margins in the box.
+func flowRoot(st *css.Style) bool {
+	return st.FlowRoot || st.ContainerType != "" || st.Contains(css.ContainLayout|css.ContainPaint)
 }
 
 // topMargins is the margins that touch at the top of n, a block in the flow
@@ -192,7 +198,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 			}
 		}
 		cx, cw := x, w
-		if len(e.floats) > 0 && (cst.Overflow == "hidden" || cst.FlowRoot || cst.ContainerType != "" || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid") {
+		if len(e.floats) > 0 && (cst.Overflow == "hidden" || flowRoot(cst) || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid") {
 			need := e.widthBesideFloats(seg.block, cst, w)
 			for {
 				l, r := e.floatBoundsAt(edge, 1, x, x+w)

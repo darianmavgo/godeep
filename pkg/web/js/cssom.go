@@ -292,6 +292,10 @@ func cssomValue(name, v string) (string, bool) {
 	switch canon {
 	case "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		return css.FontValue(canon, v)
+	case "animation-timeline", "animation-range", "animation-range-start", "animation-range-end", "timeline-scope",
+		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
+		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
+		return css.TimelineValue(canon, v)
 	}
 	if check, ok := cssomCheckers[canon]; ok {
 		return check(v)
@@ -356,6 +360,8 @@ func init() {
 	cssomReg(cssomKeywords("ltr", "rtl"), "direction")
 	cssomReg(cssomKeywords("fill", "contain", "cover", "none", "scale-down"), "object-fit")
 	cssomReg(cssomKeywords("normal", "inline-size", "size"), "container-type")
+	cssomReg(css.ContainText, "contain")
+	cssomReg(cssomKeywords("visible", "auto", "hidden"), "content-visibility")
 	cssomReg(cssomKeywords("auto", "balance", "pretty", "stable"), "text-wrap-style")
 	cssomReg(cssomKeywords("auto", "isolate"), "isolation")
 	cssomReg(cssomKeywords("none", "both", "horizontal", "vertical", "block", "inline"), "resize")

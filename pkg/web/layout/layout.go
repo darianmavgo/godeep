@@ -577,7 +577,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	establishesBFC := item || inColumns(st) || st.Overflow == "hidden" ||
 		st.Float == "left" || st.Float == "right" ||
 		st.Position == "absolute" || st.Position == "fixed" ||
-		st.Display == "inline-block" || st.FlowRoot || st.ContainerType != "" || st.Display == "table" || st.Display == "inline-table" ||
+		st.Display == "inline-block" || flowRoot(st) || st.Display == "table" || st.Display == "inline-table" ||
 		st.Display == "table-cell" || st.Display == "flex" || st.Display == "inline-flex" ||
 		st.Display == "grid" || st.Display == "inline-grid" ||
 		(n.Tag == "html" || n.Tag == "body")
@@ -675,6 +675,8 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	}
 	if !heightSet && st.ContainerType == "size" {
 		contentH = 0
+	} else if !heightSet && st.Contains(css.ContainSize) {
+		contentH = st.Empty(1)
 	}
 	if heightSet && (specH > contentH || !growsWithContent(st)) {
 		contentH = specH
@@ -948,6 +950,9 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	}
 	if st.ContainerType != "" {
 		return clamp(chrome) // what is in it depends on its width, not the other way round
+	}
+	if st.Contains(css.ContainSize | css.ContainInline) {
+		return clamp(chrome + st.Empty(0))
 	}
 	if repl, ok := e.replacedElem(n); ok {
 		var sh float64

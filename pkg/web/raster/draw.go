@@ -6,8 +6,6 @@ import (
 	"image/draw"
 	"math"
 	"sort"
-
-	xdraw "golang.org/x/image/draw"
 )
 
 // Fill paints r with c. Opaque colors replace pixels; others are blended.
@@ -145,11 +143,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 			draw.Draw(dst, vis, src, sp, draw.Over)
 			return
 		}
-		if isOpaque {
-			scale(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, true)
-		} else {
-			xdraw.BiLinear.Transform(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, sb, draw.Over, nil)
-		}
+		stretch(dst.SubImage(vis).(*image.NRGBA), scaleTo(r, sb, cover), src, isOpaque, true)
 		return
 	}
 
@@ -160,7 +154,7 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 		tmp = &image.NRGBA{Pix: sn.Pix, Stride: sn.Stride, Rect: sn.Rect.Add(r.Min.Sub(sb.Min))}
 	} else {
 		tmp = image.NewNRGBA(vis)
-		xdraw.BiLinear.Transform(tmp, scaleTo(r, sb, cover), src, sb, draw.Src, nil)
+		stretch(tmp, scaleTo(r, sb, cover), src, isOpaque, false)
 	}
 
 	rx0, ry0 := float64(r.Min.X), float64(r.Min.Y)
