@@ -178,6 +178,7 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	quic        quicPool
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
 	conns       openConns
@@ -423,29 +424,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var err error
 		usedH3 := false
 		if secure && f.Dial == nil && f.shouldTryH3(r2) {
-			if h3rt := f.http3Transport(); h3rt != nil {
-				usedH3 = true
-				// It has a body of its own, so that r2's is whole if r2 is sent after it.
-				if r3, berr := again(r2); berr == nil {
-					resp, err = apart{h3rt}.RoundTrip(r3)
-				} else {
-					err = berr
-				}
-				if err != nil {
-					if r2.Context().Err() != nil { // the page has given it up
-						return nil, err
-					}
-					f.markH3Failed(r2.URL)
-					usedH3 = false
-					resp = nil
-					err = nil
-				} else {
-					f.h3Worked(r2.URL)
-				}
-			}
-		}
-		if !usedH3 {
+			resp, usedH3, err = f.sendRacing(rt, r2)
+		} else {
 			resp, err = sendAgain(rt, r2)
+		}
+		if secure && !usedH3 && err == nil {
+			f.answeredByTCP(r2.URL, resp.ProtoMajor)
 		}
 		if err == nil && resp != nil && toldHow {
 			if secure {
