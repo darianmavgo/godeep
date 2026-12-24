@@ -31,7 +31,6 @@ type arriving struct {
 	late  []dom.Piece // what is to download once it is
 
 	sheets map[*dom.Node]*sheetFetch
-	images []*imageJob // to start with the first ones of the page
 	came   func(*dom.Node)
 }
 
@@ -91,13 +90,16 @@ func isBase(n *dom.Node) bool { return n.Tag == "base" && strings.TrimSpace(n.Ge
 func (p *Page) startPiece(pc dom.Piece) {
 	a := p.arriving
 	var jobs []*imageJob
+	var line []queued
 	picture := func(n *dom.Node, src string) {
 		if src != "" {
 			p.scanned.scan(n, true)
 			if n.Tag == "img" && p.loadsLater(n, src) {
 				return
 			}
-			jobs = append(jobs, &imageJob{ref: src, from: p.from(n), nodes: []*dom.Node{n}})
+			line = append(line, queued{n, func() {
+				jobs = append(jobs, &imageJob{ref: src, from: p.from(n), nodes: []*dom.Node{n}})
+			}})
 		}
 	}
 	for _, k := range pc.Kids {
@@ -112,12 +114,12 @@ func (p *Page) startPiece(pc dom.Piece) {
 				if p.scriptPrefetch == nil {
 					p.scriptPrefetch = map[*dom.Node]*scriptFetch{}
 				}
-				p.scriptPrefetch[n] = p.fetchScript(p.loading(), src, p.from(n))
+				line = append(line, queued{n, func() { p.scriptPrefetch[n] = p.fetchScript(p.loading(), src, p.from(n)) }})
 			case "link":
 				p.scanned.scan(n, false)
 				p.loadManifest(n)
 				if isSheetLink(n) && a.sheets[n] == nil {
-					a.sheets[n] = p.startSheet(n)
+					line = append(line, queued{n, func() { a.sheets[n] = p.startSheet(n) }})
 				}
 			case "img":
 				picture(n, p.choosePicture(n))
@@ -126,9 +128,12 @@ func (p *Page) startPiece(pc dom.Piece) {
 			}
 		})
 	}
-	if p.async == nil {
-		a.images = append(a.images, jobs...)
-	} else if len(jobs) > 0 {
+	p.lineUp(line)
+	for _, e := range line {
+		e.start()
+	}
+	p.endLine()
+	if p.async != nil && len(jobs) > 0 {
 		p.startAsyncImages(p.load, jobs, p.onUpdate)
 	}
 }

@@ -35,6 +35,7 @@ type fetchFrom struct {
 	charset     string    // the attribute of that name
 	priority    string    // fetch.Request.Priority
 	begun       time.Time // but for pictures, which start a moment later
+	turn        *turn     // among the files of the document, or nil
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -55,6 +56,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	f.tag = el.Tag
+	if f.turn = p.turns[el]; f.turn != nil {
+		delete(p.turns, el)
+	}
 	if el.Tag != "img" {
 		f.begun = time.Now()
 	}

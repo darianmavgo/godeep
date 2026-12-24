@@ -262,7 +262,14 @@ func (s *Server) http2(c net.Conn) {
 			return err
 		}
 		if a.Body != "" && q.Method != "HEAD" {
-			return fr.WriteData(id, true, []byte(a.Body))
+			for b := []byte(a.Body); ; b = b[16384:] { // the most that a frame has if nobody says otherwise
+				if len(b) <= 16384 {
+					return fr.WriteData(id, true, b)
+				}
+				if err := fr.WriteData(id, false, b[:16384]); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	}
