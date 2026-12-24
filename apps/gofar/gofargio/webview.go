@@ -764,9 +764,15 @@ func (w *Tab) EnsureWebLayout(viewCSSW, viewCSSH float64) *weblayout.Box {
 	ws.page.SetViewport(viewCSSW, viewCSSH)
 	if ws.box == nil || ws.dirtyLayout || math.Abs(ws.layoutW-viewCSSW) > 0.5 || ws.cacheFocused != ws.focused {
 		ws.page.ScrollTo(0, ws.scrollY)
+		at := ws.box.Anchor(weblayout.View{Top: ws.scrollY, H: viewCSSH})
 		ws.box = ws.page.LayoutBox(viewCSSW, ws.focused)
 		if ws.box != nil {
 			ws.docW, ws.docH = scrollExtent(ws.box)
+		}
+		if by := at.Moved(ws.box); by != 0 { // what is in the window stays there
+			ws.scrollY = max(0, min(ws.scrollY+by, ws.docH-viewCSSH))
+			ws.scrollTarget += by
+			ws.page.ScrollTo(0, ws.scrollY)
 		}
 		ws.layoutW = viewCSSW
 		ws.dirtyLayout = false
