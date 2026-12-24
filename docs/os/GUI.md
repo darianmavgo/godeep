@@ -116,7 +116,7 @@ Status 2026-12-07: DCP's RTKit boots on the Mac (`dcp0`, with the firmware's own
 **Nothing else uses this hardware directly** (checked 2026-12-07):
 - Gio, Fyne and Ebiten reach AGX and DCP only through the host OS: Metal and WindowServer on macOS; Mesa, drm/asahi and KMS (apple-dcp) on Asahi Linux. None of them run on bare-metal godeep.
 - Gio, as far as known, no longer has a CPU renderer.
-- So godeep keeps its own small renderer, and Gio stays for host apps (`apps/gotable`).
+- So godeep keeps its own small renderer, and Gio stays for host apps.
 
 ## 3. The compositor: from `wm` to "hypr-like"
 

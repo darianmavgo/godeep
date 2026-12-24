@@ -574,7 +574,7 @@ func (p *Page) mediaType(t string) string {
 	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
 		return ""
 	}
-	codecs := ""
+	codecs, area := "", 1.0
 	for rest != "" {
 		// A list of codecs is quoted, and has commas but no semicolons.
 		var f string
@@ -586,8 +586,14 @@ func (p *Page) mediaType(t string) string {
 		case "codecs":
 			codecs = v
 		case "width", "height", "framerate", "channels":
-			if most := map[string]float64{"width": 1920, "height": 1088, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
+			// Upright videos too: the longest side and the area have a limit.
+			if most := map[string]float64{"width": 1920, "height": 1920, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
 				return ""
+			}
+			if k == "width" || k == "height" {
+				if area *= n; area > 1920*1088 {
+					return ""
+				}
 			}
 		case "bitrate", "eotf":
 			if k == "eotf" && v != "bt709" {
