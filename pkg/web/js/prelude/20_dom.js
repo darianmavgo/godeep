@@ -35,7 +35,7 @@
       cacheGen = domGen;
     }
   }
-  // The ranges that scripts and the selection have, as WeakRefs. follow moves
+  // The ranges that scripts and the selection have, as weak references. follow moves
   // their ends before op changes the tree; the selection is shown after that.
   const rangeEnds = new Map(); // by the id of the node that an end is in
   let repick = false;
@@ -53,7 +53,7 @@
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
-  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
+  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
   // the mouse events; the element that has captured the pointer.
   let down = false, quiet = false, catcher = null;
@@ -3220,7 +3220,7 @@
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
     // the start of the document, which nothing moves.
-    _live() { this.#ref = new WeakRef(this); }
+    _live() { this.#ref = weak(this); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
@@ -3259,7 +3259,7 @@
   const sweepEnds = () => {
     const live = new Set();
     for (const [id, at] of rangeEnds) {
-      for (const ref of at) if (ref.deref()) live.add(ref); else at.delete(ref);
+      for (const ref of at) if (there(ref)) live.add(ref); else at.delete(ref);
       if (!at.size) rangeEnds.delete(id);
     }
     ends = live.size;
@@ -3269,7 +3269,10 @@
   // makes of them. It leaves out those to which it returns undefined.
   const shift = (ids, to) => {
     const some = new Set();
-    for (const id of ids) for (const ref of rangeEnds.get(id) || []) { const r = ref.deref(); if (r) some.add(r); }
+    for (const id of ids) {
+      const at = rangeEnds.get(id);
+      if (at) for (const ref of at) { const r = there(ref); if (r) some.add(r); else at.delete(ref); }
+    }
     for (const r of some) {
       const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
       if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
