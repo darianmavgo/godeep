@@ -62,6 +62,7 @@ type Options struct {
 	SoundDelay time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
+	NoVP9        bool // see content.Options
 	// Fullscreen gives the window the whole screen for a page that asks; nil
 	// leaves such a page with the whole window.
 	Fullscreen *Fullscreen
