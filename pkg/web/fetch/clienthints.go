@@ -95,18 +95,28 @@ func normalizeFullVersion(v string) string {
 	return strings.Join(parts[:4], ".")
 }
 
+// greaseBrand is the made-up brand of a list, which keeps servers from relying
+// on what is in it.
+func greaseBrand(seed int, full bool) string {
+	greaseyChars := []string{" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"}
+	greasedVersions := []string{"8", "99", "24"}
+	ver := greasedVersions[seed%len(greasedVersions)]
+	if full {
+		ver += ".0.0.0"
+	}
+	return `"Not` + greaseyChars[seed%len(greaseyChars)] + "A" + greaseyChars[(seed+1)%len(greaseyChars)] + `Brand";v="` + ver + `"`
+}
+
+// ownBrandList is the list of a browser that isn't a Chromium.
+func ownBrandList(seed int, brand, ver string, full bool) string {
+	return strconv.Quote(brand) + `;v="` + ver + `", ` + greaseBrand(seed, full)
+}
+
 // chromiumBrandList reproduces Chromium's GenerateBrandVersionList for the
 // major-version seed: a GREASE brand, "Chromium" and the product brand
 // (omitted for plain Chromium builds), in the seed's permutation.
 func chromiumBrandList(seed int, brand, chromiumVer, brandVer string, full bool) string {
-	greaseyChars := []string{" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"}
-	greasedVersions := []string{"8", "99", "24"}
-	greaseVer := greasedVersions[seed%len(greasedVersions)]
-	if full {
-		greaseVer += ".0.0.0"
-	}
-	grease := `"Not` + greaseyChars[seed%len(greaseyChars)] + "A" + greaseyChars[(seed+1)%len(greaseyChars)] +
-		`Brand";v="` + greaseVer + `"`
+	grease := greaseBrand(seed, full)
 	chromium := `"Chromium";v="` + chromiumVer + `"`
 	if brand == "" {
 		order := [][2]int{{0, 1}, {1, 0}}[seed%2]

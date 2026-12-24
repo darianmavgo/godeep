@@ -119,7 +119,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		if p.fetcher.Now != nil {
 			opts.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, Time: p.fetcher.Now}
 		}
-		if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), u); ua != "" {
+		if ua := p.fetcher.GetUserAgent(); ua != "" {
 			hdr.Set("User-Agent", ua)
 		}
 		if p.fetcher.Cookies != nil {

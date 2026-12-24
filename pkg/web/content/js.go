@@ -2303,7 +2303,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return false, nil
 	case "userAgent":
 		if p.fetcher != nil {
-			if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), nil); ua != "" {
+			if ua := p.fetcher.GetUserAgent(); ua != "" {
 				return ua, nil
 			}
 		}
