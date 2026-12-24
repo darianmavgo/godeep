@@ -127,6 +127,7 @@ var effects = map[string]effect{
 	"back_forward.seconds":                               {"", "", "pkg/web/content: TestKeeping"},
 	"back_forward.no_store_seconds":                      {"", "", "pkg/web/content: TestKeeping"},
 	"limits.socket_message_megabytes":                    {"", "", "pkg/web/content: TestRowOfSocketMessages"},
+	"limits.script_memory_megabytes":                     {"", "", "apps/gomium/gomiumgio: TestRowOfScriptMemory"},
 	"limits.audio_buffer_megabytes":                      {"", "", "pkg/web/content: TestRowsOfMediaBuffers"},
 	"limits.video_buffer_megabytes":                      {"", "", "pkg/web/content: TestRowsOfMediaBuffers"},
 	"storage.local_megabytes":                            {"4", inJS + "localStorage.quota", "1 QuotaExceededError"},

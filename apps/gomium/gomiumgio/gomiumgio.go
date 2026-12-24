@@ -147,7 +147,9 @@ type Tab struct {
 	pal  palette
 	wake chan struct{}
 
-	ctx      context.Context // ends when the window closes
+	ctx      context.Context // ends when the tab closes
+	renderer atomic.Pointer[renderer]
+	ops      op.Ops // of its last frame
 	stop     context.CancelFunc
 	cancel   context.CancelFunc // ends the running load, or the page shown
 	leave    context.CancelFunc // ends the page shown while the next one loads
@@ -239,6 +241,8 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.renderer.Store(win.newRenderer())
+	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.find.init()
 	w.devtools.init()
@@ -329,7 +333,7 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
-	if target == "" {
+	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
 	if w.handed(target) {
@@ -433,7 +437,7 @@ func (w *Tab) begin() (ctx, load context.Context) {
 		w.leave = w.cancel
 	}
 	w.live, w.next, w.nextBy = false, nil, time.Time{}
-	ctx, w.cancel = context.WithCancel(w.ctx)
+	ctx, w.cancel = context.WithCancel(w.pageContext())
 	load, w.stopLoad = context.WithCancel(ctx)
 	return ctx, load
 }
@@ -836,9 +840,9 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	w.measured(gtx)
 	defer w.hungDialog(gtx)
-	switch {
-	case w.err == errHung:
-		w.awSnap(gtx)
+	switch code, ok := lost(w.err); {
+	case ok:
+		w.awSnap(gtx, code)
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-974 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+976 capabilities of 161 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -194,6 +194,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
 | shortcuts of the new tab page | 2026-12-24 10:33 |  | 2026-12-24 13:33 | Shortcuts are never replaced by the default ones when the list can't be read in time, as on a busy computer; the page says that the new one wasn't saved. Tests pass on the PC. Not run on Parallels or the Mac. Mac, b64bc650, 12-24 13:37: added, renamed, kept after closing and opening Gomium, removed. |
+| tabs apart as Chromium's processes | 2026-12-24 16:59 | n/a |  | Each tab, or the tabs whose scripts know each other, has a renderer: its context, counted goroutines, and what a panic ends (docs/gomium/TabSeparation.md). A crash shows Aw, Snap! only there, a closed tab leaves no goroutine, and shared and service workers belong to no tab. Tested on Windows. Go can't contain fatal errors of its runtime or the end of all memory. Not tried natively or with the race detector. |
 | typing in the address while a page loads | 2026-12-23 22:11 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |
 
 ## `apps/initd`
@@ -1574,6 +1575,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | text direction, shaping and emoji | 2026-12-23 19:36 |  | 2026-12-23 20:15 | Seen on the Mac: Arabic letters join, and emoji are in colour. Hebrew and Arabic pages run from the right (direction, dir, bdo, bdi, unicode-bidi; all 91,707 cases of Unicode's BidiCharacterTest pass), marks sit on their letters, and emoji sequences work where the system has a font for them |
 | text widths and line heights as in Chromium | 2026-12-23 19:51 |  |  | 336 of 355 text samples are as wide as in Chromium (291 before) and 350 as high: the font library's glyph filter dropped kerning for small letters, also in web fonts; fonts join fi and ti; small capitals of the font itself; lines grow with the other fonts on them; font: menu; more Windows fonts. Left: font-stretch, font-size-adjust, font-kerning, Sitka, Symbol. Not seen on Parallels or the Mac |
 | webp colors | 2026-12-24 03:25 | n/a |  | Lossy WebP pictures have their full colors: white was shown as 235 and black as 16. Same colors as Chrome in a test. Not tested on Parallels or the Mac. |
+
+## `pkg/web/share`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| fair shares and a memory limit for each tab | 2026-12-24 16:59 | n/a |  | Scripts of tabs behind rest when they would fill more than three quarters of the processors: beside 64 endless workers the shown tab counts about 50 times a second, before about 10. Scripts may hold half of the memory, at most 4 GB, as in Chromium (limits.script_memory_megabytes); then their tab shows Out of Memory. Decoded pictures and layout are not in that count. Not tried natively. |
 
 ## `pkg/web/v8`
 

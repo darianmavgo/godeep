@@ -852,6 +852,8 @@ site_permission.gpu	ask
 
 key	limits.frames	partly	third_party/blink/renderer/core/page/page.cc	kMaxNumberOfFrames	frames in a tab, those in frames too; no more than fit in a quarter of the memory at 10 MB each, but always 24
 limits.frames	1000
+key	limits.script_memory_megabytes	used	v8/src/heap/heap.h	kDefaultMaxHeapSize	what the scripts of a page or worker may hold; no more than half of the memory
+limits.script_memory_megabytes	4096
 key	limits.audio_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamAudioMemoryLimitDefault	coded sound kept for one player; more than Chromium's isn't possible
 limits.audio_buffer_megabytes	12
 key	limits.video_buffer_megabytes	used	media/base/demuxer_memory_limit.h	kDemuxerStreamVideoMemoryLimitDefault	coded video kept for one player; more than Chromium's isn't possible

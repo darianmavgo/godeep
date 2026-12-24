@@ -30,6 +30,16 @@ type Generator struct {
 	queue []genRequest
 }
 
+// EachValue gives what the generator holds (value.Holder).
+func (g *Generator) EachValue(yield func(value.Value)) {
+	if g.f != nil {
+		g.f.info.EachValue(yield)
+	}
+	for _, r := range g.queue {
+		yield(r.val)
+	}
+}
+
 type genRequest struct {
 	mode            int32
 	val             V
