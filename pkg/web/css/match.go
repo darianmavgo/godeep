@@ -211,6 +211,8 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return nth(n, p.A, p.B, true, true)
 	case "not":
 		return !MatchAnyScope(p.Args, n, scope)
+	case "-in-scope": // names what else counts
+		return true
 	case "is", "where":
 		return MatchAnyScope(p.Args, n, scope)
 	case "has":

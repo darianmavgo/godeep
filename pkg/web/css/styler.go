@@ -729,14 +729,15 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 			if c.in != nil && !matchContained(c, n) {
 				continue
 			}
-			if !c.simple {
+			if !c.simple || c.r.scopes != nil {
 				if c.nanc > 0 && !s.filter.mayMatch(c) {
 					continue
 				}
-				sel := &c.r.Sel
-				if !matchFrom(sel, len(sel.Parts)-1, n, scope) {
+				near, ok := c.r.matches(n, scope)
+				if !ok {
 					continue
 				}
+				c = c.at(near)
 			}
 			s.hits = append(s.hits, c)
 		}

@@ -156,7 +156,7 @@ func (s *svgSheet) add(text string) {
 func (s *svgSheet) apply(el *dom.Node, attrs map[string]string) {
 	for i := range s.rules {
 		r := &s.rules[i]
-		if r.Media != "" || r.Sel.PseudoElem != "" || !css.Match(r.Sel, el) {
+		if r.Media != "" || r.Sel.PseudoElem != "" || !r.Matches(el) {
 			continue
 		}
 		for _, d := range r.Decls {

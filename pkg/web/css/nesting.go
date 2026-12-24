@@ -9,6 +9,9 @@ type parents struct {
 	sels []Selector
 	text []string // as written, or as they came out of the rules around them
 	spec [][3]int
+	// scoped: they are the root of a @scope, which a selector can also name
+	// by :scope.
+	scoped bool
 }
 
 func (p *parents) most() (m [3]int) {
@@ -58,6 +61,11 @@ func (p *parents) in(prelude string) *parents {
 		}
 		at := ampersands(t)
 		switch {
+		case len(at) == 0 && p.scoped && strings.Contains(strings.ToLower(t), ":scope"):
+			if sel, err := parseSelector(t); err == nil {
+				out.add(t, sel, sel.Spec())
+			}
+			continue
 		case len(at) == 0:
 			t, at = "& "+t, []int{0}
 		case strings.IndexByte(">+~", t[0]) >= 0:
@@ -169,7 +177,7 @@ func parseNested(body string, p *parents, origin Origin, order *int, rules *[]Ru
 		}
 		flush(from)
 		if body[from] == '@' {
-			i = consumeAt(body, from, origin, order, rules, func(inner string) []Rule {
+			i = consumeAt(body, from, p, origin, order, rules, func(inner string) []Rule {
 				var out []Rule
 				parseNested(inner, p, origin, order, &out)
 				return out
