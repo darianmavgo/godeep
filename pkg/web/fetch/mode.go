@@ -76,6 +76,20 @@ func Trustworthy(u *url.URL) bool {
 	return strings.EqualFold(u.Scheme, "https") || strings.EqualFold(u.Scheme, "http") && isLoopbackHost(u.Hostname())
 }
 
+// SecureContext reports whether a document from address, in a tab of its own, is
+// what Chromium calls a secure context. A frame has to be in one as well.
+func SecureContext(address string) bool {
+	u, err := url.Parse(strings.TrimPrefix(address, "blob:"))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "file", "chrome", "wss":
+		return true
+	}
+	return Trustworthy(u)
+}
+
 // applyPriority sets the Priority header of RFC 9218 for what is loaded: a
 // Sec-Fetch-Dest or a Request.Priority.
 // HTTP/1 has none; over https the server may still turn out to speak only that.

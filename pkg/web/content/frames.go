@@ -408,6 +408,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		around:         p.addresses(),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
+		insecure:       !p.secure || !src.secure(),
 		Window:         win,
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
@@ -811,4 +812,10 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	}
 	f.page.DeliverMessage(dataJSON, from)
 	return true
+}
+
+// secure reports whether the document could be a secure context, if the page
+// around it is one.
+func (s *frameSource) secure() bool {
+	return s.inherits || s.url == "" || strings.HasPrefix(s.url, "about:") || strings.HasPrefix(s.url, "data:") || fetch.SecureContext(s.url)
 }

@@ -6,6 +6,11 @@
 // The file has a line for each interface, "Node EventTarget" (its name and
 // what it inherits from), and below that one for each function, attribute that
 // can be set and constructor. pkg/web/js/idl.go says how they read.
+//
+//	go run ./tools/idlgen -secure -src .../third_party/blink/renderer > pkg/web/js/secure.txt
+//
+// writes what is only there in secure contexts: "Navigator bluetooth locks" for
+// those members of an interface, "Lock *" for all of one.
 package main
 
 import (
@@ -14,6 +19,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,12 +48,15 @@ type iface struct {
 	sets         []op
 	ctors        []op
 	includes     []string
+	secure       []string // members that only secure contexts have; "*" is all
 }
 
 type parser struct {
 	toks []string
 	at   int
 	file string
+
+	partial bool // all members of this part are for secure contexts
 }
 
 var (
@@ -63,6 +72,7 @@ var (
 
 func main() {
 	src := flag.String("src", "", "third_party/blink/renderer of a Chromium checkout")
+	secure := flag.Bool("secure", false, "write what only secure contexts have")
 	flag.Parse()
 	for _, dir := range []string{"core", "modules", "platform"} {
 		err := filepath.WalkDir(filepath.Join(*src, dir), func(p string, d fs.DirEntry, err error) error {
@@ -86,6 +96,10 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
+	}
+	if *secure {
+		writeSecure()
+		return
 	}
 	write()
 }
@@ -205,7 +219,12 @@ func (p *parser) parse() {
 			switch k := p.next(); k {
 			case "interface":
 				p.eat("mixin")
-				p.body(get(p.next()), at)
+				f := get(p.next())
+				_, secure := at["SecureContext"]
+				all := secure && !slices.Contains(f.secure, "*")
+				p.partial = all
+				p.body(f, at)
+				p.partial = false
 			case "namespace":
 				p.namespace(at)
 			default: // a dictionary
@@ -214,8 +233,15 @@ func (p *parser) parse() {
 				p.eat(";")
 			}
 		case "interface":
-			p.eat("mixin")
-			p.body(get(p.next()), at)
+			mixin := p.eat("mixin")
+			f := get(p.next())
+			_, secure := at["SecureContext"]
+			if secure && !mixin {
+				f.secure = append(f.secure, "*")
+			}
+			p.partial = secure && mixin
+			p.body(f, at)
+			p.partial = false
 		case "namespace":
 			p.namespace(at)
 		default: // A includes B;
@@ -233,6 +259,9 @@ func (p *parser) parse() {
 // namespace reads one as an interface whose functions are all static.
 func (p *parser) namespace(at map[string]string) {
 	f := get(p.next())
+	if _, ok := at["SecureContext"]; ok {
+		f.secure = append(f.secure, "*")
+	}
 	p.body(f, at)
 	for i := range f.ops {
 		f.ops[i].static = true
@@ -254,6 +283,12 @@ func (p *parser) body(f *iface, at map[string]string) {
 	for !p.eat("}") {
 		at := p.attrs()
 		flagged := all || conditional(at)
+		_, secure := at["SecureContext"]
+		only := func(name string) {
+			if secure || p.partial {
+				f.secure = append(f.secure, name)
+			}
+		}
 		switch p.peek() {
 		case "constructor":
 			p.next()
@@ -287,6 +322,7 @@ func (p *parser) body(f *iface, at map[string]string) {
 			p.attrs()
 			ty := p.typ()
 			n := p.next()
+			only(n)
 			if !readonly {
 				f.sets = append(f.sets, op{name: n, static: static, flagged: flagged, args: []arg{{typ: ty}}})
 			}
@@ -295,6 +331,7 @@ func (p *parser) body(f *iface, at map[string]string) {
 		}
 		ty := p.typ()
 		n := p.next()
+		only(n)
 		f.ops = append(f.ops, op{name: n, static: static, promise: strings.HasPrefix(ty, "Promise"), args: p.args(), flagged: flagged})
 		p.want(";")
 	}
@@ -536,5 +573,36 @@ func write() {
 	sort.Strings(es)
 	for _, e := range es {
 		fmt.Fprintf(w, "enum %s %s\n", e, strings.Join(enums[e], "|"))
+	}
+}
+
+func writeSecure() {
+	w := bufio.NewWriter(os.Stdout)
+	defer w.Flush()
+	fmt.Fprintln(w, "# Made by tools/idlgen -secure from Chromium 162.0.8227.0's interface files. Don't edit.")
+	mixin := map[string]bool{}
+	for _, f := range ifaces {
+		for _, m := range f.includes {
+			mixin[m] = true
+		}
+	}
+	for _, n := range slices.Sorted(maps.Keys(ifaces)) {
+		f := ifaces[n]
+		if mixin[n] {
+			continue
+		}
+		l := slices.Clone(f.secure)
+		for _, m := range f.includes {
+			if x := ifaces[m]; x != nil {
+				l = append(l, x.secure...)
+			}
+		}
+		slices.Sort(l)
+		if l = slices.Compact(l); slices.Contains(l, "*") {
+			l = []string{"*"}
+		}
+		if len(l) > 0 {
+			fmt.Fprintln(w, n, strings.Join(l, " "))
+		}
 	}
 }
