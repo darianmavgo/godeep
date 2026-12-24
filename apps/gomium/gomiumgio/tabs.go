@@ -37,6 +37,7 @@ type Window struct {
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	signIns   *gomium.SignInLog      // nil: none is kept
 	windows   *content.Windows       // the tabs as scripts know them
+	shared    *content.BroadcastBus  // what the pages of all tabs have together
 	scores    *engagement.Index      // of the sites where the user plays media
 	tabs      []*Tab
 	cur       int
@@ -94,6 +95,8 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		}
 	})
 	w.windows.AllowPopups = opt.AllowPopups
+	w.shared = content.NewBroadcastBus()
+	w.shared.ClearsFor(w.ensureFetcher(), opt.Store)
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
