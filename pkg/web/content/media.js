@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media) {
+(function (media, tracks) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -336,69 +336,161 @@
   Object.assign(MediaError.prototype, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
   def("MediaError", MediaError);
 
-  // One record for each element that was given something to play.
+  // One record for each element that was given something to play. net is its
+  // networkState, src its currentSrc, gen what its queued events belong to, and
+  // run what was chosen last to play.
   const els = new WeakMap();
-  const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { ms: null, vol: 1, muted: null, rate: 1, usual: 1, plays: [], error: null, net: 0, wants: false, start: 0 })); return e; };
+  const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { ms: null, vol: 1, muted: null, rate: 1, usual: 1, plays: [], error: null, net: 0, wants: false, start: 0, src: "", gen: 0, run: 0, at: null, kids: false, waits: false, later: null, played: [], from: NaN })); return e; };
   const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9;
   const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0];
   const state = (el) => { const e = els.get(el); return e && e.live ? media("state", idOf(el), []) : idle; };
   const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
+  // tell queues an event, which the next load takes back.
+  const tell = (el, type) => { const e = of(el), gen = e.gen; task(() => { if (e.gen === gen) fire(el, type); }); };
+  // loaded is that nothing more is fetched for now.
+  const loaded = (el, e) => {
+    if (e.net !== 2) return;
+    if (!e.told) { e.told = true; tell(el, "progress"); }
+    e.net = 1; tell(el, "suspend"); free(e);
+  };
   const fail = (el, code, msg) => {
     const e = of(el);
     if (e.error) return;
+    if (code === 4 && e.kids && e.at) { // the next source, if there is one
+      const s = e.at;
+      close(el, e);
+      console.error("media: " + (e.src || el.tagName) + ": " + msg);
+      const gen = e.gen, bad = s; // a load takes it back
+      task(() => { if (e.gen === gen) fire(bad, "error"); });
+      after(el, e);
+      return;
+    }
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
-    console.error("media: " + (el.currentSrc || el.tagName) + ": " + msg);
+    console.error("media: " + (e.src || el.tagName) + ": " + msg);
     // What failed no longer plays, and its controls say so.
-    if (code === 4) {
-      if (e.ms) { detach(e.ms); e.ms = null; }
-      e.live = false; media("close", idOf(el));
-    } else media("pause", idOf(el));
-    settle(e, err("NotSupportedError", msg));
-    fire(el, "error");
+    if (code === 4) close(el, e);
+    else if (state(el)[READY] > 1) media("pause", idOf(el));
+    tell(el, "error");
+    free(e);
+    if (code === 4) { const gen = e.gen; task(() => { if (e.gen === gen) settle(e, err("NotSupportedError", msg)); }); }
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
+  const texts = tracks({ priv, inner, handlers, idl, task, fire, err, want, finite,
+    redraw: () => {},
+    wait: (el, on) => { const e = of(el); if (on && state(el)[READY] > 2) return; e.texts = on; media("wait", idOf(el), on); } });
   for (const o of [M, HTMLMediaElement]) ["NETWORK_EMPTY", "NETWORK_IDLE", "NETWORK_LOADING", "NETWORK_NO_SOURCE", "HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"]
     .forEach((k, i) => Object.defineProperty(o, k, { value: i < 4 ? i : i - 4, enumerable: true }));
 
-  function unload(el) {
-    const e = of(el);
-    if (e.ms) {
-      detach(e.ms);
-      e.ms = null;
-    }
-    e.live = false; e.error = null; e.net = 0;
+  function close(el, e) {
+    if (e.ms) { detach(e.ms); e.ms = null; }
+    e.live = false; e.run++;
     media("close", idOf(el));
+    texts.end(el);
   }
-  // What there is to play: src, or the sources of a type that can play.
-  const choices = (el) => {
-    const src = el.getAttribute("src");
-    if (src) return [src];
-    return [...el.querySelectorAll("source")].filter((s) => s.src && (!s.type || el.canPlayType(s.type))).map((s) => s.src);
-  };
-  // rest: load what shows the length and the first picture only.
-  function load(el, rest) {
-    const e = of(el), net = e.net;
-    unload(el);
+  // load begins anew: the standard's media element load algorithm. With all,
+  // everything is fetched at once.
+  function load(el, all) {
+    const e = of(el), net = e.net, s = state(el);
+    if (s[READY]) e.start = 0; // else it is still where to begin
+    e.gen++; e.run++;
+    e.later = null; e.waits = false; e.auto = false; e.tell = null; e.told = false;
+    if (net === 1 || net === 2) tell(el, "abort");
     if (net !== 0) {
-      // A play() from before there was anything to play still counts.
-      e.wants = false; e.start = 0;
+      tell(el, "emptied");
+      if (s[TIME] > 0) tell(el, "timeupdate");
+      e.wants = false;
       settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
-      task(() => { if (net !== 3) fire(el, "abort"); fire(el, "emptied"); });
     }
-    if (e.rate !== e.usual) { e.rate = e.usual; task(() => fire(el, "ratechange")); }
-    e.seen = true;
-    e.choices = choices(el);
-    open(el, rest);
+    close(el, e);
+    e.error = null; e.played = []; e.from = NaN;
+    if (e.rate !== e.usual) { e.rate = e.usual; tell(el, "ratechange"); }
+    select(el, all);
   }
-  function open(el, rest) {
-    const e = of(el), src = e.choices[0];
-    if (!src) return;
-    const run = (e.run = (e.run || 0) + 1);
+  // The page's load event waits until an element has something to show, or
+  // can't, as in Chrome.
+  const hold = (e) => { if (!e.holds) { e.holds = true; media("hold", 1); } };
+  const free = (e) => { if (e.holds) { e.holds = false; task(() => media("hold", -1)); } };
+  // select finds what there is to play, in a task of its own as in Chrome: src, or the
+  // first source of a type that can play.
+  function select(el, all) {
+    const e = of(el), run = ++e.run;
+    e.net = 3; e.kids = false; e.at = null; e.all = !!all;
+    hold(e);
+    task(() => {
+      if (e.run !== run) return;
+      texts.sync(el);
+      if (el.srcObject) { e.net = 0; e.src = ""; free(e); return; }
+      const src = el.getAttribute("src");
+      if (src === null) {
+        const first = nextSource(el.firstChild);
+        if (!first) { e.net = 0; free(e); return; }
+        e.kids = true; e.net = 2;
+        tell(el, "loadstart");
+        attempt(el, e, first);
+        return;
+      }
+      e.net = 2;
+      tell(el, "loadstart");
+      const u = src === "" ? null : address(src);
+      if (u === null) { fail(el, 4, src === "" ? "the src attribute is empty" : "src isn't an address"); return; }
+      e.src = u;
+      open(el);
+    });
+  }
+  const address = (s) => { try { return new URL(s, document.baseURI).href; } catch (_) { return null; } };
+  const nextSource = (n) => { while (n && !(n instanceof HTMLSourceElement)) n = n.nextSibling; return n; };
+  // attempt tries source s, and those after it.
+  function attempt(el, e, s) {
+    for (;; s = nextSource(s.nextSibling)) {
+      if (!s) { e.net = 3; e.waits = true; free(e); return; } // for another source
+      e.at = s;
+      const src = s.getAttribute("src"), u = src ? address(src) : null, m = s.getAttribute("media");
+      if (u !== null && (!s.type || el.canPlayType(s.type)) && (!m || matchMedia(m).matches)) {
+        e.src = u;
+        open(el);
+        return;
+      }
+      queue(s, "error");
+    }
+  }
+  // after goes on behind the source that was tried last, also if that was
+  // taken out: at is then what was before it.
+  function after(el, e) {
+    const run = ++e.run;
+    e.net = 2; e.waits = false;
+    task(() => {
+      if (e.run !== run) return;
+      attempt(el, e, nextSource(e.at && e.at.parentNode === el ? e.at.nextSibling : el.firstChild));
+    });
+  }
+  const how = (el) => (el.getAttribute("preload") || "").toLowerCase();
+  // begins is where a media fragment (#t=4 or #t=1:20,1:30) has it begin.
+  const begins = (src) => {
+    let t = 0;
+    for (const f of src.split("#").slice(1).join("#").split("&")) {
+      let v;
+      try { v = decodeURIComponent(f); } catch (_) { continue; }
+      const m = /^t=(?:npt:)?(?:(?:(\d+):)?([0-5]\d):)?(\d+(?:\.\d*)?)(?:,|$)/.exec(v);
+      if (m) t = +(m[1] || 0) * 3600 + +(m[2] || 0) * 60 + +m[3];
+    }
+    return t;
+  };
+  // open plays e.src, or waits until that is wanted.
+  function open(el) {
+    const e = of(el), src = e.src, ms = urls.get(src), auto = el.hasAttribute("autoplay") || e.wants || e.all;
+    if (!ms && !auto && how(el) === "none") {
+      e.later = () => open(el);
+      e.net = 1; tell(el, "suspend"); free(e);
+      return;
+    }
+    const run = ++e.run, rest = !auto && how(el) !== "auto" && el.isConnected;
+    e.later = null;
     e.live = true; e.net = 2; e.file = false;
+    if (!e.start) e.start = begins(src);
     const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
-    task(() => fire(el, "loadstart"));
+    if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
-    const ms = urls.get(src);
+    const bad = (x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); };
     if (ms) {
       task(() => {
         if (e.run !== run) return;
@@ -406,92 +498,136 @@
         if (p.state !== "closed") { fail(el, 4, "the MediaSource plays elsewhere"); return; }
         e.ms = ms; p.id = sid; p.el = el; p.state = "open";
         // Before anything is known of what plays, it is as if it can't.
-        p.fail = (code, msg) => fail(el, state(el)[READY] ? code : 4, msg);
+        p.fail = (code, msg) => { if (state(el)[READY]) fail(el, code, msg); else task(() => { if (e.run === run) failNow(el, msg); }); };
+        free(e);
         fire(ms, "sourceopen");
       });
       return;
     }
     if (!/^(blob|data):/i.test(src)) {
-      try { media("load", sid, src, !!rest); e.file = true; } catch (x) { task(() => { if (e.run === run) fail(el, 4, String(x && x.message || x)); }); }
+      try { media("load", sid, src, rest); e.file = true; } catch (x) { task(() => bad(x)); }
       return;
     }
     fetch(src).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }).then((b) => {
       if (e.run !== run) return;
       media("file", sid, b);
-      e.net = 1;
-    }).catch((x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); });
+      loaded(el, e);
+    }).catch(bad);
   }
-  const ready = (el) => { const e = of(el); if (!e.live && (el.getAttribute("src") || el.querySelector("source"))) load(el); return e; };
+  // failNow is fail in a task of its own.
+  function failNow(el, msg) {
+    const e = of(el);
+    if (e.error) return;
+    if (e.kids) { fail(el, 4, msg); return; }
+    e.error = new MediaError(4, msg); e.net = 3;
+    console.error("media: " + e.src + ": " + msg);
+    close(el, e);
+    fire(el, "error");
+    settle(e, err("NotSupportedError", msg));
+  }
+  // ready has el begin to look for what to play, or go on with it.
+  const ready = (el) => { const e = of(el); if (e.net === 0 && !e.live) select(el); return e; };
+
+  // What was played, as a list of from and to.
+  const heard = (e, to) => {
+    if (!(e.from < to)) return e.played;
+    const out = [];
+    let a = e.from, b = to;
+    for (let i = 0; i < e.played.length; i += 2) {
+      const x = e.played[i], y = e.played[i + 1];
+      if (y < a - 0.001) out.push(x, y);
+      else if (x > b + 0.001) { out.push(a, b); a = x; b = y; }
+      else { a = Math.min(a, x); b = Math.max(b, y); }
+    }
+    out.push(a, b);
+    return out;
+  };
+  const stopped = (el, e, at = el.currentTime) => { e.played = heard(e, at); e.from = NaN; };
 
   Object.assign(M, {
     canPlayType(t) { return media("type", String(t)); },
-    load() { load(this); },
+    load() { load(this, true); },
     play() {
       const e = ready(this);
-      if (e.error) return Promise.reject(err("NotSupportedError", e.error.message));
+      if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
       const was = state(this), paused = this.paused;
       if (e.live) media("play", idOf(this)); else e.wants = true;
+      if (e.later) { e.net = 2; e.later(); }
       if (paused) {
-        const tell = (e.tell = () => { if (e.tell !== tell) return; e.tell = null; fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
-        task(tell);
+        const say = (e.tell = () => { if (e.tell !== say) return; e.tell = null; fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
+        task(say);
+        playing.add(this);
       }
-      if (!paused && was[READY] > 2) return Promise.resolve();
+      if (!paused && was[READY] > 2 && !e.plays.length) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
     pause() {
-      const e = of(this);
+      const e = ready(this);
+      e.auto = true;
       if (this.paused) return;
+      stopped(this, e);
       if (e.live) media("pause", idOf(this)); else e.wants = false;
-      task(() => { fire(this, "timeupdate"); fire(this, "pause"); });
+      tell(this, "timeupdate"); tell(this, "pause");
       settle(e, err("AbortError", "The play() request was interrupted by a call to pause()."));
     },
     fastSeek(t) { this.currentTime = t; },
   });
-  const srcAttr = Object.getOwnPropertyDescriptor(M, "src");
+  // Those that may play: one that is taken out of the page stops.
+  const playing = new Set();
+  let looks = false;
+  const gone = () => {
+    if (looks || !playing.size) return;
+    looks = true;
+    queueMicrotask(() => {
+      looks = false;
+      for (const el of playing) if (el.paused) playing.delete(el); else if (!el.isConnected && of(el).home) el.pause();
+    });
+  };
   getters(M, {
-    src: [function () { return srcAttr.get.call(this); }, function (v) {
-      v = String(v);
-      srcAttr.set.call(this, v);
-      const how = (this.getAttribute("preload") || "").toLowerCase();
-      load(this, !this.autoplay && how !== "auto" && this.isConnected);
-    }],
-    currentSrc: function () { return this.src; },
+    currentSrc: function () { return of(this).src; },
     currentTime: [function () { const s = state(this); return s[READY] ? s[TIME] : of(this).start; }, function (t) {
       const e = of(this);
       if (!Number.isFinite(t = +t)) throw new TypeError("The provided double value is non-finite.");
       // Before anything is known of what plays, it is where to begin.
-      if (state(this)[READY]) media("seek", idOf(this), t); else e.start = t;
+      if (state(this)[READY]) { stopped(this, e); media("seek", idOf(this), t); } else e.start = t;
     }],
     paused: function () { return state(this)[PAUSED] && !of(this).wants; },
     seeking: function () { return state(this)[SEEKING]; },
-    ended: function () { return state(this)[ENDED]; },
+    ended: function () { return state(this)[ENDED] && !this.loop; },
     readyState: function () { return state(this)[READY]; },
     duration: function () { const d = state(this)[DURATION], ms = els.get(this)?.ms; return ms ? exact(priv.get(ms), d) : d; },
-    networkState: function () { return of(this).net; },
+    networkState: function () { meet(this); return of(this).net; },
     error: function () { return of(this).error; },
     volume: [function () { return of(this).vol; }, function (v) {
-      if (!(v >= 0 && v <= 1)) throw err("IndexSizeError");
+      v = finite(v, "volume");
+      if (!(v >= 0 && v <= 1)) throw err("IndexSizeError", `Failed to set the 'volume' property on 'HTMLMediaElement': The volume provided (${v}) is outside the range [0, 1].`);
       const e = of(this);
       if (e.vol === v) return;
       e.vol = v;
       if (e.live) media("volume", idOf(this), v, this.muted);
-      task(() => fire(this, "volumechange"));
+      tell(this, "volumechange");
     }],
     muted: [function () { const e = of(this); return e.muted === null ? this.hasAttribute("muted") : e.muted; }, function (v) {
       const e = of(this);
-      if (this.muted === !!v) return;
+      const was = this.muted;
       e.muted = !!v;
+      if (was === e.muted) return;
       if (e.live) media("volume", idOf(this), e.vol, e.muted); else media("muted", idOf(this), e.muted);
-      task(() => fire(this, "volumechange"));
+      tell(this, "volumechange");
     }],
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
-    defaultPlaybackRate: [function () { return of(this).usual; }, function (v) { of(this).usual = +v; }],
+    defaultPlaybackRate: [function () { return of(this).usual; }, function (v) {
+      const e = of(this);
+      if (e.usual === (v = finite(v, "defaultPlaybackRate"))) return;
+      e.usual = v;
+      tell(this, "ratechange");
+    }],
     playbackRate: [function () { return of(this).rate; }, function (v) {
       const e = of(this);
-      if (e.rate === +v) return;
-      e.rate = +v;
-      if (e.live) media("rate", idOf(this), +v);
-      task(() => fire(this, "ratechange"));
+      if (e.rate === (v = finite(v, "playbackRate"))) return;
+      e.rate = v;
+      if (e.live) media("rate", idOf(this), v);
+      tell(this, "ratechange");
     }],
     buffered: function () { const e = els.get(this); return ranges(e && e.live ? media("ranges", idOf(this), []) : []); },
     seekable: function () {
@@ -504,7 +640,18 @@
       }
       return ranges(d > 0 && d < Infinity ? [0, d] : []);
     },
-    played: function () { const t = state(this)[TIME]; return ranges(t > 0 ? [0, t] : []); },
+    played: function () { const e = of(this); return ranges(heard(e, state(this)[TIME])); },
+  });
+  getters(M, {
+    crossOrigin: [function () { const v = this.getAttribute("crossorigin"); return v === null ? null : v.toLowerCase() === "use-credentials" ? "use-credentials" : "anonymous"; }, function (v) { if (v === null || v === undefined) this.removeAttribute("crossorigin"); else this.setAttribute("crossorigin", String(v)); }],
+    controlsList: [function () {
+      const e = of(this);
+      if (!e.list) {
+        e.list = new DOMTokenList(this, "controlslist");
+        Object.defineProperty(e.list, "supports", { value: (t) => ["nodownload", "nofullscreen", "noplaybackrate", "noremoteplayback"].includes(String(t).toLowerCase()) });
+      }
+      return e.list;
+    }, function (v) { this.setAttribute("controlslist", String(v)); }],
   });
   getters(V, {
     videoWidth: function () { return state(this)[W]; },
@@ -537,16 +684,15 @@
     return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, configuration: c });
   };
 
+  // meet has an element of the page's own text begin.
+  const meet = (el) => {
+    const e = of(el);
+    if (!e.met && !e.live && e.net === 0 && !el.srcObject && el.isConnected && (el.hasAttribute("src") || el.querySelector(":scope > source"))) { e.met = true; select(el); }
+  };
   // Elements in the page load what they show before playing, or all to
   // autoplay. An element that a script made loads when its src is set.
   const find = () => {
-    for (const el of document.querySelectorAll("video, audio")) {
-      const e = of(el);
-      if (e.seen || e.live || el.srcObject) continue;
-      const auto = el.hasAttribute("autoplay"), how = (el.getAttribute("preload") || "").toLowerCase();
-      if (how === "none" && !auto || !choices(el).length) continue;
-      load(el, !auto && how !== "auto");
-    }
+    for (const el of document.querySelectorAll("video, audio")) { of(el).home = true; texts.sync(el); meet(el); }
   };
   g.addEventListener("DOMContentLoaded", find);
   // The controls, which package paint draws. A click on the picture plays or
@@ -564,34 +710,62 @@
       case "play": break;
       default: if (!video) return;
     }
-    if (els.get(el)?.error) load(el);
+    const e = els.get(el);
+    if (e && (e.error || e.waits)) load(el, true);
     if (el.paused) el.play().catch(() => {}); else el.pause();
   });
 
-  // From the player: something happened to an element.
+  // begin1 plays an element that is to begin by itself.
+  const begin1 = (el, e) => { if (el.hasAttribute("autoplay") && el.paused && !e.auto) { e.auto = true; el.play().catch(() => {}); } };
+
+  // From the player and the page: something happened to an element.
   return (el, type, msg) => {
     if (type === "found") { find(); return; }
-    const e = of(el);
-    if (type === "nofile" || type === "later") {
-      // The next source, or all of a file that wasn't loaded before playing.
-      const on = !state(el)[PAUSED];
-      if (type === "nofile" && e.choices.length > 1) e.choices.shift();
-      else if (type === "nofile" || !on) {
-        if (type === "nofile") { fail(el, 4, msg); return; }
-        unload(el);
-        e.net = 1;
-        return;
-      }
-      unload(el);
-      open(el, !on);
-      if (on) media("play", idOf(el));
+    if (type === "~child" || msg && msg.localName === "track") {
+      if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
+      gone();
       return;
     }
-    if (type === "error") { fail(el, 3, msg); return; }
-    if (type === "loadedmetadata" && e.start) { media("seek", idOf(el), e.start); e.start = 0; }
-    if (type === "canplaythrough" && e.file) e.net = 1;
-    if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }
-    if (type === "playing") e.tell?.(); // "play" comes first
+    if (type === "-child" && !els.has(el)) { gone(); return; }
+    if (type[0] === "=" && !(el instanceof HTMLMediaElement)) { if (type === "=src") texts.renewed(el); return; }
+    const e = of(el);
+    switch (type) {
+      case "=src": load(el); return;
+      case "=autoplay": if (state(el)[READY] === 4) begin1(el, e); return;
+      case "=preload": if (e.later && how(el) !== "none") { e.net = 2; e.later(); } return;
+      case "+child":
+        if (msg.localName !== "source" || el.hasAttribute("src")) return;
+        if (e.net === 0) select(el); else if (e.waits) after(el, e);
+        return;
+      case "-child":
+        if (e && e.at === msg) {
+          e.at = msg.previousSibling;
+          if (e.kids && e.net === 2 && !state(el)[READY]) { close(el, e); after(el, e); } // it was being fetched
+        }
+        gone();
+        return;
+      case "nofile": fail(el, 4, msg); return;
+      case "error": fail(el, 3, msg); return;
+      case "later": { // all of a file that wasn't loaded before playing
+        const on = !state(el)[PAUSED];
+        close(el, e);
+        e.all = true; e.wants = on;
+        if (on) open(el); else { e.later = () => open(el); loaded(el, e); }
+        return;
+      }
+      case "loadedmetadata": if (e.start) { media("seek", idOf(el), e.start); e.start = 0; } break;
+      case "progress": e.told = true; break;
+      case "canplaythrough":
+        if (e.file) loaded(el, e);
+        begin1(el, e);
+        break;
+      case "playing": e.tell?.(); e.from = el.currentTime; e.home ||= el.isConnected; playing.add(el); texts.from(el, false); break; // "play" comes first
+      case "waiting": case "pause": case "ended": stopped(el, e); texts.march(el); break;
+      case "seeking": stopped(el, e, el.loop && el.currentTime < e.from ? el.duration : e.last); texts.from(el, true); break;
+      case "timeupdate": e.last = el.currentTime; texts.march(el); break;
+      case "loadeddata": free(e); break;
+      case "seeked": if (!el.paused) e.from = el.currentTime; texts.from(el, true); break;
+    }
     fire(el, type);
     if (type === "playing") settle(e);
   };

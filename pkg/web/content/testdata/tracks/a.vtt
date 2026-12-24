@@ -1,0 +1,26 @@
+WEBVTT - some notes
+more: head
+
+NOTE this is
+not a cue
+
+STYLE
+::cue { color: red }
+
+first
+00:00.000 --> 00:00.300
+Bear is <b>coming</b> &amp; <i.a.b>soon</i>
+
+second
+00:00:00.200 --> 00:00:01.000 line:-2 position:20%,line-left size:50% align:start
+<v.loud Mary Ann>Hi</v> <c>there
+two &lt;lines&gt;
+
+00:61.000 --> 01:02.000
+bad time
+
+third
+00:02.000 --> 00:05.000 line:10%,end vertical:rl align:middle size:200%
+<ruby>base<rt>top</rt></ruby> <lang en-GB>colour</lang> <x>none</x>
+00:09.000 --> 00:10.000
+no empty line before

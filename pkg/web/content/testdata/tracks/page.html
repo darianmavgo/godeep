@@ -1,0 +1,27 @@
+<!doctype html><body><video id=v width=320 height=240 muted><track id=a kind=captions srclang=en label=English src="m/a.vtt" default><track id=b kind=metadata src="m/none.vtt"></video><script>
+const log=[]; const L=(...s)=>log.push(s.join(" "));
+const v=document.querySelector("video"), a=document.getElementById("a"), b=document.getElementById("b");
+const ev=(o,e)=>new Promise(r=>o.addEventListener(e,r,{once:true}));
+v.textTracks.onaddtrack=(e)=>L("addtrack",e.track.kind,event===e);
+v.textTracks.onremovetrack=(e)=>L("removetrack",e.track.kind,v.textTracks.length);
+v.textTracks.onchange=()=>L("change");
+(async()=>{
+
+ await ev(a,"load");
+ L("load",a.readyState,a.track.mode,a.track.kind,a.track.language,a.track.label,a.track.cues.length);
+ for(const c of a.track.cues) L(JSON.stringify([c.id,c.startTime,c.endTime,c.text,c.vertical,c.line,c.snapToLines,c.lineAlign,c.position,c.positionAlign,c.size,c.align]));
+ const d=document.createElement("div"); for(const c of a.track.cues){d.replaceChildren(c.getCueAsHTML()); L(d.innerHTML)}
+ b.track.mode="hidden"; await ev(b,"error"); L("error",b.readyState,b.track.cues.length);
+ for(const c of a.track.cues){c.onenter=()=>L("enter",c.id,a.track.activeCues.length);c.onexit=()=>L("exit",c.id)}
+ a.oncuechange=()=>L("cuechange",[...a.track.activeCues].map(c=>c.id));
+ a.track.cues[1].pauseOnExit=true;
+ v.src="m/vp8.webm"; await v.play(); await ev(v,"pause"); L("paused",v.currentTime>=1&&v.currentTime<1.5);
+ await new Promise(r=>setTimeout(r,100));
+ v.currentTime=2.1; await ev(v,"seeked"); await new Promise(r=>setTimeout(r,100)); L("seeked",a.track.activeCues.length);
+ a.track.mode="disabled"; L(a.track.cues,a.track.activeCues); await new Promise(r=>setTimeout(r,50));
+ b.remove(); await new Promise(r=>setTimeout(r,50));
+ const t=v.addTextTrack("subtitles","x","de"); const c=new VTTCue(5,6,"x"); t.addCue(c); t.addCue(new VTTCue(1,2,"y")); L(t.mode,[...t.cues].map(c=>c.text)); c.startTime=0; L([...t.cues].map(c=>c.text));
+ for(const f of [()=>t.removeCue(new VTTCue(1,2,"")),()=>v.addTextTrack("x"),()=>{c.position=101},()=>{c.startTime=NaN},()=>new TextTrack]) try{f();L("ok")}catch(e){L(e.name)}
+ await new Promise(r=>setTimeout(r,50)); L("done");
+})();
+</script>
