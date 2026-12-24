@@ -5,8 +5,11 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
-  const { c2d, c2dFree, bitmaps, imageSource, ImageData, bytesToB64Chunked, CanvasRenderingContext2D } = _int.__canvas;
+  const { c2d, c2dFree, bitmaps, imageSource, frames, ImageData, bytesToB64Chunked, CanvasRenderingContext2D } = _int.__canvas;
   delete _int.__canvas;
+  // __videoFrames is for webvideo.js: page gets what draws here, and VideoFrame
+  // becomes a source of pictures.
+  define(_int, "__videoFrames", (page) => { Object.assign(frames, page.frames); Object.assign(page, { c2d, c2dFree, imageSource }); });
   const canvasContext = _int.__canvasContext, encode = _int.__canvasEncode, resized = _int.__canvasResized;
   const tag = (C, name) => Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
 
@@ -29,6 +32,24 @@
     }
   }
   tag(ImageBitmap, "ImageBitmap");
+  // How it goes into messages (42_worker.js).
+  define(_int, "__cloners", [{
+    name: "ImageBitmap", stored: "", closed: "An ImageBitmap is detached and could not be cloned.",
+    is: (x) => bitmaps.has(x),
+    parts: (x) => {
+      const { id, width, height } = bitmaps.get(x);
+      if (!id) return null;
+      const got = c2d("get", id, 0, 0, width, height, 0);
+      if (got === false) throw new DOMException("Non-origin-clean ImageBitmap cannot be cloned.", "DataCloneError");
+      return [Uint8Array.from(atob(got), (c) => c.charCodeAt(0)), width, height];
+    },
+    make: (bytes, width, height) => {
+      const id = c2d("new", width, height);
+      c2d("put", id, 0, 0, width, height, bytesToB64Chunked(bytes), 0, 0, width, height);
+      return new ImageBitmap(secret, id, width, height);
+    },
+    shut: (x) => x.close(),
+  }]);
   define(g, "ImageBitmap", ImageBitmap);
 
   const bad = (why) => new DOMException("Failed to execute 'createImageBitmap' on 'Window': " + why, "InvalidStateError");
@@ -41,9 +62,10 @@
     }
     if (src instanceof ImageData) {
       const id = c2d("new", src.width, src.height);
-      c2d("put", id, 0, 0, src.width, src.height, bytesToB64Chunked(src.data), 0, 0, src.width, src.height);
+      c2d("put", id, 0, 0, src.width, src.height, bytesToB64Chunked(src.data), 0, 0, src.width, src.height, src.colorSpace === "display-p3" ? 1 : 0);
       return [id, src.width, src.height];
     }
+    if (frames.is(src) && frames.picture(src) === null) throw bad("Cannot create ImageBitmap from closed VideoFrame.");
     const s = imageSource(src, "createImageBitmap' on 'Window");
     const got = s && c2d("grab", s[0], s[1]);
     if (got) return got;

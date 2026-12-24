@@ -247,7 +247,7 @@ func TestAudioData(t *testing.T) {
 		"RangeError: Failed to execute 'copyTo' on 'AudioData': destination is not large enough.",
 		"RangeError: Failed to execute 'copyTo' on 'AudioData': Frame offset exceeds total frames (3 >= 3).",
 		" 0 3 3 3 -5",
-		"InvalidStateError: Failed to execute 'clone' on 'AudioData': Cannot clone closed AudioData. DataCloneError: Failed to execute 'structuredClone' on 'Window': Cannot serialize closed AudioData.",
+		"InvalidStateError: Failed to execute 'clone' on 'AudioData': Cannot clone closed AudioData. DataCloneError: Failed to execute 'structuredClone' on 'Window': AudioData could not be cloned because it was closed.",
 		"TypeError: Failed to construct 'AudioData': data is too small: needs 16 bytes, received 12.",
 		"0 [object AudioData]",
 	}, "\n")
@@ -268,12 +268,12 @@ func FuzzRawSound(f *testing.F) {
 	}
 	kinds := []string{"opus", "vorbis", "flac", "mp3", "aac", "pcm-u8", "pcm-s16", "pcm-s24", "pcm-s32", "pcm-f32", "ulaw", "alaw"}
 	f.Fuzz(func(t *testing.T, kind, channels uint8, config, data []byte) {
-		d, err := openRawSound(soundConfig{kinds[int(kind)%len(kinds)], 48000, int(channels)%32 + 1, config})
+		d, err := openRawSound(codecConfig{"sound", kinds[int(kind)%len(kinds)], 48000, int(channels)%32 + 1, config}, func(...any) {})
 		if err != nil {
 			return
 		}
 		for range 3 {
-			out, err := d.decode(data)
+			out, err := d.sound(data)
 			if err != nil {
 				return
 			}

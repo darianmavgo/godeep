@@ -89,6 +89,7 @@ type Options struct {
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
+	name                *frameName  // nil: not in a frame
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
@@ -157,17 +158,17 @@ type Page struct {
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
-	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
-	loadHolds         int                                    // see holdLoad
+	parked            byNode[image.Image] // of elements outside the document
+	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
 	other             press // of the middle or right button
 	sel               selection
-	edits             map[*dom.Node]*edit
+	edits             byNode[*edit]
 	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
-	wheelHeard        map[*dom.Node]WheelHeard          // who listens for the wheel; nil is the window
+	wheelHeard        byNode[WheelHeard]                // who listens for the wheel; nil is the window
 	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
@@ -236,7 +237,7 @@ type Page struct {
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
-	metMedia            map[*dom.Node]bool             // video and audio elements told to media.js
+	metMedia            byNode[bool]                   // video and audio elements told to media.js
 	newMedia            bool                           // some were not told yet
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
@@ -276,21 +277,22 @@ type Page struct {
 	above               func() bool // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()  // tells the page around it that a click is spent
-	noPopups            bool    // its sandbox forbids them
-	noDownloads         bool    // as well
-	frameAllow          string  // the allow attribute of the frame that it is in
-	asks                *asks   // see Permissions
-	lead                leading // whether it may send the whole tab elsewhere
-	hidden              bool    // see SetHidden
-	quiet, away         bool    // see quietAway and frameAway
+	onSpend             func()     // tells the page around it that a click is spent
+	noPopups            bool       // its sandbox forbids them
+	noDownloads         bool       // as well
+	frameAllow          string     // the allow attribute of the frame that it is in
+	asks                *asks      // see Permissions
+	lead                leading    // whether it may send the whole tab elsewhere
+	hidden              bool       // see SetHidden
+	quiet, away         bool       // see quietAway and frameAway
+	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
 	evalAllowed         bool
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
-	styleSeen           map[*dom.Node]styleCheck
+	styleSeen           byNode[styleCheck]
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -745,6 +747,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
+		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,

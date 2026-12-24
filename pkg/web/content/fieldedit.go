@@ -51,18 +51,10 @@ func (e *edit) put(at int, extend bool) {
 
 // editing is the edit of the field n.
 func (p *Page) editing(n *dom.Node) *edit {
-	e := p.edits[n]
+	e := p.edits.get(n)
 	if e == nil {
-		if p.edits == nil {
-			p.edits = map[*dom.Node]*edit{}
-		}
-		for other := range p.edits {
-			if len(p.edits) > 64 && !p.Doc.Contains(other) {
-				delete(p.edits, other)
-			}
-		}
 		e = &edit{text: nodeValue(n)}
-		p.edits[n] = e
+		p.edits.put(n, e)
 	}
 	if v := nodeValue(n); v != e.text { // a script has set it
 		e.text = v

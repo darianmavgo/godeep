@@ -63,6 +63,7 @@ type canvas2d struct {
 	img    *image.RGBA
 	taint  bool // it has a picture of another origin: scripts may not read it
 	opaque bool // its context has no alpha
+	wide   bool // its colors are Display P3, not sRGB
 	st     canvasState
 	stack  []canvasState
 
@@ -125,10 +126,14 @@ func (r *Runtime) CanvasImage(gid int) image.Image {
 	if c == nil || c.img == nil || c.img.Bounds().Empty() {
 		return nil
 	}
-	b := c.img.Bounds()
+	pic := c.img
+	if c.wide {
+		pic = inSpace(pic, true, false)
+	}
+	b := pic.Bounds()
 	w, h := b.Dx(), b.Dy()
 	out := image.NewNRGBA(image.Rect(0, 0, w, h))
-	src := c.img.Pix
+	src := pic.Pix
 	dst := out.Pix
 	for i := 0; i < len(src); i += 4 {
 		a := src[i+3]
@@ -181,14 +186,14 @@ func (c *canvas2d) resize(w, h int) {
 
 // call is the prelude's bridge:
 //
-//	__canvas2d("new", w, h, opaque)              → id
+//	__canvas2d("new", w, h, flags)               → id; 1: opaque, 2: Display P3
 //	__canvas2d("hit", id, x, y, rule)            whether the path has a point
 //	__canvas2d("hitline", id, x, y, width, join, cap, miter)   or its line
 //	__canvas2d("free", id)
 //	__canvas2d("size", id, w, h)                 clears the bitmap and state
 //	__canvas2d("run", id, cmds)                  draw a command batch
-//	__canvas2d("get", id, x, y, w, h)            → base64 of w*h*4 RGBA bytes, false if tainted
-//	__canvas2d("put", id, dx, dy, w, h, b64, dirtyX, dirtyY, dirtyW, dirtyH)
+//	__canvas2d("get", id, x, y, w, h, wide)      → base64 of w*h*4 RGBA bytes, false if tainted
+//	__canvas2d("put", id, dx, dy, w, h, b64, dirtyX, dirtyY, dirtyW, dirtyH, wide)
 //	__canvas2d("encode", id, type, quality)      → [mime, base64], false if tainted
 //	__canvas2d("measure", font, text, align, baseline) → TextMetrics values
 //	__canvas2d("color", css)                     → serialized colour, or null
@@ -215,7 +220,8 @@ func (h *canvasHost) call(a []any) (any, error) {
 	switch op {
 	case "new":
 		c := newCanvas2d(h.fit(int(num(1)), int(num(2))))
-		if c.opaque = num(3) != 0; c.opaque {
+		c.wide = int(num(3))&2 != 0
+		if c.opaque = int(num(3))&1 != 0; c.opaque {
 			c.fillAlpha()
 		}
 		return h.add(c), nil
@@ -245,7 +251,7 @@ func (h *canvasHost) call(a []any) (any, error) {
 		if img == nil {
 			return nil, nil
 		}
-		return h.grab(img, size, readable), nil
+		return h.grab(img, size, readable, h.wide(str(1), int(num(2)))), nil
 	case "decode":
 		return h.decode(str(1)), nil
 	case "free":
@@ -264,7 +270,9 @@ func (h *canvasHost) call(a []any) (any, error) {
 			if c.taint {
 				return false, nil
 			}
-			return base64.StdEncoding.EncodeToString(c.getImageData(int(num(2)), int(num(3)), int(num(4)), int(num(5)))), nil
+			pix := c.getImageData(int(num(2)), int(num(3)), int(num(4)), int(num(5)))
+			changeSpace(pix, c.wide, num(6) != 0)
+			return base64.StdEncoding.EncodeToString(pix), nil
 		}
 	case "put":
 		if c := get(); c != nil {
@@ -272,6 +280,7 @@ func (h *canvasHost) call(a []any) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+			changeSpace(data, num(11) != 0, c.wide)
 			c.putImageData(data, int(num(4)), int(num(5)), int(num(2)), int(num(3)),
 				int(num(7)), int(num(8)), int(num(9)), int(num(10)))
 		}
@@ -323,6 +332,17 @@ func parseColor(s string) color.NRGBA {
 		return color.NRGBA{0, 0, 0, 255}
 	}
 	return c
+}
+
+// color is what the CSS color s is on c.
+func (c *canvas2d) color(s string) color.NRGBA {
+	col := parseColor(s)
+	if c.wide {
+		p := [4]byte{col.R, col.G, col.B}
+		ToP3(p[:])
+		col.R, col.G, col.B = p[0], p[1], p[2]
+	}
+	return col
 }
 
 // ---- command batches ------------------------------------------------------
@@ -395,7 +415,7 @@ func (h *canvasHost) run(c *canvas2d, cmds string) {
 				c.draw(c.polyShape(c.strokeShape(subs, closed, sty), false), p, al)
 			}
 		case "sh":
-			c.shadow = shadow{col: parseColor(s()), blur: f(), x: f(), y: f()}
+			c.shadow = shadow{col: c.color(s()), blur: f(), x: f(), y: f()}
 		case "ds":
 			c.dashAt, c.dash = f(), nil
 			for n := int(f()); n > 0 && i < len(toks); n-- {
@@ -1334,6 +1354,11 @@ func (c *canvas2d) putImageData(data []byte, iw, ih, dx, dy, dirtyX, dirtyY, dir
 // when asked, image/png for every other type, as the spec requires.
 func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) {
 	b := c.img.Rect
+	img := c.img
+	if c.wide { // files have no color profile
+		c = &canvas2d{img: inSpace(img, true, false)}
+		img = c.img
+	}
 	nrgba := &image.NRGBA{Pix: c.getImageData(b.Min.X, b.Min.Y, b.Dx(), b.Dy()), Stride: b.Dx() * 4, Rect: image.Rect(0, 0, b.Dx(), b.Dy())}
 	var buf bytes.Buffer
 	if strings.EqualFold(mime, "image/jpeg") {
@@ -1342,7 +1367,7 @@ func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) 
 			q = int(math.Round(quality * 100))
 		}
 		// JPEG has no alpha: composite over black, as browsers do.
-		if err := jpeg.Encode(&buf, c.img, &jpeg.Options{Quality: max(q, 1)}); err != nil {
+		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: max(q, 1)}); err != nil {
 			return "", nil, err
 		}
 		return "image/jpeg", buf.Bytes(), nil

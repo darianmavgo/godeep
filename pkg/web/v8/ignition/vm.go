@@ -299,12 +299,29 @@ const (
 // object's shape before it gets code that takes any shape.
 const maxShapeMisses = 8
 
+// old reports whether code is no longer what fn is called with, though a frame
+// that began before is still in it: a loop that runs for long, for one. What
+// such a frame meets says nothing against the newer code.
+func (ba *BytecodeArray) old(code any) bool {
+	if ba.Maglev != nil || ba.Top == code {
+		return false
+	}
+	for _, c := range ba.Loops {
+		if c == code {
+			return false
+		}
+	}
+	return true
+}
+
 // NoteShapeMiss is NoteDeopt for a property access, with feedback ic, that met v.
 // These do not keep the function from being optimized: each site is given up on
 // only a few times.
-func NoteShapeMiss(fn *value.Function, reason string, ic *value.PropertyIC, v V) {
+func NoteShapeMiss(fn *value.Function, code any, reason string, ic *value.PropertyIC, v V) {
 	ic.Miss(v)
-	NoteDeopt(fn, reason)
+	if !NoteDeopt(fn, code, reason) {
+		return
+	}
 	if fb := fn.Feedback; fb != nil {
 		fb.DeoptCount--
 		if fb.ShapeMisses++; fb.ShapeMisses == maxShapeMisses {
@@ -319,23 +336,26 @@ func NoteShapeMiss(fn *value.Function, reason string, ic *value.PropertyIC, v V)
 const maxBails = 20
 
 // NoteBail records that callee did what it can't as a part of fn.
-func NoteBail(fn, callee *value.Function) {
+func NoteBail(fn *value.Function, code any, callee *value.Function) {
 	c, ok := callee.Bytecode.(*BytecodeArray)
 	if !ok {
 		return
 	}
 	if c.Bails++; c.Bails >= maxBails {
 		c.NoInline = true
-		if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
+		if ba, ok := fn.Bytecode.(*BytecodeArray); ok && !ba.old(code) {
 			ba.Maglev, ba.Turboshaft, ba.Top, ba.Loops = nil, nil, nil, nil
 		}
 	}
 }
 
 // NoteDeopt records that fn's optimized code met something it was not
-// compiled for and is to be thrown away.
-func NoteDeopt(fn *value.Function, reason string) {
+// compiled for and is to be thrown away. It returns false if it was already.
+func NoteDeopt(fn *value.Function, code any, reason string) bool {
 	ba, _ := fn.Bytecode.(*BytecodeArray)
+	if ba != nil && ba.old(code) {
+		return false
+	}
 	if fn.Feedback != nil {
 		// Each guess is made once.
 		switch {
@@ -356,6 +376,7 @@ func NoteDeopt(fn *value.Function, reason string) {
 	if ba != nil {
 		ba.Maglev, ba.Turboshaft, ba.Top, ba.Loops = nil, nil, nil, nil
 	}
+	return true
 }
 
 // Run executes a function in Ignition.
