@@ -84,9 +84,10 @@ type RuleSet struct {
 	rules                                                         []Rule
 	main, before, after, placeholder, marker, backdrop, selection ruleIndex
 	foreign                                                       foreign
-	layers                                                        []string // from the weakest on
-	media                                                         []string // distinct @media queries
-	frames                                                        []*crule // the @keyframes rules
+	layers                                                        []string            // from the weakest on
+	media                                                         []string            // distinct @media queries
+	frames                                                        []*crule            // the @keyframes rules
+	props                                                         map[string]Property // of the @property rules
 	feat                                                          features
 	darkMode                                                      bool
 	darkModeSet                                                   bool
@@ -115,6 +116,13 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.media = append(rs.media, r.Media)
 			}
 			c.media = m
+		}
+		if r.prop != "" {
+			if rs.props == nil {
+				rs.props = map[string]Property{}
+			}
+			rs.props[r.prop] = r.reg // the last one counts
+			continue
 		}
 		if r.frames != nil {
 			rs.frames = append(rs.frames, c)

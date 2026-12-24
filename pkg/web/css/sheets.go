@@ -1,6 +1,7 @@
 package css
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -35,6 +36,8 @@ func SplitRules(text string) []string {
 	scan:
 		for ; i < len(s); i++ {
 			switch s[i] {
+			case '\\':
+				i++
 			case '"', '\'':
 				i = skipString(s, i) - 1
 			case ';':
@@ -123,7 +126,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 		}
 	}
 	rs := indexRules(rules)
-	if !slices.Equal(rs.layers, s.rs.layers) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
+	if !slices.Equal(rs.layers, s.rs.layers) || !maps.Equal(rs.props, s.rs.props) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
 		return false
 	}
 	rs.feat = s.rs.feat

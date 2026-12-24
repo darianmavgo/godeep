@@ -12,6 +12,8 @@ import (
 type Vars struct {
 	parent *Vars
 	own    map[string]string
+	local  bool                // own isn't inherited
+	props  map[string]Property // the ones the page has registered
 }
 
 // Get returns the value of the custom property name ("--x"), or "".
@@ -29,7 +31,11 @@ func (v *Vars) Get(name string) string {
 func (v *Vars) With(own map[string]string) *Vars {
 	for name, val := range own {
 		if val == "" || v.Get(name) != val {
-			return &Vars{parent: v, own: own}
+			nv := &Vars{parent: v, own: own}
+			if v != nil {
+				nv.props = v.props
+			}
+			return nv
 		}
 	}
 	return v
@@ -90,7 +96,7 @@ func (v *Vars) expand(own map[string]string) {
 
 func (v *Vars) equal(w *Vars) bool {
 	for v != w {
-		if v == nil || w == nil || !maps.Equal(v.own, w.own) {
+		if v == nil || w == nil || v.local != w.local || !maps.Equal(v.own, w.own) {
 			return false
 		}
 		v, w = v.parent, w.parent

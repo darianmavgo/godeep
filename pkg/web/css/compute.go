@@ -355,7 +355,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Padding: [4]Length{
 			{Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx}, {Unit: UnitPx},
 		},
-		Vars: parent.Vars,
+		Vars: parent.Vars.inherited(),
 	}
 
 	var wins [propCount]winner
@@ -608,6 +608,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	// Inherit and override CSS custom properties (--*).
 	if len(customWins) > 0 {
 		own := make(map[string]string, len(customWins))
+		var inherit []string
 		for prop, w := range customWins {
 			switch w.parsed.wide {
 			case notWide:
@@ -615,11 +616,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					own[prop] = " " // empty, which isn't the same as not there
 				}
 			case wideInitial:
-				own[prop] = "" // var() takes its fallback
+				own[prop] = parent.Vars.registered(prop).Initial // if none, var() takes its fallback
+			case wideInherit:
+				inherit = append(inherit, prop)
 			}
 		}
-		parent.Vars.expand(own)
-		st.Vars = parent.Vars.With(own)
+		st.Vars = parent.Vars.declare(own, inherit)
 	}
 
 	// A declaration whose variables have no value is as good as unset (CSS

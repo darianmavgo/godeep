@@ -234,6 +234,30 @@
   class HTMLCollection extends NodeList {
     namedItem(name) { for (let i = 0; i < this._n; i++) { const e = this[i]; if (e.id === name || e.getAttribute("name") === name) return e; } return null; }
   }
+  // The fields of a form with one name, such as its radio buttons.
+  class RadioNodeList extends NodeList {
+    get value() { for (const e of this) if (e.type === "radio" && e.checked) return e.hasAttribute("value") ? e.value : "on"; return ""; }
+    set value(v) { v = String(v); for (const e of this) if (e.type === "radio" && (e.hasAttribute("value") ? e.value : "on") === v) { e.checked = true; return; } }
+  }
+  // What form.elements is: its fields by number, and by id or name.
+  class HTMLFormControlsCollection extends HTMLCollection {
+    namedItem(name) {
+      name = String(name);
+      const all = name === "" ? [] : Array.from(this).filter((e) => e.id === name || e.getAttribute("name") === name);
+      return all.length > 1 ? new RadioNodeList(all) : all[0] || null;
+    }
+  }
+  define(g, "RadioNodeList", RadioNodeList);
+  define(g, "HTMLFormControlsCollection", HTMLFormControlsCollection);
+  const formControls = (items) => {
+    const c = new HTMLFormControlsCollection(items);
+    for (const e of items) {
+      for (const name of [e.id, e.getAttribute("name")]) {
+        if (name && !(name in c)) Object.defineProperty(c, name, { value: c.namedItem(name), configurable: true });
+      }
+    }
+    return c;
+  };
   define(g, "NodeList", NodeList);
   define(g, "HTMLCollection", HTMLCollection);
   class HTMLAllCollection extends HTMLCollection {}
@@ -1903,7 +1927,7 @@
   html("HTMLOptGroupElement", ["optgroup"], [["disabled", "bool"], ["label"]]);
   html("HTMLDataListElement", ["datalist"]);
   const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
-  defProp(Form.prototype, "elements", { get() { return this.querySelectorAll("input,select,textarea,button,fieldset,output,object"); } });
+  defProp(Form.prototype, "elements", { get() { return formControls(Array.from(this.querySelectorAll("input,select,textarea,button,fieldset,output,object")).filter((e) => e.localName !== "input" || e.type !== "image")); } });
   defProp(Form.prototype, "length", { get() { return this.elements.length; } });
   Object.assign(Form.prototype, {
     submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
