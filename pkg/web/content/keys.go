@@ -52,6 +52,9 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		res.Handled, res.Focus = true, focused
 		return res
 	}
+	if p.keyKept(focused, ev, false, &res) {
+		return res
+	}
 	p.keyShift, p.keyCtrl, p.keyAgain = ev.Shift, ev.Word, ev.Again
 	defer func() { p.keyShift, p.keyCtrl, p.keyAgain = false, false, false }()
 	target := p.keyTarget(focused)
@@ -93,6 +96,10 @@ func (p *Page) KeyUp(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyUp(f.focus, ev), &res)
 		return res
 	}
+	if p.keyKept(focused, ev, true, &res) {
+		p.keyPressed = nil
+		return res
+	}
 	p.keyShift, p.keyCtrl = ev.Shift, ev.Word
 	defer func() { p.keyShift, p.keyCtrl = false, false }()
 	pressed := p.keyPressed
@@ -120,6 +127,10 @@ func (p *Page) enterOn(n *dom.Node, res *ClickResult) {
 		}
 	case "button", "summary":
 		p.clickByKey(n, res)
+	case "video", "audio":
+		if layout.HasControls(n) {
+			p.clickByKey(n, res)
+		}
 	case "input":
 		switch inputType(n) {
 		case "checkbox", "radio":
@@ -188,7 +199,11 @@ func (p *Page) keyPlayer(n *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
 	if !layout.HasControls(n) || p.EnsureJS() != nil || p.mediaEls == nil {
 		return false
 	}
-	p.tellPlayer(n, "key", ev.Key)
+	part := "timeline"
+	if ev.Key == "ArrowUp" || ev.Key == "ArrowDown" {
+		part = "volume"
+	}
+	p.tellPlayer(n, "key", part+" "+ev.Key+" 5")
 	res.Changed = p.ConsumeDOMChanged() || res.Changed
 	p.consumePending(res)
 	return true
@@ -199,12 +214,14 @@ func (p *Page) clickByKey(n *dom.Node, res *ClickResult) {
 	if disabledField(n) {
 		return
 	}
-	x, y, w, h, _ := p.Rect(n)
-	docX, docY := x+w/2+p.scrollX, y+h/2+p.scrollY
 	if layout.HasControls(n) {
-		*res = p.Click(docX, docY, n)
+		if p.EnsureJS() == nil {
+			p.usePlayer(playerPart{n, "play"}, res)
+		}
 		return
 	}
+	x, y, w, h, _ := p.Rect(n)
+	docX, docY := x+w/2+p.scrollX, y+h/2+p.scrollY
 	stopped := false
 	if p.Runtime != nil && p.JSDOM != nil {
 		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n))

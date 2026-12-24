@@ -11,18 +11,18 @@ var (
 		-internal-popover-in-top-layer -webkit-any-link -webkit-autofill -webkit-drag -webkit-full-page-media
 		-webkit-full-screen -webkit-full-screen-ancestor active active-view-transition any-link autofill
 		buffering checked corner-present current decrement default defined disabled double-button empty enabled
-		end first-child first-of-type focus focus-visible focus-within fullscreen future has-slotted horizontal
+		end first-child first-of-type focus focus-visible focus-within fullscreen future granted horizontal
 		host hover in-range increment indeterminate interest-source interest-target invalid last-child
-		last-of-type link modal muted no-button only-child only-of-type open optional out-of-range past paused
+		last-of-type link modal muted navigation-source no-button only-child only-of-type open optional out-of-range past paused
 		picture-in-picture placeholder-shown playing popover-open read-only read-write required root scope
-		seeking single-button stalled start target target-after target-before target-current user-invalid
+		seeking single-button stalled start target target-after target-before target-current unbounded user-invalid
 		user-valid valid vertical visited volume-locked window-inactive xr-overlay
 		-webkit-any( active-view-transition-type( dir( has( host( host-context( is( lang( not( nth-child(
 		nth-last-child( nth-last-of-type( nth-of-type( state( where(
 		before after first-line first-letter`)
-	pseudoElements = names(`after backdrop before checkmark column cue details-content file-selector-button
-		first-letter first-line grammar-error marker picker-icon placeholder scroll-marker scroll-marker-group
-		search-text selection spelling-error target-text view-transition
+	pseudoElements = names(`after backdrop before checkmark column cue details-content expand-icon file-selector-button
+		first-letter first-line grammar-error interest-button marker permission-icon picker-icon placeholder scroll-marker scroll-marker-group
+		search-text select-listbox selection spelling-error target-text view-transition
 		cue( highlight( part( picker( scroll-button( slotted( view-transition-group(
 		view-transition-group-children( view-transition-image-pair( view-transition-new( view-transition-old(`)
 )
@@ -84,7 +84,10 @@ func knownPseudos(s string) bool {
 			} else {
 				i--
 			}
-			if !known[name] && !(element && strings.HasPrefix(name, "-webkit-") && !strings.HasSuffix(name, "(")) {
+			if !known[name] && !(element && strings.HasPrefix(name, "-webkit-") && !strings.HasSuffix(name, "(") && !pseudoClasses[name]) {
+				return false
+			}
+			if strings.HasSuffix(name, "(") && !knownArgument(name, strings.TrimSpace(args)) {
 				return false
 			}
 			switch name { // is( and where( pass over what they don't know
@@ -120,4 +123,35 @@ func closeAt(s string, i int, end byte) int {
 		}
 	}
 	return len(s)
+}
+
+// knownArgument is whether args can be those of the pseudo-class or element name.
+func knownArgument(name, args string) bool {
+	if args == "" || strings.ContainsAny(args, "\\/") { // left to others: escapes, comments
+		return true
+	}
+	number := args[0] >= '0' && args[0] <= '9'
+	switch name {
+	case "is(", "where(": // pass over what they don't know
+		return true
+	case "nth-child(", "nth-last-child(", "nth-of-type(", "nth-last-of-type(":
+		low := strings.ToLower(args)
+		return strings.HasPrefix(low, "even") || strings.HasPrefix(low, "odd") || strings.HasPrefix(strings.TrimLeft(low, "+-0123456789"), "n") || strings.ContainsAny(low[:1], "+-0123456789")
+	case "active-view-transition-type(", "dir(", "highlight(", "lang(", "part(", "state(":
+		return !number && (args[0] != '*' || name == "highlight(" || name == "lang(" && len(args) > 1)
+	case "picker(":
+		return strings.EqualFold(args, "select")
+	case "scroll-button(":
+		return oneOfFold(args, "*", "up", "down", "left", "right", "block-start", "block-end", "inline-start", "inline-end", "prev", "next")
+	}
+	return !number
+}
+
+func oneOfFold(s string, all ...string) bool {
+	for _, a := range all {
+		if strings.EqualFold(s, a) {
+			return true
+		}
+	}
+	return false
 }

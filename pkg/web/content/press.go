@@ -18,6 +18,7 @@ type press struct {
 	slider        *dom.Node  // which follows the mouse
 	player        *dom.Node  // whose controls have a slider that does
 	part          string     // which one
+	kept          bool       // the page hears nothing of it: the controls have it
 	grab          float64    // from the middle of its thumb to the mouse
 	sized         *dom.Node  // whose corner is held
 	size          [2]float64 // of its box, less where the mouse was
@@ -62,6 +63,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	}
 	p.seen.closed = true
 	p.press, p.sel.by, p.sel.put = press{}, 0, false
+	p.focusPlayer(playerPart{})
 	p.touched()
 	extend := p.Extend
 	p.Extend = false
@@ -100,6 +102,18 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		p.MouseMove(docX, docY)
 	}
 	p.press = press{held: true, target: target}
+	if part, kept := p.playerPartAt(target, docX, docY); kept {
+		p.taken()
+		if target != currentFocus {
+			p.dispatchFocus(currentFocus, target)
+		}
+		p.press.kept, res.Focus, res.Changed = true, target, true
+		p.focusPlayer(part)
+		if !p.grabPlayer(target, docX, docY) {
+			p.press.part = part.kind
+		}
+		return res
+	}
 	if p.Runtime != nil && p.JSDOM != nil {
 		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, clicks, 0.5))
 		p.press.downPrevented = v == true
@@ -169,10 +183,6 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			return res
 		case cur.Tag == "label" && p.labelTarget(cur) != nil: // the click gives it to that
 			return res
-		case layout.HasControls(cur) && p.grabPlayer(cur, docX, docY):
-			focus(cur)
-			res.Changed = true
-			return res
 		case takesFocus(cur) && (host == nil || cur.Tag == "button"): // a link in what is edited doesn't
 			focus(cur)
 			return res
@@ -229,6 +239,18 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	p.MouseMove(docX, docY)
 	p.press = press{}
 	target := p.under(docX, docY)
+	if was.kept {
+		if was.player != nil {
+			p.tellPlayer(was.player, "drag", "drop")
+		} else if part, _ := p.playerPartAt(target, docX, docY); target == was.target && part.kind == was.part {
+			p.usePlayer(part, &res)
+		}
+		p.hoverPlayer(target, docX, docY)
+		p.ConsumeDOMChanged()
+		p.consumePending(&res)
+		res.Handled, res.Changed = true, true
+		return res
+	}
 	clicked := commonAncestor(was.target, target)
 	scripts := p.Runtime != nil && p.JSDOM != nil
 	if scripts && (target != nil || was.target != nil) {
@@ -243,11 +265,6 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	}
 	if s := was.slider; s != nil && nodeValue(s) != was.before {
 		p.dispatchSimpleEvent(s, "change", true)
-	}
-	if was.player != nil { // the page hears of no click
-		p.tellPlayer(was.player, "drag", "drop")
-		res.Changed = p.hoverPlayer(target, docX, docY) || res.Changed
-		clicked = nil
 	}
 	prevented := false
 	if scripts && clicked != nil {
@@ -280,6 +297,8 @@ func (p *Page) CancelPress() {
 	p.press = press{}
 	if was.frame != nil {
 		was.frame.page.CancelPress()
+	} else if was.kept {
+		p.tellPlayer(was.target, "drag", "drop")
 	} else if p.Runtime != nil && p.JSDOM != nil {
 		_, _ = p.Runtime.Call("__interactCancel", p.JSDOM.ID(was.target))
 	}

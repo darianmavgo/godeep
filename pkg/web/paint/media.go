@@ -90,12 +90,22 @@ func (p painter) media(b *layout.Box) {
 				track.A = 77
 			}
 			p.fill(mx, my, m.W, m.H, 2, track)
-			if state.Length > 0 && state.At > 0 {
-				done := ink
+			if state.Length > 0 {
+				at, loaded := min(1, state.At/state.Length), min(1, state.Loaded/state.Length)
+				if at > 0 && at < 1 { // to the middle of the thumb
+					at += 6 / m.W * (1 - 2*at)
+				}
+				part, done := ink, ink
+				part.A = 138
 				if !video {
 					done.A = 222
 				}
-				p.fill(mx, my, m.W*min(1, state.At/state.Length), m.H, 2, done)
+				if loaded > 0 {
+					p.fill(mx, my, m.W*max(at, loaded), m.H, 2, part)
+				}
+				if at > 0 {
+					p.fill(mx, my, m.W*at, m.H, 2, done)
+				}
 			}
 			if state.Length > 0 && state.Hot == m.Kind {
 				thumb := ink

@@ -3750,6 +3750,7 @@
     asked = null;
     capture({ pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, composed: true });
   };
+  _int.__usePlayer = (id, part) => { const el = wrap(id); if (el && onMedia) onMedia(el, "use", part); };
   _int.__interactClick = (id, initJSON) => {
     const el = wrap(id);
     const stopped = !!el && !_int.__userInput(el, "pointer", "click", JSON.parse(initJSON));
