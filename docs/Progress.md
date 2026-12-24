@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-806 capabilities of 148 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+807 capabilities of 149 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1151,7 +1151,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a change restyles only what depends on it | 2026-12-24 01:58 | n/a |  | Names, states, sibling conditions and :has() on an element restyle only the elements below it that rules with that condition style; :has() is answered from its index while styling. 6000 random documents end as after a full restyle. AP's saved copy styles 16,000 elements instead of 42,000, CNN's 11,500 instead of 21,000. Not measured on the Mac yet. Mac, e1f5200a, middle of three: CNN 10.9 s (92d9dd11 13.9), AP 19.1 (28.8), Amazon 9.8 (8.9). |
 | a class above restyles only what depends on it | 2026-12-24 01:45 | n/a |  | When an element gets or loses a class, only the elements below it that rules with that class style are done again, not everything below. 6000 random documents end as after a full restyle. Not measured on the Mac yet. Left: a rule for any element (.x *) still restyles all, and so do other attributes and ids. |
 | a wrong value leaves the one before it | 2026-12-23 22:34 | n/a |  | color: red; color: new-function(...) stays red, and display: flex; display: -ms-flexbox stays flex. For position, display, colors, alignment and flex keywords. Left: the other properties. |
-| animations of custom properties | 2026-12-24 07:47 |  |  | Keyframes move a page's own variables, by their registered type (length, angle, number, color) or switching half way, and every other property that they could not change before: z-index, clip-path, object-position, svg x and y, display and so on. Before, such keyframes did nothing. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: transitions of these (transition-behavior: allow-discrete), CSS.registerProperty, lists of different lengths, and moving svg geometry on screen. |
+| animations of custom properties | 2026-12-24 07:49 |  |  | Keyframes move a page's own variables, by their registered type (length, angle, number, color) or switching half way, and every other property that they could not change before: z-index, clip-path, object-position, svg x and y, display and so on. Before, such keyframes did nothing. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: transitions of these (transition-behavior: allow-discrete), CSS.registerProperty, lists of different lengths, and moving svg geometry on screen. |
 | animations that add to a value | 2026-12-24 07:33 |  |  | animation-composition and composite add and accumulate for lengths, numbers, transforms and shadows. Corner shapes move too. Scripts that run while a page loads see its animations on their way, not only their end, and an element that is animated before it is first drawn shows it. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: accumulate is the same as add, and the numbers of x, y and other svg geometry don't move. |
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
@@ -1447,6 +1447,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | time zone names per language | 2026-12-23 03:14 |  |  | Time zone names (short, long, generic and offset) follow ICU's rules with Chrome's own names in each language; Date's text uses the same names. 255 of V8's 287 Intl tests pass. Host tests only, not run on Parallels or the Mac |
 | try and for-of in optimized code | 2026-12-23 06:47 |  |  | Functions with try, catch, finally, for-of and array patterns are now optimized by Maglev and Turboshaft; an exception goes on in Ignition at its handler with the state at that point. PC microbenchmark: try 2x faster, for-of the same. The saved BBC page loads no faster (best 2.6 s before and after); YouTube not measured. mjsunit also passes with all functions optimized after 3 calls. Left: async functions and generators stay in the lower tiers. |
 | value layout | 2026-12-23 02:50 |  |  | A value takes 16 bytes, from 48, without unsafe code. The saved BBC News page loads in about 2.6 s on the PC, from 3.1 s, and allocates 1.7 GB, from 2.0 GB; many script benchmarks run 1.3 to 2 times as fast. mjsunit 4344 of 4410 and Intl 236 of 287, no regressions. Host only. |
+
+## `pkg/web/v8/turboshaft`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| known fields | 2026-12-24 07:46 |  |  | this, shape checks and fields are fetched once along a way through a function: a hash written as a class takes 48 ms, from 77 (Chromium 3); test262 without new failures; not yet run on GoDeep |
 
 ## `pkg/web/v8/words`
 
