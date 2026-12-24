@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-620 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
+621 capabilities of 140 drivers and subsystems: 235 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1001,6 +1001,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Media player before and between sources | 2026-12-23 22:43 |  |  | play() and currentTime before there is a source count, removeAttribute('src') and load() let go of the old MediaSource, onsourceopen-style handlers are called, duration is known before any data; expected values are Chrome's (TestMediaBeforeSource); not seen on the Mac |
 | Opus sound | 2026-12-23 19:32 |  |  | WebM and MP4 with Opus (one or two channels) play in the page through pion/opus, within 84 dB of libopus at most bitrates and never under 29 dB; canPlayType takes WebM, MediaSource still MP4 only. Host tests and fuzzing on the PC; not tested on the Mac's speakers; needs TestPageFiles there. WebM files over 32 MB don't play, and over 4 MB show no picture before play |
 | Pictures of removed elements are freed | 2026-12-22 21:28 |  |  | The page's table of decoded images and canvases holds only elements in the document. A removed element's picture lives as long as the element does and comes back when it is put back. Checked on Windows and compiled for bare metal, no native boot; frees memory in real pages only once package js lets go of removed elements, which is in progress |
+| Quality and format changes in a stream | 2026-12-23 22:55 |  |  | changeType goes on in another container (MP4 to WebM and back), a new size is told when its picture is up, and seeking, waiting, canplay, progress and ended come in Chrome's order; one local page run in both gives the same events (TestMediaChangeType); with AV1 on the PC, not with H.264 or VP9 on the Mac |
 | Scripts across iframes, and document.write | 2026-12-23 20:52 |  | 2026-12-23 21:29 | Mac, d7d2374c: a page changes and reads a srcdoc frame, and document.write into a new frame shows text and runs its script (webterm, page from http). Left: from a page opened as a local file the same script does nothing. |
 | Sound of videos in pages | 2026-12-23 18:18 |  | 2026-12-23 18:28 | selftest TestPageSound on the Mac: four beeps of a page video heard 59 ms after their pictures. Closed, replaced and muted videos let go of the speakers, which they held with silence so that the next video had none; failures are shown in the page's console; pictures wait for the speakers' 128 ms. Left: YouTube itself by ear on the Mac |
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
