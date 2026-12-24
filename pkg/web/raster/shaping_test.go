@@ -80,3 +80,37 @@ func FuzzShaping(f *testing.F) {
 		}
 	})
 }
+
+// Small letters are in the second of the ranges of Constantia's kerning.
+func TestKerningOfEveryRange(t *testing.T) {
+	if len(variants("constantia")) == 0 || len(variants("calibri")) == 0 {
+		t.Skip("the fonts of Windows aren't here")
+	}
+	fs := NewFonts()
+	f := fs.Face("Constantia", 2048, 400, false)
+	if k := f.PairKern('r', 'o'); k != -30 {
+		t.Errorf("ro is %v closer, want -30", k)
+	}
+	f = fs.Face("Calibri", 100, 400, false)
+	if one, both := f.Measure("t")+f.Measure("i"), f.Measure("ti"); both >= one {
+		t.Errorf("ti is %v wide, its letters %v", both, one)
+	}
+	if a, b := f.Spaced(5).Measure("ti"), f.Measure("t")+f.Measure("i")+10; math.Abs(a-b) > 0.1 {
+		t.Errorf("letters that stand apart are %v wide, want %v", a, b)
+	}
+}
+
+func TestSmallCaps(t *testing.T) {
+	fs := NewFonts()
+	if fs.Face("go", 20, 400, false).SmallCaps(false) != nil {
+		t.Error("the Go font has no small capitals")
+	}
+	f := fs.Face("Calibri", 20, 400, false)
+	own := f.SmallCaps(false)
+	if own == nil {
+		t.Skip("no font with small capitals here")
+	}
+	if a, b, c := own.Measure("abc"), f.Measure("ABC"), own.Measure("ABC"); a >= b || c != b {
+		t.Errorf("small capitals are %v wide, capitals %v and %v", a, b, c)
+	}
+}

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-558 capabilities of 136 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
+559 capabilities of 136 drivers and subsystems: 211 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1122,6 +1122,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pictures and clip paths in svg | 2026-12-23 18:29 | n/a |  | <image> with a data: URL and clip-path are drawn: Google's logo was missing. A clipPath in objectBoundingBox units doesn't cut yet. |
 | pictures kept at the shown size | 2026-12-23 06:24 |  |  | A picture shown twice at one size is scaled once: painting YouTube's video page takes 8 ms, from 19 (median, one live load each on the PC). The copies take 64 MB at most, the oldest go first, and they go with their picture. Not seen on the Mac yet |
 | text direction, shaping and emoji | 2026-12-23 19:36 |  |  | Hebrew and Arabic pages run from the right (direction, dir, bdo, bdi, unicode-bidi; all 91,707 cases of Unicode's BidiCharacterTest pass), letters join and marks sit on their letters, and emoji come in colour and in sequences where the system has a font for them. GoDeep itself has no Arabic or emoji font yet. Not seen on Parallels or the Mac |
+| text widths and line heights as in Chromium | 2026-12-23 19:51 |  |  | 336 of 355 text samples are as wide as in Chromium (291 before) and 350 as high: the font library's glyph filter dropped kerning for small letters, also in web fonts; fonts join fi and ti; small capitals of the font itself; lines grow with the other fonts on them; font: menu; more Windows fonts. Left: font-stretch, font-size-adjust, font-kerning, Sitka, Symbol. Not seen on Parallels or the Mac |
 
 ## `pkg/web/v8`
 
