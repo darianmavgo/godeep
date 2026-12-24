@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-775 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+776 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1319,6 +1319,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Corner radius and border of each side | 2026-12-22 21:19 |  |  | Each corner has its own radius, and a rounded border may leave out a side or color each one, so YouTube's search box and like/dislike buttons are round on one side as in Chromium. Checked on Windows with a page made of the same CSS, not on YouTube itself. Elliptical corners are drawn round |
+| Subtitles over a video | 2026-12-24 05:51 | n/a |  | The cues of text tracks that show are drawn over a video as Chromium does: size by the video, lines, position, size and align settings, bold, italic and underline, above the controls, none over another. On a test page they are where Chrome has them; its lines are 22 pixels high and ours 20, as the font is another. A video without controls keeps the picture's shape (object-fit: contain). Not done: ::cue styles, regions, vertical text, ruby. Not tried on the Mac |
 | background size, place and repeat | 2026-12-23 02:44 |  |  | background-size, -position and -repeat, for pictures and gradients, also from the background shorthand and with variables, and on inline elements: 27 boxes look as in Chrome. A later background shorthand clears the picture and color of an earlier one. SVG pictures from files are drawn at the size they are shown, so they stay sharp. Only one layer is painted, and background-clip, -origin and -attachment are ignored. Seen on the PC only, not on the Mac |
 | backgrounds fixed to the window | 2026-12-24 00:45 |  |  | background-attachment: fixed places a background in the window, also while scrolling. Left: in a turned or transformed box it scrolls, as does what is painted ahead for smooth scrolling |
 | border-image and oval corners | 2026-12-24 03:24 |  |  | border-image with gradients and pictures, corners with two radii, and dashes that follow them look the same as Chromium's on two pages of 27 boxes. A border-image of an SVG without a size is not tested |
