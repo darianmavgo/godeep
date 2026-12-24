@@ -31,8 +31,8 @@ func openStream(t *testing.T, b []byte) mediaStream {
 	switch {
 	case webm.IsEBML(b):
 		st, err = openWebM(r, int64(len(b)))
-	case isMP3(b):
-		st, err = newMP3(r, int64(len(b)))
+	case isFrames(b):
+		st, err = newFrames(r, int64(len(b)))
 	default:
 		st, err = newOgg(r, int64(len(b)))
 	}
@@ -144,8 +144,8 @@ func FuzzStream(f *testing.F) {
 		switch {
 		case webm.IsEBML(b):
 			st, err = openWebM(r, int64(len(b)))
-		case isMP3(b):
-			st, err = newMP3(r, int64(len(b)))
+		case isFrames(b):
+			st, err = newFrames(r, int64(len(b)))
 		default:
 			st, err = newOgg(r, int64(len(b)))
 		}

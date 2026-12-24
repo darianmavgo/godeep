@@ -432,7 +432,8 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 			h.last++
 			mime := strings.TrimSpace(strings.ToLower(args[2].Str()))
 			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/"), webm: demuxerFor(mime)}
-			b.group, b.mime, b.codecs = &frameGroup{}, mime, codecsOf(mime)
+			b.group, b.mime, b.codecs, b.raw = &frameGroup{}, mime, codecsOf(mime), rawKind(mime)
+			b.group.sequence = b.raw != ""
 			h.bufs[h.last] = b
 			pl.notes.add("format %.120q", mime)
 			pl.mu.Lock()
@@ -524,7 +525,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "changeType":
 			b.stop()
 			b.mime = args[2].Str()
-			b.init, b.webm, b.codecs = nil, demuxerFor(b.mime), codecsOf(b.mime)
+			b.init, b.webm, b.codecs, b.raw = nil, demuxerFor(b.mime), codecsOf(b.mime), rawKind(b.mime)
 			b.pl.notes.add("format from now on %.120q", args[2].Str())
 		case "append":
 			data := bytes(2)
@@ -680,8 +681,9 @@ func length(d time.Duration) float64 {
 func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
-	if mime == "audio/mpeg" || mime == "audio/mp3" {
-		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || isMP3Name(c) {
+	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" {
+		switch c := codecsParam(rest); {
+		case c == "", mime == "audio/mpeg" && isMP3Name(c):
 			return "probably"
 		}
 		return ""
@@ -766,6 +768,16 @@ func (p *Page) mediaType(t string) string {
 	return answer
 }
 
+// codecsParam is the codecs that a type's parameters name, "" for none.
+func codecsParam(rest string) string {
+	for _, f := range strings.Split(rest, ";") {
+		if k, v, _ := strings.Cut(f, "="); strings.TrimSpace(k) == "codecs" {
+			return strings.Trim(strings.TrimSpace(v), `" `)
+		}
+	}
+	return ""
+}
+
 // isMP3Name is whether a type means MP3 by codec c.
 func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
 
@@ -828,6 +840,9 @@ func samplesOf(t *mp4.Track, b []byte, end, offset time.Duration) []mediaSample 
 func (b *mediaBuffer) append(data []byte) error {
 	if b.webm != nil {
 		return b.appendWebM(data)
+	}
+	if b.raw != "" {
+		return b.appendRaw(data)
 	}
 	if len(b.pending)+len(data) > 2*maxVideoBuffer {
 		return errors.New("QuotaExceededError: the segment is too large")
