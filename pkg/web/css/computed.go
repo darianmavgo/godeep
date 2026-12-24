@@ -231,6 +231,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Appearance, "none")
 	case "object-fit":
 		return or(st.ObjectFit, "fill")
+	case "grid-row-start":
+		return or(st.GridRowStart, "auto")
+	case "grid-row-end":
+		return or(st.GridRowEnd, "auto")
+	case "grid-column-start":
+		return or(st.GridColumnStart, "auto")
+	case "grid-column-end":
+		return or(st.GridColumnEnd, "auto")
 	case "container-type":
 		return or(st.ContainerType, "normal")
 	case "container-name":
