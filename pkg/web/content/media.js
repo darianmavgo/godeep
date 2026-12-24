@@ -390,7 +390,13 @@
   const state = (el) => { const e = els.get(el); return e && e.live ? media("state", idOf(el), []) : idle; };
   const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
   // tell queues an event, which the next load takes back.
-  const tell = (el, type) => { const e = of(el), gen = e.gen; task(() => { if (e.gen === gen) fire(el, type); }); };
+  const tell = (el, type) => { const e = of(el), gen = e.gen; task(() => { if (e.gen === gen) { looks(el, e); fire(el, type); } }); };
+  // looks tells the styles what :playing, :seeking, :buffering and :muted ask about.
+  const looks = (el, e) => {
+    const on = !el.paused, s = state(el);
+    const now = (on ? 1 : 0) | (s[SEEKING] ? 2 : 0) | (on && e.net === 2 && s[READY] < 3 ? 4 : 0) | (e.muted === null ? 0 : e.muted ? 8 : 16);
+    if (now !== (e.looks || 0)) media("looks", idOf(el), e.looks = now);
+  };
   // loaded is that nothing more is fetched for now.
   const loaded = (el, e) => {
     if (e.net !== 2) return;
@@ -455,6 +461,7 @@
     close(el, e);
     e.error = null; e.played = []; e.from = NaN;
     if (e.rate !== e.usual) { e.rate = e.usual; tell(el, "ratechange"); }
+    looks(el, e);
     select(el, all);
   }
   // The page's load event waits until an element has something to show, or
@@ -508,7 +515,8 @@
         open(el);
         return;
       }
-      queue(s, "error");
+      const gen = e.gen, bad = s; // a load takes it back
+      task(() => { if (e.gen === gen) fire(bad, "error"); });
     }
   }
   // after goes on behind the source that was tried last, also if that was
@@ -662,6 +670,7 @@
     stopped(el, e);
     if (e.live) media("pause", idOf(el)); else e.wants = false;
     tell(el, "timeupdate"); tell(el, "pause");
+    looks(el, e);
     settle(e, err("AbortError", "The play() request was interrupted" + why));
   };
 
@@ -685,6 +694,7 @@
     const was = state(el), paused = el.paused;
     if (e.live) media("play", idOf(el)); else e.wants = true;
     if (e.later) { e.net = 2; e.later(); }
+    looks(el, e);
     if (paused) {
       const say = (e.tell = () => { if (e.tell !== say) return; e.tell = null; fire(el, "play"); if (was[READY] < 3) fire(el, "waiting"); });
       task(say);
@@ -695,12 +705,12 @@
   }
   // Those that may play: one that is taken out of the page stops.
   const playing = new Set();
-  let looks = false;
+  let going = false;
   const gone = () => {
-    if (looks || !playing.size) return;
-    looks = true;
+    if (going || !playing.size) return;
+    going = true;
     queueMicrotask(() => {
-      looks = false;
+      going = false;
       for (const el of playing) if (el.paused) playing.delete(el); else if (!el.isConnected && of(el).home) el.pause();
     });
   };
@@ -710,7 +720,7 @@
       const e = of(this);
       if (!Number.isFinite(t = +t)) throw new TypeError("The provided double value is non-finite.");
       // Before anything is known of what plays, it is where to begin.
-      if (state(this)[READY]) { stopped(this, e); media("seek", idOf(this), t); } else e.start = t;
+      if (state(this)[READY]) { stopped(this, e); media("seek", idOf(this), t); looks(this, e); } else e.start = t;
     }],
     paused: function () { return state(this)[PAUSED] && !of(this).wants; },
     seeking: function () { return state(this)[SEEKING]; },
@@ -733,6 +743,7 @@
       const e = of(this);
       const was = this.muted;
       e.muted = !!v;
+      looks(this, e);
       if (was === e.muted) return;
       if (e.live) media("volume", idOf(this), e.vol, e.muted); else media("muted", idOf(this), e.muted);
       tell(this, "volumechange");
@@ -770,7 +781,7 @@
       if (v !== null && !isHandle(v) && !(g.MediaStream && v instanceof MediaStream)) throw new TypeError("Failed to set the 'srcObject' property on 'HTMLMediaElement': The provided value is not of type '(MediaSourceHandle or MediaStream)'.");
       if (isHandle(v)) priv.get(v).used = true;
       setSource.call(this, v);
-      if (v === null || isHandle(v)) load(this, true);
+      load(this, true);
     }],
     crossOrigin: [function () { const v = this.getAttribute("crossorigin"); return v === null ? null : v.toLowerCase() === "use-credentials" ? "use-credentials" : "anonymous"; }, function (v) { if (v === null || v === undefined) this.removeAttribute("crossorigin"); else this.setAttribute("crossorigin", String(v)); }],
     controlsList: [function () {
@@ -902,13 +913,14 @@
         break;
       case "playing": e.tell?.(); e.from = el.currentTime; e.home ||= el.isConnected; playing.add(el); texts.from(el, false); break; // "play" comes first
       case "waiting": case "pause": case "ended": stopped(el, e); texts.march(el); break;
-      case "seeking": stopped(el, e, el.loop && el.currentTime < e.from ? el.duration : e.last); texts.from(el, true); break;
+      case "seeking": stopped(el, e, el.loop && el.currentTime <= e.from ? el.duration : e.last); texts.from(el, true); break;
       case "timeupdate": e.last = el.currentTime; texts.march(el); break;
       case "loadeddata": free(e); break;
       case "seeked": if (!el.paused) e.from = el.currentTime; texts.from(el, true); break;
     }
     const l = e.plays; // a pause from now on is too late for them
     if (type === "playing") { e.plays = []; e.due = true; }
+    looks(el, e);
     fire(el, type);
     if (type === "playing") {
       e.due = false;

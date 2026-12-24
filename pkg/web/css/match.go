@@ -226,6 +226,12 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return inLanguage(n, p.Words)
 	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
+	case "playing", "seeking", "buffering":
+		return n.State&stateOf[p.Name] != 0
+	case "paused":
+		return isMedia(n) && n.State&dom.Plays == 0
+	case "muted":
+		return n.State&dom.Mutes != 0 || isMedia(n) && n.State&dom.Loud == 0 && n.HasAttr("muted")
 	case "user-valid", "user-invalid":
 		return n.State&stateOf[p.Name] == stateOf[p.Name]
 	case "read-write":
@@ -281,12 +287,15 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "optional":
 		return (n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea") && !n.HasAttr("required")
 	}
-	// :visited and others parse but never match.
+	// :visited, :volume-locked and others parse but never match.
 	return false
 }
 
+func isMedia(n *dom.Node) bool { return (n.Tag == "video" || n.Tag == "audio") && n.NS == "" }
+
 var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "target": dom.Target,
-	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched}
+	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched,
+	"playing": dom.Plays, "paused": dom.Plays, "seeking": dom.Seeks, "buffering": dom.Buffers, "muted": dom.Mutes | dom.Loud}
 
 // ranged reports whether n has a lowest or a highest value.
 func ranged(n *dom.Node) bool {
