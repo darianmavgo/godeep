@@ -27,7 +27,7 @@ import (
 
 func main() {
 	home, _ := os.UserHomeDir()
-	suites := flag.String("suite", "css,members,boxes", "which suites to run")
+	suites := flag.String("suite", "css,values,members,boxes", "which suites to run")
 	src := flag.String("src", filepath.Join(home, "Documents", "chromium_project", "chromium", "src"), "Chromium's source")
 	program := flag.String("chrome", "", "the Chromium to compare with (default: the one of version "+webref.ChromiumVersion+")")
 	sites := flag.String("sites", "", "folder of saved sites, to weigh the gaps by; needed once, the counts are kept")
@@ -60,8 +60,11 @@ func main() {
 		begun := time.Now()
 		var r *result
 		switch name {
-		case "css":
+		case "css", "values":
 			pages, err := cssPages(*src, u)
+			if name == "values" {
+				pages, err = valuePages(filepath.Join(*src, "third_party/blink/web_tests/external/wpt/css"))
+			}
 			check(err)
 			r = c.compare(pages)
 			r.group = func(q string) (string, int) {

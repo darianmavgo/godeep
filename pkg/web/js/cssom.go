@@ -296,6 +296,9 @@ func cssomValue(name, v string) (string, bool) {
 		// Pending-substitution values are checked at computed-value time.
 		return cssomGeneric(v), true
 	}
+	if ok, known := valueGrammars().takes(canon, v); known && !ok {
+		return "", false
+	}
 	switch canon {
 	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		return css.FontValue(canon, v)
