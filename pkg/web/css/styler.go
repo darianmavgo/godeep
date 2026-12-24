@@ -618,15 +618,16 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			s.gone++
 			defer func() { s.gone-- }()
 		}
+		moved := false
 		if n.ShadowRoot != nil {
-			if s.shadowTree(n, rec, st, all || below) && !rec.shadow.rs.foreign.none(&rec.shadow.rs.foreign.slotted) {
+			if moved = s.shadowTree(n, rec, st, all || below); moved && !rec.shadow.rs.foreign.none(&rec.shadow.rs.foreign.slotted) {
 				below = true // a slot may match ::slotted differently
 			}
 		}
 		if len(n.Children) > 0 {
 			s.filter.add(n, 1)
 			if n.ShadowRoot != nil {
-				s.slotted(n, st, all, below)
+				s.slotted(n, st, all, below, moved)
 			} else {
 				s.children(n, st, all, below)
 			}
