@@ -65,7 +65,7 @@ func (p *Page) placeMenu() {
 	}
 	vh := p.viewportH
 	if vh <= 0 {
-		_, vh = css.Viewport()
+		vh = css.DefaultViewportH
 	}
 	y := b.Y + layout.NewIndex(p.lastBox).ShownAt(m.sel, p.view())
 	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, p.scrollY, p.scrollY+vh, m.first, m.hot)

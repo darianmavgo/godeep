@@ -21,6 +21,7 @@ type Host interface {
 	Cells() map[string]*value.Cell // top-level let, const and class bindings
 	ArrayProto() *value.Object
 	ObjectProto() *value.Object
+	FromHost() bool // what runs now was called by one of the browser's own scripts
 	StringProto() *value.Object
 	NumberProto() *value.Object
 	BoolProto() *value.Object
@@ -100,6 +101,7 @@ type CallInfo struct {
 	Ctor bool
 	This V
 	Args []V // as passed; the caller's registers
+	Kept []V // the registers of a generator or async function, which are its own
 	Up   *CallInfo
 	// Promise is what a running async function settles.
 	Promise *value.JSPromise
@@ -109,6 +111,20 @@ type CallInfo struct {
 	NewTarget V
 	// Entry is the state of the frame whose loop runs in optimized code.
 	Entry *FrameState
+}
+
+// EachValue gives what the call holds (value.Holder).
+func (c *CallInfo) EachValue(yield func(V)) {
+	yield(c.This)
+	if c.Fn != nil {
+		yield(value.FromFunc(c.Fn))
+	}
+	for _, v := range c.Args {
+		yield(v)
+	}
+	for _, v := range c.Kept {
+		yield(v)
+	}
 }
 
 // Moved is the error of code that was entered at a loop, and has put the state
@@ -405,7 +421,7 @@ func RunWithTarget(ctx Ctx, h Host, fn *value.Function, this V, args []V, newTar
 	SetArgs(h, ba, f.regs, args)
 	if keep {
 		f.args = append([]V(nil), args...)
-		f.info.Args = f.args
+		f.info.Args, f.info.Kept = f.args, f.regs
 		if !ba.IsGenerator {
 			return startAsync(ctx, h, f)
 		}

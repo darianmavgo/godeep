@@ -273,6 +273,9 @@ func (s *Shape) Count() int { return len(s.entries) - s.dead }
 type Accessor struct {
 	head     head
 	Get, Set Value // KindUndefined when absent
+	// Own, if set, is the hidden key under which an object has the value. The
+	// browser's own scripts can set it so where a page can't.
+	Own string
 }
 
 // PropDesc represents an ECMAScript Property Descriptor (data or accessor).

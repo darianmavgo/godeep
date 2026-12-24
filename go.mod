@@ -133,6 +133,7 @@ require (
 replace (
 	gioui.org => ./third_party/gioui // + cpurender: Gio on godeep without a GPU API (docs/os/GUI.md §9)
 	layeh.com/gopher-luar v1.0.11 => github.com/layeh/gopher-luar v1.0.11
+	github.com/tetratelabs/wazero => ./third_party/wazero // + fuel: endless WebAssembly can be stopped (third_party/wazero/README.godeep.md)
 	mvdan.cc/sh/v3 => ./third_party/mvdan-sh
 )
 

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/io/key"
-
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -61,22 +59,6 @@ func clearFrom(span time.Duration, now time.Time) time.Time {
 	}
 	return now.Add(-span)
 }
-
-// clearKey opens the dialog.
-var clearKey = func() key.Filter {
-	if onMac {
-		return key.Filter{Name: key.NameDeleteBackward, Required: key.ModShortcut | key.ModShift}
-	}
-	return key.Filter{Name: key.NameDeleteForward, Required: key.ModShortcut | key.ModShift}
-}()
-
-// clearKeys are the same for a menu.
-var clearKeys = func() string {
-	if onMac {
-		return "Ctrl+Shift+Backspace" // keysText makes it Cmd
-	}
-	return "Ctrl+Shift+Del"
-}()
 
 // clearDone is a deletion that has ended.
 type clearDone struct {
@@ -132,7 +114,7 @@ func clearCounts(k settings.WebKept, all bool, cookieHosts []string) map[string]
 		hosts[h] = true
 	}
 	for _, o := range k.Origins {
-		if u, err := url.Parse(o); err == nil && u.Hostname() != "" {
+		if u, err := url.Parse(settings.WebWorkerSiteOf(o).Origin); err == nil && u.Hostname() != "" {
 			hosts[u.Hostname()] = true
 		}
 	}

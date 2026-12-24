@@ -855,6 +855,7 @@ func (iso *Isolate) installCallSite() {
 // Uncaught is what the "error" event says about err, which nothing has caught.
 // Unlike a stack trace, it asks an object that is no error for its string.
 func (iso *Isolate) Uncaught(ctx Ctx, err error) string {
+	err, iso = iso.Thrown(err)
 	var je *ignition.JSException
 	if !errors.As(err, &je) {
 		return err.Error()

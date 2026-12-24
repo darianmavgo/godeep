@@ -42,8 +42,21 @@ func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 func goIn(ctx context.Context, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, "go", args...)
 	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false")
+	quietly(c)
 	out, err := c.CombinedOutput()
 	return string(out), err
+}
+
+// check runs tests of the working tree.
+func check(ctx context.Context, only string, pkgs []string) error {
+	args := []string{"test", "-p", "2", "-count=1", "-timeout", "8m"}
+	if only != "" {
+		args = append(args, "-run", only)
+	}
+	c := exec.CommandContext(ctx, "go", append(args, pkgs...)...)
+	quietly(c)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	return c.Run()
 }
 
 // exported brings the export to commit and returns the commit's whole name.
@@ -192,7 +205,7 @@ func test(ctx context.Context, commit, base string, pkgs []string) error {
 		}
 	}
 	bad := false
-	for _, args := range [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1"}, pkgs...)} {
+	for _, args := range [][]string{{"run", "./cmd/godeep", "nofakes"}, {"vet", "./..."}, append([]string{"test", "-p", "2", "-count=1", "-timeout", "40m"}, pkgs...)} {
 		say("go %s", strings.Join(args, " "))
 		out, err := goIn(ctx, args...)
 		file := filepath.Join("bin", "deploy", "test-"+full[:8]+"-"+args[0]+".txt")

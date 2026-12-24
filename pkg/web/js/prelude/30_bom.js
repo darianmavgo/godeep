@@ -1204,6 +1204,7 @@
       this.readyState = "ended";
       const all = captured.get(this._source);
       if (all && all.delete(this) && !all.size) { captured.delete(this._source); host("mediaTrackStop", this._source); }
+      changed(this, "ended");
     }
     clone() {
       const t = new MediaStreamTrack(this.kind, this.label, { settings: { ...this._settings }, source: this.readyState === "live" ? this._source : "" });
@@ -1226,12 +1227,19 @@
     getTracks() { return this._tracks.slice(); }
     getAudioTracks() { return this._tracks.filter((t) => t.kind === "audio"); }
     getVideoTracks() { return this._tracks.filter((t) => t.kind === "video"); }
-    addTrack(t) { if (!this._tracks.includes(t)) this._tracks.push(t); }
-    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) this._tracks.splice(i, 1); }
+    addTrack(t) { if (!this._tracks.includes(t)) { this._tracks.push(t); changed(this, "added"); } }
+    removeTrack(t) { const i = this._tracks.indexOf(t); if (i >= 0) { this._tracks.splice(i, 1); changed(this, "removed"); } }
     clone() { return new MediaStream(this._tracks.map((t) => t.clone())); }
   }
+  _int.__defineHandlers(MediaStreamTrack.prototype, ["onmute", "onunmute", "onended"]);
+  _int.__defineHandlers(MediaStream.prototype, ["onaddtrack", "onremovetrack", "onactive", "oninactive"]);
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
+  // Who records is told of tracks that ended, came and went (webrecord.js).
+  const watchers = new Set();
+  const changed = (what, how) => { for (const f of [...watchers]) f(what, how); };
+  const defineHandlers = _int.__defineHandlers;
+  define(_int, "__recording", (page) => { Object.assign(page, { watchers, defineHandlers }); });
 
   // Captured tracks (content/capture.go), by the id of the device's stream.
   const captured = new Map(), asking = new Map();
@@ -1246,7 +1254,7 @@
   define(_int, "__trackEnded", (id) => {
     const all = captured.get(id);
     captured.delete(id);
-    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; t.dispatchEvent(new Event("ended")); }
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); t.dispatchEvent(new Event("ended")); }
   });
 
   const mediaDevices = Object.assign(new EventTarget(), {
@@ -1434,11 +1442,21 @@
     readText() { return Promise.resolve(""); }
     writeText() { return Promise.resolve(); }
   }
+  const usage = (name) => {
+    const d = host("storageUsage");
+    if (d === "") throw new TypeError("Failed to execute '" + name + "' on 'StorageManager': The operation is not supported in this context.");
+    return JSON.parse(d || "{}");
+  };
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
-    persisted() { return Promise.resolve(false); }
-    persist() { return Promise.resolve(false); }
+    async estimate() {
+      const d = usage("estimate");
+      let n = 0;
+      for (const k in d) n += d[k];
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+    }
+    async persisted() { usage("persisted"); return false; }
+    async persist() { usage("persist"); return false; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
@@ -2082,7 +2100,7 @@
       s.loaded.catch(() => {});
       faceParts.set(this, s);
       if (family === ofSheet) {
-        [s.key, s.family, s.weight, s.style] = source;
+        [s.key, s.family, s.weight, s.style, , s.stretch, s.variationSettings] = source;
         s.sheet = true;
         settleFace(this, source[4]);
         facesByKey.set(s.key, this);
@@ -2093,8 +2111,8 @@
       for (const k in faceProps) {
         if (descriptors == null || descriptors[k] === undefined) continue;
         s[k] = String(descriptors[k]);
-        const name = k === "unicodeRange" ? "unicode-range" : "font-" + k;
-        if (k === "style" || k === "weight" || k === "unicodeRange") body += name + ":" + s[k] + ";";
+        const name = k === "unicodeRange" ? "unicode-range" : k === "variationSettings" ? "font-variation-settings" : "font-" + k;
+        if (k === "style" || k === "weight" || k === "stretch" || k === "variationSettings" || k === "unicodeRange") body += name + ":" + s[k] + ";";
       }
       s.key = ++lastFace;
       facesByKey.set(s.key, this);
@@ -2199,7 +2217,9 @@
     static get [Symbol.species]() { return Array; }
   }
   class MediaList {
-    constructor(text) { this.mediaText = String(text || ""); }
+    constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
+    get mediaText() { return this._t; }
+    set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
     get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
     item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
     toString() { return this.mediaText; }
@@ -2277,14 +2297,34 @@
   }
   class CSSMediaRule extends CSSConditionRule {
     constructor(t = "") { super(t, 4); }
-    get media() { return new MediaList(this.conditionText); }
+    get media() { const l = new MediaList(this.conditionText); l._rule = this; return l; }
   }
   class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
   class CSSContainerRule extends CSSConditionRule {}
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
+  class CSSLayerStatementRule extends CSSRule {
+    get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
+  }
+  let importing = null; // what the sheet being made is imported with
   class CSSImportRule extends CSSRule {
     constructor(t = "") { super(t, 3); }
-    get href() { const m = /["']([^"']*)["']|url\(\s*([^)\s]*)/i.exec(this._text); return m ? m[1] || m[2] || "" : ""; }
+    get _parts() { const p = host("sheet", "import", 0, this._text) || ["", null, null, "", this._text]; define(this, "_parts", p); return p; }
+    get href() { return this._parts[0]; }
+    get layerName() { return this._parts[1]; }
+    get supportsText() { return this._parts[2]; }
+    get media() { const m = new MediaList(this._parts[3]); define(this, "media", m); return m; }
+    get cssText() { return this._parts[4]; }
+    set cssText(_) {}
+    get styleSheet() {
+      if (!this._sheet) return this._made || null;
+      const at = host("sheet", "imported", this._sheet._id, this._sheet.cssRules.indexOf(this));
+      if (!Array.isArray(at)) return null;
+      if (!this._made || this._made._id !== at[0]) {
+        importing = { rule: this, id: at[0], href: at[1] };
+        try { define(this, "_made", new CSSStyleSheet()); } finally { importing = null; }
+      }
+      return this._made;
+    }
   }
   class CSSFontFaceRule extends CSSRule {
     constructor(t = "") { super(t, 5); }
@@ -2310,7 +2350,7 @@
   };
   function makeRule(text, sheet, parent) {
     const m = /^@([\w-]+)/.exec(text);
-    const r = m ? new (ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
+    const r = m ? new (/^@layer[^{]*$/i.test(text) ? CSSLayerStatementRule : ruleKinds[m[1].toLowerCase()] || CSSRule)(text) : new CSSStyleRule(text);
     r._sheet = sheet;
     r._within = parent || null;
     return r;
@@ -2326,18 +2366,23 @@
   class CSSStyleSheet extends StyleSheet {
     constructor(options, owner) {
       super();
+      const by = importing;
       define(this, "_owner", owner || null);
-      define(this, "_id", owner ? _int.__idOf(owner) : --sheetCount);
+      define(this, "_by", by);
+      define(this, "_id", by ? by.id : owner ? _int.__idOf(owner) : --sheetCount);
       define(this, "_gen", -1);
       define(this, "_list", null);
       define(this, "_off", false);
       if (!owner && options && options.disabled) this.disabled = true;
-      if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
+      if (by) define(this, "_media", by.rule.media);
+      else if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
     }
     get media() { return this._media || new MediaList(this._owner.getAttribute("media")); }
-    get ownerRule() { return null; }
+    get ownerRule() { return this._by ? this._by.rule : null; }
+    get parentStyleSheet() { return this._by ? this._by.rule._sheet : null; }
+    get href() { return this._by ? this._by.href : super.href; }
     get disabled() { return this._off; }
-    set disabled(v) { this._off = !!v; host("sheet", "disable", this._id, this._off); }
+    set disabled(v) { this._off = !!v; if (!this._by) host("sheet", "disable", this._id, this._off); }
     get cssRules() {
       const gen = host("sheet", "gen", this._id);
       if (!this._list || (gen !== this._gen && typeof gen === "number")) {
@@ -2358,6 +2403,8 @@
       idx >>>= 0;
       const err = host("sheet", "insert", this._id, idx, String(rule));
       if (err === "IndexSizeError") throw sheetFail(err, "insertRule", "The index provided (" + idx + ") is larger than the maximum index (" + list.length + ").");
+      if (err === "Constructed") throw sheetFail("SyntaxError", "insertRule", "Can't insert @import rules into a constructed stylesheet.");
+      if (err === "HierarchyRequestError") throw sheetFail(err, "insertRule", "Failed to insert the rule.");
       if (err) throw sheetFail(err, "insertRule", "Failed to parse the rule '" + rule + "'.");
       list.splice(idx, 0, makeRule(String(rule).trim(), this));
       return idx;
@@ -2390,7 +2437,7 @@
     }
   }
   for (const [n, C] of Object.entries({
-    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule,
+    CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
     CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();
@@ -2591,7 +2638,7 @@
     constructor(cb, opts = {}) {
       this._cb = cb;
       this.root = opts.root || null;
-      this.rootMargin = opts.rootMargin || "0px";
+      { const m = String(opts.rootMargin || "0px").trim().split(/\s+/).map((v) => (/^[-+]?0*\.?0*$/.test(v) ? "0px" : v.replace(/^\+/, ""))); this.rootMargin = [m[0], m[1] ?? m[0], m[2] ?? m[0], m[3] ?? m[1] ?? m[0]].join(" "); }
       this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
       define(this, "_margin", parseRootMargin(this.rootMargin));
       define(this, "_bounds", null);
@@ -2628,14 +2675,7 @@
   // MessagePort, MessageChannel, BroadcastChannel, workers and postMessage are in
   // 42_worker.js.
   define(_int, "__deliverWindowMessage", (dataJSON, origin, from) => {
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : from < -1 ? levelsUp(-from) : host("hasParent") ? g.parent : null }));
-  });
-  // A message from a frame in a frame.
-  const below = new Map();
-  define(_int, "__deliverFarMessage", (dataJSON, origin, id) => {
-    let source = below.get(id);
-    if (!source) below.set(id, source = farWindow((m) => host("windowBelow", id, m.data, m.to), {}));
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin: String(origin || ""), source: from > 0 ? windowOf(from) : host("hasParent") ? g.parent : null }));
   });
   // ---- Other windows: what window.open, opener and MessageEvent.source give.
   // Their pages run elsewhere, so what is on the page's own site there can be
@@ -2701,9 +2741,13 @@
       focus() { host("windowShow", id); },
       blur() {},
     };
+    // While it shows another site it is as any window of one.
+    const away = () => host("windowAt", id) === false;
+    const far = _int.__farWindow({ self: () => w, closed: () => host("windowClosed", id) === true, close: can.close, focus: can.focus, go: (url, over) => host("windowGo", id, url, over), post() {} });
     w = new Proxy({ __proto__: null }, {
       get(_, k) {
         if (k in can) return can[k];
+        if (away()) return far[k];
         switch (k) {
           case "closed": return host("windowClosed", id) === true;
           case "location": return location;
@@ -2722,11 +2766,15 @@
       },
       set(_, k, v) {
         if (k === "location") { go(v); return true; }
-        at();
+        if (away()) return Reflect.set(far, k, v);
         own[k] = v;
         return true;
       },
-      has(_, k) { return k in can || k === "closed" || k === "location"; },
+      has(_, k) { return away() ? k in far : k in can || k === "closed" || k === "location"; },
+      ownKeys: () => (away() ? Reflect.ownKeys(far) : Reflect.ownKeys(own)),
+      getOwnPropertyDescriptor(_, k) { const d = Reflect.getOwnPropertyDescriptor(away() ? far : own, k); return d && { ...d, configurable: true }; },
+      defineProperty: (_, k, d) => Reflect.defineProperty(away() ? far : own, k, { ...d, configurable: true }),
+      deleteProperty: (_, k) => Reflect.deleteProperty(away() ? far : own, k),
       getPrototypeOf() { return null; },
     });
     windows.set(id, w);
@@ -2750,57 +2798,10 @@
     }
     return { what, to, transfer };
   };
-  // farWindow is what scripts see of the window of a page of another site: post
-  // sends it a message, more has what else there is (HTML, "CrossOriginProperties").
-  const offLimits = (what) => new DOMException(what + "Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-  const farPlace = (lead) => {
-    const replace = (v) => lead(v, true);
-    return new Proxy({ __proto__: null }, {
-      get(_, k) {
-        if (k === "replace") return replace;
-        if (typeof k === "symbol" || k === "then") return undefined;
-        throw offLimits("Failed to read a named property '" + k + "' from 'Location': ");
-      },
-      set(_, k, v) {
-        if (k !== "href") throw offLimits("Failed to set a named property '" + k + "' on 'Location': ");
-        try { lead(v); } catch (e) { throw e.name === "SecurityError" ? new DOMException("Failed to set a named property 'href' on 'Location': " + e.message, e.name) : e; }
-        return true;
-      },
-    });
-  };
   const addressOf = (v) => {
     try { return new URL(String(v), g.document.baseURI).href; } catch (_) { throw new DOMException("Failed to navigate: '" + v + "' is not a valid URL.", "SyntaxError"); }
   };
   const mayNot = (to) => new DOMException("The current window does not have permission to navigate the target frame to '" + to + "'.", "SecurityError");
-  const farWindow = (post, more, { lead = (v) => { throw mayNot(addressOf(v)); }, named = () => false } = {}) => {
-    const own = {
-      __proto__: null, closed: false, length: 0, opener: null,
-      get window() { return own.self; }, get frames() { return own.self; }, get parent() { return own.self; }, get top() { return g.top; },
-      postMessage(message, targetOrigin, transfer) {
-        const m = _int.__toWindow(arguments);
-        post({ data: _int.__pack(m.what, message, m.transfer), to: m.to });
-      },
-      close() {}, focus() {}, blur() {}, location: farPlace(lead),
-    };
-    Object.defineProperties(own, Object.getOwnPropertyDescriptors(more));
-    const plain = (k) => k === "then" || k === Symbol.toStringTag || k === Symbol.hasInstance || k === Symbol.isConcatSpreadable;
-    const find = (k) => (k in own ? { value: own[k], writable: false, enumerable: false, configurable: true }
-      : plain(k) ? { value: undefined, writable: false, enumerable: false, configurable: true }
-      : typeof k === "string" && (/^\d+$/.test(k) ? +k < own.length : named(k)) ? { value: farWindow(() => {}, { parent: own.self }), writable: false, enumerable: false, configurable: true } : null);
-    const said = (how, k) => offLimits("Failed to " + how + (typeof k === "symbol" ? " a named property " : /^\d+$/.test(k) ? " an indexed property [" + k + "] " : " a named property '" + k + "' ") + (how === "set" ? "on" : "from") + " 'Window': ");
-    const proxy = new Proxy({ __proto__: null }, {
-      get(_, k) { const d = find(k); if (!d) throw said("read", k); return d.value; },
-      set(_, k, v) { if (k !== "location") throw said("set", k); lead(v); return true; },
-      has(_, k) { if (!(k in own) && !plain(k) && !(/^\d+$/.test(String(k)) && find(k))) throw offLimits(""); return true; },
-      getOwnPropertyDescriptor(_, k) { const d = find(k); if (!d) throw offLimits(""); d.enumerable = typeof k === "string" && /^\d+$/.test(k); return d; },
-      defineProperty() { throw offLimits(""); },
-      deleteProperty() { throw offLimits(""); },
-      ownKeys: () => [...Array.from({ length: own.length }, (_, i) => String(i)), "window", "self", "location", "close", "closed", "focus", "blur", "frames", "length", "top", "opener", "parent", "postMessage", "then", Symbol.toStringTag, Symbol.hasInstance, Symbol.isConcatSpreadable],
-      getPrototypeOf: () => null, setPrototypeOf: (_, v) => v === null, preventExtensions: () => false,
-    });
-    return own.self = _int.__front(proxy, { __proto__: null, postMessage: own.postMessage });
-  };
-  let levelsUp = () => null; // the window so many levels around this one
   if (host("hasParent")) {
     // The tab's own location, for a document of another site: it can be sent
     // elsewhere, not read.
@@ -2808,18 +2809,15 @@
       const to = addressOf(v);
       if (!host("windowLead", to, !!over)) throw mayNot(to);
     };
-    const levels = Math.max(1, host("ancestors").length), wins = [];
-    levelsUp = (n) => wins[Math.min(n, levels) - 1];
-    for (let n = 1; n <= levels; n++) {
-      wins.push(farWindow((m) => (n === 1 ? host("parentPostMessage", m.data, m.to) : host("windowAbove", n, m.data, m.to)), {
-        get parent() { return levelsUp(n + 1); },
-        get top() { return levelsUp(levels); },
-        get length() { return host("framesAbove", n); },
-      }, { named: (k) => host("frameAbove", n, k), ...(n === levels ? { lead } : {}) }));
-    }
-    const parent = wins[0];
+    const [, upId, topId] = host("farMe") || [];
+    const barred = (url) => { throw mayNot(url); };
+    const toParent = (m, message) => host("parentPostMessage", _int.__pack(m.what, message, m.transfer), m.to);
+    const toTop = (m, message) => host("farPost", topId, _int.__pack(m.what, message, m.transfer), m.to);
+    const front = (o) => _int.__front(_int.__farWindow(o), { __proto__: null, postMessage: _int.__nativeAs({ postMessage(message) { o.post(_int.__toWindow(arguments), message); } }.postMessage, "postMessage") }, o.id);
+    const parent = front({ id: upId, post: toParent, go: host("nested") ? barred : lead, self: () => parent, parent: () => _int.__windowNo(host("farParent", upId)), top: () => g.top });
+    const top = host("nested") ? front({ id: topId, post: toTop, go: lead, self: () => top }) : parent;
     define(g, "parent", parent);
-    define(g, "top", levelsUp(levels));
+    define(g, "top", host("nested") ? top : parent);
     _int.__parentWindow = () => parent;
     _int.__topWindow = () => g.top;
   }
@@ -2832,15 +2830,16 @@
   define(g, "TrustedHTML", TrustedHTML);
   define(g, "TrustedScript", TrustedScript);
   define(g, "TrustedScriptURL", TrustedScriptURL);
+  let battery; // navigator.getBattery always gives the same
   define(g, "trustedTypes", {
     defaultPolicy: null,
     createPolicy(name, rules = {}) {
-      const p = {
+      const p = _int.__as("TrustedTypePolicy", {
         name: String(name),
         createHTML: (s, ...a) => new TrustedHTML(rules.createHTML ? rules.createHTML(s, ...a) : s),
         createScript: (s, ...a) => new TrustedScript(rules.createScript ? rules.createScript(s, ...a) : s),
         createScriptURL: (s, ...a) => new TrustedScriptURL(rules.createScriptURL ? rules.createScriptURL(s, ...a) : s),
-      };
+      });
       if (name === "default") this.defaultPolicy = p;
       policies.set(name, p);
       return p;
@@ -3048,9 +3047,9 @@
       if (num(rx) < 0 || num(ry) < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
       this._cmds.push(["E", num(x), num(y), num(rx), num(ry), num(rot), num(a0), num(a1), ccw ? 1 : 0]);
     }
-    arcTo(x1, y1, x2, y2, r) { if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
+    arcTo(x1, y1, x2, y2, r) { if (![x1, y1, x2, y2, r].every((v) => Number.isFinite(num(v)))) return; if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
     rect(x, y, w, h) { this._cmds.push(["R", num(x), num(y), num(w), num(h)]); }
-    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._cmds.push(["RR", num(x), num(y), num(w), num(h), ...r]); }
+    roundRect(x, y, w, h, radii = 0) { const r = fin(num(x), num(y), num(w), num(h)) && cornerRadii(radii); if (r) this._cmds.push(["RR", num(x), num(y), num(w), num(h), ...r]); }
   }
   Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
   // cornerRadii are the radii of roundRect: across and down for the top left, top
@@ -3180,7 +3179,20 @@
     get lineWidth() { return this._s.lineWidth; }
     set lineWidth(v) { v = num(v); if (Number.isFinite(v) && v > 0) this._s.lineWidth = v; }
     get font() { return this._s.font; }
-    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = v; }
+    set font(v) { v = String(v); if (/(^|\s)[0-9]*\.?[0-9]+(px|pt|pc|rem|em|in|cm|mm|%)(\s*\/\s*\S+)?\s+\S/.test(v)) this._s.font = this._cut(v); }
+    // _cut is the font v without its width, which fontStretch has, and takes the
+    // axes of variable fonts from the canvas's style, as Chromium does.
+    _cut(v) {
+      const at = this._canvas;
+      this._s.axes = at && at.isConnected && _int.__idOf ? String(host("fontAxes", _int.__idOf(at)) || "") : "";
+      this._s.fontStretch = "normal";
+      return v.replace(/^(\s*(?:[\w-]+\s+)*?)((?:ultra|extra|semi)-(?:condensed|expanded)|condensed|expanded)\s+/i, (_, before, wide) => { this._s.fontStretch = wide.toLowerCase(); return before; });
+    }
+    // _face is the font for the host.
+    _face() {
+      const { font, axes, fontStretch } = this._s;
+      return axes || fontStretch !== "normal" ? font + "\x1e" + fontStretch + "\x1e" + (axes || "") : font;
+    }
     get textAlign() { return this._s.textAlign; }
     set textAlign(v) { if (["start", "end", "left", "right", "center"].includes(v)) this._s.textAlign = v; }
     get textBaseline() { return this._s.textBaseline; }
@@ -3300,12 +3312,12 @@
       if (maxWidth !== undefined) { mw = num(maxWidth); if (!(mw > 0) || !Number.isFinite(mw)) return; }
       this._gsync();
       this._gpush(op, String(text).split(C2D_SEP).join(" "), x, y, color, this._s.globalAlpha,
-        this._s.font, this._align(), this._s.textBaseline, mw, this._s.lineWidth);
+        this._face(), this._align(), this._s.textBaseline, mw, this._s.lineWidth);
     }
     fillText(text, x, y, maxWidth) { this._text("ft", this._fill, text, x, y, maxWidth); }
     strokeText(text, x, y, maxWidth) { this._text("st", this._stroke, text, x, y, maxWidth); }
     measureText(s) {
-      const v = c2d("measure", this._s.font, String(s), this._align(), this._s.textBaseline);
+      const v = c2d("measure", this._face(), String(s), this._align(), this._s.textBaseline);
       if (Array.isArray(v)) return new TextMetrics(v);
       const px = parseFloat((/(\d+(?:\.\d+)?)px/.exec(String(this._s.font)) || [0, 10])[1]) || 10;
       return new TextMetrics(String(s).length * px * 0.55, px);
@@ -3329,7 +3341,7 @@
       this._pathCmd("AT", num(x1), num(y1), num(x2), num(y2), num(r));
     }
     rect(x, y, w, h) { this._pathCmd("R", num(x), num(y), num(w), num(h)); }
-    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._pathCmd("RR", num(x), num(y), num(w), num(h), ...r); }
+    roundRect(x, y, w, h, radii = 0) { const r = fin(num(x), num(y), num(w), num(h)) && cornerRadii(radii); if (r) this._pathCmd("RR", num(x), num(y), num(w), num(h), ...r); }
     // _on runs paint with the path a, or the context's own.
     _on(a, paint) {
       this._gsync();
@@ -3591,28 +3603,6 @@
   for (const k of tmKeys) {
     Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
   }
-  class DOMMatrixReadOnly {
-    constructor(init) {
-      const m = Array.isArray(init) && init.length === 6 ? init.map(Number) : [1, 0, 0, 1, 0, 0];
-      [this.a, this.b, this.c, this.d, this.e, this.f] = m;
-    }
-    get is2D() { return true; }
-    get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; }
-    get m11() { return this.a; } get m12() { return this.b; } get m21() { return this.c; }
-    get m22() { return this.d; } get m41() { return this.e; } get m42() { return this.f; }
-    multiply(o) { return new DOMMatrix(matMul([this.a, this.b, this.c, this.d, this.e, this.f], [o.a, o.b, o.c, o.d, o.e, o.f])); }
-    translate(x = 0, y = 0) { return this.multiply(new DOMMatrix([1, 0, 0, 1, x, y])); }
-    scale(x = 1, y = x) { return this.multiply(new DOMMatrix([x, 0, 0, y, 0, 0])); }
-    inverse() {
-      const det = this.a * this.d - this.b * this.c;
-      if (!det) return new DOMMatrix([NaN, NaN, NaN, NaN, NaN, NaN]);
-      return new DOMMatrix([this.d / det, -this.b / det, -this.c / det, this.a / det,
-        (this.c * this.f - this.d * this.e) / det, (this.b * this.e - this.a * this.f) / det]);
-    }
-    toString() { return "matrix(" + [this.a, this.b, this.c, this.d, this.e, this.f].join(", ") + ")"; }
-  }
-  class DOMMatrix extends DOMMatrixReadOnly {}
-  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrixReadOnly); }
   define(g, "CanvasGradient", CanvasGradient);
   define(g, "CanvasPattern", CanvasPattern);
   define(g, "TextMetrics", TextMetrics);
@@ -5045,13 +5035,13 @@
       this._sampleRate = Number(sampleRate) || 48000;
       this._startMs = performance.now();
       this._destination = new AudioDestinationNode(this, channels);
-      this._listener = {
+      this._listener = _int.__as("AudioListener", {
         positionX: new AudioParam(0), positionY: new AudioParam(0), positionZ: new AudioParam(0),
         forwardX: new AudioParam(0), forwardY: new AudioParam(0), forwardZ: new AudioParam(-1),
         upX: new AudioParam(0), upY: new AudioParam(1), upZ: new AudioParam(0),
         setPosition() {}, setOrientation() {},
-      };
-      this._audioWorklet = { addModule() { return Promise.resolve(); } };
+      });
+      this._audioWorklet = _int.__as("AudioWorklet", { addModule() { return Promise.resolve(); } });
     }
     get state() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._state; }
     get sampleRate() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._sampleRate; }
@@ -5071,17 +5061,17 @@
     createDynamicsCompressor() { return new DynamicsCompressorNode(this); }
     createAnalyser() { return new AnalyserNode(this); }
     createDelay(maxDelayTime = 1) {
-      const n = new AudioNode(this, "delay", 1, 1);
+      const n = _int.__as("DelayNode", new AudioNode(this, "delay", 1, 1));
       n.delayTime = new AudioParam(0, 0, maxDelayTime);
       return n;
     }
-    createChannelSplitter(numOutputs = 6) { return new AudioNode(this, "splitter", 1, numOutputs); }
-    createChannelMerger(numInputs = 6) { return new AudioNode(this, "merger", numInputs, 1); }
-    createStereoPanner() { const n = new AudioNode(this, "stereoPanner", 1, 1); n.pan = new AudioParam(0, -1, 1); return n; }
-    createWaveShaper() { const n = new AudioNode(this, "waveShaper", 1, 1); n.curve = null; n.oversample = "none"; return n; }
-    createConvolver() { const n = new AudioNode(this, "convolver", 1, 1); n.buffer = null; n.normalize = true; return n; }
+    createChannelSplitter(numOutputs = 6) { return _int.__as("ChannelSplitterNode", new AudioNode(this, "splitter", 1, numOutputs)); }
+    createChannelMerger(numInputs = 6) { return _int.__as("ChannelMergerNode", new AudioNode(this, "merger", numInputs, 1)); }
+    createStereoPanner() { const n = _int.__as("StereoPannerNode", new AudioNode(this, "stereoPanner", 1, 1)); n.pan = new AudioParam(0, -1, 1); return n; }
+    createWaveShaper() { const n = _int.__as("WaveShaperNode", new AudioNode(this, "waveShaper", 1, 1)); n.curve = null; n.oversample = "none"; return n; }
+    createConvolver() { const n = _int.__as("ConvolverNode", new AudioNode(this, "convolver", 1, 1)); n.buffer = null; n.normalize = true; return n; }
     createPanner() {
-      const n = new AudioNode(this, "panner", 1, 1);
+      const n = _int.__as("PannerNode", new AudioNode(this, "panner", 1, 1));
       n.panningModel = "equalpower"; n.distanceModel = "inverse";
       n.positionX = new AudioParam(0); n.positionY = new AudioParam(0); n.positionZ = new AudioParam(0);
       n.orientationX = new AudioParam(1); n.orientationY = new AudioParam(0); n.orientationZ = new AudioParam(0);
@@ -5089,13 +5079,13 @@
     }
     createPeriodicWave(real, imag) { return { _real: real, _imag: imag }; }
     createIIRFilter(feedforward, feedback) {
-      const n = new AudioNode(this, "iir", 1, 1);
+      const n = _int.__as("IIRFilterNode", new AudioNode(this, "iir", 1, 1));
       n._ff = feedforward; n._fb = feedback;
       n.getFrequencyResponse = (f, m, p) => { if (m) m.fill(1); if (p) p.fill(0); };
-      return n;
+      return _int.__as("IIRFilterNode", n);
     }
     createScriptProcessor(bufSize = 1024, inCh = 1, outCh = 1) {
-      const n = new AudioNode(this, "scriptProcessor", inCh, outCh);
+      const n = _int.__as("ScriptProcessorNode", new AudioNode(this, "scriptProcessor", inCh, outCh));
       n.bufferSize = bufSize; n.onaudioprocess = null;
       return n;
     }
@@ -5396,7 +5386,7 @@
       clearAppBadge() { return Promise.resolve(); },
       setAppBadge() { return Promise.resolve(); },
       share() { return Promise.reject(new DOMException("Web Share not supported", "NotAllowedError")); },
-      getBattery() { return Promise.resolve(Object.assign(new EventTarget(), { charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1, onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null })); },
+      getBattery() { return Promise.resolve(battery ??= _int.__as("BatteryManager", Object.assign(new EventTarget(), { charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1, onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null }))); },
       getGamepads() { return []; },
       getInstalledRelatedApps() { return Promise.resolve([]); },
       install() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); },
@@ -5511,20 +5501,6 @@
   }
 
   // Standard constructible Web API classes
-  class DOMPointReadOnly {
-    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
-    static fromPoint(p = {}) { return new this(p.x, p.y, p.z, p.w); }
-    toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
-  }
-  class DOMQuad {
-    constructor(p1, p2, p3, p4) {
-      this.p1 = DOMPointReadOnly.fromPoint(p1); this.p2 = DOMPointReadOnly.fromPoint(p2);
-      this.p3 = DOMPointReadOnly.fromPoint(p3); this.p4 = DOMPointReadOnly.fromPoint(p4);
-    }
-    getBounds() { return new DOMRect(this.p1.x, this.p1.y, this.p2.x - this.p1.x, this.p4.y - this.p1.y); }
-    static fromRect(r = {}) { const x = r.x || 0, y = r.y || 0, w = r.width || 0, h = r.height || 0; return new this({ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }); }
-    static fromQuad(q = {}) { return new this(q.p1, q.p2, q.p3, q.p4); }
-  }
   class DataTransfer {
     constructor() { this.dropEffect = "none"; this.effectAllowed = "all"; this.items = []; this.files = []; this.types = []; this._data = new Map(); }
     getData(t) { return this._data.get(String(t)) || ""; }
@@ -5539,7 +5515,7 @@
   Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
-    DOMPointReadOnly, DOMQuad, DataTransfer,
+    DataTransfer,
     SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
@@ -5547,7 +5523,7 @@
   }
 
   // Left out are those a page looks for before it constructs one and Gomium can't
-  // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
+  // make (URLPattern, SharedWorker, ScrollTimeline, ...): the page
   // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
@@ -5555,7 +5531,7 @@
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
     "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
-    "BatteryManager BeforeInstallPromptEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
+    "BatteryManager BeforeInstallPromptEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
     "BrowserCaptureMediaStreamTrack CSPViolationReportBody CSSAnimation CSSConditionRule CSSContainerRule CSSCounterStyleRule CSSFontFeatureValuesRule " +
     "CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionDescriptors CSSFunctionRule CSSImageValue CSSKeywordValue CSSLayerBlockRule " +
@@ -5563,7 +5539,7 @@
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
-    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
+    "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
     "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
@@ -5575,7 +5551,7 @@
     "GPUCommandBuffer GPUCommandEncoder GPUCompilationInfo GPUCompilationMessage GPUComputePassEncoder GPUComputePipeline GPUDevice GPUDeviceLostInfo " +
     "GPUError GPUExternalTexture GPUInternalError GPUOutOfMemoryError GPUPipelineError GPUPipelineLayout GPUQuerySet GPUQueue GPURenderBundle " +
     "GPURenderBundleEncoder GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUSupportedFeatures GPUSupportedLimits GPUTexture " +
-    "GPUTextureView GPUUncapturedErrorEvent GPUValidationError Gamepad GamepadButton GamepadEvent GamepadHapticActuator Geolocation GeolocationCoordinates " +
+    "GPUTextureView GPU GPUUncapturedErrorEvent GPUValidationError Gamepad GamepadButton GamepadEvent GamepadHapticActuator Geolocation GeolocationCoordinates " +
     "GeolocationPosition GeolocationPositionError GravitySensor Gyroscope HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLCameraElement " +
     "HTMLDirectoryElement HTMLFormControlsCollection HTMLFrameElement HTMLFrameSetElement HTMLGeolocationElement HTMLInstallElement HTMLMarqueeElement " +
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +

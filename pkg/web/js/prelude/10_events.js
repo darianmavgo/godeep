@@ -653,12 +653,12 @@
           if (type === "unload" && (typeof fn === "function" ? noUnload() : !_int.__mayUnload)) return;
           if (!this[H]) Object.defineProperty(this, H, { value: {} });
           const had = type in this[H];
-          this[H][type] = typeof fn === "function" ? fn : null;
+          this[H][type] = typeof fn === "function" || typeof fn === "object" ? fn : null;
           if (!had) {
             const el = this;
             this.addEventListener(type, function (ev) {
               const f = el[H][type];
-              if (!f) return;
+              if (typeof f !== "function") return;
               const r = type === "error" && el === g && ev instanceof g.ErrorEvent
                 ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
                 : f.call(this, ev);

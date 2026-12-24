@@ -723,6 +723,10 @@ func Set(ctx Ctx, h Host, v V, key string, val V, recv V) (bool, error) {
 				if f&value.AccessorProp != 0 {
 					set := p.Slots[i].Acc().Set
 					if set.Kind() == value.KindUndefined {
+						if own := p.Slots[i].Acc().Own; own != "" && recv.Kind() == value.KindObject && h.FromHost() {
+							recv.Obj().Define(own, val, value.HiddenFlags)
+							return true, nil
+						}
 						return false, nil
 					}
 					_, err := h.Call(ctx, set, recv, []V{val})
@@ -2315,7 +2319,7 @@ func Negate(ctx Ctx, h Host, v V) (V, error) {
 func Looser(ctx Ctx, h Host, a, b V) (bool, error) {
 	if a.IsObject() != b.IsObject() {
 		if a.IsNullish() || b.IsNullish() {
-			return false, nil
+			return value.AbstractEqual(a, b), nil
 		}
 		var err error
 		if a.IsObject() {

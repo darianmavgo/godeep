@@ -147,10 +147,13 @@ type Tab struct {
 	pal  palette
 	wake chan struct{}
 
-	ctx      context.Context // ends when the window closes
+	ctx      context.Context // ends when the tab closes
+	renderer atomic.Pointer[renderer]
+	ops      op.Ops // of its last frame
 	stop     context.CancelFunc
 	cancel   context.CancelFunc // ends the running load, or the page shown
 	leave    context.CancelFunc // ends the page shown while the next one loads
+	anew     bool               // the page is asked for past what is kept
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
 	hung     hungPage
 	seq      int
@@ -188,6 +191,7 @@ type Tab struct {
 	visit               visiting
 	departs             *departure        // waits for what the page says to it
 	agreed              bool              // the page has let the tab go
+	parted              bool              // and the window too, which waits for other tabs
 	keeps               bool              // and the page it leaves can be kept
 	kept                map[int]*keptPage // by index in history
 
@@ -239,6 +243,8 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		pages: make(chan loaded, 4),
 		turns: make(chan *turn, 4),
 	}
+	w.renderer.Store(win.newRenderer())
+	w.opt.Go = w.starts(win.opt.Go)
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.find.init()
 	w.devtools.init()
@@ -329,7 +335,7 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
 	target = builtInURL(strings.TrimSpace(target))
-	if target == "" {
+	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
 	if w.handed(target) {
@@ -349,6 +355,9 @@ func (w *Tab) navigate(target string, push bool) {
 		target, push = to, push && to != HomeURL
 	}
 	cache := map[string]string{"reload": "no-cache", "back_forward": "force-cache"}[w.comes] // content.Options.Cache
+	if w.anew {
+		cache = "reload"
+	}
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
 		again := w.steps[w.at]
@@ -436,7 +445,7 @@ func (w *Tab) begin() (ctx, load context.Context) {
 		w.leave = w.cancel
 	}
 	w.live, w.next, w.nextBy = false, nil, time.Time{}
-	ctx, w.cancel = context.WithCancel(w.ctx)
+	ctx, w.cancel = context.WithCancel(w.pageContext())
 	load, w.stopLoad = context.WithCancel(ctx)
 	return ctx, load
 }
@@ -577,84 +586,10 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.autocompleteOverlay(gtx)
 }
 
-// command does what a key says in the window.
-func (w *Tab) command(gtx layout.Context, name key.Name) {
-	switch name {
-	case "L":
-		gtx.Execute(key.FocusCmd{Tag: &w.bar})
-		w.bar.SetCaret(w.bar.Len(), 0)
-	case "D":
-		w.ToggleBookmark()
-	case historyKey.Name:
-		w.navigate(HistoryURL, true)
-	case "O":
-		w.navigate(BookmarksURL, true)
-	case "B":
-		w.toggleBookmarkBar()
-	case "F":
-		w.OpenFind(gtx)
-	case "R":
-		w.reload()
-	case "S":
-		w.savePage()
-	case "U":
-		w.viewSource()
-	case "I", key.NameF12:
-		w.ToggleDevTools(gtx)
-	case "[", key.NameLeftArrow:
-		w.goBack(-1)
-	case "]", key.NameRightArrow:
-		w.goBack(1)
-	case "=", "+":
-		w.ZoomIn()
-	case "-":
-		w.ZoomOut()
-	case "0":
-		w.ResetZoom()
-	}
-}
-
-// historyKey opens the history: Chromium's Ctrl+H, or Cmd+Y on a Mac.
-var historyKey = func() key.Filter {
-	if onMac {
-		return key.Filter{Name: "Y", Required: key.ModShortcut}
-	}
-	return key.Filter{Name: "H", Required: key.ModShortcut}
-}()
-
-// commandFilters are the keys that do something in the window.
-func (w *Tab) commandFilters(inField bool) []event.Filter {
-	filters := []event.Filter{
-		key.Filter{Name: "L", Required: key.ModShortcut},
-		key.Filter{Name: "D", Required: key.ModShortcut},
-		key.Filter{Name: "B", Required: key.ModShortcut | key.ModShift},
-		key.Filter{Name: "O", Required: key.ModShortcut | key.ModShift},
-		historyKey,
-		key.Filter{Name: "F", Required: key.ModShortcut},
-		key.Filter{Name: "R", Required: key.ModShortcut},
-		key.Filter{Name: "U", Required: key.ModShortcut},
-		key.Filter{Name: "S", Required: key.ModShortcut},
-		key.Filter{Name: "[", Required: key.ModShortcut},
-		key.Filter{Name: "]", Required: key.ModShortcut},
-		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
-		key.Filter{Name: "+", Required: key.ModShortcut, Optional: key.ModShift},
-		key.Filter{Name: "-", Required: key.ModShortcut, Optional: key.ModShift},
-		key.Filter{Name: "0", Required: key.ModShortcut},
-		key.Filter{Name: "I", Required: key.ModShortcut | key.ModShift},
-		key.Filter{Name: key.NameF12},
-		key.Filter{Name: "\\", Required: key.ModShortcut},
-	}
-	// These are a field's own where they go by words.
-	if !inField || key.ModShortcutAlt != key.ModAlt {
-		filters = append(filters, key.Filter{Name: key.NameLeftArrow, Required: key.ModAlt}, key.Filter{Name: key.NameRightArrow, Required: key.ModAlt})
-	}
-	return filters
-}
-
 func (w *Tab) keys(gtx layout.Context) {
 	event.Op(gtx.Ops, w)
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
-	filters := w.commandFilters(inField)
+	filters := w.commandFilters(gtx)
 	// Escape in a focused page text field is the field's (it blurs it).
 	if !inField || w.asked.shown != nil || w.info.open {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
@@ -839,9 +774,9 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	w.measured(gtx)
 	defer w.hungDialog(gtx)
-	switch {
-	case w.err == errHung:
-		w.awSnap(gtx)
+	switch code, ok := lost(w.err); {
+	case ok:
+		w.awSnap(gtx, code)
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():

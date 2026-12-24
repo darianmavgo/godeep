@@ -174,6 +174,10 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		switch e := win.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case *app.ClosingEvent:
+			if !w.MayClose() {
+				e.Abort()
+			}
 		case app.ConfigEvent:
 			frame.configured(e.Config)
 		case app.FrameEvent:

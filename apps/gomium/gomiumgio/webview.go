@@ -1524,8 +1524,18 @@ func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
 const moveMods = key.ModShift | key.ModShortcut | key.ModShortcutAlt
 
 // fieldKey is what a key does in a text field.
-func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) {
-	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(key.ModShortcutAlt)}
+func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) { return fieldKeyOn(onMac, e) }
+
+func fieldKeyOn(mac bool, e key.Event) (ev content.KeyInputEvent, ok bool) {
+	short, word := key.ModCtrl, key.ModCtrl
+	if mac {
+		short, word = key.ModCommand, key.ModAlt
+	}
+	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(word)}
+	arrow := e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow
+	if mac && e.Modifiers.Contain(short|key.ModAlt) || !mac && arrow && e.Modifiers.Contain(key.ModAlt) {
+		return ev, false // for the window
+	}
 	switch e.Name {
 	case key.NameDeleteBackward:
 		ev.Key = "Backspace"
@@ -1536,21 +1546,21 @@ func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) {
 	case key.NameTab:
 		ev.Key = "Tab"
 	case "Z", "Y":
-		if !e.Modifiers.Contain(key.ModShortcut) {
+		if !e.Modifiers.Contain(short) || mac && e.Name == "Y" {
 			return ev, false
 		}
 		if ev.Key = "Undo"; ev.Shift || e.Name == "Y" {
 			ev.Key = "Redo"
 		}
 	case "B", "I", "U":
-		if !e.Modifiers.Contain(key.ModShortcut) {
+		if e.Modifiers != short {
 			return ev, false
 		}
 		ev.Key = map[key.Name]string{"B": "Bold", "I": "Italic", "U": "Underline"}[e.Name]
 	default:
 		ev.Key = selectKeys[e.Name]
 	}
-	if key.ModShortcut != key.ModShortcutAlt && e.Modifiers.Contain(key.ModShortcut) { // as on a Mac
+	if mac && e.Modifiers.Contain(short) {
 		switch ev.Key {
 		case "ArrowLeft":
 			ev.Key = "Home"
