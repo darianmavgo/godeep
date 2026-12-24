@@ -135,7 +135,8 @@ type found struct {
 }
 
 // Again brings root, the layout of a page, up to date after only the styles of
-// the elements in changed have changed. It returns the boxes that it laid out
+// the elements in changed have changed, or the text in those whose styles are
+// the same. It returns the boxes that it laid out
 // again; before is told of each while it is as it was. If ok is false the page
 // needs another layout, and root is of no use.
 func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, focused *dom.Node, changed []css.Move, before func(*Box)) (parts []*Box, ok bool) {
@@ -146,12 +147,19 @@ func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]im
 	if m.times++; m.times > 1000 {
 		return nil, false // it holds on to pseudo-elements that are gone
 	}
+	// from is the innermost element whose box may still be right around c.
+	from := func(c css.Move) *dom.Node {
+		if c.Old == c.New {
+			return c.Node
+		}
+		return c.Node.Up()
+	}
 	around := map[*dom.Node]*found{}
 	for _, c := range changed {
 		if c.Old == nil || c.New == nil || m.counts && renumbers(c, styles) {
 			return nil, false
 		}
-		for n := c.Node.Up(); n != nil; n = n.Up() {
+		for n := from(c); n != nil; n = n.Up() {
 			if around[n] != nil {
 				break
 			}
@@ -169,12 +177,12 @@ func Again(root *Box, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]im
 	spent := 0
 next:
 	for _, c := range changed {
-		for n := c.Node.Up(); n != nil; n = n.Up() {
+		for n := from(c); n != nil; n = n.Up() {
 			if done[n] {
 				continue next
 			}
 		}
-		for n := c.Node.Up(); ; n = n.Up() {
+		for n := from(c); ; n = n.Up() {
 			if n == nil {
 				return nil, false
 			}

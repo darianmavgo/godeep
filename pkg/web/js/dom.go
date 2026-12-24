@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -345,6 +346,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "text":
 		return n.TextContent(), nil
 	case "setText":
+		only := !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !written(c) })
 		for _, c := range append([]*dom.Node(nil), n.Children...) {
 			c.Remove()
 		}
@@ -352,7 +354,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
 		}
 		d.invalidateIdx()
-		d.changedIn(n)
+		if only {
+			d.textChanged(n)
+		} else {
+			d.changedIn(n)
+		}
 		return nil, nil
 	case "data":
 		return n.Text, nil
@@ -360,7 +366,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if s := toStr(arg(1)); s != n.Text {
 			n.Text = s
 			if n.Type != dom.TypeComment {
-				d.changedIn(n)
+				d.textChanged(n.Up())
 			}
 		}
 		return nil, nil
@@ -631,7 +637,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		// and then what "arrivals" gives.
 		c, res := node(1), 0
 		if d.shown(c) {
-			d.changed()
+			if written(c) {
+				d.textChanged(c.Up())
+			} else {
+				d.changed()
+			}
 			res |= insertedFrom
 		} else {
 			d.elsewhere(c)
@@ -647,7 +657,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		if d.shown(n) {
 			res |= insertedInto
-			d.changed()
+			if written(c) {
+				d.textChanged(n)
+			} else {
+				d.changed()
+			}
 		} else {
 			d.elsewhere(n)
 		}
@@ -675,7 +689,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
-			d.changedIn(n)
+			if written(n) {
+				d.textChanged(n.Parent)
+			} else {
+				d.changedIn(n)
+			}
 			n.Remove()
 			d.invalidateIdx()
 		}
@@ -1275,6 +1293,21 @@ func (d *DOM) changedIn(n *dom.Node) {
 	} else {
 		d.elsewhere(n)
 	}
+}
+
+// textChanged notes that n has other text: text nodes in it have come, gone or
+// changed.
+func (d *DOM) textChanged(n *dom.Node) {
+	if h, ok := d.host.(interface{ TextChanged(*dom.Node) }); ok && d.shown(n) {
+		h.TextChanged(n)
+		return
+	}
+	d.changedIn(n)
+}
+
+// written reports whether n is text or a comment.
+func written(n *dom.Node) bool {
+	return n != nil && (n.Type == dom.TypeText || n.Type == dom.TypeComment)
 }
 
 // attrChanged notes that attribute k of n has changed.
