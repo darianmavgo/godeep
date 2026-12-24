@@ -1,100 +1,114 @@
 package gomiumgio
 
 import (
+	"fmt"
 	"image"
-	"image/color"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/unit"
-	"gioui.org/widget/material"
 )
 
-func TestTabShowsPreviewBeforeJSFinishes(t *testing.T) {
-	releaseJS := make(chan struct{})
+// A page whose script never comes is shown, moves, scrolls and is gone when
+// another one is.
+func TestPageLivesWhileItsScriptIsToCome(t *testing.T) {
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write([]byte(`<!doctype html><html><head>
-				<title>Fast Preview</title>
-				<style>body { margin: 0; background: #000; } #box { width: 80px; height: 80px; background: #ff0000; }</style>
-			</head><body><div id="box"></div><script src="/slow.js"></script></body></html>`))
 		case "/slow.js":
 			select {
-			case <-releaseJS:
+			case <-release:
 			case <-r.Context().Done():
 				return
 			}
 			w.Header().Set("Content-Type", "text/javascript")
-			w.Write([]byte(`document.title = "After JS"; document.getElementById("box").style.backgroundColor = "#00ff00";`))
+			w.Write([]byte(`document.title = "After JS"`))
+		case "/never.js":
+			<-r.Context().Done()
+		case "/frames":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><title>Frames</title><iframe id=f src=/never></iframe><iframe id=g width=0 height=0 style="border:0" src=/never></iframe>`))
+		case "/next":
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><title>Next</title>next`))
 		default:
-			http.NotFound(w, r)
+			src := map[string]string{"/": "/slow.js", "/never": "/never.js"}[r.URL.Path]
+			w.Header().Set("Content-Type", "text/html")
+			w.Write([]byte(`<!doctype html><title>Before</title><style>@keyframes m { to { margin-left: 300px } }
+				body { height: 3000px } #m { width: 40px; height: 40px; background: orange; animation: m 3s linear infinite alternate }</style>
+				<div id=m></div><script>var n = 0; setInterval(() => n++, 20); addEventListener("scroll", () => window.scrolled = scrollY)</script><script src=` + src + `></script>`))
 		}
 	}))
 	defer srv.Close()
-
-	win := New(material.NewTheme(), Options{}, srv.URL+"/")
+	var closed bool
+	win := New(theme(), localOptions(&closed), srv.URL+"/")
 	defer win.Closed()
-	tab := win.tab()
-
-	// Wait for the styled HTML+CSS preview to arrive while /slow.js is still blocked.
-	deadline := time.After(4 * time.Second)
-	for tab.web.previewImg == nil {
-		select {
-		case <-win.Wake():
-			tab.receive()
-		case <-deadline:
-			t.Fatal("preview did not arrive while JS was still running")
+	w := win.tab()
+	r := newRig(image.Pt(800, 600))
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("no %s", what)
+			}
+			r.frame(16*time.Millisecond, func(gtx layout.Context) { win.Frame(gtx) })
 		}
 	}
-
-	if !tab.loading {
-		t.Fatal("tab should still be loading while JS is blocked")
-	}
-	if tab.title() != "Fast Preview" {
-		t.Fatalf("preview tab title = %q, want %q", tab.title(), "Fast Preview")
-	}
-	if !hasNRGBAColor(tab.web.previewImg, color.NRGBA{0xff, 0, 0, 0xff}) {
-		t.Fatal("preview image missing styled red box")
-	}
-	if !tab.answered.Load() {
-		t.Fatal("the tab still waits for an answer while a preview shows")
-	}
-
-	// Render a frame while the preview is active to verify previewView paints cleanly.
-	var ops op.Ops
-	gtx := layout.Context{
-		Ops:         &ops,
-		Now:         time.Now(),
-		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
-		Constraints: layout.Exact(image.Pt(800, 600)),
-	}
-	win.Frame(gtx)
-
-	// Unblock JS and verify the preview clears seamlessly once the full Page arrives.
-	close(releaseJS)
-	deadline = time.After(5 * time.Second)
-	for tab.loading {
-		select {
-		case <-win.Wake():
-			tab.receive()
-		case <-deadline:
-			t.Fatal("full page did not finish after unblocking JS")
+	lives := func(y float64) {
+		t.Helper()
+		until("page", func() bool { return w.live && w.title() == "Before" })
+		seen := map[int]bool{}
+		until("animation", func() bool {
+			if p := w.web.page; p != nil {
+				x, _, _, _, _ := p.Rect(p.Doc.ByID("m"))
+				seen[int(x)] = true
+			}
+			return len(seen) > 10
+		})
+		w.web.scrollY = y
+		until("timers and scroll events", func() bool {
+			if w.web.page == nil {
+				return false
+			}
+			got, err := w.web.page.EvalV8(t.Context(), fmt.Sprintf(`(n > 5 && scrolled == %v) + document.readyState`, y))
+			return err == nil && got == "trueloading"
+		})
+		if !w.loading || !w.answered.Load() {
+			t.Error("the tab doesn't show that the page loads")
 		}
 	}
-
-	if tab.web.previewImg != nil {
-		t.Fatal("previewImg was not cleared after full page arrived")
+	lives(200)
+	close(release)
+	until("end of the load", func() bool { return !w.loading })
+	until("title of the script", func() bool { return w.title() == "After JS" })
+	if y := w.web.scrollY; y != 200 {
+		t.Errorf("the end of the load has scrolled the page to %v", y)
 	}
-	if tab.web.page == nil {
-		t.Fatal("full web page is nil after load completed")
+	w.navigate(srv.URL+"/never", true)
+	lives(300)
+	never := w.web.shown()
+	w.navigate(srv.URL+"/next", true)
+	until("next page", func() bool { return !w.loading && w.title() == "Next" })
+	if w.web.shown() == never || w.live {
+		t.Error("the page before is still there")
 	}
-	if tab.title() != "After JS" {
-		t.Fatalf("final tab title = %q, want %q", tab.title(), "After JS")
+	w.navigate(srv.URL+"/frames", true)
+	until("frame that lives while it loads", func() bool {
+		if w.web.page == nil || w.title() != "Frames" {
+			return false
+		}
+		got, err := w.web.page.EvalV8(t.Context(), `[f, g].every(f => f.contentWindow.n > 2 && f.contentDocument.readyState == "loading")`)
+		return err == nil && got == "true"
+	})
+	w.goBack(-1)
+	until("next page again", func() bool { return !w.loading && w.title() == "Next" })
+	w.goBack(-1)
+	lives(400)
+	w.stopLoad()
+	until("stop", func() bool { return !w.loading })
+	if w.title() != "Before" {
+		t.Errorf("the page stopped is %q", w.title())
 	}
 }

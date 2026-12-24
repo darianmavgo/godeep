@@ -106,7 +106,7 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 	}
 	ws.ticked = false
 	w.drainPageSignals()
-	if ws.page == nil || w.loading {
+	if ws.page == nil || w.loading && !w.live {
 		return
 	}
 	if w.shownAt.IsZero() { // opened behind another

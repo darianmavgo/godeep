@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -106,13 +105,13 @@ type Options struct {
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
 	OnUpdate func()
-	// OnPreview is called once after HTML and CSS are ready (and async images
-	// have started) but before JavaScript executes, when the document has
-	// executable scripts. It delivers a viewport-sized rasterized preview so
-	// the UI can paint the styled page immediately while JS runs.
-	OnPreview func(img *image.NRGBA, title string)
-	// PreviewScale is how many pixels of the preview make a CSS px; 0 is 1.
-	PreviewScale float64
+	// OnLive is called when the page can be shown but its load goes on: a script
+	// has to come first, or the page has yet to settle. The page is its owner's
+	// from then on, although the load goes on. What that does to the page it hands
+	// to the function OnLive returns, which runs it where the owner uses the page,
+	// waits for its end, and reports false if the page is gone. Nil: the owner
+	// doesn't want it any more, and it is the loader's to close.
+	OnLive func(*Page) func(do func()) bool
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
@@ -180,7 +179,9 @@ type Page struct {
 	// each other, runs something on the goroutine of that page and waits for it.
 	// From its first script on, nothing else may touch the frame. It reports
 	// false if the frame has been taken away before.
-	turn func(func()) bool
+	turn   func(func()) bool
+	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
+	liveTo bool                          // it was
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -919,6 +920,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, i := range sheetJobs {
 		sheetFroms[i] = out.from(sheetItems[i].node)
 	}
+	var engine chan struct{} // the scripts' engine starts while the sheets come
+	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(sheetJobs) > 0 {
+		engine = make(chan struct{})
+		out.spawn(func(context.Context) {
+			defer close(engine)
+			_ = out.EnsureJS() // runDocumentScripts tries again, and tells
+		})
+	}
 	runPool(out.load, out.spawn, len(sheetJobs), len(sheetJobs), func(ctx context.Context, k int) {
 		i := sheetJobs[k]
 		start := time.Now()
@@ -964,8 +973,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sheetTexts[i], sheetReadable[i] = sheetText(b), meta.Readable
 	})
 	wg.Wait()
+	if engine != nil {
+		<-engine
+	}
 
 	if err := ctx.Err(); err != nil {
+		_ = out.Close()
 		return nil, err
 	}
 	out.cssReferrers = map[string]cssReferrer{}
@@ -1004,18 +1017,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 
 	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
-		if opt.OnPreview != nil && ctx.Err() == nil {
-			scale := opt.PreviewScale
-			if scale <= 0 {
-				scale = 1
-			}
-			pw := max(1, int(math.Round(vw*scale)))
-			ph := max(1, int(math.Round(vh*scale)))
-			preview := image.NewNRGBA(image.Rect(0, 0, pw, ph))
-			paint.PaintScaled(preview, out.Layout(vw), scale)
-			opt.OnPreview(preview, out.Title)
-		}
-		if err := out.runDocumentScripts(ctx, opt.Settle, staticIframes); err != nil {
+		if err := out.runDocumentScripts(ctx, opt.OnLive, opt.Settle, staticIframes); err != nil {
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })

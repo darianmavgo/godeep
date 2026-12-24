@@ -29,8 +29,13 @@ import (
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/vfs"
 
+	"godeep/kernel/lastwords"
 	gvfs "godeep/kernel/vfs"
 )
+
+// errDying: after a fatal runtime error the heap may be damaged, so nothing
+// may reach a database any more. The next start rolls back what was open.
+var errDying = errors.New("sqlvfs: the kernel is dying of a fatal error")
 
 // VFS is SQLite's view of one volume.
 type VFS struct {
@@ -139,6 +144,9 @@ func (v *VFS) Open(name string, flags vfs.OpenFlag) (vfs.File, vfs.OpenFlag, err
 }
 
 func (v *VFS) Delete(name string, _ bool) error {
+	if lastwords.Dying() {
+		return errDying
+	}
 	err := v.vol.Remove(clean(name))
 	if errors.Is(err, fs.ErrNotExist) {
 		return sqlite3.IOERR_DELETE_NOENT
@@ -208,7 +216,7 @@ func (f *file) Close() error {
 	f.closed = true
 	f.Unlock(vfs.LOCK_NONE)
 	f.v.dropLock(f.name)
-	if f.deleteOnClose {
+	if f.deleteOnClose && !lastwords.Dying() {
 		f.v.vol.Remove(f.name)
 	}
 	return nil
@@ -223,6 +231,9 @@ func (f *file) ReadAt(p []byte, off int64) (int, error) {
 }
 
 func (f *file) WriteAt(p []byte, off int64) (int, error) {
+	if lastwords.Dying() {
+		return 0, errDying
+	}
 	if f.readOnly {
 		return 0, sqlite3.READONLY
 	}
@@ -230,6 +241,9 @@ func (f *file) WriteAt(p []byte, off int64) (int, error) {
 }
 
 func (f *file) Truncate(size int64) error {
+	if lastwords.Dying() {
+		return errDying
+	}
 	if f.readOnly {
 		return sqlite3.READONLY
 	}

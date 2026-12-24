@@ -96,20 +96,20 @@ const maxCandidates = 64
 // subject is the compound of sel that is about the element :has() looks for.
 func subject(sel *Selector) *Compound { return &sel.Parts[len(sel.Parts)-1] }
 
-// set returns the elements with the rarest-looking name c asks for, and false
-// if it asks for none.
-func (x *hasIndex) set(c *Compound) (*hasSet, bool) {
+// set returns the elements with the rarest-looking name c asks for, and nil if
+// it asks for none or for one that isn't in the index.
+func (x *hasIndex) set(c *Compound) *hasSet {
 	switch {
 	case c.ID != "":
-		return x.id[c.ID], true
+		return x.id[c.ID]
 	case len(c.Classes) > 0:
-		return x.class[c.Classes[0]], true
+		return x.class[c.Classes[0]]
 	case len(c.Attrs) > 0:
-		return x.attr[c.Attrs[0].Name], true
+		return x.attr[c.Attrs[0].Name]
 	case c.Tag != "" && c.Tag != "*":
-		return x.tag[c.Tag], true
+		return x.tag[c.Tag]
 	}
-	return nil, false
+	return nil
 }
 
 // newHasIndex indexes what is below root for the :has() in list.
@@ -238,11 +238,15 @@ func (s *Styler) hasAny(args []Selector, n *dom.Node) bool {
 		if len(sel.Combs) == 0 {
 			continue
 		}
-		set, ok := s.has.set(subject(sel))
-		if ok && (set == nil || len(set.nodes) == 0) {
+		set := s.has.set(subject(sel))
+		if set != nil && len(set.nodes) == 0 {
 			continue
 		}
-		if comb := sel.Combs[0]; ok && comb != '+' && comb != '~' {
+		comb := sel.Combs[0]
+		if comb == '>' && len(sel.Parts) == 2 {
+			set = nil // only the children are looked at
+		}
+		if set != nil && comb != '+' && comb != '~' {
 			if !set.below(n, s.gen) {
 				continue
 			}

@@ -472,7 +472,7 @@ func (p *Page) EnsureJS() error {
 		if !p.motions.heard || !p.stylesDirty || p.Styles == nil {
 			return false
 		}
-		p.settleStyles()
+		p.settleStyles(nil)
 		return true
 	}
 	if err := rt.RunPrelude(); err != nil {
@@ -1159,7 +1159,7 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 	}
 }
 
-func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, staticIframes ...[]*dom.Node) error {
+func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
 	if err := p.EnsureJS(); err != nil {
 		return err
 	}
@@ -1178,9 +1178,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	p.onLive = live
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
+	p.goLive()
 	if p.turn != nil {
 		return p.settleInTurn(ctx, settle)
 	}
@@ -1210,7 +1212,10 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 	for done := false; !done; {
 		var sleep time.Duration
 		var err error
-		if !p.turn(func() { done, sleep, err = s.Step(ctx, tickBudget) }) || err != nil {
+		if !p.turn(func() {
+			s.Hidden = p.hidden
+			done, sleep, err = s.Step(ctx, tickBudget)
+		}) || err != nil {
 			return ctx.Err()
 		}
 		if !done && sleep > 0 {
@@ -1243,6 +1248,24 @@ func (p *Page) scriptsSettled() {
 	}
 }
 
+// beforeLive is how long scripts that are there may run before the page is shown.
+// Those are often what makes it.
+const beforeLive = 50 * time.Millisecond
+
+// goLive gives the page to its owner while it loads, if that wants it.
+func (p *Page) goLive() {
+	if p.onLive == nil {
+		return
+	}
+	if turn := p.onLive(p); turn != nil {
+		p.turn, p.liveTo = turn, true
+	}
+	p.onLive = nil
+}
+
+// Live reports whether Options.OnLive has had the page.
+func (p *Page) Live() bool { return p.liveTo }
+
 // runScripts runs the scripts of the document in their order, up to its load.
 // It waits for them on this goroutine, and runs them on the one that has the
 // page (take). It reports false if the page is to go before the end.
@@ -1270,8 +1293,14 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}) {
 		return false
 	}
-	// run goes on until a script is still to come, which it returns.
+	// run goes on until a script is still to come, and returns what tells of it.
+	now := make(chan struct{})
+	close(now)
 	run := func(list *[]item) <-chan struct{} {
+		begun, budget := time.Now(), tickBudget
+		if p.onLive != nil {
+			budget = beforeLive
+		}
 		for len(*list) > 0 && load.Err() == nil {
 			it := (*list)[0]
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
@@ -1292,6 +1321,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
+			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+				return now // the page may have more to do than its scripts
+			}
 		}
 		return nil
 	}
@@ -1308,6 +1340,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if wait == nil {
 				return true
 			}
+			p.goLive()
 			select {
 			case <-wait:
 			case <-load.Done():
@@ -1881,20 +1914,24 @@ func (p *Page) view() layout.View {
 	return layout.View{Top: p.scrollY, H: h}
 }
 
-// settleStyles brings the styles up to date for a script that asks for one,
-// which takes a layout if they depend on it.
-func (p *Page) settleStyles() {
+// settleStyles brings the styles up to date for a script that asks for one of
+// what is in n, or any if n is nil, which takes a layout if they depend on it.
+func (p *Page) settleStyles(n *dom.Node) {
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
-	if p.styler != nil && len(p.styler.Containers()) > 0 && (p.boxDirty || p.lastBox == nil) {
+	if p.styler != nil && (p.boxDirty || p.lastBox == nil) && (n == nil && len(p.styler.Containers()) > 0 || p.styler.InContainer(n)) {
 		p.ensureBox()
 	}
 }
 
 // ComputedStyle returns a computed CSS property string for n.
 func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
-	p.settleStyles()
+	in := n.Parent
+	if in == nil {
+		in = n
+	}
+	p.settleStyles(in)
 	st := p.Styles[n]
 	if st == nil {
 		st = css.Initial()
@@ -1918,7 +1955,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
-	p.settleStyles()
+	p.settleStyles(n)
 	st := p.Styles[n].Part(pseudo)
 	if st == nil {
 		if prop == "content" {
