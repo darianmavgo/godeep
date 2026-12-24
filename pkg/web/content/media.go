@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/webm"
 	"godeep/pkg/yuv"
 )
 
@@ -86,6 +88,9 @@ type mediaBuffer struct {
 	init    []byte // the last initialization segment
 	pending []byte // the start of a box whose end was not appended yet
 	offset  time.Duration
+	webm    *webm.Demuxer // of a WebM stream
+	skip    int64         // bytes still to come that nobody needs
+	mate    *mediaBuffer  // the sound, if the segments have both
 
 	// Guarded by pl.mu:
 	track   *mp4.Track
@@ -314,7 +319,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		switch op {
 		case "add":
 			h.last++
-			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(strings.TrimSpace(strings.ToLower(args[2].Str())), "audio/")}
+			mime := strings.TrimSpace(strings.ToLower(args[2].Str()))
+			b := &mediaBuffer{pl: pl, audio: strings.HasPrefix(mime, "audio/")}
+			if _, kind, _ := strings.Cut(mime, "/"); strings.HasPrefix(kind, "webm") {
+				b.webm = webm.NewDemuxer(nil, 0)
+			}
 			h.bufs[h.last] = b
 			pl.mu.Lock()
 			pl.bufs = append(pl.bufs, b)
@@ -383,25 +392,29 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		case "append":
 			return none, b.append(bytes(2))
 		case "abort":
-			b.pending = nil
+			b.pending, b.skip = nil, 0
 		case "offset":
 			b.offset = seconds(num(2))
+			if b.mate != nil {
+				b.mate.offset = b.offset
+			}
 		case "remove":
 			b.remove(seconds(num(2)), seconds(num(3)))
+			if b.mate != nil {
+				b.mate.remove(seconds(num(2)), seconds(num(3)))
+			}
 		case "buffered":
 			b.pl.mu.Lock()
 			r := b.buffered()
+			if b.mate != nil {
+				r = overlap(r, b.mate.buffered())
+			}
 			b.pl.mu.Unlock()
 			return list(r)
 		case "drop":
 			delete(h.bufs, id)
 			b.pl.mu.Lock()
-			for i, o := range b.pl.bufs {
-				if o == b {
-					b.pl.bufs = append(b.pl.bufs[:i:i], b.pl.bufs[i+1:]...)
-					break
-				}
-			}
+			b.pl.bufs = slices.DeleteFunc(slices.Clone(b.pl.bufs), func(o *mediaBuffer) bool { return o == b || o == b.mate })
 			b.pl.mu.Unlock()
 		}
 		return none, nil
@@ -608,6 +621,9 @@ func samplesOf(t *mp4.Track, b []byte, end, offset time.Duration) []mediaSample 
 
 // append takes the next bytes of a stream of segments, cut anywhere.
 func (b *mediaBuffer) append(data []byte) error {
+	if b.webm != nil {
+		return b.appendWebM(data)
+	}
 	if len(b.pending)+len(data) > 2*maxVideoBuffer {
 		return errors.New("QuotaExceededError: the segment is too large")
 	}
@@ -643,21 +659,7 @@ func (b *mediaBuffer) append(data []byte) error {
 				return err
 			}
 			b.init = init
-			b.pl.mu.Lock()
-			if b.pl.duration < 0 { // the page did not say
-				if b.pl.duration = f.Duration; f.Duration <= 0 {
-					b.pl.duration = forever
-				}
-			}
-			b.pl.mu.Unlock()
-			for _, t := range f.Tracks {
-				if (t.Kind == "soun") == b.audio {
-					b.pl.mu.Lock()
-					b.track = t
-					b.pl.wake.Broadcast()
-					b.pl.mu.Unlock()
-				}
-			}
+			b.start(f.Tracks, f.Duration)
 		case "moof":
 			moof = box
 		case "mdat":
@@ -690,41 +692,86 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 		return err
 	}
 	for _, t := range f.Tracks {
-		if (t.Kind == "soun") != b.audio || len(t.Samples) == 0 {
+		b := b.of(t)
+		if b == nil || len(t.Samples) == 0 {
 			continue
 		}
 		b.pl.mu.Lock()
 		track := b.track
 		b.pl.mu.Unlock()
 		add := samplesOf(t, all, t.End(), b.offset)
-		size := 0
 		for i := range add {
 			add[i].track = track
-			size += len(add[i].data)
 		}
-		if len(add) == 0 {
-			continue
+		if len(add) > 0 {
+			if err := b.insert(add, add[len(add)-1].end); err != nil {
+				return err
+			}
 		}
-		b.pl.mu.Lock()
-		most := maxVideoBuffer
-		if b.audio {
-			most = maxAudioBuffer
-		}
-		if b.size+size > most {
-			b.cut(0, b.keyTime(b.pl.now()-keepBehind))
-		}
-		if b.size+size > most {
-			b.pl.mu.Unlock()
-			return errors.New("QuotaExceededError: the buffer is full")
-		}
-		b.cut(add[0].decode, add[len(add)-1].end)
-		i := b.after(add[0].decode)
-		b.samples = append(b.samples[:i:i], append(add, b.samples[i:]...)...)
-		b.size += size
-		b.ranges = nil
-		b.pl.wake.Broadcast()
-		b.pl.mu.Unlock()
 	}
+	return nil
+}
+
+// start takes an initialization segment's streams.
+func (b *mediaBuffer) start(tracks []*mp4.Track, length time.Duration) {
+	pl := b.pl
+	pl.mu.Lock()
+	defer pl.mu.Unlock()
+	if pl.duration < 0 { // the page did not say
+		if pl.duration = length; length <= 0 {
+			pl.duration = forever
+		}
+	}
+	for _, t := range tracks {
+		if t.Kind == "soun" && !b.audio && b.mate == nil {
+			if _, _, _, err := openSound(t); err != nil {
+				continue
+			}
+			b.mate = &mediaBuffer{pl: pl, audio: true, offset: b.offset}
+			pl.bufs = append(pl.bufs, b.mate)
+		}
+		if to := b.of(t); to != nil {
+			to.track = t
+			pl.wake.Broadcast()
+		}
+	}
+}
+
+// of is the buffer for a stream of the segments that b is given.
+func (b *mediaBuffer) of(t *mp4.Track) *mediaBuffer {
+	switch {
+	case t.Kind == "soun" && !b.audio:
+		return b.mate
+	case t.Kind == "soun" || t.Kind == "vide" && !b.audio:
+		return b
+	}
+	return nil
+}
+
+// insert puts samples in place of what is there until to.
+func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
+	size := 0
+	for i := range add {
+		size += len(add[i].data)
+	}
+	b.pl.mu.Lock()
+	defer b.pl.mu.Unlock()
+	most := maxVideoBuffer
+	if b.audio {
+		most = maxAudioBuffer
+	}
+	if b.size+size > most {
+		b.cut(0, b.keyTime(b.pl.now()-keepBehind))
+	}
+	if b.size+size > most {
+		return errors.New("QuotaExceededError: the buffer is full")
+	}
+	b.cut(add[0].decode, to)
+	i := b.after(add[0].decode)
+	b.samples = append(b.samples[:i:i], append(add, b.samples[i:]...)...)
+	b.size += size
+	b.ranges = nil
+	b.pl.wake.Broadcast()
 	return nil
 }
 
@@ -810,20 +857,24 @@ func (pl *mediaPlayer) buffered() []time.Duration {
 			out = r
 			continue
 		}
-		var both []time.Duration
-		for x, y := 0, 0; x < len(out) && y < len(r); {
-			if from, to := max(out[x], r[y]), min(out[x+1], r[y+1]); from < to {
-				both = append(both, from, to)
-			}
-			if out[x+1] < r[y+1] {
-				x += 2
-			} else {
-				y += 2
-			}
-		}
-		out = both
+		out = overlap(out, r)
 	}
 	return out
+}
+
+// overlap is what is in both lists of ranges.
+func overlap(a, b []time.Duration) (both []time.Duration) {
+	for x, y := 0, 0; x < len(a) && y < len(b); {
+		if from, to := max(a[x], b[y]), min(a[x+1], b[y+1]); from < to {
+			both = append(both, from, to)
+		}
+		if a[x+1] < b[y+1] {
+			x += 2
+		} else {
+			y += 2
+		}
+	}
+	return both
 }
 
 func (pl *mediaPlayer) stream(audio bool) *mediaBuffer {

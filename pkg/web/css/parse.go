@@ -37,6 +37,8 @@ type Rule struct {
 	base   int        // added to the Order of its declarations
 	place  uint16     // of its layer, from the weakest on
 	frames *keyframes // of a @keyframes rule, which has no selector
+	prop   string     // that a @property rule is about
+	reg    Property   // what it says
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -61,11 +63,16 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 			i = consumeAt(s, i, origin, order, &rules)
 			continue
 		}
-		j := strings.IndexByte(s[i:], '{')
-		if j < 0 {
+		j := i
+		for j < len(s) && s[j] != '{' {
+			if s[j] == '\\' {
+				j++
+			}
+			j++
+		}
+		if j >= len(s) {
 			break
 		}
-		j += i
 		prelude := s[i:j]
 		body, after := readBlock(s, j)
 		sels := parseSelectorList(prelude)
@@ -136,6 +143,10 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 			}
 		}
 		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
+	case "property":
+		if name, p, ok := parseProperty(prelude, body); ok {
+			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+		}
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, Parse(body, origin, order)...)
@@ -487,6 +498,8 @@ func readBlock(s string, open int) (string, int) {
 	depth := 0
 	for i := open; i < len(s); i++ {
 		switch s[i] {
+		case '\\': // as in the selector .a\'b
+			i++
 		case '"', '\'':
 			i = skipString(s, i) - 1
 		case '{':
@@ -535,7 +548,7 @@ func parseDecls(s string, order *int) []Decl {
 		if !strings.HasPrefix(prop, "--") {
 			prop = strings.ToLower(prop)
 		}
-		val = strings.TrimSpace(val)
+		val = withEnv(strings.TrimSpace(val))
 		imp := false
 		if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
 			imp = true
@@ -1176,6 +1189,10 @@ func splitSemi(s string) []string {
 	inStr := byte(0)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
+		if c == '\\' {
+			i++
+			continue
+		}
 		if inStr != 0 {
 			if c == inStr {
 				inStr = 0

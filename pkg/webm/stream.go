@@ -41,7 +41,7 @@ type Demuxer struct {
 	segment   int64 // where the segment's content begins
 	cuesAt    int64 // 0: not said
 	tracks    []*mp4.Track
-	inits     int
+	begun     bool // a header was there
 }
 
 // NewDemuxer reads from r, which has size bytes.
@@ -64,9 +64,6 @@ func (d *Demuxer) Feed(b []byte) {
 
 // Tracks are the streams, nil before they were read.
 func (d *Demuxer) Tracks() []*mp4.Track { return d.tracks }
-
-// Inits counts the headers read: a new one can have other tracks.
-func (d *Demuxer) Inits() int { return d.inits }
 
 // Duration is how long the file says it is, or 0.
 func (d *Demuxer) Duration() time.Duration {
@@ -101,6 +98,10 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 	if err != nil {
 		return at, nil, err
 	}
+	if !d.begun && id != idEBML {
+		return at, nil, errors.New("webm: not a WebM stream")
+	}
+	d.begun = true
 	switch id {
 	case idSegment:
 		d.segment = from
@@ -127,7 +128,6 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 		switch id {
 		case idEBML:
 			d.reset()
-			d.inits++
 			err = parseEBMLHeader(body)
 		case idInfo:
 			err = d.p.parseInfo(body)
