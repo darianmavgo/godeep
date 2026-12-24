@@ -237,7 +237,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return nil, fmt.Errorf("image: nil job")
 	}
 	if strings.HasPrefix(j.ref, "data:") {
-		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, false); err != nil {
+		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, nil); err != nil {
 			return nil, err
 		}
 		b, err := decodeData(j.ref)
@@ -334,7 +334,7 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 	}
 	if u, err := url.Parse(resolveImageCacheKey(j.from.doc.base, j.ref)); err == nil {
 		u, _ = p.secured(u, "image")
-		if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
+		if err := p.subresourceAllowed(j.from, "image", u, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -522,7 +522,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 		}
 		if strings.HasPrefix(ref, "data:") {
 			var img image.Image
-			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, false)
+			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, nil)
 			if err == nil {
 				img, err = fetchImage(context.Background(), p.Base, ref, nil)
 			}
