@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-671 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+672 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1040,6 +1040,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | drop-down lists | 2026-12-23 02:36 |  |  | A <select> shows its option and opens a list: mouse, wheel, arrow keys, typing, Enter and Escape, groups and disabled options, with input and change events. Lists with size or multiple show their options (a click chooses one; no Ctrl-click yet). Text boxes, text areas, check boxes and radio buttons have Chrome's sizes and look, within 1 px in 30 cases but for list boxes' scroll bars. selectedIndex is -1 until an option is chosen (js prelude). Seen on the PC only, not on the Mac |
 | failed requests | 2026-12-24 00:00 |  | 2026-12-24 00:12 | Developer tools show the server's answer under a failed request, and the log gets its reason in standard words without values; binary answers stay whole through a service worker; tested against local servers. Mac, c91e87a0, own test server: the network list shows the server's words under a 400 and a 500, and the log has the status, with the reason when the answer is JSON. |
 | forgiving data: URLs | 2026-12-24 01:10 | n/a |  | A stray %, spaces and missing padding in a data: URL no longer lose the picture. |
+| frames that ask for their size | 2026-12-24 01:13 | n/a |  | A frame without a size that has sent a message is no longer closed at the first layout: the saved page of Google's sign-in button gets its answer and asks for its size, so Continue with Google can appear on other sites. Not tested on a live site or on the Mac yet. |
 | frames that go away while they run | 2026-12-23 19:57 | n/a |  | A page that hid a running frame crashed GoFar at the next step of its scripts (seen on Google's sign-in page); the frame now just ends. Not run on the Mac yet. |
 | frames use their parent while loading; caret before a placeholder | 2026-12-23 22:35 |  | 2026-12-24 00:42 | Scripts of a frame of the same origin can call the page around it from their first line on, as in Chromium: they run in turns on that page's goroutine, piece by piece; the caret of an empty field is where text would begin, not after the placeholder. Tests on the host; not seen on Parallels yet. A frame's module scripts still hold the page up while they load. Mac, 93a205cd: srcdoc and ordinary frames called the parent while loading; the caret was right in plain, centred, text area and right-to-left fields. caret-color is ignored. |
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
