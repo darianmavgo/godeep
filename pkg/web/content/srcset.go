@@ -245,7 +245,7 @@ func (p *Page) chooseAgain() {
 		if n == nil {
 			delete(p.chosen, key)
 		} else if p.inDocument(n) && p.choosePicture(n) != was {
-			p.loadScriptImage(n, 0)
+			p.loadScriptImage(n, false)
 		}
 	}
 }
