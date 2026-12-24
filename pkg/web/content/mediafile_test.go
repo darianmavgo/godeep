@@ -42,7 +42,7 @@ func TestMP3InMP4(t *testing.T) {
 		t.Fatalf("%+v", f.Tracks)
 	}
 	track := f.Tracks[0]
-	_, frames, err := openMP3(beepMP3)
+	_, frames, err := openFrames(beepMP3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +79,10 @@ func TestMP3InMP4(t *testing.T) {
 }
 
 func TestMP3(t *testing.T) {
-	if !isMP3(beepMP3) || !isMP3(beepMP3[skipID3(beepMP3):]) || isMP3(beepAudio) || isMP3([]byte("<html>")) {
+	if !isFrames(beepMP3) || !isFrames(beepMP3[skipID3(beepMP3):]) || isFrames(beepAudio) || isFrames([]byte("<html>")) {
 		t.Error("isMP3")
 	}
-	track, frames, err := openMP3(beepMP3)
+	track, frames, err := openFrames(beepMP3)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestMP3(t *testing.T) {
 		}
 	}
 	for _, bad := range [][]byte{nil, beepMP3[:200], bytes.Repeat([]byte{0xff}, 5000)} {
-		if _, _, err := openMP3(bad); err == nil {
+		if _, _, err := openFrames(bad); err == nil {
 			t.Errorf("%d bad bytes were taken for an MP3", len(bad))
 		}
 	}
@@ -119,7 +119,7 @@ func TestMP3(t *testing.T) {
 func FuzzMP3(f *testing.F) {
 	f.Add(beepMP3[:3000])
 	f.Fuzz(func(t *testing.T, b []byte) {
-		_, frames, err := openMP3(b)
+		_, frames, err := openFrames(b)
 		if err != nil {
 			return
 		}
@@ -216,6 +216,8 @@ func TestMediaFilesPlay(t *testing.T) {
 			w.Write(beepAudio)
 		case "/a.webm":
 			http.ServeContent(w, r, "a.webm", time.Time{}, bytes.NewReader(beepWebM))
+		case "/a.aac":
+			http.ServeContent(w, r, "a.aac", time.Time{}, bytes.NewReader(beepAAC))
 		case "/a.ogg":
 			http.ServeContent(w, r, "a.ogg", time.Time{}, bytes.NewReader(beepOgg))
 		case "/whole.wav":
@@ -244,6 +246,7 @@ func TestMediaFilesPlay(t *testing.T) {
 		{srv.URL, other.URL + "/x.mp3", true},
 		{srv.URL, "/whole.mp4", true},
 		{srv.URL, "/a.webm", true},
+		{srv.URL, "/a.aac", true},
 		{srv.URL, "/a.ogg", true},
 		{srv.URL, "/whole.wav", true},
 		{local, "beep.wav", true},

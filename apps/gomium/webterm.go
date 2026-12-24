@@ -38,6 +38,7 @@ const WebTermUsage = `usage: webterm [FLAGS] [URL]
   --json                print structured JSON inspection report
   --fail-on-error       exit non-zero if JS console or network errors occurred
   --no-js               disable JavaScript execution
+  --mode NAME           the browser's mode (gomium --modes) instead of the one chosen
   --no-db               use in-memory cookies/storage instead of godeep.db
   --repl                stay in interactive terminal REPL after running flags`
 
@@ -56,6 +57,7 @@ type WebTermOptions struct {
 	NoJS        bool
 	NoDB        bool
 	REPL        bool
+	Mode        string // of the browser; "": the one chosen
 	Help        bool
 }
 
@@ -183,6 +185,12 @@ func ParseWebTermArgs(args []string) (*WebTermOptions, error) {
 			o.FailOnError = true
 		case "--no-js":
 			o.NoJS = true
+		case "--mode":
+			v, err := getVal()
+			if err != nil {
+				return nil, err
+			}
+			o.Mode = v
 		case "--no-db":
 			o.NoDB = true
 		case "--repl":
@@ -264,12 +272,19 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 	}
 	f := &fetch.Fetcher{
 		Cookies:   jar,
-		UserAgent: fetch.ResolveUserAgent("chrome"),
 		Automated: func(time.Time) bool { return true }, // commands click and type here, not a person
 		Now:       env.Now,
 		Dial:      env.Dial,
 		ReadLocal: env.ReadFile,
 	}
+	m, err := st.BrowserMode(ctx, opt.Mode)
+	if err != nil {
+		if opt.Mode != "" {
+			return nil, err
+		}
+		fmt.Fprintln(env.Err, "gomium:", err)
+	}
+	f.SetMode(m)
 	s := &WebSession{
 		opt:     opt,
 		env:     env,

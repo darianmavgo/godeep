@@ -22,6 +22,13 @@ func Main() {
 		fmt.Println(gomium.CLIUsage)
 		return
 	}
+	if opts.AboutModes() {
+		if err := gomium.RunModes(context.Background(), opts, hostStore(false), os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if !opts.Headless {
 		fmt.Fprintln(os.Stderr, "gomium: its window is in godeep's desktop; here use --headless with --dump-dom or --screenshot")
 		os.Exit(2)

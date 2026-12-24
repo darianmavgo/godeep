@@ -493,7 +493,7 @@ func TestBuildClientPoolTuning(t *testing.T) {
 	if !ok {
 		t.Fatalf("unexpected base transport type %T", wt.base)
 	}
-	if tr.MaxIdleConns != 128 || tr.MaxIdleConnsPerHost != 16 || tr.MaxConnsPerHost != 16 || tr.IdleConnTimeout != 90*time.Second {
+	if tr.MaxIdleConns != 128 || tr.MaxIdleConnsPerHost != 6 || tr.MaxConnsPerHost != 6 || tr.IdleConnTimeout != 300*time.Second {
 		t.Fatalf("pool = %d/%d/%d/%v", tr.MaxIdleConns, tr.MaxIdleConnsPerHost, tr.MaxConnsPerHost, tr.IdleConnTimeout)
 	}
 }

@@ -97,6 +97,8 @@ CREATE TABLE cache (                                  -- schema 3
 - `content_doc<id>` has one row per line: `pos`, `text`, `style` (hidden in the editor: `h1`…`h3`, `bullet`, `todo`, `done`, `quote`, `code`, plus `bold` and `italic`) and `content_table`.
 - A line that is a table of two or more columns names `content_doc<id>_table<n>`: `pos`, `style`, then `c1`…`cN`.
 
+`browser_modes`, `browser_keys`, `browser_values` and `browser_measured` hold what Gomium tells sites in each of its modes, with views that compare them: [BrowserModes.md](BrowserModes.md).
+
 Tables don't nest, and a table cut down to one column becomes lines again. `settings sql 'SELECT * FROM content_doc1'` reads a document as rows.
 
 Settings are kept; the caches are what may be thrown away. `Prune(maxBytes)` evicts a `cache` namespace's least recently used entries in one transaction.
