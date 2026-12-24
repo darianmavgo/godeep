@@ -381,6 +381,10 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 				j.layers = append(j.layers, l)
 			}
 		}
+		if st.Frame != nil && st.Frame.Of[0].URL != "" {
+			j := addJob(st.Frame.Of[0].URL)
+			j.layers = append(j.layers, &st.Frame.Of[0])
+		}
 		for i := range st.Masks {
 			if l := &st.Masks[i]; l.URL != "" {
 				j := addJob(l.URL)
@@ -498,7 +502,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 		if st == nil {
 			return
 		}
-		for _, layers := range [2][]css.BGLayer{st.BG, st.Masks} {
+		for _, layers := range st.Pictures() {
 			for i := range layers {
 				if l := &layers[i]; l.URL != "" && l.Img == nil {
 					l.Img = resolve(l.URL)
@@ -559,6 +563,9 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 				}
 				for i := range s.Masks {
 					add(s.Masks[i].URL, true)
+				}
+				if s.Frame != nil {
+					add(s.Frame.Of[0].URL, false)
 				}
 			}
 		}

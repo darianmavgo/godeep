@@ -1,0 +1,813 @@
+package css
+
+import (
+	_ "embed"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"godeep/pkg/web/dom"
+)
+
+// Many properties change nothing that Gomium draws, and of others a Style
+// holds only what drawing needs. Scripts can read all of them, which they do
+// rarely, so the declaration that counts is looked for when one asks.
+
+//go:embed computed_props.txt
+var computedPropsText string
+
+// computedProp is a property that getComputedStyle lists.
+type computedProp struct {
+	initial   string
+	inherited bool
+}
+
+var (
+	computedNames []string
+	computedProps = map[string]computedProp{}
+)
+
+func init() {
+	for line := range strings.Lines(computedPropsText) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(f) != 3 {
+			continue
+		}
+		computedNames = append(computedNames, f[0])
+		computedProps[f[0]] = computedProp{f[2], f[1] == "i"}
+	}
+}
+
+// ComputedNames are the properties that getComputedStyle lists, in order.
+func ComputedNames() []string { return computedNames }
+
+// ValueText checks a value of a property and writes it as Chromium does.
+// Package js sets it once, before any page is open.
+var ValueText func(prop, val string) (string, bool)
+
+// written are the properties that are answered as they were declared,
+// although a Style knows something of them.
+var written = map[string]bool{
+	"align-items": true, "justify-items": true, "isolation": true, "aspect-ratio": true, "font-family": true,
+	"animation-timing-function": true, "animation-iteration-count": true, "animation-direction": true,
+	"animation-fill-mode": true, "animation-play-state": true, "transition-timing-function": true,
+}
+
+// restSides are shorthands of properties that no Style has, with their longhands.
+var restSides = map[string][]string{
+	"scroll-margin":         {"scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left"},
+	"scroll-padding":        {"scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left"},
+	"scroll-margin-block":   {"scroll-margin-top", "scroll-margin-bottom"},
+	"scroll-margin-inline":  {"scroll-margin-left", "scroll-margin-right"},
+	"scroll-padding-block":  {"scroll-padding-top", "scroll-padding-bottom"},
+	"scroll-padding-inline": {"scroll-padding-left", "scroll-padding-right"},
+	"overscroll-behavior":   {"overscroll-behavior-x", "overscroll-behavior-y"},
+}
+
+// restLines are shorthands of a width, a style and a color in any order.
+var restLines = map[string][3]string{
+	"column-rule":         {"column-rule-width", "column-rule-style", "column-rule-color"},
+	"row-rule":            {"row-rule-width", "row-rule-style", "row-rule-color"},
+	"-webkit-text-stroke": {"-webkit-text-stroke-width", "", "-webkit-text-stroke-color"},
+	"text-emphasis":       {"", "text-emphasis-style", "text-emphasis-color"},
+}
+
+// restNames are older names of such properties.
+var restNames = map[string]string{
+	"page-break-after": "break-after", "page-break-before": "break-before", "page-break-inside": "break-inside",
+	"-webkit-column-break-inside": "break-inside", "-webkit-column-break-after": "break-after", "-webkit-column-break-before": "break-before",
+	"color-adjust": "print-color-adjust", "-epub-writing-mode": "writing-mode",
+}
+
+// keepRest puts a declaration that no Style has a place for into out.
+func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
+	if _, ok := propByName[prop]; ok && restSides[prop] == nil {
+		return // it is among the others, as most are
+	}
+	add := func(name, v string) {
+		*out = append(*out, Decl{Prop: name, Value: v, Important: imp, Order: order})
+	}
+	if prop == "all" {
+		if parseWide(val) != notWide {
+			add(prop, val)
+		}
+		return
+	}
+	if names, ok := restLines[prop]; ok {
+		part := lineParts(val)
+		if wide := parseWide(val); wide != notWide || strings.Contains(val, "var(") {
+			part = [3]string{val, val, val}
+		}
+		for i, name := range names {
+			if name != "" {
+				add(name, part[i])
+			}
+		}
+		return
+	}
+	if names := restSides[prop]; names != nil {
+		v := tokenize(val)
+		if len(v) == 0 || len(v) > len(names) {
+			return
+		}
+		for i, name := range names {
+			switch {
+			case i < len(v):
+				add(name, v[i])
+			case i == 3 && len(v) > 1:
+				add(name, v[1])
+			default:
+				add(name, v[0])
+			}
+		}
+		return
+	}
+	if name := restNames[prop]; name != "" {
+		if prop = name; strings.HasPrefix(name, "break-") && strings.EqualFold(val, "always") {
+			val = "page"
+		}
+	}
+	if one, two, ok := physical(prop, false); ok && two == "" {
+		prop = one
+	}
+	if _, ok := computedProps[prop]; !ok {
+		prop = strings.TrimPrefix(prop, "-webkit-")
+	}
+	if _, ok := computedProps[prop]; !ok {
+		return
+	}
+	if _, ok := propByName[prop]; ok {
+		return // it is among the others
+	}
+	add(prop, val)
+}
+
+// lineParts are the width, the style and the color in a value of restLines.
+func lineParts(val string) [3]string {
+	part := [3]string{"initial", "initial", "initial"}
+	for _, w := range tokenize(val) {
+		at := 1
+		if _, _, ok := ParseColor(w); ok || strings.EqualFold(w, "currentcolor") {
+			at = 2
+		} else if _, ok := parseLen(w); ok || strings.EqualFold(w, "thin") || strings.EqualFold(w, "medium") || strings.EqualFold(w, "thick") {
+			at = 0
+		}
+		if part[at] == "initial" {
+			part[at] = w
+		} else {
+			part[at] += " " + w
+		}
+	}
+	return part
+}
+
+// ofLine is the part of val that is prop's, if val is of a shorthand.
+func ofLine(prop, val string) string {
+	for short, names := range restLines {
+		for i, name := range names {
+			if name == prop && strings.HasPrefix(prop, short) {
+				return lineParts(val)[i]
+			}
+		}
+	}
+	return val
+}
+
+// parseRule is parseDecls for a rule: rest is what no Style has a place for.
+func parseRule(s string, order *int) (decls, rest []Decl) {
+	decls = parseDeclsRest(s, order, &rest)
+	return decls, rest
+}
+
+// declared is where a property is declared.
+type declared struct {
+	r *Rule
+	d *Decl
+}
+
+// declIndex files the declarations that otherwise nothing looks for.
+func (rs *RuleSet) declIndex() map[string][]declared {
+	if rs.declared != nil {
+		return rs.declared
+	}
+	m := map[string][]declared{}
+	for i := range rs.rules {
+		r := &rs.rules[i]
+		if r.prop != "" || r.frames != nil {
+			continue
+		}
+		for j := range r.Rest {
+			m[r.Rest[j].Prop] = append(m[r.Rest[j].Prop], declared{r, &r.Rest[j]})
+		}
+		for j := range r.Decls {
+			d := &r.Decls[j]
+			if id, ok := propByName[d.Prop]; ok && (written[d.Prop] || unanswered()[id]) {
+				m[d.Prop] = append(m[d.Prop], declared{r, d})
+			}
+		}
+	}
+	rs.declared = m
+	return m
+}
+
+// unanswered are the properties that Style.Computed knows nothing of.
+var unanswered = sync.OnceValue(func() map[propID]bool {
+	m := map[propID]bool{}
+	st := Initial()
+	for name, id := range propByName {
+		if _, ok := computedProps[name]; ok && st.Computed(name, nil) == "" {
+			m[id] = true
+		}
+	}
+	return m
+})
+
+// of is the styler with the rules of the tree that n is in.
+func (s *Styler) of(n *dom.Node) *Styler {
+	host := n.Root().ShadowHost
+	if host == nil {
+		return s
+	}
+	in := s.of(host)
+	if in == nil {
+		return nil
+	}
+	if rec := in.rec(host); rec != nil {
+		return rec.shadow
+	}
+	return nil
+}
+
+// declaredValue is the value of the declaration of prop that counts for n, or
+// for its pseudo-element part.
+func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, bool) {
+	var best winner
+	var from Origin
+	found := false
+	try := func(d *Decl, origin Origin, spec [3]int, order int, place uint16) {
+		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
+		if d.Important {
+			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
+			if spec[0] != 0xffff {
+				place = unlayered - place
+			}
+		}
+		key := cascadeKey(rank<<12|int(place), spec)
+		if found && !best.beatenBy(key, order) {
+			return
+		}
+		if ValueText != nil && d.Prop != "all" && !strings.Contains(d.Value, "var(") {
+			if _, ok := ValueText(prop, d.Value); !ok {
+				return
+			}
+		}
+		best, from, found = winner{key: key, order: order, val: d.Value}, origin, true
+	}
+	if of := s.of(n); of != nil {
+		vw, vh := Viewport()
+		index := of.rs.declIndex()
+		for _, at := range slices.Concat(index[prop], index["all"]) {
+			r := at.r
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || !matchFrom(&r.Sel, len(r.Sel.Parts)-1, n, nil) ||
+				r.Media != "" && !EvalMediaFor(r.Media, vw, vh, s.dark) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+				continue
+			}
+			place := r.place
+			if r.Layer == "" {
+				place = unlayered
+			}
+			try(at.d, r.Origin, r.Spec, r.base+at.d.Order, place)
+		}
+	}
+	if part == "" {
+		hints(n, func(name, val string) {
+			if name == prop {
+				try(&Decl{Value: val}, OriginAuthor, [3]int{}, -1, 0)
+			}
+		})
+		if v := svgLength(n, prop); v != "" {
+			try(&Decl{Value: v}, OriginAuthor, [3]int{}, -1, 0)
+		}
+		if inline := n.Get("style"); inline != "" {
+			order := 0
+			decls, rest := parseRule(inline, &order)
+			for _, list := range [2][]Decl{decls, rest} {
+				for i := range list {
+					if list[i].Prop == prop || list[i].Prop == "all" && prop != "direction" && prop != "unicode-bidi" {
+						try(&list[i], OriginAuthor, [3]int{0xffff, 0, 0}, list[i].Order, unlayered)
+					}
+				}
+			}
+		}
+	}
+	return best.val, from, found
+}
+
+// svgProps are attributes of svg elements that are properties too.
+var svgProps = map[string]bool{
+	"x": true, "y": true, "cx": true, "cy": true, "r": true, "rx": true, "ry": true, "text-anchor": true, "dominant-baseline": true,
+	"alignment-baseline": true, "baseline-shift": true, "clip-path": true, "clip-rule": true, "color-interpolation": true,
+	"color-interpolation-filters": true, "color-rendering": true, "cursor": true, "flood-color": true, "flood-opacity": true,
+	"image-rendering": true, "lighting-color": true, "marker-end": true, "marker-mid": true, "marker-start": true, "mask-type": true,
+	"paint-order": true, "shape-rendering": true, "stop-color": true, "stop-opacity": true, "text-rendering": true, "vector-effect": true,
+}
+
+// svgLength is the value of prop that an attribute of an svg element gives.
+func svgLength(n *dom.Node, prop string) string {
+	if n.NS == "" || !svgProps[prop] {
+		return ""
+	}
+	v := strings.TrimSpace(n.Get(prop))
+	switch prop {
+	case "x", "y", "cx", "cy", "r", "rx", "ry":
+		if _, err := strconv.ParseFloat(v, 64); err == nil {
+			v += "px"
+		}
+	}
+	return v
+}
+
+// positionWords is a position without words, as in 0% 50% for left.
+func positionWords(v string) string {
+	at := topFields(v)
+	if len(at) == 1 {
+		at = append(at, "center")
+	}
+	if len(at) != 2 {
+		return v
+	}
+	if at[0] == "top" || at[0] == "bottom" || at[1] == "left" || at[1] == "right" {
+		at[0], at[1] = at[1], at[0]
+	}
+	for i, w := range at {
+		switch w {
+		case "left", "top":
+			at[i] = "0%"
+		case "center":
+			at[i] = "50%"
+		case "right", "bottom":
+			at[i] = "100%"
+		}
+	}
+	return at[0] + " " + at[1]
+}
+
+// Computed is the value getComputedStyle gives for a property of n, or of its
+// pseudo-element part ("before" and so on), whose style is st. It is "" for a
+// property that Chromium doesn't know.
+func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used *Used) string {
+	prop = strings.ToLower(prop)
+	if strings.HasPrefix(prop, "--") {
+		return st.Computed(prop, used)
+	}
+	if _, ok := computedProps[prop]; !ok {
+		if name := restNames[prop]; name != "" {
+			prop = name
+		} else if name := strings.TrimPrefix(prop, "-webkit-"); computedProps[name].initial != "" {
+			prop = name
+		}
+	}
+	if one, two, ok := physical(prop, st.RTL); ok {
+		v := s.Computed(n, part, st, one, used)
+		if two != "" {
+			if w := s.Computed(n, part, st, two, used); w != v {
+				v += " " + w
+			}
+		}
+		return v
+	}
+	if !written[prop] {
+		if v := st.Computed(prop, used); v != "" {
+			if one := computedProps[prop].initial; strings.HasPrefix(prop, "animation-") && strings.Trim(strings.ReplaceAll(v, one, ""), ", ") == "" {
+				return one
+			}
+			return v
+		}
+	}
+	switch prop {
+	case "-webkit-writing-mode", "-webkit-text-orientation":
+		name := strings.TrimPrefix(prop, "-webkit-")
+		if v := s.wrote(n, part, st, name, computedProps[name]); v != computedProps[name].initial {
+			return v
+		}
+	case "-webkit-ruby-position":
+		if v := s.wrote(n, part, st, "ruby-position", computedProps["ruby-position"]); v == "under" {
+			return "after"
+		}
+	}
+	info, ok := computedProps[prop]
+	if !ok {
+		return ""
+	}
+	if prop == "-webkit-text-decorations-in-effect" {
+		for at := n; at != nil; at = at.Up() {
+			if own := s.Styles[at]; own != nil && own.Decoration.Lines != 0 {
+				return decorationText(own.Decoration.Lines)
+			}
+		}
+	}
+	v := s.wrote(n, part, st, prop, info)
+	if prop == "transition-behavior" && v == info.initial {
+		v += strings.Repeat(", "+v, strings.Count(st.Computed("transition-property", nil), ","))
+	}
+	if prop == "perspective-origin" && used != nil {
+		x, y := positionIn(v, used.W, used.H)
+		return cssPx(x) + " " + cssPx(y)
+	}
+	return v
+}
+
+// wrote is the computed value of a property from its declarations.
+func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info computedProp) string {
+	own := st
+	for at := n; at != nil; {
+		v, _, found := s.declaredValue(at, part, prop)
+		if at != n || part != "" {
+			if own := s.Styles[at]; own != nil && part == "" {
+				st = own
+			}
+		}
+		wide := notWide
+		if found {
+			asked := strings.Contains(v, "var(")
+			if v = resolveVars(v, st.Vars, 0); strings.TrimSpace(v) == "" {
+				wide = wideUnset
+			} else {
+				if asked {
+					v = ofLine(prop, v)
+				}
+				wide = parseWide(v)
+			}
+		}
+		switch {
+		case found && wide == notWide:
+			if v, ok := st.valueOf(prop, v); ok {
+				return v
+			}
+		case found && wide == wideInitial:
+			return st.initialOf(info)
+		case found && wide == wideInherit:
+			at, part = above(at, part), ""
+			continue
+		}
+		if !info.inherited {
+			return st.initialOf(info)
+		}
+		at, part = above(at, part), ""
+	}
+	return own.initialOf(info)
+}
+
+// above is the element that the one at, or its pseudo-element, inherits from.
+func above(at *dom.Node, part string) *dom.Node {
+	if part != "" {
+		return at
+	}
+	if at = at.Up(); at == nil || at.Type == dom.TypeDocument {
+		return nil
+	}
+	return at
+}
+
+func (st *Style) initialOf(p computedProp) string {
+	if p.initial == "currentcolor" {
+		return cssColor(st.Color)
+	}
+	return p.initial
+}
+
+// namesKept are properties whose words are names, which keep their case.
+var namesKept = map[string]bool{
+	"anchor-name": true, "anchor-scope": true, "position-anchor": true, "view-transition-name": true, "view-transition-class": true,
+	"counter-reset": true, "counter-increment": true, "counter-set": true, "font-family": true, "font-palette": true, "quotes": true,
+	"position-try-fallbacks": true, "timeline-trigger-name": true, "trigger-scope": true, "d": true, "offset-path": true, "will-change": true,
+}
+
+// valueOf is the computed value for one that was declared.
+func (st *Style) valueOf(prop, val string) (string, bool) {
+	if ValueText != nil {
+		v, ok := ValueText(prop, val)
+		if !ok {
+			return "", false
+		}
+		val = v
+	}
+	if strings.HasSuffix(prop, "color") && prop != "scrollbar-color" {
+		if strings.EqualFold(val, "currentcolor") {
+			return cssColor(st.Color), true
+		}
+		if c, _, ok := ParseColor(val); ok {
+			return cssColor(c), true
+		}
+		return strings.ToLower(val), true
+	}
+	if prop == "counter-reset" || prop == "counter-increment" || prop == "counter-set" {
+		return counterText(val, prop == "counter-increment"), true
+	}
+	if prop == "font-stretch" {
+		if p, ok := stretches[strings.ToLower(val)]; ok {
+			return p, true
+		}
+	}
+	if prop == "text-emphasis-style" {
+		val = strings.TrimSpace(strings.Replace(strings.ToLower(val), "filled", "", 1))
+		if val == "" {
+			val = "circle"
+			if s := st.Computed("writing-mode", nil); s == "" || s == "horizontal-tb" {
+				val = "dot"
+			}
+		}
+		return val, true
+	}
+	val = st.wordsOf(val, namesKept[prop])
+	if zeroLengths[prop] || strings.HasPrefix(prop, "scroll-margin") || strings.HasPrefix(prop, "scroll-padding") {
+		val = withUnits(val)
+	}
+	return val, true
+}
+
+// zeroLengths are properties whose numbers are all lengths, so that 0 is 0px.
+var zeroLengths = map[string]bool{"clip-path": true, "shape-outside": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
+
+// withUnits writes each word 0 as 0px.
+func withUnits(val string) string {
+	var out strings.Builder
+	for i := 0; i < len(val); i++ {
+		out.WriteByte(val[i])
+		if val[i] == '0' && (i == 0 || strings.IndexByte(" ,(", val[i-1]) >= 0) && (i+1 == len(val) || strings.IndexByte(" ,)", val[i+1]) >= 0) {
+			out.WriteString("px")
+		}
+	}
+	return out.String()
+}
+
+var stretches = map[string]string{
+	"ultra-condensed": "50%", "extra-condensed": "62.5%", "condensed": "75%", "semi-condensed": "87.5%", "normal": "100%",
+	"semi-expanded": "112.5%", "expanded": "125%", "extra-expanded": "150%", "ultra-expanded": "200%",
+}
+
+// counterText writes the counters with their numbers.
+func counterText(val string, up bool) string {
+	var out []string
+	number := true
+	other := "0"
+	if up {
+		other = "1"
+	}
+	for _, w := range tokenize(val) {
+		if _, err := strconv.Atoi(w); err == nil {
+			number = true
+		} else if !number {
+			out = append(out, other)
+			number = false
+		} else {
+			number = false
+		}
+		out = append(out, w)
+	}
+	if !number && !strings.EqualFold(val, "none") {
+		out = append(out, other)
+	}
+	return strings.Join(out, " ")
+}
+
+// wordsOf writes the lengths in val in pixels and its colors as rgb, and the
+// other words in small letters unless they are names.
+func (st *Style) wordsOf(val string, names bool) string {
+	var out strings.Builder
+	for i := 0; i < len(val); {
+		switch c := val[i]; {
+		case c == '"' || c == '\'':
+			end := skipString(val, i)
+			out.WriteString(val[i:end])
+			i = end
+		case strings.IndexByte(" ,()/", c) >= 0:
+			out.WriteByte(c)
+			i++
+		default:
+			end := i
+			for end < len(val) && strings.IndexByte(" ,()/\"'", val[end]) < 0 {
+				end++
+			}
+			w := val[i:end]
+			if end < len(val) && val[end] == '(' {
+				fn := strings.ToLower(w)
+				close := matching(val, end)
+				if fn == "url" || fn == "path" || fn == "calc" || fn == "min" || fn == "max" || fn == "clamp" {
+					out.WriteString(fn + val[end:close])
+					end = close
+				} else if c, _, ok := ParseColor(val[i:close]); ok {
+					out.WriteString(cssColor(c))
+					end = close
+				} else {
+					out.WriteString(fn)
+				}
+				i = end
+				continue
+			}
+			out.WriteString(st.word(w, names))
+			i = end
+		}
+	}
+	return out.String()
+}
+
+func (st *Style) word(w string, names bool) string {
+	if c := w[0]; c >= '0' && c <= '9' || c == '-' || c == '+' || c == '.' {
+		if f, err := strconv.ParseFloat(w, 64); err == nil {
+			return cssNumber(f)
+		}
+		if low := strings.ToLower(w); strings.HasSuffix(low, "ms") {
+			if f, err := strconv.ParseFloat(low[:len(low)-2], 64); err == nil {
+				return cssNumber(f/1000) + "s"
+			}
+		}
+		if l, ok := parseLen(w); ok && l.Unit != UnitPercent && l.Unit != UnitAuto && l.Unit != UnitNumber {
+			if px, ok := Resolve(l, st.FontSize, 0); ok {
+				return cssPx(px)
+			}
+		}
+		return w
+	}
+	if names {
+		return w
+	}
+	low := strings.ToLower(w)
+	if low == "currentcolor" {
+		return cssColor(st.Color)
+	}
+	if low != "transparent" && low != "none" {
+		if c, _, ok := ParseColor(low); ok {
+			return cssColor(c)
+		}
+	}
+	return low
+}
+
+// matching is the end of what the bracket at i opens.
+func matching(s string, i int) int {
+	depth := 0
+	for ; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\'':
+			i = skipString(s, i) - 1
+		case '(':
+			depth++
+		case ')':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return len(s)
+}
+
+// positionIn is where a position is in a box of that size.
+func positionIn(v string, w, h float64) (x, y float64) {
+	st := Style{TransformOrigin: v}
+	return st.Origin(w, h)
+}
+
+// physical is the property, or the two of them, that a logical one stands for
+// in horizontal text.
+func physical(prop string, rtl bool) (one, two string, ok bool) {
+	start, end := "left", "right"
+	if rtl {
+		start, end = end, start
+	}
+	switch prop {
+	case "inline-size", "min-inline-size", "max-inline-size", "contain-intrinsic-inline-size":
+		return strings.Replace(prop, "inline-size", "width", 1), "", true
+	case "block-size", "min-block-size", "max-block-size", "contain-intrinsic-block-size":
+		return strings.Replace(prop, "block-size", "height", 1), "", true
+	case "overflow-inline", "overscroll-behavior-inline":
+		return strings.Replace(prop, "inline", "x", 1), "", true
+	case "overflow-block", "overscroll-behavior-block":
+		return strings.Replace(prop, "block", "y", 1), "", true
+	case "inset-inline-start":
+		return start, "", true
+	case "inset-inline-end":
+		return end, "", true
+	case "inset-block-start":
+		return "top", "", true
+	case "inset-block-end":
+		return "bottom", "", true
+	case "margin-block", "margin-inline", "padding-block", "padding-inline", "inset-block", "inset-inline":
+		return prop + "-start", prop + "-end", true
+	}
+	for i, corner := range [4]string{"start-start", "start-end", "end-start", "end-end"} {
+		if strings.HasPrefix(prop, "border-"+corner) || strings.HasPrefix(prop, "corner-"+corner) {
+			side := start
+			if i%2 == 1 {
+				side = end
+			}
+			return strings.Replace(prop, corner, [2]string{"top", "bottom"}[i/2]+"-"+side, 1), "", true
+		}
+	}
+	for _, base := range [5]string{"margin", "padding", "border", "scroll-margin", "scroll-padding"} {
+		rest, found := strings.CutPrefix(prop, base+"-")
+		if !found {
+			continue
+		}
+		for _, side := range [4][2]string{{"block-start", "top"}, {"block-end", "bottom"}, {"inline-start", start}, {"inline-end", end}} {
+			if after, found := strings.CutPrefix(rest, side[0]); found && after != "" == (base == "border") {
+				return base + "-" + side[1] + after, "", true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// layerTexts writes one part of each layer, or initial if there are none.
+func layerTexts(layers []BGLayer, initial string, text func(l *BGLayer) string) string {
+	if len(layers) == 0 {
+		return initial
+	}
+	out := make([]string, len(layers))
+	for i := range layers {
+		out[i] = text(&layers[i])
+	}
+	return strings.Join(out, ", ")
+}
+
+func (b *BGPlace) positionText(across bool) string {
+	l, far, side := b.Y, b.Bottom, "bottom "
+	if across {
+		l, far, side = b.X, b.Right, "right "
+	}
+	if l.Unit == UnitAuto {
+		return "0%"
+	}
+	if !far {
+		return l.text()
+	}
+	if l.Unit == UnitPercent {
+		return cssNumber(100-l.Value) + "%"
+	}
+	if l.Unit == UnitPx {
+		return "calc(100% - " + l.text() + ")"
+	}
+	return side + l.text()
+}
+
+func (b *BGPlace) sizeText() string {
+	switch {
+	case b.Fit != "":
+		return b.Fit
+	case b.W.Unit == UnitAuto && b.H.Unit == UnitAuto:
+		return "auto"
+	case b.H.Unit == UnitAuto:
+		return b.W.text() + " auto"
+	case b.W.Unit == UnitAuto:
+		return "auto " + b.H.text()
+	}
+	return b.W.text() + " " + b.H.text()
+}
+
+func (b *BGPlace) repeatText() string {
+	switch {
+	case b.OnceX && b.Once:
+		return "no-repeat"
+	case b.OnceX:
+		return "repeat-y"
+	case b.Once:
+		return "repeat-x"
+	}
+	return "repeat"
+}
+
+func boxShadowText(shs []BoxShadow, current string) string {
+	out := make([]string, len(shs))
+	for i, s := range shs {
+		c := current
+		if s.HasCol {
+			c = cssColor(s.Color)
+		}
+		out[i] = fmt.Sprintf("%s %s %s %s %s", c, cssPx(s.OffsetX), cssPx(s.OffsetY), cssPx(s.Blur), cssPx(s.Spread))
+		if s.Inset {
+			out[i] += " inset"
+		}
+	}
+	return or(strings.Join(out, ", "), "none")
+}
+
+// snap is v in layout's units, of which 64 make a pixel.
+func snap(v float64) float64 { return math.Floor(v*64+1e-6) / 64 }
+
+// isolates are the elements that Chromium's own style sheet gives
+// unicode-bidi: isolate, which changes nothing for a block.
+var isolates = strings.Fields("address article aside blockquote center dd details dialog dir div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr legend li listing main menu nav ol p plaintext pre search section summary table tbody td tfoot th thead tr ul xmp caption col colgroup optgroup option")
+
+// Isolates reports whether n has unicode-bidi: isolate if nothing is declared.
+func Isolates(n *dom.Node) bool { return n.NS == "" && slices.Contains(isolates, n.Tag) }
+
+// PhysicalName is the property that a logical one stands for, if it is one.
+func PhysicalName(prop string, rtl bool) string {
+	if one, two, ok := physical(prop, rtl); ok && two == "" {
+		return one
+	}
+	return prop
+}

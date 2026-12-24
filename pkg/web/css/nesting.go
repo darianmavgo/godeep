@@ -116,9 +116,9 @@ func ampersands(s string) (at []int) {
 	return at
 }
 
-func (p *parents) rules(decls []Decl, origin Origin, rules *[]Rule) {
+func (p *parents) rules(decls, rest []Decl, origin Origin, rules *[]Rule) {
 	for i, sel := range p.sels {
-		*rules = append(*rules, Rule{Sel: sel, Decls: decls, Origin: origin, Spec: p.spec[i]})
+		*rules = append(*rules, Rule{Sel: sel, Decls: decls, Rest: rest, Origin: origin, Spec: p.spec[i]})
 	}
 }
 
@@ -127,8 +127,8 @@ func parseNested(body string, p *parents, origin Origin, order *int, rules *[]Ru
 	own := 0 // where the declarations begin that aren't in a rule yet
 	flush := func(to int) {
 		if strings.TrimSpace(body[own:to]) != "" {
-			if decls := parseDecls(body[own:to], order); len(decls) > 0 {
-				p.rules(decls, origin, rules)
+			if decls, rest := parseRule(body[own:to], order); len(decls)+len(rest) > 0 {
+				p.rules(decls, rest, origin, rules)
 			}
 		}
 	}

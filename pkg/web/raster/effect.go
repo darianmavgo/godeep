@@ -323,3 +323,19 @@ func DrawTextShadow(dst *image.NRGBA, face *Face, s string, x, baseline, sigma f
 	sheet.Blur(sigma, false)
 	sheet.Draw(dst, 1, 1)
 }
+
+// Picture is s as a picture, whose colors are as if they covered all.
+func (s *Sheet) Picture() *image.NRGBA {
+	out := image.NewNRGBA(s.Rect)
+	for i := 0; i+3 < len(s.Pix) && i+3 < len(out.Pix); i += 4 {
+		a := int(s.Pix[i+3])
+		if a == 0 {
+			continue
+		}
+		for k := range 3 {
+			out.Pix[i+k] = uint8(min(255, (int(s.Pix[i+k])*255+a/2)/a))
+		}
+		out.Pix[i+3] = uint8(a)
+	}
+	return out
+}

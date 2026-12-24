@@ -892,7 +892,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if st != nil && svgTag(cur.Tag) == "text" && strings.HasPrefix(k, "font-") {
 					continue // written below
 				}
-				if k == "style" && st != nil && cur != n {
+				if k == "style" && st != nil {
 					attr(k, svgOwnStyle(cur.Attr[k], st))
 					continue
 				}
@@ -2064,33 +2064,6 @@ func (p *Page) settleStyles(n *dom.Node) {
 	}
 }
 
-// ComputedStyle returns a computed CSS property string for n.
-func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
-	in := n.Parent
-	if in == nil {
-		in = n
-	}
-	p.settleStyles(in)
-	st := p.Styles[n]
-	if st == nil {
-		st = css.Initial()
-	}
-	// Only these depend on layout, which is not worth doing for the others.
-	var used *css.Used
-	if name := strings.ToLower(prop); name == "width" || name == "height" || strings.HasPrefix(name, "transform") ||
-		strings.HasPrefix(name, "margin") || strings.HasPrefix(name, "padding") {
-		if b := p.boxIndex().Box(n); b != nil {
-			used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
-		}
-	}
-	if v := st.Computed(prop, used); prop != "display" || !strings.HasPrefix(v, "inline") || !p.standsAlone(n, st) {
-		return v
-	} else if v = strings.TrimPrefix(strings.TrimPrefix(v, "inline"), "-"); v != "" && v != "block" {
-		return v
-	}
-	return "block"
-}
-
 // ComputedPart is ComputedStyle for the pseudo-element ::before or ::after of
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
@@ -2107,7 +2080,7 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
-	return st.Computed(prop, used)
+	return p.styler.Computed(n, pseudo, st, prop, used)
 }
 
 // standsAlone reports whether n is a block whatever its display says.

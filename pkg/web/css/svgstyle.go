@@ -1,6 +1,7 @@
 package css
 
 import (
+	"strconv"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -91,6 +92,15 @@ func (st *Style) setSVG(id propID, val string) {
 	val = strings.TrimSpace(val)
 	if low := strings.ToLower(val); !strings.HasPrefix(low, "url(") {
 		val = low
+		if id == propFill || id == propStroke {
+			if isSchemeDependentColor(low) {
+				if c, current, ok := parsePlainColor(low, st.UsedDarkScheme, st.Color); ok && current {
+					val = "currentcolor"
+				} else if ok {
+					val = "rgba(" + strconv.Itoa(int(c.R)) + ", " + strconv.Itoa(int(c.G)) + ", " + strconv.Itoa(int(c.B)) + ", " + strconv.FormatFloat(float64(c.A)/255, 'g', 4, 64) + ")"
+				}
+			}
+		}
 	}
 	if val == "" || *own.field(id) == val {
 		return

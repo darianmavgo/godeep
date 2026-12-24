@@ -54,6 +54,7 @@ type Style struct {
 	FontFamily    string
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
+	AlignLast     string // of the last line: "" if it goes by TextAlign
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
@@ -124,6 +125,8 @@ type Style struct {
 	BorderRadius         Length         // of all corners, unless CornersDiffer
 	CornerRadius         [4]Length      // top left, top right, bottom right, bottom left
 	CornersDiffer        bool
+	CornerTall           [4]Length // how far down the corners go, if HasCornerTall. Otherwise it is by the same lengths as across
+	HasCornerTall        bool
 
 	FlexDirection     string // row, column, row-reverse, column-reverse
 	FlexWrap          string // nowrap, wrap, wrap-reverse
@@ -143,16 +146,21 @@ type Style struct {
 	Visibility        string // visible, hidden, collapse
 	PointerEvents     string // auto, none
 	UserSelect        string // auto, text, none, contain, all
+	moves             int    // how much of Transform isn't of the property transform
 	Transform         string // the functions of translate, rotate, scale and transform, as they are written
 	TransformOrigin   string
+	Space             *Space // nil if it is flat
 	Gap               float64
 	RowGap            float64
 	ColGap            float64
 	HasColGap         bool    // it isn't normal, which is 1em between columns of text
+	HasRowGap         bool    // it isn't normal
 	ColumnCount       int     // 0: auto
 	ColumnWidth       float64 // 0: auto
-	ColumnSpan        bool    // over all columns
-	Unbroken          bool    // it stays in one column
+	ColumnRule        ColumnRule
+	Frame             *BorderImage // what is painted for the border
+	ColumnSpan        bool         // over all columns
+	Unbroken          bool         // it stays in one column
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
@@ -214,13 +222,13 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.Unbroken == b.Unbroken &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Unbroken == b.Unbroken &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
-		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && a.Visibility == b.Visibility &&
+		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
 }
@@ -319,6 +327,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		mono:            parent.mono,
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
+		AlignLast:       parent.AlignLast,
 		AlignWord:       parent.AlignWord,
 		RTL:             parent.RTL,
 		VerticalAlign:   "baseline",
@@ -768,7 +777,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if st.RTL {
-		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight}} {
+		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
+			{propBorderLeftWidth, propBorderRightWidth}, {propBorderLeftStyle, propBorderRightStyle}, {propBorderLeftColor, propBorderRightColor},
+			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR}} {
 			turnSides(&wins, &mask, side[0], side[1])
 		}
 	}
@@ -1303,7 +1314,35 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if st.Transform == "none" {
 				st.Transform = ""
 			}
-			st.Transform = first + st.Transform
+			st.Transform, st.moves = first+st.Transform, len(first)
+		}
+	}
+	if has(propPerspective) || has(propTransformStyle) || has(propBackface) {
+		var sp Space
+		if st.Space != nil {
+			sp = *st.Space
+		}
+		word := func(id propID) string { return strings.ToLower(strings.TrimSpace(strVal(id))) }
+		if has(propPerspective) {
+			sp.Eye = 0
+			if l, ok := parseLen(word(propPerspective)); ok {
+				if d, ok := Resolve(l, st.FontSize, 0); ok && d >= 0 && l.Unit != UnitAuto {
+					sp.Eye = max(1, d)
+				}
+			}
+		}
+		if has(propPerspectiveOrigin) {
+			sp.EyeAt = word(propPerspectiveOrigin)
+		}
+		if has(propTransformStyle) {
+			sp.Deep = word(propTransformStyle) == "preserve-3d"
+		}
+		if has(propBackface) {
+			sp.BackHidden = word(propBackface) == "hidden"
+		}
+		if st.Space = nil; sp != (Space{}) {
+			st.Space = &sp
+			st.Isolated = st.Isolated || sp.Eye > 0 || sp.Deep
 		}
 	}
 	if has(propTransformOrigin) {
@@ -1315,7 +1354,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if l, ok := parseLen(fields[0]); ok {
 				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
 					st.Gap = px
-					st.RowGap = px
+					st.RowGap, st.HasRowGap = px, true
 					st.ColGap, st.HasColGap = px, true
 				}
 			}
@@ -1331,7 +1370,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propRowGap) {
 		if l, ok := parseLen(strVal(propRowGap)); ok {
 			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-				st.RowGap = px
+				st.RowGap, st.HasRowGap = px, true
 			}
 		}
 	}
@@ -1359,6 +1398,33 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 					st.ColumnWidth = max(px, 1)
 				}
 			}
+		}
+	}
+	if has(propColumnRuleStyle) {
+		rule := &st.ColumnRule
+		rule.Style = strings.ToLower(ofLine("column-rule-style", strVal(propColumnRuleStyle)))
+		rule.Width, rule.Color = 3, st.Color
+		if has(propColumnRuleWidth) {
+			switch v := strings.ToLower(ofLine("column-rule-width", strVal(propColumnRuleWidth))); v {
+			case "thin":
+				rule.Width = 1
+			case "thick":
+				rule.Width = 5
+			default:
+				if l, ok := parseLen(v); ok {
+					if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
+						rule.Width = px
+					}
+				}
+			}
+		}
+		if has(propColumnRuleColor) {
+			if c, current, ok := parsePlainColor(ofLine("column-rule-color", strVal(propColumnRuleColor)), st.UsedDarkScheme, st.Color); ok && !current {
+				rule.Color = c
+			}
+		}
+		if rule.Style == "none" || rule.Style == "hidden" || rule.Style == "initial" || rule.Width == 0 {
+			*rule = ColumnRule{}
 		}
 	}
 	if has(propColumnSpan) {
@@ -1426,21 +1492,28 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.GridRowEnd = strings.TrimSpace(strVal(propGridRowEnd))
 		}
 	}
-	var corners [4]Length
+	var corners, tall [4]Length
+	uneven := false
 	for i, id := range [4]propID{propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL} {
 		if !has(id) {
 			continue
 		}
 		w := wins[id]
 		if !w.parsed.hasVar {
-			corners[i] = w.parsed.lenVal
-		} else if across := splitTop(strVal(id), '/')[0]; across != "" {
-			if sides := boxSides(across); sides != nil {
-				corners[i], _ = parseLen(sides[i])
+			corners[i], tall[i] = w.parsed.lenVal, w.parsed.lenVal
+			if two := tokenize(w.val); len(two) > 1 {
+				tall[i], _ = parseLen(two[1])
 			}
+		} else if each := cornersOf(strVal(id)); each != nil {
+			corners[i], _ = parseLen(each[i][0])
+			tall[i], _ = parseLen(each[i][1])
 		}
+		uneven = uneven || corners[i] != tall[i]
 	}
 	st.setCorners(corners)
+	if uneven {
+		st.CornerTall, st.HasCornerTall = tall, true
+	}
 	for i, id := range [2]propID{propOverflowX, propOverflowY} {
 		if !has(id) {
 			continue
@@ -1543,6 +1616,17 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 			return imageLayers(strVal(id), st.UsedDarkScheme)
 		}
+	}
+	if has(propBorderImageSource) {
+		st.Frame = st.borderImage(has, func(id propID) string {
+			v := strVal(id)
+			if w := &wins[id]; w.parsed.hasVar {
+				if i := slices.Index(borderImageIDs[:], id); strings.Contains(v, " ") && i >= 0 && !strings.Contains(w.val, "gradient(") {
+					return borderImageParts(v)[i]
+				}
+			}
+			return v
+		})
 	}
 	st.BG = layersOf(st.BG, bgIDs, has, strVal, pictures(propBackgroundImage))
 	st.Masks = layersOf(st.Masks, maskIDs, has, strVal, pictures(propMaskImage))
@@ -1661,6 +1745,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propOutlineOffset) {
 		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
 			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
+		}
+	}
+	if has(propTextAlignLast) {
+		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {
+			st.AlignLast = ""
 		}
 	}
 	if has(propTextAlign) {
@@ -1848,6 +1937,32 @@ func (st *Style) LineAlign() string {
 		return "right"
 	}
 	return "left"
+}
+
+// ColumnRule is the line between columns of text. No width means none.
+type ColumnRule struct {
+	Width float64
+	Style string
+	Color color.NRGBA
+}
+
+// LastAlign is LineAlign for the last line, and whether that is made full.
+func (st *Style) LastAlign() (at string, full bool) {
+	left, right := "left", "right"
+	if st.RTL {
+		left, right = right, left
+	}
+	switch st.AlignLast {
+	case "", "auto":
+		return st.LineAlign(), false
+	case "start":
+		return left, false
+	case "end":
+		return right, false
+	case "justify":
+		return left, true
+	}
+	return st.AlignLast, false
 }
 
 // Anonymous is the style of a box that no element has, in one styled parent.
