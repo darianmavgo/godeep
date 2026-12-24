@@ -225,7 +225,7 @@ func splitLayer(val string) bgParts {
 		case low == "/":
 			sizing = true
 			continue
-		case strings.Contains(low, "url(") || strings.Contains(low, "gradient("):
+		case strings.Contains(low, "url(") || strings.Contains(low, "gradient(") || strings.Contains(low, "image-set("):
 			p.image = tok
 		case strings.HasPrefix(low, "repeat") || low == "no-repeat" || low == "space" || low == "round":
 			repeat = append(repeat, low)

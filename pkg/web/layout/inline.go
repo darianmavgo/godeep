@@ -2,7 +2,6 @@ package layout
 
 import (
 	"image"
-	"math"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -70,9 +69,9 @@ func (e *engine) align(u upright, st, parent *css.Style) upright {
 	switch st.VerticalAlign {
 	case "", "baseline", "inherit":
 	case "sub":
-		u.rise = -(parent.FontSize/5 + 1)
+		u.rise = -(parent.FontSize/5 + e.styleFace(parent).Pixel())
 	case "super":
-		u.rise = parent.FontSize/3 + 1
+		u.rise = parent.FontSize/3 + e.styleFace(parent).Pixel()
 	case "middle":
 		x := parent.FontSize / 2
 		if m := e.styleFace(parent).Face.Metrics(); m.XHeight > 0 {
@@ -354,7 +353,7 @@ func pictureRun(img image.Image, w, h float64, m [4]float64, n *dom.Node, st *cs
 }
 
 // halfLeading is what a line's height puts above its text.
-func halfLeading(extra float64) float64 { return math.Floor(extra / 2) }
+func halfLeading(face *skia.Face, extra float64) float64 { return face.Floor(extra / 2) }
 
 // trimLines takes from the first and the last line of b what text-box says,
 // and returns how high they are then.

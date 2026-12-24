@@ -138,11 +138,15 @@ func (p painter) picture(b *layout.Box, l *css.BGLayer, clip, origin string, rad
 	if size.X <= 0 || size.Y <= 0 {
 		return
 	}
+	density := l.Density
+	if density <= 0 {
+		density = 1
+	}
 	shape := false // the picture has a shape and no size
 	if s, ok := l.Img.(interface{ Sized() bool }); ok {
 		shape = !s.Sized()
 	}
-	p.tiled(b, place, edges(b, origin), in, rad, float64(size.X), float64(size.Y), shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
+	p.tiled(b, place, edges(b, origin), in, rad, float64(size.X)/density, float64(size.Y)/density, shape, func(dst *image.NRGBA, r image.Rectangle, _ float64) {
 		skia.DrawImageStyled(dst, r, l.Img, skia.Radii{}, false)
 	})
 }

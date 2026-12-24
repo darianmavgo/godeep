@@ -11,8 +11,8 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-// Face is a font at one size. Metrics are in CSS pixels, rounded the way
-// GoFar rounds ascent and descent.
+// Face is a font at one size. Metrics are in CSS pixels, in whole
+// pixels of the screen.
 type Face struct {
 	Face    font.Face
 	Ascent  float64
@@ -71,6 +71,7 @@ func (f *Face) Scaled(s float64) *Face {
 	}
 	key := f.key
 	key.size, key.gap = f.Size*s, fixed.Int26_6(math.Round(float64(key.gap)*s))
+	key.grid = 0
 	f.fonts.mu.Lock()
 	defer f.fonts.mu.Unlock()
 	return f.fonts.faceLocked(key)
@@ -79,6 +80,7 @@ func (f *Face) Scaled(s float64) *Face {
 // Fonts caches faces for a document.
 type Fonts struct {
 	mu    sync.Mutex
+	ratio float64
 	cache map[fontKey]*Face
 
 	web    []*webFont
@@ -90,6 +92,49 @@ type Fonts struct {
 	ligaByName map[ligaName]rune // 0: the font has none for the text
 }
 
+// SetPixelRatio says how many pixels of the screen make a CSS pixel, for the
+// metrics of the faces that are asked for from now on.
+func (fs *Fonts) SetPixelRatio(r float64) {
+	if fs == nil {
+		return
+	}
+	if r == 1 || r < 0 {
+		r = 0
+	}
+	fs.mu.Lock()
+	fs.ratio = r
+	fs.mu.Unlock()
+}
+
+// Round is v to the nearest pixel of the screen that the metrics of f are for.
+func (f *Face) Round(v float64) float64 { return f.key.round(v) }
+
+// Floor is Round down.
+func (f *Face) Floor(v float64) float64 {
+	if g := f.key.grid; g > 0 {
+		return math.Floor(v*g) / g
+	}
+	return math.Floor(v)
+}
+
+// Ceil is Round up.
+func (f *Face) Ceil(v float64) float64 { return -f.Floor(-v) }
+
+// Pixel is the size of a pixel of that screen.
+func (f *Face) Pixel() float64 {
+	if g := f.key.grid; g > 0 {
+		return 1 / g
+	}
+	return 1
+}
+
+func (k fontKey) round(v float64) float64 {
+	if k.grid > 0 {
+		return math.Round(v*k.grid) / k.grid
+	}
+	return math.Round(v)
+}
+
 type fontKey struct {
 	family string
 	size   float64
@@ -98,6 +143,7 @@ type fontKey struct {
 	gap    fixed.Int26_6 // what letter-spacing adds after each character
 	caps   uint8         // 1: small letters are small capitals of the font, 2: all letters are
 	way    int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
+	grid   float64       // pixels of the screen for one of the font's, 0 is 1
 }
 
 // Spaced is the same font with px more after each character.
@@ -165,7 +211,7 @@ func (fs *Fonts) Face(family string, sizePx float64, weight int, italic bool) *F
 func (fs *Fonts) face(fam string, sizePx float64, weight int, italic bool) *Face {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
-	return fs.faceLocked(fontKey{family: fam, size: sizePx, weight: weight, italic: italic})
+	return fs.faceLocked(fontKey{family: fam, size: sizePx, weight: weight, italic: italic, grid: fs.ratio})
 }
 
 func (fs *Fonts) faceLocked(key fontKey) *Face {
@@ -204,8 +250,8 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	f := &Face{
 		Face:     &fallbackFace{Face: xf, own: ff.open(), data: ff.file, size: sizePx, bold: weight >= 600},
 		Size:     sizePx,
-		Ascent:   math.Round(float64(m.Ascent) / 64),
-		Descent:  math.Round(float64(m.Descent) / 64),
+		Ascent:   key.round(float64(m.Ascent) / 64),
+		Descent:  key.round(float64(m.Descent) / 64),
 		fonts:    fs,
 		key:      key,
 		hasASCII: true,
@@ -213,13 +259,13 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	for r := range f.asciiAdv {
 		f.asciiAdv[r] = f.Face.(fineFace).fineAdvance(rune(r)) + float64(key.gap)/64
 	}
-	gap := math.Round(float64(m.Height)/64 - float64(m.Ascent+m.Descent)/64)
+	gap := key.round(float64(m.Height)/64 - float64(m.Ascent+m.Descent)/64)
 	if gap > 0 {
 		f.LineGap = gap
 	}
 	if l := ff.lines; l != nil {
-		f.Ascent, f.Descent, f.LineGap = math.Round(l.ascent*sizePx), math.Round(l.descent*sizePx), math.Round(l.gap*sizePx)
-		f.Widest = math.Round(l.widest * sizePx)
+		f.Ascent, f.Descent, f.LineGap = key.round(l.ascent*sizePx), key.round(l.descent*sizePx), key.round(l.gap*sizePx)
+		f.Widest = key.round(l.widest * sizePx)
 	}
 	fs.cache[key] = f
 	return f

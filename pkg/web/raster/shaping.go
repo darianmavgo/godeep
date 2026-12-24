@@ -181,7 +181,7 @@ func (f *Face) OtherLines(s string, add func(ascent, descent, gap float64)) {
 		}
 		last = d
 		if l := d.lines(); l != nil {
-			add(math.Round(l.ascent*f.Size), math.Round(l.descent*f.Size), math.Round(l.gap*f.Size))
+			add(f.Round(l.ascent*f.Size), f.Round(l.descent*f.Size), f.Round(l.gap*f.Size))
 		}
 	}
 }

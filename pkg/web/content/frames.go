@@ -158,6 +158,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	opt := Options{
 		ViewportWidth:  w,
 		ViewportHeight: h,
+		PixelRatio:     p.PixelRatio(),
 		Fetcher:        p.fetcher,
 		Store:          p.store,
 		SessionStorage: p.sessionStorage,
@@ -267,6 +268,7 @@ func (p *Page) fitFrames() {
 		case f.page == nil && !f.asked:
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
+			f.page.SetPixelRatio(p.PixelRatio())
 			f.page.SetViewport(w, h)
 			f.layout()
 		}

@@ -21,12 +21,13 @@ func rewriteStylesheetURLs(cssText string, sheetURL *url.URL, sheetPolicy string
 	if sheetURL == nil || cssText == "" {
 		return cssText
 	}
-	if !strings.Contains(cssText, "url(") && !strings.Contains(cssText, "URL(") && !strings.Contains(strings.ToLower(cssText), "url(") {
+	if !strings.Contains(cssText, "url(") && !strings.Contains(cssText, "image-set(") && !strings.Contains(strings.ToLower(cssText), "url(") {
 		return cssText
 	}
 	sheetStr := sheetURL.String()
 	var b strings.Builder
 	b.Grow(len(cssText))
+	depth, set := 0, 0 // open parentheses, and those of the image-set() we are in
 
 	n := len(cssText)
 	i := 0
@@ -57,6 +58,16 @@ func rewriteStylesheetURLs(cssText string, sheetURL *url.URL, sheetPolicy string
 					break
 				}
 				i++
+			}
+			if lit := cssText[start:i]; set > 0 && depth == set && len(lit) > 2 && !hasNonHTTPURLScheme(lit[1:len(lit)-1]) {
+				if u, err := url.Parse(lit[1 : len(lit)-1]); err == nil { // it is a url() there
+					abs := sheetURL.ResolveReference(u)
+					if refs != nil {
+						refs[abs.String()] = cssReferrer{url: sheetStr, policy: sheetPolicy}
+					}
+					b.WriteString(`url("` + escapeCSSString(abs.String()) + `")`)
+					continue
+				}
 			}
 			b.WriteString(cssText[start:i])
 			continue
@@ -90,6 +101,18 @@ func rewriteStylesheetURLs(cssText string, sheetURL *url.URL, sheetPolicy string
 			b.WriteString(cssText[i:endIdx])
 			i = endIdx
 			continue
+		}
+		switch cssText[i] {
+		case '(':
+			if depth++; set == 0 && i >= 9 && strings.EqualFold(cssText[i-9:i], "image-set") {
+				set = depth
+			}
+		case ')':
+			if depth--; depth < set {
+				set = 0
+			}
+		case '{', '}':
+			depth, set = 0, 0
 		}
 		b.WriteByte(cssText[i])
 		i++
