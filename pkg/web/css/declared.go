@@ -114,7 +114,7 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 			switch {
 			case i < len(v):
 				add(name, v[i])
-			case i == 3:
+			case i == 3 && len(v) > 1:
 				add(name, v[1])
 			default:
 				add(name, v[0])
