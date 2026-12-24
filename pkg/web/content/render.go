@@ -25,6 +25,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
@@ -279,6 +280,8 @@ type Page struct {
 	importMap                             map[string]string
 	ports                                 *portHub // see hub
 	inbox                                 inbox
+	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
+	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
 	self                                  *worker // that this page is the inside of
