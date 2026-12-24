@@ -82,20 +82,7 @@ func (p painter) lift(b *layout.Box, area image.Rectangle) *skia.Sheet {
 
 // lifted is what draw paints, on nothing.
 func (p painter) lifted(area image.Rectangle, draw func(q painter)) *skia.Sheet {
-	p.opacity = 1
-	p.minX, p.maxX = float64(area.Min.X)/p.s, float64(area.Max.X)/p.s
-	p.minY, p.maxY = float64(area.Min.Y)/p.s, float64(area.Max.Y)/p.s
-	var on [2]*image.NRGBA
-	for i := range on {
-		on[i] = image.NewNRGBA(area)
-		for j := range on[i].Pix {
-			if i == 1 || j&3 == 3 {
-				on[i].Pix[j] = 255
-			}
-		}
-		p.dst = on[i]
-		draw(p)
-	}
+	on := p.pair(area, draw)
 	return skia.Lift(on[0], on[1])
 }
 

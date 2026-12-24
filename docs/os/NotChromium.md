@@ -33,8 +33,9 @@ Not Chromium's way yet, found while deleting:
 - `apps/gomium/httpcache.go`, a disk cache in godeep.db with Chromium's rules,
   served the first renderer only. The window's own loads keep theirs in memory.
   It stays, with its tests, to be given to `pkg/web/fetch`.
-- A page is shown when its document has come whole, not as it comes, so one
-  stopped before that leaves the page before it.
+- A page is shown while its document still comes in (`pkg/web/content/arriving.go`),
+  but a frame's document, and the answer to a form that is posted, are shown
+  when they have come whole.
 - A picture shown alone doesn't zoom at a click, JSON has no "Pretty-print"
   box, and video and PDF files are saved instead of shown.
 
