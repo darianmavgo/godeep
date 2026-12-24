@@ -32,7 +32,7 @@ func TestDeferredScripts(t *testing.T) {
 	}
 }
 
-// Pages put their own functions in the place of the DOM's. What GoFar does
+// Pages put their own functions in the place of the DOM's. What Gomium does
 // itself doesn't go through them: OneTrust's setAttribute sets the style, which
 // must not call it again.
 func TestPageWrapsTheDOM(t *testing.T) {

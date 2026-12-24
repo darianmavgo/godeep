@@ -69,7 +69,7 @@ func TestTargetNames(t *testing.T) {
 	if targets["install"] != nil || targets["native-install"] != nil {
 		t.Fatal("install/native-install were renamed to deploy; do not keep aliases")
 	}
-	for _, old := range []string{"hot", "hot-hosted", "hot-gofar", "macapp", "wififw", "btfw", "adt", "parallelsmax", "linuxref", "toolchain"} {
+	for _, old := range []string{"hot", "hot-hosted", "macapp", "wififw", "btfw", "adt", "parallelsmax", "linuxref", "toolchain"} {
 		if strings.Contains(text, "\n  "+old+" ") {
 			t.Errorf("help lists alias %s as its own target", old)
 		}

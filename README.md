@@ -66,7 +66,7 @@ Apple Silicon is the primary hardware godeep drives. Parallels (`board/virt`) is
 | Accelerators | AGX GPU: compute ✅, 3D rendering not started. FaceTime camera ✅. Media engines ✅: H.264, H.265 and VP9 decoding, H.264, ProRes and JPEG encoding, color conversion. ANE ◐ | Go | ✅ Mac; 3D and ANE open |
 | Audio, USB, Thunderbolt | Speakers, microphones and headphone codec ✅; a USB headset and the USB-C network link to a PC ✅; other USB devices and ACIO/USB4 ◐ | Go | ✅ Mac; Thunderbolt ◐ |
 | Kernel services | Procs, capabilities, IPC, VFS, window manager, fonts, klog, `godeep.db` settings | Go | ✅ Mac |
-| Userland | Shell (`mvdan/sh`), coreutils, `sshd` and SFTP, the `edit` editor, GoFar, `git` (go-git), and `go build` running inside the kernel ✅ | Go | ✅ Mac |
+| Userland | Shell (`mvdan/sh`), coreutils, `sshd` and SFTP, the `edit` editor, Gomium, `git` (go-git), and `go build` running inside the kernel ✅ | Go | ✅ Mac |
 
 Go's reach now ends at the loader. Every instruction godeep's kernel runs after m1n1 or efiboot hands over is Go or Go assembly: about 35k lines of drivers, 20k of kernel and 5k of `board/applem1`, plus the runtime fork. The remaining non-Go code is what Apple ships (ROM, iBoot, and the firmware running *inside* coprocessors such as DCP, SMC, ANS, AGX and the Wi-Fi and Bluetooth chips) and the two small loaders. Next on this axis:
 
@@ -79,12 +79,12 @@ Go's reach now ends at the loader. Every instruction godeep's kernel runs after 
 
 | Family | Formats | What godeep does with them |
 |---|---|---|
-| Images | PNG, JPEG, GIF (animated), BMP, TIFF, WebP | Decodes and draws them in GoFar, the `view` builtin and wallpapers. Encodes WebP to store pictures in `godeep.db` |
+| Images | PNG, JPEG, GIF (animated), BMP, TIFF, WebP | Decodes and draws them in Gomium, the `view` builtin and wallpapers. Encodes WebP to store pictures in `godeep.db` |
 | Video (out) | MJPEG | Streams the desktop to a dev station (GoOutside, `debugd`) |
 | Video | H.264, H.265 and VP9 in MP4 and MOV; ProRes | Plays them in a desktop window with the Mac's own decoder: H.264 at 1080p60 seen on the Mac. ProRes has a decoder and isn't in the player yet. Encodes H.264 |
 | Audio | WAV, MP3, AAC-LC | Plays them through the Mac's speakers; shows a waveform in `view`. Encodes AAC-LC (host-tested) |
 | Fonts | TrueType/OpenType (`sfnt`), JetBrains Mono Nerd Font, Go fonts, color emoji | Anti-aliased text with a glyph cache, used by the terminal, bar and apps |
-| Web | HTML, CSS (godeep's own tokenizer, selectors and 4-layer box layout), JavaScript (goja), JSON-LD | Renders pages in GoFar |
+| Web | HTML, CSS (godeep's own tokenizer, selectors and 4-layer box layout), JavaScript (goja), JSON-LD | Renders pages in Gomium |
 | Documents | Markdown (including tables), plain text, PDF | Renders Markdown and text. For PDF it only detects the file and its version; pages are not rendered |
 | Data and config | SQLite (shown as grids), JSON, YAML, TOML, XML, INI, CSV, `.gss` style sheets | Parses them and imports them into `godeep.db` (`ImportDocument`) |
 | Archives | zip, tar, gzip | Reads the embedded GOROOT, GoOutside pushes and disk images |
@@ -96,7 +96,7 @@ MIME types handled by name include:
 - `application/json`, `application/ld+json`, `application/javascript`, `application/x-www-form-urlencoded`, `application/octet-stream`, `application/x-git-upload-pack-advertisement`
 - `image/png`, `image/jpeg`, `image/gif`, `image/webp`
 
-Not drawn yet: SVG and MathML (GoFar skips them), PDF pages, WebM and MKV, HEIC, and Office files.
+Not drawn yet: SVG and MathML (Gomium skips them), PDF pages, WebM and MKV, HEIC, and Office files.
 
 ### GoFar: secure protocols to the world outside, from IPC outward
 
@@ -109,7 +109,7 @@ Not drawn yet: SVG and MathML (GoFar skips them), PDF pages, WebM and MKV, HEIC,
 | | USB CDC-NCM gadget, a direct cable to a dev station | `drivers/apple/dwc3` | ◐ |
 | IP | TCP/UDP over IPv4 (gVisor netstack; IPv6 not enabled yet), DHCP, DNS, SNTP/NTP, ICMP ping | `net/netstack` | ✅ Mac |
 | Remote shell | SSH server with ed25519 keys, plus SFTP | `apps/sshd` (`x/crypto/ssh`) | ✅ PD, ✅ host; on the Mac the TCP connection arrives, login not yet seen |
-| Web | HTTPS over TLS 1.3 with root CAs built into the image (`x509roots/fallback`); HTTP/1.1 and HTTP/2; Server-Sent Events | GoFar, `pkg/ai` (Claude, Grok, Gemini) | ✅ host |
+| Web | HTTPS over TLS 1.3 with root CAs built into the image (`x509roots/fallback`); HTTP/1.1 and HTTP/2; Server-Sent Events | Gomium, `pkg/ai` (Claude, Grok, Gemini) | ✅ host |
 | Source control | Git smart HTTP over HTTPS, with a token kept in `godeep.db` | `apps/sh` + go-git | ✅ host (Omarchy) |
 | Mesh VPN | Tailscale (WireGuard + control plane) on godeep's own netstack | `net/tailscale` (`tsnet`) | ◐ (reached the control plane on the Mac; login not finished) |
 | Custom: QUIC | **GoOutside / GoShare**: peer discovery beacons; log, screenshot and goroutine-stack streaming; remote desktop with input sent back; file push. Transports, in order of preference: `usb-quic`, `tailscale-quic`, `lan-quic`, then HTTPS fallback | `pkg/gooutside` (`quic-go`) | ✅ Mac (answered a dev station on the LAN, 12-09) |
@@ -120,14 +120,14 @@ Next on this axis:
 - SSH login on the Mac
 - a finished Tailscale login
 - the USB-C QUIC link
-- HTTP/3 in GoFar (quic-go is already in the image)
+- HTTP/3 in Gomium (quic-go is already in the image)
 - encrypted, authenticated GoShare peers outside a single LAN
 
 ## Tools built along the way
 
 | # | Tool | Status | Notes |
 |---|---|---|---|
-| 1 | **GoFar** | early, has some merit | Pure Go web browser (`apps/gofar`, `docs/os/gofar.md`) |
+| 1 | **Gomium** | early, has some merit | Pure Go web browser (`apps/gomium`, `docs/os/gomium.md`) |
 | 2 | **Network debugger service** | ready (macOS, Linux, Windows 11) | Streams live logs, screenshots, and goroutine stacks from `godeep` to a dev station (`tools/logrecv`, and GoOutside in the hosted `godeep`). Per-platform installs: [Target platforms](#target-platforms) |
 | 3 | **Go 1.27 toolchain inside godeep** | ✅ Mac 12-16 | `go build` runs compile, asm and link in the kernel as child Procs; on the Mac it builds a linux/arm64 program in 4 s from an empty cache (`TestGoBuild`). Programs for godeep itself don't link there yet (`docs/tooling/GoToolchain.md`) |
 | 4 | **Native Apple Silicon drivers** | ongoing | Most of the code in the repo; status layer by layer is [GoDeep](#godeep-down-the-stack-with-apple-silicon-as-the-hardware-layer) above. Apple publishes little, so this is mostly Asahi Linux drivers plus occasional XNU research (`docs/mac/NativeMac.md`) |
@@ -639,7 +639,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `gocmd/` | The `go` command inside godeep, over a packed GOROOT (`docs/tooling/GoToolchain.md`) |
 | `doc/` | Table-backed document editor in a Gio window |
 | `focus/` | Site blocker; lists and timer in `godeep.db` |
-| `gofar/` | Pure-Go web browser: a desktop window with tabs and the Banquet bar, the `engine/` HTML/CSS layout, goja JavaScript, and an HTTP cache in `godeep.db` (`docs/os/gofar.md`) |
+| `gomium/` | Pure-Go web browser: a desktop window with tabs and the Banquet bar, the `engine/` HTML/CSS layout, goja JavaScript, and an HTTP cache in `godeep.db` (`docs/os/gomium.md`) |
 | `gotable/` | GoTable, the SQLite browser. The Gio window is the host program `cmd/gotable`; inside the kernel the command tells you to use the `sqlite` builtin |
 | `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
 | `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
@@ -676,7 +676,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `godeep/` | The one entry point. `main.go` is bare metal (`GOOS=godeep GOARCH=arm64`, picks `board/virt` or `board/applem1`); `main_hosted.go` is the hosted build, `bin/<os>-<arch>/godeep` |
 | `godeep-ios/` | godeep as a C archive for the iOS app (`GoDeepCore.xcframework`) |
 | `godev/` | Every build and dev command. `make X` runs `go run ./cmd/godev X` |
-| `gofar/` | Host launcher for the browser window |
+| `gomium/` | Host launcher for the browser window |
 | `gotable/` | Host launcher for GoTable, the SQLite window |
 
 ### `docs/`
@@ -792,7 +792,7 @@ Boot and the long-running services live in this package itself: autorun, configu
 
 | Directory | Purpose |
 |---|---|
-| `gofar/` | Generator for an HTML page that exercises GoFar's image decoders |
+| `gomium/` | Generator for an HTML page that exercises Gomium's image decoders |
 
 ### `testdata/`
 
@@ -897,7 +897,7 @@ Status as of **2026-12-17**. Per-driver dates are in [`docs/Progress.md`](docs/P
 
 - **Parallels (`board/virt`):** the daily environment. Boots on all of the VM's cores; virtio-gpu desktop that follows the window size, network, ssh/SFTP, USB (keyboard, pointer, hubs, mass storage), 9P host share. Open: HDA audio streams (the controller probes, no PCM yet) and an AHCI disk driver.
 - **This Mac (`board/applem1`):** a normal boot reaches the shell and the desktop. Seen on the hardware: all 10 cores, the internal keyboard, the SSD (`GODEEPDATA`, SQLite, the kernel log and console tape), SMC battery, lid and temperatures, the RTC and NTP, Wi-Fi with DHCP, Bluetooth and an encrypted mouse, the desktop drawn through DCP with its style, wallpaper and Nerd Font from `godeep.db`, Gio apps in desktop windows, and GoOutside/GoShare answering a dev station on the LAN. Since then: the macos and omarchy desktop modes, Settings, Files, search, notifications, screenshots and the window overview ([`docs/os/Desktop.md`](docs/os/Desktop.md)); speakers, microphones, the camera and 1080p60 video; GPU compute; an HDMI monitor. Still open: `halt` powering the machine off, the trackpad pointer, a camera recording checked from end to end (`TestRecord` fails), the desktop and sound on an HDMI monitor, 3D on the GPU, an SSH login, and a finished Tailscale login (it reaches the control plane; `tailscale auto` is now run by hand after boot).
-- **The OS:** built and host-tested, not yet seen on a target: `.gss` style sheets, GoFar's tabbed window and JavaScript, and the startup-services table in `godeep.db`.
+- **The OS:** built and host-tested, not yet seen on a target: `.gss` style sheets, Gomium's tabbed window and JavaScript, and the startup-services table in `godeep.db`.
 - **Still open in the OS:** per-process quotas and narrower capability scoping. The original design is [`docs/os/architecture.md`](docs/os/architecture.md).
 
 ---
@@ -958,7 +958,7 @@ Which tests run on which target: [`docs/Testing.md`](docs/Testing.md).
 - [`docs/os/GUI.md`](docs/os/GUI.md) — Plan for an Omarchy-caliber desktop
 - [`docs/os/GUIProgress.md`](docs/os/GUIProgress.md) — Graphics layer by layer, with timestamps on Parallels and the Mac
 - [`docs/os/StyleSheets.md`](docs/os/StyleSheets.md) — Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`)
-- [`docs/os/gofar.md`](docs/os/gofar.md) — GoFar, the pure-Go web browser
+- [`docs/os/gomium.md`](docs/os/gomium.md) — Gomium, the pure-Go web browser
 - [`docs/os/architecture.md`](docs/os/architecture.md) — Original Phase-0 design, with a status note
 
 ### Assessments & research — `docs/research/`

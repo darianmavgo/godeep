@@ -159,7 +159,7 @@ func pick(all []candidate, slot, ratio float64) candidate {
 	return sorted[at]
 }
 
-// imageTypes are the types of pictures that GoFar shows.
+// imageTypes are the types of pictures that Gomium shows.
 var imageTypes = map[string]bool{
 	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/gif": true, "image/webp": true,
 	"image/avif": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,

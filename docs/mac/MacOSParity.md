@@ -47,9 +47,9 @@
 
 ---
 
-## 3. Web Browsing Parity (`GoFar` vs. Safari / Chromium)
+## 3. Web Browsing Parity (`Gomium` vs. Safari / Chromium)
 
-| Capability | Safari / Chromium | GoFar (`apps/gofar` + `pkg/web`) | Status | Notes |
+| Capability | Safari / Chromium | Gomium (`apps/gomium` + `pkg/web`) | Status | Notes |
 |---|---|---|---|---|
 | HTML / CSS rendering | Blink / WebKit | Pure-Go HTML5 + CSS3 (Grid, Flexbox, floats, media L4, dark mode, Blink `html.css` UA parity, logical properties) | 🟡 Partial | Measured vs. local Chromium (`1280×720`): **HN `9.24%`**, **GitHub `16.36%`**, **Wikipedia `18.37%`** pixdiff |
 | JavaScript & DOM / CSSOM | V8 / JSC | QuickJS + **758 Chromium-matched `element.style` properties**, `CSS.supports()`, `MutationObserver`, `IntersectionObserver`, `ResizeObserver`, `AbortController`, `fetch`, `localStorage`, cookies | 🟡 Partial | Heavy React/Next.js SPAs still hit occasional missing Web APIs (`WebSockets`, `IndexedDB`, `ServiceWorker`, `Canvas 2D` full parity) |
@@ -76,7 +76,7 @@
 
 ## 5. Highest-Leverage Remaining Gaps to Full Daily-Driver Parity
 
-1. **GoFar Web Compatibility (using local Chromium oracle)**:
+1. **Gomium Web Compatibility (using local Chromium oracle)**:
    - Drive GitHub (`16.36%`) and Wikipedia (`18.37%`) below `10%` pixdiff.
    - Differential `accounts.google.com` / Google OAuth sign-in pass against local Chromium.
    - `WebSocket`, `IndexedDB`, and full `Canvas 2D` / SVG parity for modern web apps.

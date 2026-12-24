@@ -77,7 +77,7 @@ Operating systems are usually classified into four buckets:
 - **Monolithic / Unikernel deployment:** GoDeep compiles into a single statically linked binary (`cmd/godeep` + `kernel/*` + `drivers/*` + `fs/*` + `net/*` + `apps/*`). There is no dynamic ELF loader (`execve` from disk) and no per-process page table.
 - **Microkernel / Object-Capability structure:** Internally, GoDeep is organized like a microkernel:
   - Every device driver is a supervised process (`drv/<name>`) managed by `kernel/dev` (`devmgr`), with explicit dependencies (`Needs`) and automatic restart-on-crash.
-  - Every service (`netd`, `sshd`, `logd`, `inputd`, `uilinkd`) and program (`sh`, `desktop`, `gofar`, `doc`, `edit`) is a `proc.Proc` (`kernel/proc`) that communicates via Go channels or typed `kernel/ipc` ports.
+  - Every service (`netd`, `sshd`, `logd`, `inputd`, `uilinkd`) and program (`sh`, `desktop`, `gomium`, `doc`, `edit`) is a `proc.Proc` (`kernel/proc`) that communicates via Go channels or typed `kernel/ipc` ports.
   - Authority is passed explicitly via **capabilities** (`kernel/cap`, `*vfs.NS`, `*ipc.Namespace`) rather than ambient global tables — a classic object-capability design (like seL4 or Capsicum).
   - Panics (and caught CPU null-pointer faults when `arm64.FaultPanics` is enabled) are recovered per `Proc`: a crashing app or driver kills only that process, not the whole machine (see [`UnderstandingGoRoutineFailure.md`](UnderstandingGoRoutineFailure.md)).
 - **SASOS / Go-runtime isolation:** Instead of hardware MMU boundaries between processes, GoDeep relies on Go's memory safety and bans `unsafe` everywhere except the tiny hardware-boundary packages (`board/*`, `kernel/mmio`, `kernel/dma`, `kernel/dev`).
@@ -103,7 +103,7 @@ Because bare-metal GoDeep does not use EL0, "kernel space" and "user space" are 
   - Owns hardware MMIO (`kernel/mmio`), DMA/IOMMU (`kernel/dma`), page tables (`kernel/pgtable`), CPU exceptions (`arch/arm64`), process supervision (`kernel/proc`), and capability minting (`kernel/cap`).
   - Only `board/*`, `kernel/mmio`, `kernel/dma`, and `kernel/dev` may import `unsafe`.
 - **"User space"** (`apps/*`):
-  - Programs (`apps/initd`, `apps/sh`, `apps/sshd`, `apps/doc`, `apps/gofar`, `apps/edit`, `apps/coreutils`) registered in `kernel/prog` and launched via `proc.Spawn`.
+  - Programs (`apps/initd`, `apps/sh`, `apps/sshd`, `apps/doc`, `apps/gomium`, `apps/edit`, `apps/coreutils`) registered in `kernel/prog` and launched via `proc.Spawn`.
   - They cannot touch hardware registers or global tables; they can only call methods on the capability interfaces (`cap.Net`, `*vfs.NS`, `ipc.Namespace`, `gpu.Display`) handed to them by their parent. `restrict` narrows a child's capabilities the way `seccomp`/`pledge`/namespaces do on Linux.
 - **Hosted mode (`board/hosted`) + Native UIs (`mac-app`, `linux-app`, `windows-app`, `ios-app`)**:
   - When hosted on macOS, Omarchy, Windows, or iOS, the entire GoDeep kernel + apps runs inside a normal host **user-space (EL0 / Ring 3)** process.
@@ -135,7 +135,7 @@ Because bare-metal GoDeep does not use EL0, "kernel space" and "user space" are 
 | **PID 1 / `init` / `systemd`** | `initd` — runs boot autorun, starts `sshd`/services, launches `desktop` or falls back to `sh` | `apps/initd/` |
 | **TTY / Line Discipline** | Echo, cursor editing, history, `^C` interrupt delivery | `kernel/tty/` |
 | **Display Server / Compositor / WM** | Core Animation retained layer tree (`pkg/ca`) + plane planner (`pkg/compositor`) + tiling WM (`kernel/wm`) | `pkg/ca/`, `pkg/compositor/`, `kernel/gpu/`, `kernel/wm/` |
-| **Shell & Userland Tools** | POSIX/Bash shell (`mvdan.cc/sh/v3`) + built-in programs (`ls`, `ps`, `curl`, `ssh`, `git`, `edit`, `doc`, `gofar`) | `apps/sh/`, `apps/sshd/`, `apps/*` |
+| **Shell & Userland Tools** | POSIX/Bash shell (`mvdan.cc/sh/v3`) + built-in programs (`ls`, `ps`, `curl`, `ssh`, `git`, `edit`, `doc`, `gomium`) | `apps/sh/`, `apps/sshd/`, `apps/*` |
 | **Kernel Log & Crash Dump (`dmesg` / `pstore`)** | 64 KB ring buffer (`klog`), 32 MB console tape, persistent RAM boot/crash log across warm resets | `kernel/klog/`, `kernel/pstore/`, `kernel/logd.go` |
 | **`kexec`** | Reset devices, clean caches, disable MMU, jump straight to a new kernel image in RAM | `board/virt/kexec.go` |
 

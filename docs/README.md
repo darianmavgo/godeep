@@ -7,7 +7,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | Document | What it covers |
 |---|---|
 | [`mac/NativeMac.md`](mac/NativeMac.md) | **Start here.** Every native boot so far, the status of each subsystem with evidence, what "complete" means, and the phased plan |
-| [`mac/MacOSParity.md`](mac/MacOSParity.md) | **Daily-driver feature parity vs. macOS**: Hardware, Desktop/WM, GoFar Web Browser (Chromium oracle metrics), Software Dev, and remaining gaps |
+| [`mac/MacOSParity.md`](mac/MacOSParity.md) | **Daily-driver feature parity vs. macOS**: Hardware, Desktop/WM, Gomium Web Browser (Chromium oracle metrics), Software Dev, and remaining gaps |
 | [`mac/Hardware.md`](mac/Hardware.md) | **1-to-1 built-in M1 Pro hardware table** generated from SQLite (`docs/mac/hardware.db`, synced into `godeep.db` on every native boot; includes security hardware: SEP, Touch ID, AES, SART, NOR, DARTs) |
 | [`mac/DevStation.md`](mac/DevStation.md) | Dev-station workflow (`godeep-hosted` + GoOutside over USB-C CDC-NCM) and `stable`/`latest` boot slots. Windows install: [`windows/TargetWindows.md`](windows/TargetWindows.md) |
 | [`mac/KeyboardSymbols.md`](mac/KeyboardSymbols.md) | The keyboard's symbols (⌘ ⌥ ⇧, F-row icons): their Unicode code points and which godeep fonts draw them |
@@ -72,8 +72,8 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 | [`os/GUI.md`](os/GUI.md) | The plan for an Omarchy-caliber desktop |
 | [`os/GUIProgress.md`](os/GUIProgress.md) | Graphics layer by layer, with timestamps on Parallels and the Mac |
 | [`os/StyleSheets.md`](os/StyleSheets.md) | Desktop `.gss` style sheets (`kernel/style`, `kernel/wm/styles/`, `tools/omarchystyle`) |
-| [`os/gofar.md`](os/gofar.md) | GoFar, the pure-Go web browser |
-| [`capability3d/WebGLViewerRoadmap.md`](capability3d/WebGLViewerRoadmap.md) | Milestones from GoDeep today (2026-12-09) to viewing `godeep_capability_3d.html` in GoFar (Software WebGL ES 2.0 & AGX/DCP hardware acceleration) |
+| [`os/gomium.md`](os/gomium.md) | Gomium, the pure-Go web browser |
+| [`capability3d/WebGLViewerRoadmap.md`](capability3d/WebGLViewerRoadmap.md) | Milestones from GoDeep today (2026-12-09) to viewing `godeep_capability_3d.html` in Gomium (Software WebGL ES 2.0 & AGX/DCP hardware acceleration) |
 | [`os/architecture.md`](os/architecture.md) | The original Phase-0 design, with a status note |
 
 ## Assessments (background reading) — `docs/research/`
@@ -91,7 +91,7 @@ Start with [`README.md`](../README.md) for the hands-on tutorial, or [`CLAUDE.md
 
 | Document | What it covers |
 |---|---|
-| [`apps/gofar/README.md`](../apps/gofar/README.md) | GoFar browser package notes |
+| [`apps/gomium/README.md`](../apps/gomium/README.md) | Gomium browser package notes |
 | [`apps/sshd/keys/README.md`](../apps/sshd/keys/README.md) | Embedded dev SSH key directory (`make keys`) |
 | [`drivers/broadcom/brcmfmac/README.md`](../drivers/broadcom/brcmfmac/README.md) | Broadcom BCM4387 Wi-Fi driver notes |
 | [`drivers/broadcom/brcmfmac/fw/README.md`](../drivers/broadcom/brcmfmac/fw/README.md) | Wi-Fi firmware staging directory (`make firmware-wifi`) |

@@ -7,7 +7,7 @@ import (
 
 func TestViewportSurfaceDoubleBuffer(t *testing.T) {
 	dir := t.TempDir()
-	surf, err := NewViewportSurface("gofar-main", dir)
+	surf, err := NewViewportSurface("gomium-main", dir)
 	if err != nil {
 		t.Fatalf("NewViewportSurface: %v", err)
 	}

@@ -4,9 +4,9 @@
 
 | Folder | What's in it | Made by |
 |---|---|---|
-| `bin/darwin-arm64/` (this Mac) | `godeep-hosted`, `GoDeep.app`, `gofar`, and the host tools below | `make macapp`, `make gofar`, `go build -o bin/darwin-arm64/ ./...` |
+| `bin/darwin-arm64/` (this Mac) | `godeep-hosted`, `GoDeep.app`, `gomium`, and the host tools below | `make macapp`, `make gomium`, `go build -o bin/darwin-arm64/ ./...` |
 | `bin/godeep-arm64/` (bare metal) | `godeep-virt.elf`/`.img` (Parallels), `godeep-applem1.elf`/`.img` (this Mac, booted by m1n1) | `make image`, `make image BOARD=applem1` |
-| `bin/<os>-<arch>/` for every other 64-bit target | `godeep-hosted` (`.exe` on Windows, `.wasm` for `js/wasm` and `wasip1/wasm`), and `gofar` for the five `make gofar-all` targets | `make everywhere64` |
+| `bin/<os>-<arch>/` for every other 64-bit target | `godeep-hosted` (`.exe` on Windows, `.wasm` for `js/wasm` and `wasip1/wasm`), and `gomium` for the five `make gomium-all` targets | `make everywhere64` |
 
 `bin/parallels/` (the VM's boot disk, DTB, serial socket, screenshots), `bin/ssh/` (dev keys, written out from godeep.db by `godev keys`) and `bin/dist/` (flat-named release files for GitHub releases: `make debug-dist`, `make gooutside-dist`) hold state and release files, not per-target builds.
 
@@ -31,7 +31,7 @@ This builds every `package main` in the module **for the host**, writing one exe
 | Binary | Source | What it is |
 |---|---|---|
 | `godeep-hosted` | `cmd/godeep-hosted` | The whole godeep kernel (procs, shell, sshd, vfs, net, …) running as an ordinary macOS process on `board/hosted`. Same as `make macapp`. Use it for fast development, `make ssh`, and Delve (`dlv debug ./cmd/godeep-hosted`). `godeep-hosted gooutside` is the GoOutside client (remote shell, logs, screenshots, push) and does not boot the kernel. |
-| `gofar` | `cmd/gofar` | The browser without its window, which is in godeep's desktop: `--headless` with `--dump-dom` or `--screenshot=PATH`. |
+| `gomium` | `cmd/gomium` | The browser without its window, which is in godeep's desktop: `--headless` with `--dump-dom` or `--screenshot=PATH`. |
 
 ### Building and booting images
 

@@ -6,11 +6,11 @@ import (
 	"strings"
 )
 
-// API-surface diff: the same probe runs in GoFar and Chromium on the same
+// API-surface diff: the same probe runs in Gomium and Chromium on the same
 // page and lists, for the interfaces bot checks read (window, navigator,
 // document, screen, canvas, WebGL, audio, ...), every property and its
-// typeof. What Chromium has and GoFar lacks is a JS signal a fingerprinting
-// script (Google's BotGuard) can see, and what it calls and GoFar lacks
+// typeof. What Chromium has and Gomium lacks is a JS signal a fingerprinting
+// script (Google's BotGuard) can see, and what it calls and Gomium lacks
 // throws "not a function" into the bgRequest token.
 
 // apiSurfaceJS walks own and inherited property names of each root.
@@ -80,14 +80,14 @@ func ParseAPISurface(s string) (APISurface, error) {
 	return out, nil
 }
 
-// APIGap is one property Chromium has that GoFar lacks or types differently.
+// APIGap is one property Chromium has that Gomium lacks or types differently.
 type APIGap struct {
 	Path     string `json:"path"`
 	Chromium string `json:"chromium"`
-	GoFar    string `json:"gofar"`
+	Gomium   string `json:"gomium"`
 }
 
-// ignoredAPI are properties whose absence or type says nothing: GoFar's own
+// ignoredAPI are properties whose absence or type says nothing: Gomium's own
 // event handler slots and page-script globals differ by page state, and
 // Chromium-only debugging hooks.
 func ignoredAPI(root, prop string) bool {
@@ -100,18 +100,18 @@ func ignoredAPI(root, prop string) bool {
 	return false
 }
 
-// DiffAPISurface lists what GoFar lacks: roots Chromium has and GoFar does
+// DiffAPISurface lists what Gomium lacks: roots Chromium has and Gomium does
 // not, and properties that are functions or objects in Chromium but
-// undefined (or a different type) in GoFar. Sorted by path.
-func DiffAPISurface(chromium, gofar APISurface) []APIGap {
+// undefined (or a different type) in Gomium. Sorted by path.
+func DiffAPISurface(chromium, gomium APISurface) []APIGap {
 	var out []APIGap
 	for root, cprops := range chromium {
-		gprops, ok := gofar[root]
+		gprops, ok := gomium[root]
 		if cprops == nil {
 			continue
 		}
 		if !ok || gprops == nil {
-			out = append(out, APIGap{Path: root, Chromium: "object", GoFar: "undefined"})
+			out = append(out, APIGap{Path: root, Chromium: "object", Gomium: "undefined"})
 			continue
 		}
 		for prop, ct := range cprops {
@@ -125,9 +125,9 @@ func DiffAPISurface(chromium, gofar APISurface) []APIGap {
 			if ct == gt || ct == "undefined" {
 				continue
 			}
-			// A value GoFar has with a different primitive type matters less
+			// A value Gomium has with a different primitive type matters less
 			// than a missing function or object; keep both, functions first.
-			out = append(out, APIGap{Path: root + "." + prop, Chromium: ct, GoFar: gt})
+			out = append(out, APIGap{Path: root + "." + prop, Chromium: ct, Gomium: gt})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

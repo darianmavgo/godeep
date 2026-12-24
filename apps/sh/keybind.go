@@ -28,7 +28,7 @@ func (dk *desktop) windowContext(w *wm.Window) keybind.WindowContext {
 	title := w.TitleNow()
 	low := strings.ToLower(title)
 	isTerm := dk.isTermWindow(w)
-	isBrowser := !isTerm && (strings.Contains(low, "gofar") || strings.Contains(low, "chrome") || strings.Contains(low, "browser"))
+	isBrowser := !isTerm && (strings.Contains(low, "gomium") || strings.Contains(low, "chrome") || strings.Contains(low, "browser"))
 	return keybind.WindowContext{
 		IsTerminal: isTerm,
 		IsBrowser:  isBrowser,

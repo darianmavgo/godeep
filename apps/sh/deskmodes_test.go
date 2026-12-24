@@ -128,7 +128,7 @@ func TestMenuKeys(t *testing.T) {
 
 func TestAppName(t *testing.T) {
 	for title, want := range map[string]string{"": "Files", "term1 · sh": "Terminal", "term12 · top": "Terminal", "term · x": "term",
-		"Settings": "Settings", "gio3 · Gio": "Gio Demo", "GoFar: a page": "GoFar"} {
+		"Settings": "Settings", "gio3 · Gio": "Gio Demo", "Gomium: a page": "Gomium"} {
 		if got := appName(title); got != want {
 			t.Errorf("%q: %q, want %q", title, got, want)
 		}

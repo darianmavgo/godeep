@@ -257,7 +257,7 @@ func (c *chromeAuth) waitElem(sel string, timeout time.Duration) chromeElem {
 }
 
 func (c *chromeAuth) clickAt(x, y float64) error {
-	// The same trail as the GoFar driver's moveTo.
+	// The same trail as the Gomium driver's moveTo.
 	fx, fy := c.mx, c.my
 	if !c.moved {
 		fx, fy = x-180, y+120
@@ -538,7 +538,7 @@ func runChromiumAuth(ctx context.Context, site, chromePath string, opt AuthCheck
 		_ = c.clickAt(in.X+in.W/2, in.Y+in.H/2)
 		if !c.elem(googleIdentifierSel).Focused {
 			// The first click can land while the page is still hydrating;
-			// click again, then fall back to focus() as the GoFar driver does.
+			// click again, then fall back to focus() as the Gomium driver does.
 			time.Sleep(500 * time.Millisecond)
 			_ = c.clickAt(in.X+in.W/2, in.Y+in.H/2)
 			if !c.elem(googleIdentifierSel).Focused {

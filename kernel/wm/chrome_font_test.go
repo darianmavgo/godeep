@@ -44,6 +44,6 @@ func TestFullscreenBarRevealAndSwitch(t *testing.T) {
 	m.barReveal = false
 	m.focus = doc
 	if !m.barVisible() {
-		t.Fatal("bar should show immediately when switching focus from fullscreen GoFar to Doc")
+		t.Fatal("bar should show immediately when switching focus from fullscreen Gomium to Doc")
 	}
 }

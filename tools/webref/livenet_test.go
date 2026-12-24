@@ -40,7 +40,7 @@ func TestDiffLiveNetworkClassifiesMissingMatchedAndErrors(t *testing.T) {
 	}
 
 	md := FormatLiveNetMarkdown("https://example.com", "192.168.4.200:5640", rep)
-	if !strings.Contains(md, "Missing in GoFar") || !strings.Contains(md, "font.woff2") || !strings.Contains(md, "status chrome=200 godeep=403") {
+	if !strings.Contains(md, "Missing in Gomium") || !strings.Contains(md, "font.woff2") || !strings.Contains(md, "status chrome=200 godeep=403") {
 		t.Fatalf("unexpected markdown:\n%s", md)
 	}
 }

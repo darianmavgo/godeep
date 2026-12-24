@@ -100,7 +100,7 @@
   sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
   sub("DragEvent", MouseEvent, { dataTransfer: null });
   // Legacy key fields for a key name, as Chrome reports them for a US
-  // keyboard: [keyCode, code]. GoFar's own input path (content.KeyInput)
+  // keyboard: [keyCode, code]. Gomium's own input path (content.KeyInput)
   // builds keyboard events from the key name alone, and Closure/Wiz pages
   // (accounts.google.com's identifier field) act on keyCode 13, not key.
   const namedKeys = {
