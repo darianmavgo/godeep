@@ -487,55 +487,6 @@ func (iso *Isolate) joinWith(ctx Ctx, o V, n int, sep string, every bool, conv f
 // maxSort is the most elements that are copied out of an object at once.
 const maxSort = 1 << 27
 
-// sortList sorts l stably; less may fail.
-func sortList(l []V, cmp func(a, b V) (float64, error)) ([]V, error) {
-	n := len(l)
-	src, dst := append([]V(nil), l...), make([]V, n)
-	const run = 8
-	for lo := 0; lo < n; lo += run {
-		hi := min(lo+run, n)
-		for i := lo + 1; i < hi; i++ {
-			x := src[i]
-			j := i
-			for ; j > lo; j-- {
-				c, err := cmp(src[j-1], x)
-				if err != nil {
-					return nil, err
-				}
-				if c <= 0 {
-					break
-				}
-				src[j] = src[j-1]
-			}
-			src[j] = x
-		}
-	}
-	for w := run; w < n; w *= 2 {
-		for lo := 0; lo < n; lo += 2 * w {
-			mid, hi := min(lo+w, n), min(lo+2*w, n)
-			i, j, k := lo, mid, lo
-			for i < mid && j < hi {
-				c, err := cmp(src[i], src[j])
-				if err != nil {
-					return nil, err
-				}
-				if c <= 0 {
-					dst[k] = src[i]
-					i++
-				} else {
-					dst[k] = src[j]
-					j++
-				}
-				k++
-			}
-			k += copy(dst[k:], src[i:mid])
-			copy(dst[k:], src[j:hi])
-		}
-		src, dst = dst, src
-	}
-	return src, nil
-}
-
 // sortValues sorts the way Array.prototype.sort does, undefined last.
 func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 	vals := l[:0:0]
@@ -552,7 +503,7 @@ func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 	var err error
 	if fn.Kind() != kindUndef {
 		args := make([]V, 2)
-		vals, err = sortList(vals, func(a, b V) (float64, error) {
+		err = sortList(vals, func(a, b V) (float64, error) {
 			args[0], args[1] = a, b
 			r, err := iso.Call(ctx, fn, V{}, args)
 			if err != nil {
@@ -575,7 +526,7 @@ func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 			return n, nil
 		})
 	} else if smis {
-		vals, err = sortList(vals, func(a, b V) (float64, error) {
+		err = sortList(vals, func(a, b V) (float64, error) {
 			return float64(value.CompareStrings(a.Str(), b.Str())), nil
 		})
 	} else {
@@ -587,7 +538,7 @@ func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
 			}
 			keys[i], order[i] = s, value.Smi(int32(i))
 		}
-		if order, err = sortList(order, func(a, b V) (float64, error) {
+		if err = sortList(order, func(a, b V) (float64, error) {
 			return float64(value.CompareStrings(keys[a.Int()], keys[b.Int()])), nil
 		}); err == nil {
 			out := make([]V, len(vals))

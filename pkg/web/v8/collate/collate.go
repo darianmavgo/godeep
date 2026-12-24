@@ -6,6 +6,7 @@ package collate
 
 import (
 	"bytes"
+	"cmp"
 	"compress/flate"
 	_ "embed"
 	"encoding/binary"
@@ -435,6 +436,15 @@ func (o *Order) Compare(a, b string, opt Options) int {
 	if a == b {
 		return 0
 	}
+	if !opt.Numeric && !opt.Shifted && !opt.Case && opt.CaseFirst|o.CaseFirst == 0 && opt.Strength >= Tertiary && o.ranks == nil && !o.backwards {
+		if d, ok := o.plain(a, b); ok {
+			return d
+		}
+	}
+	return o.compare(a, b, opt)
+}
+
+func (o *Order) compare(a, b string, opt Options) int {
 	buf := buffers.Get().(*[2][]CE)
 	defer buffers.Put(buf)
 	x, y := o.elements(a, opt.Numeric, buf[0][:0]), o.elements(b, opt.Numeric, buf[1][:0])
@@ -503,6 +513,53 @@ func (o *Order) Compare(a, b string, opt Options) int {
 		})
 	}
 	return 0
+}
+
+// plain compares texts of ASCII characters that have one element each, with a
+// weight on every level, and reports false for others.
+func (o *Order) plain(a, b string) (d int, ok bool) {
+	var s, t int // the first differences on the levels after the first
+	for i := 0; ; i++ {
+		if i == len(a) || i == len(b) {
+			// The rest has to be plain too: it could belong to what is before it.
+			for _, c := range []byte(a[i:] + b[i:]) {
+				if o.one(c) == nil {
+					return 0, false
+				}
+			}
+			return cmp.Or(cmp.Compare(len(a), len(b)), s, t), true
+		}
+		x, y := o.one(a[i]), o.one(b[i])
+		if x == nil || y == nil {
+			return 0, false
+		}
+		if x == y {
+			continue
+		}
+		if x.P != y.P {
+			// The next character may change this one.
+			if i+1 < len(a) && a[i+1] >= utf8.RuneSelf || i+1 < len(b) && b[i+1] >= utf8.RuneSelf {
+				return 0, false
+			}
+			return cmp.Compare(x.P, y.P), true
+		}
+		if s == 0 {
+			s = cmp.Compare(x.S, y.S)
+		}
+		if t == 0 {
+			t = cmp.Compare(x.T, y.T)
+		}
+	}
+}
+
+func (o *Order) one(c byte) *CE {
+	if c >= utf8.RuneSelf || len(o.ascii[c]) != 1 {
+		return nil
+	}
+	if e := &o.ascii[c][0]; e.P != 0 && e.S != 0 && e.T != 0 {
+		return e
+	}
+	return nil
 }
 
 // level compares the weights that w gives, without the zeros.

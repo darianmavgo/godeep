@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-607 capabilities of 140 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
+608 capabilities of 141 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1312,6 +1312,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | presentational attributes | 2026-12-23 21:42 |  |  | font, body, align, bgcolor by HTML's color rules, list types, table rules and frames, nowrap, br clear, blocks in <center> and div align, and text-align justify (Chinese too) as in Chromium. Not seen on the Mac yet |
+
+## `web/v8`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| sort and locale compare speed | 2026-12-23 22:09 |  |  | Array sort asks the comparison function the same questions in the same order as Chromium (12 lists checked), so lists nearly in order take one pass; localeCompare has a short way for plain ASCII. A saved copy of CNN loads in 8.5 s, 13.0 s before |
 
 ## Platforms
 
