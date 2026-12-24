@@ -18,7 +18,7 @@ import (
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web
 // or a file, which is shown (HTML, text, pictures) or else saved.
-func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.Referral, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
@@ -48,7 +48,11 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 	norm := normalizeAddressBarTarget(trimmed, existsLocal)
 
 	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
-		return w.loadWeb(ctx, load, fetch.Request{Method: http.MethodGet, URL: norm}, view, seq, push)
+		ask := fetch.Request{Method: http.MethodGet, URL: norm}
+		if from.Origin != "" {
+			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
+		}
+		return w.loadWeb(ctx, load, ask, view, seq, push)
 	}
 
 	localPath := strings.TrimPrefix(norm, "file://")
@@ -115,6 +119,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, view viewSiz
 		return nil, dl, len(res.Body), finalURL, nil
 	}
 	opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
+	opt.Referrer = req.Referrer
 	markup, size := "", len(res.Body)
 	if whole {
 		markup = opt.ShowAnswer(res.Header, finalURL, res.Body)

@@ -45,6 +45,7 @@ type frameSource struct {
 	noScripts                   bool
 	charset                     string // what markup was decoded from
 	client                      string // Page.clientID
+	referrer                    string // what it was asked for with
 	inherits                    bool   // it is markup of the page around it, and so of its origin
 }
 
@@ -300,6 +301,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
+		Referrer:       src.referrer,
 		Header:         src.header,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,
@@ -499,7 +501,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		if to := page.PendingNav; to != "" && f.page == page {
 			page.PendingNav = ""
-			p.goFrame(n, to)
+			p.goFrameFrom(n, to, page.Referral(to, nil))
 		}
 	}
 	return dirty, wait, wantsFrame
@@ -513,8 +515,11 @@ func minWait(a, b time.Duration) time.Duration {
 }
 
 // goFrame loads what is at to in n.
-func (p *Page) goFrame(n *dom.Node, to string) {
-	p.fetchFrame(n, to, func() {
+func (p *Page) goFrame(n *dom.Node, to string) { p.goFrameFrom(n, to, p.Referral(to, n)) }
+
+// goFrameFrom is goFrame when from leads there.
+func (p *Page) goFrameFrom(n *dom.Node, to string, from Referral) {
+	p.fetchFrame(n, to, from, func() {
 		if p.inDocument(n) {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
@@ -567,10 +572,10 @@ func (p *Page) frameResult(n *dom.Node, f *frame, in ClickResult, res *ClickResu
 	if in.Navigate != "" {
 		if f.outward(in.Navigate) {
 			if f.page.mayLead(in.Navigate) {
-				res.Navigate = in.Navigate
+				res.Navigate, res.From = in.Navigate, in.From
 			}
 		} else {
-			p.goFrame(n, in.Navigate)
+			p.goFrameFrom(n, in.Navigate, in.From)
 			return
 		}
 	}

@@ -90,7 +90,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
 		return false
 	}
-	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true}
+	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
 	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)

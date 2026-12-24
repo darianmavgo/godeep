@@ -38,6 +38,7 @@ type ClickResult struct {
 	Focus    *dom.Node
 	Blur     bool
 	Navigate string
+	From     Referral // of Navigate
 	ScrollTo *float64
 	Post     *FormSubmission
 	Default  bool // the page leaves the key to the window, which may scroll
@@ -117,6 +118,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
+	opt.Referrer = sub.Referrer
 	markup := opt.ShowAnswer(res.Header, finalURL, res.Body)
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
@@ -451,7 +453,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
 					return res
 				}
-				res.Navigate = abs
+				res.Navigate, res.From = abs, p.Referral(abs, cur)
 				return res
 			}
 		}
@@ -757,6 +759,7 @@ func (p *Page) consumePending(res *ClickResult) bool {
 		} else {
 			res.Navigate = p.PendingNav
 		}
+		res.From = p.Referral(res.Navigate, nil)
 		p.PendingNav = ""
 		return true
 	}

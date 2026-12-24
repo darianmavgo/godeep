@@ -154,17 +154,22 @@ func (w *Window) OpenTab(target string, show bool) { w.openTab(target, show) }
 // openTab opens target in a new tab right of the shown one; show: switch
 // to it.
 func (w *Window) openTab(target string, show bool) {
+	w.openTabFrom(content.Referral{}, target, show)
+}
+
+// openTabFrom is openTab for what a page leads to.
+func (w *Window) openTabFrom(from content.Referral, target string, show bool) {
 	if w.tab().handed(target) {
 		return
 	}
 	if len(w.tabs) >= maxTabs {
-		w.tab().navigate(target, true)
+		w.tab().navigateFrom(from, target, true)
 		return
 	}
 	t := newTab(w, nil)
 	w.place(t, show)
 	if target != "" {
-		t.navigate(target, true)
+		t.navigateFrom(from, target, true)
 	}
 }
 
