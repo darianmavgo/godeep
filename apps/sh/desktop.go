@@ -545,7 +545,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	if store, err := godeepDB(ctx, env); err == nil {
 		disp = deskPref(ctx, store, "displays", defDisplays)
 	}
-	env.Driven = new(driven)
+	env.Driven, env.Browsers = new(driven), new(gomiumgio.Profiles)
 	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}, ctx: ctx, panel: d,
 		acts: make(chan desktopAction, 32), barPoke: make(chan struct{}, 1)}
 	dk.look_ = deskLook{sheet: sheet, assets: assets}

@@ -105,9 +105,13 @@ func (p *Page) startWorker(s workerSource) int {
 		p.broadcast = NewBroadcastBus()
 		p.broadcast.Register(p)
 	}
-	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
+	host := p
+	if w.shared && p.broadcast.outlives() { // it goes on for the others when p is gone
+		host = p.swHub().host(p)
+	}
+	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(host.ctxOrBG()))
 	p.workers[id] = w
-	sub := p.workerPage(w)
+	sub := host.workerPage(w)
 	if inherits {
 		sub.csp = p.csp
 	}
@@ -128,23 +132,31 @@ func (p *Page) startWorker(s workerSource) int {
 	}
 	rt := p.Runtime
 	rt.Begin()
-	p.spawn(func(context.Context) {
-		loaded := sync.OnceFunc(func() { p.post(rt.Done) })
+	// A shared worker outlives p, so its goroutine lets go of p as soon as it is
+	// loaded: p would stay in memory with its window.
+	begun := func() { p.post(rt.Done) }
+	host.spawn(func(context.Context) {
+		loaded := func() {
+			if begun != nil {
+				begun()
+				begun = nil
+			}
+		}
 		defer loaded()
 		defer w.end()
 		src := s.source
 		if !s.have {
 			var err error
-			if src, err = w.fetch(p, req); err != nil {
+			if src, err = w.fetch(host, req); err != nil {
 				if w.ctx.Err() == nil {
-					p.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
+					host.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
 				}
 				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
 				return
 			}
 		}
 		if err := w.run(sub, src, loaded); err != nil && w.ctx.Err() == nil {
-			p.AddConsole("error", "worker: "+err.Error())
+			host.AddConsole("error", "worker: "+err.Error())
 		}
 	})
 	return id

@@ -51,6 +51,9 @@ type Options struct {
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
 	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
 	Fetcher *fetch.Fetcher
+	// Profile, if not nil, is shared with other windows and has the fetcher
+	// (Profiles.Use).
+	Profile *Profile
 	// Store is the optional persistent godeep.db store for origin storage.
 	Store *settings.Store
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection

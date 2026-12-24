@@ -189,7 +189,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		History:        view.past,
 		Visit:          view.visit,
 		NoWorkerPages:  w.noWorkerPages(ctx),
-		Broadcast:      w.win.shared,
+		Broadcast:      w.win.profile.shared,
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Sound:          w.opt.Sound,

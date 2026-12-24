@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-872 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+873 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -154,6 +154,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | where a visitor came from | 2026-12-24 05:32 |  |  | document.referrer and the Referer of links, forms, scripts, pop-ups, frames, redirects, Back and reload follow Chrome's default and Referrer-Policy, rel=noreferrer and referrerpolicy; the page's Referrer-Policy header counts on normal loads, and plain http sites get no Sec-Fetch headers. Tested with local sites on the PC (TestSecurityReferrer). Not run on the Mac yet; left: Origin of a POST under no-referrer should be null. |
 | who may show a page in a frame | 2026-12-24 05:32 |  |  | Every Content-Security-Policy with frame-ancestors counts, not only the first; tested with local sites on the PC, with X-Frame-Options too (TestSecurityFraming). Not run on the Mac yet. |
 | window during long scripts | 2026-12-23 13:52 |  |  | A page's timers, tasks and layout, and the scripts of clicks, keys and mouse moves, run on a goroutine of their own, so a long script no longer stops the window: the toolbar works, the last picture scrolls into a margin of half a window above and below, clicks and keys wait for the page. Longest frame while loading on the PC, before clicks and the margin: BBC 60 ms from 232, w3schools 82 from 251 (one run each); after them 68 to 76 and 74 to 92 (two runs each). Fixed bars move with the picture until the script ends. Not run on Parallels or the Mac yet |
+| windows share one browser | 2026-12-24 12:17 | n/a |  | All windows of a mode on godeep's desktop share cookies, connections, the cache, service workers, shared workers, message ports, BroadcastChannel and indexedDB, as Chromium's do. Each window keeps its own goroutine: a script that doesn't end holds up its own window only, and the rest goes on when one is closed. A window with a debug log stays apart. Tested on hosts with two windows on a local TLS site; not run on Parallels nor on the Mac. Left: on PC and hosted Mac each window is its own process and shares only godeep.db. |
 
 ## `apps/gomium/gomiumgio`
 
