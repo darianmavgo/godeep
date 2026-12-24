@@ -229,6 +229,7 @@
   };
   define(_int, "__pack", (what, value, transfer) => sent(what, value, transfer, true));
   define(_int, "__unpack", (m, more) => eventOf(m, more));
+  define(_int, "__unpackValue", (m) => got(m)[0]);
 
   define(g, "structuredClone", function structuredClone(value, options) {
     if (!arguments.length) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");
@@ -474,7 +475,7 @@
     "AbortController AbortSignal Blob BroadcastChannel ByteLengthQueuingStrategy Cache CacheStorage CanvasGradient CanvasPattern CloseEvent CompressionStream CountQueuingStrategy Crypto CryptoKey CustomEvent " +
     "DecompressionStream DOMException DOMMatrix DOMMatrixReadOnly DOMPoint DOMPointReadOnly DOMQuad DOMRect DOMRectReadOnly DOMStringList ErrorEvent Event EventSource EventTarget " +
     "File FileList FileReader FileReaderSync FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemSyncAccessHandle FileSystemWritableFileStream FontFace FormData GPU Headers " +
-    "IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRequest IDBTransaction IDBVersionChangeEvent ImageBitmap ImageBitmapRenderingContext ImageData ImageDecoder ImageTrack ImageTrackList " +
+    "IDBCursor IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBKeyRange IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent ImageBitmap ImageBitmapRenderingContext ImageData ImageDecoder ImageTrack ImageTrackList " +
     "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
     "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent " +
     "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +

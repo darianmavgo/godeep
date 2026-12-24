@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,8 +28,9 @@ type mediaNotes struct {
 	// Only the page's goroutine:
 	paced          time.Time
 	shown, dropped int
-	last           time.Time     // when a picture was put up
-	gap            time.Duration // the longest time one stayed, since the last line
+	// Under the player's mu:
+	last time.Time     // when a picture was put up
+	gap  time.Duration // the longest time one stayed, since the last line
 }
 
 // picture notes that a new picture is up while the video runs.
@@ -80,11 +82,13 @@ func (n *mediaNotes) pace(pl *mediaPlayer) {
 	}
 	pl.mu.Lock()
 	shown, dropped, at := pl.shown, pl.dropped, pl.now()
+	gap := n.gap
+	n.gap = 0
 	stock := pl.stockLocked(at)
 	pl.mu.Unlock()
 	n.log(fmt.Sprintf("video %d: at %.1f s: %.1f pictures a second, %d left out, one up for %d ms at most; %s", n.id, at.Seconds(),
-		float64(shown-n.shown)/past.Seconds(), dropped-n.dropped, n.gap.Milliseconds(), stock))
-	n.paced, n.shown, n.dropped, n.gap = now, shown, dropped, 0
+		float64(shown-n.shown)/past.Seconds(), dropped-n.dropped, gap.Milliseconds(), stock))
+	n.paced, n.shown, n.dropped = now, shown, dropped
 }
 
 // where is the clock.
@@ -142,14 +146,14 @@ func noAddress(s string) string {
 
 // noteFailed writes to the log that a script's request failed. The Developer
 // Tools have its address and the whole answer.
-func (p *Page) noteFailed(method string, status int, answer []byte, err error) {
+func (p *Page) noteFailed(e NetworkEntry, start time.Time, err error) {
 	const most = 20
 	if p.mediaLog == nil || p.failedNotes >= most || err != nil && errors.Is(err, context.Canceled) {
 		return
 	}
 	p.failedNotes++
-	what := fmt.Sprintf("answered with status %d", status)
-	if why := reasonOf(answer); why != "" {
+	what := fmt.Sprintf("answered with status %d", e.Status)
+	if why := reasonOf([]byte(e.ResBody)); why != "" {
 		what += ": " + why
 	}
 	if err != nil {
@@ -164,7 +168,11 @@ func (p *Page) noteFailed(method string, status int, answer []byte, err error) {
 			what += ": " + fetch.ErrCORS.Error()
 		}
 	}
-	p.mediaLog(fmt.Sprintf("request %s %s", method, what))
+	what = fmt.Sprintf("request %s %s; sent %s, took %d ms, %d bytes", e.Method, what, start.Format("15:04:05.000"), e.DurationMS, e.Bytes)
+	if names := parameters(e.URL); names != "" {
+		what += "; parameters " + names
+	}
+	p.mediaLog(what)
 }
 
 // reasonOf is the reason in an error answer of the form that Google's servers
@@ -214,3 +222,21 @@ func reasonOf(answer []byte) string {
 
 // plainWord is a word, or the quoted path of a field.
 var plainWord = regexp.MustCompile(`^(\(?[A-Za-z_]{1,32}[.,:;)]{0,2}|'[A-Za-z_]{1,32}(\.[A-Za-z_]{1,32}|\[\d{1,3}\])*'[.,:;]?|\(?TYPE_[A-Z0-9]{1,10}[),]{0,2})$`)
+
+// parameters is the names of the parameters in an address, without values.
+func parameters(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	var names []string
+	for name := range u.Query() {
+		if len(name) <= 24 && paramName.MatchString(name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names[:min(len(names), 50)], ",")
+}
+
+var paramName = regexp.MustCompile(`^[A-Za-z_]+$`)
