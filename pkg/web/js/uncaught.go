@@ -19,7 +19,11 @@ func (r *Runtime) initUncaught() {
 		if len(a) == 0 {
 			return value.Undefined(), nil
 		}
-		return r.errorInfo(ctx, r.v8iso.Caught(a[0])), nil
+		err := r.v8iso.Caught(a[0])
+		if len(a) == 1 { // a rejection is told of by tellRejections
+			r.thrown("error", err)
+		}
+		return r.errorInfo(ctx, err), nil
 	})
 }
 
@@ -108,6 +112,7 @@ func (r *Runtime) tellRejections(unhandled, handled []*value.JSPromise) {
 			continue
 		}
 		p.Told = true
+		r.thrown("rejection", &ignition.JSException{Val: p.Result})
 		script, _, _ := r.v8iso.Where(&ignition.JSException{Val: p.Result})
 		if r.muted(script) {
 			continue

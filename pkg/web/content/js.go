@@ -97,6 +97,15 @@ func (p *Page) addConsole(level, text, log string) {
 	if text == "" && log != "" {
 		return
 	}
+	p.showConsole(level, text)
+}
+
+// showConsole adds a line to the console of the developer tools, and to that of
+// the page around a frame, which has the lines of all its frames.
+func (p *Page) showConsole(level, text string) {
+	if p.onConsole != nil {
+		p.onConsole(level, text)
+	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -485,6 +494,14 @@ func (p *Page) EnsureJS() error {
 	}
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
+	rt.Near = p.near
+	if p.fetcher.Debug().On() {
+		rt.Threw = p.logThrown
+	}
+	if p.place != nil {
+		p.place.holds(p, p.place.parent == nil)
+		p.place.appears()
+	}
 	rt.SetPictures(p.canvasSource)
 	rt.SetFonts(func() *skia.Fonts { return p.fonts })
 	if p.cookies == nil {
@@ -1474,7 +1491,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		done := links
 		links = nil
 		for _, n := range done {
-			p.linkDone(n, p.sheets.of[n] != nil)
+			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
 	startFrames := func() {
@@ -2420,6 +2437,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "farMe", "farFrames", "farParent", "farElement", "farChild", "farSite":
+		id := 0
+		if len(a) > 1 {
+			id = toIntAny(a[1])
+		}
+		return p.farWindow(op, id), nil
+	case "farPost":
+		if len(a) > 3 {
+			p.farPost(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
 	case "nested":
 		return p.iframeDepth > 1, nil
 	case "ancestors": // the origins of the pages around it, from the nearest on
@@ -2430,26 +2458,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
-	case "windowAbove": // a message for the page that is so many around this one
-		if len(a) > 3 {
-			p.tellAbove(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
-		}
-		return nil, nil
-	case "windowBelow": // the answer to one of those
-		if len(a) > 3 {
-			p.tellBelow(toIntAny(a[1]), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
-		}
-		return nil, nil
-	case "framesAbove":
-		if i := toIntAny(a[1]) - 1; i >= 0 && i < len(p.outsides) {
-			return p.outsides[i].dom.Frames(), nil
-		}
-		return 0, nil
-	case "frameAbove":
-		if i := toIntAny(a[1]) - 1; len(a) > 2 && i >= 0 && i < len(p.outsides) {
-			return p.outsides[i].dom.HasFrame(fmt.Sprint(a[2])), nil
-		}
-		return false, nil
 	case "parentPostMessage":
 		if p.parentPostMessage != nil && len(a) > 1 {
 			targetOrigin := "*"
@@ -2457,6 +2465,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				targetOrigin = fmt.Sprint(a[2])
 			}
 			p.parentPostMessage(fmt.Sprint(a[1]), targetOrigin)
+			p.logMessage("to the page around it", fmt.Sprint(a[1]), p.origin, targetOrigin, "")
 		}
 		return nil, nil
 	case "idb":
@@ -2724,7 +2733,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, p.styleText(n))
+					p.changeStyle(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadManifest(n)

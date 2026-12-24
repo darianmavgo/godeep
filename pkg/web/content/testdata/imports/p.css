@@ -1,0 +1,1 @@
+@import url("x.css?p1" cross-origin(anonymous));@import url("{{other}}/x.css?p2" referrer-policy(no-referrer));@import url("x.css?p3" integrity("sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));@import url("{{other}}/x.css?p4" cross-origin(anonymous));

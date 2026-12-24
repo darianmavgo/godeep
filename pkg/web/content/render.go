@@ -98,13 +98,14 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool  // see Page.leaveHeard
-	Opaque              bool          // a sandbox whose origin is no other's
-	IframeDepth         int           // how many pages it is in
-	around              []string      // their addresses
-	ancestors           []string      // their origins, the nearest first
-	outsides            []outside     // the pages themselves, likewise
-	frameCount          *atomic.Int32 // frames in the tab; nil for its page
+	leaveHeard          *atomic.Bool             // see Page.leaveHeard
+	Opaque              bool                     // a sandbox whose origin is no other's
+	IframeDepth         int                      // how many pages it is in
+	around              []string                 // their addresses
+	ancestors           []string                 // their origins, the nearest first
+	place               *tabWindow               // that the page is in, nil for one of its own
+	onConsole           func(level, text string) // is told of each line of the console
+	frameCount          *atomic.Int32            // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -401,9 +402,9 @@ type Page struct {
 	iframeDepth                           int
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
-	outsides                              []outside
-	manifest                              string               // the web app manifest that was asked for, as its link has it
-	inner                                 []weak.Pointer[Page] // those that sent messages from frames in its frames
+	place                                 *tabWindow
+	onConsole                             func(level, text string) // is told of each line of the console
+	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -798,7 +799,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
-		outsides:            opt.outsides,
+		place:               opt.place,
+		onConsole:           opt.onConsole,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -821,6 +823,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		load, stop := context.WithCancel(ctx)
 		out.load = load
 		context.AfterFunc(opt.Load, stop)
+	}
+	if out.place == nil {
+		out.place = newWindowTree()
 	}
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
@@ -890,10 +895,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		switch n.Tag {
 		case "style":
-			if shadow > 0 || isNonScreenMedia(strings.TrimSpace(n.Get("media"))) {
+			if isNonScreenMedia(strings.TrimSpace(n.Get("media"))) || shadow > 0 && !importsIn(out.styleText(n)) {
 				break
 			}
-			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
+			if text := out.styleText(n); importsIn(text) {
+				sheetItems = append(sheetItems, sheetItem{node: n, file: out.styleFetch(n, text)})
+			} else {
+				sheetItems = append(sheetItems, sheetItem{node: n, inline: text})
+			}
 		case "link":
 			out.scanned.scan(n, false)
 			out.loadManifest(n)
@@ -968,7 +977,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		if it.file != nil {
 			it.file.from = out.from(it.node)
 			files = append(files, it.file)
-			if resolved, err := out.Resolve(it.file.href); err == nil {
+			if resolved, err := out.Resolve(it.file.href); err == nil && !it.file.inline {
 				sheetHrefSet[resolved] = true
 			}
 		}
@@ -1279,6 +1288,7 @@ type subresourceMeta struct {
 	Referer        string
 	Origin         string
 	ReferrerPolicy string
+	Mismatch       bool // it isn't what the attribute integrity says
 }
 
 func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride string) ([]byte, error) {
@@ -1388,8 +1398,19 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "script" && res.Header != nil && !runnable(res.Header, from.module) {
 		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
 	}
+	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
+		final, uerr := url.Parse(res.URL)
+		ok, refused := usableStyle(res.Header, from.doc.quirks, uerr == nil && p.sameOrigin(final))
+		if refused {
+			return nil, meta, fmt.Errorf("style sheet %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
+		}
+		if !ok {
+			res.Body = nil // it counts as an empty one
+		}
+	}
 	if from.integrity != "" {
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
+			meta.Mismatch = true
 			return nil, meta, sriErr
 		}
 	}

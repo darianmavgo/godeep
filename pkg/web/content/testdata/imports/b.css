@@ -1,0 +1,1 @@
+@import "x.css?b1" screen and (min-width: 100px);@import "x.css?b2" print;@import url( "x.css?b3" ) (max-width:10px);@import url(x.css?b4)  ALL;@import "x.css?b5" nonsense(1);

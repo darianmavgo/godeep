@@ -62,3 +62,19 @@ func TestParse(t *testing.T) {
 		t.Errorf("%q %v %v %q", words, err, *d, *now)
 	}
 }
+
+func TestUnusedSince(t *testing.T) {
+	at := time.Date(2026, 12, 24, 17, 0, 0, 0, time.UTC)
+	s := seen{State: "a", Since: at.Add(-10 * time.Minute), At: at}
+	if got := s.since("a", at.Add(15*time.Second)); !got.Equal(s.Since) {
+		t.Errorf("the time doesn't go on: %v", got)
+	}
+	for name, now := range map[string]time.Time{"b": at.Add(time.Second), "a": at.Add(2 * time.Minute)} {
+		if got := s.since(name, now); !got.Equal(now) {
+			t.Errorf("%s at %v: %v", name, now, got)
+		}
+	}
+	if now := at; !(seen{}).since("a", now).Equal(now) {
+		t.Error("counts without a look")
+	}
+}

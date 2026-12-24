@@ -2,19 +2,11 @@ package settings
 
 import (
 	"context"
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -167,55 +159,11 @@ type WebSecretCredential struct {
 	Password string `json:"-"`
 }
 
-var (
-	webMasterMu   sync.Mutex
-	webMasterKeys = map[*Store][]byte{}
-)
+// String has no password: it may end up in a log.
+func (c WebSecretCredential) String() string { return "login at " + c.Origin }
 
-// SetWebSecretsMasterKey overrides the 32-byte AES-256 master key for this Store.
-func (s *Store) SetWebSecretsMasterKey(key []byte) error {
-	if len(key) != 32 {
-		return errors.New("settings: web master key must be 32 bytes")
-	}
-	cp := make([]byte, 32)
-	copy(cp, key)
-	webMasterMu.Lock()
-	webMasterKeys[s] = cp
-	webMasterMu.Unlock()
-	return nil
-}
-
-func (s *Store) webMasterKey(ctx context.Context) ([]byte, error) {
-	webMasterMu.Lock()
-	if k := webMasterKeys[s]; len(k) == 32 {
-		webMasterMu.Unlock()
-		return k, nil
-	}
-	webMasterMu.Unlock()
-
-	// Persist a per-DB 32-byte master key in the secrets namespace of godeep.db
-	// if one does not exist yet (works identically on bare metal and hosted).
-	raw, ok, err := s.Secret(ctx, "GODEEP_WEB_VAULT_KEY")
-	if err == nil && ok && raw != "" {
-		if k, derr := hex.DecodeString(strings.TrimSpace(raw)); derr == nil && len(k) == 32 {
-			webMasterMu.Lock()
-			webMasterKeys[s] = k
-			webMasterMu.Unlock()
-			return k, nil
-		}
-	}
-	k := make([]byte, 32)
-	if _, err := io.ReadFull(rand.Reader, k); err != nil {
-		return nil, err
-	}
-	if err := s.PutSecret(ctx, "GODEEP_WEB_VAULT_KEY", hex.EncodeToString(k), "web-vault"); err != nil {
-		return nil, err
-	}
-	webMasterMu.Lock()
-	webMasterKeys[s] = k
-	webMasterMu.Unlock()
-	return k, nil
-}
+// GoString is the same for %#v.
+func (c WebSecretCredential) GoString() string { return c.String() }
 
 // NormalizeWebOrigin canonicalizes a URL or host into "scheme://host".
 func NormalizeWebOrigin(raw string) (string, error) {
@@ -235,141 +183,6 @@ func NormalizeWebOrigin(raw string) (string, error) {
 		return "", fmt.Errorf("settings: unsupported origin scheme %q", scheme)
 	}
 	return scheme + "://" + strings.ToLower(u.Host), nil
-}
-
-// WebSecretSet encrypts and stores (or updates) a password for (origin, username).
-func (s *Store) WebSecretSet(ctx context.Context, rawOrigin, username, password string) error {
-	origin, err := NormalizeWebOrigin(rawOrigin)
-	if err != nil {
-		return err
-	}
-	username = strings.TrimSpace(username)
-	if username == "" || password == "" {
-		return errors.New("settings: username and password required")
-	}
-	master, err := s.webMasterKey(ctx)
-	if err != nil {
-		return err
-	}
-	subKey, err := hkdf.Key(sha256.New, master, []byte("godeep-web-secrets-v1"), origin, 32)
-	if err != nil {
-		return err
-	}
-	block, err := aes.NewCipher(subKey)
-	if err != nil {
-		return err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return err
-	}
-	aad := []byte(origin + "\x00" + username)
-	ct := gcm.Seal(nil, nonce, []byte(password), aad)
-	now := time.Now().Unix()
-
-	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`
-			INSERT INTO web_secrets(origin, username, nonce, ciphertext, created_at, updated_at)
-			VALUES(?, ?, ?, ?, ?, ?)
-			ON CONFLICT(origin, username) DO UPDATE SET
-				nonce = excluded.nonce,
-				ciphertext = excluded.ciphertext,
-				updated_at = excluded.updated_at`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindText(1, origin)
-		st.BindText(2, username)
-		st.BindBlob(3, nonce)
-		st.BindBlob(4, ct)
-		st.BindInt64(5, now)
-		st.BindInt64(6, now)
-		return st.Exec()
-	})
-}
-
-// WebSecretList says which accounts rawOrigin has a password for, the last changed first.
-func (s *Store) WebSecretList(ctx context.Context, rawOrigin string) (out []WebSecretMeta, err error) {
-	origin, err := NormalizeWebOrigin(rawOrigin)
-	if err != nil {
-		return nil, err
-	}
-	err = s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT id, origin, username, created_at, updated_at FROM web_secrets WHERE origin = ? ORDER BY updated_at DESC, id DESC`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindText(1, origin)
-		for st.Step() {
-			out = append(out, WebSecretMeta{ID: st.ColumnInt64(0), Origin: st.ColumnText(1), Username: st.ColumnText(2), CreatedAt: st.ColumnInt64(3), UpdatedAt: st.ColumnInt64(4)})
-		}
-		return st.Err()
-	})
-	return out, err
-}
-
-// WebSecretGet decrypts the credential for (origin, username).
-func (s *Store) WebSecretGet(ctx context.Context, rawOrigin, username string) (*WebSecretCredential, bool, error) {
-	origin, err := NormalizeWebOrigin(rawOrigin)
-	if err != nil {
-		return nil, false, err
-	}
-	username = strings.TrimSpace(username)
-	var out WebSecretCredential
-	var nonce, ct []byte
-	var found bool
-	err = s.tx(ctx, false, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`SELECT id, origin, username, nonce, ciphertext, created_at, updated_at FROM web_secrets WHERE origin = ? AND username = ?`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		st.BindText(1, origin)
-		st.BindText(2, username)
-		if st.Step() {
-			found = true
-			out.ID = st.ColumnInt64(0)
-			out.Origin = st.ColumnText(1)
-			out.Username = st.ColumnText(2)
-			nonce = append([]byte(nil), st.ColumnRawBlob(3)...)
-			ct = append([]byte(nil), st.ColumnRawBlob(4)...)
-			out.CreatedAt = st.ColumnInt64(5)
-			out.UpdatedAt = st.ColumnInt64(6)
-		}
-		return st.Err()
-	})
-	if err != nil || !found {
-		return nil, false, err
-	}
-	master, err := s.webMasterKey(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	subKey, err := hkdf.Key(sha256.New, master, []byte("godeep-web-secrets-v1"), origin, 32)
-	if err != nil {
-		return nil, false, err
-	}
-	block, err := aes.NewCipher(subKey)
-	if err != nil {
-		return nil, false, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, false, err
-	}
-	aad := []byte(origin + "\x00" + username)
-	plain, err := gcm.Open(nil, nonce, ct, aad)
-	if err != nil {
-		return nil, false, fmt.Errorf("settings: decrypt web secret: %w", err)
-	}
-	out.Password = string(plain)
-	return &out, true, nil
 }
 
 // WebStorageGet returns a localStorage value for (origin, key).
