@@ -25,6 +25,7 @@ type fetchFrom struct {
 	tag         string // of the element
 	module      bool   // a module script
 	cors        bool   // it has the attribute crossorigin,
+	omit        bool   // without cookies, even to its own site
 	crossorigin string // with this value
 	integrity   string
 	policy      string // the referrer policy
@@ -134,6 +135,9 @@ func (f *fetchFrom) subresourceCORS() (mode, credentials string) {
 	}
 	if f.crossorigin == "use-credentials" {
 		return "cors", "include"
+	}
+	if f.omit {
+		return "cors", "omit"
 	}
 	return "cors", "same-origin"
 }
