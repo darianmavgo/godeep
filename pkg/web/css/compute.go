@@ -23,6 +23,7 @@ type BoxShadow struct {
 }
 
 type Style struct {
+	on                      *Screen // what it was computed for; not a part of what it says
 	Display                 string
 	Color                   color.NRGBA
 	ColorScheme             string // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
@@ -251,13 +252,16 @@ func (a *Style) LayoutEqual(b *Style) bool {
 }
 
 // Initial is the root style before the user-agent sheet (medium font, black).
-func Initial() *Style {
+func Initial() *Style { return (*Screen)(nil).initial() }
+
+func (on *Screen) initial() *Style {
 	black := color.NRGBA{A: 255}
 	return &Style{
 		Display:        "block",
 		Color:          black,
 		Opacity:        1,
-		FontSize:       InitialFontSize(),
+		on:             on,
+		FontSize:       on.medium(),
 		FontWeight:     400,
 		FontStyle:      "normal",
 		FontFamily:     "serif", // Chrome's standard font
@@ -309,30 +313,31 @@ func (w *winner) beatenBy(key uint64, near uint16, order int) bool {
 
 // Compute returns the computed style of element n.
 func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
-	vw, vh := Viewport()
-	dark := darkModeEnabled.Load()
+	on := &Screen{Dark: darkModeEnabled.Load()}
 	var matched []*Rule
 	for i := range rules {
 		r := &rules[i]
-		if (r.Media == "" || EvalMediaFor(r.Media, vw, vh, dark)) && r.Matches(n) {
+		if (r.Media == "" || on.Matches(r.Media)) && r.Matches(n) {
 			matched = append(matched, r)
 		}
 	}
-	return computeStyle(n, parent, matched, "", dark, RootFontSize, nil, nil)
+	return computeStyle(n, parent, matched, "", on, RootFontSize, nil, nil)
 }
 
 // computeStyle cascades the matched rules into the style of element n, or of
 // its pseudoElem ("before" or "after"). rootFont is what 1rem is, in px, and
-// remCache (optional) keeps declarations rewritten for that size.
-func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, dark bool, rootFont float64, remCache map[*declParsed]*remDecl, units *fontUnits) *Style {
+// remCache (optional) keeps declarations rewritten for that size and for on.
+func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string, on *Screen, rootFont float64, remCache map[*declParsed]*remDecl, units *fontUnits) *Style {
 	if parent == nil {
-		parent = Initial()
+		parent = on.initial()
 	}
+	dark := on.Dark
 	around := n // whose container the lengths are parts of
 	if pseudoElem == "" {
 		around = n.Up()
 	}
 	st := &Style{
+		on:              on,
 		Display:         "inline",
 		Color:           parent.Color,
 		ColorScheme:     parent.ColorScheme,
@@ -464,10 +469,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if (mask[word]&bit) != 0 && !w.beatenBy(key, near, order) {
 			return
 		}
-		if dp.hasRem && rootFont != RootFontSize {
+		if dp.hasRem && rootFont != RootFontSize || dp.hasView {
 			rd := remCache[dp]
 			if rd == nil {
-				v := remToPx(val, rootFont)
+				v := on.toPx(remToPx(val, rootFont))
 				rd = &remDecl{val: v, parsed: preparseDecl(d.Prop, v)}
 				rd.parsed.inline = dp.inline
 				if remCache != nil {
@@ -715,13 +720,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				continue
 			}
 			if w.parsed.room && w.parsed.whole == "" {
-				w.val = roomToPx(w.val, around)
+				w.val = on.roomToPx(w.val, around)
 			}
 			if !strings.Contains(w.val, "var(") && w.parsed.whole == "" {
 				continue
 			}
 			v, ok := substVars(w.val, 0, func(name string, depth int) string { return resolveVars(st.Vars.Get(name), st.Vars, depth) })
-			v = roomToPx(v, around)
+			v = on.roomToPx(v, around)
 			if !ok || strings.TrimSpace(v) == "" {
 				widen(id, wideUnset)
 			} else if wide := parseWide(v); wide != notWide {
@@ -730,6 +735,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				if rootFont != RootFontSize {
 					v = remToPx(v, rootFont)
 				}
+				v = on.toPx(v)
 				if d := partOf(w.parsed.whole, v, id); d != nil {
 					w.val, w.parsed = d.Value, d.parsed
 				} else {
@@ -746,7 +752,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	// until the ones here are known.
 	font, line := parent, parent
 	expand := func(v string) string {
-		v = roomToPx(resolveVars(v, st.Vars, 0), around)
+		v = on.roomToPx(resolveVars(v, st.Vars, 0), around)
 		if hasFontUnit(v) {
 			v = units.toPx(v, font, line, n.Parent != nil && n.Parent.Type == dom.TypeDocument)
 			st.ByFont = true
@@ -754,7 +760,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if rootFont != RootFontSize {
 			v = remToPx(v, rootFont)
 		}
-		return v
+		return on.toPx(v)
 	}
 	strVal := func(id propID) string {
 		w := &wins[id]
@@ -821,7 +827,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propFontSize) {
-		st.FontSize = resolveFontSize(strVal(propFontSize), parent.FontSize)
+		st.FontSize = on.fontSize(strVal(propFontSize), parent.FontSize)
 		if st.FontSize < 0 {
 			st.FontSize = 0
 		}
@@ -1685,7 +1691,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if w := &wins[id]; !w.parsed.hasVar {
 				return slices.Clone(w.parsed.layers) // each gets its own Img
 			}
-			return imageLayers(strVal(id), st.UsedDarkScheme)
+			return imageLayers(strVal(id), st.UsedDarkScheme, on)
 		}
 	}
 	if has(propBorderImageSource) {
@@ -1758,7 +1764,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if has(propOutlineWidth) {
 			width, _, _ = outlineParts(strVal(propOutlineWidth))
 		}
-		st.Outline.Width = parseBorderWidth(width, st.FontSize)
+		st.Outline.Width = on.borderWidth(width, st.FontSize)
 		if has(propOutlineStyle) {
 			_, st.Outline.Style, _ = outlineParts(strVal(propOutlineStyle))
 		}
@@ -2069,7 +2075,13 @@ func (st *Style) LastAlign() (at string, full bool) {
 
 // Anonymous is the style of a box that no element has, in one styled parent.
 func Anonymous(parent *Style, display string) *Style {
-	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", parent.UsedDarkScheme, RootFontSize, nil, nil)
+	on := Screen{}
+	if parent.on != nil {
+		on = *parent.on
+	}
+	on.Dark = parent.UsedDarkScheme
+	st := computeStyle(&dom.Node{Type: dom.TypeElement}, parent, nil, "anonymous", &on, RootFontSize, nil, nil)
+	st.on = parent.on
 	st.Display = display
 	return st
 }
@@ -2275,25 +2287,25 @@ func substVars(s string, depth int, get func(name string, depth int) string) (st
 	return out.String(), ok
 }
 
-func resolveFontSize(s string, parent float64) float64 {
+func (on *Screen) fontSize(s string, parent float64) float64 {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
 	case "xx-small":
-		return keywordSize(0)
+		return on.keywordSize(0)
 	case "x-small":
-		return keywordSize(1)
+		return on.keywordSize(1)
 	case "small":
-		return keywordSize(2)
+		return on.keywordSize(2)
 	case "medium":
-		return keywordSize(3)
+		return on.keywordSize(3)
 	case "large":
-		return keywordSize(4)
+		return on.keywordSize(4)
 	case "x-large":
-		return keywordSize(5)
+		return on.keywordSize(5)
 	case "xx-large":
-		return keywordSize(6)
+		return on.keywordSize(6)
 	case "xxx-large":
-		return keywordSize(7)
+		return on.keywordSize(7)
 	case "smaller":
 		return parent / 1.2
 	case "larger":
@@ -2391,15 +2403,15 @@ func plainNumber(s string) (float64, bool) {
 }
 
 // wholeWidth is a border's width in whole pixels of the screen, at least one.
-func wholeWidth(v float64) float64 {
+func (on *Screen) wholeWidth(v float64) float64 {
 	if v <= 0 {
 		return 0
 	}
-	r := PixelRatio()
+	r := on.ratio()
 	return max(math.Floor(v*r+1e-6), 1) / r
 }
 
-func parseBorderWidth(s string, font float64) float64 {
+func (on *Screen) borderWidth(s string, font float64) float64 {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "thin":
 		return 1
@@ -2412,7 +2424,7 @@ func parseBorderWidth(s string, font float64) float64 {
 	}
 	if l, ok := parseLen(s); ok {
 		if v, ok := Resolve(l, font, -1); ok {
-			return wholeWidth(v)
+			return on.wholeWidth(v)
 		}
 	}
 	return 0

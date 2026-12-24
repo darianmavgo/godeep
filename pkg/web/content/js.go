@@ -17,7 +17,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 	"unicode"
 	"unicode/utf16"
@@ -676,18 +675,12 @@ func (p *Page) InvalidateSheets() {
 	p.styler = nil
 }
 
-// styling is held while a page is styled or laid out: what vw and vh are is the
-// same for all of them, and pages load beside each other.
-var styling sync.Mutex
-
-func (p *Page) useViewport() {
-	m := p.fetcher.Mode()
-	css.SetFontSizes(m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size"))
-	css.SetPixelRatio(p.PixelRatio())
+// useScreen readies the page to be styled or laid out for what it is shown on.
+func (p *Page) useScreen() {
 	p.fonts.SetPixelRatio(p.PixelRatio())
 	p.Doc.Scrolled = p.scrollY
-	if p.viewportW > 0 && p.viewportH > 0 {
-		css.SetViewport(p.viewportW, p.viewportH)
+	if p.styler != nil {
+		p.styler.SetScreen(p.screen())
 	}
 }
 
@@ -723,18 +716,16 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
-	styling.Lock()
-	p.useViewport()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
 	}
+	p.useScreen()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
 	}
 	res := p.styler.Update(p.Doc)
-	styling.Unlock()
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
@@ -1998,10 +1989,8 @@ func (p *Page) layoutPage(w float64) {
 	}
 	p.sortPictures()
 	p.showFrames()
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
-	styling.Unlock()
 	p.logWork(debuglog.Layout, 1)
 	p.laidOut()
 	p.lastWidth = w
@@ -2037,11 +2026,9 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	if p.svgsDirty {
 		p.syncInlineSVGs()
 	}
-	styling.Lock()
-	p.useViewport()
+	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
-	styling.Unlock()
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false

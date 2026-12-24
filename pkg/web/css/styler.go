@@ -32,9 +32,8 @@ type Styler struct {
 	stale   int      // rules taken out since rs.feat was collected
 	rs      *RuleSet
 	mediaOn []bool
-	vw, vh  float64
-	ratio   float64
-	dark    bool
+	on      *Screen // never changed: another takes its place
+	screen  Screen  // SetScreen
 	built   bool
 
 	rootFont float64
@@ -170,7 +169,14 @@ type shareKey struct {
 
 // NewStyler returns a Styler that has computed nothing yet.
 func NewStyler(rs *RuleSet) *Styler {
-	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}}
+	return &Styler{rs: rs, Styles: map[*dom.Node]*Style{}, rootFont: RootFontSize, units: &fontUnits{}, on: &Screen{}}
+}
+
+// SetScreen says what the page is shown on, from the next Update on. Its Dark
+// doesn't count: see SetDarkMode.
+func (s *Styler) SetScreen(on Screen) {
+	on.Dark = false
+	s.screen = on
 }
 
 // Update brings Styles up to date with doc.
@@ -179,12 +185,16 @@ func (s *Styler) Update(doc *dom.Node) Result { return s.update(doc, nil, false)
 func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 	s.res = Result{}
 	s.root = root
-	vw, vh := Viewport()
-	ratio := PixelRatio()
-	dark := s.rs.DarkMode()
-	if !s.built || vw != s.vw || vh != s.vh || ratio != s.ratio || dark != s.dark {
+	on := s.screen
+	if s.outer != nil {
+		on = *s.outer.on
+	}
+	on.Dark = s.rs.DarkMode()
+	if !s.built || on != *s.on {
 		all = true
-		s.vw, s.vh, s.ratio, s.dark = vw, vh, ratio, dark
+		if on != *s.on {
+			s.on, s.remCache = &on, map[*declParsed]*remDecl{}
+		}
 		s.evalMedia()
 	}
 	if !all {
@@ -206,10 +216,9 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 }
 
 func (s *Styler) evalMedia() {
-	vw, vh := Viewport()
 	s.mediaOn = s.mediaOn[:0]
 	for _, m := range s.rs.media {
-		s.mediaOn = append(s.mediaOn, EvalMediaFor(m, vw, vh, s.rs.DarkMode()))
+		s.mediaOn = append(s.mediaOn, s.on.Matches(m))
 	}
 }
 
@@ -563,8 +572,8 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	if n.ShadowRoot != nil && (all || inherited || marks != 0 || rec.shadowRoot != n.ShadowRoot) {
 		if sub, fresh := s.inner(n, rec); fresh {
 			all = true
-		} else if sub.rs.darkModeSet && s.dark != sub.rs.darkMode {
-			sub.rs.SetDarkMode(s.dark)
+		} else if sub.rs.darkModeSet && s.on.Dark != sub.rs.darkMode {
+			sub.rs.SetDarkMode(s.on.Dark)
 		}
 	}
 	if all && rec.placedAt != s.gen {
@@ -805,7 +814,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		s.watch(n, rec)
 	}
 	if parent == nil {
-		parent = s.rs.initial()
+		parent = s.rs.initial(s.on)
 	}
 	s.hits = s.hits[:0]
 	foreign := false
@@ -909,7 +918,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	}
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
-		root = InitialFontSize() // rem on the root element itself is the initial size
+		root = s.on.medium() // rem on the root element itself is the initial size
 	}
 	take := func(from, to int) []*Rule {
 		s.rules = s.rules[:0]
@@ -918,14 +927,14 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 		return s.rules
 	}
-	st := computeStyle(n, parent, take(0, main), "", s.dark, root, s.remCache, s.units)
+	st := computeStyle(n, parent, take(0, main), "", s.on, root, s.remCache, s.units)
 	if before > main {
-		if p := computeStyle(n, st, take(main, before), "before", s.dark, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
+		if p := computeStyle(n, st, take(main, before), "before", s.on, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
 			st.Before = p
 		}
 	}
 	if after > before {
-		if p := computeStyle(n, st, take(before, after), "after", s.dark, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
+		if p := computeStyle(n, st, take(before, after), "after", s.on, root, s.remCache, s.units); p.HasContent && p.Display != "none" {
 			st.After = p
 		}
 	}
@@ -933,19 +942,19 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		if st.Position != "fixed" && n.Tag != "html" {
 			st.Position = "absolute"
 		}
-		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache, s.units)
+		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.on, root, s.remCache, s.units)
 		if st.Behind.Display == "inline" {
 			st.Behind.Display = "block"
 		}
 	}
 	if len(s.hits) > backdrop {
-		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.dark, root, s.remCache, s.units)
+		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.on, root, s.remCache, s.units)
 	}
 	if marker > placeholder && st.Display == "list-item" {
-		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.dark, root, s.remCache, s.units)
+		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.on, root, s.remCache, s.units)
 	}
 	if placeholder > after {
-		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.dark, root, s.remCache, s.units)
+		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.on, root, s.remCache, s.units)
 	}
 	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
 		st.ByFont = st.ByFont || p != nil && p.ByFont

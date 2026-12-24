@@ -113,12 +113,12 @@ func isIdent(c byte) bool {
 }
 
 // roomToPx puts pixels in place of such lengths in a value for what is in n.
-func roomToPx(v string, n *dom.Node) string {
+func (on *Screen) roomToPx(v string, n *dom.Node) string {
 	if !inRoom(v) {
 		return v
 	}
 	side := func(tall bool) float64 {
-		vw, vh := Viewport()
+		vw, vh := on.Size()
 		r := container(n, "", tall)
 		if r != nil {
 			r.units = true

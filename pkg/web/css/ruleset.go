@@ -224,6 +224,14 @@ func (rs *RuleSet) Apply(doc *dom.Node) map[*dom.Node]*Style {
 	return s.Styles
 }
 
+// ApplyOn is Apply for a page that is shown on on.
+func ApplyOn(doc *dom.Node, rules []Rule, on Screen) map[*dom.Node]*Style {
+	s := NewStyler(NewRuleSet(rules))
+	s.SetScreen(on)
+	s.Update(doc)
+	return s.Styles
+}
+
 // Apply computes a style for every element, parent before child.
 func Apply(doc *dom.Node, rules []Rule) map[*dom.Node]*Style {
 	return NewRuleSet(rules).Apply(doc)

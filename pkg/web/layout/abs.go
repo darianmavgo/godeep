@@ -135,7 +135,7 @@ func (e *engine) placeRest(root *Box, w, h float64) {
 				e.place(c, 0, 0, w, h)
 				continue
 			}
-			vw, vh := css.Viewport()
+			vw, vh := e.windowW, e.windowH
 			if vw <= 0 {
 				vw = w
 			}
