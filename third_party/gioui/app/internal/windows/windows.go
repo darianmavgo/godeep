@@ -214,6 +214,9 @@ const (
 
 	HTCAPTION     = 2
 	HTCLIENT      = 1
+	HTMINBUTTON   = 8
+	HTMAXBUTTON   = 9
+	HTCLOSE       = 20
 	HTLEFT        = 10
 	HTRIGHT       = 11
 	HTTOP         = 12
@@ -248,6 +251,7 @@ const (
 
 	MONITOR_DEFAULTTONULL    = 0
 	MONITOR_DEFAULTTOPRIMARY = 1
+	MONITOR_DEFAULTTONEAREST = 2
 
 	NI_COMPOSITIONSTR = 0x0015
 
@@ -259,6 +263,26 @@ const (
 
 	SM_CXSIZEFRAME = 32
 	SM_CYSIZEFRAME = 33
+
+	SM_CXPADDEDBORDER = 92
+
+	SC_SIZE     = 0xF000
+	SC_MOVE     = 0xF010
+	SC_MINIMIZE = 0xF020
+	SC_MAXIMIZE = 0xF030
+	SC_CLOSE    = 0xF060
+	SC_RESTORE  = 0xF120
+
+	MF_ENABLED = 0x0000
+	MF_GRAYED  = 0x0001
+
+	TPM_RIGHTBUTTON = 0x0002
+	TPM_RETURNCMD   = 0x0100
+
+	TME_LEAVE     = 0x0002
+	TME_NONCLIENT = 0x0010
+
+	ABM_GETAUTOHIDEBAREX = 0x000B
 
 	SW_SHOWDEFAULT   = 10
 	SW_SHOWMINIMIZED = 2
@@ -367,6 +391,12 @@ const (
 	WM_NCACTIVATE            = 0x0086
 	WM_NCHITTEST             = 0x0084
 	WM_NCCALCSIZE            = 0x0083
+	WM_NCMOUSELEAVE          = 0x02A2
+	WM_MOUSELEAVE            = 0x02A3
+	WM_NCPOINTERUPDATE       = 0x0241
+	WM_NCPOINTERDOWN         = 0x0242
+	WM_NCPOINTERUP           = 0x0243
+	WM_SYSCOMMAND            = 0x0112
 	WM_PAINT                 = 0x000F
 	WM_POINTERCAPTURECHANGED = 0x024C
 	WM_POINTERDOWN           = 0x0246
@@ -464,6 +494,14 @@ var (
 	_GetMonitorInfo               = user32.NewProc("GetMonitorInfoW")
 	_GetPointerInfo               = user32.NewProc("GetPointerInfo")
 	_GetSystemMetrics             = user32.NewProc("GetSystemMetrics")
+	_GetSystemMetricsForDpi       = user32.NewProc("GetSystemMetricsForDpi")
+	_GetSystemMenu                = user32.NewProc("GetSystemMenu")
+	_EnableMenuItem               = user32.NewProc("EnableMenuItem")
+	_SetMenuDefaultItem           = user32.NewProc("SetMenuDefaultItem")
+	_TrackPopupMenu               = user32.NewProc("TrackPopupMenu")
+	_TrackMouseEvent              = user32.NewProc("TrackMouseEvent")
+	_GetCursorPos                 = user32.NewProc("GetCursorPos")
+	_WindowFromPoint              = user32.NewProc("WindowFromPoint")
 	_GetWindowLong                = user32.NewProc("GetWindowLongPtrW")
 	_GetWindowLong32              = user32.NewProc("GetWindowLongW")
 	_GetWindowPlacement           = user32.NewProc("GetWindowPlacement")
@@ -514,6 +552,9 @@ var (
 	_ImmReleaseContext       = imm32.NewProc("ImmReleaseContext")
 	_ImmSetCandidateWindow   = imm32.NewProc("ImmSetCandidateWindow")
 	_ImmSetCompositionWindow = imm32.NewProc("ImmSetCompositionWindow")
+
+	shell32          = syscall.NewLazySystemDLL("shell32")
+	_SHAppBarMessage = shell32.NewProc("SHAppBarMessage")
 
 	dwmapi                        = syscall.NewLazySystemDLL("dwmapi")
 	_DwmExtendFrameIntoClientArea = dwmapi.NewProc("DwmExtendFrameIntoClientArea")
@@ -709,6 +750,94 @@ func GetMessageTime() time.Duration {
 func GetSystemMetrics(nIndex int) int {
 	r, _, _ := _GetSystemMetrics.Call(uintptr(nIndex))
 	return int(r)
+}
+
+// FrameThickness is how wide the edges are that resize a window at dpi. A
+// maximized window sticks out of its monitor by as much.
+func FrameThickness(dpi int) int32 {
+	if _GetSystemMetricsForDpi.Find() == nil { // Windows 10
+		size, _, _ := _GetSystemMetricsForDpi.Call(SM_CXSIZEFRAME, uintptr(dpi))
+		pad, _, _ := _GetSystemMetricsForDpi.Call(SM_CXPADDEDBORDER, uintptr(dpi))
+		return int32(size + pad)
+	}
+	return int32(GetSystemMetrics(SM_CXSIZEFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER))
+}
+
+// SystemMenu shows the menu of a title bar at a point of the screen and does
+// what is chosen there.
+func SystemMenu(hwnd syscall.Handle, at Point, maximized bool) {
+	menu, _, _ := _GetSystemMenu.Call(uintptr(hwnd), 0)
+	if menu == 0 {
+		return
+	}
+	style := GetWindowLong(hwnd, GWL_STYLE)
+	set := func(cmd uintptr, on bool) {
+		state := uintptr(MF_GRAYED)
+		if on {
+			state = MF_ENABLED
+		}
+		_EnableMenuItem.Call(menu, cmd, state)
+	}
+	sizes, grows := style&WS_THICKFRAME != 0, style&WS_MAXIMIZEBOX != 0
+	set(SC_RESTORE, maximized)
+	set(SC_MOVE, !maximized)
+	set(SC_SIZE, !maximized && sizes)
+	set(SC_MAXIMIZE, !maximized && grows)
+	set(SC_MINIMIZE, style&WS_MINIMIZEBOX != 0)
+	_SetMenuDefaultItem.Call(menu, SC_CLOSE, 0)
+	cmd, _, _ := _TrackPopupMenu.Call(menu, TPM_RIGHTBUTTON|TPM_RETURNCMD, uintptr(at.X), uintptr(at.Y), 0, uintptr(hwnd), 0)
+	if cmd != 0 {
+		_PostMessage.Call(uintptr(hwnd), WM_SYSCOMMAND, cmd, 0)
+	}
+}
+
+// TrackLeave asks for WM_MOUSELEAVE, or WM_NCMOUSELEAVE, once the mouse is
+// gone from the client area, or from the rest of the window.
+func TrackLeave(hwnd syscall.Handle, nonClient bool) {
+	t := struct {
+		size, flags uint32
+		hwnd        syscall.Handle
+		hover       uint32
+	}{flags: TME_LEAVE, hwnd: hwnd}
+	t.size = uint32(unsafe.Sizeof(t))
+	if nonClient {
+		t.flags |= TME_NONCLIENT
+	}
+	_TrackMouseEvent.Call(uintptr(unsafe.Pointer(&t)))
+}
+
+// CursorOver reports whether the mouse is over the window.
+func CursorOver(hwnd syscall.Handle) bool {
+	var p Point
+	if ok, _, _ := _GetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok == 0 {
+		return false
+	}
+	var h uintptr
+	if unsafe.Sizeof(h) == 8 {
+		h, _, _ = _WindowFromPoint.Call(uintptr(uint64(uint32(p.X)) | uint64(uint32(p.Y))<<32))
+	} else {
+		h, _, _ = _WindowFromPoint.Call(uintptr(p.X), uintptr(p.Y))
+	}
+	return h == uintptr(hwnd)
+}
+
+// AutoHideBars reports at which edges of a monitor a taskbar that hides
+// itself waits: left, top, right, bottom.
+func AutoHideBars(monitor Rect) (at [4]bool) {
+	for edge := range at {
+		d := struct {
+			size     uint32
+			hwnd     syscall.Handle
+			callback uint32
+			edge     uint32
+			rc       Rect
+			lParam   uintptr
+		}{edge: uint32(edge), rc: monitor}
+		d.size = uint32(unsafe.Sizeof(d))
+		bar, _, _ := _SHAppBarMessage.Call(ABM_GETAUTOHIDEBAREX, uintptr(unsafe.Pointer(&d)))
+		at[edge] = bar != 0
+	}
+	return at
 }
 
 // GetWindowDPI returns the effective DPI of the window.

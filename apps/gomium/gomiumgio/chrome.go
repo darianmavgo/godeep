@@ -9,6 +9,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/system"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -47,12 +48,12 @@ func pick(th *material.Theme) palette {
 	l := panel.Look(th)
 	if int(l.Page.R)+int(l.Page.G)+int(l.Page.B) > 3*0x80 {
 		return palette{light: true,
-			page: rgb(0xffffff), bar: rgb(0xffffff), strip: rgb(0xdde3e9), field: rgb(0xedf2fa), chip: rgb(0xffffff),
+			page: rgb(0xffffff), bar: rgb(0xffffff), strip: rgb(0xd3e3fd), stripIdle: rgb(0xdde3e9), field: rgb(0xedf2fa), chip: rgb(0xffffff),
 			ink: rgb(0x1f1f1f), icon: rgb(0x3c4043), dim: rgb(0x5f6368), off: rgb(0xababab), rule: rgb(0xe1e3e1), ruleStrong: rgb(0xc4c7c5),
 			head: rgb(0xedf2fa), accent: rgb(0x0b57d0), link: rgb(0x0b57d0), chosen: rgb(0xd3e3fd), code: house.Bad, body: rgb(0x202124)}
 	}
 	return palette{
-		page: rgb(0x363840), bar: rgb(0x363840), strip: rgb(0x26282e), field: rgb(0x22242a), chip: rgb(0x363840),
+		page: rgb(0x363840), bar: rgb(0x363840), strip: rgb(0x1c1e22), stripIdle: rgb(0x26282e), field: rgb(0x22242a), chip: rgb(0x363840),
 		ink: rgb(0xe8eaed), icon: rgb(0xdadbe5), dim: rgb(0xc2c3cc), off: rgb(0x74757e), rule: rgb(0x44474e), ruleStrong: rgb(0x5d5f68),
 		head: rgb(0x44474e), accent: rgb(0xa8c7fa), link: rgb(0xa8c7fa), chosen: rgb(0x004a77), code: house.Bad, body: rgb(0xe8eaed)}
 }
@@ -121,12 +122,26 @@ func (w *Window) iconButton(gtx layout.Context, c *widget.Clickable, r image.Rec
 func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 	h, width := gtx.Dp(stripH), gtx.Constraints.Max.X
 	gtx.Constraints = layout.Exact(image.Pt(width, h))
-	fill(gtx, w.pal.strip, image.Pt(width, h))
+	fill(gtx, w.stripColor(), image.Pt(width, h))
 	btn, top := gtx.Dp(stripBtn), gtx.Dp(tabTop)
-	w.iconButton(gtx, &w.searchBtn, image.Rect(0, 0, btn, btn).Add(image.Pt(gtx.Dp(6), top)), "tabsearch", 18, gtx.Dp(10), w.pal.bar, w.pal.icon, true)
+	f, start, end, spare := w.opt.Frame, 0, width, gtx.Dp(8)
+	if f != nil {
+		area := clip.Rect{Max: image.Pt(width, h)}.Push(gtx.Ops)
+		system.ActionInputOp(system.ActionMove).Add(gtx.Ops)
+		area.Pop()
+		left, right := f.room(gtx)
+		start, end, spare = left, width-right, gtx.Dp(grabW)
+		if f.Buttons {
+			if !f.maximized() {
+				w.topLine(gtx)
+			}
+			w.caption(gtx)
+		}
+	}
+	w.iconButton(gtx, &w.searchBtn, image.Rect(0, 0, btn, btn).Add(image.Pt(start+gtx.Dp(6), top)), "tabsearch", 18, gtx.Dp(10), w.pal.bar, w.pal.icon, true)
 
-	left, gap := gtx.Dp(40), gtx.Dp(6)
-	room := max(0, width-left-gap-btn-gtx.Dp(8))
+	left, gap := start+gtx.Dp(40), gtx.Dp(6)
+	room := max(0, end-left-gap-btn-spare)
 	n := len(w.tabs)
 	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), room/n))
 	// The tabs that fit, always with the shown one: + never goes off the
@@ -143,9 +158,12 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 		st.Pop()
 		x += tw
 	}
-	at := image.Pt(min(x+gap, max(0, width-btn-gtx.Dp(8))), top)
+	at := image.Pt(min(x+gap, max(0, end-btn-spare)), top)
 	w.plusRect = image.Rect(0, 0, btn, btn).Add(at)
 	w.iconButton(gtx, &w.newBtn, w.plusRect, "add", 16, btn/2, color.NRGBA{}, w.pal.icon, true)
+	if f != nil && f.Free != nil {
+		f.Free(image.Rect(w.plusRect.Max.X, 0, end, h))
+	}
 	return layout.Dimensions{Size: image.Pt(width, h)}
 }
 
@@ -174,13 +192,22 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 	}
 	pgtx := gtx
 	pgtx.Constraints = layout.Exact(sz)
+	up := 0
+	if w.opt.Frame.maximized() { // also from the upper edge of the screen
+		up = gtx.Dp(tabTop)
+		pgtx.Constraints = layout.Exact(sz.Add(image.Pt(0, up)))
+	}
+	area := op.Offset(image.Pt(0, -up)).Push(gtx.Ops)
 	pickC.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
 		if !active && pickC.Hovered() {
+			st := op.Offset(image.Pt(0, up)).Push(gtx.Ops)
 			rrect(gtx, image.Pt(sz.X, sz.Y-gtx.Dp(6)), gtx.Dp(8), withAlpha(w.pal.ink, 0x14))
+			st.Pop()
 		}
 		pointer.CursorPointer.Add(gtx.Ops)
-		return layout.Dimensions{Size: sz}
+		return layout.Dimensions{Size: gtx.Constraints.Max}
 	})
+	area.Pop()
 	mid := gtx.Dp(14) // the strip's row is centered on y 20
 	x := gtx.Dp(12)
 	if isHomeURL(t.currentURL()) {
@@ -208,7 +235,10 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	h, width := gtx.Dp(barH), gtx.Constraints.Max.X
 	gtx.Constraints = layout.Exact(image.Pt(width, h))
+	fill(gtx, w.win.stripColor(), image.Pt(width, gtx.Dp(barCorner)))
+	corners := clip.RRect{Rect: image.Rectangle{Max: gtx.Constraints.Max}, NW: gtx.Dp(barCorner), NE: gtx.Dp(barCorner)}.Push(gtx.Ops)
 	fill(gtx, w.pal.bar, gtx.Constraints.Max)
+	corners.Pop()
 	hline(gtx, w.pal.rule, h-1, width)
 	mid := gtx.Dp(23)
 	button := func(c *widget.Clickable, cx int, name string, on bool) {

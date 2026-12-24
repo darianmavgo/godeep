@@ -159,6 +159,53 @@ static void setWindowStandardButtonHidden(CFTypeRef windowRef, NSWindowButton bt
 	}
 }
 
+// placeStandardButtons puts the three buttons in the middle of a strip of a
+// height at the top of the window. AppKit puts them back when it lays out the
+// title bar, so this is done with every frame.
+static void placeStandardButtons(CFTypeRef windowRef, CGFloat height) {
+	@autoreleasepool {
+		NSWindow *window = (__bridge NSWindow *)windowRef;
+		NSButton *first = [window standardWindowButton:NSWindowCloseButton];
+		NSView *container = first.superview.superview;
+		if (container == nil) {
+			return;
+		}
+		NSRect bar = container.frame;
+		CGFloat y = window.frame.size.height - height;
+		if (bar.size.height != height || bar.origin.y != y) {
+			bar.size.height = height;
+			bar.origin.y = y;
+			container.frame = bar;
+		}
+		CGFloat dx = 12 - first.frame.origin.x;
+		NSWindowButton all[3] = {NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton};
+		for (int i = 0; i < 3; i++) {
+			NSButton *b = [window standardWindowButton:all[i]];
+			NSPoint to = NSMakePoint(b.frame.origin.x + dx, (height - b.frame.size.height) / 2);
+			if (b.frame.origin.x != to.x || b.frame.origin.y != to.y) {
+				[b setFrameOrigin:to];
+			}
+		}
+	}
+}
+
+// titleBarDoubleClick does what a double click on a title bar is set to do.
+static int titleBarDoubleClick(CFTypeRef windowRef, CFTypeRef evt) {
+	@autoreleasepool {
+		if (((__bridge NSEvent *)evt).clickCount != 2) {
+			return 0;
+		}
+		NSWindow *window = (__bridge NSWindow *)windowRef;
+		NSString *what = [NSUserDefaults.standardUserDefaults stringForKey:@"AppleActionOnDoubleClick"];
+		if ([what isEqualToString:@"Minimize"]) {
+			[window performMiniaturize:nil];
+		} else if (![what isEqualToString:@"None"]) {
+			[window performZoom:nil];
+		}
+		return 1;
+	}
+}
+
 static void performWindowDragWithEvent(CFTypeRef windowRef, CFTypeRef evt) {
 	@autoreleasepool {
 		NSWindow *window = (__bridge NSWindow *)windowRef;
@@ -476,9 +523,11 @@ func (w *window) Configure(options []Option) {
 			C.toggleFullScreen(window)
 		}
 		w.setTitle(cnf.Title)
-		w.config.Size = cnf.Size
-		cnf.Size = cnf.Size.Div(int(screenScale))
-		C.setSize(window, C.CGFloat(cnf.Size.X), C.CGFloat(cnf.Size.Y))
+		if cnf.Size != w.config.Size { // else it gets back what it had before the full screen
+			w.config.Size = cnf.Size
+			cnf.Size = cnf.Size.Div(int(screenScale))
+			C.setSize(window, C.CGFloat(cnf.Size.X), C.CGFloat(cnf.Size.Y))
+		}
 		w.config.MinSize = cnf.MinSize
 		cnf.MinSize = cnf.MinSize.Div(int(screenScale))
 		C.setMinSize(window, C.CGFloat(cnf.MinSize.X), C.CGFloat(cnf.MinSize.Y))
@@ -504,12 +553,17 @@ func (w *window) Configure(options []Option) {
 	if cnf.TopMost {
 		C.setWindowLevel(window, C.NSFloatingWindowLevel)
 	}
+	w.config.systemButtons = cnf.systemButtons
+	hide := barTrans
+	if cnf.systemButtons > 0 {
+		hide = C.NO
+	}
 	C.setWindowTitlebarAppearsTransparent(window, barTrans)
 	C.setWindowTitleVisibility(window, titleVis)
 	C.setWindowStyleMask(window, mask)
-	C.setWindowStandardButtonHidden(window, C.NSWindowCloseButton, barTrans)
-	C.setWindowStandardButtonHidden(window, C.NSWindowMiniaturizeButton, barTrans)
-	C.setWindowStandardButtonHidden(window, C.NSWindowZoomButton, barTrans)
+	C.setWindowStandardButtonHidden(window, C.NSWindowCloseButton, hide)
+	C.setWindowStandardButtonHidden(window, C.NSWindowMiniaturizeButton, hide)
+	C.setWindowStandardButtonHidden(window, C.NSWindowZoomButton, hide)
 	// When toggling the titlebar, the layer doesn't update its frame
 	// until the next resize. Force it.
 	C.resetLayerFrame(w.view)
@@ -706,6 +760,9 @@ func gio_onMouse(h C.uintptr_t, evt C.CFTypeRef, cdir C.int, cbtn C.NSInteger, x
 		if ok && w.config.Mode != Fullscreen {
 			switch act {
 			case system.ActionMove:
+				if btn != pointer.ButtonPrimary || C.titleBarDoubleClick(C.windowForView(w.view), evt) != 0 {
+					return
+				}
 				C.performWindowDragWithEvent(C.windowForView(w.view), evt)
 				return
 			}
@@ -726,9 +783,17 @@ func gio_onMouse(h C.uintptr_t, evt C.CFTypeRef, cdir C.int, cbtn C.NSInteger, x
 	})
 }
 
+func (w *window) placeButtons() {
+	h := w.config.systemButtons
+	if window := C.windowForView(w.view); window != 0 && h > 0 && !w.config.Decorated && w.config.Mode != Fullscreen {
+		C.placeStandardButtons(window, C.CGFloat(h))
+	}
+}
+
 //export gio_onDraw
 func gio_onDraw(h C.uintptr_t) {
 	w := windowFor(h)
+	w.placeButtons()
 	w.draw()
 }
 

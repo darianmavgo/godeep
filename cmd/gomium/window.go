@@ -88,6 +88,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 	}
 	win := new(app.Window)
 	win.Option(app.Title("Gomium"), app.Size(1400, 900))
+	frame := ownFrame(win)
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
@@ -112,6 +113,9 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
 		Go:       func(_ string, fn func()) { go fn() },
 		Close:    func() { win.Perform(system.ActionClose) },
+
+		Frame:      frame.strip,
+		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}, target)
 	defer w.Closed()
 	go func() {
@@ -124,6 +128,8 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		switch e := win.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case app.ConfigEvent:
+			frame.configured(e.Config)
 		case app.FrameEvent:
 			w.Frame(app.NewContext(&ops, e))
 			e.Frame(&ops)

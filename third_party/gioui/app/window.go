@@ -980,6 +980,14 @@ func Decorated(enabled bool) Option {
 	}
 }
 
+// SystemButtons keeps macOS' own three buttons over an undecorated window, in
+// the middle of a strip of height h at its top. Elsewhere it does nothing.
+func SystemButtons(h unit.Dp) Option {
+	return func(_ unit.Metric, cnf *Config) {
+		cnf.systemButtons = h
+	}
+}
+
 // TopMost windows will be rendered above all other non-top-most windows.
 //
 // TopMost windows are supported on macOS, Windows.
