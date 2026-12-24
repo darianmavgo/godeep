@@ -706,6 +706,10 @@
     return f;
   };
 
+  // What a selector finds is kept until the document changes, but not if it
+  // asks for a state (:focus, :checked), which changes without that.
+  const stateful = /:(?!:|not\(|is\(|where\(|has\(|nth-|first-|last-|only-|root|scope|empty)/i;
+
   // ParentNode and ChildNode mixins
   const parentNode = {
     get children() { return liveList(this, HTMLCollection.prototype, "elements"); },
@@ -720,7 +724,7 @@
       syncCache();
       if (qsCache.has(key)) return qsCache.get(key);
       const res = wrap(call("qs", this[ID], sel));
-      qsCache.set(key, res);
+      if (!stateful.test(sel)) qsCache.set(key, res);
       return res;
     },
     querySelectorAll(s) {
@@ -729,7 +733,7 @@
       let res = qsaCache.get(key);
       if (res) return res;
       res = nodeList(call("qsa", this[ID], sel));
-      qsaCache.set(key, res);
+      if (!stateful.test(sel)) qsaCache.set(key, res);
       return res;
     },
     getElementsByTagName(t) { return liveList(this, HTMLCollection.prototype, "byTag", String(t)); },
@@ -1486,7 +1490,23 @@
 
   // ---- HTML elements ------------------------------------------------------
   let focused = null;
-  const setFocused = (el) => { focused = el; if (typeof __host === "function") __host("focus", el ? idOf(el) : 0); };
+  // The focus in a frame is with its document: the window around it has none,
+  // and the frame's element is the active one.
+  // A press puts it there without the element hearing of it (inside), focus()
+  // tells the element too.
+  let byUser = false, outside = null, inside = false;
+  const isFrame = (el) => !!el && el.localName === "iframe";
+  const leaveFrame = (el, on) => {
+    if (!byUser) __host("frameFocus", idOf(el), false);
+    if (!on) g.dispatchEvent(new FocusEvent("focus"));
+  };
+  // __windowFocus: the focus comes into this frame, or leaves it.
+  _int.__windowFocus = (on) => {
+    if (!on && focused) focused.blur();
+    outside = !on;
+    g.dispatchEvent(new FocusEvent(on ? "focus" : "blur"));
+  };
+  const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
@@ -1525,14 +1545,21 @@
     set tabIndex(v) { setAttr(this, "tabindex", v); }
     focus() {
       if (focused === this) return;
-      const old = focused;
+      const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
+      if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
+      if (old) { __host("focus", 0); old.dispatchEvent(new FocusEvent("blur", { relatedTarget: to })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+      if (focused) return; // a listener gave it to another
       setFocused(this);
       _int.__focusedArea(this);
-      if (old) { old.dispatchEvent(new FocusEvent("blur", { relatedTarget: this })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: this })); }
+      if (into) {
+        if (!was) g.dispatchEvent(new FocusEvent("blur"));
+        if (inside) return;
+        __host("frameFocus", idOf(this), true);
+      }
       this.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
       this.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
-    blur() { if (focused === this) { setFocused(null); this.dispatchEvent(new FocusEvent("blur")); this.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } }
+    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; this.dispatchEvent(new FocusEvent("blur")); this.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } }
     click() {
       if (this.hasAttribute("disabled")) return;
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, view: g, detail: 1 });
@@ -2972,7 +2999,7 @@
     adoptNode(n) { need(n, "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
-    hasFocus() { return !unseen; }
+    hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen ? "hidden" : "visible"; }
     get hidden() { return unseen; }
@@ -3189,8 +3216,11 @@
   // The events of both name the other one, so the focus goes over in one step.
   _int.__moveFocus = (from, to) => {
     const old = from && wrap(from), next = to && wrap(to);
-    if (next && next.focus) next.focus();
-    if (old && old.blur) old.blur(); // if it is still there
+    byUser = true;
+    try {
+      if (next && next.focus) next.focus();
+      if (old && old.blur) old.blur(); // if it is still there
+    } finally { byUser = false; }
   };
   _int.__blurByID = (id) => { const el = wrap(id); if (el && el.blur) el.blur(); };
   _int.__submitForm = (fid, sid) => {

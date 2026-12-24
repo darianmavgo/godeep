@@ -840,6 +840,12 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 func (p *Page) dispatchFocus(old, next *dom.Node) {
 	if old != next {
 		p.commitField(old)
+		if f := p.frames[old]; f != nil {
+			f.windowFocus(false)
+		}
+		if f := p.frames[next]; f != nil {
+			defer f.windowFocus(true)
+		}
 	}
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.setFocusState(next)

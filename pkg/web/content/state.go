@@ -17,7 +17,7 @@ func (p *Page) setFocusState(n *dom.Node) {
 		p.closeBubble()
 	}
 	var one, shown []*dom.Node
-	if n != nil {
+	if n != nil && n.Tag != "iframe" { // which only has it within
 		one = []*dom.Node{n}
 		if p.keyFocus || TakesText(n) {
 			shown = one

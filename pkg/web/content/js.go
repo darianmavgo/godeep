@@ -2202,9 +2202,24 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
+	case "frameFocus":
+		if len(a) > 2 {
+			if f := p.frames[p.JSDOM.Node(toIntAny(a[1]))]; f != nil && f.page != nil {
+				p.Runtime.Post(func() { f.windowFocus(a[2] == true) })
+			}
+		}
+		return nil, nil
 	case "fullscreen":
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
+		}
+		if len(a) > 1 && a[1] == "told" {
+			for _, f := range p.frames {
+				if p.fullSize != sizeUnknown {
+					f.page.FullSized(p.fullSize == sizeSettled)
+				}
+			}
+			return nil, nil
 		}
 		if len(a) > 2 && a[1] == "leave" {
 			if f := p.frames[p.JSDOM.Node(toIntAny(a[2]))]; f != nil && f.page != nil {
@@ -2217,7 +2232,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
 			if p.fullUp != nil {
-				p.fullUp(p.full)
+				if p.fullUp(p.full) {
+					p.fullSize = sizeMoving
+				}
 			} else {
 				p.onFull()
 			}
