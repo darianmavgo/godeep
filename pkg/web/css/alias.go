@@ -40,6 +40,8 @@ var aliases = map[string]string{
 	"-webkit-padding-end":         "padding-inline-end",
 	"-webkit-padding-start":       "padding-inline-start",
 	"word-wrap":                   "overflow-wrap",
+
+	"-webkit-box-decoration-break": "box-decoration-break",
 }
 
 const plainAliases = `align-content align-items align-self animation animation-delay animation-direction

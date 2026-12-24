@@ -90,6 +90,7 @@ type RuleSet struct {
 	media                                                         []string            // distinct @media queries
 	frames                                                        []*crule            // the @keyframes rules
 	props                                                         map[string]Property // of the @property rules
+	counts                                                        map[string]*numeral // the @counter-style rules
 	feat                                                          features
 	darkMode                                                      bool
 	room                                                          bool // a length is in parts of a container
@@ -133,6 +134,13 @@ func indexRules(rules []Rule) *RuleSet {
 				rs.props = map[string]Property{}
 			}
 			rs.props[r.prop] = r.reg // the last one counts
+			continue
+		}
+		if r.count != nil {
+			if rs.counts == nil {
+				rs.counts = map[string]*numeral{}
+			}
+			rs.counts[r.count.name] = r.count
 			continue
 		}
 		if r.frames != nil {

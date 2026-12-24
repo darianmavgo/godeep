@@ -45,6 +45,8 @@ type atom struct {
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
 	shy   bool    // and it ends with a hyphen then
+	clone int8    // of a gap: 1 if it comes again after every break until one with -1
+	tail  float64 // and how wide that one is
 	level uint8   // odd: it runs to the left (UAX #9)
 }
 
@@ -118,6 +120,22 @@ func clusterWidth(atoms []atom, i int) float64 {
 		w += atoms[j].width()
 	}
 	return w - spaces
+}
+
+// closing is how much of tail, the ends of the elements that are open, is in
+// the cluster at i.
+func closing(atoms []atom, i int, tail float64) (w float64) {
+	if tail == 0 {
+		return 0
+	}
+	depth := 0
+	for j := i + 1; j < len(atoms) && !canBreak(atoms, j); j++ {
+		if depth += int(atoms[j].clone); atoms[j].clone < 0 && depth < 0 {
+			w += atoms[j].advance
+			depth = 0
+		}
+	}
+	return min(w, tail)
 }
 
 // hyphen is what a line that ends at a soft hyphen shows, and how long that is.
@@ -290,21 +308,26 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			return x, maxW, atY
 		}
 		cy := atY
-		for iter := 0; iter < 32; iter++ {
-			availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		for iter := 0; iter < 4096; iter++ {
+			availL, availR := e.lineBoundsAt(cy, strutH, x, x+maxW)
 			if availR-availL >= least || (availL == x && availR == x+maxW) {
 				return availL, availR - availL, cy
 			}
-			ny, ok := e.nextFloatStepY(cy, strutH)
+			ny, ok := e.stepY(cy, strutH, true)
 			if !ok || ny <= cy {
 				return availL, availR - availL, cy
 			}
 			cy = ny
 		}
-		availL, availR := e.floatBoundsAt(cy, strutH, x, x+maxW)
+		availL, availR := e.lineBoundsAt(cy, strutH, x, x+maxW)
 		return availL, availR - availL, cy
 	}
 
+	marks := annotated{}
+	annotates := annotates(atoms)
+	if annotates {
+		marks.above(b, y)
+	}
 	lineX, limit, ny := lineBoxBounds(penY)
 	_, beside := e.nextFloatStepY(ny, strutH)
 	room := limit
@@ -362,11 +385,39 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if cur.height == 0 {
 			cur.ascent, cur.descent, cur.height = strutA, strutD, strutH
 		}
+		below := 0.0
+		if annotates {
+			var shift float64
+			shift, below = marks.line(&cur)
+			penY += shift
+		}
 		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: limit})
-		penY += cur.height
+		penY += cur.height + below
 		cur = newLine()
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
+	}
+	// Elements that have all of their border on each line close and open around
+	// a break.
+	var open []*atom
+	tail, kept := 0.0, 0 // what it takes to close the first ones, which began on a line before: Blink keeps no room for others
+	flushLine := flush
+	flush = func(force bool) {
+		edge := func(a *atom, w float64) {
+			cur.add(Run{W: w, Face: a.face, Color: a.st.Ink(), Node: a.node, upright: a.upright, level: a.level})
+		}
+		if len(open) > 0 {
+			cur.trimSpace()
+		}
+		for i := len(open) - 1; i >= 0; i-- {
+			edge(open[i], open[i].tail)
+		}
+		flushLine(force)
+		tail, kept = 0, len(open)
+		for _, a := range open {
+			edge(a, a.advance)
+			tail += a.tail
+		}
 	}
 	next := 0
 	note := func(i int) { // the elements held before atom i stand here
@@ -385,7 +436,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
-		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
+		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i)+tail-closing(atoms, i, tail) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
 			if a.shy && a.brk {
 				s, long := hyphen(a.face)
 				cur.add(Run{Text: s, W: long, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level})
@@ -395,7 +446,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
 			// What doesn't fit beside the floats goes below them.
 			for w := cur.width + clusterWidth(atoms, i); w > limit+slack && limit < maxW; {
-				y, ok := e.nextFloatStepY(penY, strutH)
+				y, ok := e.stepY(penY, strutH, true)
 				if !ok || y <= penY {
 					break
 				}
@@ -404,6 +455,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
+		if a.kind == atomWord {
+			run.Emphasis = emphasized(a.st)
+		}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}
@@ -434,11 +488,20 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			if float(a); empty {
 				lineX, limit, penY = lineBoxBounds(penY)
 			} else {
-				l, r := e.floatBoundsAt(penY, strutH, x, x+maxW)
+				l, r := e.lineBoundsAt(penY, strutH, x, x+maxW)
 				lineX, limit = l, r-l
 			}
 		case atomGap:
 			cur.add(run)
+			if a.clone > 0 {
+				open = append(open, a)
+			} else if a.clone < 0 && len(open) > 0 {
+				last := len(open) - 1
+				if last < kept {
+					tail, kept = tail-open[last].tail, last
+				}
+				open = open[:last]
+			}
 		case atomSpace:
 			if !a.keep && (empty || space) {
 				continue
@@ -448,8 +511,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			empty, space = false, !a.keep
 		case atomWord:
 			parted, _ := a.st.Parts()
-			for a.wrap && parted && cur.width+run.W > limit {
-				n := fitting(a.face, run.Text, limit-cur.width)
+			for a.wrap && parted && cur.width+run.W > limit-tail {
+				n := fitting(a.face, run.Text, limit-tail-cur.width)
 				if n == 0 && empty {
 					_, n = utf8.DecodeRuneInString(run.Text)
 				}
@@ -488,6 +551,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	flush(false)
 	e.releaseRuns(cur.runs)
 
+	if n := len(lines); annotates && n > 0 && marks.room < 0 {
+		lines[n-1].cleared = max(lines[n-1].cleared, -marks.room-b.Pad[2])
+	}
 	if clamp != nil {
 		if len(lines) > *clamp {
 			b.clamped = lines[*clamp].height
