@@ -2118,7 +2118,9 @@
     static get [Symbol.species]() { return Array; }
   }
   class MediaList {
-    constructor(text) { this.mediaText = String(text || ""); }
+    constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
+    get mediaText() { return this._t; }
+    set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
     get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
     item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
     toString() { return this.mediaText; }
@@ -2196,7 +2198,7 @@
   }
   class CSSMediaRule extends CSSConditionRule {
     constructor(t = "") { super(t, 4); }
-    get media() { return new MediaList(this.conditionText); }
+    get media() { const l = new MediaList(this.conditionText); l._rule = this; return l; }
   }
   class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
   class CSSContainerRule extends CSSConditionRule {}
@@ -2537,7 +2539,7 @@
     constructor(cb, opts = {}) {
       this._cb = cb;
       this.root = opts.root || null;
-      this.rootMargin = opts.rootMargin || "0px";
+      { const m = String(opts.rootMargin || "0px").trim().split(/\s+/).map((v) => (/^[-+]?0*\.?0*$/.test(v) ? "0px" : v.replace(/^\+/, ""))); this.rootMargin = [m[0], m[1] ?? m[0], m[2] ?? m[0], m[3] ?? m[1] ?? m[0]].join(" "); }
       this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
       define(this, "_margin", parseRootMargin(this.rootMargin));
       define(this, "_bounds", null);
@@ -2729,15 +2731,16 @@
   define(g, "TrustedHTML", TrustedHTML);
   define(g, "TrustedScript", TrustedScript);
   define(g, "TrustedScriptURL", TrustedScriptURL);
+  let battery; // navigator.getBattery always gives the same
   define(g, "trustedTypes", {
     defaultPolicy: null,
     createPolicy(name, rules = {}) {
-      const p = {
+      const p = _int.__as("TrustedTypePolicy", {
         name: String(name),
         createHTML: (s, ...a) => new TrustedHTML(rules.createHTML ? rules.createHTML(s, ...a) : s),
         createScript: (s, ...a) => new TrustedScript(rules.createScript ? rules.createScript(s, ...a) : s),
         createScriptURL: (s, ...a) => new TrustedScriptURL(rules.createScriptURL ? rules.createScriptURL(s, ...a) : s),
-      };
+      });
       if (name === "default") this.defaultPolicy = p;
       policies.set(name, p);
       return p;
@@ -2945,9 +2948,9 @@
       if (num(rx) < 0 || num(ry) < 0) throw new DOMException("The radius provided is negative.", "IndexSizeError");
       this._cmds.push(["E", num(x), num(y), num(rx), num(ry), num(rot), num(a0), num(a1), ccw ? 1 : 0]);
     }
-    arcTo(x1, y1, x2, y2, r) { if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
+    arcTo(x1, y1, x2, y2, r) { if (![x1, y1, x2, y2, r].every((v) => Number.isFinite(num(v)))) return; if (num(r) < 0) throw new DOMException("The radius provided (" + r + ") is negative.", "IndexSizeError"); this._cmds.push(["AT", num(x1), num(y1), num(x2), num(y2), num(r)]); }
     rect(x, y, w, h) { this._cmds.push(["R", num(x), num(y), num(w), num(h)]); }
-    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._cmds.push(["RR", num(x), num(y), num(w), num(h), ...r]); }
+    roundRect(x, y, w, h, radii = 0) { const r = fin(num(x), num(y), num(w), num(h)) && cornerRadii(radii); if (r) this._cmds.push(["RR", num(x), num(y), num(w), num(h), ...r]); }
   }
   Object.defineProperty(Path2D.prototype, Symbol.toStringTag, { value: "Path2D", configurable: true });
   // cornerRadii are the radii of roundRect: across and down for the top left, top
@@ -3239,7 +3242,7 @@
       this._pathCmd("AT", num(x1), num(y1), num(x2), num(y2), num(r));
     }
     rect(x, y, w, h) { this._pathCmd("R", num(x), num(y), num(w), num(h)); }
-    roundRect(x, y, w, h, radii = 0) { const r = cornerRadii(radii); if (r) this._pathCmd("RR", num(x), num(y), num(w), num(h), ...r); }
+    roundRect(x, y, w, h, radii = 0) { const r = fin(num(x), num(y), num(w), num(h)) && cornerRadii(radii); if (r) this._pathCmd("RR", num(x), num(y), num(w), num(h), ...r); }
     // _on runs paint with the path a, or the context's own.
     _on(a, paint) {
       this._gsync();
@@ -3501,28 +3504,6 @@
   for (const k of tmKeys) {
     Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
   }
-  class DOMMatrixReadOnly {
-    constructor(init) {
-      const m = Array.isArray(init) && init.length === 6 ? init.map(Number) : [1, 0, 0, 1, 0, 0];
-      [this.a, this.b, this.c, this.d, this.e, this.f] = m;
-    }
-    get is2D() { return true; }
-    get isIdentity() { return this.a === 1 && this.b === 0 && this.c === 0 && this.d === 1 && this.e === 0 && this.f === 0; }
-    get m11() { return this.a; } get m12() { return this.b; } get m21() { return this.c; }
-    get m22() { return this.d; } get m41() { return this.e; } get m42() { return this.f; }
-    multiply(o) { return new DOMMatrix(matMul([this.a, this.b, this.c, this.d, this.e, this.f], [o.a, o.b, o.c, o.d, o.e, o.f])); }
-    translate(x = 0, y = 0) { return this.multiply(new DOMMatrix([1, 0, 0, 1, x, y])); }
-    scale(x = 1, y = x) { return this.multiply(new DOMMatrix([x, 0, 0, y, 0, 0])); }
-    inverse() {
-      const det = this.a * this.d - this.b * this.c;
-      if (!det) return new DOMMatrix([NaN, NaN, NaN, NaN, NaN, NaN]);
-      return new DOMMatrix([this.d / det, -this.b / det, -this.c / det, this.a / det,
-        (this.c * this.f - this.d * this.e) / det, (this.b * this.e - this.a * this.f) / det]);
-    }
-    toString() { return "matrix(" + [this.a, this.b, this.c, this.d, this.e, this.f].join(", ") + ")"; }
-  }
-  class DOMMatrix extends DOMMatrixReadOnly {}
-  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrixReadOnly); }
   define(g, "CanvasGradient", CanvasGradient);
   define(g, "CanvasPattern", CanvasPattern);
   define(g, "TextMetrics", TextMetrics);
@@ -4955,13 +4936,13 @@
       this._sampleRate = Number(sampleRate) || 48000;
       this._startMs = performance.now();
       this._destination = new AudioDestinationNode(this, channels);
-      this._listener = {
+      this._listener = _int.__as("AudioListener", {
         positionX: new AudioParam(0), positionY: new AudioParam(0), positionZ: new AudioParam(0),
         forwardX: new AudioParam(0), forwardY: new AudioParam(0), forwardZ: new AudioParam(-1),
         upX: new AudioParam(0), upY: new AudioParam(1), upZ: new AudioParam(0),
         setPosition() {}, setOrientation() {},
-      };
-      this._audioWorklet = { addModule() { return Promise.resolve(); } };
+      });
+      this._audioWorklet = _int.__as("AudioWorklet", { addModule() { return Promise.resolve(); } });
     }
     get state() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._state; }
     get sampleRate() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._sampleRate; }
@@ -4981,17 +4962,17 @@
     createDynamicsCompressor() { return new DynamicsCompressorNode(this); }
     createAnalyser() { return new AnalyserNode(this); }
     createDelay(maxDelayTime = 1) {
-      const n = new AudioNode(this, "delay", 1, 1);
+      const n = _int.__as("DelayNode", new AudioNode(this, "delay", 1, 1));
       n.delayTime = new AudioParam(0, 0, maxDelayTime);
       return n;
     }
-    createChannelSplitter(numOutputs = 6) { return new AudioNode(this, "splitter", 1, numOutputs); }
-    createChannelMerger(numInputs = 6) { return new AudioNode(this, "merger", numInputs, 1); }
-    createStereoPanner() { const n = new AudioNode(this, "stereoPanner", 1, 1); n.pan = new AudioParam(0, -1, 1); return n; }
-    createWaveShaper() { const n = new AudioNode(this, "waveShaper", 1, 1); n.curve = null; n.oversample = "none"; return n; }
-    createConvolver() { const n = new AudioNode(this, "convolver", 1, 1); n.buffer = null; n.normalize = true; return n; }
+    createChannelSplitter(numOutputs = 6) { return _int.__as("ChannelSplitterNode", new AudioNode(this, "splitter", 1, numOutputs)); }
+    createChannelMerger(numInputs = 6) { return _int.__as("ChannelMergerNode", new AudioNode(this, "merger", numInputs, 1)); }
+    createStereoPanner() { const n = _int.__as("StereoPannerNode", new AudioNode(this, "stereoPanner", 1, 1)); n.pan = new AudioParam(0, -1, 1); return n; }
+    createWaveShaper() { const n = _int.__as("WaveShaperNode", new AudioNode(this, "waveShaper", 1, 1)); n.curve = null; n.oversample = "none"; return n; }
+    createConvolver() { const n = _int.__as("ConvolverNode", new AudioNode(this, "convolver", 1, 1)); n.buffer = null; n.normalize = true; return n; }
     createPanner() {
-      const n = new AudioNode(this, "panner", 1, 1);
+      const n = _int.__as("PannerNode", new AudioNode(this, "panner", 1, 1));
       n.panningModel = "equalpower"; n.distanceModel = "inverse";
       n.positionX = new AudioParam(0); n.positionY = new AudioParam(0); n.positionZ = new AudioParam(0);
       n.orientationX = new AudioParam(1); n.orientationY = new AudioParam(0); n.orientationZ = new AudioParam(0);
@@ -4999,13 +4980,13 @@
     }
     createPeriodicWave(real, imag) { return { _real: real, _imag: imag }; }
     createIIRFilter(feedforward, feedback) {
-      const n = new AudioNode(this, "iir", 1, 1);
+      const n = _int.__as("IIRFilterNode", new AudioNode(this, "iir", 1, 1));
       n._ff = feedforward; n._fb = feedback;
       n.getFrequencyResponse = (f, m, p) => { if (m) m.fill(1); if (p) p.fill(0); };
-      return n;
+      return _int.__as("IIRFilterNode", n);
     }
     createScriptProcessor(bufSize = 1024, inCh = 1, outCh = 1) {
-      const n = new AudioNode(this, "scriptProcessor", inCh, outCh);
+      const n = _int.__as("ScriptProcessorNode", new AudioNode(this, "scriptProcessor", inCh, outCh));
       n.bufferSize = bufSize; n.onaudioprocess = null;
       return n;
     }
@@ -5311,7 +5292,7 @@
       clearAppBadge() { return Promise.resolve(); },
       setAppBadge() { return Promise.resolve(); },
       share() { return Promise.reject(new DOMException("Web Share not supported", "NotAllowedError")); },
-      getBattery() { return Promise.resolve(Object.assign(new EventTarget(), { charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1, onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null })); },
+      getBattery() { return Promise.resolve(battery ??= _int.__as("BatteryManager", Object.assign(new EventTarget(), { charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1, onchargingchange: null, onchargingtimechange: null, ondischargingtimechange: null, onlevelchange: null }))); },
       getGamepads() { return []; },
       getInstalledRelatedApps() { return Promise.resolve([]); },
       install() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); },
@@ -5426,20 +5407,6 @@
   }
 
   // Standard constructible Web API classes
-  class DOMPointReadOnly {
-    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
-    static fromPoint(p = {}) { return new this(p.x, p.y, p.z, p.w); }
-    toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
-  }
-  class DOMQuad {
-    constructor(p1, p2, p3, p4) {
-      this.p1 = DOMPointReadOnly.fromPoint(p1); this.p2 = DOMPointReadOnly.fromPoint(p2);
-      this.p3 = DOMPointReadOnly.fromPoint(p3); this.p4 = DOMPointReadOnly.fromPoint(p4);
-    }
-    getBounds() { return new DOMRect(this.p1.x, this.p1.y, this.p2.x - this.p1.x, this.p4.y - this.p1.y); }
-    static fromRect(r = {}) { const x = r.x || 0, y = r.y || 0, w = r.width || 0, h = r.height || 0; return new this({ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }); }
-    static fromQuad(q = {}) { return new this(q.p1, q.p2, q.p3, q.p4); }
-  }
   class DataTransfer {
     constructor() { this.dropEffect = "none"; this.effectAllowed = "all"; this.items = []; this.files = []; this.types = []; this._data = new Map(); }
     getData(t) { return this._data.get(String(t)) || ""; }
@@ -5454,7 +5421,7 @@
   Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
   class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
-    DOMPointReadOnly, DOMQuad, DataTransfer,
+    DataTransfer,
     SpeechSynthesisUtterance,
     XPathResult, XPathEvaluator,
   })) {
@@ -5490,7 +5457,7 @@
     "GPUCommandBuffer GPUCommandEncoder GPUCompilationInfo GPUCompilationMessage GPUComputePassEncoder GPUComputePipeline GPUDevice GPUDeviceLostInfo " +
     "GPUError GPUExternalTexture GPUInternalError GPUOutOfMemoryError GPUPipelineError GPUPipelineLayout GPUQuerySet GPUQueue GPURenderBundle " +
     "GPURenderBundleEncoder GPURenderPassEncoder GPURenderPipeline GPUSampler GPUShaderModule GPUSupportedFeatures GPUSupportedLimits GPUTexture " +
-    "GPUTextureView GPUUncapturedErrorEvent GPUValidationError Gamepad GamepadButton GamepadEvent GamepadHapticActuator Geolocation GeolocationCoordinates " +
+    "GPUTextureView GPU GPUUncapturedErrorEvent GPUValidationError Gamepad GamepadButton GamepadEvent GamepadHapticActuator Geolocation GeolocationCoordinates " +
     "GeolocationPosition GeolocationPositionError GravitySensor Gyroscope HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLCameraElement " +
     "HTMLDirectoryElement HTMLFormControlsCollection HTMLFrameElement HTMLFrameSetElement HTMLGeolocationElement HTMLInstallElement HTMLMarqueeElement " +
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +

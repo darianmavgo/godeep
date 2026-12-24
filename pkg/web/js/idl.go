@@ -141,6 +141,9 @@ func (r *Runtime) guardFunctions(only map[string]bool) {
 		}
 	}
 	r.classes(only)
+	if only == nil {
+		r.constants()
+	}
 	checks, singles := part("__checks"), part("__singles")
 	has := func(o *value.Object, key string) value.Value {
 		if o.Shape == nil {

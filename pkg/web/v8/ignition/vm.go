@@ -21,6 +21,7 @@ type Host interface {
 	Cells() map[string]*value.Cell // top-level let, const and class bindings
 	ArrayProto() *value.Object
 	ObjectProto() *value.Object
+	FromHost() bool // what runs now was called by one of the browser's own scripts
 	StringProto() *value.Object
 	NumberProto() *value.Object
 	BoolProto() *value.Object
