@@ -153,6 +153,9 @@ func (p *Page) FullSized(settled bool) {
 	if settled {
 		p.fullSize = sizeSettled
 	}
+	for _, f := range p.frames {
+		f.page.FullSized(settled)
+	}
 }
 
 // onFull has the window look at Fullscreen.

@@ -434,6 +434,8 @@ func configureNodes(root *fdt.Node, nodes []dev.Node, keys chan<- byte, shutdown
 				// desktop uses xnufb. godeep.noiomfb keeps it down.
 				c.IOMFB = !bootArg(root, "godeep.noiomfb")
 				c.After = "pmp"
+				c.Counter = CPU.Counter
+				c.OnCrash = panelCrashed
 				n.Config = c
 			}
 			panelNode = *n

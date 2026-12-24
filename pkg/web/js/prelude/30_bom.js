@@ -2406,7 +2406,7 @@
       __proto__: null,
       postMessage(data, to, transfer) {
         if (!arguments.length) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
-        if (to && typeof to === "object" && !Array.isArray(to)) { transfer = to.transfer; to = to.targetOrigin; }
+        if (to === null || typeof to === "object" || typeof to === "function") { transfer = to?.transfer; to = to?.targetOrigin; }
         to = to === undefined ? "/" : String(to);
         if (to === "/") to = g.location.origin;
         else if (to !== "*") {

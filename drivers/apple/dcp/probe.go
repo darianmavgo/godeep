@@ -29,6 +29,9 @@ func (c FDTConfig) probe(regs func(uint64) mmio.Regs64) string {
 	cpu, mb := regs(c.CPU), regs(c.Mailbox)
 	s := []string{fmt.Sprintf("cpu control %#x status %#x, mailbox a2i %#x i2a %#x", cpu.Read32(asc.CPU_CONTROL), cpu.Read32(asc.CPU_STATUS),
 		mb.Read32(asc.A2I_CONTROL), mb.Read32(asc.I2A_CONTROL))}
+	if c.Counter != nil {
+		s = append(s, fmt.Sprintf("counter %d", c.Counter()))
+	}
 	if c.DART != 0 {
 		if f := dart.Fault(regs(c.DART)); f != "" {
 			s = append(s, "DART "+f)
@@ -51,6 +54,16 @@ func (c FDTConfig) crash(regs func(uint64) mmio.Regs64) (r rtkit.CrashReport) {
 	}
 	r, _ = rtkit.DecodeCrashlog(readFixed(c.Fixed, regs, crashBus, 64<<10))
 	return r
+}
+
+// tellCrash passes the message of a crash report on.
+func (c FDTConfig) tellCrash(regs func(uint64) mmio.Regs64) {
+	if c.OnCrash == nil {
+		return
+	}
+	if m := c.crash(regs).Message; m != "" {
+		c.OnCrash(m)
+	}
 }
 
 // restartCPU stops the firmware's processor and starts it again. The display

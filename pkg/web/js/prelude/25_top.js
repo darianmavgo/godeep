@@ -304,11 +304,23 @@
     later(() => { end(fulls().slice(-1)); ok(); });
   });
   const end = (gone) => {
-    for (const t of gone) leave(t.el);
+    for (const t of gone) { leave(t.el); if (t.el.localName === "iframe") __host("fullscreen", "leave", _int.__idOf(t.el)); }
     const tell = () => { for (const t of gone) tellFull(t.el, t.how, "change"); };
     if (fulls().length) return later(tell);
     _int.__hostFull("off");
     if (gone.length) resized(tell);
+  };
+  // A document in the frame el has asked for the full screen or given it back.
+  _int.__frameFull = (id, on) => {
+    tidy();
+    const el = wrap(id), i = el ? at(el) : -1, was = fulls().length;
+    if (!on) { if (i >= 0 && top[i].kind === "full") end(fulls().slice(fulls().indexOf(top[i])).reverse()); return; }
+    if (!el || !el.isConnected || i >= 0 && top[i].kind === "full") return;
+    enter(el, "full", null);
+    top[top.length - 1].how = "";
+    _int.__hostFull("on");
+    const tell = () => { if (at(el) >= 0) tellFull(el, "", "change"); };
+    if (was) later(tell); else resized(tell);
   };
   // Escape and the window end all of it.
   _int.__endFullscreen = () => { tidy(); end(fulls().reverse()); };

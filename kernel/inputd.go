@@ -27,7 +27,11 @@ const (
 // trackpad), including ones that appear later or come back after a driver
 // restart, and hands every event to h, one at a time.
 func startInput(ctx context.Context, tab *proc.Table, mgr *dev.Manager, h InputHandler) *proc.Proc {
-	return tab.Spawn(ctx, 0, proc.Spec{Name: "inputd", Main: func(ctx context.Context, p *proc.Proc) error {
+	return startInputAs(ctx, tab, mgr, h, "inputd")
+}
+
+func startInputAs(ctx context.Context, tab *proc.Table, mgr *dev.Manager, h InputHandler, name string) *proc.Proc {
+	return tab.Spawn(ctx, 0, proc.Spec{Name: name, Main: func(ctx context.Context, p *proc.Proc) error {
 		events := make(chan input.Event, 256)
 		subs := map[input.Source]context.CancelFunc{}
 		t := time.NewTicker(inputScanBusy)
