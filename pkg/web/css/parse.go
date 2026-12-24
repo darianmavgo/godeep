@@ -770,7 +770,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
-		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
+		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "contain", "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "appearance", "-webkit-appearance", "accent-color", "caret-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
@@ -924,6 +924,23 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"-webkit-transition-timing-function", "-webkit-animation-timing-function", "-webkit-animation-direction", "-webkit-animation-fill-mode",
 		"-webkit-animation-name", "-webkit-animation-duration", "-webkit-animation-delay", "-webkit-animation-iteration-count", "-webkit-animation-play-state":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "contain-intrinsic-inline-size":
+		emit("contain-intrinsic-width", val, imp, order, out)
+	case "contain-intrinsic-block-size":
+		emit("contain-intrinsic-height", val, imp, order, out)
+	case "contain-intrinsic-size":
+		w, h := val, val
+		if f := strings.Fields(val); !strings.Contains(val, "(") && len(f) > 1 {
+			n := 1
+			if strings.EqualFold(f[0], "auto") {
+				n = 2
+			}
+			if len(f) > n {
+				w, h = strings.Join(f[:n], " "), strings.Join(f[n:], " ")
+			}
+		}
+		emit("contain-intrinsic-width", w, imp, order, out)
+		emit("contain-intrinsic-height", h, imp, order, out)
 	case "overflow":
 		emit("overflow-x", val, imp, order, out)
 		emit("overflow-y", val, imp, order, out)
@@ -931,6 +948,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "-moz-tab-size", "-o-tab-size":
 		emit("tab-size", val, imp, order, out)
+	case "animation-timeline", "animation-range", "animation-range-start", "animation-range-end", "timeline-scope",
+		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
+		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
+		expandTimeline(prop, val, imp, order, out)
 	case "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		if parseWide(val) == notWide && !strings.Contains(val, "var(") {
 			if _, ok := FontValue(prop, val); !ok {

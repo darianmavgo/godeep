@@ -17,7 +17,8 @@ func TestPagesRedefineProperties(t *testing.T) {
 		for (const n of Object.getOwnPropertyNames(globalThis)) {
 			if (!/^(HTML|SVG)\w*Element$|^(Element|Node|Document|Image|Option|Event)$/.test(n)) continue;
 			const ds = Object.getOwnPropertyDescriptors(globalThis[n].prototype);
-			for (const k in ds) if (!ds[k].configurable) fixed.push(n + "." + k);
+			// Constants can't be changed in Chrome either.
+			for (const k in ds) if (!ds[k].configurable && !/^[A-Z_]+$/.test(k)) fixed.push(n + "." + k);
 		}
 		const P = HTMLInputElement.prototype;
 		for (let i = 0; i < 2; i++) {

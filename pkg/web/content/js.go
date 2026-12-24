@@ -33,7 +33,6 @@ import (
 	"godeep/pkg/web/raster"
 	"godeep/pkg/web/v8"
 	"godeep/pkg/web/webrtc"
-	"godeep/pkg/web/ws"
 )
 
 // ConsoleEntry records one console.* call, REPL input/result, or uncaught error.
@@ -401,13 +400,6 @@ func (p *Page) Close() error {
 	for _, cancel := range cancels {
 		cancel()
 	}
-	p.wsMu.Lock()
-	conns := p.wsConns
-	p.wsConns = nil
-	p.wsMu.Unlock()
-	for _, c := range conns {
-		_ = c.Close(1001, "page closed")
-	}
 	p.leaveSW()
 	p.closeMedia()
 	if p.rtc != nil {
@@ -679,6 +671,7 @@ func (p *Page) refreshStyles() {
 	styling.Unlock()
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	if p.startMotions(res.Moves) {
 		more := p.styler.Update(p.Doc)
 		p.Styles = p.styler.Styles
@@ -2201,9 +2194,24 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
+	case "frameFocus":
+		if len(a) > 2 {
+			if f := p.frames[p.JSDOM.Node(toIntAny(a[1]))]; f != nil && f.page != nil {
+				p.Runtime.Post(func() { f.windowFocus(a[2] == true) })
+			}
+		}
+		return nil, nil
 	case "fullscreen":
 		if len(a) > 1 && a[1] == "size" {
 			return int(p.fullSize), nil
+		}
+		if len(a) > 1 && a[1] == "told" {
+			for _, f := range p.frames {
+				if p.fullSize != sizeUnknown {
+					f.page.FullSized(p.fullSize == sizeSettled)
+				}
+			}
+			return nil, nil
 		}
 		if len(a) > 2 && a[1] == "leave" {
 			if f := p.frames[p.JSDOM.Node(toIntAny(a[2]))]; f != nil && f.page != nil {
@@ -2216,7 +2224,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.fullSize = min(p.fullSize, sizeMoving)
 			p.full = p.canFull && a[1] == "on"
 			if p.fullUp != nil {
-				p.fullUp(p.full)
+				if p.fullUp(p.full) {
+					p.fullSize = sizeMoving
+				}
 			} else {
 				p.onFull()
 			}
@@ -2372,7 +2382,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "fetch":
+	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil
 		}
@@ -2451,6 +2461,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 					reqHeader.Del(k)
 				}
 			}
+		}
+		if a[0] == "fetchNow" {
+			return p.fetchNow(fetch.Request{
+				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
+				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
+			}), nil
 		}
 		ctx := p.ctxOrBG()
 		fetchCtx, fetchCancel := context.WithCancel(ctx)
@@ -2578,71 +2594,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.workerHost(a[1:])
 	case "port":
 		return p.portHost(a[1:])
-	case "wsOpen":
-		if len(a) >= 3 {
-			id := toIntAny(a[1])
-			rawURL := fmt.Sprint(a[2])
-			var protos []string
-			if len(a) > 3 {
-				_ = json.Unmarshal([]byte(fmt.Sprint(a[3])), &protos)
-			}
-			p.handleWSOpen(id, rawURL, protos)
-		}
-		return nil, nil
-	case "wsSendText":
-		if len(a) >= 3 {
-			id := toIntAny(a[1])
-			msg := fmt.Sprint(a[2])
-			p.wsMu.Lock()
-			c := p.wsConns[id]
-			p.wsMu.Unlock()
-			if c != nil {
-				p.spawn(func(context.Context) { _ = c.WriteText(msg) })
-			}
-		}
-		return nil, nil
-	case "wsSendBin":
-		if len(a) >= 3 {
-			id := toIntAny(a[1])
-			b64 := fmt.Sprint(a[2])
-			p.wsMu.Lock()
-			c := p.wsConns[id]
-			p.wsMu.Unlock()
-			if c != nil {
-				if data, err := base64.StdEncoding.DecodeString(b64); err == nil {
-					p.spawn(func(context.Context) { _ = c.WriteBinary(data) })
-				}
-			}
-		}
-		return nil, nil
-	case "wsClose":
-		if len(a) >= 2 {
-			id := toIntAny(a[1])
-			code := uint16(1000)
-			reason := ""
-			if len(a) > 2 {
-				if c := toIntAny(a[2]); c >= 1000 && c <= 4999 {
-					code = uint16(c)
-				}
-			}
-			if len(a) > 3 {
-				reason = fmt.Sprint(a[3])
-			}
-			p.wsMu.Lock()
-			c := p.wsConns[id]
-			delete(p.wsConns, id)
-			p.wsMu.Unlock()
-			if c != nil {
-				p.spawn(func(context.Context) { _ = c.Close(code, reason) })
-			}
-			if p.Runtime != nil {
-				rt := p.Runtime
-				rt.Post(func() {
-					_, _ = rt.Call("__wsClose", id, int(code), reason, true)
-				})
-			}
-		}
-		return nil, nil
+	case "ws":
+		return p.socketHost(a[1:]), nil
+	case "es":
+		return p.eventsHost(a[1:]), nil
+	case "lock":
+		return p.lockHost(a[1:]), nil
 	case "mediaEnumerate":
 		if p.media == nil {
 			return "[]", nil
@@ -3379,138 +3336,6 @@ func toFloatAny(v any) float64 {
 		return f
 	}
 	return 0
-}
-
-func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
-	if p == nil || p.Runtime == nil {
-		return
-	}
-	rt := p.Runtime
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		rt.Post(func() {
-			_, _ = rt.Call("__wsError", id)
-			_, _ = rt.Call("__wsClose", id, 1006, err.Error(), false)
-		})
-		return
-	}
-	if p.Base != nil {
-		u = p.Base.ResolveReference(u)
-	}
-	if u.Scheme != "ws" && u.Scheme != "wss" {
-		rt.Post(func() {
-			_, _ = rt.Call("__wsError", id)
-			_, _ = rt.Call("__wsClose", id, 1006, "unsupported scheme", false)
-		})
-		return
-	}
-	hdr := make(http.Header)
-	if p.fetcher != nil {
-		if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), u); ua != "" {
-			hdr.Set("User-Agent", ua)
-		}
-	}
-	if o := p.initiator(); o != "" {
-		hdr.Set("Origin", o)
-	}
-	if p.fetcher != nil && p.fetcher.Cookies != nil {
-		httpU := *u
-		if httpU.Scheme == "wss" {
-			httpU.Scheme = "https"
-		} else {
-			httpU.Scheme = "http"
-		}
-		if cookies := p.fetcher.Cookies.CookiesInPartition(&httpU, p.partition(&httpU), p.sameSite(&httpU), false, http.MethodGet); len(cookies) > 0 {
-			parts := make([]string, 0, len(cookies))
-			for _, c := range cookies {
-				parts = append(parts, c.Name+"="+c.Value)
-			}
-			hdr.Set("Cookie", strings.Join(parts, "; "))
-		}
-	}
-
-	target := u.String()
-	ctx := p.ctxOrBG()
-	p.spawn(func(context.Context) {
-		start := time.Now()
-		dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		conn, derr := ws.Dial(dialCtx, target, ws.DialOptions{
-			Header:    hdr,
-			Protocols: protos,
-		})
-		cancel()
-		dur := time.Since(start)
-		if derr != nil {
-			p.AddNetwork(NetworkEntry{
-				Kind:       "websocket",
-				Method:     "GET",
-				URL:        target,
-				Status:     0,
-				DurationMS: dur.Milliseconds(),
-				Error:      derr.Error(),
-			})
-			rt.Post(func() {
-				_, _ = rt.Call("__wsError", id)
-				_, _ = rt.Call("__wsClose", id, 1006, derr.Error(), false)
-			})
-			return
-		}
-		p.AddNetwork(NetworkEntry{
-			Kind:       "websocket",
-			Method:     "GET",
-			URL:        target,
-			Status:     101,
-			DurationMS: dur.Milliseconds(),
-		})
-		p.wsMu.Lock()
-		if p.wsConns == nil {
-			p.wsConns = make(map[int]*ws.Conn)
-		}
-		p.wsConns[id] = conn
-		p.wsMu.Unlock()
-
-		proto := conn.Protocol()
-		rt.Post(func() {
-			_, _ = rt.Call("__wsOpen", id, proto)
-		})
-
-		for {
-			op, payload, rerr := conn.ReadMessage()
-			if rerr != nil {
-				p.wsMu.Lock()
-				_, stillOpen := p.wsConns[id]
-				delete(p.wsConns, id)
-				p.wsMu.Unlock()
-				if !stillOpen {
-					return
-				}
-				var ce *ws.CloseError
-				if errors.As(rerr, &ce) {
-					code, reason := int(ce.Code), ce.Reason
-					rt.Post(func() {
-						_, _ = rt.Call("__wsClose", id, code, reason, true)
-					})
-				} else {
-					rt.Post(func() {
-						_, _ = rt.Call("__wsClose", id, 1006, "", false)
-					})
-				}
-				return
-			}
-			switch op {
-			case ws.OpText:
-				msg := string(payload)
-				rt.Post(func() {
-					_, _ = rt.Call("__wsMsg", id, false, msg)
-				})
-			case ws.OpBinary:
-				b64 := base64.StdEncoding.EncodeToString(payload)
-				rt.Post(func() {
-					_, _ = rt.Call("__wsMsg", id, true, b64)
-				})
-			}
-		}
-	})
 }
 
 // documentURL is the URL of the document itself, which is what browsers send

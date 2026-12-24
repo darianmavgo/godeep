@@ -256,6 +256,10 @@
   const __host = g.__host;
   _int.__hostFull = (what) => __host("fullscreen", what);
   const fulls = () => top.filter((t) => t.kind === "full");
+  // Once the page has been told, the documents in its frames are.
+  let telling = 0;
+  const told = () => { if (!telling) __host("fullscreen", "told"); };
+  const tellSoon = (how, f) => { telling++; how(() => { telling--; try { f(); } finally { told(); } }); };
   const resized = (f) => {
     const w = g.innerWidth, h = g.innerHeight;
     const start = g.performance.now();
@@ -295,7 +299,7 @@
       _int.__hostFull("on");
       ok();
       const tell = () => { if (at(el) >= 0) tellFull(el, how, "change"); };
-      if (l.length) later(tell); else resized(tell);
+      tellSoon(l.length ? later : resized, tell);
     });
   });
   _int.__exitFullscreen = () => new Promise((ok, no) => {
@@ -306,21 +310,22 @@
   const end = (gone) => {
     for (const t of gone) { leave(t.el); if (t.el.localName === "iframe") __host("fullscreen", "leave", _int.__idOf(t.el)); }
     const tell = () => { for (const t of gone) tellFull(t.el, t.how, "change"); };
-    if (fulls().length) return later(tell);
+    if (fulls().length) return tellSoon(later, tell);
     _int.__hostFull("off");
-    if (gone.length) resized(tell);
+    if (gone.length) tellSoon(resized, tell);
   };
   // A document in the frame el has asked for the full screen or given it back.
   _int.__frameFull = (id, on) => {
     tidy();
     const el = wrap(id), i = el ? at(el) : -1, was = fulls().length;
-    if (!on) { if (i >= 0 && top[i].kind === "full") end(fulls().slice(fulls().indexOf(top[i])).reverse()); return; }
-    if (!el || !el.isConnected || i >= 0 && top[i].kind === "full") return;
+    const has = i >= 0 && top[i].kind === "full";
+    if (!on && has) return end(fulls().slice(fulls().indexOf(top[i])).reverse());
+    if (!on || has || !el || !el.isConnected) return told();
     enter(el, "full", null);
     top[top.length - 1].how = "";
     _int.__hostFull("on");
     const tell = () => { if (at(el) >= 0) tellFull(el, "", "change"); };
-    if (was) later(tell); else resized(tell);
+    tellSoon(was ? later : resized, tell);
   };
   // Escape and the window end all of it.
   _int.__endFullscreen = () => { tidy(); end(fulls().reverse()); };

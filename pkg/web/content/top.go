@@ -144,7 +144,8 @@ const (
 )
 
 // FullSized is told by the window, frame by frame, whether it has the size it
-// gets with the page in the full screen, or out of it.
+// gets with the page in the full screen, or out of it. A page in a frame is
+// told once the one around it has heard of the change.
 func (p *Page) FullSized(settled bool) {
 	if p == nil {
 		return
@@ -152,9 +153,6 @@ func (p *Page) FullSized(settled bool) {
 	p.fullSize = sizeMoving
 	if settled {
 		p.fullSize = sizeSettled
-	}
-	for _, f := range p.frames {
-		f.page.FullSized(settled)
 	}
 }
 

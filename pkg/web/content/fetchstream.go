@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"godeep/pkg/web/fetch"
@@ -40,6 +43,55 @@ type answer struct {
 	room   chan struct{} // has a value once the page has read something
 
 	begun bool // the page has the head; deliver's own
+}
+
+// headOf is what a page may read of the head of res.
+func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[string]string) {
+	hdrs = map[string]string{}
+	if opaque(res) {
+		return 0, "", hdrs
+	}
+	for k, vs := range fetch.Readable(res.Type, res.Header, creds) {
+		if len(vs) > 0 {
+			hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
+		}
+	}
+	return res.StatusCode, res.URL, hdrs
+}
+
+// fetchNow makes a request that the page waits for, a synchronous XMLHttpRequest,
+// and gives its answer as JSON, or nil if there is none. The page stands still for
+// as long, as it does in Chrome.
+func (p *Page) fetchNow(req fetch.Request) any {
+	begun := time.Now()
+	res, err := p.do(p.ctxOrBG(), req)
+	e := NetworkEntry{Kind: "fetch", Method: req.Method, URL: req.URL, ReqBody: previewText(string(req.Body), 16384), DurationMS: time.Since(begun).Milliseconds()}
+	if res != nil {
+		e.Status, e.Bytes, e.ResBody = res.StatusCode, len(res.Body), previewText(string(res.Body), 4096)
+	}
+	var bad *fetch.StatusError
+	failed := err != nil && (res == nil || !errors.As(err, &bad))
+	if err != nil {
+		e.Error = err.Error()
+	}
+	p.AddNetwork(e)
+	if err != nil {
+		p.noteFailed(e, begun, err)
+	}
+	if errors.Is(err, fetch.ErrCORS) {
+		p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", req.URL, req.InitiatorOrigin, corsReason(err)))
+	}
+	if failed {
+		return nil
+	}
+	status, url, hdrs := headOf(res, req.Credentials == "include")
+	out := map[string]any{"status": status, "url": url, "headers": hdrs, "type": res.Type, "statusText": res.StatusText}
+	if asText(res.Body) == len(res.Body) {
+		out["text"] = string(res.Body)
+	} else {
+		out["b64"] = base64.StdEncoding.EncodeToString(res.Body)
+	}
+	return jsonOf(out)
 }
 
 // post asks for deliver. It unlocks mu.
@@ -154,16 +206,7 @@ func (s *answer) deliver() {
 	}
 	if !s.begun {
 		s.begun = true
-		status, url, hdrs := res.StatusCode, res.URL, map[string]string{}
-		if opaque(res) {
-			status, url = 0, ""
-		} else {
-			for k, vs := range fetch.Readable(res.Type, res.Header, s.creds) {
-				if len(vs) > 0 {
-					hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
-				}
-			}
-		}
+		status, url, hdrs := headOf(res, s.creds)
 		hb, _ := json.Marshal(hdrs)
 		if whole {
 			_, _ = s.rt.Call("__fetchDone", s.id, true, status, url, string(hb), text, b64, res.Type, res.StatusText, res.Protocol)

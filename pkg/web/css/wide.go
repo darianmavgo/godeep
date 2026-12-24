@@ -37,7 +37,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propDirection: "ltr",
-	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
+	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -201,10 +201,20 @@ func inheritProp(st, from *Style, id propID) {
 		st.Appearance = from.Appearance
 	case propAccentColor:
 		st.Accent = from.Accent
+	case propCaretColor:
+		st.Caret, st.HasCaret = from.Caret, from.HasCaret
 	case propResize:
 		st.Resize = from.Resize
 	case propObjectFit:
 		st.ObjectFit = from.ObjectFit
+	case propContain:
+		st.Contain = st.Contain&containSeen | from.Contain&^containSeen
+	case propContentVisibility:
+		st.Contain = st.Contain&^containSeen | from.Contain&containSeen
+	case propContainWidth:
+		st.ContainSize[0], st.ContainAuto[0] = from.ContainSize[0], from.ContainAuto[0]
+	case propContainHeight:
+		st.ContainSize[1], st.ContainAuto[1] = from.ContainSize[1], from.ContainAuto[1]
 	case propContainerType:
 		st.ContainerType = from.ContainerType
 	case propContainerName:
@@ -254,8 +264,11 @@ func inheritProp(st, from *Style, id propID) {
 		st.TextOverflow = from.TextOverflow
 	case propTransitionProperty, propTransitionDuration, propTransitionDelay,
 		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState,
-		propTransitionEase, propAnimationEase, propAnimationDirection, propAnimationFill:
+		propTransitionEase, propAnimationEase, propAnimationDirection, propAnimationFill,
+		propAnimationTimeline, propAnimationRangeStart, propAnimationRangeEnd:
 		st.Motion = from.Motion
+	case propScrollLineName, propScrollLineAxis, propViewLineName, propViewLineAxis, propViewLineInset, propTimelineScope:
+		st.Lines = from.Lines
 	}
 }
 
