@@ -114,7 +114,7 @@ func main() {
 		stop("platform: " + err.Error())
 	}
 	if err == nil {
-		set, werr := payload.Walk(goboot.Phys(base+hdr.Footprint, 64<<20))
+		set, werr := payload.Walk(goboot.Phys(base+hdr.Footprint, payload.MaxUnpacked)) // godeep's Image passed 64 MB packed
 		if werr != nil {
 			say("payload: %v\n", werr)
 		} else {

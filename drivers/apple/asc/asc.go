@@ -23,6 +23,7 @@ import (
 const (
 	CPU_CONTROL = 0x44
 	CPU_RUN     = 1 << 4
+	CPU_STATUS  = 0x48 // idle, stopped, interrupts (asahilinux.org/docs/hw/soc/asc, unconfirmed)
 )
 
 // Mailbox registers (the ASC window + 0x8000, or the mailbox node's own).
