@@ -365,6 +365,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return v, nil
 		}
 		return nil, nil
+	case "setTop":
+		order := toInt(arg(1))
+		kind := toInt(arg(2))
+		n.Top = int32(order)
+		n.State &^= dom.Modal | dom.Popped
+		switch kind {
+		case 1:
+			n.State |= dom.Modal
+		case 2:
+			n.State |= dom.Popped
+		}
+		n.MarkStyle(dom.StyleAttr)
+		d.attrChanged(n, "open")
+		return nil, nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {

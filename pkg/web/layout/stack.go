@@ -15,6 +15,7 @@ type Layer struct {
 	Z      int
 	In     *Place
 	Bottom float64 // the parentBottom for its Shift, in the layout
+	top    int32   // its place in the top layer
 }
 
 // Place is the inside of a box that clips what is in it, or moves in the page
@@ -30,13 +31,16 @@ type Place struct {
 func Stack(root *Box) {
 	if root != nil {
 		root.Layer = false
-		stackIn(root, root, places{}, math.Inf(1))
+		stackIn(root, root, places{root: root}, math.Inf(1))
 		sortLayers(root)
 	}
 }
 
 // places is where boxes go: those in the flow, the absolute and the fixed ones.
-type places struct{ flow, abs, fixed *Place }
+type places struct {
+	flow, abs, fixed *Place
+	root             *Box // which has the top layer
+}
 
 func (at places) of(b *Box) *Place {
 	if b.Style != nil && !b.Anon {
@@ -80,10 +84,17 @@ func stackIn(b, context *Box, at places, bottom float64) {
 		}
 		z, holds := 0, false
 		c.Layer, holds, z = c.stacking(item)
-		if c.Layer {
-			context.Layers = append(context.Layers, Layer{c, z, at.of(c), bottom})
+		top := c.top()
+		if top != 0 {
+			c.Layer, holds = true, true
+			at.root.Layers = append(at.root.Layers, Layer{Box: c, Bottom: math.Inf(1), top: top})
+		} else if c.Layer {
+			context.Layers = append(context.Layers, Layer{Box: c, Z: z, In: at.of(c), Bottom: bottom})
 		}
-		if holds {
+		if top != 0 {
+			stackIn(c, c, places{root: at.root}, math.Inf(1))
+			sortLayers(c)
+		} else if holds {
 			stackIn(c, c, at, bottom)
 			sortLayers(c)
 		} else {
@@ -101,7 +112,15 @@ func stackIn(b, context *Box, at places, bottom float64) {
 }
 
 func sortLayers(b *Box) {
-	slices.SortStableFunc(b.Layers, func(a, c Layer) int { return cmp.Compare(a.Z, c.Z) })
+	slices.SortStableFunc(b.Layers, func(a, c Layer) int { return cmp.Or(cmp.Compare(a.top, c.top), cmp.Compare(a.Z, c.Z)) })
+}
+
+// top is the place of b in the top layer, or 0.
+func (b *Box) top() int32 {
+	if b.Anon || b.Node == nil {
+		return b.over
+	}
+	return b.Node.Top
 }
 
 // stacking reports whether b is a layer, whether the layers in it belong to it

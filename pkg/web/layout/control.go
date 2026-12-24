@@ -235,7 +235,7 @@ func NewMenu(sel *dom.Node, st *css.Style, fonts *skia.Fonts, x, y, w, h, top, b
 	edge := color.NRGBA{118, 118, 118, 255}
 	ms := &css.Style{Display: "block", Position: "absolute", Opacity: 1, HasBG: true, Background: white, Color: ink,
 		BorderColor: edge, BorderColors: [4]color.NRGBA{edge, edge, edge, edge}, HasZIndex: true, ZIndex: math.MaxInt32, Overflow: "hidden"}
-	m := &Menu{Box: &Box{Style: ms, X: x, Y: menuY, W: w, H: boxH, BorderW: [4]float64{1, 1, 1, 1}}}
+	m := &Menu{Box: &Box{over: math.MaxInt32, Style: ms, X: x, Y: menuY, W: w, H: boxH, BorderW: [4]float64{1, 1, 1, 1}}}
 	for i, r := range rows[first : first+n] {
 		ry := menuY + 1 + float64(i)*rowH
 		m.Rows = append(m.Rows, MenuRow{r, ry, rowH})

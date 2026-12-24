@@ -82,7 +82,7 @@ func eachClass(attr string, fn func(string)) {
 // the document can affect (see features).
 type RuleSet struct {
 	rules                                    []Rule
-	main, before, after, placeholder, marker ruleIndex
+	main, before, after, placeholder, marker, backdrop ruleIndex
 	layers                                   []string // from the weakest on
 	media                                    []string // distinct @media queries
 	feat                                     features
@@ -146,6 +146,8 @@ func indexRules(rules []Rule) *RuleSet {
 			rs.placeholder.add(c)
 		case "marker":
 			rs.marker.add(c)
+		case "backdrop":
+			rs.backdrop.add(c)
 		}
 	}
 	return rs
