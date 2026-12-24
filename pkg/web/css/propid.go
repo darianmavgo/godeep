@@ -135,6 +135,9 @@ const (
 	propQuotes
 	propWordSpacing
 	propFontVariantCaps
+	propFontNumeric
+	propFontLigatures
+	propFontFeatures
 	propDirection
 	propUnicodeBidi
 	propTextBox
@@ -169,6 +172,7 @@ const (
 	propMaskComposite
 	propBGOrigin
 	propBGClip
+	propBGFixed
 	propTextFill
 	propOverscroll
 	propScrollMargin
@@ -229,6 +233,7 @@ var propByName = map[string]propID{
 	"mask-composite":             propMaskComposite,
 	"background-origin":          propBGOrigin,
 	"background-clip":            propBGClip,
+	"background-attachment":      propBGFixed,
 	"-webkit-text-fill-color":    propTextFill,
 	"overscroll-behavior":        propOverscroll,
 	"overscroll-behavior-y":      propOverscroll,
@@ -350,6 +355,9 @@ var propByName = map[string]propID{
 	"quotes":                     propQuotes,
 	"word-spacing":               propWordSpacing,
 	"font-variant-caps":          propFontVariantCaps,
+	"font-variant-numeric":       propFontNumeric,
+	"font-variant-ligatures":     propFontLigatures,
+	"font-feature-settings":      propFontFeatures,
 	"direction":                  propDirection,
 	"unicode-bidi":               propUnicodeBidi,
 	"text-box":                   propTextBox,

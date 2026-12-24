@@ -130,7 +130,7 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 		for idx := range inner {
 			if mq != "" {
 				if inner[idx].Media != "" {
-					inner[idx].Media = mq + " and " + inner[idx].Media
+					inner[idx].Media = mq + mediaWithin + inner[idx].Media
 				} else {
 					inner[idx].Media = mq
 				}
@@ -196,8 +196,15 @@ func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
 	return Screen{vw, vh, PixelRatio(), dark}.Matches(s)
 }
 
+// mediaWithin is between the conditions of @media rules that are in one
+// another: a list of queries can't be joined to another with "and".
+const mediaWithin = " && "
+
 // Matches evaluates a CSS @media query list.
 func (on Screen) Matches(s string) bool {
+	if out, in, ok := strings.Cut(s, mediaWithin); ok {
+		return on.Matches(out) && on.Matches(in)
+	}
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return true
@@ -713,7 +720,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "background-attachment", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
@@ -878,17 +885,22 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "-moz-tab-size", "-o-tab-size":
 		emit("tab-size", val, imp, order, out)
-	case "font-variant":
-		caps := "normal"
-		for _, f := range strings.Fields(strings.ToLower(val)) {
-			if f == "small-caps" || f == "all-small-caps" {
-				caps = f
+	case "font-feature-settings", "-webkit-font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
+		if parseWide(val) == notWide && !strings.Contains(val, "var(") {
+			if _, ok := FontValue(prop, val); !ok {
+				return
 			}
 		}
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "font-variant":
 		if parseWide(val) != notWide || strings.Contains(val, "var(") {
-			caps = val
+			emitWhole(prop, fontVariants, val, imp, order, out)
+			return
 		}
+		caps, numeric, ligatures := fontVariant(val)
 		emit("font-variant-caps", caps, imp, order, out)
+		emit("font-variant-numeric", numeric, imp, order, out)
+		emit("font-variant-ligatures", ligatures, imp, order, out)
 	case "page-break-inside", "-webkit-column-break-inside":
 		emit("break-inside", val, imp, order, out)
 	case "columns", "-webkit-columns":
@@ -952,6 +964,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 	case "border-top-width", "border-right-width", "border-bottom-width", "border-left-width":
 		emit(prop, val, imp, order, out)
+	case "border-inline-width", "border-block-width":
+		expandBorderPair(prop, val, imp, order, out)
 	case "border-inline-start-width":
 		emit("border-left-width", val, imp, order, out)
 	case "border-inline-end-width":
@@ -960,6 +974,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("border-top-width", val, imp, order, out)
 	case "border-block-end-width":
 		emit("border-bottom-width", val, imp, order, out)
+	case "border-inline-color", "border-block-color", "border-inline-style", "border-block-style":
+		expandBorderPair(prop, val, imp, order, out)
 	case "border-inline-start-color":
 		emit("border-left-color", val, imp, order, out)
 	case "border-inline-end-color":
@@ -1112,6 +1128,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 		emit("font-size", size, imp, order, out)
 		emit("line-height", "normal", imp, order, out)
 		emit("font-family", family, imp, order, out)
+		plainFont("normal", imp, order, out)
 		return
 	}
 	// Split tokens while keeping quoted font family names intact.
@@ -1124,6 +1141,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	sizeIdx := -1
 	sizeVal := ""
 	lhVal := "normal"
+	caps := "normal"
 
 	for i, tok := range toks {
 		low := strings.ToLower(tok)
@@ -1156,7 +1174,9 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 			styleVal = low
 		case "bold", "bolder", "lighter", "100", "200", "300", "400", "500", "600", "700", "800", "900":
 			weightVal = low
-		case "normal", "small-caps", "ultra-condensed", "extra-condensed", "condensed",
+		case "small-caps":
+			caps = low
+		case "normal", "ultra-condensed", "extra-condensed", "condensed",
 			"semi-condensed", "semi-expanded", "expanded", "extra-expanded", "ultra-expanded":
 			// valid pre-size keywords
 		}
@@ -1170,6 +1190,7 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	emit("font-size", sizeVal, imp, order, out)
 	emit("line-height", lhVal, imp, order, out)
 	emit("font-family", familyVal, imp, order, out)
+	plainFont(caps, imp, order, out)
 }
 
 func isFontSizeToken(tok string) bool {
