@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-554 capabilities of 136 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
+557 capabilities of 136 drivers and subsystems: 204 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -142,6 +142,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | TestDesktop and TestSettings pass in one boot (2026-12-17 05:40); TestWiFi and TestBluetooth in the one before. |
 | shell cd and globs on Windows | 2026-12-23 12:52 | n/a | n/a | cd into a subfolder and patterns such as /Volumes/* work in GoDeep's shell on Windows: the vendored mvdan-sh resolves paths with slashes on every host. The build tool now closes GODEEPDATA after reading its godeep.db, and tests outdated by the smaller title font and the web_history schema are corrected. All of apps/sh, cmd/godev and pkg/settings pass on the Windows PC; the Mac image builds. |
 | show commit ID and boot slot in top menu bar | 2026-12-21 19:06 |  |  | Passed kernel.Commit through sh.Env into the desktop top bar as a compact commit pill (e.g. a:49fda93) with click-through commit/slot details; verified 3x with TestTray |
+| terminal typing | 2026-12-23 19:32 |  |  | A key draws its row once instead of twice, and typing no longer waits for the compositor's frame. A key takes 0.2 ms from the terminal's input to its pixels at 3456x2160 on the PC, plus 0.6 ms to compose a whole window. Not timed on the Mac. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  | 2026-12-23 01:28 | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Web pages use the chosen zone too: on the M1 Pro with 940487b0 Date, Intl and Temporal say America/New_York (they said UTC). Changing the zone was not tried there |
 | trash with restore | 2026-12-16 20:45 |  | 2026-12-16 23:47 | TestDesktop passes again; its trash step waits for the entry now. Before that, native since 2026-12-16 23:47. |
@@ -155,6 +156,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| killed session reports it | 2026-12-23 19:32 | n/a |  | A killed session sends exit-signal KILL instead of status 0, which made TestKillSshd fail now and then. 5,600 runs under load pass; the old code failed 1 of 1,200. |
 | live SSH session window mirrored on GoDeep desktop | 2026-12-20 19:47 |  | 2026-12-20 20:19 | Confirmed natively on M1 Pro (192.168.4.39, 56c92544): SSH login via bin/ssh/id_ed25519 spawned live ssh1 mirror terminal under PID 82 desktop (GoBoot stage1=goboot-da5a9fe stage2=goboot-5e83389) |
 
 ## `apps/wasm`
@@ -869,6 +871,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | discovery | 2026-12-09 12:25 |  |  | Peers on one host see each other (TestGoShareLoopbackDiscovery, -count=20; beacons also to 239.255.56.45). 12-09 native boots: gooutside listens on udp :5640 and goshare on :5644; no peer seen from the Mac yet. Not seen on Parallels. |
 | discovery: two peers on one Mac |  |  |  | macOS needs SO_REUSEPORT for a second bind of DiscoveryPort (Linux keeps it off); with it both sockets get every multicast and broadcast (checked with a probe on this Mac). TestGoShareLoopbackDiscovery passes 20x under -race on macOS. Linux behaviour unchanged, not rerun on Linux. |
 | host agent bridge and live secrets fetch | 2026-12-19 08:54 |  |  | StreamAgent (11) runs allowlisted host CLI (agy/claude/grok -p) and streams NDJSON text back to native godeep; StreamSecrets (12) syncs newer secrets/OAuth/config gated by mTLS Ed25519 key, same-user Tailscale, or loopback; TestAgentStream and TestSecretsStream pass 50x -race over real QUIC loopback; not tested from native Mac boot yet |
+| injected keys reach terminals | 2026-12-23 19:32 |  |  | Keys sent over GoOutside (Key, and the remote desktop's) also type their bytes, as a keyboard's do. Which bytes is host-tested; not run on the Mac. |
 | native link | 2026-12-15 11:59 | n/a |  | TestNativeConnectivity dialed 192.168.1.61:5640 from this Windows dev station and read proc:/version: godeep 0.1.0 godeep/arm64 go1.27.4 GOMAXPROCS=10. go test -tags gooutside -run TestNativeConnectivity ./tests/gooutside/. A hosted peer is rejected. |
 | remote desktop | 2026-12-09 19:25 |  |  | The GoOutside viewer (127.0.0.1:5645) shows StreamDesktop frames and sends a click back, scaled to the screen. Windows GoDeep Screen page connects and displays the frame. Host tests: a click is delivered over QUIC and the viewer scales it. Not shown against the Mac from this PC. Not run on Parallels or a native boot. |
 
