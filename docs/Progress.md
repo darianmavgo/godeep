@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-815 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+816 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1139,6 +1139,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Partitioned cookies (CHIPS) | 2026-12-23 18:40 |  |  | Kept by the top-level site and whether another site's frame is between, as in Chromium: sent back to embedded widgets and in a tab of their own, seen by document.cookie, saved in web_cookies_partitioned, imported by sync-cookies. Before they were stored but never sent, and lost their partition on a restart. Sites now follow the Public Suffix List, also for SameSite. Tests: TestPartitionedCookies (HTTPS server on the host), TestPartitionsAreSaved. Not run on the Mac |
 | cookies after a page reloads itself | 2026-12-24 07:08 |  |  | location.reload() counts as the page's own site, so its Strict cookies go along, as in Chrome. Host tests and a shared web test; not run on the Mac. |
 | cookies as Chrome reads them | 2026-12-24 06:18 |  |  | Cookies whose value has quotation marks or other characters that net/http drops, and those without a name, are kept and sent as they came. SameSite: a cookie that says nothing is Lax, and frames of other sites neither get, read nor set any but SameSite=None. Prefix rules of __Secure-, __Host-, __Http-. Host tests, a fuzz test and the shared web tests' sample. Left: a link from another site still brings Strict cookies; not run on Parallels or the Mac. |
+| forgetting a site's cookies | 2026-12-24 08:30 | n/a |  | Clear-Site-Data: an answer that asks for it deletes the site's cookies, HttpOnly ones and those of its other hosts too, whatever its status, as in Chrome. Compared with Chrome on a local server; host tests. Its storage isn't cleared yet, nor the cache kept in godeep.db, only the one in memory. Not run on the Mac. |
 | which site gets which cookies | 2026-12-24 05:56 |  |  | As in Chrome: a frame or request of another site reads and sets only SameSite=None cookies; a cookie without SameSite goes with a cross-site POST for two minutes; none for a public suffix such as co.uk; http can't replace or set Secure ones; 4096 bytes and 400 days at most; sent in the order they were made. Tested with local sites on the PC (TestSecurityCookies), with tests for wrong certificates, HSTS, canvas and storage. Not run on the Mac yet; left: storage in frames of other sites isn't kept apart by the page around them. |
 
 ## `pkg/web/css`
