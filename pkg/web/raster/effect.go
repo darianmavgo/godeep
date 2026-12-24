@@ -30,6 +30,17 @@ func Lift(black, white *image.NRGBA) *Sheet {
 	return s
 }
 
+// Mask leaves of s what m, which is as big, lets through.
+func (s *Sheet) Mask(m *image.NRGBA) {
+	for i := 0; i+3 < len(s.Pix); i += 4 {
+		if a := uint32(m.Pix[i+3]); a != 255 {
+			for k := range 4 {
+				s.Pix[i+k] = uint8((uint32(s.Pix[i+k])*a + 127) / 255)
+			}
+		}
+	}
+}
+
 // Copy takes what is in r out of an opaque picture.
 func Copy(src *image.NRGBA, r image.Rectangle) *Sheet {
 	r = r.Intersect(src.Rect)

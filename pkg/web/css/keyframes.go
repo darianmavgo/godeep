@@ -101,9 +101,14 @@ func (st Step) Frames(name string) []Frame {
 		}
 	}
 	var from *keyframes
-	for _, c := range s.rs.frames { // the last one counts
-		if c.r.frames.name == name && (c.media < 0 || s.mediaOn[c.media]) {
-			from = c.r.frames
+	for _, of := range []*Styler{s, s.outer, st.rec.shadow} { // :host may use what is inside
+		if of == nil || from != nil {
+			continue
+		}
+		for _, c := range of.rs.frames { // the last one counts
+			if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
+				from = c.r.frames
+			}
 		}
 	}
 	var out []Frame
@@ -132,12 +137,13 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 		parent = Initial()
 	}
 	s.hits = s.hits[:0]
-	s.match(&s.rs.main, n)
+	s.match(&s.rs.main, n, nil)
+	s.reach(n, st.rec, 0)
 	rules := make([]*Rule, 0, len(s.hits)+1)
 	for _, c := range s.hits {
 		rules = append(rules, c.r)
 	}
-	rules = append(rules, &Rule{Decls: decls, Origin: OriginAuthor, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
+	rules = append(rules, &Rule{Decls: decls, Origin: OriginOuter, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
 		root = RootFontSize

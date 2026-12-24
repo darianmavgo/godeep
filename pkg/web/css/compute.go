@@ -59,8 +59,11 @@ type Style struct {
 	BackgroundImage string
 	BG              BGPlace // where it, or the gradient, goes
 	MaskImage       string
+	MaskLinear      *LinearGradient
+	MaskRadial      *RadialGradient
+	Mask            BGPlace     // where that goes
 	BGImg           image.Image // decoded CSS background-image (also used for ::before/::after)
-	MaskImg         image.Image // decoded CSS mask-image (alpha mask applied to background)
+	MaskImg         image.Image // decoded CSS mask-image
 	BoxShadows      []BoxShadow
 	TextShadows     []BoxShadow
 	Decoration      Decoration
@@ -208,7 +211,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
@@ -377,16 +380,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 
 	place := uint16(unlayered) // of the layer of what is considered
 	consider := func(d *Decl, origin Origin, spec [3]int, order int) {
-		rank := 1
-		if origin == OriginAuthor {
-			rank = 2
-		}
+		// Of what isn't important, the tree around comes last, and first of
+		// what is.
+		rank := [...]int{OriginUA: 1, OriginInner: 2, OriginAuthor: 3, OriginOuter: 4}[origin]
 		if d.Important {
-			if origin == OriginAuthor {
-				rank = 4
-			} else {
-				rank = 3
-			}
+			rank = [...]int{OriginUA: 5, OriginOuter: 6, OriginAuthor: 7, OriginInner: 8}[origin]
 		}
 		at := place
 		if d.Important && spec[0] != 0xffff { // the first layer is the strongest then
@@ -1126,7 +1124,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 	}
-	for id := propFill; id <= propStrokeOpacity; id++ {
+	for id := propFill; id <= propFillRule; id++ {
 		if has(id) {
 			st.setSVG(id, strVal(id))
 		}
@@ -1439,9 +1437,24 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propMaskImage) {
 		w := wins[propMaskImage]
 		if !w.parsed.hasVar {
-			st.MaskImage = w.parsed.strVal
+			st.MaskLinear, st.MaskRadial, st.MaskImage = w.parsed.linGrad, w.parsed.grad, w.parsed.strVal
 		} else {
-			st.MaskImage = parseBackgroundURL(strVal(propMaskImage))
+			v := strVal(propMaskImage)
+			st.MaskLinear, st.MaskRadial, st.MaskImage = parseLinearGradient(v), parseRadialGradient(v), parseBackgroundURL(v)
+		}
+		if strings.HasPrefix(st.MaskImage, "#") {
+			st.MaskImage = "" // a <mask>, which isn't drawn
+		}
+	}
+	if has(propMaskSize) || has(propMaskRepeat) || has(propMaskX) || has(propMaskY) {
+		at := 0
+		if has(propMaskImage) {
+			at = imageLayer(strVal(propMaskImage))
+		}
+		for id, set := range map[propID]func(string){propMaskSize: st.Mask.setSize, propMaskRepeat: st.Mask.setRepeat, propMaskX: st.Mask.setX, propMaskY: st.Mask.setY} {
+			if has(id) {
+				set(layer(strVal(id), at))
+			}
 		}
 	}
 	if has(propBoxShadow) {
@@ -1754,6 +1767,11 @@ func parseBackgroundURL(s string) string {
 		return ""
 	}
 	return strings.TrimSpace(rest[:end])
+}
+
+// Masked reports whether a mask hides parts of the element.
+func (st *Style) Masked() bool {
+	return st.MaskImage != "" || st.MaskLinear != nil || st.MaskRadial != nil
 }
 
 // parseRadialGradient parses simple radial-gradient([rx% ry% at cx% cy%,] startCol, endCol [stop%]).

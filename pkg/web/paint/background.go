@@ -2,7 +2,9 @@ package paint
 
 import (
 	"image"
+	"image/color"
 	"math"
+	"slices"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/layout"
@@ -20,9 +22,64 @@ func (p painter) background(b *layout.Box, rad skia.Radii) {
 	if s, ok := b.BGImage.(interface{ Sized() bool }); ok {
 		shape = !s.Sized()
 	}
-	p.tiled(b, rad, w, h, shape, func(dst *image.NRGBA, r image.Rectangle) {
+	p.tiled(b, b.Style.BG, b.BorderW, rad, w, h, shape, func(dst *image.NRGBA, r image.Rectangle) {
 		skia.DrawImageStyled(dst, r, b.BGImage, skia.Radii{}, false)
 	})
+}
+
+// mask draws how much of b its mask lets through, for the pixels of area.
+func (p painter) mask(b *layout.Box, area image.Rectangle) *image.NRGBA {
+	p.dst, p.opacity = image.NewNRGBA(area), 1
+	st := b.Style
+	draw := func(w, h float64, shape bool, f func(dst *image.NRGBA, r image.Rectangle)) {
+		p.tiled(b, st.Mask, [4]float64{}, skia.Radii{}, w, h, shape, f)
+	}
+	switch img := b.MaskImage; {
+	case b.W <= 0 || b.H <= 0:
+	case st.MaskImage != "":
+		if img == nil || img.Bounds().Empty() {
+			break // nothing shows until it is there
+		}
+		shape := false
+		if s, ok := img.(interface{ Sized() bool }); ok {
+			shape = !s.Sized()
+		}
+		size := img.Bounds().Size()
+		draw(float64(size.X), float64(size.Y), shape, func(dst *image.NRGBA, r image.Rectangle) {
+			skia.DrawImageStyled(dst, r, img, skia.Radii{}, false)
+		})
+	default:
+		// A gradient is painted as light as it is solid.
+		light := func(c color.NRGBA) color.NRGBA { return color.NRGBA{c.A, c.A, c.A, 255} }
+		draw(0, 0, false, func(dst *image.NRGBA, r image.Rectangle) {
+			x, y, w, h := float64(r.Min.X), float64(r.Min.Y), float64(r.Dx()), float64(r.Dy())
+			if g := st.MaskLinear; g != nil {
+				of := *g
+				of.Stops = slices.Clone(g.Stops)
+				for i := range of.Stops {
+					of.Stops[i].Color = light(of.Stops[i].Color)
+				}
+				linear(dst, &of, x, y, w, h, skia.Radii{}, 1)
+			} else if g := st.MaskRadial; g != nil {
+				skia.FillRadialGradientRounded(dst, x, y, w, h, skia.Radii{}, g.CX, g.CY, g.RX, g.RY, light(g.StartColor), light(g.EndColor), g.EndStop)
+			}
+		})
+		for i := 0; i+3 < len(p.dst.Pix); i += 4 {
+			if p.dst.Pix[i+3] != 0 {
+				p.dst.Pix[i+3] = p.dst.Pix[i]
+			}
+		}
+	}
+	return p.dst
+}
+
+func linear(dst *image.NRGBA, g *css.LinearGradient, x, y, w, h float64, rad skia.Radii, opacity float64) {
+	cols := make([]color.NRGBA, len(g.Stops))
+	stops := make([]float64, len(g.Stops))
+	for i, st := range g.Stops {
+		cols[i], stops[i] = painter{opacity: opacity}.applyOpacity(st.Color), st.Pos
+	}
+	skia.FillLinearGradient(dst, x, y, w, h, rad, g.AngleDeg, cols, stops)
 }
 
 // gradient paints a gradient of b's background with fill.
@@ -32,7 +89,7 @@ func (p painter) gradient(b *layout.Box, rad skia.Radii, fill func(dst *image.NR
 		fill(p.dst, x, y, math.Round((b.X+b.W)*p.s)-x, math.Round((b.Y+p.offY+b.H)*p.s)-y, rad.Scale(p.s))
 		return
 	}
-	p.tiled(b, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle) {
+	p.tiled(b, b.Style.BG, b.BorderW, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle) {
 		fill(dst, float64(r.Min.X), float64(r.Min.Y), float64(r.Dx()), float64(r.Dy()), skia.Radii{})
 	})
 }
@@ -102,12 +159,12 @@ func bgOffset(l css.Length, end bool, font, room float64) float64 {
 	return v
 }
 
-// tiled puts a picture in b's background, w by h by itself, as b's style
-// sizes, places and repeats it. draw draws it into r.
-func (p painter) tiled(b *layout.Box, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle)) {
-	bg, font := b.Style.BG, b.Style.FontSize
-	x, y := b.X+b.BorderW[3], b.Y+p.offY+b.BorderW[0]
-	inW, inH := b.W-b.BorderW[1]-b.BorderW[3], b.H-b.BorderW[0]-b.BorderW[2]
+// tiled puts a picture in b, w by h by itself, as bg sizes, places and repeats
+// it in what is inside the edges. draw draws it into r.
+func (p painter) tiled(b *layout.Box, bg css.BGPlace, edge [4]float64, rad skia.Radii, w, h float64, shape bool, draw func(dst *image.NRGBA, r image.Rectangle)) {
+	font := b.Style.FontSize
+	x, y := b.X+edge[3], b.Y+p.offY+edge[0]
+	inW, inH := b.W-edge[1]-edge[3], b.H-edge[0]-edge[2]
 	w, h = bgSize(bg, font, w, h, inW, inH, shape)
 	x += bgOffset(bg.X, bg.Right, font, inW-w)
 	y += bgOffset(bg.Y, bg.Bottom, font, inH-h)

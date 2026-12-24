@@ -484,6 +484,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
 	}
+	doc.AttachShadowRoots()
 	base := u
 	if b := doc.First("base"); b != nil {
 		if href := strings.TrimSpace(b.Get("href")); href != "" {
@@ -570,15 +571,21 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 
+	shadow := 0 // how many shadow trees around: their styles are their own
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil || ctx.Err() != nil {
 			return
 		}
+		if n.ShadowRoot != nil {
+			shadow++
+			walk(n.ShadowRoot)
+			shadow--
+		}
 		switch n.Tag {
 		case "style":
 			media := strings.TrimSpace(n.Get("media"))
-			if isNonScreenMedia(media) {
+			if shadow > 0 || isNonScreenMedia(media) {
 				break
 			}
 			sheetItems = append(sheetItems, sheetItem{node: n, inline: n.TextContent(), media: media})
@@ -586,6 +593,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
 			if href != "" && hasWord(rel, "stylesheet") {
+				if shadow > 0 {
+					break
+				}
 				media := strings.TrimSpace(n.Get("media"))
 				if isNonScreenMedia(media) {
 					break

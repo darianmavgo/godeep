@@ -33,6 +33,7 @@ func (in *Inline) Box() *Box {
 	b := &Box{Node: in.Node, Style: in.Style, X: in.X, Y: in.Y, W: in.W, H: in.H, BorderW: in.BorderW}
 	if st := in.Style; st != nil {
 		b.BGImage = st.BGImg
+		b.MaskImage = st.MaskImg
 		if in.Cut[0] || in.Cut[1] { // where it goes on there are no round corners
 			c := *st
 			if !c.CornersDiffer {
@@ -328,7 +329,7 @@ func shiftLines(lines []Line, dx, dy float64) {
 
 // framed reports whether a picture has more to it than the picture.
 func framed(st *css.Style) bool {
-	if transformed(st) || st.HasBG || st.Filters != nil || st.Opacity < 1 || st.Outline.Width > 0 || len(st.BoxShadows) > 0 || st.BorderWidth != [4]float64{} {
+	if transformed(st) || st.HasBG || st.Filters != nil || st.Masked() || st.Opacity < 1 || st.Outline.Width > 0 || len(st.BoxShadows) > 0 || st.BorderWidth != [4]float64{} {
 		return true
 	}
 	for _, p := range st.Padding {

@@ -123,7 +123,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 		}
 	}
 	rs := indexRules(rules)
-	if !slices.Equal(rs.layers, s.rs.layers) {
+	if !slices.Equal(rs.layers, s.rs.layers) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
 		return false
 	}
 	rs.feat = s.rs.feat
@@ -156,11 +156,11 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 			}
 			if rec.need != restyleTree {
 				s.hits = s.hits[:0]
-				s.match(&idx.main, c)
-				s.match(&idx.before, c)
-				s.match(&idx.after, c)
-				s.match(&idx.placeholder, c)
-				s.match(&idx.marker, c)
+				s.match(&idx.main, c, nil)
+				s.match(&idx.before, c, nil)
+				s.match(&idx.after, c, nil)
+				s.match(&idx.placeholder, c, nil)
+				s.match(&idx.marker, c, nil)
 				if len(s.hits) > 0 {
 					rec.need = restyleSelf
 					c.MarkStyle(dom.StyleAttr)

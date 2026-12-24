@@ -28,18 +28,21 @@ func (p painter) plain(b *layout.Box) {
 		}
 		p = in
 	}
-	if p.opacity >= 1 && st.Filters == nil {
+	if p.opacity >= 1 && st.Filters == nil && !st.Masked() {
 		p.straight(b)
 		return
 	}
 	opacity := p.opacity
 	p.opacity = 1
-	if st.Filters == nil && len(b.Children) == 0 && len(b.Lines) == 0 && len(b.Layers) == 0 && b.Image == nil && b.BGImage == nil && !hasBorder(b) && b.Node != nil && b.Node.Tag == "div" {
+	if st.Filters == nil && !st.Masked() && len(b.Children) == 0 && len(b.Lines) == 0 && len(b.Layers) == 0 && b.Image == nil && b.BGImage == nil && !hasBorder(b) && b.Node != nil && b.Node.Tag == "div" {
 		p.opacity = opacity // one color
 		p.straight(b)
 		return
 	}
 	r := ownReach(b)
+	if st.Masked() { // nothing gets through outside of it
+		r.x0, r.y0, r.x1, r.y1 = max(r.x0, b.X), max(r.y0, b.Y), min(r.x1, b.X+b.W), min(r.y1, b.Y+b.H)
+	}
 	if r.x0 >= r.x1 || r.y0 >= r.y1 {
 		return
 	}
@@ -66,6 +69,9 @@ func (p painter) plain(b *layout.Box) {
 	area := image.Rect(int(math.Floor(x0*q.s))-pad, int(math.Floor(y0*q.s))-pad, int(math.Ceil(x1*q.s))+pad, int(math.Ceil(y1*q.s))+pad)
 	s := q.lift(b, area)
 	filter(s, st.Filters, q.s, false)
+	if st.Masked() {
+		s.Mask(q.mask(b, area))
+	}
 	s.Draw(p.dst, zoom, opacity)
 }
 

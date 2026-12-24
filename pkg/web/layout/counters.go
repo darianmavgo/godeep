@@ -58,9 +58,7 @@ func (c *counting) walk(n *dom.Node) {
 		if st.Before != nil {
 			c.pseudo(n, "::before", st.Before)
 		}
-		if n.ShadowRoot != nil {
-			kids = expandShadowSlots(n.ShadowRoot.Children, n.Children)
-		}
+		kids = c.e.flat(n)
 		defer func() {
 			if st.After != nil {
 				c.pseudo(n, "::after", st.After)

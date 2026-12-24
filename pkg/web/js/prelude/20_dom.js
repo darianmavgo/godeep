@@ -342,7 +342,7 @@
     def.stack.push(el);
     Object.setPrototypeOf(el, def.C.prototype);
     el[DEF] = def;
-    try { Reflect.construct(def.C, []); } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    try { Reflect.construct(def.C, []); rawD("defined", el[ID]); } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
     if (def.attribute && def.observed.size) {
       const a = rawD("attrs", el[ID]);
       for (let i = 0; i < a.length; i += 2) if (def.observed.has(a[i])) _int.__guard(def.attribute, el, [a[i], null, a[i + 1], null]);
@@ -627,8 +627,67 @@
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
   }
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
+  Object.defineProperty(Text.prototype, "assignedSlot", { get() { return slotOf(this, true); }, enumerable: true, configurable: true });
   define(g, "CDATASection", Text);
   define(g, "ProcessingInstruction", CharacterData);
+
+  // declared is the shadow root that the page's markup gave el, or null.
+  function declared(el) {
+    const r = rawD("shadow", el[ID]);
+    if (!r) return null;
+    const s = wrap(r[0]);
+    if (!s._host) {
+      Object.setPrototypeOf(s, ShadowRoot.prototype);
+      s._host = el; s._mode = r[1]; s._declared = true;
+      ex(el).shadow = s;
+      slotRoot(s);
+    }
+    return s;
+  }
+  // slotOf is the slot that a child of a shadow host is in.
+  function slotOf(n, open) {
+    checkNode(n);
+    const p = n.parentNode, s = p && p[NT] === 1 && (ex(p).shadow || declared(p));
+    if (!s || open && s._mode !== "open") return null;
+    return wrap(rawD("slotOf", n[ID]));
+  }
+  // assigned lists what is in a slot. With flatten a slot in it counts as what
+  // it has itself, and one with nothing as its own children.
+  function assigned(slot, flatten) {
+    const root = slot.getRootNode(), host = root instanceof ShadowRoot && root._host;
+    if (!host) return [];
+    let l = Array.from(host.childNodes).filter((c) => (c[NT] === 1 || c[NT] === 3) && slotOf(c) === slot);
+    if (!flatten) return l;
+    if (!l.length) l = Array.from(slot.childNodes).filter((c) => c[NT] === 1 || c[NT] === 3);
+    return l.flatMap((c) => (c[NT] === 1 && c[LN] === "slot" && c.getRootNode() instanceof ShadowRoot ? assigned(c, true) : [c]));
+  }
+  // slotchange: once a script listens for it, every shadow root and its host
+  // are watched, and the slots whose content differs are told.
+  let slotRoots = [], tellSlots = false;
+  function slotRoot(s) {
+    if (tellSlots) watchSlots(s); else slotRoots.push(new WeakRef(s));
+  }
+  function watchSlots(s) {
+    const had = new WeakMap();
+    const check = () => {
+      for (const slot of s.querySelectorAll("slot")) {
+        const was = had.get(slot) || [], is = assigned(slot, false);
+        if (was.length === is.length && was.every((n, i) => n === is[i])) continue;
+        had.set(slot, is);
+        slot.dispatchEvent(new Event("slotchange", { bubbles: true }));
+      }
+    };
+    const o = new MutationObserver(check);
+    o.observe(s, { childList: true, subtree: true, attributes: true, attributeFilter: ["name"] });
+    o.observe(s._host, { childList: true, subtree: true, attributes: true, attributeFilter: ["slot"] });
+    queueMicrotask(check);
+  }
+  define(_int, "__wantSlots", () => {
+    if (tellSlots) return;
+    tellSlots = true;
+    for (const r of slotRoots) { const s = r.deref(); if (s) watchSlots(s); }
+    slotRoots = [];
+  });
 
   // setHTML is the innerHTML setter of elements and shadow roots.
   function setHTML(n, html) {
@@ -1122,15 +1181,22 @@
     scrollIntoViewIfNeeded(center) { intoView(this, center === false ? "nearest" : "center", "nearest", true); }
     attachShadow(init = {}) {
       const e = ex(this);
-      if (e.shadow) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
+      const own = e.shadow || declared(this);
+      if (own && own._declared && own._mode === (init.mode || "open")) { // from the page's markup: a script takes it over once
+        own._declared = false;
+        own.replaceChildren();
+        return own;
+      }
+      if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
       const s = wrap(D("attachShadow", this[ID]));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode || "open";
       e.shadow = s;
+      slotRoot(s);
       return s;
     }
-    get shadowRoot() { const s = ex(this).shadow; return s && s._mode === "open" ? s : null; }
-    get assignedSlot() { checkNode(this); return null; }
+    get shadowRoot() { const s = ex(this).shadow || declared(this); return s && s._mode === "open" ? s : null; }
+    get assignedSlot() { return slotOf(this, true); }
     animate() { return { finished: Promise.resolve(), cancel() {}, finish() {}, play() {}, pause() {}, reverse() {}, addEventListener() {}, onfinish: null }; }
     getAnimations() { return []; }
     requestFullscreen() { return Promise.reject(new DOMException("Fullscreen is not supported", "NotSupportedError")); }
@@ -1292,7 +1358,7 @@
     set spellcheck(v) { this.setAttribute("spellcheck", String(!!v)); }
     get inert() { return this.hasAttribute("inert"); }
     set inert(v) { this.toggleAttribute("inert", !!v); }
-    attachInternals() { return { setFormValue() {}, setValidity() {}, states: new Set(), form: null }; }
+    attachInternals() { return { shadowRoot: ex(this).shadow || declared(this), setFormValue() {}, setValidity() {}, states: new Set(), form: null }; }
   }
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
@@ -1402,8 +1468,8 @@
   html("HTMLTemplateElement", ["template"]);
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
-  g.HTMLSlotElement.prototype.assignedNodes = () => [];
-  g.HTMLSlotElement.prototype.assignedElements = () => [];
+  g.HTMLSlotElement.prototype.assignedNodes = function assignedNodes(opt) { checkNode(this); return assigned(this, !!(opt && opt.flatten)); };
+  g.HTMLSlotElement.prototype.assignedElements = function assignedElements(opt) { return this.assignedNodes(opt).filter((n) => n[NT] === 1); };
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
   defProps(Img.prototype, {

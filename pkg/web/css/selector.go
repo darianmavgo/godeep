@@ -63,6 +63,17 @@ func (s Selector) Spec() [3]int {
 				for i := range spec {
 					spec[i] += most[i]
 				}
+			case "host", "host-context", "slotted", "part":
+				if p.Name == "slotted" || p.Name == "part" {
+					spec[2]++
+				} else {
+					spec[1]++
+				}
+				if p.Name != "part" && len(p.Args) > 0 {
+					for i, v := range p.Args[0].Spec() {
+						spec[i] += v
+					}
+				}
 			default:
 				spec[1]++
 			}
@@ -219,7 +230,12 @@ func (p *selParser) complex(nested bool) (Selector, error) {
 	var sel Selector
 	p.space()
 	for {
-		c, pseudoElem, err := p.compound()
+		var c Compound
+		var pseudoElem string
+		var err error
+		if !p.reaching() {
+			c, pseudoElem, err = p.compound()
+		}
 		if err != nil {
 			return sel, err
 		}
@@ -230,6 +246,22 @@ func (p *selParser) complex(nested bool) (Selector, error) {
 			sel.PseudoElem = pseudoElem
 		}
 		sel.Parts = append(sel.Parts, c)
+		if pseudoElem == "" && p.reaching() {
+			if nested {
+				return sel, errSel
+			}
+			comb, c, pseudoElem, err := p.reach()
+			if err != nil {
+				return sel, err
+			}
+			sel.Combs = append(sel.Combs, comb)
+			sel.Parts = append(sel.Parts, c)
+			sel.PseudoElem = pseudoElem
+			if p.space(); p.i < len(p.s) && p.peek() != ',' {
+				return sel, errSel
+			}
+			return sel, nil
+		}
 		spaced := p.space()
 		switch ch := p.peek(); {
 		case p.i >= len(p.s), ch == ',', ch == ')' && nested:
@@ -246,6 +278,63 @@ func (p *selParser) complex(nested bool) (Selector, error) {
 			return sel, errSel
 		}
 	}
+}
+
+// reaching reports whether ::slotted() or ::part() comes next.
+func (p *selParser) reaching() bool {
+	rest := p.s[p.i:]
+	if !strings.HasPrefix(rest, "::") {
+		return false
+	}
+	rest = strings.ToLower(rest[2:min(len(rest), 10)])
+	return rest == "slotted(" || strings.HasPrefix(rest, "part(")
+}
+
+// reach parses ::slotted() or ::part() and what follows it.
+func (p *selParser) reach() (comb byte, c Compound, pseudoElem string, err error) {
+	p.i += 2
+	ps := Pseudo{Name: strings.ToLower(p.ident())}
+	p.i++
+	if ps.Name == "part" {
+		comb = combPart
+		var names Compound
+		for p.space(); p.peek() != ')' && p.i < len(p.s); p.space() {
+			name := p.ident()
+			if name == "" {
+				return comb, c, "", errSel
+			}
+			names.Classes = append(names.Classes, name)
+		}
+		if len(names.Classes) == 0 {
+			return comb, c, "", errSel
+		}
+		ps.Args = []Selector{{Parts: []Compound{names}}}
+	} else {
+		comb = combSlotted
+		if ps.Args, err = p.one(); err != nil {
+			return comb, c, "", err
+		}
+	}
+	if !p.close(')') {
+		return comb, c, "", errSel
+	}
+	if p.peek() == ':' {
+		if c, pseudoElem, err = p.compound(); err != nil {
+			return comb, c, "", err
+		}
+	}
+	c.Pseudos = append([]Pseudo{ps}, c.Pseudos...)
+	return comb, c, pseudoElem, nil
+}
+
+// one parses the single compound that :host() and the like take.
+func (p *selParser) one() ([]Selector, error) {
+	p.space()
+	args, err := p.list(true)
+	if err != nil || len(args) != 1 || len(args[0].Parts) != 1 || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
+		return nil, errSel
+	}
+	return args, nil
 }
 
 func (p *selParser) compound() (Compound, string, error) {
@@ -282,6 +371,12 @@ func (p *selParser) compound() (Compound, string, error) {
 			c.Attrs = append(c.Attrs, a)
 		case ':':
 			if p.i+1 < len(p.s) && p.s[p.i+1] == ':' {
+				if p.reaching() {
+					if p.i == start {
+						return c, "", errSel
+					}
+					return c, pseudoElem, nil
+				}
 				p.i += 2
 				name := strings.ToLower(p.ident())
 				if name == "-webkit-input-placeholder" {
@@ -475,13 +570,19 @@ func (p *selParser) pseudo() (Pseudo, error) {
 			"only-of-type", "empty", "root", "scope", "link", "any-link", "visited", "hover",
 			"active", "focus", "focus-visible", "focus-within", "target", "checked",
 			"disabled", "enabled", "placeholder-shown", "required", "optional", "defined", "popover-open", "modal", "open",
-			"valid", "invalid", "read-only", "read-write", "indeterminate", "before", "after":
+			"valid", "invalid", "read-only", "read-write", "indeterminate", "host", "before", "after":
 			return ps, nil
 		}
 		return ps, errSel
 	}
 	p.i++
 	switch ps.Name {
+	case "host", "host-context":
+		args, err := p.one()
+		if err != nil {
+			return ps, err
+		}
+		ps.Args = args
 	case "not", "is", "where":
 		if p.depth++; p.depth > 32 {
 			return ps, errSel

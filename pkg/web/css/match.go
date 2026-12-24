@@ -49,8 +49,19 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 	if i == 0 {
 		return true
 	}
+	if isHostIn(n, scope) {
+		return false // a tree's rules see nothing around its host
+	}
 	switch sel.Combs[i-1] {
+	case combSlotted:
+		return matchFrom(sel, i-1, n.AssignedSlot(), scope)
+	case combPart:
+		root := n.Root()
+		return root.ShadowHost != nil && matchFrom(sel, i-1, root.ShadowHost, nil)
 	case '>':
+		if up := n.Parent; up != nil && up.ShadowHost != nil {
+			return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, up.ShadowHost, up)
+		}
 		return matchFrom(sel, i-1, n.Parent, scope)
 	case '+':
 		return matchFrom(sel, i-1, prevElement(n), scope)
@@ -62,6 +73,9 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 		}
 	default:
 		for p := n.Parent; p != nil; p = p.Parent {
+			if p.ShadowHost != nil {
+				return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, p.ShadowHost, p)
+			}
 			if matchFrom(sel, i-1, p, scope) {
 				return true
 			}
@@ -69,6 +83,10 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 	}
 	return false
 }
+
+// isHostIn reports whether scope is the shadow tree of n: what is matched is
+// then a selector of that tree.
+func isHostIn(n, scope *dom.Node) bool { return scope != nil && scope.ShadowHost == n }
 
 func prevElement(n *dom.Node) *dom.Node {
 	if n == nil || n.Parent == nil {
@@ -204,8 +222,16 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return (n.Tag == "a" || n.Tag == "area") && n.HasAttr("href")
 	case "checked":
 		return n.Tag == "input" && n.HasAttr("checked") || n.Tag == "option" && n.HasAttr("selected")
+	case "host":
+		return isHostIn(n, scope) && (len(p.Args) == 0 || MatchAnyScope(p.Args, n, nil))
+	case "host-context":
+		return isHostIn(n, scope) && matchAround(p.Args, n)
+	case "slotted":
+		return MatchAnyScope(p.Args, n, nil)
+	case "part":
+		return matchPart(p, n)
 	case "defined":
-		return !strings.Contains(n.Tag, "-")
+		return n.State&dom.Defined != 0 || !strings.Contains(n.Tag, "-") || n.NS != ""
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":
@@ -229,7 +255,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	return false
 }
 
-var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped}
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined}
 
 func isControl(tag string) bool {
 	switch tag {

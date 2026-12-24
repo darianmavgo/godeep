@@ -190,6 +190,7 @@ type engine struct {
 	counted      map[*dom.Node]bool
 	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
 	pseudoBefore map[*dom.Node]*dom.Node
+	slots        map[*dom.Node]map[*dom.Node][]*dom.Node // what is in each slot, by shadow root
 	pseudoAfter  map[*dom.Node]*dom.Node
 	replaced     map[*dom.Node]image.Image
 	fonts        *skia.Fonts
@@ -507,7 +508,7 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			b.BGImage = st.BGImg
 		}
 	}
-	if !isRepl && st.MaskImage != "" && st.MaskImg != nil {
+	if st.MaskImage != "" && st.MaskImg != nil {
 		b.MaskImage = st.MaskImg
 	}
 	if isRepl {
@@ -1766,15 +1767,6 @@ type segment struct {
 	inlines []*dom.Node
 }
 
-func shadowHostOf(n *dom.Node) *dom.Node {
-	for p := n; p != nil; p = p.Parent {
-		if p.ShadowHost != nil {
-			return p.ShadowHost
-		}
-	}
-	return nil
-}
-
 func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *map[*dom.Node]*dom.Node) *dom.Node {
 	if *cache == nil {
 		*cache = map[*dom.Node]*dom.Node{}
@@ -1802,13 +1794,7 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 		return e.altText(n)
 	}
 	var kids []*dom.Node
-	if n.ShadowRoot != nil {
-		kids = expandShadowSlots(n.ShadowRoot.Children, n.Children)
-	} else if host := shadowHostOf(n); host != nil {
-		kids = expandShadowSlots(n.Children, host.Children)
-	} else {
-		kids = n.Children
-	}
+	kids = e.flat(n)
 	if n.Tag == "ruby" {
 		kids = e.ruby(n, kids)
 	}
@@ -1832,31 +1818,62 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	return kids
 }
 
-func expandShadowSlots(shadowKids, lightKids []*dom.Node) []*dom.Node {
-	var out []*dom.Node
-	for _, c := range shadowKids {
-		if c.Type == dom.TypeElement && c.Tag == "slot" {
-			slotName := strings.TrimSpace(c.Get("name"))
-			matched := 0
-			for _, lc := range lightKids {
-				if lc.Type == dom.TypeElement {
-					if strings.TrimSpace(lc.Get("slot")) == slotName {
-						out = append(out, lc)
-						matched++
-					}
-				} else if slotName == "" && lc.Type == dom.TypeText && strings.TrimSpace(lc.Text) != "" {
-					out = append(out, lc)
-					matched++
-				}
-			}
-			if matched == 0 {
-				out = append(out, c.Children...)
-			}
-			continue
+// flat are the children of n in the flat tree: those of its shadow tree with
+// what is in the slots, or for a slot that makes a box what is in it.
+func (e *engine) flat(n *dom.Node) []*dom.Node {
+	kids := n.Children
+	if n.ShadowRoot != nil {
+		kids = n.ShadowRoot.Children
+	}
+	if n.Tag == "slot" && n.Type == dom.TypeElement {
+		kids = e.assigned(n)
+	}
+	for i, c := range kids {
+		if c.Tag == "slot" && c.Type == dom.TypeElement {
+			return e.unslot(slices.Clone(kids[:i]), kids[i:])
 		}
-		out = append(out, c)
+	}
+	return kids
+}
+
+// unslot appends kids to out, and for slots without a box what is in them.
+func (e *engine) unslot(out, kids []*dom.Node) []*dom.Node {
+	for _, c := range kids {
+		if c.Tag != "slot" || c.Type != dom.TypeElement {
+			out = append(out, c)
+		} else if d := e.style(c).Display; d == "contents" {
+			out = e.unslot(out, e.assigned(c))
+		} else if d != "none" {
+			out = append(out, c)
+		}
 	}
 	return out
+}
+
+// assigned is what is in a slot: the children of the host that name it, or
+// else what the slot itself has.
+func (e *engine) assigned(slot *dom.Node) []*dom.Node {
+	root := slot.Root()
+	if root.ShadowHost == nil {
+		return slot.Children
+	}
+	in, ok := e.slots[root]
+	if !ok {
+		in = map[*dom.Node][]*dom.Node{}
+		for _, c := range root.ShadowHost.Children {
+			if s := c.AssignedSlot(); s != nil {
+				in[s] = append(in[s], c)
+			}
+		}
+		if e.slots == nil {
+			e.slots = map[*dom.Node]map[*dom.Node][]*dom.Node{}
+		}
+		e.slots[root] = in
+	}
+	if kids := in[slot]; len(kids) > 0 {
+		return kids
+	}
+	return slot.Children
 }
 
 func (e *engine) containsBlock(n *dom.Node) bool {
@@ -2070,6 +2087,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if n.Type == dom.TypeText {
 		st := e.style(parent(n))
+		if slot := n.AssignedSlot(); slot != nil {
+			st = e.style(slot)
+		}
 		start := len(*out)
 		*out = append(*out, e.words(n, st)...)
 		if !forMeasure && len(*out) > start {

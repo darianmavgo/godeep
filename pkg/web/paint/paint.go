@@ -213,13 +213,6 @@ func (p painter) imageStyled(x0, y0, x1, y1 float64, img image.Image, rad skia.R
 	skia.DrawImageStyled(p.dst, r, img, rad.Scale(p.s), cover)
 }
 
-func (p painter) maskedColor(x0, y0, x1, y1 float64, mask image.Image, col color.NRGBA) {
-	y0 += p.offY
-	y1 += p.offY
-	r := snapped(x0*p.s, y0*p.s, x1*p.s, y1*p.s)
-	skia.DrawMaskedColor(p.dst, r, mask, col)
-}
-
 func boxRadius(b *layout.Box) skia.Radii {
 	if b == nil {
 		return skia.Radii{}
@@ -383,24 +376,14 @@ func (p painter) straight(b *layout.Box) {
 				skia.FillBoxShadow(p.dst, x0, y0, w0, h0, ownRad.Scale(p.s), sh.OffsetX*p.s, sh.OffsetY*p.s, sh.Blur*p.s, sh.Spread*p.s, p.applyOpacity(sh.Color), false)
 			}
 		}
-		if b.Style != nil && b.Style.MaskImage != "" {
-			if b.MaskImage != nil && b.Style.HasBG && b.W > 0 && b.H > 0 {
-				p.maskedColor(b.X, b.Y, b.X+b.W, b.Y+b.H, b.MaskImage, p.applyOpacity(b.Style.Background))
-			}
-		} else if b.Style != nil && b.Style.HasBG {
+		if b.Style != nil && b.Style.HasBG {
 			bg := p.applyOpacity(b.Style.Background)
 			p.roundedRect(b.X, b.Y, b.W, b.H, ownRad, bg)
 		}
 		if b.Style != nil && b.Style.LinearGrad != nil && len(b.Style.LinearGrad.Stops) >= 2 && b.W > 0 && b.H > 0 {
 			g := b.Style.LinearGrad
-			cols := make([]color.NRGBA, len(g.Stops))
-			stops := make([]float64, len(g.Stops))
-			for i, st := range g.Stops {
-				cols[i] = p.applyOpacity(st.Color)
-				stops[i] = st.Pos
-			}
 			p.gradient(b, ownRad, func(dst *image.NRGBA, x, y, w, h float64, rad skia.Radii) {
-				skia.FillLinearGradient(dst, x, y, w, h, rad, g.AngleDeg, cols, stops)
+				linear(dst, g, x, y, w, h, rad, p.opacity)
 			})
 		}
 		if b.Style != nil && b.Style.RadialGrad != nil {

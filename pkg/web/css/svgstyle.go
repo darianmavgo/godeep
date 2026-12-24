@@ -10,11 +10,13 @@ import (
 // currentcolor or a url. What isn't set is empty. All of it inherits, so
 // elements share one SVGStyle until a rule changes something.
 type SVGStyle struct {
-	Fill, Stroke, StrokeWidth, FillOpacity, StrokeOpacity string
+	Fill, Stroke, StrokeWidth, FillOpacity, StrokeOpacity          string
+	LineCap, LineJoin, MiterLimit, DashArray, DashOffset, FillRule string
 }
 
 // svgAttrs are the properties that are also attributes of svg elements.
-var svgAttrs = [...]string{"fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity"}
+var svgAttrs = [...]string{"fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity",
+	"stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule"}
 
 // SVGAttr reports whether SVGStyle has the property an attribute sets.
 func SVGAttr(name string) bool {
@@ -36,6 +38,18 @@ func (s *SVGStyle) field(id propID) *string {
 		return &s.StrokeWidth
 	case propFillOpacity:
 		return &s.FillOpacity
+	case propLineCap:
+		return &s.LineCap
+	case propLineJoin:
+		return &s.LineJoin
+	case propMiterLimit:
+		return &s.MiterLimit
+	case propDashArray:
+		return &s.DashArray
+	case propDashOffset:
+		return &s.DashOffset
+	case propFillRule:
+		return &s.FillRule
 	}
 	return &s.StrokeOpacity
 }
