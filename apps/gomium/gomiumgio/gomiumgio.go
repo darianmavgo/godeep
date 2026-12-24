@@ -122,8 +122,9 @@ type Tab struct {
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
 	seq      int
 	pages    chan loaded
-	previews chan loadedPreview
+	turns    chan *turn
 	loading  bool
+	live     bool // what is loading is shown already
 	started  time.Time
 	answered atomic.Bool // the site has answered the load
 
@@ -164,13 +165,8 @@ type loaded struct {
 	prevBar       string
 	rawSize       int
 	stopped       bool // before there was a page
+	live          bool // the load goes on
 	err           error
-}
-
-type loadedPreview struct {
-	seq   int
-	img   *image.NRGBA
-	title string
 }
 
 // newTab makes a tab of win and starts loading target.
@@ -184,8 +180,8 @@ func newTab(win *Window, seat *content.Window) *Tab {
 		win: win, seat: seat, th: win.th, opt: win.opt, pal: win.pal,
 		wake: win.wake,
 		ctx:  ctx, stop: stop,
-		pages:    make(chan loaded, 4),
-		previews: make(chan loadedPreview, 4),
+		pages: make(chan loaded, 4),
+		turns: make(chan *turn, 4),
 	}
 	w.bar.SingleLine, w.bar.Submit = true, true
 	w.find.init()
@@ -213,8 +209,6 @@ func (w *Tab) WebPage() *content.Page {
 // title is what the tab strip shows.
 func (w *Tab) title() string {
 	switch {
-	case w.loading && strings.TrimSpace(w.web.previewTitle) != "":
-		return strings.TrimSpace(w.web.previewTitle)
 	case strings.TrimSpace(w.web.title()) != "":
 		return strings.TrimSpace(w.web.title())
 	case w.web.url() != "":
@@ -269,18 +263,12 @@ func (w *Tab) navigate(target string, push bool) {
 	seq := w.seq
 	w.popups.asks = nil // before the next page asks
 	w.ac.dismiss()
-	w.web.previewImg = nil
-	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
 	w.setAddress(addressText(target))
 	bms, hist := w.win.snapshotBrowserData()
-	onPreview := w.previewCallback(ctx, seq)
-	if !push && w.placeOf(w.at) > 0 { // it shows the top
-		onPreview = nil
-	}
 	w.opt.Go("gomium-load", func() {
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, w.awaitView(ctx), bms, hist, onPreview)
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, w.awaitView(ctx), bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -295,7 +283,7 @@ func (w *Tab) navigate(target string, push bool) {
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil {
+			if page != nil && !page.Live() { // or the window has it
 				_ = page.Close()
 			}
 			return
@@ -304,27 +292,21 @@ func (w *Tab) navigate(target string, push bool) {
 	})
 }
 
-// receive takes the finished loads: pages first, then first-paint previews.
+// receive takes the pages that have come and the ends of their loads, and gives
+// the page to its load when that waits for it.
 func (w *Tab) receive() {
 	for {
 		select {
 		case l := <-w.pages:
 			w.showPage(l)
-			continue
-		default:
-		}
-		select {
-		case pv := <-w.previews:
-			if pv.seq == w.seq && w.loading && pv.img != nil {
-				w.leavePage()
-				w.web.previewImg = pv.img
-				w.web.held = nil // those were for the page before
-				w.web.previewOp = paint.NewImageOp(pv.img)
-				w.web.previewTitle = pv.title
+			if l.live { // its first picture comes before its scripts
+				w.poke()
+				return
 			}
 			continue
 		default:
 		}
+		w.takeTurns()
 		return
 	}
 }
@@ -333,11 +315,12 @@ func (w *Tab) receive() {
 // its loading, which the stop button ends. The page shown lives on until
 // there is another to show.
 func (w *Tab) begin() (ctx, load context.Context) {
-	if w.loading {
+	if w.loading && !w.live {
 		w.cancel()
 	} else {
 		w.leave = w.cancel
 	}
+	w.live = false
 	ctx, w.cancel = context.WithCancel(w.ctx)
 	load, w.stopLoad = context.WithCancel(ctx)
 	return ctx, load
@@ -374,12 +357,21 @@ func (w *Tab) stay(l loaded) {
 // showPage shows a loaded page.
 func (w *Tab) showPage(l loaded) {
 	if l.seq != w.seq {
-		if l.webPage != nil {
+		if l.webPage != nil && (l.live || !l.webPage.Live()) { // else it was shown once
 			_ = l.webPage.Close()
 		}
 		return
 	}
-	w.loading = false
+	w.loading = l.live
+	if w.live { // this is the end of its load
+		w.live = false
+		w.web.rawBytes = l.rawSize
+		if l.err == nil {
+			w.win.recordHistory(w.history[w.at], w.title())
+		}
+		return
+	}
+	w.live = l.live
 	if l.stopped {
 		w.stay(l)
 		return
@@ -391,13 +383,8 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.leavePage()
-	var held []heldEvent
-	if w.web.previewImg != nil {
-		held = w.web.held
-	}
 	w.keepPlace()
 	w.web.reset()
-	w.web.held = held
 	w.find.reset()
 	w.web.page = l.webPage
 	w.web.rawBytes = l.rawSize
@@ -422,7 +409,7 @@ func (w *Tab) showPage(l loaded) {
 			w.history[w.at] = shown
 		}
 		w.setAddress(addressText(shown))
-		if l.err == nil {
+		if l.err == nil && !l.live {
 			w.win.recordHistory(shown, w.title())
 		}
 	}
@@ -660,8 +647,6 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	switch {
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
-	case w.loading && w.web.previewImg != nil:
-		w.previewView(gtx)
 	case w.web.has():
 		w.webView(gtx)
 	}
