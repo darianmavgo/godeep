@@ -3,6 +3,7 @@ package v8
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/v8/ast"
@@ -279,7 +280,8 @@ func callPlace(text string, start, end int) int {
 	for i > start && identByte(text[i-1]) {
 		i--
 	}
-	if i < end {
+	literal := i < end && (text[i] >= '0' && text[i] <= '9' || i == start && slices.Contains([]string{"null", "true", "false"}, text[i:end]))
+	if i < end && !literal {
 		return i
 	}
 	if n := strings.IndexByte(text[end:], '('); n >= 0 && end > start && strings.Trim(text[end:end+n], " \t\r\n?.") == "" {
@@ -877,4 +879,38 @@ func (iso *Isolate) installCallSite() {
 	def("isPromiseAll", func(s *callSite) V { return boolv(s.index >= 0 && s.fn.Name == "all") })
 	def("isToplevel", func(s *callSite) V { return boolv(iso.toplevel(s)) })
 	def("toString", func(s *callSite) V { return str(iso.siteString(s)) })
+}
+
+// Uncaught is what the "error" event says about err, which nothing has caught.
+// Unlike a stack trace, it asks an object that is no error for its string.
+func (iso *Isolate) Uncaught(ctx Ctx, err error) string {
+	var je *ignition.JSException
+	if !errors.As(err, &je) {
+		return err.Error()
+	}
+	switch v := je.Val; {
+	case v.Kind() == value.KindString:
+		return "Uncaught " + v.Str()
+	case v.Kind() == value.KindObject && v.Obj().IsError:
+		// A name that is computed is not asked for.
+		for p := v.Obj(); p != nil; p = p.Proto {
+			d := p.GetOwnDescriptor("name")
+			if d != nil && d.IsAccessor() {
+				if m, ok := v.Obj().Get("message"); ok {
+					return "Uncaught " + m.ToString()
+				}
+			}
+			if d != nil {
+				break
+			}
+		}
+	case v.Kind() == value.KindObject && v.Obj().ProxyData() != nil:
+	case v.IsObject():
+		s, err := ignition.ToStr(ctx, iso, v)
+		if err != nil {
+			return "Uncaught exception"
+		}
+		return "Uncaught " + s
+	}
+	return err.Error()
 }

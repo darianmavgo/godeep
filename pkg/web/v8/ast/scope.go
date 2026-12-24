@@ -49,8 +49,9 @@ type Var struct {
 	Import   bool // stands for a variable of another module
 	Exported bool // by a module; V8 lets writing such a const fail before it checks for initialization
 	initSeq  int
-	twice    bool // a plain function in a block, which sloppy code may declare again
-	exprs    bool // parameter with an initializer or computed key near it, so it can be used too early
+	pos      int32 // of a lexical declaration, for errors
+	twice    bool  // a plain function in a block, which sloppy code may declare again
+	exprs    bool  // parameter with an initializer or computed key near it, so it can be used too early
 }
 
 // Lexical reports whether the variable has a temporal dead zone.
@@ -226,7 +227,14 @@ func (r *resolver) dup(id *Ident) {
 			r.p.fail(at, "Identifier '%s' has already been declared", id.Name)
 		}
 	}
-	r.p.fail(id.Pos, "Identifier '%s' has already been declared", id.Name)
+	// The later of the two is wrong, whichever of them is looked at first.
+	at := id.Pos
+	for s := r.s; s != nil && s.Fn == r.s.Fn; s = s.Parent {
+		if v := s.Lookup(id.Name); v != nil {
+			at = max(at, int(v.pos))
+		}
+	}
+	r.p.fail(at, "Identifier '%s' has already been declared", id.Name)
 }
 
 // declVar declares a var-scoped name.
@@ -235,6 +243,9 @@ func (r *resolver) declVar(id *Ident, kind VarKind) {
 	for ; s.Kind != ScopeFunc; s = s.Parent {
 		if v := s.Lookup(id.Name); v != nil && v.Scope.Kind != ScopeClass && !(s.Kind == ScopeCatch && s.simple) {
 			if v.Lexical() || v.Kind == VarFunc || v.Kind == VarCatch {
+				if s != r.prog.Scope && s.Fn.BodyScope != s {
+					r.p.fail(id.Pos, "Identifier '%s' has already been declared", id.Name)
+				}
 				r.dup(id)
 			}
 		}
@@ -305,7 +316,7 @@ func (r *resolver) declLex(id *Ident, kind VarKind) *Var {
 			r.dup(id)
 		}
 	}
-	return s.add(&Var{Name: id.Name, Kind: kind, initSeq: 1 << 60})
+	return s.add(&Var{Name: id.Name, Kind: kind, initSeq: 1 << 60, pos: int32(id.Pos)})
 }
 
 // declareAll declares what the statements of one block declare. fnTop says
@@ -365,7 +376,7 @@ func (r *resolver) declFunc(f *FuncDecl, fnTop bool) {
 	}
 	if r.fn == r.prog.Fn {
 		if v := r.s.Lookup(f.Name); v != nil {
-			r.dup(f.Id)
+			r.dup(&Ident{Name: f.Name, Pos: f.Fn.Pos})
 		}
 		if r.prog.Module != nil {
 			if r.funcs[f.Name] {

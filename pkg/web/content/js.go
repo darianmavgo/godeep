@@ -1880,7 +1880,11 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
-	if err := p.Runtime.Eval(code, name); err != nil {
+	line, col := int(s.Line), int(s.Col)
+	if srcAttr != "" {
+		line, col = 0, 0
+	}
+	if err := p.Runtime.EvalAt(code, name, line, col); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)

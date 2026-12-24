@@ -262,7 +262,8 @@ type (
 		Elements []Expr // nil for a hole
 		Paren    bool
 		Pos      int
-		comma    bool // trailing comma after the last element
+		comma    bool    // trailing comma after the last element
+		at       []int32 // where the elements begin, for errors
 	}
 	ObjectProp struct {
 		Key       PropKey
@@ -270,7 +271,7 @@ type (
 		Value     Expr
 		shorthand bool
 		coverInit bool // {a = 1}, only valid as a pattern
-		Pos       int  // of the value of a spread
+		Pos       int  // of the value; of a method, where it begins
 	}
 	ObjectLit struct {
 		Props []ObjectProp

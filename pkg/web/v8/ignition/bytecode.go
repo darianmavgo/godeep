@@ -371,20 +371,24 @@ type Source struct {
 	FromEval   bool
 	Realm      *value.Intrinsics // see value.Function
 	Internal   bool              // a script of the host, not of the page: hidden from stack traces
+	// AtLine and AtCol are where Text begins in the document that it is part
+	// of, from 0.
+	AtLine, AtCol int
 }
 
-// Line returns the 1-based line and column of offset pos.
+// Line returns the 1-based line and column of offset pos, in UTF-16 units.
 func (s *Source) Line(pos int) (line, col int) {
 	if s.lines == nil {
-		s.lines = append(s.lines, 0)
-		for i := 0; i < len(s.Text); i++ {
-			if s.Text[i] == '\n' {
-				s.lines = append(s.lines, int32(i+1))
-			}
+		for i := 0; i >= 0; i = ast.LineEnd(s.Text, i) {
+			s.lines = append(s.lines, int32(i))
 		}
 	}
 	i := sort.Search(len(s.lines), func(i int) bool { return int(s.lines[i]) > pos })
-	return i, pos - int(s.lines[i-1]) + 1
+	col = 1 + value.UTF16Len(s.Text[s.lines[i-1]:min(pos, len(s.Text))])
+	if i == 1 {
+		col += s.AtCol
+	}
+	return i + s.AtLine, col
 }
 
 // Src returns the script the function comes from.

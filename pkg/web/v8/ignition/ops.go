@@ -840,6 +840,9 @@ func Put(ctx Ctx, h Host, v V, key string, val V) error {
 
 func setError(ctx Ctx, h Host, v V, key string) error {
 	if !v.IsObject() {
+		if v.Kind() == value.KindString && key == "length" {
+			return Throw(h, "TypeError", "Cannot assign to read only property 'length' of string '%s'", v.ToString())
+		}
 		return Throw(h, "TypeError", "Cannot create property '%s' on %s '%s'", KeyName(h, key), v.Typeof(), v.ToString())
 	}
 	for p := v; p.IsObject(); {

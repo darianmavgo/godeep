@@ -492,18 +492,28 @@ func (iso *Isolate) RunInternal(ctx context.Context, s *ignition.Shared) (v V, e
 
 // EvalNamed is Eval for a script with a name, which stack traces show.
 func (iso *Isolate) EvalNamed(ctx context.Context, src, name string) (v V, err error) {
+	return iso.EvalAt(ctx, src, name, 0, 0)
+}
+
+// EvalAt is EvalNamed for a script in a document, before which there are line
+// lines and, in the line it begins in, col UTF-16 units.
+func (iso *Isolate) EvalAt(ctx context.Context, src, name string, line, col int) (v V, err error) {
 	defer iso.contain(iso.depth, &err)
 	defer iso.use(ctx)()
 	prog, err := ast.ParseWith(src, iso.parseOptions())
 	if err != nil {
 		if se, ok := err.(*ast.SyntaxError); ok {
 			se.File = name
+			if se.Line == 1 {
+				se.Col += col
+			}
+			se.Line += line
 		}
 		return V{}, fmt.Errorf("parse: %w", err)
 	}
 	ba := ignition.CompileScript(prog, name, ast.Options{})
 	iso.adopt(ba)
-	ba.Src().Internal = iso.internal
+	ba.Src().Internal, ba.Src().AtLine, ba.Src().AtCol = iso.internal, line, col
 	iso.remember(len(src), ba)
 	fn := ignition.NewClosure(ba, nil)
 	return ignition.Run(ctx, iso, fn, iso.global.Self(), nil)

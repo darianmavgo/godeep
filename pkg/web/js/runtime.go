@@ -207,12 +207,16 @@ func (r *Runtime) RunPrelude() error {
 
 // Eval runs a classic script as one task (then its microtasks). An
 // exception is reported to the console and window.onerror, and returned.
-func (r *Runtime) Eval(src, name string) error {
+func (r *Runtime) Eval(src, name string) error { return r.EvalAt(src, name, 0, 0) }
+
+// EvalAt is Eval for a script in a document, before which there are line lines
+// and, in the line it begins in, col UTF-16 units.
+func (r *Runtime) EvalAt(src, name string, line, col int) error {
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	var err error
 	r.task(func() {
-		if _, err = r.v8iso.EvalNamed(ctx, src, name); err != nil {
+		if _, err = r.v8iso.EvalAt(ctx, src, name, line, col); err != nil {
 			r.report(err)
 		}
 		r.microtasks()
@@ -398,11 +402,7 @@ func (r *Runtime) microtasks() {
 	if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
 		r.report(err)
 	}
-	for n := 0; n < 100 && r.rejections(); n++ {
-		if err := r.v8iso.DrainMicrotasks(ctx); err != nil {
-			r.report(err)
-		}
-	}
+	r.rejections()
 }
 
 func (r *Runtime) report(err error) {

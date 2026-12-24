@@ -787,6 +787,12 @@ func (c *compiler) delete(e ast.Expr) {
 
 func (c *compiler) update(e *ast.UpdateExpr, used bool) {
 	n := c.nreg
+	if x, ok := e.Arg.(*ast.CallExpr); ok && e.Prefix {
+		c.expr(x) // the call still happens
+		c.at(e.OpPos, e.OpPos)
+		c.emit(OpThrowMsg, 1, c.name("Invalid left-hand side expression in prefix operation"), 0)
+		return
+	}
 	r := c.ref(e.Arg)
 	c.get(r)
 	old := int32(-1)
