@@ -272,17 +272,15 @@ func (d *Decoder) load(nals [][]byte) (bus []uint64, err error) {
 func (d *Decoder) image(data any) *Image {
 	p := data.(*picture)
 	b := p.buf.Bytes
-	im := &Image{Width: p.w, Height: p.h, Depth: p.depth, Full: p.color.Full, Matrix: p.color.Matrix, At: p.at}
+	size := 1
+	if p.depth > 8 {
+		size = 2
+	}
+	im := yuv.NewImage(p.h, up(p.w, 2)*size)
+	im.Width, im.Depth, im.Full, im.Matrix, im.At = p.w, p.depth, p.color.Full, p.color.Matrix, p.at
 	if d.now {
 		im.At = d.at
 	}
-	size := 1
-	if im.Depth > 8 {
-		size = 2
-	}
-	im.Stride = up(im.Width, 2) * size
-	im.Y = make([]byte, im.Stride*im.Height)
-	im.CbCr = make([]byte, im.Stride*((im.Height+1)/2))
 	for y := 0; y < im.Height; y++ {
 		copy(im.Y[y*im.Stride:(y+1)*im.Stride], b[(y+p.crop[2])*p.l.stride+p.crop[0]*size:])
 	}

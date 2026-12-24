@@ -99,3 +99,23 @@ func BenchmarkDraw(b *testing.B) {
 		tab.Draw(dst, 4*1920, image.Rect(0, 0, 1920, 1080), im, 0, 0, 1080)
 	}
 }
+
+func TestFree(t *testing.T) {
+	for i, c := range [][2]int{{8, 32}, {1080, 1920}, {7, 16}, {1080, 1920}} {
+		im := NewImage(c[0], c[1])
+		if len(im.Y) != c[0]*c[1] || len(im.CbCr) != c[1]*((c[0]+1)/2) || im.Width != 0 || im.At != 0 {
+			t.Fatalf("%d: %d and %d bytes, width %d, at %v", i, len(im.Y), len(im.CbCr), im.Width, im.At)
+		}
+		im.Width, im.At = c[1], 5
+		im.Free()
+		im.Free() // twice does not lend it to two
+		if a, b := NewImage(c[0], c[1]), NewImage(c[0], c[1]); &a.Y[0] == &b.Y[0] {
+			t.Fatal("two pictures share memory")
+		}
+	}
+	own := picture(4, 4, 8)
+	own.Free()
+	if im := NewImage(4, 4); &im.Y[0] == &own.Y[0] {
+		t.Error("took a picture that is not of NewImage")
+	}
+}

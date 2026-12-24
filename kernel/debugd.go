@@ -321,6 +321,8 @@ func (d *DebugRecorder) appendVideo(w vfs.Writable, jpegBytes []byte) {
 	d.videoSize += len(jpegBytes)
 }
 
+var snapshots sync.Pool // of *[]byte: a screen is tens of megabytes
+
 // captureFrame grabs the current framebuffer (if any display implements
 // SnapshotPixels() ([]byte, int, image.Point)) and encodes a downscaled JPEG.
 func (d *DebugRecorder) captureFrame() ([]byte, bool) {
@@ -331,12 +333,24 @@ func (d *DebugRecorder) captureFrame() ([]byte, bool) {
 		gpu.Display
 		SnapshotPixels() (pix []byte, stride int, size image.Point)
 	}
+	last, _ := snapshots.Get().(*[]byte)
+	if last == nil {
+		last = new([]byte)
+	}
+	defer snapshots.Put(last)
 	var pix []byte
 	var stride int
 	var size image.Point
 	for _, s := range d.mgr.List() {
 		if sd, ok := s.Service.(snapDisp); ok && s.State == dev.Ready {
-			pix, stride, size = sd.SnapshotPixels()
+			if in, ok := s.Service.(interface {
+				SnapshotInto([]byte) ([]byte, int, image.Point)
+			}); ok {
+				pix, stride, size = in.SnapshotInto(*last)
+				*last = pix
+			} else {
+				pix, stride, size = sd.SnapshotPixels()
+			}
 			break
 		}
 	}
