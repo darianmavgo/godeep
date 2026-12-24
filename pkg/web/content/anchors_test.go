@@ -59,3 +59,18 @@ func TestAnchorsAfterScroll(t *testing.T) {
 		t.Errorf("%q %v, want %q", got, err, want)
 	}
 }
+
+// TestAnchorInPlacedBox has an anchor in a box that is out of the flow too.
+func TestAnchorInPlacedBox(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `<!doctype html><style>body{margin:0}.w{position:absolute;width:300px;height:200px}
+		.a{position:absolute;left:100px;bottom:0;width:50px;height:50px;anchor-name:--a}.t{position:absolute;width:20px;height:20px;position-anchor:--a;position-area:top}</style>
+		<div class=w><i class=a></i><div class=t></div></div>`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	got, err := p.EvalV8(t.Context(), `const r=document.querySelector(".t").getBoundingClientRect();r.x+","+r.y`)
+	if err != nil || got != "115,130" {
+		t.Errorf("%q %v, want 115,130", got, err)
+	}
+}

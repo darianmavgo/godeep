@@ -133,11 +133,11 @@ func (e *engine) lookIn(c *absChild, b *Box, pinned bool, is func(*dom.Node) boo
 		return
 	}
 	pinned = pinned || b.Pinned
-	if b.Node != nil && !b.Anon && b.Style != nil {
+	if b != c.in && b.Node != nil && !b.Anon && b.Style != nil {
 		if outOfFlow(b.Style) && b.from == nil {
 			return // it isn't laid out yet
 		}
-		if b != c.in && is(b.Node) {
+		if is(b.Node) {
 			*a = anchored{b.X, b.Y, b.X + b.W, b.Y + b.H, true, pinned}
 		}
 	}
