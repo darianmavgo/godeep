@@ -44,6 +44,7 @@ type Request struct {
 	URL             string
 	Header          http.Header
 	Body            []byte
+	Begun           time.Time // when the page asked for it: a blob: address may have been revoked since
 	OmitCredentials bool
 	Credentials     string // "omit", "same-origin" (cookies only until another origin comes in) or "include", which "" is
 	Redirect        string // "follow", which "" is, "error" or "manual"
