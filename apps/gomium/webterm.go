@@ -234,6 +234,7 @@ type WebTermEval struct {
 
 // WebSession holds an active interactive pure-Go browser session for webterm.
 type WebSession struct {
+	shared    *content.BroadcastBus // see bus
 	opt       *WebTermOptions
 	env       WebTermEnv
 	fetcher   *fetch.Fetcher
@@ -349,6 +350,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
@@ -369,6 +371,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
+		Broadcast:      s.bus(),
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
@@ -379,6 +382,15 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 	}
 	s.installPage(p, time.Since(start), true)
 	return nil
+}
+
+// bus is what the pages of the session have together.
+func (s *WebSession) bus() *content.BroadcastBus {
+	if s.shared == nil {
+		s.shared = content.NewBroadcastBus()
+		s.shared.ClearsFor(s.fetcher, s.store)
+	}
+	return s.shared
 }
 
 func (s *WebSession) installPage(p *content.Page, dur time.Duration, push bool) {

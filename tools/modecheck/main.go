@@ -35,12 +35,18 @@ func main() {
 	all := flag.Bool("all", false, "what is the same too")
 	inMode := flag.String("mode", "chromium", "Gomium's mode")
 	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured.txt, for the table")
-	chromePath := flag.String("chrome", "", "Chrome's program (default: the one that is installed)")
+	chromePath := flag.String("chrome", "", "Chrome's program (default: that of the mode's version)")
 	flag.Parse()
 	if *chromePath == "" {
 		var err error
 		*chromePath, err = webref.FindChrome()
 		check(err)
+	}
+	if err := webref.CheckChrome(*chromePath); err != nil {
+		if *write {
+			check(fmt.Errorf("the table is of one version: %w", err))
+		}
+		fmt.Fprintln(os.Stderr, "note:", err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -82,8 +88,8 @@ func main() {
 	for _, k := range keys {
 		w, wok := want[k]
 		g, gok := got[k]
-		if strings.HasPrefix(k, "https request") && strings.HasSuffix(k, "(order)") && gok {
-			g = "by chance"
+		if strings.HasSuffix(k, "(order)") && wok && gok {
+			w, g = common(w, g), common(g, w)
 		}
 		if w == g && wok == gok {
 			if same++; *all {
@@ -266,4 +272,15 @@ func version(facts map[string]string) string {
 		}
 	}
 	return name + " " + v + " on " + runtime.GOOS
+}
+
+// common is the names of a that b has too, each once: that one browser sends a
+// header and the other doesn't is a difference of its own.
+func common(a, b string) string {
+	theirs, seen := strings.Fields(b), map[string]bool{}
+	return strings.Join(slices.DeleteFunc(strings.Fields(a), func(n string) bool {
+		drop := seen[n] || !slices.Contains(theirs, n)
+		seen[n] = true
+		return drop
+	}), " ")
 }

@@ -234,6 +234,7 @@ func (h *Hub) database(origin, name string) *database {
 //	deleted (request, old version)
 //	versionchange (request of another, connection, old version, version)
 //	start (transaction)
+//	close (connection), when Forget has ended it
 //
 // After an upgrade, or a versionchange that has been handled, the page has to
 // call Opened or Heard.

@@ -29,6 +29,9 @@
 //     databases (machw/hardware.db/StatusConfirmed) instead of checking
 //     the live boot log
 //
+// It also warns, without failing, of a file that imports unsafe and has no entry
+// in docs/SecurityAuditLog.md.
+//
 // A finding that isn't hardware (a software double of a software service)
 // goes in tools/nofakes/allow.txt with the reason; the skill no-fakes says
 // how to decide.
@@ -102,7 +105,9 @@ type finding struct {
 
 func Main() {
 	allow := readAllow("tools/nofakes/allow.txt")
+	audit := readAuditLog()
 	var found []finding
+	var unlogged []string
 	filepath.Walk(".", func(p string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil
@@ -116,10 +121,16 @@ func Main() {
 		}
 		if strings.HasSuffix(p, ".go") {
 			found = append(found, scan(p)...)
+			if importsUnsafe(p) && !logged(p, audit) {
+				unlogged = append(unlogged, filepath.ToSlash(p))
+			}
 		}
 		return nil
 	})
 	sort.Slice(found, func(i, j int) bool { return found[i].pos < found[j].pos })
+	for _, p := range unlogged { // a warning only
+		fmt.Printf("nofakes: warning: %s imports unsafe and has no entry in %s\n", p, auditLog)
+	}
 	bad := 0
 	for _, f := range found {
 		file := filepath.ToSlash(f.pos[:strings.Index(f.pos, ":")])

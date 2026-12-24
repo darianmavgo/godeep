@@ -673,6 +673,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ctx = fetch.WithDocument(ctx, u)
+	if opt.Broadcast == nil {
+		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
+	}
+	if !f.ClearsStorage() {
+		opt.Broadcast.ClearsFor(f, opt.Store)
+	}
 	out := &Page{
 		opened:              time.Now(),
 		URL:                 abs,
