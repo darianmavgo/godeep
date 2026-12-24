@@ -1612,7 +1612,7 @@ func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-cha
 		if p.scriptImports == nil {
 			p.scriptImports = map[*dom.Node]*moduleWalk{}
 		}
-		w = p.fetchImports(code, name, nonceOf(n))
+		w = p.fetchImports(code, name, nonceOf(n), n)
 		p.scriptImports[n] = w
 	}
 	if !come(w.done) {
@@ -1674,7 +1674,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	from.dynamic = dynamic
 	var module *moduleWalk
 	if isModule(n) {
-		module = p.walkModules(nonceOf(n))
+		module = p.walkModules(nonceOf(n), n)
 		if !n.HasAttr("integrity") {
 			from.integrity = p.names.integrityOf(p.scriptURL(srcAttr))
 		}
@@ -1682,7 +1682,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 	p.spawn(func(context.Context) {
 		if sf == nil {
 			sf = &scriptFetch{}
-			sf.body, sf.err = p.fetchSubresource(ctx, srcAttr, "script", from, "*/*")
+			sf.get(p, ctx, srcAttr, from)
 		} else {
 			<-sf.done
 		}
@@ -1695,7 +1695,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			}
 		}
 		if module != nil && err == nil {
-			module.root(string(b), resolved)
+			module.root(string(b), resolved, sf.policy)
 			<-module.done
 			err = module.failure()
 		}
@@ -1761,7 +1761,7 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		complete(func() {})
 		return
 	}
-	come := p.fetchImports(code, name, nonceOf(n))
+	come := p.fetchImports(code, name, nonceOf(n), n)
 	rt := p.Runtime
 	rt.Begin()
 	p.holdLoad(1)
@@ -2926,28 +2926,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "[]", nil
 		}
 		b, _ := json.Marshal(p.media.EnumerateDevices())
-		return string(b), nil
-	case "mediaGetUserMedia":
-		if p.media == nil {
-			return "", nil
-		}
-		wantVideo := len(a) > 1 && toBoolAny(a[1])
-		wantAudio := len(a) > 2 && toBoolAny(a[2])
-		w, h, fps := 640, 360, 30
-		if len(a) > 3 {
-			w = toIntAny(a[3])
-		}
-		if len(a) > 4 {
-			h = toIntAny(a[4])
-		}
-		if len(a) > 5 {
-			fps = toIntAny(a[5])
-		}
-		tracks, err := p.media.GetUserMedia(wantVideo, wantAudio, w, h, fps)
-		if err != nil {
-			return "", nil
-		}
-		b, _ := json.Marshal(tracks)
 		return string(b), nil
 	case "mediaTrackStop":
 		if len(a) > 1 && p.media != nil {

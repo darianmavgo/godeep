@@ -51,7 +51,6 @@ type MediaTrackDesc struct {
 // bare metal or host OS capture over hostipc). Nil means no capture hardware.
 type MediaProvider interface {
 	EnumerateDevices() []MediaTrackDesc
-	GetUserMedia(video, audio bool, width, height, fps int) ([]MediaTrackDesc, error)
 	StopTrack(id string)
 	SetTrackEnabled(id string, enabled bool)
 	LatestVideo(id string) image.Image
@@ -77,7 +76,7 @@ type Options struct {
 	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
-	NoVP9          bool                                                              // VideoDecoder is not to have VP9: pages are told it isn't supported
+	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -458,6 +457,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 	}
 	var priorNet []NetworkEntry
 	var navReferrer, navOrigin string
+	alone := false
 	for hop := 0; ; hop++ {
 		hopOpt := opt
 		if hop > 0 {
@@ -474,6 +474,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 				Dest:            "document",
 				Referrer:        navReferrer,
 				InitiatorOrigin: navOrigin,
+				Unasked:         alone,
 			})
 		} else {
 			res, err = f.Get(ctx, abs)
@@ -530,7 +531,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		}
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
 		from := page.Referral(nextURL, nil)
-		navReferrer, navOrigin = from.Referrer, from.Origin
+		navReferrer, navOrigin, alone = from.Referrer, from.Origin, from.Alone
 		page.Close()
 		abs = nextURL
 	}
@@ -1232,7 +1233,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, meta, err
 	}
 	meta.URL = abs.String()
-	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
 		mode, credentials = "cors", "same-origin"
@@ -1259,7 +1259,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if refHdr != "" {
 		hdr.Set("Referer", refHdr)
 	}
-	if mode == "cors" && (!sameOrigin || forceCORS) && p.origin != "" {
+	if mode == "cors" && p.origin != "" { // also to its own (FetchParameters::SetCrossOriginAccessControl)
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}

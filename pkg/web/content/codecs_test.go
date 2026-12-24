@@ -67,7 +67,7 @@ func TestBarredTracks(t *testing.T) {
 	if out, err := pl.playable([]*mp4.Track{h264, mp3}); err != nil || len(out) != 1 || out[0] != mp3 {
 		t.Errorf("a file with MP3 beside H.264: %v, %v", out, err)
 	}
-	if pl.refused(&mediaBuffer{}, []*mp4.Track{aac}) == nil || pl.refused(&mediaBuffer{}, []*mp4.Track{mp3}) != nil {
+	if pl.refused([]*mp4.Track{aac}) == nil || pl.refused([]*mp4.Track{mp3}) != nil {
 		t.Error("a SourceBuffer takes AAC, or not MP3")
 	}
 }

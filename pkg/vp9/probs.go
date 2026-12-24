@@ -399,3 +399,53 @@ func (p *Probs) adapt(c *Counts, h *Header, afterKey bool) {
 		pairs(p.HP[:], c.HP[:])
 	}
 }
+
+// Add adds what another part of the picture counted.
+func (c *Counts) Add(o *Counts) {
+	sum(c.TX8[:], o.TX8[:])
+	sum(c.TX16[:], o.TX16[:])
+	sum(c.TX32[:], o.TX32[:])
+	for t := range c.Coef {
+		for i := range c.Coef[t] {
+			for j := range c.Coef[t][i] {
+				for k := range c.Coef[t][i][j] {
+					sum(c.Coef[t][i][j][k][:], o.Coef[t][i][j][k][:])
+					sum(c.More[t][i][j][k][:], o.More[t][i][j][k][:])
+				}
+			}
+		}
+	}
+	sum(c.Skip[:], o.Skip[:])
+	sum(c.InterMode[:], o.InterMode[:])
+	sum(c.Filter[:], o.Filter[:])
+	sum(c.IsInter[:], o.IsInter[:])
+	sum(c.CompMode[:], o.CompMode[:])
+	for i := range c.SingleRef {
+		sum(c.SingleRef[i][:], o.SingleRef[i][:])
+	}
+	sum(c.CompRef[:], o.CompRef[:])
+	sum(c.YMode[:], o.YMode[:])
+	sum(c.UVMode[:], o.UVMode[:])
+	sum(c.Partition[:], o.Partition[:])
+	for i, n := range o.Joint {
+		c.Joint[i] += n
+	}
+	sum(c.Sign[:], o.Sign[:])
+	sum(c.Classes[:], o.Classes[:])
+	sum(c.Class0[:], o.Class0[:])
+	for i := range c.Bits {
+		sum(c.Bits[i][:], o.Bits[i][:])
+		sum(c.Class0Fr[i][:], o.Class0Fr[i][:])
+	}
+	sum(c.Fr[:], o.Fr[:])
+	sum(c.Class0HP[:], o.Class0HP[:])
+	sum(c.HP[:], o.HP[:])
+}
+
+func sum[R [2]uint32 | [3]uint32 | [4]uint32 | [10]uint32 | [11]uint32](to, from []R) {
+	for i := range from {
+		for j := range len(from[i]) {
+			to[i][j] += from[i][j]
+		}
+	}
+}

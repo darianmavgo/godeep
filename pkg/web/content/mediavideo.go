@@ -12,6 +12,7 @@ import (
 	"github.com/gen2brain/gav1d/av1"
 
 	"godeep/pkg/vp8"
+	"godeep/pkg/vp9/soft"
 	"godeep/pkg/yuv"
 )
 
@@ -130,6 +131,32 @@ func (d *vp8Decoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) e
 		im.CbCr[2*i], im.CbCr[2*i+1] = cb, p.Cr[i]
 	}
 	return d.show(im)
+}
+
+// vp9Decoder decodes VP9 in software, on several cores if run uses them.
+type vp9Decoder struct {
+	d    soft.Decoder
+	show func(*yuv.Image) error
+	im   yuv.Image
+}
+
+func newVP9Decoder(run func(n int, f func(i int)), show func(*yuv.Image) error) *vp9Decoder {
+	return &vp9Decoder{d: soft.Decoder{Run: run}, show: show}
+}
+
+func (d *vp9Decoder) Flush(context.Context) error { return nil }
+func (d *vp9Decoder) Close()                      {}
+
+func (d *vp9Decoder) DecodeAt(ctx context.Context, b []byte, at time.Duration) error {
+	d.d.Show = func(p *soft.Picture) error {
+		if ctx.Err() != nil {
+			return nil
+		}
+		p.Fill(&d.im)
+		d.im.At = at
+		return d.show(&d.im)
+	}
+	return d.d.Decode(b)
 }
 
 // drawVideo fills dst with im, in its proportions, on black. strips calls a

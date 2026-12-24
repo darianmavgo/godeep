@@ -94,7 +94,7 @@ type Runtime struct {
 	Muted map[string]bool
 	// PrepareModule, if set, gets a module and all it imports for the module
 	// loader, and calls ready then, on any goroutine.
-	PrepareModule func(url, kind string, ready func())
+	PrepareModule func(referrer, url, kind string, ready func())
 
 	inOrder []*orderedTask // HTML "scripts that execute in order as soon as possible"
 }
