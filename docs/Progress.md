@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-827 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+828 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -904,6 +904,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | AAC-LC decode | 2026-12-16 15:55 | n/a | n/a | Pure Go, every target. Equal to ffmpeg's decoder within 2e-6 on 13 streams (8 to 96 kHz, mono to 5.1) and the sound of phone and screen recordings; noise-coded bands are random by design and equally loud. HE-AAC plays its lower half only; no coupling channels. |
 | AAC-LC encoder | 2026-12-17 09:21 |  | 2026-12-17 09:31 | The sound of a film recorded on the Mac at 09:34 decodes in ffmpeg without an error, 236 frames; it was nearly silent because of the microphones' level. On the host ffmpeg decodes a test signal at 34.9 dB, 1.5 ms a frame. Left: short blocks, stereo. |
+| HE-AAC, versions 1 and 2 | 2026-12-24 09:48 | n/a |  | The high half of the spectrum (SBR) and stereo made of one channel (parametric stereo), told by the configuration or found in the frames. Checked sample by sample against Google Chrome's decodeAudioData: 135 dB on Chromium's two test files, and about as near on streams made at random for the rarer options, except the phases in the lowest bands, where Chrome departs from the standard, and the first frame's fade-in. The player in Gomium and the shell's video command use it, and canPlayType and isTypeSupported say so. Not on the Mac yet |
 
 ## `pkg/banquetframe`
 
