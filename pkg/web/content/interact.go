@@ -664,6 +664,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 drained:
 	wf := !p.hidden && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
+	p.loadWebFonts() // what scripts drew on canvases may need some
 	if title, _ := p.Doc.Title(); title != "" {
 		p.Title = title
 	}

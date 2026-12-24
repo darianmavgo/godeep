@@ -20,9 +20,9 @@ p { color: red }
   src: local("x"), url("fa.eot?#iefix") format("embedded-opentype"), url("fa.woff2") format("woff2"), url(fa.svg#x) format("svg"), url(data:font/ttf;base64,AAEA) } }
 @font-face { font-family: none }`, screen)
 	want := []FontFace{
-		{Family: "roboto", MinWeight: 100, MaxWeight: 900, URLs: []string{"https://fonts.gstatic.com/s/roboto/v1/a.woff2"},
+		{Family: "roboto", Name: "Roboto", MinWeight: 100, MaxWeight: 900, URLs: []string{"https://fonts.gstatic.com/s/roboto/v1/a.woff2"},
 			Ranges: [][2]rune{{0, 0xff}, {0x131, 0x131}, {0x400, 0x4ff}}},
-		{Family: "font awesome 6", MinWeight: 700, MaxWeight: 700, Italic: true, URLs: []string{"fa.woff2", "data:font/ttf;base64,AAEA"}},
+		{Family: "font awesome 6", Name: "Font Awesome 6", MinWeight: 700, MaxWeight: 700, Italic: true, URLs: []string{"fa.woff2", "data:font/ttf;base64,AAEA"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

@@ -445,6 +445,7 @@ func (p *Page) EnsureJS() error {
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.SetPictures(p.canvasSource)
+	rt.SetFonts(func() *skia.Fonts { return p.fonts })
 	if p.cookies == nil {
 		p.cookies = map[string]string{}
 	}
@@ -3127,6 +3128,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "fontFace":
+		if len(a) < 2 {
+			return nil, nil
+		}
+		return p.fontHost(fmt.Sprint(a[1]), a[2:]), nil
 	case "fontsPending":
 		p.fontsAsked = p.fontsPending()
 		return p.fontsAsked, nil
