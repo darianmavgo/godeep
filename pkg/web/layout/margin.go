@@ -164,7 +164,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 			}
 			h := 0.0
 			for _, ln := range lines {
-				h = max(h, ln.Y+ln.H-at())
+				h = max(h, ln.Y+ln.H+ln.Cleared-at())
 			}
 			b.Children = append(b.Children, &Box{Anon: true, Style: st, X: x, Y: at(), W: w, H: h, ContentW: w, ContentH: h, Lines: lines})
 			if h > 0 || !e.blank(seg.inlines) {

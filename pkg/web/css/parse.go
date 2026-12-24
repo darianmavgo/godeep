@@ -784,6 +784,9 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "contain", "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "appearance", "-webkit-appearance", "accent-color", "caret-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
+		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
+		"perspective", "perspective-origin", "transform-style", "backface-visibility",
+		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
@@ -958,6 +961,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("overflow-y", val, imp, order, out)
 	case "-webkit-column-count", "-webkit-column-width", "-webkit-column-span", "-webkit-column-gap":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "-webkit-perspective", "-webkit-perspective-origin", "-webkit-transform-style", "-webkit-backface-visibility":
+		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "-moz-tab-size", "-o-tab-size":
 		emit("tab-size", val, imp, order, out)
 	case "animation-timeline", "animation-range", "animation-range-start", "animation-range-end", "timeline-scope",
@@ -982,6 +987,21 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("font-variant-ligatures", ligatures, imp, order, out)
 	case "page-break-inside", "-webkit-column-break-inside":
 		emit("break-inside", val, imp, order, out)
+	case "border-image", "-webkit-border-image":
+		for i, v := range borderImageParts(val) {
+			if strings.Contains(val, "var(") {
+				v = val // each takes its own from it
+			}
+			emit(borderImageNames[i], v, imp, order, out)
+		}
+	case "column-rule":
+		names := restLines[prop]
+		for i, v := range lineParts(val) {
+			if strings.Contains(val, "var(") {
+				v = val // each takes its own from it
+			}
+			emit(names[i], v, imp, order, out)
+		}
 	case "columns", "-webkit-columns":
 		emit("column-count", val, imp, order, out) // each takes its own from it
 		emit("column-width", val, imp, order, out)
@@ -1103,18 +1123,20 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("justify-self", parts[1], imp, order, out)
 		}
 	case "border-radius":
-		// With a slash the vertical radii follow; corners are drawn round, by
-		// the horizontal ones.
-		across := splitTop(val, '/')[0]
-		sides := boxSides(across)
-		if strings.Contains(val, "var(") {
-			sides = []string{val, val, val, val} // split once it is known
-		}
-		if sides == nil {
+		each := cornersOf(val)
+		whole := strings.Contains(val, "var(") // split once it is known
+		if each == nil && !whole {
 			return
 		}
 		for i, name := range [4]string{"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"} {
-			emit(name, sides[i], imp, order, out)
+			switch {
+			case whole:
+				emit(name, val, imp, order, out)
+			case each[i][0] == each[i][1]:
+				emit(name, each[i][0], imp, order, out)
+			default:
+				emit(name, each[i][0]+" "+each[i][1], imp, order, out)
+			}
 		}
 	case "border-top-left-radius", "border-top-right-radius", "border-bottom-left-radius", "border-bottom-right-radius":
 		emit(prop, val, imp, order, out)

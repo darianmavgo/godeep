@@ -36,7 +36,7 @@ func parseWide(v string) wideKeyword {
 // initials are the initial values of the properties that inherit.
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
-	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propDirection: "ltr",
+	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propDirection: "ltr",
 	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
@@ -151,6 +151,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.FlexBasis = from.FlexBasis
 	case propTransform:
 		st.Transform = from.Transform
+	case propPerspective, propPerspectiveOrigin, propTransformStyle, propBackface:
+		st.Space = from.Space
 	case propTransformOrigin:
 		st.TransformOrigin = from.TransformOrigin
 	case propGap:
@@ -167,6 +169,13 @@ func inheritProp(st, from *Style, id propID) {
 		st.ColumnCount = from.ColumnCount
 	case propColumnWidth:
 		st.ColumnWidth = from.ColumnWidth
+	case propTextAlignLast:
+		st.AlignLast = from.AlignLast
+	case propColumnRuleWidth, propColumnRuleStyle, propColumnRuleColor:
+		st.ColumnRule = from.ColumnRule
+	case propBorderImageSource, propBorderImageSlice, propBorderImageWidth, propBorderImageOutset, propBorderImageRepeat:
+		st.Frame = from.Frame
+
 	case propColumnSpan:
 		st.ColumnSpan = from.ColumnSpan
 	case propBreakInside:
@@ -253,7 +262,12 @@ func inheritProp(st, from *Style, id propID) {
 	case propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL:
 		mine, theirs := st.corners(), from.corners()
 		mine[id-propRadiusTL] = theirs[id-propRadiusTL]
+		tall := from.CornerTall
+		uneven := from.HasCornerTall
 		st.setCorners(mine)
+		if uneven {
+			st.CornerTall, st.HasCornerTall = tall, true
+		}
 	case propFloat:
 		st.Float = from.Float
 	case propClear:
@@ -284,7 +298,30 @@ func (st *Style) corners() [4]Length {
 
 func (st *Style) setCorners(c [4]Length) {
 	st.BorderRadius, st.CornerRadius, st.CornersDiffer = c[0], [4]Length{}, false
+	st.CornerTall, st.HasCornerTall = [4]Length{}, false
 	if c[1] != c[0] || c[2] != c[0] || c[3] != c[0] {
 		st.CornerRadius, st.CornersDiffer = c, true
 	}
+}
+
+// cornersOf are the radii in a value of border-radius, each across and down,
+// from the top left on. It is nil for what is none.
+func cornersOf(val string) *[4][2]string {
+	parts := splitTop(val, '/')
+	if len(parts) == 0 || len(parts) > 2 {
+		return nil
+	}
+	across := boxSides(strings.TrimSpace(parts[0]))
+	down := across
+	if len(parts) == 2 {
+		down = boxSides(strings.TrimSpace(parts[1]))
+	}
+	if across == nil || down == nil {
+		return nil
+	}
+	var out [4][2]string
+	for i := range out {
+		out[i] = [2]string{across[i], down[i]}
+	}
+	return &out
 }

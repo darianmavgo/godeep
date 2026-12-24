@@ -38,9 +38,11 @@ func (in *Inline) Box() *Box {
 			}
 			if in.Cut[0] {
 				c.CornerRadius[0], c.CornerRadius[3] = css.Length{Unit: css.UnitPx}, css.Length{Unit: css.UnitPx}
+				c.CornerTall[0], c.CornerTall[3] = c.CornerRadius[0], c.CornerRadius[3]
 			}
 			if in.Cut[1] {
 				c.CornerRadius[1], c.CornerRadius[2] = css.Length{Unit: css.UnitPx}, css.Length{Unit: css.UnitPx}
+				c.CornerTall[1], c.CornerTall[2] = c.CornerRadius[1], c.CornerRadius[2]
 			}
 			c.BorderRadius = c.CornerRadius[0]
 			b.Style = &c

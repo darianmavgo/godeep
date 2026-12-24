@@ -872,7 +872,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if st != nil && svgTag(cur.Tag) == "text" && strings.HasPrefix(k, "font-") {
 					continue // written below
 				}
-				if k == "style" && st != nil && cur != n {
+				if k == "style" && st != nil {
 					attr(k, svgOwnStyle(cur.Attr[k], st))
 					continue
 				}

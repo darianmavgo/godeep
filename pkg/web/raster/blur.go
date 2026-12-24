@@ -53,8 +53,8 @@ func (b *blurredBox) row(py float64) {
 	t := normals()
 	weight := func(from, to float64) float64 { return normal(t, (to-py)*b.unit) - normal(t, (from-py)*b.unit) }
 	b.parts = b.parts[:0]
-	corner := func(left, right float64, down bool) float64 {
-		high := max(left, right)
+	corner := func(left, right, leftDown, rightDown float64, down bool) float64 {
+		high := max(leftDown, rightDown)
 		if high <= 0 {
 			return 0
 		}
@@ -70,18 +70,18 @@ func (b *blurredBox) row(py float64) {
 			if w < 1e-4 {
 				continue
 			}
-			in := func(r float64) float64 {
+			in := func(across, r float64) float64 {
 				if d >= r {
 					return 0
 				}
-				return r - math.Sqrt(r*r-(r-d)*(r-d))
+				return (r - math.Sqrt(r*r-(r-d)*(r-d))) * across / r
 			}
-			b.parts = append(b.parts, blurredPart{w, b.x0 + in(left), b.x1 - in(right)})
+			b.parts = append(b.parts, blurredPart{w, b.x0 + in(left, leftDown), b.x1 - in(right, rightDown)})
 		}
 		return high
 	}
-	top := corner(b.radii[0], b.radii[1], false)
-	bottom := corner(b.radii[3], b.radii[2], true)
+	top := corner(b.radii[0], b.radii[1], b.radii[4], b.radii[5], false)
+	bottom := corner(b.radii[3], b.radii[2], b.radii[7], b.radii[6], true)
 	b.all = max(0, weight(b.y0+top, b.y1-bottom))
 }
 

@@ -19,14 +19,31 @@ func (p painter) turned(b *layout.Box) {
 	}
 	// The part of it that can be seen.
 	const out = 2
-	x, y, w, h := back.Around(b, p.minX, p.minY-p.offY, p.maxX-p.minX, p.maxY-p.minY)
-	x0, y0 := max(r.x0, x-out), max(r.y0, y-out)
-	x1, y1 := min(r.x1, x+w+out), min(r.y1, y+h+out)
+	x0, y0, x1, y1 := r.x0, r.y0, r.x1, r.y1
+	whole := true
+	for _, at := range [4][2]float64{{p.minX, p.minY}, {p.maxX, p.minY}, {p.minX, p.maxY}, {p.maxX, p.maxY}} {
+		whole = whole && back.Through(at[0]-b.X-b.Turn.OX, at[1]-p.offY-b.Y-b.Turn.OY) > 0.01
+	}
+	if whole { // or else a corner of the window is beyond the horizon
+		x, y, w, h := back.Around(b, p.minX, p.minY-p.offY, p.maxX-p.minX, p.maxY-p.minY)
+		x0, y0 = max(r.x0, x-out), max(r.y0, y-out)
+		x1, y1 = min(r.x1, x+w+out), min(r.y1, y+h+out)
+	}
 	if x0 >= x1 || y0 >= y1 {
 		return
 	}
 	t := b.Turn
-	fit := min(4, max(math.Hypot(t.A, t.B), math.Hypot(t.C, t.D)))
+	fit := max(math.Hypot(t.A, t.B), math.Hypot(t.C, t.D))
+	if t.Leans() { // how large it is where it is nearest
+		fit = 0
+		for _, at := range [4][2]float64{{x0, y0}, {x1, y0}, {x0, y1}, {x1, y1}} {
+			ax, ay := t.At(b, at[0], at[1])
+			bx, by := t.At(b, at[0]+0.5, at[1])
+			cx, cy := t.At(b, at[0], at[1]+0.5)
+			fit = max(fit, 2*math.Hypot(bx-ax, by-ay), 2*math.Hypot(cx-ax, cy-ay))
+		}
+	}
+	fit = min(4, fit)
 	q := p
 	q.s *= fit
 	if most := 1 << 23; (x1-x0)*(y1-y0)*q.s*q.s > float64(most) {
@@ -39,7 +56,7 @@ func (p painter) turned(b *layout.Box) {
 	})
 
 	// Where it goes.
-	x, y, w, h = t.Around(b, x0, y0, x1-x0, y1-y0)
+	x, y, w, h := t.Around(b, x0, y0, x1-x0, y1-y0)
 	to := image.Rect(int(math.Floor(x*p.s))-1, int(math.Floor((y+p.offY)*p.s))-1, int(math.Ceil((x+w)*p.s))+1, int(math.Ceil((y+h+p.offY)*p.s))+1).Intersect(p.dst.Rect)
 	if to.Empty() {
 		return
@@ -47,8 +64,14 @@ func (p painter) turned(b *layout.Box) {
 	// A step of a pixel there is dx, dy here. Several are taken where it shrinks.
 	k := q.s / p.s
 	ax, ay, bx, by := back.A*k, back.B*k, back.C*k, back.D*k
-	nx := min(16, max(1, int(math.Ceil(math.Hypot(ax, ay)-0.01))))
-	ny := min(16, max(1, int(math.Ceil(math.Hypot(bx, by)-0.01))))
+	ex, ey := back.E*q.s, back.F*q.s
+	lx, ly, leans := back.G/p.s, back.H/p.s, t.Leans()
+	k = 1 // what a step is through, at the middle
+	if leans {
+		k = max(0.05, back.Through((float64(to.Min.X+to.Max.X)/2)/p.s-b.X-t.OX, (float64(to.Min.Y+to.Max.Y)/2)/p.s-p.offY-b.Y-t.OY))
+	}
+	nx := min(16, max(1, int(math.Ceil(math.Hypot(ax, ay)/k-0.01))))
+	ny := min(16, max(1, int(math.Ceil(math.Hypot(bx, by)/k-0.01))))
 	ox, oy := (b.X+t.OX)*p.s, (b.Y+t.OY+p.offY)*p.s
 	hx, hy := (b.X+t.OX)*q.s-0.5, (b.Y+t.OY+p.offY)*q.s-0.5
 	black, white := on[0].Pix, on[1].Pix
@@ -62,7 +85,15 @@ func (p painter) turned(b *layout.Box) {
 				dy := float64(py) + (float64(j)+0.5)/float64(ny) - oy
 				for i := range nx {
 					dx := float64(px) + (float64(i)+0.5)/float64(nx) - ox
-					sx, sy := hx+ax*dx+bx*dy-float64(area.Min.X), hy+ay*dx+by*dy-float64(area.Min.Y)
+					sx, sy := ax*dx+bx*dy+ex, ay*dx+by*dy+ey
+					if leans {
+						k := lx*dx + ly*dy + 1
+						if k <= 1e-6 {
+							k = 1e-6
+						}
+						sx, sy = sx/k, sy/k
+					}
+					sx, sy = min(1e6, max(-1e6, sx+hx-float64(area.Min.X))), min(1e6, max(-1e6, sy+hy-float64(area.Min.Y)))
 					fx, fy := math.Floor(sx), math.Floor(sy)
 					ix, iy := int(fx), int(fy)
 					if ix < 0 || iy < 0 || ix+1 >= wide || iy+1 >= tall {

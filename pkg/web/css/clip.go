@@ -11,6 +11,10 @@ type ClipShape struct {
 	at     [4]Length
 	round  [4]Length
 	points [][2]Length
+	// Path is the d of an SVG path that is the shape instead, in pixels, and
+	// Ref the id of the <clipPath> that is.
+	Path, Ref string
+	EvenOdd   bool // which part of lines that cross is inside
 }
 
 // parseClip reads clip, which counts from the top left corner.
@@ -34,7 +38,8 @@ func parseClip(val string) *ClipShape {
 
 // parseClipPath reads the basic shapes of clip-path, nil for others.
 func parseClipPath(val string) *ClipShape {
-	val = strings.ToLower(strings.TrimSpace(val))
+	written := strings.TrimSpace(val)
+	val = strings.ToLower(written)
 	open := strings.IndexByte(val, '(')
 	if open < 0 {
 		return nil
@@ -96,9 +101,26 @@ func parseClipPath(val string) *ClipShape {
 		if placed && !lengths(at, c.at[2:]) {
 			return nil
 		}
+	case "url":
+		id, ok := strings.CutPrefix(strings.Trim(strings.TrimSpace(written[open+1:end]), `"'`), "#")
+		if !ok || id == "" {
+			return nil
+		}
+		c.Ref = id
+	case "path":
+		d := strings.TrimSpace(written[open+1 : end])
+		rule, _, _ := strings.Cut(args, ",")
+		c.EvenOdd = strings.TrimSpace(rule) == "evenodd"
+		if at := strings.IndexAny(d, `"'`); at >= 0 && d[len(d)-1] == d[at] && at < len(d)-1 {
+			c.Path = strings.TrimSpace(d[at+1 : len(d)-1])
+		}
+		if c.Path == "" {
+			return nil
+		}
 	case "polygon":
 		for i, p := range splitTopCommas(args) {
-			if i == 0 && (p == "nonzero" || p == "evenodd") {
+			if p = strings.TrimSpace(p); i == 0 && (p == "nonzero" || p == "evenodd") {
+				c.EvenOdd = p == "evenodd"
 				continue
 			}
 			var pt [2]Length
@@ -147,7 +169,7 @@ func positionLength(s string) (Length, bool) {
 
 // Within is the shape in a w by h box: a rectangle with round corners, or,
 // for a polygon, the rectangle around the points.
-func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4]float64, points [][2]float64) {
+func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [8]float64, points [][2]float64) {
 	size := func(l Length, base float64) float64 {
 		v, _ := Resolve(l, font, base)
 		return v
@@ -160,10 +182,12 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4
 				*to = size(c.at[i], 0)
 			}
 		}
+	case "path", "url":
+		x1, y1 = w, h
 	case "inset":
 		x0, y0, x1, y1 = size(c.at[3], w), size(c.at[0], h), w-size(c.at[1], w), h-size(c.at[2], h)
 		for i, l := range c.round {
-			radii[i] = size(l, min(w, h))
+			radii[i], radii[i+4] = size(l, w), size(l, h)
 		}
 	case "circle", "ellipse":
 		cx, cy := size(c.at[2], w), size(c.at[3], h)
@@ -191,7 +215,7 @@ func (c *ClipShape) Within(w, h, font float64) (x0, y0, x1, y1 float64, radii [4
 			}
 			return
 		}
-		radii = [4]float64{rx, rx, rx, rx}
+		radii = [8]float64{rx, rx, rx, rx, rx, rx, rx, rx}
 	case "polygon":
 		x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 		for _, p := range c.points {

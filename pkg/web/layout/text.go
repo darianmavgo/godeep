@@ -44,6 +44,7 @@ type atom struct {
 	keep  bool    // a space that white-space keeps
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
+	shy   bool    // and it ends with a hyphen then
 	level uint8   // odd: it runs to the left (UAX #9)
 }
 
@@ -98,6 +99,10 @@ func clusterWidth(atoms []atom, i int) float64 {
 			continue
 		}
 		if a := &atoms[j]; a.kind == atomBreak || a.kind == atomChance || a.kind == atomSpace && a.wrap || canBreak(atoms, j) {
+			if a.shy && a.brk {
+				_, long := hyphen(a.face)
+				return w - spaces + long
+			}
 			break
 		}
 		switch a := &atoms[j]; {
@@ -114,6 +119,9 @@ func clusterWidth(atoms []atom, i int) float64 {
 	}
 	return w - spaces
 }
+
+// hyphen is what a line that ends at a soft hyphen shows, and how long that is.
+func hyphen(face *skia.Face) (string, float64) { return "-", face.Measure("-") }
 
 // intrinsicInlineWidth is how wide nodes are if lines only end where they must.
 func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
@@ -248,6 +256,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	type placedLine struct {
 		built
 		x, y, maxW float64
+		cleared    float64
 	}
 	var lines []placedLine
 	newLine := func() built {
@@ -268,7 +277,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	least := 24.0
 	for i := range atoms {
 		if k := atoms[i].kind; k != atomSpace && k != atomFloat && k != atomGap {
-			if k != atomBreak && k != atomChance {
+			if k == atomBreak {
+				least = 0
+			} else if k != atomChance {
 				least = min(least, clusterWidth(atoms, i)-0.5)
 			}
 			break
@@ -375,6 +386,10 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
 		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
+			if a.shy && a.brk {
+				s, long := hyphen(a.face)
+				cur.add(Run{Text: s, W: long, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level})
+			}
 			flush(false)
 		}
 		if empty && !breakAll && limit < maxW && (a.kind == atomWord || a.kind == atomImage || a.kind == atomBox) {
@@ -387,6 +402,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				lineX, limit, penY = lineBoxBounds(y)
 			}
 		}
+
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
@@ -396,6 +412,12 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			cur.trimSpace()
 			cur.add(Run{Color: a.st.Ink(), Node: a.node, upright: a.upright})
 			flush(true)
+			if side := a.st.Clear; side == "left" || side == "right" || side == "both" {
+				if y := e.nextFloatClearY(penY, side); y > penY {
+					lines[len(lines)-1].cleared = y - penY
+					lineX, limit, penY = lineBoxBounds(y)
+				}
+			}
 		case atomChance:
 		case atomFloat:
 			if a.box == nil {
@@ -484,10 +506,16 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			ln.ellipsis(e, block, ln.maxW)
 		}
 		shift := 0.0
-		if block.TextAlign == "justify" && !ln.ends && i < len(lines)-1 {
+		at, wide := block.LineAlign(), block.TextAlign == "justify"
+		if block.AlignLast != "" && (ln.ends || i == len(lines)-1) {
+			at, wide = block.LastAlign()
+		} else if ln.ends || i == len(lines)-1 {
+			wide = false
+		}
+		if wide {
 			ln.justify(block, ln.maxW)
 		}
-		switch block.LineAlign() {
+		switch at {
 		case "center":
 			if ln.maxW > ln.width {
 				shift = (ln.maxW - ln.width) / 2
@@ -502,6 +530,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			H:        ln.height,
 			Baseline: ln.y + ln.ascent,
 			Full:     full,
+			Cleared:  ln.cleared,
 		}
 		px := ln.x + shift
 		if len(ln.over) > 0 {
@@ -745,6 +774,15 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		}
 		*out = append(*out, atom{kind: atomSpace, text: s, st: st, face: face, advance: (sp+st.WordSpacing)*float64(n) + face.SpaceKern(text[:i], text[j:]), wrap: wrap, keep: keep})
 	}
+	if cap(*out) == 0 {
+		n := 1
+		for i := 1; i < len(text); i++ {
+			if isSpace(text[i]) != isSpace(text[i-1]) {
+				n++
+			}
+		}
+		*out = make([]atom, 0, n)
+	}
 	for i := 0; i < len(text); {
 		j := i
 		if isSpace(text[i]) {
@@ -780,9 +818,9 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		for j < len(text) && !isSpace(text[j]) {
 			j++
 		}
-		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk bool) {
+		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk, shy bool) {
 			e.capitals(w, st, face, func(w string, face *skia.Face) {
-				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk})
+				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk, shy: shy})
 				brk = false
 			})
 		})
@@ -866,8 +904,9 @@ func isSpace(c byte) bool {
 
 // splitWord calls add for each part of a word, with whether a line can break
 // before it: after a hyphen, and between Chinese, Japanese and Korean
-// characters (a small part of UAX #14).
-func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
+// characters (a small part of UAX #14). shy says that there is a soft hyphen,
+// which shows if the line does.
+func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
 	plain := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 || i > 0 && strings.IndexByte("([{<", s[i]) >= 0 || i < len(s)-1 && (s[i] == '?' || s[i] == '-') {
@@ -876,24 +915,22 @@ func splitWord(s string, keepAll bool, add func(part string, brk bool)) {
 		}
 	}
 	if plain {
-		add(s, false)
+		add(s, false, false)
 		return
 	}
 	const zeroWidthSpace, softHyphen = '\u200b', '\u00ad'
-	start, brk := 0, false
+	start, brk, shy := 0, false, false
 	var prev, prev2 rune
 	cut := func(at int, next bool) {
 		if at > start {
-			add(s[start:at], brk)
-			brk = next
+			add(s[start:at], brk, shy)
+			brk, shy = next, false
 		}
 	}
 	for i, r := range s {
 		if r == zeroWidthSpace || r == softHyphen {
-			cut(i, r == zeroWidthSpace)
-			if r == zeroWidthSpace {
-				brk = true
-			}
+			cut(i, true)
+			brk, shy = true, r == softHyphen && (start < i || shy)
 			start, prev, prev2 = i+utf8.RuneLen(r), r, prev
 			continue
 		}
