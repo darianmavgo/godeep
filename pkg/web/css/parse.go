@@ -959,7 +959,15 @@ func expandFont(val string, imp bool, order *int, out *[]Decl) {
 	// System font keywords (caption, icon, menu, message-box, small-caption, status-bar).
 	switch strings.ToLower(raw) {
 	case "caption", "icon", "menu", "message-box", "small-caption", "status-bar":
-		emit("font-family", "sans-serif", imp, order, out)
+		family, size := "sans-serif", "16px"
+		if s := strings.ToLower(raw); s == "menu" || s == "small-caption" || s == "status-bar" {
+			family, size = "system-ui", "12px"
+		}
+		emit("font-style", "normal", imp, order, out)
+		emit("font-weight", "400", imp, order, out)
+		emit("font-size", size, imp, order, out)
+		emit("line-height", "normal", imp, order, out)
+		emit("font-family", family, imp, order, out)
 		return
 	}
 	// Split tokens while keeping quoted font family names intact.

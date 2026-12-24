@@ -28,7 +28,7 @@ type Face struct {
 	hasASCII bool
 	advances map[rune]float64 // of other characters
 	kernMu   sync.Mutex
-	kerns    map[[2]rune]float64
+	pairs    map[[2]rune]pair
 
 	glyphMu    sync.Mutex
 	glyphs     map[glyphKey]glyph
@@ -38,24 +38,27 @@ type Face struct {
 }
 
 // kern is how much closer b stands to a than their widths say.
-func (f *Face) kern(a, b rune) float64 {
+func (f *Face) kern(a, b rune) float64 { return f.pair(a, b).kern }
+
+func (f *Face) pair(a, b rune) pair {
 	if a == ' ' && b == ' ' || ignorable(a) || ignorable(b) {
-		return 0
+		return pair{}
 	}
 	f.kernMu.Lock()
 	defer f.kernMu.Unlock()
 	key := [2]rune{a, b}
-	k, ok := f.kerns[key]
+	k, ok := f.pairs[key]
 	if !ok {
 		if x, fine := f.Face.(fineFace); fine {
-			k = x.fineKern(a, b)
+			k = x.pair(a, b)
 		} else {
-			k = float64(f.Face.Kern(a, b)) / 64
+			k.kern = float64(f.Face.Kern(a, b)) / 64
 		}
-		if f.kerns == nil || len(f.kerns) > 20000 {
-			f.kerns = map[[2]rune]float64{}
+		k.joins = k.joins && f.key.gap == 0
+		if f.pairs == nil || len(f.pairs) > 20000 {
+			f.pairs = map[[2]rune]pair{}
 		}
-		f.kerns[key] = k
+		f.pairs[key] = k
 	}
 	return k
 }
@@ -66,7 +69,11 @@ func (f *Face) Scaled(s float64) *Face {
 	if f == nil || s == 1 || f.fonts == nil {
 		return f
 	}
-	return f.fonts.face(f.key.family, f.Size*s, f.key.weight, f.key.italic).Spaced(float64(f.key.gap) / 64 * s).Running(f.key.way)
+	key := f.key
+	key.size, key.gap = f.Size*s, fixed.Int26_6(math.Round(float64(key.gap)*s))
+	f.fonts.mu.Lock()
+	defer f.fonts.mu.Unlock()
+	return f.fonts.faceLocked(key)
 }
 
 // Fonts caches faces for a document.
@@ -89,6 +96,7 @@ type fontKey struct {
 	weight int
 	italic bool
 	gap    fixed.Int26_6 // what letter-spacing adds after each character
+	caps   uint8         // 1: small letters are small capitals of the font, 2: all letters are
 	way    int8          // of the text: -1 all to the left, 1 all to the right, 0 as it says itself
 }
 
@@ -113,6 +121,21 @@ func (f *Face) Running(way int8) *Face {
 	}
 	key := f.key
 	key.way = way
+	f.fonts.mu.Lock()
+	defer f.fonts.mu.Unlock()
+	return f.fonts.faceLocked(key)
+}
+
+// SmallCaps is the same font with its own small capitals for small letters,
+// or for all letters. It is nil if the font has none.
+func (f *Face) SmallCaps(all bool) *Face {
+	if f == nil || f.fonts == nil || !f.has("smcp") || all && !f.has("c2sc") {
+		return nil
+	}
+	key := f.key
+	if key.caps = 1; all {
+		key.caps = 2
+	}
 	f.fonts.mu.Lock()
 	defer f.fonts.mu.Unlock()
 	return f.fonts.faceLocked(key)
@@ -232,14 +255,18 @@ func (f *Face) Measure(s string) float64 {
 	if f == nil || f.Face == nil || s == "" {
 		return 0
 	}
-	if f.key.way != 0 || needsShaping(s) {
+	if f.shaped(s) {
 		return f.shape(s).width
 	}
 	adv := 0.0
 	prev := rune(-1)
 	for _, r := range s {
 		if prev >= 0 { // as font.Drawer does
-			adv += f.kern(prev, r)
+			k := f.pair(prev, r)
+			if k.joins {
+				return f.shape(s).width
+			}
+			adv += k.kern
 		}
 		prev = r
 		adv += f.advance(r)

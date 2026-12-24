@@ -11,8 +11,10 @@ import (
 	"unicode"
 
 	gotext "github.com/go-text/typesetting/font"
+	"github.com/go-text/typesetting/font/opentype"
 	"github.com/go-text/typesetting/harfbuzz"
 	"github.com/go-text/typesetting/language"
+	"golang.org/x/image/font"
 	"golang.org/x/image/vector"
 )
 
@@ -22,37 +24,42 @@ import (
 
 // fontData is the file of a font, for shaping.
 type fontData struct {
-	raw   []byte
-	index int // in a collection
-	once  sync.Once
-	read  *gotext.Font
+	raw    []byte
+	index  int // in a collection
+	once   sync.Once
+	read   *gotext.Font
+	shaper *shaper
+
+	metric sync.Once
+	line   *lineMetrics
 
 	mu    sync.Mutex
-	hb    *harfbuzz.Font
-	kerns map[[2]rune]float32 // in units of the font
+	face  *gotext.Face
+	pairs map[[2]rune]pair // in units of the font
 }
 
-// kern is how much the font changes the distance from a to b, in parts of its
+// pair is what the font does with a before b, the distance in parts of its
 // size. It is false if the font can't be read.
-func (d *fontData) kern(a, b rune) (float64, bool) {
+func (d *fontData) pair(a, b rune) (pair, bool) {
 	font := d.font()
 	if font == nil {
-		return 0, false
+		return pair{}, false
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	k, ok := d.kerns[[2]rune{a, b}]
+	k, ok := d.pairs[[2]rune{a, b}]
 	if !ok {
-		if d.hb == nil {
-			d.hb = harfbuzz.NewFont(gotext.NewFace(font))
+		if d.face == nil {
+			d.face = gotext.NewFace(font)
 		}
-		k = pairKern(d.hb, a, b)
-		if d.kerns == nil || len(d.kerns) > 20000 {
-			d.kerns = map[[2]rune]float32{}
+		k = pairOf(d.shaper, d.face, a, b)
+		if d.pairs == nil || len(d.pairs) > 20000 {
+			d.pairs = map[[2]rune]pair{}
 		}
-		d.kerns[[2]rune{a, b}] = k
+		d.pairs[[2]rune{a, b}] = k
 	}
-	return float64(k) / float64(max(font.Upem(), 1)), true
+	k.kern /= float64(max(font.Upem(), 1))
+	return k, true
 }
 
 // font is what is in the file, nil if it can't be read.
@@ -63,10 +70,26 @@ func (d *fontData) font() *gotext.Font {
 	d.once.Do(func() {
 		defer func() { _ = recover() }() // a damaged font is no font
 		if faces, err := gotext.ParseTTC(bytes.NewReader(d.raw)); err == nil && d.index < len(faces) {
+			d.shaper = newShaper(faces[d.index].Font)
 			d.read = faces[d.index].Font
 		}
 	})
 	return d.read
+}
+
+// lines are the heights of a line of the font, nil if they aren't known.
+func (d *fontData) lines() *lineMetrics {
+	d.metric.Do(func() {
+		if windowsMetrics {
+			d.line = readLineMetrics(d.raw)
+		} else if font := d.font(); font != nil {
+			if e, ok := gotext.NewFace(font).FontHExtents(); ok {
+				em := float64(max(font.Upem(), 1))
+				d.line = &lineMetrics{ascent: float64(e.Ascender) / em, descent: -float64(e.Descender) / em, gap: float64(e.LineGap) / em}
+			}
+		}
+	})
+	return d.line
 }
 
 // emojiFont has the pictures. Only the init functions of this package set it.
@@ -113,6 +136,56 @@ const (
 	lastRegion  = 0x1f1ff
 )
 
+// shaped reports whether s is shaped as a whole.
+func (f *Face) shaped(s string) bool { return f.key.way != 0 || f.key.caps != 0 || needsShaping(s) }
+
+// has reports whether the font has a feature.
+func (f *Face) has(tag string) bool {
+	var font *gotext.Font
+	switch x := f.Face.(type) {
+	case *fallbackFace:
+		font = x.data.font()
+	case *webFace:
+		if len(x.parts) > 0 && x.parts[0].face != nil {
+			font = x.parts[0].face.Font
+		}
+	}
+	want := opentype.MustNewTag(tag)
+	return font != nil && slices.ContainsFunc(font.GSUB.Features, func(x gotext.Feature) bool { return x.Tag == want })
+}
+
+// OtherLines calls add with the heights of a line of each other font that has
+// a character of s: how far it goes up and down, and the gap between lines.
+func (f *Face) OtherLines(s string, add func(ascent, descent, gap float64)) {
+	fall, _ := f.Face.(*fallbackFace)
+	if wf, ok := f.Face.(*webFace); ok {
+		fall, _ = wf.fall.(*fallbackFace)
+	}
+	var last *fontData
+	for _, r := range s {
+		if r < 0x80 || ignorable(r) {
+			continue
+		}
+		var d *fontData
+		if showsPicture(r) && emojiFont != nil {
+			_, d = emojiFont.get(false)
+		}
+		if wf, ok := f.Face.(*webFace); d == nil && ok && wf.glyph(r).part >= 0 {
+			continue
+		}
+		if d == nil && fall != nil {
+			d = fall.find(r).data
+		}
+		if d == nil || d == last || fall != nil && d == fall.data && f.Face == font.Face(fall) {
+			continue
+		}
+		last = d
+		if l := d.lines(); l != nil {
+			add(math.Round(l.ascent*f.Size), math.Round(l.descent*f.Size), math.Round(l.gap*f.Size))
+		}
+	}
+}
+
 func needsShaping(s string) bool {
 	for i := range len(s) {
 		if s[i] >= 0x80 {
@@ -150,7 +223,7 @@ type shapes struct {
 type shapeFont struct {
 	face        *gotext.Face
 	scale, bold float32
-	hb          *harfbuzz.Font
+	shaper      *shaper
 }
 
 type shaped struct {
@@ -262,6 +335,13 @@ func (f *Face) shapeRun(out *shaped, text []rune, left bool) {
 	}
 }
 
+// capitals are the features for each value of fontKey.caps.
+var capitals = [3][]harfbuzz.Feature{1: {allOf("smcp")}, 2: {allOf("smcp"), allOf("c2sc")}}
+
+func allOf(tag string) harfbuzz.Feature {
+	return harfbuzz.Feature{Tag: opentype.MustNewTag(tag), Value: 1, Start: harfbuzz.FeatureGlobalStart, End: harfbuzz.FeatureGlobalEnd}
+}
+
 func (f *Face) shapeItem(out *shaped, text []rune, font *shapeFont, script language.Script, left bool) {
 	defer func() { _ = recover() }() // the font may come from the network
 	buf := harfbuzz.NewBuffer()
@@ -270,11 +350,12 @@ func (f *Face) shapeItem(out *shaped, text []rune, font *shapeFont, script langu
 	if left {
 		buf.Props.Direction = harfbuzz.RightToLeft
 	}
-	if font.hb == nil {
-		font.hb = harfbuzz.NewFont(font.face)
-	}
-	buf.Shape(font.hb, nil)
 	gap := float64(f.key.gap) / 64
+	features := capitals[f.key.caps]
+	if gap != 0 { // letters that stand apart don't join
+		features = slices.Concat(features, notJoined)
+	}
+	font.shaper.shape(buf, font.face, features)
 	for i := range buf.Info {
 		p := &buf.Pos[i]
 		out.glyphs = append(out.glyphs, placedGlyph{font, buf.Info[i].Glyph, out.width + float64(float32(p.XOffset)*font.scale), -float64(float32(p.YOffset) * font.scale)})
@@ -334,7 +415,7 @@ func (f *Face) shapeFont(text []rune) *shapeFont {
 			p := &wf.parts[g.part]
 			s := f.shapes.fonts[p]
 			if s == nil {
-				s = &shapeFont{face: p.face, scale: p.scale, bold: p.bold}
+				s = &shapeFont{face: p.face, scale: p.scale, bold: p.bold, shaper: p.web.shaper}
 				f.shapes.keep(p, s)
 			}
 			return s
@@ -363,7 +444,7 @@ func (f *Face) shapeFontOf(key any, d *fontData) *shapeFont {
 	if font == nil {
 		return nil
 	}
-	s := &shapeFont{face: gotext.NewFace(font), scale: float32(f.Size) / float32(max(font.Upem(), 1))}
+	s := &shapeFont{face: gotext.NewFace(font), scale: float32(f.Size) / float32(max(font.Upem(), 1)), shaper: d.shaper}
 	f.shapes.keep(key, s)
 	return s
 }
