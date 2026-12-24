@@ -1607,7 +1607,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Requests as Chromium sends them | 2026-12-24 08:58 |  |  | In the image, but switched off (connection.sender go) until it has been tried on saved sites. Headers in Chromium 159's order and letters over HTTP/1 and HTTP/2; HTTP/2's settings, windows, header compression, weights and dependencies are its own. Go's net/http still does the work, and certificates, names, old protocols and header sizes are refused as before (tested, with cancels, resets, GOAWAY, proxies, large bodies). Left: TLS hello, https through a proxy keeps Go's order, hints after a redirect. |
+| Requests as Chromium sends them | 2026-12-24 08:58 |  |  | In the image, but switched off (connection.sender go) until it has run on the saved sites. The test that once ended early did so because it gave a second connection the same pipe; it waits for the requests now, and passes 40 times. |
 
 ## `pkg/webm`
 
