@@ -12,6 +12,7 @@ import (
 	"maps"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -1530,4 +1531,37 @@ func flattenSVGArc(x1, y1, rx, ry, phiDeg float64, largeArc, sweep bool, x2, y2,
 		out = append(out, [2]float64{px, py})
 	}
 	return out
+}
+
+var svgSize = regexp.MustCompile(`(?i)\s(width|height)\s*=\s*["']\s*([0-9.]+)\s*(?:px)?\s*["']`)
+
+// ownViewBox gives a picture that says its size, but has no viewBox, one of that
+// size: as an image it is scaled as a whole
+// (SVGSVGElement::ShouldSynthesizeViewBox).
+func ownViewBox(b []byte) []byte {
+	i := bytes.Index(bytes.ToLower(b[:min(len(b), 4096)]), []byte("<svg"))
+	if i < 0 {
+		return b
+	}
+	end := bytes.IndexByte(b[i:], '>')
+	if end < 0 {
+		return b
+	}
+	tag := b[i : i+end]
+	if bytes.Contains(bytes.ToLower(tag), []byte("viewbox")) {
+		return b
+	}
+	var w, h string
+	for _, m := range svgSize.FindAllSubmatch(tag, -1) {
+		if strings.EqualFold(string(m[1]), "width") {
+			w = string(m[2])
+		} else {
+			h = string(m[2])
+		}
+	}
+	if w == "" || h == "" {
+		return b
+	}
+	box := ` viewBox="0 0 ` + w + ` ` + h + `"`
+	return slices.Concat(b[:i+len("<svg")], []byte(box), b[i+len("<svg"):])
 }

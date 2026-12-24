@@ -31,6 +31,9 @@ type Profile struct {
 	forgets   forgetting
 	run       func(name string, fn func())
 	own       bool // the fetcher was made here
+
+	closedMu sync.Mutex
+	closed   []closedEntry // tabs and windows, the last one closed at the end
 }
 
 // Profiles are those with open windows, by name. The zero value has none.
