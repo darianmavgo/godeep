@@ -1,0 +1,288 @@
+// Package mode is the table of the browser's default values: Chromium's, with
+// the file of its source that each is from, and those of other modes, which
+// say only what they have otherwise. The browser reads its values from the
+// mode it is in (Mode.Get), so that two modes are compared by comparing rows
+// (Compare), and a new mode is a few lines in modes.txt or rows in godeep.db
+// (settings.BrowserModes).
+//
+// Two things are the same in every mode, and no row changes them: Gomium's own
+// name where people sign in (pkg/web/fetch/ownname.go), and that scripts are
+// told when a program drives the browser.
+package mode
+
+import (
+	_ "embed"
+	"errors"
+	"fmt"
+	"maps"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Default is the mode of a browser that no other was chosen for.
+const Default = "chromium"
+
+//go:embed modes.txt
+var builtin string
+
+// Info is a mode's own row.
+type Info struct{ Name, Parent, About string }
+
+// Key is one value's row: what is known of it apart from the modes.
+type Key struct{ Name, Follows, Source, Note string }
+
+// Fixed says that no mode can change it.
+func (k Key) Fixed() bool { return k.Follows == "fixed" }
+
+// Table is all modes and their values.
+type Table struct {
+	Modes  []Info
+	Keys   []Key
+	Values map[string]map[string]string // by mode, then by key, with its @platform
+}
+
+var platforms = []string{"windows", "macos", "linux"}
+
+// Builtin is the table that Gomium comes with. It is shared: Clone it first
+// to change it.
+var Builtin = sync.OnceValue(func() *Table {
+	t, err := Parse(builtin)
+	if err != nil {
+		panic("mode: modes.txt: " + err.Error()) // a test reads it
+	}
+	return t
+})
+
+// Text is the file Builtin is from.
+func Text() string { return builtin }
+
+// Parse reads a table in the form of modes.txt.
+func Parse(text string) (*Table, error) {
+	t := &Table{Values: map[string]map[string]string{}}
+	at := ""
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		var err error
+		switch {
+		case f[0] == "mode" && len(f) == 4:
+			at = f[1]
+			err = t.AddMode(Info{f[1], strings.TrimPrefix(f[2], "-"), f[3]})
+		case f[0] == "key" && len(f) == 5:
+			if _, ok := t.Key(f[1]); ok {
+				err = errors.New("the key is there already")
+			}
+			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4]})
+		case len(f) == 2 && at != "":
+			if _, ok := t.Values[at][f[0]]; ok {
+				err = errors.New("the value is there already")
+			} else {
+				err = t.set(at, f[0], f[1], true)
+			}
+		default:
+			err = errors.New("not a line of a table")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", i+1, err)
+		}
+	}
+	return t, nil
+}
+
+// Clone is a copy to change.
+func (t *Table) Clone() *Table {
+	c := &Table{Modes: slices.Clone(t.Modes), Keys: slices.Clone(t.Keys), Values: map[string]map[string]string{}}
+	for m, v := range t.Values {
+		c.Values[m] = maps.Clone(v)
+	}
+	return c
+}
+
+// Key is the row of the key of this name, without @platform.
+func (t *Table) Key(name string) (Key, bool) {
+	i := slices.IndexFunc(t.Keys, func(k Key) bool { return k.Name == name })
+	if i < 0 {
+		return Key{}, false
+	}
+	return t.Keys[i], true
+}
+
+func (t *Table) mode(name string) (Info, bool) {
+	i := slices.IndexFunc(t.Modes, func(m Info) bool { return m.Name == name })
+	if i < 0 {
+		return Info{}, false
+	}
+	return t.Modes[i], true
+}
+
+// AddMode adds a mode, whose parent has to be there already.
+func (t *Table) AddMode(m Info) error {
+	if m.Name == "" || strings.ContainsAny(m.Name, " \t,@") {
+		return fmt.Errorf("mode %q: not a name", m.Name)
+	}
+	if _, ok := t.mode(m.Name); ok {
+		return fmt.Errorf("mode %s: there already", m.Name)
+	}
+	if _, ok := t.mode(m.Parent); !ok && (m.Parent != "" || len(t.Modes) > 0) {
+		return fmt.Errorf("mode %s: no parent %q", m.Name, m.Parent)
+	}
+	t.Modes = append(t.Modes, m)
+	t.Values[m.Name] = map[string]string{}
+	return nil
+}
+
+// Set gives key, which can end in @platform, another value in a mode.
+func (t *Table) Set(mode, key, value string) error { return t.set(mode, key, value, false) }
+
+func (t *Table) set(mode, key, value string, first bool) error {
+	name, platform, on := strings.Cut(key, "@")
+	k, ok := t.Key(name)
+	switch {
+	case t.Values[mode] == nil:
+		return fmt.Errorf("no mode %q", mode)
+	case !ok:
+		return fmt.Errorf("no key %q", name)
+	case on && !slices.Contains(platforms, platform):
+		return fmt.Errorf("%s: no platform %q", name, platform)
+	case k.Fixed() && !(first && mode == Default):
+		return fmt.Errorf("%s is the same in every mode", name)
+	}
+	t.Values[mode][key] = value
+	return nil
+}
+
+// Platform is the one that Gomium says it is on. Godeep's own is the Mac it
+// runs on.
+func Platform() string {
+	switch runtime.GOOS {
+	case "windows":
+		return "windows"
+	case "linux":
+		return "linux"
+	}
+	return "macos"
+}
+
+// Mode is one mode of a table on one platform. It doesn't change.
+type Mode struct {
+	Info
+	values map[string]string
+}
+
+// Mode is the mode of that name with all its values, its parents' too.
+func (t *Table) Mode(name, platform string) (*Mode, error) {
+	info, ok := t.mode(name)
+	if !ok {
+		var names []string
+		for _, m := range t.Modes {
+			names = append(names, m.Name)
+		}
+		return nil, fmt.Errorf("no mode %q: there are %s", name, strings.Join(names, ", "))
+	}
+	var line []string // from the first parent on
+	for m := info; ; m, _ = t.mode(m.Parent) {
+		if slices.Contains(line, m.Name) {
+			return nil, fmt.Errorf("mode %s is its own parent", name)
+		}
+		line = append([]string{m.Name}, line...)
+		if m.Parent == "" {
+			break
+		}
+		if _, ok := t.mode(m.Parent); !ok {
+			return nil, fmt.Errorf("mode %s: no parent %q", m.Name, m.Parent)
+		}
+	}
+	m := &Mode{Info: info, values: map[string]string{}}
+	for _, k := range t.Keys {
+		for _, from := range line {
+			if v, ok := t.Values[from][k.Name]; ok {
+				m.values[k.Name] = v
+			}
+			if v, ok := t.Values[from][k.Name+"@"+platform]; ok {
+				m.values[k.Name] = v
+			}
+		}
+	}
+	return m, nil
+}
+
+// Chromium is the built-in Chromium mode here.
+var Chromium = sync.OnceValue(func() *Mode {
+	m, err := Builtin().Mode(Default, Platform())
+	if err != nil {
+		panic("mode: " + err.Error())
+	}
+	return m
+})
+
+// Get is the value of key. A nil m is Chromium.
+func (m *Mode) Get(key string) string {
+	if m == nil {
+		m = Chromium()
+	}
+	return m.values[key]
+}
+
+// Bool is whether the value of key is "true".
+func (m *Mode) Bool(key string) bool { return m.Get(key) == "true" }
+
+// Int is the value of key as a number; one that isn't a number is Chromium's.
+func (m *Mode) Int(key string) int {
+	n, err := strconv.Atoi(m.Get(key))
+	if err != nil {
+		n, _ = strconv.Atoi(Chromium().Get(key))
+	}
+	return n
+}
+
+// UserAgent is the name that the mode gives: a User-Agent, or the short name
+// of one that pkg/web/fetch has.
+func (m *Mode) UserAgent() string {
+	major, _, _ := strings.Cut(m.Get("identity.version"), ".")
+	return strings.NewReplacer("{os}", m.Get("identity.os"), "{major}", major).Replace(m.Get("identity.user_agent"))
+}
+
+// Under is the values whose keys begin with prefix, by the rest of the key.
+func (m *Mode) Under(prefix string) map[string]string {
+	if m == nil {
+		m = Chromium()
+	}
+	out := map[string]string{}
+	for k, v := range m.values {
+		if rest, ok := strings.CutPrefix(k, prefix); ok {
+			out[rest] = v
+		}
+	}
+	return out
+}
+
+// Difference is a key that two modes have different values for.
+type Difference struct {
+	Key
+	A, B string
+}
+
+// Compare lists what two modes have otherwise on a platform.
+func (t *Table) Compare(a, b, platform string) ([]Difference, error) {
+	ma, err := t.Mode(a, platform)
+	if err != nil {
+		return nil, err
+	}
+	mb, err := t.Mode(b, platform)
+	if err != nil {
+		return nil, err
+	}
+	var out []Difference
+	for _, k := range t.Keys {
+		if va, vb := ma.values[k.Name], mb.values[k.Name]; va != vb {
+			out = append(out, Difference{k, va, vb})
+		}
+	}
+	return out, nil
+}

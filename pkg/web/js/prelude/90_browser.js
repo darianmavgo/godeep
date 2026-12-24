@@ -116,7 +116,7 @@
     };
     define(g, "chrome", {
       app,
-      runtime,
+      ...(_int.__mode && _int.__mode.runtime ? { runtime } : {}),
       csi() { return { startE: t0 * 1000, onloadT: t0 * 1000, pageT: Date.now() - t0 * 1000, tran: 15 }; },
       loadTimes() {
         return {

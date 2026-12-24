@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -61,16 +62,16 @@ func TestApplyClientHintsSyncsWithUA(t *testing.T) {
 	h.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15")
 	h.Set("Sec-Ch-Ua", `"stale"`)
 	h.Set("Sec-Ch-Ua-Platform", `"Windows"`)
-	applyClientHints(h, true)
+	applyClientHints(h, true, nil)
 	if h.Get("Sec-Ch-Ua") != "" || h.Get("Sec-Ch-Ua-Platform") != "" || h.Get("Sec-Ch-Ua-Mobile") != "" {
 		t.Errorf("safari kept hints: %v", h)
 	}
 	h.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-	applyClientHints(h, false)
+	applyClientHints(h, false, nil)
 	if h.Get("Sec-Ch-Ua") != "" {
 		t.Errorf("hints on http: %v", h)
 	}
-	applyClientHints(h, true)
+	applyClientHints(h, true, nil)
 	if h.Get("Sec-Ch-Ua-Platform") != `"Windows"` || h.Get("Sec-Ch-Ua-Mobile") != "?0" || h.Get("Sec-Ch-Ua") == "" {
 		t.Errorf("chrome hints: %v", h)
 	}
@@ -78,7 +79,7 @@ func TestApplyClientHintsSyncsWithUA(t *testing.T) {
 
 func TestApplyNavigationHeaders(t *testing.T) {
 	h := http.Header{}
-	applyNavigationHeaders(h, "", "", true)
+	applyNavigationHeaders(h, "", "", true, &url.URL{Scheme: "https", Host: "site.test"}, nil)
 	want := map[string]string{
 		"Accept": ChromeNavAccept, "Upgrade-Insecure-Requests": "1", "Sec-Fetch-Mode": "navigate",
 		"Sec-Fetch-Dest": "document", "Sec-Fetch-Site": "none", "Sec-Fetch-User": "?1", "Priority": "u=0, i",
@@ -91,9 +92,9 @@ func TestApplyNavigationHeaders(t *testing.T) {
 	h = http.Header{}
 	h.Set("Accept", "text/html")
 	h.Set("Sec-Fetch-User", "?1")
-	applyNavigationHeaders(h, "iframe", "same-origin", false)
+	applyNavigationHeaders(h, "iframe", "same-origin", false, &url.URL{Scheme: "https", Host: "site.test"}, nil)
 	if h.Get("Accept") != "text/html" || h.Get("Sec-Fetch-Dest") != "iframe" || h.Get("Sec-Fetch-Site") != "same-origin" ||
-		h.Get("Sec-Fetch-User") != "" || h.Get("Priority") != "" {
+		h.Get("Sec-Fetch-User") != "" || h.Get("Priority") != "u=0, i" {
 		t.Errorf("iframe nav headers: %v", h)
 	}
 }
@@ -142,14 +143,14 @@ func TestIsZlibHeader(t *testing.T) {
 func TestResolveUserAgentChromeVersion(t *testing.T) {
 	for _, id := range []string{"chrome", "chrome-linux"} {
 		ua := ResolveUserAgent(id)
-		if !strings.Contains(ua, "Chrome/136.0.0.0") {
-			t.Errorf("ResolveUserAgent(%q) = %q, want Chrome/136.0.0.0", id, ua)
+		if !strings.Contains(ua, "Chrome/159.0.0.0") {
+			t.Errorf("ResolveUserAgent(%q) = %q, want Chrome/159.0.0.0", id, ua)
 		}
 	}
 }
 
 func TestClientHintsHighEntropyValues(t *testing.T) {
-	mac, ok := ClientHintsFor(ResolveUserAgent("chrome"))
+	mac, ok := ClientHintsFor("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
 	if !ok {
 		t.Fatal("expected hints for chrome preset")
 	}
@@ -220,6 +221,7 @@ func TestAcceptCHAndCriticalCHPerOrigin(t *testing.T) {
 
 	f := New()
 	f.DisableCache = true
+	f.SetMode(nativeMode(t))
 	// Trust both test TLS servers.
 	tlsClient := srvA.Client()
 	trA := tlsClient.Transport.(*http.Transport).Clone()

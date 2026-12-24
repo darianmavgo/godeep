@@ -40,19 +40,22 @@ func TestSubresourcePriorityHeader(t *testing.T) {
 		{"script", "u=1"},
 		{"empty", "u=1, i"},
 		{"", "u=1, i"},
-		{"image", "u=4, i"},
+		{"image", "i"},
+		{"iframe", "u=0, i"},
+		{"worker", "u=4, i"},
 		{"video", "u=3, i"},
 	}
+	at := &url.URL{Scheme: "https", Host: "site.test"}
 	for _, tc := range cases {
 		h := make(http.Header)
-		applySubresourcePriority(h, tc.dest)
+		applyPriority(h, tc.dest, at, nil)
 		if got := h.Get("Priority"); got != tc.want {
 			t.Errorf("dest=%q: Priority = %q, want %q", tc.dest, got, tc.want)
 		}
 	}
 	// Preserve explicit caller Priority.
 	h := http.Header{"Priority": {"u=5"}}
-	applySubresourcePriority(h, "empty")
+	applyPriority(h, "empty", at, nil)
 	if got := h.Get("Priority"); got != "u=5" {
 		t.Errorf("explicit Priority overwritten: %q", got)
 	}
