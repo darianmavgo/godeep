@@ -218,6 +218,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 type viewSize struct {
 	w, h, scale float64
 	past        *content.History // of the tab, for the page
+	cache       string           // how the page is asked for: content.Options.Cache
 }
 
 // measured notes the room there is for a page.

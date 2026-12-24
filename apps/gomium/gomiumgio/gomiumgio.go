@@ -288,7 +288,10 @@ func (w *Tab) referral(push bool) (from content.Referral) {
 }
 
 // navigate loads target; push adds it to the history.
-func (w *Tab) navigate(target string, push bool) {
+func (w *Tab) navigate(target string, push bool) { w.navigateBy(target, push, "") }
+
+// navigateBy is navigate with how the page is asked for: content.Options.Cache.
+func (w *Tab) navigateBy(target string, push bool, cache string) {
 	target = builtInURL(strings.TrimSpace(target))
 	if target == "" {
 		return
@@ -310,6 +313,9 @@ func (w *Tab) navigate(target string, push bool) {
 	}
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
+		if w.from == nil {
+			cache = "no-cache" // the user wants it again
+		}
 	}
 	prevBar := w.addressNow()
 	if push {
@@ -328,7 +334,7 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
-		view.past = past
+		view.past, view.cache = past, cache
 		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
@@ -676,7 +682,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 
 func (w *Tab) reload() {
 	if w.at < len(w.history) {
-		w.navigate(w.history[w.at], false)
+		w.navigateBy(w.history[w.at], false, "no-cache")
 	}
 }
 

@@ -183,6 +183,16 @@ func compareFiles(two string) error {
 	return nil
 }
 
+// thePin is the key of theCert as --ignore-certificate-errors-spki-list has it.
+func thePin() (string, error) {
+	cert, err := theCert()
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(cert.Leaf.RawSubjectPublicKeyInfo)
+	return base64.StdEncoding.EncodeToString(sum[:]), nil
+}
+
 // chromeLog has Chrome open the page of s, and reads what it wrote of it.
 func chromeLog(ctx context.Context, o logOptions, want string, s *logSite) ([]debuglog.Event, error) {
 	dir, err := os.MkdirTemp("", "modecheck-logs-*")
@@ -196,12 +206,10 @@ func chromeLog(ctx context.Context, o logOptions, want string, s *logSite) ([]de
 	}
 	file := func(name string) string { return filepath.Join(dir, name) }
 	// Trusted by its key: with --ignore-certificate-errors nothing is cached.
-	cert, err := theCert()
+	pin, err := thePin()
 	if err != nil {
 		return nil, err
 	}
-	sum := sha256.Sum256(cert.Leaf.RawSubjectPublicKeyInfo)
-	pin := base64.StdEncoding.EncodeToString(sum[:])
 	cmd := exec.CommandContext(ctx, o.chrome, "--headless=new", "--mute-audio", "--user-data-dir="+file("profile"), "--no-first-run",
 		"--no-default-browser-check", "--ignore-certificate-errors-spki-list="+pin, "--window-size=1280,800", "--disable-extensions",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--remote-debugging-port=0",

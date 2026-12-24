@@ -86,8 +86,8 @@ func TestKeepOnDisk(t *testing.T) {
 		{site, "", "/etag", 0, 0}, // which the 304 has made fresh
 		{site, "", "/none", 1, 0},
 		{site, "", "/nostore", 1, 0},
-		{site, "", "/cookie", 1, 0},
-		{site, "", "/page", 1, 0},
+		{site, "", "/cookie", 0, 0},
+		{site, "", "/page", 0, 0},
 		{site, "", "/vary", 0, 0},
 		{site, "Other/1", "/vary", 1, 0},
 		{"https://b.test", "", "/fresh", 1, 0},
@@ -105,7 +105,7 @@ func TestKeepOnDisk(t *testing.T) {
 	}
 	<-stop()
 	total, err := st.Hash().Total(t.Context())
-	if err != nil || total.Entries != 4 { // fresh for two sites, etag, vary
+	if err != nil || total.Entries != 6 { // fresh for two sites, etag, cookie, vary, page
 		t.Errorf("%+v %v", total, err)
 	}
 }
