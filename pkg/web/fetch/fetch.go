@@ -252,6 +252,7 @@ func (f *Fetcher) buildClient() *http.Client {
 }
 
 func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
+	rt = apart{rt}
 	return func(r *http.Request) (*http.Response, error) {
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
@@ -385,7 +386,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				usedH3 = true
 				// It has a body of its own, so that r2's is whole if r2 is sent after it.
 				if r3, berr := again(r2); berr == nil {
-					resp, err = h3rt.RoundTrip(r3)
+					resp, err = apart{h3rt}.RoundTrip(r3)
 				} else {
 					err = berr
 				}

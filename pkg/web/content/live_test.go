@@ -189,3 +189,28 @@ func TestURLPattern(t *testing.T) {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
+
+// Enter in an editable element makes a new line where new lines show, and
+// splits the paragraph in one for plain text.
+func TestParagraphs(t *testing.T) {
+	got := outOf(t, `
+		const out = [], box = document.createElement("div");
+		document.body.append(box);
+		const enter = (html) => {
+			box.innerHTML = html;
+			const b = box.querySelector("b").firstChild;
+			box.firstChild.focus();
+			getSelection().collapse(b, 1);
+			document.execCommand("insertParagraph");
+			out.push(box.firstChild.innerHTML.replace("\n", "|"));
+		};
+		enter("<span contenteditable style='white-space:pre-line'><b>xy</b></span>");
+		enter("<span contenteditable><b>xy</b></span>");
+		enter("<span contenteditable><div style='display:inline'><b>xy</b></div></span>");
+		enter("<div contenteditable=plaintext-only><p><b>xy</b></p></div>");
+		out.push("[" + document.queryCommandValue("bold") + "]");
+		return out.join(" ");`, http.NotFound)
+	if want := `<b>x|y</b> <b>x<br>y</b> <div style="display:inline"><b>x<br>y</b></div> <p><b>x</b></p><p><b>y</b></p> []`; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
