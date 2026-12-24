@@ -687,7 +687,7 @@ func (p *Page) mediaType(t string) string {
 	if p.barredType(mime) {
 		return ""
 	}
-	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" {
+	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" || mime == "audio/flac" {
 		switch c := codecsParam(rest); {
 		case c == "", mime == "audio/mpeg" && isMP3Name(c):
 			return "probably"
@@ -695,7 +695,7 @@ func (p *Page) mediaType(t string) string {
 		return ""
 	}
 	switch mime {
-	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave", "audio/ogg", "application/ogg":
+	case "audio/wav", "audio/x-wav", "audio/ogg", "video/ogg", "application/ogg":
 		_, c, has := strings.Cut(rest, "codecs=")
 		if !has {
 			return "maybe"
@@ -704,14 +704,18 @@ func (p *Page) mediaType(t string) string {
 			if c = strings.TrimSpace(c); c == "" {
 				return "maybe"
 			}
-			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" || !ogg && c != "1" {
+			if ogg := strings.HasSuffix(mime, "ogg"); ogg && c != "vorbis" && c != "opus" && c != "flac" || !ogg && c != "1" {
 				return ""
 			}
 		}
 		return "probably"
 	}
 	webm := mime == "video/webm" || mime == "audio/webm"
-	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
+	mkv := strings.HasSuffix(mime, "/matroska") || strings.HasSuffix(mime, "/x-matroska")
+	if mkv && !strings.HasPrefix(mime, "video/") && !strings.HasPrefix(mime, "audio/") {
+		return ""
+	}
+	if !webm && !mkv && mime != "video/x-m4v" && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
 		return ""
 	}
 	codecs, area := "", 1.0
@@ -756,11 +760,15 @@ func (p *Page) mediaType(t string) string {
 			return ""
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
-		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || c == "vp9" || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
+		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || strings.HasPrefix(c, "vp9") || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
 			return ""
-		case c == "opus", webm && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
-		case webm && (c == "vp9" || c == "vp9.0"), isVP9Name(c):
+		case (mkv || strings.HasSuffix(mime, "/mp4")) && c == "flac" && !strings.Contains(t, "FLAC"):
+		case mkv && c == "1": // numbers, as in a WAV file
+		case c == "opus", (webm || mkv) && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
+		case (webm || mkv) && (c == "vp9" || c == "vp9.0"), isVP9Name(c):
 		case !webm && isMP3Name(c), p.mediaCodec(c):
+		case !webm && (c == "avc1" || c == "avc3") && p.videoDecoder != nil && !p.barred(c):
+			answer = "maybe" // of an unknown kind
 		case c == "avc1.42001e" || c == "avc1.42e01e":
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
 			// take "" for baseline H.264 to mean there is no video at all, and

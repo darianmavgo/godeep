@@ -44,6 +44,9 @@ func CompileAt(ba *ignition.BytecodeArray, fb *value.FeedbackVector, at *maglev.
 	hoistLoads(g)
 	// 6. Dead Code Elimination (strip unused pure ops)
 	runDCE(g)
+	if err := check(g); err != nil {
+		return nil, err
+	}
 	// 7. Representations, registers and Phi moves
 	maglev.Finalize(&g.Graph)
 
@@ -894,8 +897,14 @@ func runLICM(g *Graph) {
 		if !blk.IsLoopHeader || len(blk.Preds) < 2 {
 			continue
 		}
+		// There has to be one way in: what the first holds, the others have not
+		// computed. A loop that goes round through a catch block, which is not in
+		// the graph, may have several and no way back.
+		if blk.Preds[0] < 0 || blk.Preds[0] >= bi || slices.ContainsFunc(blk.Preds[1:], func(p int) bool { return p < bi }) {
+			continue
+		}
 		pre := g.Blocks[blk.Preds[0]]
-		if pre.ID >= bi || len(pre.Succs) != 1 {
+		if len(pre.Succs) != 1 {
 			continue
 		}
 		// outside returns the value that id has when the loop is entered.

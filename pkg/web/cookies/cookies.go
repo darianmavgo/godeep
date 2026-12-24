@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 )
 
@@ -29,9 +30,13 @@ type CookieJar struct {
 	cookies map[cookieKey]*storedCookie
 	made    uint64     // cookies so far, for their order
 	mode    *mode.Mode // SetMode
-	uses    atomic.Uint64
+
+	usedMu  sync.Mutex
+	unsaved map[cookieKey]*storedCookie // whose use isn't in the store yet
+	saved   time.Time
 
 	watchers map[*watcher]bool
+	debug    atomic.Pointer[debuglog.Log] // SetDebug
 }
 
 type cookieKey struct {
@@ -39,6 +44,7 @@ type cookieKey struct {
 	path         string
 	name         string
 	partitionKey string
+	hostOnly     bool // one for the hosts below too is another cookie
 }
 
 type storedCookie struct {
@@ -55,7 +61,19 @@ type storedCookie struct {
 	Persistent   bool
 	Created      time.Time
 	made         uint64
-	used         uint64 // when it was last sent or read, by the jar's count; 0: not since the start
+	used         int64 // when it was last sent or read, in milliseconds; within a minute it isn't noted again
+	priority     settings.CookiePriority
+	source       source
+}
+
+// source is where a cookie came from.
+type source struct {
+	scheme, port, kind int // as in settings.WebCookie
+	updated            time.Time
+}
+
+func (c *storedCookie) key() cookieKey {
+	return cookieKey{domain: c.Domain, path: c.Path, name: c.Name, partitionKey: c.PartitionKey, hostOnly: c.HostOnly}
 }
 
 // NewCookieJar returns an in-memory RFC 6265 cookie jar.
@@ -117,7 +135,8 @@ func OpenCookieJar(db *sql.DB) (*CookieJar, error) {
 			}
 		}
 		sc.Created = time.UnixMilli(createdMS)
-		j.cookies[cookieKey{domain: sc.Domain, path: sc.Path, name: sc.Name, partitionKey: sc.PartitionKey}] = &sc
+		sc.used = createdMS
+		j.cookies[sc.key()] = &sc
 	}
 	return j, rows.Err()
 }
@@ -164,6 +183,7 @@ func (j *CookieJar) AttachStore(ctx context.Context, st *settings.Store) error {
 	if err != nil {
 		return err
 	}
+	stored := map[*storedCookie]bool{}
 	for _, r := range rows {
 		sc := &storedCookie{
 			Name:     r.Name,
@@ -177,6 +197,9 @@ func (j *CookieJar) AttachStore(ctx context.Context, st *settings.Store) error {
 			Created:  time.UnixMilli(r.CreatedMS),
 
 			PartitionKey: r.PartitionKey,
+			used:         r.LastAccessMS,
+			priority:     r.Priority,
+			source:       source{r.SourceScheme, r.SourcePort, r.SourceType, time.UnixMilli(r.LastUpdateMS)},
 		}
 		if r.ExpiresMS > 0 {
 			sc.Expires = time.UnixMilli(r.ExpiresMS)
@@ -185,13 +208,13 @@ func (j *CookieJar) AttachStore(ctx context.Context, st *settings.Store) error {
 				continue
 			}
 		}
-		k := cookieKey{domain: sc.Domain, path: sc.Path, name: sc.Name, partitionKey: sc.PartitionKey}
-		if _, exists := j.cookies[k]; !exists {
-			j.cookies[k] = sc
+		if _, exists := j.cookies[sc.key()]; !exists {
+			j.cookies[sc.key()] = sc
+			stored[sc] = true
 		}
 	}
 	for _, sc := range j.cookies {
-		if sc.Persistent && sc.Expires.After(now) {
+		if !stored[sc] && sc.Persistent && sc.Expires.After(now) {
 			j.upsertDBLocked(sc)
 		}
 	}
@@ -242,16 +265,16 @@ func (j *CookieJar) CookiesForRequestMethod(u *url.URL, sameSite bool, isTopLeve
 
 // CookiesInPartition returns cookies to send for u: under the SameSite rules,
 // and of the Partitioned ones those of partition (a PartitionKey).
-func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) []*http.Cookie {
+func (j *CookieJar) CookiesInPartition(u *url.URL, partition string, sameSite bool, isTopLevelNav bool, method string) (out []*http.Cookie) {
 	if j == nil || u == nil {
 		return nil
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	matched := j.matchingLocked(u, partition, true)
+	defer func() { j.logSent(u, partition, method, out) }()
 	laxPost := time.Duration(j.mode.Int("cookies.lax_post_seconds")) * time.Second
 	safeNav := isTopLevelNav && isSafeMethod(method)
-	var out []*http.Cookie
 	for _, c := range matched {
 		if !sameSite {
 			switch c.SameSite {
@@ -343,18 +366,27 @@ func parseExpires(s string) time.Time {
 	return time.Time{}
 }
 
+// storeOneLocked stores c, which a server or a script (fromJS) at u gave, and
+// reports whether it did.
 func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) bool {
+	why := j.tryLocked(u, c, fromJS, partition)
+	j.logStored(u, c, fromJS, why)
+	return why == ""
+}
+
+// tryLocked is storeOneLocked; it returns why c was refused, in Chromium's words.
+func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) (why string) {
 	if c != nil && c.Expires.IsZero() && c.RawExpires != "" {
 		known := *c
 		known.Expires = parseExpires(c.RawExpires)
 		c = &known
 	}
 	if c == nil {
-		return false
+		return "NO_COOKIE_CONTENT"
 	}
 	host := canonicalHost(u.Hostname())
 	if host == "" {
-		return false
+		return "INVALID_HOST"
 	}
 	now := j.now()
 
@@ -363,7 +395,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	hostOnly := true
 	if rawDom := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c.Domain)), "."); rawDom != "" {
 		if !domainMatches(host, rawDom) {
-			return false
+			return "INVALID_DOMAIN"
 		}
 		// Not for all sites under a public suffix, such as co.uk or github.io.
 		// A host that is one keeps the cookie to itself.
@@ -371,7 +403,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		case !publicSuffix(rawDom):
 			domain, hostOnly = rawDom, false
 		case rawDom != host:
-			return false
+			return "INVALID_DOMAIN"
 		}
 	}
 
@@ -385,34 +417,39 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 	// and CHIPS Partitioned; Secure.
 	isSecureScheme := Trusted(u)
 	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
-		return false
+		return sameSiteWhy(c.SameSite)
 	}
-	if c.Secure && !isSecureScheme || !c.Secure && (c.SameSite == http.SameSiteNoneMode || c.Partitioned) {
-		return false
+	switch {
+	case c.Secure && !isSecureScheme:
+		return "SECURE_ONLY"
+	case !c.Secure && c.SameSite == http.SameSiteNoneMode:
+		return "SAMESITE_NONE_INSECURE"
+	case !c.Secure && c.Partitioned:
+		return "INVALID_PARTITIONED"
 	}
 	switch prefix := prefixOf(c.Name); {
 	case prefix != "" && !c.Secure,
 		strings.HasPrefix(prefix, "__host-") && (!hostOnly || trim(c.Path) != "/"), // which it has to say
 		strings.HasSuffix(prefix, "http-") && (fromJS || !c.HttpOnly):
-		return false
+		return "INVALID_PREFIX"
 	}
 
 	partKey := ""
 	if c.Partitioned {
 		if partition == "" {
-			return false // no partition to keep it in
+			return "INVALID_PARTITIONED" // no partition to keep it in
 		}
 		partKey = partition
 	}
-	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey}
+	key := cookieKey{domain: domain, path: path, name: c.Name, partitionKey: partKey, hostOnly: hostOnly}
 	prev := j.cookies[key]
 	if fromJS && prev != nil && prev.HttpOnly {
-		return false // JS cannot overwrite HttpOnly cookies
+		return "OVERWRITE_HTTP_ONLY" // JS cannot overwrite HttpOnly cookies
 	}
 	if !isSecureScheme { // nor may a page that others can change hide a secure one
 		for _, o := range j.cookies {
 			if o.Secure && o.Name == c.Name && (domainMatches(domain, o.Domain) || domainMatches(o.Domain, domain)) && pathMatches(path, o.Path) {
-				return false
+				return "OVERWRITE_SECURE"
 			}
 		}
 	}
@@ -444,7 +481,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		if prev != nil {
 			j.changedLocked(prev, true)
 		}
-		return true
+		return ""
 	}
 	if last := now.AddDate(0, 0, j.mode.Int("cookies.longest_days")); expires.After(last) {
 		expires = last
@@ -452,7 +489,7 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 
 	j.made++
 	created, made := now, j.made
-	if prev != nil {
+	if prev != nil && prev.Value == c.Value { // with another value it is a new one, and goes to the end
 		created, made = prev.Created, prev.made
 	}
 	sc := &storedCookie{
@@ -469,12 +506,12 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		Persistent:   persistent,
 		Created:      created,
 		made:         made,
-	}
-	if prev != nil {
-		sc.used = prev.used
+		used:         now.UnixMilli(),
+		priority:     priorityOf(c),
+		source:       sourceOf(u, fromJS, now),
 	}
 	j.cookies[key] = sc
-	if prev == nil || *prev != *sc {
+	if prev == nil || !prev.looksLike(sc) {
 		defer j.changedLocked(sc, false)
 	}
 	if sc.Persistent {
@@ -483,11 +520,10 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 		// Session cookie replaces any previous persistent cookie on disk.
 		j.deleteDBLocked(key)
 	}
-	j.usedNow([]*storedCookie{sc})
 	if prev == nil {
 		j.limitLocked(sc)
 	}
-	return true
+	return ""
 }
 
 func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {
@@ -551,6 +587,13 @@ func (j *CookieJar) upsertDBLocked(c *storedCookie) {
 			CreatedMS: c.Created.UnixMilli(),
 
 			PartitionKey: c.PartitionKey,
+
+			Priority:     c.priority,
+			LastAccessMS: atomic.LoadInt64(&c.used),
+			LastUpdateMS: c.source.updated.UnixMilli(),
+			SourceScheme: c.source.scheme,
+			SourcePort:   c.source.port,
+			SourceType:   c.source.kind,
 		})
 	}
 	if j.db == nil || c.PartitionKey != "" { // that table has no column for it
@@ -573,7 +616,7 @@ func (j *CookieJar) upsertDBLocked(c *storedCookie) {
 
 func (j *CookieJar) deleteDBLocked(k cookieKey) {
 	if j.store != nil {
-		_ = j.store.WebCookieDelete(context.Background(), k.domain, k.path, k.name, k.partitionKey)
+		_ = j.store.WebCookieDelete(context.Background(), k.row())
 	}
 	if j.db == nil || k.partitionKey != "" {
 		return

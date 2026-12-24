@@ -300,6 +300,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	opt := Options{
 		clientID:       src.client,
+		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,

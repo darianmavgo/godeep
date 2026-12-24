@@ -17,6 +17,7 @@ import (
 
 	"gioui.org/widget/material"
 
+	"godeep/apps/gomium"
 	"godeep/kernel/klog"
 	"godeep/kernel/proc"
 	"godeep/pkg/h26x"
@@ -79,7 +80,7 @@ play([30, 60]);
 	if pageVP9(t.ctx, env) {
 		t.note("the hardware decoder is turned on for pages (vp9): this isn't software's pace")
 	}
-	err = openGomiumWindow(t.ctx, env, "file:///ram/vp9.html", "chromium162", func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+	err = openGomiumWindow(t.ctx, env, "file:///ram/vp9.html", &gomium.CLIOptions{Mode: "chromium162"}, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return t.dk.openGioApp(name, mk)
 	})
 	if err != nil {

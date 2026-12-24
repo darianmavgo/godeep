@@ -92,6 +92,7 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	old := c.find(key)
 	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) {
 		c.hits.Add(1)
+		f.logKept(u, "in memory")
 		return cloneResponse(old.res, true), nil
 	}
 
@@ -115,6 +116,7 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 			continue
 		}
 		c.shared.Add(1)
+		f.logKept(u, "shared with a request on its way")
 		return cloneResponse(call.res, call.res != nil && call.res.FromCache), call.err
 	}
 }

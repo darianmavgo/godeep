@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
@@ -29,6 +30,7 @@ type swHub struct {
 	// all in one order. No page's goroutine takes it.
 	telling sync.Mutex
 
+	home    *swHome    // where the workers run, or nil: with their pages
 	mu      sync.Mutex // for all below, and in swReg and swVersion
 	last    int
 	regs    []*swReg
@@ -91,7 +93,7 @@ func (b *BroadcastBus) serviceWorkers() *swHub {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sw == nil {
-		b.sw = &swHub{jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+		b.sw = &swHub{home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
 	}
 	return b.sw
 }
@@ -159,7 +161,8 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 		}
 	}
 	if due != nil {
-		p.spawn(func(context.Context) { h.activate(p, due) })
+		host := h.host(p)
+		host.spawn(func(context.Context) { h.activate(host, due) })
 	}
 	if look != nil {
 		h.lookAgain(p, look)
@@ -201,6 +204,9 @@ func (p *Page) leaveSW() {
 		if c.kind == "window" && len(due) > 0 && c.origin == due[0].origin && !q.inbox.closed() {
 			other = q
 		}
+	}
+	if h.home != nil && h.home.ctx.Err() == nil {
+		other = h.host(p)
 	}
 	h.mu.Unlock()
 	for _, w := range end {
@@ -402,17 +408,16 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	if v.w != nil && !v.w.isEnded() {
 		return v.w
 	}
-	if v.state == "redundant" || p.inbox.closed() {
+	if v.state == "redundant" || p.inbox.closed() && h.home == nil || h.home != nil && h.home.ctx.Err() != nil {
 		return nil
 	}
-	for p.self != nil && p.boss != nil { // a page has it for longer
-		p = p.boss
-	}
+	p = h.host(p)
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	v.w = w
 	sub := p.workerPage(w)
-	p.spawn(func(context.Context) {
+	p.spawn(func(ctx context.Context) {
+		defer context.AfterFunc(ctx, w.end)()
 		defer w.end()
 		if err := w.run(sub, v.source, func() { close(w.ran) }); err != nil && w.ctx.Err() == nil {
 			p.AddConsole("error", "service worker: "+err.Error())
@@ -434,11 +439,12 @@ func (h *swHub) event(ctx context.Context, p *Page, v *swVersion, kind string, d
 		w.tell(func(sub *Page) {
 			if _, err := sub.Runtime.Call("__swEvent", id, kind, text); err != nil {
 				w.answer(id, swAnswer{})
+				w.rest(id)
 			}
 		})
 		select {
 		case a := <-ch:
-			if a.gone && p != w.boss {
+			if a.gone && (p != w.boss || h.home != nil) {
 				continue // it ended with another page
 			}
 			return a
@@ -449,10 +455,24 @@ func (h *swHub) event(ctx context.Context, p *Page, v *swVersion, kind string, d
 	return swAnswer{gone: true}
 }
 
+// tell sends an event to v that nobody waits for.
+func (h *swHub) tell(p *Page, v *swVersion, kind, text string) {
+	for range 2 {
+		w := h.running(p, v)
+		if w == nil {
+			return
+		}
+		if id := w.expect(func(swAnswer) {}); id != 0 {
+			w.tell(func(sub *Page) { _, _ = sub.Runtime.Call("__swEvent", id, kind, text) })
+			return
+		}
+	}
+}
+
 func (w *worker) isEnded() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.ended
+	return w.ended || w.resting
 }
 
 func (w *worker) kind() string {
@@ -468,7 +488,7 @@ func (w *worker) kind() string {
 // expect keeps fn for the answer to an event, and gives the event's number.
 func (w *worker) expect(fn func(swAnswer)) int {
 	w.mu.Lock()
-	if w.ended {
+	if w.ended || w.resting {
 		w.mu.Unlock()
 		fn(swAnswer{gone: true})
 		return 0
@@ -479,6 +499,10 @@ func (w *worker) expect(fn func(swAnswer)) int {
 		w.events = map[int]func(swAnswer){}
 	}
 	w.events[w.lastEvent] = fn
+	if w.busy == nil {
+		w.busy = map[int]time.Time{}
+	}
+	w.busy[w.lastEvent] = time.Now()
 	return w.lastEvent
 }
 
@@ -1017,6 +1041,10 @@ func (p *Page) swHost(a []any) (any, error) {
 		if p.self != nil {
 			p.self.answer(num(1), swAnswer{ok: on(2), json: str(3), body: str(4)})
 		}
+	case "rest":
+		if p.self != nil {
+			p.self.rest(num(1))
+		}
 	case "post":
 		id, m := num(1), str(2)
 		h.mu.Lock()
@@ -1033,13 +1061,7 @@ func (p *Page) swHost(a []any) (any, error) {
 		h.mu.Unlock()
 		if v != nil {
 			// The worker is asked here, so that messages keep their order.
-			w := h.running(p, v)
-			if w == nil {
-				return nil, nil
-			}
-			ev := w.expect(func(swAnswer) {})
-			text := jsonOf(data)
-			w.tell(func(sub *Page) { _, _ = sub.Runtime.Call("__swEvent", ev, "message", text) })
+			h.tell(p, v, "message", jsonOf(data))
 		}
 	case "toClient":
 		h.mu.Lock()
@@ -1111,15 +1133,13 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 			once()
 			return nil
 		}
-		p.spawn(func(context.Context) {
+		host := h.host(p) // the page may be gone before it is done
+		host.spawn(func(context.Context) {
 			defer once()
-			h.register(p, address, scope, cache, module, func(v any, err error) { reply(v, err); once() })
+			h.register(host, address, scope, cache, module, func(v any, err error) { reply(v, err); once() })
 		})
 	case "update":
-		host := p
-		if p.self != nil { // which may end before
-			host = p.boss
-		}
+		host := h.host(p) // p may end before
 		r, v := reg(1), mine()
 		h.mu.Lock()
 		early := v != nil && (v.state == "parsed" || v.state == "installing")
@@ -1132,7 +1152,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 			reply(nil, &swError{"TypeError", "Failed to update a ServiceWorker: No installed service worker"})
 			return nil
 		}
-		p.spawn(func(context.Context) { h.update(host, r, reply) })
+		host.spawn(func(context.Context) { h.update(host, r, reply) })
 	case "unregister":
 		r := reg(1)
 		if r == nil {

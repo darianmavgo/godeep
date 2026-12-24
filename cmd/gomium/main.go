@@ -1,5 +1,5 @@
 // Package gomium is `godeep gomium` and `godeep webterm` on a host: the browser
-// without its window, which is in godeep's desktop.
+// without godeep's desktop around it.
 package gomium
 
 import (
@@ -30,8 +30,8 @@ func Main() {
 		return
 	}
 	if !opts.Headless {
-		fmt.Fprintln(os.Stderr, "gomium: its window is in godeep's desktop; here use --headless with --dump-dom or --screenshot")
-		os.Exit(2)
+		window(opts)
+		return
 	}
 	err = gomium.RunHeadless(context.Background(), opts, gomium.WebTermEnv{
 		Out: os.Stdout,
