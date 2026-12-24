@@ -34,6 +34,7 @@ type swHub struct {
 	jobs    map[string]*sync.Mutex // by origin and scope: one at a time
 	clients map[*Page]*swClient
 	locks   lockHub
+	files   fileHub
 	caches  map[int]*swCache
 	cached  int // bytes in all of them
 }
@@ -151,6 +152,7 @@ func (p *Page) leaveSW() {
 		return
 	}
 	h.locks.leave(p)
+	h.files.leave(p)
 	h.mu.Lock()
 	c := h.clients[p]
 	delete(h.clients, p)

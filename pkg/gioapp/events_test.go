@@ -253,3 +253,66 @@ func TestDragReachesRouter(t *testing.T) {
 		t.Errorf("the app saw %v, want %v", got, want)
 	}
 }
+
+// Cmd+L, a click or Home and then letters, all of them waiting when a
+// frame was slow: the letters go to where the first of them put the caret.
+func TestLettersAfterFocusInOneBatch(t *testing.T) {
+	th := material.NewTheme()
+	th.Shaper = giouitext.NewShaper(giouitext.NoSystemFonts(), giouitext.WithCollection(gofont.Collection()))
+	press := func(code uint16, mods byte) input.Event {
+		return input.Event{Kind: input.KeyDown, Code: code, Mods: mods}
+	}
+	shortcut := byte(input.ModLGUI)
+	if key.ModShortcut == key.ModCtrl {
+		shortcut = input.ModLCtrl
+	}
+	h, i := press(0x0b, 0), press(0x0c, 0)
+	for _, c := range []struct {
+		name  string
+		batch []input.Event
+		want  string
+	}{
+		{"Cmd+L", []input.Event{press(0x0f, shortcut), h, i}, "hi"},
+		{"click", []input.Event{{Kind: input.Absolute, X: 390, Y: 10}, {Kind: input.Button, Down: true}, {Kind: input.Button}, h, i}, "oldhi"},
+		{"Home", []input.Event{press(0x0f, shortcut), press(0x4a, 0), h, i}, "hiold"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var (
+				ed     widget.Editor
+				router giouiinput.Router
+				ops    op.Ops
+				tr     translator
+			)
+			ed.SingleLine = true
+			ed.SetText("old")
+			draw := func() {
+				ops.Reset()
+				gtx := layout.Context{Ops: &ops, Source: router.Source(), Metric: unit.Metric{PxPerDp: 1, PxPerSp: 1}, Constraints: layout.Exact(image.Pt(400, 100))}
+				for {
+					e, ok := gtx.Event(key.Filter{Name: "L", Required: key.ModShortcut})
+					if !ok {
+						break
+					}
+					if e, ok := e.(key.Event); ok && e.State == key.Press {
+						gtx.Execute(key.FocusCmd{Tag: &ed})
+						ed.SetCaret(ed.Len(), 0)
+					}
+				}
+				material.Editor(th, &ed, "").Layout(gtx)
+				router.Frame(&ops)
+				tr.imeSel, tr.unseen, tr.caret = router.EditorState().Selection.Range, false, false
+			}
+			draw()
+			for _, e := range c.batch {
+				if tr.early(e) {
+					draw()
+				}
+				router.Queue(tr.events(e)...)
+			}
+			draw()
+			if got := ed.Text(); got != c.want {
+				t.Errorf("the text is %q, want %q", got, c.want)
+			}
+		})
+	}
+}
