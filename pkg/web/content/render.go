@@ -138,7 +138,9 @@ type Page struct {
 	press             press
 	sel               selection
 	edits             map[*dom.Node]*edit
-	keyShift, keyCtrl bool                              // held with the key that scripts are told of
+	keyShift, keyCtrl bool
+	keyAgain          bool
+	keyPressed        *dom.Node                         // the space bar is down on it
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
@@ -177,7 +179,8 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool // whether the page can have the full screen, and asks for it
+	canFull, full       bool      // whether the page can have the full screen, and asks for it
+	fullSize            sizeState // of the window, for the full screen
 	mediaLog            func(string)
 	mediaEls            *mediaHost
 	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
