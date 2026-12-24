@@ -601,6 +601,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		}
 		return res
 	}
+	if ev.Key != "Escape" {
+		p.usedHere()
+	}
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res
@@ -639,6 +642,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		if !ev.Down && !ev.Told {
 			p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 		}
+	}
+	if p.keyLogins(ev, &res) {
+		return res
 	}
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
@@ -706,6 +712,8 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			// beforeinput can cancel the edit; input reports it.
 			p.apply(focused, c)
 			p.dispatchInputEvent(focused, "input", c.kind, c.data)
+			p.noteSignIn(focused)
+			p.offerLogins(focused, true)
 			res.Changed = true
 		}
 	}
@@ -736,6 +744,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
+	left = minWait(left, p.tellLogins())
 	p.lookForIcon()
 	if p.Runtime == nil { // a page without scripts
 		p.moving.stale = p.moving.stale || imgs
@@ -782,6 +791,7 @@ drained:
 	playing := p.tickMedia()
 	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	p.logins.look = p.logins.look || dirty
 	p.moving.stale = p.moving.stale || dirty
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then
@@ -1155,6 +1165,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if submitter != nil {
 		target = submitter.Get("formtarget")
 	}
+	p.sentForm(form)
 	to, post := p.FormRequest(form, submitter)
 	switch {
 	case to == "" && post == nil:

@@ -876,6 +876,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	if n.Tag == "textarea" && !n.HasAttr("value") {
 		val = n.TextContent()
 	}
+	if n.Suggested != "" {
+		val = n.Suggested
+	}
 	isPlaceholder := false
 	display := val
 	col := st.Color

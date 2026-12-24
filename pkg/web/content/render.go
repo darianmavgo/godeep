@@ -43,6 +43,7 @@ type Options struct {
 	Fetcher        *fetch.Fetcher
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
+	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
@@ -84,14 +85,16 @@ type Options struct {
 	noDownloads         bool
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
-	policies            fetch.CSPs  // of the document that this one is a part of
-	came                *arrived    // see Page.came
-	Visit               string      // "reload", or "back_forward" for a page of the tab's history
-	NoWorkerPages       bool        // FetchPage doesn't ask service workers
-	control             *swVersion  // the service worker of the page it inherits from
-	Hidden              bool        // the page opens in a tab behind another
-	quiet, away         bool        // see quietAway and frameAway
-	name                *frameName  // nil: not in a frame
+	policies            fetch.CSPs // of the document that this one is a part of
+	came                *arrived   // see Page.came
+	Visit               string     // "reload", or "back_forward" for a page of the tab's history
+	NoWorkerPages       bool       // FetchPage doesn't ask service workers
+	control             *swVersion // the service worker of the page it inherits from
+	Hidden              bool       // the page opens in a tab behind another
+	quiet, away         bool       // see quietAway and frameAway
+	name                *frameName // nil: not in a frame
+	signed              *SignIn    // for a frame: what was sent from the page that was there
+	onSigned            func(SignIn)
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
@@ -270,6 +273,9 @@ type Page struct {
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
+	passwords           Passwords
+	logins              logins
+	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
@@ -755,6 +761,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fonts:               skia.NewFonts(),
 		fetcher:             f,
 		store:               opt.Store,
+		passwords:           opt.Passwords,
+		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,

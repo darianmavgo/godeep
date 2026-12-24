@@ -42,6 +42,7 @@ func (p *Page) PressOther(docX, docY float64, button int, currentFocus *dom.Node
 			return f.page.PressOther(x, y, button, f.focus)
 		})
 	}
+	p.usedHere()
 	target := p.under(docX, docY)
 	if target == nil {
 		return res

@@ -126,6 +126,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
 		return
 	}
+	if e.Status/100 == 2 && (e.Kind == "fetch" || e.Kind == "xhr") {
+		p.answered.Add(1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return

@@ -202,7 +202,9 @@ type Tab struct {
 	ac            autocompleteState
 	sug           suggesting
 	asked         questions
-	info          siteInfo // what its site may use
+	signs         signIns
+	savedAs       atomic.Pointer[string] // what came of saving a password
+	info          siteInfo               // what its site may use
 	downloadToast downloadToastState
 	downloads     downloadLimits
 	popups        popupBar
@@ -579,6 +581,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.popupsBar),
 	)
 	w.questionOverlay(gtx)
+	w.saveOverlay(gtx)
 	w.infoOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }

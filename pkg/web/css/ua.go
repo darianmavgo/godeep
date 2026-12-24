@@ -46,6 +46,7 @@ input, textarea, select, button { font: 13.3333px Arial; line-height: normal; co
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
 input, textarea { cursor: text; }
+input:autofill { background-image: none !important; background-color: light-dark(#e8f0fe, rgba(70,90,126,0.4)) !important; color: fieldtext !important; }
 textarea { resize: both; }
 button, select, label, input[type="submit"], input[type="button"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], input[type="color"], input[type="image"] { cursor: default; }
 a:any-link, area:any-link, input[type="image"] { cursor: pointer; }
