@@ -110,6 +110,11 @@ func TestFrameRefused(t *testing.T) {
 		{"X-Frame-Options", "DENY", "https://a.example", true},
 		{"X-Frame-Options", "SAMEORIGIN", "https://a.example", false},
 		{"X-Frame-Options", "sameorigin", "https://b.example", true},
+		{"X-Frame-Options", "SAMEORIGIN, deny", "https://a.example", true},
+		{"X-Frame-Options", "SAMEORIGIN,sameorigin", "https://a.example", false},
+		{"X-Frame-Options", "SAMEORIGIN,", "https://a.example", true},
+		{"X-Frame-Options", "one,two", "https://b.example", false},
+		{"X-Frame-Options", `"deny,x"`, "https://b.example", false},
 		{"Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'", "https://a.example", true},
 		{"Content-Security-Policy", "frame-ancestors 'self'", "https://a.example", false},
 		{"Content-Security-Policy", "frame-ancestors https://*.b.example", "https://x.b.example", false},
@@ -119,6 +124,10 @@ func TestFrameRefused(t *testing.T) {
 		if got := refusesFrame(http.Header{c.name: {c.value}}, "https://a.example/x", c.parent); got != c.refuses {
 			t.Errorf("%s: %s in %s: refused %v", c.name, c.value, c.parent, got)
 		}
+	}
+	own := http.Header{"X-Frame-Options": {"sameorigin"}}
+	if refusesFrame(own, "https://a.example/x", "https://a.example", "https://a.example") || !refusesFrame(own, "https://a.example/x", "https://a.example", "https://b.example") {
+		t.Error("every page around the frame counts")
 	}
 	p := framed(t, map[string]string{"/": `<iframe src="/in"></iframe>`, "/in": "secret"}, http.Header{"X-Frame-Options": {"DENY"}})
 	for n, f := range p.frames {

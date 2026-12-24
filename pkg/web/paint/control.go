@@ -85,6 +85,9 @@ func (p painter) control(b *layout.Box) {
 	if b.Node == nil || b.Style == nil || b.Anon {
 		return
 	}
+	if layout.Resizable(b.Style) {
+		p.grip(b)
+	}
 	switch b.Node.Tag {
 	case "img", "::broken":
 		p.broken(b)
@@ -92,9 +95,7 @@ func (p painter) control(b *layout.Box) {
 	case "::marker":
 		p.disclosure(b)
 		return
-	case "textarea":
-		p.grip(b)
-		return
+
 	case "progress", "meter", "select", "input":
 	default:
 		return
@@ -296,9 +297,9 @@ func (p painter) disclosure(b *layout.Box) {
 	skia.FillPolygon(p.dst, pts, p.applyOpacity(b.Style.Color))
 }
 
-// grip draws the corner that a textarea is resized by.
+// grip draws the corner that a box is resized by.
 func (p painter) grip(b *layout.Box) {
-	if b.Style.Resize == "none" || b.W < 15 || b.H < 15 {
+	if b.W < 15 || b.H < 15 {
 		return
 	}
 	x, y := b.X+b.W-b.BorderW[1], b.Y+b.H-b.BorderW[2]+p.offY

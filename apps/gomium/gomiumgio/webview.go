@@ -95,6 +95,7 @@ type webState struct {
 	// Hover, click flash & action toast feedback.
 	hoverPtr     bool
 	hoverText    bool
+	cursor       pointer.Cursor // the one the page asks for
 	hasHoverRect bool
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
 	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
@@ -163,6 +164,7 @@ func (ws *webState) reset() {
 	ws.dirtyPaint = false
 	ws.hoverPtr = false
 	ws.hoverText = false
+	ws.cursor = pointer.CursorDefault
 	ws.hasHoverRect = false
 	ws.clickAt = time.Time{}
 	ws.hasClickRect = false
@@ -733,12 +735,8 @@ func (w *Tab) webView(gtx layout.Context) {
 	}
 
 	// Set appropriate pointer cursor (the scrollbar keeps the arrow).
-	switch {
-	case ws.sbHover || ws.sbDrag:
-	case ws.hoverPtr:
-		pointer.CursorPointer.Add(gtx.Ops)
-	case ws.hoverText:
-		pointer.CursorText.Add(gtx.Ops)
+	if ws.cursor != pointer.CursorDefault && !ws.sbHover && !ws.sbDrag {
+		ws.cursor.Add(gtx.Ops)
 	}
 
 	paints := ws.paints
@@ -1744,6 +1742,7 @@ func (w *Tab) HitTestWeb(docX, docY float64) *dom.Node {
 func (w *Tab) clearWebHover() {
 	w.web.hoverPtr = false
 	w.web.hoverText = false
+	w.web.cursor = pointer.CursorDefault
 	w.web.hasHoverRect = false
 	w.hover = ""
 }
@@ -1826,6 +1825,7 @@ func (w *Tab) showHover(docX, docY float64) {
 	if href != "" {
 		w.hover = strings.TrimSpace(href)
 	}
+	ws.cursor = cursors[cursor]
 	switch cursor {
 	case "pointer", "zoom-in", "zoom-out": // Gio has no magnifying glass
 		ws.hoverPtr = true

@@ -3182,6 +3182,10 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	targetURL := u.String()
 	iframeOrigin := fetch.Origin(u)
 	parentOrigin, charset := p.initiator(), p.charset
+	var above []string
+	if p.iframeDepth > 0 && p.top != nil {
+		above = append(above, fetch.Origin(p.top))
+	}
 	ctx := p.loading()
 	start := time.Now()
 	rt := p.Runtime
@@ -3253,7 +3257,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin)
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}) != nil {
 			refused = true
 		}

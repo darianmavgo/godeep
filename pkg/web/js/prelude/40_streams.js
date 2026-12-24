@@ -1132,7 +1132,8 @@
         if (mine() && this._v.timeout > 0) timer = setTimeout(late, Math.max(0, begun + this._v.timeout - performance.now()));
       };
       this._clock();
-      if (req._body) this._up = bodyBytes(req._body).length;
+      // Only who listens before the start hears of the upload.
+      if (req._body && _int.__hears(this._v.upload)) this._up = bodyBytes(req._body).length;
       this.dispatchEvent(new ProgressEvent("loadstart", none));
       if (!mine()) return;
       if (this._up >= 0) {

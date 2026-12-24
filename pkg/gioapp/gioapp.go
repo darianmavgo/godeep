@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -81,6 +82,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		tr     = translator{scale: scale, start: time.Now()}
 		pt     painter
 		timer  = time.NewTimer(time.Hour)
+		cursor pointer.Cursor
 	)
 	defer timer.Stop()
 	draw := func() error {
@@ -98,6 +100,12 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		}
 		frame(gtx)
 		router.Frame(&ops)
+		if c := router.Cursor(); c != cursor {
+			cursor = c
+			if err := w.SetPointer(ctx, pointers[c]); err != nil {
+				return err
+			}
+		}
 		tr.imeSel, tr.unseen, tr.caret = router.EditorState().Selection.Range, false, false
 		pasted := handleClipboard(&router, opt)
 		t.Frame = time.Since(t.Begun)

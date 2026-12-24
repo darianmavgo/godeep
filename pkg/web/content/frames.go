@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -85,8 +86,9 @@ func (f *frame) close() {
 }
 
 // refusesFrame reports whether the answer h from u doesn't want to be shown in
-// a page of origin parent.
-func refusesFrame(h http.Header, u, parent string) bool {
+// a page of origin parent, which may be in others of the origins above.
+func refusesFrame(h http.Header, u, parent string, above ...string) bool {
+	above = append([]string{parent}, above...)
 	own := ""
 	if v, err := url.Parse(u); err == nil {
 		own = v.Scheme + "://" + v.Host
@@ -97,21 +99,28 @@ func refusesFrame(h http.Header, u, parent string) bool {
 			if len(w) == 0 || w[0] != "frame-ancestors" {
 				continue
 			}
-			for _, s := range w[1:] {
-				if s == "*" || s == "'self'" && strings.EqualFold(own, parent) || sourceAllows(s, parent) {
-					return false
-				}
-			}
-			return true // it takes the place of the older header
+			// It takes the place of the older header.
+			return slices.ContainsFunc(above, func(page string) bool {
+				return !slices.ContainsFunc(w[1:], func(s string) bool {
+					return s == "*" || s == "'self'" && strings.EqualFold(own, page) || sourceAllows(s, page)
+				})
+			})
 		}
 	}
-	switch strings.ToLower(strings.TrimSpace(h.Get("X-Frame-Options"))) {
-	case "deny":
-		return true
-	case "sameorigin":
-		return !strings.EqualFold(own, parent)
+	asked := map[string]bool{}
+	quoted, value := false, strings.Join(h.Values("X-Frame-Options"), ",")
+	for from, i := 0, 0; i <= len(value); i++ {
+		if i == len(value) || value[i] == ',' && !quoted {
+			asked[strings.ToLower(strings.Trim(value[from:i], " \t"))] = true
+			from = i + 1
+		} else if value[i] == '"' {
+			quoted = !quoted
+		}
 	}
-	return false
+	if len(asked) > 1 { // which of them counts is not known
+		return asked["deny"] || asked["sameorigin"] || asked["allowall"]
+	}
+	return asked["deny"] || asked["sameorigin"] && slices.ContainsFunc(above, func(page string) bool { return !strings.EqualFold(own, page) })
 }
 
 // sourceAllows reports whether the source expression s of a policy, a scheme or
