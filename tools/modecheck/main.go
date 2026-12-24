@@ -7,6 +7,7 @@
 //	go run ./tools/modecheck -all            # what is the same too
 //	go run ./tools/modecheck -mode native    # another mode of Gomium
 //	go run ./tools/modecheck -write          # into pkg/web/mode/measured
+//	go run ./tools/modecheck -logs           # the insides: what each does, in order (docs/os/BrowserLogs.md)
 //
 //go:debug x509usefallbackroots=1
 package main
@@ -37,9 +38,24 @@ func main() {
 	inMode := flag.String("mode", mode.Default, "Gomium's mode, which also says what it is compared with")
 	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured, for the table")
 	chromePath := flag.String("chrome", "", "Chrome's program (default: the browser that the mode is named after)")
+	logs := flag.Bool("logs", false, "compare what both browsers log of their work: with the names of made-up pages, addresses on this computer or folders of saved pages (default: all made-up pages)")
+	out := flag.String("out", "bin/logs", "with -logs: the folder for the logs")
+	anyVersion := flag.Bool("any-version", false, "with -logs: take a Chromium that isn't the version of the mode")
+	private := flag.Bool("private", false, "with -logs: have Chromium leave the names of cookies out, as for sites that aren't made up")
+	inWindow := flag.String("session", "", "open Chromium in a window for a person to use, and log into this folder, cookies and all, until it is closed")
+	behind := flag.Bool("minimized", false, "with -session, on Windows: don't take the focus")
+	asFile := flag.String("compare", "", "with -logs: compare two logs that are there: CHROMIUM.jsonl,GOMIUM.jsonl")
 	flag.Parse()
 	as, err := mode.Builtin().Mode(*inMode, mode.Platform())
 	check(err)
+	if *logs || *inWindow != "" || *asFile != "" {
+		if *asFile != "" {
+			check(compareFiles(*asFile))
+			return
+		}
+		check(compareLogs(as, logOptions{session: *inWindow, behind: *behind, chrome: *chromePath, mode: as.Name, out: *out, anyVersion: *anyVersion, private: *private}, flag.Args()))
+		return
+	}
 	if *chromePath == "" {
 		*chromePath, err = webref.FindFor(as)
 		check(err)

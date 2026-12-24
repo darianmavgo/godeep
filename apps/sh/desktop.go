@@ -16,6 +16,7 @@ import (
 	"gioui.org/widget/material"
 
 	"godeep/apps/deskmode"
+	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
 	"godeep/apps/keybind"
 	"godeep/kernel/dev"
@@ -1301,7 +1302,7 @@ func findApp(name string) *deskApp {
 
 // openGomium opens a Gomium window on target.
 func (dk *desktop) openGomium(ctx context.Context, target string) {
-	err := openGomiumWindow(ctx, dk.env, target, "", func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
+	err := openGomiumWindow(ctx, dk.env, target, &gomium.CLIOptions{}, func(_ context.Context, name string, mk func(*material.Theme, func()) GioApp) error {
 		return dk.openGioApp(name, mk)
 	})
 	if err != nil {

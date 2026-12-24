@@ -472,6 +472,10 @@ func (t *Track) entry(b []byte) error {
 			t.Config = body
 		case "wave":
 			return each(body, find)
+		case "dfLa": // its rate has 20 bits, and the entry's place for it 16
+			if t.Config = body; len(body) >= 42 {
+				t.Rate = int(body[18])<<12 | int(body[19])<<4 | int(body[20])>>4
+			}
 		case "esds":
 			if len(body) >= 4 {
 				var kind byte

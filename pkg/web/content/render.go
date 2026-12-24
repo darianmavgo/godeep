@@ -63,6 +63,7 @@ type Options struct {
 	ViewportHeight float64
 	Fetcher        *fetch.Fetcher
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -259,6 +260,7 @@ type Page struct {
 	cookies             map[string]string
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
+	srcdoc              bool
 	broadcast           *BroadcastBus
 	win                 *Window
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
@@ -741,6 +743,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
+	out.srcdoc = opt.srcdoc
+	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
 	out.load, out.arrival = ctx, opt.Header
@@ -1102,6 +1106,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			out.take(func() { out.Warnings = append(out.Warnings, fmt.Sprintf("js: %v", err)) })
 		}
 		out.take(func() { out.afterScripts(ctx, opt.AsyncImages) })
+	} else {
+		out.logLoad("parsed")
+		out.logLoad("DOMContentLoaded")
+		out.logLoad("load")
 	}
 	out.take(func() {
 		if out.svgsDirty {
