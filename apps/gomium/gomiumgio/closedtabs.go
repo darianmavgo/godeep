@@ -29,9 +29,9 @@ type closedEntry struct {
 	window bool
 }
 
-// kept is what is needed to open the tab again, or a copy of it. A tab that has
+// asClosed is what is needed to open the tab again, or a copy of it. A tab that has
 // shown only the new tab page is not worth it, as in Chromium.
-func (w *Tab) kept() (keptTab, bool) {
+func (w *Tab) asClosed() (keptTab, bool) {
 	w.keepPlace()
 	now := trail{w.history, w.at, w.places, w.steps, w.froms}
 	if w.before != nil && w.loading && !w.live && len(w.before.history) > 0 {
@@ -50,7 +50,7 @@ func (t trail) clone() trail {
 
 // closing notes a tab that is about to close.
 func (w *Window) closing(t *Tab) {
-	if k, ok := t.kept(); ok {
+	if k, ok := t.asClosed(); ok {
 		w.profile.close(closedEntry{tabs: []keptTab{k}})
 	}
 }
@@ -60,7 +60,7 @@ func (w *Window) closing(t *Tab) {
 func (w *Window) closingAll() {
 	e := closedEntry{window: true}
 	for i, t := range w.tabs {
-		if k, ok := t.kept(); ok {
+		if k, ok := t.asClosed(); ok {
 			if i <= w.cur {
 				e.cur = len(e.tabs)
 			}
@@ -198,7 +198,7 @@ func (w *Window) duplicate(i int) {
 	if len(w.tabs) >= maxTabs {
 		return
 	}
-	if k, ok := w.tabs[i].kept(); ok {
+	if k, ok := w.tabs[i].asClosed(); ok {
 		w.restore(k, i+1)
 		return
 	}

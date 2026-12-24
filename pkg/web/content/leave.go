@@ -39,14 +39,15 @@ func (p *Page) AskLeave() (ask bool) {
 	return ask
 }
 
-// Leave tells the page and its frames, once, that they are no longer shown.
-func (p *Page) Leave() {
+// Leave tells the page and its frames, once, that they are no longer shown. kept
+// is whether they may be again (Keep).
+func (p *Page) Leave(kept bool) {
 	if p == nil || p.left {
 		return
 	}
 	p.left = true
 	if p.Runtime != nil {
-		_, _ = p.Runtime.Call("__pageTurns", "pagehide", false)
+		_, _ = p.Runtime.Call("__pageTurns", "pagehide", kept)
 	}
 	if !p.hidden {
 		p.hidden = true
@@ -55,7 +56,7 @@ func (p *Page) Leave() {
 			_, _ = p.Runtime.Call("__setHidden", true, true)
 		}
 	}
-	p.eachFrame(func(_ *dom.Node, f *Page) { f.Leave() })
+	p.eachFrame(func(_ *dom.Node, f *Page) { f.Leave(kept) })
 }
 
 // eachFrame calls fn for the pages in p's frames, in the order of the document.

@@ -1,0 +1,9 @@
+<!doctype html><style>body{margin:0}#d{width:300px;height:40px}#n{height:20px}</style><div id=d>abc <b id=bb>def</b></div><canvas id=c width=100 height=50></canvas><div id=n contenteditable=false>off</div><button id=o>out</button><div style="height:3000px"></div><script>
+const L=[],tr=f=>{try{return String(f())}catch(e){return e.name+": "+e.message}};
+const show=(e)=>{const x=e.target;L.push(e.type+"@"+(x.id||x.constructor.name)+(e.inputType!==undefined?" "+e.inputType+" "+JSON.stringify(e.data)+" "+e.cancelable+" "+e.getTargetRanges().length:"")+(e.updateRangeStart!==undefined?" "+[JSON.stringify(e.text),e.updateRangeStart,e.updateRangeEnd,e.selectionStart,e.selectionEnd,e.isTrusted,e.bubbles,e.cancelable,x.text,x.selectionStart,x.selectionEnd].join():""))};
+for(const t of ["keydown","keypress","beforeinput","input","keyup","focus","blur","textupdate"]) addEventListener(t,show,true);
+const mk=(o)=>{const x=new EditContext(o);for(const t of ["textupdate","textformatupdate","characterboundsupdate","compositionstart","compositionend"])x["on"+t]=show;return x};
+const ed=mk({text:"hello brave world",selectionStart:17,selectionEnd:17}), ec=mk();
+const sel=()=>{const s=getSelection();return s.rangeCount?(s.focusNode.id||s.focusNode.nodeName)+s.focusOffset+s.isCollapsed:"none"};
+const st=()=>L.push([ed.text,ed.selectionStart,ed.selectionEnd,ec.text,document.activeElement.id,sel(),scrollY,d.textContent].join("|"));
+</script>

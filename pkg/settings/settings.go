@@ -756,7 +756,7 @@ var migrations = []string{
 	webSitesSchema,
 	// web_icon_pages: which pages have which icon (web.go).
 	iconPagesSchema,
-	// web_downloads.initiator: which site led to a download (webdownloads.go).
+	// web_download_sites: which site led to a download (webdownloads.go).
 	webDownloadsSchema,
 }
 

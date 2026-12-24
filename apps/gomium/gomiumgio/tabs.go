@@ -46,6 +46,7 @@ type Window struct {
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64
+	memoryAt   time.Time // when tidyKept last looked
 	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)
@@ -285,6 +286,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	}
 	w.sweep(gtx.Now)
 	w.serveScripts()
+	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {
 			t.runUnseen(gtx)

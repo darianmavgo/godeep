@@ -38,6 +38,7 @@ type asks struct {
 	// asking is what the contexts of the document have of it, until end: some of
 	// what is made with them stays longer than the document and its window.
 	asking *atomic.Pointer[asks]
+	open   atomic.Int32 // the questions that wait for the person
 }
 
 // of is the part of a that the document of f in n has.
@@ -71,6 +72,8 @@ func (a *asks) ask(ctx context.Context, kinds ...string) bool {
 			return false
 		}
 	}
+	a.open.Add(1)
+	defer a.open.Add(-1)
 	return a.Ask(ctx, a.site, kinds...)
 }
 
