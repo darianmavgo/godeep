@@ -382,9 +382,13 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 				return none, err
 			}
 			base, f := p.Base, &mediaFile{get: get, ctx: pl.ctx}
-			if pl.resting = on(3); pl.resting {
+			rest := on(3)
+			if rest {
 				f.most = restingFile
 			}
+			pl.mu.Lock() // the decoder has begun
+			pl.resting = rest
+			pl.mu.Unlock()
 			pl.foreign = func() bool {
 				u, err := url.Parse(f.url)
 				return err != nil || !fetch.SameOrigin(base, u)
