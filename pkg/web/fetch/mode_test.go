@@ -2,11 +2,11 @@ package fetch
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -22,55 +22,37 @@ func nativeMode(t *testing.T) *mode.Mode {
 	return m
 }
 
-// Where people sign in, Gomium says its own name in every mode, also in one
-// that somebody made to say another.
-func TestOwnNameInEveryMode(t *testing.T) {
+// Every site gets the name of the mode, and Gomium's own is only in the mode
+// gomium162, with hints that say the same.
+func TestOneNameForAllSites(t *testing.T) {
 	seen := map[string]http.Header{}
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen[r.Host] = r.Header.Clone() }))
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { seen[r.Host] = r.Header.Clone() }))
 	defer srv.Close()
-	tab := mode.Builtin().Clone()
-	if err := tab.AddMode(mode.Info{Name: "pretender", Parent: mode.Default}); err != nil {
-		t.Fatal(err)
-	}
-	if err := tab.Set("pretender", "browser_identity.user_agent", "Mozilla/5.0 Chrome/{major}.0.0.0 Pretender"); err != nil {
-		t.Fatal(err)
-	}
-	for _, info := range tab.Modes {
-		m, err := tab.Mode(info.Name, "windows")
+	for _, info := range mode.Builtin().Modes {
+		m, err := mode.Builtin().Mode(info.Name, "windows")
 		if err != nil {
 			t.Fatal(err)
 		}
-		f := &Fetcher{Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+		f := New()
+		f.Client = &http.Client{Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
+			},
 		}}
 		f.SetMode(m)
-		for _, host := range strings.Fields(m.Get("gomium_identity.hosts")) {
-			if !f.wantsOwnName(&url.URL{Host: host}) {
-				t.Errorf("the table names %s, the code doesn't", host)
-			}
-		}
-		if n := len(strings.Fields(m.Get("gomium_identity.hosts"))); n != len(ownNameHosts) {
-			t.Errorf("the table has %d hosts, the code %d", n, len(ownNameHosts))
-		}
-		for _, host := range []string{"accounts.google.com", "site.test"} {
-			if _, err := f.Get(t.Context(), "http://"+host+"/"); err != nil {
+		for _, host := range []string{"accounts.google.com", "www.nytimes.com", "site.test"} {
+			if _, err := f.Get(t.Context(), "https://"+host+"/"); err != nil {
 				t.Fatal(err)
 			}
-			own := host == "accounts.google.com" || info.Name == "dev"
-			if got := seen[host].Get("User-Agent"); (got == GomiumUserAgent) != own {
-				t.Errorf("%s, %s: %s", info.Name, host, got)
+			h := seen[host]
+			if h.Get("User-Agent") != m.UserAgent() || h.Get("Sec-Ch-Ua") != seen["accounts.google.com"].Get("Sec-Ch-Ua") {
+				t.Errorf("%s, %s: %v", info.Name, host, h)
 			}
-			if own && seen[host].Get("Sec-Ch-Ua") != "" {
-				t.Errorf("%s, %s: hints beside its own name", info.Name, host)
+			own := info.Name == mode.Today
+			if strings.Contains(h.Get("User-Agent"), "Gomium") != own || strings.Contains(h.Get("Sec-Ch-Ua"), "Gomium") != own || strings.Contains(h.Get("Sec-Ch-Ua"), "Chromium") == own {
+				t.Errorf("%s, %s: %v", info.Name, host, h)
 			}
-		}
-		if f.wantsOwnName(&url.URL{Host: "www.nytimes.com"}) != (info.Name == "native") {
-			t.Errorf("%s: whose name does www.nytimes.com get?", info.Name)
-		}
-		// The scripts of that page, and what the page asks other servers for.
-		ctx := f.WithDocument(t.Context(), &url.URL{Scheme: "https", Host: "accounts.google.com"})
-		if got := f.UserAgentFor(ctx, nil); got != GomiumUserAgent {
-			t.Errorf("%s: scripts read %s", info.Name, got)
 		}
 	}
 }
@@ -89,8 +71,11 @@ func TestHintsOfModes(t *testing.T) {
 		t.Error("not as Chrome 159")
 	}
 	// Beside its own name it says what it is, and nothing of Chromium.
-	own, _ := hints(GomiumUserAgent, m)
-	if s := fmt.Sprintf("%+v", own); own.UA != `"Gomium";v="0", "Not/A)Brand";v="8"` || strings.Contains(s, "Chrom") || strings.Contains(s, "159") || !strings.HasSuffix(GomiumUserAgent, "Gomium/"+strings.Trim(own.FullVersion, `"`)) {
+	if m, err = mode.Builtin().Mode(mode.Today, "windows"); err != nil {
+		t.Fatal(err)
+	}
+	own, ok := hints(m.UserAgent(), m)
+	if s := fmt.Sprintf("%+v", own); !ok || own.UA != `"Gomium";v="0", "Not A(Brand";v="8"` || own.FullVersion != `"0.2.0.0"` || own.Platform != `"Windows"` || strings.Contains(s, "Chrom") {
 		t.Error(s)
 	}
 }

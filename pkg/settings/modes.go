@@ -404,21 +404,31 @@ func texts(db *sqlite3.Conn, sql string) (out [][]string, err error) {
 func (s *Store) BrowserMode(ctx context.Context, name string) (*mode.Mode, error) {
 	t, err := s.BrowserModes(ctx)
 	if name == "" {
-		name = mode.Default
-		if s != nil {
-			if n, ok, _ := ForPackage[string](s, ModePackage).Get(ctx, "mode"); ok {
-				name = mode.Renamed(n)
-			}
-		}
+		name = mode.Today
 	}
 	m, merr := t.Mode(name, mode.Platform())
 	if merr != nil {
+		if name == mode.Today { // the table has it in pieces: as it is built in
+			if b, berr := mode.Builtin().Mode(name, mode.Platform()); berr == nil {
+				return b, merr
+			}
+		}
 		return mode.Chromium(), merr
 	}
 	return m, err
 }
 
-// ChooseBrowserMode has the browser start in the mode called name from now on.
+// ChosenBrowserMode is what ChooseBrowserMode kept, or "".
+func (s *Store) ChosenBrowserMode(ctx context.Context) string {
+	if s == nil {
+		return ""
+	}
+	n, _, _ := ForPackage[string](s, ModePackage).Get(ctx, "mode")
+	return mode.Renamed(n)
+}
+
+// ChooseBrowserMode keeps the mode called name as the user's choice. The browser
+// doesn't start in it for now: that is mode.Today unless a launch names another.
 func (s *Store) ChooseBrowserMode(ctx context.Context, name string) error {
 	t, err := s.BrowserModes(ctx)
 	if err != nil {
