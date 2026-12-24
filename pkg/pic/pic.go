@@ -8,6 +8,8 @@ import (
 
 	"github.com/gen2brain/gav1d/avif"
 	"golang.org/x/image/webp"
+
+	_ "godeep/pkg/jxl"
 )
 
 // Decode is image.Decode with the right colors for WebP, and with pictures the

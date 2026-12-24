@@ -95,7 +95,7 @@ func resolution(s string) (float64, bool) {
 // pictureTypes are the types that an image-set can offer.
 var pictureTypes = map[string]bool{
 	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/gif": true, "image/webp": true,
-	"image/avif": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"image/avif": true, "image/jxl": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
 }
 
 // imageSet is the picture that v, an image-set(), has for a screen with ratio
