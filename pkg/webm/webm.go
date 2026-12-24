@@ -575,7 +575,10 @@ func (p *parser) parseTrackEntry(b []byte) error {
 	}
 
 	tb := p.ensureTrack(num)
-	tb.defaultDuration = defaultDur
+	// In whole units of the timestamps, which say when the next one begins.
+	if tb.defaultDuration = defaultDur; p.timestampScale > 0 && defaultDur > p.timestampScale {
+		tb.defaultDuration -= defaultDur % p.timestampScale
+	}
 	switch trackType {
 	case trackTypeVideo:
 		tb.track.Kind = "vide"

@@ -66,13 +66,53 @@ type tableCol struct {
 type tableEdge struct {
 	w     float64
 	color color.NRGBA
-	rank  int
+	style css.LineStyle
+	order int // of what it is from: cells come before rows, and those before the table
 }
 
-func (t *tableEdge) add(w float64, c color.NRGBA, rank int) {
-	if w > t.w || w == t.w && w > 0 && rank > t.rank {
-		*t = tableEdge{w, c, rank}
+// add has the wider border win, then the one whose style is stronger, and then
+// the one that came first. A hidden one wins over all and shows nothing.
+func (t *tableEdge) add(st *css.Style, side, order int) {
+	n := tableEdge{st.BorderWidth[side], st.BorderColors[side], st.BorderStyles[side], order}
+	switch n.style {
+	case css.LineOutset:
+		n.style = css.LineGroove
+	case css.LineInset:
+		n.style = css.LineRidge
+	case css.LineNone:
+		if n.w > 0 {
+			n.style = css.LineSolid
+		}
 	}
+	if t.style == css.LineHidden || n.style != css.LineHidden && (n.w < t.w || n.w == 0 || n.w == t.w && strength[n.style] <= strength[t.style]) {
+		return
+	}
+	*t = n
+}
+
+// strength puts the styles of merged borders in order.
+var strength = [...]int{css.LineHidden: 1, css.LineInset: 2, css.LineGroove: 3, css.LineOutset: 4, css.LineRidge: 5, css.LineDotted: 6, css.LineDashed: 7, css.LineSolid: 8, css.LineDouble: 9}
+
+// over reports which of two borders that meet goes on where they do: 1 for t,
+// -1 for o, and 0 for both.
+func (t *tableEdge) over(o *tableEdge) int {
+	by := func(a, b float64) int {
+		if a > b {
+			return 1
+		} else if a < b {
+			return -1
+		}
+		return 0
+	}
+	switch {
+	case t == o:
+		return 0
+	case t.w != o.w || t.w == 0:
+		return by(t.w, o.w)
+	case t.style != o.style:
+		return by(float64(strength[t.style]), float64(strength[o.style]))
+	}
+	return by(float64(o.order), float64(t.order))
 }
 
 func isTable(st *css.Style) bool { return st.Display == "table" || st.Display == "inline-table" }
@@ -304,18 +344,24 @@ func (c *tableCol) ask(w css.Length, font, more float64) {
 func (t *table) mergeBorders() {
 	rows, cols := len(t.rows), len(t.cols)
 	t.across, t.down = make([]tableEdge, (rows+1)*cols), make([]tableEdge, rows*(cols+1))
-	add := func(st *css.Style, r0, c0, r1, c1, rank int) {
+	start := 3 // the side where the columns begin
+	if t.st.RTL {
+		start = 1
+	}
+	order := 0
+	add := func(st *css.Style, r0, c0, r1, c1 int) {
+		order++
 		for c := c0; c < c1; c++ {
 			if r0 == 0 || t.at[[2]int{r0, c}] == nil || t.at[[2]int{r0, c}] != t.at[[2]int{r0 - 1, c}] {
-				t.across[r0*cols+c].add(st.BorderWidth[0], st.BorderColors[0], rank)
+				t.across[r0*cols+c].add(st, 0, order)
 			}
 			if r1 == rows || t.at[[2]int{r1, c}] == nil || t.at[[2]int{r1, c}] != t.at[[2]int{r1 - 1, c}] {
-				t.across[r1*cols+c].add(st.BorderWidth[2], st.BorderColors[2], rank)
+				t.across[r1*cols+c].add(st, 2, order)
 			}
 		}
 		for r := r0; r < r1; r++ {
-			t.down[r*(cols+1)+c0].add(st.BorderWidth[3], st.BorderColors[3], rank)
-			t.down[r*(cols+1)+c1].add(st.BorderWidth[1], st.BorderColors[1], rank)
+			t.down[r*(cols+1)+c0].add(st, start, order)
+			t.down[r*(cols+1)+c1].add(st, 4-start, order)
 		}
 	}
 	if rows == 0 || cols == 0 {
@@ -323,25 +369,25 @@ func (t *table) mergeBorders() {
 		return
 	}
 	for _, c := range t.cells {
-		add(c.st, c.row, c.col, c.row+c.rowSpan, c.col+c.colSpan, 4)
+		add(c.st, c.row, c.col, c.row+c.rowSpan, c.col+c.colSpan)
 	}
 	for r := range t.rows {
-		add(t.rows[r].st, r, 0, r+1, cols, 3)
+		add(t.rows[r].st, r, 0, r+1, cols)
 	}
 	for _, g := range t.groups {
 		if g.to > g.from {
-			add(g.st, g.from, 0, g.to, cols, 2)
+			add(g.st, g.from, 0, g.to, cols)
 		}
 	}
-	add(t.st, 0, 0, rows, cols, 1)
+	add(t.st, 0, 0, rows, cols)
 	for _, c := range t.cells {
 		for x := c.col; x < c.col+c.colSpan; x++ {
 			c.border[0] = max(c.border[0], t.across[c.row*cols+x].w/2)
 			c.border[2] = max(c.border[2], t.across[(c.row+c.rowSpan)*cols+x].w/2)
 		}
 		for y := c.row; y < c.row+c.rowSpan; y++ {
-			c.border[3] = max(c.border[3], t.down[y*(cols+1)+c.col].w/2)
-			c.border[1] = max(c.border[1], t.down[y*(cols+1)+c.col+c.colSpan].w/2)
+			c.border[start] = max(c.border[start], t.down[y*(cols+1)+c.col].w/2)
+			c.border[4-start] = max(c.border[4-start], t.down[y*(cols+1)+c.col+c.colSpan].w/2)
 		}
 	}
 	for c := range cols {
@@ -349,8 +395,8 @@ func (t *table) mergeBorders() {
 		t.border[2] = max(t.border[2], t.across[rows*cols+c].w/2)
 	}
 	for r := range rows {
-		t.border[3] = max(t.border[3], t.down[r*(cols+1)].w/2)
-		t.border[1] = max(t.border[1], t.down[r*(cols+1)+cols].w/2)
+		t.border[start] = max(t.border[start], t.down[r*(cols+1)].w/2)
+		t.border[4-start] = max(t.border[4-start], t.down[r*(cols+1)+cols].w/2)
 	}
 }
 
@@ -831,33 +877,62 @@ func (e *engine) layoutCell(c *tableCell, merged bool, x, y, w float64) *Box {
 	return box
 }
 
-// rules notes the merged borders, which are painted over the cells.
+// rules notes the merged borders, which are painted over the cells. Where some
+// meet, the strongest goes on and the others end at its side, as in Blink.
 func (t *table) rules(b *Box, colX, rowY []float64) {
 	rows, cols := len(t.rows), len(t.cols)
-	add := func(e tableEdge, x0, y0, x1, y1 float64) {
-		if e.w > 0 && e.color.A > 0 {
-			if b.Style.RTL {
-				x0, x1 = colX[0]+colX[cols]-x1, colX[0]+colX[cols]-x0
-			}
-			b.Rules = append(b.Rules, Rule{X: x0 - e.w/2 - b.X, Y: y0 - e.w/2 - b.Y, W: x1 - x0 + e.w, H: y1 - y0 + e.w, Thick: e.w, Color: e.color})
+	none := new(tableEdge)
+	across := func(r, c int) *tableEdge { // the border above row r, along column c
+		if c < 0 || c >= cols {
+			return none
 		}
+		return &t.across[r*cols+c]
+	}
+	down := func(r, c int) *tableEdge { // the one before column c, along row r
+		if r < 0 || r >= rows {
+			return none
+		}
+		return &t.down[r*(cols+1)+c]
+	}
+	// meet is what the borders at the corner above row r and before column c
+	// leave to one of them: how far it goes past the corner, less than 0 if it
+	// ends before it.
+	meet := func(r, c int, isDown, end bool) float64 {
+		before, after, above, below := across(r, c-1), across(r, c), down(r-1, c), down(r, c)
+		alongWay, downWay := before.over(after), above.over(below)
+		along, up := after, below
+		if alongWay == 1 {
+			along = before
+		}
+		if downWay == 1 {
+			up = above
+		}
+		way, first, half := along.over(up), alongWay, up.w/2
+		if isDown {
+			way, first, half = -way, downWay, along.w/2
+		}
+		if end {
+			first = -first
+		}
+		if way != -1 && first != 1 {
+			return half
+		}
+		return -half
+	}
+	add := func(e *tableEdge, x0, y0, x1, y1 float64, isDown bool) {
+		if b.Style.RTL {
+			x0, x1 = colX[0]+colX[cols]-x1, colX[0]+colX[cols]-x0
+		}
+		b.Rules = append(b.Rules, Rule{X: x0 - b.X, Y: y0 - b.Y, W: x1 - x0, H: y1 - y0, Thick: e.w, Color: e.color, Style: e.style, Down: isDown})
 	}
 	for r := 0; r <= rows; r++ {
-		for c := 0; c < cols; c++ { // one rule for as long as it stays the same
-			e, from := t.across[r*cols+c], c
-			for c+1 < cols && t.across[r*cols+c+1].w == e.w && t.across[r*cols+c+1].color == e.color {
-				c++
+		for c := 0; c <= cols; c++ {
+			if e := down(r, c); e.w > 0 && e.color.A > 0 {
+				add(e, colX[c]-e.w/2, rowY[r]-meet(r, c, true, false), colX[c]+e.w/2, rowY[r+1]+meet(r+1, c, true, true), true)
 			}
-			add(e, colX[from], rowY[r], colX[c+1], rowY[r])
-		}
-	}
-	for c := 0; c <= cols; c++ {
-		for r := 0; r < rows; r++ {
-			e, from := t.down[r*(cols+1)+c], r
-			for r+1 < rows && t.down[(r+1)*(cols+1)+c].w == e.w && t.down[(r+1)*(cols+1)+c].color == e.color {
-				r++
+			if e := across(r, c); e.w > 0 && e.color.A > 0 {
+				add(e, colX[c]-meet(r, c, false, false), rowY[r]-e.w/2, colX[c+1]+meet(r, c+1, false, true), rowY[r]+e.w/2, false)
 			}
-			add(e, colX[c], rowY[from], colX[c], rowY[r+1])
 		}
 	}
 }
@@ -868,4 +943,6 @@ type Rule struct {
 	X, Y, W, H float64
 	Thick      float64
 	Color      color.NRGBA
+	Style      css.LineStyle
+	Down       bool
 }

@@ -271,26 +271,7 @@ func styleRadii(st *css.Style, w, h float64) (r skia.Radii) {
 	if st == nil || side <= 0 {
 		return r
 	}
-	corners, tall := st.CornerRadius, st.CornerTall
-	if !st.CornersDiffer {
-		if st.BorderRadius.Unit != css.UnitCalc && st.BorderRadius.Value <= 0 {
-			return r
-		}
-		corners = [4]css.Length{st.BorderRadius, st.BorderRadius, st.BorderRadius, st.BorderRadius}
-	}
-	if !st.HasCornerTall {
-		tall = corners
-	}
-	size := func(l css.Length, side float64) float64 {
-		if l.Unit == css.UnitAuto || l.Unit != css.UnitCalc && l.Value <= 0 {
-			return 0
-		}
-		v, _ := css.Resolve(l, st.FontSize, side)
-		return v
-	}
-	for i := range corners {
-		r[i], r[i+4] = size(corners[i], w), size(tall[i], h)
-	}
+	r = st.Corners(w, h)
 	return r.Fit(w, h)
 }
 
@@ -556,14 +537,16 @@ func (p painter) straight(b *layout.Box) {
 func (p painter) rule(b *layout.Box, r layout.Rule) {
 	x0, y0 := math.Ceil((b.X+r.X)*p.s-0.5), math.Ceil((b.Y+p.offY+r.Y)*p.s-0.5)
 	thick := max(1, math.Floor(r.Thick*p.s))
-	w, h := thick, thick
-	if r.W > r.Thick {
-		w = math.Ceil((b.X+r.X+r.W)*p.s-0.5) - x0
+	w, h, side := math.Ceil((b.X+r.X+r.W)*p.s-0.5)-x0, thick, 0
+	if r.Down {
+		w, h, side = thick, math.Ceil((b.Y+p.offY+r.Y+r.H)*p.s-0.5)-y0, 3
 	}
-	if r.H > r.Thick {
-		h = math.Ceil((b.Y+p.offY+r.Y+r.H)*p.s-0.5) - y0
+	if w <= 0 || h <= 0 {
+		return
 	}
-	skia.FillRect(p.dst, x0, y0, w, h, p.applyOpacity(r.Color))
+	line := skia.Border{}
+	line.Width[side], line.Color[side], line.Style[side] = thick, p.applyOpacity(r.Color), r.Style.String()
+	line.Draw(p.dst, x0, y0, w, h, skia.Radii{})
 }
 
 // between paints the lines between columns of text.
