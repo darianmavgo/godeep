@@ -595,7 +595,7 @@
               this[A][type] = src;
             }
           }
-          if (type === "unload" && typeof fn === "function" && noUnload()) return;
+          if (type === "unload" && (typeof fn === "function" ? noUnload() : !_int.__mayUnload)) return;
           if (!this[H]) Object.defineProperty(this, H, { value: {} });
           const had = type in this[H];
           this[H][type] = typeof fn === "function" ? fn : null;
