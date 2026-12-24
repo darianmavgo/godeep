@@ -304,6 +304,7 @@ type Page struct {
 	menu                *openMenu   // the drop-down that is open
 	player              *playerMenu // the menu of a video or sound that is open
 	playerShut          *dom.Node   // whose menu the last press closed
+	playerHot           *dom.Node   // whose controls the mouse is over
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool

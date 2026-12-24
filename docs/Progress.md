@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-882 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+883 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1178,6 +1178,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | video of other proportions than its element | 2026-12-24 00:36 |  |  | Only the bars beside the video are painted black, by the goroutines that draw it, not first the whole picture by the one that decodes; 1080p in 3456x1986 takes 9.8 ms instead of 13.2 on the PC; not measured on the Mac |
 | video while scripts run | 2026-12-24 00:17 |  |  | The window goes on with a page's videos while its scripts run, below the controls over them; on the PC with 720p60 AV1 and a script busy 150 ms twice a second, 36 of 480 pictures left out instead of 150 (Chrome almost none); not for videos in frames; not tested on the Mac |
 | video: data race at the start | 2026-12-24 03:47 |  |  | The script's goroutine told a player to rest without its lock, when the decoder had begun already. Found by the race detector on Linux. Also: gomium --gui from a terminal reads the VP9 setting before its command ends, and opens database files after that. Tests pass on the PC; the race detector hasn't run on the fix yet. |
+| volume slider of the player's own controls | 2026-12-24 12:48 |  |  | opens beside the mute button while the mouse is there and the media has sound; click, drag and wheel set the volume and unmute; the time line can be dragged too, paused meanwhile; buttons and sliders show the mouse, with sizes and colours from Chromium's source. TestAudioControls has it, picture looked at. It opens at once, without Chromium's 0.2 s wait and slide. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
 
 ## `pkg/web/cookies`
 

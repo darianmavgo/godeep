@@ -907,6 +907,17 @@
     }
   };
 
+  // dragged has a slider of the controls held. While that is the time line, the
+  // element is paused.
+  const dragged = (el, msg) => {
+    const e = of(el), [part, at] = msg.split(" ");
+    if (part === "drop") { if (e.held) { e.held = false; el.play().catch(() => {}); } return; }
+    if (part === "volume") { el.volume = +at; el.muted = false; return; }
+    if (!(el.duration > 0 && el.duration < Infinity)) return;
+    if (!el.paused) { e.held = true; el.pause(); }
+    el.currentTime = at * el.duration;
+  };
+
   // begin1 plays an element that is to begin by itself.
   const begin1 = (el, e) => {
     if (!el.hasAttribute("autoplay") || !el.paused || e.auto || barred(el)) return;
@@ -921,6 +932,7 @@
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
     if (type === "key") { pressed(el, msg); return; }
+    if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
       if (el instanceof HTMLMediaElement) if (type === "-child") queueMicrotask(() => texts.sync(el)); else texts.sync(el);
       gone();

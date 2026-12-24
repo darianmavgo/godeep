@@ -188,11 +188,7 @@ func (p *Page) keyPlayer(n *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
 	if !layout.HasControls(n) || p.EnsureJS() != nil || p.mediaEls == nil {
 		return false
 	}
-	id := p.JSDOM.ID(n)
-	if _, ok := p.mediaEls.els[id]; !ok {
-		return true // nothing to play yet
-	}
-	p.fireMedia(p.mediaEls, id, "key", ev.Key)
+	p.tellPlayer(n, "key", ev.Key)
 	res.Changed = p.ConsumeDOMChanged() || res.Changed
 	p.consumePending(res)
 	return true

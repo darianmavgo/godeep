@@ -94,7 +94,38 @@ func (p painter) media(b *layout.Box) {
 				}
 				p.fill(mx, my, m.W*min(1, state.At/state.Length), m.H, 2, done)
 			}
+			if state.Length > 0 && state.Hot == m.Kind {
+				thumb := ink
+				if !video {
+					thumb.A = 222
+				}
+				p.fill(mx+(m.W-12)*min(1, state.At/state.Length), my-4, 12, 12, 6, thumb)
+			}
+		case "under":
+			c := color.NRGBA{32, 33, 36, 181}
+			if !video {
+				c.A = 15
+			}
+			p.fill(mx, my, m.W, m.H, m.H/2, c)
+		case "volume":
+			track, part, thumb := ink, ink, ink
+			track.A, part.A = 77, 138
+			if !video {
+				track.A, thumb.A = 51, 222
+			}
+			p.fill(mx, my, m.W, m.H, 2, track)
+			p.fill(mx, my, m.W*state.Volume, m.H, 2, part)
+			if state.Hot == m.Kind {
+				p.fill(mx+(m.W-12)*state.Volume, my-4, 12, 12, 6, thumb)
+			}
 		default:
+			if usable && state.Hot == m.Kind && m.Kind != "mute" {
+				c, d := color.NRGBA{32, 33, 36, 181}, 36.0
+				if !video {
+					c.A, d = 15, 32
+				}
+				p.fill(mx+(m.W-d)/2, my+(m.H-d)/2, d, d, d/2, c)
+			}
 			c := ink
 			if !usable && (m.Kind != "menu" || video) {
 				c.A = 77

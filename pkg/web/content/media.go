@@ -1560,7 +1560,7 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 		return
 	}
 	pl.mu.Lock()
-	m := dom.Media{Playing: !pl.paused, Muted: pl.volume == 0, At: pl.now().Seconds()}
+	m := dom.Media{Playing: !pl.paused, Muted: pl.volume == 0, At: pl.now().Seconds(), Volume: pl.volume, Sound: pl.ready > 0 && pl.stream(true) != nil}
 	if pl.ready > 0 && pl.duration > 0 {
 		m.Length = length(pl.duration)
 	}
@@ -1570,9 +1570,9 @@ func (p *Page) tellControls(pl *mediaPlayer) {
 	}
 	was := pl.node.Media
 	if was != nil {
-		m.Cues = was.Cues
+		m.Cues, m.Slider, m.Hot = was.Cues, was.Slider, was.Hot
 	}
-	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Length == m.Length &&
+	if was != nil && was.Playing == m.Playing && was.Muted == m.Muted && was.Volume == m.Volume && was.Sound == m.Sound && was.Length == m.Length &&
 		int(was.At) == int(m.At) && math.Abs(was.At-m.At) <= m.Length/1000 {
 		return
 	}

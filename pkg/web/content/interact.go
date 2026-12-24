@@ -881,7 +881,7 @@ func (p *Page) MouseMove(docX, docY float64) bool {
 	return changed
 }
 
-func (p *Page) mouseMove(docX, docY float64) bool {
+func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	if p == nil || p.Doc == nil {
 		return false
 	}
@@ -908,9 +908,15 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	if target != p.pointer.hover {
 		p.setHover(target)
 	}
+	if p.press.player != nil {
+		p.dragPlayer(docX)
+		changed = true
+	} else if p.hoverPlayer(target, docX, docY) {
+		changed = true
+	}
 	if p.Runtime == nil || p.JSDOM == nil {
 		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
-		return p.ConsumeDOMChanged()
+		return p.ConsumeDOMChanged() || changed
 	}
 	if _, f, x, y := p.frameAt(docX, docY); f != nil && f.page.MouseMove(x, y) {
 		f.layout()
@@ -936,7 +942,7 @@ func (p *Page) mouseMove(docX, docY float64) bool {
 	if target != nil {
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
 	}
-	return p.ConsumeDOMChanged()
+	return p.ConsumeDOMChanged() || changed
 }
 
 func (p *Page) dispatchFocus(old, next *dom.Node) {
