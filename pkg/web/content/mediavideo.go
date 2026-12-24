@@ -22,6 +22,8 @@ type av1Decoder struct {
 	d    av1.Decoder
 	show func(*yuv.Image) error
 	im   yuv.Image
+
+	primaries, transfer int // the last picture's (ISO/IEC 23091-2)
 }
 
 func newAV1Decoder(show func(*yuv.Image) error) *av1Decoder {
@@ -65,6 +67,7 @@ func (d *av1Decoder) convert(p *av1.Picture) {
 	im := &d.im
 	im.Width, im.Height, im.Depth, im.Stride = w, h, 8, stride
 	im.Full, im.Matrix = p.FullRange, uint8(p.MatrixCoeffs)
+	d.primaries, d.transfer = p.ColorPrimaries, p.Transfer
 	if n := stride * h; len(im.Y) != n {
 		im.Y, im.CbCr = make([]byte, n), make([]byte, stride*((h+1)/2))
 	}

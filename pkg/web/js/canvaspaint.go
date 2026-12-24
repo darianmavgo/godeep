@@ -39,7 +39,7 @@ var noPaint = paint{}
 //	p bitmap repetition smooth a b c d e f  a pattern
 func (h *canvasHost) paint(c *canvas2d, s string) paint {
 	if !strings.HasPrefix(s, paintSep) {
-		return solidPaint(parseColor(s))
+		return solidPaint(c.color(s))
 	}
 	f := strings.Split(s[len(paintSep):], paintSep)
 	n := map[string]int{"l": 4, "r": 6, "c": 3, "p": 9}[f[0]]
@@ -60,7 +60,7 @@ func (h *canvasHost) paint(c *canvas2d, s string) paint {
 			return noPaint
 		}
 		c.taint = c.taint || pic.taint
-		return patternPaint(pic.img, f[2], v[2] != 0, inv)
+		return patternPaint(inSpace(pic.img, pic.wide, c.wide), f[2], v[2] != 0, inv)
 	}
 	inv, ok := invert(c.st.m)
 	if !ok {
@@ -69,7 +69,7 @@ func (h *canvasHost) paint(c *canvas2d, s string) paint {
 	var stops []colorStop
 	for i := n + 1; i+1 < len(f); i += 2 {
 		at, _ := strconv.ParseFloat(f[i], 64)
-		stops = append(stops, colorStop{at, solidPaint(parseColor(f[i+1]))})
+		stops = append(stops, colorStop{at, solidPaint(c.color(f[i+1]))})
 	}
 	slices.SortStableFunc(stops, func(a, b colorStop) int { return cmp.Compare(a.at, b.at) })
 	var where func(x, y float64) (float64, bool)

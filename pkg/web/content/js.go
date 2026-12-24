@@ -336,7 +336,7 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 		return
 	}
 	rt := p.Runtime
-	rt.Post(func() {
+	rt.PostAll(func() {
 		_, _ = rt.Call("__deliverWindowMessage", dataJSON, origin)
 	})
 }
