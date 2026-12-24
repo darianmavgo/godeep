@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -113,7 +114,33 @@ func (p *Page) applyWebFonts() bool {
 		return false
 	}
 	p.boxDirty, p.frameDirty = true, true
+	for n := range p.svgCache { // drawn again if it has text
+		written := false
+		n.Walk(func(c *dom.Node) { written = written || c.Type == dom.TypeElement && c.Tag == "text" })
+		if written {
+			delete(p.svgCache, n)
+			p.svgsDirty = true
+		}
+	}
+	if p.styler != nil && p.styler.FontsChanged() {
+		p.stylesDirty = true
+	}
 	return true
+}
+
+// fontMetrics tells styles about a font, for lengths such as 2ch.
+func (p *Page) fontMetrics(family string, size float64, weight int, italic bool) css.FontMetrics {
+	f := p.fonts.Face(family, size, weight, italic)
+	if f == nil || f.Face == nil {
+		return css.FontMetrics{}
+	}
+	m := f.Face.Metrics()
+	return css.FontMetrics{
+		Zero: f.Measure("0"),
+		X:    float64(m.XHeight) / 64,
+		Cap:  float64(m.CapHeight) / 64,
+		Line: f.Ascent + f.Descent + f.LineGap,
+	}
 }
 
 func (p *Page) fetchFont(ctx context.Context, ref string, from fetchFrom, sr cssReferrer) ([]byte, error) {

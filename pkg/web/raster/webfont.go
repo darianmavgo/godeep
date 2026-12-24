@@ -204,6 +204,7 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			gap = max(key.round(float64(e.LineGap*p.scale)), 0)
 		}
 		wf.x = float64(p.face.LineMetric(gotext.XHeight) * p.scale)
+		wf.capital = float64(p.face.LineMetric(gotext.CapHeight) * p.scale)
 		if gid, ok := p.face.NominalGlyph('x'); ok && wf.x <= 0 {
 			if e, ok := p.face.GlyphExtents(gid); ok {
 				wf.x = math.Abs(float64(e.Height * p.scale))
@@ -217,14 +218,15 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 // webFace draws text with several fonts: each character with the first that
 // has it. It implements font.Face.
 type webFace struct {
-	fs     *Fonts
-	size   float64
-	x      float64 // how high the first one's x is, 0 if that is fall's
-	parts  []webPart
-	fall   fineFace // when no web font has the character
-	glyphs map[rune]webGlyph
-	pairs  map[[2]gotext.GID]pair
-	buf    vector.Rasterizer
+	fs      *Fonts
+	size    float64
+	x       float64 // how high the first one's x is, 0 if that is fall's
+	capital float64 // its capitals, the same way
+	parts   []webPart
+	fall    fineFace // when no web font has the character
+	glyphs  map[rune]webGlyph
+	pairs   map[[2]gotext.GID]pair
+	buf     vector.Rasterizer
 }
 
 type webPart struct {
@@ -396,6 +398,9 @@ func (wf *webFace) Metrics() font.Metrics {
 	m := wf.fall.Metrics()
 	if wf.x > 0 {
 		m.XHeight = to26(wf.x)
+	}
+	if wf.capital > 0 {
+		m.CapHeight = to26(wf.capital)
 	}
 	return m
 }

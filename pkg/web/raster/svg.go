@@ -2,6 +2,7 @@ package skia
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/xml"
 	"errors"
@@ -51,12 +52,12 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 // DecodeSVGWithOptions rasterizes an SVG document using currentColor and optional
 // CSS target dimensions (targetW, targetH in px; <= 0 uses SVG width/height/viewBox).
 func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH float64) (image.Image, string, error) {
-	return decodeSVG(b, currentColor, targetW, targetH, 1)
+	return decodeSVG(b, currentColor, targetW, targetH, 1, nil)
 }
 
 // decodeSVG is DecodeSVGWithOptions with zoom device pixels to a CSS px. An
 // svg without a viewBox is zoomed too, though its CSS size doesn't scale it.
-func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64) (image.Image, string, error) {
+func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64, svgFonts *Fonts) (image.Image, string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.Strict = false
 
@@ -65,10 +66,12 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	hasVB := false
 	preserveAR := "xmidymid meet"
 
-	// svgClip is the clipPath an element is cut to, in m's units.
-	type svgClip struct {
-		id string
-		m  svgMatrix
+	// svgCut is a clipPath or a mask that an element is seen through, in m's
+	// units.
+	type svgCut struct {
+		id   string
+		mask bool
+		m    svgMatrix
 	}
 	type svgShape struct {
 		tag         string
@@ -80,14 +83,15 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		strokeOp    float64
 		look        svgLook
 		op          float64
-		text        string
+		text        *string
 		m           svgMatrix
 		fontSize    float64
 		textAnchor  string
 		fontWeight  int
 		fontFamily  string
+		italic      bool
 		hasFillAttr bool
-		clip        svgClip
+		cuts        []svgCut // the outermost first
 	}
 	type svgDef struct {
 		shapes []svgShape
@@ -101,6 +105,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		id    string
 		depth int
 		base  svgMatrix
+		cuts  int // how many there are around it
 	}
 	var shapes []svgShape
 	defs := map[string]*svgDef{}
@@ -113,8 +118,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	var path []*dom.Node // the elements around, for the rules of a <style>
 	skipDepth := 0
 	clips := map[string][]svgShape{}
-	curClip := "" // the clipPath whose shapes are being read
-	textIdx := -1
+	masks := map[string][]svgShape{}
+	alphaMasks := map[string]bool{}
+	curClip, curMask := "", "" // the clipPath or mask whose shapes are being read
+	var text *string           // of the <text> being read
 	xmlDepth := 0
 
 	type groupState struct {
@@ -131,7 +138,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		textAnchor  string
 		fontWeight  int
 		fontFamily  string
-		clip        svgClip
+		italic      bool
+		cuts        []svgCut
 	}
 	stack := []groupState{{
 		fill:        "#000000",
@@ -224,10 +232,18 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if ta := strings.ToLower(attrs["text-anchor"]); ta != "" {
 				next.textAnchor = ta
 			}
-			if fw := strings.ToLower(attrs["font-weight"]); fw == "bold" || fw == "700" || fw == "600" {
+			switch fw := strings.ToLower(attrs["font-weight"]); fw {
+			case "bold":
 				next.fontWeight = 700
-			} else if fw == "normal" || fw == "400" {
+			case "normal":
 				next.fontWeight = 400
+			default:
+				if v, err := strconv.ParseFloat(fw, 64); err == nil && v >= 1 && v <= 1000 {
+					next.fontWeight = int(v)
+				}
+			}
+			if fs := strings.ToLower(attrs["font-style"]); fs != "" {
+				next.italic = strings.HasPrefix(fs, "italic") || strings.HasPrefix(fs, "oblique")
 			}
 			if ff := attrs["font-family"]; ff != "" {
 				next.fontFamily = ff
@@ -235,8 +251,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if tr := attrs["transform"]; tr != "" {
 				next.m = next.m.mul(parseSVGTransform(tr))
 			}
-			if c := attrs["clip-path"]; strings.HasPrefix(c, "url(") {
-				next.clip = svgClip{strings.TrimPrefix(strings.Trim(c[4:], `)"' `), "#"), next.m}
+			for i, name := range [2]string{"clip-path", "mask"} {
+				if c := attrs[name]; strings.HasPrefix(c, "url(") {
+					ref, _, _ := strings.Cut(c[4:], ")")
+					next.cuts = append(slices.Clip(next.cuts), svgCut{strings.TrimPrefix(strings.Trim(ref, `"' `), "#"), i == 1, next.m})
+				}
 			}
 			stack = append(stack, next)
 
@@ -253,16 +272,22 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				}
 				defs[id] = d
 				defFrames = append(defFrames, defFrame{
-					id: id, depth: xmlDepth, base: cur.m})
+					id: id, depth: xmlDepth, base: cur.m, cuts: len(cur.cuts)})
 			}
 
 			recordShape := func(sh svgShape) {
 				if curClip != "" {
-					sh.fill, sh.fillOp, sh.stroke, sh.op, sh.hasFillAttr, sh.clip = "#fff", 1, "none", 1, true, svgClip{}
+					sh.fill, sh.fillOp, sh.stroke, sh.op, sh.hasFillAttr, sh.cuts = "#fff", 1, "none", 1, true, nil
 					clips[curClip] = append(clips[curClip], sh)
 					return
 				}
-				sh.clip = next.clip
+				sh.cuts = next.cuts
+				if curMask != "" {
+					if !strings.EqualFold(attrs["display"], "none") {
+						masks[curMask] = append(masks[curMask], sh)
+					}
+					return
+				}
 				if skipDepth == 0 && defsDepth == 0 && !next.hidden {
 					shapes = append(shapes, sh)
 				}
@@ -274,7 +299,11 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					rel := sh
 					if back, ok := df.base.inverse(); ok {
 						rel.m = back.mul(sh.m)
-						rel.clip.m = back.mul(sh.clip.m)
+						rel.cuts = nil
+						for _, c := range sh.cuts[min(df.cuts, len(sh.cuts)):] {
+							c.m = back.mul(c.m)
+							rel.cuts = append(rel.cuts, c)
+						}
 					}
 					d.shapes = append(d.shapes, rel)
 				}
@@ -302,6 +331,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				inStyle = tag == "style"
 				if tag == "clippath" && !strings.EqualFold(attrs["clippathunits"], "objectBoundingBox") {
 					curClip = attrs["id"]
+				}
+				if id := attrs["id"]; tag == "mask" && id != "" && masks[id] == nil {
+					curMask, masks[id] = id, []svgShape{}
+					alphaMasks[id] = strings.EqualFold(attrs["mask-type"], "alpha")
 				}
 			case "lineargradient", "radialgradient":
 				curGrad = &svgGradient{attrs: attrs, href: attrs["href"], radial: tag == "radialgradient"}
@@ -337,27 +370,25 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 					})
 				}
 			case "text":
-				if skipDepth == 0 && defsDepth == 0 && !next.hidden {
-					shapes = append(shapes, svgShape{
-						tag: tag, attrs: attrs,
-						fill: next.fill, fillOp: next.fillOp,
-						stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
-						look:     next.look,
-						op:       next.op,
-						m:        next.m,
-						fontSize: next.fontSize, textAnchor: next.textAnchor,
-						fontWeight: next.fontWeight, fontFamily: next.fontFamily,
-						clip: next.clip,
-					})
-					textIdx = len(shapes) - 1
-				}
+				text = new(string)
+				recordShape(svgShape{
+					tag: tag, attrs: attrs,
+					fill: next.fill, fillOp: next.fillOp,
+					stroke: next.stroke, strokeWidth: next.strokeWidth, strokeOp: next.strokeOp,
+					look: next.look,
+					op:   next.op,
+					m:    next.m,
+					text: text, fontSize: next.fontSize, textAnchor: next.textAnchor,
+					fontWeight: next.fontWeight, fontFamily: next.fontFamily, italic: next.italic,
+					hasFillAttr: attrs["fill"] != "",
+				})
 			}
 		case xml.CharData:
 			if inStyle {
 				sheet.add(string(t))
 			}
-			if textIdx >= 0 && skipDepth == 0 && defsDepth == 0 {
-				shapes[textIdx].text += string(t)
+			if text != nil && len(path) > 0 && path[len(path)-1].Tag != "title" && path[len(path)-1].Tag != "desc" {
+				*text += string(t)
 			}
 		case xml.EndElement:
 			if len(path) > 0 {
@@ -377,6 +408,9 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				if tag == "clippath" {
 					curClip = ""
 				}
+				if tag == "mask" {
+					curMask = ""
+				}
 			}
 			for len(defFrames) > 0 && defFrames[len(defFrames)-1].depth == xmlDepth {
 				defFrames = defFrames[:len(defFrames)-1]
@@ -385,7 +419,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				xmlDepth--
 			}
 			if tag == "text" {
-				textIdx = -1
+				text = nil
 			}
 			if tag == "lineargradient" || tag == "radialgradient" {
 				curGrad = nil
@@ -434,10 +468,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				cp := ds
 				cp.m = um.mul(ds.m)
 				cp.op *= sh.op
-				if cp.clip.id == "" {
-					cp.clip = sh.clip
-				} else {
-					cp.clip.m = um.mul(ds.clip.m)
+				cp.cuts = slices.Clone(sh.cuts)
+				for _, c := range ds.cuts {
+					c.m = um.mul(c.m)
+					cp.cuts = append(cp.cuts, c)
 				}
 				if !ds.hasFillAttr && sh.fill != "" {
 					cp.fill = sh.fill
@@ -514,7 +548,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		}
 	}
 	page := svgMatrix{sx, 0, 0, sy, offX - vbX*sx, offY - vbY*sy}
-	var svgFonts *Fonts
+	unitsW, unitsH := w/zoom, h/zoom // that percentages are of
+	if hasVB {
+		unitsW, unitsH = vbW, vbH
+	}
 
 	resolvePaint := func(raw string, op float64) (color.NRGBA, bool) {
 		if raw == "" || strings.EqualFold(raw, "none") || strings.EqualFold(raw, "transparent") {
@@ -552,6 +589,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	}
 
 	draw := func(img *image.NRGBA, sh svgShape) {
+		sh.attrs = svgPercent(sh.attrs, unitsW, unitsH)
 		m := page.mul(sh.m)
 		if sh.tag == "image" {
 			drawSVGImage(img, sh.attrs, m, clamp01(sh.op))
@@ -596,15 +634,15 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if !hasFill {
 				return
 			}
-			txt := strings.TrimSpace(sh.text)
+			txt := strings.Join(strings.Fields(*sh.text), " ")
 			if txt == "" {
 				return
 			}
 			if svgFonts == nil {
 				svgFonts = NewFonts()
 			}
-			x := parseSVGLen(sh.attrs["x"])
-			y := parseSVGLen(sh.attrs["y"])
+			x := parseSVGLen(sh.attrs["x"]) + parseSVGLen(sh.attrs["dx"])
+			y := parseSVGLen(sh.attrs["y"]) + parseSVGLen(sh.attrs["dy"])
 			px, py := m.at(x, y)
 			fsize := sh.fontSize * effSY
 			if fsize < 6 {
@@ -613,7 +651,17 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			if fsize > 256 {
 				fsize = 256
 			}
-			face := svgFonts.Face(sh.fontFamily, fsize, sh.fontWeight, false)
+			face := svgFonts.Face(sh.fontFamily, fsize, sh.fontWeight, sh.italic)
+			switch strings.ToLower(cmp.Or(sh.attrs["dominant-baseline"], sh.attrs["alignment-baseline"])) {
+			case "central":
+				py += (face.Ascent - face.Descent) / 2
+			case "middle":
+				py += float64(face.Face.Metrics().XHeight) / 128
+			case "hanging", "text-before-edge", "text-top":
+				py += face.Ascent
+			case "text-after-edge", "text-bottom", "ideographic":
+				py -= face.Descent
+			}
 			tw := face.Measure(txt)
 			switch sh.textAnchor {
 			case "middle":
@@ -624,26 +672,82 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			DrawText(img, face, txt, px, py, fillCol)
 		}
 	}
-	for i := 0; i < len(shapes); {
-		clip := shapes[i].clip
-		outline := expandUses(clips[clip.id], 0)
-		if clip.id == "" || len(outline) == 0 {
-			draw(img, shapes[i])
-			i++
+	// paint draws shapes in dst, through their cuts from the one at level on.
+	var paint func(dst *image.NRGBA, shapes []svgShape, level, depth int)
+	paint = func(dst *image.NRGBA, shapes []svgShape, level, depth int) {
+		for i := 0; i < len(shapes); {
+			if len(shapes[i].cuts) <= level || depth > 8 {
+				draw(dst, shapes[i])
+				i++
+				continue
+			}
+			// What one of them cuts is drawn apart, then through it.
+			cut, from := shapes[i].cuts[level], i
+			for ; i < len(shapes) && len(shapes[i].cuts) > level && shapes[i].cuts[level] == cut; i++ {
+			}
+			outline, known := clips[cut.id]
+			if cut.mask {
+				outline, known = masks[cut.id]
+			}
+			outline = expandUses(outline, 0)
+			if !known || len(outline) == 0 && !cut.mask {
+				paint(dst, shapes[from:i], level+1, depth)
+				continue
+			}
+			layer, hole := image.NewNRGBA(dst.Rect), image.NewNRGBA(dst.Rect)
+			paint(layer, shapes[from:i], level+1, depth)
+			for k := range outline {
+				sh := &outline[k]
+				sh.m = cut.m.mul(sh.m)
+				sh.cuts = slices.Clone(sh.cuts)
+				for n := range sh.cuts {
+					sh.cuts[n].m = cut.m.mul(sh.cuts[n].m)
+				}
+			}
+			paint(hole, outline, 0, depth+1)
+			if cut.mask && !alphaMasks[cut.id] {
+				for p := 0; p < len(hole.Pix); p += 4 {
+					c := hole.Pix[p : p+4 : p+4]
+					light := 0.2125*float64(c[0]) + 0.7154*float64(c[1]) + 0.0721*float64(c[2])
+					c[3] = uint8(light*float64(c[3])/255 + 0.5)
+				}
+			}
+			xdraw.DrawMask(dst, dst.Rect, layer, image.Point{}, hole, image.Point{}, xdraw.Over)
+		}
+	}
+	paint(img, shapes, 0, 0)
+	return img, "svg", nil
+}
+
+// svgPercent is attrs with units in place of percentages of a w by h drawing.
+func svgPercent(attrs map[string]string, w, h float64) map[string]string {
+	cloned := false
+	for k, v := range attrs {
+		p, ok := strings.CutSuffix(v, "%")
+		if !ok {
 			continue
 		}
-		// What one clipPath cuts is drawn apart, then through its outline.
-		layer, hole := image.NewNRGBA(img.Rect), image.NewNRGBA(img.Rect)
-		for ; i < len(shapes) && shapes[i].clip == clip; i++ {
-			draw(layer, shapes[i])
+		of := 0.0
+		switch k {
+		case "x", "x1", "x2", "cx", "dx", "rx", "width":
+			of = w
+		case "y", "y1", "y2", "cy", "dy", "ry", "height":
+			of = h
+		case "r", "stroke-width":
+			of = math.Sqrt((w*w + h*h) / 2)
+		default:
+			continue
 		}
-		for _, sh := range outline {
-			sh.m = clip.m.mul(sh.m)
-			draw(hole, sh)
+		f, err := strconv.ParseFloat(strings.TrimSpace(p), 64)
+		if err != nil {
+			continue
 		}
-		xdraw.DrawMask(img, img.Rect, layer, image.Point{}, hole, image.Point{}, xdraw.Over)
+		if !cloned {
+			attrs, cloned = maps.Clone(attrs), true
+		}
+		attrs[k] = strconv.FormatFloat(f*of/100, 'f', -1, 64)
 	}
-	return img, "svg", nil
+	return attrs
 }
 
 // drawSVGImage draws an <image> that carries its picture in a data: URL.
@@ -905,6 +1009,7 @@ type SVG struct {
 	w, h   float64
 	old    bool // NRGBA is what the picture was before
 	sized  bool
+	fonts  *Fonts // of the page
 	dense  atomic.Pointer[denseSVG]
 }
 
@@ -914,9 +1019,9 @@ type SVG struct {
 func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
 	d := s.dense.Load()
 	if d == nil || d.zoom == 0 {
-		return NewSVG(markup, currentColor, s.w, s.h)
+		return s.fonts.NewSVG(markup, currentColor, s.w, s.h)
 	}
-	img, _, err := decodeSVG(markup, currentColor, s.w, s.h, d.zoom)
+	img, _, err := decodeSVG(markup, currentColor, s.w, s.h, d.zoom, s.fonts)
 	if err != nil {
 		return nil, err
 	}
@@ -924,7 +1029,7 @@ func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true}
+	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts}
 	out.sized = out.saysSize()
 	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
 	return out, nil
@@ -938,7 +1043,12 @@ type denseSVG struct {
 
 // NewSVG is DecodeSVGWithOptions with its result kept as an SVG.
 func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error) {
-	img, _, err := DecodeSVGWithOptions(markup, currentColor, w, h)
+	return (*Fonts)(nil).NewSVG(markup, currentColor, w, h)
+}
+
+// NewSVG is an SVG whose text is in the fonts of fs.
+func (fs *Fonts) NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error) {
+	img, _, err := decodeSVG(markup, currentColor, w, h, 1, fs)
 	if err != nil {
 		return nil, err
 	}
@@ -946,7 +1056,7 @@ func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error)
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h}
+	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h, fonts: fs}
 	s.sized = s.saysSize()
 	return s, nil
 }
@@ -983,6 +1093,27 @@ func (s *SVG) tag() string {
 
 func (s *SVG) hasViewBox() bool { return strings.Contains(s.tag(), "viewbox") }
 
+// Unboxed is the picture for size device pixels, of which scale are a unit
+// wide. Without a viewBox, a box of another size shows more or less of the
+// drawing instead of stretching it.
+func (s *SVG) Unboxed(size image.Point, scale float64) image.Image {
+	if s.hasViewBox() || scale <= 0 || size.X <= 0 || size.Y <= 0 || size.X > 4096 || size.Y > 4096 {
+		return s
+	}
+	own := s.NRGBA.Rect.Size()
+	if w, h := float64(size.X)/scale, float64(size.Y)/scale; math.Abs(w-float64(own.X)) > 1.5 || math.Abs(h-float64(own.Y)) > 1.5 {
+		if d := s.dense.Load(); d != nil && d.size == size {
+			return d.NRGBA
+		}
+		img, _, err := decodeSVG(s.markup, s.color, w, h, scale, s.fonts)
+		if d, ok := img.(*image.NRGBA); err == nil && ok {
+			s.dense.Store(&denseSVG{NRGBA: d, size: size})
+			return d
+		}
+	}
+	return s
+}
+
 // at is the picture to draw into size device pixels.
 func (s *SVG) at(size image.Point) image.Image {
 	own := s.Bounds().Size()
@@ -992,7 +1123,7 @@ func (s *SVG) at(size image.Point) image.Image {
 	// In a box of another shape it isn't stretched, but placed as its
 	// preserveAspectRatio says.
 	if dx, dy := float64(size.X)-float64(size.Y)*float64(own.X)/float64(own.Y), float64(size.Y)-float64(size.X)*float64(own.Y)/float64(own.X); math.Abs(dx) > 1.5 && math.Abs(dy) > 1.5 && size.X <= 4096 && size.Y <= 4096 && s.hasViewBox() {
-		img, _, err := decodeSVG(s.markup, s.color, float64(size.X), float64(size.Y), 1)
+		img, _, err := decodeSVG(s.markup, s.color, float64(size.X), float64(size.Y), 1, s.fonts)
 		if d, ok := img.(*image.NRGBA); err == nil && ok {
 			s.dense.Store(&denseSVG{NRGBA: d, size: size})
 			return d
@@ -1009,7 +1140,7 @@ func (s *SVG) at(size image.Point) image.Image {
 	if d := s.dense.Load(); d != nil && d.zoom == k {
 		return d.NRGBA
 	}
-	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k)
+	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k, s.fonts)
 	if d, ok := img.(*image.NRGBA); err == nil && ok {
 		s.dense.Store(&denseSVG{NRGBA: d, zoom: k})
 		return d
