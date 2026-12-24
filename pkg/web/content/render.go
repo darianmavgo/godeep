@@ -76,7 +76,7 @@ type Options struct {
 	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay     time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
-	NoVP9          bool                                                              // VideoDecoder is not to have VP9: pages are told it isn't supported
+	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -675,7 +675,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = fetch.WithDocument(ctx, u)
+	ctx = f.WithDocument(ctx, u)
 	if opt.Broadcast == nil {
 		opt.Broadcast = NewBroadcastBus() // for this page, its frames and its workers
 	}

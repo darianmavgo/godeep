@@ -561,7 +561,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchR
 		"context": map[string]any{
 			"client": map[string]any{
 				"clientName":    "WEB",
-				"clientVersion": "2.20250310.01.00",
+				"clientVersion": webClientVersion,
 				"hl":            "en",
 				"gl":            "US",
 			},
@@ -576,7 +576,7 @@ func (c *Client) Search(ctx context.Context, query string, limit int) ([]SearchR
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+	req.Header.Set("User-Agent", webUserAgent())
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"gioui.org/layout"
+
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 // A film opened by its address plays in the tab. Its document takes no more of it
@@ -38,7 +41,18 @@ func TestFilmByAddress(t *testing.T) {
 		http.ServeContent(w, r, "film.mp4", time.Time{}, bytes.NewReader(film))
 	}))
 	defer srv.Close()
-	w := open(t, srv.URL+"/")
+	var closed bool
+	opts := localOptions(&closed)
+	opts.Fetcher = fetch.New()
+	m, err := mode.Builtin().Mode("googlechrome159", mode.Platform()) // the film is H.264
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Fetcher.SetMode(m)
+	win := New(theme(), opts, srv.URL+"/")
+	t.Cleanup(win.Closed)
+	settle(t, win)
+	w := win.tab()
 	r := newRig(image.Pt(800, 600))
 	w.navigate(srv.URL+"/film.mp4", true)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {

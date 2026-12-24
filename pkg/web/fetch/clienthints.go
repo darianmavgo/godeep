@@ -10,7 +10,7 @@ import (
 	"godeep/pkg/web/mode"
 )
 
-// ChromeNavAccept is the Accept header of document navigations in Chromium mode:
+// ChromeNavAccept is the Accept header of document navigations in the mode chromium162:
 // Chromium's without image/jxl (shown).
 const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
 

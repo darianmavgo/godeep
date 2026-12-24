@@ -23,7 +23,16 @@ import (
 )
 
 // Default is the mode of a browser that no other was chosen for.
-const Default = "chromium"
+const Default = "chromium162"
+
+// Renamed is what the mode called name is called now: "chromium" was the first
+// name of chromium162, and choices and rows in godeep.db may still have it.
+func Renamed(name string) string {
+	if name == "chromium" {
+		return "chromium162"
+	}
+	return name
+}
 
 //go:embed modes.txt
 var builtin string
@@ -212,7 +221,7 @@ func (t *Table) Mode(name, platform string) (*Mode, error) {
 	return m, nil
 }
 
-// Chromium is the built-in Chromium mode here.
+// Chromium is the built-in mode Default here.
 var Chromium = sync.OnceValue(func() *Mode {
 	m, err := Builtin().Mode(Default, Platform())
 	if err != nil {

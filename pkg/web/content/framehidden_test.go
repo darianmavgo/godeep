@@ -6,8 +6,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"godeep/pkg/web/fetch"
 )
 
 func TestAllows(t *testing.T) {
@@ -68,7 +66,7 @@ func TestHiddenFrameMedia(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	p, err := LoadWithOptions(t.Context(), srv.URL, Options{Fetcher: fetch.New(), WallClock: true, ViewportWidth: 800, ViewportHeight: 600})
+	p, err := LoadWithOptions(t.Context(), srv.URL, Options{Fetcher: withAAC(), WallClock: true, ViewportWidth: 800, ViewportHeight: 600})
 	if err != nil {
 		t.Fatal(err)
 	}

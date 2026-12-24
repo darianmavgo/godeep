@@ -3,10 +3,10 @@
 // the order they came in, how TLS and HTTP/2 start, cookies, cache, and what
 // scripts are told. Neither reaches another computer, and nothing makes sound.
 //
-//	go run ./tools/modecheck                 # Chromium mode; the differences
+//	go run ./tools/modecheck                 # the default mode; the differences
 //	go run ./tools/modecheck -all            # what is the same too
 //	go run ./tools/modecheck -mode native    # another mode of Gomium
-//	go run ./tools/modecheck -write          # into pkg/web/mode/measured.txt
+//	go run ./tools/modecheck -write          # into pkg/web/mode/measured
 //
 //go:debug x509usefallbackroots=1
 package main
@@ -15,38 +15,36 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
 	"os"
 	"os/exec"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
 )
 
 func main() {
 	all := flag.Bool("all", false, "what is the same too")
-	inMode := flag.String("mode", "chromium", "Gomium's mode")
-	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured.txt, for the table")
-	chromePath := flag.String("chrome", "", "Chrome's program (default: Chromium of the version that comparisons are made with)")
+	inMode := flag.String("mode", mode.Default, "Gomium's mode, which also says what it is compared with")
+	write := flag.Bool("write", false, "write the differences to pkg/web/mode/measured, for the table")
+	chromePath := flag.String("chrome", "", "Chrome's program (default: the browser that the mode is named after)")
 	flag.Parse()
+	as, err := mode.Builtin().Mode(*inMode, mode.Platform())
+	check(err)
 	if *chromePath == "" {
-		var err error
-		*chromePath, err = webref.FindChrome()
+		*chromePath, err = webref.FindFor(as)
 		check(err)
-	}
-	if err := webref.CheckChrome(*chromePath); err != nil {
-		if *write {
-			check(fmt.Errorf("the table is of one version: %w", err))
-		}
-		fmt.Fprintln(os.Stderr, "note:", err)
+	} else if *write {
+		check(errors.New("the table is of the mode's own browser: -write goes without -chrome"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -123,7 +121,7 @@ func main() {
 	fmt.Printf("%d the same, %d different, in %d ways\n", same, len(keys)-same, len(order))
 	if *write {
 		var b strings.Builder
-		fmt.Fprintf(&b, "# Written by go run ./tools/modecheck -write: what differs, Chrome, Gomium, where.\n# reference: %s\n", version(want))
+		fmt.Fprintf(&b, "# Written by go run ./tools/modecheck -write: what differs, Chrome, Gomium, where.\n# reference: %s\n", as.Get("pinned.binary"))
 		for _, p := range order {
 			if aboutHere.MatchString(p.what) {
 				continue
@@ -131,7 +129,7 @@ func main() {
 			at := where[p]
 			fmt.Fprintln(&b, strings.Join([]string{p.what, flat(p.want), flat(p.got), strings.Join(at[:min(4, len(at))], ", ")}, "\t"))
 		}
-		check(os.WriteFile("pkg/web/mode/measured.txt", []byte(b.String()), 0o644))
+		check(os.WriteFile("pkg/web/mode/measured/"+as.Name+".txt", []byte(b.String()), 0o644))
 	}
 }
 
@@ -254,25 +252,6 @@ func ours(ctx context.Context, url, inMode string, done <-chan struct{}) {
 var aboutHere = regexp.MustCompile(`(?i)device-?memory|hardwareConcurrency|webgl|script audio|script worker$|prefers-color-scheme`)
 
 func flat(s string) string { return strings.NewReplacer("\t", " ", "\r", "", "\n", " | ").Replace(s) }
-
-// version is the browser that was measured against, by its own words.
-func version(facts map[string]string) string {
-	var d struct {
-		FullVersionList []struct{ Brand, Version string }
-	}
-	_ = json.Unmarshal([]byte(facts["https script navigator.userAgentData.high"]), &d)
-	name := "Chromium"
-	v := ""
-	for _, b := range d.FullVersionList {
-		switch b.Brand {
-		case "Google Chrome":
-			name, v = b.Brand, b.Version
-		case "Chromium":
-			v = b.Version
-		}
-	}
-	return name + " " + v + " on " + runtime.GOOS
-}
 
 // common is the names of a that b has too, each once: that one browser sends a
 // header and the other doesn't is a difference of its own.

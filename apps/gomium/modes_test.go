@@ -25,7 +25,7 @@ func TestModesCommands(t *testing.T) {
 		want []string
 	}{
 		{"--modes", []string{"* chromium", "native", "dev"}},
-		{"--compare-modes", []string{"chromium", "native", "connection.per_host", "values differ"}},
+		{"--compare-modes", []string{"chromium162", "native", "connection.per_host", "values differ"}},
 		{"--compare-modes=dev,native", []string{"dev", "native", "cache.kept"}},
 		{"--choose-mode=native", []string{"native from now on"}},
 		{"--modes", []string{"* native"}},

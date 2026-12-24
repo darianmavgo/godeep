@@ -19,7 +19,7 @@ func TestAudioControls(t *testing.T) {
 	}))
 	defer srv.Close()
 	p, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><audio id=a controls src="/beep.mp4"></audio>`,
-		Options{ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+		Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}
