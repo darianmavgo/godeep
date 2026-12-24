@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/apps/gomium"
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/mode"
@@ -190,9 +192,9 @@ func TestEveryRow(t *testing.T) {
 		html := Header{"Content-Type", "text/html"}
 		switch q.Path {
 		case "/index.html":
-			return Answer{200, []Header{html, {"Accept-CH", "Device-Memory"}}, strings.NewReplacer("</head>", moreTags, "<script src=/probe.js>", moreBody, "{other}", "https://127.0.0.1:"+port(q.get(":authority"))).Replace(index)}, true
+			return Answer{200, []Header{html, {"Accept-CH", "Device-Memory"}}, strings.NewReplacer("</head>", moreTags, "<script src=/probe.js>", moreBody, "{other}", otherSite(q)).Replace(index)}, true
 		case "/probe.js":
-			return Answer{200, []Header{{"Content-Type", "text/javascript"}}, strings.ReplaceAll(strings.Replace(probeJS, `await fetch("/report"`, probe, 1), "{other}", "https://127.0.0.1:"+port(q.get(":authority")))}, true
+			return Answer{200, []Header{{"Content-Type", "text/javascript"}}, strings.ReplaceAll(strings.Replace(probeJS, `await fetch("/report"`, probe, 1), "{other}", otherSite(q))}, true
 		case "/more/hop3", "/more/hop2", "/more/hop1":
 			return Answer{302, []Header{{"Location", "/more/hop" + string(q.Path[len(q.Path)-1]-1)}}, ""}, true
 		case "/more/1.png", "/more/low.png", "/more/high.png":
@@ -209,9 +211,9 @@ func TestEveryRow(t *testing.T) {
 		}
 		return Answer{}, false
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
-	run := func(in string, change map[string]string) map[string]string {
+	run := func(in string, change map[string]string, onDesk bool) map[string]string {
 		st := settings.Open(memfs.New("GODEEPDATA"))
 		if _, err := st.BrowserModes(ctx); err != nil {
 			t.Fatal(err)
@@ -226,14 +228,26 @@ func TestEveryRow(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		return measure(ctx, true, more, func(url string, done <-chan struct{}) { ours(ctx, url, in, st, done) })
+		at, env := here, gomium.WebTermEnv{Store: st}
+		if onDesk {
+			at, env = away, deskEnv(st)
+		}
+		return measure(ctx, true, at, more, func(url string, done <-chan struct{}) { ours(ctx, url, in, env, done) })
 	}
-	before := run(mode.Default, nil)
+	before := run(mode.Default, nil, false)
 	// The mode of what Gomium does today is what it does in the default one, but for the name and the formats.
-	now := run(mode.Today, nil)
+	now := run(mode.Today, nil, false)
 	for _, k := range slices.Sorted(maps.Keys(before)) {
 		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") && k != inReq+"/icon.png cookie" { // the order is by chance over HTTP/2, and how many cookies the script has set by then
 			t.Errorf("%s: %q, and in %s %q", k, a, mode.Today, b)
+		}
+	}
+	// GoDeep's desktop has a clock and a dialer of its own, and a public site has
+	// connections of its own: what is sent is the same there.
+	desk := run(mode.Default, nil, true)
+	for _, k := range slices.Sorted(maps.Keys(before)) {
+		if a, b := before[k], desk[k]; a != b && !strings.HasPrefix(k, inReq+"/icon.png") { // it has the cookies of its moment
+			t.Errorf("%s: %q, and on GoDeep's desktop %q", k, a, b)
 		}
 	}
 	// Those that hide what others do go in a round of their own.
@@ -244,7 +258,7 @@ func TestEveryRow(t *testing.T) {
 		}
 	}
 	for _, round := range rounds {
-		after := run(mode.Default, round)
+		after := run(mode.Default, round, false)
 		for _, k := range slices.Sorted(maps.Keys(round)) {
 			e := effects[k]
 			if a, b := before[e.in], after[e.in]; a == b || !strings.Contains(b, e.want) {
@@ -252,4 +266,13 @@ func TestEveryRow(t *testing.T) {
 			}
 		}
 	}
+}
+
+// otherSite is where the other site is for who asked q.
+func otherSite(q *Seen) string {
+	at := cmp.Or(q.get(":authority"), q.get("Host"))
+	if strings.HasPrefix(at, away.site) {
+		return "https://" + away.other + ":" + port(at)
+	}
+	return "https://" + here.other + ":" + port(at)
 }

@@ -69,7 +69,13 @@ func (o orders) arrange(hs []field) {
 		}
 		return o[at]["*"]
 	}
-	slices.SortStableFunc(hs, func(a, b field) int { return place(a) - place(b) })
+	slices.SortStableFunc(hs, func(a, b field) int {
+		if d := place(a) - place(b); d != 0 {
+			return d
+		}
+		// net/http has the others in another order each time; a browser never does.
+		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+	})
 }
 
 // spelled is how Chromium writes a header's name over HTTP/1: hints in small
