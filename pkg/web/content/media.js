@@ -6,176 +6,311 @@
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
   const task = (fn) => setTimeout(fn, 0);
   const fire = (t, type) => t.dispatchEvent(new Event(type));
+  const queue = (t, type) => task(() => fire(t, type));
   const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
   const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: o[k][0] || o[k], set: o[k][1] }); };
   const err = (name, msg) => new DOMException(msg || name, name);
+  // idl makes what a class has look as the standard's: enumerable, and with a
+  // name of its own.
+  const idl = (C, ...statics) => {
+    for (const o of [C.prototype, C]) for (const k of Object.getOwnPropertyNames(o)) {
+      if (o === C ? !statics.includes(k) : k === "constructor") continue;
+      const d = Object.getOwnPropertyDescriptor(o, k);
+      if (d.configurable) { d.enumerable = true; Object.defineProperty(o, k, d); }
+    }
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+    def(C.name, C);
+  };
+  const finite = (v, what) => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set '${what}': The provided double value is non-finite.`); return v; };
+  const want = (args, n, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
+
+  const priv = new WeakMap(); // MediaSource, SourceBuffer and SourceBufferList internals
+  const inner = {}; // only this file makes some of them
   // onsourceopen = fn and the like, for what isn't an element.
   const handlers = (C, names) => {
-    const set = new WeakMap();
     for (const name of names.split(" ")) Object.defineProperty(C.prototype, "on" + name, {
-      configurable: true, enumerable: true,
-      get() { return set.get(this)?.[name]?.fn ?? null; },
-      set(fn) {
-        let all = set.get(this);
-        if (!all) set.set(this, (all = {}));
-        if (all[name]) all[name].fn = typeof fn === "function" ? fn : null;
-        else if (typeof fn === "function") {
+      ...Object.getOwnPropertyDescriptor({ get ["on" + name]() { if (!(priv.has(this))) throw new TypeError("Illegal invocation"); return priv.get(this).on?.[name]?.fn ?? null; }, set ["on" + name](fn) {
+        if (!priv.has(this)) throw new TypeError("Illegal invocation");
+        const all = (priv.get(this).on ||= {});
+        const is = typeof fn === "function" || typeof fn === "object" && fn !== null;
+        if (all[name]) all[name].fn = is ? fn : null;
+        else if (is) {
           const h = (all[name] = { fn });
-          this.addEventListener(name, (ev) => h.fn?.call(this, ev));
+          this.addEventListener(name, (ev) => { if (typeof h.fn === "function") h.fn.call(this, ev); });
         }
-      },
+      } }, "on" + name),
     });
   };
 
   class TimeRanges {
     #r;
-    constructor(r) { this.#r = r || []; }
+    constructor() { const [k, r] = arguments; if (k !== inner) throw new TypeError("Illegal constructor"); this.#r = r || []; }
     get length() { return this.#r.length / 2; }
-    #at(i, k) { if (!(i >= 0 && i < this.length)) throw err("IndexSizeError"); return this.#r[2 * i + k]; }
-    start(i) { return this.#at(i, 0); }
-    end(i) { return this.#at(i, 1); }
-    get [Symbol.toStringTag]() { return "TimeRanges"; }
+    #at(what, args, k) {
+      want(args, 1, what + "' on 'TimeRanges");
+      const i = args[0] >>> 0;
+      if (i >= this.length) throw err("IndexSizeError", `Failed to execute '${what}' on 'TimeRanges': The index provided (${i}) is greater than or equal to the maximum bound (${this.length}).`);
+      return this.#r[2 * i + k];
+    }
+    start(index) { return this.#at("start", arguments, 0); }
+    end(index) { return this.#at("end", arguments, 1); }
   }
-  def("TimeRanges", TimeRanges);
+  idl(TimeRanges);
+  const ranges = (r) => new TimeRanges(inner, r);
 
   class SourceBufferList extends EventTarget {
-    constructor() { super(); this.length = 0; }
-    [Symbol.iterator]() { return Array.prototype[Symbol.iterator].call(this); }
+    constructor() { if (arguments[0] !== inner) throw new TypeError("Illegal constructor"); super(); priv.set(this, { all: [] }); }
+    get length() { return priv.get(this).all.length; }
   }
+  Object.defineProperty(SourceBufferList.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true });
+  idl(SourceBufferList);
   handlers(SourceBufferList, "addsourcebuffer removesourcebuffer");
-  const add = (l, b) => { l[l.length++] = b; task(() => fire(l, "addsourcebuffer")); };
-  const drop = (l, b) => {
-    const i = Array.prototype.indexOf.call(l, b);
-    if (i < 0) return;
-    Array.prototype.splice.call(l, i, 1);
-    task(() => fire(l, "removesourcebuffer"));
+  const fill = (l, all) => {
+    const p = priv.get(l), n = Math.max(p.all.length, all.length);
+    p.all = all;
+    for (let i = 0; i < n; i++) {
+      if (i < all.length) Object.defineProperty(l, i, { value: all[i], configurable: true, enumerable: true });
+      else delete l[i];
+    }
   };
-  const priv = new WeakMap(); // MediaSource and SourceBuffer internals
+  const list = (l) => priv.get(l).all;
+  const add = (l, b) => { fill(l, [...list(l), b]); queue(l, "addsourcebuffer"); };
+  const drop = (l, b) => {
+    if (!list(l).includes(b)) return;
+    fill(l, list(l).filter((o) => o !== b));
+    queue(l, "removesourcebuffer");
+  };
+
+  const removed = () => err("InvalidStateError", "This SourceBuffer has been removed from the parent media source.");
+  const updating = () => err("InvalidStateError", "This SourceBuffer is still processing an 'appendBuffer' or 'remove' operation.");
+  // The buffer's internals, if nothing keeps it from being changed.
+  const still = (b) => {
+    const p = priv.get(b);
+    if (!p.ms) throw removed();
+    if (p.updating) throw updating();
+    return p;
+  };
+  // begin has the steps of an append or a removal come one after the other;
+  // end says that it failed.
+  const begin = (b, p, kind, end) => {
+    const run = ++p.run;
+    p.updating = kind;
+    queue(b, "updatestart");
+    task(() => {
+      if (p.run !== run) return;
+      p.updating = "";
+      const failed = end && end();
+      fire(b, failed ? "error" : "update");
+      fire(b, "updateend");
+      if (failed) failed();
+    });
+  };
+  const stop = (b, p) => {
+    if (!p.updating) return;
+    p.run++; p.updating = "";
+    queue(b, "abort"); queue(b, "updateend");
+  };
 
   class SourceBuffer extends EventTarget {
-    constructor() {
-      super();
-      this.mode = "segments"; this.appendWindowStart = 0; this.appendWindowEnd = Infinity;
-      this.audioTracks = []; this.videoTracks = []; this.textTracks = [];
+    constructor() { const [k, p] = arguments; if (k !== inner) throw new TypeError("Illegal constructor"); super(); priv.set(this, p); }
+    get mode() { return priv.get(this).mode; }
+    set mode(v) {
+      if (!priv.has(this)) throw new TypeError("Illegal invocation");
+      if ((v = String(v)) !== "segments" && v !== "sequence") return;
+      const p = still(this);
+      if (p.stamps && v === "segments") throw new TypeError("Failed to set the 'mode' property on 'SourceBuffer': The mode value provided (segments) is invalid for a byte stream format that uses generated timestamps.");
+      reopen(p.ms);
+      if (!media("mode", p.id, v === "sequence")) throw err("InvalidStateError", "The mode may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.");
+      p.mode = v;
     }
-    get updating() { return priv.get(this).updating; }
+    get updating() { return !!priv.get(this).updating; }
     get buffered() {
       const p = priv.get(this);
-      if (!p.ms) throw err("InvalidStateError");
-      return new TimeRanges(media("buffered", p.id, []));
+      if (!p.ms) throw removed();
+      return ranges(media("buffered", p.id, []));
     }
     get timestampOffset() { return priv.get(this).offset; }
-    set timestampOffset(v) { const p = priv.get(this); p.offset = +v; media("offset", p.id, +v); }
-    appendBuffer(data) {
-      const p = this._idle();
+    set timestampOffset(v) {
+      v = finite(v, "timestampOffset");
+      const p = still(this);
       reopen(p.ms);
-      let e = null;
-      try { media("append", p.id, data); } catch (x) {
-        if (/QuotaExceeded/.test(x)) throw err("QuotaExceededError", "the buffer is full");
-        e = x;
-      }
-      this._update(p, () => {
-        if (!e) return;
-        fire(this, "error");
-        priv.get(p.ms).fail(String(e.message || e));
-      });
+      if (!media("offset", p.id, v)) throw err("InvalidStateError", "The timestamp offset may not be set while the SourceBuffer's append state is 'PARSING_MEDIA_SEGMENT'.");
+      p.offset = v;
     }
-    remove(from, to) {
-      const p = this._idle();
+    get appendWindowStart() { return priv.get(this).from; }
+    set appendWindowStart(v) {
+      v = finite(v, "appendWindowStart");
+      const p = still(this);
+      if (v < 0 || v >= p.to) throw new TypeError(`Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (${v}) is outside the range [0, ${p.to}).`);
+      media("window", p.id, p.from = v, p.to);
+    }
+    get appendWindowEnd() { return priv.get(this).to; }
+    set appendWindowEnd(v) {
+      v = +v;
+      const p = still(this);
+      if (!(v > p.from)) throw new TypeError(`Failed to set the 'appendWindowEnd' property on 'SourceBuffer': The value provided (${v}) is less than or equal to the minimum bound (${p.from}).`);
+      media("window", p.id, p.from, p.to = v);
+    }
+    appendBuffer(data) {
+      want(arguments, 1, "appendBuffer' on 'SourceBuffer");
+      const of = ArrayBuffer.isView(data) ? data.buffer : data;
+      if (!(of instanceof ArrayBuffer) && Object.prototype.toString.call(of) !== "[object ArrayBuffer]") throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+      const p = still(this);
+      if (priv.get(p.ms).el?.error) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
       reopen(p.ms);
-      media("remove", p.id, +from, +to);
-      this._update(p);
+      try { media("append", p.id, data); } catch (x) {
+        throw new QuotaExceededError("The SourceBuffer is full, and cannot free space to append additional buffers.");
+      }
+      begin(this, p, "append", () => {
+        const s = priv.get(p.ms);
+        let e = null, first = false;
+        try { [first, p.offset] = media("parse", p.id, []); } catch (x) { e = x; }
+        if (first && !list(p.ms.activeSourceBuffers).includes(this)) {
+          p.active = true;
+          fill(p.ms.activeSourceBuffers, list(p.ms.sourceBuffers).filter((b) => priv.get(b).active));
+          queue(p.ms.activeSourceBuffers, "addsourcebuffer");
+        }
+        return e && (() => ended(p.ms, s, "decode", String(e.message || e)));
+      });
     }
     abort() {
       const p = priv.get(this);
-      if (!p.ms || priv.get(p.ms).state !== "open") throw err("InvalidStateError");
-      if (p.updating) { p.run++; p.updating = false; fire(this, "abort"); fire(this, "updateend"); }
+      if (!p.ms) throw removed();
+      if (priv.get(p.ms).state !== "open") throw err("InvalidStateError", "The parent media source's readyState is not 'open'.");
+      if (p.updating === "remove") throw err("InvalidStateError", "Aborting asynchronous remove() operation is disallowed.");
+      stop(this, p);
       media("abort", p.id);
+      media("window", p.id, p.from = 0, p.to = Infinity);
     }
     changeType(type) {
-      const p = this._idle();
-      if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError");
-      media("changeType", p.id, String(type));
+      want(arguments, 1, "changeType' on 'SourceBuffer");
+      if (!(type = String(type))) throw new TypeError("Failed to execute 'changeType' on 'SourceBuffer': The type provided is empty");
+      const p = still(this);
+      if (!changeable(type)) throw err("NotSupportedError", `Changing to the type provided ('${type}') is not supported.`);
+      reopen(p.ms);
+      media("changeType", p.id, type);
     }
-    _idle() {
-      const p = priv.get(this);
-      if (!p.ms || p.updating) throw err("InvalidStateError", "the SourceBuffer is still updating or was removed");
-      if (priv.get(p.ms).el?.error) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
-      return p;
-    }
-    _update(p, end) {
-      const run = ++p.run;
-      p.updating = true;
-      task(() => {
-        if (p.run !== run) return;
-        fire(this, "updatestart");
-        p.updating = false;
-        if (end) end();
-        fire(this, "update");
-        fire(this, "updateend");
-      });
+    remove(start, end) {
+      want(arguments, 2, "remove' on 'SourceBuffer");
+      start = finite(start, "start"); end = +end;
+      const p = still(this), long = p.ms.duration;
+      if (!(start >= 0 && start <= long)) throw new TypeError(`Failed to execute 'remove' on 'SourceBuffer': The start provided (${start}) is outside the range (0, ${long}).`);
+      if (!(end > start)) throw new TypeError(`Failed to execute 'remove' on 'SourceBuffer': The end value provided (${end}) must be greater than the start value provided (${start}).`);
+      reopen(p.ms);
+      begin(this, p, "remove", () => { media("remove", p.id, start, end); });
     }
   }
+  idl(SourceBuffer);
   handlers(SourceBuffer, "updatestart update updateend error abort");
   const reopen = (ms) => {
     const p = priv.get(ms);
     if (p.state !== "ended") return;
     p.state = "open";
     media("eos", p.id, false);
-    task(() => fire(ms, "sourceopen"));
+    queue(ms, "sourceopen");
   };
+  // ended is the standard's "end of stream algorithm".
+  const ended = (ms, p, why, msg) => {
+    if (p.state !== "open") return;
+    p.state = "ended";
+    queue(ms, "sourceended");
+    media("eos", p.id, true, !!why);
+    if (why) p.fail(why === "network" ? 2 : 3, msg || "endOfStream: " + why);
+  };
+  const usable = (ms) => {
+    const p = priv.get(ms);
+    if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
+    if (list(ms.sourceBuffers).some((b) => priv.get(b).updating)) throw err("InvalidStateError", "The 'updating' attribute is true on one or more of this MediaSource's SourceBuffers.");
+    return p;
+  };
+
+  // exact is d as the page said it, if that is what it is.
+  const exact = (p, d) => p.long !== undefined && (d === Infinity ? p.long > 1e8 : Math.abs(d - p.long) < 2e-9) ? p.long : d;
 
   class MediaSource extends EventTarget {
     constructor() {
       super();
-      priv.set(this, { state: "closed", id: 0, el: null, fail: () => {} });
-      this.sourceBuffers = new SourceBufferList();
-      this.activeSourceBuffers = new SourceBufferList();
+      priv.set(this, { state: "closed", id: 0, el: null, live: null, fail: () => {}, all: new SourceBufferList(inner), active: new SourceBufferList(inner) });
     }
+    get sourceBuffers() { return priv.get(this).all; }
+    get activeSourceBuffers() { return priv.get(this).active; }
     get readyState() { return priv.get(this).state; }
-    get duration() { const p = priv.get(this); return p.id ? media("duration", p.id) : NaN; }
-    set duration(v) {
+    get duration() {
       const p = priv.get(this);
-      if (!(v >= 0)) throw new TypeError("bad duration");
-      if (p.state !== "open") throw err("InvalidStateError");
-      media("duration", p.id, +v);
+      if (p.state === "closed") return NaN;
+      const d = media("duration", p.id);
+      return exact(p, d);
+    }
+    set duration(v) {
+      if (!priv.has(this)) throw new TypeError("Illegal invocation");
+      if (!((v = +v) >= 0)) throw new TypeError(`Failed to set the 'duration' property on 'MediaSource': The value provided (${v}) is less than the minimum bound (0).`);
+      const p = usable(this);
+      if (v === this.duration) return;
+      const [shown] = media("latest", p.id, []);
+      if (v < shown) throw err("InvalidStateError", "Setting duration below highest presentation timestamp of any buffered coded frames is disallowed. Instead, first do asynchronous remove(newDuration, oldDuration) on all sourceBuffers, where newDuration < oldDuration.");
+      const el = p.el, at = el ? el.currentTime : 0;
+      media("duration", p.id, p.long = v);
+      if (at > v) el.currentTime = v;
     }
     addSourceBuffer(type) {
+      want(arguments, 1, "addSourceBuffer' on 'MediaSource");
+      if (!priv.has(this)) throw new TypeError("Illegal invocation");
+      if (!(type = String(type))) throw new TypeError("Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided is empty.");
+      if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError", `Failed to execute 'addSourceBuffer' on 'MediaSource': The type provided ('${type}') is unsupported.`);
       const p = priv.get(this);
-      if (!type) throw new TypeError("empty type");
-      if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError", type + " is not supported");
-      if (p.state !== "open") throw err("InvalidStateError");
-      const b = new SourceBuffer();
-      priv.set(b, { id: media("add", p.id, String(type)), ms: this, updating: false, run: 0, offset: 0 });
-      add(this.sourceBuffers, b);
-      add(this.activeSourceBuffers, b);
+      if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
+      const b = new SourceBuffer(inner, { id: media("add", p.id, type), ms: this, updating: "", run: 0, offset: 0, mode: "segments", from: 0, to: Infinity, stamps: false, active: false });
+      add(p.all, b);
       return b;
     }
     removeSourceBuffer(b) {
-      const p = priv.get(b);
-      if (!p || p.ms !== this) throw err("NotFoundError");
+      want(arguments, 1, "removeSourceBuffer' on 'MediaSource");
+      if (!(b instanceof SourceBuffer)) throw new TypeError("Failed to execute 'removeSourceBuffer' on 'MediaSource': parameter 1 is not of type 'SourceBuffer'.");
+      const p = priv.get(b), s = priv.get(this);
+      if (p.ms !== this) throw err("NotFoundError", "The SourceBuffer provided is not contained in this MediaSource.");
+      stop(b, p);
       media("drop", p.id);
-      p.ms = null; p.run++; p.updating = false;
-      drop(this.sourceBuffers, b);
-      drop(this.activeSourceBuffers, b);
+      p.ms = null;
+      drop(s.active, b);
+      drop(s.all, b);
     }
-    endOfStream(why) {
+    endOfStream() {
+      let error = arguments[0];
+      if (error !== undefined && (error = String(error)) !== "network" && error !== "decode") throw new TypeError(`Failed to execute 'endOfStream' on 'MediaSource': The provided value '${error}' is not a valid enum value of type EndOfStreamError.`);
+      ended(this, usable(this), error);
+    }
+    setLiveSeekableRange(start, end) {
+      want(arguments, 2, "setLiveSeekableRange' on 'MediaSource");
+      start = finite(start, "start"); end = finite(end, "end");
       const p = priv.get(this);
-      if (p.state !== "open") throw err("InvalidStateError");
-      p.state = "ended";
-      media("eos", p.id, true);
-      if (why) p.fail(why);
-      task(() => fire(this, "sourceended"));
+      if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
+      if (start < 0 || start > end) throw new TypeError("Failed to execute 'setLiveSeekableRange' on 'MediaSource': The start value provided is negative or greater than the end value.");
+      p.live = [start, end];
     }
-    setLiveSeekableRange() {}
-    clearLiveSeekableRange() {}
-    static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(t) && media("type", String(t)) === "probably"; }
+    clearLiveSeekableRange() {
+      const p = priv.get(this);
+      if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
+      p.live = null;
+    }
+    static isTypeSupported(type) {
+      want(arguments, 1, "isTypeSupported' on 'MediaSource");
+      type = String(type);
+      return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && media("type", type) === "probably";
+    }
     static get canConstructInDedicatedWorker() { return false; }
   }
+  // A type to change to may leave its codecs out.
+  const changeable = (type) => MediaSource.isTypeSupported(type) || /^\s*(video|audio)\/(mp4|webm)\s*$/i.test(type);
+  idl(MediaSource, "isTypeSupported", "canConstructInDedicatedWorker");
   handlers(MediaSource, "sourceopen sourceended sourceclose");
-  def("MediaSource", MediaSource);
-  def("SourceBuffer", SourceBuffer);
-  def("SourceBufferList", SourceBufferList);
+  // detach takes ms from its element.
+  const detach = (ms) => {
+    const p = priv.get(ms), was = p.state;
+    p.state = "closed"; p.id = 0; p.el = null; p.live = null; p.long = undefined;
+    for (const b of list(p.all)) { const q = priv.get(b); q.run++; q.updating = ""; media("drop", q.id); q.ms = null; }
+    for (const l of [p.active, p.all]) if (l.length) { fill(l, []); queue(l, "removesourcebuffer"); }
+    if (was !== "closed") queue(ms, "sourceclose");
+  };
 
   const urls = new Map();
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
@@ -214,20 +349,21 @@
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
     console.error("media: " + (el.currentSrc || el.tagName) + ": " + msg);
     // What failed no longer plays, and its controls say so.
-    if (code === 4) { e.live = false; media("close", idOf(el)); } else media("pause", idOf(el));
+    if (code === 4) {
+      if (e.ms) { detach(e.ms); e.ms = null; }
+      e.live = false; media("close", idOf(el));
+    } else media("pause", idOf(el));
     settle(e, err("NotSupportedError", msg));
     fire(el, "error");
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
+  for (const o of [M, HTMLMediaElement]) ["NETWORK_EMPTY", "NETWORK_IDLE", "NETWORK_LOADING", "NETWORK_NO_SOURCE", "HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"]
+    .forEach((k, i) => Object.defineProperty(o, k, { value: i < 4 ? i : i - 4, enumerable: true }));
 
   function unload(el) {
     const e = of(el);
     if (e.ms) {
-      const p = priv.get(e.ms);
-      for (const b of [...e.ms.sourceBuffers]) e.ms.removeSourceBuffer(b);
-      p.state = "closed"; p.id = 0; p.el = null;
-      const ms = e.ms;
-      task(() => fire(ms, "sourceclose"));
+      detach(e.ms);
       e.ms = null;
     }
     e.live = false; e.error = null; e.net = 0;
@@ -264,10 +400,15 @@
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const ms = urls.get(src);
     if (ms) {
-      const p = priv.get(ms);
-      e.ms = ms; p.id = sid; p.el = el; p.state = "open";
-      p.fail = (msg) => fail(el, 3, msg);
-      task(() => { if (e.run === run) fire(ms, "sourceopen"); });
+      task(() => {
+        if (e.run !== run) return;
+        const p = priv.get(ms);
+        if (p.state !== "closed") { fail(el, 4, "the MediaSource plays elsewhere"); return; }
+        e.ms = ms; p.id = sid; p.el = el; p.state = "open";
+        // Before anything is known of what plays, it is as if it can't.
+        p.fail = (code, msg) => fail(el, state(el)[READY] ? code : 4, msg);
+        fire(ms, "sourceopen");
+      });
       return;
     }
     if (!/^(blob|data):/i.test(src)) {
@@ -325,7 +466,7 @@
     seeking: function () { return state(this)[SEEKING]; },
     ended: function () { return state(this)[ENDED]; },
     readyState: function () { return state(this)[READY]; },
-    duration: function () { return state(this)[DURATION]; },
+    duration: function () { const d = state(this)[DURATION], ms = els.get(this)?.ms; return ms ? exact(priv.get(ms), d) : d; },
     networkState: function () { return of(this).net; },
     error: function () { return of(this).error; },
     volume: [function () { return of(this).vol; }, function (v) {
@@ -352,9 +493,18 @@
       if (e.live) media("rate", idOf(this), +v);
       task(() => fire(this, "ratechange"));
     }],
-    buffered: function () { const e = els.get(this); return new TimeRanges(e && e.live ? media("ranges", idOf(this), []) : []); },
-    seekable: function () { const d = state(this)[DURATION]; return new TimeRanges(d > 0 && d < Infinity ? [0, d] : []); },
-    played: function () { const t = state(this)[TIME]; return new TimeRanges(t > 0 ? [0, t] : []); },
+    buffered: function () { const e = els.get(this); return ranges(e && e.live ? media("ranges", idOf(this), []) : []); },
+    seekable: function () {
+      const ms = els.get(this)?.ms, d = ms ? ms.duration : state(this)[DURATION];
+      if (ms && d === Infinity) {
+        const live = priv.get(ms).live, b = this.buffered;
+        const r = b.length ? [b.start(0), b.end(b.length - 1)] : null;
+        if (live) return ranges(r ? [Math.min(live[0], r[0]), Math.max(live[1], r[1])] : [...live]);
+        return ranges(r ? [0, r[1]] : []);
+      }
+      return ranges(d > 0 && d < Infinity ? [0, d] : []);
+    },
+    played: function () { const t = state(this)[TIME]; return ranges(t > 0 ? [0, t] : []); },
   });
   getters(V, {
     videoWidth: function () { return state(this)[W]; },
