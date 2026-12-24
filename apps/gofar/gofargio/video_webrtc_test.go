@@ -26,7 +26,7 @@ func openWithOptions(t *testing.T, opt Options, target string) (*Window, *Tab) {
 	return win, tab
 }
 
-func TestClickVideoAndYouTubeCardInvokesOnVideo(t *testing.T) {
+func TestYouTubeLinkOpensPlayer(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<!doctype html><html><body style="margin:0">
@@ -44,7 +44,7 @@ func TestClickVideoAndYouTubeCardInvokesOnVideo(t *testing.T) {
 
 	var got []string
 	_, tab := openWithOptions(t, Options{
-		OnVideo: func(u string) {
+		OnYouTube: func(u string) {
 			got = append(got, u)
 		},
 	}, srv.URL+"/")
@@ -71,25 +71,23 @@ func TestClickVideoAndYouTubeCardInvokesOnVideo(t *testing.T) {
 		tab.ClickWeb(cx, cy, 0)
 	}
 
-	clickID("v1")
+	clickID("v1") // a video plays in its page, by its controls
 	clickID("v2")
 	clickID("yt1")
 	clickID("yt2")
 	clickID("yt3")
 
 	want := []string{
-		srv.URL + "/clips/intro.mp4",
-		srv.URL + "/clips/alt.mp4",
 		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 		"https://youtu.be/jNQXAC9IVRw",
 		srv.URL + "/watch?v=446E-r0rXHI",
 	}
 	if len(got) != len(want) {
-		t.Fatalf("OnVideo calls = %v, want %v", got, want)
+		t.Fatalf("OnYouTube calls = %v, want %v", got, want)
 	}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("OnVideo[%d] = %q, want %q", i, got[i], want[i])
+			t.Fatalf("OnYouTube[%d] = %q, want %q", i, got[i], want[i])
 		}
 	}
 }

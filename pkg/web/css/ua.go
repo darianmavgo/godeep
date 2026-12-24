@@ -57,7 +57,14 @@ meter { width: 5em; }
 fieldset { margin: 0 2px; border: 2px groove threedface; padding: 0.35em 0.75em 0.625em; }
 legend { padding: 0 2px; }
 mark { background-color: #ffff00; color: #000000; }
+dialog:not([open]), [popover]:where(:not(:popover-open)) { display: none; }
+dialog[open], [popover]:popover-open { display: block; }
+dialog::backdrop, [popover]::backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; }
+dialog:modal::backdrop { background-color: rgba(0,0,0,0.1); }
+[popover]::backdrop { pointer-events: none !important; }
+[popover] { position: fixed; top: 0; right: 0; bottom: 0; left: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 0.25em; overflow: auto; color: canvastext; background-color: canvas; }
 dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 1em; background-color: canvas; color: canvastext; }
+dialog:modal { position: fixed; overflow: auto; top: 0; bottom: 0; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); visibility: visible; }
 input, button, select, textarea { appearance: auto; }
 select { box-sizing: border-box; border: 1px solid light-dark(#767676, #858585); background-color: field; white-space: nowrap; }
 select[size], select[multiple] { overflow-x: hidden; overflow-y: scroll; }

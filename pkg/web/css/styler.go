@@ -558,7 +558,7 @@ func (a *Style) bakedEqual(b *Style) bool {
 		return false // the text on the lines has it
 	}
 	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.Decoration == b.Decoration && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough && a.SVG.equal(b.SVG) && a.BackgroundImage == b.BackgroundImage && a.MaskImage == b.MaskImage &&
-		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder)
+		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder) && a.Behind.bakedEqual(b.Behind)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
@@ -653,10 +653,14 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if s.rs.marker.count > 0 {
 		s.match(&s.rs.marker, n)
 	}
+	marker := len(s.hits)
+	if n.Top != 0 {
+		s.match(&s.rs.backdrop, n)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
-	share := n.Get("style") == "" && n.Get("bgcolor") == ""
+	share := n.Top == 0 && n.Get("style") == "" && n.Get("bgcolor") == ""
 	switch n.Tag {
 	case "table", "td", "th", "tr", "form":
 		share = false
@@ -688,7 +692,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			}
 		}
 		if n.Tag == "img" || n.Tag == "video" || n.Tag == "iframe" {
-			for i, a := range [3]string{"width", "height", "frameborder"} {
+			for i, a := range [7]string{"width", "height", "frameborder", "border", "hspace", "vspace", "align"} {
 				if v := n.Get(a); v != "" {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)
 				}
@@ -728,8 +732,17 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			st.After = p
 		}
 	}
-	if len(s.hits) > placeholder && st.Display == "list-item" {
-		st.Marker = computeStyle(n, st, take(placeholder, len(s.hits)), "marker", s.dark, root, s.remCache)
+	if n.Top != 0 {
+		if st.Position != "fixed" {
+			st.Position = "absolute"
+		}
+		st.Behind = computeStyle(n, st, take(marker, len(s.hits)), "backdrop", s.dark, root, s.remCache)
+		if st.Behind.Display == "inline" {
+			st.Behind.Display = "block"
+		}
+	}
+	if marker > placeholder && st.Display == "list-item" {
+		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.dark, root, s.remCache)
 	}
 	if placeholder > after {
 		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.dark, root, s.remCache)

@@ -133,7 +133,7 @@ func (e *engine) blank(nodes []*dom.Node) bool {
 
 // hidden reports whether n has no box.
 func (e *engine) hidden(n *dom.Node) bool {
-	return e.style(n).Display == "none" || n.HasAttr("popover") || n.Tag == "dialog" && !n.HasAttr("open") ||
+	return e.style(n).Display == "none" ||
 		n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden")
 }
 

@@ -10,10 +10,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -116,6 +116,8 @@ type Fetcher struct {
 	Now           func() time.Time
 	Dial          func(ctx context.Context, network, addr string) (net.Conn, error)
 	ReadLocal     func(ctx context.Context, path string) ([]byte, error)
+	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
+	OpenLocal     func(ctx context.Context, path string) (fs.File, error)
 	BlockTrackers bool
 	BlockedCount  atomic.Int64
 	// DisableCache turns off the in-memory subresource cache and the
@@ -512,13 +514,10 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 		if method != http.MethodGet {
 			return nil, fmt.Errorf("fetch: method %s not supported for file://", method)
 		}
-		var b []byte
-		var err error
-		if f.ReadLocal != nil {
-			b, err = f.ReadLocal(ctx, u.Path)
-		} else {
-			b, err = os.ReadFile(u.Path)
+		if f.ReadLocal == nil {
+			return f.local(ctx, u, r.Header.Get("Range"))
 		}
+		b, err := f.ReadLocal(ctx, u.Path)
 		if err != nil {
 			return nil, fmt.Errorf("fetch: %w", err)
 		}
