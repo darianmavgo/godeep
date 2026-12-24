@@ -642,6 +642,7 @@ func (p *Page) RefreshStyles() {
 		res.Drawn = append(res.Drawn, more.Drawn...)
 		res.Layout = res.Layout || more.Layout
 		res.Resized = append(res.Resized, more.Resized...)
+		res.Nodes = append(res.Nodes, more.Nodes...)
 		res.Elements += more.Elements
 	}
 	if len(res.Moves) > 0 {
@@ -650,20 +651,23 @@ func (p *Page) RefreshStyles() {
 	if res.Elements == 0 {
 		return
 	}
-	p.frameDirty = true
+	around := p.look(&res)
 	p.svgsDirty = true
 	p.attachStyleImages(res.Changed)
 	p.loadStyleImages(res.Changed)
-	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res)) {
+	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
 		p.redraw(res.Drawn)
+		if !p.repaint(around) {
+			p.frameDirty = true
+		}
 		return
 	}
-	p.boxDirty = true
+	p.boxDirty, p.frameDirty = true, true
 }
 
 func svgHasDrawableShapes(n *dom.Node) bool {
@@ -1373,7 +1377,7 @@ func (p *Page) laidOut() {
 // layoutAround brings the layout up to date after the elements in res.Resized
 // got other styles, by laying out only what is around them. It reports false
 // if that isn't enough. In res.Turned it leaves those that are still to do.
-func (p *Page) layoutAround(res *css.Result) bool {
+func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	if p.boxDirty || p.lastBox == nil || p.menu != nil || p.bubble != nil {
 		return false
 	}
@@ -1382,7 +1386,8 @@ func (p *Page) layoutAround(res *css.Result) bool {
 	}
 	styling.Lock()
 	p.useViewport()
-	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized)
+	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
+	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	styling.Unlock()
 	p.boxes = nil
 	if !ok || p.boxDirty {
@@ -1398,8 +1403,16 @@ func (p *Page) layoutAround(res *css.Result) bool {
 			return false
 		})
 	})
+	p.shifted += at.Moved(p.lastBox)
 	p.laidOut()
 	return true
+}
+
+// TakeShift is how far down what is in the window has gone since the last
+// call, in a layout that is still the same one.
+func (p *Page) TakeShift() (by float64) {
+	by, p.shifted = p.shifted, 0
+	return by
 }
 
 func findBoxForNode(b *layout.Box, target *dom.Node) *layout.Box {
@@ -1640,10 +1653,7 @@ func (p *Page) Changed() {
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
 // RefreshStyles will skip relayout if only paint-only properties changed.
-func (p *Page) StyleChanged() {
-	p.stylesDirty = true
-	p.frameDirty = true
-}
+func (p *Page) StyleChanged() { p.stylesDirty = true }
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
@@ -2614,13 +2624,20 @@ func (p *Page) ConsumeDOMChanged() bool {
 	if p == nil {
 		return false
 	}
+	stale := p.stylesDirty || p.motions.restyled
+	return p.takeDirty() || stale
+}
+
+// takeDirty is ConsumeDOMChanged for a window that asks for TakeMoved as well:
+// what is in there isn't reported.
+func (p *Page) takeDirty() bool {
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
-	changed := p.frameDirty || p.stylesDirty || p.boxDirty
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
-	p.frameDirty = false
+	changed := p.frameDirty || p.boxDirty
+	p.frameDirty, p.motions.restyled = false, false
 	if p.boxDirty {
 		p.lastBox = nil // the next LayoutBox lays out again
 		p.boxDirty = false

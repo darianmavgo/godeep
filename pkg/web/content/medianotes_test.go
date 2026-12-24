@@ -133,3 +133,58 @@ func TestMediaBeforeSource(t *testing.T) {
 		}
 	}
 }
+
+// The same in WebM, 80x46.
+//
+//go:embed testdata/pictures-av1.webm
+var picturesWebM []byte
+
+// A stream that goes on in another container and size, and a seek: the
+// events are Chrome's, in its order.
+func TestMediaChangeType(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString
+	p, err := LoadHTMLWithOptions(t.Context(), "https://example.com/", `<video id=v muted></video><script>
+		const v = document.getElementById("v"), bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+		const log = [], next = (o, t) => new Promise((ok) => o.addEventListener(t, ok, { once: true }));
+		for (const t of ["play", "waiting", "playing", "resize", "loadedmetadata", "loadeddata", "canplay", "seeking", "seeked", "canplaythrough", "error", "ended"]) v.addEventListener(t, () => log.push(t));
+		const told = () => log.splice(0).join(" "), size = () => v.videoWidth + "x" + v.videoHeight;
+		globalThis.out = {};
+		(async () => {
+			const ms = new MediaSource(); v.src = URL.createObjectURL(ms); await next(ms, "sourceopen");
+			const b = ms.addSourceBuffer('video/mp4; codecs="av01.0.00M.08"');
+			ms.duration = 8;
+			v.play(); b.appendBuffer(bytes("`+b64(picturesAV1)+`")); await next(v, "canplaythrough");
+			out.first = [size(), told()];
+			b.changeType('video/webm; codecs="av01.0.00M.08"');
+			b.timestampOffset = 4; b.appendBuffer(bytes("`+b64(picturesWebM)+`")); await next(b, "updateend");
+			out.has = [b.buffered.length, Math.round(b.buffered.end(0)), size()];
+			v.currentTime = 3.8; await next(v, "canplaythrough");
+			out.seek = [size(), told()];
+			await next(v, "resize");
+			out.later = [size(), v.currentTime >= 3.95 && v.currentTime < 4.5, told()];
+			v.currentTime = 7.8; await next(v, "seeked"); told(); ms.endOfStream(); await next(v, "ended");
+			out.end = [told(), v.error];
+			out.done = true;
+		})().catch((e) => { out.error = String(e); out.done = true; });
+	</script>`, Options{WallClock: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		p.Tick()
+		if done, _ := p.EvalV8(t.Context(), "out.done"); done == "true" {
+			break
+		}
+	}
+	for _, c := range [][2]string{
+		{"first", "160x90,play waiting resize loadedmetadata loadeddata canplay playing canplaythrough"},
+		{"has", "1,8,160x90"}, {"seek", "160x90,seeking waiting seeked canplay playing canplaythrough"},
+		{"later", "80x46,true,resize"}, {"end", "canplay playing canplaythrough ended,"}, {"error", ""},
+	} {
+		got, err := p.EvalV8(t.Context(), `String(out.`+c[0]+` ?? "")`)
+		if err != nil || got != c[1] {
+			t.Errorf("%s: %v %v, want %s", c[0], got, err, c[1])
+		}
+	}
+}

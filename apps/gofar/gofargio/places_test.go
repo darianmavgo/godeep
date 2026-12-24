@@ -132,3 +132,32 @@ func TestAnchorKeepsPlaceOnResize(t *testing.T) {
 		last = w.web.scrollY
 	}
 }
+
+// It stays there too when only a part of the page is laid out again.
+func TestScrollAnchorInPart(t *testing.T) {
+	waitLikeTheWindow(t)
+	rows := strings.Repeat(`<p style="margin:0;height:200px">row</p>`, 20)
+	page := writeHTML(t, "a.html", `<!doctype html><style>html, body, main { height: 100%; margin: 0 } .big { height: 310px }</style><body><main><div id="top"></div>`+rows+`</main>`)
+	w := open(t, "file:///"+strings.TrimPrefix(strings.ReplaceAll(page, `\`, "/"), "/"))
+	r := newRig(image.Pt(800, 600))
+	for _, c := range []struct {
+		what, js string
+		want     float64
+	}{
+		{"scrolled", `scrollTo(0, 1450)`, 1450},
+		{"a banner grows", `document.getElementById("top").className = "big"`, 1760},
+		{"it goes", `document.getElementById("top").className = ""`, 1450},
+	} {
+		if err := w.WebPage().Eval(c.js, "test"); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, w.win)
+		for range 4 {
+			r.frame(16*time.Millisecond, w.webView)
+			w.takeBack(-1)
+		}
+		if y := math.Round(w.web.scrollY); y != c.want {
+			t.Errorf("%s: at %v, want %v", c.what, y, c.want)
+		}
+	}
+}
