@@ -126,6 +126,10 @@ type Page struct {
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
 	press             press
+	sel               selection
+	edits             map[*dom.Node]*edit
+	keyShift, keyCtrl bool                              // held with the key that scripts are told of
+	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
 	chosen            map[weak.Pointer[dom.Node]]string // the file of each picture that has several
 	imageEvents       imageEvents
@@ -899,7 +903,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	if hasJS || (!opt.NoJS && len(staticIframes) > 0) {
+	if hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc))) {
 		if opt.OnPreview != nil && ctx.Err() == nil {
 			scale := opt.PreviewScale
 			if scale <= 0 {

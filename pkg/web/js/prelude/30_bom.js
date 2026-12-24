@@ -19,6 +19,14 @@
 
   // ---- Window as EventTarget ----------------------------------------------
   function Window() {}
+  // window.length is how many frames the page has, and window[0] the first.
+  // Both can be replaced by what a script puts there.
+  const frameEls = () => (g.document ? g.document.querySelectorAll("iframe,frame") : []);
+  Object.defineProperty(g, "length", {
+    get() { return frameEls().length; },
+    set(value) { Object.defineProperty(this, "length", { value, writable: true, enumerable: true, configurable: true }); },
+    enumerable: true, configurable: true,
+  });
   // The elements with an id, and some of those with a name, are properties of
   // the window (HTML, "Named access on the Window object").
   const named = Object.create(EventTarget.prototype);
@@ -26,6 +34,10 @@
     __namedProps(named, (key) => {
       const doc = g.document;
       if (!doc || /[\0-\x1f]/.test(key)) return undefined;
+      if (/^(0|[1-9]\d{0,8})$/.test(key)) {
+        const el = frameEls()[key];
+        if (el) return el.contentWindow;
+      }
       const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
       const list = doc.querySelectorAll("[id" + q + ",embed[name" + q + ",form[name" + q + ",iframe[name" + q + ",img[name" + q + ",object[name" + q);
       if (!list.length) return undefined;

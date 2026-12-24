@@ -24,6 +24,7 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
+	"gioui.org/io/transfer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -107,8 +108,9 @@ type webState struct {
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
 	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
 	mouse        mouseAt
-	pressed      bool // the page was told that the button is down
-	clickAt      time.Time
+	pressed      bool       // the page was told that the button is down
+	clickAt      time.Time  // of the last click; once shown, of the first frame that did
+	clickNew     bool       // no frame has shown it yet
 	clickPos     [2]float64 // CSS doc coords: x, y
 	hasClickRect bool
 	clickRect    [4]float64
@@ -1214,6 +1216,9 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 	_, y, _, _, _ := ws.page.Rect(n)
 	down := y + ws.scrollY - b.Y // a bar that stays in place moves with the window
 	cx, cy, ch := b.CaretX, b.CaretY+down, b.CaretH
+	if ch < 0 { // it has a selection
+		return
+	}
 	if ch <= 0 {
 		cx = b.X + b.BorderW[3] + b.Pad[3]
 		cy = b.Y + down + b.BorderW[0] + b.Pad[0]
@@ -1330,18 +1335,26 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 		key.FocusFilter{Target: tag},
 		key.Filter{Focus: tag, Name: key.NamePageUp},
 		key.Filter{Focus: tag, Name: key.NamePageDown},
-		key.Filter{Focus: tag, Name: key.NameUpArrow, Optional: key.ModShortcut},
-		key.Filter{Focus: tag, Name: key.NameDownArrow, Optional: key.ModShortcut},
-		key.Filter{Focus: tag, Name: key.NameHome},
-		key.Filter{Focus: tag, Name: key.NameEnd},
+		key.Filter{Focus: tag, Name: key.NameUpArrow, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameDownArrow, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameLeftArrow, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameRightArrow, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameHome, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameEnd, Optional: moveMods},
 		key.Filter{Focus: tag, Name: key.NameSpace, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: key.NameReturn},
 		key.Filter{Focus: tag, Name: key.NameEnter},
-		key.Filter{Focus: tag, Name: key.NameDeleteBackward},
-		key.Filter{Focus: tag, Name: key.NameDeleteForward},
+		key.Filter{Focus: tag, Name: key.NameDeleteBackward, Optional: moveMods},
+		key.Filter{Focus: tag, Name: key.NameDeleteForward, Optional: moveMods},
 		key.Filter{Focus: tag, Name: key.NameTab, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: key.NameEscape},
 		key.Filter{Focus: tag, Name: "C", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "A", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "X", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "V", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
+		key.Filter{Focus: tag, Name: "Y", Required: key.ModShortcut},
+		transfer.TargetFilter{Target: tag, Type: "application/text"},
 		// Every other unmodified (or shifted) key: the printable ones
 		// type when no EditEvent comes for them (flushPendingKey).
 		key.Filter{Focus: tag, Optional: key.ModShift},
@@ -1391,6 +1404,14 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		if ws.focused != nil && takesText(ws.focused) && e.Text != "" {
 			w.typeText(e.Text)
 		}
+	case transfer.DataEvent:
+		if r := e.Open(); r != nil {
+			b, _ := io.ReadAll(io.LimitReader(r, 4<<20))
+			r.Close()
+			if len(b) > 0 && ws.focused != nil && takesText(ws.focused) {
+				w.webKeyInput(content.KeyInputEvent{Text: string(b), Paste: true})
+			}
+		}
 	case key.Event:
 		if e.State != key.Press {
 			return
@@ -1432,7 +1453,11 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				w.click(docX, docY, e.Modifiers, nil, (*content.Page).Press)
+				extend := e.Modifiers.Contain(key.ModShift)
+				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
+					p.Extend = extend
+					return p.Press(x, y, focused)
+				})
 			}
 		case pointer.Drag: // the way of the mouse while its button is down
 			ws.mouse.at, ws.mouse.in, ws.mouse.moved = e.Position, true, true
@@ -1686,6 +1711,46 @@ func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
 	st.Pop()
 }
 
+// moveMods can be held with the keys that move the caret of a field.
+const moveMods = key.ModShift | key.ModShortcut | key.ModShortcutAlt
+
+// fieldKey is what a key does in a text field.
+func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) {
+	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(key.ModShortcutAlt)}
+	switch e.Name {
+	case key.NameDeleteBackward:
+		ev.Key = "Backspace"
+	case key.NameDeleteForward:
+		ev.Key = "Delete"
+	case key.NameEscape:
+		ev.Key = "Escape"
+	case key.NameTab:
+		ev.Key = "Tab"
+	case "Z", "Y":
+		if !e.Modifiers.Contain(key.ModShortcut) {
+			return ev, false
+		}
+		if ev.Key = "Undo"; ev.Shift || e.Name == "Y" {
+			ev.Key = "Redo"
+		}
+	default:
+		ev.Key = selectKeys[e.Name]
+	}
+	if key.ModShortcut != key.ModShortcutAlt && e.Modifiers.Contain(key.ModShortcut) { // as on a Mac
+		switch ev.Key {
+		case "ArrowLeft":
+			ev.Key = "Home"
+		case "ArrowRight":
+			ev.Key = "End"
+		case "ArrowUp":
+			ev.Key, ev.Word = "Home", true
+		case "ArrowDown":
+			ev.Key, ev.Word = "End", true
+		}
+	}
+	return ev, ev.Key != ""
+}
+
 // selectKeys are the keys that a drop-down takes.
 var selectKeys = map[key.Name]string{
 	key.NameDownArrow: "ArrowDown", key.NameUpArrow: "ArrowUp", key.NameLeftArrow: "ArrowLeft", key.NameRightArrow: "ArrowRight",
@@ -1698,34 +1763,42 @@ func (w *Tab) handleWebKey(gtx layout.Context, e key.Event, viewCSSH float64) {
 	if ws.page == nil {
 		return
 	}
-	if e.Name == "C" && e.Modifiers.Contain(key.ModShortcut) {
-		txt := ""
-		if ws.focused != nil && isTextInput(ws.focused) {
-			txt = ws.focused.Get("value")
-		} else if w.hover != "" {
-			txt = w.hover
-		}
-		if txt != "" {
-			gtx.Execute(clipboard.WriteCmd{
-				Type: "application/text",
-				Data: io.NopCloser(strings.NewReader(txt)),
-			})
-		}
-		return
-	}
 	inText := ws.focused != nil && takesText(ws.focused)
-	if inText {
+	if e.Modifiers.Contain(key.ModShortcut) {
 		switch e.Name {
-		case key.NameDeleteBackward:
-			w.webKeyInput(content.KeyInputEvent{Key: "Backspace"})
-		case key.NameDeleteForward:
-			w.webKeyInput(content.KeyInputEvent{Key: "Delete"})
-		case key.NameReturn, key.NameEnter:
-			w.webKeyInput(content.KeyInputEvent{Key: "Enter"})
-		case key.NameEscape:
-			w.webKeyInput(content.KeyInputEvent{Key: "Escape"})
-		case key.NameTab:
-			w.webKeyInput(content.KeyInputEvent{Key: "Tab", Shift: e.Modifiers.Contain(key.ModShift)})
+		case "C", "X":
+			txt := ws.page.SelectedText()
+			if txt == "" && !inText {
+				txt = w.hover
+			}
+			if txt != "" {
+				gtx.Execute(clipboard.WriteCmd{
+					Type: "application/text",
+					Data: io.NopCloser(strings.NewReader(txt)),
+				})
+				if inText && e.Name == "X" {
+					w.webKeyInput(content.KeyInputEvent{Key: "Cut"})
+				}
+			}
+			return
+		case "V":
+			if inText {
+				gtx.Execute(clipboard.ReadCmd{Tag: &ws.viewTag})
+			}
+			return
+		case "A":
+			if inText {
+				w.webKeyInput(content.KeyInputEvent{Key: "SelectAll"})
+			} else {
+				ws.page.SelectAll()
+				ws.dirtyPaint = true
+			}
+			return
+		}
+	}
+	if inText {
+		if ev, ok := fieldKey(e); ok {
+			w.webKeyInput(ev)
 		}
 		return
 	}
@@ -1829,6 +1902,16 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 	}
 	m.moved, m.since = false, time.Time{}
 	ws.moveAt = gtx.Now
+	// A selection that is dragged past an edge scrolls the page.
+	if ws.pressed && ws.page.Selecting() {
+		past := min(float64(m.at.Y)/scale, 0) + max(float64(m.at.Y)/scale-ws.viewH, 0)
+		if was := ws.scrollY; past != 0 {
+			if w.scrollWebBy(max(-60, min(60, past/2))); ws.scrollY != was {
+				m.moved = true
+				gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
+			}
+		}
+	}
 	if !m.in {
 		ws.inner.shown = ws.inner.drag != nil
 		w.clearWebHover()
@@ -1934,11 +2017,11 @@ func (w *Tab) paintWebClickFeedback(gtx layout.Context, size image.Point, scale 
 	if ws.clickAt.IsZero() {
 		return
 	}
+	if ws.clickNew { // from here on by the frames' clock, however late they are
+		ws.clickAt, ws.clickNew = gtx.Now, false
+	}
 	const dur = 320 * time.Millisecond
 	elapsed := gtx.Now.Sub(ws.clickAt)
-	if elapsed < 0 {
-		elapsed = 0
-	}
 	if elapsed >= dur {
 		ws.clickAt = time.Time{}
 		ws.hasClickRect = false
@@ -2045,7 +2128,7 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
-	ws.clickAt = time.Now()
+	ws.clickAt, ws.clickNew = time.Now(), true
 	ws.clickPos = [2]float64{docX, docY}
 	ws.inner.keys = ws.page.HitTest(docX, docY)
 	ws.hasClickRect = ws.hasHoverRect

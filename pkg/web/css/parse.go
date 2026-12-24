@@ -654,7 +654,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "transform", "transform-origin", "translate", "rotate", "scale",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
@@ -774,7 +774,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandDecoration(val, imp, order, out)
 	case "-webkit-text-decoration-line", "-webkit-text-decoration-style", "-webkit-text-decoration-color", "-webkit-clip-path":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
-	case "-webkit-filter", "-webkit-backdrop-filter":
+	case "-webkit-filter", "-webkit-backdrop-filter", "-webkit-user-select":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "flex-flow":
 		for _, tok := range strings.Fields(strings.ToLower(val)) {

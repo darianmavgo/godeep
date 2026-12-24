@@ -91,7 +91,7 @@ func (d *DOM) registerNamed() {
 		o.Exotic = true
 		o.Moved()
 		o.Data = &value.Named{Get: func(ctx context.Context, name string) (value.Value, bool, error) {
-			if _, ok := d.names[name]; !ok {
+			if _, ok := d.names[name]; !ok && (name == "" || name[0] < '0' || name[0] > '9') { // a number is a frame
 				return value.Undefined(), false, nil
 			}
 			v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
@@ -382,6 +382,43 @@ func (d *DOM) call(a []any) (res any, err error) {
 		n.MarkStyle(dom.StyleAttr)
 		d.attrChanged(n, "open")
 		return nil, nil
+	case "select": // from the place arg(1) in n to arg(3) in the node arg(2), or nothing
+		if host, ok := d.host.(interface {
+			SetSelected(*dom.Node, int, *dom.Node, int) bool
+		}); ok {
+			if to := d.Node(toInt(arg(2))); to != nil {
+				host.SetSelected(n, toInt(arg(1)), to, toInt(arg(3)))
+			} else {
+				host.SetSelected(nil, 0, nil, 0)
+			}
+		}
+		return nil, nil
+	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
+		host, ok := d.host.(interface {
+			FieldSelection(*dom.Node) (from, to int, back bool)
+			SetFieldSelection(n *dom.Node, from, to int, back bool)
+		})
+		if !ok {
+			return []any{0, 0, false}, nil
+		}
+		if op == "setFieldSelection" {
+			back, _ := arg(3).(bool)
+			host.SetFieldSelection(n, toInt(arg(1)), toInt(arg(2)), back)
+			return nil, nil
+		}
+		from, to, back := host.FieldSelection(n)
+		return []any{from, to, back}, nil
+	case "selectedText", "innerText":
+		if host, ok := d.host.(interface {
+			SelectedText() string
+			InnerText(*dom.Node) string
+		}); ok {
+			if op == "innerText" {
+				return host.InnerText(n), nil
+			}
+			return host.SelectedText(), nil
+		}
+		return n.TextContent(), nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {

@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -44,8 +43,10 @@ type ClickResult struct {
 // KeyInputEvent describes a keyboard action routed to a focused DOM element.
 type KeyInputEvent struct {
 	Text  string
-	Key   string // "Backspace", "Delete", "Enter", "Tab", "Escape", ...
+	Key   string // "Backspace", "Delete", "Enter", "Tab", "Escape", ..., or "SelectAll", "Cut", "Undo" and "Redo"
 	Shift bool
+	Word  bool // Ctrl: by whole words, and to the start and the end of the text
+	Paste bool // Text comes from the clipboard
 }
 
 // OutlineItem is a heading or link extracted from a Page for a browser sidebar.
@@ -162,6 +163,9 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 		p.lastFocused = focused
 		p.layoutPage(width)
 	}
+	if p.sel.stale {
+		p.markSelected()
+	}
 	return p.lastBox
 }
 
@@ -256,6 +260,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		if isClickableControl(cur) {
 			cursor = "pointer"
 		}
+	}
+	if cursor == "default" && (p.Selecting() || p.overText(n, docX, docY)) {
+		cursor = "text"
 	}
 	return href, cursor
 }
@@ -421,6 +428,8 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			res.Focus = next
 			if next == nil {
 				res.Blur = true
+			} else if next.Tag == "input" && hasCaret(next) {
+				p.selectField(next)
 			}
 			res.Handled = true
 			res.Changed = true
@@ -436,7 +445,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 
 	res.Handled = true
 	res.Focus = focused
-	prevented := p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
+	p.keyShift, p.keyCtrl = ev.Shift, ev.Word || ev.Paste || commandKeys[ev.Key] != ""
+	defer func() { p.keyShift, p.keyCtrl = false, false }()
+	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
@@ -462,40 +473,27 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		p.keySelect(focused, ev, &res)
 	}
 	if isEditableNode(focused) {
-		val := nodeValue(focused)
-		inputType, data := "", (*string)(nil)
-		newVal := val
-		switch ev.Key {
-		case "Backspace", "Delete":
-			if len(val) > 0 {
-				_, size := utf8.DecodeLastRuneInString(val)
-				newVal = val[:len(val)-size]
-				inputType = "deleteContentBackward"
-				if ev.Key == "Delete" {
-					inputType = "deleteContentForward"
-				}
-			}
-		case "Enter":
-			if focused.Tag == "textarea" {
-				newVal = val + "\n"
-				inputType = "insertLineBreak"
-			} else if form := associatedForm(p.Doc, focused); form != nil {
+		if ev.Key == "Enter" && focused.Tag != "textarea" {
+			if form := associatedForm(p.Doc, focused); form != nil {
 				p.activateFormSubmit(form, focused, &res)
 				p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 				return res
 			}
-		default:
-			if ev.Text != "" {
-				t := ev.Text
-				newVal = val + t
-				inputType, data = "insertText", &t
+		} else if ev.Key == "SelectAll" {
+			p.selectField(focused)
+			res.Changed = true
+		} else if ev.Key == "Undo" || ev.Key == "Redo" {
+			kind := map[string]string{"Undo": "historyUndo", "Redo": "historyRedo"}[ev.Key]
+			if !p.dispatchInputEvent(focused, "beforeinput", kind, nil) && p.undo(focused, ev.Key == "Redo") {
+				p.dispatchInputEvent(focused, "input", kind, nil)
+				res.Changed = true
 			}
-		}
-		// beforeinput can cancel the edit; input reports it.
-		if inputType != "" && !p.dispatchInputEvent(focused, "beforeinput", inputType, data) {
-			setNodeValue(focused, newVal)
-			p.Changed()
-			p.dispatchInputEvent(focused, "input", inputType, data)
+		} else if p.keyMove(focused, ev) {
+			res.Changed = true
+		} else if c, ok := p.changeOf(focused, ev); ok && !p.dispatchInputEvent(focused, "beforeinput", c.kind, c.data) {
+			// beforeinput can cancel the edit; input reports it.
+			p.apply(focused, c)
+			p.dispatchInputEvent(focused, "input", c.kind, c.data)
 			res.Changed = true
 		}
 	}
@@ -691,6 +689,18 @@ func (p *Page) mouseInitJSON(target *dom.Node, docX, docY float64, buttons, deta
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
+	changed := p.mouseMove(docX, docY)
+	if p != nil && p.press.held && p.press.frame == nil {
+		if p.press.field != nil {
+			changed = p.dragField(docX, docY) || changed
+		} else {
+			changed = p.growSelect(docX, docY) || changed
+		}
+	}
+	return changed
+}
+
+func (p *Page) mouseMove(docX, docY float64) bool {
 	if p == nil || p.Doc == nil {
 		return false
 	}
@@ -771,9 +781,12 @@ func (p *Page) dispatchKeyEvent(target *dom.Node, typ, keyName, text string) (pr
 	if k == "" {
 		k = text
 	}
+	if c := commandKeys[k]; c != "" {
+		k = c
+	}
 	// keyCode, which and code come from the key name (KeyboardEvent in the
 	// events prelude).
-	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k)
+	v, err := p.Runtime.Call("__interactKey", p.JSDOM.ID(target), typ, k, p.keyShift, p.keyCtrl)
 	if err != nil {
 		return false
 	}
@@ -801,11 +814,14 @@ func (p *Page) dispatchInputEvent(target *dom.Node, typ, inputType string, data 
 
 // keyMakesPress reports whether a key makes a keypress event in Chrome:
 // printable characters and Enter do, editing and navigation keys do not.
+// commandKeys are the keys that, with Ctrl, do what KeyInputEvent.Key names.
+var commandKeys = map[string]string{"SelectAll": "a", "Cut": "x", "Undo": "z", "Redo": "y"}
+
 func keyMakesPress(ev KeyInputEvent) bool {
 	if ev.Key == "Enter" {
 		return true
 	}
-	return ev.Key == "" && ev.Text != ""
+	return ev.Key == "" && ev.Text != "" && !ev.Paste
 }
 
 func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {

@@ -82,6 +82,8 @@ var (
 	coreInIdle  [maxCPUs]uint32 // inside idleWFI's masked window
 	corePreempt [maxCPUs]uint32 // godeep.Preempt's request
 	profHz      atomic.Int32
+	tickAt      [maxCPUs]uint64 // when the core's next tick is due (cntvct); only the core uses it
+	tickLeft    [maxCPUs]uint64 // what was left of it when the core went idle
 
 	cntIRQ     [maxCPUs]uint32 // AIC interrupts taken as exceptions
 	cntTick    [maxCPUs]uint32 // timeslice ticks
@@ -252,7 +254,7 @@ func irqCoreOn(core int) {
 		return
 	}
 	atomic.StoreUint32(&coreIRQ[core], coreOn)
-	armTick()
+	armTick(core)
 	daif_unmask_irq()
 }
 
@@ -295,9 +297,42 @@ func sendPreempt(procid uint64) {
 // the CPU profiler samples).
 //
 //go:nosplit
-func armTick() {
-	hz := min(max(int64(profHz.Load()), tickHz), 1000)
-	write_cntv_tval(read_cntfrq() / uint64(hz))
+func armTick(core int) {
+	whole := tickIntervalTicks()
+	tickAt[core] = read_cntvct() + whole
+	write_cntv_tval(whole)
+	write_cntv_ctl(1)
+}
+
+//go:nosplit
+func tickIntervalTicks() uint64 {
+	return read_cntfrq() / uint64(min(max(int64(profHz.Load()), tickHz), 1000))
+}
+
+// pauseTick stops this core's tick while it idles, and resumeTick goes on
+// with what was left of it. So ticks count the time that the core is busy: if
+// each wake-up began a new one, work that takes less than a tick would never
+// be sampled, and the CPU profile would miss it. Call both with interrupts
+// masked.
+//
+//go:nosplit
+func pauseTick(core int) {
+	left := uint64(0)
+	if now := read_cntvct(); tickAt[core] > now {
+		left = tickAt[core] - now
+	}
+	tickLeft[core] = left
+	write_cntv_ctl(0)
+}
+
+//go:nosplit
+func resumeTick(core int) {
+	left, whole := tickLeft[core], tickIntervalTicks()
+	if left == 0 || left > whole {
+		left = whole
+	}
+	tickAt[core] = read_cntvct() + left
+	write_cntv_tval(left)
 	write_cntv_ctl(1)
 }
 
@@ -319,7 +354,7 @@ func irqTop() uint32 {
 			write_cntv_ctl(0)
 			atomic.AddUint32(&cntTimer[core], 1)
 		} else {
-			armTick()
+			armTick(core)
 			atomic.AddUint32(&cntTick[core], 1)
 			flags |= arm64.IRQFlagTick
 		}
@@ -363,7 +398,7 @@ func irqTop() uint32 {
 func idleWFI(core int, end int64) {
 	daif_mask_irq()
 	atomic.StoreUint32(&coreInIdle[core], 1)
-	write_cntv_ctl(0)
+	pauseTick(core)
 	why := wfiFlagged
 	if atomic.SwapUint32(&smpWoken[core], 0) == 0 {
 		why = wfiPast
@@ -396,7 +431,7 @@ func idleWFI(core int, end int64) {
 	}
 	atomic.AddUint32(&cntWFI[core][why], 1)
 	atomic.StoreUint32(&coreInIdle[core], 0)
-	armTick()
+	resumeTick(core)
 	daif_unmask_irq()
 }
 

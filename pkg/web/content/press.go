@@ -17,6 +17,8 @@ type press struct {
 	downPrevented bool
 	slider        *dom.Node // which follows the mouse
 	grab          float64   // from the middle of its thumb to the mouse
+	field         *dom.Node // whose text is being selected
+	from, to      int       // what of it is selected in any case
 	before        string    // its value
 	frame         *frame    // the one it is in
 	in            *dom.Node // and its element
@@ -54,10 +56,13 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p == nil || p.Doc == nil {
 		return res
 	}
-	p.press = press{}
+	p.press, p.sel.by = press{}, 0
+	extend := p.Extend
+	p.Extend = false
 	if p.LayoutBox(p.viewportW, currentFocus) == nil {
 		return res
 	}
+	clicks := p.sel.countClick(docX, docY)
 	if p.MenuOpen() {
 		return p.clickMenu(docX, docY)
 	}
@@ -87,7 +92,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	}
 	p.press = press{held: true, target: target}
 	if p.Runtime != nil && p.JSDOM != nil {
-		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, 1, 0.5))
+		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, clicks, 0.5))
 		p.press.downPrevented = v == true
 	}
 	if p.ConsumeDOMChanged() {
@@ -99,6 +104,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	}
 	if p.press.downPrevented {
 		return res
+	}
+	if p.startSelect(target, docX, docY, extend) {
+		res.Changed = true
 	}
 	focus := func(n *dom.Node) {
 		if n != currentFocus {
@@ -112,6 +120,8 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		case cur.Type != dom.TypeElement:
 		case isEditableNode(cur):
 			focus(cur)
+			p.pressField(cur, docX, docY, extend)
+			res.Changed = true
 			return res
 		case isRange(cur):
 			if !disabledField(cur) {
@@ -202,7 +212,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 		if target != nil {
 			id = p.JSDOM.ID(target)
 		}
-		v, _ := p.Runtime.Call("__interactUp", id, p.mouseInitJSON(target, docX, docY, 0, 0, 0), p.mouseInitJSON(target, docX, docY, 0, 1, 0))
+		v, _ := p.Runtime.Call("__interactUp", id, p.mouseInitJSON(target, docX, docY, 0, 0, 0), p.mouseInitJSON(target, docX, docY, 0, max(p.sel.clicks, 1), 0))
 		if n := toIntAny(v); n != 0 { // it had captured the mouse
 			clicked = p.JSDOM.Node(n)
 		}
@@ -212,7 +222,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	}
 	prevented := false
 	if scripts && clicked != nil {
-		v, _ := p.Runtime.Call("__interactClick", p.JSDOM.ID(clicked), p.mouseInitJSON(clicked, docX, docY, 0, 1, 0))
+		v, _ := p.Runtime.Call("__interactClick", p.JSDOM.ID(clicked), p.mouseInitJSON(clicked, docX, docY, 0, max(p.sel.clicks, 1), 0))
 		prevented = v == true
 	}
 	res.Handled = was.target != nil
@@ -223,6 +233,11 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 		return res
 	}
 	done := p.activate(clicked, docX, docY, currentFocus, was.downPrevented)
+	if scripts && p.sel.clicks == 2 && done.Navigate == "" {
+		_, _ = p.Runtime.Call("__interactDouble", p.JSDOM.ID(clicked), p.mouseInitJSON(clicked, docX, docY, 0, 2, 0))
+		done.Changed = p.ConsumeDOMChanged() || done.Changed
+		p.consumePending(&done)
+	}
 	done.Changed = done.Changed || res.Changed
 	return done
 }

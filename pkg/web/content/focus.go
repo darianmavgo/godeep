@@ -17,3 +17,10 @@ func (p *Page) FocusedByScript() *dom.Node {
 	}
 	return nil
 }
+
+// autofocuses reports whether something in doc asks for the focus. The page's
+// scripting gives it (__autofocus), also where the page has no script.
+func autofocuses(doc *dom.Node) (yes bool) {
+	doc.Walk(func(n *dom.Node) { yes = yes || n.Type == dom.TypeElement && n.HasAttr("autofocus") })
+	return yes
+}

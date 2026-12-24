@@ -35,7 +35,7 @@ func (p painter) decorate(ln *layout.Line, runs []layout.Run, over bool) {
 		if dashes {
 			thick = max(1, d.Thick*p.s)
 		}
-		col := p.applyOpacity(d.Color)
+		col := p.ink(d.Color)
 		if over {
 			if d.Lines&css.LineThrough != 0 {
 				y := math.Round(base - d.Ascent*p.s + 2*d.Ascent*p.s/3 - thick/2)
