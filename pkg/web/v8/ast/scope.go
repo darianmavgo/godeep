@@ -169,6 +169,9 @@ type resolver struct {
 
 func resolve(prog *Program, opt Options, p *parser) {
 	r := &resolver{p: p, opt: opt, prog: prog}
+	if p != nil {
+		r.refs = make([]ref, 0, p.names+p.names/8)
+	}
 	r.local = opt.Eval && prog.Strict || prog.Module != nil
 	top := &Scope{Kind: ScopeFunc, Strict: prog.Strict}
 	fn := &Func{Strict: prog.Strict, Scope: top, Simple: true}

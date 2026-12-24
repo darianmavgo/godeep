@@ -112,6 +112,23 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return strings.Join(out, ", ")
 	case "text-fill-color":
 		return cssColor(st.Ink())
+	case "text-stroke-width":
+		return cssNumber(st.TextStroke.Width) + "px"
+	case "text-stroke-color":
+		if st.TextStroke.HasColor {
+			return cssColor(st.TextStroke.Color)
+		}
+		return cssColor(st.Color)
+	case "empty-cells":
+		if st.HideEmpty {
+			return "hide"
+		}
+		return "show"
+	case "field-sizing":
+		if st.FieldByText {
+			return "content"
+		}
+		return "fixed"
 	case "table-layout":
 		return or(st.TableLayout, "auto")
 	case "border-collapse":
@@ -360,11 +377,18 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return "collapse"
 	case "text-indent":
+		how := ""
+		if st.IndentHangs {
+			how = " hanging"
+		}
+		if st.IndentEach {
+			how += " each-line"
+		}
 		if st.TextIndent.Unit == UnitPercent {
-			return cssNumber(st.TextIndent.Value) + "%"
+			return cssNumber(st.TextIndent.Value) + "%" + how
 		}
 		px, _ := Resolve(st.TextIndent, st.FontSize, 0)
-		return cssPx(px)
+		return cssPx(px) + how
 	case "text-wrap", "text-wrap-style":
 		if prop == "text-wrap" && (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") {
 			return "nowrap"

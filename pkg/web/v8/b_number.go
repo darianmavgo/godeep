@@ -166,7 +166,8 @@ func (iso *Isolate) installNumber() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Data = &v
+		held := v // v itself stays off the heap: most calls make no object
+		o.Data = &held
 		return value.FromObject(o), nil
 	}
 	c := iso.ctor("Number", 1, p, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk).Own(iso.shapes)

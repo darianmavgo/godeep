@@ -193,6 +193,19 @@ type Scratch struct {
 	Bool  [32]bool
 	Iter  [3]V      // the registers of an iterator, after an operation on it
 	Tries []Handler // the active ones
+
+	// For a function that needs more of them.
+	MoreI32  []int32
+	MoreF64  []float64
+	MoreBool []bool
+}
+
+// Room is s, longer if need be, for n of what a function needs.
+func Room[T any](s *[]T, n int) []T {
+	if n > len(*s) {
+		*s = make([]T, max(n, 64))
+	}
+	return *s
 }
 
 // Scratch returns an unused Scratch.

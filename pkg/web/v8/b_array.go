@@ -489,7 +489,7 @@ const maxSort = 1 << 27
 
 // sortValues sorts the way Array.prototype.sort does, undefined last.
 func (iso *Isolate) sortValues(ctx Ctx, l []V, fn V) ([]V, error) {
-	vals := l[:0:0]
+	vals := make([]V, 0, len(l))
 	undef := 0
 	smis := true
 	for _, v := range l {
@@ -1146,6 +1146,9 @@ func (iso *Isolate) installArray() {
 			return V{}, iso.throw("RangeError", "Invalid array length")
 		}
 		var l []V
+		if d, ok := dense(o); ok && len(d) == n {
+			l = make([]V, 0, n)
+		}
 		if err := iso.eachPresent(ctx, o, 0, n, func(_ int, v V) error { l = append(l, v); return nil }); err != nil {
 			return V{}, err
 		}

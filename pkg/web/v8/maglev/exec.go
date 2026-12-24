@@ -37,13 +37,13 @@ func exec(ctx context.Context, host ignition.Host, info *ignition.CallInfo, g *G
 	// Small functions keep their unboxed registers in scr.
 	i32, f64, bools := scr.I32[:], scr.F64[:], scr.Bool[:]
 	if g.NumI32Regs > len(i32) {
-		i32 = make([]int32, g.NumI32Regs)
+		i32 = ignition.Room(&scr.MoreI32, g.NumI32Regs)
 	}
 	if g.NumF64Regs > len(f64) {
-		f64 = make([]float64, g.NumF64Regs)
+		f64 = ignition.Room(&scr.MoreF64, g.NumF64Regs)
 	}
 	if g.NumBoolReg > len(bools) {
-		bools = make([]bool, g.NumBoolReg)
+		bools = ignition.Room(&scr.MoreBool, g.NumBoolReg)
 	}
 
 	env := fn.ClosureEnv

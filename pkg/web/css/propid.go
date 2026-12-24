@@ -151,6 +151,7 @@ const (
 	propTableLayout
 	propBorderCollapse
 	propBorderSpacing
+	propFieldSizing
 	propCaptionSide
 	propEmptyCells
 	propFill
@@ -469,6 +470,7 @@ var propByName = map[string]propID{
 	"table-layout":               propTableLayout,
 	"border-collapse":            propBorderCollapse,
 	"border-spacing":             propBorderSpacing,
+	"field-sizing":               propFieldSizing,
 	"caption-side":               propCaptionSide,
 	"empty-cells":                propEmptyCells,
 	"fill":                       propFill,
@@ -675,7 +677,9 @@ func preparseDecl(prop, val string) *declParsed {
 			dp.strVal = f
 		}
 	case propTextIndent:
-		dp.lenVal, dp.lenOK = parseLen(val)
+		if dp.lenVal, dp.lenOK = parseLen(val); !dp.lenOK {
+			dp.strVal = val
+		}
 	case propTextAlign:
 		switch strings.ToLower(strings.TrimSpace(val)) {
 		case "right", "left", "end", "center", "justify", "-webkit-center", "-webkit-left", "-webkit-right":
