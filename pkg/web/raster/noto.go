@@ -13,6 +13,17 @@ var (
 	notoArabic []byte
 	//go:embed noto/NotoSansArabic-Bold.ttf
 	notoArabicBold []byte
+
+	// Signs, mathematics and rare letters: what DejaVu Sans lacks is in the
+	// others. Licences: the texts in more.
+	//go:embed more/DejaVuSans.ttf
+	dejaVu []byte
+	//go:embed more/NotoSansSymbols2-Regular.ttf
+	notoSymbols []byte
+	//go:embed more/Roboto-Regular.ttf
+	roboto []byte
+	//go:embed more/STIXTwoMath-Regular.ttf
+	stixMath []byte
 )
 
 func init() {
@@ -23,4 +34,7 @@ func init() {
 		}
 		return notoArabic, nil
 	}})
+	for _, b := range [][]byte{dejaVu, notoSymbols, roboto, stixMath} {
+		fallbacks = append(fallbacks, &fallback{load: func(bool) ([]byte, error) { return b, nil }})
+	}
 }
