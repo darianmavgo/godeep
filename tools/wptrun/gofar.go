@@ -78,7 +78,7 @@ func openGofar(target string) *browser {
 	local := net.Dialer{Timeout: 5 * time.Second}
 	jar := cookies.NewCookieJar()
 	f := &fetch.Fetcher{
-		Cookies: jar, Impersonate: "chrome", UserAgent: fetch.ResolveUserAgent("chrome"),
+		Cookies: jar, UserAgent: fetch.ResolveUserAgent("chrome"),
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
 			if err != nil {
