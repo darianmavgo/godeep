@@ -570,13 +570,25 @@ func (w *Window) Mail() bool {
 // ask.
 func (p *Page) Waits() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
 
-// TickUnseen is Tick for a page that isn't shown, and so has no animation
-// frames.
-func (p *Page) TickUnseen() {
-	p.unseen = true
-	p.Tick()
-	p.unseen = false
+// SetHidden tells the page that it's in a tab behind another, or in the one
+// shown. A hidden page has no animation frames.
+func (p *Page) SetHidden(hidden bool) {
+	if p.hidden == hidden {
+		return
+	}
+	p.hidden = hidden
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__setHidden", hidden, true)
+	}
+	for _, f := range p.frames {
+		if f.page != nil {
+			f.page.SetHidden(hidden)
+		}
+	}
 }
+
+// Hidden is what SetHidden was last told.
+func (p *Page) Hidden() bool { return p.hidden }
 
 // Close asks the browser to close the window.
 func (w *Window) Close() { w.ws.ask(WindowAsk{Do: WindowClose, Window: w}) }

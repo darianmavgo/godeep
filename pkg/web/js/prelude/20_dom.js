@@ -12,6 +12,7 @@
   const __now = g.__now;
   const define = _int.__define;
   const rawD = __dom;
+  let unseen = false;
   let domGen = 1;
   let cacheGen = 0;
   const qsaCache = new Map();
@@ -2879,11 +2880,11 @@
     adoptNode(n) { need(n, "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
-    hasFocus() { return true; }
+    hasFocus() { return !unseen; }
     get readyState() { return _int.__readyState || "complete"; }
-    get visibilityState() { return "visible"; }
-    get hidden() { return false; }
-    get webkitHidden() { return false; }
+    get visibilityState() { return unseen ? "hidden" : "visible"; }
+    get hidden() { return unseen; }
+    get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
     get characterSet() { return "UTF-8"; }
     get charset() { return "UTF-8"; }
@@ -3044,6 +3045,11 @@
   };
 
   // Go -> JS internal helpers (invoked via Runtime.Call on _int, never exposed on window).
+  // __setHidden: the tab is behind another, or is shown again.
+  _int.__setHidden = (v, tell) => {
+    unseen = !!v;
+    if (tell) g.document.dispatchEvent(new g.Event("visibilitychange", { bubbles: true }));
+  };
   _int.__setReadyState = (s, noScripts) => { _int.__readyState = s; _int.__noScripts = !!noScripts; };
   // __parsed: the document is all there, the scripts with defer come next.
   _int.__parsed = () => {
