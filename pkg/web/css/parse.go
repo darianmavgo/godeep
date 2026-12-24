@@ -62,7 +62,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 			break
 		}
 		if s[i] == '@' {
-			i = consumeAt(s, i, origin, order, &rules)
+			i = consumeAt(s, i, origin, order, &rules, func(body string) []Rule { return Parse(body, origin, order) })
 			continue
 		}
 		j := i
@@ -77,6 +77,11 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 		}
 		prelude := s[i:j]
 		body, after := readBlock(s, j)
+		if strings.IndexByte(body, '{') >= 0 {
+			parseNested(body, topParents(prelude), origin, order, &rules)
+			i = after
+			continue
+		}
 		sels := parseSelectorList(prelude)
 		if len(sels) > 0 {
 			decls := parseDecls(body, order)
@@ -94,7 +99,7 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 // it the rules in every @supports apply.
 var Supports func(condition string) bool
 
-func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
+func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse func(body string) []Rule) int {
 	j := i + 1
 	name, n := ident(s[j:])
 	j += n
@@ -120,7 +125,7 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		*rules = append(*rules, Rule{Origin: origin, frames: parseKeyframes(prelude, body, order)})
 	case "media":
 		mq := strings.TrimSpace(prelude)
-		inner := Parse(body, origin, order)
+		inner := parse(body)
 		for idx := range inner {
 			if mq != "" {
 				if inner[idx].Media != "" {
@@ -132,7 +137,7 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		}
 		*rules = append(*rules, inner...)
 	case "container":
-		inner := Parse(body, origin, order)
+		inner := parse(body)
 		q := parseContainerQuery(prelude)
 		for i := range inner {
 			inner[i].In = append([]containerQuery{q}, inner[i].In...)
@@ -143,7 +148,7 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		if names := layerNames(prelude); len(names) > 0 {
 			in = names[0]
 		}
-		inner := Parse(body, origin, order)
+		inner := parse(body)
 		for i := range inner {
 			if inner[i].Layer != "" {
 				inner[i].Layer = in + "." + inner[i].Layer
@@ -158,7 +163,7 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		}
 	case "supports":
 		if Supports == nil || Supports(prelude) {
-			*rules = append(*rules, Parse(body, origin, order)...)
+			*rules = append(*rules, parse(body)...)
 		}
 	}
 	return after
@@ -1415,26 +1420,36 @@ func alignments(val string) (out []string) {
 // gridRowSizes are the rows in the part of grid-template before the slash. A
 // row of areas without a size is auto.
 func gridRowSizes(s string) string {
-	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '"' || r == '\'' })
-	if !strings.ContainsAny(s, "\"'") {
-		return strings.TrimSpace(s)
-	}
-	var out []string // before, areas, sizes, areas, sizes...
-	first := len(s) - len(strings.TrimLeft(s, " \t\n"))
-	if s[first] != '"' && s[first] != '\'' {
-		out, parts = append(out, strings.TrimSpace(parts[0])), parts[1:]
-	} else if first > 0 {
-		parts = parts[1:]
-	}
-	for i := 0; i < len(parts); i += 2 {
-		size := ""
-		if i+1 < len(parts) {
-			size = strings.TrimSpace(parts[i+1])
+	var out []string
+	sized := true // the row of areas before
+	between := func(part string) {
+		for _, w := range tokenize(part) {
+			if !sized && !strings.HasPrefix(w, "[") {
+				sized = true
+			} else if !sized { // the names of the line after it
+				out, sized = append(out, "auto"), true
+			}
+			out = append(out, w)
 		}
-		if size == "" || strings.HasPrefix(size, "[") {
-			size = strings.TrimSpace("auto " + size)
+	}
+	for {
+		at := strings.IndexAny(s, "\"'")
+		if at < 0 {
+			break
 		}
-		out = append(out, size)
+		between(s[:at])
+		if !sized {
+			out = append(out, "auto")
+		}
+		end := strings.IndexByte(s[at+1:], s[at])
+		if end < 0 {
+			return strings.Join(out, " ")
+		}
+		sized, s = false, s[at+end+2:]
+	}
+	between(s)
+	if !sized {
+		out = append(out, "auto")
 	}
 	return strings.Join(out, " ")
 }
