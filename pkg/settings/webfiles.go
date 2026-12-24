@@ -83,6 +83,9 @@ func (s *Store) SaveWebFiles(ctx context.Context, origin string, gone []string, 
 				return err
 			}
 		}
-		return nil
+		if len(files) == 0 {
+			return nil
+		}
+		return siteChanged(db, origin)
 	})
 }

@@ -17,6 +17,7 @@ main h2{margin:0 0 16px;font-size:14px;font-weight:400}
 .row small{display:block;font-size:13px;color:{{.Dim}}}
 .two{min-height:64px}
 a.row{color:inherit;text-decoration:none}
+.go{width:20px;height:20px;fill:{{.Dim}}}
 .knob{position:relative;width:26px;height:16px;border-radius:8px;background:{{.Off}}}
 .knob:after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:4px;background:{{.OffKnob}}}
 .knob.on{background:{{.Accent}}}
@@ -38,7 +39,8 @@ button,.button{box-sizing:border-box;height:32px;padding:5px 16px;border:1px sol
 {{else if eq .Kind "text"}}<div class="row in"><form action="{{.To}}"><input type="hidden" name="key" value="{{.Key}}"><input id="{{.ID}}" name="value" value="{{.Value}}" placeholder="{{.Name}}" aria-label="{{.Name}}"><button>{{.Do}}</button></form></div>
 {{else if eq .Kind "page"}}<div class="row in"><span>{{.Name}}</span><a class="button" href="{{.To}}">Remove</a></div>
 {{else if eq .Kind "link"}}<div class="row in"><a class="button" id="{{.ID}}" href="{{.To}}">{{.Name}}</a></div>
+{{else if eq .Kind "open"}}<a class="row two" id="{{.ID}}" href="{{.To}}"><span>{{.Name}}<small>{{.Sub}}</small></span><svg class="go" viewBox="0 0 20 20"><path d="M7.5 5v10l5-5z"/></svg></a>
 {{else}}<div class="row two"><span>{{.Name}}<small>{{.Sub}}</small></span></div>
-{{end}}{{end}}</div></main>
+{{end}}{{end}}</div></main>{{.Dialog}}
 <script>for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => { location.href = s.value; });</script>
 </body></html>

@@ -115,7 +115,7 @@ func (p *Page) startWorker(s workerSource) int {
 	if inherits {
 		sub.csp = p.csp
 	}
-	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}}
+	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}, Begun: time.Now()}
 	if w.shared {
 		req.Dest = "sharedworker"
 	}
