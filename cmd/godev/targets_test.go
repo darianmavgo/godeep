@@ -12,7 +12,6 @@ func TestTargetNames(t *testing.T) {
 	aliases := map[string]string{
 		"hot":                      "parallels-hot",
 		"hot-hosted":               "hosted-hot",
-		"hot-gofar":                "gofar-hot",
 		"toolchain":                "toolchain-sync",
 		"goos-godeep-goarch-arm64": "toolchain-godeep",
 		"macapp":                   "hosted-run",
@@ -59,7 +58,7 @@ func TestTargetNames(t *testing.T) {
 	if !strings.Contains(text, "VAR=0 turns a flag off.") {
 		t.Fatal("help should say VAR=0 turns a flag off")
 	}
-	for _, canon := range []string{"parallels-hot", "hosted-hot", "gofar-hot", "linux-hot", "macos-hot", "deploy", "toolchain-sync", "toolchain-godeep", "hosted-run", "firmware-wifi", "firmware-bt", "devicetree", "parallels-open", "omarchy-ref"} {
+	for _, canon := range []string{"parallels-hot", "hosted-hot", "linux-hot", "macos-hot", "deploy", "toolchain-sync", "toolchain-godeep", "hosted-run", "firmware-wifi", "firmware-bt", "devicetree", "parallels-open", "omarchy-ref"} {
 		if !strings.Contains(text, "\n  "+canon+" ") && !strings.HasPrefix(strings.TrimPrefix(text, "\n"), "  "+canon+" ") {
 			// names are padded with spaces to 26 columns, so the row starts "  name "
 			if !strings.Contains(text, "\n  "+canon) {

@@ -79,7 +79,7 @@ func (w *Tab) follow(a content.WindowAsk) {
 // onlyDownloaded closes a tab that a script opened for what was a download, and
 // tells of that in the tab it came from.
 func (w *Tab) onlyDownloaded() {
-	if !w.seat.Scripted() || w.web.has() || w.doc != nil {
+	if !w.seat.Scripted() || w.web.has() {
 		return
 	}
 	if i := w.win.tabOf(w.seat.Opener()); i >= 0 {

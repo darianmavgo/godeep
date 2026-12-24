@@ -1,12 +1,10 @@
 package sh
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"html"
-	"image"
-	"image/color"
 	"io/fs"
 	"net"
 	"path"
@@ -22,12 +20,7 @@ import (
 	"godeep/drivers/apple/aop"
 	"godeep/drivers/apple/isp"
 	"godeep/drivers/apple/macaudio"
-	"godeep/kernel/dev"
-	"godeep/kernel/font"
-	"godeep/kernel/gpu"
-	"godeep/kernel/input"
 	"godeep/kernel/proc"
-	"godeep/pkg/settings"
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
@@ -36,7 +29,7 @@ import (
 
 func init() {
 	builtins["gofar"] = builtin{
-		"gofar [OPTIONS] [URL|PATH|BANQUET ...]: GoFar browser & imroc/req CLI (-t text, -r raw, -l links, -i headers, -v dump, -X/-H/-d/-o/--impersonate/--http3/--no-cache); bare `gofar [URL]` in the desktop opens a window",
+		"gofar [SWITCHES] [URL|PATH]: the browser, in a window of the desktop (--headless with --dump-dom or --screenshot=PATH needs none)",
 		browseCmd,
 	}
 	builtins["browse"] = builtin{
@@ -47,36 +40,6 @@ func init() {
 		"open PATH|URL: open a local file or URL with GoFar (a window in the desktop)",
 		browseCmd,
 	}
-}
-
-// gofarHome is what a GoFar window opens without a target.
-const gofarHome = gofargio.HomeURL
-
-type docLine struct {
-	text    string
-	heading bool
-	link    bool
-}
-
-// gofarIO is how GoFar reads files (the shell's volumes) and the network.
-func gofarIO(env Env) (readLocal func(ctx context.Context, path string) ([]byte, error), fetch func(context.Context, string) ([]byte, error)) {
-	readLocal = func(ctx context.Context, path string) ([]byte, error) {
-		f, rel, err := openPath(ctx, env, path)
-		if err != nil {
-			return nil, err
-		}
-		return fs.ReadFile(f, rel)
-	}
-	fetch = func(ctx context.Context, u string) ([]byte, error) {
-		return fetchURL(ctx, env, u)
-	}
-	return readLocal, fetch
-}
-
-// gofarTarget makes a domain typed alone ("example.com/about") a https
-// URL, unless it is a local file or a Banquet URL into one.
-func gofarTarget(target string, exists func(string) bool) string {
-	return gofar.NormalizeTarget(target, exists)
 }
 
 // openLocal opens the files that file: URLs in pages name.
@@ -103,6 +66,17 @@ func gofarDial(env Env) func(ctx context.Context, networkName, addr string) (net
 	}
 }
 
+// gofarRead reads files of the shell's volumes.
+func gofarRead(env Env) func(ctx context.Context, path string) ([]byte, error) {
+	return func(ctx context.Context, path string) ([]byte, error) {
+		f, rel, err := openPath(ctx, env, path)
+		if err != nil {
+			return nil, err
+		}
+		return fs.ReadFile(f, rel)
+	}
+}
+
 func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	opts, err := gofar.ParseCLIArgs(args)
 	if err != nil {
@@ -112,147 +86,40 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 		_, err := fmt.Fprintln(env.out(), gofar.CLIUsage)
 		return err
 	}
-
-	read, fetch := gofarIO(env)
-	readLocal := func(path string) ([]byte, error) { return read(ctx, path) }
-	writeLocal := func(path string, data []byte) error { return writeShellFile(ctx, env, path, data) }
-
-	// Explicit CLI flags (or multiple targets) run GoFar directly at the command line via imroc/req.
-	if opts.WantsCLI() || len(opts.Targets) > 1 {
-		var st *settings.Store
-		if !opts.NoCache {
-			st, _ = godeepDB(ctx, env)
-		}
-		ro := opts.RequestOptions(env.errOut())
-		ro.Dial = gofarDial(env)
-		ro.Now = wallNow(env)
-		return gofar.RunCLI(ctx, opts, gofar.CLIEnv{
-			Out:       env.out(),
-			Err:       env.errOut(),
-			ReadFile:  readLocal,
-			WriteFile: writeLocal,
-			Store:     st,
-			ReqOpts:   ro,
-		})
-	}
-
-	if len(opts.Targets) == 0 && env.OpenGio == nil {
-		return errors.New(gofar.CLIUsage)
+	if opts.Headless {
+		return gofar.RunHeadless(ctx, opts, webTermEnv(ctx, env, p, false))
 	}
 	// SQLite files are Sqliter's.
-	if len(opts.Targets) == 1 && !strings.Contains(opts.Targets[0], "://") {
-		if _, ok := sqliter.ParseBanquet(opts.Targets[0]); ok {
-			return sqliterCmd(ctx, env, p, opts.Targets)
+	if opts.Target != "" && !strings.Contains(opts.Target, "://") {
+		if _, ok := sqliter.ParseBanquet(opts.Target); ok {
+			return sqliterCmd(ctx, env, p, []string{opts.Target})
 		}
 	}
-	target := gofarHome
-	if len(opts.Targets) == 1 {
-		target = opts.Targets[0]
+	if env.OpenGio == nil {
+		return errors.New("gofar: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
 	}
-	// In a desktop terminal (not a pipe), GoFar is a window.
-	if env.OpenGio != nil && (opts.GUI || (env.In == nil && env.Out == nil)) {
-		return openGoFarWindow(ctx, env, target, env.OpenGio)
-	}
-	target = gofarTarget(target, func(p string) bool { _, err := readLocal(p); return err == nil })
-
-	disp, _, err := findDisplay(env)
-	if err != nil {
-		opts.Targets = []string{target}
-		var st *settings.Store
-		if !opts.NoCache {
-			st, _ = godeepDB(ctx, env)
-		}
-		ro := opts.RequestOptions(env.errOut())
-		ro.Dial = gofarDial(env)
-		ro.Now = wallNow(env)
-		return gofar.RunCLI(ctx, opts, gofar.CLIEnv{
-			Out:       env.out(),
-			Err:       env.errOut(),
-			ReadFile:  readLocal,
-			WriteFile: writeLocal,
-			Store:     st,
-			ReqOpts:   ro,
-		})
-	}
-
-	doc, err := gofar.Open(ctx, target, readLocal, fetch)
-	if err != nil {
-		return err
-	}
-
-	var keys <-chan byte
-	if env.TTY != nil {
-		rawKeys, release, err := env.TTY.Raw()
-		if err == nil {
-			defer release()
-			keys = rawKeys
-		}
-	}
-
-	// Fan in pointer/wheel events from input devices so links and scrolling work with the mouse.
-	var inputs chan input.Event
-	if env.Dev != nil {
-		inputs = make(chan input.Event, 64)
-		ictx, icancel := context.WithCancel(ctx)
-		defer icancel()
-		for _, s := range env.Dev.List() {
-			if s.State != dev.Ready {
-				continue
-			}
-			for _, src := range input.All(s.Service) {
-				ch := src.Subscribe(ictx)
-				proc.Kthread("gofar-input", func() {
-					for ev := range ch {
-						select {
-						case inputs <- ev:
-						default:
-						}
-					}
-				})
-			}
-		}
-	}
-
-	navigate := func(nctx context.Context, nextTarget string) (*gofar.Document, error) {
-		return gofar.Open(nctx, nextTarget, readLocal, fetch)
-	}
-
-	return gofar.RenderDisplayInteractive(ctx, disp, keys, inputs, doc, navigate)
+	return openGoFarWindow(ctx, env, cmp.Or(opts.Target, gofargio.HomeURL), env.OpenGio)
 }
 
 // openGoFarWindow opens GoFar on target in a Gio window of the desktop
 // (open is Env.OpenGio). The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
 func openGoFarWindow(ctx context.Context, env Env, target string, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
-	read, fetch := gofarIO(env)
+	read := gofarRead(env)
 	st, _ := godeepDB(ctx, env)
 	jar := webcookies.NewCookieJar()
-	reqClient := gofar.NewReqClient(gofar.RequestOptions{
-		Timeout:     30 * time.Second,
-		Dial:        gofarDial(env),
-		Now:         wallNow(env),
-	})
 	webFetcher := &webfetch.Fetcher{
-		Client:      reqClient,
-		Cookies:     jar,
-		UserAgent:   webfetch.ResolveUserAgent("chrome"),
-		Dial:        gofarDial(env),
-		Now:         wallNow(env),
-		OpenLocal:   openLocal(env),
-		Automated:   env.Driven.since,
+		Cookies:   jar,
+		UserAgent: webfetch.ResolveUserAgent("chrome"),
+		Dial:      gofarDial(env),
+		Now:       wallNow(env),
+		OpenLocal: openLocal(env),
+		Automated: env.Driven.since,
 	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
 		app := &gofarApp{}
 		app.Window = gofargio.New(th, gofargio.Options{
 			Fullscreen: &gofargio.Fullscreen{Set: app.setFull, On: app.isFull},
-			Open: func(ctx context.Context, t string) (*gofar.Document, error) {
-				readLocal := func(p string) ([]byte, error) { return read(ctx, p) }
-				t = gofarTarget(t, func(p string) bool { _, err := readLocal(p); return err == nil })
-				return gofar.OpenPage(ctx, t, readLocal, fetch)
-			},
-			Images: func(ctx context.Context, doc *gofar.Document, put func(string, image.Image)) {
-				gofar.LoadImages(ctx, doc, func(p string) ([]byte, error) { return read(ctx, p) }, fetch, put)
-			},
 			OpenFile: func(target string) bool {
 				db, ok := sqliterTarget(ctx, env, target)
 				if ok {
@@ -439,182 +306,4 @@ func dedupeDownloadName(f fs.FS, dir, filename string) string {
 		}
 	}
 	return filename
-}
-
-func fetchURL(ctx context.Context, env Env, u string) ([]byte, error) {
-	opts := gofar.RequestOptions{
-		Timeout:     20 * time.Second,
-		MaxBytes:    2 << 20,
-		Dial:        gofarDial(env),
-		Now:         wallNow(env),
-	}
-	c := gofar.NewReqClient(opts)
-	// Through godeep.db's cache table when GODEEPDATA is there.
-	if st, err := godeepDB(ctx, env); err == nil {
-		return gofar.CachedReqFetch(st, c, opts)(ctx, u)
-	}
-	return gofar.ReqFetch(c, opts)(ctx, u)
-}
-
-// parseHTMLDoc extracts a title and readable wrapped lines from HTML (or plain text).
-func parseHTMLDoc(src string) (title string, lines []docLine) {
-	var (
-		inTag    bool
-		tagBuf   strings.Builder
-		textBuf  strings.Builder
-		inTitle  bool
-		skipBody int // inside <script> or <style>
-		heading  bool
-		inLink   bool
-	)
-
-	flush := func() {
-		s := strings.TrimSpace(html.UnescapeString(textBuf.String()))
-		textBuf.Reset()
-		if s == "" {
-			return
-		}
-		// Collapse internal whitespace.
-		fields := strings.Fields(s)
-		joined := strings.Join(fields, " ")
-		if inTitle {
-			title = joined
-			return
-		}
-		lines = append(lines, docLine{text: joined, heading: heading, link: inLink})
-	}
-
-	for i := 0; i < len(src); i++ {
-		ch := src[i]
-		if ch == '<' {
-			if skipBody == 0 {
-				// Keep inline text until block boundary.
-			}
-			inTag = true
-			tagBuf.Reset()
-			continue
-		}
-		if inTag {
-			if ch == '>' {
-				inTag = false
-				tag := strings.ToLower(strings.TrimSpace(tagBuf.String()))
-				if sp := strings.IndexAny(tag, " \t\r\n"); sp >= 0 {
-					tag = tag[:sp]
-				}
-				switch tag {
-				case "script", "style":
-					skipBody++
-				case "/script", "/style":
-					if skipBody > 0 {
-						skipBody--
-					}
-				case "title":
-					flush()
-					inTitle = true
-				case "/title":
-					flush()
-					inTitle = false
-				case "h1", "h2", "h3":
-					flush()
-					heading = true
-				case "/h1", "/h2", "/h3":
-					flush()
-					heading = false
-					lines = append(lines, docLine{})
-				case "p", "/p", "div", "/div", "br", "br/", "tr", "/tr", "pre", "/pre":
-					flush()
-				case "li":
-					flush()
-					textBuf.WriteString("• ")
-				case "/li":
-					flush()
-				case "a":
-					inLink = true
-				case "/a":
-					inLink = false
-				}
-			} else {
-				tagBuf.WriteByte(ch)
-			}
-			continue
-		}
-		if skipBody == 0 {
-			textBuf.WriteByte(ch)
-		}
-	}
-	flush()
-	return title, lines
-}
-
-func renderDoc(ctx context.Context, disp gpu.Display, keys <-chan byte, title string, lines []docLine) error {
-	size := disp.Size()
-	surf, err := disp.NewSurface(ctx, size.X, size.Y)
-	if err != nil {
-		return err
-	}
-	if err := disp.Show(ctx, surf); err != nil {
-		return err
-	}
-
-	f, err := font.UI(15)
-	if err != nil {
-		return err
-	}
-
-	bg := color.RGBA{0x1a, 0x1b, 0x26, 0xff}
-	fg := color.RGBA{0xc0, 0xca, 0xf5, 0xff}
-	accent := color.RGBA{0x7a, 0xa2, 0xf7, 0xff}
-	linkCol := color.RGBA{0x7d, 0xcf, 0xff, 0xff}
-
-	lineH := f.Height + 6
-	visible := max(1, (size.Y-40)/lineH)
-	top := 0
-
-	draw := func() {
-		gpu.Fill(surf, surf.Bounds(), bg)
-		drawMediaHeader(surf, fmt.Sprintf("%s  (j/k scroll, q/Esc quit)", title))
-		y := 36
-		for i := top; i < len(lines) && i < top+visible; i++ {
-			col := fg
-			st := font.Regular
-			if lines[i].heading {
-				col = accent
-				st = font.Bold
-			} else if lines[i].link {
-				col = linkCol
-			}
-			f.String(surf.Pix(), surf.Stride(), surf.Bounds(), 16, y, lines[i].text, st, col)
-			y += lineH
-		}
-		_ = surf.Present(ctx, surf.Bounds())
-	}
-
-	draw()
-	if keys == nil {
-		return nil
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case b, ok := <-keys:
-			if !ok {
-				return nil
-			}
-			switch b {
-			case 'q', 'Q', 0x1b, 0x03:
-				return nil
-			case 'j', ' ':
-				if top+visible < len(lines) {
-					top++
-					draw()
-				}
-			case 'k':
-				if top > 0 {
-					top--
-					draw()
-				}
-			}
-		}
-	}
 }

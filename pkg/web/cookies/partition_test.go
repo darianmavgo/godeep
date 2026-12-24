@@ -29,7 +29,7 @@ func TestPartitionKey(t *testing.T) {
 		{"https://a.shop.co.uk/", "https://b.shop.co.uk/", false, "https://shop.co.uk"},
 		{"https://one.github.io/", "https://two.github.io/", false, "https://one.github.io cross-site"},
 		{"https://127.0.0.1:8443/", "https://127.0.0.1/", false, "https://127.0.0.1"},
-		{"godeep://home/", "https://widget.test/", false, ""},
+		{"chrome://newtab/", "https://widget.test/", false, ""},
 		{"file:///x.html", "https://widget.test/", false, ""},
 	} {
 		if got := PartitionKey(parse(c.top), parse(c.u), c.cross); got != c.want {

@@ -48,16 +48,15 @@ func TestViewAndBrowse(t *testing.T) {
 		t.Fatalf("view output = %q, want png 4x4", got)
 	}
 
-	// 2. browse /ram/index.html (headless parsed HTML output).
+	// 2. A page without a window: its document. With neither, it says so.
 	out.Reset()
-	if err := runLine(ctx, env, nil, "browse /ram/index.html"); err != nil {
+	if err := runLine(ctx, env, nil, "browse --dump-dom --timeout=20 /ram/index.html"); err != nil {
 		t.Fatalf("browse html failed: %v", err)
 	}
-	got := out.String()
-	if !strings.Contains(got, "=== Mavgo Docs ===") || !strings.Contains(got, "Hello Mavgo") || !strings.Contains(got, "Pure Go & zero cgo.") {
+	if got := out.String(); !strings.Contains(got, "<title>Mavgo Docs</title>") || !strings.Contains(got, "<p>Pure Go &amp; zero cgo.</p>") {
 		t.Fatalf("browse output = %q", got)
 	}
-	if strings.Contains(got, "color:red") {
-		t.Fatalf("browse leaked <style> content: %q", got)
+	if err := runLine(ctx, env, nil, "browse /ram/index.html"); err == nil {
+		t.Error("browse opened a window without a desktop")
 	}
 }

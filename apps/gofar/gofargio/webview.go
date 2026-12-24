@@ -1,9 +1,7 @@
 package gofargio
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -11,8 +9,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
-	pathpkg "path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -31,8 +27,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/widget"
 
-	"godeep/apps/gofar"
-	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
@@ -188,7 +182,7 @@ func (ws *webState) reset() {
 }
 
 // pageOptions are those of a page in this tab.
-func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
+func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fetcher, onPreview func(*image.NRGBA, string)) content.Options {
 	return content.Options{
 		ViewportWidth:  view.w,
 		ViewportHeight: view.h,
@@ -207,165 +201,11 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		AsyncImages:    true,
 		OnUpdate:       w.poke,
 		OnPreview:      onPreview,
+		Load:           load,
 		PreviewScale:   view.scale,
 		PixelRatio:     view.scale,
 		Spawn:          w.spawnFor(ctx, "gofar-subresource"),
 	}
-}
-
-// loadTarget resolves and loads target for a tab.
-// HTML/web targets (`http://`, `https://`, `godeep://`, `.html`/`.htm`, or HTML responses)
-// load through pkg/web/content (Blink DOM/CSS + QuickJS).
-// Files of other kinds fall back to opt.Open / gofar.DetectAndParse.
-func (w *Tab) loadTarget(ctx context.Context, target string, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, onPreview func(*image.NRGBA, string)) (doc *gofar.Document, page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
-	vw, vh := view.w, view.h
-	f := w.webFetcher(ctx)
-	st := w.opt.Store
-
-	trimmed := strings.TrimSpace(target)
-	if trimmed == "" {
-		trimmed = HomeURL
-	}
-
-	if trimmed == "about:blank" {
-		p, lerr := content.LoadHTMLWithOptions(ctx, trimmed, "<!doctype html>"+w.seat.Written(), w.pageOptions(ctx, view, f, onPreview))
-		return nil, p, nil, 0, trimmed, lerr
-	}
-
-	// 1. Built-in godeep:// pages.
-	if isBuiltInURL(trimmed) {
-		p, n, lerr := loadBuiltInPage(ctx, trimmed, vw, vh, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gofar-subresource"), w.seat)
-		return nil, p, nil, n, trimmed, lerr
-	}
-
-	// Helper to read a local file via opt.ReadFile or host os.ReadFile.
-	readLocal := func(p string) ([]byte, error) {
-		if w.opt.ReadFile != nil {
-			return w.opt.ReadFile(ctx, p)
-		}
-		return os.ReadFile(p)
-	}
-	existsLocal := func(p string) bool {
-		if w.opt.ReadFile != nil {
-			_, rerr := w.opt.ReadFile(ctx, p)
-			return rerr == nil
-		}
-		st, serr := os.Stat(p)
-		return serr == nil && !st.IsDir()
-	}
-
-	norm := normalizeAddressBarTarget(trimmed, existsLocal)
-	opt := w.pageOptions(ctx, view, f, onPreview)
-
-	// 2. HTTP / HTTPS web pages.
-	if strings.HasPrefix(norm, "http://") || strings.HasPrefix(norm, "https://") {
-		start := time.Now()
-		res, ferr := f.Get(ctx, norm)
-		dur := time.Since(start)
-		var se *fetch.StatusError
-		if ferr != nil && !(errors.As(ferr, &se) && res != nil && len(res.Body) > 0) {
-			return nil, nil, nil, 0, norm, ferr
-		}
-		finalURL := norm
-		if res.URL != "" {
-			finalURL = withFragment(res.URL, norm)
-		}
-		ct := ""
-		cd := ""
-		if res.Header != nil {
-			ct = res.Header.Get("Content-Type")
-			cd = res.Header.Get("Content-Disposition")
-		}
-		opt.Header = res.Header
-		loadRenderedHTML := func(markup string) (*content.Page, error) {
-			p, lerr := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)
-			if p != nil {
-				status := res.StatusCode
-				if status == 0 {
-					status = http.StatusOK
-				}
-				errMsg := ""
-				if ferr != nil {
-					errMsg = ferr.Error()
-				}
-				p.PrependNetwork(content.NetworkEntry{
-					Kind:       "document",
-					Method:     http.MethodGet,
-					URL:        finalURL,
-					Status:     status,
-					DurationMS: dur.Milliseconds(),
-					Bytes:      len(res.Body),
-					Error:      errMsg,
-				})
-			}
-			return p, lerr
-		}
-		if isDownloadResponse(ct, cd, finalURL) && w.opt.SaveDownload != nil {
-			fname := downloadFilename(cd, finalURL, ct)
-			savedPath, serr := w.opt.SaveDownload(ctx, fname, res.Body)
-			return nil, nil, &downloadResult{
-				filename: fname,
-				size:     len(res.Body),
-				path:     savedPath,
-				err:      serr,
-			}, len(res.Body), finalURL, nil
-		}
-		if isHTMLContent(ct, finalURL, res.Body) || content.IsPage(content.XMLType(res.Header, nil), string(res.Body)) {
-			p, lerr := loadRenderedHTML(string(res.Body))
-			return nil, p, nil, len(res.Body), finalURL, lerr
-		}
-		if isJSONContent(ct, finalURL) {
-			p, lerr := loadRenderedHTML(renderJSONViewerHTML(finalURL, ct, res.Body))
-			return nil, p, nil, len(res.Body), finalURL, lerr
-		}
-		if isCodeOrTextContent(ct, finalURL) {
-			p, lerr := loadRenderedHTML(renderCodeViewerHTML(finalURL, ct, res.Body))
-			return nil, p, nil, len(res.Body), finalURL, lerr
-		}
-		// Non-HTML HTTP response (image, PDF when SaveDownload is nil).
-		d, perr := gofar.DetectAndParse(finalURL, res.Body)
-		return d, nil, nil, len(res.Body), finalURL, perr
-	}
-
-	// 3. Local file or file:// URL.
-	localPath := strings.TrimPrefix(norm, "file://")
-	if u, uerr := url.Parse(norm); uerr == nil && u.Scheme == "file" {
-		localPath = u.Path
-		if len(localPath) >= 3 && localPath[0] == '/' && localPath[2] == ':' {
-			localPath = localPath[1:]
-		}
-		localPath = filepath.FromSlash(localPath)
-	}
-	ext := strings.ToLower(filepath.Ext(localPath))
-	raw, rerr := readLocal(localPath)
-	if rerr == nil && (ext == ".html" || ext == ".htm" || ext == ".xhtml" || ext == ".xht" || ext == ".svg" || looksLikeHTMLBytes(raw)) {
-		pageURL := localFileURL(localPath)
-		if strings.HasPrefix(norm, "file:") {
-			pageURL = withFragment(pageURL, norm)
-		}
-		p, lerr := content.LoadHTMLWithOptions(ctx, pageURL, string(raw), w.pageOptions(ctx, view, f, nil))
-		if p != nil {
-			p.PrependNetwork(content.NetworkEntry{
-				Kind:   "document",
-				Method: http.MethodGet,
-				URL:    pageURL,
-				Status: http.StatusOK,
-				Bytes:  len(raw),
-			})
-		}
-		return nil, p, nil, len(raw), norm, lerr
-	}
-
-	// 4. Fallback to opt.Open (handles images, PDFs, Markdown, plain text, custom openers).
-	if w.opt.Open != nil {
-		d, oerr := w.opt.Open(ctx, norm)
-		return d, nil, nil, 0, norm, oerr
-	}
-	if rerr != nil {
-		return nil, nil, nil, 0, norm, rerr
-	}
-	d, perr := gofar.DetectAndParse(norm, raw)
-	return d, nil, nil, len(raw), norm, perr
 }
 
 // previewCallback returns a content.Options.OnPreview handler that sends the
@@ -465,50 +305,6 @@ func localFileURL(p string) string {
 	return u.String()
 }
 
-func isHTMLContent(contentType, rawURL string, body []byte) bool {
-	ct := strings.ToLower(strings.TrimSpace(contentType))
-	if semi := strings.IndexByte(ct, ';'); semi >= 0 {
-		ct = strings.TrimSpace(ct[:semi])
-	}
-	switch ct {
-	case "text/html", "application/xhtml+xml":
-		return true
-	}
-	if strings.HasPrefix(ct, "image/") || isJSONContent(ct, "") || isCodeOrTextContent(ct, "") || isDownloadResponse(ct, "", "") {
-		return false
-	}
-	// Check SQLite magic.
-	if len(body) >= 16 && string(body[:16]) == "SQLite format 3\x00" {
-		return false
-	}
-	// Check PDF magic.
-	if len(body) >= 5 && bytes.HasPrefix(body, []byte("%PDF-")) {
-		return false
-	}
-	if u, err := url.Parse(rawURL); err == nil {
-		ext := strings.ToLower(pathpkg.Ext(u.Path))
-		if ext == ".html" || ext == ".htm" {
-			return true
-		}
-	}
-	return looksLikeHTMLBytes(body)
-}
-
-func looksLikeHTMLBytes(data []byte) bool {
-	if len(data) == 0 {
-		return false
-	}
-	n := min(len(data), 1024)
-	s := strings.ToLower(strings.TrimSpace(string(data[:n])))
-	return strings.HasPrefix(s, "<!doctype html") ||
-		strings.HasPrefix(s, "<html") ||
-		strings.Contains(s, "<head") ||
-		strings.Contains(s, "<body") ||
-		strings.Contains(s, "<title") ||
-		strings.HasPrefix(s, "<div") ||
-		strings.HasPrefix(s, "<h1")
-}
-
 // Zoom returns the tab's current page zoom factor (between 0.50 and 2.00).
 func (w *Tab) Zoom() float64 {
 	z := w.web.zoom
@@ -584,7 +380,7 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 		return HomeURL
 	}
 	if isBuiltInURL(s) {
-		return s
+		return builtInURL(s)
 	}
 	lower := strings.ToLower(s)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {
@@ -1676,36 +1472,8 @@ func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 	return true
 }
 
-// hoverPreviewParts formats a hovered destination URL for the floating
-// bottom-left URL preview pill, tagging links to video files.
-func hoverPreviewParts(rawURL string) (badge, displayURL string) {
-	u := strings.TrimSpace(rawURL)
-	if u == "" {
-		return "", ""
-	}
-	if looksLikeDirectVideoURL(u) {
-		badge = "[Hardware Video]"
-	}
-	runes := []rune(u)
-	const maxRunes = 88
-	if len(runes) > maxRunes {
-		u = string(runes[:maxRunes-1]) + "…"
-	}
-	return badge, u
-}
-
-// hoverPreviewText returns the full single-line preview label for a hovered URL.
-func hoverPreviewText(rawURL string) string {
-	badge, displayURL := hoverPreviewParts(rawURL)
-	if badge == "" {
-		return displayURL
-	}
-	return badge + " " + displayURL
-}
-
 func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
-	badge, displayURL := hoverPreviewParts(w.hover)
-	if displayURL == "" {
+	if w.hover == "" {
 		return
 	}
 	margin := gtx.Dp(8)
@@ -1717,18 +1485,7 @@ func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
 	pgtx.Constraints = layout.Constraints{Max: image.Pt(maxW, gtx.Dp(28))}
 	m := op.Record(pgtx.Ops)
 	d := layout.Inset{Left: 9, Right: 9, Top: 4, Bottom: 4}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
-		if badge == "" {
-			return w.text(gtx, displayURL, mono, 11, w.pal.ink, font.Normal)
-		}
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, badge, mono, 11, w.pal.accent, font.Bold)
-			}),
-			layout.Rigid(gap(6)),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, displayURL, mono, 11, w.pal.ink, font.Normal)
-			}),
-		)
+		return w.text(gtx, w.hover, mono, 11, w.pal.ink, font.Normal)
 	})
 	call := m.Stop()
 	if d.Size.X <= 0 || d.Size.Y <= 0 {
@@ -1739,12 +1496,8 @@ func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
 	pillSz := image.Pt(pillW, pillH)
 	pos := image.Pt(margin, max(margin, size.Y-pillH-margin))
 	st := op.Offset(pos).Push(gtx.Ops)
-	borderCol := w.pal.ruleStrong
-	if badge != "" {
-		borderCol = w.pal.accent
-	}
 	r := gtx.Dp(6)
-	rrect(gtx, pillSz, r, borderCol)
+	rrect(gtx, pillSz, r, w.pal.ruleStrong)
 	inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
 	if pillSz.X > 2 && pillSz.Y > 2 {
 		rrect(gtx, pillSz.Sub(image.Pt(2, 2)), max(1, r-1), withAlpha(w.pal.head, 0xf2))
@@ -2545,27 +2298,24 @@ func associatedWebForm(doc, n *dom.Node) *dom.Node {
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
-	if w.cancel != nil {
-		w.cancel()
-	}
 	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
 	w.at = len(w.history) - 1
 	w.places.drop(w.at)
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.cancel = cancel
+	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil
 	w.web.previewImg = nil
 	w.web.previewTitle = ""
 	w.loading, w.started = true, time.Now()
+	w.answered.Store(false)
 	w.sentOn()
 	w.setAddress(sub.URL)
 	f := w.webFetcher(ctx)
 	onPreview := w.previewCallback(ctx, seq)
 	w.opt.Go("gofar-post", func() {
 		view := w.awaitView(ctx)
-		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, view, f, onPreview))
+		page, err := content.LoadFormPost(ctx, sub, w.pageOptions(ctx, load, view, f, onPreview))
 		finalURL := sub.URL
 		rawSize := 0
 		if page != nil {
@@ -2576,7 +2326,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 				rawSize = ns[0].Bytes
 			}
 		}
-		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, err: err}
+		l := loaded{seq: seq, target: finalURL, webPage: page, rawSize: rawSize, pushedHistory: true, stopped: page == nil && load.Err() != nil, err: err}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
@@ -2606,7 +2356,7 @@ func resolveWebHref(page *content.Page, href string) string {
 		if resolved, err := page.Resolve(href); err == nil && resolved != "" {
 			return strings.TrimSpace(resolved)
 		}
-		return gofar.ResolveHref(page.URL, href)
+		return ""
 	}
 	return href
 }
@@ -2729,19 +2479,6 @@ func collectFormValsForDoc(doc, form, submitter *dom.Node) url.Values {
 	}
 	walk(root)
 	return vals
-}
-
-// looksLikeDirectVideoURL reports whether raw has a common video file extension.
-func looksLikeDirectVideoURL(raw string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return false
-	}
-	switch strings.ToLower(pathpkg.Ext(u.Path)) {
-	case ".mp4", ".m4v", ".mov", ".webm", ".mkv":
-		return true
-	}
-	return false
 }
 
 // takesText reports whether what is typed goes to n: a text field, or the one
