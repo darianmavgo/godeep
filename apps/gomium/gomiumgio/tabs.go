@@ -15,7 +15,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/engagement"
@@ -34,21 +33,18 @@ type Window struct {
 	opt        Options
 	pal        palette
 	wake       chan struct{}
-	fetcher    *fetch.Fetcher
-	searching  *searchPrefs       // see engine; nil until something is searched for
-	zooms      map[string]float64 // by host, see Zoom
-	zoomOf     *mode.Mode         // whose steps zoomLevels are
-	zoomLevels []float64
-	stopCache  func() <-chan struct{} // nil: nothing is kept on disk
-	signIns    *gomium.SignInLog      // nil: none is kept
-	windows    *content.Windows       // the tabs as scripts know them
-	shared     *content.BroadcastBus  // what the pages of all tabs have together
-	icons      *content.Icons
+	profile    *Profile
+	windows    *content.Windows  // the tabs as scripts know them
 	scores     *engagement.Index // of the sites where the user plays media
 	tabs       []*Tab
 	cur        int
 	opened     int // tabs opened from the shown one since it was shown
 	pace       pace
+	icons      *content.Icons
+	searching  *searchPrefs       // see engine; nil until something is searched for
+	zooms      map[string]float64 // by host, see Zoom
+	zoomOf     *mode.Mode         // whose steps zoomLevels are
+	zoomLevels []float64
 	// ScreenTimes, if it is set, is how often the screen was drawn, and how long
 	// drawing and showing that took, all together: for Options.MediaLog.
 	ScreenTimes func() (frames int, drawing, showing time.Duration)
@@ -75,25 +71,15 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	if opt.Go == nil {
 		opt.Go = func(_ string, fn func()) { go fn() }
 	}
-	f := opt.Fetcher
-	if f == nil {
-		f = fetch.New()
+	prof := opt.Profile
+	if prof == nil {
+		prof = (*Profiles)(nil).Use("", func() *fetch.Fetcher { return opt.Fetcher })
 	}
+	prof.start(opt)
 	w := &Window{
-		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), fetcher: f,
+		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), profile: prof,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
-	}
-	if opt.Store != nil && f.Keeper == nil {
-		w.stopCache = gomium.KeepOnDisk(f, opt.Store, func(name string, fn func(context.Context)) {
-			opt.Go(name, func() { fn(context.Background()) })
-		})
-	}
-	if opt.Store != nil && f.Observe == nil {
-		w.signIns = gomium.KeepSignInLog(opt.Store, func(name string, fn func(context.Context)) {
-			opt.Go(name, func() { fn(context.Background()) })
-		})
-		f.Observe = w.signIns.Request
 	}
 	w.windows = content.NewWindows(func() {
 		select {
@@ -102,12 +88,8 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		}
 	})
 	w.windows.AllowPopups = opt.AllowPopups
-	w.shared = content.NewBroadcastBus()
+	w.windows.Shares(prof.shared)
 	w.icons = content.NewIcons(w.opt.Store)
-	w.shared.ClearsFor(w.ensureFetcher(), opt.Store)
-	w.shared.Outlive(context.Background(), func(fn func(context.Context)) {
-		opt.Go("gomium-service-worker", func() { fn(context.Background()) })
-	})
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.tabs = []*Tab{newTab(w, nil)}
@@ -117,12 +99,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	return w
 }
 
-func (w *Window) ensureFetcher() *fetch.Fetcher {
-	if w.fetcher == nil {
-		w.fetcher = fetch.New()
-	}
-	return w.fetcher
-}
+func (w *Window) ensureFetcher() *fetch.Fetcher { return w.profile.fetcher }
 
 // Page is the shown tab's active Blink/QuickJS page, nil for non-HTML targets.
 func (w *Window) Page() *content.Page { return w.tab().WebPage() }
@@ -155,27 +132,12 @@ func (w *Window) Closed() {
 	for _, t := range w.tabs {
 		t.close()
 	}
-	w.shared.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
 	w.awaitHistory(ctx)
-	if w.stopCache != nil {
-		select {
-		case <-w.stopCache():
-		case <-ctx.Done(): // the files are fetched again
-		}
-	}
-	if w.signIns != nil {
-		select {
-		case <-w.signIns.Close():
-		case <-ctx.Done():
-		}
-	}
+	w.profile.leave(ctx)
 	if w.opt.OnClosed != nil {
 		w.opt.OnClosed(ctx)
-	}
-	if w.opt.Fetcher == nil && w.fetcher != nil {
-		w.opt.Go("gomium-close", w.fetcher.Close)
 	}
 }
 

@@ -47,7 +47,7 @@ type frameSource struct {
 	noScripts                   bool
 	charset                     string    // what markup was decoded from
 	incoming                    *Incoming // where the markup comes from, if it is still coming in
-	client                      string    // Page.clientID
+	came                        *arrived  // see Page.came
 	referrer                    string    // what it was asked for with
 	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
@@ -346,7 +346,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		control = h.controlOf(p)
 	}
 	opt := Options{
-		clientID:       src.client,
+		came:           src.came,
 		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),

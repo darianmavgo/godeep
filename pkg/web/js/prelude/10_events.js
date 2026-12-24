@@ -78,26 +78,147 @@
   };
   define(g, "Event", Event);
   sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
-  const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, which: 0 });
-  const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, x: 0, y: 0,
+  // own: the browser itself makes the event, and says more of it than scripts
+  // can (pageX, offsetX, which, the key's code).
+  let own = false;
+  const fires = new WeakMap();
+  class InputDeviceCapabilities {
+    constructor(init = {}) { fires.set(this, !!(init && init.firesTouchEvents)); }
+    get firesTouchEvents() { if (!fires.has(this)) throw new TypeError("Illegal invocation"); return fires.get(this); }
+  }
+  Object.defineProperty(InputDeviceCapabilities.prototype, "firesTouchEvents", { enumerable: true });
+  Object.defineProperty(InputDeviceCapabilities.prototype, Symbol.toStringTag, { value: "InputDeviceCapabilities", configurable: true });
+  define(g, "InputDeviceCapabilities", InputDeviceCapabilities);
+  const aMouse = new InputDeviceCapabilities();
+  define(_int, "__aMouse", aMouse);
+  const more = (proto, o) => {
+    const d = Object.getOwnPropertyDescriptors(o);
+    for (const k in d) d[k].enumerable = true;
+    Object.defineProperties(proto, d);
+  };
+  const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, sourceCapabilities: null }, function (init) {
+    const s = this[X];
+    s.detail = Math.trunc(s.detail) || 0;
+    if (s.sourceCapabilities !== null && !fires.has(s.sourceCapabilities)) throw new TypeError("Failed to construct '" + new.target.name + "': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'.");
+    if (own && init.which !== undefined) s.which = init.which;
+  });
+  more(UIEvent.prototype, {
+    get which() { checkEvent(this); const s = this[X]; return s.which !== undefined ? s.which : s.keyCode !== undefined ? s.keyCode : s.button !== undefined ? s.button + 1 : 0; },
+    get pseudoTarget() { checkEvent(this); return null; },
+    initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
+      if (this[X].dispatching) return;
+      this.initEvent(type, bubbles, cancelable);
+      this[X].view = view; this[X].detail = Math.trunc(detail) || 0;
+    },
+  });
+  const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, x: 0, y: 0,
     movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null };
   // Positions are whole numbers, as in Chromium, but for pointer events that
   // aren't a click.
   const wholeClicks = { __proto__: null, click: true, auxclick: true, contextmenu: true };
   const MouseEvent = sub("MouseEvent", UIEvent, mouse, function (init) {
     const s = this[X];
-    if (init.x === undefined) s.x = s.clientX;
-    if (init.y === undefined) s.y = s.clientY;
+    s.x = s.clientX;
+    s.y = s.clientY;
+    s.pageX = own && init.pageX !== undefined ? init.pageX : s.clientX + (s.view === g ? g.scrollX : 0);
+    s.pageY = own && init.pageY !== undefined ? init.pageY : s.clientY + (s.view === g ? g.scrollY : 0);
+    if (own && init.offsetX !== undefined) { s.offsetX = init.offsetX; s.offsetY = init.offsetY; }
     s.movementX = Math.trunc(s.movementX) || 0;
     s.movementY = Math.trunc(s.movementY) || 0;
     if (g.PointerEvent && this instanceof g.PointerEvent && !wholeClicks[s.type]) return;
     for (const k of ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "x", "y"]) s[k] = Math.floor(s[k]) || 0;
-    s.offsetX = Math.round(s.offsetX) || 0;
-    s.offsetY = Math.round(s.offsetY) || 0;
+    if (s.offsetX !== undefined) { s.offsetX = Math.round(s.offsetX) || 0; s.offsetY = Math.round(s.offsetY) || 0; }
+  });
+  // Where the event is in its target, and in the layer that is in.
+  const isPointer = (e) => e instanceof PointerEvent;
+  const within = (e, k) => {
+    checkEvent(e);
+    const s = e[X], x = k === "X";
+    if (s["offset" + k] !== undefined) return s["offset" + k];
+    let v = s["page" + k];
+    if (s.target && s.target.nodeType === 1 && s.target.isConnected) {
+      const r = s.target.getBoundingClientRect();
+      v = s["client" + k] - (x ? r.left + s.target.clientLeft : r.top + s.target.clientTop);
+    }
+    return isPointer(e) && !wholeClicks[s.type] ? v : Math.round(v) || 0;
+  };
+  const layer = (e, k) => {
+    checkEvent(e);
+    const s = e[X];
+    let el = s.target && s.target.nodeType === 1 && s.target.isConnected ? s.target : null;
+    while (el && g.getComputedStyle(el).position === "static") el = el.parentElement;
+    if (!el) return Math.floor(s["page" + k]) || 0;
+    const r = el.getBoundingClientRect();
+    return Math.floor(s["client" + k] - (k === "X" ? r.left : r.top)) || 0;
+  };
+  const leaves = (e) => e.type === "mouseout" || e.type === "mouseleave";
+  const still = { __proto__: null, mousemove: true, mouseleave: true, mouseenter: true, mouseover: true, mouseout: true };
+  more(MouseEvent.prototype, {
+    get button() { checkEvent(this); const s = this[X]; return s.button === -1 || still[s.type] ? 0 : s.button; },
+    get pageX() { checkEvent(this); return this[X].pageX; },
+    get pageY() { checkEvent(this); return this[X].pageY; },
+    get offsetX() { return within(this, "X"); },
+    get offsetY() { return within(this, "Y"); },
+    get layerX() { return layer(this, "X"); },
+    get layerY() { return layer(this, "Y"); },
+    get fromElement() { checkEvent(this); return leaves(this) ? this.target : this.relatedTarget; },
+    get toElement() { checkEvent(this); return leaves(this) ? this.relatedTarget : this.target; },
+    initMouseEvent(type, bubbles = false, cancelable = false, view = null, detail = 0, screenX = 0, screenY = 0, clientX = 0, clientY = 0,
+      ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null, buttons = 0) {
+      const s = this[X];
+      if (s.dispatching) return;
+      this.initUIEvent(type, bubbles, cancelable, view, detail);
+      Object.assign(s, { screenX: Math.trunc(screenX) || 0, screenY: Math.trunc(screenY) || 0, clientX: Math.trunc(clientX) || 0, clientY: Math.trunc(clientY) || 0,
+        ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: Math.trunc(button) || 0, relatedTarget, buttons: Math.trunc(buttons) || 0, sourceCapabilities: null });
+      s.x = s.clientX; s.y = s.clientY;
+      s.pageX = s.clientX + (view === g ? g.scrollX : 0); s.pageY = s.clientY + (view === g ? g.scrollY : 0);
+      delete s.offsetX; delete s.offsetY; delete s.which;
+    },
   });
   MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
-  sub("PointerEvent", MouseEvent, { pointerId: 1, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "mouse", isPrimary: true });
-  sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
+  // Two ways to say how a pen is held (Pointer Events, "Converting between
+  // tiltX / tiltY and altitudeAngle / azimuthAngle").
+  const right = Math.PI / 2, rad = Math.PI / 180;
+  const heldFrom = (tx, ty) => {
+    if (Math.abs(tx) === 90 || Math.abs(ty) === 90) return [0, tx === 0 ? (ty > 0 ? right : 3 * right) : ty === 0 ? (tx < 0 ? Math.PI : 0) : 0];
+    if (!tx && !ty) return [right, 0];
+    const x = Math.tan(tx * rad), y = Math.tan(ty * rad), a = Math.atan2(y, x);
+    return [Math.atan(1 / Math.hypot(x, y)), a < 0 ? a + 4 * right : a];
+  };
+  const tiltFrom = (alt, az) => {
+    const deg = (v) => Math.round(v / rad) || 0;
+    if (alt === 0) { const c = Math.cos(az), s = Math.sin(az), side = (v) => (Math.abs(v) < 1e-9 ? 0 : v > 0 ? 90 : -90); return [side(c), side(s)]; }
+    const t = Math.tan(alt);
+    return [deg(Math.atan(Math.cos(az) / t)), deg(Math.atan(Math.sin(az) / t))];
+  };
+  const PointerEvent = sub("PointerEvent", MouseEvent, { pointerId: 0, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, altitudeAngle: right, azimuthAngle: 0, pointerType: "", isPrimary: false, persistentDeviceId: 0 }, function (init) {
+    const s = this[X], angles = init.altitudeAngle !== undefined || init.azimuthAngle !== undefined;
+    if (angles) { if (init.tiltX === undefined && init.tiltY === undefined) [s.tiltX, s.tiltY] = tiltFrom(s.altitudeAngle, s.azimuthAngle); } else if (s.tiltX || s.tiltY) [s.altitudeAngle, s.azimuthAngle] = heldFrom(s.tiltX, s.tiltY);
+    s.coalesced = init.coalescedEvents ? Array.from(init.coalescedEvents) : [];
+    s.predicted = init.predictedEvents ? Array.from(init.predictedEvents) : [];
+  });
+  more(PointerEvent.prototype, {
+    get button() { checkEvent(this); return this[X].button; },
+    get fromElement() { checkEvent(this); return null; },
+    get toElement() { checkEvent(this); return null; },
+    getCoalescedEvents() { checkEvent(this); return this[X].coalesced.slice(); },
+    getPredictedEvents() { checkEvent(this); return this[X].predicted.slice(); },
+  });
+  const WheelEvent = sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0, momentum: false }, function (init) {
+    const s = this[X];
+    for (const k of ["X", "Y"]) {
+      const d = Math.trunc(init["wheelDelta" + k]) || 0;
+      s["wheelDelta" + k] = d || Math.trunc(s["delta" + k]) || 0;
+      s["delta" + k] = s["delta" + k] || -d || 0;
+    }
+  });
+  more(WheelEvent.prototype, {
+    get wheelDeltaX() { checkEvent(this); return this[X].wheelDeltaX; },
+    get wheelDeltaY() { checkEvent(this); return this[X].wheelDeltaY; },
+    get wheelDelta() { checkEvent(this); return this[X].wheelDeltaY || this[X].wheelDeltaX; },
+  });
+  const constants = (C, o) => { for (const k in o) for (const at of [C, C.prototype]) Object.defineProperty(at, k, { value: o[k], enumerable: true }); };
+  constants(WheelEvent, { DOM_DELTA_PIXEL: 0, DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
   sub("DragEvent", MouseEvent, { dataTransfer: null });
   // Legacy key fields for a key name, as Chrome reports them for a US
   // keyboard: [keyCode, code]. Gomium's own input path (content.KeyInput)
@@ -123,11 +244,11 @@
     return [0, ""];
   };
   const KeyboardEvent = sub("KeyboardEvent", UIEvent, { key: "", code: "", location: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, charCode: 0, keyCode: 0 }, function (init) {
-    // Only what the init dictionary left out is filled in.
-    if (typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
+    // Only the browser's own have it filled in, as far as init leaves it out.
+    if (!own || typeof this.key !== "string" || this.key === "" || init.keyCode !== undefined || init.which !== undefined || init.charCode !== undefined) return;
     const [kc, code] = legacyKey(this.key);
     if (this[X].type === "keypress") {
-      const cc = this.key === "Enter" ? 13 : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
+      const cc = this.key === "Enter" ? (this.ctrlKey ? 10 : 13) : [...this.key].length === 1 ? this.key.codePointAt(0) : 0;
       const s = this[X]; s.charCode = cc; s.keyCode = cc; s.which = cc;
     } else {
       this[X].keyCode = kc; this[X].which = kc;
@@ -135,18 +256,46 @@
     if (init.code === undefined && this.code === "") this[X].code = code;
   });
   KeyboardEvent.prototype.getModifierState = MouseEvent.prototype.getModifierState;
+  constants(KeyboardEvent, { DOM_KEY_LOCATION_STANDARD: 0, DOM_KEY_LOCATION_LEFT: 1, DOM_KEY_LOCATION_RIGHT: 2, DOM_KEY_LOCATION_NUMPAD: 3 });
+  more(KeyboardEvent.prototype, {
+    // Its fifth argument was an identifier, which no property tells any more.
+    initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, keyIdentifier = "", location = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false) {
+      if (this[X].dispatching) return;
+      this.initUIEvent(type, bubbles, cancelable, view, 0);
+      Object.assign(this[X], { location: Math.trunc(location) || 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey });
+    },
+  });
   sub("FocusEvent", UIEvent, { relatedTarget: null });
   sub("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null });
-  sub("CompositionEvent", UIEvent, { data: "" });
+  more(sub("CompositionEvent", UIEvent, { data: "" }).prototype, {
+    initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = "") {
+      if (this[X].dispatching) return;
+      this.initUIEvent(type, bubbles, cancelable, view, 0);
+      this[X].data = String(data);
+    },
+  });
   sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
-  _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: null });
+  _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined });
   _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
-  sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] });
+  more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] }).prototype, {
+    initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = "", lastEventId = "", source = null, ports = []) {
+      if (this[X].dispatching) return;
+      this.initEvent(type, bubbles, cancelable);
+      Object.assign(this[X], { data, origin: String(origin), lastEventId: String(lastEventId), source, ports: Array.from(ports) });
+    },
+  });
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
   sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
   sub("PageTransitionEvent", Event, { persisted: false });
-  sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null });
+  more(sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null }).prototype, {
+    initStorageEvent(type, bubbles = false, cancelable = false, key = null, oldValue = null, newValue = null, url = "", storageArea = null) {
+      if (this[X].dispatching) return;
+      this.initEvent(type, bubbles, cancelable);
+      const text = (v) => (v === null ? null : String(v));
+      Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: String(url), storageArea });
+    },
+  });
   sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" });
@@ -160,11 +309,19 @@
   // person causes are trusted (isTrusted true), unlike ones scripts create,
   // and carry the window as view.
   const userEvent = (kind, type, init) => {
-    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
-    const ev = new C(type, Object.assign({ view: g }, init));
-    ev[X].trusted = true;
-    return ev;
+    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const was = own;
+    own = true;
+    try {
+      init = Object.assign({ view: g }, init);
+      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = aMouse;
+      const ev = new C(type, init);
+      ev[X].trusted = true;
+      if (type === "pointermove") { ev[X].coalesced = [new C(type, init)]; ev[X].coalesced[0][X].trusted = true; }
+      return ev;
+    } finally { own = was; }
   };
+  define(_int, "__userEvent", userEvent);
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
   define(_int, "__userInput", (el, kind, type, init) => (el ? _int.__dispatchTo(el, userEvent(kind, type, init)) : true));
@@ -196,9 +353,10 @@
   // The names that transitions and animations had first. A listener for one
   // hears the browser's own event if its target has none for the new name
   // (DOM 2.10).
-  const oldNames = { __proto__: null, transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
+  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
     animationstart: ["webkitAnimationStart", "webkitanimationstart"], animationiteration: ["webkitAnimationIteration", "webkitanimationiteration"] };
   let motionHeard = false;
+  const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
   const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
 
@@ -232,8 +390,11 @@
       }
       const capture = !!o.capture;
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
-      const entry = { cb, capture, once: !!o.once, passive: !!o.passive, removed: false };
+      // The window doesn't wait for listeners that hear of all its scrolling.
+      const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
+      const entry = { cb, capture, once: !!o.once, passive, removed: false };
       list.push(entry);
+      if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
@@ -247,7 +408,7 @@
       if (!list) return;
       const capture = !!flags(opts).capture;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
-      if (i >= 0) { list[i].removed = true; list.splice(i, 1); }
+      if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
     dispatchEvent(ev) {
       const self = this ?? g;
@@ -261,8 +422,7 @@
       }
       if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
       if (ev[X].dispatching) throw new DOMException("The event is already being dispatched.", "InvalidStateError");
-      ev[X].trusted = false; // a script sends it, maybe one it has got
-      return dispatch(self, ev);
+      return scripted(self, ev);
     }
     when(type, opts) {
       const target = this ?? g;
@@ -275,6 +435,13 @@
       };
     }
   }
+  // __hearing is 2 if o has a listener for the wheel that can stop the scrolling,
+  // 1 if it has another.
+  define(_int, "__hearing", (o) => {
+    let n = 0;
+    for (const type of ["wheel", "mousewheel"]) for (const l of o[L]?.get(type) || []) n = Math.max(n, l.passive ? 1 : 2);
+    return n;
+  });
   define(g, "EventTarget", EventTarget);
   _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
 
@@ -328,6 +495,16 @@
     }
     return found;
   }
+
+  // scripted sends an event from a script, maybe one it has got. A click does
+  // what a person's would.
+  const scripted = (self, ev) => {
+    ev[X].trusted = false;
+    const ok = dispatch(self, ev);
+    if (ok && ev[X].type === "click" && ev instanceof MouseEvent && _int.__activate) _int.__activate(self, ev);
+    return ok;
+  };
+  define(_int, "__scripted", scripted);
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.

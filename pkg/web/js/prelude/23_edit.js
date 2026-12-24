@@ -714,6 +714,15 @@
   const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo" };
   const P = g.Document.prototype;
   const method = (name, f) => Object.defineProperty(P, name, { value: f, writable: true, enumerable: true, configurable: true });
+  // __userClip tells of what the user copies, cuts or pastes. It gives "own " and
+  // what a script has put there instead, or "".
+  _int.__userClip = (id, type, text) => {
+    const data = new g.DataTransfer();
+    if (type === "paste") data.setData("text/plain", text);
+    const on = (id && wrap(id)) || elementOf(selection.focusNode) || doc.body || doc.documentElement;
+    const ev = new g.ClipboardEvent(type, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
+    return _int.__dispatchTo(on, ev) ? "" : "own " + (type === "paste" ? "" : data.getData("text/plain"));
+  };
   method("execCommand", function execCommand(name, ui, value) {
     if (this !== doc) return false;
     name = String(name).toLowerCase();

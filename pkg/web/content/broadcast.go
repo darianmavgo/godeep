@@ -15,6 +15,7 @@ type BroadcastBus struct {
 	idb   *idb.Hub // what indexedDB has for all these pages
 	sw    *swHub   // their service workers
 	home  *swHome  // where those run
+	ports *portHub // message ports and shared workers
 }
 
 // NewBroadcastBus returns an empty same-origin BroadcastChannel hub.

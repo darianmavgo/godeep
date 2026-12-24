@@ -57,6 +57,12 @@ type Request struct {
 	FrameAllow string // the allow attribute of the frame that this loads
 	// Allow, if set, is asked before a redirect of a page's request is followed.
 	Allow func(to *url.URL) error
+	// Turn, if set, is asked before a redirect of a navigation is followed. If it
+	// says so, the redirect itself is the answer.
+	Turn func(to *url.URL, method string) bool
+	// Passed is for a navigation that a service worker sends on: Mode is
+	// "same-origin", as its script has it, and the request says what it is for.
+	Passed bool
 	// Referrer is the URL of the document (or style sheet) that asked for
 	// this resource. Do sends it as Referer under Chromium's default policy,
 	// strict-origin-when-cross-origin (ReferrerHeader), unless Header already
@@ -121,6 +127,8 @@ type reqMeta struct {
 	referrer   string
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
+	turn       func(*url.URL, string) bool
+	passed     bool
 }
 
 // Response is a fetched resource.
@@ -136,6 +144,7 @@ type Response struct {
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
+	Leads      string // where an "opaqueredirect" goes, which the page may not read
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -309,6 +318,9 @@ func (f *Fetcher) buildClient() *http.Client {
 			} else {
 				req.Header.Del("Referer")
 			}
+			if meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta); meta.turn != nil && meta.turn(req.URL, req.Method) {
+				return http.ErrUseLastResponse
+			}
 			return nil
 		},
 	}
@@ -370,8 +382,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		} else if mode != "" && mode != "navigate" {
 			r2.Header.Del("Sec-Fetch-User")
-			r2.Header.Del("Upgrade-Insecure-Requests")
 			r2.Header.Set("Sec-Fetch-Mode", mode)
+			if meta.passed {
+				r2.Header.Set("Sec-Fetch-Mode", "navigate")
+			} else {
+				r2.Header.Del("Upgrade-Insecure-Requests")
+			}
 			dest := strings.TrimSpace(meta.dest)
 			if dest == "" || dest == "eventsource" {
 				dest = "empty"
@@ -757,6 +773,8 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		referrer:          r.Referrer,
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,
+		turn:              r.Turn,
+		passed:            r.Passed,
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop

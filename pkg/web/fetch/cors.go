@@ -53,6 +53,7 @@ type crossing struct {
 	crossed     bool     // it is or was at another origin
 	tainted     bool     // the origin is no longer told
 	opaque      bool     // it ended at a redirect that wasn't followed
+	leads       string   // to this address
 }
 
 func newCrossing(r Request, mode string) *crossing {
@@ -136,6 +137,9 @@ func (c *crossing) answered(res *http.Response) error {
 		case "error":
 			return errors.New("a redirect, which the request doesn't allow")
 		case "manual":
+			if to, err := res.Location(); err == nil {
+				c.leads = to.String()
+			}
 			res.Header.Del("Location") // the client stops here
 			c.opaque = true
 		}
