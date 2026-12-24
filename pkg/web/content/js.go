@@ -1620,7 +1620,8 @@ func (p *Page) holdLoad(n int) {
 // runs it in its turn (nil: at once).
 func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete func(func())) {
 	ctx, base, srcAttr := p.loading(), p.Base, strings.TrimSpace(n.Get("src"))
-	p.Runtime.Begin()
+	rt := p.Runtime // closing the page takes it from p, while this loads
+	rt.Begin()
 	p.holdLoad(1)
 	start := time.Now()
 	from := p.from(n)
@@ -1652,8 +1653,8 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			<-module.done
 			err = module.failure()
 		}
-		p.Runtime.Post(func() {
-			defer p.Runtime.Done()
+		rt.Post(func() {
+			defer rt.Done()
 			run := func() {
 				defer p.holdLoad(-1)
 				if err != nil {
@@ -1714,12 +1715,13 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 		return
 	}
 	come := p.fetchImports(code, name, nonceOf(n))
-	p.Runtime.Begin()
+	rt := p.Runtime
+	rt.Begin()
 	p.holdLoad(1)
 	p.spawn(func(context.Context) {
 		<-come.done
-		p.Runtime.Post(func() {
-			defer p.Runtime.Done()
+		rt.Post(func() {
+			defer rt.Done()
 			complete(func() {
 				defer p.holdLoad(-1)
 				if err := come.failure(); err != nil {

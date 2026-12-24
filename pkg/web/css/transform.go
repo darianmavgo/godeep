@@ -237,18 +237,8 @@ func parseAngle(s string) (float64, bool) {
 	if s == "0" {
 		return 0, true
 	}
-	part := 1.0
-	if in, ok := strings.CutPrefix(s, "calc("); ok { // calc(180deg * -1)
-		in, _ = strings.CutSuffix(in, ")")
-		a, b, times := strings.Cut(in, "*")
-		if !times {
-			return parseAngle(in)
-		}
-		if v, err := strconv.ParseFloat(strings.TrimSpace(b), 64); err == nil {
-			s, part = strings.TrimSpace(a), v
-		} else if v, err := strconv.ParseFloat(strings.TrimSpace(a), 64); err == nil {
-			s, part = strings.TrimSpace(b), v
-		}
+	if strings.HasSuffix(s, ")") { // calc(180deg * -1), atan2(1, 2)
+		return evalMathFuncVP(s, 0, 0, 0, 0)
 	}
 	for _, u := range [4]struct {
 		name string
@@ -256,7 +246,7 @@ func parseAngle(s string) (float64, bool) {
 	}{{"grad", math.Pi / 200}, {"deg", math.Pi / 180}, {"rad", 1}, {"turn", 2 * math.Pi}} {
 		if n, ok := strings.CutSuffix(s, u.name); ok {
 			v, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
-			return v * u.is * part, err == nil
+			return v * u.is, err == nil
 		}
 	}
 	return 0, false

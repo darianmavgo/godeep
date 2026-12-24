@@ -53,7 +53,7 @@ var ValueText func(prop, val string) (string, bool)
 var written = map[string]bool{
 	"align-items": true, "justify-items": true, "isolation": true, "aspect-ratio": true, "font-family": true,
 	"animation-timing-function": true, "animation-iteration-count": true, "animation-direction": true,
-	"animation-fill-mode": true, "animation-play-state": true, "transition-timing-function": true,
+	"animation-fill-mode": true, "animation-play-state": true, "transition-timing-function": true, "-webkit-line-clamp": true,
 }
 
 // restSides are shorthands of properties that no Style has, with their longhands.
@@ -258,6 +258,9 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		key := cascadeKey(rank<<12|int(place), spec)
 		if found && !best.beatenBy(key, order) {
 			return
+		}
+		if !strings.Contains(d.Value, "var(") {
+			d = &Decl{Prop: d.Prop, Value: plainMath(prop, d.Value), Important: d.Important}
 		}
 		if ValueText != nil && d.Prop != "all" && !strings.Contains(d.Value, "var(") {
 			if _, ok := ValueText(prop, d.Value); !ok {
@@ -489,11 +492,16 @@ var namesKept = map[string]bool{
 // valueOf is the computed value for one that was declared.
 func (st *Style) valueOf(prop, val string) (string, bool) {
 	if ValueText != nil {
-		v, ok := ValueText(prop, val)
+		v, ok := ValueText(prop, plainMath(prop, val))
 		if !ok {
 			return "", false
 		}
 		val = v
+	}
+	if prop == "aspect-ratio" {
+		if last := val[strings.LastIndexByte(val, ' ')+1:]; !strings.Contains(val, "/") && numberLen(last) == len(last) && last != "" {
+			return val + " / 1", true
+		}
 	}
 	if strings.HasSuffix(prop, "color") && prop != "scrollbar-color" {
 		if strings.EqualFold(val, "currentcolor") {

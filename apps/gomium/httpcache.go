@@ -24,7 +24,7 @@ const ConfigPackage = "godeep/apps/gomium"
 
 // DefaultCacheBytes is the cache's size without a CacheConfig (less on a
 // FAT volume: settings.Store.MaxCacheFile).
-const DefaultCacheBytes = 4 << 30
+const DefaultCacheBytes = 1 << 30
 
 // keyPrefix keeps the answers apart from what else is in the hash table.
 const keyPrefix = "http "
