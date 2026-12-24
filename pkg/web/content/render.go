@@ -189,7 +189,7 @@ type Page struct {
 	// false if the frame has been taken away before.
 	turn   func(func()) bool
 	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
-	liveTo bool                          // it was
+	liveTo atomic.Bool                   // it was
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex

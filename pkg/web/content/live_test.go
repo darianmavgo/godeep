@@ -126,3 +126,91 @@ func TestSynchronousXHR(t *testing.T) {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
+
+// Elements can extend the built-in ones: <button is=...>.
+func TestExtendedBuiltins(t *testing.T) {
+	got := outOf(t, `
+		const log = [], box = document.createElement("div");
+		document.body.append(box);
+		box.innerHTML = "<a is=my-link title=t></a>";
+		class Link extends HTMLAnchorElement {
+			static observedAttributes = ["title"];
+			constructor() { super(); log.push("new"); }
+			connectedCallback() { log.push("in"); }
+			disconnectedCallback() { log.push("out"); }
+			attributeChangedCallback(name, old, now) { log.push(name + "=" + now); }
+		}
+		customElements.define("my-link", Link, { extends: "a" });
+		log.push(box.firstChild instanceof Link);
+		box.innerHTML = "<p><a is=my-link></a><b is=my-link></b></p>";
+		log.push(box.querySelector("b") instanceof Link);
+		const made = document.createElement("a", { is: "my-link" });
+		made.title = "x";
+		log.push(new Link().localName, document.createElement("a") instanceof Link);
+		try { customElements.define("my-other", class extends HTMLElement {}, { extends: "nope" }); } catch (e) { log.push(e.name); }
+		return log.join(" ");`, http.NotFound)
+	if want := "new title=t in true out new in false new title=x new a false NotSupportedError"; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
+
+// Scripts read and set the attributes of elements as properties.
+func TestReflectedAttributes(t *testing.T) {
+	got := outOf(t, `
+		const out = [], box = document.createElement("div");
+		document.body.append(box);
+		box.innerHTML = "<table><colgroup><col span=0><tr><td colspan=5000 bgcolor=red></table><ol start=x></ol><img loading=LAZY><p id=a></p><p id=b></p><i aria-labelledby='b none a'></i>";
+		const q = (s) => box.querySelector(s), i = q("i");
+		out.push(q("col").span, q("td").colSpan, q("td").bgColor, q("ol").start, q("img").loading, q("img").decoding);
+		out.push(i.ariaLabelledByElements.map((e) => e.id).join(), i.ariaLabelledByElements === i.ariaLabelledByElements);
+		i.ariaLabelledByElements = [q("ol")];
+		out.push(i.getAttribute("aria-labelledby") === "", i.ariaLabelledByElements[0].localName, i.ariaOwnsElements);
+		i.ariaLabelledByElements = null;
+		out.push(i.hasAttribute("aria-labelledby"));
+		q("td").colSpan = 3; q("td").noWrap = true;
+		out.push(q("td").getAttribute("colspan"), q("td").outerHTML.includes("nowrap"));
+		out.push(Object.keys(HTMLOListElement.prototype).includes("start"), Object.keys(Element.prototype).includes("getAttribute"));
+		return out.join(" ");`, http.NotFound)
+	if want := "1 1000 red 1 lazy auto b,a true true ol  false 3 true true true"; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
+
+// URLPattern matches addresses with patterns.
+func TestURLPattern(t *testing.T) {
+	got := outOf(t, `
+		const p = new URLPattern("/books/:id(\\d+){/:page}?", "https://a.test"), out = [];
+		out.push(p.test("https://a.test/books/12"), p.test("https://a.test/books/x"), p.test("https://b.test/books/12"));
+		const m = p.exec("https://a.test/books/12/3").pathname;
+		out.push(m.groups.id, m.groups.page, p.pathname, p.hostname, p.search, p.hasRegExpGroups);
+		try { new URLPattern("/no-base"); } catch (e) { out.push(e.name); }
+		return out.join(" ");`, http.NotFound)
+	if want := `true false false 12 3 /books/:id(\d+)/:page? a.test * true TypeError`; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
+
+// Enter in an editable element makes a new line where new lines show, and
+// splits the paragraph in one for plain text.
+func TestParagraphs(t *testing.T) {
+	got := outOf(t, `
+		const out = [], box = document.createElement("div");
+		document.body.append(box);
+		const enter = (html) => {
+			box.innerHTML = html;
+			const b = box.querySelector("b").firstChild;
+			box.firstChild.focus();
+			getSelection().collapse(b, 1);
+			document.execCommand("insertParagraph");
+			out.push(box.firstChild.innerHTML.replace("\n", "|"));
+		};
+		enter("<span contenteditable style='white-space:pre-line'><b>xy</b></span>");
+		enter("<span contenteditable><b>xy</b></span>");
+		enter("<span contenteditable><div style='display:inline'><b>xy</b></div></span>");
+		enter("<div contenteditable=plaintext-only><p><b>xy</b></p></div>");
+		out.push("[" + document.queryCommandValue("bold") + "]");
+		return out.join(" ");`, http.NotFound)
+	if want := `<b>x|y</b> <b>x<br>y</b> <div style="display:inline"><b>x<br>y</b></div> <p><b>x</b></p><p><b>y</b></p> []`; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8"
@@ -41,7 +42,8 @@ func (r *Runtime) initBridge() {
 }
 
 // initBuiltins gives the prelude __markBuiltin(f, key) and
-// __markBuiltins(depth, ...roots), for "[native code]".
+// __markBuiltins(depth, ...roots), for "[native code]", and
+// __listMembers(...interfaces), which makes what they have enumerable.
 func (r *Runtime) initBuiltins() {
 	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
@@ -55,6 +57,26 @@ func (r *Runtime) initBuiltins() {
 		}
 		return value.Undefined(), nil
 	})
+	r.v8iso.RegisterHostFunc("__listMembers", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		for _, v := range a {
+			if v.Kind() != value.KindFunction {
+				v.Object(nil).List(unlisted)
+			} else if f := v.Fn(); f.Props != nil { // else it has nothing but what isn't listed
+				f.Props.List(unlisted)
+			}
+		}
+		return value.Undefined(), nil
+	})
+}
+
+// unlisted says whether key is no member of an interface: it is the
+// language's, or of the prelude's own.
+func unlisted(key string) bool {
+	switch key {
+	case "constructor", "prototype", "name", "length", "arguments", "caller":
+		return true
+	}
+	return strings.HasPrefix(key, "_")
 }
 
 // internal calls a function of the prelude.
@@ -161,9 +183,13 @@ func (b *Bridge) adopt(ctx context.Context, to int, f, v value.Value) (value.Val
 	if to != 1 || !b.puts[f] {
 		return v, false
 	}
+	if _, own := b.Real(0, v); own {
+		return v, false
+	}
 	if w, ok := b.moved(ctx, v); ok {
 		return w, true
 	}
+	b.outer.take(ctx, v) // it may be of another frame
 	idv, err := b.outer.r.internal(ctx, "__leave", v)
 	if err != nil || !idv.IsNumeric() {
 		return v, false
@@ -176,10 +202,74 @@ func (b *Bridge) adopt(ctx context.Context, to int, f, v value.Value) (value.Val
 	if err != nil || !w.IsObject() {
 		return v, false
 	}
-	far := b.Into(0, w)
 	b.Pair(1, w, v)
-	_, _ = b.outer.r.internal(ctx, "__moved", v, far)
+	b.went(ctx, 1, v, w)
 	return w, true
+}
+
+// went says that a node has gone to the page to, 1 being that in the frame:
+// what is left of it where it was, from, has the listeners of the one there.
+func (b *Bridge) went(ctx context.Context, to int, from, there value.Value) {
+	was, is := b.outer.r, b.inner.r
+	if to == 0 {
+		was, is = is, was
+	}
+	_, _ = is.internal(ctx, "__moved", there)
+	_, _ = was.internal(ctx, "__moved", from, b.StandIn(1-to, there))
+}
+
+// take makes v, if it stands for a node of a frame, a node of this page: a script
+// puts it here. It is taken out of the frame with all that is in it.
+func (d *DOM) take(ctx context.Context, v value.Value) {
+	for _, b := range d.bridges {
+		w, ok := b.Real(0, v)
+		if !ok {
+			b.back(ctx, v)
+			continue
+		}
+		idv, err := b.inner.r.internal(ctx, "__leave", w)
+		if err != nil || !idv.IsNumeric() {
+			return
+		}
+		if n := b.inner.Node(int(idv.ToInt32())); n != nil {
+			n.Adopt(d.doc)
+			b.come(ctx, n)
+		}
+		return
+	}
+}
+
+// back is for a node that adopt has given to the frame and that is to be of the
+// outer page again.
+func (b *Bridge) back(ctx context.Context, v value.Value) {
+	if w := b.Into(1, v); !v8.IsFar(w) {
+		b.went(ctx, 0, w, v)
+	}
+}
+
+// come gives what scripts of the outer page hold for the nodes from n down the
+// place of the page's own wrappers. The frame's scripts see those then where
+// they had their own.
+func (b *Bridge) come(ctx context.Context, n *dom.Node) {
+	if r := b.inner.known(n); r != nil && r.w != nil {
+		w := value.FromObject(r.w)
+		held := b.Into(0, w)
+		if _, far := b.Real(0, held); far {
+			own, err := b.outer.r.internal(ctx, "__wrap", value.FromInt64(int64(b.outer.ID(n))))
+			if err == nil && own.Kind() == value.KindObject {
+				held.Obj().Become(own.Obj())
+				b.outer.ref(n).w = held.Obj()
+				b.Pair(0, held, w)
+				b.went(ctx, 0, w, held)
+			}
+		}
+	}
+	for _, c := range n.Children {
+		b.come(ctx, c)
+	}
+	if n.ShadowRoot != nil {
+		b.come(ctx, n.ShadowRoot)
+	}
 }
 
 // moved returns what a node that adopt has given to the frame is there, if the
@@ -202,10 +292,10 @@ func (b *Bridge) moved(ctx context.Context, v value.Value) (value.Value, bool) {
 	return w, err == nil && w.IsObject()
 }
 
-// frameWith is the bridge to the frame that n is in, or nil.
+// frameWith is the bridge to the frame that n is in or was made in, or nil.
 func (d *DOM) frameWith(n *dom.Node) *Bridge {
 	for _, b := range d.bridges {
-		if b.inner.shown(n) {
+		if n.Document() == b.inner.doc || b.inner.shown(n) {
 			return b
 		}
 	}

@@ -31,9 +31,11 @@
   const plain = (host) => (host.getAttribute("contenteditable") || "").toLowerCase() === "plaintext-only";
   const blocks = /^(address|article|aside|blockquote|body|center|dd|details|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|li|main|menu|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
   const inlines = /^(a|abbr|b|bdi|bdo|big|br|cite|code|del|dfn|em|font|i|img|ins|kbd|label|mark|q|s|samp|small|strike|strong|sub|sup|time|tt|u|var|wbr)$/;
-  const isBlock = (n) => n.nodeType === 1 && (blocks.test(n.localName) || !inlines.test(n.localName) && !/^(inline|contents|none|ruby)/.test(g.getComputedStyle(n).display));
+  const inlineByStyle = (n) => /display\s*:\s*inline/.test(n.getAttribute("style") || "");
+  const isBlock = (n) => n.nodeType === 1 && (blocks.test(n.localName) && !inlineByStyle(n) || !inlines.test(n.localName) && !/^(inline|contents|none|ruby)/.test(g.getComputedStyle(n).display));
   const isAtom = (n) => n.nodeType === 1 && (/^(img|input|button|select|textarea|video|audio|canvas|svg|iframe|hr|object|embed)$/.test(n.localName) || editing(n) === "off");
   const blockOf = (n, host) => { for (let el = elementOf(n); el && el !== host; el = el.parentElement) if (isBlock(el)) return el; return host; };
+  const keepsLines = (n) => keepsSpace(n) || !!elementOf(n) && g.getComputedStyle(elementOf(n)).whiteSpace === "pre-line";
   const keepsSpace = (n) => /^(pre|pre-wrap|break-spaces)$/.test(g.getComputedStyle(elementOf(n)).whiteSpace);
   const white = (c) => c === " " || c === "\u00a0" || c === "\n" || c === "\t";
   const shows = (n) => (isText(n) ? n.data !== "" && (/[^ \t\n\r]/.test(n.data) || keepsSpace(n)) : isBr(n) || isAtom(n));
@@ -332,7 +334,7 @@
   const lineBreak = (host) => {
     cutSelected(host);
     const n = selection.focusNode, o = selection.focusOffset;
-    if (keepsSpace(n) || plain(host) && isText(n) && keepsSpace(n)) {
+    if (keepsLines(n)) {
       const [t, k] = textAt(n, o, host), last = k === t.data.length && !leaf(t, blockOf(t, host), false);
       write(t, k, 0, last && t.data[k - 1] !== "\n" ? "\n\n" : "\n");
       caret(t, k + 1);
@@ -378,7 +380,7 @@
   };
   const paragraph = (host) => {
     cutSelected(host);
-    if (plain(host) || keepsSpace(selection.focusNode) && blockOf(selection.focusNode, host).localName === "pre") return lineBreak(host);
+    if (plain(host) && blockOf(selection.focusNode, host) === host || keepsSpace(selection.focusNode) && blockOf(selection.focusNode, host).localName === "pre") return lineBreak(host);
     let n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, host);
     if (cells.test(block.localName) || block === host && /^(p|h[1-6]|span)$/.test(host.localName)) {
       if (block === host) return lineBreak(host);
@@ -769,7 +771,7 @@
       if (k === "fontSize") { const px = parseFloat(s.fontSize), t = [10, 13, 16, 18, 24, 32, 48]; return String(1 + t.reduce((b, v, i) => (Math.abs(v - px) < Math.abs(t[b] - px) ? i : b), 0)); }
       return s[looks[k].css];
     }
-    return String(this.queryCommandState(name));
+    return ""; // bold and the like have a state and no value
   });
   method("queryCommandIndeterm", function queryCommandIndeterm() { return false; });
   Object.defineProperty(P, "designMode", { get() { return this === doc && design ? "on" : "off"; }, set(v) { if (this !== doc) return; design = String(v).toLowerCase() === "on"; rawD("designMode", idOf(doc), design); }, enumerable: true, configurable: true });
@@ -833,7 +835,7 @@
       case "Backspace": return erase(host, word ? "wordleft" : "left", word ? "deleteWordBackward" : "deleteContentBackward");
       case "Delete": return erase(host, word ? "wordright" : "right", word ? "deleteWordForward" : "deleteContentForward");
       case "Cut": return !selection.isCollapsed && erase(host, "left", "deleteByCut");
-      case "Enter": return shift ? edit(host, "insertLineBreak", null, () => lineBreak(host)) : edit(host, plain(host) ? "insertLineBreak" : "insertParagraph", null, () => paragraph(host));
+      case "Enter": return shift ? edit(host, "insertLineBreak", null, () => lineBreak(host)) : edit(host, plain(host) ? "insertLineBreak" : "insertParagraph", null, () => (plain(host) ? lineBreak : paragraph)(host));
       case "SelectAll": all(host); return true;
       case "Undo": case "Redo": {
         const kind = key === "Undo" ? "historyUndo" : "historyRedo";

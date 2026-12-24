@@ -168,7 +168,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	rt := p.Runtime
 	opt := p.frameOptions(n, f, w, h)
-	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, n, f, sub, do) }
+	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, rt, n, f, sub, do) }
 	if p.ownFrame(n, src) {
 		opt.turn = turn
 	}
@@ -219,11 +219,11 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 
 // turnOf runs do for the page sub, which is loading in f, on the goroutine of p,
 // where the scripts of the two can use each other. It waits for it, and reports
-// false if f was taken away before.
-func (p *Page) turnOf(ctx context.Context, n *dom.Node, f *frame, sub *Page, do func()) bool {
+// false if f was taken away before. rt is p's engine: p may be closed by now.
+func (p *Page) turnOf(ctx context.Context, rt *js.Runtime, n *dom.Node, f *frame, sub *Page, do func()) bool {
 	var begun atomic.Bool // or given up
 	ran, done := false, make(chan struct{})
-	p.Runtime.Post(func() {
+	rt.Post(func() {
 		defer close(done)
 		if begun.Swap(true) || f.gone.Load() || ctx.Err() != nil {
 			return
