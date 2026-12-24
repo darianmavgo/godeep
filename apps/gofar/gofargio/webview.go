@@ -106,8 +106,9 @@ type webState struct {
 	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
 	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
 	mouse        mouseAt
-	pressed      bool // the page was told that the button is down
-	clickAt      time.Time
+	pressed      bool       // the page was told that the button is down
+	clickAt      time.Time  // of the last click; once shown, of the first frame that did
+	clickNew     bool       // no frame has shown it yet
 	clickPos     [2]float64 // CSS doc coords: x, y
 	hasClickRect bool
 	clickRect    [4]float64
@@ -1926,11 +1927,11 @@ func (w *Tab) paintWebClickFeedback(gtx layout.Context, size image.Point, scale 
 	if ws.clickAt.IsZero() {
 		return
 	}
+	if ws.clickNew { // from here on by the frames' clock, however late they are
+		ws.clickAt, ws.clickNew = gtx.Now, false
+	}
 	const dur = 320 * time.Millisecond
 	elapsed := gtx.Now.Sub(ws.clickAt)
-	if elapsed < 0 {
-		elapsed = 0
-	}
 	if elapsed >= dur {
 		ws.clickAt = time.Time{}
 		ws.hasClickRect = false
@@ -2037,7 +2038,7 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
-	ws.clickAt = time.Now()
+	ws.clickAt, ws.clickNew = time.Now(), true
 	ws.clickPos = [2]float64{docX, docY}
 	ws.inner.keys = ws.page.HitTest(docX, docY)
 	ws.hasClickRect = ws.hasHoverRect
