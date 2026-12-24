@@ -173,6 +173,7 @@ type ShareService struct {
 	opts   ShareOptions
 	spawn  SpawnFunc
 	id     Identity
+	loaded bool // from the database
 	tsProv TailscaleProvider
 	ts     *tailscaleTracker
 	router *Router
@@ -203,19 +204,48 @@ func NewShareService(ctx context.Context, opts ShareOptions) (*ShareService, err
 		opts.AcceptTimeout = DefaultAcceptTimeout
 	}
 
+	ts := newTailscaleTracker(opts.DisableTailscale, opts.Tailscale)
+	router := opts.Router
+	if router == nil {
+		router = NewDefaultRouterWith(opts.Net, opts.Spawn, ts.LookupIP, opts.Tailscale)
+	}
+
+	s := &ShareService{
+		opts:               opts,
+		spawn:              opts.Spawn,
+		tsProv:             opts.Tailscale,
+		ts:                 ts,
+		router:             router,
+		deviceName:         strings.TrimSpace(opts.DeviceName),
+		inbox:              strings.TrimSpace(opts.Inbox),
+		autoTrustTailscale: true,
+		trusted:            map[string]TrustedPeer{},
+		lanPeers:           make(map[string]lanPeerEntry),
+		transferByID:       make(map[string]*ShareTransfer),
+		pending:            make(map[string]*pendingOffer),
+		subs:               make(map[chan ShareEvent]struct{}),
+		probeCh:            make(chan struct{}, 1),
+	}
+	if err := s.load(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// load reads the identity, the config and the trusted peers from the database.
+// Without one (a disk may come up late) the identity is a temporary one, and
+// Run asks again.
+func (s *ShareService) load(ctx context.Context) error {
 	var st *settings.Store
-	if opts.OpenStore != nil {
-		st, _ = opts.OpenStore(ctx)
+	if s.opts.OpenStore != nil {
+		st, _ = s.opts.OpenStore(ctx)
 	}
 	id, err := LoadOrCreateIdentity(ctx, st)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	devName := strings.TrimSpace(opts.DeviceName)
-	inbox := strings.TrimSpace(opts.Inbox)
+	devName, inbox := strings.TrimSpace(s.opts.DeviceName), strings.TrimSpace(s.opts.Inbox)
 	autoTrustTS := true
-
 	trusted := map[string]TrustedPeer{}
 	if st != nil {
 		if v, ok, _ := getConfigStr(ctx, st, "device_name"); ok && v != "" && devName == "" {
@@ -247,31 +277,20 @@ func NewShareService(ctx context.Context, opts ShareOptions) (*ShareService, err
 	if inbox == "" {
 		inbox = DefaultInbox
 	}
-
-	ts := newTailscaleTracker(opts.DisableTailscale, opts.Tailscale)
-	router := opts.Router
-	if router == nil {
-		router = NewDefaultRouterWith(opts.Net, opts.Spawn, ts.LookupIP, opts.Tailscale)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.id, s.loaded = id, st != nil || s.opts.OpenStore == nil
+	s.deviceName, s.inbox, s.autoTrustTailscale = devName, inbox, autoTrustTS
+	for k, tp := range trusted {
+		s.trusted[k] = tp
 	}
+	return nil
+}
 
-	s := &ShareService{
-		opts:               opts,
-		spawn:              opts.Spawn,
-		id:                 id,
-		tsProv:             opts.Tailscale,
-		ts:                 ts,
-		router:             router,
-		deviceName:         devName,
-		inbox:              inbox,
-		autoTrustTailscale: autoTrustTS,
-		trusted:            trusted,
-		lanPeers:           make(map[string]lanPeerEntry),
-		transferByID:       make(map[string]*ShareTransfer),
-		pending:            make(map[string]*pendingOffer),
-		subs:               make(map[chan ShareEvent]struct{}),
-		probeCh:            make(chan struct{}, 1),
-	}
-	return s, nil
+func (s *ShareService) identity() Identity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.id
 }
 
 func getConfigStr(ctx context.Context, st *settings.Store, key string) (string, bool, error) {
@@ -283,7 +302,15 @@ func getConfigStr(ctx context.Context, st *settings.Store, key string) (string, 
 // Run binds GoOutside's Share QUIC listener (and TLS/TCP fallback + LAN discovery)
 // and serves until ctx is canceled.
 func (s *ShareService) Run(ctx context.Context) error {
-	tlsCfg, err := ShareServerTLSConfig(s.id)
+	s.mu.RLock()
+	loaded := s.loaded
+	s.mu.RUnlock()
+	if !loaded {
+		if err := s.load(ctx); err != nil {
+			return err
+		}
+	}
+	tlsCfg, err := ShareServerTLSConfig(s.identity())
 	if err != nil {
 		return err
 	}
@@ -339,7 +366,7 @@ func (s *ShareService) Run(ctx context.Context) error {
 	if s.opts.Logf != nil {
 		// Deliberately distinct from admin "gooutside: listening on udp ..."
 		// so tests/gooutside/pair_test.go assertions on admin binds stay exact.
-		s.opts.Logf("gooutside/share: listening on %s (id=%s, name=%s, http=%d)", pc.LocalAddr(), s.id.ID, s.deviceName, httpPort)
+		s.opts.Logf("gooutside/share: listening on %s (id=%s, name=%s, http=%d)", pc.LocalAddr(), s.identity().ID, s.deviceName, httpPort)
 	}
 
 	handlers := Handlers{
@@ -397,7 +424,7 @@ func (s *ShareService) serveTailscaleLoop(ctx context.Context, prefPort int, han
 			return
 		}
 		_ = s.ts.Snapshot(ctx, true)
-		tlsCfg, err := ShareServerTLSConfig(s.id)
+		tlsCfg, err := ShareServerTLSConfig(s.identity())
 		if err != nil {
 			return
 		}
@@ -449,7 +476,7 @@ func (s *ShareService) PingPeer(ctx context.Context, target string) PingPeerResu
 		return PingPeerResult{Peer: target, Error: "peer required"}
 	}
 	dialTarget, peerRec := s.resolveSendTarget(ctx, target)
-	dialTarget.ClientConfig.ClientKey = s.id.Priv
+	dialTarget.ClientConfig.ClientKey = s.identity().Priv
 	dialTarget.TailscaleLookup = s.ts.LookupIP
 	dialTarget.Tailscale = s.tsProv
 
@@ -515,8 +542,8 @@ func (s *ShareService) selfBeacon() Beacon {
 	defer s.mu.RUnlock()
 	return Beacon{
 		Magic:       BeaconMagic,
-		ID:          s.id.ID,
-		PubKey:      hex.EncodeToString(s.id.Pub),
+		ID:          s.identity().ID,
+		PubKey:      hex.EncodeToString(s.identity().Pub),
 		Name:        s.deviceName,
 		OS:          runtime.GOOS,
 		Port:        s.listenPort,
@@ -586,8 +613,8 @@ func (s *ShareService) handleHello(_ context.Context, peer PeerInfo) HelloInfo {
 		caps = append(caps, "desktop")
 	}
 	return HelloInfo{
-		ID:           s.id.ID,
-		PubKey:       hex.EncodeToString(s.id.Pub),
+		ID:           s.identity().ID,
+		PubKey:       hex.EncodeToString(s.identity().Pub),
 		Name:         name,
 		OS:           runtime.GOOS,
 		Transport:    peer.Transport,
@@ -750,8 +777,8 @@ func (s *ShareService) Status(ctx context.Context) ShareStatus {
 	s.mu.Unlock()
 
 	return ShareStatus{
-		ID:                 s.id.ID,
-		PubKey:             hex.EncodeToString(s.id.Pub),
+		ID:                 s.identity().ID,
+		PubKey:             hex.EncodeToString(s.identity().Pub),
 		Name:               name,
 		OS:                 runtime.GOOS,
 		ListenAddr:         laddr,
@@ -935,7 +962,7 @@ func (s *ShareService) SendFiles(ctx context.Context, target string, paths []str
 	}
 
 	dialTarget, peerRec := s.resolveSendTarget(ctx, target)
-	dialTarget.ClientConfig.ClientKey = s.id.Priv
+	dialTarget.ClientConfig.ClientKey = s.identity().Priv
 	dialTarget.TailscaleLookup = s.ts.LookupIP
 	dialTarget.Tailscale = s.tsProv
 
@@ -993,7 +1020,7 @@ func (s *ShareService) SendFiles(ctx context.Context, target string, paths []str
 
 	offer := ShareOffer{
 		TransferID: tid,
-		SenderID:   s.id.ID,
+		SenderID:   s.identity().ID,
 		SenderName: selfName,
 		SenderOS:   runtime.GOOS,
 		Files:      metas,

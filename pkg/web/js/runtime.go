@@ -52,12 +52,13 @@ type Console func(level, text, log string)
 
 // Runtime is one page's JavaScript world, backed solely by the pure-Go V8 Isolate.
 type Runtime struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	scripts scripts
-	clock   Clock
-	virtual *VirtualClock
-	console Console
+	ctx      context.Context
+	cancel   context.CancelFunc
+	scripts  scripts
+	clock    Clock
+	virtual  *VirtualClock
+	console  Console
+	insecure bool
 
 	// Idle, if set, is called when Settle on a virtual clock has nothing due,
 	// where a window would draw. It reports whether it changed anything.
@@ -110,10 +111,11 @@ type Options struct {
 	Context context.Context // ends the scripts for good; nil: Close alone does
 	// OnPost, when it is set, is called after each Post, from its goroutine:
 	// the owner has a task to run.
-	OnPost  func()
-	Virtual bool         // virtual time (headless); wall clock otherwise
-	Console Console      // nil: discard
-	Engine  *v8.Settings // nil: the engine's defaults
+	OnPost   func()
+	Virtual  bool         // virtual time (headless); wall clock otherwise
+	Console  Console      // nil: discard
+	Engine   *v8.Settings // nil: the engine's defaults
+	Insecure bool         // not a secure context, which lacks much
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -127,6 +129,7 @@ func New(opt Options) (*Runtime, error) {
 		ctx:         ctx,
 		cancel:      cancel,
 		console:     opt.Console,
+		insecure:    opt.Insecure,
 		posted:      make(chan func(), 256),
 		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,

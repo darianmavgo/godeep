@@ -80,7 +80,7 @@ func (s *trayState) ensureBTStore(ctx context.Context, env Env) {
 	}
 	// Avoid pinning to the temporary memfs fallback while NVMe is still booting.
 	if vol.Type() == "memfs" {
-		if pending, _ := storageBootState(env.Dev); pending {
+		if pending, _ := StorageBootState(env.Dev); pending {
 			return
 		}
 	}

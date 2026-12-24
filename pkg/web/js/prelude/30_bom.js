@@ -638,7 +638,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID();
+      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -1058,6 +1058,8 @@
       return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
     },
   };
+  const ourCrypto = { ...cryptoObj }; // a page may lack or change its own
+  const uuid = () => ourCrypto.randomUUID();
   // The methods are on the interface's prototype, as in browsers. crypto.subtle
   // comes in 31_subtle.js.
   const toProto = (obj, ctorName) => {
@@ -1081,7 +1083,7 @@
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
-      this.id = opts.id || crypto.randomUUID();
+      this.id = opts.id || uuid();
       this.kind = kind;
       this.label = label;
       this._enabled = true;
@@ -1117,7 +1119,7 @@
   class MediaStream extends EventTarget {
     constructor(tracks = []) {
       super();
-      this.id = crypto.randomUUID();
+      this.id = uuid();
       this._tracks = Array.from(tracks);
     }
     get active() { return this._tracks.some((t) => t.readyState === "live"); }
@@ -1303,7 +1305,7 @@
     get state() { return this._state; }
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
-  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "fullscreen", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
+  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
@@ -1316,7 +1318,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
+        _state: { value: _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }
@@ -4607,12 +4609,32 @@
       }
     }
   }
+  // __rtcWith is the description sdp with cand, where Chromium writes it: after
+  // the a=rtcp line of its section, or the c= line if there is none.
+  function __rtcWith(sdp, cand) {
+    const lines = sdp.split("\r\n"), said = "a=" + cand.candidate;
+    let n = -1, at = -1, right = false;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].startsWith("m=")) {
+        if (at >= 0) break;
+        right = ++n === (cand.sdpMLineIndex ?? 0);
+      }
+      if (!right) continue;
+      if (lines[i] === said) return sdp;
+      if (/^(c=|a=rtcp:|a=candidate:)/.test(lines[i])) at = i;
+    }
+    if (at < 0) return sdp;
+    lines.splice(at + 1, 0, said);
+    return lines.join("\r\n");
+  }
   _int.__rtcIce = (pcId, candJSON) => {
     const pc = __rtcPeers.get(pcId);
     if (!pc) return;
     let cand = null;
     if (candJSON) {
       try { cand = new RTCIceCandidate(JSON.parse(candJSON)); } catch (_) {}
+      const d = pc.localDescription;
+      if (cand && cand.candidate && d) pc.localDescription = new RTCSessionDescription({ type: d.type, sdp: __rtcWith(d.sdp, cand) });
     }
     const ev = new Event("icecandidate");
     ev.candidate = cand;
@@ -4623,10 +4645,12 @@
     if (!pc) return;
     const prevConn = pc.connectionState;
     const prevIce = pc.iceConnectionState;
+    const prevGather = pc.iceGatheringState;
     if (conn) pc.connectionState = conn;
     if (ice) pc.iceConnectionState = ice;
     if (gather) pc.iceGatheringState = gather;
     // sig comes late: _described has it already.
+    if (gather && gather !== prevGather) _int.__dispatchTo(pc, new Event("icegatheringstatechange"));
     if (conn && conn !== prevConn) _int.__dispatchTo(pc, new Event("connectionstatechange"));
     if (ice && ice !== prevIce) _int.__dispatchTo(pc, new Event("iceconnectionstatechange"));
   };
@@ -4659,7 +4683,7 @@
     _int.__dispatchTo(dc, new Event("close"));
   };
   _int.__rtcTrack = () => {}; // told of when the description came, see _described
-  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
+  _int.__defineHandlers(RTCPeerConnection.prototype, ["onicecandidate", "onicecandidateerror", "onicegatheringstatechange", "ontrack", "ondatachannel", "onnegotiationneeded", "oniceconnectionstatechange", "onconnectionstatechange", "onsignalingstatechange"]);
   define(g, "RTCSessionDescription", RTCSessionDescription);
   define(g, "RTCIceCandidate", RTCIceCandidate);
   define(g, "RTCDataChannel", RTCDataChannel);
@@ -4971,7 +4995,7 @@
     get playbackStats() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._playbackStats; }
     createMediaElementSource(el) { const n = new AudioNode(this, "mediaElement", 0, 1); n.mediaElement = el; return n; }
     createMediaStreamSource(stream) { const n = new AudioNode(this, "mediaStream", 0, 1); n.mediaStream = stream; return n; }
-    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream(); return n; }
+    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream([new MediaStreamTrack("audio", "MediaStreamAudioDestinationNode", { settings: { sampleRate: this.sampleRate, channelCount: 2 } })]); return n; } // its track is silent: the graph has no live output
     getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
     setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
     resume() {
@@ -5244,7 +5268,7 @@
       ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
-      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

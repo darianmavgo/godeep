@@ -358,7 +358,7 @@ func btUseStore(ctx context.Context, env Env, h *bluetooth.Host) error {
 		return err
 	}
 	if vol.Type() == "memfs" && env.Dev != nil {
-		if pending, _ := storageBootState(env.Dev); pending {
+		if pending, _ := StorageBootState(env.Dev); pending {
 			return errors.New("GODEEPDATA still mounting")
 		}
 	}

@@ -44,6 +44,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
@@ -179,6 +180,7 @@ type Page struct {
 	docInfo           atomic.Pointer[docInfo] // for docSeen
 	bodyPolicy        string                  // the referrer policy of a <meta> outside the head
 	readable          readableImages
+	moving            movingPictures
 	Title             string
 	Warnings          []string
 	Runtime           *js.Runtime
@@ -254,7 +256,7 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
@@ -333,6 +335,7 @@ type Page struct {
 	skipExternalScripts bool
 	wallClock           bool
 	opaque              bool                 // a sandbox whose origin is no other's
+	secure              bool                 // a secure context (isSecureContext)
 	noJS                bool                 // a sandbox without scripts
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -713,8 +716,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ask := opt.asks
+	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
 	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}
+		ask = &asks{Permissions: opt.Permissions, safe: secure}
 		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
 			ask.site = fetch.Origin(u)
 		}
@@ -780,6 +784,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ancestors:           opt.ancestors,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
+		secure:              secure,
 		charset:             opt.Charset,
 		came:                opt.came,
 		visit:               opt.Visit,
@@ -821,6 +826,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
+	out.moving.live, out.moving.stale = opt.OnLive != nil, true
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
@@ -1008,10 +1014,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// async images start once the styles are known, together with background images.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
-		out.attemptedImages = map[string]bool{}
-		for _, j := range imgJobs {
-			out.attemptedImages[j.ref] = true
-		}
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()

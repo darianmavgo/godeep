@@ -68,6 +68,9 @@ type motion struct {
 // ShowMotion makes the page show its transitions and animations as they move.
 // It must be ticked then.
 func (p *Page) ShowMotion() {
+	if p != nil && !p.moving.live { // also when less is to move: Chromium does the same
+		p.moving.live, p.moving.stale = true, true
+	}
 	if p == nil || p.motions.shown || css.ReducedMotion() {
 		return
 	}

@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks) {
+(function (media, tracks, uuid) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -370,7 +370,7 @@
       if (o instanceof Blob) media("blob", 0, u, o.type, o._bytes);
       return u;
     }
-    const u = "blob:" + location.origin + "/" + crypto.randomUUID();
+    const u = "blob:" + location.origin + "/" + uuid();
     urls.set(u, o);
     return u;
   };
