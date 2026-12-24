@@ -20,6 +20,7 @@ import (
 // and of its page.
 type fetchFrom struct {
 	doc         docInfo
+	tag         string // of the element
 	module      bool   // a module script
 	cors        bool   // it has the attribute crossorigin,
 	crossorigin string // with this value
@@ -48,6 +49,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if el == nil {
 		return f
 	}
+	f.tag = el.Tag
 	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
 	f.nonce = strings.TrimSpace(el.Get("nonce"))
 	f.module = el.Tag == "script" && strings.EqualFold(strings.TrimSpace(el.Get("type")), "module")

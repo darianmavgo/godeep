@@ -817,10 +817,11 @@
   const abortReasonOf = (sig) => (sig.reason !== undefined ? sig.reason : new DOMException("The operation was aborted.", "AbortError"));
   const partOf = (text, b64, size) => (b64 ? { bytes: b64ToBytes(b64), size } : { text, size });
   // answered gives the page the response to request id, whose body is body.
-  const answered = (p, body, status, finalURL, headersJSON, type, statusText, protocol) => {
+  const answered = (p, body, status, finalURL, headersJSON, type, statusText, protocol, timing) => {
     p.timing.protocol = protocol || "";
     p.timing.responseStart = performance.now();
     p.timing.type = type;
+    if (timing) Object.assign(p.timing, JSON.parse(timing));
     let headers = {};
     try { headers = headersJSON ? JSON.parse(headersJSON) : {}; } catch (_) {}
     if (type === "opaque" || type === "opaqueredirect") {
@@ -836,20 +837,20 @@
     if (p.cleanup) p.cleanup();
     addResourceTiming(p.url, p.timing);
   };
-  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol) => {
+  define(_int, "__fetchDone", (id, ok, status, finalURL, headersJSON, bodyOrErr, bodyB64, type, statusText, protocol, timing) => {
     const p = fetches.get(id);
     if (!p) return;
     if (!ok) { finished(id, p); p.reject(new TypeError(String(bodyOrErr || "Failed to fetch"))); return; }
     const body = partOf(bodyOrErr || "", bodyB64, 0);
     p.timing.size = body.bytes ? body.bytes.length : body.text.length;
-    answered(p, { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol);
+    answered(p, { ...body, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
     finished(id, p);
   });
-  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol) => {
+  define(_int, "__fetchHead", (id, status, finalURL, headersJSON, type, statusText, protocol, timing) => {
     const p = fetches.get(id);
     if (!p) return;
     p.net = new Incoming(id);
-    answered(p, { net: p.net, type: "" }, status, finalURL, headersJSON, type, statusText, protocol);
+    answered(p, { net: p.net, type: "" }, status, finalURL, headersJSON, type, statusText, protocol, timing);
   });
   define(_int, "__fetchChunk", (id, text, b64, size) => {
     const p = fetches.get(id);
@@ -1089,7 +1090,7 @@
           if (j) {
             const a = JSON.parse(j), got = a.b64 ? { bytes: b64ToBytes(a.b64) } : { text: a.text || "" };
             resp = received({ ...got, type: "" }, { status: a.status, statusText: a.statusText, headers: a.headers, url: a.url || url, type: a.type || "basic" });
-            addResourceTiming(url, { by: "xmlhttprequest", start, responseStart: performance.now(), size: bodyBytes(got).length, status: a.status, type: a.type, protocol: "" });
+            addResourceTiming(url, { by: "xmlhttprequest", start, responseStart: performance.now(), size: bodyBytes(got).length, status: a.status, type: a.type, protocol: "", ...a.timing });
           }
         }
       } catch (_) { resp = null; }

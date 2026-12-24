@@ -524,8 +524,11 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 // computed after the page loaded brought in (a class toggled, an element
 // added). LoadHTMLWithOptions fetches the ones before that.
 func (p *Page) loadStyleImages(changed []*css.Style) {
-	if p.async == nil || p.attemptedImages == nil || p.Runtime == nil {
+	if p.async == nil || p.Runtime == nil {
 		return
+	}
+	if p.attemptedImages == nil { // the page came without any
+		p.attemptedImages = map[string]bool{}
 	}
 	add := func(ref string, mask bool) {
 		if ref == "" || p.attemptedImages[ref] || strings.HasPrefix(ref, "data:") {

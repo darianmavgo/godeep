@@ -694,7 +694,7 @@
     set: function location(v) { pageLocation.href = v; },
     enumerable: true, configurable: host("worker", "inside") === true,
   });
-  if (_int.__navTimingEntry && _int.__navTimingEntry._e) _int.__navTimingEntry._e.name = g.location.href;
+  _int.__navTiming({ name: g.location.href.split("#")[0] });
   define(g, "origin", g.location.origin);
 
   let scrollRestorationMode = "auto";
@@ -1913,10 +1913,18 @@
     load() { return this.loaded; }
   };
   const fontFaceSetItems = new Set();
-  const fontFaceSet = Object.assign(new EventTarget(), {
-    status: "loaded",
+  let fontsWait = null, fontsCame = null;
+  const waiting = () => typeof __host === "function" && __host("fontsPending") === true;
+  define(_int, "__fontsReady", () => { if (fontsCame) fontsCame(fontFaceSet); fontsCame = null; });
+  const fontFaceSet = Object.defineProperties(new EventTarget(), Object.getOwnPropertyDescriptors({
+    get status() { return waiting() ? "loading" : "loaded"; },
     get size() { return fontFaceSetItems.size; },
-    ready: Promise.resolve(),
+    get ready() {
+      if (waiting()) {
+        if (!fontsCame) fontsWait = new Promise((r) => { fontsCame = r; });
+      } else fontsWait ||= Promise.resolve(fontFaceSet);
+      return fontsWait;
+    },
     check: () => true,
     load: (font) => Promise.resolve([new FontFaceCtor(font || "sans-serif", "")]),
     add(f) { fontFaceSetItems.add(f); return this; },
@@ -1925,7 +1933,7 @@
     has(f) { return fontFaceSetItems.has(f); },
     forEach(cb, thisArg) { fontFaceSetItems.forEach(cb, thisArg); },
     [Symbol.iterator]: function* () { yield* fontFaceSetItems; },
-  });
+  }));
   define(_int, "__fontFaceSet", fontFaceSet);
   define(g, "FontFace", FontFaceCtor);
   // Stylesheets. The page (content) keeps the rules of each, by the id of its
@@ -2342,15 +2350,9 @@
       return r;
     }
   }
-  class PerformanceObserver {
-    constructor(cb) { this._cb = cb; }
-    observe() {} disconnect() {} takeRecords() { return []; }
-  }
-  PerformanceObserver.supportedEntryTypes = ["mark", "measure", "navigation", "resource"];
   class ReportingObserver { constructor(cb) { this._cb = cb; } observe() {} disconnect() {} takeRecords() { return []; } }
   define(g, "ResizeObserver", ResizeObserver);
   define(g, "IntersectionObserver", IntersectionObserver);
-  define(g, "PerformanceObserver", PerformanceObserver);
   define(g, "ReportingObserver", ReportingObserver);
 
   // ---- Messaging / Channels / Workers -------------------------------------

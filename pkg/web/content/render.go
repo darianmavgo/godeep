@@ -304,8 +304,15 @@ type Page struct {
 	darkModeSet                           bool
 	modules                               moduleFiles
 	names                                 moduleNames
-	baseFrom                              *url.URL // the base address without an element base
-	ports                                 *portHub // see hub
+	timingMu                              sync.Mutex
+	downloads                             []download // that the scripts have yet to be told of
+	seen                                  seen
+	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
+	fontsComing                           int
+	fontsAsked                            bool        // document.fonts.ready waits
+	arrival                               http.Header // of the answer that brought the document
+	baseFrom                              *url.URL    // the base address without an element base
+	ports                                 *portHub    // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -667,7 +674,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
-	out.load = ctx
+	out.load, out.arrival = ctx, opt.Header
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load
@@ -1187,6 +1194,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
+	begun := time.Now()
 	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1197,6 +1205,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Dest:            dest,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
+	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode

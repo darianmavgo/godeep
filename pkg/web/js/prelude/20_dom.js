@@ -3261,6 +3261,7 @@
   // __setHidden: the tab is behind another, or is shown again.
   _int.__setHidden = (v, tell) => {
     unseen = !!v;
+    _int.__timeVisible(v ? "hidden" : "visible", tell ? __now() : 0);
     if (tell) g.document.dispatchEvent(new g.Event("visibilitychange", { bubbles: true }));
   };
   _int.__setReadyState = (s, noScripts) => { _int.__readyState = s; _int.__noScripts = !!noScripts; };
@@ -3268,15 +3269,19 @@
   _int.__parsed = () => {
     if (_int.__readyState !== "loading") return;
     _int.__readyState = "interactive";
+    _int.__navNow("domInteractive");
     g.document.dispatchEvent(new Event("readystatechange"));
   };
   _int.__domReady = () => {
     if (_int.__readyState === "loading") _int.__parsed();
+    _int.__navNow("domContentLoadedEventStart");
     g.document.dispatchEvent(new Event("DOMContentLoaded", { bubbles: true }));
+    _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
   _int.__loadDone = () => {
     _int.__readyState = "complete";
+    _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     g.document.dispatchEvent(new Event("readystatechange"));
     const b = g.document.body;
@@ -3287,7 +3292,9 @@
         catch (e) { _int.__reportError && _int.__reportError(e); }
       }
     }
+    _int.__navNow("loadEventStart");
     g.dispatchEvent(new Event("load"));
+    _int.__navNow("loadEventEnd");
   };
   _int.__setCurrentScript = (id) => { _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
