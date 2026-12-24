@@ -508,7 +508,7 @@ func TestPageLivesWhileItLoads(t *testing.T) {
 	go func() {
 		_, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><title>Before</title>
 			<style>body { margin: 0; background: #000 } #box { width: 60px; height: 60px; background: #f00 }</style>
-			<div id=box></div><script>window.first = 1</script><script src=/slow.js></script>`, Options{
+			<div id=box></div><script>window.first = 1</script><script src=/slow.js></script><p id=after>after</p>`, Options{
 			ViewportWidth: 320, ViewportHeight: 240, Settle: 10 * time.Millisecond,
 			OnLive: func(p *Page) func(func()) bool {
 				came <- p
@@ -540,7 +540,7 @@ func TestPageLivesWhileItLoads(t *testing.T) {
 			quiet = true
 		}
 	}
-	if got, err := p.EvalConsole(`first + document.readyState`); err != nil || !strings.Contains(got, "1loading") {
+	if got, err := p.EvalConsole(`first + document.readyState + document.getElementById("after")`); err != nil || !strings.Contains(got, "1loadingnull") {
 		t.Errorf("before the slow script: %s, %v", got, err)
 	}
 	close(release)
@@ -557,7 +557,7 @@ func TestPageLivesWhileItLoads(t *testing.T) {
 			t.Fatal("the load has no end")
 		}
 	}
-	if p.Title != "After JS" || !hasExact(renderPage(p), color.NRGBA{0, 0xff, 0, 0xff}) {
+	if p.Title != "After JS" || p.Doc.ByID("after") == nil || !hasExact(renderPage(p), color.NRGBA{0, 0xff, 0, 0xff}) {
 		t.Errorf("the page %q is not as its script leaves it", p.Title)
 	}
 }

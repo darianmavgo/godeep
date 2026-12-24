@@ -1166,7 +1166,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 	}
 	p.ctx = ctx
 	var scripts []*dom.Node
-	p.Doc.Walk(func(n *dom.Node) {
+	p.wholeDoc(func(n *dom.Node) {
 		if isExecutableScript(n) {
 			scripts = append(scripts, n)
 		}
@@ -1289,11 +1289,14 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	if !p.take(func() {
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
-		links = p.startLinks()
+		links = p.startLinks(p.Doc)
 		p.parsing = true
 	}) {
 		return false
 	}
+	// Links that come in later start then.
+	came := func(n *dom.Node) { links = append(links, p.startLinks(n)...) }
+	p.opensBody = func() { p.openBody(came) }
 	// run goes on until a script is still to come, and returns what tells of it.
 	now := make(chan struct{})
 	close(now)
@@ -1304,6 +1307,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		for len(*list) > 0 && load.Err() == nil {
 			it := (*list)[0]
+			p.bring(it.n, came)
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
@@ -1328,6 +1332,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		return nil
 	}
+	blank := time.Now().Add(blankFor)
 	all := func(list *[]item, then func()) bool {
 		for {
 			var wait <-chan struct{}
@@ -1341,14 +1346,25 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if wait == nil {
 				return true
 			}
-			p.goLive()
+			var show <-chan time.Time
+			if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
+				show = time.After(left)
+			} else {
+				p.goLive()
+			}
 			select {
 			case <-wait:
+			case <-show:
 			case <-load.Done():
 			}
 		}
 	}
-	return all(&early, func() { _, _ = p.Runtime.Call("__parsed") }) && all(&late, func() {
+	return all(&early, func() {
+		if load.Err() == nil { // else the parser has stopped where it was
+			p.bring(nil, came)
+		}
+		_, _ = p.Runtime.Call("__parsed")
+	}) && all(&late, func() {
 		p.parsing = false
 		for _, n := range links {
 			p.linkDone(n, p.sheets.of[n] != nil)
@@ -2300,6 +2316,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 					p.loadScript(n, nil, complete)
 				}
 			}
+		}
+		return nil, nil
+	case "openBody": // for document.write in the head
+		if p.opensBody != nil {
+			p.opensBody()
 		}
 		return nil, nil
 	case "written": // the end of what document.write has written
