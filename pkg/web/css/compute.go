@@ -2,6 +2,7 @@ package css
 
 import (
 	"image/color"
+	"math"
 	"math/bits"
 	"slices"
 	"strconv"
@@ -2013,6 +2014,15 @@ func parseLineHeight(s string, font float64) Length {
 	return Length{Unit: UnitAuto}
 }
 
+// wholeWidth is a border's width in whole pixels of the screen, at least one.
+func wholeWidth(v float64) float64 {
+	if v <= 0 {
+		return 0
+	}
+	r := PixelRatio()
+	return max(math.Floor(v*r+1e-6), 1) / r
+}
+
 func parseBorderWidth(s string, font float64) float64 {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "thin":
@@ -2026,10 +2036,7 @@ func parseBorderWidth(s string, font float64) float64 {
 	}
 	if l, ok := parseLen(s); ok {
 		if v, ok := Resolve(l, font, -1); ok {
-			if v < 0 {
-				return 0
-			}
-			return v
+			return wholeWidth(v)
 		}
 	}
 	return 0

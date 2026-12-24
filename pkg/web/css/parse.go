@@ -174,33 +174,37 @@ func SetDarkMode(on bool) { darkModeEnabled.Store(on) }
 // DarkMode reports whether prefers-color-scheme: dark is currently active.
 func DarkMode() bool { return darkModeEnabled.Load() }
 
-func mediaOK(s string) bool {
-	vw, vh := Viewport()
-	return EvalMediaFor(s, vw, vh, darkModeEnabled.Load())
+func mediaOK(s string) bool { return activeScreen(darkModeEnabled.Load()).Matches(s) }
+
+// EvalMediaFor is Matches for a window of a size on the active screen.
+func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
+	return Screen{vw, vh, PixelRatio(), dark}.Matches(s)
 }
 
-// EvalMediaFor evaluates a CSS @media query list against explicit viewport
-// dimensions and dark-mode preference.
-func EvalMediaFor(s string, vw, vh float64, dark bool) bool {
+// Matches evaluates a CSS @media query list.
+func (on Screen) Matches(s string) bool {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return true
 	}
-	if vw <= 0 {
-		vw = defaultMediaWidth
+	if on.W <= 0 {
+		on.W = defaultMediaWidth
 	}
-	if vh <= 0 {
-		vh = defaultMediaHeight
+	if on.H <= 0 {
+		on.H = defaultMediaHeight
+	}
+	if on.Ratio <= 0 {
+		on.Ratio = 1
 	}
 	for _, part := range strings.Split(s, ",") {
-		if evalMediaQueryFor(strings.TrimSpace(part), vw, vh, dark) {
+		if evalMediaQueryFor(strings.TrimSpace(part), on) {
 			return true
 		}
 	}
 	return false
 }
 
-func evalMediaQueryFor(q string, vw, vh float64, dark bool) bool {
+func evalMediaQueryFor(q string, on Screen) bool {
 	l := strings.ToLower(strings.TrimSpace(q))
 	if l == "" {
 		return true
@@ -235,7 +239,7 @@ func evalMediaQueryFor(q string, vw, vh float64, dark bool) bool {
 		}
 	}
 	if ok && l != "" {
-		ok = evalMediaConditionFor(l, vw, vh, dark)
+		ok = evalMediaConditionFor(l, on)
 	}
 	if negate {
 		return !ok
@@ -245,14 +249,14 @@ func evalMediaQueryFor(q string, vw, vh float64, dark bool) bool {
 
 // evalMediaConditionFor evaluates a Media Queries Level 4 condition supporting
 // balanced nested parentheses, "and", "or", and "not (...)".
-func evalMediaConditionFor(cond string, vw, vh float64, dark bool) bool {
+func evalMediaConditionFor(cond string, on Screen) bool {
 	cond = stripOuterParens(strings.TrimSpace(cond))
 	if cond == "" {
 		return true
 	}
 	if parts := splitMediaTopLevel(cond, "or"); len(parts) > 1 {
 		for _, p := range parts {
-			if evalMediaConditionFor(p, vw, vh, dark) {
+			if evalMediaConditionFor(p, on) {
 				return true
 			}
 		}
@@ -260,19 +264,19 @@ func evalMediaConditionFor(cond string, vw, vh float64, dark bool) bool {
 	}
 	if parts := splitMediaTopLevel(cond, "and"); len(parts) > 1 {
 		for _, p := range parts {
-			if !evalMediaConditionFor(p, vw, vh, dark) {
+			if !evalMediaConditionFor(p, on) {
 				return false
 			}
 		}
 		return true
 	}
 	if strings.HasPrefix(cond, "not ") {
-		return !evalMediaConditionFor(strings.TrimSpace(cond[4:]), vw, vh, dark)
+		return !evalMediaConditionFor(strings.TrimSpace(cond[4:]), on)
 	}
 	if strings.HasPrefix(cond, "not(") {
-		return !evalMediaConditionFor(strings.TrimSpace(cond[3:]), vw, vh, dark)
+		return !evalMediaConditionFor(strings.TrimSpace(cond[3:]), on)
 	}
-	return evalMediaFeatureFor(cond, vw, vh, dark)
+	return evalMediaFeatureFor(cond, on)
 }
 
 func stripOuterParens(s string) string {
@@ -327,10 +331,14 @@ func splitMediaTopLevel(s, kw string) []string {
 	return parts
 }
 
-func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
+func evalMediaFeatureFor(expr string, on Screen) bool {
+	vw, vh, dark := on.W, on.H, on.Dark
 	if name, val, hasVal := strings.Cut(expr, ":"); hasVal {
 		name = strings.TrimSpace(name)
 		val = strings.TrimSpace(val)
+		if ok, known := on.ratioFeature(name, val); known {
+			return ok
+		}
 		switch name {
 		case "prefers-reduced-motion":
 			return val == "reduce" == ReducedMotion()
@@ -382,13 +390,14 @@ func evalMediaFeatureFor(expr string, vw, vh float64, dark bool) bool {
 	}
 	// Media Queries Level 4 range syntax, e.g. (width >= 1012px), (width < 48rem),
 	// (48rem <= width < 64rem), (height <= 600px).
-	if ok, handled := evalMediaRangeFor(expr, vw, vh); handled {
+	if ok, handled := evalMediaRangeFor(expr, on); handled {
 		return ok
 	}
 	return true
 }
 
-func evalMediaRangeFor(expr string, vw, vh float64) (bool, bool) {
+func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
+	vw, vh := on.W, on.H
 	// Tokenize into alternating operands and comparison operators (<=, >=, <, >, =).
 	var tokens []string
 	var ops []string
@@ -422,7 +431,12 @@ func evalMediaRangeFor(expr string, vw, vh float64) (bool, bool) {
 			return vw, true
 		case "height", "device-height":
 			return vh, true
+		case "resolution":
+			return on.Ratio, true
 		default:
+			if r, ok := resolution(tok); ok {
+				return r, true
+			}
 			return mediaLengthPx(tok, vw)
 		}
 	}
