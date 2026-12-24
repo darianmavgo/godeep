@@ -60,7 +60,8 @@ mode with the browser it is named after: both open the same made-up pages from a
 server on this computer, which writes down each request, the TLS and HTTP/2
 handshakes, the cookies and what scripts see. The browser runs without a window
 or sound, in a profile of its own. With `-write` the differences go to
-`pkg/web/mode/measured/NAME.txt`, whose first lines name that browser.
+`pkg/web/mode/measured/NAME.txt`, whose first lines name that browser. Its
+`-logs` compares what both log of their work (`BrowserLogs.md`).
 
 The rows `pinned.source` and `identity.brand` say which browser that is, and the
 tools take no other version:

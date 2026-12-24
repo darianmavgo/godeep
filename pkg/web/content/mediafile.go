@@ -219,10 +219,12 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 			stream, err = openWebM(f, f.size)
 		case bytes.HasPrefix(head, []byte("OggS")):
 			stream, err = newOgg(f, f.size)
+		case isFLAC(head):
+			stream, err = newFLAC(f, f.size)
 		case isFrames(head):
 			stream, err = newFrames(f, f.size)
 		}
-	} else if f.whole != nil || isFrames(head) || webm.IsEBML(head) || bytes.HasPrefix(head, []byte("OggS")) {
+	} else if f.whole != nil || isFLAC(head) || isFrames(head) || webm.IsEBML(head) || bytes.HasPrefix(head, []byte("OggS")) {
 		b, err := f.all()
 		if err != nil {
 			return err
@@ -327,7 +329,7 @@ func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 		}
 		switch t.Codec {
 		case "av01", "vp08", "vp09":
-		case "mp4a", "Opus", "vorb", "pcm", "mp3":
+		case "mp4a", "Opus", "vorb", "pcm", "mp3", "fLaC":
 			if _, _, _, err := openSound(t); err != nil {
 				not = append(not, err.Error())
 				continue
@@ -426,10 +428,12 @@ func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (b
 func (pl *mediaPlayer) file(b []byte) error {
 	var bufs []*mediaBuffer
 	var length time.Duration
-	if ogg := bytes.HasPrefix(b, []byte("OggS")); ogg || isFrames(b) {
+	if ogg := bytes.HasPrefix(b, []byte("OggS")); ogg || isFLAC(b) || isFrames(b) {
 		open := openFrames
 		if ogg {
 			open = openOgg
+		} else if isFLAC(b) {
+			open = openFLAC
 		}
 		t, samples, err := open(b)
 		if err != nil {

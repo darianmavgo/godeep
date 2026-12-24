@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-859 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+865 capabilities of 157 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -128,6 +128,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
 | service workers and caches are kept | 2026-12-24 09:58 | n/a |  | What sites install (service workers with their scripts) and put in caches stays in godeep.db when Gomium is closed: tables web_service_workers, web_caches, web_cache_entries, with room for the site of the page around a frame. All sites together have 256 MB; when that is full, the sites used longest ago that have no page open lose theirs, and one second after a page comes its worker is looked at for a new version, as in Chrome. 0.35 ms for each file of 50 kB put, 3 ms read, on the PC. Host tests, also that every older database opens; not run on the Mac. Left: a page opened in a tab does not come from its service worker, only what it loads and its frames do; Chrome's limit is a share of the disk. |
 | session history | 2026-12-24 09:40 | n/a |  | Back, Forward and history.* share one list of entries per tab, as in Chromium: a step inside a page (pushState, a link to a part) loads nothing, state survives leaving the page, Back passes by entries a page added before the user did anything. Tested in the hosted window; not run on the Mac. |
+| sessionStorage in terminal and headless sessions | 2026-12-24 10:40 |  |  | It is kept from page to page of a tab, where each navigation lost it before. Tested on the host only. |
 | settings as Chromium 162's | 2026-12-24 10:52 | n/a |  | docs/gomium/SettingsMap.md: 46 settings that don't map one to one, those that do, and 206 of chrome://settings that Gomium lacks. No value changed yet; next the search engines by country. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |
 | sign-in forms that swap in place | 2026-12-23 18:29 | n/a |  | On the Mac (c10a0f20) Google's page takes letters typed while it loads, and its logo, field and Next look right after a reload. Still broken there: after 'Use another account' the page stays dimmed halfway through its change and takes no letters, three times of three, with no console errors. The keyboard follows a field that a page's script focuses later, and leaves one it blurs or removes. Clicks and keys on a page still loading are kept for it. Needs that fix and a real sign-in |
@@ -302,6 +303,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sync-cookies CDP browser cookie sync to godeep.db | 2026-12-21 22:54 |  |  | Added godev sync-cookies (--target 192.168.4.200:5640 / --db / --auto-wait) pulling authenticated cookies via CDP Network.getAllCookies into Gomium web_cookies table without logging values; verified by go test -count=3 and nofakes |
 | target names | 2026-12-15 07:41 | n/a | n/a | Canonical make targets are object-action and the old names stay as aliases. make check lists the check-* targets; check-parallels is the VM suite. godev help prints groups (build, Mac boot, Parallels, apps, watch, check, data) and says VAR=0 turns a flag off. Host test TestTargetNames passed 50x -race. Not run on Parallels or the Mac; the image was not built or installed. |
 | unattended native test loop (hwloop) | 2026-12-15 16:48 | n/a | 2026-12-15 17:19 | Confirmed unattended Antigravity (agy) loop end-to-end on 2026-12-19 09:28 (boot agy-1797690359, TestAgy PASS): godeep-hwloop.service graded log.txt and resumed agy --mode auto --resume ID -i PROMPT automatically after reboot back into Omarchy |
+
+## `cmd/gomium`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| a window of its own on a host | 2026-12-24 10:40 | n/a | n/a | gomium [URL] opens a window without the desktop. Used for a real session on Windows 11; not tried on macOS or Linux. |
 
 ## `drivers/apple/acio`
 
@@ -949,6 +956,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | film noise filter | 2026-12-17 16:07 |  | 2026-12-17 16:55 | Runs in the recorder on the Mac: 2.92 ms a 1080p picture on all cores, film 31.1 Mbit/s (34.7 to 41.7 before at a worse QP). On a saved film x264 at QP 24 goes from 96 to 4.6 Mbit/s. Nobody has looked for ghosts behind movement yet. |
 
+## `pkg/flac`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| FLAC sound | 2026-12-24 11:09 |  |  | own decoder of all of RFC 9639's frames up to 32 bits, right by the MD5 that .flac, Ogg and MP4 files carry; plays from .flac (long ones in pieces, jumps by halves), Ogg, MP4, Matroska and MediaSource in MP4. On the PC 11 files and streams play, jump and end as in Chromium 162; damaged files give errors at most. FLAC of unknown rate changes isn't followed; not heard on the Mac yet |
+
 ## `pkg/gdl`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1143,6 +1156,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | load event waits for pictures | 2026-12-24 09:55 |  |  | A page's load event comes after its pictures, as in Chrome; lazy and failed ones don't hold it, nor does one that never answers for more than a minute, and the page shows meanwhile. img.decode() waits for the picture. Not run on Parallels or the Mac. |
 | load events of dropped iframes | 2026-12-23 08:42 |  |  | An iframe that a script removes while it loads no longer ends in Uncaught Error: no such node. Discarded elements are freed since d00d7264, and the load event was sent to an iframe by an id that nothing kept. A removed iframe now gets no load event, as in Chrome, and a loading script keeps its element. Ad code on bbc.com/news did this. Not run on Parallels or the Mac |
 | loads without cut-offs | 2026-12-24 00:10 |  |  | Sheets, scripts, pictures and fonts are no longer cut off after 4 to 10 s: a load ends when the server or the user ends it, async scripts and preloads hold nothing up, and Escape or the stop button keeps what has come and leaves the page alive. Tested against local servers that never answer; not tested on the Mac |
+| media type answers | 2026-12-24 11:09 |  |  | canPlayType and isTypeSupported answer as Chromium 162 for all of testdata/mediatypes.txt, Matroska and Ogg video types included; Matroska files with VP8, Vorbis, FLAC or MP3 play as there. Left: a .mka file whose packet has no end is refused, in googlechrome159 HLS playlists and H.265 get no where Chrome says yes, and types above 1920x1080 |
 | mixed content | 2026-12-24 03:06 |  |  | A page over https has its pictures, sound and videos fetched over https, and no script request, web socket or redirect of it goes over http, as in Chrome. Host tests and the shared web tests (67 of 109 checked are as in Chrome with fetch and EventSource), run on Windows; not run on Parallels or the Mac. A redirect to http is upgraded where the site asks for that (the rest of upgrade-insecure-requests came with Content-Security-Policy). Left: worklets. |
 | pages that refuse to be framed | 2026-12-24 04:46 |  |  | X-Frame-Options is read after the HTML standard (several values, quotes, empty ones), and like frame-ancestors counts for every page around the frame, not only the nearest. Host tests, and the shared web tests' sample; not run on Parallels or the Mac. |
 | performance entries | 2026-12-24 05:40 |  |  | PerformanceObserver tells pages of their downloads, load steps, first and largest paint, element timing, long tasks and visibility. Host tests, and the shared web tests' sample. Left: layout shifts, event timing, redirects of the navigation, media files, long tasks of frames; not run on Parallels or the Mac. |
@@ -1164,7 +1178,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Chromium's cookie limits | 2026-12-24 08:55 |  |  | Past 180 cookies of a site 30 go, past 3300 in all 300, the longest unused first. Tested on the host; last use isn't kept over a restart. |
 | Partitioned cookies (CHIPS) | 2026-12-23 18:40 |  |  | Kept by the top-level site and whether another site's frame is between, as in Chromium: sent back to embedded widgets and in a tab of their own, seen by document.cookie, saved in web_cookies_partitioned, imported by sync-cookies. Before they were stored but never sent, and lost their partition on a restart. Sites now follow the Public Suffix List, also for SameSite. Tests: TestPartitionedCookies (HTTPS server on the host), TestPartitionsAreSaved. Not run on the Mac |
-| Priority, last use, source and Chromium's eviction | 2026-12-24 11:12 |  |  | web_cookie_jar holds what Chromium's Cookies database does; the two older tables are still written and their changes taken over, so builds from before it keep working on the same godeep.db. Eviction goes by priority and last use, a partition has 10240 bytes, another value makes a cookie new, and a host's cookie is apart from its domain's. Scheme and port are kept but don't tell cookies apart, as those features are off in Chromium 162. |
+| Priority, last use, source and Chromium's eviction | 2026-12-24 11:12 |  |  | web_cookie_jar holds what Chromium's Cookies database does; the two older tables are still written and their changes taken over, so builds from before it keep working on the same godeep.db. Eviction goes by priority and last use, a partition has 10240 bytes, another value makes a cookie new, and a host's cookie is apart from its domain's. Scheme and port are kept but don't tell cookies apart, as those features are off in Chromium 162. Not run on the Mac yet. |
 | cookies after a page reloads itself | 2026-12-24 07:08 |  |  | location.reload() counts as the page's own site, so its Strict cookies go along, as in Chrome. Host tests and a shared web test; not run on the Mac. |
 | cookies as Chrome reads them | 2026-12-24 06:18 |  |  | Cookies whose value has quotation marks or other characters that net/http drops, and those without a name, are kept and sent as they came. SameSite: a cookie that says nothing is Lax, and frames of other sites neither get, read nor set any but SameSite=None. Prefix rules of __Secure-, __Host-, __Http-. Host tests, a fuzz test and the shared web tests' sample. Left: a link from another site still brings Strict cookies; not run on Parallels or the Mac. |
 | forgetting a site's cookies | 2026-12-24 08:30 | n/a |  | Clear-Site-Data: an answer that asks for it deletes the site's cookies, HttpOnly ones and those of its other hosts too, whatever its status, as in Chrome. With storage it deletes localStorage, sessionStorage, IndexedDB, caches, private files and service workers of that origin in all tabs. Compared with Chrome on a local server; host tests. Left: a cache that a page has open is empty afterwards, in Chrome it gives an error; what the HTTP cache has in godeep.db stays. Not run on the Mac. |
@@ -1220,6 +1234,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
 | wrong keywords | 2026-12-24 04:40 |  |  | A declaration with a word that its property doesn't have is dropped, for 20 properties with the words of Chromium 149; list-style and overflow give each of theirs its own word |
+
+## `pkg/web/debuglog`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| debug log of the browser | 2026-12-24 10:40 |  |  | gomium --debug-log=FILE logs requests, cookies, caching, storage, scripts, loading and the console; off by default and without private values unless --debug-log-secrets. Seen working on Windows 11, not run in godeep on Parallels or the Mac yet. |
 
 ## `pkg/web/fetch`
 
@@ -1571,6 +1591,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
 | Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
+| compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 
 ## `tools/nofakes`
 

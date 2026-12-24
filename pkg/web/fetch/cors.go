@@ -283,7 +283,9 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 			h.Set(k, v)
 		}
 	}
+	f.logRequest(ask)
 	res, err := rt.RoundTrip(ask)
+	f.logResponse(ask, res, err)
 	if f.Observe != nil {
 		f.Observe(ask, res, err)
 	}

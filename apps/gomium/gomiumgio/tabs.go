@@ -159,6 +159,9 @@ func (w *Window) Closed() {
 		case <-ctx.Done():
 		}
 	}
+	if w.opt.OnClosed != nil {
+		w.opt.OnClosed(ctx)
+	}
 	if w.opt.Fetcher == nil && w.fetcher != nil {
 		w.opt.Go("gomium-close", w.fetcher.Close)
 	}
