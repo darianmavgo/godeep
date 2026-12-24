@@ -34,6 +34,10 @@ type Incoming struct {
 
 	more chan struct{} // something is new
 
+	// The document's address, and the encoding of the page around it if that is of
+	// the same origin, for a frame. Set before Begin.
+	url, parentCharset string
+
 	// OnHead, if set, is called on Fetch's goroutine when the answer begins.
 	OnHead func()
 
@@ -59,13 +63,17 @@ func (in *Incoming) tell() {
 
 // Fetch gets the answer to r. It returns once all of that is there.
 func (in *Incoming) Fetch(ctx context.Context, f *fetch.Fetcher, r fetch.Request) {
+	in.fetch(ctx, r, f.Do)
+}
+
+func (in *Incoming) fetch(ctx context.Context, r fetch.Request, do func(context.Context, fetch.Request) (*fetch.Response, error)) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	in.mu.Lock()
 	in.stop = stop
 	in.mu.Unlock()
 	r.OnHead, r.OnBody = in.onHead, in.onBody
-	in.end(f.Do(ctx, r))
+	in.end(do(ctx, r))
 }
 
 func (in *Incoming) onHead(r *fetch.Response) {
@@ -102,6 +110,16 @@ func (in *Incoming) end(res *fetch.Response, err error) {
 	in.res, in.err, in.ended, in.took = res, err, true, time.Since(in.made)
 	in.mu.Unlock()
 	in.tell()
+}
+
+// Stop ends Fetch: nothing needs the rest.
+func (in *Incoming) Stop() {
+	in.mu.Lock()
+	stop := in.stop
+	in.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
 }
 
 // Begin waits for the answer. It returns all of it, or if it is a document that
@@ -159,7 +177,7 @@ func (in *Incoming) knowCharset(contentType string) bool {
 		len(low) < 1<<16 && !bytes.Contains(low, []byte("<body")) && !bytes.Contains(low, []byte("</head")) {
 		return false
 	}
-	in.charset = documentCharset(contentType, "", in.body, "")
+	in.charset = documentCharset(contentType, in.url, in.body, in.parentCharset)
 	if in.charset != "" && in.charset != "UTF-8" {
 		if enc, _ := lookup(in.charset); enc != nil {
 			in.decode = enc.NewDecoder()

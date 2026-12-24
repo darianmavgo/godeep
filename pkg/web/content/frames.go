@@ -43,9 +43,10 @@ type frameSource struct {
 	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	charset                     string // what markup was decoded from
-	client                      string // Page.clientID
-	inherits                    bool   // it is markup of the page around it, and so of its origin
+	charset                     string    // what markup was decoded from
+	incoming                    *Incoming // where the markup comes from, if it is still coming in
+	client                      string    // Page.clientID
+	inherits                    bool      // it is markup of the page around it, and so of its origin
 }
 
 // maxFrames is how many frames of a page are kept. Each has a runtime.
@@ -78,6 +79,9 @@ func (f *frame) close() {
 	}
 	if f.cancel != nil {
 		f.cancel()
+	}
+	if f.src.incoming != nil {
+		f.src.incoming.Stop()
 	}
 	if f.page != nil {
 		_ = f.page.Close()
@@ -154,7 +158,10 @@ func sourceAllows(s, origin string) bool {
 // called when that has loaded.
 func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	p.closeFrame(n)
-	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" {
+	if p.iframeDepth >= 2 || p.Runtime == nil || len(p.frames) >= maxFrames || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
+		if src.incoming != nil {
+			src.incoming.Stop()
+		}
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
 		}
@@ -279,6 +286,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
+		Incoming:       src.incoming,
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
