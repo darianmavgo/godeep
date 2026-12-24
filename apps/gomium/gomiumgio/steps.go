@@ -161,6 +161,10 @@ func (w *Tab) traverse(i int) {
 		if !w.mayGo(false, func() { w.traverse(i) }) {
 			return
 		}
+		if k := w.takeKept(i); k != nil {
+			w.showKept(k, i)
+			return
+		}
 		w.mark()
 		w.at = i
 		w.comes = "back_forward"

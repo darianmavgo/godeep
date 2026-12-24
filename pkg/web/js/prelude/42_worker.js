@@ -497,6 +497,7 @@
     }
     close() { this.#closed = true; channels.delete(this); }
   }
+  define(_int, "__hasChannels", () => channels.size > 0);
   define(BroadcastChannel.prototype, "_hear", BroadcastChannel.prototype._hear);
   handlers(BroadcastChannel.prototype, ["onmessage", "onmessageerror"]);
   define(_int, "__bcDeliver", (name, m, origin) => {

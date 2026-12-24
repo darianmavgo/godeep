@@ -27,8 +27,9 @@ const maxUnread = fetch.MaxBody
 type answer struct {
 	rt    *js.Runtime
 	id    int
-	creds bool                                 // the request may carry credentials
-	keep  bool                                 // keepalive: the request outlives the page
+	creds bool // the request may carry credentials
+	keep  bool // keepalive: the request outlives the page
+	page  *Page
 	done  func()                               // runs on the page's goroutine after the last call
 	facts func(*fetch.Response) map[string]any // see timingOf
 
@@ -106,6 +107,10 @@ func (s *answer) post() {
 	s.posted = true
 	s.mu.Unlock()
 	if ask {
+		if k := s.page.kept.Load(); k != nil { // sent as it was left: the answer waits
+			k.hush.Add(1)
+			defer k.hush.Add(-1)
+		}
 		s.rt.Post(s.deliver)
 	}
 }
@@ -130,6 +135,9 @@ func (s *answer) timing(res *fetch.Response, size int) string {
 func (s *answer) head(res *fetch.Response) {
 	s.mu.Lock()
 	s.res = res
+	if noStore(res.Header) {
+		s.page.live.Store(true)
+	}
 	s.post()
 }
 

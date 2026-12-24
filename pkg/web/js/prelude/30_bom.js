@@ -670,6 +670,7 @@
     if (tabHistory) tabHistory.after = 0;
     host("pushState", url, packed || "");
   };
+  define(_int, "__historyAround", (before, after) => { if (tabHistory) { tabHistory.before = before; tabHistory.after = after; } });
   const historyState = () => {
     const e = histStack[histIdx];
     if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}

@@ -1344,7 +1344,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		h.mu.Lock()
 		for q, c := range h.clients {
 			switch {
-			case v == nil, c.origin != p.origin, c.kind == "service":
+			case v == nil, c.origin != p.origin, c.kind == "service", q.kept.Load() != nil:
 			case only != "" && c.id != only, only == "" && kind != "all" && kind != c.kind, only == "" && !all && c.control != v:
 			default:
 				found = append(found, one{c.seq, h.clientView(q, c)})

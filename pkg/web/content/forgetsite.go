@@ -23,6 +23,7 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, origin st
 	if origin == "" || origin == "null" {
 		return
 	}
+	b.endKept(origin)
 	if st != nil {
 		_ = st.WebStorageClear(ctx, origin)
 	}
