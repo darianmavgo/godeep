@@ -1728,7 +1728,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return ua, nil
 			}
 		}
-		return fetch.SafariUserAgent, nil
+		return fetch.ResolveUserAgent("chrome"), nil
 	case "webdriver":
 		return p.fetcher != nil && p.fetcher.Automated != nil && p.fetcher.Automated(p.opened), nil
 	case "baseURL":

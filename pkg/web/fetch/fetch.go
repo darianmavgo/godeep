@@ -133,7 +133,6 @@ type Fetcher struct {
 	// Automated reports whether a program has driven the browser since a page
 	// was opened at that time, which navigator.webdriver tells. Nil: never.
 	Automated   func(since time.Time) bool
-	Impersonate string // "", "chrome", "firefox", "safari", "none"
 	uaMu        sync.RWMutex
 	Now         func() time.Time
 	Dial        func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -189,7 +188,6 @@ func New() *Fetcher {
 	jar := cookies.NewCookieJar()
 	f := &Fetcher{
 		Cookies:     jar,
-		Impersonate: "chrome",
 		UserAgent:   ResolveUserAgent("chrome"),
 	}
 	f.Client = f.buildClient()

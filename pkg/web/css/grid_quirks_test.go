@@ -61,11 +61,8 @@ func TestGridAlignmentAndPlacementProperties(t *testing.T) {
 	if got := styles[itemEl].JustifySelf; got != "flex-end" {
 		t.Fatalf(".item JustifySelf = %q, want flex-end", got)
 	}
-	if got := styles[itemEl].GridRow; got != "2 / 4" {
-		t.Fatalf(".item GridRow = %q, want 2 / 4", got)
-	}
-	if got := styles[itemEl].GridArea; got != "1 / 1" {
-		t.Fatalf(".item GridArea = %q, want 1 / 1", got)
+	if st := styles[itemEl]; st.GridRowStart != "1" || st.GridRowEnd != "auto" || st.GridColumnStart != "1" || st.GridColumnEnd != "auto" {
+		t.Fatalf(".item is in rows %s / %s, columns %s / %s, want 1 / auto for both", st.GridRowStart, st.GridRowEnd, st.GridColumnStart, st.GridColumnEnd)
 	}
 	if got := styles[psEl].AlignSelf; got != "flex-end" {
 		t.Fatalf(".ps AlignSelf = %q, want flex-end", got)

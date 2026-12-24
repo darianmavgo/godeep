@@ -1,5 +1,5 @@
 // Package ws implements a pure-Go (CGO_ENABLED=0) RFC 6455 WebSocket client
-// for ChromiumGo's JS WebSocket API and Google Meet signaling (GM5).
+// for the browser's JS WebSocket API and Google Meet signaling (GM5).
 package ws
 
 import (

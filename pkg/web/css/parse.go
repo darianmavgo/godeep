@@ -711,12 +711,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
-		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
+		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
-		"justify-items", "justify-self", "grid-template-rows", "grid-row", "grid-row-start", "grid-row-end",
+		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
 	case "-webkit-transform", "-webkit-transform-origin":
@@ -796,6 +796,22 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("grid-template-areas", "none", imp, order, out)
 		}
 		expand("grid-template", rows+"/"+cols, imp, order, out)
+	case "grid-row", "grid-column", "grid-area":
+		names := gridSides[prop]
+		parts := strings.Split(val, "/")
+		if len(parts) > len(names) {
+			return
+		}
+		var lines [4]string
+		for i, name := range names {
+			lines[i] = "auto"
+			if i < len(parts) {
+				lines[i] = strings.TrimSpace(parts[i])
+			} else if from := lines[i/3]; isGridName(from) {
+				lines[i] = from // the end that isn't said is of the same area as the start
+			}
+			emit(name, lines[i], imp, order, out)
+		}
 	case "grid-template":
 		rowsPart, colsPart, hasSlash := strings.Cut(val, "/")
 		if hasSlash {

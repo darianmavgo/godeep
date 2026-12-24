@@ -1129,7 +1129,7 @@
   define(g, "crypto", cryptoInst);
 
   // ---- navigator ----------------------------------------------------------
-  const ua = host("userAgent") || "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 ChromiumGo/0.1";
+  const ua = host("userAgent") || "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
@@ -1191,15 +1191,12 @@
           return Promise.resolve(list.map((d) => Object.assign(d, { toJSON() { return { deviceId: d.deviceId, groupId: d.groupId, kind: d.kind, label: d.label }; } })));
         } catch (_) {}
       }
-      return Promise.resolve([
-        { deviceId: "default", groupId: "g1", kind: "audioinput", label: "ChromiumGo Virtual Mic", toJSON() { return this; } },
-        { deviceId: "default", groupId: "g1", kind: "audiooutput", label: "ChromiumGo Virtual Speaker", toJSON() { return this; } },
-        { deviceId: "cam0", groupId: "g2", kind: "videoinput", label: "ChromiumGo Virtual Camera", toJSON() { return this; } },
-      ]);
+      return Promise.resolve([]);
     },
     getUserMedia(constraints = {}) {
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
+      if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
       const w = __extractConstraintNum(constraints.video, "width", 640);
       const h = __extractConstraintNum(constraints.video, "height", 360);
       const fps = __extractConstraintNum(constraints.video, "frameRate", 30);
@@ -1217,10 +1214,7 @@
           return Promise.resolve(new MediaStream(tracks));
         } catch (_) {}
       }
-      const tracks = [];
-      if (wantAudio) tracks.push(new MediaStreamTrack("audio", "ChromiumGo Virtual Mic"));
-      if (wantVideo) tracks.push(new MediaStreamTrack("video", "ChromiumGo Virtual Camera"));
-      return Promise.resolve(new MediaStream(tracks));
+      return Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
