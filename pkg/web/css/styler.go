@@ -129,6 +129,8 @@ type record struct {
 	animated, tick    bool   // Animate changed it; it must do so again
 	frames            []stepFrames
 	self, below, next uint64 // hashes of the names selectors test, by use
+	rest              uint64 // below without the classes
+	class             string
 	kids              []*dom.Node
 	has               uint64 // which RuleSet.feat.has compounds match
 	need              restyle
@@ -350,7 +352,7 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 			if s.context {
 				rec.need = restyleTree
 			}
-			self, below, next := s.names(c)
+			self, below, next, rest := s.names(c)
 			if self != rec.self || below != rec.below || next != rec.next {
 				s.mutated = append(s.mutated, c)
 				if s.has != nil {
@@ -358,11 +360,11 @@ func (s *Styler) traceNode(n *dom.Node) (emptied bool) {
 					s.has.add(c)
 				}
 				rec.need = max(rec.need, restyleSelf)
-				if below != rec.below {
+				if below != rec.below && (rest != rec.rest || rec.need == restyleTree || !s.restyleUnder(c, rec.class)) {
 					rec.need = restyleTree
 				}
 				siblings = siblings || next != rec.next
-				rec.self, rec.below, rec.next = self, below, next
+				rec.self, rec.below, rec.next, rec.rest, rec.class = self, below, next, rest, c.Get("class")
 				if rec.placedAt != 0 {
 					s.place(c, rec)
 				}
@@ -451,8 +453,9 @@ func (s *Styler) forget(n *dom.Node) {
 var nameSeed = maphash.MakeSeed()
 
 // names hashes the attributes of n that selectors test: on n itself, on an
-// ancestor, and on an earlier sibling of the element they style.
-func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
+// ancestor, and on an earlier sibling of the element they style. rest is below
+// without its classes.
+func (s *Styler) names(n *dom.Node) (self, below, next, rest uint64) {
 	f := &s.rs.feat
 	put := func(u featUse, h uint64) {
 		if u != 0 {
@@ -473,7 +476,11 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 		case "class":
 			eachClass(v, func(c string) {
 				if u := f.class[c]; u != 0 {
-					put(u, maphash.String(nameSeed, c)*17)
+					h := maphash.String(nameSeed, c) * 17
+					put(u, h)
+					if u&useBelow != 0 {
+						rest -= h
+					}
 				}
 			})
 		case "id":
@@ -485,7 +492,7 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 	if n.State&f.stateUsed != 0 {
 		f.eachState(n, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
 	}
-	return self, below, next
+	return self, below, next, rest + below
 }
 
 // Uses reports whether some rule asks for one of these states.
@@ -746,7 +753,7 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *Style {
 	f := &s.rs.feat
 	if fresh {
-		rec.self, rec.below, rec.next = s.names(n)
+		s.note(n, rec)
 		rec.foreign = s.foreignNames(n, rec)
 	}
 	if len(f.has) > 0 {

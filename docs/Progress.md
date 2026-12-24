@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-673 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+674 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1071,6 +1071,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | CSS Color 5 light-dark() and color-scheme parity | 2026-12-22 07:32 |  |  | Implemented color-scheme (normal/light/dark/light dark), dark Canvas/CanvasText system colors, and light-dark() in pkg/web/css + pkg/web/paint; verified via TestColorSchemeAndLightDark (50x) and webref diff https://example.com (pixdiff dropped 99.95% -> 6.15%). Not yet tested on Parallels or native Mac. |
 | CSS Fonts 4 font shorthand expansion | 2026-12-22 07:50 |  |  | Implemented CSS font shorthand (style/weight/size/line-height/family) in pkg/web/css/parse.go; verified via TestFontShorthand (50x) and webref diff https://example.com (pixdiff 6.15% -> 4.47%, html/body exact match). |
 | CSS logical border/radius properties and live GoFar Facebook test | 2026-12-22 11:18 |  |  | Expanded CSS logical border/radius properties (border-inline-*/border-block-*/border-start-*/border-end-*/border-top-left-radius etc.) and fixed StrokeRoundedRect scroll offset in paint.go; added TestNativeGoFarFacebook live GoOutside test; Facebook login page (QR card, inputs, pill buttons) now matches Chrome |
+| a class above restyles only what depends on it | 2026-12-24 01:21 | n/a |  | When an element gets or loses a class, only the elements below it that rules with that class style are done again, not everything below. 6000 random documents end as after a full restyle. Not measured on the Mac yet. Left: a rule for any element (.x *) still restyles all, and so do other attributes and ids. |
 | a wrong value leaves the one before it | 2026-12-23 22:34 | n/a |  | color: red; color: new-function(...) stays red, and display: flex; display: -ms-flexbox stays flex. For position, display, colors, alignment and flex keywords. Left: the other properties. |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |

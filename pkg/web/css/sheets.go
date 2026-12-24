@@ -159,7 +159,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 				continue // computed from scratch, with all below it
 			}
 			if fresh {
-				rec.self, rec.below, rec.next = s.names(c)
+				s.note(c, rec)
 			}
 			if !more.moved.none() {
 				s.settled(c, rec) // the new conditions aren't part of it
@@ -243,6 +243,7 @@ func (f *features) merge(o *features) (fresh bool) {
 	names(f.class, o.class)
 	names(f.id, o.id)
 	names(f.attr, o.attr)
+	f.mergeUnder(o)
 	f.moved.merge(&o.moved)
 	f.empty.merge(&o.empty)
 	if len(o.has) > 0 {
