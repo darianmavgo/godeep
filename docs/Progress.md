@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-999 capabilities of 163 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1004 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1049,6 +1049,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | protobuf | 2026-12-09 10:54 |  |  | Windows GoDeep.Checks built and ran here: 80 passed, including tty.open (the shell printed a command), proc.list, and vfs.read of a file just written. The iOS embedded kernel test opened a shell, listed processes, and read a file. Mac GoDeepChecks now does that vfs write and read; it was not built here. Not seen on Parallels or a native boot. |
 
+## `pkg/jxl`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| JPEG XL | 2026-12-24 17:41 | n/a |  | JPEG XL decoder in Go: lossy and lossless, alpha, animation, HDR, patches, splines, noise, files cut off at their end. Shows in pages, in the picture element and through ImageDecoder. Of Chromium's 63 test files 61 look as in Chromium 162; left: the table of CMYK profiles, and a 16 bit file that Chromium shows as nothing. Damaged files give an error or a picture. Accept headers don't name it yet. Not seen on the Mac yet |
+
 ## `pkg/machw`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1197,7 +1203,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | closing a page while its scripts load | 2026-12-24 05:28 | n/a |  | loadScript and loadInlineModule keep the engine they began with, and Page.Waits asks under a lock: Close took the engine from the page while they read it. Found by the race detector; every other goroutine of the package was read for the same. No race run since the fix |
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
-| console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words (addresses, inline scripts, styles and event attributes, frames, report-only policies, fetch). Left: the line and column, the text for blocked WebAssembly. |
+| console notes on password fields | 2026-12-24 17:21 | n/a |  | Password fields outside forms, missing autocomplete attributes and user names are told in Chromium 162's words, at DOMContentLoaded and load. Left: forms that scripts add later. |
+| console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words, and blockedURI after a redirect is the address asked for. Left: the line and column, sourceFile of blocked imports, blocked WebAssembly. |
 | cookieStore | 2026-12-24 06:18 |  |  | Pages and service workers read, set and delete cookies with cookieStore, and are told of changes, also those by document.cookie and answers. Host test and the shared web tests' sample; not run on Parallels or the Mac. |
 | cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
 | deferred scripts | 2026-12-23 21:27 | n/a |  | Scripts with defer and modules run after the whole document, in its order, with document.readyState interactive; they had run in their place. GitLab's module reads what an inline script below it sets. Left: async scripts still run in their place. |
@@ -1238,6 +1245,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | messages between windows | 2026-12-24 15:00 |  |  | The target of postMessage is compared as an origin in all four ways to send: an address with a slash, a path, the port :443 or / was compared as text, and the message got lost without a word. A bad target throws. Of 91 answers on our own test page 85 are Chromium 162's, 47 before. Not confirmed natively. Left: names and number of the windows of a parent of another site. |
 | mixed content | 2026-12-24 03:06 |  |  | A page over https has its pictures, sound and videos fetched over https, and no script request, web socket or redirect of it goes over http, as in Chrome. Host tests and the shared web tests (67 of 109 checked are as in Chrome with fetch and EventSource), run on Windows; not run on Parallels or the Mac. A redirect to http is upgraded where the site asks for that (the rest of upgrade-insecure-requests came with Content-Security-Policy). Left: worklets. |
 | moving pictures | 2026-12-24 15:06 | n/a |  | GIF, WebP, PNG and AVIF pictures move in <img> and CSS backgrounds and masks. Timing, loop counts, one clock per picture and page, and a new start with a new src as in Chromium 162; still when out of sight, in a hidden tab and in canvas. Only their place is painted again. Seen in the window's code on Windows; not seen on the Mac yet. AVIF sequences over 48 MB stand still; files that are still loading show nothing yet |
+| one download for a font file named by several rules | 2026-12-24 17:21 | n/a |  | A font file that rules for several weights or families name is asked for once, as in Chromium 162. |
+| order of a page's requests | 2026-12-24 17:21 | n/a |  | Files are asked for in the order of the document, those with a low priority after the rest, as in Chromium 162 (side by side on a local page); pictures no longer wait for the style sheets. Left: Chromium's limit of two unimportant requests at a time while the head loads. |
 | pages that refuse to be framed | 2026-12-24 04:46 |  |  | X-Frame-Options is read after the HTML standard (several values, quotes, empty ones), and like frame-ancestors counts for every page around the frame, not only the nearest. Host tests, and the shared web tests' sample; not run on Parallels or the Mac. |
 | performance entries | 2026-12-24 05:40 |  |  | PerformanceObserver tells pages of their downloads, load steps, first and largest paint, element timing, long tasks and visibility. Host tests, and the shared web tests' sample. Left: layout shifts, event timing, redirects of the navigation, media files, long tasks of frames; not run on Parallels or the Mac. |
 | pictures added by scripts load once | 2026-12-24 16:07 | n/a |  | A picture whose src a script set before it put it in the page was loaded and reported (load, error) twice; now once. window.frameElement can't be overwritten any more, which stopped document.close in frames at target.com's saved page. |
@@ -1755,6 +1764,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a test for every used setting | 2026-12-24 13:54 |  |  | Every row marked used names a test of its effect again: 15 new ones had none named, and three of their effects (search engine, new tab, length of WebSocket messages) had no test. |
 | compare the logs of Chromium and Gomium | 2026-12-24 10:40 | n/a | n/a | modecheck -logs opens a page in Chromium 162.0.8227.0 and in Gomium and lists where their logs part; -session records a person's session in Chromium, with local storage read from its profile (session storage only if Chromium left it there); -compare takes two logs. Used on Windows 11 with five made-up pages; the storage part came after the first real session and has been seen with a local page only. |
 | compare the logs on whole saved sites | 2026-12-24 12:09 | n/a |  | -logs serves saved sites under their own addresses from this computer to Chromium 162 and Gomium, and lists the differences by how many sites have them. Run on 47 saved sites. |
+| loading times of saved sites in both browsers | 2026-12-24 18:01 | n/a | n/a | modecheck -speed loads saved sites in Chromium and in Gomium's window, in turns and from this computer: first picture, DOMContentLoaded, load, files and busy time; -profile writes CPU profiles. Tried on go.dev and github.com on Windows. Also: TestServiceWorkerOutlivesPage gives its worker a minute of rest until that is what it tests, as a busy computer took longer than 300 ms. |
 | sign-in on practice sites | 2026-12-24 16:41 | n/a | n/a | go test -tags signin ./tools/modecheck (make check-login): Chromium 162 and Gomium as chromium162 sign in, every byte of both is recorded by tools/wiretap and compared. Both signed in on a site of this computer; at three practice sites only the sign-in pages were opened. A part for GitHub takes its account from web_secrets; it has not been run. Found: Gomium doesn't load @import of style sheets; its TLS hello is Go's. |
 
 ## `tools/nofakes`

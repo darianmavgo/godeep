@@ -162,7 +162,7 @@ func pick(all []candidate, slot, ratio float64) candidate {
 // imageTypes are the types of pictures that Gomium shows.
 var imageTypes = map[string]bool{
 	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/gif": true, "image/webp": true,
-	"image/avif": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"image/avif": true, "image/jxl": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
 }
 
 // choosePicture works out which file img n shows, and remembers it if there was a
