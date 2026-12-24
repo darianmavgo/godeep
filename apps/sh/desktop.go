@@ -669,6 +669,10 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 			// Apps handle Cmd+A/C/V/X/Z themselves when a terminal isn't focused.
 			if heldKinds(e.Mods)&^input.ModLShift == input.ModLGUI && !dk.isTermWindow(dk.m.FocusedNow()) {
 				switch e.Code {
+				case 0x4f, 0x50, 0x51, 0x52, 0x2a, 0x05, 0x0c, 0x18: // the arrows, backspace, B, I and U, in text
+					if dk.modeKey(e) == "" {
+						return false
+					}
 				case 0x04, 0x06, 0x19, 0x1b, 0x1d: // A, C, V, X, Z
 					if dk.modeKey(e) == "" || e.Mods&(input.ModLShift|input.ModRShift) == 0 {
 						return false

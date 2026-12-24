@@ -628,6 +628,10 @@ func (e *engine) layoutBlock(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 
+	if contentH == 0 && len(b.Lines) == 0 && len(b.Children) == 0 && n.HasAttr("contenteditable") && !strings.EqualFold(n.Get("contenteditable"), "false") {
+		contentH, _, _ = e.strut(st) // room for the first line that is typed
+	}
+
 	natural := contentH
 	// Content taller than a set height sticks out of the box. Tables grow, and
 	// so does a box whose height comes from its aspect ratio, unless it clips.

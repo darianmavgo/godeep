@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-590 capabilities of 138 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
+591 capabilities of 139 drivers and subsystems: 216 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1285,6 +1285,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | authcheck Google/GitHub login-to-password automation + WebCrypto/Canvas/ClientHints/ReferrerPolicy parity | 2026-12-21 20:06 |  |  | Built godev webref authcheck (GoFar vs local Chromium + --via-go proving Go stdlib net/http is accepted by Google); added WebCrypto ECDH/HKDF/PBKDF2, Canvas 2D gradients/patterns/TextMetrics/DOMMatrix (BotGuard now produces real 2896-byte token), byte-identical Sec-Ch-Ua client hints, Referrer-Policy + <base href> fix, deflate decoding, inline-block button layout boxes, trusted click/input events, and GoFar preventDefault fix; GitHub reaches password prompt cleanly, verified 3x across all 5 packages |
 | differential oracle (netdiff/boxdiff/pixdiff) | 2026-12-20 09:46 |  |  | Added live Chrome CDP capture (cdp.go), PureGo pkg/web capture (purego.go), and godev webref diff\|boxdiff\|pixdiff\|netdiff CLI; live webref diff against real Chrome on Win11 verified on example.com and local 127.0.0.1:0 test server |
 | local Chromium build auto-detection | 2026-12-21 15:52 |  |  | FindChrome now checks GODEEP_CHROME/CHROME_BIN and local ~/Documents/chromium_project/chromium/src/out/{Default,Release}/chrome.exe; verified live webref diffs against local Chromium (HN 9.92%, Wiki 21.01%, GitHub 24.63%, ECSTuning Modernizr audit) |
+
+## `web/content`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| contenteditable | 2026-12-23 21:36 |  |  | Editable parts of the page: caret, keys, clicks, undo and paste, beforeinput and input events, and document.execCommand; 117 of 121 commands give what Chromium gives. Not seen on the Mac yet |
 
 ## Platforms
 

@@ -232,6 +232,7 @@ type Page struct {
 	noJS                bool // a sandbox without scripts
 	parsing             bool // the scripts of the document run
 
+	area    area     // the caret in what is edited of the page
 	bubble  *bubble  // what is wrong with a field
 	entered struct { // a field that the person writes in, with its text before
 		n    *dom.Node

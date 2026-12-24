@@ -89,6 +89,7 @@
   const wrapList = (ids) => ids.map(wrap);
   define(_int, "__rects", (els) => rawD("rects", els.map(idOf)));
   define(_int, "__wrap", wrap);
+  define(_int, "__rawD", rawD);
   define(_int, "__idOf", idOf);
 
   // ---- mutation observers ------------------------------------------------
@@ -1426,13 +1427,11 @@
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { this.setAttribute("tabindex", v); }
-    get isContentEditable() { return this.getAttribute("contenteditable") === "true" || this.getAttribute("contenteditable") === ""; }
-    get contentEditable() { return this.getAttribute("contenteditable") || "inherit"; }
-    set contentEditable(v) { this.setAttribute("contenteditable", v); }
     focus() {
       if (focused === this) return;
       const old = focused;
       setFocused(this);
+      _int.__focusedArea(this);
       if (old) { old.dispatchEvent(new FocusEvent("blur", { relatedTarget: this })); old.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: this })); }
       this.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
       this.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
@@ -2025,6 +2024,7 @@
     const write = (el, from, to, dir) => {
       const was = read(el), n = el.value.length;
       to = Math.min(to, n); from = Math.min(from, to);
+      _int.__inField = el === focused;
       rawD("setFieldSelection", el[ID], from, to, dir === "backward");
       const now = read(el);
       if (was[0] !== now[0] || was[1] !== now[1] || was[2] !== now[2]) news(el, true);
@@ -2725,7 +2725,6 @@
       return partly ? selected.intersectsNode(n) : n.parentNode !== null && selected.comparePoint(n.parentNode, nodeIndexInParent(n)) === 0 && selected.comparePoint(n.parentNode, nodeIndexInParent(n) + 1) === 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    modify() {}
     toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
   }
   Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
@@ -2736,6 +2735,7 @@
     selected = r;
     backward = back;
     if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
+    if (r) _int.__picked(told);
     if (selectionNews) return;
     selectionNews = true;
     g.setTimeout(() => { selectionNews = false; g.document.dispatchEvent(new g.Event("selectionchange")); }, 0);
@@ -2856,8 +2856,6 @@
     get charset() { return "UTF-8"; }
     get inputEncoding() { return "UTF-8"; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
-    get designMode() { return "off"; }
-    set designMode(v) {}
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
     set location(v) { g.location.href = v; }
@@ -2902,14 +2900,7 @@
     }
     elementFromPoint(x, y) { return wrap(rawD("elementAt", 0, +x, +y)); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
-    caretRangeFromPoint() { return null; }
-    caretPositionFromPoint() { return null; }
     getSelection() { return g.getSelection(); }
-    execCommand() { return false; }
-    queryCommandSupported() { return false; }
-    queryCommandEnabled() { return false; }
-    queryCommandState() { return false; }
-    queryCommandValue() { return ""; }
     exitFullscreen() { return Promise.resolve(); }
     exitPointerLock() {}
     open(...a) {

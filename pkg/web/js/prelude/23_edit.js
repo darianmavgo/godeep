@@ -1,0 +1,848 @@
+// Editing parts of the page (contenteditable): what the keys and
+// document.execCommand do to the document, as Chromium does it, and undo.
+// Where the caret can stand is content/editable.go's.
+"use strict";
+(function () {
+  const g = globalThis;
+  const _int = g.__internal;
+  const define = _int.__define;
+  const wrap = _int.__wrap, idOf = _int.__idOf, rawD = _int.__rawD;
+  const doc = g.document, selection = g.getSelection();
+  const Text = g.Text, Range = g.Range;
+
+  // ---- Where things are ---------------------------------------------------
+  const isText = (n) => n instanceof Text;
+  const kids = (n) => (isText(n) ? n.data.length : n.childNodes.length);
+  const indexOf = (n) => Array.prototype.indexOf.call(n.parentNode.childNodes, n);
+  const elementOf = (n) => (n && n.nodeType !== 1 ? n.parentElement : n);
+  const isBr = (n) => !!n && n.localName === "br";
+  const editing = (el) => { const v = el.getAttribute("contenteditable"); if (v === null) return ""; const l = v.toLowerCase(); return l === "" || l === "true" || l === "plaintext-only" ? "on" : l === "false" ? "off" : ""; };
+  let design = false; // document.designMode
+  // hostOf is the element that n is edited in.
+  const hostOf = (n) => {
+    let host = null;
+    for (let el = elementOf(n); el; el = el.parentElement) {
+      const e = editing(el);
+      if (e === "on") host = el;
+      else if (e === "off") return host;
+    }
+    return host || (design && n && n.isConnected ? doc.body : null);
+  };
+  const plain = (host) => (host.getAttribute("contenteditable") || "").toLowerCase() === "plaintext-only";
+  const blocks = /^(address|article|aside|blockquote|body|center|dd|details|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|li|main|menu|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
+  const inlines = /^(a|abbr|b|bdi|bdo|big|br|cite|code|del|dfn|em|font|i|img|ins|kbd|label|mark|q|s|samp|small|strike|strong|sub|sup|time|tt|u|var|wbr)$/;
+  const isBlock = (n) => n.nodeType === 1 && (blocks.test(n.localName) || !inlines.test(n.localName) && !/^(inline|contents|none|ruby)/.test(g.getComputedStyle(n).display));
+  const isAtom = (n) => n.nodeType === 1 && (/^(img|input|button|select|textarea|video|audio|canvas|svg|iframe|hr|object|embed)$/.test(n.localName) || editing(n) === "off");
+  const blockOf = (n, host) => { for (let el = elementOf(n); el && el !== host; el = el.parentElement) if (isBlock(el)) return el; return host; };
+  const keepsSpace = (n) => /^(pre|pre-wrap|break-spaces)$/.test(g.getComputedStyle(elementOf(n)).whiteSpace);
+  const white = (c) => c === " " || c === "\u00a0" || c === "\n" || c === "\t";
+  const shows = (n) => (isText(n) ? n.data !== "" && (/[^ \t\n\r]/.test(n.data) || keepsSpace(n)) : isBr(n) || isAtom(n));
+
+  // leaf is the next thing that shows on the line of n: a text, a picture or
+  // a <br>, or null where its block or another begins or ends.
+  const leaf = (n, block, back) => {
+    const first = back ? "lastChild" : "firstChild", next = back ? "previousSibling" : "nextSibling";
+    for (;;) {
+      while (!n[next]) { n = n.parentNode; if (!n || n === block || isBlock(n)) return null; }
+      n = n[next];
+      for (;;) {
+        if (n.nodeType === 1 && isBlock(n) && !isAtom(n)) return null;
+        if (shows(n)) return n;
+        if (!n[first] || isAtom(n)) break;
+        n = n[first];
+      }
+    }
+  };
+  // empty reports whether el shows nothing.
+  const empty = (el) => {
+    if (shows(el)) return false;
+    for (let c = el.firstChild; c; c = c.nextSibling) if (!empty(c)) return false;
+    return true;
+  };
+  // holds reports whether br only keeps its line open.
+  const holds = (br, block) => { const p = leaf(br, block, true); return isBr(br) && (!p || isBr(p)) && !leaf(br, block, false); };
+
+  // ---- Changes, which undo takes back -------------------------------------
+  let step = null; // what is being done: {ops, before, after, typing}
+  const past = [], future = [];
+  const note = (op) => { if (step) step.ops.push(op); };
+  const put = (parent, n, ref) => {
+    if (n.nodeType === 11) { for (const c of Array.from(n.childNodes)) put(parent, c, ref); return; }
+    const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: parent, ref: ref || null };
+    parent.insertBefore(n, ref || null);
+    note(op);
+  };
+  const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; op.from.removeChild(n); note(op); };
+  const write = (t, at, count, s) => { if (!count && !s) return; const was = t.data; t.replaceData(at, count, s); note({ text: t, was, now: t.data }); };
+  const attr = (el, name, v) => { const was = el.getAttribute(name); if (was === v) return; v === null ? el.removeAttribute(name) : el.setAttribute(name, v); note({ el, name, was, now: v }); };
+  const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) n.parentNode.removeChild(n); } else if (parent !== n && !n.contains(parent)) parent.insertBefore(n, ref && ref.parentNode === parent ? ref : null); };
+  const turn = (op, back) => {
+    if (op.text) op.text.data = back ? op.was : op.now;
+    else if (op.el) { const v = back ? op.was : op.now; v === null ? op.el.removeAttribute(op.name) : op.el.setAttribute(op.name, v); }
+    else if (back) place(op.n, op.from, op.fromRef);
+    else place(op.n, op.to, op.ref);
+  };
+  const where = () => (selection.rangeCount ? [selection.anchorNode, selection.anchorOffset, selection.focusNode, selection.focusOffset] : null);
+  const back = (w) => { if (w && w[0].isConnected && w[2].isConnected) selection.setBaseAndExtent(w[0], Math.min(w[1], kids(w[0])), w[2], Math.min(w[3], kids(w[2]))); };
+  const undo = (again) => {
+    const from = again ? future : past, to = again ? past : future;
+    let s;
+    while ((s = from.pop()) && !s.host.isConnected);
+    if (!s) return false;
+    const ops = again ? s.ops : s.ops.slice().reverse();
+    for (const op of ops) turn(op, !again);
+    s.typing = false;
+    to.push(s);
+    back(again ? s.after : s.before);
+    return true;
+  };
+
+  const caret = (n, o) => selection.collapse(n, o);
+  const caretBefore = (n) => (isText(n) ? caret(n, 0) : caret(n.parentNode, indexOf(n)));
+
+  // tell sends an InputEvent, and reports whether no script has canceled it.
+  let ranges = [];
+  const tell = (host, type, inputType, data, extra) => _int.__userInput(host, "input", type, Object.assign({ inputType, data: data === undefined ? null : data, bubbles: true, cancelable: type === "beforeinput", composed: true }, extra));
+  define(g.InputEvent.prototype, "getTargetRanges", function getTargetRanges() { return this.type === "beforeinput" ? ranges.slice() : []; });
+
+  // edit does what do_ does to the host as one step. quiet leaves out
+  // beforeinput, as execCommand does. range is what the step is about.
+  const edit = (host, kind, data, do_, { quiet, range, extra } = {}) => {
+    if (!quiet) {
+      const r = range || selection.rangeCount && selection.getRangeAt(0);
+      ranges = r ? [new g.StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset })] : [];
+      const go = tell(host, "beforeinput", kind, data, extra);
+      ranges = [];
+      if (!go || !host.isConnected || !selection.rangeCount || !host.contains(selection.focusNode)) return !go;
+    }
+    const last = past[past.length - 1], w = where();
+    const same = kind === "insertText" && last && last.typing && last.host === host && last.after && last.after.every((v, i) => v === w[i]);
+    step = same ? last : { host, ops: [], before: w, typing: kind === "insertText" };
+    const count = step.ops.length;
+    let done;
+    try { done = do_(); } finally {
+      const s = step;
+      step = null;
+      s.after = where();
+      if (s.ops.length > count) {
+        if (!same) { past.push(s); if (past.length > 500) past.shift(); }
+        future.length = 0;
+      } else if (done === undefined) done = false;
+    }
+    if (done === false) return false;
+    tell(host, "input", kind, data, extra);
+    return true;
+  };
+
+  // ---- The changes --------------------------------------------------------
+  // spaces makes the white space around the characters from a to b of t show:
+  // a space at an end of a line or after another is a no-break space.
+  const spaces = (t, a, b, host) => {
+    if (!t.isConnected || keepsSpace(t)) return;
+    const s = t.data, block = blockOf(t, host);
+    while (a > 0 && white(s[a - 1])) a--;
+    while (b < s.length && white(s[b])) b++;
+    if (!/[ \u00a0]/.test(s.slice(a, b))) return;
+    const ends = (n) => n && isText(n) && white(n.data[n.data.length - 1]) && n.data[n.data.length - 1] !== "\u00a0";
+    const p = a === 0 ? leaf(t, block, true) : null, starts = a === 0 && (!p || isBr(p) || ends(p));
+    const stops = b === s.length && (() => { const n = leaf(t, block, false); return !n || isBr(n); })();
+    let was = false, out = "";
+    for (let i = a; i < b; i++) {
+      if (!white(s[i])) { out += s[i]; was = false; continue; }
+      if (was || i === a && starts || i + 1 === b && stops) { out += "\u00a0"; was = false; } else { out += " "; was = true; }
+    }
+    if (out !== s.slice(a, b)) write(t, a, b - a, out);
+  };
+  // textAt is a text to write in at a place: [text, offset].
+  const textAt = (n, o, host) => {
+    if (isText(n)) return [n, o];
+    let c = n.childNodes[o], p = n.childNodes[o - 1];
+    if (p && isText(p)) return [p, p.data.length];
+    if (c && isText(c)) return [c, 0];
+    if (c && c.nodeType === 1 && !isBr(c) && !isAtom(c) && (!p || isBlock(p))) return textAt(c, 0, host);
+    if (!c && p && isBlock(p) && !isAtom(p)) return textAt(p, kids(p), host);
+    const t = doc.createTextNode("");
+    put(n, t, c || null);
+    if (isBr(c) && holds(c, blockOf(n, host))) drop(c);
+    return [t, 0];
+  };
+  // prune takes away n, and what is empty then around it, and puts the caret
+  // there.
+  let kept = {}; // how the text looked that has gone: what is typed there looks the same
+  const prune = (n, block) => {
+    let p = n.parentNode;
+    kept = {};
+    while (p !== block && p.childNodes.length === 1 && !isBlock(p)) {
+      for (const k of Object.keys(looks)) {
+        const l = looks[k];
+        if (k === "createLink") continue;
+        if (l.tags && l.tags.test(p.localName)) kept[k] = true;
+        else if (l.attr && p.localName === l.tag && p.hasAttribute(l.attr)) kept[k] = p.getAttribute(l.attr);
+      }
+      n = p; p = n.parentNode;
+    }
+    const at = indexOf(n);
+    drop(n);
+    return [p, at];
+  };
+  // open puts a <br> in a block that shows nothing, so that it has a line.
+  const open = (block) => {
+    if (!empty(block)) return null;
+    let n = block;
+    while (n.firstElementChild && !isAtom(n.firstElementChild)) n = n.firstElementChild;
+    for (const c of Array.from(n.childNodes)) if (isText(c)) drop(c);
+    const br = doc.createElement("br");
+    put(n, br, null);
+    return br;
+  };
+  const cells = /^(td|th|tr|tbody|thead|tfoot|table)$/;
+  // cut deletes what is between two places, and joins the lines there.
+  const cut = (host, r) => {
+    kept = {};
+    let sc = r.startContainer, so = r.startOffset;
+    const ec = r.endContainer, eo = r.endOffset;
+    const first = blockOf(sc, host), last = blockOf(ec, host);
+    const nodes = Array.from(r._nodes()), whole = nodes.filter((n) => n !== sc && n !== ec && r._contains(n) && !cells.test(n.localName));
+    // The rest of the last line goes to the first.
+    let end = isText(ec) ? ec : ec.childNodes[eo] || null;
+    if (sc === ec && isText(sc)) write(sc, so, eo - so, "");
+    else {
+      if (isText(ec)) write(ec, 0, eo, "");
+      if (isText(sc)) write(sc, so, sc.data.length - so, "");
+      if (!isText(sc)) { // a place that stays
+        const p = sc.childNodes[so - 1];
+        for (const n of whole) if (!whole.includes(n.parentNode)) drop(n);
+        so = p && p.parentNode === sc ? indexOf(p) + 1 : 0;
+      } else for (const n of whole) if (!whole.includes(n.parentNode)) drop(n);
+    }
+    if (first !== last && first.isConnected && last.isConnected && !cells.test(first.localName) && !cells.test(last.localName)) {
+      if (end && isText(end) && !end.isConnected) end = null;
+      if (!end || !last.contains(end)) end = last.firstChild;
+      let ref = null; // what the rest goes before
+      if (first.contains(last)) { ref = last; while (ref.parentNode !== first) ref = ref.parentNode; }
+      else {
+        let n = sc;
+        if (n === first) ref = first.childNodes[so] || null;
+        else { while (n.parentNode !== first) n = n.parentNode; ref = n.nextSibling; }
+        while (ref && !isBlock(ref)) ref = ref.nextSibling;
+      }
+      while (end && end.parentNode !== last && end !== last) end = end.parentNode;
+      const rest = [];
+      for (let n = end === last ? null : end; n && !(isBlock(n) && !isAtom(n)); n = n.nextSibling) { rest.push(n); if (isBr(n)) break; }
+      const some = rest.some((n) => !empty(n) && !(isBr(n) && rest.length === 1));
+      const hold = ref ? ref.previousSibling : first.lastChild;
+      if (some && isBr(hold) && holds(hold, first)) { if (sc === first && so > indexOf(hold)) so--; if (ref === hold) ref = hold.nextSibling; drop(hold); }
+      for (const n of rest) some ? put(first, n, ref) : drop(n);
+      let gone = last;
+      while (gone !== host && !gone.contains(first) && empty(gone)) { const p = gone.parentNode; drop(gone); gone = p; }
+    }
+    if (isText(sc) && sc.isConnected && sc.data === "") [sc, so] = prune(sc, first);
+    if (isText(ec) && ec !== sc && ec.isConnected && ec.data === "") {
+      const p = prune(ec, blockOf(ec, host))[0];
+      if (!sc.isConnected) { sc = p; so = 0; }
+    }
+    if (!sc.isConnected) { sc = first.isConnected ? first : host; so = 0; }
+    so = Math.min(so, kids(sc));
+    const br = open(first.isConnected ? first : host);
+    if (br) { sc = br.parentNode; so = indexOf(br); }
+    else if (isText(sc)) spaces(sc, so, so, host);
+    else {
+      const p = sc.childNodes[so - 1], c = sc.childNodes[so];
+      if (p && isText(p)) { spaces(p, p.data.length, p.data.length, host); sc = p; so = p.data.length; } else if (c && isText(c)) spaces(c, 0, 0, host);
+    }
+    caret(sc, so);
+    if (Object.keys(kept).length) { style = kept; styleAt = where(); }
+  };
+  const cutSelected = (host) => { if (!selection.isCollapsed) cut(host, selection.getRangeAt(0).cloneRange()); };
+
+  let style = {}; // what is to be typed next has, by command, where no text is selected
+  let styleAt = null;
+  const typed = (host, s) => {
+    cutSelected(host);
+    const looks = styleAt && where().every((v, i) => v === styleAt[i]) ? style : {};
+    style = {}; styleAt = null;
+    let [t, o] = textAt(selection.focusNode, selection.focusOffset, host);
+    if (Object.keys(looks).length) {
+      const n = doc.createTextNode("");
+      if (o > 0 && o < t.data.length) split(t, o);
+      put(t.parentNode, n, o > 0 || t.data === "" ? t.nextSibling : t);
+      if (t.data === "") drop(t);
+      t = n; o = 0;
+    }
+    write(t, o, 0, s);
+    caret(t, o + s.length);
+    for (const k of Object.keys(looks)) look(host, [t], k, looks[k]);
+    spaces(t, o + s.length, o + s.length, host);
+    if (/[^ \t\n]/.test(s)) spaces(t, o, o, host);
+    caret(t, o + s.length);
+  };
+
+  // split parts n at o and what it is in, up to the element top, which stays
+  // one, and returns the part after, or null at the end of top.
+  const split = (n, o, top) => {
+    let after;
+    if (isText(n)) {
+      if (o <= 0) after = n;
+      else if (o >= n.data.length) after = n.nextSibling;
+      else { after = doc.createTextNode(n.data.slice(o)); put(n.parentNode, after, n.nextSibling); write(n, o, n.data.length - o, ""); }
+      if (n === top || top === undefined) return after;
+      n = n.parentNode;
+    } else after = n.childNodes[o] || null;
+    while (n !== top) {
+      const p = n.parentNode;
+      if (after && after === n.firstChild) { after = n; n = p; continue; }
+      const c = n.cloneNode(false);
+      c.removeAttribute("id");
+      put(p, c, n.nextSibling);
+      while (after) { const next = after.nextSibling; put(c, after, null); after = next; }
+      after = c;
+      n = p;
+    }
+    return after;
+  };
+  let separator = "div"; // defaultParagraphSeparator
+  const rename = (el, tag) => {
+    const w = where(), c = doc.createElement(tag);
+    for (const a of Array.from(el.attributes)) c.setAttribute(a.name, a.value);
+    put(el.parentNode, c, el);
+    while (el.firstChild) put(c, el.firstChild, null);
+    drop(el);
+    if (w) back(w.map((v) => (v === el ? c : v)));
+    return c;
+  };
+  // lineIn puts the line at n, which stands in the host itself, in a block.
+  const lineIn = (host, n, tag) => {
+    const w = where();
+    if (n) while (n.parentNode !== host) n = n.parentNode;
+    const b = doc.createElement(tag || separator);
+    let from = n;
+    const stop = (x) => !x || isBlock(x) || isBr(x);
+    if (from && !isBr(from)) while (!stop(from.previousSibling)) from = from.previousSibling;
+    else if (from) while (!stop(from.previousSibling) ) from = from.previousSibling;
+    put(host, b, from || null);
+    for (let c = from; c && !isBlock(c);) { const next = c.nextSibling; put(b, c, null); if (isBr(c)) { if (!holds(c, b)) drop(c); break; } c = next; }
+    open(b);
+    if (w) { if (w[0].isConnected && w[0] !== host) back(w); else caretBefore(b.firstChild); }
+    return b;
+  };
+  const at = (n, o) => (isText(n) ? n : n.childNodes[o] || n.childNodes[o - 1] || null);
+  // start puts the caret at the start of a block.
+  const start = (b) => { let n = b; while (n.firstChild && !isAtom(n)) n = n.firstChild; n === b ? caret(b, 0) : caretBefore(n); };
+
+  const lineBreak = (host) => {
+    cutSelected(host);
+    const n = selection.focusNode, o = selection.focusOffset;
+    if (keepsSpace(n) || plain(host) && isText(n) && keepsSpace(n)) {
+      const [t, k] = textAt(n, o, host), last = k === t.data.length && !leaf(t, blockOf(t, host), false);
+      write(t, k, 0, last && t.data[k - 1] !== "\n" ? "\n\n" : "\n");
+      caret(t, k + 1);
+      return;
+    }
+    const br = doc.createElement("br"), parent = isText(n) ? n.parentNode : n;
+    const ref = isText(n) ? split(n, o) : n.childNodes[o] || null;
+    put(parent, br, ref);
+    if (!leaf(br, blockOf(br, host), false)) put(parent, doc.createElement("br"), br.nextSibling);
+    for (const t of [br.previousSibling, br.nextSibling]) if (t && isText(t)) spaces(t, t === br.nextSibling ? 0 : t.data.length, t === br.nextSibling ? 0 : t.data.length, host);
+    caret(parent, indexOf(br) + 1);
+  };
+  const list = (n) => !!n && /^(ul|ol|menu)$/.test(n.localName);
+  // outOfList takes the item li out of its list.
+  const outOfList = (li, bare) => {
+    const l = li.parentNode, w = where();
+    let next = li.nextSibling, rest = null;
+    if (next) { rest = l.cloneNode(false); rest.removeAttribute("id"); while (next) { const n = next.nextSibling; put(rest, next, null); next = n; } }
+    const p = l.parentNode;
+    let out;
+    if (p.localName === "li") { put(p.parentNode, li, p.nextSibling); if (rest && !empty(rest)) put(li, rest, null); out = li; }
+    else if (list(p)) { put(p, li, l.nextSibling); if (rest) put(p, rest, li.nextSibling); out = li; }
+    else {
+      out = doc.createElement(separator);
+      put(p, out, l.nextSibling);
+      while (li.firstChild) put(out, li.firstChild, null);
+      if (rest) put(p, rest, out.nextSibling);
+      drop(li);
+    }
+    if (!l.querySelector("li")) drop(l);
+    if (bare && out !== li && out.firstChild && !Array.from(out.childNodes).some(isBlock)) {
+      const last = out.lastChild, p1 = out.previousSibling;
+      if (out.nextSibling && !isBr(last)) put(out, doc.createElement("br"), null);
+      if (p1 && !isBlock(p1) && !isBr(p1)) put(out.parentNode, doc.createElement("br"), out);
+      unwrap(out);
+      if (w && w[0].isConnected && w[0] !== li) back(w); else caretBefore(last);
+      return last;
+    }
+    open(out);
+    if (w) back(w.map((v) => (v === li ? out : v)));
+    if (!selection.rangeCount || !out.contains(selection.focusNode)) start(out);
+    return out;
+  };
+  const paragraph = (host) => {
+    cutSelected(host);
+    if (plain(host) || keepsSpace(selection.focusNode) && blockOf(selection.focusNode, host).localName === "pre") return lineBreak(host);
+    let n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, host);
+    if (cells.test(block.localName) || block === host && /^(p|h[1-6]|span)$/.test(host.localName)) {
+      if (block === host) return lineBreak(host);
+      const b = doc.createElement(separator);
+      while (block.firstChild) put(b, block.firstChild, null);
+      put(block, b, null); open(b);
+      if (n === block) caret(b, Math.min(o, kids(b)));
+      n = selection.focusNode; o = selection.focusOffset; block = b;
+    } else if (block === host) {
+      const near = at(n, o), p = near && (isText(n) ? leaf(n, host, true) : n.childNodes[o - 1]);
+      if (near && !isBr(near) && !(isText(n) && o === 0 && (!p || isBr(p)))) { // the line before stays as it is
+        const b = doc.createElement(separator);
+        const after = split(n, o, host);
+        put(host, b, after);
+        for (let c = after; c && !isBlock(c);) { const next = c.nextSibling; put(b, c, null); if (isBr(c)) { if (b.childNodes.length > 1) drop(c); break; } c = next; }
+        open(b);
+        tidy(b, host);
+        return start(b);
+      }
+      if (near && !isBr(near)) { // at the start of a line
+        const b = doc.createElement(separator);
+        let ref = near;
+        while (ref.parentNode !== host) ref = ref.parentNode;
+        put(host, b, ref); open(b);
+        return;
+      }
+      block = lineIn(host, near);
+      n = selection.focusNode; o = selection.focusOffset;
+    }
+    if (block.localName === "li" && empty(noBr(block))) { outOfList(block); return; }
+    const last = !leafFrom(n, o, block);
+    split(n, o, block.parentNode);
+    let b = block.nextSibling;
+    if (!b || b.localName !== block.localName || isText(n) && o === 0 && block.contains(n) || !isText(n) && o === 0) {
+      if (!(b && b.contains(n))) { // the caret was at the start: an empty one goes before
+        const e = block.cloneNode(false); e.removeAttribute("id");
+        put(block.parentNode, e, block); open(e);
+        return start(block);
+      }
+    }
+    if (last && /^h[1-6]$/.test(b.localName)) b = rename(b, separator);
+    open(block);
+    if (!open(b)) while (b.firstChild && !isBlock(b.firstChild) && empty(b.firstChild) && b.firstChild.nextSibling) drop(b.firstChild);
+    tidy(b, host);
+    start(b);
+  };
+  const noBr = (b) => { if (b.childNodes.length === 1 && isBr(b.firstChild)) return doc.createElement("i"); return b; };
+  // leafFrom is what shows after a place on its line.
+  const leafFrom = (n, o, block) => {
+    if (isText(n)) return /[^ \t\n]|\u00a0/.test(n.data.slice(o)) ? n : leaf(n, block, false);
+    const c = n.childNodes[o];
+    if (!c) return n === block ? null : leaf(n, block, false);
+    if (shows(c)) return isBr(c) && holds(c, block) ? null : c;
+    return c.firstChild ? leafFrom(c, 0, block) : leaf(c, block, false);
+  };
+  // tidy has the white space at the edges of a block and of the one before show.
+  const tidy = (b, host) => {
+    const w = doc.createTreeWalker(b, 4), f = w.nextNode();
+    if (f) spaces(f, 0, 0, host);
+    let p = b.previousSibling;
+    while (p && !isText(p) && p.lastChild) p = p.lastChild;
+    if (p && isText(p)) spaces(p, p.data.length, p.data.length, host);
+  };
+
+  const moved = (host, how) => { const f = selection.focusNode; const r = rawD("editMove", idOf(host), idOf(f), selection.focusOffset, how); return [wrap(r[0]), r[1]]; };
+  const all = (host) => { selection.collapse(host, 0); const [a, ao] = moved(host, "top"), [b, bo] = moved(host, "bottom"); selection.setBaseAndExtent(a, ao, b, bo); };
+  const rangeOf = (a, ao, b, bo) => { const r = new Range(); r.setStart(a, ao); r.setEnd(b, bo); return r; };
+  const erase = (host, how, kind, quiet) => {
+    if (!selection.isCollapsed) return edit(host, kind, null, () => cut(host, selection.getRangeAt(0).cloneRange()), { quiet });
+    const f = selection.focusNode, o = selection.focusOffset, [n, k] = moved(host, how);
+    const li = elementOf(f) && elementOf(f).closest("li"), item = li && host.contains(li) && li !== host ? li : null;
+    const back = how === "left" || how === "wordleft";
+    if (back && item && empty(noBr(item))) return edit(host, kind, null, () => { if (!item.previousElementSibling) outOfList(item); else cut(host, rangeOf(n, k, f, o)); }, { quiet });
+    if (n === f && k === o) return false;
+    const r = back ? rangeOf(n, k, f, o) : rangeOf(f, o, n, k);
+    if (r.collapsed) return false;
+    return edit(host, kind, null, () => cut(host, r), { quiet, range: r });
+  };
+  const leafBefore = (n, o, block) => {
+    if (isText(n)) return /[^ \t\n]/.test(n.data.slice(0, o)) ? n : leaf(n, block, true);
+    const c = n.childNodes[o - 1];
+    return c ? (shows(c) ? c : c) : n === block ? null : leaf(n, block, true);
+  };
+  const insert = (host, s, quiet) => edit(host, "insertText", s, () => typed(host, s), { quiet });
+  const paste = (host, s, html) => {
+    const data = new g.DataTransfer();
+    data.setData("text/plain", s);
+    const ev = new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data });
+    if (!host.dispatchEvent(ev)) return true;
+    return edit(host, "insertFromPaste", null, () => {
+      cutSelected(host);
+      s.replace(/\r\n?/g, "\n").split("\n").forEach((l, i) => { if (i) paragraph(host); if (l) typed(host, l); });
+    }, { extra: { dataTransfer: data } });
+  };
+
+  // ---- How text looks -----------------------------------------------------
+  const looks = {
+    bold: { tag: "b", tags: /^(b|strong)$/, is: (s) => parseInt(s.fontWeight, 10) >= 600 },
+    italic: { tag: "i", tags: /^(i|em)$/, is: (s) => s.fontStyle === "italic" },
+    underline: { tag: "u", tags: /^u$/, line: "underline" },
+    strikeThrough: { tag: "strike", tags: /^(s|strike|del)$/, line: "line-through" },
+    subscript: { tag: "sub", tags: /^sub$/, is: (s) => s.verticalAlign === "sub" },
+    superscript: { tag: "sup", tags: /^sup$/, is: (s) => s.verticalAlign === "super" },
+    foreColor: { tag: "font", attr: "color", css: "color" },
+    fontName: { tag: "font", attr: "face", css: "fontFamily" },
+    fontSize: { tag: "font", attr: "size", css: "fontSize" },
+    backColor: { tag: "span", style: "background-color", css: "backgroundColor" },
+    hiliteColor: { tag: "span", style: "background-color", css: "backgroundColor" },
+    createLink: { tag: "a", attr: "href", tags: /^a$/ },
+  };
+  const has = (n, k, host) => {
+    const l = looks[k], el = elementOf(n);
+    if (l.is) return l.is(g.getComputedStyle(el));
+    for (let e = el; e; e = e.parentElement) {
+      if (l.tags && l.tags.test(e.localName) || l.line && String(e.style.textDecorationLine || e.style.textDecoration).includes(l.line)) return true;
+      if (e === host) break;
+    }
+    return false;
+  };
+  const unwrap = (el) => { while (el.firstChild) put(el.parentNode, el.firstChild, el); drop(el); };
+  // look gives texts the look k with the value v, or takes it away (false).
+  const look = (host, texts, k, v) => {
+    const l = looks[k], w = where();
+    for (const t of texts) {
+      if (v === true && has(t, k, host)) continue;
+      for (let e = t.parentElement; e && e !== host;) {
+        const up = e.parentElement;
+        if (l.tags && l.tags.test(e.localName)) { alone(t, e); unwrap(e); }
+        e = up;
+      }
+      if (v === false) {
+        const css = { bold: ["font-weight", "normal"], italic: ["font-style", "normal"] }[k];
+        if (css && has(t, k, host)) shell(t, "span", (c) => c.setAttribute("style", css[0] + ": " + css[1] + ";"));
+      } else if (v !== true || !has(t, k, host)) {
+        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) c.setAttribute("style", l.style + ": " + v + ";"); });
+      }
+    }
+    back(w);
+  };
+  // alone splits the element e so that it has nothing but t.
+  const alone = (t, e) => {
+    if (leafEdge(t, e, true)) { let n = t; while (n.parentNode !== e) n = n.parentNode; }
+    const parent = e.parentNode;
+    const cloneSide = (before) => {
+      let n = t, made = null;
+      while (n !== e) {
+        const p = n.parentNode, side = [];
+        for (let s = before ? n.previousSibling : n.nextSibling; s; s = before ? s.previousSibling : s.nextSibling) side.push(s);
+        if (side.length || made) {
+          const c = p.cloneNode(false); c.removeAttribute("id");
+          if (before) { for (const s of side.reverse()) put(c, s, null); if (made) put(c, made, null); } else { if (made) put(c, made, null); for (const s of side) put(c, s, null); }
+          made = c;
+        }
+        n = p;
+      }
+      if (made) put(parent, made, before ? e : e.nextSibling);
+    };
+    cloneSide(true); cloneSide(false);
+  };
+  const leafEdge = () => false;
+  const shell = (t, tag, set) => {
+    const c = doc.createElement(tag);
+    set(c);
+    const p = t.previousSibling;
+    if (p && p.nodeType === 1 && p.localName === tag && p.cloneNode(false).isEqualNode(c)) { put(p, t, null); return; }
+    const f = t.nextSibling;
+    if (f && f.nodeType === 1 && f.localName === tag && f.cloneNode(false).isEqualNode(c)) { put(f, t, f.firstChild); return; }
+    put(t.parentNode, c, t);
+    put(c, t, null);
+  };
+  // textsIn are the texts that are selected, split at the ends.
+  const textsIn = () => {
+    const r = selection.getRangeAt(0).cloneRange(), back_ = selection.direction === "backward";
+    let sc = r.startContainer, so = r.startOffset, ec = r.endContainer, eo = r.endOffset;
+    if (isText(ec) && eo < ec.data.length && eo > 0) split(ec, eo);
+    if (isText(sc) && so > 0 && so < sc.data.length) { const b = split(sc, so); if (ec === sc) { ec = b; eo -= so; } sc = b; so = 0; }
+    const out = [];
+    const q = rangeOf(sc, so, ec, eo);
+    for (const n of q._nodes()) if (isText(n)) { const [a, b] = q._part(n); if (b > a && (/[^ \t\n]/.test(n.data) || keepsSpace(n) || !isBlock(n.parentNode))) out.push(n); }
+    if (out.length) { const f = out[0], l = out[out.length - 1]; back_ ? back([l, l.data.length, f, 0]) : back([f, 0, l, l.data.length]); }
+    return out;
+  };
+  const state = (host, k) => {
+    if (!selection.rangeCount) return false;
+    if (selection.isCollapsed) { const w = where(); if (styleAt && w.every((v, i) => v === styleAt[i]) && k in style) return style[k] !== false; return has(selection.focusNode, k, host); }
+    let some = false;
+    const r = selection.getRangeAt(0);
+    for (const n of r._nodes()) if (isText(n)) { const [a, b] = r._part(n); if (b > a && /[^ \t\n]/.test(n.data)) { if (!has(n, k, host)) return false; some = true; } }
+    return some;
+  };
+  const dress = (host, k, v, quiet) => {
+    const kinds = { bold: "formatBold", italic: "formatItalic", underline: "formatUnderline", strikeThrough: "formatStrikeThrough", subscript: "formatSubscript", superscript: "formatSuperscript", createLink: "insertLink" };
+    if (v === undefined) v = !state(host, k);
+    if (selection.isCollapsed) {
+      if (k === "createLink") return false;
+      const w = where();
+      if (!styleAt || !w.every((x, i) => x === styleAt[i])) style = {};
+      style[k] = v; styleAt = w;
+      return true;
+    }
+    return edit(host, kinds[k] || "", v === true || v === false ? null : String(v), () => { const t = textsIn(); if (k === "subscript" || k === "superscript") look(host, t, k === "subscript" ? "superscript" : "subscript", false); look(host, t, k, v); }, { quiet });
+  };
+
+  // ---- Blocks -------------------------------------------------------------
+  // linesIn are the blocks of the lines that are selected.
+  const linesIn = (host, made) => {
+    const out = [], r = selection.getRangeAt(0).cloneRange(), all = Array.from(r._nodes()).filter((n) => shows(n));
+    if (!all.length) all.push(at(r.startContainer, r.startOffset) || r.startContainer);
+    for (const n of all) {
+      if (!host.contains(n)) continue;
+      let b = n === host ? host : blockOf(n, host);
+      if (n === host || b === host) { b = lineIn(host, n === host ? null : n); if (made) made.add(b); }
+      if (!out.includes(b)) out.push(b);
+    }
+    return out;
+  };
+  const makeList = (host, tag) => {
+    const made = new Set(), lines = linesIn(host, made), items = lines.map((b) => { const li = b.closest("li"); return li && host.contains(li) && li !== host ? li : null; });
+    if (items.every((li) => li && li.parentNode.localName === tag)) { for (const li of items) outOfList(li, true); return; }
+    let l = null;
+    lines.forEach((b, i) => {
+      const w = where();
+      if (items[i]) { if (items[i].parentNode.localName !== tag) l = rename(items[i].parentNode, tag); return; }
+      const li = doc.createElement("li");
+      const prev = b.previousElementSibling;
+      if (!l && prev && prev.localName === tag && !b.previousSibling.data) l = prev;
+      if (!l || l.nextElementSibling !== b && !(l.parentNode.nextElementSibling === b && l.parentNode !== host && !l.nextSibling)) { l = doc.createElement(tag); put(b.parentNode, l, b); }
+      if (/^(td|th)$/.test(b.localName) || l.nextSibling === b && !l.firstChild && !made.has(b)) { put(b, l, null); while (b.firstChild !== l) put(li, b.firstChild, null); } else { while (b.firstChild) put(li, b.firstChild, null); drop(b); }
+      put(l, li, null);
+      back(w.map((v) => (v === b ? li : v)));
+      if (!selection.rangeCount || !host.contains(selection.focusNode)) start(li);
+    });
+  };
+  const indent = (host) => {
+    const margin = "margin: 0 0 0 40px; border: none; padding: 0px;";
+    let q = null;
+    for (const b of linesIn(host)) {
+      const w = where(), li = b.closest("li");
+      if (li && host.contains(li) && li !== host) {
+        const l = li.parentNode, p = li.previousElementSibling;
+        if (p && list(p)) put(p, li, null); else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
+      } else {
+        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); q.setAttribute("style", margin); put(b.parentNode, q, b); }
+        put(q, b, null);
+      }
+      back(w);
+    }
+  };
+  const outdent = (host) => {
+    for (const b of linesIn(host)) {
+      const w = where(), li = b.closest("li"), q = b.closest("blockquote");
+      if (li && host.contains(li) && li !== host) { outOfList(li, true); continue; }
+      if (q && host.contains(q) && q !== host) { alone(b, q); unwrap(q); back(w); }
+    }
+  };
+  const insertHTML = (host, html) => {
+    cutSelected(host);
+    const f = selection.getRangeAt(0).createContextualFragment(html), all = Array.from(f.childNodes);
+    if (!all.length) return;
+    const n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, host);
+    const hold = !isText(n) && n.childNodes[o];
+    const soft = (c) => /^(p|div|h[1-6])$/.test(c.localName) && !Array.from(c.childNodes).some(isBlock);
+    if (block !== host && !empty(noBr(block)) && all.some(isBlock) && soft(all[0]) && soft(all[all.length - 1])) {
+      // The first joins the text before the caret, the last that after it.
+      const f0 = Array.from(all[0].childNodes), l0 = all.length > 1 ? Array.from(all[all.length - 1].childNodes) : f0;
+      if (all.length === 1) { const ref = isText(n) ? split(n, o) : hold || null, p = isText(n) ? n.parentNode : n; for (const c of f0) put(p, c, ref); }
+      else {
+        let b = split(n, o, block.parentNode);
+        if (!b || b === block || b.previousSibling !== block) { b = block.cloneNode(false); put(block.parentNode, b, block.nextSibling); }
+        for (const c of f0) put(block, c, null);
+        for (const c of l0.slice().reverse()) put(b, c, b.firstChild);
+        for (const c of all.slice(1, -1)) put(block.parentNode, c, b);
+        open(b);
+      }
+      return caretAfter(l0[l0.length - 1]);
+    }
+    let ref, parent = isText(n) ? n.parentNode : n;
+    if (all.some((c) => isBlock(c)) && block !== host && !cells.test(block.localName) && block.localName !== "li") {
+      parent = block.parentNode;
+      const last = !leafFrom(n, o, block), first = !leafBefore(n, o, block);
+      ref = last ? block.nextSibling : first ? block : split(n, o, parent);
+      if (last && first) drop(block);
+    } else {
+      ref = isText(n) ? split(n, o) : hold || null;
+      if (isBr(hold) && holds(hold, block)) { ref = hold.nextSibling; drop(hold); }
+    }
+    for (const c of all) put(parent, c, ref);
+    caretAfter(all[all.length - 1]);
+  };
+  const caretAfter = (l) => {
+    if (!l) return;
+    while (l.lastChild && !isAtom(l)) l = l.lastChild;
+    isText(l) ? caret(l, l.data.length) : caret(l.parentNode, indexOf(l) + (isBr(l) ? 0 : 1));
+  };
+
+  // ---- Commands -----------------------------------------------------------
+  const align = (v) => (host) => { for (const b of linesIn(host)) { const s = b.getAttribute("style"); const rest = (s || "").split(";").map((x) => x.trim()).filter((x) => x && !/^text-align\s*:/i.test(x)); attr(b, "style", rest.concat("text-align: " + v).join("; ") + ";"); } };
+  const one = (kind, f) => (host, v) => edit(host, kind, null, () => f(host, v), { quiet: true });
+  const commands = {
+    inserttext: (h, v) => { v = v.replace(/\r\n?/g, "\n"); if (v.includes("\n")) { v.split("\n").forEach((l, i) => { if (i) edit(h, "insertText", null, () => paragraph(h), { quiet: true }); if (l) insert(h, l, true); }); return true; } return v !== "" ? insert(h, v, true) : erase(h, "here", "insertText", true); },
+    inserthtml: one("", insertHTML),
+    insertparagraph: one("insertParagraph", paragraph),
+    insertlinebreak: one("insertLineBreak", lineBreak),
+    insertimage: one("", (h, v) => { const i = doc.createElement("img"); i.setAttribute("src", v); insertHTML(h, i.outerHTML); }),
+    inserthorizontalrule: one("", (h) => insertHTML(h, "<hr>")),
+    insertorderedlist: one("insertOrderedList", (h) => makeList(h, "ol")),
+    insertunorderedlist: one("insertUnorderedList", (h) => makeList(h, "ul")),
+    delete: (h) => erase(h, "left", "deleteContentBackward", true),
+    forwarddelete: (h) => erase(h, "right", "deleteContentForward", true),
+    formatblock: one("", (h, v) => { const tag = v.replace(/[<>]/g, "").trim().toLowerCase(); if (!/^(address|article|aside|blockquote|dd|div|dl|dt|footer|h[1-6]|header|main|nav|p|pre|section)$/.test(tag)) return false; let last = null; for (const b of linesIn(h)) if (/^(li|td|th)$/.test(b.localName)) { const c = doc.createElement(tag), w = where(); while (b.firstChild) put(c, b.firstChild, null); put(b, c, null); back(w); } else if (last && last.nextElementSibling === b) { const w = where(); if (!isBr(last.lastChild)) put(last, doc.createElement("br"), null); while (b.firstChild) put(last, b.firstChild, null); drop(b); back(w); } else last = rename(b, tag); }),
+    indent: one("formatIndent", indent), outdent: one("formatOutdent", outdent),
+    justifyleft: one("formatJustifyLeft", align("left")), justifycenter: one("formatJustifyCenter", align("center")),
+    justifyright: one("formatJustifyRight", align("right")), justifyfull: one("formatJustifyFull", align("justify")),
+    unlink: one("", (h) => { const w = where(); for (const n of new Set(Array.from(selection.getRangeAt(0)._nodes()).concat(selection.focusNode))) { const a = elementOf(n) && elementOf(n).closest("a"); if (a && h.contains(a) && a !== h) unwrap(a); } back(w); }),
+    removeformat: one("formatRemove", (h) => { if (selection.isCollapsed) return false; const w0 = textsIn(); const w = where(); for (const t of w0) for (let e = t.parentElement; e && e !== h && !isBlock(e);) { const up = e.parentElement; if (e.localName !== "a") { alone(t, e); unwrap(e); } e = up; } back(w); }),
+    selectall: (h) => { all(h); return true; },
+    undo: (h) => { if (!undo(false)) return false; tell(h, "input", "historyUndo"); return true; },
+    redo: (h) => { if (!undo(true)) return false; tell(h, "input", "historyRedo"); return true; },
+    stylewithcss: () => true, usecss: () => true, enableobjectresizing: () => true, enableinlinetableediting: () => true,
+    defaultparagraphseparator: (h, v) => { v = v.toLowerCase(); if (v !== "div" && v !== "p") return false; separator = v; return true; },
+  };
+  for (const k of Object.keys(looks)) commands[k.toLowerCase()] = (h, v) => (looks[k].attr || looks[k].style ? v !== "" && dress(h, k, v, true) : dress(h, k, undefined, true));
+  const clip = { copy: true, cut: true };
+  const anywhere = /^(stylewithcss|usecss|defaultparagraphseparator|enable)/;
+  const field = () => { const e = _int.__inField && doc.activeElement; return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
+  const target = () => {
+    const e = doc.activeElement; // what it said may have been replaced
+    if (e && selection.rangeCount && !selection.focusNode.isConnected) _int.__focusedArea(e);
+    return selection.rangeCount ? hostOf(selection.focusNode) : null;
+  };
+  const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo" };
+  const P = g.Document.prototype;
+  const method = (name, f) => Object.defineProperty(P, name, { value: f, writable: true, enumerable: true, configurable: true });
+  method("execCommand", function execCommand(name, ui, value) {
+    if (this !== doc) return false;
+    name = String(name).toLowerCase();
+    value = value === undefined || value === null ? "" : String(value);
+    if (name in clip) {
+      const e = field(), s = e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(selection);
+      const data = new g.DataTransfer();
+      const on = e || elementOf(selection.focusNode) || doc.body;
+      const ev = new g.ClipboardEvent(name, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
+      const own = !on.dispatchEvent(ev), text = own ? data.getData("text/plain") : s;
+      if (text === "" && !own) return false;
+      g.navigator.clipboard.writeText(text).catch(() => {});
+      if (name === "cut" && !own) { const h = e ? null : target(); if (e) rawD("fieldCommand", idOf(e), "delete", ""); else if (h) erase(h, "left", "deleteByCut", true); }
+      return true;
+    }
+    const e = field();
+    if (e && name in fields) return rawD("fieldCommand", idOf(e), fields[name], value) === true;
+    const h = target();
+    if (name === "selectall" && !h) { selection.selectAllChildren(doc.body); return true; }
+    if (!Object.hasOwn(commands, name) || !h && !anywhere.test(name)) return false;
+    return commands[name](h, value) !== false;
+  });
+  method("queryCommandSupported", function queryCommandSupported(name) { name = String(name).toLowerCase(); return name in clip || Object.hasOwn(commands, name); });
+  method("queryCommandEnabled", function queryCommandEnabled(name) {
+    name = String(name).toLowerCase();
+    if (name in clip) return !selection.isCollapsed || !!field();
+    if (!Object.hasOwn(commands, name)) return false;
+    if (name === "selectall" || anywhere.test(name)) return true;
+    if (name === "undo") return past.length > 0;
+    if (name === "redo") return future.length > 0;
+    return !!target() || !!field() && name in fields;
+  });
+  const lookOf = (name) => Object.keys(looks).find((k) => k.toLowerCase() === name);
+  const blockHere = () => { const h = target(); return h && [h, blockOf(selection.focusNode, h)]; };
+  method("queryCommandState", function queryCommandState(name) {
+    name = String(name).toLowerCase();
+    const k = lookOf(name), h = target();
+    if (!h) return false;
+    if (k && !looks[k].attr && !looks[k].style) return state(h, k);
+    const li = elementOf(selection.focusNode).closest("li"), l = li && h.contains(li) ? li.parentNode.localName : "";
+    if (name === "insertorderedlist") return l === "ol";
+    if (name === "insertunorderedlist") return l === "ul";
+    const a = /^justify(left|center|right|full)$/.exec(name);
+    if (a) { const v = g.getComputedStyle(blockHere()[1]).textAlign; return v === { left: "left", center: "center", right: "right", full: "justify" }[a[1]] || a[1] === "left" && v === "start"; }
+    return false;
+  });
+  method("queryCommandValue", function queryCommandValue(name) {
+    name = String(name).toLowerCase();
+    if (name === "defaultparagraphseparator") return separator;
+    const h = target(), k = lookOf(name);
+    if (!h) return "";
+    if (name === "formatblock") { let b = blockHere()[1]; while (b && b !== h && /^(li|ul|ol|td|th)$/.test(b.localName)) b = b.parentElement; return b && b !== h ? b.localName : ""; }
+    if (k && looks[k].css) {
+      const s = g.getComputedStyle(elementOf(selection.focusNode));
+      if (k === "fontSize") { const px = parseFloat(s.fontSize), t = [10, 13, 16, 18, 24, 32, 48]; return String(1 + t.reduce((b, v, i) => (Math.abs(v - px) < Math.abs(t[b] - px) ? i : b), 0)); }
+      return s[looks[k].css];
+    }
+    return String(this.queryCommandState(name));
+  });
+  method("queryCommandIndeterm", function queryCommandIndeterm() { return false; });
+  Object.defineProperty(P, "designMode", { get() { return this === doc && design ? "on" : "off"; }, set(v) { if (this !== doc) return; design = String(v).toLowerCase() === "on"; rawD("designMode", idOf(doc), design); }, enumerable: true, configurable: true });
+  const placeAt = (x, y) => { const r = rawD("textPoint", idOf(doc), +x, +y); const n = r[0] ? wrap(r[0]) : null; return n ? [n, r[1]] : null; };
+  method("caretRangeFromPoint", function caretRangeFromPoint(x, y) { const p = placeAt(x, y); return p && rangeOf(p[0], p[1], p[0], p[1]); });
+  method("caretPositionFromPoint", function caretPositionFromPoint(x, y) { const p = placeAt(x, y); return p && { offsetNode: p[0], offset: p[1], getClientRect: () => rangeOf(p[0], p[1], p[0], p[1]).getBoundingClientRect() }; });
+
+  // ---- The editable elements themselves -----------------------------------
+  const E = g.HTMLElement.prototype;
+  Object.defineProperty(E, "isContentEditable", { get() { return !!hostOf(this); }, enumerable: true, configurable: true });
+  Object.defineProperty(E, "contentEditable", {
+    get() { const v = this.getAttribute("contenteditable"); if (v === null) return "inherit"; const l = v.toLowerCase(); return l === "" || l === "true" ? "true" : l === "false" || l === "plaintext-only" ? l : "inherit"; },
+    set(v) {
+      const l = String(v).toLowerCase();
+      if (l === "inherit") this.removeAttribute("contenteditable");
+      else if (l === "true" || l === "false" || l === "plaintext-only") this.setAttribute("contenteditable", l);
+      else throw new g.DOMException("Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('" + v + "') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.", "SyntaxError");
+    }, enumerable: true, configurable: true });
+  // The caret is in what has got the focus, at its start if it wasn't there.
+  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) caret(el, 0); };
+
+  // A script that puts the caret in what is edited gives it the focus.
+  _int.__picked = (told) => {
+    _int.__inField = false;
+    const host = told ? null : hostOf(selection.focusNode);
+    if (host && host !== doc.activeElement && host !== doc.body) host.focus({ preventScroll: true });
+  };
+
+  // modify moves the selection as a key would.
+  g.Selection.prototype.modify = function modify(alter, direction, granularity) {
+    if (!selection.rangeCount) return;
+    const root = hostOf(selection.focusNode) || doc.body;
+    const back_ = /^(backward|left)$/.test(String(direction).toLowerCase());
+    const how = { character: ["left", "right"], word: ["wordleft", "wordright"], line: ["up", "down"], lineboundary: ["home", "end"], sentence: ["paragraphstart", "paragraphend"], paragraph: ["up", "down"], sentenceboundary: ["paragraphstart", "paragraphend"], paragraphboundary: ["paragraphstart", "paragraphend"], documentboundary: ["top", "bottom"] }[String(granularity).toLowerCase()];
+    if (!how) return;
+    move(root, how[back_ ? 0 : 1], String(alter).toLowerCase() === "extend");
+  };
+  const move = (root, how, extend) => {
+    if (!extend && !selection.isCollapsed && (how === "left" || how === "right")) { how === "left" ? selection.collapseToStart() : selection.collapseToEnd(); return; }
+    const [n, o] = moved(root, how);
+    if (n) extend ? selection.extend(n, o) : caret(n, o);
+  };
+
+  // ---- Keys ---------------------------------------------------------------
+  const keys = { ArrowLeft: ["left", "wordleft"], ArrowRight: ["right", "wordright"], ArrowUp: ["up", "up"], ArrowDown: ["down", "down"], Home: ["home", "top"], End: ["end", "bottom"] };
+  const kindOf = { Bold: "bold", Italic: "italic", Underline: "underline" };
+  _int.__editKey = (id, key, text, shift, word, pasted) => {
+    const host = wrap(id);
+    if (!host) return false;
+    _int.__focusedArea(host);
+    if (hostOf(selection.focusNode) !== host) return false;
+    if (pasted) return paste(host, text);
+    if (keys[key]) {
+      let how = keys[key][word ? 1 : 0];
+      if ((key === "ArrowLeft" || key === "ArrowRight") && g.getComputedStyle(blockOf(selection.focusNode, host)).direction === "rtl") how = how.includes("left") ? how.replace("left", "right") : how.replace("right", "left");
+      move(host, how, shift);
+      return true;
+    }
+    if (kindOf[key]) return plain(host) ? false : dress(host, kindOf[key]);
+    switch (key) {
+      case "Backspace": return erase(host, word ? "wordleft" : "left", word ? "deleteWordBackward" : "deleteContentBackward");
+      case "Delete": return erase(host, word ? "wordright" : "right", word ? "deleteWordForward" : "deleteContentForward");
+      case "Cut": return !selection.isCollapsed && erase(host, "left", "deleteByCut");
+      case "Enter": return shift ? edit(host, "insertLineBreak", null, () => lineBreak(host)) : edit(host, plain(host) ? "insertLineBreak" : "insertParagraph", null, () => paragraph(host));
+      case "SelectAll": all(host); return true;
+      case "Undo": case "Redo": {
+        const kind = key === "Undo" ? "historyUndo" : "historyRedo";
+        if (!tell(host, "beforeinput", kind)) return true;
+        if (!undo(key === "Redo")) return false;
+        tell(host, "input", kind);
+        return true;
+      }
+    }
+    return text ? insert(host, text) : false;
+  };
+})();
