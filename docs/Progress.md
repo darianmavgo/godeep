@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-605 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
+606 capabilities of 140 drivers and subsystems: 229 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -110,6 +110,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Escape reaches the page | 2026-12-23 19:57 |  | 2026-12-23 20:15 | On the Mac Escape closes a dialog, a popover and an open drop-down list; at 59b6a817 it closed neither of the first two, because the window took the key and dropped it. Scripts hear keydown first and can keep it |
 | autofocus and focus() take the keyboard | 2026-12-23 21:27 | n/a |  | A page that opens gets the window's keyboard, and so does a field that a script focuses: letters reach Google's email field without a click. Before, only the ring and caret showed (seen on the Mac at 8a9dcf01). Someone who types in the address, find or DevTools keeps it. The window test starts without focus on the page now. Not tried on the Mac yet. |
 | click highlight ends on time | 2026-12-23 20:18 |  |  | The highlight of a click runs by the frames' clock from the first frame that shows it. It mixed that with the wall clock, so TestQuietPageLetsTheWindowRest failed on a busy PC (26 of 96 runs; now 0 of 480). Not seen on the Mac. |
+| typing in the address while a page loads | 2026-12-23 22:08 | n/a |  | What is typed in the address stays, with its caret, until Enter or Escape: a page that finished loading, moved on by itself or changed its address had replaced it (seen on the Mac at b291cc43). Escape brings the page's address back. A page that opens leaves the keyboard with whoever is in the address. Window test with a slow local server. Not tried on the Mac yet. |
 
 ## `apps/initd`
 

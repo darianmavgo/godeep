@@ -249,3 +249,32 @@ func (w *Tab) omniboxInput(gtx layout.Context, sz image.Point) {
 	defer clip.Rect{Max: image.Pt(textRight, sz.Y)}.Push(gtx.Ops).Pop()
 	pointer.CursorText.Add(gtx.Ops)
 }
+
+// setAddress says what the address field is to show. What a person is typing
+// stays until they press Enter or Escape, as in Chrome.
+func (w *Tab) setAddress(s string) {
+	w.address = s
+	if w.typed || w.bar.Text() == s {
+		return
+	}
+	w.bar.SetText(s)
+	if w.omni.focused { // ready to be typed over
+		w.bar.SetCaret(w.bar.Len(), 0)
+	}
+}
+
+// addressNow is the address of the tab, whatever is being typed.
+func (w *Tab) addressNow() string {
+	if w.typed {
+		return w.address
+	}
+	return w.bar.Text()
+}
+
+// sentOn gives up what is typed, as the tab goes somewhere else. A page that
+// goes on by itself doesn't take it from someone who is still typing.
+func (w *Tab) sentOn() {
+	if !w.byPage || !w.omni.focused {
+		w.typed = false
+	}
+}
