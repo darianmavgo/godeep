@@ -2,6 +2,7 @@ package gofargio
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -26,68 +27,36 @@ func openWithOptions(t *testing.T, opt Options, target string) (*Window, *Tab) {
 	return win, tab
 }
 
-func TestYouTubeLinkOpensPlayer(t *testing.T) {
+// A link to a video, and its address, lead to the site's own page, where the
+// site's player plays it. The page sees the click first.
+func TestVideoLinkOpensItsPage(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		_, _ = w.Write([]byte(`<!doctype html><html><body style="margin:0">
-			<video id="v1" src="/clips/intro.mp4" style="display:block;width:240px;height:120px"></video>
-			<video id="v2" style="display:block;width:240px;height:120px">
-				<source src="/clips/alt.mp4" type="video/mp4">
-			</video>
-			<a id="yt1" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ" style="display:block;width:240px;height:40px">Watch Video</a>
-			<a id="yt2" href="https://youtu.be/jNQXAC9IVRw" style="display:block;width:240px;height:40px">Short Link</a>
-			<a id="yt3" href="/watch?v=446E-r0rXHI" style="display:block;width:240px;height:40px"><span>Canceled by the page</span></a>
-			<script>document.getElementById("yt3").onclick = function(e) { e.preventDefault(); history.pushState({}, "", "/watch?v=446E-r0rXHI") }</script>
-		</body></html>`))
+		_, _ = io.WriteString(w, `<!doctype html><title>`+r.URL.RequestURI()+`</title><body style="margin:0">
+			<a id=plain href="/watch?v=dQw4w9WgXcQ" style="display:block;width:240px;height:40px">Watch</a>
+			<a id=own href="/watch?v=446E-r0rXHI" style="display:block;width:240px;height:40px"><span>The page's own way</span></a>
+			<script>document.getElementById("own").onclick = (e) => { e.preventDefault(); history.pushState({}, "", "/watch?v=446E-r0rXHI"); document.title = "in place" }</script>`)
 	}))
 	defer srv.Close()
-
-	var got []string
-	_, tab := openWithOptions(t, Options{
-		OnYouTube: func(u string) {
-			got = append(got, u)
-		},
-	}, srv.URL+"/")
-
-	if tab.web.page == nil {
-		t.Fatalf("expected loaded content.Page, err=%v", tab.err)
-	}
-	box := tab.EnsureWebLayout(800, 600)
-	if box == nil {
-		t.Fatal("expected layout box")
-	}
-
-	clickID := func(id string) {
-		t.Helper()
-		n := tab.web.page.Doc.ByID(id)
-		if n == nil {
-			t.Fatalf("missing #%s", id)
+	for _, c := range []struct{ click, open, title string }{
+		{"plain", "", "/watch?v=dQw4w9WgXcQ"},
+		{"own", "", "in place"},
+		{"", "/watch?v=abcdefghijk", "/watch?v=abcdefghijk"},
+	} {
+		win, tab := openWithOptions(t, Options{MediaLog: func(string) {}}, srv.URL+"/")
+		if tab.web.page == nil {
+			t.Fatal(tab.err)
 		}
-		b := findBoxForNode(box, n)
-		if b == nil {
-			t.Fatalf("missing layout box for #%s", id)
+		if c.click != "" {
+			box := tab.EnsureWebLayout(800, 600)
+			x, y := boxCenter(findBoxForNode(box, tab.web.page.Doc.ByID(c.click)))
+			tab.ClickWeb(x, y, 0)
+		} else {
+			tab.navigate(srv.URL+c.open, true)
 		}
-		cx, cy := boxCenter(b)
-		tab.ClickWeb(cx, cy, 0)
-	}
-
-	clickID("v1") // a video plays in its page, by its controls
-	clickID("v2")
-	clickID("yt1")
-	clickID("yt2")
-	clickID("yt3")
-
-	want := []string{
-		"https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-		"https://youtu.be/jNQXAC9IVRw",
-		srv.URL + "/watch?v=446E-r0rXHI",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("OnYouTube calls = %v, want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("OnYouTube[%d] = %q, want %q", i, got[i], want[i])
+		settle(t, win)
+		if got, _ := tab.web.page.Doc.Title(); got != c.title {
+			t.Errorf("%+v: the page is %q", c, got)
 		}
 	}
 }

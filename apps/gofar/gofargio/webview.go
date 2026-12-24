@@ -39,7 +39,6 @@ import (
 	"godeep/pkg/web/fetch"
 	weblayout "godeep/pkg/web/layout"
 	webpaint "godeep/pkg/web/paint"
-	"godeep/pkg/youtube"
 )
 
 const (
@@ -198,6 +197,7 @@ func (w *Tab) pageOptions(ctx context.Context, view viewSize, f *fetch.Fetcher, 
 		Sound:          w.opt.Sound,
 		SoundDelay:     w.opt.SoundDelay,
 		VideoDecoder:   w.opt.VideoDecoder,
+		MediaLog:       w.opt.MediaLog,
 		WallClock:      true,
 		DarkMode:       true,
 		AsyncImages:    true,
@@ -1685,13 +1685,13 @@ func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 }
 
 // hoverPreviewParts formats a hovered destination URL for the floating
-// bottom-left URL preview pill, tagging YouTube video links for hardware AVD.
+// bottom-left URL preview pill, tagging links to video files.
 func hoverPreviewParts(rawURL string) (badge, displayURL string) {
 	u := strings.TrimSpace(rawURL)
 	if u == "" {
 		return "", ""
 	}
-	if isYouTubeCardURL(u) || looksLikeDirectVideoURL(u) {
+	if looksLikeDirectVideoURL(u) {
 		badge = "[Hardware Video]"
 	}
 	runes := []rune(u)
@@ -2201,30 +2201,10 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 	}
 	w.poke()
 	ws.used = true
-	if href, _ := ws.page.HoverInfo(docX, docY); isYouTubeCardURL(href) {
-		// Before the page sees the click: YouTube's own script cancels it
-		// and loads its watch page in place.
-		if u := normalizeWebNav(ws.page, href); w.playYouTube(u) {
-			went(u)
-			return
-		}
-	}
 	ws.pressed = true
 	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
 		return do(p, docX, docY, focused)
 	}, func(res content.ClickResult) { went(w.applyWebResult(res, mods)) })
-}
-
-// playYouTube opens the YouTube video u in the hardware player and reports
-// whether there is one.
-func (w *Tab) playYouTube(u string) bool {
-	play := w.opt.OnYouTube
-	if play == nil {
-		return false
-	}
-	w.showActionToast("Loading YouTube video in hardware player…", 10*time.Second)
-	play(u)
-	return true
 }
 
 func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string {
@@ -2261,9 +2241,6 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 		resolved := normalizeWebNav(ws.page, res.Navigate)
 		if !content.MayGo(ws.page.URL, resolved) {
 			return ""
-		}
-		if isYouTubeCardURL(resolved) && w.playYouTube(resolved) {
-			return resolved
 		}
 		switch {
 		case mods.Contain(key.ModShortcut | key.ModShift):
@@ -2796,15 +2773,6 @@ func (w *Tab) webSideItems() (heads, links []sideItem) {
 		})
 	}
 	return heads, links
-}
-
-// isYouTubeCardURL reports whether raw points to a YouTube watch/short/youtu.be video.
-func isYouTubeCardURL(raw string) bool {
-	if youtube.IsYouTubeVideoURL(raw) {
-		return true
-	}
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	return strings.Contains(lower, "/watch?v=") || strings.Contains(lower, "youtu.be/")
 }
 
 // looksLikeDirectVideoURL reports whether raw has a common video file extension.
