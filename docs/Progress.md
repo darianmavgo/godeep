@@ -1730,7 +1730,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | Input waits for 15 unused minutes when somebody used the Mac since the program's own last input; before, 10 s were enough, and a window in use was closed. Commands: status, idle, build, test, check, backup, install, gomium, do, exec, shot, watch, save; at low priority while a game runs on the PC. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save; on Windows: build, test, check. backup, install, restart and watch not run yet. |
+| a commit onto the Mac in one program | 2026-12-24 16:10 | n/a |  | idle counts on where the last look stopped, so a watcher next to the tests saves the install its wait; build and test take one of the PC's places for heavy jobs; wasmstop tries the end of endless WebAssembly on the Mac and turns it off if it fails. Input waits for 15 unused minutes when somebody used the Mac since the program's own last input. Run against the Mac on 15f365ae: status, exec, shot, gomium, do, save, idle; on Windows: build, test, check. backup, install, restart, watch and wasmstop not run yet. |
 
 ## `tools/mainguard`
 

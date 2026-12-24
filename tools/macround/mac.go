@@ -111,8 +111,12 @@ func (m *mac) idle(ctx context.Context, d time.Duration) error {
 			}
 			last = "" // what happened meanwhile isn't known
 		case s != last:
-			last, since, wrong = s, time.Now(), 0
-			say("used, or first look")
+			now := time.Now()
+			last, since, wrong = s, lastSeen().since(s, now), 0
+			say("used, or first look; unused for %v", now.Sub(since).Round(time.Second))
+		}
+		if err == nil {
+			seen{State: s, Since: since, At: time.Now()}.keep()
 		}
 		if err == nil && time.Since(since) >= d {
 			say("unused for %v", d)
@@ -487,4 +491,17 @@ func (m *mac) watch(ctx context.Context, parts []string) error {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// wasmstop tries whether the kernel can end endless WebAssembly on the Mac, and
+// turns that off if it can't.
+func (m *mac) wasmstop(ctx context.Context) error {
+	out, err := m.execFor(ctx, 90*time.Second, "wasmstop test")
+	fmt.Println(strings.TrimSpace(string(out)))
+	if err == nil && strings.Contains(string(out), "wasmstop: PASS") {
+		return nil
+	}
+	off, offErr := m.exec(ctx, "wasmstop off")
+	fmt.Println(strings.TrimSpace(string(off)))
+	return errors.Join(fmt.Errorf("wasmstop doesn't pass: %v", err), offErr)
 }
