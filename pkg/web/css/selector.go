@@ -167,6 +167,7 @@ type selParser struct {
 	s     string
 	i     int
 	depth int
+	inHas bool // in the argument of a :has(), which can't hold another one
 }
 
 func (p *selParser) peek() byte {
@@ -198,6 +199,49 @@ func (p *selParser) list(nested bool) ([]Selector, error) {
 		}
 		p.i++
 	}
+}
+
+// forgivingList is the argument of :is() and :where(). A selector in it that
+// GoFar doesn't know matches nothing, and the others still count.
+func (p *selParser) forgivingList() []Selector {
+	var out []Selector
+	for {
+		start, depth, inHas := p.i, p.depth, p.inHas
+		if sel, err := p.complex(true); err == nil && (p.i >= len(p.s) || p.peek() == ',' || p.peek() == ')') {
+			out = append(out, sel)
+		} else {
+			p.i, p.depth, p.inHas = start, depth, inHas
+			p.skipSelector()
+		}
+		if p.peek() != ',' {
+			return out
+		}
+		p.i++
+	}
+}
+
+// skipSelector goes to the comma or the bracket that ends this argument.
+func (p *selParser) skipSelector() {
+	for open := 0; p.i < len(p.s); p.i++ {
+		switch p.s[p.i] {
+		case '\\':
+			p.i++
+		case '"', '\'':
+			p.i = skipString(p.s, p.i) - 1
+		case '(', '[':
+			open++
+		case ')', ']':
+			if open == 0 {
+				return
+			}
+			open--
+		case ',':
+			if open == 0 {
+				return
+			}
+		}
+	}
+	p.i = len(p.s)
 }
 
 func (p *selParser) relativeList() ([]Selector, error) {
@@ -590,17 +634,25 @@ func (p *selParser) pseudo() (Pseudo, error) {
 		if p.depth++; p.depth > 32 {
 			return ps, errSel
 		}
-		args, err := p.list(true)
+		var args []Selector
+		var err error
+		if ps.Name == "not" {
+			args, err = p.list(true)
+		} else {
+			args = p.forgivingList()
+		}
 		p.depth--
 		if err != nil || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
 			return ps, errSel
 		}
 		ps.Args = args
 	case "has":
-		if p.depth++; p.depth > 32 {
+		if p.depth++; p.depth > 32 || p.inHas {
 			return ps, errSel
 		}
+		p.inHas = true
 		args, err := p.relativeList()
+		p.inHas = false
 		p.depth--
 		if err != nil || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
 			return ps, errSel

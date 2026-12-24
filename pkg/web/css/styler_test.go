@@ -16,7 +16,23 @@ func randomSelector(r *rand.Rand) string {
 		if r.IntN(2) == 0 || s == "" {
 			s += fmt.Sprintf(".c%d", r.IntN(6))
 		}
-		switch r.IntN(34) {
+		switch r.IntN(42) {
+		case 34:
+			s += fmt.Sprintf(":is(.c%d:has(.c%d) .c%d)", r.IntN(6), r.IntN(6), r.IntN(6))
+		case 35:
+			s += fmt.Sprintf(":is(.c%d:has(+ .c%d) > *, .c%d:has(p) ~ div)", r.IntN(6), r.IntN(6), r.IntN(6))
+		case 36:
+			s += fmt.Sprintf(":is(.c%d:empty + .c%d, div:not(:empty) > .c%d)", r.IntN(6), r.IntN(6), r.IntN(6))
+		case 37:
+			s += fmt.Sprintf(":not(.c%d:last-child p)", r.IntN(6))
+		case 38:
+			s += fmt.Sprintf(":is(.c%d > :nth-child(2), .c%d + p:first-of-type)", r.IntN(6), r.IntN(6))
+		case 39:
+			s += fmt.Sprintf(":is(.c%d:is(.c%d:has(> .c%d) span) *)", r.IntN(6), r.IntN(6), r.IntN(6))
+		case 40:
+			s += fmt.Sprintf(":not(.c%d:not(:has(.c%d)) ~ .c%d)", r.IntN(6), r.IntN(6), r.IntN(6))
+		case 41:
+			s += fmt.Sprintf(":is(.c%d:hover:has(.c%d) .c%d)", r.IntN(6), r.IntN(6), r.IntN(6))
 		case 28:
 			s += ":hover"
 		case 29:
@@ -166,7 +182,7 @@ func flat(st *Style) Style {
 // After any mutation, the styles Update leaves must be those a new Styler
 // computes for the same document from scratch.
 func TestStylerMatchesFullRestyle(t *testing.T) {
-	for seed := range uint64(300) {
+	for seed := range uint64(400) {
 		r := rand.New(rand.NewPCG(seed, 1))
 		sheet := randomSheet(r)
 		order := 0

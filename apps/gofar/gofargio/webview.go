@@ -1227,6 +1227,11 @@ func (w *Tab) paintFocusedInput(gtx layout.Context, size image.Point, scale floa
 	ws := &w.web
 	ws.ring.shown = false
 	n := ws.focused
+	if c, ok := ws.page.CaretIn(n); ok {
+		ws.ring = fieldRing{shown: true, ink: c.Ink, field: c.Room, caret: [4]float64{c.X, c.Y, 1 / scale, c.H}}
+		w.paintRing(gtx, size, scale)
+		return
+	}
 	if n == nil || !isTextInput(n) || ws.box == nil {
 		return
 	}
@@ -1395,6 +1400,9 @@ func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 		key.Filter{Focus: tag, Name: "V", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: "Z", Required: key.ModShortcut, Optional: key.ModShift},
 		key.Filter{Focus: tag, Name: "Y", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "B", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "I", Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: "U", Required: key.ModShortcut},
 		transfer.TargetFilter{Target: tag, Type: "application/text"},
 		// Every other unmodified (or shifted) key: the printable ones
 		// type when no EditEvent comes for them (flushPendingKey).
@@ -1775,6 +1783,11 @@ func fieldKey(e key.Event) (ev content.KeyInputEvent, ok bool) {
 		if ev.Key = "Undo"; ev.Shift || e.Name == "Y" {
 			ev.Key = "Redo"
 		}
+	case "B", "I", "U":
+		if !e.Modifiers.Contain(key.ModShortcut) {
+			return ev, false
+		}
+		ev.Key = map[key.Name]string{"B": "Bold", "I": "Italic", "U": "Underline"}[e.Name]
 	default:
 		ev.Key = selectKeys[e.Name]
 	}
@@ -2805,4 +2818,6 @@ func looksLikeDirectVideoURL(raw string) bool {
 
 // takesText reports whether what is typed goes to n: a text field, or the one
 // that has the focus in a frame.
-func takesText(n *dom.Node) bool { return isTextInput(n) || n != nil && n.Tag == "iframe" }
+func takesText(n *dom.Node) bool {
+	return isTextInput(n) || n != nil && n.Tag == "iframe" || content.TakesText(n)
+}

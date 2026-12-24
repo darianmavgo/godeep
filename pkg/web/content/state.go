@@ -19,7 +19,7 @@ func (p *Page) setFocusState(n *dom.Node) {
 	var one, shown []*dom.Node
 	if n != nil {
 		one = []*dom.Node{n}
-		if p.keyFocus || isEditableNode(n) {
+		if p.keyFocus || TakesText(n) {
 			shown = one
 		}
 	}

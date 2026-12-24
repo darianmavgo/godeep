@@ -31,6 +31,7 @@ type selection struct {
 	// words or blocks, and always has the first of them.
 	by    int // 1, 2, 3; 0 if it isn't growing
 	first [2]point
+	put   bool // the button went down where there is no text
 
 	clicks int // that came one after the other at one place
 	at     time.Time
@@ -70,7 +71,7 @@ func (p *Page) selectable(n *dom.Node) bool {
 		case "input", "textarea", "select", "button", "img", "audio", "video", "iframe":
 			return false
 		case "a":
-			if cur.Get("href") != "" {
+			if cur.Get("href") != "" && EditHost(cur) == nil {
 				return false
 			}
 		}
@@ -153,7 +154,7 @@ func (p *Page) startSelect(target *dom.Node, docX, docY float64, extend bool) (c
 // growSelect takes the selection to where the mouse is.
 func (p *Page) growSelect(docX, docY float64) (changed bool) {
 	s := &p.sel
-	if s.by == 0 {
+	if s.by == 0 || s.put && math.Abs(docX-s.x) <= clickWay && math.Abs(docY-s.y) <= clickWay {
 		return false
 	}
 	near, char, _, ok := p.textUnder(docX, docY)
@@ -413,6 +414,7 @@ func (p *Page) markSelected() {
 		return
 	}
 	defer p.markField()
+	defer p.areaCaret()
 	sel := map[*dom.Node]layout.Selected{}
 	from, to, ok := p.selected()
 	if !ok {
