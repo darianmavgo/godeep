@@ -199,6 +199,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Media:          w.opt.Media,
 		Sound:          w.opt.Sound,
 		SoundDelay:     w.opt.SoundDelay,
+		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
 		Fullscreen:     true,

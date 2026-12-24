@@ -66,6 +66,8 @@ type Options struct {
 	Sound content.SoundFunc
 	// SoundDelay is how long after Sound takes a sample it is heard.
 	SoundDelay time.Duration
+	// SoundClock says the same by the speakers' own clock, if they have one.
+	SoundClock func() time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
 	NoVP9        bool // see content.Options

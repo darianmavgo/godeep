@@ -17,6 +17,9 @@ request.search_capabilities	none	only Chromium tells Google's sites its version 
 
 media.h264	true	and HEVC, where the computer has a decoder (a Mac's own). Sites are then told that VP9 and AV1 can't be had, which only software would decode
 media.aac	true	Gomium decodes it itself
+media.vp9@windows	true
+media.vp9@linux	true
+media.vp9@macos	false	where software decodes video, as on Windows, VP9 is on. The Mac's own decoder reset the computer while it played VP9, so sites are told to send H.264. The setting vp9 of godeep/apps/gomium turns it on
 
 navigator.webdriver	=	true when a program drives it, as in Chromium
 

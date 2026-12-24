@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -84,7 +83,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 		p.noteFailed(e, begun, err)
 	}
 	if errors.Is(err, fetch.ErrCORS) {
-		p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", req.URL, req.InitiatorOrigin, corsReason(err)))
+		p.AddConsole("error", fetch.CORSMessage(err, "xmlhttprequest", req.URL, req.InitiatorOrigin))
 	}
 	if failed {
 		return nil
