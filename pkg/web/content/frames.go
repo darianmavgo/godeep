@@ -315,6 +315,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		BindWebRTC:     p.bindWebRTC,
 		Sound:          p.sound,
 		SoundDelay:     p.soundDelay,
+		SoundClock:     p.soundClock,
 		VideoDecoder:   p.videoDecoder,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
@@ -400,7 +401,35 @@ func (p *Page) closeFrame(n *dom.Node) {
 	}
 }
 
+// FramesMoved parts the frames that are not in the document any more from the
+// page at once, as in Chromium. A script of theirs may be what took them out, so
+// closing them waits for shutLeft.
+func (p *Page) FramesMoved() {
+	for n, f := range p.frames {
+		if p.inDocument(n) {
+			continue
+		}
+		f.unbridge()
+		if f.page != nil && f.page.Runtime != nil {
+			f.page.Runtime.Leave()
+		}
+		p.leaving = append(p.leaving, f)
+		delete(p.shut, n)
+		delete(p.frames, n)
+		p.dropPicture(n)
+	}
+}
+
+func (p *Page) shutLeft() {
+	left := p.leaving
+	p.leaving = nil
+	for _, f := range left {
+		f.close()
+	}
+}
+
 func (p *Page) closeFrames() {
+	p.shutLeft()
 	for n := range p.frames {
 		p.closeFrame(n)
 	}
@@ -484,6 +513,7 @@ const awayFrame = 500 * time.Millisecond
 
 // tickFrames runs the scripts of the frames.
 func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
+	p.shutLeft()
 	now := time.Now()
 	for n, f := range p.frames {
 		if f.page == nil {

@@ -203,6 +203,34 @@ func (b *Box) MediaAlong(kind string, x float64) float64 {
 	return 0
 }
 
+// MediaKeeps reports whether the page hears nothing of a press at x, y, from the
+// corner of the box of b: all of the player of audio keeps those, and of a video
+// the row of buttons and the time line.
+func (b *Box) MediaKeeps(x, y float64) bool {
+	x -= b.BorderW[3] + b.Pad[3]
+	y -= b.BorderW[0] + b.Pad[0]
+	if b.MediaFace == nil || x < 0 || x >= b.ContentW || y < 0 || y >= b.ContentH {
+		return false
+	}
+	if b.Node.Tag == "audio" {
+		top, high := MediaBar(b.ContentH)
+		return y >= top && y < top+high
+	}
+	for _, m := range b.MediaParts(b.ContentW, b.ContentH) {
+		switch m.Kind {
+		case "play":
+			if y >= m.Y && y < m.Y+m.H {
+				return true
+			}
+		case "timeline":
+			if x >= m.X && x < m.X+m.W && y >= m.Y-8 && y < m.Y+m.H+8 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // MediaPanelAt reports whether y, from the corner of the box of b, is at the
 // height of the controls.
 func (b *Box) MediaPanelAt(y float64) bool {

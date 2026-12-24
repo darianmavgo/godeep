@@ -245,6 +245,10 @@ key	media.h264	used	build/config/features.gni	proprietary_codecs	H.264 and HEVC,
 media.h264	false
 key	media.aac	used	build/config/features.gni	proprietary_codecs	AAC and HE-AAC: proprietary_codecs too
 media.aac	false
+key	media.vp9	not used yet	media/base/supported_types.cc	-	whether sites hear that VP9 can be streamed. Gomium follows the computer and not the mode: the setting vp9 of godeep/apps/gomium, or if that isn't set, whether software decodes video
+media.vp9@windows	true
+media.vp9@macos	true
+media.vp9@linux	true
 key	limits.answer_megabytes	not used yet	pkg/web/fetch/fetch.go	-	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
 limits.answer_megabytes	none
 key	limits.socket_message_megabytes	not used yet	pkg/web/content/websocket.go	-	the longest WebSocket message; Gomium 64

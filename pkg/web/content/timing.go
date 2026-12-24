@@ -147,6 +147,9 @@ func (p *Page) tellArrival(h http.Header) {
 			v["serverTiming"] = strings.Join(s, ",")
 		}
 	}
+	if v := h.Values("Permissions-Policy"); len(v) > 0 && fetch.PolicyAllows(v, "unload", p.origin) {
+		_, _ = p.Runtime.Call("__allowUnload")
+	}
 	if p.visit != "" {
 		v["type"] = p.visit
 	}

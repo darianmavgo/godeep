@@ -155,6 +155,10 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 	}
 	// The window is built later, when ctx may have ended with the command.
 	vp9 := pageVP9(ctx, env)
+	sound := pageSound(env)
+	if opts != nil && opts.MuteAudio {
+		sound = nil
+	}
 	built := false
 	err = open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
 		built = true
@@ -176,7 +180,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			Fetcher:      webFetcher,
 			Profile:      profile,
 			Store:        st,
-			Sound:        pageSound(env),
+			Sound:        sound,
 			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
 			NoVP9:        !vp9,

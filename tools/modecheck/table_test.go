@@ -190,7 +190,7 @@ func TestEveryRow(t *testing.T) {
 			t.Fatal(err)
 		}
 		if in == mode.Today {
-			if _, err := st.Query(ctx, `UPDATE browser_settings SET value = (SELECT value FROM browser_settings c WHERE c.mode = 'chromium162' AND c.setting = browser_settings.setting AND c.platform = browser_settings.platform) WHERE mode = 'gomium162' AND area IN ('browser_identity', 'media')`, true); err != nil {
+			if _, err := st.Query(ctx, `UPDATE browser_settings SET value = (SELECT value FROM browser_settings c WHERE c.mode = 'chromium162' AND c.setting = browser_settings.setting AND c.platform IN (browser_settings.platform, 'any')) WHERE mode = 'gomium162' AND area IN ('browser_identity', 'media')`, true); err != nil {
 				t.Fatal(err)
 			}
 		}

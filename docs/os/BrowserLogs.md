@@ -8,6 +8,7 @@ places where they part are listed.
 go run ./tools/modecheck -logs                    # all made-up pages (loading cookies scripts cache fetch), about 40 s
 go run ./tools/modecheck -logs cookies            # one of them
 go run ./tools/modecheck -logs C:/saved/page.html # a saved page, or a folder with one
+go run ./tools/modecheck -logs C:/sites/*          # whole saved sites, with their other servers
 go run ./tools/modecheck -logs http://localhost:8080/
 ```
 
@@ -57,3 +58,13 @@ storage. Chromium names no cookies that it can't read. The order is compared wit
 clocks don't agree to the millisecond.
 
 The order of headers and what TLS offers are in neither log: `go run ./tools/modecheck` without `-logs` measures both at the server.
+
+## Whole saved sites
+
+A folder with an `index.jsonl` (or an `arch` folder with one) is a saved site: a
+line for each answer, with `Method`, `URL`, `Status`, `Header` and, in `Body`, the name
+of the file with its body. Both browsers open it under its own addresses, and
+every host name leads to this computer, so nothing is asked of the real sites. What isn't
+saved is answered with 504 for both. With more than one page, `by-sites.txt` in the
+folder with the logs has the differences by how many sites have them. The sites
+run one after another; about 30 seconds each.

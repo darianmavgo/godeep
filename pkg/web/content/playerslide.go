@@ -19,7 +19,7 @@ func (p *Page) hoverPlayer(n *dom.Node, docX, docY float64) (changed bool) {
 	if was := p.playerHot; was != nil && was != n {
 		p.playerPanel = false
 		p.showControls(was, 0)
-		changed = p.heat(was, "", false)
+		changed = p.heat(was, "", p.playerFocus.opens(was))
 	}
 	if p.playerHot = n; n == nil {
 		return changed
@@ -34,7 +34,7 @@ func (p *Page) hoverPlayer(n *dom.Node, docX, docY float64) (changed bool) {
 		p.showControls(n, controlsStay)
 	}
 	kind, _ := b.MediaPartAt(x, y)
-	return p.heat(n, kind, n.Media != nil && n.Media.Sound && b.MediaVolumeAt(x, y)) || changed
+	return p.heat(n, kind, n.Media != nil && n.Media.Sound && (b.MediaVolumeAt(x, y) || p.playerFocus.opens(n))) || changed
 }
 
 // controlsStay is how long the controls of a playing video stay after the mouse
@@ -71,6 +71,80 @@ func (p *Page) heat(n *dom.Node, part string, slider bool) bool {
 	n.Media = &now
 	if !p.redrawn(n) {
 		p.frameDirty = true
+	}
+	return true
+}
+
+// playerPart is a part of the controls of n: play, mute and so on (layout.MediaPart).
+type playerPart struct {
+	n    *dom.Node
+	kind string
+}
+
+// opens reports whether the slider for the volume of n stays open: it or the
+// mute button has the focus.
+func (f playerPart) opens(n *dom.Node) bool {
+	return f.n == n && (f.kind == "volume" || f.kind == "mute")
+}
+
+// focusPlayer gives the focus to a part of the controls, or to none.
+func (p *Page) focusPlayer(part playerPart) {
+	was := p.playerFocus
+	p.playerFocus = part
+	if n := was.n; n != nil && n.Media != nil && was.opens(n) && !part.opens(n) && p.playerHot != n {
+		p.heat(n, "", false)
+	}
+}
+
+// playerPartAt is the part of n's controls at a point of the document, and
+// whether the controls keep what is done there from the page.
+func (p *Page) playerPartAt(n *dom.Node, docX, docY float64) (part playerPart, keeps bool) {
+	if !layout.HasControls(n) || p.mediaEls == nil {
+		return part, false
+	}
+	b := layout.FindBox(p.lastBox, n)
+	if b == nil || n.Media != nil && n.Media.Away {
+		return part, false
+	}
+	x, y := docX-b.X, docY-b.Y-p.boxIndex().ShownAt(n, p.view())
+	if keeps = b.MediaKeeps(x, y); keeps {
+		if kind, _ := b.MediaPartAt(x, y); kind != "" {
+			part = playerPart{n, kind}
+		}
+	}
+	return part, keeps
+}
+
+// usePlayer does what a click on a part of the controls does.
+func (p *Page) usePlayer(part playerPart, res *ClickResult) {
+	if part.n == nil || p.Runtime == nil || p.JSDOM == nil {
+		return
+	}
+	_, _ = p.Runtime.Call("__usePlayer", p.JSDOM.ID(part.n), part.kind)
+	res.Changed = p.ConsumeDOMChanged() || res.Changed
+	p.consumePending(res)
+}
+
+// keyKept handles a key while a part of the controls has the focus: the page
+// hears nothing of it. Up is whether the key comes up again.
+func (p *Page) keyKept(focused *dom.Node, ev KeyInputEvent, up bool, res *ClickResult) bool {
+	part := p.playerFocus
+	if part.n == nil || part.n != focused {
+		return false
+	}
+	res.Handled, res.Focus = true, focused
+	slides := part.kind == "timeline" || part.kind == "volume"
+	switch {
+	case slides && !up:
+		switch ev.Key {
+		case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End":
+			p.tellPlayer(focused, "key", part.kind+" "+ev.Key+" 1")
+			res.Changed = p.ConsumeDOMChanged()
+			p.consumePending(res)
+		}
+	case slides, ev.Again:
+	case ev.Key == "Enter" && !up, ev.Text == " " && up:
+		p.usePlayer(part, res)
 	}
 	return true
 }

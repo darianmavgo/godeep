@@ -38,3 +38,35 @@ func TestNamedElements(t *testing.T) {
 		}
 	}
 }
+
+// Forms, pictures and frames with a name are properties of the document too
+// (HTML, "Named properties of the Document object"): the pages that sign-ins
+// go through send their form with document.NAME.submit().
+func TestNamedOnDocument(t *testing.T) {
+	p, err := content.LoadHTMLWithOptions(context.Background(), "https://example.test/", `<!doctype html><body onload="onLoad()">
+		<script>window.out = [typeof document.go]; function onLoad() { out.push(document.go.id) }</script>
+		<form name=go id=f></form><script>out.push(document.go.id)</script>
+		<form name=two></form><form name=two></form><img name=pic id=face><img id=plain><iframe name=fr></iframe><a name=link></a><object id=ob></object>`,
+		content.Options{ViewportWidth: 300, ViewportHeight: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	var got []any
+	evalTo(t, p, `
+		out.push(document.pic === document.face, typeof document.plain, document.fr === frames[0], String(document.two), document.two.length, typeof document.link, document.ob.tagName);
+		out.push("go" in document, Object.keys(document).includes("go"), typeof document.f);
+		const d = document.createElement("form"); d.name = "made"; out.push(typeof document.made);
+		document.made = 7; out.push(document.made); delete document.made;
+		const m = document.createElement("form"); m.name = "late"; document.body.append(m); out.push(document.late === m); m.remove(); out.push(typeof document.late);
+		document.body.insertAdjacentHTML("beforeend", "<form name=inner></form><form name=cookie></form>"); out.push(document.inner.tagName, typeof document.cookie);
+		document.go = 1; out.push(document.go.id);
+		return out`, &got)
+	want := []any{"undefined", "f", "f", true, "undefined", true, "[object HTMLCollection]", 2.0, "undefined", "OBJECT", true, true, "undefined",
+		"undefined", 7.0, true, "undefined", "FORM", "string", "f"}
+	for i := range max(len(got), len(want)) {
+		if i >= len(got) || i >= len(want) || got[i] != want[i] {
+			t.Fatalf("at %d:\n got %v\nwant %v", i, got, want)
+		}
+	}
+}

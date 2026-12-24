@@ -17,6 +17,7 @@ import (
 
 	"godeep/apps/gomium"
 	"godeep/apps/gomium/gomiumgio"
+	"godeep/board/speakers"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/cookies"
@@ -81,7 +82,6 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		}
 		f.SetDebug(l)
 	}
-	vp9, _, _ := settings.ForPackage[bool](st, gomium.ConfigPackage).Get(ctx, "vp9")
 	target := opts.Target
 	if target == "" {
 		target = gomiumgio.HomeURL
@@ -92,7 +92,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
-	w := gomiumgio.New(th, gomiumgio.Options{
+	gopt := gomiumgio.Options{
 		ReadFile: func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
 		SaveDownload: func(_ context.Context, name string, data []byte) (string, error) {
 			home, err := os.UserHomeDir()
@@ -109,14 +109,18 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		},
 		Fetcher:  f,
 		Store:    st,
-		NoVP9:    !vp9,
+		NoVP9:    !gomium.VP9(ctx, st, false),
 		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
 		Go:       func(_ string, fn func()) { go fn() },
 		Close:    func() { win.Perform(system.ActionClose) },
 
 		Frame:      frame.strip,
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
-	}, target)
+	}
+	if out := speakers.New(); out != nil && !opts.MuteAudio {
+		gopt.Sound, gopt.SoundDelay, gopt.SoundClock = out.Play, out.Delay(), out.Delay
+	}
+	w := gomiumgio.New(th, gopt, target)
 	defer w.Closed()
 	go func() {
 		for range w.Wake() {
