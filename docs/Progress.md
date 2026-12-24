@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-664 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
+665 capabilities of 144 drivers and subsystems: 242 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1316,6 +1316,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| video drawing | 2026-12-24 00:51 |  |  | Turning decoded pictures into pixels takes about a fifth less time when a video is shown larger than it is (1080p to 3456x1944 on one core of the PC: 24 to 30 ms, was 29 to 35), with the same picture but for rounding; not measured on the Mac |
 | video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
 
 ## `tests/gooutside`
