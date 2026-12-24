@@ -53,6 +53,7 @@ func TestServiceWorkerGoroutineLifecycleFetchAndMessaging(t *testing.T) {
 				const reg = await navigator.serviceWorker.register("/sw.js");
 				el.textContent = "step2:ready";
 				const readyReg = await navigator.serviceWorker.ready;
+				if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener("controllerchange", r));
 				el.textContent = "step3:fetch1";
 				const r1 = await fetch("/api/intercepted");
 				const t1 = await r1.text();
@@ -75,7 +76,7 @@ func TestServiceWorkerGoroutineLifecycleFetchAndMessaging(t *testing.T) {
 				el.textContent = JSON.stringify({
 					scopeOK: reg.scope.endsWith("/") && readyReg === reg,
 					t1, h1, t2, pong, unreg, t3,
-					controllerAfter: navigator.serviceWorker.controller === null,
+					controllerAfter: navigator.serviceWorker.controller !== null && (await navigator.serviceWorker.getRegistration()) === undefined,
 				});
 			})().catch((e) => {
 				document.getElementById("out").textContent = "ERR:" + e;
@@ -115,7 +116,7 @@ func TestServiceWorkerGoroutineLifecycleFetchAndMessaging(t *testing.T) {
 		`"t2":"from-server"`,
 		`"pong":42`,
 		`"unreg":true`,
-		`"t3":"server-fallback"`,
+		`"t3":"{\"from\":\"sw\",\"installed\":true}"`,
 		`"controllerAfter":true`,
 	} {
 		if !strings.Contains(out, want) {

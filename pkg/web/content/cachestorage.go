@@ -1,0 +1,157 @@
+package content
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
+
+// The caches that scripts keep (caches, W3C CacheStorage). A profile's pages and
+// workers of one origin share them, for as long as the profile is open. What a
+// request matches is for prelude/44_serviceworker.js to say; here are the entries.
+
+// maxCaches is how much all origins together may keep.
+const maxCaches = 256 << 20
+
+type cacheEntry struct {
+	id   int
+	url  string // without its fragment
+	meta string // JSON: the request and the response, without its body
+	body string // base64
+}
+
+type swCache struct {
+	origin, name string
+	entries      []*cacheEntry
+	gone         bool           // deleted, but some page may still use it
+	users        map[*Page]bool // that have opened it
+}
+
+func (e *cacheEntry) size() int { return len(e.meta) + len(e.body) }
+
+// closeCaches forgets p. It is called with mu held.
+func (h *swHub) closeCaches(p *Page) {
+	for id, c := range h.caches {
+		delete(c.users, p)
+		if c.gone && len(c.users) == 0 {
+			h.dropCache(id)
+		}
+	}
+}
+
+func (h *swHub) dropCache(id int) {
+	for _, e := range h.caches[id].entries {
+		h.cached -= e.size()
+	}
+	delete(h.caches, id)
+}
+
+func (h *swHub) cacheNamed(origin, name string) (int, *swCache) {
+	for id, c := range h.caches {
+		if !c.gone && c.origin == origin && c.name == name {
+			return id, c
+		}
+	}
+	return 0, nil
+}
+
+func (c *swCache) remove(h *swHub, ids []int) {
+	c.entries = slices.DeleteFunc(c.entries, func(e *cacheEntry) bool {
+		if !slices.Contains(ids, e.id) {
+			return false
+		}
+		h.cached -= e.size()
+		return true
+	})
+}
+
+// cacheHost is what scripts ask about caches.
+func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int) int, on func(int) bool) any {
+	if p.origin == "" || p.opaque {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if op == "may" {
+		return true
+	}
+	if op == "names" {
+		ids := []int{}
+		for id, c := range h.caches {
+			if !c.gone && c.origin == p.origin {
+				ids = append(ids, id)
+			}
+		}
+		slices.Sort(ids)
+		names := []string{}
+		for _, id := range ids {
+			names = append(names, h.caches[id].name)
+		}
+		return jsonOf(names)
+	}
+	if op == "open" || op == "find" || op == "drop" {
+		id, c := h.cacheNamed(p.origin, str(2))
+		switch {
+		case op == "open":
+			if c == nil {
+				h.last++
+				id, c = h.last, &swCache{origin: p.origin, name: str(2), users: map[*Page]bool{}}
+				if h.caches == nil {
+					h.caches = map[int]*swCache{}
+				}
+				h.caches[id] = c
+			}
+			c.users[p] = true
+		case op == "drop" && c != nil:
+			c.gone = true
+			if len(c.users) == 0 {
+				h.dropCache(id)
+			}
+		}
+		return id
+	}
+	c := h.caches[num(2)]
+	if c == nil || c.origin != p.origin {
+		return nil
+	}
+	switch op {
+	case "list": // the entries for an address, or all
+		want, any, search := str(3), str(3) == "", on(4)
+		var b strings.Builder
+		b.WriteByte('[')
+		for _, e := range c.entries {
+			at := e.url
+			if search {
+				at, _, _ = strings.Cut(at, "?")
+			}
+			if any || at == want {
+				if b.Len() > 1 {
+					b.WriteByte(',')
+				}
+				b.WriteString(`{"id":` + jsonOf(e.id) + `,"of":` + e.meta + `}`)
+			}
+		}
+		b.WriteByte(']')
+		return b.String()
+	case "body":
+		for _, e := range c.entries {
+			if e.id == num(3) {
+				return e.body
+			}
+		}
+	case "remove":
+		var ids []int
+		_ = json.Unmarshal([]byte(str(3)), &ids)
+		c.remove(h, ids)
+	case "put":
+		h.last++
+		e := &cacheEntry{id: h.last, url: str(3), meta: str(4), body: str(5)}
+		if !json.Valid([]byte(e.meta)) || h.cached+e.size() > maxCaches {
+			return false
+		}
+		h.cached += e.size()
+		c.entries = append(c.entries, e)
+		return true
+	}
+	return nil
+}

@@ -67,6 +67,7 @@ dialog:modal::backdrop { background-color: rgba(0,0,0,0.1); }
 dialog { position: absolute; left: 0; right: 0; width: fit-content; height: fit-content; margin: auto; border: solid; padding: 1em; background-color: canvas; color: canvastext; }
 dialog:modal { position: fixed; overflow: auto; top: 0; bottom: 0; max-width: calc(100% - 6px - 2em); max-height: calc(100% - 6px - 2em); visibility: visible; }
 :not(:root):fullscreen { position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important; box-sizing: border-box !important; width: 100% !important; height: 100% !important; min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; margin: 0 !important; transform: none !important; object-fit: contain; }
+iframe:fullscreen { border: none !important; padding: 0 !important; }
 :not(:root):fullscreen::backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background-color: black; }
 input, button, select, textarea { appearance: auto; }
 select { box-sizing: border-box; border: 1px solid light-dark(#767676, #858585); background-color: field; white-space: nowrap; }
