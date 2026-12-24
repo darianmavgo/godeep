@@ -24,6 +24,16 @@ func TestEditableAreaTakesKeys(t *testing.T) {
 					w.takeBack(-1)
 				}
 			}
+			until := func(js, want string) (got any, err error) {
+				for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+					frames()
+					if got, err = w.web.page.EvalV8(t.Context(), js); err == nil && got == want {
+						break
+					}
+				}
+				return got, err
+			}
+			until("document.readyState", "complete") // with what is in the frame
 			frames()
 			r.router.Source().Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			r.click(30, 28)
@@ -35,7 +45,7 @@ func TestEditableAreaTakesKeys(t *testing.T) {
 			frames()
 			r.router.Queue(key.EditEvent{Text: "mm"})
 			frames()
-			if got, err := w.web.page.EvalV8(t.Context(), c[1]); err != nil || got != "ab<b>mm</b>" {
+			if got, err := until(c[1], "ab<b>mm</b>"); err != nil || got != "ab<b>mm</b>" {
 				t.Fatalf("%q, %v", got, err)
 			}
 			if at := w.web.ring.caret; !w.web.ring.shown || x < 30 || at[0] < x+20 || at[1] < 18 || at[3] < 14 {

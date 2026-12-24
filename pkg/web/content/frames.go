@@ -21,7 +21,8 @@ import (
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
 	src    frameSource
-	page   *Page // nil while it loads, and if nothing of it can be seen
+	page   *Page // nil until it can be shown, and if nothing of it can be seen
+	live   *Page // what page was set to
 	cancel context.CancelFunc
 	asked  bool                 // it is loading
 	loaded atomic.Pointer[Page] // on its way to page
@@ -31,7 +32,7 @@ type frame struct {
 	bridge *js.Bridge // to the scripts of the page around it, if they may
 	used   bool       // those have asked for it
 	spoke  bool       // it has sent a message
-	early  []string   // the messages for it from then until it has loaded
+	early  []string   // the messages for it from then until it has a page
 }
 
 // frameSource is what a frame shows.
@@ -167,11 +168,19 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	rt := p.Runtime
 	opt := p.frameOptions(n, f, w, h)
+	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, n, f, sub, do) }
 	if p.ownFrame(n, src) {
-		opt.turn = func(sub *Page, do func()) bool { return p.turnOf(ctx, n, f, sub, do) }
+		opt.turn = turn
+	}
+	opt.OnLive = func(sub *Page) func(func()) bool { // it shows and takes clicks from now on
+		turn(sub, func() { p.showFrame(n, f, sub) })
+		return func(do func()) bool { return turn(sub, do) }
 	}
 	p.spawn(func(context.Context) {
 		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
+		if sub != nil && sub == f.live {
+			sub = nil // p has it
+		}
 		if err != nil && sub != nil {
 			_ = sub.Close()
 			sub = nil
@@ -185,21 +194,27 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		rt.Post(func() {
 			f.asked = false
 			if sub := f.loaded.Swap(nil); sub != nil {
-				f.page = sub
-				sub.noJS = src.noScripts
-				if sub.Runtime != nil {
-					p.connectFrame(n, f)
-				}
-				sub.SetHidden(p.hidden) // which may have changed since it began to load
-				p.boxDirty, p.frameDirty = true, true
-				for _, m := range f.early {
-					sub.DeliverMessage(m, p.origin)
-				}
+				p.showFrame(n, f, sub)
 			}
 			f.early = nil
 			done()
 		})
 	})
+}
+
+// showFrame makes sub the page of f.
+func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
+	f.page, f.live = sub, sub
+	sub.noJS = f.src.noScripts
+	if sub.Runtime != nil {
+		p.connectFrame(n, f)
+	}
+	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	p.boxDirty, p.frameDirty = true, true
+	for _, m := range f.early {
+		sub.DeliverMessage(m, p.origin)
+	}
+	f.early = nil
 }
 
 // turnOf runs do for the page sub, which is loading in f, on the goroutine of p,
@@ -213,7 +228,9 @@ func (p *Page) turnOf(ctx context.Context, n *dom.Node, f *frame, sub *Page, do 
 		if begun.Swap(true) || f.gone.Load() || ctx.Err() != nil {
 			return
 		}
-		p.bridgeTo(n, f, sub)
+		if p.ownFrame(n, f.src) {
+			p.bridgeTo(n, f, sub)
+		}
 		do()
 		ran = true
 	})
@@ -373,7 +390,7 @@ func (p *Page) fitFrames() {
 		w, h := p.frameSize(n)
 		switch {
 		case w <= 2 && h <= 2: // it has done its work. One that has a width yet asks for its height
-			if f.page != nil && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
+			if f.page != nil && !f.asked && !f.used && !f.spoke && !p.ownFrame(n, f.src) { // one that has sent a message may get an answer
 				f.unbridge()
 				_ = f.page.Close()
 				f.page = nil
