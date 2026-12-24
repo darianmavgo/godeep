@@ -165,6 +165,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	rt := p.Runtime
 	opt := p.frameOptions(n, f, w, h)
+	if p.ownFrame(n, src) {
+		opt.turn = func(sub *Page, do func()) bool { return p.turnOf(ctx, n, f, sub, do) }
+	}
 	p.spawn(func(context.Context) {
 		sub, err := LoadHTMLWithOptions(ctx, src.url, src.markup, opt)
 		if err != nil && sub != nil {
@@ -185,6 +188,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				if sub.Runtime != nil {
 					p.connectFrame(n, f)
 				}
+				sub.SetHidden(p.hidden) // which may have changed since it began to load
 				p.boxDirty, p.frameDirty = true, true
 				for _, m := range f.early {
 					sub.DeliverMessage(m, p.origin)
@@ -194,6 +198,32 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 			done()
 		})
 	})
+}
+
+// turnOf runs do for the page sub, which is loading in f, on the goroutine of p,
+// where the scripts of the two can use each other. It waits for it, and reports
+// false if f was taken away before.
+func (p *Page) turnOf(ctx context.Context, n *dom.Node, f *frame, sub *Page, do func()) bool {
+	var begun atomic.Bool // or given up
+	ran, done := false, make(chan struct{})
+	p.Runtime.Post(func() {
+		defer close(done)
+		if begun.Swap(true) || f.gone.Load() || ctx.Err() != nil {
+			return
+		}
+		p.bridgeTo(n, f, sub)
+		do()
+		ran = true
+	})
+	select {
+	case <-done:
+	case <-ctx.Done():
+		if !begun.Swap(true) {
+			return false
+		}
+		<-done // do has the page yet
+	}
+	return ran
 }
 
 // frameOptions are those of the page of f in the iframe n.

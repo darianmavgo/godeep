@@ -1,0 +1,111 @@
+package dom
+
+// What a form control holds now is in its attributes (value, checked, selected)
+// and in the text of a textarea. Once that is not what the markup says any
+// more, because the person or a script has changed it, the node also keeps the
+// attribute as it is in the markup: a reset goes back to it, and scripts read
+// and change it as the attribute.
+
+const textOfArea = "#text"
+
+// SetLive changes what a control holds: name is value, checked or selected,
+// and on says whether it has the attribute.
+func (n *Node) SetLive(name, v string, on bool) {
+	if _, ok := n.marked[name]; !ok {
+		if n.marked == nil {
+			n.marked = map[string]*string{}
+		}
+		if old, has := n.Attr[name]; has {
+			n.marked[name] = &old
+		} else {
+			n.marked[name] = nil
+		}
+		if name == "value" && n.Tag == "textarea" {
+			text := n.TextContent()
+			n.marked[textOfArea] = &text
+		}
+	}
+	if on {
+		n.SetAttr(name, v)
+	} else {
+		n.RemoveAttr(name)
+	}
+}
+
+// Marked is the attribute name as it is in the markup.
+func (n *Node) Marked(name string) (v string, ok bool) {
+	if m, kept := n.marked[name]; kept {
+		if m == nil {
+			return "", false
+		}
+		return *m, true
+	}
+	return n.Get(name), n.HasAttr(name)
+}
+
+// SetMarked changes the attribute in the markup alone and reports true if the
+// control holds something of its own.
+func (n *Node) SetMarked(name, v string, on bool) bool {
+	if _, kept := n.marked[name]; !kept {
+		return false
+	}
+	n.marked[name] = nil
+	if on {
+		n.marked[name] = &v
+	}
+	return true
+}
+
+// MarkedNames is AttrNames for the markup.
+func (n *Node) MarkedNames() []string {
+	names := n.AttrNames()
+	if n.marked == nil {
+		return names
+	}
+	out := names[:0]
+	for _, k := range names {
+		if _, ok := n.Marked(k); ok {
+			out = append(out, k)
+		}
+	}
+	for _, k := range [...]string{"value", "checked", "selected"} {
+		if m := n.marked[k]; m != nil && !n.HasAttr(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// MarkedText is the text that a textarea has in the markup.
+func (n *Node) MarkedText() string {
+	if t := n.marked[textOfArea]; t != nil {
+		return *t
+	}
+	return n.TextContent()
+}
+
+// SetMarkedText changes that, as SetMarked does.
+func (n *Node) SetMarkedText(v string) bool { return n.SetMarked(textOfArea, v, true) }
+
+// ResetLive makes the control hold what the markup says.
+func (n *Node) ResetLive() {
+	was := n.marked
+	n.marked = nil
+	for name, m := range was {
+		switch {
+		case name == textOfArea:
+			n.ReplaceChildren(nil)
+			if *m != "" {
+				_ = n.InsertBefore(&Node{Type: TypeText, Text: *m, Owner: n.Document()}, nil)
+			}
+		case m == nil:
+			n.RemoveAttr(name)
+		default:
+			n.SetAttr(name, *m)
+		}
+	}
+	if n.State&(Typed|Mixed) != 0 {
+		n.State &^= Typed | Mixed
+		n.MarkStyle(StyleAttr)
+	}
+}

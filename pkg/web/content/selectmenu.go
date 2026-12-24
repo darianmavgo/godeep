@@ -144,10 +144,10 @@ func (p *Page) choose(sel, opt *dom.Node, res *ClickResult) {
 	}
 	for _, o := range layout.Options(sel) {
 		if o != opt {
-			o.RemoveAttr("selected")
+			o.SetLive("selected", "", false)
 		}
 	}
-	opt.SetAttr("selected", "")
+	opt.SetLive("selected", "", true)
 	p.Changed()
 	res.Changed = true
 	if opt == was {

@@ -188,3 +188,35 @@ func TestMediaChangeType(t *testing.T) {
 		}
 	}
 }
+
+// A new picture of a video has only the video painted again, whether it is a
+// box of its own or in a line of text.
+func TestVideoPaintsItself(t *testing.T) {
+	for _, style := range []string{"", "display:block", "position:absolute"} {
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.com/", `<body style="margin:0"><p>Text</p><video id=v muted style="width:160px;height:90px;`+style+`"></video><script>
+			const ms = new MediaSource(), v = document.getElementById("v"); v.src = URL.createObjectURL(ms);
+			ms.onsourceopen = () => ms.addSourceBuffer('video/mp4; codecs="av01.0.00M.08"').appendBuffer(Uint8Array.from(atob("`+base64.StdEncoding.EncodeToString(picturesAV1)+`"), (c) => c.charCodeAt(0)));
+			v.play();
+		</script>`, Options{WallClock: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.ShowMotion()
+		p.LayoutBox(400, nil)
+		alone := 0
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && alone < 5; time.Sleep(2 * time.Millisecond) {
+			dirty, _, _ := p.Tick()
+			p.LayoutBox(400, nil)
+			if parts := p.TakeMoved(); !dirty && len(parts) == 1 {
+				if s := parts[0].Size(); s.X < 160 || s.X > 164 || s.Y < 90 || s.Y > 94 {
+					t.Fatalf("%q: painted %v", style, parts)
+				}
+				alone++
+			}
+		}
+		if alone < 5 {
+			t.Errorf("%q: %d pictures painted alone", style, alone)
+		}
+		_ = p.Close()
+	}
+}

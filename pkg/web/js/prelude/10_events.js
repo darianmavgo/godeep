@@ -81,7 +81,20 @@
   const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, which: 0 });
   const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, x: 0, y: 0,
     movementX: 0, movementY: 0, ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, button: 0, buttons: 0, relatedTarget: null };
-  const MouseEvent = sub("MouseEvent", UIEvent, mouse);
+  // Positions are whole numbers, as in Chromium, but for pointer events that
+  // aren't a click.
+  const wholeClicks = { __proto__: null, click: true, auxclick: true, contextmenu: true };
+  const MouseEvent = sub("MouseEvent", UIEvent, mouse, function (init) {
+    const s = this[X];
+    if (init.x === undefined) s.x = s.clientX;
+    if (init.y === undefined) s.y = s.clientY;
+    s.movementX = Math.trunc(s.movementX) || 0;
+    s.movementY = Math.trunc(s.movementY) || 0;
+    if (g.PointerEvent && this instanceof g.PointerEvent && !wholeClicks[s.type]) return;
+    for (const k of ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "x", "y"]) s[k] = Math.floor(s[k]) || 0;
+    s.offsetX = Math.round(s.offsetX) || 0;
+    s.offsetY = Math.round(s.offsetY) || 0;
+  });
   MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
   sub("PointerEvent", MouseEvent, { pointerId: 1, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "mouse", isPrimary: true });
   sub("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });

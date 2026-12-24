@@ -1,6 +1,7 @@
 package css
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -792,9 +793,6 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit("grid-auto-flow", flow, imp, order, out)
 		emit("grid-auto-rows", autoRows, imp, order, out)
 		emit("grid-auto-columns", autoCols, imp, order, out)
-		if extractQuotedGridAreas(rows) == "" {
-			emit("grid-template-areas", "none", imp, order, out)
-		}
 		expand("grid-template", rows+"/"+cols, imp, order, out)
 	case "grid-row", "grid-column", "grid-area":
 		names := gridSides[prop]
@@ -813,16 +811,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit(name, lines[i], imp, order, out)
 		}
 	case "grid-template":
-		rowsPart, colsPart, hasSlash := strings.Cut(val, "/")
-		if hasSlash {
-			if c := strings.TrimSpace(colsPart); c != "" {
-				emit("grid-template-columns", c, imp, order, out)
-			}
-		}
+		rowsPart, colsPart, _ := strings.Cut(val, "/")
+		emit("grid-template-columns", cmp.Or(strings.TrimSpace(colsPart), "none"), imp, order, out)
 		emit("grid-template-rows", gridRowSizes(rowsPart), imp, order, out)
-		if areas := extractQuotedGridAreas(rowsPart); areas != "" {
-			emit("grid-template-areas", areas, imp, order, out)
-		}
+		emit("grid-template-areas", cmp.Or(extractQuotedGridAreas(rowsPart), "none"), imp, order, out)
 	case "flex":
 		low := strings.ToLower(strings.TrimSpace(val))
 		switch low {
@@ -1415,22 +1407,16 @@ func alignments(val string) (out []string) {
 // gridRowSizes are the rows in the part of grid-template before the slash. A
 // row of areas without a size is auto.
 func gridRowSizes(s string) string {
-	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '"' || r == '\'' })
-	if !strings.ContainsAny(s, "\"'") {
+	parts := strings.Split(strings.ReplaceAll(s, "'", `"`), `"`) // before, areas, sizes, areas, sizes...
+	if len(parts) < 3 {
 		return strings.TrimSpace(s)
 	}
-	var out []string // before, areas, sizes, areas, sizes...
-	first := len(s) - len(strings.TrimLeft(s, " \t\n"))
-	if s[first] != '"' && s[first] != '\'' {
-		out, parts = append(out, strings.TrimSpace(parts[0])), parts[1:]
-	} else if first > 0 {
-		parts = parts[1:]
+	var out []string
+	if before := strings.TrimSpace(parts[0]); before != "" {
+		out = append(out, before)
 	}
-	for i := 0; i < len(parts); i += 2 {
-		size := ""
-		if i+1 < len(parts) {
-			size = strings.TrimSpace(parts[i+1])
-		}
+	for i := 2; i < len(parts); i += 2 {
+		size := strings.TrimSpace(parts[i])
 		if size == "" || strings.HasPrefix(size, "[") {
 			size = strings.TrimSpace("auto " + size)
 		}

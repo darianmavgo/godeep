@@ -380,7 +380,7 @@ func (p *Page) setRange(n *dom.Node, v float64) bool {
 	if v == was {
 		return false
 	}
-	n.SetAttr("value", strconv.FormatFloat(v, 'f', -1, 64))
+	n.SetLive("value", strconv.FormatFloat(v, 'f', -1, 64), true)
 	p.Changed()
 	p.dispatchSimpleEvent(n, "input", true)
 	return true

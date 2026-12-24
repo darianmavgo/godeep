@@ -21,7 +21,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf16"
-	"unicode/utf8"
 	"weak"
 
 	"godeep/pkg/settings"
@@ -1182,10 +1181,79 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		prefetched, endBudget := p.prefetchScripts(ctx, scripts)
 		p.scriptPrefetch = prefetched
 		defer func() {
-			p.scriptPrefetch = nil
+			p.take(func() { p.scriptPrefetch = nil })
 			endBudget()
 		}()
 	}
+	if p.turn != nil {
+		return p.runScriptsInTurn(ctx, scripts, settle, staticIframes...)
+	}
+	p.runScripts(ctx, scripts, staticIframes...)
+	settle, wait := settleTimes(settle)
+	_ = p.Runtime.Settle(ctx, settle, wait)
+	p.scriptsSettled()
+	return nil
+}
+
+func settleTimes(settle time.Duration) (limit, wait time.Duration) {
+	if settle <= 0 {
+		settle = 150 * time.Millisecond
+	}
+	return settle, max(10*time.Second, settle*2)
+}
+
+// runScriptsInTurn runs them on the goroutine of the page around this one,
+// whose scripts they can use, piece by piece so as not to hold that up. This
+// goroutine does the waiting.
+func (p *Page) runScriptsInTurn(ctx context.Context, scripts []*dom.Node, settle time.Duration, staticIframes ...[]*dom.Node) error {
+	for _, sf := range p.scriptPrefetch {
+		<-sf.done // bounded by scriptTimeout and scriptBudget
+	}
+	var s *js.Settling
+	if !p.turn(func() {
+		p.runScripts(ctx, scripts, staticIframes...)
+		s = p.Runtime.Settling(settleTimes(settle))
+	}) {
+		return ctx.Err()
+	}
+	for done := false; !done; {
+		var sleep time.Duration
+		var err error
+		if !p.turn(func() { done, sleep, err = s.Step(ctx, tickBudget) }) || err != nil {
+			return ctx.Err()
+		}
+		if !done && sleep > 0 {
+			select {
+			case <-time.After(min(sleep, 10*time.Millisecond)):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
+	p.turn(p.scriptsSettled)
+	return nil
+}
+
+// take does something to the page while it is loading, on the goroutine that has
+// it. It reports false if the page is to go before that.
+func (p *Page) take(do func()) bool {
+	if p.turn != nil {
+		return p.turn(do)
+	}
+	do()
+	return true
+}
+
+func (p *Page) scriptsSettled() {
+	p.FlushCanvases()
+	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
+	if p.stylesDirty {
+		p.RefreshStyles()
+	}
+}
+
+// runScripts runs the scripts of the document in their order, up to its load.
+func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframes ...[]*dom.Node) {
 	_, _ = p.Runtime.Call("__setReadyState", "loading")
 	links := p.startLinks()
 	run := func(late bool) {
@@ -1225,18 +1293,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, settle time.Duration, sta
 		}
 	}
 
-	if settle <= 0 {
-		settle = 150 * time.Millisecond
-	}
-	wait := max(10*time.Second, settle*2)
 	p.startImageEvents()
-	_ = p.Runtime.Settle(ctx, settle, wait)
-	p.FlushCanvases()
-	p.JSErrors = append(p.JSErrors[:0], p.Runtime.Errors()...)
-	if p.stylesDirty {
-		p.RefreshStyles()
-	}
-	return nil
 }
 
 // afterParsing reports whether a script of the document runs only once all of
@@ -2258,6 +2315,27 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
+		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1)}
+		if p.answers == nil {
+			p.answers = map[int]*answer{}
+		}
+		p.answers[id] = ans
+		entry := NetworkEntry{Kind: "fetch", Method: method, URL: resolvedURL, ReqBody: reqPreview}
+		var failure error
+		blocked := ""
+		ans.done = func() {
+			p.AddNetwork(entry)
+			if entry.Status >= 400 {
+				p.noteFailed(method, entry.Status, []byte(entry.ResBody), nil)
+			} else if failure != nil {
+				p.noteFailed(method, 0, nil, failure)
+			}
+			if blocked != "" {
+				p.AddConsole("error", blocked)
+			}
+			delete(p.answers, id)
+			rt.Done()
+		}
 		p.spawn(func(context.Context) {
 			defer func() {
 				fetchCancel()
@@ -2268,10 +2346,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			var res *fetch.Response
 			var err error
 			if sw := p.matchServiceWorker(resolvedURL); sw != nil {
-				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, reqHeader, bodyBytes); handled {
+				if swRes, handled := sw.handleFetch(fetchCtx, method, resolvedURL, fetchMode, creds, reqHeader, bodyBytes); handled {
 					res, err = swRes, nil
 				}
 			}
+			streamed := false
 			if res == nil {
 				res, err = p.fetcher.Do(p.withTop(fetchCtx), fetch.Request{
 					Method:          method,
@@ -2283,70 +2362,43 @@ func (p *Page) hostCall(a []any) (any, error) {
 					InitiatorOrigin: initiatorOrigin,
 					Mode:            fetchMode,
 					Dest:            "empty",
+					OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
+					OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
 				})
 			}
-			dur := time.Since(start)
-			rt.Post(func() {
-				defer rt.Done()
-				var bad *fetch.StatusError // an answer, whatever its status, is not a failure
-				if err != nil && (res == nil || len(res.Body) == 0 && !errors.As(err, &bad)) {
-					status := 0
-					if res != nil {
-						status = res.StatusCode
-					}
-					p.AddNetwork(NetworkEntry{
-						Kind:       "fetch",
-						Method:     method,
-						URL:        resolvedURL,
-						Status:     status,
-						DurationMS: dur.Milliseconds(),
-						Error:      err.Error(),
-						ReqBody:    reqPreview,
-					})
-					if errors.Is(err, fetch.ErrCORS) {
-						p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err)))
-					}
-					_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
-					return
+			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
+			failed := err != nil && (res == nil || !errors.As(err, &bad))
+			if !streamed && !failed {
+				ans.head(res)
+				failed = ans.body(fetchCtx, res.Body) != nil
+			}
+			// deliver reads none of these before end.
+			entry.DurationMS = time.Since(start).Milliseconds()
+			entry.Bytes = ans.size
+			entry.ResBody = previewText(string(ans.start), 4096)
+			if err != nil {
+				failure = err
+				entry.Error = err.Error()
+			}
+			if ans.res != nil {
+				entry.Status = ans.res.StatusCode
+				if ans.res.URL != "" {
+					entry.URL = ans.res.URL
 				}
-				errMsg := ""
-				if err != nil {
-					errMsg = err.Error()
-				}
-				finalURL := resolvedURL
-				if res.URL != "" {
-					finalURL = res.URL
-				}
-				p.AddNetwork(NetworkEntry{
-					Kind:       "fetch",
-					Method:     method,
-					URL:        finalURL,
-					Status:     res.StatusCode,
-					DurationMS: dur.Milliseconds(),
-					Bytes:      len(res.Body),
-					Error:      errMsg,
-					ReqBody:    reqPreview,
-					ResBody:    previewText(string(res.Body), 4096),
-				})
-				hdrs := map[string]string{}
-				if res.Type == "opaque" || res.Type == "opaqueredirect" {
-					_, _ = p.Runtime.Call("__fetchDone", id, true, 0, "", "{}", "", "", res.Type)
-					return
-				}
-				for k, vs := range fetch.Readable(res.Type, res.Header, creds == "include") {
-					if len(vs) > 0 {
-						hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
-					}
-				}
-				hb, _ := json.Marshal(hdrs)
-				if utf8.Valid(res.Body) {
-					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body), "", res.Type)
-				} else {
-					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), "", base64.StdEncoding.EncodeToString(res.Body), res.Type)
-				}
-			})
+			}
+			if errors.Is(err, fetch.ErrCORS) {
+				blocked = fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err))
+			}
+			ans.end(failed)
 		})
 		return true, nil
+	case "fetchTook":
+		if len(a) > 2 {
+			if ans := p.answers[toIntAny(a[1])]; ans != nil {
+				ans.took(toIntAny(a[2]))
+			}
+		}
+		return nil, nil
 	case "compress", "decompress":
 		if len(a) < 3 {
 			return nil, nil
@@ -2644,6 +2696,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "reload":
 		p.PendingReload = true
+		return nil, nil
+	case "resetForm":
+		if len(a) > 1 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				p.resetForm(form)
+			}
+		}
 		return nil, nil
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {

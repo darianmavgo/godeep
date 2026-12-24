@@ -139,7 +139,7 @@
 
   // performance: High Resolution Time (now, timeOrigin, toJSON), Performance
   // Timeline (getEntries*) and User Timing Level 3 (mark, measure, clear*).
-  const origin = Date.now() - __now();
+  const origin = Date.now() - __now(), originMS = Math.round(origin); // PerformanceTiming has whole milliseconds
   const timelineEntries = []; // marks and measures, in insertion order
   const timingNames = ["navigationStart", "unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd",
     "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart",
@@ -151,7 +151,7 @@
     toJSON() { const o = {}; for (const n of timingNames) o[n] = this[n]; return o; }
   }
   const timingObj = Object.create(PerformanceTiming.prototype);
-  for (const n of timingNames) timingObj[n] = n === "secureConnectionStart" || n.startsWith("unload") || n.startsWith("redirect") ? 0 : origin;
+  for (const n of timingNames) timingObj[n] = n === "secureConnectionStart" || n.startsWith("unload") || n.startsWith("redirect") ? 0 : originMS;
   class PerformanceNavigation {
     constructor() { throw new TypeError("Illegal constructor"); }
     get type() { return 0; }
@@ -271,8 +271,8 @@
     getEntriesByName(n, t) { return byStart(timelineEntries.filter((e) => e.name === String(n) && (t === undefined || e.entryType === String(t)))); }
     clearMarks(name) { clearEntries("mark", name); }
     clearMeasures(name) { clearEntries("measure", name); }
-    clearResourceTimings() {}
-    setResourceTimingBufferSize() {}
+    clearResourceTimings() { clearEntries("resource"); resources = 0; }
+    setResourceTimingBufferSize(n) { maxResources = n >>> 0; }
     get timing() { return timingObj; }
     get navigation() { return navObj; }
     get memory() { return memObj; }
@@ -323,6 +323,7 @@
       this.decodedBodySize = 0;
       this.serverTiming = [];
     }
+    toJSON() { return { ...super.toJSON(), ...this }; }
   }
   class PerformanceNavigationTiming extends PerformanceResourceTiming {
     constructor(name) {
@@ -341,6 +342,27 @@
   }
   define(g, "PerformanceResourceTiming", PerformanceResourceTiming);
   define(g, "PerformanceNavigationTiming", PerformanceNavigationTiming);
+  let resources = 0, maxResources = 250;
+  // addResourceTiming adds the entry of a request that has ended: by, start,
+  // responseStart, size, status and type, the response's.
+  _int.addResourceTiming = (url, t) => {
+    if (resources >= maxResources) return;
+    resources++;
+    const e = new PerformanceResourceTiming(url.split("#")[0], "resource", t.start, __now() - t.start);
+    e.initiatorType = t.by;
+    e.responseStatus = t.type === "opaque" || t.type === "opaqueredirect" ? 0 : t.status;
+    if (t.type === "basic") {
+      e.nextHopProtocol = t.protocol;
+      e.responseStart = t.responseStart;
+      e.encodedBodySize = e.decodedBodySize = t.size;
+      e.transferSize = t.size + 300;
+    } else {
+      // Another origin's, which has not allowed more to be told.
+      e.nextHopProtocol = "";
+      for (const k of ["domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart", "requestStart", "responseStart"]) e[k] = 0;
+    }
+    timelineEntries.push(e);
+  };
   const navEntry = new PerformanceNavigationTiming("");
   timelineEntries.push(navEntry);
   _int.__navTimingEntry = navEntry;
