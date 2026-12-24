@@ -142,6 +142,9 @@ const (
 	propFontNumeric
 	propFontLigatures
 	propFontFeatures
+	propFontAxes
+	propFontOptical
+	propFontWide
 	propDirection
 	propUnicodeBidi
 	propTextBox
@@ -447,6 +450,9 @@ var propByName = map[string]propID{
 	"font-variant-numeric":       propFontNumeric,
 	"font-variant-ligatures":     propFontLigatures,
 	"font-feature-settings":      propFontFeatures,
+	"font-variation-settings":    propFontAxes,
+	"font-optical-sizing":        propFontOptical,
+	"font-stretch":               propFontWide,
 	"direction":                  propDirection,
 	"unicode-bidi":               propUnicodeBidi,
 	"text-box":                   propTextBox,

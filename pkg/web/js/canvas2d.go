@@ -1048,6 +1048,11 @@ type canvasFont struct {
 	size   float64
 	weight int
 	italic bool
+
+	// What the font shorthand doesn't say: see _face in prelude/30_bom.js.
+	axes  string
+	wide  float64
+	plain bool
 }
 
 // fontRe splits a CSS font shorthand into its leading keywords, size,
@@ -1058,6 +1063,11 @@ var fontRe = regexp.MustCompile(`^\s*((?:[a-zA-Z0-9-]+\s+)*?)([0-9]*\.?[0-9]+(?:
 // sans-serif"). Relative sizes resolve against the 10px canvas default.
 func parseCanvasFont(s string) canvasFont {
 	f := canvasFont{family: "sans-serif", size: 10, weight: 400}
+	if font, more, ok := strings.Cut(s, "\x1e"); ok {
+		s = font
+		part := append(strings.Split(more, "\x1e"), "", "")
+		f.wide, f.axes, f.plain = css.FontStretch(part[0])-100, part[1], part[2] != ""
+	}
 	m := fontRe.FindStringSubmatch(s)
 	if m == nil {
 		return f
@@ -1107,7 +1117,7 @@ func (h *canvasHost) face(fnt string, scale float64) *skia.Face {
 	f := parseCanvasFont(fnt)
 	if h.page != nil {
 		if fs := h.page(); fs != nil && fs.HasWeb(f.family) {
-			return fs.Face(f.family, f.size*scale, f.weight, f.italic)
+			return fs.Face(f.family, f.size, f.weight, f.italic).Varied(f.axes, f.wide, f.plain).Scaled(scale)
 		}
 	}
 	return h.fonts.Face(f.family, f.size*scale, f.weight, f.italic)

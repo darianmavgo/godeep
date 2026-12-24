@@ -2603,6 +2603,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return false, nil
+	case "fontAxes": // of the text on a canvas
+		if len(a) < 2 || p.fonts == nil || len(p.webFonts) == 0 {
+			return "", nil
+		}
+		p.settleStyles(nil)
+		st := p.Styles[p.JSDOM.Node(toIntAny(a[1]))]
+		if st == nil {
+			return "", nil
+		}
+		if st.FontAxes.Plain {
+			return st.FontAxes.Settings + "\x1eplain", nil
+		}
+		return st.FontAxes.Settings, nil
 	case "imageSrc":
 		if len(a) > 1 {
 			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
