@@ -63,7 +63,7 @@ func TestKeepOnDisk(t *testing.T) {
 		stop := KeepOnDisk(f, st, func(_ string, fn func(context.Context)) { go fn(t.Context()) })
 		before := hits.Load()
 		page, _ := url.Parse(site)
-		ctx := fetch.WithTopLevel(t.Context(), page, false)
+		ctx := fetch.WithClient(fetch.WithTopLevel(t.Context(), page, false), &url.URL{Scheme: "http", Host: "localhost"}) // as the server
 		for _, p := range paths {
 			r, err := f.Do(ctx, fetch.Request{URL: srv.URL + p, Mode: "no-cors", Dest: "style", InitiatorOrigin: site})
 			if err != nil || string(r.Body) != "body of "+p {

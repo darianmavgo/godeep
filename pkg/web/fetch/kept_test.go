@@ -45,7 +45,8 @@ func TestFreshUntil(t *testing.T) {
 
 func onPage(raw string) context.Context {
 	u, _ := url.Parse(raw)
-	return WithTopLevel(context.Background(), u, false)
+	local := &url.URL{Scheme: "http", Host: "localhost"} // where the server is
+	return WithClient(WithTopLevel(context.Background(), u, false), local)
 }
 
 // An answer that isn't fresh is asked for again by the next page, with what it

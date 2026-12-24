@@ -342,6 +342,7 @@ func cloneResponse(res *Response, fromCache bool) *Response {
 		Header:     res.Header.Clone(),
 		FromCache:  fromCache,
 		Type:       res.Type,
+		local:      res.local,
 	}
 	if res.Body != nil {
 		out.Body = append([]byte(nil), res.Body...)

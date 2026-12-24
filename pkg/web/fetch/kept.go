@@ -42,6 +42,7 @@ type keptMeta struct {
 	Header     http.Header `json:"header"`
 	FreshUntil time.Time   `json:"fresh_until"`
 	Shape      string      `json:"shape,omitempty"` // of the request, if the answer varies by it
+	Local      string      `json:"local,omitempty"` // the address space it came from, if not the public one
 }
 
 // freshUntil is until when an answer with these headers, received at now, is
@@ -232,7 +233,7 @@ func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry,
 	e := newEntry(old.key, &res, now, pageOf(ctx))
 	c.put(e)
 	if shape, ok := f.lasting(ctx, r, u, res.Header); ok && f.Keeper != nil {
-		if b, err := json.Marshal(keptMeta{Header: res.Header, FreshUntil: e.fresh, Shape: shape}); err == nil {
+		if b, err := json.Marshal(keptMeta{Header: res.Header, FreshUntil: e.fresh, Shape: shape, Local: res.local}); err == nil {
 			f.Keeper.SetMeta(old.key, b)
 		}
 	}
@@ -245,7 +246,7 @@ func (f *Fetcher) fromKeeper(ctx context.Context, key string, r Request, u *url.
 	if !ok || json.Unmarshal(b, &m) != nil || m.Header == nil || m.Shape != "" && m.Shape != f.shape(ctx, r, u) {
 		return nil
 	}
-	res := &Response{URL: addressIn(key), StatusCode: http.StatusOK, Header: m.Header, Body: body}
+	res := &Response{URL: addressIn(key), StatusCode: http.StatusOK, Header: m.Header, Body: body, local: m.Local}
 	return &cacheEntry{key: key, res: res, size: entrySize(key, res), fresh: m.FreshUntil}
 }
 
@@ -262,7 +263,7 @@ func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Respo
 		return
 	}
 	if shape, ok := f.lasting(ctx, r, u, res.Header); ok {
-		if b, err := json.Marshal(keptMeta{Header: own.Header, FreshUntil: e.fresh, Shape: shape}); err == nil {
+		if b, err := json.Marshal(keptMeta{Header: own.Header, FreshUntil: e.fresh, Shape: shape, Local: own.local}); err == nil {
 			f.Keeper.Put(key, b, own.Body)
 		}
 	}
