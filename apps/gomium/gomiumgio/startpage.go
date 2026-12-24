@@ -242,7 +242,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 		defer cancel()
 		m := w.win.ensureFetcher().Mode()
-		tiles, err := startTiles(ctx, w.opt.Store, w.win.historyEntries, m.Int("newtab.most_visited"))
+		tiles, err := startTiles(ctx, w.opt.Store, w.win.recentHistory(), m.Int("newtab.most_visited"))
 		if err == nil {
 			tiles = editShortcuts(tiles, m.Int("newtab.shortcuts"), q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
 			err = startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles})

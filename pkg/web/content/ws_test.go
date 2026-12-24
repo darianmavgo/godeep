@@ -146,11 +146,15 @@ func readTestClientFrame(br *bufio.Reader) (ws.Opcode, []byte, error) {
 }
 
 func writeTestServerFrame(w io.Writer, op ws.Opcode, payload []byte) error {
-	var hdr [4]byte
+	var hdr [10]byte
 	hdr[0] = 0x80 | byte(op&0x0f)
 	hl := 2
 	if len(payload) < 126 {
 		hdr[1] = byte(len(payload))
+	} else if len(payload) > 0xffff {
+		hdr[1] = 127
+		binary.BigEndian.PutUint64(hdr[2:10], uint64(len(payload)))
+		hl = 10
 	} else {
 		hdr[1] = 126
 		binary.BigEndian.PutUint16(hdr[2:4], uint16(len(payload)))
