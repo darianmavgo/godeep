@@ -13,7 +13,7 @@ import (
 // background paints the color of b's background and the pictures over it.
 func (p painter) background(b *layout.Box, rad skia.Radii) {
 	st := b.Style
-	if st == nil {
+	if st == nil || b == p.backed {
 		return
 	}
 	n := len(st.BG)
@@ -55,10 +55,7 @@ func edges(b *layout.Box, name string) (e [4]float64) {
 }
 
 func inset(rad skia.Radii, edge [4]float64) skia.Radii {
-	for i := range rad { // the smaller of the sides that meet
-		rad[i] = max(0, rad[i]-min(edge[[4]int{0, 0, 2, 2}[i]], edge[[4]int{3, 1, 1, 3}[i]]))
-	}
-	return rad
+	return rad.Inner(edge)
 }
 
 // throughText paints what draw does only where the letters of b are.
@@ -115,17 +112,26 @@ func (p painter) letters(b *layout.Box) {
 // picture paints the layer l of a background or mask of b in the box called
 // clip, placed in the one called origin.
 func (p painter) picture(b *layout.Box, l *css.BGLayer, clip, origin string, rad skia.Radii) {
+	in := edges(b, clip)
+	if clip == "" && (origin == "" || origin == "padding-box") && l.Grad != nil && !l.Sized() && covered(b) {
+		// What is under the border isn't seen.
+		if once := *l; rad.Max() > 0 {
+			origin = "border-box"
+		} else {
+			once.Once, once.OnceX = true, true
+			l = &once
+		}
+	}
+	p.pictureIn(b, l, in, origin, rad)
+}
+
+// pictureIn is picture for what is inside of in, the edges of b.
+func (p painter) pictureIn(b *layout.Box, l *css.BGLayer, in [4]float64, origin string, rad skia.Radii) {
 	if origin == "" {
 		origin = "padding-box"
 	}
-	place, in := l.BGPlace, edges(b, clip)
+	place := l.BGPlace
 	if l.Grad != nil {
-		if clip == "" && origin == "padding-box" && !place.Sized() && covered(b) {
-			place.Once, place.OnceX = true, true // what is under the border isn't seen
-			if rad.Max() > 0 {
-				origin, place.OnceX, place.Once = "border-box", false, false
-			}
-		}
 		p.tiled(b, place, p.room(b, l, origin), in, rad, 0, 0, false, func(dst *image.NRGBA, r image.Rectangle, opacity float64) {
 			p.gradient(dst, l.Grad, b.Style, r, opacity)
 		})

@@ -117,12 +117,14 @@ func openGomiumWindow(ctx context.Context, env Env, target string, open func(con
 		OpenLocal: openLocal(env),
 		Automated: env.Driven.since,
 	}
+	// The window is built later, when ctx may have ended with the command.
+	vp9 := pageVP9(ctx, env)
 	return open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
 		app := &gomiumApp{}
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
 			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
 			OpenFile: func(target string) bool {
-				db, ok := sqliterTarget(ctx, env, target)
+				db, ok := sqliterTarget(context.Background(), env, target)
 				if ok {
 					proc.Kthread("gomium-openfile", func() { _ = openSqliterWindow(context.Background(), env, db, open) })
 				}
@@ -137,7 +139,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, open func(con
 			Sound:        pageSound(env),
 			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
-			NoVP9:        !pageVP9(ctx, env),
+			NoVP9:        !vp9,
 			MediaLog:     mediaLog(env),
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)

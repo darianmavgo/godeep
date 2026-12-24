@@ -1818,22 +1818,39 @@
     escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
   });
   _int.__setFrameElement = (el) => define(g, "frameElement", el);
+  // What getComputedStyle returns: a CSSStyleDeclaration that is read from
+  // the element each time and can't be changed.
+  let computedNames;
+  class ComputedStyle {
+    #id; #part;
+    constructor(id, part) { this.#id = id; this.#part = part; }
+    #names() {
+      if (!this.#id || !__dom("computed", this.#id, "display", this.#part)) return [];
+      const own = __dom("computed", this.#id, "--*", this.#part); // the custom properties, which come last
+      computedNames ||= __cssom("computed");
+      return own ? computedNames.concat(own.split(" ")) : computedNames;
+    }
+    #fixed(does, p) { throw new DOMException("Failed to " + does + " on 'CSSStyleDeclaration': These styles are computed, and therefore the '" + p + "' property is read-only.", "NoModificationAllowedError"); }
+    get cssText() { return ""; }
+    set cssText(_) { throw new DOMException("Failed to set the 'cssText' property on 'CSSStyleDeclaration': These styles are computed, and the properties are therefore read-only.", "NoModificationAllowedError"); }
+    get length() { return this.#names().length; }
+    get parentRule() { return null; }
+    item(i) { return this.#names()[i >>> 0] || ""; }
+    getPropertyValue(p) { return this.#id && __dom("computed", this.#id, String(p), this.#part) || ""; }
+    getPropertyPriority() { return ""; }
+    setProperty(p) { this.#fixed("execute 'setProperty'", p); }
+    removeProperty(p) { this.#fixed("execute 'removeProperty'", p); }
+    get cssFloat() { return this.getPropertyValue("float"); }
+    set cssFloat(_) { this.setProperty("float"); }
+    [Symbol.iterator]() { return this.#names()[Symbol.iterator](); }
+  }
+  delete ComputedStyle.prototype.constructor;
+  Object.setPrototypeOf(ComputedStyle.prototype, g.CSSStyleDeclaration.prototype);
   define(g, "getComputedStyle", (el, pseudo) => {
     if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
     const part = /^::?(before|after|backdrop)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
-    const get = (prop) => (id && typeof __dom === "function" ? __dom("computed", id, prop, of) || "" : "");
-    const obj = {
-      getPropertyValue: (p) => get(String(p)),
-      setProperty() {}, removeProperty() { return ""; },
-      item: () => "", length: 0,
-    };
-    return new Proxy(obj, {
-      get(t, p) {
-        if (p in t) return t[p];
-        if (typeof p === "string") return get(p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()));
-      },
-    });
+    return new ComputedStyle(id, of);
   });
   // matchMedia (CSSOM View Â§4.2): the page host evaluates against the real
   // viewport and colour scheme (__host("matchMedia")); without one, Go's

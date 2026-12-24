@@ -68,6 +68,7 @@ type Options struct {
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	Header         http.Header                                                       // of the answer that brought the document
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
+	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
 	Media          MediaProvider                                                     // optional real camera/mic provider
 	BindWebRTC     func(ctx context.Context, mgr *webrtc.Manager, pcID string) error // optional live hardware WebRTC MediaBridge binder
 	Sound          SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
@@ -188,7 +189,7 @@ type Page struct {
 	// false if the frame has been taken away before.
 	turn   func(func()) bool
 	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
-	liveTo bool                          // it was
+	liveTo atomic.Bool                   // it was
 
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
@@ -242,6 +243,7 @@ type Page struct {
 	onSpend             func() // tells the page around it that a click is spent
 	noPopups            bool   // its sandbox forbids them
 	hidden              bool   // see SetHidden
+	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
 	evalAllowed         bool
@@ -433,13 +435,10 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			pu.Path = "/"
 			docURL = pu.String()
 		}
-		hopOpt.Header = res.Header
 		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
-		hopOpt.Header = res.Header
-		markup, charset := DocumentMarkup(res.Header.Get("Content-Type"), docURL, res.Body)
-		hopOpt.Charset = charset
+		markup := hopOpt.ShowAnswer(res.Header, docURL, res.Body)
 		page, loadErr := LoadHTMLWithOptions(ctx, docURL, markup, hopOpt)
 		if page != nil {
 			status := res.StatusCode
@@ -638,6 +637,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
 		hidden:              opt.Hidden,
+		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
 		sound:               opt.Sound,
@@ -719,6 +719,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 
+	if out.own != nil {
+		out.own.find(doc)
+	}
 	shadow := 0 // how many shadow trees around: their styles are their own
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
@@ -1003,7 +1006,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc)))
+	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

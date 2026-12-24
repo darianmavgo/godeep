@@ -219,6 +219,19 @@ const (
 	propViewLineAxis
 	propViewLineInset
 	propTimelineScope
+	propTextAlignLast
+	propColumnRuleWidth
+	propColumnRuleStyle
+	propColumnRuleColor
+	propBorderImageSource
+	propBorderImageSlice
+	propBorderImageWidth
+	propBorderImageOutset
+	propBorderImageRepeat
+	propPerspective
+	propPerspectiveOrigin
+	propTransformStyle
+	propBackface
 	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
@@ -317,6 +330,10 @@ var propByName = map[string]propID{
 	"user-select":                propUserSelect,
 	"transform":                  propTransform,
 	"transform-origin":           propTransformOrigin,
+	"perspective":                propPerspective,
+	"perspective-origin":         propPerspectiveOrigin,
+	"transform-style":            propTransformStyle,
+	"backface-visibility":        propBackface,
 	"translate":                  propTranslate,
 	"rotate":                     propRotate,
 	"scale":                      propScale,
@@ -355,6 +372,15 @@ var propByName = map[string]propID{
 	"-moz-appearance":            propAppearance,
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
+	"text-align-last":            propTextAlignLast,
+	"border-image-source":        propBorderImageSource,
+	"border-image-slice":         propBorderImageSlice,
+	"border-image-width":         propBorderImageWidth,
+	"border-image-outset":        propBorderImageOutset,
+	"border-image-repeat":        propBorderImageRepeat,
+	"column-rule-width":          propColumnRuleWidth,
+	"column-rule-style":          propColumnRuleStyle,
+	"column-rule-color":          propColumnRuleColor,
 	"text-decoration-line":       propTextDecoration,
 	"text-decoration-style":      propDecorationStyle,
 	"text-decoration-color":      propDecorationColor,

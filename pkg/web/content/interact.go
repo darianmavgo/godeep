@@ -108,14 +108,10 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 		finalURL = res.URL
 	}
 	opt.Fetcher = f
-	if _, own := Markup(res.Header.Get("Content-Type"), finalURL, res.Body); !own {
-		opt.Header = res.Header // its rules aren't for Gomium's own way to show a file
-	}
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
-	markup, charset := DocumentMarkup(res.Header.Get("Content-Type"), finalURL, res.Body)
-	opt.Charset = charset
+	markup := opt.ShowAnswer(res.Header, finalURL, res.Body)
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
 		status := res.StatusCode
@@ -197,6 +193,7 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	}
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
+	p.workView()
 	for round := range 2 { // what follows scrolling is seen where it has got to
 		if p.stylesDirty || p.Styles == nil {
 			p.RefreshStyles()
@@ -286,6 +283,9 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 		return f.page.HoverInfo(x, y)
 	}
 	n := p.HitTest(docX, docY)
+	if cursor = p.pictureCursor(n); cursor != "" {
+		return "", cursor
+	}
 	cursor = "default"
 	if _, in := p.menuAt(docX, docY); in {
 		return "", cursor
@@ -318,6 +318,10 @@ func (p *Page) HoverInfo(docX, docY float64) (href, cursor string) {
 // activate does what a click on target at (docX, docY) does by itself.
 func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.Node, downPrevented bool) (res ClickResult) {
 	res.Handled = true
+	if p.zoomPicture(target, docX, docY) {
+		res.Changed = true
+		return res
+	}
 	// Walk up to find the nearest interactive element.
 	byLabel := false
 	for cur := target; cur != nil; cur = cur.Up() {

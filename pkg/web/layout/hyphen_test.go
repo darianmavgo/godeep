@@ -20,9 +20,10 @@ func TestHyphenBreaks(t *testing.T) {
 		"a?!":          "a?!",
 		"f(x)(y)":      "f(x)|(y)",
 		"a]-[b":        "a]-|[b",
+		"a\u00adb-c":   "a|b-|c",
 	} {
 		var parts []string
-		splitWord(in, false, func(p string, _ bool) { parts = append(parts, p) })
+		splitWord(in, false, func(p string, _, _ bool) { parts = append(parts, p) })
 		if got := strings.Join(parts, "|"); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}
