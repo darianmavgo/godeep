@@ -212,7 +212,9 @@ type Page struct {
 	devtoolsMu          sync.Mutex
 	fetchMu             sync.Mutex
 	fetchCancels        map[int]context.CancelFunc
-	answers             map[int]*answer // to scripts' requests under way; the page's goroutine only
+	squeezers           map[int]*squeezer // the compression streams that are open, by number
+	squeezed            int               // the last of the numbers
+	answers             map[int]*answer   // to scripts' requests under way; the page's goroutine only
 	sockets             map[int]*socket
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
