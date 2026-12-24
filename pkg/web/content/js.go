@@ -2718,10 +2718,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) >= 3 && p.JSDOM != nil && p.Runtime != nil {
 			n := p.JSDOM.Node(toIntAny(a[1]))
 			if img := p.Runtime.CanvasImage(toIntAny(a[2])); n != nil && img != nil {
-				if p.Replaced == nil {
-					p.Replaced = map[*dom.Node]image.Image{}
-				}
-				p.Replaced[n] = img
+				p.setPicture(n, img)
 				p.boxDirty = true
 				p.frameDirty = true
 				if p.canvasIDs == nil {
@@ -3523,10 +3520,7 @@ func (p *Page) handleCanvasBatch(nodeID int, raw string) {
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))
-		if p.Replaced == nil {
-			p.Replaced = map[*dom.Node]image.Image{}
-		}
-		p.Replaced[n] = img
+		p.setPicture(n, img)
 		p.boxDirty = true
 	}
 	colCache := make(map[string]color.NRGBA, 16)
@@ -3625,7 +3619,7 @@ func (p *Page) handleCanvasOp(args []any) any {
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))
-		p.Replaced[n] = img
+		p.setPicture(n, img)
 		p.boxDirty = true
 	}
 	x, y, w, h := toFloatAny(args[2]), toFloatAny(args[3]), toFloatAny(args[4]), toFloatAny(args[5])

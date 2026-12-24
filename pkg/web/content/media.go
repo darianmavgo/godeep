@@ -1489,7 +1489,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	if shown {
 		if p.picture(pl.node) != image.Image(pl.pic) {
-			p.Replaced[pl.node] = pl.pic
+			p.setPicture(pl.node, pl.pic)
 			p.boxDirty = true
 		}
 		if p.boxDirty || !p.redrawn(pl.node) {
@@ -2047,11 +2047,9 @@ func (s *soundStream) quiet() bool {
 
 // meetMedia notes a new element which may have something to load.
 func (p *Page) meetMedia(n *dom.Node) {
-	if (n.Tag == "video" || n.Tag == "audio") && !p.metMedia[n] {
-		if p.metMedia == nil {
-			p.metMedia = map[*dom.Node]bool{}
-		}
-		p.metMedia[n], p.newMedia = true, true
+	if (n.Tag == "video" || n.Tag == "audio") && !p.metMedia.get(n) {
+		p.metMedia.put(n, true)
+		p.newMedia = true
 	}
 }
 
