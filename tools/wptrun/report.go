@@ -32,8 +32,8 @@ func compare(t test, chrome, gomium result) (parts, had int) {
 			continue
 		}
 		parts++
-		if t.Ref != "" && t.Same && len(gomium.Tests) > 0 && strings.HasSuffix(gomium.Tests[0].Message, "(one color)") && !strings.HasSuffix(s.Message, "(one color)") {
-			continue // Gomium shows nothing on both pages
+		if showsNothing(t, chrome, gomium) {
+			continue
 		}
 		if passes[s.Name] > 0 {
 			passes[s.Name]--
@@ -41,6 +41,13 @@ func compare(t test, chrome, gomium result) (parts, had int) {
 		}
 	}
 	return parts, had
+}
+
+// showsNothing reports whether Gomium shows nothing on both pages of a test
+// that compares two, where Chrome shows something.
+func showsNothing(t test, chrome, gomium result) bool {
+	return t.Ref != "" && t.Same && len(gomium.Tests) > 0 && len(chrome.Tests) > 0 &&
+		strings.HasSuffix(gomium.Tests[0].Message, "(one color)") && !strings.HasSuffix(chrome.Tests[0].Message, "(one color)")
 }
 
 // steady keeps what Chrome passes in both of its runs.
@@ -130,6 +137,8 @@ func report(w io.Writer, dir string, tests []test, sizes map[string]int) {
 		fmt.Fprintf(w, "| %s | %d | %d | %d | %d | %d | %d | %d | %s |\n", a.name, a.size, a.run, a.usable, a.gomium, a.failed, a.late, a.broken, share)
 	}
 	fmt.Fprintf(w, "\nparts of tests: Chrome passes %d, Gomium %d of these (%.1f%%)\n\n", total.parts, total.had, 100*float64(total.had)/float64(max(1, total.parts)))
+	reportMisses(w, tests, first, second, gomium, sizes)
+	fmt.Fprintln(w)
 	names := make([]string, 0, len(causes))
 	for c := range causes {
 		names = append(names, c)

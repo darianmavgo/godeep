@@ -436,15 +436,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				}
 				return res
 			}
-			if strings.HasPrefix(strings.ToLower(rawHref), "javascript:") {
-				code := strings.TrimSpace(rawHref[len("javascript:"):])
-				if code != "" && !p.noJS && p.inlineAllowed(nil, "script-src-elem", code, false) && p.EnsureJS() == nil {
-					_ = p.Eval(code, "javascript:")
-					if p.ConsumeDOMChanged() {
-						res.Changed = true
-					}
-					p.consumePending(&res)
+			if isJavaScript(rawHref) {
+				p.RunAddress(rawHref, false)
+				if p.ConsumeDOMChanged() {
+					res.Changed = true
 				}
+				p.consumePending(&res)
 				return res
 			}
 			if abs, err := p.Resolve(rawHref); err == nil {

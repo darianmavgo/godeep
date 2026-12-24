@@ -144,7 +144,7 @@
         queueMicrotask(() => {
           const e = new Event("error");
           if (typeof this.onerror === "function") this.onerror(e);
-          this.dispatchEvent(e);
+          _int.__dispatchTo(this, e);
         });
       }
       close() {}

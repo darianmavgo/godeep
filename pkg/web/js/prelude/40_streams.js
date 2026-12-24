@@ -966,28 +966,28 @@
       define(this, "_up", -1); // how long the body is that is on its way
       define(this, "_clock", null);
     }
-    _state(n) { this._v.readyState = n; this.dispatchEvent(new Event("readystatechange")); }
+    _state(n) { this._v.readyState = n; _int.__dispatchTo(this, new Event("readystatechange")); }
     _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
     _end(type, p) {
       const run = this._run;
       if (type === "load" && p.loaded) {
-        this.dispatchEvent(new ProgressEvent("progress", p));
+        _int.__dispatchTo(this, new ProgressEvent("progress", p));
         if (this._run !== run) return;
       }
       this._run = null;
       const up = this._up;
       this._up = -1;
       this._state(4);
-      if (up >= 0) for (const t of [type, "loadend"]) this._v.upload.dispatchEvent(new ProgressEvent(t, none));
-      this.dispatchEvent(new ProgressEvent(type, p));
-      this.dispatchEvent(new ProgressEvent("loadend", p));
+      if (up >= 0) for (const t of [type, "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, none));
+      _int.__dispatchTo(this, new ProgressEvent(type, p));
+      _int.__dispatchTo(this, new ProgressEvent("loadend", p));
     }
     // _sent tells upload that all of the body has gone.
     _sent() {
       const n = this._up;
       if (n < 0) return;
       this._up = -1;
-      for (const t of ["progress", "load", "loadend"]) this._v.upload.dispatchEvent(new ProgressEvent(t, { lengthComputable: true, loaded: n, total: n }));
+      for (const t of ["progress", "load", "loadend"]) _int.__dispatchTo(this._v.upload, new ProgressEvent(t, { lengthComputable: true, loaded: n, total: n }));
     }
     open(m, url, async = true, user = null, password = null) {
       const what = "Failed to execute 'open' on 'XMLHttpRequest': ";
@@ -1105,8 +1105,8 @@
       this._res = res;
       const p = { lengthComputable: false, loaded: size, total: 0 };
       this._state(4);
-      this.dispatchEvent(new ProgressEvent("load", p));
-      this.dispatchEvent(new ProgressEvent("loadend", p));
+      _int.__dispatchTo(this, new ProgressEvent("load", p));
+      _int.__dispatchTo(this, new ProgressEvent("loadend", p));
     }
     send(body = null) {
       if (this._v.readyState !== 1 || this._run) throw new DOMException("Failed to execute 'send' on 'XMLHttpRequest': The object's state must be OPENED.", "InvalidStateError");
@@ -1135,10 +1135,10 @@
       this._clock();
       // Only who listens before the start hears of the upload.
       if (req._body && _int.__hears(this._v.upload)) this._up = bodyBytes(req._body).length;
-      this.dispatchEvent(new ProgressEvent("loadstart", none));
+      _int.__dispatchTo(this, new ProgressEvent("loadstart", none));
       if (!mine()) return;
       if (this._up >= 0) {
-        this._v.upload.dispatchEvent(new ProgressEvent("loadstart", { lengthComputable: true, loaded: 0, total: this._up }));
+        _int.__dispatchTo(this._v.upload, new ProgressEvent("loadstart", { lengthComputable: true, loaded: 0, total: this._up }));
         if (!mine()) return;
       }
       (async () => {
@@ -1164,7 +1164,7 @@
               this._res = { text: this._res ? this._res.text + text : text.replace(/^\uFEFF/, "") };
             }
             this._state(3);
-            if (mine() && performance.now() - told >= 50) { told = performance.now(); this.dispatchEvent(new ProgressEvent("progress", progress())); }
+            if (mine() && performance.now() - told >= 50) { told = performance.now(); _int.__dispatchTo(this, new ProgressEvent("progress", progress())); }
           };
           const got = await take(resp, each);
           if (!mine()) return;

@@ -2,6 +2,7 @@ package skia
 
 import (
 	"bytes"
+	"cmp"
 	"image"
 	"image/draw"
 	"math"
@@ -351,7 +352,7 @@ func (wf *webFace) add(name string, key fontKey) {
 			weight := min(max(key.weight, w.MinWeight), w.MaxWeight)
 			p.face.SetVariations([]gotext.Variation{
 				{Tag: opentype.MustNewTag("wght"), Value: float32(weight)},
-				{Tag: opentype.MustNewTag("opsz"), Value: float32(key.size)},
+				{Tag: opentype.MustNewTag("opsz"), Value: float32(cmp.Or(key.optical, key.size))},
 			})
 			p.scale = float32(key.size) / float32(max(w.font.Upem(), 1))
 			if key.weight >= 600 && w.MaxWeight < 600 {

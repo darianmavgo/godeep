@@ -400,7 +400,7 @@ const (
 // is none, and returns its id.
 func (p *Page) openWindow(to, name string, apart bool, from Referral, post *FormSubmission) int {
 	w := p.win
-	if w == nil || !MayGo(p.URL, to) {
+	if w == nil || !p.Leads(to) {
 		return noWindow
 	}
 	switch strings.ToLower(name) {
@@ -561,7 +561,7 @@ func (p *Page) windowHost(op string, a []any) any {
 		return p.openWindow(str(0), str(1), apart(str(2)), from, nil)
 	}
 	if op == "windowLead" {
-		if w.tab == nil || !MayGo(p.URL, str(0)) || !p.mayLead(str(0)) {
+		if w.tab == nil || !p.Leads(str(0)) || !p.mayLead(str(0)) {
 			return false
 		}
 		w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: str(0), From: p.Referral(str(0), nil), Replace: len(a) > 1 && a[1] == true})
@@ -611,7 +611,7 @@ func (p *Page) windowHost(op string, a []any) any {
 	case "windowPost":
 		w.post(id, str(1), str(2))
 	case "windowGo":
-		if !MayGo(p.URL, str(1)) {
+		if !p.Leads(str(1)) {
 			return nil
 		}
 		if o.tab == nil {

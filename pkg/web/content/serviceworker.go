@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"godeep/pkg/settings"
 	"godeep/pkg/web/fetch"
 )
 
@@ -36,7 +37,16 @@ type swHub struct {
 	locks   lockHub
 	files   fileHub
 	caches  map[int]*swCache
-	cached  int // bytes in all of them
+	cached  int // bytes in all of them, and in those only the database has
+
+	// See swkeep.go.
+	store   *settings.Store
+	ctx     context.Context // for the store
+	known   map[string]bool // the origins that have been read
+	changes []func(*settings.WebWorkerTx)
+	bodies  []*cacheEntry // that are among the changes
+	asked   bool          // a goroutine is to write them
+	saving  sync.Mutex
 }
 
 type swReg struct {
@@ -47,6 +57,7 @@ type swReg struct {
 	preload                     bool
 	preloadHeader               string
 	cookies                     swCookies
+	saved                       string // what the database has
 }
 
 // swVersion is one script of a registration: a ServiceWorker.
@@ -121,12 +132,19 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 		c.frame = "nested"
 	}
 	h.mu.Lock()
-	var due *swReg
+	var due, look *swReg
+	var come []*swReg
+	if p.origin != "" && !p.opaque {
+		come = h.open(p.ctxOrBG(), p.store, p.origin)
+	}
 	if from == nil && kind != "service" && p.origin != "" && !p.opaque {
 		if reg := h.match(p.origin, p.URL); reg != nil {
 			c.control = reg.active
 			if reg.waiting != nil && !h.used(reg.active) {
 				due = reg
+			}
+			if kind == "window" && p.fetcher != nil {
+				look = reg
 			}
 		}
 	}
@@ -135,8 +153,16 @@ func (p *Page) enterSW(kind string, from *swVersion) {
 	h.clients[p] = c
 	h.mu.Unlock()
 	p.sw.Store(h)
+	for _, reg := range come {
+		if len(reg.cookies.subs) > 0 {
+			h.subscribe(p, reg, nil, true)
+		}
+	}
 	if due != nil {
 		p.spawn(func(context.Context) { h.activate(p, due) })
+	}
+	if look != nil {
+		h.lookAgain(p, look)
 	}
 }
 
@@ -195,6 +221,7 @@ func (p *Page) leaveSW() {
 			h.mu.Unlock()
 		}
 	}
+	h.save()
 }
 
 func (h *swHub) isGone(reg *swReg) bool {
@@ -324,6 +351,7 @@ func (h *swHub) change(reg *swReg, found bool, fn func() []*swVersion) {
 	for _, v := range fn() {
 		moved = append(moved, v.view())
 	}
+	h.keep(reg)
 	view, states := jsonOf(reg.view()), jsonOf(moved)
 	to := h.audience(reg.origin)
 	h.mu.Unlock()
@@ -732,6 +760,7 @@ func (h *swHub) unregister(reg *swReg) bool {
 	h.mu.Lock()
 	was := reg.gone
 	reg.gone = true
+	h.keep(reg)
 	used := h.used(reg.active)
 	h.mu.Unlock()
 	reg.cookies.end()
@@ -877,6 +906,7 @@ func (p *Page) open(ctx context.Context, req fetch.Request, client string) (*fet
 		}
 		h.mu.Lock()
 		var v *swVersion
+		h.open(p.ctxOrBG(), p.store, fetch.Origin(u))
 		if reg := h.match(fetch.Origin(u), req.URL); reg != nil && reg.active != nil && reg.active.fetches {
 			v = reg.active
 		}
@@ -1166,8 +1196,10 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		switch str(2) {
 		case "on":
 			r.preload = on(3)
+			h.keep(r)
 		case "header":
 			r.preloadHeader = str(3)
+			h.keep(r)
 		case "get":
 			value := r.preloadHeader
 			if value == "" {

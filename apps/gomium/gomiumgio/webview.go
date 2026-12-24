@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,6 +186,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Fetcher:        f,
 		Store:          w.opt.Store,
 		Window:         w.seat,
+		History:        view.past,
 		Broadcast:      w.win.shared,
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
@@ -212,7 +214,10 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 
 // viewSize is the room the window has for a page, in CSS px, and how many
 // pixels of the screen make one.
-type viewSize struct{ w, h, scale float64 }
+type viewSize struct {
+	w, h, scale float64
+	past        *content.History // of the tab, for the page
+}
 
 // measured notes the room there is for a page.
 func (w *Tab) measured(gtx layout.Context) {
@@ -223,7 +228,7 @@ func (w *Tab) measured(gtx layout.Context) {
 	scale *= w.Zoom()
 	size := gtx.Constraints.Max
 	if size.X > 0 && size.Y > 0 {
-		w.win.view.Store(&viewSize{float64(size.X) / scale, float64(size.Y) / scale, scale})
+		w.win.view.Store(&viewSize{w: float64(size.X) / scale, h: float64(size.Y) / scale, scale: scale})
 	}
 }
 
@@ -239,7 +244,7 @@ func (w *Tab) awaitView(ctx context.Context) viewSize {
 		case <-time.After(wait):
 		}
 	}
-	return viewSize{content.DefaultViewport, 640, 1}
+	return viewSize{w: content.DefaultViewport, h: 640, scale: 1}
 }
 
 // spawnFor adapts the window's supervised Options.Go to content.Options.Spawn:
@@ -335,6 +340,10 @@ func (w *Tab) ResetZoom() {
 	w.SetZoom(1.0)
 }
 
+// notCode is what begins as a javascript: address but is hardly a script
+// (Chromium's kJavaScriptPattern).
+var notCode = regexp.MustCompile(`(?i)^javascript:[^;=()."]*$`)
+
 // normalizeAddressBarTarget resolves user input from the address bar into a
 // built-in URL, local path, HTTP(S) URL, or search URL.
 func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
@@ -347,6 +356,11 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	}
 	switch fetch.SchemeOf(s) {
 	case "":
+	case "javascript":
+		if notCode.MatchString(s) {
+			return searchURL(s)
+		}
+		return s
 	case "data":
 		return fetch.DataAddress(s)
 	default:
@@ -1073,15 +1087,18 @@ func (w *Tab) drainPageSignals() {
 	w.byPage = true
 	defer func() { w.byPage = false }()
 	w.watchSignIn()
+	w.takeSteps()
+	if ws.page == nil {
+		return
+	}
 	if ws.page.URLDirty {
 		ws.page.URLDirty = false
-		if ws.page.URL != "" {
+		if ws.page.URL != "" && w.showsAt() {
 			w.setAddress(addressText(ws.page.URL))
-			if w.at >= 0 && w.at < len(w.history) {
-				w.history[w.at] = ws.page.URL
-			}
+			w.history[w.at] = ws.page.URL
 		}
 	}
+	w.noteTitle()
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
 		from := ws.page.Referral(ws.page.URL, nil)
@@ -1099,7 +1116,7 @@ func (w *Tab) drainPageSignals() {
 	}
 	if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 		ws.page.PendingNav = ""
-		if !content.MayGo(ws.page.URL, strings.TrimSpace(next)) {
+		if !ws.page.Leads(next) {
 			return
 		}
 		from := ws.page.Referral(strings.TrimSpace(next), nil)
@@ -1118,8 +1135,10 @@ func (w *Tab) drainPageSignals() {
 // navigateReplace loads target in place of the page shown now.
 func (w *Tab) navigateReplace(target string) {
 	if w.at >= 0 && w.at < len(w.history) {
+		w.mark()
 		w.history[w.at] = target
-		w.places.drop(w.at)
+		w.places.forget(w.at)
+		w.setStep(w.at, w.newDoc())
 		w.navigate(target, false)
 		return
 	}
@@ -2097,7 +2116,7 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 	}
 	if res.Navigate != "" {
 		resolved := strings.TrimSpace(res.Navigate)
-		if !content.MayGo(ws.page.URL, resolved) {
+		if !ws.page.Leads(resolved) {
 			return ""
 		}
 		switch {
@@ -2231,9 +2250,9 @@ func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	prevBar := w.addressNow()
-	w.history = append(w.history[:min(w.at+1, len(w.history))], sub.URL)
-	w.at = len(w.history) - 1
-	w.places.drop(w.at)
+	w.mark()
+	w.push(sub.URL, w.newDoc())
+	past := w.past()
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
@@ -2245,7 +2264,9 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.sentOn()
 	w.setAddress(sub.URL)
 	w.opt.Go("gomium-post", func() {
-		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), w.awaitView(ctx), seq, true)
+		view := w.awaitView(ctx)
+		view.past = past
+		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), view, seq, true)
 		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
 			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
 		select {

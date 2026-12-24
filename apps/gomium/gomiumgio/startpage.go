@@ -124,17 +124,21 @@ func pageTable(st *settings.Store) settings.Table[pagePrefs] {
 	return settings.ForPackage[pagePrefs](st, "godeep/apps/gomium/gomiumgio")
 }
 
-// startTiles is what the start page shows.
-func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) []shortcut {
+// startTiles is what the start page shows. With an error it is not known
+// whether the person has a list of their own, so it must not be saved as one.
+func startTiles(ctx context.Context, st *settings.Store, hist []settings.WebHistoryEntry) ([]shortcut, error) {
+	var failed error
 	if st != nil {
-		if p, ok, err := startTable(st).Get(ctx, "start"); err == nil && ok && p.Custom {
-			return p.Shortcuts
+		p, ok, err := startTable(st).Get(ctx, "start")
+		if err == nil && ok && p.Custom {
+			return p.Shortcuts, nil
 		}
+		failed = err
 	}
 	if t := mostVisited(hist, maxVisitedTiles); len(t) > 0 {
-		return t
+		return t, failed
 	}
-	return []shortcut{{"Web Store", webStoreURL}} // Chromium's first tile
+	return []shortcut{{"Web Store", webStoreURL}}, failed // Chromium's first tile
 }
 
 const webStoreURL = "https://chromewebstore.google.com/"
@@ -242,8 +246,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 	if w.opt.Store != nil {
 		ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 		defer cancel()
-		tiles := editShortcuts(startTiles(ctx, w.opt.Store, w.win.historyEntries), q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
-		if err := startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles}); err != nil {
+		tiles, err := startTiles(ctx, w.opt.Store, w.win.historyEntries)
+		if err == nil {
+			tiles = editShortcuts(tiles, q.Get("op"), q.Get("old"), q.Get("name"), q.Get("url"))
+			err = startTable(w.opt.Store).Put(ctx, "start", startPrefs{Custom: true, Shortcuts: tiles})
+		}
+		if err != nil {
 			w.showActionToast("Couldn't save the shortcut: "+err.Error(), 4*time.Second)
 			return "", true
 		}
@@ -274,7 +282,8 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = historyPageHTML(items)
 	case HomeURL:
-		markup = startPageHTML(startTiles(ctx, st, fallbackHist), light)
+		tiles, _ := startTiles(ctx, st, fallbackHist)
+		markup = startPageHTML(tiles, light)
 	default:
 		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
 	}

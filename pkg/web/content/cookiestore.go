@@ -106,6 +106,7 @@ func (h *swHub) subscribe(p *Page, reg *swReg, subs []cookieSub, add bool) {
 		}
 	}
 	all := slices.Clone(c.subs)
+	h.keep(reg)
 	h.mu.Unlock()
 	if c.stop != nil {
 		c.stop()

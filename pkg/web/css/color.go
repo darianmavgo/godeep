@@ -252,10 +252,8 @@ func parseRGB(s string) (color.NRGBA, bool) {
 		return color.NRGBA{}, false
 	}
 	body := s[open+1 : strings.LastIndex(s, ")")]
-	body = strings.ReplaceAll(body, ",", " ")
-	body = strings.ReplaceAll(body, "/", " ")
-	f := strings.Fields(body)
-	if len(f) < 3 {
+	f := colorArgs(body)
+	if f == nil {
 		return color.NRGBA{}, false
 	}
 	r, ok1 := parseChan(f[0])
@@ -273,6 +271,31 @@ func parseRGB(s string) (color.NRGBA, bool) {
 		a = av
 	}
 	return color.NRGBA{r, g, b, a}, true
+}
+
+// colorArgs are the three or four values of a color function: with commas
+// between all of them, or with none and a slash before the last. nil if they
+// are written in no such way.
+func colorArgs(s string) []string {
+	if strings.Contains(s, ",") {
+		f := strings.Split(s, ",")
+		for i := range f {
+			if f[i] = strings.TrimSpace(f[i]); f[i] == "" || strings.ContainsAny(f[i], " \t\n/") {
+				return nil
+			}
+		}
+		if len(f) != 3 && len(f) != 4 {
+			return nil
+		}
+		return f
+	}
+	s, alpha, slash := strings.Cut(s, "/")
+	f := strings.Fields(s)
+	if a := strings.Fields(alpha); len(f) != 3 || slash && len(a) != 1 {
+		return nil
+	} else {
+		return append(f, a...)
+	}
 }
 
 func parseChan(s string) (uint8, bool) {
@@ -302,10 +325,7 @@ func parseAlpha(s string) (uint8, bool) {
 	if err != nil {
 		return 0, false
 	}
-	if v <= 1 {
-		return clamp8(v * 255), true
-	}
-	return clamp8(v), true
+	return clamp8(v * 255), true
 }
 
 func clamp8(v float64) uint8 {
