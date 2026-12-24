@@ -964,13 +964,6 @@
   define(g, "MediaStreamTrack", MediaStreamTrack);
   define(g, "MediaStream", MediaStream);
 
-  function __extractConstraintNum(c, key, def) {
-    if (!c || typeof c !== "object") return def;
-    const v = c[key];
-    if (typeof v === "number") return v;
-    if (v && typeof v === "object") return Number(v.exact ?? v.ideal ?? def) || def;
-    return def;
-  }
   const mediaDevices = Object.assign(new EventTarget(), {
     enumerateDevices() {
       const raw = host("mediaEnumerate");
@@ -986,24 +979,8 @@
       const wantVideo = !!constraints.video;
       const wantAudio = !!constraints.audio;
       if (!wantVideo && !wantAudio) return Promise.reject(new TypeError("Failed to execute 'getUserMedia' on 'MediaDevices': At least one of audio and video must be requested"));
-      const w = __extractConstraintNum(constraints.video, "width", 640);
-      const h = __extractConstraintNum(constraints.video, "height", 360);
-      const fps = __extractConstraintNum(constraints.video, "frameRate", 30);
-      const raw = host("mediaGetUserMedia", wantVideo, wantAudio, w, h, fps);
-      if (typeof raw === "string" && raw) {
-        try {
-          const descs = JSON.parse(raw);
-          const tracks = descs.map((d) => new MediaStreamTrack(d.kind, d.label, {
-            id: d.id,
-            hostBacked: true,
-            settings: d.kind === "video"
-              ? { width: d.width, height: d.height, frameRate: d.frameRate }
-              : { sampleRate: d.sampleRate, channelCount: 1 },
-          }));
-          return Promise.resolve(new MediaStream(tracks));
-        } catch (_) {}
-      }
-      return Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
+      // Nobody can be asked yet, so the answer is no.
+      return Promise.reject(new DOMException("Permission denied", "NotAllowedError"));
     },
     getDisplayMedia() { return Promise.reject(new DOMException("NotAllowedError", "NotAllowedError")); },
     getSupportedConstraints() { return { width: true, height: true, frameRate: true, facingMode: true, deviceId: true, echoCancellation: true, noiseSuppression: true }; },
@@ -1148,7 +1125,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || "prompt" },
+        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$/.test(String(desc.name)) ? "denied" : "prompt") },
       });
       return Promise.resolve(st);
     }

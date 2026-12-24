@@ -2912,28 +2912,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		b, _ := json.Marshal(p.media.EnumerateDevices())
 		return string(b), nil
-	case "mediaGetUserMedia":
-		if p.media == nil {
-			return "", nil
-		}
-		wantVideo := len(a) > 1 && toBoolAny(a[1])
-		wantAudio := len(a) > 2 && toBoolAny(a[2])
-		w, h, fps := 640, 360, 30
-		if len(a) > 3 {
-			w = toIntAny(a[3])
-		}
-		if len(a) > 4 {
-			h = toIntAny(a[4])
-		}
-		if len(a) > 5 {
-			fps = toIntAny(a[5])
-		}
-		tracks, err := p.media.GetUserMedia(wantVideo, wantAudio, w, h, fps)
-		if err != nil {
-			return "", nil
-		}
-		b, _ := json.Marshal(tracks)
-		return string(b), nil
 	case "mediaTrackStop":
 		if len(a) > 1 && p.media != nil {
 			p.media.StopTrack(fmt.Sprint(a[1]))
