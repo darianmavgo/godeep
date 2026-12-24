@@ -120,3 +120,19 @@ func TestCheckMixedContent(t *testing.T) {
 		t.Fatalf("passive http image should not be blocked: %v", err)
 	}
 }
+
+func TestUpgrades(t *testing.T) {
+	for in, want := range map[string]string{"http://a.com/x": "https://a.com/x", "http://a.com:80/": "https://a.com/", "http://a.com:8080/": "https://a.com:8080/",
+		"ws://a.com/": "wss://a.com/", "http://localhost/": "http://localhost/", "data:x": "data:x"} {
+		u, err := url.Parse(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Upgraded(u).String(); got != want {
+			t.Errorf("%s goes to %s, want %s", in, got, want)
+		}
+	}
+	if !AsksUpgrades("default-src *", "img-src *, upgrade-insecure-requests; font-src *") || AsksUpgrades("default-src upgrade-insecure-requests") {
+		t.Error("the policy is misread")
+	}
+}

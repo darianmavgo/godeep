@@ -229,6 +229,13 @@ func (f *Fetcher) buildClient() *http.Client {
 			if len(via) >= 10 {
 				return errors.New("stopped after 10 redirects")
 			}
+			if Upgrades(req.Context()) {
+				req.URL = Upgraded(req.URL)
+			} else if req.Context().Value(noMixedKey{}) != nil {
+				if err := CheckMixedContent(&url.URL{Scheme: "https"}, req.URL, "fetch"); err != nil {
+					return err
+				}
+			}
 			// Per Fetch Standard §4.4, redirects preserve the original
 			// request's Referer rather than synthesizing one from the
 			// intermediate redirect URL (which Go's net/http does by default).
@@ -567,6 +574,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	now := time.Now()
 	if f.Now != nil {
 		now = f.Now()
+	}
+	if Upgrades(ctx) {
+		u = Upgraded(u)
 	}
 	if up, upgraded := f.hsts().Upgrade(u, now); upgraded {
 		u = up

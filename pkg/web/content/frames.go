@@ -38,6 +38,7 @@ type frame struct {
 // frameSource is what a frame shows.
 type frameSource struct {
 	url, markup, referrerPolicy string
+	upgrades                    bool
 	base                        *url.URL // nil: url
 	origin                      string
 	noScripts                   bool
@@ -153,7 +154,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		return
 	}
 	at, _ := url.Parse(src.url)
-	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.ctxOrBG(), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
@@ -279,6 +280,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		VideoDecoder:   p.videoDecoder,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
+		upgrades:       src.upgrades,
 		Header:         src.header,
 		NoJS:           src.noScripts,
 		WallClock:      p.wallClock,

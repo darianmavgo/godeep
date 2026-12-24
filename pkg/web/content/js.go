@@ -3019,6 +3019,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 				source.markup = "<html></html>" // an empty page is one too
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
+			source.upgrades = fetch.AsksUpgrades(res.Header.Values("Content-Security-Policy")...)
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin)
 		if refused {

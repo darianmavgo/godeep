@@ -1,6 +1,7 @@
 package content
 
 import (
+	"net"
 	"net/url"
 	"strings"
 	"sync"
@@ -57,6 +58,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 // docNow describes the document as it is now, also for docSeen. Only the
 // page's goroutine may call it.
 func (p *Page) docNow() docInfo {
+	if !p.upgrades.Load() && p.Doc != nil && metaUpgrades(p.Doc.First("head")) {
+		p.upgrades.Store(true)
+	}
 	d := docInfo{policy: p.referrerPolicy(), url: p.documentURL(), base: p.Base, charset: p.charset}
 	p.docInfo.Store(&d)
 	return d
@@ -68,6 +72,55 @@ func (p *Page) docSeen() docInfo {
 		return *d
 	}
 	return docInfo{}
+}
+
+// metaUpgrades reports whether a meta element of head asks for
+// upgrade-insecure-requests.
+func metaUpgrades(head *dom.Node) bool {
+	if head == nil {
+		return false
+	}
+	for _, n := range head.Children {
+		if n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "content-security-policy") && fetch.AsksUpgrades(n.Get("content")) {
+			return true
+		}
+	}
+	return false
+}
+
+// securePage is the https address that p, or what has started it, has; or nil.
+func (p *Page) securePage() *url.URL {
+	for ; p != nil; p = p.boss {
+		if u := p.siteURL(p.docSeen().url); u != nil && u.Scheme == "https" {
+			return u
+		}
+	}
+	return nil
+}
+
+// secured is u as p may ask for it: what p wants over https goes there, as pictures
+// and media of a page over https always do, and what else such a page may not ask
+// for over http is refused.
+func (p *Page) secured(u *url.URL, dest string) (*url.URL, error) {
+	if p.upgrades.Load() {
+		return fetch.Upgraded(u), nil
+	}
+	if u.Scheme != "http" && u.Scheme != "ws" {
+		return u, nil
+	}
+	page := p.securePage()
+	if page == nil {
+		return u, nil
+	}
+	switch dest {
+	case "image", "audio", "video":
+		if net.ParseIP(strings.Trim(u.Hostname(), "[]")) == nil {
+			return fetch.Upgraded(u), nil
+		}
+	case "":
+		dest = "empty"
+	}
+	return u, fetch.CheckMixedContent(page, u, dest)
 }
 
 func (d docInfo) referrerFor(target *url.URL) string {

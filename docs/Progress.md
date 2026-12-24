@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-688 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+689 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1061,6 +1061,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | pure Go and Chromium only | 2026-12-24 00:12 |  |  | Deleted script type application/wasm with data-canvas, a way to draw that only this browser had; WebAssembly in scripts stays. Checked that nothing the browser runs is cgo or another language's library (docs/os/NotChromium.md) |
 | script types | 2026-12-23 02:13 |  |  | Pictures, sound, video and CSV that come through a script element aren't run, nor what a server marks nosniff without a script type, as in Chromium (BBC's tracking pixel). Not yet seen on the Mac |
 | styles from scripts | 2026-12-23 01:43 |  | 2026-12-23 01:48 | Stylesheets that scripts write to work: insertRule and deleteRule, edited rules, adoptedStyleSheets, style elements whose text comes later or that are removed, disabled and media. BBC's menu is no longer drawn open. One added rule restyles only what it matches, 1.1 ms with 5,000 elements and 3,000 rules on Windows. Links with media=print that a script turns on still do nothing. On the M1 Pro with 6227396f BBC shows its front page |
+| upgrade-insecure-requests and mixed content | 2026-12-24 02:50 |  |  | A site that asks for upgrade-insecure-requests, by header or meta element, gets its requests, those of its frames and workers and their redirects over https; before, the wish was read but never acted on. A page over https has its pictures, sound and videos fetched over https, and no script request, web socket or redirect of it goes over http, as in Chrome. Host tests and the shared web tests (67 of 109 checked are as in Chrome with fetch and EventSource), run on Windows; not run on Parallels or the Mac. Left: worklets, the other directives of a content security policy. |
 | video of other proportions than its element | 2026-12-24 00:36 |  |  | Only the bars beside the video are painted black, by the goroutines that draw it, not first the whole picture by the one that decodes; 1080p in 3456x1986 takes 9.8 ms instead of 13.2 on the PC; not measured on the Mac |
 | video while scripts run | 2026-12-24 00:17 |  |  | The window goes on with a page's videos while its scripts run, below the controls over them; on the PC with 720p60 AV1 and a script busy 150 ms twice a second, 36 of 480 pictures left out instead of 150 (Chrome almost none); not for videos in frames; not tested on the Mac |
 

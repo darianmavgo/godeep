@@ -22,14 +22,15 @@ import (
 // runtime belongs to a Page that is never shown. prelude/42_worker.js has the
 // two script sides.
 type worker struct {
-	shared bool
-	name   string
-	module bool
-	url    string // after redirects
-	hub    *portHub
-	key    string // in hub.shared
-	ctx    context.Context
-	cancel context.CancelFunc
+	shared   bool
+	name     string
+	module   bool
+	upgrades bool   // its script asks for upgrade-insecure-requests
+	url      string // after redirects
+	hub      *portHub
+	key      string // in hub.shared
+	ctx      context.Context
+	cancel   context.CancelFunc
 
 	mu     sync.Mutex
 	rt     *js.Runtime
@@ -141,6 +142,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
 		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 	}
+	sub.upgrades.Store(p.upgrades.Load())
 	if strings.HasPrefix(w.url, "data:") {
 		sub.origin, sub.opaque = "", true
 	}
@@ -169,6 +171,7 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 		}
 		w.url = withFragmentOf(res.URL, req.URL)
 	}
+	w.upgrades = fetch.AsksUpgrades(res.Header.Values("Content-Security-Policy")...)
 	return string(res.Body), nil
 }
 
@@ -202,6 +205,9 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	var err error
 	if sub.Doc, err = dom.ParseString(""); err != nil {
 		return err
+	}
+	if w.upgrades {
+		sub.upgrades.Store(true)
 	}
 	sub.docNow()
 	var from *swVersion

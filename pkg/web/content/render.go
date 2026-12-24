@@ -79,6 +79,7 @@ type Options struct {
 	onFull              func(on bool) bool
 	MediaLog            func(string)                        // told the steps of playback, without names or addresses
 	NoJS                bool                                // disable JavaScript execution
+	upgrades            bool                                // the response asks for upgrade-insecure-requests
 	ReferrerPolicy      string                              // the document response's Referrer-Policy header
 	Settle              time.Duration                       // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
@@ -297,7 +298,8 @@ type Page struct {
 	iframeDepth                           int
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
-	crossSiteFrame                        bool // this page is, or is inside, another site's frame
+	upgrades                              atomic.Bool // asks for upgrade-insecure-requests
+	crossSiteFrame                        bool        // this page is, or is inside, another site's frame
 	spawn                                 spawnFunc
 	async                                 *asyncImages
 	load                                  context.Context               // see loading
@@ -667,6 +669,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	} else if origin != "" {
 		out.top = base
 	}
+	out.upgrades.Store(fetch.Upgrades(ctx) || fetch.AsksUpgrades(opt.Header.Values("Content-Security-Policy")...) || opt.upgrades)
 	head := doc.First("head")
 	out.bodyPolicy = metaPolicy(doc, head)
 	out.docNow()
@@ -1140,9 +1143,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
-	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), abs, dest); err != nil {
+	if abs, err = p.secured(abs, dest); err != nil {
 		return nil, meta, err
 	}
+	meta.URL = abs.String()
 	sameOrigin := p.sameOrigin(abs)
 	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
