@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -458,6 +459,46 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 	return res
 }
 
+// tabOn moves the focus as Tab does, into frames and out of them.
+func (p *Page) tabOn(focused *dom.Node, back bool, res *ClickResult) {
+	next := p.nextFocusable(focused, back)
+	if p.iframeDepth > 0 && (next == nil || focused == nil && back || focused != nil && p.wraps(focused, next, back)) {
+		p.tabbedOut = true // the page around this one goes on
+		return
+	}
+	if next == focused {
+		return
+	}
+	p.keyFocus = true
+	p.dispatchFocus(focused, next)
+	p.tabInto(next, back)
+	res.Handled, res.Changed, res.Focus, res.Blur = true, true, next, next == nil
+	if next != nil && next.Tag == "input" && hasCaret(next) {
+		p.selectField(next)
+	}
+}
+
+// tabInto has Tab, which has come to n, go on to what is first in it if it is
+// a frame, or last on the way back.
+func (p *Page) tabInto(n *dom.Node, back bool) {
+	f := p.frames[n]
+	if f == nil || f.page == nil {
+		return
+	}
+	first := f.page.nextFocusable(nil, back)
+	if first == nil {
+		return
+	}
+	f.page.keyFocus = true
+	f.page.dispatchFocus(nil, first)
+	f.focus = first
+	if first.Tag == "input" && hasCaret(first) {
+		f.page.selectField(first)
+	}
+	f.page.tabInto(first, back)
+	p.frameDirty = true
+}
+
 // KeyInput routes keyboard text or control keys to the focused DOM element.
 func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	var res ClickResult
@@ -468,6 +509,10 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		p.touched()
 	}
 	if res, took := p.keyFrame(focused, ev); took {
+		if f := p.frames[focused]; f != nil && f.page != nil && f.page.tabbedOut {
+			f.page.tabbedOut = false
+			p.tabOn(focused, ev.Shift, &res)
+		}
 		return res
 	}
 	if ev.Key == "Escape" && p.CloseMenu() {
@@ -487,19 +532,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			res.Handled, res.Focus = true, focused
 			return res
 		}
-		next := p.nextFocusable(focused, ev.Shift)
-		if next != focused {
-			p.keyFocus = true
-			p.dispatchFocus(focused, next)
-			res.Focus = next
-			if next == nil {
-				res.Blur = true
-			} else if next.Tag == "input" && hasCaret(next) {
-				p.selectField(next)
-			}
-			res.Handled = true
-			res.Changed = true
-		}
+		p.tabOn(focused, ev.Shift, &res)
 		return res
 	}
 	if ev.Key == "Escape" {
@@ -1050,7 +1083,31 @@ func (p *Page) labelTarget(label *dom.Node) *dom.Node {
 }
 
 func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
-	var list []*dom.Node
+	list := p.focusables(cur)
+	if len(list) == 0 {
+		return nil
+	}
+	idx := slices.Index(list, cur)
+	if reverse {
+		if idx <= 0 {
+			return list[len(list)-1]
+		}
+		return list[idx-1]
+	}
+	return list[(idx+1)%len(list)]
+}
+
+// wraps reports whether Tab goes from cur to next by way of the end of the
+// page, or back by way of its beginning.
+func (p *Page) wraps(cur, next *dom.Node, back bool) bool {
+	list := p.focusables(cur)
+	a, b := slices.Index(list, cur), slices.Index(list, next)
+	return back && b >= a || !back && b <= a
+}
+
+// focusables are the elements Tab goes to, in order; cur is one if it can
+// have the focus at all.
+func (p *Page) focusables(cur *dom.Node) (list []*dom.Node) {
 	var walk func(*dom.Node)
 	walk = func(n *dom.Node) {
 		if n == nil {
@@ -1078,23 +1135,7 @@ func (p *Page) nextFocusable(cur *dom.Node, reverse bool) *dom.Node {
 	} else {
 		walk(p.Doc)
 	}
-	if len(list) == 0 {
-		return nil
-	}
-	idx := -1
-	for i, n := range list {
-		if n == cur {
-			idx = i
-			break
-		}
-	}
-	if reverse {
-		if idx <= 0 {
-			return list[len(list)-1]
-		}
-		return list[idx-1]
-	}
-	return list[(idx+1)%len(list)]
+	return list
 }
 
 func originOfURL(raw string) string {
