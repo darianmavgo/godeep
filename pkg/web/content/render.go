@@ -76,6 +76,7 @@ type Options struct {
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	Fullscreen          bool                                                              // the window can show an element on the full screen
+	onFull              func(on bool)                                                     // for a frame: its document asks for the full screen, or gives it back
 	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
@@ -193,8 +194,9 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
-	canFull, full       bool      // whether the page can have the full screen, and asks for it
-	fullSize            sizeState // of the window, for the full screen
+	canFull, full       bool          // whether the page can have the full screen, and asks for it
+	fullSize            sizeState     // of the window, for the full screen
+	fullUp              func(on bool) // tells the page around it
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
@@ -620,6 +622,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
 		canFull:             opt.Fullscreen,
+		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
