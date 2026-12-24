@@ -102,10 +102,11 @@ func (p *Page) animateHost(op string, a []any) any {
 		var frames []css.KeyframeText
 		rows, _ := arg(3).([]any)
 		for _, r := range rows {
-			if row, _ := r.([]any); len(row) == 3 {
+			if row, _ := r.([]any); len(row) == 4 {
 				text, _ := row[1].(string)
 				ease, _ := row[2].(string)
-				frames = append(frames, css.KeyframeText{At: number(row[0]), Decls: text, Ease: ease})
+				adds, _ := row[3].(string)
+				frames = append(frames, css.KeyframeText{At: number(row[0]), Decls: text, Ease: ease, Adds: adds})
 			}
 		}
 		if old := m.run[k]; old != nil && old.script.frames.Same(frames) {
@@ -238,8 +239,7 @@ func (p *Page) scriptShows(run *motion, st css.Step, out *css.Style) {
 		ok = false
 	}
 	if ok {
-		under := *out
-		mixFrames(out, &under, st.FramesOf(s.frames), s.ease.At(far), s.a.Ease)
+		mixFrames(out, st.FramesOf(s.frames), s.ease.At(far), s.a.Ease, false)
 	}
 }
 

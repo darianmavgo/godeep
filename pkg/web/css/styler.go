@@ -22,6 +22,9 @@ type Styler struct {
 	// Animate, if set, gives the style that an element shows while it has
 	// transitions or animations.
 	Animate func(Step) *Style
+	// Moving, if set, reports whether an element that is styled for the first time
+	// has motions already, which a script gave it.
+	Moving func(*dom.Node) bool
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
 
@@ -538,6 +541,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	rec := s.rec(n)
 	if rec == nil || n.StyleMarks&dom.StyleNew != 0 {
 		rec = &record{s: s}
+		rec.tick = s.Moving != nil && s.Moving(n)
 		n.StyleRec = rec
 		all = true
 	}
@@ -663,7 +667,7 @@ var uaRules = sync.OnceValues(func() ([]Rule, int) { return ParseUserAgent() })
 // reports whether anything in it was.
 func (s *Styler) shadowTree(n *dom.Node, rec *record, st *Style, all bool) bool {
 	sub := rec.shadow
-	sub.Animate, sub.gone = s.Animate, s.gone
+	sub.Animate, sub.Moving, sub.gone = s.Animate, s.Moving, s.gone
 	if sub.rootFont != s.rootFont {
 		sub.rootFont = s.rootFont
 		sub.remCache = map[*declParsed]*remDecl{}

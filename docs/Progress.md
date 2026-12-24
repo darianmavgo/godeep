@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-798 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+799 capabilities of 147 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1148,6 +1148,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | a change restyles only what depends on it | 2026-12-24 01:58 | n/a |  | Names, states, sibling conditions and :has() on an element restyle only the elements below it that rules with that condition style; :has() is answered from its index while styling. 6000 random documents end as after a full restyle. AP's saved copy styles 16,000 elements instead of 42,000, CNN's 11,500 instead of 21,000. Not measured on the Mac yet. Mac, e1f5200a, middle of three: CNN 10.9 s (92d9dd11 13.9), AP 19.1 (28.8), Amazon 9.8 (8.9). |
 | a class above restyles only what depends on it | 2026-12-24 01:45 | n/a |  | When an element gets or loses a class, only the elements below it that rules with that class style are done again, not everything below. 6000 random documents end as after a full restyle. Not measured on the Mac yet. Left: a rule for any element (.x *) still restyles all, and so do other attributes and ids. |
 | a wrong value leaves the one before it | 2026-12-23 22:34 | n/a |  | color: red; color: new-function(...) stays red, and display: flex; display: -ms-flexbox stays flex. For position, display, colors, alignment and flex keywords. Left: the other properties. |
+| animations that add to a value | 2026-12-24 07:32 |  |  | animation-composition and composite add and accumulate for lengths, numbers, transforms and shadows. Corner shapes move too. Scripts that run while a page loads see its animations on their way, not only their end, and an element that is animated before it is first drawn shows it. Host tests and the shared web tests' animation part; not run on Parallels or the Mac. Left: accumulate is the same as add, and the numbers of x, y and other svg geometry don't move. |
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
