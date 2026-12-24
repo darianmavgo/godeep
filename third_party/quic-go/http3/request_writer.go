@@ -29,6 +29,7 @@ type requestWriter struct {
 	encoder   *qpack.Encoder
 	headerBuf *bytes.Buffer
 	arrange   func([]qpack.HeaderField) []qpack.HeaderField // godeep: Transport.Arrange
+	styled    *styled                                       // godeep: Transport.Style
 }
 
 func newRequestWriter() *requestWriter {
@@ -42,6 +43,9 @@ func newRequestWriter() *requestWriter {
 
 func (w *requestWriter) WriteRequestHeader(wr io.Writer, req *http.Request, gzip bool, streamID quic.StreamID, qlogger qlogwriter.Recorder) error {
 	buf := &bytes.Buffer{}
+	if w.styled != nil {
+		w.styled.priority(streamID, req.Header)
+	}
 	if err := w.writeHeaders(buf, req, gzip, streamID, qlogger); err != nil {
 		return err
 	}
@@ -70,7 +74,7 @@ func (w *requestWriter) writeHeaders(wr io.Writer, req *http.Request, gzip bool,
 		trailers = strings.Join(keys, ", ")
 	}
 
-	headerFields, err := w.encodeHeaders(req, gzip, trailers, actualContentLength(req), qlogger != nil)
+	headerFields, err := w.encodeHeaders(req, gzip, trailers, actualContentLength(req), qlogger != nil, streamID)
 	if err != nil {
 		return err
 	}
@@ -97,7 +101,7 @@ func isExtendedConnectRequest(req *http.Request) bool {
 // we do respect the Proto field if the method is CONNECT.
 //
 // The returned header fields are only set if doQlog is true.
-func (w *requestWriter) encodeHeaders(req *http.Request, addGzipHeader bool, trailers string, contentLength int64, doQlog bool) ([]qlog.HeaderField, error) {
+func (w *requestWriter) encodeHeaders(req *http.Request, addGzipHeader bool, trailers string, contentLength int64, doQlog bool, streamID quic.StreamID) ([]qlog.HeaderField, error) {
 	host := req.Host
 	if host == "" {
 		host = req.URL.Host
@@ -243,7 +247,9 @@ func (w *requestWriter) encodeHeaders(req *http.Request, addGzipHeader bool, tra
 	}
 	for _, f := range fields {
 		name, value := f.Name, f.Value
-		w.encoder.WriteField(f)
+		if w.styled == nil || w.styled.enc == nil {
+			w.encoder.WriteField(f)
+		}
 		if traceHeaders {
 			traceWroteHeaderField(trace, name, value)
 		}
@@ -252,6 +258,9 @@ func (w *requestWriter) encodeHeaders(req *http.Request, addGzipHeader bool, tra
 		}
 	}
 
+	if w.styled != nil && w.styled.enc != nil {
+		w.headerBuf.Write(w.styled.encode(streamID, fields))
+	}
 	return headerFields, nil
 }
 

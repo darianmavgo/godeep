@@ -165,7 +165,7 @@ type RequestStream struct {
 
 	responseBody io.ReadCloser // set by ReadResponse
 
-	decoder            *qpack.Decoder
+	decode             func([]byte) qpack.DecodeFunc // godeep: was the decoder
 	requestWriter      *requestWriter
 	maxHeaderBytes     int
 	reqDone            chan<- struct{}
@@ -181,7 +181,7 @@ func newRequestStream(
 	str *Stream,
 	requestWriter *requestWriter,
 	reqDone chan<- struct{},
-	decoder *qpack.Decoder,
+	decode func([]byte) qpack.DecodeFunc,
 	disableCompression bool,
 	maxHeaderBytes int,
 	rsp *http.Response,
@@ -190,7 +190,7 @@ func newRequestStream(
 		str:                str,
 		requestWriter:      requestWriter,
 		reqDone:            reqDone,
-		decoder:            decoder,
+		decode:             decode,
 		disableCompression: disableCompression,
 		maxHeaderBytes:     maxHeaderBytes,
 		response:           rsp,
@@ -345,7 +345,7 @@ func (s *RequestStream) ReadResponse() (*http.Response, error) {
 		s.str.CancelWrite(quic.StreamErrorCode(ErrCodeRequestIncomplete))
 		return nil, fmt.Errorf("http3: failed to read response headers: %w", err)
 	}
-	decodeFn := s.decoder.Decode(headerBlock)
+	decodeFn := s.decode(headerBlock)
 	var hfs []qpack.HeaderField
 	if s.str.qlogger != nil {
 		hfs = make([]qpack.HeaderField, 0, 16)

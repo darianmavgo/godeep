@@ -103,6 +103,8 @@ type Transport struct {
 	// headers first, the order in which they are sent.
 	Arrange func([]qpack.HeaderField) []qpack.HeaderField
 
+	Style Style // godeep
+
 	Logger *slog.Logger
 
 	mutex sync.Mutex
@@ -139,6 +141,7 @@ func (t *Transport) init() error {
 				t.MaxResponseHeaderBytes,
 				t.DisableCompression,
 				t.Logger,
+				t.Style,
 			)
 			c.requestWriter.arrange = t.Arrange
 			return c
@@ -446,6 +449,7 @@ func (t *Transport) NewClientConn(conn *quic.Conn) *ClientConn {
 		t.MaxResponseHeaderBytes,
 		t.DisableCompression,
 		t.Logger,
+		t.Style,
 	)
 	c.requestWriter.arrange = t.Arrange
 	go func() {
@@ -472,6 +476,7 @@ func (t *Transport) NewRawClientConn(conn *quic.Conn) *RawClientConn {
 		t.MaxResponseHeaderBytes,
 		t.DisableCompression,
 		t.Logger,
+		t.Style,
 	)
 	c.requestWriter.arrange = t.Arrange
 	return &RawClientConn{ClientConn: c}

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/quic-go/qpack"
+
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3/qlog"
 	"github.com/quic-go/quic-go/qlogwriter"
@@ -45,6 +47,8 @@ type rawConn struct {
 	settings         *Settings
 	receivedSettings chan struct{}
 
+	styled *styled // godeep: nil without a Style
+
 	qlogger   qlogwriter.Recorder
 	qloggerWG sync.WaitGroup // tracks goroutines that may produce qlog events
 }
@@ -75,6 +79,14 @@ func newRawConn(
 
 func (c *rawConn) OpenUniStream() (*quic.SendStream, error) {
 	return c.conn.OpenUniStream()
+}
+
+// decode is how the headers of a stream are read (godeep).
+func (c *rawConn) decode(d *qpack.Decoder, id quic.StreamID, limit int, gone <-chan struct{}) func([]byte) qpack.DecodeFunc {
+	if c.styled == nil || c.styled.dec == nil {
+		return d.Decode
+	}
+	return func(block []byte) qpack.DecodeFunc { return c.styled.decode(id, block, limit, gone) }
 }
 
 // openControlStream opens the control stream and sends the SETTINGS frame.
@@ -172,14 +184,18 @@ func (c *rawConn) handleUnidirectionalStream(str *quic.ReceiveStream, isServer b
 	case streamTypeQPACKEncoderStream:
 		if isFirst := c.rcvdQPACKEncoderStr.CompareAndSwap(false, true); !isFirst {
 			c.CloseWithError(quic.ApplicationErrorCode(ErrCodeStreamCreationError), "duplicate QPACK encoder stream")
+		} else if c.styled != nil && c.styled.dec != nil {
+			c.styled.listen(str, c.styled.dec.Instruct, errCodeEncoderStream)
 		}
-		// Our QPACK implementation doesn't use the dynamic table yet.
+		// Without a Style there is no dynamic table.
 		return
 	case streamTypeQPACKDecoderStream:
 		if isFirst := c.rcvdQPACKDecoderStr.CompareAndSwap(false, true); !isFirst {
 			c.CloseWithError(quic.ApplicationErrorCode(ErrCodeStreamCreationError), "duplicate QPACK decoder stream")
+		} else if c.styled != nil && c.styled.enc != nil {
+			c.styled.listen(str, c.styled.enc.Answer, errCodeDecoderStream)
 		}
-		// Our QPACK implementation doesn't use the dynamic table yet.
+		// Without a Style there is no dynamic table.
 		return
 	case streamTypePushStream:
 		if isServer {
@@ -223,6 +239,9 @@ func (c *rawConn) handleControlStream(str *quic.ReceiveStream) {
 		EnableDatagrams:       sf.Datagram,
 		EnableExtendedConnect: sf.ExtendedConnect,
 		Other:                 sf.Other,
+	}
+	if c.styled != nil {
+		c.styled.allow(sf.Other)
 	}
 	close(c.receivedSettings)
 	if sf.Datagram {

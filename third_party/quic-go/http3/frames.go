@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 
 	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3/qlog"
@@ -276,21 +277,20 @@ func (f *settingsFrame) Append(b []byte) []byte {
 		l += quicvarint.Len(settingExtendedConnect) + quicvarint.Len(1)
 	}
 	b = quicvarint.Append(b, uint64(l))
+	// godeep: in the order of their numbers; upstream's others came last, by chance.
+	all := make(map[uint64]uint64, len(f.Other)+3)
+	maps.Copy(all, f.Other)
 	if f.MaxFieldSectionSize >= 0 {
-		b = quicvarint.Append(b, settingMaxFieldSectionSize)
-		b = quicvarint.Append(b, uint64(f.MaxFieldSectionSize))
+		all[settingMaxFieldSectionSize] = uint64(f.MaxFieldSectionSize)
 	}
 	if f.Datagram {
-		b = quicvarint.Append(b, settingDatagram)
-		b = quicvarint.Append(b, 1)
+		all[settingDatagram] = 1
 	}
 	if f.ExtendedConnect {
-		b = quicvarint.Append(b, settingExtendedConnect)
-		b = quicvarint.Append(b, 1)
+		all[settingExtendedConnect] = 1
 	}
-	for id, val := range f.Other {
-		b = quicvarint.Append(b, id)
-		b = quicvarint.Append(b, val)
+	for _, id := range slices.Sorted(maps.Keys(all)) {
+		b = quicvarint.Append(quicvarint.Append(b, id), all[id])
 	}
 	return b
 }

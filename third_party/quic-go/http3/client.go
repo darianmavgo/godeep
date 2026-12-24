@@ -88,6 +88,7 @@ func newClientConn(
 	maxResponseHeaderBytes int,
 	disableCompression bool,
 	logger *slog.Logger,
+	style Style, // godeep
 ) *ClientConn {
 	var qlogger qlogwriter.Recorder
 	if qlogTrace := conn.QlogTrace(); qlogTrace != nil && qlogTrace.SupportsSchemas(qlog.EventSchema) {
@@ -117,13 +118,20 @@ func newClientConn(
 		qlogger,
 		c.logger,
 	)
+	c.rawConn.styled = newStyled(style, conn) // godeep
+	c.requestWriter.styled = c.rawConn.styled
 	// send the SETTINGs frame, using 0-RTT data, if possible
 	go func() {
-		_, err := c.rawConn.openControlStream(&settingsFrame{
+		settings := &settingsFrame{
 			Datagram:            enableDatagrams,
 			Other:               additionalSettings,
 			MaxFieldSectionSize: int64(c.maxResponseHeaderBytes),
-		})
+		}
+		more := style.settings(settings) // godeep
+		control, err := c.rawConn.openControlStream(settings)
+		if err == nil && c.rawConn.styled != nil {
+			err = c.rawConn.styled.begin(control, more)
+		}
 		if err != nil {
 			if c.logger != nil {
 				c.logger.Debug("setting up connection failed", "error", err)
@@ -174,11 +182,15 @@ func (c *ClientConn) openRequestStream(
 	}
 
 	hstr := c.rawConn.TrackStream(str)
+	var gone <-chan struct{} // godeep
+	if c.rawConn.styled != nil {
+		gone = c.rawConn.styled.watch(hstr)
+	}
 	rsp := &http.Response{}
 	trace := httptrace.ContextClientTrace(ctx)
 	return newRequestStream(
 		newStream(hstr, c.rawConn, trace, func(r io.Reader, hf *headersFrame) error {
-			hdr, err := decodeTrailers(r, hf, maxHeaderBytes, c.decoder, c.qlogger, str.StreamID())
+			hdr, err := decodeTrailers(r, hf, maxHeaderBytes, c.rawConn.decode(c.decoder, str.StreamID(), maxHeaderBytes, gone), c.qlogger, str.StreamID())
 			if err != nil {
 				return err
 			}
@@ -187,7 +199,7 @@ func (c *ClientConn) openRequestStream(
 		}, c.qlogger),
 		requestWriter,
 		reqDone,
-		c.decoder,
+		c.rawConn.decode(c.decoder, str.StreamID(), maxHeaderBytes, gone),
 		disableCompression,
 		maxHeaderBytes,
 		rsp,

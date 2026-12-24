@@ -29,6 +29,8 @@ type stateTrackingStream struct {
 	sendErr error
 	recvErr error
 
+	onReceiveEnd func(error) // godeep: called once
+
 	clearer streamClearer
 }
 
@@ -78,6 +80,9 @@ func (s *stateTrackingStream) closeReceive(e error) {
 			s.clearer.clearStream(s.StreamID())
 		}
 		s.recvErr = e
+		if s.onReceiveEnd != nil {
+			s.onReceiveEnd(e)
+		}
 		s.signalHasDatagram()
 	}
 }
