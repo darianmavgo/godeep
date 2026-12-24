@@ -261,6 +261,8 @@ func (m *ContextMenu) Picture() (img image.Image, name string) {
 		img = image.NewNRGBA(image.Rect(0, 0, size("width", 300), size("height", 150)))
 	case *mediaPicture:
 		img = at.frame
+	case *movingPicture:
+		img = at.of.Image
 	default:
 		img = skia.Raw(at)
 	}

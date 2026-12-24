@@ -140,5 +140,8 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
 	_, ok := p.readable.m[img]
+	if m, ok := img.(*movingPicture); ok {
+		img = m.of.Image
+	}
 	return skia.Raw(img), ok
 }
