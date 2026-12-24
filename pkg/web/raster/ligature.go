@@ -11,7 +11,7 @@ import (
 )
 
 // An icon font such as Material Symbols draws a whole word, "search", as one
-// glyph. GoFar draws text character by character, so such a word becomes one
+// glyph. Gomium draws text character by character, so such a word becomes one
 // character of a private range that stands for the glyph.
 
 // firstLigature is the first of these characters: the last private plane of

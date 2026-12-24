@@ -3,7 +3,7 @@ package sh
 import (
 	"context"
 
-	"godeep/apps/gofar"
+	"godeep/apps/gomium"
 	"godeep/kernel/proc"
 	"godeep/pkg/settings"
 )
@@ -16,26 +16,26 @@ func init() {
 }
 
 func webtermCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
-	opts, err := gofar.ParseWebTermArgs(args)
+	opts, err := gomium.ParseWebTermArgs(args)
 	if err != nil {
 		return err
 	}
-	return gofar.RunWebTerm(ctx, opts, webTermEnv(ctx, env, p, opts.NoDB))
+	return gomium.RunWebTerm(ctx, opts, webTermEnv(ctx, env, p, opts.NoDB))
 }
 
 // webTermEnv is what a page without a window uses of the shell.
-func webTermEnv(ctx context.Context, env Env, p *proc.Proc, noDB bool) gofar.WebTermEnv {
+func webTermEnv(ctx context.Context, env Env, p *proc.Proc, noDB bool) gomium.WebTermEnv {
 	var st *settings.Store
 	if !noDB {
 		st, _ = godeepDB(ctx, env)
 	}
-	return gofar.WebTermEnv{
+	return gomium.WebTermEnv{
 		In:        env.In,
 		Out:       env.out(),
 		Err:       env.errOut(),
-		ReadFile:  gofarRead(env),
+		ReadFile:  gomiumRead(env),
 		WriteFile: func(p string, data []byte) error { return writeShellFile(ctx, env, p, data) },
-		Dial:      gofarDial(env),
+		Dial:      gomiumDial(env),
 		Now:       wallNow(env),
 		Store:     st,
 		TTY:       env.TTY != nil,

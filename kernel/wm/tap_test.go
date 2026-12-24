@@ -94,7 +94,7 @@ func TestContextMenuOpenSelectDismiss(t *testing.T) {
 	m := deskScene(t, image.Pt(1280, 800), 1)
 	items := []MenuItem{
 		{Label: "New Terminal"},
-		{Label: "Open GoFar"},
+		{Label: "Open Gomium"},
 		{Label: "Open Files"},
 		{Label: "Open Editor"},
 		{Rule: true},
@@ -122,7 +122,7 @@ func TestContextMenuOpenSelectDismiss(t *testing.T) {
 		t.Fatalf("right click did not open context menu")
 	}
 
-	// 2. Click on item 1 ("Open GoFar") selects it and closes the menu.
+	// 2. Click on item 1 ("Open Gomium") selects it and closes the menu.
 	_, _, placed := m.overlayMenu.place(m)
 	m.ptr = rectCenter(placed[1].r)
 	m.handle(input.Event{Kind: input.Button, Code: 0, Down: true})

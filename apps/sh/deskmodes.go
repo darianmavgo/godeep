@@ -483,8 +483,8 @@ func appName(title string) string {
 			return terminalApp
 		}
 	}
-	if strings.Contains(strings.ToLower(title), "gofar") {
-		return "GoFar"
+	if strings.Contains(strings.ToLower(title), "gomium") {
+		return "Gomium"
 	}
 	for _, sep := range []string{" · ", " — ", ": "} {
 		title, _, _ = strings.Cut(title, sep)

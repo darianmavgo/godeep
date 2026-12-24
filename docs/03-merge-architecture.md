@@ -2,7 +2,7 @@
 
 To eliminate all duplicate work without losing [`chromiumgo`](../chromiumgo)'s rapid progress on CSS Flex/Grid, QuickJS DOM/BOM, DevTools, and Pion WebRTC, **do not maintain two repositories, two daemons, two SQLite databases, or two sets of native macOS/Windows app wrappers**.
 
-Instead, merge `chromiumgo`'s engine packages directly into [`godeep`](../godeep) as **`pkg/web/*`** (pure-Go, host-buildable, zero `board/*` or `kernel/*` imports) wired into **`apps/gofar`**, under `godeep`'s existing **`one-app`**, **`no-fakes`**, and **`CGO_ENABLED=0`** rules.
+Instead, merge `chromiumgo`'s engine packages directly into [`godeep`](../godeep) as **`pkg/web/*`** (pure-Go, host-buildable, zero `board/*` or `kernel/*` imports) wired into **`apps/gomium`**, under `godeep`'s existing **`one-app`**, **`no-fakes`**, and **`CGO_ENABLED=0`** rules.
 
 > **Module path recommendation:** Rename `module godeep` in `godeep/go.mod` to `module github.com/darianmavgo/godeep` (a mechanical import-prefix rewrite). That eliminates the original reason `chromiumgo` could not import `godeep` packages (`chromiumgo/README.md:90`) while keeping everything in one single-source-of-truth monorepo.
 
@@ -16,7 +16,7 @@ Instead, merge `chromiumgo`'s engine packages directly into [`godeep`](../godeep
 │                  CGO_ENABLED=0 · No Fakes · One godeep.db                       │
 │                                                                                 │
 │  ┌───────────────────────────────────────────────────────────────────────────┐  │
-│  │ apps/gofar (Unified Browser & Banquet SQLite Viewer — "one-app")          │  │
+│  │ apps/gomium (Unified Browser & Banquet SQLite Viewer — "one-app")          │  │
 │  │   • Multi-tab Session, Omnibox, History, Bookmarks, Downloads, Autofill   │  │
 │  │   • Banquet URLs (db.sqlite/table/col[0:100]) + godeep:// internal pages  │  │
 │  │   • DevTools Service (Console/REPL, Network HAR, DOM/Box Inspector)       │  │
@@ -45,7 +45,7 @@ Instead, merge `chromiumgo`'s engine packages directly into [`godeep`](../godeep
 │  │                                                                           │  │
 │  │  Hosted (!godeep): board/hosted (`godeep --tray`)                         │  │
 │  │   • mac-app (Swift 6) · windows-app (WPF) · linux-app (Qt/QML) · ios-app  │  │
-│  │   • Renders `gofar.{swiftui,xaml,qml}` + blits shared RGBA ViewportSurface│  │
+│  │   • Renders `gomium.{swiftui,xaml,qml}` + blits shared RGBA ViewportSurface│  │
 │  └───────────────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -60,16 +60,16 @@ Merging deletes **~23,500+ lines of duplicate code** across both repositories wh
 
 | Repo & Path | LOC | Why It Is Deleted |
 |---|---:|---|
-| `godeep/apps/gofar/engine/*` | 6,734 | Unfinished CSS 2.1 engine that cannot paint and has run 0 WPT tests; superseded by `chromiumgo/blink/*`. |
-| `godeep/apps/gofar/script.go` (+ `_test.go`) | 1,500 | `dop251/goja` DOM wrapper (4.8× slower than QuickJS, no ES2023/ESM/`fetch`/events); superseded by `chromiumgo/v8/js`. |
-| `godeep/apps/gofar/blocks.go` & HTML line flattener in `gofar.go`/`render.go` | ~1,800 | 4-layer text-box approximation; superseded by `chromiumgo/blink/layout` + `paint`. |
+| `godeep/apps/gomium/engine/*` | 6,734 | Unfinished CSS 2.1 engine that cannot paint and has run 0 WPT tests; superseded by `chromiumgo/blink/*`. |
+| `godeep/apps/gomium/script.go` (+ `_test.go`) | 1,500 | `dop251/goja` DOM wrapper (4.8× slower than QuickJS, no ES2023/ESM/`fetch`/events); superseded by `chromiumgo/v8/js`. |
+| `godeep/apps/gomium/blocks.go` & HTML line flattener in `gomium.go`/`render.go` | ~1,800 | 4-layer text-box approximation; superseded by `chromiumgo/blink/layout` + `paint`. |
 | `chromiumgo/ipc/uilink/*` | 738 | Duplicate of `godeep/pkg/uilink`. |
 | `chromiumgo/ipc/host/*` | 1,631 | Legacy JSON IPC host superseded by `godeep/pkg/hostipc`. |
 | `chromiumgo/ipc/hostipc/*` | 1,661 | Forked subset of `godeep/pkg/hostipc` with hand-rolled 764-line `pb.go` wire codec. |
 | `chromiumgo/ui/markup/*` | 352 | Raw `fmt.Fprintf` XAML/SwiftUI builders without AST escaping or tree diffing; superseded by `godeep/{xaml,swiftui,qml}/template` + `pkg/uitree`. |
 | `chromiumgo/mac-app/*` | 3,915 | Second macOS Swift 6 wrapper; superseded by `godeep/mac-app` (`GoDeep.app`). |
 | `chromiumgo/windows-app/*` | 1,055 | Second Windows 11 WPF wrapper; superseded by `godeep/windows-app` (`GoDeep.UI`). |
-| `chromiumgo/store/store.go`, `profiles/*`, `net/cache/*`, `cmd/chromiumgo-secrets` | 1,613 | Second SQLite database (`chromiumgo.db`), duplicate settings table, duplicate HTTP cache (re-ported from `gofar/httpcache.go`), duplicate secrets CLI. |
+| `chromiumgo/store/store.go`, `profiles/*`, `net/cache/*`, `cmd/chromiumgo-secrets` | 1,613 | Second SQLite database (`chromiumgo.db`), duplicate settings table, duplicate HTTP cache (re-ported from `gomium/httpcache.go`), duplicate secrets CLI. |
 | `chromiumgo/media/capture/*` | 405 | **Banned by `no-fakes`**: synthetic SMPTE color-bars & 440 Hz sine-wave stand-in pretending to be a camera/mic in production. |
 | `chromiumgo/tools/{devloop,devloop.ps1,hot-reload-*}` + `.air*.toml` | 389 | Duplicate build/air scripts (`devloop ship` also runs unsafe `git add -A`); superseded by `godeep/cmd/godev`. |
 | `chromiumgo/-DesktopShortcut/` | — | Accidental untracked Windows build output folder committed/left in workspace root. |
@@ -84,10 +84,10 @@ Merging deletes **~23,500+ lines of duplicate code** across both repositories wh
 | `blink/paint` + `skia` (2,481 LOC) | `pkg/web/paint` + `pkg/web/raster` | Combine `skia`'s SDF rounded rects & `svg.go` (+ `stroke` support) with `godeep/kernel/gpu.ParallelStrips` multi-core tile painting, `go-text/typesetting`, and `kernel/font/emoji.go`. Emit `pkg/ca` layers for fixed/sticky/video surfaces on bare metal. |
 | `v8/js` + `v8/js/prelude` + `v8/wasm` (6,529 LOC) | `pkg/web/js` + `pkg/web/wasm` | Upgrade to `godeep`'s `wazero v1.12.0`; expand `crypto.go` with stdlib RSA/ECDSA/Ed25519/HKDF/PBKDF2; pass `Spawner` (`p.Go`) instead of bare `go`; add `GOOS=godeep` shim for `modernc.org/quickjs` (see §3). |
 | `content` (3,751 LOC) | `pkg/web/content` | Replace `os.ReadFile` with `vfs.NS`, wire persistent live child `iframe` pages + two-way `postMessage`, binary-safe `fetch` buffers, and `form.submit()` / `g.__activate`. |
-| `net/fetch/cookies.go` + `adblock.go` + `net/ws` (1,177 LOC) | `pkg/web/cookies` + `pkg/web/ws` | Back `CookieJar` onto `godeep.db` (`pkg/settings`), enforce `SameSite`, and run HTTP/HTTPS/H2/H3 requests through `godeep/apps/gofar/req.go` (`imroc/req/v3` + `uTLS` + `cap.Net` + `st.Hash()`). |
+| `net/fetch/cookies.go` + `adblock.go` + `net/ws` (1,177 LOC) | `pkg/web/cookies` + `pkg/web/ws` | Back `CookieJar` onto `godeep.db` (`pkg/settings`), enforce `SameSite`, and run HTTP/HTTPS/H2/H3 requests through `godeep/apps/gomium/req.go` (`imroc/req/v3` + `uTLS` + `cap.Net` + `st.Hash()`). |
 | `media/webrtc` + `media/playback` (699 LOC) | `pkg/web/webrtc` | Connect `pion/webrtc/v4` RTP tracks to `godeep`'s `pkg/{h264,vp9,aac,yuv}` software codecs and real `drivers/apple/{isp,aop,macaudio,avd,ave}` / hosted media capabilities. |
 | `store/{secrets,idb,autofill,bookmarks,downloads}.go` (929 LOC) | `pkg/settings` (Migration 24) | Add `web_*` tables to `godeep.db` and upgrade `pkg/settings/secrets.go` with PBKDF2 + AES-256-GCM encryption-at-rest. |
-| `browser/*` + `cmd/chromiumgo-uictl` + `benchmarks` + `blink/wpt` | `apps/gofar` + `cmd/godev` + `tests/wpt` | Merge tab session (`+` tab-scoped `sessionStorage` & `window.open` child-tab `opener`), omnibox, autofill, DevTools inspector, Banquet SQLite URLs, and Chrome benchmark runner. |
+| `browser/*` + `cmd/chromiumgo-uictl` + `benchmarks` + `blink/wpt` | `apps/gomium` + `cmd/godev` + `tests/wpt` | Merge tab session (`+` tab-scoped `sessionStorage` & `window.open` child-tab `opener`), omnibox, autofill, DevTools inspector, Banquet SQLite URLs, and Chrome benchmark runner. |
 
 ---
 
@@ -97,7 +97,7 @@ Because `godeep` compiles the exact same `apps/*` and `pkg/*` code for bare-meta
 
 ### 1. Eliminating Bare `go` Statements & Enforcing Cooperative `ctx.Done()`
 - **Problem:** `chromiumgo/content/js.go` uses bare `go func()` in 6 places (external `<script>` fetch, JS `fetch()`, `wsSendText`, `wsSendBin`, `wsClose`, and `<iframe>` load). Under `godeep`, bare `go` escapes PID accounting and an uncaught panic crashes the kernel instead of killing only the browser `Proc`.
-- **Solution:** Inject `Spawn func(fn func())` into `content.Options` (defaulting to `p.Go` inside `apps/gofar` and a `sync.WaitGroup`-tracked helper in standalone unit tests), and bind `ctx.Done()` to QuickJS's interrupt callback (`VM.SetInterruptHandler`) + `wazero`'s `WithCloseOnContextDone(true)` so `kill <gofar-pid>` or closing a tab aborts runaway JS/Wasm loops within milliseconds.
+- **Solution:** Inject `Spawn func(fn func())` into `content.Options` (defaulting to `p.Go` inside `apps/gomium` and a `sync.WaitGroup`-tracked helper in standalone unit tests), and bind `ctx.Done()` to QuickJS's interrupt callback (`VM.SetInterruptHandler`) + `wazero`'s `WithCloseOnContextDone(true)` so `kill <gomium-pid>` or closing a tab aborts runaway JS/Wasm loops within milliseconds.
 
 ### 2. `modernc.org/quickjs` (`modernc.org/libc`) on `GOOS=godeep`
 - **Problem:** `modernc.org/quickjs` is C-to-Go transpiled QuickJS calling `modernc.org/libc`, which currently has OS files for `darwin`, `linux`, `windows`, `freebsd`, etc., not `GOOS=godeep` (which is why `godeep` uses `ncruces/go-sqlite3` via `wasm2go` in `pkg/sqlvfs` on bare metal and `modernc.org/sqlite` only in `!godeep` tools).
@@ -112,9 +112,9 @@ Because `godeep` compiles the exact same `apps/*` and `pkg/*` code for bare-meta
   - On `GOOS=godeep`, `net/netstack/stdnet_godeep.go` already hooks Go's `net` socket table into gVisor (`gonet`), so `pion/webrtc/v4` UDP ICE/DTLS/SRTP and `net/ws` work over bare-metal BCM4387 Wi-Fi (`drivers/broadcom/brcmfmac`), USB-C CDC-NCM (`drivers/apple/dwc3`), and Parallels `virtio-net`!
 
 ### 4. One Native UI View Architecture (`pkg/hostipc` + Templates + Shared RGBA Surface)
-- **Browser Chrome (`kernel/views/gofar.{xaml,swiftui,qml}`):** Written once using `godeep`'s contextually escaped `{xaml,swiftui,qml}/template` packages, diffed by `pkg/uitree.Diff`, and streamed as in-place `set`/`replace` component patches over `pkg/hostipc` (`ui.view` / `ui.input`) to `GoDeep.app` (macOS), `GoDeep.UI` (Windows 11), `godeep-ui` (Linux/Omarchy Qt), and `GoDeepiOS`.
+- **Browser Chrome (`kernel/views/gomium.{xaml,swiftui,qml}`):** Written once using `godeep`'s contextually escaped `{xaml,swiftui,qml}/template` packages, diffed by `pkg/uitree.Diff`, and streamed as in-place `set`/`replace` component patches over `pkg/hostipc` (`ui.view` / `ui.input`) to `GoDeep.app` (macOS), `GoDeep.UI` (Windows 11), `godeep-ui` (Linux/Omarchy Qt), and `GoDeepiOS`.
 - **High-FPS Retina Web Viewport (`ViewportSurface`):** Promote `chromiumgo`'s double-buffered raw RGBA8 shared-file notice (`FrameNotice{path, width, height, scale, dirty_rect}`) into `godeep/pkg/hostipc/hostipc.proto` so **all four** native shells blit 60–120 Hz web viewports (and bare-metal Gio/camera previews) with zero PNG encoding overhead.
-- **Bare-Metal Desktop Integration:** Inside `godeep`'s own tiling/floating desktop (`kernel/wm`), `gofar` paints directly into `kernel/gpu.Surface` / `pkg/ca.Layer` buffers scanned out at 120 Hz by `drivers/apple/dcp` (and `drivers/virtio/gpu` on Parallels), replacing `gofargio`'s 4-layer view with the full Blink+QuickJS engine.
+- **Bare-Metal Desktop Integration:** Inside `godeep`'s own tiling/floating desktop (`kernel/wm`), `gomium` paints directly into `kernel/gpu.Surface` / `pkg/ca.Layer` buffers scanned out at 120 Hz by `drivers/apple/dcp` (and `drivers/virtio/gpu` on Parallels), replacing `gomiumgio`'s 4-layer view with the full Blink+QuickJS engine.
 
 ---
 
@@ -124,5 +124,5 @@ Because `godeep` compiles the exact same `apps/*` and `pkg/*` code for bare-meta
 2. **Phase 2 — Portable Render & Script Core (`pkg/web/{dom,css,layout,paint,raster,js,wasm,content}`):** Move `blink/*`, `skia/*`, `v8/*`, and `content/*` into `godeep/pkg/web/*` with `p.Go` spawner injection, `vfs.NS` isolation, multi-core `gpu.ParallelStrips` + `go-text/typesetting` + `emoji.go`, and the `GOOS=godeep` QuickJS test build.
 3. **Phase 3 — Fix the 11 OAuth Bugs & 8 Systemic Layout Multipliers:** Land tab-scoped `sessionStorage`, `form.submit()`/`g.__activate`, `window.open` child tabs + `BroadcastChannel`, `URLSearchParams`/`FormData` `Content-Type`, RSA/ECDSA `crypto.subtle`, persistent `iframe` `postMessage`, lazy `calc()`/`vw`/`vh`, `oklch()`/`hsl()`, `inline-flex` boxes, and SVG `stroke`—verified by `godev webref` and a real local OIDC server.
 4. **Phase 4 — Wire Real Hardware & Pure-Go Codecs to WebRTC (`pkg/web/webrtc`):** Delete `media/capture`'s synthetic color-bar fake; bind `getUserMedia`, `<video>`, and `pion/webrtc` to `drivers/apple/{isp,aop,macaudio,avd,ave}` on bare metal and real host OS capture streams over `pkg/hostipc` on hosted builds, backed by `godeep/pkg/{h264,vp9,aac,yuv}`.
-5. **Phase 5 — Unify Native App Shells & Delete `gofar/engine` + `goja`:** Add `gofar.{xaml,swiftui,qml}`, `ViewportSurface`, and `devtools.*` panel views to `godeep`'s `mac-app`, `windows-app`, and `linux-app`; swap `apps/gofar` over to `pkg/web` (preserving Banquet SQLite URLs); delete `apps/gofar/engine` and `script.go`.
+5. **Phase 5 — Unify Native App Shells & Delete `gomium/engine` + `goja`:** Add `gomium.{xaml,swiftui,qml}`, `ViewportSurface`, and `devtools.*` panel views to `godeep`'s `mac-app`, `windows-app`, and `linux-app`; swap `apps/gomium` over to `pkg/web` (preserving Banquet SQLite URLs); delete `apps/gomium/engine` and `script.go`.
 6. **Phase 6 — Archive `chromiumgo`:** Import any user bookmarks/autofill/secrets from `~/.chromiumgo/chromiumgo.db` via `Store.ImportFile` into `godeep.db`, verify `make test`, `make check-parallels`, `make check-web`, and `make check-native`, and archive the standalone `chromiumgo/` directory.

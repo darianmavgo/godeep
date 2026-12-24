@@ -217,7 +217,7 @@ and the data chunk's pad byte is not consumed as a sample. MP3 must
 already be 48000 Hz. A seekable MP3 reports its length; a plain reader
 plays with duration 0. `go mod tidy` also promoted
 `github.com/darianmavgo/banquet` and `github.com/imroc/req/v3` to direct
-requires, because `apps/gofar` and `kernel/banquet_view.go` already import
+requires, because `apps/gomium` and `kernel/banquet_view.go` already import
 them.
 
 The files named in `NativeMac.md` are `/Volumes/GODEEPDATA/Far.mp3` and

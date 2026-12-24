@@ -31,7 +31,7 @@ func TestTapToClick(t *testing.T) {
 
 func TestContextMenu(t *testing.T) {
 	deskLabels := labels(desktopMenu)
-	for _, want := range []string{"New Terminal", "Open GoFar", "Open Files", "Open Editor", "Settings…"} {
+	for _, want := range []string{"New Terminal", "Open Gomium", "Open Files", "Open Editor", "Settings…"} {
 		if !slices.Contains(deskLabels, want) {
 			t.Errorf("desktopMenu missing %q (have %v)", want, deskLabels)
 		}
@@ -49,12 +49,12 @@ func TestContextMenu(t *testing.T) {
 		here:   true,
 		levels: []menuLevel{{title: "Desktop", items: desktopMenu, sel: -1}},
 	}
-	m.point(1) // "Open GoFar"
-	if got := m.choose(); got != "app:GoFar" {
-		t.Fatalf("choose(1) = %q, want app:GoFar", got)
+	m.point(1) // "Open Gomium"
+	if got := m.choose(); got != "app:Gomium" {
+		t.Fatalf("choose(1) = %q, want app:Gomium", got)
 	}
-	if _, err := parseAction("app:GoFar"); err != nil {
-		t.Fatalf("parseAction(app:GoFar): %v", err)
+	if _, err := parseAction("app:Gomium"); err != nil {
+		t.Fatalf("parseAction(app:Gomium): %v", err)
 	}
 	if _, err := parseAction("app:Edit"); err != nil {
 		t.Fatalf("parseAction(app:Edit): %v", err)

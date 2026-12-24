@@ -102,7 +102,7 @@ func (p *Page) sameOrigin(u *url.URL) bool {
 }
 
 // initiator is the origin that requests of the page are made for: "null" for
-// a file, and "" for GoFar's own pages, which may ask for anything.
+// a file, and "" for Gomium's own pages, which may ask for anything.
 func (p *Page) initiator() string {
 	if p.origin != "" {
 		return p.origin

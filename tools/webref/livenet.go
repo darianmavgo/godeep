@@ -8,7 +8,7 @@ import (
 )
 
 // LiveNetEntry is a normalized network request/response record captured from
-// either Win11 Chromium (CDP Network.*) or live GoDeep GoFar (webterm --json).
+// either Win11 Chromium (CDP Network.*) or live GoDeep Gomium (webterm --json).
 type LiveNetEntry struct {
 	URL        string `json:"url"`
 	Method     string `json:"method"`
@@ -36,7 +36,7 @@ type LiveNetSummary struct {
 	ByStatusCls map[string]int `json:"by_status_class"`
 }
 
-// LiveNetMatchDiff records a divergence on a URL fetched by both Chromium and GoFar.
+// LiveNetMatchDiff records a divergence on a URL fetched by both Chromium and Gomium.
 type LiveNetMatchDiff struct {
 	URL            string   `json:"url"`
 	Kind           string   `json:"kind"`
@@ -55,20 +55,20 @@ type LiveNetMatchDiff struct {
 }
 
 // LiveNetDiffReport is the structured differential network I/O comparison
-// between Win11 Chromium and live GoDeep GoFar.
+// between Win11 Chromium and live GoDeep Gomium.
 type LiveNetDiffReport struct {
-	Chrome           LiveNetSummary     `json:"chrome"`
-	GoDeep           LiveNetSummary     `json:"godeep"`
-	MatchedCount     int                `json:"matched_count"`
-	MissingInGoDeep  []LiveNetEntry     `json:"missing_in_godeep,omitempty"`
-	ExtraInGoDeep    []LiveNetEntry     `json:"extra_in_godeep,omitempty"`
-	MissingByKind    map[string]int     `json:"missing_by_kind,omitempty"`
-	MatchedDiffs     []LiveNetMatchDiff `json:"matched_diffs,omitempty"`
-	GoDeepErrors     []LiveNetEntry     `json:"godeep_errors,omitempty"`
-	SlowestInGoDeep  []LiveNetEntry     `json:"slowest_in_godeep,omitempty"`
+	Chrome          LiveNetSummary     `json:"chrome"`
+	GoDeep          LiveNetSummary     `json:"godeep"`
+	MatchedCount    int                `json:"matched_count"`
+	MissingInGoDeep []LiveNetEntry     `json:"missing_in_godeep,omitempty"`
+	ExtraInGoDeep   []LiveNetEntry     `json:"extra_in_godeep,omitempty"`
+	MissingByKind   map[string]int     `json:"missing_by_kind,omitempty"`
+	MatchedDiffs    []LiveNetMatchDiff `json:"matched_diffs,omitempty"`
+	GoDeepErrors    []LiveNetEntry     `json:"godeep_errors,omitempty"`
+	SlowestInGoDeep []LiveNetEntry     `json:"slowest_in_godeep,omitempty"`
 }
 
-// NormalizeNetKind maps CDP resourceType or GoFar NetworkEntry.Kind into a
+// NormalizeNetKind maps CDP resourceType or Gomium NetworkEntry.Kind into a
 // canonical kind bucket.
 func NormalizeNetKind(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -142,9 +142,9 @@ func netMatchKey(rawURL string) string {
 	return u.String()
 }
 
-// DiffLiveNetwork compares Win11 Chromium and live GoDeep GoFar network I/O
+// DiffLiveNetwork compares Win11 Chromium and live GoDeep Gomium network I/O
 // waterfalls, identifying missing subresources, status/header/size/latency
-// divergences, and GoFar errors.
+// divergences, and Gomium errors.
 func DiffLiveNetwork(chrome, godeep []LiveNetEntry) LiveNetDiffReport {
 	rep := LiveNetDiffReport{
 		Chrome:        summarizeLiveNet(chrome),
@@ -250,7 +250,7 @@ func FormatLiveNetMarkdown(targetURL, targetAddr string, rep LiveNetDiffReport) 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Live Network I/O Diff: %s\n\n", targetURL)
 	fmt.Fprintf(&b, "Target: `%s`\n\n", targetAddr)
-	fmt.Fprintf(&b, "| Metric | Win11 Chromium | GoDeep GoFar |\n|---|---:|---:|\n")
+	fmt.Fprintf(&b, "| Metric | Win11 Chromium | GoDeep Gomium |\n|---|---:|---:|\n")
 	fmt.Fprintf(&b, "| Requests | %d | %d |\n", rep.Chrome.Requests, rep.GoDeep.Requests)
 	fmt.Fprintf(&b, "| Total Bytes | %d | %d |\n", rep.Chrome.TotalBytes, rep.GoDeep.TotalBytes)
 	fmt.Fprintf(&b, "| Errors (4xx/5xx/err) | %d | %d |\n", rep.Chrome.Errors, rep.GoDeep.Errors)
@@ -258,7 +258,7 @@ func FormatLiveNetMarkdown(targetURL, targetAddr string, rep LiveNetDiffReport) 
 	fmt.Fprintf(&b, "| Matched URLs | %d | %d |\n\n", rep.MatchedCount, rep.MatchedCount)
 
 	if len(rep.MissingByKind) > 0 {
-		b.WriteString("## Missing in GoFar (by resource kind)\n")
+		b.WriteString("## Missing in Gomium (by resource kind)\n")
 		kinds := make([]string, 0, len(rep.MissingByKind))
 		for k := range rep.MissingByKind {
 			kinds = append(kinds, k)
@@ -279,7 +279,7 @@ func FormatLiveNetMarkdown(targetURL, targetAddr string, rep LiveNetDiffReport) 
 	}
 
 	if len(rep.GoDeepErrors) > 0 {
-		b.WriteString("## GoFar Network Errors\n")
+		b.WriteString("## Gomium Network Errors\n")
 		for _, e := range rep.GoDeepErrors {
 			fmt.Fprintf(&b, "- `[%s]` %s (status=%d err=%q)\n", e.Kind, e.URL, e.Status, e.Error)
 		}
@@ -287,7 +287,7 @@ func FormatLiveNetMarkdown(targetURL, targetAddr string, rep LiveNetDiffReport) 
 	}
 
 	if len(rep.MissingInGoDeep) > 0 {
-		b.WriteString("## Sample Missing Requests (Chromium fetched, GoFar did not)\n")
+		b.WriteString("## Sample Missing Requests (Chromium fetched, Gomium did not)\n")
 		limit := min(len(rep.MissingInGoDeep), 25)
 		for _, e := range rep.MissingInGoDeep[:limit] {
 			fmt.Fprintf(&b, "- `[%s]` %s (status=%d bytes=%d proto=%s)\n", e.Kind, e.URL, e.Status, e.Bytes, e.Protocol)
@@ -296,7 +296,7 @@ func FormatLiveNetMarkdown(targetURL, targetAddr string, rep LiveNetDiffReport) 
 	}
 
 	if len(rep.SlowestInGoDeep) > 0 {
-		b.WriteString("## Slowest Requests in GoFar\n")
+		b.WriteString("## Slowest Requests in Gomium\n")
 		for _, e := range rep.SlowestInGoDeep {
 			fmt.Fprintf(&b, "- `%dms` `[%s]` %s (status=%d bytes=%d)\n", e.DurationMS, e.Kind, e.URL, e.Status, e.Bytes)
 		}

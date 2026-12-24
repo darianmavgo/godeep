@@ -4,7 +4,7 @@ package content
 // timeouts, and (with Options.AsyncImages) images that stream onto an already
 // painted page.
 //
-// Ownership: a Page is owned by one goroutine (GoFar's UI goroutine, or the
+// Ownership: a Page is owned by one goroutine (Gomium's UI goroutine, or the
 // caller of LoadHTMLWithOptions). Background image workers never touch the
 // Page's DOM, styles, Replaced map or layout. They decode into a queue guarded
 // by asyncImages.mu, and the owner attaches the queued images the next time it

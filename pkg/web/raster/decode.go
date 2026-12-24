@@ -1,12 +1,12 @@
 // Package skia is the software raster path. Chromium's Skia is replaced
-// here by the pure-Go image packages GoFar actually registers.
+// here by the pure-Go image packages Gomium actually registers.
 //
 // Image codecs are the set blank-imported by
-// github.com/darianmavgo/godeep apps/gofar/engine/images.go:
+// github.com/darianmavgo/godeep apps/gomium/engine/images.go:
 // GIF, JPEG, and PNG from the standard library, plus BMP and WebP from
 // golang.org/x/image, and AVIF from github.com/gen2brain/gav1d (YouTube sends
 // AVIF thumbnails whatever the Accept header says). Decoding goes through image.Decode, the same call
-// GoFar uses. Drawing uses golang.org/x/image/draw, which gofar/render.go
+// Gomium uses. Drawing uses golang.org/x/image/draw, which gomium/render.go
 // imports as xdraw.
 package skia
 

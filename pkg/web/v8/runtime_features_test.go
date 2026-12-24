@@ -215,7 +215,7 @@ func TestClosuresBlockScopeAndBuiltins(t *testing.T) {
 		function greet(prefix, suffix) {
 			return prefix + this.who + suffix;
 		}
-		const ctxObj = { who: "GoFar" };
+		const ctxObj = { who: "Gomium" };
 		const c1 = greet.call(ctxObj, "[", "]");
 		const c2 = greet.apply(ctxObj, ["<", ">"]);
 		const bound = greet.bind(ctxObj, "(");
@@ -293,9 +293,9 @@ func TestClosuresBlockScopeAndBuiltins(t *testing.T) {
 		`"strCode":72`,
 		`"strParts":3`,
 		`"replaced":"Hello, GoDeep Turboshaft!"`,
-		`"c1":"[GoFar]"`,
-		`"c2":"<GoFar>"`,
-		`"c3":"(GoFar)"`,
+		`"c1":"[Gomium]"`,
+		`"c2":"<Gomium>"`,
+		`"c3":"(Gomium)"`,
 		`"mapSize":2`,
 		`"mapHas":true`,
 		`"mapGet":3`,

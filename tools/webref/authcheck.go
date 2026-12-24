@@ -1,7 +1,7 @@
 package webref
 
 // authcheck drives a sign-in flow up to (never past) the password prompt in
-// GoFar (pkg/web/content + pkg/web/fetch) and in a real local Chromium over
+// Gomium (pkg/web/content + pkg/web/fetch) and in a real local Chromium over
 // CDP, then compares what each reached and what each sent on the wire.
 // It types only a benign test identifier and never a password.
 
@@ -39,10 +39,10 @@ type AuthCheckOptions struct {
 	User       string   // benign GitHub login (default testuser)
 	OutDir     string
 	ChromePath string // empty: FindChrome
-	NoChrome   bool   // GoFar only
+	NoChrome   bool   // Gomium only
 	Headful    bool   // run Chromium with a window instead of --headless=new
 	ViaGo      bool   // Chromium's MI613e is re-sent through Go net/http (see authcheck_viago.go)
-	GoFarUA    string // GoFar User-Agent: a fetch preset name, a literal string, or "chromium" for the local Chromium's
+	GomiumUA   string // Gomium User-Agent: a fetch preset name, a literal string, or "chromium" for the local Chromium's
 	Width      int
 	Height     int
 	Wait       time.Duration // how long to wait for the server after Next (default 15s)
@@ -110,7 +110,7 @@ type BatchCall struct {
 
 // AuthFlow is what one engine reached on one site.
 type AuthFlow struct {
-	Engine          string        `json:"engine"` // "gofar" or "chromium"
+	Engine          string        `json:"engine"` // "gomium" or "chromium"
 	EngineVersion   string        `json:"engine_version,omitempty"`
 	UserAgent       string        `json:"user_agent,omitempty"`
 	Site            string        `json:"site"`
@@ -134,13 +134,13 @@ func (f *AuthFlow) step(name string, ok bool, format string, args ...any) {
 	f.Steps = append(f.Steps, AuthStep{Name: name, OK: ok, Detail: fmt.Sprintf(format, args...)})
 }
 
-// AuthSiteReport pairs the GoFar and Chromium flows for one site.
+// AuthSiteReport pairs the Gomium and Chromium flows for one site.
 type AuthSiteReport struct {
 	Site     string    `json:"site"`
 	URL      string    `json:"url"`
-	GoFar    *AuthFlow `json:"gofar"`
+	Gomium   *AuthFlow `json:"gomium"`
 	Chromium *AuthFlow `json:"chromium,omitempty"`
-	// APIGaps is what GoFar lacks of Chromium's JS API surface on the page.
+	// APIGaps is what Gomium lacks of Chromium's JS API surface on the page.
 	APIGaps []APIGap `json:"api_gaps,omitempty"`
 }
 
@@ -330,22 +330,22 @@ func normalizeHeaders(in map[string][]string) []HeaderKV {
 type HeaderDelta struct {
 	Name     string `json:"name"`
 	Chromium string `json:"chromium"`
-	GoFar    string `json:"gofar"`
+	Gomium   string `json:"gomium"`
 }
 
 // volatileHeaders differ between any two requests (body length) and say
 // nothing about fidelity: they compare by presence only.
 var volatileHeaders = map[string]bool{"content-length": true}
 
-// DiffHeaders compares Chromium's and GoFar's headers for the same request.
+// DiffHeaders compares Chromium's and Gomium's headers for the same request.
 // Cookies compare by name set; volatile headers compare by presence only.
-func DiffHeaders(chromium, gofar []HeaderKV) []HeaderDelta {
+func DiffHeaders(chromium, gomium []HeaderKV) []HeaderDelta {
 	cm := map[string]string{}
 	gm := map[string]string{}
 	for _, h := range chromium {
 		cm[h.Name] = h.Value
 	}
-	for _, h := range gofar {
+	for _, h := range gomium {
 		gm[h.Name] = h.Value
 	}
 	names := map[string]bool{}
@@ -381,7 +381,7 @@ func DiffHeaders(chromium, gofar []HeaderKV) []HeaderDelta {
 		if !gok {
 			gv = "(absent)"
 		}
-		out = append(out, HeaderDelta{Name: k, Chromium: cv, GoFar: gv})
+		out = append(out, HeaderDelta{Name: k, Chromium: cv, Gomium: gv})
 	}
 	return out
 }
@@ -474,7 +474,7 @@ func findBgRequest(v any, path string) (string, string, bool) {
 type PayloadDelta struct {
 	Path     string `json:"path"`
 	Chromium string `json:"chromium"`
-	GoFar    string `json:"gofar"`
+	Gomium   string `json:"gomium"`
 }
 
 // describeJSON summarizes a decoded JSON value: its type, size and a short
@@ -504,7 +504,7 @@ func describeJSON(v any) string {
 // position whose type, length or (for short scalars) value differs. Long
 // strings of equal length (tokens, which change per page load) only differ
 // by their prefix: BotGuard tokens start with a version marker.
-func DiffPayload(chromium, gofar any) []PayloadDelta {
+func DiffPayload(chromium, gomium any) []PayloadDelta {
 	var out []PayloadDelta
 	var walk func(a, b any, path string, depth int)
 	walk = func(a, b any, path string, depth int) {
@@ -523,7 +523,7 @@ func DiffPayload(chromium, gofar any) []PayloadDelta {
 				walk(x, y, fmt.Sprintf("%s[%d]", path, i), depth+1)
 			}
 			if len(aa) != len(ba) {
-				out = append(out, PayloadDelta{Path: path + ".length", Chromium: fmt.Sprint(len(aa)), GoFar: fmt.Sprint(len(ba))})
+				out = append(out, PayloadDelta{Path: path + ".length", Chromium: fmt.Sprint(len(aa)), Gomium: fmt.Sprint(len(ba))})
 			}
 			return
 		}
@@ -531,15 +531,15 @@ func DiffPayload(chromium, gofar any) []PayloadDelta {
 		bs, bStr := b.(string)
 		if aStr && bStr && len(as) > 48 && len(bs) > 48 {
 			if len(as) != len(bs) || as[:2] != bs[:2] {
-				out = append(out, PayloadDelta{Path: path, Chromium: describeJSON(a), GoFar: describeJSON(b)})
+				out = append(out, PayloadDelta{Path: path, Chromium: describeJSON(a), Gomium: describeJSON(b)})
 			}
 			return
 		}
 		if da, db := describeJSON(a), describeJSON(b); da != db {
-			out = append(out, PayloadDelta{Path: path, Chromium: da, GoFar: db})
+			out = append(out, PayloadDelta{Path: path, Chromium: da, Gomium: db})
 		}
 	}
-	walk(chromium, gofar, "", 0)
+	walk(chromium, gomium, "", 0)
 	return out
 }
 
@@ -571,7 +571,7 @@ func firstDocument(recs []HTTPRecord, host string) *HTTPRecord {
 	return nil
 }
 
-// RunAuthCheck runs every requested site in GoFar and (unless NoChrome) in
+// RunAuthCheck runs every requested site in Gomium and (unless NoChrome) in
 // local Chromium, writes screenshots and logs to OutDir, and returns the report.
 func RunAuthCheck(ctx context.Context, opt AuthCheckOptions) (*AuthCheckReport, error) {
 	if opt.Email == "" {
@@ -611,13 +611,13 @@ func RunAuthCheck(ctx context.Context, opt AuthCheckOptions) (*AuthCheckReport, 
 	if !opt.NoChrome && chromePath == "" {
 		p, err := FindChrome()
 		if err != nil {
-			fmt.Fprintf(opt.Log, "authcheck: %v; running GoFar only\n", err)
+			fmt.Fprintf(opt.Log, "authcheck: %v; running Gomium only\n", err)
 			opt.NoChrome = true
 		}
 		chromePath = p
 	}
 
-	if strings.EqualFold(opt.GoFarUA, "chromium") {
+	if strings.EqualFold(opt.GomiumUA, "chromium") {
 		if opt.NoChrome {
 			return nil, fmt.Errorf("authcheck: --ua chromium needs Chromium")
 		}
@@ -625,7 +625,7 @@ func RunAuthCheck(ctx context.Context, opt AuthCheckOptions) (*AuthCheckReport, 
 		if err != nil {
 			return nil, fmt.Errorf("authcheck: read Chromium's User-Agent: %w", err)
 		}
-		opt.GoFarUA = ua
+		opt.GomiumUA = ua
 	}
 
 	rep := &AuthCheckReport{Started: time.Now(), OutDir: opt.OutDir}
@@ -639,16 +639,16 @@ func RunAuthCheck(ctx context.Context, opt AuthCheckOptions) (*AuthCheckReport, 
 		default:
 			return nil, fmt.Errorf("authcheck: unknown site %q", site)
 		}
-		fmt.Fprintf(opt.Log, "authcheck: %s in GoFar...\n", site)
-		sr.GoFar = runGoFarAuth(ctx, site, opt)
+		fmt.Fprintf(opt.Log, "authcheck: %s in Gomium...\n", site)
+		sr.Gomium = runGomiumAuth(ctx, site, opt)
 		if !opt.NoChrome {
 			fmt.Fprintf(opt.Log, "authcheck: %s in Chromium (%s)...\n", site, chromePath)
 			sr.Chromium = runChromiumAuth(ctx, site, chromePath, opt)
 		}
-		if sr.Chromium != nil && sr.Chromium.API != nil && sr.GoFar.API != nil {
-			sr.APIGaps = DiffAPISurface(sr.Chromium.API, sr.GoFar.API)
+		if sr.Chromium != nil && sr.Chromium.API != nil && sr.Gomium.API != nil {
+			sr.APIGaps = DiffAPISurface(sr.Chromium.API, sr.Gomium.API)
 		}
-		for _, fl := range []*AuthFlow{sr.GoFar, sr.Chromium} {
+		for _, fl := range []*AuthFlow{sr.Gomium, sr.Chromium} {
 			if fl == nil {
 				continue
 			}
@@ -682,13 +682,13 @@ func writeAuthLogs(rep *AuthCheckReport) error {
 		if len(sr.APIGaps) > 0 {
 			var sb strings.Builder
 			for _, g := range sr.APIGaps {
-				fmt.Fprintf(&sb, "%-60s chromium=%-9s gofar=%s\n", g.Path, g.Chromium, g.GoFar)
+				fmt.Fprintf(&sb, "%-60s chromium=%-9s gomium=%s\n", g.Path, g.Chromium, g.Gomium)
 			}
 			if err := os.WriteFile(filepath.Join(rep.OutDir, sr.Site+"-api-gaps.txt"), []byte(sb.String()), 0o644); err != nil {
 				return err
 			}
 		}
-		for _, fl := range []*AuthFlow{sr.GoFar, sr.Chromium} {
+		for _, fl := range []*AuthFlow{sr.Gomium, sr.Chromium} {
 			if fl == nil {
 				continue
 			}
@@ -728,10 +728,10 @@ func yesNo(b bool) string {
 	return "no"
 }
 
-// PrintAuthCheck writes the side-by-side GoFar vs Chromium report.
+// PrintAuthCheck writes the side-by-side Gomium vs Chromium report.
 func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 	for _, sr := range rep.Sites {
-		g, c := sr.GoFar, sr.Chromium
+		g, c := sr.Gomium, sr.Chromium
 		cname := "Chromium"
 		if c != nil && c.EngineVersion != "" {
 			cname = c.EngineVersion
@@ -740,7 +740,7 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 		row := func(label, gv, cv string) {
 			fmt.Fprintf(w, "  %-18s %-52s %s\n", label, truncate(gv, 52), truncate(cv, 90))
 		}
-		row("", "GoFar", cname)
+		row("", "Gomium", cname)
 		val := func(fl *AuthFlow, fn func(*AuthFlow) string) string {
 			if fl == nil {
 				return "-"
@@ -784,10 +784,10 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 		}
 		for i, e := range g.ConsoleErrors {
 			if i >= 5 {
-				fmt.Fprintf(w, "    ... %d more GoFar console errors\n", len(g.ConsoleErrors)-5)
+				fmt.Fprintf(w, "    ... %d more Gomium console errors\n", len(g.ConsoleErrors)-5)
 				break
 			}
-			fmt.Fprintf(w, "    gofar console: %s\n", truncate(e, 160))
+			fmt.Fprintf(w, "    gomium console: %s\n", truncate(e, 160))
 		}
 		if len(g.Screenshots) > 0 {
 			fmt.Fprintf(w, "  screenshots: %s\n", strings.Join(append(append([]string{}, g.Screenshots...), val(c, func(f *AuthFlow) string { return strings.Join(f.Screenshots, " ") })), " "))
@@ -808,7 +808,7 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 					fmt.Fprintf(w, "    ... %d more\n", len(sr.APIGaps)-40)
 					break
 				}
-				fmt.Fprintf(w, "    %-58s chromium=%-9s gofar=%s\n", g.Path, g.Chromium, g.GoFar)
+				fmt.Fprintf(w, "    %-58s chromium=%-9s gomium=%s\n", g.Path, g.Chromium, g.Gomium)
 			}
 		}
 		host := "accounts.google.com"
@@ -817,7 +817,7 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 		}
 		gd, cd := firstDocument(g.HTTP, host), firstDocument(c.HTTP, host)
 		if gd != nil && cd != nil {
-			fmt.Fprintf(w, "\n  [headers: first navigation GET %s] chromium vs gofar\n", host)
+			fmt.Fprintf(w, "\n  [headers: first navigation GET %s] chromium vs gomium\n", host)
 			printHeaderDeltas(w, DiffHeaders(cd.Headers, gd.Headers))
 		}
 		if sr.Site != AuthSiteGoogle {
@@ -840,9 +840,9 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 			}
 			return s
 		}
-		fmt.Fprintf(w, "    chromium: %s\n    gofar:    %s\n", describe(cb), describe(gb))
+		fmt.Fprintf(w, "    chromium: %s\n    gomium:    %s\n", describe(cb), describe(gb))
 		if gb != nil && cb != nil {
-			fmt.Fprintf(w, "  [batchexecute headers] chromium vs gofar\n")
+			fmt.Fprintf(w, "  [batchexecute headers] chromium vs gomium\n")
 			printHeaderDeltas(w, DiffHeaders(cb.Headers, gb.Headers))
 			var qd []HeaderDelta
 			keys := map[string]bool{}
@@ -874,17 +874,17 @@ func PrintAuthCheck(w io.Writer, rep *AuthCheckReport) {
 				if !gok {
 					gv = "(absent)"
 				}
-				qd = append(qd, HeaderDelta{Name: k, Chromium: cv, GoFar: gv})
+				qd = append(qd, HeaderDelta{Name: k, Chromium: cv, Gomium: gv})
 			}
-			fmt.Fprintf(w, "  [batchexecute query] chromium vs gofar\n")
+			fmt.Fprintf(w, "  [batchexecute query] chromium vs gomium\n")
 			printHeaderDeltas(w, qd)
-			fmt.Fprintf(w, "  [batchexecute f.req %s payload] chromium vs gofar\n", GoogleLookupRPC)
+			fmt.Fprintf(w, "  [batchexecute f.req %s payload] chromium vs gomium\n", GoogleLookupRPC)
 			pd := DiffPayload(cb.Inner, gb.Inner)
 			if len(pd) == 0 {
 				fmt.Fprintf(w, "    (same shape)\n")
 			}
 			for _, d := range pd {
-				fmt.Fprintf(w, "    %-14s chromium=%s\n    %-14s gofar=   %s\n", d.Path, d.Chromium, "", d.GoFar)
+				fmt.Fprintf(w, "    %-14s chromium=%s\n    %-14s gomium=   %s\n", d.Path, d.Chromium, "", d.Gomium)
 			}
 		}
 	}
@@ -933,7 +933,7 @@ func printHeaderDeltas(w io.Writer, ds []HeaderDelta) {
 		return
 	}
 	for _, d := range ds {
-		fmt.Fprintf(w, "    %-28s chromium=%s\n    %-28s gofar=   %s\n", d.Name, truncate(d.Chromium, 140), "", truncate(d.GoFar, 140))
+		fmt.Fprintf(w, "    %-28s chromium=%s\n    %-28s gomium=   %s\n", d.Name, truncate(d.Chromium, 140), "", truncate(d.Gomium, 140))
 	}
 }
 

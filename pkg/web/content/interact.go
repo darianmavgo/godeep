@@ -108,7 +108,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	}
 	opt.Fetcher = f
 	if _, own := Markup(res.Header.Get("Content-Type"), finalURL, res.Body); !own {
-		opt.Header = res.Header // its rules aren't for GoFar's own way to show a file
+		opt.Header = res.Header // its rules aren't for Gomium's own way to show a file
 	}
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
