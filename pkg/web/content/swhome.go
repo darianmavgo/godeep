@@ -103,7 +103,7 @@ func (p *Page) tells() *Page {
 	h := p.hosts
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, q := range h.audience(p.origin) {
+	for _, q := range h.audience(p.storageKey()) {
 		if q.boss == nil && !q.inbox.closed() {
 			return q
 		}
