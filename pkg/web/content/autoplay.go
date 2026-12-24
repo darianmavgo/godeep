@@ -145,6 +145,7 @@ func (p *Page) use1() {
 // touched notes that the user has clicked or pressed a key in the page. That
 // counts for the pages around it, and for all of its origin in the tab.
 func (p *Page) touched() {
+	p.excused()
 	p.use1()
 	p.pass(p.origin)
 }

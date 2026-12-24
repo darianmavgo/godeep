@@ -115,7 +115,8 @@ func Parse(text string) (*Table, error) {
 				if t.Notes[at] == nil {
 					t.Notes[at] = map[string]string{}
 				}
-				if t.Notes[at][f[0]] = f[2]; f[1] == "=" { // its parent's
+				name, _, _ := strings.Cut(f[0], "@") // one note for all platforms
+				if t.Notes[at][name] = f[2]; f[1] == "=" { // its parent's
 					continue
 				}
 				err = t.set(at, f[0], f[1], true)

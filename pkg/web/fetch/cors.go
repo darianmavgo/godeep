@@ -3,7 +3,6 @@ package fetch
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -89,7 +88,7 @@ func (c *crossing) sends() bool {
 func (c *crossing) asks(r *http.Request) error {
 	if own := Origin(r.URL); own != c.origin || own == "null" {
 		if c.mode == "same-origin" {
-			return fmt.Errorf("%w: %s is of another origin than %s, and the request's mode is same-origin", ErrCORS, r.URL.Redacted(), c.origin)
+			return refusedAt(corsf("Cross origin requests are not allowed by request mode."), r.URL, false)
 		}
 		c.crossed = true
 	}
@@ -104,7 +103,7 @@ func (c *crossing) asks(r *http.Request) error {
 			c.tainted = true
 		}
 		if c.mode == "cors" && c.crossed && r.URL.User != nil {
-			return fmt.Errorf("%w: a redirect to an address with a name or password", ErrCORS)
+			return refusedAt(corsf("Redirect location '%s' contains a username and password, which is disallowed for cross-origin requests.", asShown(r.URL.String())), r.URL, false)
 		}
 	}
 	c.last = r.URL
@@ -125,7 +124,7 @@ func (c *crossing) sent() string {
 func (c *crossing) answered(res *http.Response) error {
 	if c.mode == "cors" && c.crossed {
 		if err := CheckCORSResponse(c.sent(), c.sends(), res.Header); err != nil {
-			return err
+			return refusedAt(err, c.last, false)
 		}
 	}
 	switch res.StatusCode {
@@ -230,11 +229,11 @@ type permit struct {
 // allows reports whether the permission covers a request.
 func (p permit) allows(method string, headers []string, credentials bool) error {
 	if !simpleMethod(method) && !slices.Contains(p.methods, method) && (credentials || !slices.Contains(p.methods, "*")) {
-		return fmt.Errorf("%w: Access-Control-Allow-Methods doesn't have %s", ErrCORS, method)
+		return corsf("Method %s is not allowed by Access-Control-Allow-Methods in preflight response.", asShown(method))
 	}
 	for _, h := range headers {
 		if !slices.Contains(p.headers, h) && (credentials || h == "authorization" || !slices.Contains(p.headers, "*")) {
-			return fmt.Errorf("%w: Access-Control-Allow-Headers doesn't have %s", ErrCORS, h)
+			return corsf("Request header field %s is not allowed by Access-Control-Allow-Headers in preflight response.", asShown(h))
 		}
 	}
 	return nil
@@ -300,17 +299,21 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 64<<10))
 	_ = res.Body.Close()
 	if err := CheckCORSResponse(c.sent(), c.sends(), res.Header); err != nil {
-		return fmt.Errorf("the preflight request: %w", err)
+		return refusedAt(err, r.URL, true)
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		return fmt.Errorf("%w: the preflight request was answered with status %d", ErrCORS, res.StatusCode)
+		e := corsf("It does not have HTTP ok status.")
+		if res.StatusCode >= 300 && res.StatusCode < 400 && res.StatusCode != http.StatusNotModified {
+			e = corsf("Redirect is not allowed for a preflight request.")
+		}
+		return refusedAt(e, r.URL, true)
 	}
 	got := permit{methods: listOf(res.Header, "Access-Control-Allow-Methods"), headers: listOf(res.Header, "Access-Control-Allow-Headers")}
 	for i := range got.headers {
 		got.headers[i] = strings.ToLower(got.headers[i])
 	}
 	if err := got.allows(r.Method, unsafe, c.sends()); err != nil {
-		return err
+		return refusedAt(err, r.URL, false)
 	}
 	keep := 5 * time.Second
 	if n, err := strconv.Atoi(strings.TrimSpace(res.Header.Get("Access-Control-Max-Age"))); err == nil {

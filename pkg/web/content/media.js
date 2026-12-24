@@ -873,21 +873,25 @@
   // The controls, which package paint draws.
   // After a failure the play button tries again.
   g.addEventListener("click", (ev) => {
-    const el = ev.target, video = el instanceof HTMLVideoElement;
+    const el = ev.target;
     if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
-    const r = el.getBoundingClientRect(), [part, along] = media("part", idOf(el), ev.clientX - r.left, ev.clientY - r.top).split(" ");
+    const r = el.getBoundingClientRect(), [part] = media("part", idOf(el), ev.clientX - r.left, ev.clientY - r.top).split(" ");
+    use(el, part);
+  });
+  // use does what a click on a part of the controls does; no part is the picture.
+  const use = (el, part) => {
     switch (part) {
       case "mute": el.muted = !el.muted; return;
-      case "timeline": if (el.duration > 0 && el.duration < Infinity) el.currentTime = along * el.duration; return;
+      case "timeline": case "volume": case "panel": return;
       case "fullscreen": if (mayFull(el)) full(el); return;
       case "menu": menu(el); return;
       case "play": break;
-      default: if (video) onPicture(el); return;
+      default: if (el instanceof HTMLVideoElement) onPicture(el); return;
     }
     const e = els.get(el);
     if (e && (e.error || e.waits)) load(el, true);
     if (el.paused) el.play().catch(() => {}); else el.pause();
-  });
+  };
 
   // menu opens the menu of the controls, or one of the lists that it leads to.
   const menu = (el, list) => {
@@ -915,13 +919,17 @@
     if (all[n]) all[n].mode = "showing";
   };
 
-  // pressed does what a key does: a hundredth of the time to the side, five of
-  // the loudness up and down, as with sliders.
-  const pressed = (el, key) => {
-    const d = el.duration, way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[key];
-    if (key === "ArrowUp" || key === "ArrowDown") {
-      el.volume = Math.min(1, Math.max(0, Math.round((el.volume + way * 0.05) * 100) / 100));
-      el.muted = false;
+  // pressed does what a key does to a slider: a hundredth to the side, some times.
+  const pressed = (el, msg) => {
+    const [part, key, times] = msg.split(" "), way = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[key], d = el.duration;
+    if (part === "volume") {
+      let at = el.muted ? 0 : el.volume;
+      for (let i = 0; i < times; i++) {
+        const to = key === "Home" ? 0 : key === "End" ? 1 : Math.min(1, Math.max(0, Math.round((at + way * 0.01) * 100) / 100));
+        if (to === at) return;
+        el.muted = false;
+        el.volume = at = to;
+      }
     } else if (d > 0 && d < Infinity) {
       const to = key === "Home" ? 0 : key === "End" ? d : Math.min(d, Math.max(0, el.currentTime + way * d / 100));
       if (to !== el.currentTime) el.currentTime = to;
@@ -952,6 +960,7 @@
     if (type[0] === "@") { far(el, type, msg); return; }
     if (type === "found") { find(); return; }
     if (type === "menu") { took(el, msg); return; }
+    if (type === "use") { use(el, msg); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {

@@ -167,13 +167,17 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 	return br, nil
 }
 
-// Close cuts the two off from each other. The iframe has an empty window then.
+// Close is for when the frame's page goes. The iframe has an empty window then.
+// What scripts have taken from the old one still works, as in Chromium: its
+// functions and objects, and a document that is shown nowhere. The browser does
+// nothing for it any more; see Runtime.Close.
 func (b *Bridge) Close() {
-	b.Bridge.Close()
-	b.lent, b.passes = [2]map[value.Value]value.Value{}, [2][]value.Value{}
+	b.Arg = nil
 	b.outer.bridges = slices.DeleteFunc(b.outer.bridges, func(x *Bridge) bool { return x == b })
 	ctx, cancel := b.outer.r.taskCtx()
 	defer cancel()
+	_, _ = b.inner.r.internal(ctx, "__detached")
+	b.inner.host = nowhere{}
 	_, _ = b.outer.r.internal(ctx, "__loseWindow", value.FromInt64(int64(b.outer.ID(b.el))))
 }
 
@@ -315,3 +319,15 @@ func (d *DOM) elsewhere(n *dom.Node) {
 	_, _ = b.inner.r.internal(ctx, "__stale", value.FromInt64(int64(b.inner.ID(n))))
 	b.inner.changed()
 }
+
+// nowhere is the Host of a document that is shown no longer.
+type nowhere struct{}
+
+func (nowhere) Rect(*dom.Node) (x, y, w, h float64, ok bool)  { return }
+func (nowhere) ElementAt(x, y float64) *dom.Node              { return nil }
+func (nowhere) TextRects(*dom.Node, int, int) []float64       { return nil }
+func (nowhere) ComputedStyle(*dom.Node, string) string        { return "" }
+func (nowhere) ComputedPart(*dom.Node, string, string) string { return "" }
+func (nowhere) Viewport() (w, h, scrollX, scrollY float64)    { return }
+func (nowhere) ScrollTo(x, y float64)                         {}
+func (nowhere) Changed()                                      {}

@@ -60,20 +60,65 @@ type DOM struct {
 	// may get there, so that a look at a window property that does not exist
 	// costs little.
 	names map[string]struct{}
+	// Those that can be properties of the document too. Scripts are told of them;
+	// before the prelude asks, they wait in newNames.
+	docNames map[string]struct{}
+	newNames []string
+	tells    bool
 
 	shadows bool // there are or were shadow roots
 }
 
 // learn adds the ids and names of the elements below n to d.names.
 func (d *DOM) learn(n *dom.Node) {
+	d.scan(n)
+	d.tellNames()
+}
+
+// nameDoc takes note of the names by which e is a property of the document.
+func (d *DOM) nameDoc(e *dom.Node) {
+	id := ""
+	switch e.Tag {
+	case "form", "img", "iframe", "embed":
+	case "object":
+		id = e.Get("id")
+	default:
+		return
+	}
+	name := e.Get("name")
+	if e.Tag == "img" && name != "" {
+		id = e.Get("id")
+	}
+	for _, s := range [...]string{name, id} {
+		if _, ok := d.docNames[s]; s != "" && !ok {
+			d.docNames[s] = struct{}{}
+			d.newNames = append(d.newNames, s)
+		}
+	}
+}
+
+func (d *DOM) tellNames() {
+	if !d.tells || len(d.newNames) == 0 {
+		return
+	}
+	l := make([]any, len(d.newNames))
+	for i, s := range d.newNames {
+		l[i] = s
+	}
+	d.newNames = nil
+	_, _ = d.r.Call("__docNames", l)
+}
+
+func (d *DOM) scan(n *dom.Node) {
 	walkElements(n, func(e *dom.Node) bool {
 		for _, k := range [...]string{"id", "name"} {
 			if s := e.Get(k); s != "" {
 				d.names[s] = struct{}{}
 			}
 		}
+		d.nameDoc(e)
 		if e.Content != nil {
-			d.learn(e.Content)
+			d.scan(e.Content)
 		}
 		return true
 	})
@@ -106,7 +151,7 @@ func (d *DOM) registerNamed() {
 
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
-	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}}
+	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
 	r.Register("__dom", d.call)
@@ -119,6 +164,11 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 func (d *DOM) invalidateIdx() {
 	d.idxValid = false
 	d.walked = 0
+	if len(d.bridges) > 0 { // a frame may be out of the page now
+		if h, ok := d.host.(interface{ FramesMoved() }); ok {
+			h.FramesMoved()
+		}
+	}
 }
 
 // useIdx reports whether a search below n should use the index. A change
@@ -304,6 +354,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 	switch op {
 	case "doc":
 		return d.ID(d.doc), nil
+	case "docNames": // what has come so far, and __docNames from now on
+		out := make([]any, len(d.newNames))
+		for i, s := range d.newNames {
+			out[i] = s
+		}
+		d.newNames, d.tells = nil, true
+		return out, nil
 	case "info": // [nodeType, nodeName-ish tag, namespace]
 		if n == nil {
 			return nil, errors.New("no such node")
@@ -507,6 +564,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		if k == "id" || k == "name" {
 			d.names[toStr(arg(2))] = struct{}{}
+			d.nameDoc(n)
+			d.tellNames()
 		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
