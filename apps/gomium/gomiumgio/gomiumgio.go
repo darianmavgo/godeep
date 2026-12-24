@@ -125,6 +125,11 @@ var (
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
 	icon tabIcon
+
+	viewY    int // where in the window the page begins
+	viewSize image.Point
+	shown    int // when it was shown last, by Window.shows
+
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
 	th   *material.Theme
@@ -160,6 +165,7 @@ type Tab struct {
 	backBtn, fwdBtn     widget.Clickable
 	accountBtn, menuBtn widget.Clickable
 	reloadBtn           widget.Clickable
+	homeBtn             widget.Clickable
 	starBtn, zoomBtn    widget.Clickable
 	history             []string
 	at                  int // history[at] is shown
@@ -170,6 +176,8 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
 
 	web           webState
 	signIn        signInWatch
@@ -226,6 +234,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.tellGone()
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
@@ -313,7 +322,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.setAddress(w.address)
 		return
 	}
-	if w.noPage(target) || push && w.toFragment(target) {
+	if w.noPage(target) || push && w.toFragment(target) || !w.mayGo(w.comes == "reload", func() { w.navigate(target, push) }) {
 		return
 	}
 	by, engine := w.searchFrom(target), w.win.engine()
@@ -465,6 +474,7 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
+	w.tellGone()
 	w.leavePage()
 	w.downloads.left()
 	w.usedPage()
@@ -508,14 +518,23 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
+	w.viewY = 0
 	if w.web.full {
 		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
 		return
 	}
+	above := func(bar layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			d := bar(gtx)
+			w.viewY += d.Size.Y
+			return d
+		})
+	}
+	w.viewY = gtx.Dp(stripH)
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(w.topBar),
-		layout.Rigid(w.findBar),
+		above(w.topBar),
+		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
 		layout.Rigid(w.downloadToastBar),
@@ -542,6 +561,8 @@ func (w *Tab) command(gtx layout.Context, name key.Name) {
 		w.OpenFind(gtx)
 	case "R":
 		w.reload()
+	case "S":
+		w.savePage()
 	case "U":
 		w.viewSource()
 	case "I", key.NameF12:
@@ -568,6 +589,7 @@ func (w *Tab) commandFilters(inField bool) []event.Filter {
 		key.Filter{Name: "F", Required: key.ModShortcut},
 		key.Filter{Name: "R", Required: key.ModShortcut},
 		key.Filter{Name: "U", Required: key.ModShortcut},
+		key.Filter{Name: "S", Required: key.ModShortcut},
 		key.Filter{Name: "[", Required: key.ModShortcut},
 		key.Filter{Name: "]", Required: key.ModShortcut},
 		key.Filter{Name: "=", Required: key.ModShortcut, Optional: key.ModShift},
@@ -713,6 +735,9 @@ func (w *Tab) buttons(gtx layout.Context) {
 	if w.fwdBtn.Clicked(gtx) {
 		w.goBack(1)
 	}
+	if w.homeBtn.Clicked(gtx) {
+		w.navigate(w.win.home(), true)
+	}
 	if w.reloadBtn.Clicked(gtx) {
 		if w.loading { // the button is a stop button then
 			w.stopLoad()
@@ -774,6 +799,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	case w.web.has():
 		w.webView(gtx)
 	}
+	w.viewSize = size
 	return layout.Dimensions{Size: size}
 }
 

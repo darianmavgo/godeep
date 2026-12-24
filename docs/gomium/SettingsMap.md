@@ -98,26 +98,68 @@ that differ are to be set to Chromium's.
 |---|---|---|---|
 | Steps of zoom | 25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500 % (`third_party/blink/common/page/page_zoom.cc:13`) | the same (row `zoom.steps`) | same |
 | Suggestions under the address | 8 (`components/omnibox/browser/autocomplete_result.cc:227`) | 8 (row `suggestions.most`) | same |
-| Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 24 (`frames.go:55`) | differs, row 43 |
+| Frames of a page | 1000 (`third_party/blink/renderer/core/page/page.cc:132`) | 1000 (row `limits.frames`), but no more than fit in a quarter of the memory | same where the memory allows |
 | Coded video kept for a player | 150 MB (`media/base/demuxer_memory_limit.h:48`) | the same (row `limits.video_buffer_megabytes`) | same |
 | Coded sound kept for a player | 12 MB (`media/base/demuxer_memory_limit.h:38`) | the same (row `limits.audio_buffer_megabytes`) | same |
 | Shortcuts on the new tab page | 10 (`components/ntp_tiles/constants.cc:14`) | 10 (row `newtab.shortcuts`) | same |
 | Most visited pages there | 8 (`components/ntp_tiles/constants.cc:19`) | 8 (row `newtab.most_visited`) | same |
 | Media engagement | 20 visits, 0.2 and 0.3, 90 days (`chrome/browser/media/media_engagement_score.cc:31`) | the same | same |
-| Text, fixed text | 16 and 13 px (`chrome/browser/ui/prefs/prefs_tab_helper.cc:548`) | the same | same |
-| On startup | a new tab (`chrome/browser/prefs/session_startup_pref.cc:67`) | the same | same |
+| Text, fixed text | 16 and 13 px (`chrome/browser/ui/prefs/prefs_tab_helper.cc:548`) | the same (rows `preference.webkit.webprefs.default_font_size` and `default_fixed_font_size`) | same |
+| On startup | a new tab (`chrome/browser/prefs/session_startup_pref.cc:67`) | the same (row `preference.session.restore_on_startup`) | same |
 | Ask where to save | no (`chrome/browser/download/download_prefs.cc:377`) | the same | same |
 | Do Not Track | off (`chrome/browser/ui/browser_ui_prefs.cc:151`) | never sent | same, no switch |
+
+## Right-click menus
+
+A right click on a page opens the menu that Chromium 162 builds for it
+(`chrome/browser/renderer_context_menu/render_view_context_menu.cc`; its
+`kMenuSimplification` and `kDesktopGlowUp` are off by default): for the page, a link, a
+picture, a canvas, a video, a sound, selected text, a text field and an iframe, with
+Chromium's words, order, lines, shortcuts, letters and greyed-out rules
+(`apps/gomium/gomiumgio/contextmenu.go`). What is missing or not the same:
+
+| Entry | In the menu of | Why |
+|---|---|---|
+| Open link in new window, in incognito window, in split view, as another profile | link | Gomium opens no second window from a page, and has no incognito, split view or profiles |
+| Print..., Cast... | page, selected text, video, sound | no printing, no casting |
+| Create QR code, Send to your devices | page, link, picture | not built; the second needs a Google account |
+| Open in reading mode, Translate to ... | page, selected text, text field | not built |
+| Search with Google Lens, Search web for image, Search for video frame | page, picture, video | not built |
+| Copy image, Copy video frame | picture, canvas, video | the clipboard of the window takes text only |
+| Copy link to highlight | selected text | not built |
+| Load image | picture that isn't there | not built |
+| Picture in picture | video | not built |
+| Emoji | text field | not built |
+| Spell check, Language settings, Writing direction, words to correct | text field | no spell checker |
+| Extensions, passwords, addresses and cards to fill in | all, text field | not built |
+| Save as... | all | Chromium asks where; Gomium saves to the folder for downloads. A page is saved as its HTML file, without its pictures, and a page of the browser itself can't be saved |
+| Paste | text field | Chromium greys it out when the clipboard is empty; here it is always on |
+| Inspect | all | opens the console: there is no tree of elements to show the one that was clicked in |
+| A picture under something transparent | picture | Chromium looks through; Gomium shows the menu for what is on top |
+| The menu key and Shift+F10 | all | the window isn't told of the first; no script hears `contextmenu` from keys yet |
+
+## chrome://settings
+
+`chrome://settings` has Appearance, Search engine and On startup, drawn as Chromium 162 draws
+them, with the controls that do something in Gomium and no others
+(`apps/gomium/gomiumgio/settings.go`). A control changes `value` in the row of
+`browser_settings` of the mode that runs; `default_value` stays Chromium's. Not the same:
+
+- An engine is chosen on the page itself, in Chromium in a dialog.
+- `preference.browser.show_forward_button` works, but there is no control for it: Chromium has it in
+  the button's own menu and in the panel for the toolbar.
+- Continue where you left off keeps the addresses of the tabs of one window, not their history,
+  scroll places or forms, and only from when it is chosen.
 
 ## Missing in Gomium
 
 What `chrome://settings` may change in Chromium 162 on Windows
 (`chrome/browser/extensions/api/settings_private/prefs_util.cc`) and Gomium has no
-switch for: 206 settings. They are rows of the settings table, named `preference.` and the
+switch for: 197 settings of 206. All are rows of the settings table, named `preference.` and the
 path of Chromium's preference, each with its default, the file that registers it and
 why Gomium doesn't use it yet:
 
-- in godeep.db: `SELECT setting, value, note FROM browser_settings WHERE mode = 'chromium162' AND setting LIKE 'pref.%'`
+- in godeep.db: `SELECT setting, value, note FROM browser_settings WHERE mode = 'chromium162' AND setting LIKE 'preference.%'`
 - in the source: `pkg/web/mode/modes.txt`
 
 `computed` is a value that Chromium works out at its start or from other settings.

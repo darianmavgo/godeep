@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"godeep/pkg/web/fetch"
 )
@@ -56,7 +57,13 @@ const open = () => new Promise((yes) => { const q = indexedDB.open("d", 1); q.on
 	}
 	defer p.Close()
 	const want = "cookies 1 1 1 open 1 1 1, storage 0 0 0 closed 0 0 0"
-	if got, _ := p.EvalV8(context.Background(), "document.title"); fmt.Sprint(got) != want {
+	got, _ := p.EvalV8(context.Background(), "document.title")
+	for end := time.Now().Add(10 * time.Second); fmt.Sprint(got) == "-" && time.Now().Before(end); { // after the load the script goes on with the ticks of a window
+		time.Sleep(5 * time.Millisecond)
+		p.Tick()
+		got, _ = p.EvalV8(context.Background(), "document.title")
+	}
+	if fmt.Sprint(got) != want {
 		t.Errorf("left: %q\nwant: %q", got, want)
 	}
 }

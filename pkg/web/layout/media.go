@@ -11,7 +11,8 @@ import (
 // HasControls reports whether the browser draws the controls of the media
 // element n.
 func HasControls(n *dom.Node) bool {
-	return n != nil && (n.Tag == "video" || n.Tag == "audio") && n.HasAttr("controls")
+	return n != nil && (n.Tag == "video" || n.Tag == "audio") &&
+		n.State&dom.NoControls == 0 && (n.HasAttr("controls") || n.State&dom.WithControls != 0)
 }
 
 // MediaPart is a part of the controls of a media element. Its place is from

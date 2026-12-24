@@ -494,6 +494,22 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // frameGoes loads what an iframe in the page shows from now on, when its src
+  // or srcdoc has changed. was is the src before.
+  function frameGoes(el, attr, was) {
+    if (!el.isConnected || attr === "src" && el.hasAttribute("srcdoc")) return;
+    const to = el.getAttribute("src");
+    if (attr === "src" && was && to && to.includes("#")) {
+      try {
+        const base = el.ownerDocument.baseURI, a = new g.URL(was, base), b = new g.URL(to, base);
+        a.hash = "";
+        const rest = b.hash;
+        b.hash = "";
+        if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
+      } catch {}
+    }
+    if (__host("resource", el[ID]) === true) g.setTimeout(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); }, 0);
+  }
   // arrived does what elements that got into the page have to do. els has
   // the id, tag and namespace of each, from index i on.
   function arrived(els, i) {
@@ -1567,6 +1583,7 @@
       const mine = def !== undefined && def.observed.has(low);
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
+      const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       D("setAttr", checkNode(this), n, v);
       if (opens) _int.__opened(this, true);
@@ -1574,6 +1591,7 @@
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
       if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
+      if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
@@ -1589,6 +1607,7 @@
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
@@ -2733,7 +2752,7 @@
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
     } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href);
+    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
     return true;
   };
 
@@ -3463,6 +3482,7 @@
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
+      if (String(type).toLowerCase() === "beforeunloadevent") return _int.__beforeUnload("");
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
       (_int.__uninitialized ??= new WeakSet()).add(e);
@@ -3792,6 +3812,21 @@
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
+    _int.__pageTurns("pageshow", false);
+  };
+  _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
+  // __askLeave tells the page that it is about to be left, and reports whether it
+  // wants the user to be asked.
+  _int.__askLeave = () => {
+    if (!g.document.body) return false;
+    const ev = _int.__beforeUnload("beforeunload");
+    _int.__dispatchTo(g, ev);
+    return ev.defaultPrevented || ev.returnValue !== "";
+  };
+  // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
+  _int.__pageTurns = (type, persisted) => {
+    const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
+    _int.__dispatchTo(g, ev);
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {

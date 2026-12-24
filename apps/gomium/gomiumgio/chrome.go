@@ -4,6 +4,11 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"runtime"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/f32"
 	"gioui.org/io/event"
@@ -35,7 +40,7 @@ const (
 	stripBtn   = unit.Dp(28) // tab search and +
 	toolPitch  = unit.Dp(36) // from one toolbar button to the next
 	toolSize   = unit.Dp(34)
-	fieldLeft  = unit.Dp(121)
+	fieldLeft  = unit.Dp(121) // with three buttons before it
 	fieldRight = unit.Dp(85)
 	fieldH     = unit.Dp(34)
 
@@ -257,15 +262,24 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
 	}
 	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
-	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.can(1))
+	m := w.win.ensureFetcher().Mode()
+	next := unit.Dp(23 + toolPitch)
+	if m.Bool(showForward) {
+		button(&w.fwdBtn, gtx.Dp(next), "forward", w.can(1))
+		next += toolPitch
+	}
 	reload := "reload"
 	if w.loading {
 		reload = "close"
 	}
-	button(&w.reloadBtn, gtx.Dp(23+2*toolPitch), reload, true)
+	button(&w.reloadBtn, gtx.Dp(next), reload, true)
+	if m.Bool(showHome) {
+		next += toolPitch
+		button(&w.homeBtn, gtx.Dp(next), "home", true)
+	}
 	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
-	x := gtx.Dp(fieldLeft)
+	x := gtx.Dp(next + fieldLeft - 23 - 2*toolPitch)
 	origin := image.Pt(x, mid-gtx.Dp(fieldH)/2)
 	sz := image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH))
 	w.omni.rect = image.Rectangle{Min: origin, Max: origin.Add(sz)}
@@ -277,7 +291,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 
 // field is the address field: what is typed there is opened or searched.
 func (w *Tab) field(gtx layout.Context, sz image.Point) {
-	w.ac.anchorX, w.ac.anchorW = gtx.Dp(fieldLeft), sz.X
+	w.ac.anchorX, w.ac.anchorW = w.omni.rect.Min.X, sz.X
 	w.omniboxEvents(gtx)
 	r := sz.Y / 2
 	focused := gtx.Focused(&w.bar)
@@ -381,9 +395,14 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 // ---- menus: tab search, the account and ⋮
 
 type menuItem struct {
-	label, keys string
-	line        bool // a line above it
-	act         func(gtx layout.Context)
+	label string // & is before its letter
+	keys  string // the shortcut, as Windows has it
+	line  bool   // a line above it
+	off   bool   // it does nothing now
+	check bool   // it can have a tick
+	on    bool   // it has it
+	own   bool   // the label has a page's words, which keep their case
+	act   func(gtx layout.Context)
 }
 
 // menuState is the open menu, none when items is empty.
@@ -391,13 +410,58 @@ type menuState struct {
 	items  []menuItem
 	clicks []widget.Clickable
 	at     image.Point // its top left corner; X < 0: from the right edge
-	w      unit.Dp
-	scrim  int // the tag of everything around it
+	w      unit.Dp     // 0: as wide as its items
+	scrim  int         // the tag of everything around it
+	hot    int         // the item that keys have marked, or -1
+	still  func() bool // if set, whether what the menu is for is still there
+	area   image.Rectangle
 }
 
 func (m *menuState) show(at image.Point, w unit.Dp, items []menuItem) {
-	m.items, m.at, m.w = items, at, w
+	m.items, m.at, m.w, m.hot, m.still = items, at, w, -1, nil
 	m.clicks = make([]widget.Clickable, len(items))
+}
+
+// step marks the next item that does something, from from on.
+func (m *menuState) step(from, by int) {
+	n := len(m.items)
+	for i := 1; i <= n; i++ {
+		if k := ((from+i*by)%n + n) % n; !m.items[k].off {
+			m.hot = k
+			return
+		}
+	}
+}
+
+// onMac is whether shortcuts have the Command key, and menus a Mac's capitals.
+const onMac = key.ModShortcut == key.ModCommand
+
+func keysText(keys string) string {
+	if onMac {
+		keys = strings.Replace(keys, "Ctrl+", "Cmd+", 1)
+	}
+	return keys
+}
+
+// menuCase is label as the system's menus write it: on a Mac each word begins
+// with a capital, but for the small ones.
+func menuCase(label string) string {
+	if runtime.GOOS != "darwin" {
+		return label
+	}
+	words := strings.Split(label, " ")
+	for i, w := range words {
+		if i > 0 && slices.Contains([]string{"in", "to", "for"}, w) {
+			continue
+		}
+		for j, r := range w {
+			if r != '&' {
+				words[i] = w[:j] + string(unicode.ToUpper(r)) + w[j+utf8.RuneLen(r):]
+				break
+			}
+		}
+	}
+	return strings.Join(words, " ")
 }
 
 func (w *Window) menuEvents(gtx layout.Context) {
@@ -405,30 +469,27 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	if w.searchBtn.Clicked(gtx) {
 		var items []menuItem
 		for i, tb := range w.tabs {
-			items = append(items, menuItem{label: tb.title(), act: func(layout.Context) { w.selectTab(i) }})
+			items = append(items, menuItem{label: strings.ReplaceAll(tb.title(), "&", "&&"), act: func(layout.Context) { w.selectTab(i) }})
 		}
 		w.menu.show(image.Pt(gtx.Dp(6), gtx.Dp(38)), 320, items)
 	}
 	if t.accountBtn.Clicked(gtx) {
 		w.menu.show(image.Pt(-gtx.Dp(44), gtx.Dp(stripH+barH-4)), 260, []menuItem{
 			{label: "Sign in to Google", act: func(layout.Context) { w.openTab("https://accounts.google.com/", true) }},
-			{label: "Bookmarks", keys: "Cmd+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
-			{label: "History", keys: "Cmd+Y", act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			{label: "Bookmarks", keys: "Ctrl+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "History", keys: "Ctrl+Y", act: func(layout.Context) { t.navigate(HistoryURL, true) }},
 		})
 	}
 	if t.menuBtn.Clicked(gtx) {
 		items := []menuItem{
-			{label: "New tab", keys: "Cmd+T", act: w.newTab},
-			{label: "History", keys: "Cmd+Y", line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
-			{label: "Bookmarks", keys: "Cmd+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
-			{label: "Zoom in", keys: "Cmd++", line: true, act: func(layout.Context) { t.ZoomIn() }},
-			{label: "Zoom out", keys: "Cmd+-", act: func(layout.Context) { t.ZoomOut() }},
-			{label: "Find…", keys: "Cmd+F", line: true, act: t.OpenFind},
+			{label: "New tab", keys: "Ctrl+T", act: w.newTab},
+			{label: "History", keys: "Ctrl+Y", line: true, act: func(layout.Context) { t.navigate(HistoryURL, true) }},
+			{label: "Bookmarks", keys: "Ctrl+Shift+B", act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "Zoom in", keys: "Ctrl++", line: true, act: func(layout.Context) { t.ZoomIn() }},
+			{label: "Zoom out", keys: "Ctrl+-", act: func(layout.Context) { t.ZoomOut() }},
+			{label: "Find…", keys: "Ctrl+F", line: true, act: t.OpenFind},
 			{label: "Developer tools", keys: "F12", act: t.ToggleDevTools},
-			{label: "Search engine", line: true, act: func(layout.Context) { w.openTab(SearchEnginesURL, true) }},
-		}
-		if w.opt.OnCustomize != nil {
-			items = append(items, menuItem{label: "Settings", line: true, act: func(layout.Context) { w.opt.OnCustomize() }})
+			{label: "Settings", line: true, act: func(layout.Context) { w.openTab(SettingsURL, true) }},
 		}
 		w.menu.show(image.Pt(-gtx.Dp(8), gtx.Dp(stripH+barH-4)), 280, items)
 	}
@@ -436,29 +497,95 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	if len(m.items) == 0 {
 		return
 	}
-	for {
-		ev, ok := gtx.Event(pointer.Filter{Target: &m.scrim, Kinds: pointer.Press}, key.Filter{Name: key.NameEscape})
+	defer func() {
+		if len(m.items) == 0 && gtx.Focused(&m.scrim) {
+			gtx.Execute(key.FocusCmd{Tag: &w.tab().web.viewTag})
+		}
+	}()
+	if m.still != nil && !m.still() {
+		m.items = nil
+		return
+	}
+	if m.still != nil && !gtx.Focused(&m.scrim) {
+		gtx.Execute(key.FocusCmd{Tag: &m.scrim}) // what is typed isn't for the page now
+	}
+	take := func(i int) {
+		it := m.items[i]
+		m.items = nil
+		it.act(gtx)
+	}
+	mods := key.ModShift | key.ModCtrl | key.ModAlt | key.ModCommand | key.ModSuper
+	for len(m.items) > 0 {
+		// While it is open, all keys are the menu's.
+		ev, ok := gtx.Event(pointer.Filter{Target: &m.scrim, Kinds: pointer.Press}, key.FocusFilter{Target: &m.scrim}, key.Filter{Optional: mods}, key.Filter{Name: key.NameTab, Optional: mods})
 		if !ok {
 			break
 		}
 		switch e := ev.(type) {
 		case pointer.Event:
 			m.items = nil
+			if e.Buttons.Contain(pointer.ButtonSecondary) { // it opens another
+				t.repost(gtx, e.Position.Round(), e.Modifiers)
+				return
+			}
 		case key.Event:
-			if e.State == key.Press {
+			if e.State != key.Press {
+				continue
+			}
+			switch e.Name {
+			case key.NameEscape:
 				m.items = nil
+			case key.NameDownArrow:
+				m.step(m.hot, 1)
+			case key.NameUpArrow:
+				m.step(max(m.hot, 0), -1)
+			case key.NameHome:
+				m.step(-1, 1)
+			case key.NameEnd:
+				m.step(0, -1)
+			case key.NameReturn, key.NameEnter, key.NameSpace:
+				if m.hot >= 0 {
+					take(m.hot)
+				}
+			default:
+				m.letter(e.Name, take)
 			}
 		}
 	}
-	for i, it := range m.items {
-		if m.clicks[i].Clicked(gtx) {
-			m.items = nil
-			it.act(gtx)
+	for i := range m.items {
+		if m.clicks[i].Clicked(gtx) && !m.items[i].off {
+			take(i)
 			return
 		}
 	}
 }
 
+// letter does what the item with that letter does. If there are more, it marks
+// the next of them.
+func (m *menuState) letter(name key.Name, take func(int)) {
+	var with []int
+	for i, it := range m.items {
+		if _, l := mnemonic(it.label); l != 0 && !it.off && strings.ToLower(string(name)) == string(l) {
+			with = append(with, i)
+		}
+	}
+	switch len(with) {
+	case 0:
+	case 1:
+		take(with[0])
+	default:
+		was := m.hot
+		m.hot = with[0]
+		for _, i := range with {
+			if i > was {
+				m.hot = i
+				break
+			}
+		}
+	}
+}
+
+// layoutMenu draws the open menu with the sizes of Chromium's MenuConfig.
 func (w *Window) layoutMenu(gtx layout.Context) {
 	m := &w.menu
 	if len(m.items) == 0 {
@@ -467,24 +594,40 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 	all := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.scrim)
 	all.Pop()
-	row, pad, line := gtx.Dp(32), gtx.Dp(8), gtx.Dp(9)
-	sz := image.Pt(gtx.Dp(m.w), 2*pad)
-	keys := 0 // how wide the shortcuts are
+	row, pad, line, side := gtx.Dp(32), gtx.Dp(8), gtx.Dp(17), gtx.Dp(20)
+	left, keys, text := side, 0, 0
+	sz := image.Pt(0, 2*pad)
 	for _, it := range m.items {
 		if it.keys != "" {
-			keys = max(keys, w.labelWidth(gtx, it.keys, 12))
+			keys = max(keys, w.labelWidth(gtx, keysText(it.keys), 13)+gtx.Dp(16))
 		}
+		if it.check {
+			left = side + gtx.Dp(16+8)
+		}
+		label, _ := mnemonic(it.label)
+		text = max(text, w.labelWidth(gtx, label, 13))
 		sz.Y += row
 		if it.line {
 			sz.Y += line
 		}
 	}
-	right := sz.X - gtx.Dp(16)
+	if sz.X = gtx.Dp(m.w); m.w == 0 {
+		sz.X = left + text + keys + side
+	}
+	room := gtx.Constraints.Max
+	sz.X = min(sz.X, room.X)
 	at := m.at
 	if at.X < 0 {
-		at.X += gtx.Constraints.Max.X - sz.X
+		at.X += room.X - sz.X
 	}
-	at.X = max(0, at.X)
+	// Where there is no room below the mouse it opens above it, and it never
+	// leaves the window.
+	if m.w == 0 && at.Y+sz.Y > room.Y && at.Y >= sz.Y {
+		at.Y -= sz.Y
+	}
+	at.X = max(0, min(at.X, room.X-sz.X))
+	at.Y = max(0, min(at.Y, room.Y-sz.Y))
+	m.area = image.Rectangle{Min: at, Max: at.Add(sz)}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	rrect(gtx, sz, gtx.Dp(8), w.pal.ruleStrong)
 	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
@@ -495,7 +638,7 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 	rrect(gtx, sz.Sub(image.Pt(2, 2)), gtx.Dp(7), bg)
 	in.Pop()
 	defer clip.Rect{Max: sz}.Push(gtx.Ops).Pop()
-	y := pad
+	y, right := pad, sz.X-side
 	for i, it := range m.items {
 		if it.line {
 			fillAt(gtx, w.pal.rule, image.Rect(0, y+line/2, sz.X, y+line/2+1))
@@ -505,12 +648,24 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 		igtx := gtx
 		igtx.Constraints = layout.Exact(image.Pt(sz.X, row))
 		m.clicks[i].Layout(igtx, func(gtx layout.Context) layout.Dimensions {
-			if m.clicks[i].Hovered() {
+			ink, dim := w.pal.ink, w.pal.dim
+			if it.off {
+				ink = withAlpha(ink, 0x61) // 38 %
+				dim = ink
+			}
+			if over := m.clicks[i].Hovered(); over && it.off {
+				m.hot = -1
+			} else if over || m.hot == i {
 				fill(gtx, withAlpha(w.pal.ink, 0x16), gtx.Constraints.Max)
 			}
-			w.labelMid(gtx, it.label, 13, w.pal.ink, image.Rect(gtx.Dp(16), 0, right-keys-gtx.Dp(4), row))
+			if it.on {
+				drawIcon(gtx, "check", image.Pt(side+gtx.Dp(8), row/2), gtx.Dp(16), ink)
+			}
+			label, _ := mnemonic(it.label)
+			w.labelMid(gtx, label, 13, ink, image.Rect(left, 0, right-keys+gtx.Dp(8), row))
 			if it.keys != "" {
-				w.labelMid(gtx, it.keys, 12, w.pal.dim, image.Rect(right-keys, 0, right, row))
+				keys := w.labelWidth(gtx, keysText(it.keys), 13)
+				w.labelMid(gtx, keysText(it.keys), 13, dim, image.Rect(right-keys, 0, right, row))
 			}
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})

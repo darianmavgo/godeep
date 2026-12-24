@@ -164,7 +164,7 @@ func TestChooseEngine(t *testing.T) {
 	settle(t, win)
 	w := win.tab()
 	engines := func() string {
-		got, err := w.web.page.EvalConsole(`[...document.querySelectorAll("input")].map((i) => (i.checked ? "*" : "") + i.value).join(" ")`)
+		got, err := w.web.page.EvalConsole(`[...document.querySelectorAll("[role=radio]")].map((i) => (i.ariaChecked === "true" ? "*" : "") + i.id).join(" ")`)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -173,7 +173,7 @@ func TestChooseEngine(t *testing.T) {
 	if got := engines(); got != "*google duckduckgo brave bing ecosia" {
 		t.Errorf("offered: %s", got)
 	}
-	if _, err := w.web.page.EvalConsole(`document.querySelector("[value=duckduckgo]").click(); document.querySelector("button").click()`); err != nil {
+	if _, err := w.web.page.EvalConsole(`duckduckgo.click()`); err != nil {
 		t.Fatal(err)
 	}
 	r := newRig(image.Pt(1264, 892))

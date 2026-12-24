@@ -542,7 +542,7 @@ func mediaLengthPx(val string, basis float64) (float64, bool) {
 	}
 	if strings.HasPrefix(val, "calc(") || strings.HasPrefix(val, "min(") || strings.HasPrefix(val, "max(") {
 		if l, ok := parseLen(val); ok {
-			return Resolve(l, RootFontSize, basis)
+			return Resolve(l, InitialFontSize(), basis)
 		}
 		return 0, false
 	}
@@ -552,10 +552,10 @@ func mediaLengthPx(val string, basis float64) (float64, bool) {
 		mult = 1
 		val = strings.TrimSuffix(val, "px")
 	case strings.HasSuffix(val, "rem"):
-		mult = 16
+		mult = InitialFontSize()
 		val = strings.TrimSuffix(val, "rem")
 	case strings.HasSuffix(val, "em"):
-		mult = 16
+		mult = InitialFontSize()
 		val = strings.TrimSuffix(val, "em")
 	default:
 		return 0, false

@@ -58,6 +58,9 @@ func (p *Page) PressOther(docX, docY float64, button int, currentFocus *dom.Node
 		return res
 	}
 	p.taken()
+	if button == RightButton && p.pressSelected(target, docX, docY) {
+		res.Changed = true
+	}
 	host := EditHost(target)
 	for cur := target; cur != nil; cur = cur.Up() {
 		if cur == host || takesFocus(cur) && (host == nil || cur.Tag == "button") {
@@ -91,7 +94,8 @@ func (p *Page) CancelOther() {
 }
 
 // ReleaseOther handles that button coming up. The middle one opens a link, and
-// ClickResult.Navigate is then for a tab of its own.
+// ClickResult.Navigate is then for a tab of its own. The right one opens the
+// browser's menu, unless a script prevents that.
 func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.Node) (res ClickResult) {
 	if p == nil || p.Doc == nil || !p.other.held {
 		return res
@@ -113,7 +117,7 @@ func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.No
 	}
 	target := p.under(docX, docY)
 	clicked := commonAncestor(was.target, target)
-	prevented := false
+	prevented, menu := false, button == RightButton && target != nil
 	if scripts {
 		id := 0
 		if target != nil {
@@ -128,11 +132,18 @@ func (p *Page) ReleaseOther(docX, docY float64, button int, currentFocus *dom.No
 			prevented = v == true
 		}
 		if button == RightButton && target != nil {
-			_, _ = p.Runtime.Call("__interactOther", p.JSDOM.ID(target), "contextmenu", p.otherInit(target, docX, docY, button, false, 0))
+			v, _ := p.Runtime.Call("__interactOther", p.JSDOM.ID(target), "contextmenu", p.otherInit(target, docX, docY, button, false, 0))
+			menu = v != true
 		}
 	}
 	res.Handled, res.Changed = true, p.ConsumeDOMChanged()
-	if p.consumePending(&res) || prevented || button != MiddleButton {
+	if p.consumePending(&res) {
+		return res
+	}
+	if menu {
+		res.Menu = p.contextMenu(target, docX, docY)
+	}
+	if prevented || button != MiddleButton {
 		return res
 	}
 	for cur := clicked; cur != nil; cur = cur.Up() {

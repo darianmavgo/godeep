@@ -417,9 +417,10 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 			}
 			w.ws.ask(WindowAsk{Do: WindowGo, Window: w.tab, URL: to, Post: post, From: from})
 		} else if post != nil {
+			post.InPlace = p.inPlace()
 			p.PendingPost = post
 		} else if to != "" {
-			p.PendingNav, p.PendingNavReplace = to, false
+			p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 		}
 		return thisWindow
 	case "", "_blank", "_new":
@@ -573,6 +574,13 @@ func (p *Page) windowHost(op string, a []any) any {
 	w := p.win
 	if op == "windowActive" {
 		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound()}
+	}
+	if op == "windowName" && p.frameName != nil {
+		if len(a) > 0 {
+			s, _ := a[0].(string)
+			p.frameName.set(s)
+		}
+		return p.frameName.get()
 	}
 	if w == nil {
 		if op == "windowClosed" {

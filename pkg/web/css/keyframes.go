@@ -224,7 +224,7 @@ func (s *Styler) frameStyle(st Step, decls []Decl) *Style {
 	rules = append(rules, &Rule{Decls: decls, Origin: OriginOuter, Spec: [3]int{0xffff, 0xffff, 0xffff}, place: unlayered})
 	root := s.rootFont
 	if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
-		root = RootFontSize
+		root = InitialFontSize()
 	}
 	return computeStyle(n, parent, rules, strings.TrimPrefix(st.Pseudo, "::"), s.dark, root, s.remCache, s.units)
 }

@@ -151,7 +151,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		}
 		debug.Keep(proc.Kthread)
 	} else {
-		profile = env.Browsers.Use(fmt.Sprint(m.Under("")), newFetcher)
+		profile = env.Browsers.Use(m.WithoutPreferences(), newFetcher)
 	}
 	// The window is built later, when ctx may have ended with the command.
 	vp9 := pageVP9(ctx, env)

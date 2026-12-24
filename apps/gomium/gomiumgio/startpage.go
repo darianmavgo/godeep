@@ -215,7 +215,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -227,11 +227,17 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		s := strings.TrimSpace(q.Get("q"))
 		return s, s == ""
 	case engineURL:
-		if at := builtInURL(w.currentURL()); at != SearchEnginesURL {
+		if !isSettings(w.currentURL()) {
 			return HomeURL, false
 		}
 		w.chooseEngine(q.Get("engine"))
 		return SearchEnginesURL, false
+	case setURL:
+		if !isSettings(w.currentURL()) {
+			return HomeURL, false
+		}
+		w.setSetting(q.Get("key"), q.Get("value"))
+		return builtInURL(w.currentURL()), false
 	case customizeURL:
 		if w.opt.OnCustomize != nil {
 			w.opt.OnCustomize()
@@ -281,12 +287,12 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
-	case SearchEnginesURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err
 		}
-		markup = enginesPageHTML(f.Mode(), p, light)
+		markup = settingsPageHTML(pageURL, f.Mode(), p, light)
 	default:
 		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
 	}

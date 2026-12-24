@@ -1,6 +1,6 @@
-// WebCodecs: the sound half. AudioDecoder works on the decoders in
+// WebCodecs: what both halves share, and the sound. The decoders are in
 // webcodecs.go; AudioData has its samples here. Evaluated after the prelude as
-// (codec) => handler; codec is the host function.
+// (codec) => handler; codec is the host function. webvideo.js is the pictures.
 (function (codec) {
   "use strict";
   const g = globalThis;
@@ -66,10 +66,10 @@
   };
   const want = (args, n, what) => { if (args.length < n) throw new TypeError(`${what}: ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
-  // ---- EncodedAudioChunk ----------------------------------------------------
+  // ---- EncodedAudioChunk and EncodedVideoChunk -------------------------------
   const chunkOf = (where, init, name) => {
     const get = reader(where, init, name);
-    const c = { data: get("data", source, true), duration: get("duration", u64) ?? null, timestamp: get("timestamp", i64, true), moves: get("transfer", buffers) || [], type: get("type", oneOf("EncodedAudioChunkType", "key", "delta"), true) };
+    const c = { data: get("data", source, true), duration: get("duration", u64) ?? null, timestamp: get("timestamp", i64, true), moves: get("transfer", buffers) || [], type: get("type", oneOf(name.replace("Init", "Type"), "key", "delta"), true) };
     if (gone(c.data)) throw new TypeError(`${where}: data is detached.`);
     checkMoves(where, c.moves);
     c.data = bytesOf(c.data).slice();
@@ -77,28 +77,43 @@
     delete c.moves;
     return c;
   };
-  const chunkBytes = {}; // a static block gives it: the bytes of a chunk
-  class EncodedAudioChunk {
-    #c;
-    static { chunkBytes.of = (x) => x.#c; chunkBytes.is = (x) => typeof x === "object" && x !== null && #c in x; }
-    constructor(init) {
-      const where = "Failed to construct 'EncodedAudioChunk'";
-      want(arguments, 1, where);
-      this.#c = chunkOf(where, init, "EncodedAudioChunkInit");
-    }
-    get type() { return this.#c.type; }
-    get timestamp() { return this.#c.timestamp; }
-    get byteLength() { return this.#c.data.length; }
-    get duration() { return this.#c.duration; }
-    copyTo(destination) {
-      const where = "Failed to execute 'copyTo' on 'EncodedAudioChunk'";
-      want(arguments, 1, where);
-      const to = bytesOf(source(destination, () => new TypeError(`${where}: parameter 1 is not of type '(ArrayBuffer or ArrayBufferView)'.`)));
-      if (to.length < this.#c.data.length) throw new TypeError(`${where}: destination is not large enough.`);
-      to.set(this.#c.data);
-    }
-  }
-  idl(EncodedAudioChunk);
+  const secret = {}, all = []; // how the objects go into messages (42_worker.js)
+  // chunkClass makes the class for a kind of chunk. It returns how to tell one
+  // (is) and what it has (of).
+  const chunkClass = (kind) => {
+    const name = `Encoded${kind}Chunk`, peek = { name };
+    const C = { [name]: class {
+      #c;
+      static {
+        peek.of = (x) => x.#c;
+        peek.is = (x) => typeof x === "object" && x !== null && #c in x;
+        peek.make = (data, type, timestamp, duration) => new C(secret, { data, type, timestamp, duration });
+      }
+      constructor(init) {
+        if (init === secret) { this.#c = arguments[1]; return; }
+        const where = `Failed to construct '${name}'`;
+        want(arguments, 1, where);
+        this.#c = chunkOf(where, init, name + "Init");
+      }
+      get type() { return this.#c.type; }
+      get timestamp() { return this.#c.timestamp; }
+      get byteLength() { return this.#c.data.length; }
+      get duration() { return this.#c.duration; }
+      copyTo(destination) {
+        const where = `Failed to execute 'copyTo' on '${name}'`;
+        want(arguments, 1, where);
+        const to = bytesOf(source(destination, () => new TypeError(`${where}: parameter 1 is not of type '(ArrayBuffer or ArrayBufferView)'.`)));
+        if (to.length < this.#c.data.length) throw new TypeError(`${where}: destination is not large enough.`);
+        to.set(this.#c.data);
+      }
+    } }[name];
+    idl(C);
+    all.push({
+      name, is: peek.is, make: peek.make, stored: "Encoded chunks cannot be serialized for storage.",
+      parts: (x) => { const c = peek.of(x); return [c.data, c.type, c.timestamp, c.duration]; },
+    });
+    return peek;
+  };
 
   // ---- AudioData ------------------------------------------------------------
   // The numbers of each format, and how one is between -1 and 1. Below zero there
@@ -119,7 +134,7 @@
   const planar = (f) => f.endsWith("-planar"), kindOf = (f) => kinds[f.split("-")[0]];
   const mostChannels = 32, slowest = 3000, fastest = 768000; // media/base/limits.h
 
-  const secret = {}, sound = {};
+  const sound = {};
   class AudioData {
     #d; // format, rate, frames, channels, bytes: with an own buffer; null once closed
     #at;
@@ -204,12 +219,13 @@
   }
   Object.defineProperty(AudioData, "length", { value: 1, configurable: true });
   idl(AudioData);
-  // How it goes into messages (42_worker.js).
-  const clones = {
+  all.push({
+    name: "AudioData", closed: "AudioData could not be cloned because it was closed.", stored: "AudioData cannot be serialized for storage.",
     is: (x) => !!sound.of(x),
     parts: (x) => { const s = sound.of(x); return s.d && [s.d.bytes, s.at, s.d.format, s.d.rate, s.d.frames, s.d.channels]; },
     make: (bytes, at, format, rate, frames, channels) => new AudioData(secret, at, { format, rate, frames, channels, bytes: bytes.slice() }),
-  };
+    shut: (x) => x.close(),
+  });
 
   // ---- AudioDecoder ---------------------------------------------------------
   const configOf = (where, config) => {
@@ -225,7 +241,7 @@
   };
   // wrong is why a decoder can't take c, "" if it can.
   const wrong = (c) => {
-    if (!codec("sound", c.codec)) return "Unknown or ambiguous codec name.";
+    if (!codec("sound", 0, c.codec)) return "Unknown or ambiguous codec name.";
     const d = c.description, own = c.codec === "flac" || c.codec === "vorbis";
     if (own && !d) return "Invalid config; description is required.";
     if (own && !d.length) return "Invalid config; description must not be empty.";
@@ -240,11 +256,23 @@
 
   const open = new Map(); // id -> what the host tells it
   let last = 0;
-  class AudioDecoder extends EventTarget {
+  // decoderClass makes a decoder of what kind says of it:
+  //   chunks             what decode takes, by chunkClass
+  //   configOf           (where, config) the configuration, checked
+  //   wrong              (c) why it can't be taken, "" if it can
+  //   configure          (id, c) tells the host
+  //   keyed              (c, data) whether that is a key frame
+  //   output             (c, chunk, message) what the page gets
+  //   support            (c) what isConfigSupported gives
+  const decoderClass = (name, kind) => {
+  const C = { [name]: class extends EventTarget {
     #output; #error;
     #state = "unconfigured";
     #id = 0;       // the host's; another one after a reset
-    #waits = [];   // the timestamps of the chunks that are being decoded
+    #waits = [];   // the chunks that are being decoded: configuration, timestamp and duration
+    #sent = [];    // those whose pictures may still come
+    #shown = null; // the one whose picture came last
+    #config = null;
     #flushes = new Map();
     #flushed = 0;
     #key = false;  // the next chunk has to be one
@@ -254,10 +282,10 @@
     #on = null;
     #listens = false;
     constructor(init) {
-      const where = "Failed to construct 'AudioDecoder'";
+      const where = `Failed to construct '${name}'`;
       want(arguments, 1, where);
       super();
-      const get = reader(where, init, "AudioDecoderInit");
+      const get = reader(where, init, name + "Init");
       const fn = (v, bad) => { if (typeof v !== "function") throw bad("The given value is not a function."); return v; };
       this.#error = get("error", fn, true);
       this.#output = get("output", fn, true);
@@ -273,15 +301,16 @@
     }
     get state() { return this.#state; }
     #must(what, configured) {
-      const where = `Failed to execute '${what}' on 'AudioDecoder': Cannot call '${what === "configure" ? "decode" : what}' on `;
+      const where = `Failed to execute '${what}' on '${name}': Cannot call '${what === "configure" ? "decode" : what}' on `;
       if (this.#state === "closed") throw err("InvalidStateError", where + "a closed codec.");
       if (configured && this.#state === "unconfigured") throw err("InvalidStateError", where + "an unconfigured codec.");
     }
     configure(config) {
-      const where = "Failed to execute 'configure' on 'AudioDecoder'";
+      const where = `Failed to execute 'configure' on '${name}'`;
       want(arguments, 1, where);
       this.#must("configure");
-      const c = configOf(where, config), why = wrong(c);
+      const c = kind.configOf(where, config), why = kind.wrong(c);
+      this.#config = c;
       this.#state = "configured";
       this.#key = true;
       if (!this.#id) open.set((this.#id = ++last), (...m) => this.#hear(...m));
@@ -295,18 +324,19 @@
         return;
       }
       this.#begun = true;
-      codec("configure", this.#id, c.codec, c.sampleRate, c.numberOfChannels, c.description);
+      kind.configure(this.#id, c);
     }
     decode(chunk) {
-      const where = "Failed to execute 'decode' on 'AudioDecoder'";
+      const where = `Failed to execute 'decode' on '${name}'`;
       want(arguments, 1, where);
-      if (!chunkBytes.is(chunk)) throw new TypeError(`${where}: parameter 1 is not of type 'EncodedAudioChunk'.`);
+      if (!kind.chunks.is(chunk)) throw new TypeError(`${where}: parameter 1 is not of type '${kind.chunks.name}'.`);
       this.#must("decode", true);
-      const c = chunkBytes.of(chunk);
+      const c = kind.chunks.of(chunk);
       if (this.#key && c.type !== "key") throw err("DataError", `${where}: A key frame is required after configure() or flush().`);
+      if (this.#key && !this.#bad && kind.keyed && !kind.keyed(this.#config, c.data)) throw err("DataError", `${where}: An EncodedVideoChunk was marked as type \`key\` but wasn't a key frame. A key frame is required after configure() or flush().`);
       this.#key = false;
-      this.#waits.push(c.timestamp);
-      if (!this.#bad) codec("decode", this.#id, c.data);
+      this.#waits.push({ config: this.#config, timestamp: c.timestamp, duration: c.duration });
+      if (!this.#bad) codec("decode", this.#id, c.data, c.timestamp);
     }
     async flush() {
       this.#must("flush", true);
@@ -329,6 +359,7 @@
     #clear(why) {
       if (this.#id) { codec("stop", this.#id); open.delete(this.#id); }
       this.#id = 0;
+      this.#sent = [];
       this.#bad = "";
       this.#begun = false;
       if (this.#waits.length) { this.#waits = []; this.#tell(); }
@@ -348,32 +379,58 @@
       this.#told = true;
       setTimeout(() => { this.#told = false; this.dispatchEvent(new Event("dequeue")); }, 0);
     }
-    #hear(what, a, format, rate, channels, frames) {
+    #hear(what, a, ...more) {
       switch (what) {
-        case "decoded": {
-          const at = this.#waits.shift();
-          this.#tell();
-          if (frames) (0, this.#output)(new AudioData(secret, at, { format, rate, frames, channels, bytes: new Uint8Array(a) }));
+        case "output": {
+          let chunk = this.#waits[0];
+          if (kind.byTime) {
+            chunk = this.#sent.find((c) => c.timestamp === a) ?? this.#sent[0] ?? this.#shown;
+            this.#sent = this.#sent.filter((c) => c !== chunk);
+            this.#shown = chunk;
+          }
+          (0, this.#output)(kind.output(chunk?.config ?? this.#config, chunk, [a, ...more]));
           return;
         }
+        case "decoding": // its pictures may come later, in another order
+          this.#sent = this.#sent.slice(-63).concat(this.#waits[0]);
+          return;
+        case "decoded":
+          this.#waits.shift();
+          this.#tell();
+          return;
         case "flushed":
           if (a < 0) return this.#shut(err("NotSupportedError", this.#bad));
-          this.#flushes.get(a)?.resolve();
-          this.#flushes.delete(a);
+          {
+            const done = () => { this.#flushes.get(a)?.resolve(); this.#flushes.delete(a); };
+            if (this.#told) setTimeout(done, 0); // after its event
+            else done();
+          }
           return;
         case "unsupported": return this.#shut(err("NotSupportedError", a));
         case "failed": return this.#shut(err("EncodingError", "Decoding error."));
       }
     }
     static async isConfigSupported(config) {
-      const where = "Failed to execute 'isConfigSupported' on 'AudioDecoder'";
+      const where = `Failed to execute 'isConfigSupported' on '${name}'`;
       want(arguments, 1, where);
-      const c = configOf(where, config), copy = { codec: c.codec };
-      if (c.description?.length) copy.description = c.description.buffer;
-      return { config: { ...copy, numberOfChannels: c.numberOfChannels, sampleRate: c.sampleRate }, supported: !!codec("sound", c.codec) };
+      return kind.support(kind.configOf(where, config));
     }
-  }
-  idl(AudioDecoder, "isConfigSupported");
+  } }[name];
+  idl(C, "isConfigSupported");
+  };
+  decoderClass("AudioDecoder", {
+    chunks: chunkClass("Audio"), configOf, wrong,
+    configure: (id, c) => codec("configure", id, "sound", c.codec, c.description, c.sampleRate, c.numberOfChannels),
+    output: (c, chunk, [a, format, rate, channels, frames]) => new AudioData(secret, chunk.timestamp, { format, rate, frames, channels, bytes: new Uint8Array(a) }),
+    support: (c) => {
+      const copy = { codec: c.codec };
+      if (c.description?.length) copy.description = c.description.buffer;
+      return { config: { ...copy, numberOfChannels: c.numberOfChannels, sampleRate: c.sampleRate }, supported: !!codec("sound", 0, c.codec) };
+    },
+  });
 
-  return Object.assign((id, ...m) => open.get(id)?.(...m), { clones });
+  return Object.assign((id, ...m) => open.get(id)?.(...m), {
+    clones: all,
+    tools: { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass },
+  });
 })

@@ -89,10 +89,12 @@ type Options struct {
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
+	name                *frameName  // nil: not in a frame
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
+	leaveHeard          *atomic.Bool  // see Page.leaveHeard
 	Opaque              bool          // a sandbox whose origin is no other's
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
@@ -188,6 +190,10 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	refresh           refresh
+	loadEnded         bool         // the load event is over
+	leaveHeard        *atomic.Bool // a script hears of beforeunload; shared with the frames
+	left              bool         // the page has been told of pagehide
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
@@ -230,10 +236,11 @@ type Page struct {
 	mediaLog            func(string)
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
-	metMedia            byNode[bool]        // video and audio elements told to media.js
-	newMedia            bool                // some were not told yet
-	webFonts            []webFontSrc        // the @font-face rules, by their number in fonts
-	scriptFonts         map[int]*scriptFont // FontFace objects, by their key
+	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
+	metMedia            byNode[bool]                   // video and audio elements told to media.js
+	newMedia            bool                           // some were not told yet
+	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
+	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex
 	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
 	onUpdate            func()   // Options.OnUpdate
@@ -270,14 +277,15 @@ type Page struct {
 	above               func() bool // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()  // tells the page around it that a click is spent
-	noPopups            bool    // its sandbox forbids them
-	noDownloads         bool    // as well
-	frameAllow          string  // the allow attribute of the frame that it is in
-	asks                *asks   // see Permissions
-	lead                leading // whether it may send the whole tab elsewhere
-	hidden              bool    // see SetHidden
-	quiet, away         bool    // see quietAway and frameAway
+	onSpend             func()     // tells the page around it that a click is spent
+	noPopups            bool       // its sandbox forbids them
+	noDownloads         bool       // as well
+	frameAllow          string     // the allow attribute of the frame that it is in
+	asks                *asks      // see Permissions
+	lead                leading    // whether it may send the whole tab elsewhere
+	hidden              bool       // see SetHidden
+	quiet, away         bool       // see quietAway and frameAway
+	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
 	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
@@ -739,6 +747,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
+		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
 		onUpdate:            opt.OnUpdate,
