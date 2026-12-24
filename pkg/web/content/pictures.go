@@ -3,7 +3,6 @@ package content
 import (
 	"image"
 	"sync"
-	"weak"
 
 	"godeep/pkg/web/dom"
 	skia "godeep/pkg/web/raster"
@@ -23,27 +22,38 @@ func (p *Page) picture(n *dom.Node) image.Image {
 	if img, ok := p.Replaced[n]; ok {
 		return img
 	}
-	if len(p.parked) == 0 {
-		return nil
+	return p.parked.get(n)
+}
+
+// setPicture gives n a picture.
+func (p *Page) setPicture(n *dom.Node, img image.Image) {
+	if p.inDocument(n) {
+		if p.Replaced == nil {
+			p.Replaced = map[*dom.Node]image.Image{}
+		}
+		p.Replaced[n] = img
+		p.parked.drop(n)
+		return
 	}
-	return p.parked[weak.Make(n)]
+	delete(p.Replaced, n)
+	p.parked.put(n, img)
 }
 
 // dropPicture forgets n's picture.
 func (p *Page) dropPicture(n *dom.Node) {
 	delete(p.Replaced, n)
-	delete(p.parked, weak.Make(n))
+	p.parked.drop(n)
 }
 
 // sortPictures moves each picture to where its element is now, and lets go of
 // those whose element is gone. It runs before a layout.
 func (p *Page) sortPictures() {
-	for w, img := range p.parked {
+	for w, img := range p.parked.m {
 		n := w.Value()
 		if n != nil && !p.inDocument(n) {
 			continue
 		}
-		delete(p.parked, w)
+		delete(p.parked.m, w)
 		if n == nil {
 			continue
 		}
@@ -59,10 +69,7 @@ func (p *Page) sortPictures() {
 		if n.Tag == "svg" || n.Tag == "iframe" {
 			continue // drawn again from its markup, or closed
 		}
-		if p.parked == nil {
-			p.parked = map[weak.Pointer[dom.Node]]image.Image{}
-		}
-		p.parked[weak.Make(n)] = img
+		p.parked.put(n, img)
 	}
 	p.forgetReadable()
 	for n := range p.svgCache {
@@ -106,14 +113,14 @@ func (p *Page) setReadable(img image.Image) {
 func (p *Page) forgetReadable() {
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
-	if len(p.readable.m) < 64+2*(len(p.Replaced)+len(p.parked)) {
+	if len(p.readable.m) < 64+2*(len(p.Replaced)+len(p.parked.m)) {
 		return
 	}
-	used := make(map[image.Image]struct{}, len(p.Replaced)+len(p.parked))
+	used := make(map[image.Image]struct{}, len(p.Replaced)+len(p.parked.m))
 	for _, img := range p.Replaced {
 		used[img] = struct{}{}
 	}
-	for _, img := range p.parked {
+	for _, img := range p.parked.m {
 		used[img] = struct{}{}
 	}
 	for img := range p.readable.m {
@@ -140,5 +147,8 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
 	_, ok := p.readable.m[img]
+	if m, ok := img.(*movingPicture); ok {
+		img = m.of.Image
+	}
 	return skia.Raw(img), ok
 }

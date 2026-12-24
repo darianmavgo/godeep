@@ -2,7 +2,6 @@ package content
 
 import (
 	"context"
-	"net/url"
 	"sync/atomic"
 
 	"godeep/pkg/web/dom"
@@ -34,7 +33,7 @@ type asks struct {
 	Permissions
 	site string
 	may  func(kind string) bool // nil: everything
-	safe bool                   // the page came over https, or from this machine: only such a one gets a device
+	safe bool                   // the page is a secure context: only such a one gets a device
 
 	// asking is what the contexts of the document have of it, until end: some of
 	// what is made with them stays longer than the document and its window.
@@ -48,7 +47,6 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 		return nil
 	}
 	own, attr, page, at := !sandboxed(n) && !p.opaque && f.src.origin == p.origin, n.Get("allow"), p.origin, f.src.origin
-	from, _ := url.Parse(f.src.url)
 	return &asks{Permissions: a.Permissions, site: a.site, may: func(kind string) bool {
 		if a.may != nil && !a.may(kind) {
 			return false
@@ -57,7 +55,7 @@ func (a *asks) of(p *Page, n *dom.Node, f *frame) *asks {
 			return true
 		}
 		return (kind == LocalNetwork || kind == LoopbackNetwork) && allows(attr, "local-network-access", page, at, false)
-	}, safe: a.safe && (f.src.inherits || from != nil && fetch.Trustworthy(from))}
+	}, safe: p.secure && f.src.secure()}
 }
 
 // denies reports whether the document can't have kind, whoever is asked.

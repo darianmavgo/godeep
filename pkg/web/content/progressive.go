@@ -166,6 +166,9 @@ func imagePixelBytes(img image.Image) int64 {
 	if pixels <= 0 {
 		return 0
 	}
+	if m, ok := img.(*skia.Moving); ok {
+		return m.Bytes()
+	}
 	switch skia.Raw(img).(type) {
 	case *image.NRGBA, *image.RGBA:
 		return pixels * 4
@@ -213,14 +216,13 @@ func fetchImage(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := skia.Decode(b)
+	img, err := skia.DecodePicture(b)
 	if err != nil {
 		return nil, fmt.Errorf("image %s: %v", ref, err)
 	}
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", ref)
 	}
-	img = skia.NewPicture(img)
 	if cacheKey != "" {
 		defaultImageCache.put(cacheKey, img)
 	}
@@ -242,14 +244,14 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		if err != nil {
 			return nil, err
 		}
-		img, _, err := skia.Decode(b)
+		img, err := skia.DecodePicture(b)
 		if err != nil {
 			return nil, fmt.Errorf("image %s: %v", j.ref, err)
 		}
 		if img == nil {
 			return nil, fmt.Errorf("image %s: empty", j.ref)
 		}
-		img = skia.NewPicture(img)
+		img = p.ofPage(img)
 		p.setReadable(img)
 		return img, nil
 	}
@@ -274,6 +276,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 					return nil, err
 				}
 			}
+			img = p.ofPage(img)
 			if own || cors {
 				p.setReadable(img)
 			}
@@ -306,23 +309,23 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := skia.Decode(b)
+	img, err := skia.DecodePicture(b)
 	if err != nil {
 		return nil, fmt.Errorf("image %s: %v", j.ref, err)
 	}
 	if img == nil {
 		return nil, fmt.Errorf("image %s: empty", j.ref)
 	}
-	img = skia.NewPicture(img)
+	shown := p.ofPage(img)
 	if meta.Readable {
-		p.setReadable(img)
+		p.setReadable(shown)
 	} else if own || cors {
-		return img, nil // sent on to another origin: not one for the cache
+		return shown, nil // sent on to another origin: not one for the cache
 	}
 	if cacheKey != "" {
 		defaultImageCache.put(cacheKey, img)
 	}
-	return img, nil
+	return shown, nil
 }
 
 // imageJob is one unique image URL and the nodes/styles that show it.
@@ -438,7 +441,9 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 		p.attemptedImages = map[string]bool{}
 	}
 	for _, j := range jobs {
-		p.attemptedImages[j.ref] = true
+		if j.bg {
+			p.attemptedImages[j.ref] = true
+		}
 	}
 	runPool(ctx, p.spawn, imageWorkers, len(jobs), func(ctx context.Context, i int) {
 		img, err := p.fetchImageJob(ctx, jobs[i])
@@ -458,7 +463,7 @@ func (p *Page) fetchImagesSync(ctx context.Context, jobs []*imageJob) {
 				p.urlImages[j.ref] = j.img
 			}
 			for _, n := range j.nodes {
-				p.Replaced[n] = j.img
+				p.setPicture(n, j.img)
 			}
 			for _, l := range j.layers {
 				l.Img = j.img
@@ -492,6 +497,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 				p.urlImages = map[string]image.Image{}
 			}
 			if err == nil && img != nil {
+				img = p.ofPage(img)
 				p.urlImages[ref] = img
 				return img
 			}
@@ -603,8 +609,9 @@ func (p *Page) loadScriptImage(n *dom.Node, id int) {
 			return // changed again: that download reports
 		}
 		if img != nil {
+			p.restartPicture(img)
 			if p.picture(n) != img {
-				p.Replaced[n] = img
+				p.setPicture(n, img)
 				if n.Parent != nil {
 					p.boxDirty, p.frameDirty = true, true
 				}
@@ -704,7 +711,9 @@ func (p *Page) startAsyncImages(ctx context.Context, jobs []*imageJob, onUpdate 
 		p.attemptedImages = map[string]bool{}
 	}
 	for _, j := range jobs {
-		p.attemptedImages[j.ref] = true
+		if j.bg {
+			p.attemptedImages[j.ref] = true
+		}
 	}
 	p.holdLoadFor(jobs)
 
@@ -809,13 +818,13 @@ func (p *Page) ApplyAsyncImages() bool {
 		}
 		for _, n := range j.nodes {
 			if j.bg {
-				if _, exists := p.Replaced[n]; exists {
+				if p.picture(n) != nil {
 					continue // JS or an <img> claimed it meanwhile
 				}
 			} else if n.Tag == "img" && p.imageSrc(n) != j.ref {
 				continue // JS changed the src; js.go loads the new one
 			}
-			p.Replaced[n] = j.img
+			p.setPicture(n, j.img)
 			changed = true
 		}
 		for _, l := range j.layers {

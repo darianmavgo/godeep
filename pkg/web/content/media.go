@@ -2,6 +2,7 @@ package content
 
 import (
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -243,7 +244,12 @@ func (p *Page) startMedia() error {
 	host := value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		return p.mediaCall(h, args)
 	})
-	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, tracks})
+	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, tracks, value.FromNative(func(context.Context, value.Value, []value.Value) (value.Value, error) {
+		var b [16]byte
+		_, _ = rand.Read(b[:])
+		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
+		return value.FromString(fmt.Sprintf("%x-%x-%x-%x-%x", b[:4], b[4:6], b[6:8], b[8:10], b[10:])), nil
+	})})
 	if err != nil {
 		return err
 	}
@@ -1483,7 +1489,7 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	if shown {
 		if p.picture(pl.node) != image.Image(pl.pic) {
-			p.Replaced[pl.node] = pl.pic
+			p.setPicture(pl.node, pl.pic)
 			p.boxDirty = true
 		}
 		if p.boxDirty || !p.redrawn(pl.node) {
@@ -2041,11 +2047,9 @@ func (s *soundStream) quiet() bool {
 
 // meetMedia notes a new element which may have something to load.
 func (p *Page) meetMedia(n *dom.Node) {
-	if (n.Tag == "video" || n.Tag == "audio") && !p.metMedia[n] {
-		if p.metMedia == nil {
-			p.metMedia = map[*dom.Node]bool{}
-		}
-		p.metMedia[n], p.newMedia = true, true
+	if (n.Tag == "video" || n.Tag == "audio") && !p.metMedia.get(n) {
+		p.metMedia.put(n, true)
+		p.newMedia = true
 	}
 }
 

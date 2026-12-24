@@ -116,3 +116,18 @@ type Namespace struct {
 type Named struct {
 	Get func(ctx context.Context, name string) (v Value, ok bool, err error)
 }
+
+// LegacyKey is the property of an Exotic object that holds an object whose
+// Data is its Legacy. Scripts can't see it.
+const LegacyKey = privatePrefix + "legacy"
+
+// Legacy finds the elements that a form or a select has as its properties,
+// before those it has as any object does.
+type Legacy struct {
+	Iface string
+	Off   func() bool // who asks sees only the ordinary properties
+	Len   func(ctx context.Context, o *Object) (int, error)
+	At    func(ctx context.Context, o *Object, i int) (Value, error)
+	Set   func(ctx context.Context, o *Object, i int, v Value) error             // may be nil
+	Get   func(ctx context.Context, o *Object, name string) (Value, bool, error) // may be nil
+}

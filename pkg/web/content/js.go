@@ -342,7 +342,9 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 }
 
 // isExecutableScript reports whether a <script> element holds JavaScript, or an
-// import map, which counts from where it is among the scripts.
+// import map, which counts from where it is among the scripts. Those meant for
+// old browsers only don't count: nomodule, and for with an event other than the
+// load of the window.
 func isExecutableScript(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag != "script" {
 		return false
@@ -353,7 +355,16 @@ func isExecutableScript(n *dom.Node) bool {
 	}
 	switch t {
 	case "", "text/javascript", "application/javascript", "application/x-javascript",
-		"text/ecmascript", "application/ecmascript", "module", "importmap":
+		"text/ecmascript", "application/ecmascript":
+		if n.HasAttr("nomodule") {
+			return false
+		}
+		if n.HasAttr("for") && n.HasAttr("event") {
+			event := strings.ToLower(strings.TrimSpace(n.Get("event")))
+			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
+		}
+		return true
+	case "module", "importmap":
 		return true
 	}
 	return false
@@ -460,11 +471,12 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt, err := js.New(js.Options{
-		Context: p.ctxOrBG(),
-		Engine:  engine,
-		Virtual: !p.wallClock,
-		OnPost:  p.onUpdate,
-		Console: p.addConsole,
+		Context:  p.ctxOrBG(),
+		Engine:   engine,
+		Virtual:  !p.wallClock,
+		OnPost:   p.onUpdate,
+		Console:  p.addConsole,
+		Insecure: !p.secure,
 	})
 	if err != nil {
 		return err
@@ -1930,11 +1942,13 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	line, col := int(s.Line), int(s.Col)
+	line, col, from := int(s.Line), int(s.Col), name
 	if srcAttr != "" {
 		line, col = 0, 0
+	} else if from = ""; fallbackName != madeByScript {
+		from = p.URL
 	}
-	if err := p.Runtime.EvalAt(code, name, line, col); err != nil {
+	if err := p.Runtime.EvalAt(code, from, line, col); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)
@@ -2419,6 +2433,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "nested":
 		return p.iframeDepth > 1, nil
+	case "ancestors": // the origins of the pages around it, from the nearest on
+		l := []any{}
+		for _, o := range p.ancestors {
+			l = append(l, o)
+		}
+		return l, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -2721,10 +2741,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) >= 3 && p.JSDOM != nil && p.Runtime != nil {
 			n := p.JSDOM.Node(toIntAny(a[1]))
 			if img := p.Runtime.CanvasImage(toIntAny(a[2])); n != nil && img != nil {
-				if p.Replaced == nil {
-					p.Replaced = map[*dom.Node]image.Image{}
-				}
-				p.Replaced[n] = img
+				p.setPicture(n, img)
 				p.boxDirty = true
 				p.frameDirty = true
 				if p.canvasIDs == nil {
@@ -3526,10 +3543,7 @@ func (p *Page) handleCanvasBatch(nodeID int, raw string) {
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))
-		if p.Replaced == nil {
-			p.Replaced = map[*dom.Node]image.Image{}
-		}
-		p.Replaced[n] = img
+		p.setPicture(n, img)
 		p.boxDirty = true
 	}
 	colCache := make(map[string]color.NRGBA, 16)
@@ -3628,7 +3642,7 @@ func (p *Page) handleCanvasOp(args []any) any {
 	if !ok || img == nil {
 		w, h := canvasPixels(n)
 		img = image.NewNRGBA(image.Rect(0, 0, w, h))
-		p.Replaced[n] = img
+		p.setPicture(n, img)
 		p.boxDirty = true
 	}
 	x, y, w, h := toFloatAny(args[2]), toFloatAny(args[3]), toFloatAny(args[4]), toFloatAny(args[5])

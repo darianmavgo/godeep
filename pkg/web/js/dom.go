@@ -149,6 +149,55 @@ func (d *DOM) registerNamed() {
 	})
 }
 
+// registerLegacy defines __legacy(iface, count, at, set, find), which makes
+// what __own(o, that) gives an object of the interface: its elements as
+// properties, by number and, with find, by name. Host scripts don't see them.
+func (d *DOM) registerLegacy() {
+	iso := d.r.v8iso
+	if iso == nil {
+		return
+	}
+	iso.RegisterHostFunc("__legacy", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 5 {
+			return value.Undefined(), nil
+		}
+		count, at, set, find := a[1], a[2], a[3], a[4]
+		l := &value.Legacy{Iface: a[0].Str(), Off: iso.FromHost}
+		l.Len = func(ctx context.Context, o *value.Object) (int, error) {
+			v, err := iso.Call(ctx, count, value.Undefined(), []value.Value{o.Self()})
+			return int(v.ToNumber()), err
+		}
+		l.At = func(ctx context.Context, o *value.Object, i int) (value.Value, error) {
+			return iso.Call(ctx, at, value.Undefined(), []value.Value{o.Self(), value.Smi(int32(i))})
+		}
+		if set.IsCallable() {
+			l.Set = func(ctx context.Context, o *value.Object, i int, v value.Value) error {
+				_, err := iso.Call(ctx, set, value.Undefined(), []value.Value{o.Self(), value.NumberValue(float64(i)), v})
+				return err
+			}
+		}
+		if find.IsCallable() {
+			l.Get = func(ctx context.Context, o *value.Object, name string) (value.Value, bool, error) {
+				if _, ok := d.names[name]; !ok {
+					return value.Undefined(), false, nil
+				}
+				v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{o.Self(), value.FromString(name)})
+				return v, err == nil && v.IsObject(), err
+			}
+		}
+		return value.FromObject(&value.Object{Tree: iso.Shapes(), Shape: iso.Shapes().Root, Data: l}), nil
+	})
+	iso.RegisterHostFunc("__own", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 1 && a[0].Kind() == value.KindObject && a[1].Kind() == value.KindObject {
+			o := a[0].Obj()
+			o.Define(value.LegacyKey, a[1], 0)
+			o.Exotic = true
+			o.Moved()
+		}
+		return value.Undefined(), nil
+	})
+}
+
 // BindDOM exposes doc to scripts as the global document.
 func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	d := &DOM{r: r, host: host, doc: doc, selCache: map[string][]css.Selector{}, names: map[string]struct{}{}, docNames: map[string]struct{}{}}
@@ -157,6 +206,7 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	r.Register("__dom", d.call)
 	d.registerFast()
 	d.registerNamed()
+	d.registerLegacy()
 	d.registerWrappers()
 	return d
 }

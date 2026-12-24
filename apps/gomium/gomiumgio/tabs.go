@@ -57,6 +57,7 @@ type Window struct {
 	menu      menuState
 	started   bool // the first frame is done
 	kept      tabKeeper
+	marks     markBar
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]

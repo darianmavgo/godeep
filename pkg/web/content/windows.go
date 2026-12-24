@@ -118,6 +118,7 @@ type Window struct {
 
 	// Of the page in it, or of the opener until there is one.
 	url, origin, coop string
+	secure            bool
 	base              *url.URL
 	loaded            bool
 	written           string // by the opener, into a window without a page
@@ -245,6 +246,14 @@ func (w *Window) blank() (base *url.URL, origin string) {
 	return w.base, w.origin
 }
 
+// openedBySecure reports whether the page of whom the window has its empty
+// document is a secure context.
+func (w *Window) openedBySecure() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.secure
+}
+
 // Written is what the opener has written into the empty window.
 func (w *Window) Written() string {
 	w.ws.mu.Lock()
@@ -278,7 +287,7 @@ func (w *Window) enter(p *Page, coop string) {
 	if p.URL != "about:blank" {
 		w.written = ""
 	}
-	w.url, w.origin, w.base = p.URL, p.origin, p.Base
+	w.url, w.origin, w.base, w.secure = p.URL, p.origin, p.Base, p.secure
 }
 
 // leave takes the page p out of the window, if it's still there.
@@ -467,7 +476,7 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		n.group = w.ws.group
 	} else {
 		n.group, n.opener, n.name = w.group, w.id, name
-		n.origin, n.base, n.coop = w.origin, w.base, w.top().coop
+		n.origin, n.base, n.coop, n.secure = w.origin, w.base, w.top().coop, p.secure
 		sessionMu.Lock()
 		for origin, kept := range p.sessionStorage {
 			n.session[origin] = maps.Clone(kept)

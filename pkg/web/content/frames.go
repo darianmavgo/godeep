@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"image"
 	"image/color"
@@ -359,6 +360,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	src := f.src
 	rt, parentOrigin, dark := p.Runtime, p.origin, p.DarkMode()
 	id, sealed, storage := p.JSDOM.ID(n), p.opaque, p.sessionStorage
+	own := cmp.Or(p.origin, "null")
+	if p.opaque {
+		own = "null"
+	}
 	if sealed || sandboxed(n) {
 		storage = nil
 	}
@@ -406,8 +411,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
+		ancestors:      append([]string{own}, p.ancestors...),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
+		insecure:       !p.secure || !src.secure(),
 		Window:         win,
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
@@ -437,7 +444,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
-			if targetOrigin != "*" && targetOrigin != "" && (sealed || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
+			if targetOrigin == "/" { // its own
+				targetOrigin = f.told(p, n)
+			}
+			if targetOrigin != "*" && (sealed || targetOrigin == "null" || parentOrigin != "" && !strings.EqualFold(targetOrigin, parentOrigin)) {
 				return
 			}
 			rt.PostAll(func() {
@@ -796,7 +806,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	if target == "/" {
 		target = p.origin
 	}
-	if target != "*" && target != "" && !strings.EqualFold(strings.TrimSuffix(target, "/"), f.told(p, n)) {
+	if target != "*" && (target == "null" || !strings.EqualFold(target, f.told(p, n))) {
 		return true
 	}
 	if f.page == nil {
@@ -811,4 +821,10 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	}
 	f.page.DeliverMessage(dataJSON, from)
 	return true
+}
+
+// secure reports whether the document could be a secure context, if the page
+// around it is one.
+func (s *frameSource) secure() bool {
+	return s.inherits || s.url == "" || strings.HasPrefix(s.url, "about:") || strings.HasPrefix(s.url, "data:") || fetch.SecureContext(s.url)
 }

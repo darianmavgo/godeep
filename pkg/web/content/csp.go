@@ -203,13 +203,10 @@ func (p *Page) styleText(n *dom.Node) string {
 	if len(p.csp) == 0 {
 		return text
 	}
-	c, seen := p.styleSeen[n]
+	c, seen := p.styleSeen.find(n)
 	if !seen || c.text != text {
 		c = styleCheck{text: text, ok: p.inlineAllowed(n, "style-src-elem", text, false)}
-		if p.styleSeen == nil {
-			p.styleSeen = map[*dom.Node]styleCheck{}
-		}
-		p.styleSeen[n] = c
+		p.styleSeen.put(n, c)
 	}
 	if !c.ok {
 		return ""

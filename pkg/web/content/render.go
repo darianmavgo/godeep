@@ -44,6 +44,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
@@ -99,6 +100,7 @@ type Options struct {
 	Opaque              bool          // a sandbox whose origin is no other's
 	IframeDepth         int           // how many pages it is in
 	around              []string      // their addresses
+	ancestors           []string      // their origins, the nearest first
 	frameCount          *atomic.Int32 // frames in the tab; nil for its page
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
@@ -159,17 +161,17 @@ type Page struct {
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
 	Replaced          map[*dom.Node]image.Image
-	parked            map[weak.Pointer[dom.Node]]image.Image // of elements outside the document
-	loadHolds         int                                    // see holdLoad
+	parked            byNode[image.Image] // of elements outside the document
+	loadHolds         int                 // see holdLoad
 	loaded            bool
 	press             press
 	other             press // of the middle or right button
 	sel               selection
-	edits             map[*dom.Node]*edit
+	edits             byNode[*edit]
 	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
-	wheelHeard        map[*dom.Node]WheelHeard          // who listens for the wheel; nil is the window
+	wheelHeard        byNode[WheelHeard]                // who listens for the wheel; nil is the window
 	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
@@ -179,6 +181,7 @@ type Page struct {
 	docInfo           atomic.Pointer[docInfo] // for docSeen
 	bodyPolicy        string                  // the referrer policy of a <meta> outside the head
 	readable          readableImages
+	moving            movingPictures
 	Title             string
 	Warnings          []string
 	Runtime           *js.Runtime
@@ -242,7 +245,7 @@ type Page struct {
 	failedNotes         int // failed requests told to it
 	mediaEls            *mediaHost
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
-	metMedia            map[*dom.Node]bool             // video and audio elements told to media.js
+	metMedia            byNode[bool]                   // video and audio elements told to media.js
 	newMedia            bool                           // some were not told yet
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
@@ -259,7 +262,7 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
@@ -300,7 +303,7 @@ type Page struct {
 	evalAllowed         bool
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
-	styleSeen           map[*dom.Node]styleCheck
+	styleSeen           byNode[styleCheck]
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -340,6 +343,7 @@ type Page struct {
 	skipExternalScripts bool
 	wallClock           bool
 	opaque              bool                 // a sandbox whose origin is no other's
+	secure              bool                 // a secure context (isSecureContext)
 	noJS                bool                 // a sandbox without scripts
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -389,6 +393,7 @@ type Page struct {
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
+	ancestors                             []string // the origins of the pages around it, the nearest first
 	frameCount                            *atomic.Int32
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
@@ -719,8 +724,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ask := opt.asks
+	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
 	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}
+		ask = &asks{Permissions: opt.Permissions, safe: secure}
 		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
 			ask.site = fetch.Origin(u)
 		}
@@ -783,8 +789,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
+		ancestors:           opt.ancestors,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
+		secure:              secure,
 		charset:             opt.Charset,
 		came:                opt.came,
 		visit:               opt.Visit,
@@ -829,6 +837,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.docNow()
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
+	out.moving.live, out.moving.stale = opt.OnLive != nil, true
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
@@ -1016,10 +1025,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// async images start once the styles are known, together with background images.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
-		out.attemptedImages = map[string]bool{}
-		for _, j := range imgJobs {
-			out.attemptedImages[j.ref] = true
-		}
 		wg.Add(1)
 		out.spawn(func(context.Context) {
 			defer wg.Done()

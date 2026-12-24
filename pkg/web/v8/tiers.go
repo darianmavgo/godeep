@@ -88,11 +88,21 @@ func (iso *Isolate) baseline(ba *ignition.BytecodeArray) {
 	}
 }
 
+// maxCompiles is how often one function may be optimized. Few need it more than
+// twice, and each time costs time and memory.
+const maxCompiles = 40
+
 // optimize compiles ba for the tier that score asks for and returns the tier
 // that it has code for.
 func (iso *Isolate) optimize(ba *ignition.BytecodeArray, fb *value.FeedbackVector, score int) value.Tier {
 	if ba.Turboshaft != nil {
 		return value.TierTurboshaft
+	}
+	if ba.Maglev == nil {
+		if ba.Compiles++; ba.Compiles > maxCompiles {
+			ba.NoOpt = true
+			return value.TierSparkplug
+		}
 	}
 	if score >= iso.cfg.TurboshaftThreshold {
 		if c, err := turboshaft.Compile(ba, fb); err == nil {
@@ -155,7 +165,11 @@ func (iso *Isolate) OnLoopBackEdge(fn *value.Function) bool {
 func (iso *Isolate) RunLoop(ctx context.Context, info *ignition.CallInfo, st *ignition.FrameState) (V, bool, error) {
 	ba := info.Fn.Bytecode.(*ignition.BytecodeArray)
 	code, ok := ba.Loops[st.PC]
+	if ba.Compiles >= maxCompiles && !ok {
+		return V{}, false, nil
+	}
 	if !ok {
+		ba.Compiles++
 		if ba.Loops == nil {
 			ba.Loops = map[int]any{}
 		}

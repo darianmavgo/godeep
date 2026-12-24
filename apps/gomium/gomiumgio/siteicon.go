@@ -46,7 +46,12 @@ func (ws *webState) icon() image.Image {
 
 // siteIcon draws the icon of t's site, or the globe, in a box of side px at at.
 func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
-	img := t.web.icon()
+	w.drawSite(gtx, &t.icon, t.web.icon(), at, px)
+}
+
+// drawSite draws img, or the globe if there is none; kept has it as it was
+// drawn last.
+func (w *Window) drawSite(gtx layout.Context, kept *tabIcon, img image.Image, at image.Point, px int) {
 	if img == nil {
 		img = globes()[0]
 		if !w.pal.light {
@@ -56,7 +61,7 @@ func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
 	if img == nil || px <= 0 {
 		return
 	}
-	if t.icon.of != img || t.icon.px != px {
+	if kept.of != img || kept.px != px {
 		small := image.NewRGBA(image.Rect(0, 0, px, px))
 		size, to := img.Bounds().Size(), small.Rect
 		if size.X > size.Y {
@@ -67,10 +72,10 @@ func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
 			to = image.Rect((px-wide)/2, 0, (px-wide)/2+wide, px)
 		}
 		xdraw.CatmullRom.Scale(small, to, img, img.Bounds(), xdraw.Src, nil)
-		t.icon = tabIcon{img, px, paint.NewImageOp(small)}
+		*kept = tabIcon{img, px, paint.NewImageOp(small)}
 	}
 	defer op.Offset(at).Push(gtx.Ops).Pop()
 	defer clip.Rect{Max: image.Pt(px, px)}.Push(gtx.Ops).Pop()
-	t.icon.op.Add(gtx.Ops)
+	kept.op.Add(gtx.Ops)
 	paint.PaintOp{}.Add(gtx.Ops)
 }

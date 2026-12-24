@@ -176,7 +176,7 @@ type seen struct {
 	closed   bool // the page was used: nothing is the largest any more
 	largest  float64
 	marked   bool // elements with elementtiming may be there
-	elements map[*dom.Node]string
+	elements byNode[string]
 }
 
 // watching reports whether the next painting may be told of.
@@ -235,13 +235,10 @@ func (p *Page) tellElement(q *part, now float64) {
 			return // scripts outside don't get to see it
 		}
 	}
-	if was, ok := p.seen.elements[n]; ok && was == q.url {
+	if was, ok := p.seen.elements.find(n); ok && was == q.url {
 		return
 	}
-	if p.seen.elements == nil {
-		p.seen.elements = map[*dom.Node]string{}
-	}
-	p.seen.elements[n] = q.url
+	p.seen.elements.put(n, q.url)
 	_, _ = p.Runtime.Call("__timeElement", p.JSDOM.ID(n), q.picture, q.url, q.open, now, q.x, q.y, q.w, q.h, q.natural[0], q.natural[1])
 }
 

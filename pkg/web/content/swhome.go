@@ -70,7 +70,7 @@ func (h *swHub) host(p *Page) *Page {
 	// stay in memory as long as the worker.
 	ctx := fetch.WithAsk(valuesOf{h.home.ctx, context.WithoutCancel(p.ctxOrBG())}, p.broadcast.allows(p.origin, p.top))
 	q := &Page{
-		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, opaque: p.opaque,
+		opened: time.Now(), URL: p.URL, fetcher: p.fetcher, store: p.store, broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure,
 		viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio, wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet,
 		spawn: h.home.spawn, ctx: ctx, top: p.top, crossSiteFrame: p.crossSiteFrame,
 		respRefPolicy: p.respRefPolicy, ports: p.ports, videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog, hosts: h,
