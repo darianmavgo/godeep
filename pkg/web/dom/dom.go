@@ -85,6 +85,11 @@ const (
 	Popped  // a popover that shows
 	Defined // a custom element that has its class
 	Target  // what the fragment of the page's address means
+	Valid   // a field that has what its page asks for, or a form of such; package forms sets this and the next
+	Invalid // one that hasn't
+	Custom  // a field that a script calls wrong
+	Typed   // a field whose text the person has changed last
+	Touched // a field that the person has been done with once
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

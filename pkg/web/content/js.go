@@ -28,6 +28,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/raster"
@@ -243,7 +244,7 @@ func (p *Page) CookiesSnapshot() map[string]string {
 		return out
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-		raw := p.fetcher.Cookies.DocumentCookie(p.Base, p.partition(p.Base))
+		raw := p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())))
 		for _, part := range strings.Split(raw, ";") {
 			part = strings.TrimSpace(part)
 			if k, v, ok := strings.Cut(part, "="); ok {
@@ -616,6 +617,9 @@ func (p *Page) RefreshStyles() {
 		p.loadSheets()
 	}
 	p.styler.SetDarkMode(p.DarkMode())
+	if p.styler.Uses(dom.Valid | dom.Invalid) {
+		forms.Mark(p.Doc)
+	}
 	res := p.styler.Update(p.Doc)
 	styling.Unlock()
 	p.Styles = p.styler.Styles
@@ -1205,9 +1209,9 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 				abs := p.Base.ResolveReference(u)
 				resolved = abs.String()
 				scriptReferer = p.referrerFor(abs)
-				sameOrig := fetch.SameOrigin(p.Base, abs)
+				sameOrig := p.sameOrigin(abs)
 				from := p.from(s)
-				if mode, _ := from.subresourceCORS(sameOrig); mode == "cors" && !sameOrig && p.origin != "" {
+				if mode, _ := from.subresourceCORS(); mode == "cors" && !sameOrig && p.origin != "" {
 					scriptOrigin = p.origin
 				}
 			}
@@ -1281,12 +1285,11 @@ func (p *Page) executeScriptNode(ctx context.Context, s *dom.Node, fallbackName 
 // it is of another origin and was loaded without asking that for permission.
 func (p *Page) muteErrors(address string, from fetchFrom) {
 	u, err := url.Parse(address)
-	doc := p.documentURL()
-	if err != nil || doc == nil || u.Scheme == "data" || u.Scheme == "blob" {
+	if err != nil || u.Scheme == "data" || u.Scheme == "blob" {
 		return
 	}
-	same := fetch.SameOrigin(doc, u)
-	mode, _ := from.subresourceCORS(same)
+	same := p.sameOrigin(u)
+	mode, _ := from.subresourceCORS()
 	if p.Runtime.Muted == nil {
 		p.Runtime.Muted = map[string]bool{}
 	}
@@ -1326,6 +1329,7 @@ func (p *Page) layoutPage(w float64) {
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
+	p.placeBubble()
 	p.lastWidth = w
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
@@ -1582,23 +1586,6 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
-	case "esm":
-		if len(a) >= 3 && !p.skipExternalScripts {
-			baseStr := fmt.Sprint(a[1])
-			specStr := fmt.Sprint(a[2])
-			depURL := resolveModuleURL(baseStr, specStr)
-			if depURL != "" && !p.esmLoaded[depURL] {
-				base := p.Base
-				if bu, err := url.Parse(baseStr); err == nil && bu.Scheme != "" {
-					base = bu
-				}
-				if b, err := readRef(p.ctxOrBG(), base, depURL, p.fetcher); err == nil {
-					_ = p.executeESModule(p.ctxOrBG(), string(b), depURL)
-				}
-			}
-			return depURL, nil
-		}
-		return "", nil
 	case "userAgent":
 		if p.fetcher != nil {
 			if ua := p.fetcher.UserAgentFor(p.ctxOrBG(), nil); ua != "" {
@@ -1611,8 +1598,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "referrer":
 		return "", nil
 	case "cookie":
+		if p.opaque {
+			return "", nil
+		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-			return p.fetcher.Cookies.DocumentCookie(p.Base, p.partition(p.Base)), nil
+			return p.fetcher.Cookies.DocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL()))), nil
 		}
 		var parts []string
 		for k, v := range p.cookies {
@@ -1620,10 +1610,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return strings.Join(parts, "; "), nil
 	case "setCookie":
+		if p.opaque {
+			return nil, nil
+		}
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
-				p.fetcher.Cookies.SetDocumentCookie(p.Base, p.partition(p.Base), raw)
+				p.fetcher.Cookies.SetDocumentCookie(p.siteURL(p.documentURL()), p.partition(p.siteURL(p.documentURL())), raw)
 				return nil, nil
 			}
 			if semi := strings.IndexByte(raw, ';'); semi >= 0 {
@@ -1993,6 +1986,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "written": // the end of what document.write has written
 		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
 		return nil, nil
+	case "bubble":
+		if len(a) > 3 {
+			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "touch":
+		if len(a) > 1 {
+			if f := p.JSDOM.Node(toIntAny(a[1])); f != nil {
+				p.touch(forms.Controls(f))
+			}
+		}
+		return nil, nil
 	case "focus":
 		if len(a) > 1 {
 			p.setFocusState(p.JSDOM.Node(toIntAny(a[1])))
@@ -2103,22 +2108,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 			var parsed map[string]string
 			if err := json.Unmarshal([]byte(hdrJSON), &parsed); err == nil {
 				for k, v := range parsed {
-					reqHeader.Set(k, v)
+					if !fetch.ForbiddenHeader(k, v) {
+						reqHeader.Set(k, v)
+					}
 				}
 			}
 		}
-		initiatorOrigin := ""
-		if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
-			initiatorOrigin = p.Base.Scheme + "://" + p.Base.Host
-			if reqHeader.Get("Referer") == "" {
-				if ref := p.referrerFor(u); ref != "" {
-					reqHeader.Set("Referer", ref)
-				}
-			}
-			crossOrigin := !fetch.SameOrigin(p.Base, u)
-			if (crossOrigin || (method != http.MethodGet && method != http.MethodHead)) && reqHeader.Get("Origin") == "" {
-				reqHeader.Set("Origin", initiatorOrigin)
-			}
+		initiatorOrigin := p.initiator()
+		if ref := p.referrerFor(u); ref != "" {
+			reqHeader.Set("Referer", ref)
 		}
 		creds := "same-origin"
 		if len(a) > 7 && a[7] != nil {
@@ -2130,9 +2128,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 				fetchMode = m
 			}
 		}
-		omitCreds := creds == "omit"
-		if creds == "same-origin" && p.Base != nil && !fetch.SameOrigin(p.Base, u) {
-			omitCreds = true
+		redirect := "follow"
+		if len(a) > 9 && a[9] != nil {
+			redirect = fmt.Sprint(a[9])
+		}
+		if fetchMode == "no-cors" {
+			for k, vs := range reqHeader {
+				if k != "Referer" && !fetch.SafeHeader(k, strings.Join(vs, ", ")) {
+					reqHeader.Del(k)
+				}
+			}
 		}
 		ctx := p.ctxOrBG()
 		fetchCtx, fetchCancel := context.WithCancel(ctx)
@@ -2174,7 +2179,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 					URL:             resolvedURL,
 					Header:          reqHeader,
 					Body:            bodyBytes,
-					OmitCredentials: omitCreds,
+					Credentials:     creds,
+					Redirect:        redirect,
 					InitiatorOrigin: initiatorOrigin,
 					Mode:            fetchMode,
 					Dest:            "empty",
@@ -2198,7 +2204,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 						Error:      err.Error(),
 						ReqBody:    reqPreview,
 					})
-					_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", err.Error())
+					if errors.Is(err, fetch.ErrCORS) {
+						p.AddConsole("error", fmt.Sprintf("Access to %s from origin %s has been %v", resolvedURL, initiatorOrigin, corsReason(err)))
+					}
+					_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 					return
 				}
 				errMsg := ""
@@ -2221,16 +2230,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 					ResBody:    previewText(string(res.Body), 4096),
 				})
 				hdrs := map[string]string{}
-				for k, vs := range res.Header {
+				if res.Type == "opaque" || res.Type == "opaqueredirect" {
+					_, _ = p.Runtime.Call("__fetchDone", id, true, 0, "", "{}", "", "", res.Type)
+					return
+				}
+				for k, vs := range fetch.Readable(res.Type, res.Header, creds == "include") {
 					if len(vs) > 0 {
 						hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
 					}
 				}
 				hb, _ := json.Marshal(hdrs)
 				if utf8.Valid(res.Body) {
-					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body), "")
+					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), string(res.Body), "", res.Type)
 				} else {
-					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), "", base64.StdEncoding.EncodeToString(res.Body))
+					_, _ = p.Runtime.Call("__fetchDone", id, true, res.StatusCode, res.URL, string(hb), "", base64.StdEncoding.EncodeToString(res.Body), res.Type)
 				}
 			})
 		})
@@ -2555,10 +2568,18 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
+			if u, err := url.Parse(next); err != nil || p.origin != "" && !p.sameOrigin(u) {
+				return nil, nil // the script was told
+			}
 			if next != "" && next != p.URL {
 				p.URL = next
 				if u, err := url.Parse(next); err == nil {
 					p.Base = u
+					if b := p.Doc.First("base"); b != nil {
+						if to, err := url.Parse(strings.TrimSpace(b.Get("href"))); err == nil {
+							p.Base = u.ResolveReference(to)
+						}
+					}
 				}
 				p.URLDirty = true
 			}
@@ -2600,13 +2621,9 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
-		at := p.URL
-		if p.Base != nil {
-			at = p.Base.String()
-		}
 		p.Runtime.Begin()
 		rt := p.Runtime
-		p.openFrame(n, frameSource{url: at, markup: srcdoc, origin: p.origin, noScripts: noFrameScripts(n)}, func() {
+		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, noScripts: noFrameScripts(n)}, func() {
 			defer rt.Done()
 			fireLoad()
 		})
@@ -2642,8 +2659,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		return
 	}
 	targetURL := u.String()
-	iframeOrigin := u.Scheme + "://" + u.Host
-	parentOrigin := p.origin
+	iframeOrigin := fetch.Origin(u)
+	parentOrigin := p.initiator()
 	ctx := p.ctxOrBG()
 	start := time.Now()
 	rt := p.Runtime
@@ -2685,7 +2702,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		if res.URL != "" {
 			finalURL = res.URL
 			if fu, uerr := url.Parse(finalURL); uerr == nil && fu.Scheme != "" && fu.Host != "" {
-				iframeOrigin = fu.Scheme + "://" + fu.Host
+				iframeOrigin = fetch.Origin(fu)
 			}
 		}
 		rt.Post(func() {
@@ -3037,8 +3054,8 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 			hdr.Set("User-Agent", ua)
 		}
 	}
-	if p.Base != nil && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
-		hdr.Set("Origin", p.Base.Scheme+"://"+p.Base.Host)
+	if o := p.initiator(); o != "" {
+		hdr.Set("Origin", o)
 	}
 	if p.fetcher != nil && p.fetcher.Cookies != nil {
 		httpU := *u
@@ -3047,7 +3064,7 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 		} else {
 			httpU.Scheme = "http"
 		}
-		if cookies := p.fetcher.Cookies.CookiesInPartition(&httpU, p.partition(&httpU), true, true, http.MethodGet); len(cookies) > 0 {
+		if cookies := p.fetcher.Cookies.CookiesInPartition(&httpU, p.partition(&httpU), p.sameSite(&httpU), false, http.MethodGet); len(cookies) > 0 {
 			parts := make([]string, 0, len(cookies))
 			for _, c := range cookies {
 				parts = append(parts, c.Name+"="+c.Value)
@@ -3142,6 +3159,32 @@ func (p *Page) handleWSOpen(id int, rawURL string, protos []string) {
 
 // documentURL is the URL of the document itself, which is what browsers send
 // as the referrer: not its <base href>, which only resolves relative URLs.
+// siteURL is the address that stands for the site of the document at u, which
+// may have none of its own, as about:blank.
+func (p *Page) siteURL(u *url.URL) *url.URL {
+	if u == nil || u.Scheme != "http" && u.Scheme != "https" {
+		if own, err := url.Parse(p.origin + "/"); err == nil && p.origin != "" {
+			return own
+		}
+	}
+	return u
+}
+
+// sameSite reports whether cookies kept to a site go with what the page asks
+// of u.
+func (p *Page) sameSite(u *url.URL) bool {
+	own, err := url.Parse(p.origin)
+	return err == nil && !p.crossSiteFrame && fetch.SameSite(own, u)
+}
+
+// corsReason is what err says about CORS, without the request around it.
+func corsReason(err error) error {
+	for errors.Unwrap(err) != nil && errors.Is(errors.Unwrap(err), fetch.ErrCORS) && errors.Unwrap(err) != fetch.ErrCORS {
+		err = errors.Unwrap(err)
+	}
+	return err
+}
+
 func (p *Page) documentURL() *url.URL {
 	if u, err := url.Parse(p.URL); err == nil && u.Scheme != "" {
 		return u

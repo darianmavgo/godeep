@@ -74,16 +74,34 @@ func (d docInfo) referrerFor(target *url.URL) string {
 	return fetch.ReferrerForPolicy(d.policy, d.url, target)
 }
 
-// subresourceCORS returns the Fetch mode ("cors" or "no-cors") and whether
-// credentials should be omitted.
-func (f *fetchFrom) subresourceCORS(sameOrigin bool) (mode string, omitCreds bool) {
+// subresourceCORS returns the Fetch mode ("cors" or "no-cors") and the
+// credentials mode.
+func (f *fetchFrom) subresourceCORS() (mode, credentials string) {
 	if !f.module && !f.cors {
-		return "no-cors", false
+		return "no-cors", "include"
 	}
 	if f.crossorigin == "use-credentials" {
-		return "cors", false
+		return "cors", "include"
 	}
-	return "cors", !sameOrigin
+	return "cors", "same-origin"
+}
+
+// sameOrigin reports whether u is of the document's origin. Its <base> has no
+// part in that.
+func (p *Page) sameOrigin(u *url.URL) bool {
+	return p.origin != "" && p.origin != "null" && fetch.Origin(u) == p.origin
+}
+
+// initiator is the origin that requests of the page are made for: "null" for
+// a file, and "" for GoFar's own pages, which may ask for anything.
+func (p *Page) initiator() string {
+	if p.origin != "" {
+		return p.origin
+	}
+	if u := p.documentURL(); u != nil && u.Scheme == "godeep" {
+		return ""
+	}
+	return "null"
 }
 
 // sessionMu guards the sessionStorage maps: a page shares its own with the

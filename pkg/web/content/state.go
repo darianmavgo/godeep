@@ -13,6 +13,9 @@ func (p *Page) setHover(n *dom.Node) { p.hovered = p.setState(dom.Hover, p.hover
 // setFocusState is setHover for the focus. It shows (:focus-visible) in a
 // field to type in, and where the keyboard put it.
 func (p *Page) setFocusState(n *dom.Node) {
+	if p.bubble != nil && p.bubble.at != n {
+		p.closeBubble()
+	}
 	var one, shown []*dom.Node
 	if n != nil {
 		one = []*dom.Node{n}

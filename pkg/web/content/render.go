@@ -82,6 +82,8 @@ type Options struct {
 	WallClock           bool                                                              // use real wall clock for performance.now() instead of virtual clock
 	DarkMode            bool                                                              // evaluate prefers-color-scheme: dark for CSS @media and window.matchMedia
 	ParentPostMessage   func(dataJSON, targetOrigin string)                               // optional cross-frame postMessage callback for iframe sub-realms
+	base                *url.URL                                                          // for a document without an address of its own
+	origin              string                                                            // likewise; "" for that of the address
 	Opaque              bool                                                              // a sandbox whose origin is no other's
 	IframeDepth         int                                                               // nesting guard for sub-frame loading
 
@@ -157,80 +159,87 @@ type Page struct {
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
 
-	devtoolsMu                            sync.Mutex
-	fetchMu                               sync.Mutex
-	fetchCancels                          map[int]context.CancelFunc
-	wsMu                                  sync.Mutex
-	wsConns                               map[int]*ws.Conn
-	swMu                                  sync.Mutex
-	nextSWID                              int
-	sws                                   map[int]*serviceWorker
-	popupsMu                              sync.Mutex
-	nextPopupID                           int
-	popups                                map[int]*PopupHandle
-	rtc                                   *webrtc.Manager
-	sound                                 SoundFunc
-	soundDelay                            time.Duration
-	videoDecoder                          VideoDecoderFunc
-	mediaEls                              *mediaHost
-	metMedia                              map[*dom.Node]bool // video and audio elements told to media.js
-	newMedia                              bool               // some were not told yet
-	webFonts                              []webFontSrc       // the @font-face rules, by their number in fonts
-	fontMu                                sync.Mutex
-	fontsIn                               []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate                              func()   // Options.OnUpdate
-	bindWebRTC                            func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
-	media                                 MediaProvider
-	nextConsoleID                         int
-	nextNetworkID                         int
-	fonts                                 *skia.Fonts
-	urlImages                             map[string]image.Image
-	cssReferrers                          map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
-	attemptedImages                       map[string]bool        // image refs already fetched/attempted on this Page
-	sheets                                sheets
-	fetcher                               *fetch.Fetcher
-	store                                 *settings.Store
-	origin                                string
-	respRefPolicy                         string // from the document response; <meta name=referrer> overrides it
-	ctx                                   context.Context
-	cookies                               map[string]string
-	localStorage                          map[string]string
-	sessionStorage                        map[string]map[string]string
-	broadcast                             *BroadcastBus
-	onWindowOpen                          func(url, target, features string) *PopupHandle
-	openerPostMessage                     func(dataJSON, targetOrigin string)
-	onWindowClose                         func()
-	scroll                                scrolling
-	frames                                map[*dom.Node]*frame // what the iframes show
-	fitting                               bool                 // fitFrames runs
-	stylesDirty                           bool
-	styler                                *css.Styler
-	opened                                time.Time
-	svgUses                               bool // an svg shows parts of others
-	svgsDirty                             bool // syncInlineSVGs has work before the next layout
-	boxes                                 *layout.Index
-	boxesOf                               *layout.Box
-	boxesMoved                            bool          // since boxes was made, by a transform
-	imageSlots                            chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY                           float64
-	menu                                  *openMenu // the drop-down that is open
-	typed                                 typeahead
-	boxDirty                              bool
-	frameDirty                            bool
-	svgCache                              map[*dom.Node]svgState
-	lastBox                               *layout.Box
-	lastWidth                             float64
-	lastFocused                           *dom.Node
-	viewportW                             float64
-	ratio                                 float64 // see SetPixelRatio
-	viewportH                             float64
-	scrollX                               float64
-	scrollY                               float64
-	skipExternalScripts                   bool
-	wallClock                             bool
-	opaque                                bool        // a sandbox whose origin is no other's
-	noJS                                  bool        // a sandbox without scripts
-	parsing                               bool        // the scripts of the document run
+	devtoolsMu          sync.Mutex
+	fetchMu             sync.Mutex
+	fetchCancels        map[int]context.CancelFunc
+	wsMu                sync.Mutex
+	wsConns             map[int]*ws.Conn
+	swMu                sync.Mutex
+	nextSWID            int
+	sws                 map[int]*serviceWorker
+	popupsMu            sync.Mutex
+	nextPopupID         int
+	popups              map[int]*PopupHandle
+	rtc                 *webrtc.Manager
+	sound               SoundFunc
+	soundDelay          time.Duration
+	videoDecoder        VideoDecoderFunc
+	mediaEls            *mediaHost
+	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
+	newMedia            bool               // some were not told yet
+	webFonts            []webFontSrc       // the @font-face rules, by their number in fonts
+	fontMu              sync.Mutex
+	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	onUpdate            func()   // Options.OnUpdate
+	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	media               MediaProvider
+	nextConsoleID       int
+	nextNetworkID       int
+	fonts               *skia.Fonts
+	urlImages           map[string]image.Image
+	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	attemptedImages     map[string]bool        // image refs already fetched/attempted on this Page
+	sheets              sheets
+	fetcher             *fetch.Fetcher
+	store               *settings.Store
+	origin              string
+	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	ctx                 context.Context
+	cookies             map[string]string
+	localStorage        map[string]string
+	sessionStorage      map[string]map[string]string
+	broadcast           *BroadcastBus
+	onWindowOpen        func(url, target, features string) *PopupHandle
+	openerPostMessage   func(dataJSON, targetOrigin string)
+	onWindowClose       func()
+	scroll              scrolling
+	frames              map[*dom.Node]*frame // what the iframes show
+	fitting             bool                 // fitFrames runs
+	stylesDirty         bool
+	styler              *css.Styler
+	opened              time.Time
+	svgUses             bool // an svg shows parts of others
+	svgsDirty           bool // syncInlineSVGs has work before the next layout
+	boxes               *layout.Index
+	boxesOf             *layout.Box
+	boxesMoved          bool          // since boxes was made, by a transform
+	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
+	tickScrollY         float64
+	menu                *openMenu // the drop-down that is open
+	typed               typeahead
+	boxDirty            bool
+	frameDirty          bool
+	svgCache            map[*dom.Node]svgState
+	lastBox             *layout.Box
+	lastWidth           float64
+	lastFocused         *dom.Node
+	viewportW           float64
+	ratio               float64 // see SetPixelRatio
+	viewportH           float64
+	scrollX             float64
+	scrollY             float64
+	skipExternalScripts bool
+	wallClock           bool
+	opaque              bool // a sandbox whose origin is no other's
+	noJS                bool // a sandbox without scripts
+	parsing             bool // the scripts of the document run
+
+	bubble  *bubble  // what is wrong with a field
+	entered struct { // a field that the person writes in, with its text before
+		n    *dom.Node
+		text string
+	}
+
 	written                               []*dom.Node // scripts that document.write has made meanwhile
 	darkMode                              bool
 	darkModeSet                           bool
@@ -503,10 +512,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	doc.AttachShadowRoots()
 	base := u
+	if opt.base != nil {
+		base = opt.base
+	}
 	if b := doc.First("base"); b != nil {
 		if href := strings.TrimSpace(b.Get("href")); href != "" {
 			if bu, err := url.Parse(href); err == nil {
-				base = u.ResolveReference(bu)
+				base = base.ResolveReference(bu)
 			}
 		}
 	}
@@ -519,9 +531,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if vh <= 0 {
 		vh = 600
 	}
-	origin := ""
-	if base != nil && (base.Scheme == "http" || base.Scheme == "https") && base.Host != "" {
-		origin = base.Scheme + "://" + base.Host
+	// The origin is the document's: a <base> only says where links lead.
+	origin := opt.origin
+	if opt.Opaque {
+		origin = "" // it has none, and keeps nothing
+	} else if origin == "" {
+		if origin = fetch.Origin(u); origin == "null" {
+			origin = ""
+		}
 	}
 	ctx = fetch.WithDocument(ctx, u)
 	out := &Page{
@@ -957,8 +974,8 @@ func (p *Page) Resolve(ref string) (string, error) {
 		return "", err
 	}
 	abs := p.Base.ResolveReference(u)
-	if abs.Scheme == "file" && (p.Base.Scheme == "http" || p.Base.Scheme == "https") {
-		return "", fmt.Errorf("blocked file URL from %s", p.Base.Scheme)
+	if abs.Scheme == "file" && p.origin != "" {
+		return "", fmt.Errorf("blocked file URL from %s", p.origin)
 	}
 	return abs.String(), nil
 }
@@ -1064,10 +1081,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	}
 	abs := base.ResolveReference(u)
 	meta := subresourceMeta{URL: abs.String()}
-	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
-		return nil, meta, fmt.Errorf("blocked file URL from %s", base.Scheme)
+	if abs.Scheme == "file" && p.origin != "" {
+		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
 	}
-	if err := fetch.CheckMixedContent(base, abs, dest); err != nil {
+	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), abs, dest); err != nil {
 		return nil, meta, err
 	}
 	if timeout > 0 {
@@ -1075,11 +1092,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	sameOrigin := fetch.SameOrigin(base, abs)
-	mode, omitCreds := from.subresourceCORS(sameOrigin)
+	sameOrigin := p.sameOrigin(abs)
+	mode, credentials := from.subresourceCORS()
 	if forceCORS && mode != "cors" {
-		mode = "cors"
-		omitCreds = !sameOrigin
+		mode, credentials = "cors", "same-origin"
 	}
 	hdr := make(http.Header)
 	if accept != "" {
@@ -1111,8 +1127,8 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Method:          http.MethodGet,
 		URL:             abs.String(),
 		Header:          hdr,
-		OmitCredentials: omitCreds,
-		InitiatorOrigin: p.origin,
+		Credentials:     credentials,
+		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
 	})
@@ -1121,7 +1137,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 			meta.Status = res.StatusCode
 		}
 		if final, err := url.Parse(res.URL); err == nil {
-			meta.Readable = mode == "cors" || fetch.SameOrigin(base, final)
+			meta.Readable = res.Type == "basic" || res.Type == "cors" || res.Type == "" && p.sameOrigin(final)
 		}
 		if res.Header != nil {
 			meta.ReferrerPolicy = fetch.ParseReferrerPolicy(res.Header.Get("Referrer-Policy"))

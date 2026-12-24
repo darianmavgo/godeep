@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 )
 
 // Match reports whether sel matches element n.
@@ -206,8 +207,16 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return directionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
-	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "target":
+	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
+	case "user-valid", "user-invalid":
+		return n.State&stateOf[p.Name] == stateOf[p.Name]
+	case "read-write":
+		return forms.Writable(n)
+	case "read-only":
+		return !forms.Writable(n)
+	case "in-range", "out-of-range":
+		return ranged(n) && forms.Checked(n) && (forms.Flaws(n)&(forms.RangeUnderflow|forms.RangeOverflow) == 0) == (p.Name == "in-range")
 	case "root":
 		return n.Parent != nil && n.Parent.Type == dom.TypeDocument
 	case "scope":
@@ -259,7 +268,22 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	return false
 }
 
-var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined, "target": dom.Target}
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined, "target": dom.Target,
+	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched}
+
+// ranged reports whether n has a lowest or a highest value.
+func ranged(n *dom.Node) bool {
+	if n.Tag != "input" {
+		return false
+	}
+	switch forms.Type(n) {
+	case "range":
+		return true
+	case "number", "date", "month", "week", "time", "datetime-local":
+		return n.Get("min") != "" || n.Get("max") != ""
+	}
+	return false
+}
 
 func isControl(tag string) bool {
 	switch tag {

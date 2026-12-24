@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-589 capabilities of 137 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
+591 capabilities of 138 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1038,9 +1038,16 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Accept-CH high-entropy Client Hints & iframe headers | 2026-12-21 20:50 |  |  | RFC 8942 per-origin Accept-CH/Critical-CH, Chrome/136 UA preset, iframe Sec-Fetch-Dest: iframe + Referrer-Policy, subresource Sec-Fetch/CORS headers; verified by go test -count=3 and live authcheck google |
+| Cross-origin reads (CORS) | 2026-12-23 21:11 |  |  | A page can read another site's answer only with that site's permission: fetch, XMLHttpRequest, module scripts, crossorigin elements and service workers, through redirects, with preflight requests, credentials and opaque answers as in Chromium. A <base> no longer changes the page's origin, cookies or storage, and WebSockets send SameSite cookies only to their own site. 44 checks in GoFar's window against local servers; 16 public sites load as before. Not run on the Mac yet; EventSource is still a stub |
 | Fetch §4.4 redirect Referer preservation | 2026-12-21 21:26 |  |  | Added CheckRedirect in buildClient preserving original request Referer across 302 redirects instead of Go net/http synthesizing intermediate Referer; verified by TestRedirectPreservesOriginalReferer and nofakes |
 | HTTP/3 QUIC Alt-Svc transport, RFC 9218 Priority, and Chrome Accept parity | 2026-12-22 10:08 |  |  | Implemented RFC 7838 Alt-Svc parser + per-origin HTTP/3 (quic-go/http3) upgrade with automatic HTTP/2 fallback and failure backoff (http3.go), RFC 9218 Priority headers on subresources/fetch (u=0/u=1/u=1, i/u=4, i), and image/avif in ChromeNavAccept. Verified with 50x pkg/web/fetch tests, nofakes, and live authcheck google (priority header diff eliminated). |
 | Network I/O parity: CSP3, SRI, HSTS, CORS preflight/check, Mixed Content, CHIPS cookies, ES-module Referer, sendBeacon, stylesheet/wire-byte telemetry | 2026-12-22 13:07 |  |  | Closed Chromium vs GoFar Network I/O gaps: added CSP3 parser/matcher, W3C SRI (sha256/sha384/sha512) verification, RFC 6797 HSTS store with automatic http->https upgrade, WHATWG CORS preflight/response checks, and active Mixed Content blocking (pkg/web/fetch/security.go, wired into fetch.go and content/render.go); added CHIPS Partitioned cookie isolation (pkg/web/cookies/cookies.go); fixed ES-module Referer to inherit document URL matching Chromium (content/esmodule.go); fixed navigator.sendBeacon Blob/URLSearchParams/TypedArray/Content-Type encoding (30_bom.js); logged parallel stylesheets into Page.NetworkSnapshot and added Protocol/FromCache/WireBytes telemetry to fetch.Response, content.NetworkEntry, and godev livenet. Verified 50x stress tests + full pkg/web/{fetch,cookies,content,js} and tools/webref suites, go vet, and nofakes. |
+
+## `pkg/web/forms`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| form validation | 2026-12-23 21:13 |  |  | Forms with wrong fields are not sent; :valid, :invalid, :user-invalid, :in-range and :read-only match; the message bubble looks like Chromium's in light and dark (compared on this PC); outlines can be dashed, dotted and double. Not run on the Mac yet |
 
 ## `pkg/web/js`
 
