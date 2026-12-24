@@ -91,7 +91,7 @@ func (d *DOM) registerNamed() {
 		o.Exotic = true
 		o.Moved()
 		o.Data = &value.Named{Get: func(ctx context.Context, name string) (value.Value, bool, error) {
-			if _, ok := d.names[name]; !ok {
+			if _, ok := d.names[name]; !ok && (name == "" || name[0] < '0' || name[0] > '9') { // a number is a frame
 				return value.Undefined(), false, nil
 			}
 			v, err := iso.Call(ctx, find, value.Undefined(), []value.Value{value.FromString(name)})
