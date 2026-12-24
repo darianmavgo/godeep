@@ -1191,14 +1191,36 @@ func sideOf(id propID, val string) string {
 }
 
 func emit(prop, val string, imp bool, order *int, out *[]Decl) {
+	dp := preparseDecl(prop, val)
+	if dp.wrong(val) {
+		return // the one before it stays, as pages count on
+	}
 	*order++
 	*out = append(*out, Decl{
 		Prop:      prop,
 		Value:     val,
 		Important: imp,
 		Order:     *order,
-		parsed:    preparseDecl(prop, val),
+		parsed:    dp,
 	})
+}
+
+// wrong reports whether a declaration has a value that its property can't have.
+// Only some properties are looked at: those whose values are known in full.
+func (dp *declParsed) wrong(val string) bool {
+	if dp.hasVar || dp.wide != 0 {
+		return false
+	}
+	switch dp.id {
+	case propPosition, propFlexDirection, propFlexWrap, propJustifyContent, propAlignContent,
+		propAlignItems, propAlignSelf, propJustifyItems, propJustifySelf, propGridAutoFlow:
+		return dp.strVal == ""
+	case propDisplay:
+		return strings.HasPrefix(val, "-ms-") || strings.HasPrefix(val, "-moz-")
+	case propColor, propBackgroundColor:
+		return !dp.colOK && !dp.colCurrent
+	}
+	return false
 }
 
 func tokenize(s string) []string {

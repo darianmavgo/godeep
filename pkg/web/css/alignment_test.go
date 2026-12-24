@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"testing"
 
 	"godeep/pkg/web/dom"
@@ -16,8 +17,12 @@ func TestAlignmentValues(t *testing.T) {
 		"justify-content: safe center":             func(s *Style) [2]string { return [2]string{s.JustifyContent, "safe center"} },
 		"align-items: safe flex-end":               func(s *Style) [2]string { return [2]string{s.AlignItems, "safe flex-end"} },
 		"align-content: space-between":             func(s *Style) [2]string { return [2]string{s.AlignContent, "space-between"} },
-		"place-content: end center":                func(s *Style) [2]string { return [2]string{s.AlignContent + " " + s.JustifyContent, "end center"} },
-		"align-content: end; align-content: bogus": func(s *Style) [2]string { return [2]string{s.AlignContent, "end"} },
+		"place-content: end center":                func(s *Style) [2]string { return [2]string{s.AlignContent + " " + s.JustifyContent, "flex-end center"} },
+		"align-content: end; align-content: bogus": func(s *Style) [2]string { return [2]string{s.AlignContent, "flex-end"} },
+		"display: flex; display: -ms-flexbox":      func(s *Style) [2]string { return [2]string{s.Display, "flex"} },
+		"position: fixed; position: device-fixed":  func(s *Style) [2]string { return [2]string{s.Position, "fixed"} },
+		"color: red; color: new-color(1 2 3)":      func(s *Style) [2]string { return [2]string{fmt.Sprint(s.Color.R), "255"} },
+		"color: red; color: inherit":               func(s *Style) [2]string { return [2]string{fmt.Sprint(s.Color.R), "0"} },
 		"grid-auto-flow: dense column":             func(s *Style) [2]string { return [2]string{s.GridAutoFlow, "column dense"} },
 		"grid-auto-columns: 1fr 20px":              func(s *Style) [2]string { return [2]string{s.GridAutoCols, "1fr 20px"} },
 		"grid: auto-flow 25px / 80px 1fr":          func(s *Style) [2]string { return [2]string{s.GridAutoRows + "/" + s.GridTemplateCols, "25px/80px 1fr"} },
