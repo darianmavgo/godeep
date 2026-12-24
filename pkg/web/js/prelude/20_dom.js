@@ -2417,6 +2417,7 @@
 
   // media: what elements answer until pkg/web/content/media.js adds playback.
   const Media = html("HTMLMediaElement", [], [["src", "url"], ["autoplay", "bool"], ["controls", "bool"], ["loop", "bool"], ["muted", "bool"], ["preload"]]);
+  _int.__defineHandlers(Media.prototype, ["onencrypted", "onwaitingforkey"]);
   Object.assign(Media.prototype, {
     play() { return Promise.reject(new DOMException("media playback is not supported yet", "NotSupportedError")); },
     pause() {}, load() {}, canPlayType() { return ""; }, fastSeek() {}, setSinkId() { return Promise.resolve(); },
