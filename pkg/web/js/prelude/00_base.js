@@ -108,7 +108,6 @@
     if (!t.repeat) timers.delete(id);
     guard(t.fn, g, t.args);
   };
-  define(g, "setImmediate", (fn, ...args) => setTimer(fn, 0, args, false));
 
   // animation frames
   let nextFrame = 1;
