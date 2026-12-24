@@ -32,6 +32,7 @@ type Decl struct {
 type Rule struct {
 	Sel    Selector
 	Decls  []Decl
+	Rest   []Decl // of properties that no Style has a place for
 	Origin Origin
 	Spec   [3]int
 	Media  string           // optional @media query evaluated dynamically against viewport/theme
@@ -85,9 +86,9 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 		}
 		sels := parseSelectorList(prelude)
 		if len(sels) > 0 {
-			decls := parseDecls(body, order)
+			decls, rest := parseRule(body, order)
 			for _, sel := range sels {
-				rules = append(rules, Rule{Sel: sel, Decls: decls, Origin: origin, Spec: sel.Spec()})
+				rules = append(rules, Rule{Sel: sel, Decls: decls, Rest: rest, Origin: origin, Spec: sel.Spec()})
 			}
 		}
 		i = after
@@ -586,7 +587,11 @@ func stripComments(s string) string {
 	return b.String()
 }
 
-func parseDecls(s string, order *int) []Decl {
+func parseDecls(s string, order *int) []Decl { return parseDeclsRest(s, order, nil) }
+
+// parseDeclsRest is parseDecls, and puts what no Style has a place for in rest
+// unless that is nil.
+func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
 	var out []Decl
 	for _, part := range splitSemi(s) {
 		part = strings.TrimSpace(part)
@@ -600,6 +605,9 @@ func parseDecls(s string, order *int) []Decl {
 		prop = strings.TrimSpace(prop)
 		if !strings.HasPrefix(prop, "--") {
 			prop = strings.ToLower(prop)
+			if name := aliases[prop]; name != "" {
+				prop = name
+			}
 		}
 		val = withEnv(strings.TrimSpace(val))
 		imp := false
@@ -609,7 +617,11 @@ func parseDecls(s string, order *int) []Decl {
 		}
 		first := len(out)
 		expand(prop, val, imp, order, &out)
-		if strings.Contains(prop, "-inline") {
+		if rest != nil {
+			*order++
+			keepRest(prop, val, imp, *order, rest)
+		}
+		if strings.Contains(prop, "-inline") || strings.HasPrefix(prop, "border-start-") || strings.HasPrefix(prop, "border-end-") {
 			for i := first; i < len(out); i++ {
 				out[i].parsed.inline = true
 			}

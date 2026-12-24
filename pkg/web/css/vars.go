@@ -3,6 +3,7 @@ package css
 import (
 	"hash/maphash"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,6 +44,23 @@ func (v *Vars) Get(name string) string {
 		}
 	}
 	return ""
+}
+
+// Names are the custom properties that have a value, sorted.
+func (v *Vars) Names() []string {
+	seen := map[string]bool{}
+	var out []string
+	for ; v != nil; v = v.parent {
+		for name, val := range v.own {
+			if !seen[name] {
+				if seen[name] = true; val != "" {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // With returns v with own on top. It returns v itself when own changes

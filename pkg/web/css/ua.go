@@ -45,6 +45,11 @@ iframe { border: 2px inset #eeeeee; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; text-indent: 0; }
 button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
+input, textarea { cursor: text; }
+textarea { resize: both; }
+button, select, label, input[type="submit"], input[type="button"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"], input[type="color"], input[type="image"] { cursor: default; }
+a:any-link, area:any-link, input[type="image"] { cursor: pointer; }
+html { view-transition-name: root; }
 input { padding: 1px 2px; border: 2px inset light-dark(#767676, #858585); background-color: field; }
 input[type="checkbox"], input[type="radio"], input[type="range"] { padding: 0; border: 0; background-color: transparent; }
 input[type="checkbox"] { margin: 3px 3px 3px 4px; }
