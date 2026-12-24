@@ -10,9 +10,10 @@ import (
 // the topmost.
 type BGLayer struct {
 	BGPlace
-	URL  string
-	Img  image.Image // what is there, once it has been fetched
-	Grad *Gradient
+	URL     string
+	Img     image.Image // what is there, once it has been fetched
+	Grad    *Gradient
+	Density float64 // how many pixels of Img make a CSS pixel; 0 is one
 	// Clip is the box it is painted in and Origin the one it is placed in:
 	// border-box, padding-box or content-box, or text for Clip. Empty stands
 	// for the initial value.
@@ -28,6 +29,9 @@ func imageLayers(v string, dark bool) []BGLayer {
 	out := make([]BGLayer, len(parts))
 	any := false
 	for i, part := range parts {
+		if pic, d, ok := imageSet(part, PixelRatio()); ok {
+			part, out[i].Density = pic, d
+		}
 		if out[i].Grad = parseGradient(part, dark); out[i].Grad == nil {
 			out[i].URL = parseBackgroundURL(part)
 		}
@@ -142,7 +146,7 @@ func inheritLayer(layers, from []BGLayer, i int) []BGLayer {
 // sameLayers reports whether a and b are painted alike.
 func sameLayers(a, b []BGLayer) bool {
 	return slices.EqualFunc(a, b, func(x, y BGLayer) bool {
-		return x.BGPlace == y.BGPlace && x.URL == y.URL && x.Grad == y.Grad && x.Clip == y.Clip && x.Origin == y.Origin
+		return x.BGPlace == y.BGPlace && x.URL == y.URL && x.Density == y.Density && x.Grad == y.Grad && x.Clip == y.Clip && x.Origin == y.Origin
 	})
 }
 

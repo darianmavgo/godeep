@@ -2024,7 +2024,7 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 		extra = 0
 		h = face.Ascent + face.Descent
 	}
-	ascent = face.Ascent + halfLeading(extra)
+	ascent = face.Ascent + halfLeading(face, extra)
 	return h, ascent, h - ascent
 }
 

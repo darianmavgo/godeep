@@ -477,7 +477,7 @@ func (r *Run) grow() {
 				return // what it says stays near
 			}
 			r.Face.OtherLines(r.Text[i:], func(ascent, descent, gap float64) {
-				lead := halfLeading(gap)
+				lead := halfLeading(r.Face, gap)
 				r.up, r.down = max(r.up, ascent+lead), max(r.down, descent+gap-lead)
 			})
 			return

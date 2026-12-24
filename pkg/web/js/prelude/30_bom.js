@@ -739,7 +739,7 @@
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
     pageYOffset: { get: () => vp()[3], configurable: true },
-    devicePixelRatio: { get: () => 1, configurable: true },
+    devicePixelRatio: { get: () => host("pixelRatio") || 1, configurable: true },
     screenX: { get: () => 0, configurable: true },
     screenY: { get: () => 0, configurable: true },
     screenLeft: { get: () => 0, configurable: true },

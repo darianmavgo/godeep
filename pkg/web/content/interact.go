@@ -145,6 +145,34 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 }
 
+// SetPixelRatio tells the page how many pixels of the screen make a CSS pixel,
+// which it is painted at.
+func (p *Page) SetPixelRatio(r float64) {
+	if p == nil || r <= 0 || math.Abs(p.PixelRatio()-r) < 1e-6 {
+		return
+	}
+	p.ratio = r
+	p.stylesDirty, p.boxDirty = true, true
+	p.chooseAgain()
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__notifyResize")
+		p.FlushCanvases()
+	}
+}
+
+// PixelRatio is what SetPixelRatio has set, or 1.
+func (p *Page) PixelRatio() float64 {
+	if p.ratio > 0 {
+		return p.ratio
+	}
+	return 1
+}
+
+// screen is what the page's media queries ask about.
+func (p *Page) screen() css.Screen {
+	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode()}
+}
+
 // LayoutBox returns the cached layout tree for width and focused, recomputing
 // whenever the DOM, styles, width, or focus changed.
 func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
@@ -181,6 +209,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	}
 	vw := float64(dst.Bounds().Dx()) / scale
 	vh := float64(dst.Bounds().Dy()) / scale
+	p.SetPixelRatio(scale)
 	p.SetViewport(vw, vh)
 	box := p.LayoutBox(vw, focused)
 	if box == nil {
@@ -196,6 +225,7 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 func (p *Page) ScrollViewport(dst *image.NRGBA, scale float64, focused *dom.Node, from int) (extentW, extentH float64) {
 	was := p.lastBox
 	vw := float64(dst.Bounds().Dx()) / scale
+	p.SetPixelRatio(scale)
 	p.SetViewport(vw, float64(dst.Bounds().Dy())/scale)
 	box := p.LayoutBox(vw, focused)
 	if box == nil || box != was {

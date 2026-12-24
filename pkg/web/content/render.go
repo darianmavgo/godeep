@@ -104,6 +104,9 @@ type Options struct {
 	OnPreview func(img *image.NRGBA, title string)
 	// PreviewScale is how many pixels of the preview make a CSS px; 0 is 1.
 	PreviewScale float64
+	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
+	// media queries and pictures in several sizes go by; 0 is 1.
+	PixelRatio float64
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -221,6 +224,7 @@ type Page struct {
 	lastWidth                             float64
 	lastFocused                           *dom.Node
 	viewportW                             float64
+	ratio                                 float64 // see SetPixelRatio
 	viewportH                             float64
 	scrollX                               float64
 	scrollY                               float64
@@ -554,6 +558,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),
 		ctx:                 ctx,
 		viewportW:           vw,
+		ratio:               opt.PixelRatio,
 		viewportH:           vh,
 		skipExternalScripts: opt.SkipExternalScripts,
 		wallClock:           opt.WallClock,
@@ -629,13 +634,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				sheetItems = append(sheetItems, sheetItem{node: n, href: href, media: media})
 			} else if hasWord(rel, "preload") {
 				media := strings.TrimSpace(n.Get("media"))
-				if isNonScreenMedia(media) || strings.TrimSpace(media) != "" && !css.EvalMediaFor(media, vw, vh, out.DarkMode()) {
+				if isNonScreenMedia(media) || strings.TrimSpace(media) != "" && !out.screen().Matches(media) {
 					break
 				}
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, func(q string) bool { return css.EvalMediaFor(q, vw, vh, out.DarkMode()) }), 1).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), vw, out.screen().Matches), out.PixelRatio()).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

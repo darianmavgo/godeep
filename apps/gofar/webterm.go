@@ -313,6 +313,7 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 	p, err := content.LoadWithOptions(ctx, target, content.Options{
 		ViewportWidth:  s.opt.Width,
 		ViewportHeight: s.opt.Height,
+		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
 		NoJS:           s.opt.NoJS,
@@ -332,6 +333,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 	p, err := content.LoadFormPost(ctx, sub, content.Options{
 		ViewportWidth:  s.opt.Width,
 		ViewportHeight: s.opt.Height,
+		PixelRatio:     s.opt.Scale,
 		Fetcher:        s.fetcher,
 		Store:          s.store,
 		NoJS:           s.opt.NoJS,

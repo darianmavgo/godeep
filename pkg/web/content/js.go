@@ -600,6 +600,8 @@ func (p *Page) InvalidateSheets() {
 var styling sync.Mutex
 
 func (p *Page) useViewport() {
+	css.SetPixelRatio(p.PixelRatio())
+	p.fonts.SetPixelRatio(p.PixelRatio())
 	if p.viewportW > 0 && p.viewportH > 0 {
 		css.SetViewport(p.viewportW, p.viewportH)
 	}
@@ -1572,9 +1574,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	switch op {
 	case "url":
 		return p.URL, nil
+	case "pixelRatio":
+		return p.PixelRatio(), nil
 	case "matchMedia":
 		if len(a) > 1 {
-			return css.EvalMediaFor(fmt.Sprint(a[1]), p.viewportW, p.viewportH, p.DarkMode()), nil
+			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
 	case "userAgent":
