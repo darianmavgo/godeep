@@ -2,6 +2,7 @@ package content
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -86,7 +87,7 @@ func randomPage(r *rand.Rand) string {
 			"margin: 10px", "margin: 5px auto", "margin-top: -8px", "margin-bottom: 25px", "padding: 7px", "padding: 0 5%", "border: 2px solid",
 			"position: relative; left: 5px", "position: absolute; right: 0; top: 10px", "position: absolute", "position: absolute; bottom: 0", "position: fixed; top: 3px", "position: sticky; top: 0",
 			"float: left", "float: right", "clear: both", "overflow: hidden", "overflow: auto; height: 50px", "z-index: 2; position: relative", "opacity: 0.5",
-			"font-weight: bold", "font-weight: bold", "font-size: 20px", "letter-spacing: 1px", "white-space: nowrap", "text-align: center", "line-height: 30px", "vertical-align: top", "text-transform: uppercase", "color: red", "background: blue",
+			"font-weight: bold", "font-weight: bold", "font-size: 20px", "letter-spacing: 1px", "white-space: nowrap", "text-align: center", "line-height: 30px", "vertical-align: top", "text-transform: uppercase", "color: red", "background: blue", "visibility: hidden", "box-shadow: 3px 2px 9px 3px red", "outline: 3px solid green; outline-offset: 2px", "filter: blur(2px)",
 			"flex: 1", "flex: none", "align-self: center", "order: -1", "justify-content: center", "gap: 6px", "columns: 2", "transform: translate(4px, 3px)", "transform: rotate(10deg)", "position: absolute; transform: rotate(10deg)", "display: list-item; margin-left: 20px",
 			"counter-increment: n", "display: table", "display: table-cell", "-webkit-line-clamp: 2; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden", "aspect-ratio: 2", "direction: rtl")
 	}
@@ -182,4 +183,73 @@ func TestLayoutAround(t *testing.T) {
 	if kept < steps/20 {
 		t.Errorf("only %d of %d layouts were kept", kept, steps)
 	}
+}
+
+// Painting only what is around a change gives the same picture as painting
+// the page.
+func TestPaintAround(t *testing.T) {
+	kept, steps := 0, 0
+	img, whole := image.NewNRGBA(image.Rect(0, 0, 600, 500)), image.NewNRGBA(image.Rect(0, 0, 600, 500))
+	for seed := range uint64(200) {
+		r := rand.New(rand.NewPCG(seed, 11))
+		src := randomPage(r)
+		p, err := LoadHTMLWithOptions(t.Context(), "https://example.test/", src, Options{ViewportWidth: 600, ViewportHeight: 500})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.motions.shown = true
+		p.LayoutBox(600, nil)
+		var els []*dom.Node
+		p.Doc.Walk(func(n *dom.Node) {
+			if strings.HasPrefix(n.Get("id"), "e") {
+				els = append(els, n)
+			}
+		})
+		_, h := p.lastBox.Extent()
+		y := r.IntN(1 + int(max(0, h-500)))
+		p.ScrollTo(0, float64(y))
+		img.Rect = image.Rect(0, y, 600, y+500)
+		whole.Rect = img.Rect
+		p.takeDirty()
+		p.RenderViewport(img, 1, nil)
+		var log []string
+		for range 12 {
+			n := els[r.IntN(len(els))]
+			class := fmt.Sprintf("c%d c%d", r.IntN(14), r.IntN(14))
+			log = append(log, n.Get("id")+"="+class)
+			n.SetAttr("class", class)
+			p.StyleChanged()
+			steps++
+			dirty := p.takeDirty()
+			parts := p.TakeMoved()
+			p.TakeShift()
+			if dirty {
+				p.RenderViewport(img, 1, nil)
+				continue
+			}
+			kept++
+			for _, part := range parts {
+				p.PaintPart(img, 1, part)
+			}
+			p.RenderViewport(whole, 1, nil)
+			if i := differ(img.Pix, whole.Pix); i >= 0 {
+				t.Errorf("seed %d after %v: another picture at %d, %d, painted %v\n%s", seed, log, i/4%600, y+i/4/600, parts, src)
+				break
+			}
+		}
+		p.Close()
+	}
+	t.Logf("%d of %d pictures kept", kept, steps)
+	if kept < steps/20 {
+		t.Errorf("only %d of %d pictures were kept", kept, steps)
+	}
+}
+
+func differ(a, b []byte) int {
+	for i := range a {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return -1
 }

@@ -95,11 +95,12 @@
     changeType(type) {
       const p = this._idle();
       if (!MediaSource.isTypeSupported(type)) throw err("NotSupportedError");
-      media("abort", p.id);
+      media("changeType", p.id, String(type));
     }
     _idle() {
       const p = priv.get(this);
       if (!p.ms || p.updating) throw err("InvalidStateError", "the SourceBuffer is still updating or was removed");
+      if (priv.get(p.ms).el?.error) throw err("InvalidStateError", "The HTMLMediaElement.error attribute is not null.");
       return p;
     }
     _update(p, end) {
@@ -200,6 +201,7 @@
   const settle = (e, x) => { const l = e.plays; e.plays = []; for (const [ok, no] of l) x ? no(x) : ok(); };
   const fail = (el, code, msg) => {
     const e = of(el);
+    if (e.error) return;
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
     console.error("media: " + (el.currentSrc || el.tagName) + ": " + msg);
     // What failed no longer plays, and its controls say so.
@@ -279,7 +281,10 @@
       if (e.error) return Promise.reject(err("NotSupportedError", e.error.message));
       const was = state(this), paused = this.paused;
       if (e.live) media("play", idOf(this)); else e.wants = true;
-      if (paused) task(() => { fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
+      if (paused) {
+        const tell = (e.tell = () => { if (e.tell !== tell) return; e.tell = null; fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
+        task(tell);
+      }
       if (!paused && was[READY] > 2) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
@@ -424,10 +429,11 @@
       return;
     }
     if (type === "error") { fail(el, 3, msg); return; }
-    if (type === "playing") settle(e);
     if (type === "loadedmetadata" && e.start) { media("seek", idOf(el), e.start); e.start = 0; }
     if (type === "canplaythrough" && e.file) e.net = 1;
     if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }
+    if (type === "playing") e.tell?.(); // "play" comes first
     fire(el, type);
+    if (type === "playing") settle(e);
   };
 })

@@ -168,6 +168,9 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 		ws.dirtyLayout, ws.dirtyPaint = true, true
 	}
 	ws.moved = append(ws.moved, ws.page.TakeMoved()...)
+	if ws.page.TakeRestyled() {
+		ws.paints++ // the margin is out of date
+	}
 	switch {
 	case a.then == nil:
 		ws.ticked, ws.tick = true, a.tick
