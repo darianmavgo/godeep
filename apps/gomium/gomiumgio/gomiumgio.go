@@ -32,6 +32,7 @@ import (
 	house "godeep/kernel/style"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
 )
@@ -176,8 +177,10 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
-	departs             *departure // waits for what the page says to it
-	agreed              bool       // the page has let the tab go
+	departs             *departure        // waits for what the page says to it
+	agreed              bool              // the page has let the tab go
+	keeps               bool              // and the page it leaves can be kept
+	kept                map[int]*keptPage // by index in history
 
 	web           webState
 	signIn        signInWatch
@@ -206,8 +209,9 @@ type loaded struct {
 	pushedHistory bool
 	prevBar       string
 	rawSize       int
-	stopped       bool // before there was a page
-	live          bool // the load goes on
+	stopped       bool      // before there was a page
+	live          bool      // the load goes on
+	kept          *keptPage // that is shown again
 	err           error
 }
 
@@ -234,10 +238,11 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
-	w.tellGone()
+	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
+	w.sweepKept(0)
 	w.web.reset()
 	w.find.reset()
 }
@@ -474,11 +479,13 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
-	w.tellGone()
-	w.leavePage()
+	w.tellGone(w.mayKeep())
 	w.downloads.left()
 	w.usedPage()
 	w.keepPlace()
+	if !w.keep() {
+		w.leavePage()
+	}
 	w.web.reset()
 	w.find.reset()
 	w.nextBy = time.Now().Add(focusWait)
@@ -507,6 +514,13 @@ func (w *Tab) showPage(l loaded) {
 		w.setAddress(addressText(shown))
 		if l.err == nil {
 			w.visited(shown)
+		}
+		if k := l.kept; k != nil {
+			w.web.focused, w.web.used, w.web.goal = k.focused, k.used, scrollGoal{y: k.y}
+			w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
+				p.Return(k.past)
+				return content.ClickResult{}
+			}, func(content.ClickResult) { w.poke() })
 		}
 	}
 }

@@ -16,18 +16,22 @@
   const indexOf = (n) => Array.prototype.indexOf.call(n.parentNode.childNodes, n);
   const elementOf = (n) => (n && n.nodeType !== 1 ? n.parentElement : n);
   const isBr = (n) => !!n && n.localName === "br";
-  const editing = (el) => { const v = el.getAttribute("contenteditable"); if (v === null) return ""; const l = v.toLowerCase(); return l === "" || l === "true" || l === "plaintext-only" ? "on" : l === "false" ? "off" : ""; };
+  const contexts = new WeakMap(); // the EditContexts of elements (24_editcontext.js)
+  _int.__contexts = contexts;
+  const editing = (el) => (contexts.has(el) ? "on" : byAttribute(el));
+  const byAttribute = (el) => { const v = el.getAttribute("contenteditable"); if (v === null) return ""; const l = v.toLowerCase(); return l === "" || l === "true" || l === "plaintext-only" ? "on" : l === "false" ? "off" : ""; };
   let design = false; // document.designMode
   // hostOf is the element that n is edited in.
-  const hostOf = (n) => {
+  const hostOf = (n, plainly) => { // plainly: by the attribute alone
     let host = null;
     for (let el = elementOf(n); el; el = el.parentElement) {
-      const e = editing(el);
+      const e = plainly && contexts.has(el) ? byAttribute(el) : editing(el);
       if (e === "on") host = el;
       else if (e === "off") return host;
     }
     return host || (design && n && n.isConnected ? doc.body : null);
   };
+  _int.__hostOf = hostOf;
   const plain = (host) => (host.getAttribute("contenteditable") || "").toLowerCase() === "plaintext-only";
   const blocks = /^(address|article|aside|blockquote|body|center|dd|details|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|li|main|menu|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
   const inlines = /^(a|abbr|b|bdi|bdo|big|br|cite|code|del|dfn|em|font|i|img|ins|kbd|label|mark|q|s|samp|small|strike|strong|sub|sup|time|tt|u|var|wbr)$/;
@@ -104,6 +108,12 @@
 
   // tell sends an InputEvent, and reports whether no script has canceled it.
   let ranges = [];
+  // spots has the next beforeinput say where the selection is.
+  const spots = (tell) => {
+    const r = selection.rangeCount && selection.getRangeAt(0);
+    ranges = r ? [new g.StaticRange({ startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset })] : [];
+    try { return tell(); } finally { ranges = []; }
+  };
   const tell = (host, type, inputType, data, extra) => _int.__userInput(host, "input", type, Object.assign({ inputType, data: data === undefined ? null : data, bubbles: true, cancelable: type === "beforeinput", composed: true }, extra));
   define(g.InputEvent.prototype, "getTargetRanges", function getTargetRanges() { return this.type === "beforeinput" ? ranges.slice() : []; });
 
@@ -726,6 +736,7 @@
   method("execCommand", function execCommand(name, ui, value) {
     if (this !== doc) return false;
     name = String(name).toLowerCase();
+    if (name !== "copy" && _int.__context()) return name === "cut" || name === "paste";
     value = value === undefined || value === null ? "" : String(value);
     if (name in clip) {
       const e = field(), s = e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(selection);
@@ -749,7 +760,7 @@
   method("queryCommandEnabled", function queryCommandEnabled(name) {
     name = String(name).toLowerCase();
     if (name in clip) return !selection.isCollapsed || !!field();
-    if (!Object.hasOwn(commands, name)) return false;
+    if (!Object.hasOwn(commands, name) || _int.__context()) return false;
     if (name === "selectall" || anywhere.test(name)) return true;
     if (name === "undo") return past.length > 0;
     if (name === "redo") return future.length > 0;
@@ -760,7 +771,7 @@
   method("queryCommandState", function queryCommandState(name) {
     name = String(name).toLowerCase();
     const k = lookOf(name), h = target();
-    if (!h) return false;
+    if (!h || _int.__context()) return false;
     if (k && !looks[k].attr && !looks[k].style) return state(h, k);
     const li = elementOf(selection.focusNode).closest("li"), l = li && h.contains(li) ? li.parentNode.localName : "";
     if (name === "insertorderedlist") return l === "ol";
@@ -790,7 +801,7 @@
 
   // ---- The editable elements themselves -----------------------------------
   const E = g.HTMLElement.prototype;
-  Object.defineProperty(E, "isContentEditable", { get() { return !!hostOf(this); }, enumerable: true, configurable: true });
+  Object.defineProperty(E, "isContentEditable", { get() { const h = hostOf(this); return !!h && (!contexts.has(h) || hostOf(h, true) !== null); }, enumerable: true, configurable: true });
   Object.defineProperty(E, "contentEditable", {
     get() { const v = this.getAttribute("contenteditable"); if (v === null) return "inherit"; const l = v.toLowerCase(); return l === "" || l === "true" ? "true" : l === "false" || l === "plaintext-only" ? l : "inherit"; },
     set(v) {
@@ -799,8 +810,17 @@
       else if (l === "true" || l === "false" || l === "plaintext-only") _int.__setAttr(this, "contenteditable", l);
       else throw new g.DOMException("Failed to set the 'contentEditable' property on 'HTMLElement': The value provided ('" + v + "') is not one of 'true', 'false', 'plaintext-only', or 'inherit'.", "SyntaxError");
     }, enumerable: true, configurable: true });
+  // first is where the text of el begins.
+  const first = (el) => {
+    for (let n = el; ;) {
+      const c = Array.prototype.find.call(n.childNodes, (c) => c.nodeType === 1 || isText(c) && /[^ \t\r\n]/.test(c.data));
+      if (!c || !isText(c) && (/^(br|img|input|canvas|video|svg|iframe|select|textarea|button|object|table|hr)$/.test(c.localName) || editing(c) === "off")) return [el, 0];
+      if (isText(c)) return [c, /^[ \t\r\n]*/.exec(c.data)[0].length];
+      n = c;
+    }
+  };
   // The caret is in what has got the focus, at its start if it wasn't there.
-  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) caret(el, 0); };
+  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
   _int.__picked = (told) => {
@@ -832,6 +852,8 @@
     const host = wrap(id);
     if (!host) return false;
     _int.__focusedArea(host);
+    const c = contexts.has(host) ? _int.__contextKey(host, tell, key, text, shift, word, pasted, spots) : null;
+    if (c !== null) return c;
     if (hostOf(selection.focusNode) !== host) return false;
     if (pasted) return paste(host, text);
     if (keys[key]) {

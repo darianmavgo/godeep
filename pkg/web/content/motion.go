@@ -22,6 +22,7 @@ type motions struct {
 	of     map[mover][]*motion // those in run, by element
 	moving map[mover][]string  // the animations of each element that has some
 	follow following           // those that go as something is scrolled
+	lined  bool                // a script has had one do that
 
 	seq   int               // the last number that a motion got
 	parts []image.Rectangle // what has moved since TakeMoved

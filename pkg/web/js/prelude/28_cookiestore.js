@@ -32,9 +32,9 @@
       else if (!at.href.startsWith(own())) throw new TypeError("URL must be within Service Worker scope");
       else url = at.href;
     }
-    const all = (url === undefined ? __host("cookies") : __host("cookies", url)) || [];
+    const all = JSON.parse(url === undefined ? __host("cookies") : __host("cookies", url));
     if (name !== undefined) name = stripped(usv(name));
-    return all.filter((c) => name === undefined || c[0] === name).map(([name, value]) => ({ name, value }));
+    return all.filter((c) => name === undefined || c.name === name);
   };
   const number = (v, name) => {
     v = Number(v);
@@ -102,9 +102,20 @@
   const items = (v, name) => {
     if (v === undefined) return Object.freeze([]);
     if (v === null || typeof v !== "object" || typeof v[Symbol.iterator] !== "function") throw new TypeError("Failed to construct 'CookieChangeEvent': Failed to read the '" + name + "' property from 'CookieChangeEventInit': The provided value cannot be converted to a sequence.");
+    const at = "Failed to construct 'CookieChangeEvent': Failed to read the '" + name + "' property from 'CookieChangeEventInit': ";
+    const bad = (k, why) => new TypeError(at + "Failed to read the '" + k + "' property from 'CookieListItem': " + why);
     return Object.freeze(Array.from(v, (c) => {
       const o = {};
-      for (const k of ["name", "value"]) if (dictionary(c, "CookieListItem")[k] !== undefined) o[k] = usv(c[k]);
+      if (c !== null && c !== undefined && typeof c !== "object" && typeof c !== "function") throw new TypeError(at + "The provided value is not of type 'CookieListItem'.");
+      for (const k of ["domain", "expires", "name", "partitioned", "path", "sameSite", "secure", "value"]) {
+        const v = c ? c[k] : undefined;
+        if (v === undefined) continue;
+        if (k === "partitioned" || k === "secure") o[k] = !!v;
+        else if (v === null && (k === "domain" || k === "expires")) o[k] = null;
+        else if (k === "expires") { if (!Number.isFinite(o[k] = +v)) throw bad(k, "The provided double value is non-finite."); }
+        else if (k === "sameSite") { if (!["strict", "lax", "none"].includes(o[k] = String(v))) throw bad(k, "The provided value '" + v + "' is not a valid enum value of type CookieSameSite."); }
+        else o[k] = usv(v);
+      }
       return o;
     }));
   };
@@ -124,8 +135,14 @@
   define(g, "CookieChangeEvent", CookieChangeEvent);
 
   // __cookieChanged says that a cookie the page can read was set or taken away.
-  _int.__cookieChanged = (name, value, deleted) => {
-    const e = new CookieChangeEvent("change", deleted ? { deleted: [{ name }] } : { changed: [{ name, value }] });
+  // item is as JSON; one that was taken away has no value or end.
+  _int.__cookieChange = (item, deleted) => {
+    if (typeof item === "string") item = JSON.parse(item);
+    if (deleted) { delete item.value; delete item.expires; }
+    return deleted ? { deleted: [item] } : { changed: [item] };
+  };
+  _int.__cookieChanged = (item, deleted) => {
+    const e = new CookieChangeEvent("change", _int.__cookieChange(item, deleted));
     _int.__dispatchTo(store, e);
   };
   const reader = { get cookieStore() {

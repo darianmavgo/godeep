@@ -40,8 +40,8 @@ func TestLeave(t *testing.T) {
 	if p.HearsLeave() {
 		t.Error("nobody has asked to hear of it")
 	}
-	p.Leave()
-	p.Leave()
+	p.Leave(false)
+	p.Leave(false)
 	if got := eval(`heard.splice(0).join("\n")`); got != "pagehide,PageTransitionEvent,false,true,true,true,visible\nvisibilitychange,Event,,false,true,true,hidden" {
 		t.Errorf("left: %s", got)
 	}
@@ -117,7 +117,7 @@ func TestSentOnLeaving(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.Leave()
+	p.Leave(false)
 	_ = p.Close()
 	all := ""
 	for range 2 {

@@ -67,6 +67,8 @@ type Node struct {
 	// Spent is that a script won't run any more: it came by innerHTML or the
 	// like, or is a copy of one that did.
 	Spent bool
+	// EditContext is that a script has given it one: what is typed goes there.
+	EditContext bool
 	// Script is what package js keeps about the node.
 	Script any
 

@@ -40,7 +40,7 @@ func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
 		b, ok := fn.Bytecode.(*ignition.BytecodeArray)
 		return ok && b.Src() != nil && b.Src().Internal
 	}
-	if fn.Bound != nil {
+	if fn.Bound != nil || strings.HasPrefix(fn.Name, "__") { // the host's own
 		return true
 	}
 	if iso.hiddenFns == nil {

@@ -142,6 +142,12 @@ func parseRangeEnd(s string) (r RangeEnd, ok bool) {
 	return r, true
 }
 
+// ParseRangeEnd reads an end of a range as scripts give it.
+func ParseRangeEnd(s string) (RangeEnd, bool) { return parseRangeEnd(s) }
+
+// ParseInset reads view-timeline-inset for one timeline.
+func ParseInset(s string) ([2]Length, bool) { return parseInsets(lowerFields(s)) }
+
 // splitRange takes an item of animation-range apart.
 func splitRange(s string) (from, to string, ok bool) {
 	f := lowerFields(s)

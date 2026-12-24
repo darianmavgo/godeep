@@ -24,6 +24,7 @@ type scriptRun struct {
 	after   time.Duration
 	done    bool // it has ended, and shows what it left
 	persist bool
+	line    *scriptLine   // it follows scrolling, not the time
 	lost    time.Duration // since when its element is out of the page, 0 if it isn't
 }
 
@@ -91,6 +92,8 @@ func (p *Page) animateHost(op string, a []any) any {
 			p.iterate(run)
 			p.shows(run.key.n)
 		}
+	case "timelineAt":
+		return p.timelineAt(a)
 	case "animate":
 		n := p.JSDOM.Node(toIntAny(arg(1)))
 		if n == nil {
@@ -126,6 +129,15 @@ func (p *Page) animateHost(op string, a []any) any {
 			run.start = now - time.Duration(float64(current)/s.rate)
 		} else {
 			run.paused, run.held = true, current
+		}
+		if of, _ := arg(16).([]any); len(of) == 9 {
+			s.line = p.scriptLine(of)
+			s.line.auto, s.line.held, s.line.far = of[6] == true, of[7] == true, number(of[8])
+			if old := m.run[k]; old != nil && old.script.line != nil {
+				s.line.at, s.line.over = old.script.line.at, old.script.line.over
+			}
+			run.paused, run.held = true, 0 // time doesn't move it
+			m.lined, m.follow.styled = true, true
 		}
 		p.putMotion(run)
 		p.endMotion(run)
@@ -228,6 +240,12 @@ func (p *Page) animations(id int, below bool) any {
 // that is nothing.
 func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 	s := run.script
+	if s.line != nil {
+		a := s.a
+		a.Auto = s.line.auto
+		far, ok := lineProgress(&a, s.lineFar())
+		return layer{frames: st.FramesOf(s.frames), far: s.ease.At(far), ease: s.a.Ease}, ok
+	}
 	at := run.at(p.Runtime.Now())
 	if !p.motions.shown && !run.paused { // its end at once, if it stays
 		if at = math.MaxInt64; s.rate < 0 {
