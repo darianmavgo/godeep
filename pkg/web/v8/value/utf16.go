@@ -142,6 +142,9 @@ func UTF16(s string) []uint16 {
 	unitsMu.Lock()
 	for i := range unitsLRU {
 		if e := &unitsLRU[i]; len(e.s) == len(s) && e.s == s {
+			// Equal strings in the same memory compare at once. After a reload
+			// the text is the same in other memory, and is asked for again.
+			e.s = s
 			u := e.u
 			unitsMu.Unlock()
 			return u
