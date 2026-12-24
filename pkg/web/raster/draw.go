@@ -103,7 +103,9 @@ func DrawImageStyled(dst *image.NRGBA, r image.Rectangle, src image.Image, radii
 		}
 	} else if s, ok := src.(*SVG); ok {
 		src = s.at(r.Size())
-	} else if s, ok := src.(interface{ ForRect(image.Rectangle) image.Image }); ok {
+	} else if s, ok := src.(interface {
+		ForRect(image.Rectangle) image.Image
+	}); ok {
 		isOpaque = asks && op.Opaque() // a video, whose frame would look at every pixel
 		src = s.ForRect(r)
 		if src == nil {

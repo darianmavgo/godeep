@@ -172,7 +172,7 @@ type mediaPlayer struct {
 	told                   time.Time     // of the last timeupdate
 	toldLength             time.Duration // of the last durationchange
 	pic                    *mediaPicture
-	stale                  bool         // pic is from resting: the decoder begins again
+	stale                  bool // pic is from resting: the decoder begins again
 	late                   late
 	playing                *playedSound // nil: no sound is on
 	soundAt                time.Time    // when to try again after the sound failed
@@ -811,6 +811,13 @@ func (b *mediaBuffer) insert(add []mediaSample, to time.Duration) error {
 	b.samples = append(b.samples[:i:i], append(add, b.samples[i:]...)...)
 	b.size += size
 	b.ranges = nil
+	// The video is as long as what was added, whatever the header said.
+	if d := b.pl.duration; d >= 0 && d < forever {
+		for _, s := range add {
+			d = max(d, s.show+s.end-s.decode)
+		}
+		b.pl.duration = d
+	}
 	b.pl.fed = true
 	b.pl.wake.Broadcast()
 	return nil
@@ -1268,7 +1275,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		}
 	}()
 	gen := -1
-	var next, from time.Duration // to decode, and the first to show
+	var last, next, from time.Duration // when the last sample was decoded, its end, and the first to show
 	var table yuv.Table
 	var helpers *drawers // once there is a picture
 	defer func() {
@@ -1351,7 +1358,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						next, t, seek = b.samples[i].decode, b.samples[i].decode, true
 					}
 				}
-				i := b.after(t)
+				i, again := b.follow(last, track)
 				if seek {
 					i = b.keyBefore(t)
 					if i >= 0 && !b.has(t) {
@@ -1359,9 +1366,11 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 					}
 				}
 				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode <= next+gapAllowed) {
-					if seek {
+					if seek || again {
 						if gen != pl.gen {
 							from = pl.base
+						} else if again {
+							from = next
 						}
 						gen = pl.gen
 						if d != nil {
@@ -1376,7 +1385,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			pl.wake.Wait()
 		}
 		pl.mu.Unlock()
-		next = s.end
+		last, next = s.decode, s.end
 		if d != nil && s.track != track && (s.track.Codec != "av01" || track.Codec != "av01") {
 			_ = d.Flush(ctx)
 			d.Close()
@@ -1403,6 +1412,25 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// follow is the index of the sample after the one at last, of track. The end of
+// that one may be a guess, so it doesn't count. If another track goes on there
+// in the middle, decoding has to begin again, at its key sample before that.
+func (b *mediaBuffer) follow(last time.Duration, track *mp4.Track) (i int, again bool) {
+	i = b.after(last + 1)
+	if i == len(b.samples) || b.samples[i].key || b.samples[i].track == track {
+		return i, false
+	}
+	for k := i; k >= 0 && b.samples[k].track == b.samples[i].track; k-- {
+		if b.samples[k].key {
+			return k, true
+		}
+	}
+	for i < len(b.samples) && !b.samples[i].key {
+		i++
+	}
+	return i, false
 }
 
 // has reports whether the sample for t is there.

@@ -29,8 +29,8 @@ type mediaNotes struct {
 	paced          time.Time
 	shown, dropped int
 	// Under the player's mu:
-	last           time.Time     // when a picture was put up
-	gap            time.Duration // the longest time one stayed, since the last line
+	last time.Time     // when a picture was put up
+	gap  time.Duration // the longest time one stayed, since the last line
 }
 
 // picture notes that a new picture is up while the video runs.
