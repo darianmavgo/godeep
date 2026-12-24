@@ -214,6 +214,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
+		Dialog:         w.showDialog,
 	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }

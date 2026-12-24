@@ -82,11 +82,13 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	noDownloads         bool
-	frameAllow          string // the allow attribute of the frame that it is in
+	dialogs             dialogs // of the page around it
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
 	came                *arrived    // see Page.came
 	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	Dialog              DialogFunc  // shows alert, confirm and prompt; nil: they are answered with no
 	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
@@ -291,8 +293,9 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()     // tells the page around it that a click is spent
-	noPopups            bool       // its sandbox forbids them
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	dialogs             dialogs
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
@@ -806,6 +809,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask
+	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
