@@ -13,9 +13,9 @@ import (
 
 const (
 	// BookmarksURL is GoFar's built-in bookmarks manager page.
-	BookmarksURL = "godeep://bookmarks"
+	BookmarksURL = "chrome://bookmarks"
 	// HistoryURL is GoFar's built-in browsing history page.
-	HistoryURL = "godeep://history"
+	HistoryURL = "chrome://history"
 )
 
 // loadBrowserData loads persisted bookmarks and history from godeep.db into the
@@ -219,8 +219,8 @@ func bookmarksPageHTML(items []settings.WebBookmark) string {
 	b.WriteString(`</p>
       </div>
       <div class="nav">
-        <a id="nav-home" href="godeep://home">Start Page</a>
-        <a id="nav-history" href="godeep://history">History</a>
+        <a id="nav-home" href="chrome://newtab">Start Page</a>
+        <a id="nav-history" href="chrome://history">History</a>
       </div>
     </div>`)
 	if len(items) == 0 {
@@ -285,8 +285,8 @@ func historyPageHTML(items []settings.WebHistoryEntry) string {
 	b.WriteString(`</p>
       </div>
       <div class="nav">
-        <a id="nav-home" href="godeep://home">Start Page</a>
-        <a id="nav-bookmarks" href="godeep://bookmarks">Bookmarks</a>
+        <a id="nav-home" href="chrome://newtab">Start Page</a>
+        <a id="nav-bookmarks" href="chrome://bookmarks">Bookmarks</a>
       </div>
     </div>`)
 	if len(items) == 0 {

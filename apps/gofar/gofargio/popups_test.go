@@ -92,7 +92,7 @@ func TestSecurityPopupReach(t *testing.T) {
 		{"closed", `open("https://bank.test/", "w")`, `w.close(); say(w.closed, no(() => w.postMessage("x", "*")))`, "true,allowed"},
 		{"bad address", `(() => { try { return open("https://["); } catch (e) { return e.name; } })()`, `say(w)`, "SyntaxError"},
 		{"script address", `open("javascript:opener.document.title='bad'", "w")`, `say(w.location.href)`, "about:blank"},
-		{"browser's pages", `open("godeep://history", "w")`, `say(w)`, "null"},
+		{"browser's pages", `open("chrome://history", "w")`, `say(w)`, "null"},
 		{"files", `open("file:///C:/Windows/win.ini", "w")`, `say(w)`, "null"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

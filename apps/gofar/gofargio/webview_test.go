@@ -61,16 +61,16 @@ func boxCenter(b *weblayout.Box) (float64, float64) {
 func TestWebViewStartPageHome(t *testing.T) {
 	w := open(t, HomeURL)
 	if w.err != nil {
-		t.Fatalf("godeep://home load error: %v", w.err)
+		t.Fatalf("chrome://newtab load error: %v", w.err)
 	}
 	if w.web.page == nil {
-		t.Fatalf("expected godeep://home to load as a pkg/web content.Page")
+		t.Fatalf("expected chrome://newtab to load as a pkg/web content.Page")
 	}
 	if len(w.web.page.JSErrors) > 0 {
-		t.Fatalf("unexpected JS errors on godeep://home: %v", w.web.page.JSErrors)
+		t.Fatalf("unexpected JS errors on chrome://newtab: %v", w.web.page.JSErrors)
 	}
 	if len(w.web.page.Warnings) > 0 {
-		t.Fatalf("unexpected warnings on godeep://home: %v", w.web.page.Warnings)
+		t.Fatalf("unexpected warnings on chrome://newtab: %v", w.web.page.Warnings)
 	}
 
 	img := w.PaintWebViewport(image.Pt(1024, 720), 1)
@@ -86,7 +86,7 @@ func TestWebViewStartPageHome(t *testing.T) {
 		{0xff, 0xff, 0xff, 0xff},
 	} {
 		if !hasNRGBAColor(img, c) {
-			t.Errorf("godeep://home viewport missing expected pixel color %+v", c)
+			t.Errorf("chrome://newtab viewport missing expected pixel color %+v", c)
 		}
 	}
 
@@ -430,7 +430,7 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 	shot(t, win, "devtools", size)
 
-	// Cmd+T opens a new tab on godeep://home.
+	// Cmd+T opens a new tab on chrome://newtab.
 	router.Queue(key.Event{Name: "T", Modifiers: key.ModShortcut, State: key.Press})
 	runFrame()
 	settle(t, win)
@@ -620,7 +620,7 @@ func TestNormalizeAddressBarTarget(t *testing.T) {
 	}{
 		{"", HomeURL},
 		{"   ", HomeURL},
-		{"godeep://home", "godeep://home"},
+		{"chrome://newtab", "chrome://newtab"},
 		{"https://example.com/a", "https://example.com/a"},
 		{"http://example.com", "http://example.com"},
 		{"file:///tmp/index.html", "file:///tmp/index.html"},

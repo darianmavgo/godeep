@@ -376,7 +376,7 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 		return HomeURL
 	}
 	if isBuiltInURL(s) {
-		return s
+		return builtInURL(s)
 	}
 	lower := strings.ToLower(s)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "file://") {

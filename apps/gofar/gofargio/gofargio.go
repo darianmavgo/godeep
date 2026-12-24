@@ -239,7 +239,7 @@ func (w *Tab) handed(target string) bool {
 
 // navigate loads target; push adds it to the history.
 func (w *Tab) navigate(target string, push bool) {
-	target = strings.TrimSpace(target)
+	target = builtInURL(strings.TrimSpace(target))
 	if target == "" {
 		return
 	}
