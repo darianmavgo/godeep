@@ -23,7 +23,7 @@ Scorecard comparing the three independently built native UI apps—[`linux-app/`
 | **Command Catalog / Quick Runner** | Hub overview only | Yes (Commands table + `Command → Table` grid) | Yes (Capability Hub + `Ctrl+K` quick bar + console/table toggle) |
 | **Processes & Goroutines** | Processes only (kill) | Processes + Goroutines (cross-filtered, kill) | Processes + Goroutines (cross-filtered, kill) |
 | **VFS Files & Volumes** | No | Yes (Files + Volumes tables) | Yes (VFS browser + inline text editor + mkdir/delete) |
-| **SQLite / GoTable** | No | Yes (SQL page + full grid engine: sort, filter, group, pivot, export) | Yes (GoTable schema browser + SQL editor + DataGrid) |
+| **SQLite** | No | Yes (SQL page + full grid engine: sort, filter, group, pivot, export) | Yes (schema browser + SQL editor + DataGrid) |
 | **Focus Blocker & Settings** | No | Yes (separate Focus & Settings pages) | Yes (combined Focus & Settings page with preset buttons) |
 | **Devices, IPC Ports, Features, `dmesg`** | `dmesg` only | Yes (dedicated pages for Devices, Ports, Features, `dmesg`) | Yes (Devices, Ports & `dmesg` page) |
 | **Live Telemetry (Heap, GC, CPU, Uptime)** | Basic ping/status line | Yes (Menu bar live vitals + Telemetry history table) | Yes (Top telemetry pills: Procs, Goroutines, Heap, Focus, Daemon) |
@@ -37,7 +37,7 @@ Scorecard comparing the three independently built native UI apps—[`linux-app/`
 ### 1. Easily makes available all the features of godeep
 - **macOS (`9/10`)** — Covers the entire `hostipc` surface across 16 organized pages ([`AppModel.swift`](../mac-app/Sources/GoDeepApp/AppModel.swift#L8-L61), [`RootView.swift`](../mac-app/Sources/GoDeepApp/RootView.swift#L93-L112)). Its standout is the `sqlswift`-derived grid engine (`GoDeepKit`): every page—including arbitrary command output via `Command → Table`—supports sorting, filtering, grouping, pivoting, and TSV export.
 - **Windows 11 (`8.5/10`)** — Nearly full feature parity in 7 cohesive workspaces ([`MainWindow.xaml`](../windows-app/src/GoDeep.UI/MainWindow.xaml#L99-L108)). It actually beats macOS on **discoverability** (Capability Hub with quick action cards, `Ctrl+K` quick-run bar, inline VFS file editing, multi-tab shells, and one-click Focus presets), while macOS wins on data exploration/grid power.
-- **Linux (`4/10`)** — Only exposes 4 pages: Hub, Shell, Processes, and Kernel Log ([`Main.qml`](../linux-app/src/Main.qml#L21-L26), [`backend.h`](../linux-app/src/backend.h#L17-L60)). VFS browsing, SQLite/GoTable, Goroutines, Focus, Settings, Devices, and IPC Ports are all absent from the UI.
+- **Linux (`4/10`)** — Only exposes 4 pages: Hub, Shell, Processes, and Kernel Log ([`Main.qml`](../linux-app/src/Main.qml#L21-L26), [`backend.h`](../linux-app/src/backend.h#L17-L60)). VFS browsing, SQLite, Goroutines, Focus, Settings, Devices, and IPC Ports are all absent from the UI.
 
 ### 2. Understanding status of godeep & connections to other godeep peers
 - **Local daemon status:**

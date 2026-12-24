@@ -83,7 +83,7 @@ func buildArchPkg(r *Run, goarch string) error {
 
 	desktop := []byte(`[Desktop Entry]
 Name=GoDeep
-Comment=GoDeep OS & GoTable
+Comment=GoDeep OS
 Exec=/usr/bin/godeep
 Type=Application
 Terminal=false

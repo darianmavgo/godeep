@@ -387,7 +387,7 @@ func (s *hostIPCService) buildCatalog(ctx context.Context) *hostipc.CatalogResul
 		})
 	}
 	for _, pg := range prog.All() {
-		if seen[pg.Name] || pg.Name == "gotable" {
+		if seen[pg.Name] {
 			continue
 		}
 		cmds = append(cmds, &hostipc.CommandItem{

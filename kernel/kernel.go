@@ -14,7 +14,6 @@ import (
 	_ "godeep/apps/coreutils"
 	"godeep/apps/focus"
 	_ "godeep/apps/gocmd"
-	_ "godeep/apps/gotable"
 	_ "godeep/apps/hello"
 	"godeep/apps/initd"
 	"godeep/apps/sh"

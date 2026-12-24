@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-693 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+694 capabilities of 145 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -202,6 +202,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| GoTable's place | 2026-12-24 02:46 |  |  | GoTable (apps/gotable, cmd/gotable) is gone; gotable opens Sqliter, on a host and in the shell. What GoTable could and Sqliter can't: keep more than 10,000 rows of a statement's result, keep a transaction or temporary table from one run to the next, open a file that doesn't end in .db, .sqlite or .sqlite3. Not seen on the Mac. |
 | SQL, filter and editing | 2026-12-24 01:16 |  |  | The filter's caret stays where it is after Enter. A click on a cell shows its whole text under the table, and a name that isn't there can be made a new database. Filter, whole cell and SQL seen on the Mac (92d9dd11), the caret not yet. GoTable is still there. |
 | SQLite tables in a window | 2026-12-23 23:04 |  | 2026-12-23 23:36 | Sqliter: the Banquet addresses and table view that were in Gomium, as an app with its own window, menu entry and shell command; Files, open, browse and gomium FILE.db lead there. Window test with a real input router (TestWindow). Not run in the desktop on Parallels; no race detector on this PC. GoTable's SQL box and filter are still to be folded in. Mac, 6e2afb83: .db and .sqlite opened from the desktop's Files; next page, sorting both ways and switching tables worked (0.7 to 2.4 ms); in the launcher. 93a205cd: it also opens from a terminal and from a Files window started with files. |
 
