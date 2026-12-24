@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-827 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+828 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1530,7 +1530,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | FindChrome takes that version and no other, first a copy kept for tests; the table isn't written from another version. |
+| Only Chrome 159.0.8154.113 | 2026-12-24 09:12 |  |  | No longer the target: see Only Chromium 162.0.8227.0. |
+| Only Chromium 162.0.8227.0 | 2026-12-24 09:50 |  |  | FindChrome, webref and modecheck take only the local build of Chromium's own source, 162.0.8227.0, and never Google Chrome. The table is still 159's; its values come from 162 next. |
 
 ## `tools/nofakes`
 
