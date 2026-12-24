@@ -14,6 +14,7 @@ import (
 	"github.com/gen2brain/gav1d/avif"
 	"golang.org/x/image/webp"
 
+	"godeep/pkg/jxl"
 	"godeep/pkg/pic"
 	skia "godeep/pkg/web/raster"
 )
@@ -31,7 +32,7 @@ func pictureKind(typ string) string {
 		return "jpeg"
 	case "image/png", "image/x-png", "image/apng":
 		return "png"
-	case "image/gif", "image/webp", "image/avif", "image/bmp":
+	case "image/gif", "image/webp", "image/avif", "image/bmp", "image/jxl":
 		return typ[len("image/"):]
 	}
 	return ""
@@ -53,6 +54,8 @@ func looksLike(kind string, b []byte) bool {
 		return len(b) >= 12 && string(b[4:8]) == "ftyp"
 	case "bmp":
 		return begins("BM")
+	case "jxl":
+		return jxl.Is(b)
 	}
 	return false
 }
@@ -151,7 +154,10 @@ type filePicture struct {
 	colors [2]uint16 // primaries and transfer as in ISO/IEC 23091-2, 0 if a profile says them
 }
 
-var errPicture = errors.New("the picture can't be decoded")
+var (
+	errPicture = errors.New("the picture can't be decoded")
+	errCut     = errors.New("the picture isn't whole")
+)
 
 // show decodes picture i.
 func (f *pictureFile) show(i int) (out *filePicture, err error) {
@@ -169,7 +175,12 @@ func (f *pictureFile) show(i int) (out *filePicture, err error) {
 			img, _ = skia.InSRGB(img, f.b)
 		}
 		o, ok := img.(interface{ Opaque() bool })
-		return rgbPicture(img, !f.m.Solid(i) || !ok || !o.Opaque()), nil
+		clear := !f.m.Solid(i) || !ok || !o.Opaque()
+		if f.kind == "jxl" { // its frames are whole, and it says once whether they can be seen through
+			c, _ := jxl.Read(f.b)
+			clear = c.Alpha
+		}
+		return rgbPicture(img, clear), nil
 	}
 	return f.still()
 }
@@ -222,6 +233,16 @@ func (f *pictureFile) still() (*filePicture, error) {
 			return out, nil
 		}
 	}
+	if f.kind == "jxl" {
+		img, c, err := jxl.Decode(f.b)
+		if err != nil {
+			return nil, err
+		}
+		if c.Cut {
+			return nil, errCut
+		}
+		return f.colored(img, c.Alpha), nil
+	}
 	img, _, err := pic.DecodeStored(f.b)
 	if err != nil {
 		return nil, err
@@ -231,6 +252,13 @@ func (f *pictureFile) still() (*filePicture, error) {
 	}
 	o, ok := img.(interface{ Opaque() bool })
 	return rgbPicture(img, !ok || !o.Opaque()), nil
+}
+
+func (f *pictureFile) colored(img image.Image, clear bool) *filePicture {
+	if !f.plain {
+		img, _ = skia.InSRGB(img, f.b)
+	}
+	return rgbPicture(img, clear)
 }
 
 // yuv takes the samples of y as they are, if Chromium would.
@@ -317,6 +345,10 @@ func (p *Page) workPictures(ctx context.Context, h *codecHost, id int, q *codecQ
 				say("show", j.n, "index")
 			default:
 				o, err := f.show(j.at)
+				if err == errCut {
+					say("show", j.n, "cut")
+					continue
+				}
 				if err != nil {
 					f.failed = true
 					say("show", j.n, "error")

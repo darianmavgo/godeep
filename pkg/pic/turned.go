@@ -5,12 +5,14 @@ import (
 	"encoding/binary"
 	"image"
 	"image/color"
+
+	"godeep/pkg/jxl"
 )
 
 // Turned is how the picture of the file b has to be turned before it is shown,
 // as EXIF counts: 1 is not at all, up to 8. Like Chromium it goes by the EXIF
 // data of a JPEG, that of a PNG if it comes before the pixels, and the boxes
-// irot and imir of an AVIF file.
+// irot and imir of an AVIF file. A JPEG XL file has it with the size.
 func Turned(b []byte) int {
 	switch {
 	case bytes.HasPrefix(b, []byte("\xff\xd8\xff")):
@@ -42,6 +44,10 @@ func Turned(b []byte) int {
 		}
 	case len(b) > 12 && string(b[4:8]) == "ftyp":
 		return avifTurn(b)
+	case jxl.Is(b):
+		if c, err := jxl.Read(b); err == nil {
+			return c.Turn
+		}
 	}
 	return 1
 }
