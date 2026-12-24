@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-858 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+859 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1164,6 +1164,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Chromium's cookie limits | 2026-12-24 08:55 |  |  | Past 180 cookies of a site 30 go, past 3300 in all 300, the longest unused first. Tested on the host; last use isn't kept over a restart. |
 | Partitioned cookies (CHIPS) | 2026-12-23 18:40 |  |  | Kept by the top-level site and whether another site's frame is between, as in Chromium: sent back to embedded widgets and in a tab of their own, seen by document.cookie, saved in web_cookies_partitioned, imported by sync-cookies. Before they were stored but never sent, and lost their partition on a restart. Sites now follow the Public Suffix List, also for SameSite. Tests: TestPartitionedCookies (HTTPS server on the host), TestPartitionsAreSaved. Not run on the Mac |
+| Priority, last use, source and Chromium's eviction | 2026-12-24 11:12 |  |  | web_cookie_jar holds what Chromium's Cookies database does; the two older tables are still written and their changes taken over, so builds from before it keep working on the same godeep.db. Eviction goes by priority and last use, a partition has 10240 bytes, another value makes a cookie new, and a host's cookie is apart from its domain's. Scheme and port are kept but don't tell cookies apart, as those features are off in Chromium 162. |
 | cookies after a page reloads itself | 2026-12-24 07:08 |  |  | location.reload() counts as the page's own site, so its Strict cookies go along, as in Chrome. Host tests and a shared web test; not run on the Mac. |
 | cookies as Chrome reads them | 2026-12-24 06:18 |  |  | Cookies whose value has quotation marks or other characters that net/http drops, and those without a name, are kept and sent as they came. SameSite: a cookie that says nothing is Lax, and frames of other sites neither get, read nor set any but SameSite=None. Prefix rules of __Secure-, __Host-, __Http-. Host tests, a fuzz test and the shared web tests' sample. Left: a link from another site still brings Strict cookies; not run on Parallels or the Mac. |
 | forgetting a site's cookies | 2026-12-24 08:30 | n/a |  | Clear-Site-Data: an answer that asks for it deletes the site's cookies, HttpOnly ones and those of its other hosts too, whatever its status, as in Chrome. With storage it deletes localStorage, sessionStorage, IndexedDB, caches, private files and service workers of that origin in all tabs. Compared with Chrome on a local server; host tests. Left: a cache that a page has open is empty afterwards, in Chrome it gives an error; what the HTTP cache has in godeep.db stays. Not run on the Mac. |
