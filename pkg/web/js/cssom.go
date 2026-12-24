@@ -701,7 +701,7 @@ func cssomLength(neg bool, keywords ...string) cssomChecker {
 	}
 }
 
-var cssomMathFuncs = []string{"calc(", "min(", "max(", "clamp(", "round(", "mod(", "rem(", "abs(", "sign(", "-webkit-calc("}
+var cssomMathFuncs = []string{"calc(", "min(", "max(", "clamp(", "round(", "mod(", "rem(", "abs(", "sign(", "-webkit-calc(", "sin(", "cos(", "tan(", "asin(", "acos(", "atan(", "atan2(", "pow(", "sqrt(", "hypot(", "log(", "exp("}
 
 func cssomIsMath(low string) bool {
 	for _, f := range cssomMathFuncs {

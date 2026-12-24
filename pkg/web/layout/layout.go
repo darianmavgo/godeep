@@ -473,7 +473,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			contentW = 0
 		}
 		if w, _, ok := e.fieldSize(n, st); ok && !fill {
-			contentW = w
+			if !st.FieldByText || n.Tag != "textarea" || w < contentW { // else its lines wrap
+				contentW = w
+			}
 			widthSet = true
 		} else if !fill && (n.Tag == "button" || n.Tag == "select") {
 			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
@@ -716,7 +718,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		face := e.styleFace(st)
 		contentH = float64(size) * (face.Ascent + face.Descent + 2)
 		b.Focused = n == e.focused
-	} else if _, h, ok := e.fieldSize(n, st); ok && !heightSet {
+	} else if _, h, ok := e.fieldSize(n, st); ok && !heightSet && !(st.FieldByText && n.Tag == "textarea") {
 		contentH = h
 	}
 	if !heightSet && st.ContainerType == "size" {
@@ -888,6 +890,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		contentW = max(0, contentW-barWidth) // where its arrows show
 	}
 	b.strut = strutH
+	if st.FieldByText {
+		contentW += 0.25 // words by themselves come out a little wider than together
+	}
 	e.fieldLines(b, n, base, display, contentX, lineY, contentW)
 	if b.Focused {
 		if isPlaceholder {
@@ -895,6 +900,13 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 		}
 		t := b.EditText(display)
 		b.CaretX, b.CaretY, b.CaretH = t.Caret(t.Len())
+	}
+	if st.FieldByText && n.Tag == "textarea" {
+		rows := len(b.Lines)
+		if display == "" || strings.HasSuffix(display, "\n") {
+			rows++
+		}
+		return strutH * float64(rows)
 	}
 	return ownH
 }

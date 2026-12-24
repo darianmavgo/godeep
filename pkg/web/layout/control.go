@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -91,7 +92,11 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	letter = max(letter, face.Round(letter))
 	switch n.Tag {
 	case "select":
-		for _, o := range Options(n) {
+		opts := Options(n)
+		if chosen := Chosen(n); st.FieldByText && chosen != nil {
+			opts = []*dom.Node{chosen}
+		}
+		for _, o := range opts {
 			in := 0.0
 			if o.Parent.Tag == "optgroup" {
 				in = groupIndent
@@ -103,6 +108,13 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		}
 		return menuLead + w + menuArrow, face.Ascent + face.Descent + 2, true
 	case "textarea":
+		if st.FieldByText {
+			for line := range strings.SplitSeq(fieldText(n), "\n") {
+				w = max(w, face.Measure(line))
+				h += strutH
+			}
+			return max(1, w), h, true
+		}
 		bar := barWidth
 		if st.OverflowY == "hidden" || st.OverflowY == "clip" {
 			bar = 0
@@ -126,11 +138,35 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		iw, ih := dateIcon(typ, st.FontSize)
 		return float64(letters)*face.Measure("0") + float64(2*fields) + iw, max(ih, strutH+2), true
 	}
+	if st.FieldByText {
+		text := fieldText(n)
+		if FieldType(n) == "password" && n.Get("value") != "" {
+			text = strings.Repeat("•", utf8.RuneCountInString(text))
+		}
+		w = face.Measure(text)
+		if FieldType(n) == "number" && st.Appearance != "none" && st.Appearance != "textfield" {
+			w += barWidth
+		}
+		return max(1, w), strutH, true
+	}
 	widest := face.Widest // there is room for that one once
 	if widest == 0 {
 		widest = face.Round(2.66 * st.FontSize) // Arial's
 	}
 	return face.Ceil(letter*float64(attrInt(n, "size", 20)) + max(0, widest-letter)), strutH, true
+}
+
+// fieldText is what is seen in a text field: what was typed, or else its
+// placeholder.
+func fieldText(n *dom.Node) string {
+	text := n.Get("value")
+	if n.Tag == "textarea" && !n.HasAttr("value") {
+		text = n.TextContent()
+	}
+	if text == "" {
+		text = n.Get("placeholder")
+	}
+	return text
 }
 
 // buttonLabel is what an <input> that is a button says.
