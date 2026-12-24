@@ -393,7 +393,7 @@ func (t *systemTray) showContextMenu(hwnd uintptr) {
 	appendItem(cmdOpenHub, "Open GoDeep")
 	procSetMenuDefaultItem.Call(hMenu, cmdOpenHub, 0)
 	appendItem(cmdOpenShell, "Open Shell Terminal")
-	appendItem(cmdOpenSQL, "Open GoTable (SQLite)")
+	appendItem(cmdOpenSQL, "Open SQL (SQLite)")
 	appendItem(cmdOpenFiles, "Open Files (VFS)")
 	appendItem(cmdOpenGoShare, "Open GoShare")
 	appendItem(cmdOpenFocus, "Block or Allow a Site…")

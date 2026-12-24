@@ -32,6 +32,7 @@ func TestWindowFromATerminal(t *testing.T) {
 	}
 	for line, want := range map[string]string{
 		"sqliter /ram/a.db":          "Sqliter",
+		"gotable /ram/a.db":          "Sqliter",
 		"open /ram/a.db":             "Sqliter",
 		"gomium --gui /ram/a.db":     "Sqliter",
 		"gomium https://example.com": "Gomium",
