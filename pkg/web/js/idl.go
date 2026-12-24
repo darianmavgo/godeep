@@ -110,6 +110,7 @@ func (r *Runtime) Added(ifaces ...string) {
 	for _, n := range ifaces {
 		only[n] = true
 	}
+	r.HideSecure()
 	r.guardFunctions(only)
 }
 

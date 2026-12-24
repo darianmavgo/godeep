@@ -638,7 +638,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + crypto.randomUUID();
+      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -1043,6 +1043,8 @@
       return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
     },
   };
+  const ourCrypto = { ...cryptoObj }; // a page may lack or change its own
+  const uuid = () => ourCrypto.randomUUID();
   // The methods are on the interface's prototype, as in browsers. crypto.subtle
   // comes in 31_subtle.js.
   const toProto = (obj, ctorName) => {
@@ -1066,7 +1068,7 @@
   class MediaStreamTrack extends EventTarget {
     constructor(kind = "video", label = "", opts = {}) {
       super();
-      this.id = opts.id || crypto.randomUUID();
+      this.id = opts.id || uuid();
       this.kind = kind;
       this.label = label;
       this._enabled = true;
@@ -1102,7 +1104,7 @@
   class MediaStream extends EventTarget {
     constructor(tracks = []) {
       super();
-      this.id = crypto.randomUUID();
+      this.id = uuid();
       this._tracks = Array.from(tracks);
     }
     get active() { return this._tracks.some((t) => t.readyState === "live"); }
@@ -1288,7 +1290,7 @@
     get state() { return this._state; }
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
-  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "fullscreen", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
+  const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
@@ -1301,7 +1303,7 @@
       const st = Object.create(PermissionStatus.prototype);
       Object.defineProperties(st, {
         _name: { value: String(desc.name) },
-        _state: { value: String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
+        _state: { value: _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt") },
       });
       return Promise.resolve(st);
     }
@@ -5229,7 +5231,7 @@
       ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
-      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: "Permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

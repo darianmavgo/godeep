@@ -44,6 +44,7 @@ type Options struct {
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
+	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
@@ -333,6 +334,7 @@ type Page struct {
 	skipExternalScripts bool
 	wallClock           bool
 	opaque              bool                 // a sandbox whose origin is no other's
+	secure              bool                 // a secure context (isSecureContext)
 	noJS                bool                 // a sandbox without scripts
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
@@ -712,8 +714,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	ask := opt.asks
+	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
 	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions, safe: fetch.Trustworthy(u)}
+		ask = &asks{Permissions: opt.Permissions, safe: secure}
 		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
 			ask.site = fetch.Origin(u)
 		}
@@ -778,6 +781,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		around:              opt.around,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
+		secure:              secure,
 		charset:             opt.Charset,
 		came:                opt.came,
 		visit:               opt.Visit,

@@ -456,11 +456,12 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt, err := js.New(js.Options{
-		Context: p.ctxOrBG(),
-		Engine:  engine,
-		Virtual: !p.wallClock,
-		OnPost:  p.onUpdate,
-		Console: p.addConsole,
+		Context:  p.ctxOrBG(),
+		Engine:   engine,
+		Virtual:  !p.wallClock,
+		OnPost:   p.onUpdate,
+		Console:  p.addConsole,
+		Insecure: !p.secure,
 	})
 	if err != nil {
 		return err
