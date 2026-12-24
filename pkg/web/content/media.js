@@ -295,7 +295,7 @@
     static isTypeSupported(type) {
       want(arguments, 1, "isTypeSupported' on 'MediaSource");
       type = String(type);
-      return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && media("type", type) === "probably";
+      return /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(type) && !/codecs=[^;]*(mp3|mp4a\.6[9b])/i.test(type) && media("type", type) === "probably"; // MP3 is only for files
     }
     static get canConstructInDedicatedWorker() { return false; }
   }

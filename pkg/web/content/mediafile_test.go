@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"godeep/pkg/mp4"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
 )
@@ -25,6 +26,57 @@ import (
 //
 //go:embed testdata/beep.mp3
 var beepMP3 []byte
+
+// beepMP3InMP4 has the frames of beepMP3 in an MP4 (ffmpeg -c copy).
+//
+//go:embed testdata/beep-mp3.mp4
+var beepMP3InMP4 []byte
+
+// An MP4's mp4a track may be MP3, and has the same sound then.
+func TestMP3InMP4(t *testing.T) {
+	f, err := mp4.Open(bytes.NewReader(beepMP3InMP4), int64(len(beepMP3InMP4)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Tracks) != 1 || f.Tracks[0].Codec != "mp3" || f.Tracks[0].Rate != 44100 {
+		t.Fatalf("%+v", f.Tracks)
+	}
+	track := f.Tracks[0]
+	_, frames, err := openMP3(beepMP3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(track.Samples) != len(frames) {
+		t.Fatalf("%d frames, want %d", len(track.Samples), len(frames))
+	}
+	d, rate, _, err := openSound(track)
+	if err != nil || rate != 44100 {
+		t.Fatal(rate, err)
+	}
+	top := float32(0)
+	for i := range track.Samples {
+		b, err := track.Read(bytes.NewReader(beepMP3InMP4), i, nil)
+		if err != nil || !bytes.Equal(b, frames[i].data) {
+			t.Fatalf("frame %d differs (%v)", i, err)
+		}
+		out, err := d.Decode(b)
+		if err != nil {
+			t.Fatalf("frame %d: %v", i, err)
+		}
+		for _, v := range out[0] {
+			top = max(top, v)
+		}
+	}
+	if top < 0.3 {
+		t.Errorf("the loudest is %.2f", top)
+	}
+	var p Page
+	for _, c := range []string{"mp3", "mp4a.69", "mp4a.6B"} {
+		if a, b := p.mediaType(`audio/mp4; codecs="`+c+`"`), p.mediaType(`audio/mpeg; codecs="`+c+`"`); a != "probably" || b != "probably" {
+			t.Errorf("%s: %q, %q", c, a, b)
+		}
+	}
+}
 
 func TestMP3(t *testing.T) {
 	if !isMP3(beepMP3) || !isMP3(beepMP3[skipID3(beepMP3):]) || isMP3(beepAudio) || isMP3([]byte("<html>")) {
@@ -176,7 +228,7 @@ func TestMediaFilesPlay(t *testing.T) {
 	}))
 	defer srv.Close()
 	dir := t.TempDir()
-	for name, b := range map[string][]byte{"beep.mp4": beepAudio, "beep.mp3": beepMP3, "beep.wav": beepWAV} {
+	for name, b := range map[string][]byte{"beep.mp4": beepAudio, "beep.mp3": beepMP3, "mp3.mp4": beepMP3InMP4, "beep.wav": beepWAV} {
 		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -200,6 +252,7 @@ func TestMediaFilesPlay(t *testing.T) {
 		{srv.URL, "file:///etc/passwd", false},
 		{local, "beep.mp4", true},
 		{local, "beep.mp3", true},
+		{local, "mp3.mp4", true},
 		{local, "gone.mp3", false},
 	} {
 		video := `<video id=v controls width=400 height=200><source src="` + c.src + `"></video>`

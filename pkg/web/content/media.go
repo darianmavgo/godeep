@@ -602,7 +602,7 @@ func (p *Page) mediaType(t string) string {
 	mime, rest, _ := strings.Cut(strings.ToLower(t), ";")
 	mime = strings.TrimSpace(mime)
 	if mime == "audio/mpeg" || mime == "audio/mp3" {
-		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || c == "mp3" {
+		if c := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(rest), "codecs=")), `"`); c == "" || isMP3Name(c) {
 			return "probably"
 		}
 		return ""
@@ -674,7 +674,7 @@ func (p *Page) mediaType(t string) string {
 			if p.videoDecoder == nil || p.noVP9 {
 				return ""
 			}
-		case p.mediaCodec(c):
+		case !webm && isMP3Name(c), p.mediaCodec(c):
 		case c == "avc1.42001e" || c == "avc1.42e01e":
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
 			// take "" for baseline H.264 to mean there is no video at all, and
@@ -686,6 +686,9 @@ func (p *Page) mediaType(t string) string {
 	}
 	return answer
 }
+
+// isMP3Name is whether a type means MP3 by codec c.
+func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
 
 func (p *Page) mediaCodec(c string) bool {
 	switch {
