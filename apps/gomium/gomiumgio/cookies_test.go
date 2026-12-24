@@ -51,7 +51,14 @@ func TestSecurityCookies(t *testing.T) {
 
 	b := s.open(t, s.profile(), "https://bank.test/in")
 	b.title("set")
-	go1 := func(to, title string) { t.Helper(); b.win.tab().navigate(to, true); b.title(title) }
+	go1 := func(to, title string) {
+		t.Helper()
+		w := b.win.tab()
+		was := w.web.page
+		w.navigate(to, true)
+		b.wait(10*time.Second, func() bool { return !w.loading && w.web.page != was }) // the last one may have the same title
+		b.title(title)
+	}
 	sees := func(prefix, want string) {
 		t.Helper()
 		if got := s.cookiesOf(prefix); got != want {
