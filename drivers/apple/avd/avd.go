@@ -340,20 +340,25 @@ func (c *Codec) state(queue uint64) string {
 	return s
 }
 
+// restart resets the decoder and starts its firmware again.
+func (c *Codec) restart(ctx context.Context) error {
+	c.mapMu.Lock() // the DART is in the same domain: nobody may use it meanwhile
+	defer c.mapMu.Unlock()
+	c.mbox.Write32(MBOX_IRQ_ENABLE, 0)
+	if err := pmgr.Reset(ctx, c.power); err != nil {
+		return err
+	}
+	if err := c.dart.Attach(c.stream, c.tables); err != nil {
+		return err
+	}
+	return c.boot(ctx)
+}
+
 // recover resets the decoder after a failed picture. It returns cause, as
 // errStuck if the reset failed.
 func (c *Codec) recover(ctx context.Context, cause error) error {
 	c.reset.Add(1)
-	c.mbox.Write32(MBOX_IRQ_ENABLE, 0)
-	err := pmgr.Reset(ctx, c.power)
-	if err == nil {
-		c.mapMu.Lock()
-		err = c.dart.Attach(c.stream, c.tables) // it is in the same domain
-		c.mapMu.Unlock()
-	}
-	if err == nil {
-		err = c.boot(ctx)
-	}
+	err := c.restart(ctx)
 	if err == nil {
 		return cause
 	}
