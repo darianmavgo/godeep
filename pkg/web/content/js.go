@@ -485,6 +485,12 @@ func (p *Page) EnsureJS() error {
 	p.restrictEval()
 	if p.hidden {
 		_, _ = rt.Call("__setHidden", true, false)
+	} else {
+		_, _ = rt.Call("__timeVisible", "visible", 0)
+	}
+	p.tellArrival(p.arrival)
+	rt.OnLong = func(begun, took time.Duration) {
+		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
 	}
 	if err := p.startMedia(); err != nil {
 		rt.Close()
@@ -791,8 +797,8 @@ func svgOwnStyle(text string, st *css.Style) string {
 }
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
-// styles make of its shapes.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style) string {
+// styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -801,8 +807,30 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		b.WriteString(strings.ReplaceAll(value, `"`, "&quot;"))
 		b.WriteByte('"')
 	}
-	var write func(cur *dom.Node, depth int, used bool)
-	write = func(cur *dom.Node, depth int, used bool) {
+	// look writes what st, the style of cur, sets apart from what it inherits.
+	look := func(cur *dom.Node, st, above *css.Style) {
+		var from *css.SVGStyle
+		if above != nil {
+			from = above.SVG
+		}
+		st.SVG.Each(func(name, v string) {
+			ink := v == "currentcolor" && above != nil && st.Color != above.Color
+			if cur != n && v == from.Get(name) && cur.Get(name) == "" && !ink {
+				return // it inherits it
+			}
+			if root := styles[n]; v == "currentcolor" && root != nil && st.Color != root.Color {
+				v = fmt.Sprintf("rgba(%d,%d,%d,%g)", st.Color.R, st.Color.G, st.Color.B, float64(st.Color.A)/255)
+			}
+			attr(name, v)
+		})
+		if cur != n && st.Opacity != 1 {
+			attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+		}
+	}
+	// user is the <use> that shows an <svg> or a <symbol>, which goes by its size.
+	// parent is the style of what cur is in there, nil if cur is where it stands.
+	var write func(cur *dom.Node, depth int, user *dom.Node, parent *css.Style)
+	write = func(cur *dom.Node, depth int, user *dom.Node, parent *css.Style) {
 		if cur == nil || depth > 8 {
 			return
 		}
@@ -811,8 +839,15 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			b.WriteString(cur.Text)
 			return
 		case dom.TypeElement:
-			st := styles[cur]
-			if cur != n && st != nil && st.Display == "none" && cur.Tag != "defs" && cur.Tag != "symbol" && !used {
+			st, above := styles[cur], parent
+			if parent != nil {
+				if as := beneath(cur, parent); as != nil {
+					st = as
+				}
+			} else {
+				above = styles[cur.Parent]
+			}
+			if cur != n && user == nil && st != nil && st.Display == "none" && cur.Tag != "defs" && cur.Tag != "symbol" {
 				return
 			}
 			if cur.Tag == "use" {
@@ -826,25 +861,36 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						if x, y := cur.Get("x"), cur.Get("y"); x != "" || y != "" {
 							tr += " translate(" + cmp.Or(x, "0") + "," + cmp.Or(y, "0") + ")"
 						}
+						b.WriteString("<g")
 						if tr != "" {
-							b.WriteString("<g")
 							attr("transform", tr)
-							b.WriteByte('>')
-							defer b.WriteString("</g>")
 						}
-						if target.Tag == "symbol" {
-							for _, ch := range target.Children {
-								write(ch, depth+1, true)
-							}
+						in := st
+						if st != nil {
+							look(cur, st, above)
 						} else {
-							write(target, depth+1, true)
+							in = styles[n]
 						}
+						b.WriteByte('>')
+						write(target, depth+1, cur, in)
+						b.WriteString("</g>")
 					}
 				}
 				return
 			}
+			tag := cur.Tag
+			if user != nil && tag == "symbol" {
+				tag = "svg"
+			}
 			b.WriteByte('<')
-			b.WriteString(cur.Tag)
+			b.WriteString(tag)
+			if user != nil && tag == "svg" {
+				for _, k := range [2]string{"width", "height"} {
+					if v := cmp.Or(user.Get(k), cur.Get(k)); v != "" && (user.HasAttr(k) || cur.Tag == "svg") {
+						attr(k, v)
+					}
+				}
+			}
 			// If this is the root <svg> without a viewBox and contains a <use> pointing
 			// to a <symbol viewBox="...">, inherit that viewBox.
 			if cur == n && cur.Get("viewbox") == "" && cur.Get("viewBox") == "" {
@@ -854,7 +900,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 						if ch.Type != dom.TypeElement {
 							continue
 						}
-						if ch.Tag == "use" {
+						if ch.Tag == "use" && !ch.HasAttr("width") && !ch.HasAttr("height") {
 							h := ch.Get("href")
 							if h == "" {
 								h = ch.Get("xlink:href")
@@ -890,6 +936,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
+				if user != nil && tag == "svg" && (k == "width" || k == "height") {
+					continue // written above
+				}
 				if st != nil && svgTag(cur.Tag) == "text" && strings.HasPrefix(k, "font-") {
 					continue // written below
 				}
@@ -902,19 +951,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 			}
 			if st != nil {
-				var above *css.SVGStyle
-				if p := styles[cur.Parent]; p != nil && cur != n {
-					above = p.SVG
-				}
-				st.SVG.Each(func(name, v string) {
-					if cur != n && v == above.Get(name) && cur.Get(name) == "" {
-						return // it inherits it, in a <use> maybe from elsewhere
-					}
-					if root := styles[n]; v == "currentcolor" && !used && root != nil && st.Color != root.Color {
-						v = fmt.Sprintf("rgba(%d,%d,%d,%g)", st.Color.R, st.Color.G, st.Color.B, float64(st.Color.A)/255)
-					}
-					attr(name, v)
-				})
+				look(cur, st, above)
 				if cur != n && st.Transform != "" {
 					w, h := viewBoxSize(n)
 					if m, ok := st.TransformMatrix(w, h); ok {
@@ -931,20 +968,21 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					attr("font-weight", strconv.Itoa(st.FontWeight))
 					attr("font-style", st.FontStyle)
 				}
-				if cur != n && st.Opacity != 1 {
-					attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
-				}
 			}
 			b.WriteByte('>')
 			for _, ch := range cur.Children {
-				write(ch, depth+1, used)
+				var in *css.Style
+				if parent != nil {
+					in = st
+				}
+				write(ch, depth+1, nil, in)
 			}
 			b.WriteString("</")
-			b.WriteString(cur.Tag)
+			b.WriteString(tag)
 			b.WriteByte('>')
 		}
 	}
-	write(n, 0, false)
+	write(n, 0, nil, nil)
 	return b.String()
 }
 
@@ -1105,7 +1143,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if uses {
 		of = defs()
 	}
-	markup := serializeSVGWithUses(n, of, p.Styles)
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath)
 	if uses {
 		seen.hash = maphash.String(svgSeed, markup)
 		if p.svgCache[n] == seen {
@@ -1604,6 +1642,7 @@ func (p *Page) holdLoad(n int) {
 	}
 	if p.loadHolds += n; p.loadHolds < 0 {
 		p.loaded = true
+		p.tellDownloads()
 		_, _ = p.Runtime.Call("__loadDone")
 	}
 }
@@ -2263,7 +2302,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return "", nil
 	case "referrer":
-		return "", nil
+		return p.referrer, nil
 	case "opaque":
 		return p.opaque, nil
 	case "cookie":
@@ -2720,7 +2759,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1)}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3065,6 +3104,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "fontsPending":
+		p.fontsAsked = p.fontsPending()
+		return p.fontsAsked, nil
+	case "downloads":
+		p.tellDownloads()
+		return nil, nil
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
 		return nil, nil
@@ -3140,13 +3185,14 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.Runtime.Begin()
 		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
+		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
 			defer rt.Done()
 			fireLoad()
 		})
 		return
 	}
-	p.fetchFrame(n, strings.TrimSpace(n.Get("src")), fireLoad)
+	src := strings.TrimSpace(n.Get("src"))
+	p.fetchFrame(n, src, p.Referral(src, n), fireLoad)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3156,7 +3202,7 @@ func noFrameScripts(n *dom.Node) bool {
 
 // fetchFrame loads the document at src into the iframe n, and calls fireLoad
 // then.
-func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
+func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.closeFrame(n)
@@ -3201,7 +3247,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
-	referrer := p.referrerFor(u)
+	referrer, asks := from.Referrer, cmp.Or(from.Origin, parentOrigin)
 	p.spawn(func(context.Context) {
 		reqHeader := make(http.Header)
 		if ref := referrer; ref != "" {
@@ -3212,7 +3258,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			Method:          http.MethodGet,
 			URL:             targetURL,
 			Header:          reqHeader,
-			InitiatorOrigin: parentOrigin,
+			InitiatorOrigin: asks,
 			Mode:            "navigate",
 			Dest:            "iframe",
 		}
@@ -3233,6 +3279,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
+			p.timed(targetURL, n.Tag, start, res)
 			errMsg := ""
 			if err != nil {
 				errMsg = err.Error()
@@ -3264,12 +3311,13 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 			if err != nil {
 				e.Error = err.Error()
 			}
+			p.timed(targetURL, n.Tag, start, res)
 			p.AddNetwork(e)
 		}
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{client: client, url: finalURL, origin: iframeOrigin}
+		source := frameSource{client: client, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(res.Header.Get("Content-Type")); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header

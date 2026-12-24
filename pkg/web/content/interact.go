@@ -38,6 +38,7 @@ type ClickResult struct {
 	Focus    *dom.Node
 	Blur     bool
 	Navigate string
+	From     Referral // of Navigate
 	ScrollTo *float64
 	Post     *FormSubmission
 	Default  bool // the page leaves the key to the window, which may scroll
@@ -117,6 +118,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	if opt.ReferrerPolicy == "" && res.Header != nil {
 		opt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 	}
+	opt.Referrer = sub.Referrer
 	markup := opt.ShowAnswer(res.Header, finalURL, res.Body)
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
@@ -451,7 +453,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
 					return res
 				}
-				res.Navigate = abs
+				res.Navigate, res.From = abs, p.Referral(abs, cur)
 				return res
 			}
 		}
@@ -630,6 +632,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		return imgs, left, false
 	}
 	if p.scrollY != p.tickScrollY {
+		p.seen.closed = true
 		p.tickScrollY = p.scrollY
 		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
@@ -638,12 +641,16 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	p.follow()
 	p.readMail()
 	p.tellViolations()
+	p.tellDownloads()
+	p.tellFonts()
+	p.tellPainted()
 	// Run what has arrived, but give the window its frame after tickBudget:
 	// a page that loads can have seconds of tasks waiting.
 	more := false
 	for start := time.Now(); !more; {
 		select {
 		case fn := <-p.Runtime.Posted():
+			p.tellDownloads() // before the load event of what came
 			p.Runtime.RunPosted(fn)
 			more = time.Since(start) > tickBudget
 		default:
@@ -660,8 +667,12 @@ drained:
 	framesDirty, framesWait, framesWant := p.tickFrames()
 	playing := p.tickMedia()
 	dirty = p.takeDirty() || imgs || framesDirty
+	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
+	if p.seen.stale && p.watching() { // it is painted now, and looked at then
+		nextWait = 16 * time.Millisecond
+	}
 	if d, ok := p.Runtime.NextTimer(); ok {
-		nextWait = d
+		nextWait = minWait(nextWait, d)
 		more = more || d == 0 // due already: the timers ran out of budget
 	}
 	if left > 0 && !more {
@@ -757,6 +768,7 @@ func (p *Page) consumePending(res *ClickResult) bool {
 		} else {
 			res.Navigate = p.PendingNav
 		}
+		res.From = p.Referral(res.Navigate, nil)
 		p.PendingNav = ""
 		return true
 	}

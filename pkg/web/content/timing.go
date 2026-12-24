@@ -1,0 +1,386 @@
+package content
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/layout"
+)
+
+// What a page can ask of its own speed (prelude/12_performance.js): the
+// downloads of its parts, and when it was first seen.
+
+// download is one that has ended, for the page's Resource Timing.
+type download struct {
+	url        string
+	begun, end time.Time
+	facts      map[string]any
+}
+
+// timed notes a download for the page's scripts. by is what asked for it, res
+// the answer, nil if there is none. It runs on any goroutine.
+func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response) {
+	if !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") || p.opaque {
+		return
+	}
+	d := download{url: address, begun: begun, end: time.Now(), facts: map[string]any{"by": by}}
+	if res != nil {
+		d.facts = p.timingOf(address, res)
+		d.facts["by"] = by
+	}
+	p.timingMu.Lock()
+	p.downloads = append(p.downloads, d)
+	p.timingMu.Unlock()
+}
+
+// timingOf is what scripts may know of res, the answer to a request for address.
+func (p *Page) timingOf(address string, res *fetch.Response) map[string]any {
+	own := false
+	if u, err := url.Parse(address); err == nil {
+		own = p.sameOrigin(u)
+	}
+	redirected := res.URL != "" && res.URL != address
+	if u, err := url.Parse(res.URL); err == nil && redirected {
+		own = own && p.sameOrigin(u)
+	}
+	typ := res.Type
+	if typ == "" {
+		if typ = "opaque"; own {
+			typ = "basic"
+		}
+	}
+	h := res.Header
+	open := own || timingAllowed(h, p.initiator())
+	kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+	encoding := strings.ToLower(strings.TrimSpace(h.Get("Content-Encoding")))
+	wire := res.WireBytes
+	if wire == 0 || encoding == "" {
+		wire = len(res.Body)
+	}
+	return map[string]any{
+		"type": typ, "open": open, "status": res.StatusCode, "protocol": res.Protocol, "size": len(res.Body), "wire": wire, "cached": res.FromCache, "redirected": redirected,
+		"contentType": strings.ToLower(strings.TrimSpace(kind)), "encoding": encoding, "servers": strings.Join(h.Values("Server-Timing"), ","),
+	}
+}
+
+// timingAllowed reports whether an answer lets pages of origin know its times.
+func timingAllowed(h http.Header, origin string) bool {
+	for _, v := range strings.Split(strings.Join(h.Values("Timing-Allow-Origin"), ","), ",") {
+		if v = strings.TrimSpace(v); v == "*" || v == origin {
+			return true
+		}
+	}
+	return false
+}
+
+// initiatorOf is the initiatorType of what el asks for, where dest says for
+// what; sheet if a style sheet does.
+func initiatorOf(tag, dest string, sheet bool) string {
+	switch {
+	case sheet || dest == "font":
+		return "css"
+	case tag == "":
+		switch dest {
+		case "script":
+			return "script"
+		case "style":
+			return "css"
+		}
+		return "other"
+	}
+	switch tag {
+	case "script", "link", "img", "image", "input", "video", "audio", "track", "iframe", "frame", "embed", "object":
+		return tag
+	case "body":
+		return "css"
+	}
+	if dest == "image" {
+		return "css"
+	}
+	return "other"
+}
+
+// tellDownloads gives the scripts the entries of the downloads that have ended.
+func (p *Page) tellDownloads() {
+	p.timingMu.Lock()
+	l := p.downloads
+	p.downloads = nil
+	p.timingMu.Unlock()
+	if len(l) == 0 || p.Runtime == nil {
+		return
+	}
+	now, wall := p.pageTime(), time.Now()
+	at := func(t time.Time) float64 { return max(0, now-float64(wall.Sub(t))/float64(time.Millisecond)) }
+	for _, d := range l {
+		if _, told := p.openTimes[d.url]; told && d.facts["cached"] == true {
+			continue // the page has it already
+		}
+		if p.openTimes == nil {
+			p.openTimes = map[string]bool{}
+		}
+		p.openTimes[d.url] = d.facts["open"] == true
+		d.facts["start"], d.facts["end"] = at(d.begun), at(d.end)
+		_, _ = p.Runtime.Call("__resource", d.url, jsonOf(d.facts))
+	}
+}
+
+// pageTime is performance.now().
+func (p *Page) pageTime() float64 {
+	return float64(p.Runtime.Now()) / float64(time.Millisecond)
+}
+
+// tellArrival tells the scripts how the document came.
+func (p *Page) tellArrival(h http.Header) {
+	v := map[string]any{}
+	if h != nil {
+		kind, _, _ := strings.Cut(h.Get("Content-Type"), ";")
+		v["contentType"] = strings.ToLower(strings.TrimSpace(kind))
+		v["contentEncoding"] = strings.ToLower(strings.TrimSpace(h.Get("Content-Encoding")))
+		if s := h.Values("Server-Timing"); len(s) > 0 {
+			v["serverTiming"] = strings.Join(s, ",")
+		}
+	}
+	b, _ := json.Marshal(v)
+	_, _ = p.Runtime.Call("__navTiming", string(b))
+}
+
+// seen is what Paint Timing, Largest Contentful Paint and Element Timing keep.
+type seen struct {
+	box      *layout.Box // the last one looked at
+	stale    bool        // something was painted since the last look
+	next     time.Time   // when to look again
+	painted  bool
+	content  bool // there was a contentful paint
+	closed   bool // the page was used: nothing is the largest any more
+	largest  float64
+	marked   bool // elements with elementtiming may be there
+	elements map[*dom.Node]string
+}
+
+// watching reports whether the next painting may be told of.
+func (p *Page) watching() bool {
+	return p.Runtime != nil && !p.hidden && (!p.seen.content || !p.seen.closed || p.seen.marked)
+}
+
+// tellPainted looks at what the window shows since the last time, once it is
+// painted.
+func (p *Page) tellPainted() {
+	s := &p.seen
+	if !p.watching() || p.lastBox == nil || !s.stale || p.boxDirty || p.stylesDirty {
+		return
+	}
+	if t := time.Now(); s.content && t.Before(s.next) {
+		return
+	} else {
+		s.next = t.Add(100 * time.Millisecond) // a page in motion isn't searched each frame
+	}
+	s.stale, s.box = false, p.lastBox
+	v := view{p: p}
+	v.w, v.h, _, _ = p.Viewport()
+	v.walk(p.lastBox)
+	now := p.pageTime()
+	if (v.any || len(v.parts) > 0) && !s.painted {
+		s.painted = true
+		_, _ = p.Runtime.Call("__timePaint", "first-paint", now)
+	}
+	if len(v.parts) == 0 {
+		return
+	}
+	if !s.content {
+		s.content = true
+		_, _ = p.Runtime.Call("__timePaint", "first-contentful-paint", now)
+	}
+	var best *part
+	for i := range v.parts {
+		if q := &v.parts[i]; !s.closed && q.area > s.largest && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
+			best = q
+		}
+		if q := &v.parts[i]; q.marked != nil {
+			p.tellElement(q, now)
+		}
+	}
+	if best != nil && best.n != nil {
+		s.largest = best.area
+		_, _ = p.Runtime.Call("__timeLargest", p.JSDOM.ID(best.n), best.url, best.open, now, best.area)
+	}
+}
+
+func (p *Page) tellElement(q *part, now float64) {
+	n := q.marked
+	p.seen.marked = true
+	for up := n; up != nil; up = up.Parent {
+		if up.ShadowHost != nil {
+			return // scripts outside don't get to see it
+		}
+	}
+	if was, ok := p.seen.elements[n]; ok && was == q.url {
+		return
+	}
+	if p.seen.elements == nil {
+		p.seen.elements = map[*dom.Node]string{}
+	}
+	p.seen.elements[n] = q.url
+	_, _ = p.Runtime.Call("__timeElement", p.JSDOM.ID(n), q.picture, q.url, q.open, now, q.x, q.y, q.w, q.h, q.natural[0], q.natural[1])
+}
+
+// part is a text or a picture that the window shows.
+type part struct {
+	n          *dom.Node
+	marked     *dom.Node // with the attribute elementtiming
+	picture    bool
+	url        string
+	open       bool // its time may be told
+	x, y, w, h float64
+	area       float64
+	natural    [2]int
+}
+
+// view collects them.
+type view struct {
+	p     *Page
+	w, h  float64
+	any   bool // something else is painted
+	parts []part
+}
+
+func (v *view) add(q part) {
+	x0, y0, x1, y1 := max(q.x, 0), max(q.y, 0), min(q.x+q.w, v.w), min(q.y+q.h, v.h)
+	if x1 <= x0 || y1 <= y0 {
+		return
+	}
+	q.x, q.y, q.w, q.h = x0, y0, x1-x0, y1-y0
+	q.area = q.w * q.h
+	if q.marked == nil && q.n != nil && q.n.HasAttr("elementtiming") {
+		q.marked = q.n
+	}
+	if q.picture {
+		q.open = true
+		if u, err := url.Parse(q.url); err == nil && q.url != "" && strings.HasPrefix(u.Scheme, "http") {
+			q.open = v.p.openTimes[q.url] || v.p.sameOrigin(u)
+		}
+	}
+	v.parts = append(v.parts, q)
+}
+
+func (v *view) pictures(st *css.Style, n *dom.Node) {
+	if st == nil || n == nil {
+		return
+	}
+	for i, layers := range st.Pictures() {
+		if i == 1 {
+			continue // a mask
+		}
+		for j := range layers {
+			l := &layers[j]
+			if l.Img == nil {
+				v.any = v.any || l.Grad != nil
+				continue
+			}
+			if i == 2 && !slices.ContainsFunc(st.Frame.Width[:], func(l css.Length) bool { return l.Value != 0 || l.Unit == css.UnitAuto }) {
+				continue
+			}
+			x, y, w, h, ok := v.p.Rect(n)
+			if n.Tag == "body" || n.Tag == "html" { // it fills the window
+				x, y, w, h, ok = 0, 0, v.w, v.h, true
+			}
+			if ok {
+				at := l.URL
+				if abs, err := v.p.Resolve(at); err == nil {
+					at = abs
+				}
+				b := l.Img.Bounds()
+				v.add(part{n: n, picture: true, url: at, x: x, y: y, w: w, h: h, natural: [2]int{b.Dx(), b.Dy()}})
+			}
+		}
+	}
+}
+
+func (v *view) image(n *dom.Node) {
+	if n == nil {
+		return
+	}
+	switch n.Tag {
+	case "img", "image", "video", "canvas", "svg", "input", "object", "embed":
+	default:
+		return
+	}
+	if n.Tag == "canvas" || n.Tag == "svg" {
+		v.any = true
+		if _, _, w, h, ok := v.p.Rect(n); ok && w > 0 && h > 0 {
+			v.parts = append(v.parts, part{}) // contentful, and never the largest
+		}
+		return
+	}
+	x, y, w, h, ok := v.p.Rect(n)
+	if !ok {
+		return
+	}
+	q := part{n: n, picture: true, url: v.p.imageSrc(n), x: x, y: y, w: w, h: h}
+	if abs, err := v.p.Resolve(q.url); err == nil && q.url != "" {
+		q.url = abs
+	}
+	if img := v.p.picture(n); img != nil {
+		q.natural = [2]int{img.Bounds().Dx(), img.Bounds().Dy()}
+	}
+	v.add(q)
+}
+
+func (v *view) walk(b *layout.Box) {
+	if b == nil || b.Style != nil && b.Style.Opacity == 0 {
+		return
+	}
+	shows := b.Style == nil || b.Style.Visibility == "" || b.Style.Visibility == "visible"
+	if shows && b.Style != nil && !b.Anon {
+		if b.Style.Background.A > 0 {
+			v.any = true
+		}
+		v.pictures(b.Style, b.Node)
+		if b.Image != nil {
+			v.image(b.Node)
+		}
+	}
+	text, x0, y0, x1, y1 := false, 0.0, 0.0, 0.0, 0.0
+	var marked *dom.Node
+	for i := range b.Lines {
+		l := &b.Lines[i]
+		for j := range l.Runs {
+			r := &l.Runs[j]
+			if r.Box != nil {
+				v.walk(r.Box)
+				continue
+			}
+			if r.Style != nil && (r.Style.Opacity == 0 || r.Style.Visibility == "hidden") {
+				continue
+			}
+			if r.Img != nil {
+				if shows {
+					v.image(r.Node)
+				}
+				continue
+			}
+			if !shows || r.Color.A == 0 || strings.TrimSpace(r.Text) == "" {
+				continue
+			}
+			if !text {
+				text, x0, y0, x1, y1 = true, r.X, l.Y, r.X+r.W, l.Y+l.H
+			}
+			if marked == nil && r.Node != nil && r.Node.HasAttr("elementtiming") {
+				marked = r.Node
+			}
+			x0, y0, x1, y1 = min(x0, r.X), min(y0, l.Y), max(x1, r.X+r.W), max(y1, l.Y+l.H)
+		}
+	}
+	if text {
+		v.add(part{n: b.Node, marked: marked, x: x0 - v.p.scrollX, y: y0 - v.p.scrollY, w: x1 - x0, h: y1 - y0, open: true})
+	}
+	for _, c := range b.Children {
+		v.walk(c)
+	}
+}

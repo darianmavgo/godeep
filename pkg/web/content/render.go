@@ -4,6 +4,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -82,6 +83,7 @@ type Options struct {
 	MediaLog            func(string)                        // told the steps of playback, without names or addresses
 	NoJS                bool                                // disable JavaScript execution
 	ReferrerPolicy      string                              // the document response's Referrer-Policy header
+	Referrer            string                              // the Referer that the document was asked for with, for document.referrer
 	Settle              time.Duration                       // virtual clock settle duration after load
 	SkipExternalScripts bool                                // run inline scripts without fetching external src
 	WallClock           bool                                // use real wall clock for performance.now() instead of virtual clock
@@ -233,6 +235,7 @@ type Page struct {
 	store               *settings.Store
 	origin              string
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
+	referrer            string // as scripts see it
 	ctx                 context.Context
 	cookies             map[string]string
 	localStorage        map[string]string
@@ -306,8 +309,15 @@ type Page struct {
 	darkModeSet                           bool
 	modules                               moduleFiles
 	names                                 moduleNames
-	baseFrom                              *url.URL // the base address without an element base
-	ports                                 *portHub // see hub
+	timingMu                              sync.Mutex
+	downloads                             []download // that the scripts have yet to be told of
+	seen                                  seen
+	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
+	fontsComing                           int
+	fontsAsked                            bool        // document.fonts.ready waits
+	arrival                               http.Header // of the answer that brought the document
+	baseFrom                              *url.URL    // the base address without an element base
+	ports                                 *portHub    // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
@@ -411,10 +421,11 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		hopOpt := opt
 		if hop > 0 {
 			hopOpt.ReferrerPolicy = ""
+			hopOpt.Referrer = navReferrer
 		}
 		start := time.Now()
 		var res *fetch.Response
-		if navReferrer != "" {
+		if navOrigin != "" {
 			res, err = f.Do(ctx, fetch.Request{
 				Method:          http.MethodGet,
 				URL:             abs,
@@ -477,8 +488,8 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			return page, loadErr
 		}
 		priorNet = append(priorNet, page.NetworkSnapshot()...)
-		navReferrer = page.URL
-		navOrigin = page.origin
+		from := page.Referral(nextURL, nil)
+		navReferrer, navOrigin = from.Referrer, from.Origin
 		page.Close()
 		abs = nextURL
 	}
@@ -655,7 +666,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
-		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),
+		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
+		referrer:            seenFrom(opt.Referrer, u),
 		ctx:                 ctx,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
@@ -671,7 +683,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		clientID:            opt.clientID,
 		spawn:               spawner(opt.Spawn),
 	}
-	out.load = ctx
+	out.load, out.arrival = ctx, opt.Header
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load
@@ -1191,6 +1203,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
+	begun := time.Now()
 	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1201,6 +1214,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Dest:            dest,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
+	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode

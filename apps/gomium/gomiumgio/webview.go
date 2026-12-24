@@ -1067,6 +1067,9 @@ func (w *Tab) drainPageSignals() {
 		if !content.MayGo(ws.page.URL, strings.TrimSpace(next)) {
 			return
 		}
+		from := ws.page.Referral(strings.TrimSpace(next), nil)
+		w.from = &from
+		defer func() { w.from = nil }()
 		// A page that goes on by itself, before the user has done anything in
 		// it, takes its place in the history: Back would only be sent on again.
 		if ws.page.PendingNavReplace || !ws.used {
@@ -2064,11 +2067,11 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 		}
 		switch {
 		case mods.Contain(key.ModShortcut | key.ModShift):
-			w.win.openTab(resolved, true)
+			w.win.openTabFrom(res.From, resolved, true)
 		case mods.Contain(key.ModShortcut):
-			w.win.openTab(resolved, false)
+			w.win.openTabFrom(res.From, resolved, false)
 		default:
-			w.navigate(resolved, true)
+			w.navigateFrom(res.From, resolved, true)
 		}
 		return resolved
 	}
@@ -2158,7 +2161,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		if next := strings.TrimSpace(ws.page.PendingNav); next != "" {
 			ws.page.PendingNav = ""
 			resolved := strings.TrimSpace(next)
-			w.navigate(resolved, true)
+			w.navigateFrom(ws.page.Referral(resolved, nil), resolved, true)
 			return resolved
 		}
 		if err == nil && fmt.Sprint(val) == "0" {
@@ -2172,7 +2175,7 @@ func (w *Tab) SubmitWebForm(form, submitter *dom.Node) string {
 		return post.URL
 	}
 	if to != "" {
-		w.navigate(to, true)
+		w.navigateFrom(ws.page.Referral(to, form), to, true)
 	}
 	return to
 }
@@ -2200,6 +2203,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	w.seq++
 	seq := w.seq
 	w.popups.asks = nil
+	delete(w.froms, w.at) // sub says what led here
 	w.loading, w.started = true, time.Now()
 	w.answered.Store(false)
 	w.sentOn()

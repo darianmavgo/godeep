@@ -28,8 +28,9 @@ const maxUnread = fetch.MaxBody
 type answer struct {
 	rt    *js.Runtime
 	id    int
-	creds bool   // the request may carry credentials
-	done  func() // runs on the page's goroutine after the last call
+	creds bool                                 // the request may carry credentials
+	done  func()                               // runs on the page's goroutine after the last call
+	facts func(*fetch.Response) map[string]any // see timingOf
 
 	mu     sync.Mutex
 	res    *fetch.Response // its Body is not used
@@ -85,7 +86,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 		return nil
 	}
 	status, url, hdrs := headOf(res, req.Credentials == "include")
-	out := map[string]any{"status": status, "url": url, "headers": hdrs, "type": res.Type, "statusText": res.StatusText}
+	out := map[string]any{"status": status, "url": url, "headers": hdrs, "type": res.Type, "statusText": res.StatusText, "timing": p.timingOf(req.URL, res)}
 	if asText(res.Body) == len(res.Body) {
 		out["text"] = string(res.Body)
 	} else {
@@ -102,6 +103,23 @@ func (s *answer) post() {
 	if ask {
 		s.rt.Post(s.deliver)
 	}
+}
+
+// timing is what the page's scripts may know of res, all of which has come if
+// size isn't negative.
+func (s *answer) timing(res *fetch.Response, size int) string {
+	if s.facts == nil {
+		return ""
+	}
+	f := s.facts(res)
+	delete(f, "size") // counted as it comes
+	if size >= 0 {
+		f["size"] = size
+	}
+	if f["encoding"] == "" || res.WireBytes == 0 {
+		delete(f, "wire")
+	}
+	return jsonOf(f)
 }
 
 func (s *answer) head(res *fetch.Response) {
@@ -209,10 +227,10 @@ func (s *answer) deliver() {
 		status, url, hdrs := headOf(res, s.creds)
 		hb, _ := json.Marshal(hdrs)
 		if whole {
-			_, _ = s.rt.Call("__fetchDone", s.id, true, status, url, string(hb), text, b64, res.Type, res.StatusText, res.Protocol)
+			_, _ = s.rt.Call("__fetchDone", s.id, true, status, url, string(hb), text, b64, res.Type, res.StatusText, res.Protocol, s.timing(res, len(buf)))
 			return
 		}
-		_, _ = s.rt.Call("__fetchHead", s.id, status, url, string(hb), res.Type, res.StatusText, res.Protocol)
+		_, _ = s.rt.Call("__fetchHead", s.id, status, url, string(hb), res.Type, res.StatusText, res.Protocol, s.timing(res, -1))
 	}
 	if len(buf) > 0 {
 		_, _ = s.rt.Call("__fetchChunk", s.id, text, b64, len(buf))

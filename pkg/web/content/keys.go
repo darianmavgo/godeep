@@ -37,6 +37,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 	if p == nil || p.Doc == nil {
 		return res
 	}
+	p.seen.closed = true
 	p.keyPressed = nil
 	switch ev.Key {
 	case "Tab", "Escape":
