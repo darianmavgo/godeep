@@ -179,6 +179,7 @@ type Tab struct {
 	visit               visiting
 	departs             *departure        // waits for what the page says to it
 	agreed              bool              // the page has let the tab go
+	parted              bool              // and the window too, which waits for other tabs
 	keeps               bool              // and the page it leaves can be kept
 	kept                map[int]*keptPage // by index in history
 

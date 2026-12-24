@@ -41,6 +41,7 @@ type Window struct {
 	cur        int
 	opened     int // tabs opened from the shown one since it was shown
 	pace       pace
+	closing    bool // nothing is against it any more
 	icons      *content.Icons
 	searching  *searchPrefs       // see engine; nil until something is searched for
 	zooms      map[string]float64 // by host, see Zoom
@@ -213,7 +214,7 @@ func (w *Window) closeTab(i int) {
 	delete(w.picks, t)
 	delete(w.closes, t)
 	if len(w.tabs) == 1 {
-		if w.opt.Close != nil {
+		if w.closing = true; w.opt.Close != nil {
 			w.opt.Close()
 		}
 		return

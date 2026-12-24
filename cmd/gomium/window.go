@@ -133,6 +133,10 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		switch e := win.Event().(type) {
 		case app.DestroyEvent:
 			return e.Err
+		case *app.ClosingEvent:
+			if !w.MayClose() {
+				e.Abort()
+			}
 		case app.ConfigEvent:
 			frame.configured(e.Config)
 		case app.FrameEvent:
