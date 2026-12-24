@@ -70,3 +70,32 @@ func TestShadowTreePictures(t *testing.T) {
 		}
 	})
 }
+
+// ::slotted() is also about what comes to a slot through the slot of another
+// tree around it. The wanted values are what Chrome says.
+func TestSlotInSlot(t *testing.T) {
+	p, err := LoadHTMLWithOptions(context.Background(), "https://example.test/", `<!doctype html>
+<x-o id=o><b id=b slot=s>x</b><i id=i>y</i></x-o>
+<script>
+o.attachShadow({mode: "open"}).innerHTML = "<style>slot::slotted(b){top:1px} .in::slotted(b){left:9px}</style><x-n><slot name=s></slot></x-n><slot></slot>";
+const n = o.shadowRoot.querySelector("x-n");
+const before = getComputedStyle(b).fontWeight + getComputedStyle(b).top;
+n.attachShadow({mode: "open"}).innerHTML = "<style>:host{display:flex} ::slotted(*){flex:1 1 50%;color:red} .in::slotted(b){right:3px} ::slotted([name]){bottom:4px}</style><slot class=in></slot>";
+</script>`, Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const css = `const c = (e, ...k) => k.map((k) => getComputedStyle(e)[k]).join(" "); `
+	for _, q := range [][2]string{
+		{`before`, `7001px`},
+		{`c(b, "color", "flexBasis", "top", "left", "right", "bottom") + "," + c(i, "color", "flexBasis")`, `rgb(255, 0, 0) 50% 1px auto 3px auto,rgb(0, 0, 0) auto`},
+		{`(n.shadowRoot.querySelector("slot").className = "", c(b, "right", "flexBasis"))`, `auto 50%`},
+		{`(b.slot = "", c(b, "color", "top"))`, `rgb(0, 0, 0) 1px`},
+	} {
+		got, err := p.EvalConsole(`(() => { ` + css + `return String(` + q[0] + `) })()`)
+		if err != nil || got != `"`+q[1]+`"` {
+			t.Errorf("%s = %v, %v; want %s", q[0], got, err, q[1])
+		}
+	}
+}

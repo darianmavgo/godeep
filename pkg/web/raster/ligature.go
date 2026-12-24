@@ -101,14 +101,16 @@ func shapeWord(sh *shaper, face *gotext.Face, text string) (gid gotext.GID) {
 			gid = 0
 		}
 	}()
-	buf := harfbuzz.NewBuffer()
+	spare := sh.buffer(face)
+	buf := spare.buf
 	buf.AddRunes([]rune(text), 0, -1)
 	buf.Props = harfbuzz.SegmentProperties{Direction: harfbuzz.LeftToRight, Script: language.Latin, Language: "en"}
 	sh.shape(buf, face, nil)
 	if len(buf.Info) == 1 {
-		return buf.Info[0].Glyph
+		gid = buf.Info[0].Glyph
 	}
-	return 0
+	sh.done(spare)
+	return gid
 }
 
 // pair is what a font does with two characters that follow each other.
@@ -124,14 +126,17 @@ func pairOf(sh *shaper, face *gotext.Face, a, b rune) (k pair) {
 			k = pair{}
 		}
 	}()
-	buf := harfbuzz.NewBuffer()
+	spare := sh.buffer(face)
+	buf := spare.buf
 	buf.AddRunes([]rune{a, b}, 0, -1)
 	buf.GuessSegmentProperties()
 	if buf.Props.Direction != harfbuzz.LeftToRight {
+		sh.done(spare)
 		return k
 	}
 	sh.shape(buf, face, notJoined)
 	if len(buf.Pos) != 2 {
+		sh.done(spare)
 		return k
 	}
 	x, y := buf.Info[0].Glyph, buf.Info[1].Glyph
@@ -145,6 +150,7 @@ func pairOf(sh *shaper, face *gotext.Face, a, b rune) (k pair) {
 		sh.shape(buf, face, nil)
 		k.joins = len(buf.Info) != 2 || buf.Info[0].Glyph != x || buf.Info[1].Glyph != y
 	}
+	sh.done(spare)
 	return k
 }
 

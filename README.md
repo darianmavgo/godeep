@@ -640,11 +640,11 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `doc/` | Table-backed document editor in a Gio window |
 | `focus/` | Site blocker; lists and timer in `godeep.db` |
 | `gomium/` | Pure-Go web browser: a desktop window with tabs and the Banquet bar, the `engine/` HTML/CSS layout, goja JavaScript, and an HTTP cache in `godeep.db` (`docs/os/gomium.md`) |
-| `gotable/` | GoTable, the SQLite browser. The Gio window is the host program `cmd/gotable`; inside the kernel the command tells you to use the `sqlite` builtin |
 | `hello/` | The `countdown` example in [section 7](#7-write-your-own-program) |
 | `initd/` | PID 1. Starts `sshd` when the board has a network, and respawns the shell |
 | `less/` | Terminal pager. The shell feeds it bytes and draws `Screen()` |
 | `sh/` | The shell, its builtins, and the desktop |
+| `sqliter/` | Sqliter: the tables of SQLite files, in a window or as text (`gotable` opens it too) |
 | `sshd/` | SSH server and SFTP v3 (`docs/os/SSHServer.md`) |
 
 ### `arch/`
@@ -677,7 +677,7 @@ Programs linked into the kernel. Each registers itself from `init()`; `kernel/ke
 | `godeep-ios/` | godeep as a C archive for the iOS app (`GoDeepCore.xcframework`) |
 | `godev/` | Every build and dev command. `make X` runs `go run ./cmd/godev X` |
 | `gomium/` | Host launcher for the browser window |
-| `gotable/` | Host launcher for GoTable, the SQLite window |
+| `sqliter/` | Host launcher for Sqliter, the window for SQLite files |
 
 ### `docs/`
 

@@ -11,8 +11,54 @@ import (
 
 // shaper shapes text with one font, at any of its variations.
 type shaper struct {
-	mu sync.Mutex
-	hb *harfbuzz.Font
+	mu    sync.Mutex
+	hb    *harfbuzz.Font
+	spare []spareBuffer
+}
+
+// spareBuffer is a buffer that nobody uses now, and the variation of the font
+// it is for. A buffer keeps the plans it has made for a set of features, which
+// cost far more than shaping a word, but doesn't note the variation in them.
+type spareBuffer struct {
+	buf    *harfbuzz.Buffer
+	coords []tables.Coord
+	uses   int
+}
+
+// A buffer never forgets a plan, and pages choose the features and the
+// variations, so there is an end to both.
+const (
+	maxSpares = 16
+	spareUses = 4096
+)
+
+// buffer is an empty buffer for text to shape with face. done takes it back.
+func (s *shaper) buffer(face *gotext.Face) spareBuffer {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, b := range s.spare {
+		if slices.Equal(b.coords, face.Coords()) {
+			s.spare = slices.Delete(s.spare, i, i+1)
+			if b.uses >= spareUses {
+				break
+			}
+			b.uses++
+			b.buf.Clear()
+			return b
+		}
+	}
+	return spareBuffer{buf: harfbuzz.NewBuffer(), coords: slices.Clone(face.Coords())}
+}
+
+// done takes back a buffer whose results have been read. One that a damaged
+// font made shape panic with is not to be given back.
+func (s *shaper) done(b spareBuffer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.spare) == maxSpares {
+		s.spare = slices.Delete(s.spare, 0, 1)
+	}
+	s.spare = append(s.spare, b)
 }
 
 // newShaper makes the shaper of a font that nobody else has seen yet.

@@ -1,7 +1,7 @@
 //go:build !godeep
 
 // Command godeep runs the godeep kernel as an ordinary host process, or
-// dispatches one of its built-in subcommands (gooutside, godev, gomium, gotable,
+// dispatches one of its built-in subcommands (gooutside, godev, gomium, sqliter,
 // and the host tools under tools/*).
 package main
 
@@ -17,7 +17,6 @@ import (
 	"godeep/board/hosted"
 	"godeep/cmd/godev"
 	"godeep/cmd/gomium"
-	"godeep/cmd/gotable"
 	"godeep/cmd/sqliter"
 	"godeep/kernel"
 	"godeep/pkg/gooutside"
@@ -52,7 +51,7 @@ var subcommands = map[string]func(){
 	"gomium":        gomium.Main,
 	"gofar":         gomium.Main, // its name until 2026-12-24
 	"webterm":       gomium.WebTermMain,
-	"gotable":       gotable.Main,
+	"gotable":       sqliter.Main, // GoTable, until 2026-12-24
 	"sqliter":       sqliter.Main,
 	"agxlayout":     agxlayout.Main,
 	"anylinuxfs":    anylinuxfs.Main,

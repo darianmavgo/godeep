@@ -129,6 +129,7 @@ type mediaPlayer struct {
 	cancel context.CancelFunc
 	sound  SoundFunc
 	open   VideoDecoderFunc
+	noVP9  bool // open is not to have it (Options.NoVP9)
 	spawn  func(func(context.Context))
 	delay  time.Duration // from when sound is asked for until it is heard
 	ctx    context.Context
@@ -321,7 +322,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return value.FromNumber(float64(id)), nil
 	case "open":
 		h.last++
-		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
+		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, duration: -1, toldLength: -1,
 			rate: num(4), volume: num(2), paused: true}
 		if on(3) {
 			pl.volume = 0
@@ -573,7 +574,7 @@ func (p *Page) mediaType(t string) string {
 	if !webm && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" {
 		return ""
 	}
-	codecs := ""
+	codecs, area := "", 1.0
 	for rest != "" {
 		// A list of codecs is quoted, and has commas but no semicolons.
 		var f string
@@ -585,8 +586,14 @@ func (p *Page) mediaType(t string) string {
 		case "codecs":
 			codecs = v
 		case "width", "height", "framerate", "channels":
-			if most := map[string]float64{"width": 1920, "height": 1088, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
+			// Upright videos too: the longest side and the area have a limit.
+			if most := map[string]float64{"width": 1920, "height": 1920, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
 				return ""
+			}
+			if k == "width" || k == "height" {
+				if area *= n; area > 1920*1088 {
+					return ""
+				}
 			}
 		case "bitrate", "eotf":
 			if k == "eotf" && v != "bt709" {
@@ -609,7 +616,7 @@ func (p *Page) mediaType(t string) string {
 			return ""
 		case c == "opus", webm && c == "vorbis":
 		case webm && (c == "vp9" || strings.HasPrefix(c, "vp09.00.")):
-			if p.videoDecoder == nil {
+			if p.videoDecoder == nil || p.noVP9 {
 				return ""
 			}
 		case p.mediaCodec(c):
@@ -717,6 +724,10 @@ func (b *mediaBuffer) append(data []byte) error {
 				b.pending = nil
 				return err
 			}
+			if err := b.pl.refused(f.Tracks); err != nil {
+				b.pending = nil
+				return err
+			}
 			b.init = init
 			b.start(f.Tracks, f.Duration)
 		case "moof":
@@ -738,6 +749,19 @@ func (b *mediaBuffer) append(data []byte) error {
 	}
 	if len(b.pending) == 0 {
 		b.pending = nil // let go of the bytes already taken
+	}
+	return nil
+}
+
+// errNoVP9 is what comes of VP9 where it is turned off.
+var errNoVP9 = errors.New("VP9 video isn't supported")
+
+// refused is why nothing of a stream with these tracks is taken, if it isn't.
+func (pl *mediaPlayer) refused(tracks []*mp4.Track) error {
+	for _, t := range tracks {
+		if pl.noVP9 && t.Codec == "vp09" {
+			return errNoVP9
+		}
 	}
 	return nil
 }
@@ -1415,7 +1439,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		if d == nil {
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
-			} else if pl.open != nil {
+			} else if pl.open != nil && !(pl.noVP9 && track.Codec == "vp09") {
 				d, err = pl.open(track, show)
 			} else {
 				err = errors.New(track.Codec + " video isn't supported")

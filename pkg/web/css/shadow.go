@@ -139,10 +139,13 @@ func (s *Styler) around(n *dom.Node, rec *record, fn func(of *Styler, idx *[3]ru
 	if n.ShadowRoot != nil && rec.shadow != nil {
 		use(rec.shadow, &rec.shadow.rs.foreign.host, n.ShadowRoot)
 	}
-	if up := n.Parent; up != nil && up.ShadowRoot != nil {
-		if r := s.rec(up); r != nil && r.shadow != nil {
-			use(r.shadow, &r.shadow.rs.foreign.slotted, nil)
+	for in, at := s, n; at != nil && at.Parent != nil && at.Parent.ShadowRoot != nil; at = at.AssignedSlot() {
+		r := in.rec(at.Parent)
+		if r == nil || r.shadow == nil {
+			break
 		}
+		use(r.shadow, &r.shadow.rs.foreign.slotted, r.shadowRoot)
+		in = r.shadow
 	}
 	if s.outer != nil && n.Get("part") != "" {
 		use(s.outer, &s.outer.rs.foreign.part, nil)
@@ -153,7 +156,7 @@ func (s *Styler) around(n *dom.Node, rec *record, fn func(of *Styler, idx *[3]ru
 func (s *Styler) foreignNames(n *dom.Node, rec *record) (h uint64) {
 	s.around(n, rec, func(of *Styler, _ *[3]ruleIndex, _ *dom.Node) {
 		self, below, next := of.names(n)
-		h = h*31 + self + below*3 + next*7
+		h = h*31 + self + below*3 + next*7 + 1
 	})
 	return h
 }
@@ -175,8 +178,8 @@ func slots(root *dom.Node) map[string]*dom.Node {
 }
 
 // slotted visits the children of host n, which inherit from the slot they
-// are in.
-func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited bool) {
+// are in. moved is set when something in the shadow tree changed.
+func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited, moved bool) {
 	in := slots(n.ShadowRoot)
 	for _, c := range n.Children {
 		if c.Type != dom.TypeElement {
@@ -184,10 +187,14 @@ func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited bool) {
 			continue
 		}
 		parent := st
-		if slot := in[c.Get("slot")]; slot != nil && s.Styles[slot] != nil {
+		slot := in[c.Get("slot")]
+		if slot != nil && s.Styles[slot] != nil {
 			parent = s.Styles[slot]
 		}
 		again := inherited
+		if moved && slot != nil && slot.Parent != nil && slot.Parent.ShadowRoot != nil {
+			again = true // the slot is in another tree's slot, whose rules may have changed
+		}
 		if rec := s.rec(c); rec != nil && rec.from != parent {
 			again = again || rec.from == nil || !rec.from.inheritEqual(parent)
 		}

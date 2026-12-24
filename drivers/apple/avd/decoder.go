@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"godeep/drivers/apple/dart"
 	"godeep/kernel/dma"
 	"godeep/pkg/h264"
 	"godeep/pkg/h265"
@@ -30,8 +29,8 @@ type Decoder struct {
 
 	params  any // the sequence's, as set up
 	shape   shape
-	scratch []*dma.Buffer
-	data    *dma.Buffer
+	scratch []*room
+	data    *room
 	pool    []*picture
 }
 
@@ -163,10 +162,8 @@ func (d *Decoder) Flush(ctx context.Context) error {
 func (d *Decoder) Close() {
 	d.reset()
 	d.free()
-	if d.data != nil && d.c.broken.Load() == nil {
-		d.data.Free()
-		d.data = nil
-	}
+	d.c.leave(d.data)
+	d.data = nil
 }
 
 func (d *Decoder) free() {
@@ -180,11 +177,7 @@ func (d *Decoder) free() {
 }
 
 func (d *Decoder) freeScratch() {
-	if d.c.broken.Load() == nil { // or it may still be writing
-		for _, b := range d.scratch {
-			b.Free()
-		}
-	}
+	d.c.leave(d.scratch...)
 	d.scratch = nil
 }
 
@@ -209,8 +202,8 @@ func (d *Decoder) setup(params any, chroma uint32, w, h, depth, depthChroma, mot
 	d.freeScratch()
 	d.params = nil
 	d.shape = shape{newLayout(w, h, depth, motion), crop, w - crop[0] - crop[1], h - crop[2] - crop[3], depth, color}
-	for _, a := range areas {
-		b, err := d.c.alloc.Alloc(a.n, dart.PageSize)
+	for i, a := range areas {
+		b, err := d.c.room(fmt.Sprintf("scratch buffer %d of %d (%dx%d)", i, len(areas), w, h), a.n)
 		if err != nil {
 			return err
 		}
@@ -261,11 +254,8 @@ func (d *Decoder) load(nals [][]byte) (bus []uint64, err error) {
 		n += up(len(b), 64)
 	}
 	if d.data == nil || len(d.data.Bytes) < n {
-		if d.data != nil {
-			d.data.Free()
-			d.data = nil
-		}
-		if d.data, err = d.c.alloc.Alloc(max(n*2, 256<<10), dart.PageSize); err != nil {
+		d.c.leave(d.data)
+		if d.data, err = d.c.room("the stream", max(n*2, 256<<10)); err != nil {
 			return nil, err
 		}
 	}
