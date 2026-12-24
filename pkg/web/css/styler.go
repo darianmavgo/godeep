@@ -592,7 +592,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.SmallCaps == b.SmallCaps && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
-		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents &&
+		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
 		a.Vars.equal(b.Vars)
 }
 
@@ -687,6 +687,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if n.Top != 0 {
 		s.match(&s.rs.backdrop, n, nil)
 	}
+	backdrop := len(s.hits)
+	if s.rs.selection.count > 0 {
+		s.match(&s.rs.selection, n, nil)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -701,7 +705,9 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		var h uint64
 		for i, c := range s.hits {
 			x := uint64(c.seq) + 1
-			if i >= placeholder {
+			if i >= backdrop {
+				x |= 7 << 32
+			} else if i >= placeholder {
 				x |= 5 << 32
 			} else if i >= after {
 				x |= 3 << 32
@@ -766,10 +772,13 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		if st.Position != "fixed" {
 			st.Position = "absolute"
 		}
-		st.Behind = computeStyle(n, st, take(marker, len(s.hits)), "backdrop", s.dark, root, s.remCache)
+		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache)
 		if st.Behind.Display == "inline" {
 			st.Behind.Display = "block"
 		}
+	}
+	if len(s.hits) > backdrop {
+		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.dark, root, s.remCache)
 	}
 	if marker > placeholder && st.Display == "list-item" {
 		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.dark, root, s.remCache)

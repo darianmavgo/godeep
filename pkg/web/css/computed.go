@@ -99,6 +99,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 			return "isolate"
 		}
 		return "auto"
+	case "user-select", "-webkit-user-select":
+		return or(st.UserSelect, "auto")
 	case "pointer-events":
 		return or(st.PointerEvents, "auto")
 

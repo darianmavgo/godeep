@@ -81,15 +81,15 @@ func eachClass(attr string, fn func(string)) {
 // RuleSet holds a page's rules, indexed for matching, and what a change to
 // the document can affect (see features).
 type RuleSet struct {
-	rules                                              []Rule
-	main, before, after, placeholder, marker, backdrop ruleIndex
-	foreign                                            foreign
-	layers                                             []string // from the weakest on
-	media                                              []string // distinct @media queries
-	frames                                             []*crule // the @keyframes rules
-	feat                                               features
-	darkMode                                           bool
-	darkModeSet                                        bool
+	rules                                                         []Rule
+	main, before, after, placeholder, marker, backdrop, selection ruleIndex
+	foreign                                                       foreign
+	layers                                                        []string // from the weakest on
+	media                                                         []string // distinct @media queries
+	frames                                                        []*crule // the @keyframes rules
+	feat                                                          features
+	darkMode                                                      bool
+	darkModeSet                                                   bool
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
@@ -157,6 +157,8 @@ func indexRules(rules []Rule) *RuleSet {
 			rs.marker.add(c)
 		case "backdrop":
 			rs.backdrop.add(c)
+		case "selection":
+			rs.selection.add(c)
 		}
 	}
 	return rs

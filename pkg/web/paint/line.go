@@ -9,6 +9,18 @@ import (
 
 // text paints what is on a line.
 func (p painter) text(ln *layout.Line) {
+	parts := p.selected(ln)
+	for _, s := range parts {
+		if q, ok := p.inPart(s); ok {
+			q.runs(ln)
+		}
+	}
+	if parts == nil {
+		p.runs(ln)
+	}
+}
+
+func (p painter) runs(ln *layout.Line) {
 	plain := p.opacity
 	from := 0 // where the lines along the text of run i begin
 	for i := range ln.Runs {
@@ -46,6 +58,7 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 	}
 	if r.Box != nil {
 		if !r.Box.Layer {
+			p.mark = nil
 			p.box(r.Box)
 		}
 		return
@@ -62,16 +75,19 @@ func (p painter) run(ln *layout.Line, r *layout.Run) {
 		}
 		x0, y0, x1, y1 := p.onPixels(r.X, r.Y, r.ImgW, r.ImgH)
 		p.imageStyled(x0, y0, x1, y1, r.Img, rad, cover)
+		if r.Marked != nil {
+			skia.FillRect(p.dst, x0, y0, x1-x0, y1-y0, p.applyOpacity(r.Marked.Back))
+		}
 		return
 	}
 	if r.Text == "" {
 		return
 	}
-	for i := len(r.Shadows) - 1; i >= 0; i-- {
+	for i := len(r.Shadows) - 1; i >= 0 && p.mark == nil; i-- {
 		sh := r.Shadows[i]
 		skia.DrawTextShadow(p.dst, r.Face.Scaled(p.s), r.Text, (r.X+sh.OffsetX)*p.s, math.Round((ln.Baseline-r.Rise+p.offY+sh.OffsetY)*p.s), sh.Blur*p.s/2, p.applyOpacity(sh.Color))
 	}
 	if r.X <= p.maxX+ln.H && r.X+r.W+ln.H >= p.minX {
-		skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), p.applyOpacity(r.Color))
+		skia.DrawText(p.dst, r.Face.Scaled(p.s), r.Text, r.X*p.s, math.Round((ln.Baseline-r.Rise+p.offY)*p.s), p.ink(r.Color))
 	}
 }
