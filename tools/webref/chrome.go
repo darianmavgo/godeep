@@ -20,25 +20,35 @@ const (
 // executable is installed on the host.
 var ErrChromeNotFound = errors.New("webref: chrome or chromium binary not found")
 
-// FindChrome locates a real local Chrome or Chromium executable across macOS,
-// Linux, and Windows standard install locations, local Chromium builds, and PATH.
-// If GODEEP_CHROME or CHROME_BIN is set to an executable path, it takes precedence.
+// FindChrome locates the Chrome or Chromium that comparisons are made with, of
+// ChromeVersion and no other: the copy kept for tests, else an installed one.
+// GODEEP_CHROME or CHROME_BIN name another program, whatever its version is.
 func FindChrome() (string, error) {
 	for _, env := range []string{"GODEEP_CHROME", "CHROME_BIN"} {
 		if p := strings.TrimSpace(os.Getenv(env)); p != "" && isExecutableFile(p) {
 			return p, nil
 		}
 	}
-	for _, bin := range chromeCandidates(runtime.GOOS) {
-		if filepath.IsAbs(bin) {
-			if isExecutableFile(bin) {
-				return bin, nil
+	var other error
+	for _, bin := range append([]string{keptChrome()}, chromeCandidates(runtime.GOOS)...) {
+		p := bin
+		if !filepath.IsAbs(bin) {
+			var err error
+			if p, err = exec.LookPath(bin); err != nil {
+				continue
 			}
+		}
+		if !isExecutableFile(p) {
 			continue
 		}
-		if p, err := exec.LookPath(bin); err == nil && isExecutableFile(p) {
-			return p, nil
+		if err := CheckChrome(p); err != nil {
+			other = err
+			continue
 		}
+		return p, nil
+	}
+	if other != nil {
+		return "", fmt.Errorf("%w of version %s (GODEEP_CHROME names another): %v", ErrChromeNotFound, ChromeVersion(), other)
 	}
 	return "", ErrChromeNotFound
 }

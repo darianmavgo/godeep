@@ -73,18 +73,22 @@ key	request.priority.fetch	partly	net/spdy/spdy_http_utils.cc	beacons have u=4, 
 request.priority.fetch	u=1, i
 key	request.max_redirects	yes	net/url_request/url_request.h	
 request.max_redirects	20
-key	request.header_order	no	net/http/http_request_headers.cc	Gomium: by the alphabet over HTTP/1, by chance over HTTP/2
+key	request.header_order	partly	net/http/http_request_headers.cc	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
 request.header_order	Chromium's own
 
+key	connection.sender	yes	net/spdy/spdy_session.cc	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it
+connection.sender	chromium
 key	connection.per_host	yes	net/socket/client_socket_pool_manager.cc	HTTP/1 connections to one host
 connection.per_host	6
 key	connection.total	no	net/socket/client_socket_pool_manager.cc	
 connection.total	256
 key	connection.idle_seconds	yes	net/socket/client_socket_pool.cc	how long a used one is kept
 connection.idle_seconds	300
-key	http2.settings	no	net/http/http_network_session.cc	and WINDOW_UPDATE 15663105; Gomium has those of Go
+key	http2.settings	yes	net/http/http_network_session.cc	with connection.sender go: those of Go
 http2.settings	HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=6291456 MAX_HEADER_LIST_SIZE=262144
-key	http2.pseudo_headers	no	net/spdy/spdy_http_utils.cc	Gomium: :authority :method :path :scheme
+key	http2.connection_window	yes	net/spdy/spdy_session.h	the first WINDOW_UPDATE
+http2.connection_window	15663105
+key	http2.pseudo_headers	yes	net/spdy/spdy_http_utils.cc	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
 key	tls.hello	no	net/socket/ssl_client_socket_impl.cc	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
 tls.hello	BoringSSL
@@ -143,6 +147,7 @@ request.priority.image	u=4, i
 request.priority.worker	u=1, i
 request.max_redirects	10
 connection.per_host	16
+connection.sender	go
 connection.idle_seconds	90
 cookies.per_domain	0
 cookies.total	0

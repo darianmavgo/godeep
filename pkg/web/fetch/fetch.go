@@ -20,6 +20,7 @@ import (
 
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/mode"
+	"godeep/pkg/web/wire"
 )
 
 // MaxBody is the largest response body that will be kept.
@@ -235,6 +236,11 @@ func (f *Fetcher) buildClient() *http.Client {
 	tr.DialContext = f.conns.dial(tr.DialContext)
 	if f.Now != nil {
 		tr.TLSClientConfig = &tls.Config{Time: f.Now}
+	}
+	if m.Get("connection.sender") == "chromium" {
+		if s, err := wire.ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window"))); err == nil {
+			wire.Use(tr, s)
+		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(tr)},

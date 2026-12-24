@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-822 capabilities of 150 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+824 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1486,6 +1486,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | hardware media bridge (Camera/Mic/Speakers/VideoSink) | 2026-12-20 22:46 |  |  | Added capability interfaces (CameraSource, MicSource, AudioSink, VideoSink) matching drivers/apple/{isp,aop,macaudio} and pkg/web/playback plus supervised MediaBridge (NV12/YUV->NRGBA, 3-ch downmix, 48k<->8k resample, G.711 u-law, VP8 RTP depacketizer, AudioRing, Manager.BindMedia, zero bare go); 5x host tests, nofakes, go vet, and applem1 build pass; pending live native call test |
 
+## `pkg/web/wire`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Requests as Chromium sends them | 2026-12-24 09:18 |  |  | Headers in Chromium 159's order and letters over HTTP/1 and HTTP/2; HTTP/2's settings, windows, header compression, weights and dependencies are its own. Go's net/http still does the work, and certificates, names, old protocols and header sizes are refused as before (tested, with cancels, resets, GOAWAY, proxies, large bodies). connection.sender go turns it off. Not run on the Mac; left: TLS hello, https through a proxy keeps Go's order, hints after a redirect. |
+
 ## `pkg/webm`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1517,6 +1523,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | pure-Go anylinuxfs CLI + macOS NFSv3 mounter | 2026-12-20 11:14 |  |  | Removed generated FAT32/GPT disk image tests (makeTestFAT32, block.MakeGPT, TestCLIBrowseAndCopyRealFAT32AndGPT); pure-logic plist/probe/alignment/socket tests pass -count=50. Not tested against a real FAT32/GPT/Linux partition; needs real macOS diskutil/device run |
+
+## `tools/modecheck`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Only Chrome 159.0.8154.113 | 2026-12-24 09:18 |  |  | FindChrome takes that version and no other, first a copy kept for tests; the table isn't written from another one. |
 
 ## `tools/nofakes`
 
