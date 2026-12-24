@@ -33,12 +33,14 @@ func CompileAt(ba *ignition.BytecodeArray, fb *value.FeedbackVector, at *maglev.
 	// 2. Loop Phi Unboxing (SimplifiedLowering: Int32 & Float64 loop accumulators/indices)
 	runTrivialPhiElimination(g)
 	runPhiUnboxing(g)
+	loadElements(g)
 	// 3. Constant Folding & Algebraic Simplification (MachineOptimizationReducer)
 	runConstantFoldAndAlgebraic(g)
 	// 4. Global Value Numbering & Redundant Guard Elimination (ValueNumberingReducer)
 	runGVNAndCheckElim(g)
 	// 5. Loop-Invariant Code Motion (hoist invariant ops & guards to preheader)
 	runLICM(g)
+	hoistLoads(g)
 	// 6. Dead Code Elimination (strip unused pure ops)
 	runDCE(g)
 	// 7. Representations, registers and Phi moves
@@ -192,10 +194,26 @@ func clobbers(op maglev.Op) bool {
 		maglev.OpEnterTry, maglev.OpLeaveTry,
 		maglev.OpPushEnv, maglev.OpPopEnv, maglev.OpCopyEnv,
 		maglev.OpBranchIfTrue, maglev.OpBranchIfNullish, maglev.OpBranchIfUndefined, maglev.OpJump, maglev.OpJumpLoop,
-		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength:
+		maglev.OpReturn, maglev.OpThrow, maglev.OpExit, maglev.OpBail, maglev.OpLoadSlot, maglev.OpStoreSlot, maglev.OpLoadBySymbol, maglev.OpLoadLength, maglev.OpLoadElement:
 		return false
 	}
 	return true
+}
+
+// loadElements makes reads by a number, which may run script, ones of elements.
+func loadElements(g *Graph) {
+	for _, blk := range g.Blocks {
+		for _, n := range blk.Nodes {
+			if n.Op != maglev.OpGetKeyed || n.Deopt == nil || n.Deopt.Reason != ignition.ElementGuess {
+				continue
+			}
+			if g.AllNodes[n.Inputs[1]].Rep == maglev.RepInt32 {
+				n.Op = maglev.OpLoadElement
+			} else {
+				n.Deopt = nil
+			}
+		}
+	}
 }
 
 func clobbered(g *Graph) bool {
@@ -857,6 +875,108 @@ func runLICM(g *Graph) {
 		}
 		blk.Nodes = kept
 	}
+}
+
+// hoistLoads moves what always comes out the same from the body of a loop to
+// the block that enters it: guards, and reads of properties that nothing in the
+// loop writes. A guard that fails there gives up at the start of the loop, and
+// the function then does without (NoLoopGuards), as the loop may end before it.
+func hoistLoads(g *Graph) {
+	at := make([]int, len(g.AllNodes)) // block of each node
+	for bi, blk := range g.Blocks {
+		for _, n := range blk.Phis {
+			at[n.ID] = bi
+		}
+		for _, n := range blk.Nodes {
+			at[n.ID] = bi
+		}
+	}
+	for bi := len(g.Blocks) - 1; bi > 0; bi-- { // inner loops first
+		head := g.Blocks[bi]
+		if !head.IsLoopHeader || len(head.Preds) != 2 || head.Preds[0] < 0 || head.Preds[0] >= bi || head.Preds[1] < bi {
+			continue
+		}
+		pre, latch := g.Blocks[head.Preds[0]], head.Preds[1]
+		if len(pre.Succs) != 1 || len(pre.Nodes) == 0 {
+			continue
+		}
+		jump := pre.Nodes[len(pre.Nodes)-1]
+		if jump.Op != maglev.OpJump || jump.Deopt == nil {
+			continue
+		}
+		in := loopBlocks(g, bi, latch, -1)
+		stored := map[int]bool{} // slots
+		quiet := true
+		for b := range in {
+			for _, n := range g.Blocks[b].Nodes {
+				switch {
+				case clobbers(n.Op):
+					quiet = false
+				case n.Op == maglev.OpStoreTaggedField:
+					stored[n.Slot] = true
+				case n.Op == maglev.OpStorePolymorphicField:
+					for _, p := range n.Poly {
+						stored[int(p.Slot)] = true
+					}
+				}
+			}
+		}
+		for b := bi; b < len(g.Blocks); b++ {
+			if !in[b] || b != latch && loopBlocks(g, bi, latch, b)[bi] {
+				continue // not on every way around
+			}
+			blk := g.Blocks[b]
+			checked := map[int]bool{} // objects whose shape is still checked here
+			kept := blk.Nodes[:0:0]
+			for _, n := range blk.Nodes {
+				ok := len(n.Inputs) == 1 && !in[at[n.Inputs[0]]]
+				switch n.Op {
+				case maglev.OpCheckedSmiUntag, maglev.OpCheckedNumberUntag, maglev.OpTruncateToInt32, maglev.OpCheckFunction:
+				case maglev.OpCheckMaps, maglev.OpLoadLength:
+					ok = ok && quiet && n.CalleeTarget == nil
+					if n.Op == maglev.OpCheckMaps && !ok && len(n.Inputs) == 1 {
+						checked[n.Inputs[0]] = true
+					}
+				case maglev.OpLoadTaggedField:
+					ok = ok && quiet && !stored[n.Slot] && !checked[n.Inputs[0]]
+				default:
+					ok = false
+				}
+				if !ok {
+					kept = append(kept, n)
+					continue
+				}
+				if n.Deopt != nil {
+					n.Deopt = cloneDeopt(jump.Deopt, ignition.LoopGuard)
+					n.Deopt.Virtual = jump.Deopt.Virtual
+				}
+				insertBeforeTerminator(pre, n)
+				at[n.ID] = pre.ID
+				g.Stats.LICMHoisted++
+			}
+			blk.Nodes = kept
+		}
+	}
+}
+
+// loopBlocks returns the blocks of the loop from head to latch on ways to latch
+// that don't go through block without. It has head if there is such a way.
+func loopBlocks(g *Graph, head, latch, without int) map[int]bool {
+	in := map[int]bool{latch: true}
+	for todo := []int{latch}; len(todo) > 0; {
+		b := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if b == head {
+			continue
+		}
+		for _, p := range g.Blocks[b].Preds {
+			if p >= 0 && p != without && !in[p] {
+				in[p] = true
+				todo = append(todo, p)
+			}
+		}
+	}
+	return in
 }
 
 // runDCE removes pure nodes that have zero remaining uses.

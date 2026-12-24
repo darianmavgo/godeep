@@ -284,6 +284,13 @@ func Prepare(fn *value.Function) *BytecodeArray {
 // not the number it was compiled for.
 const LoopGuard = "not a number before a loop"
 
+// Why code is given up on that read a property as if it could only be the
+// length of an array or a string, or an element.
+const (
+	LengthGuess  = "not the length of an array or a string"
+	ElementGuess = "not an element"
+)
+
 // maxShapeMisses is how often a function is optimized anew because of an
 // object's shape before it gets code that takes any shape.
 const maxShapeMisses = 8
@@ -324,8 +331,17 @@ func NoteBail(fn, callee *value.Function) {
 // NoteDeopt records that fn's optimized code met something it was not
 // compiled for and is to be thrown away.
 func NoteDeopt(fn *value.Function, reason string) {
+	ba, _ := fn.Bytecode.(*BytecodeArray)
 	if fn.Feedback != nil {
-		fn.Feedback.DeoptCount++
+		// Each guess is made once.
+		switch {
+		case ba != nil && reason == LengthGuess:
+			ba.NoLength = true
+		case ba != nil && reason == ElementGuess:
+			ba.NoElements = true
+		default:
+			fn.Feedback.DeoptCount++
+		}
 		fn.Feedback.InvocationCount, fn.Feedback.LoopTicks = 0, 0 // earn the next tier again
 		fn.Feedback.DeoptReason = reason
 		if reason == LoopGuard {
@@ -333,7 +349,7 @@ func NoteDeopt(fn *value.Function, reason string) {
 		}
 	}
 	fn.CurrentTier = value.TierIgnition
-	if ba, ok := fn.Bytecode.(*BytecodeArray); ok {
+	if ba != nil {
 		ba.Maglev, ba.Turboshaft, ba.Top, ba.Loops = nil, nil, nil, nil
 	}
 }

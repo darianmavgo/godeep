@@ -398,6 +398,8 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		return none, nil
 	case "inside": // a worker that may have a MediaSource
 		return value.FromBool(p.self != nil && !p.self.shared && p.self.sw == nil), nil
+	case "quiet": // nothing may play now
+		return value.FromBool(p.quiet && p.away), nil
 	case "handle":
 		return value.FromNumber(float64(p.giveMedia())), nil
 	case "add", "file", "load", "duration", "eos", "latest", "live", "broken", "far", "attach":
