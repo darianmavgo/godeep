@@ -28,6 +28,17 @@ key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	Gomium says its own n
 identity.own_name_hosts	accounts.google.com
 key	identity.more_own_name_hosts	yes	pkg/web/fetch/ownname.go	other hosts where Gomium says its own name; Chromium has no such thing
 identity.more_own_name_hosts	
+key	own.brands	fixed	pkg/web/fetch/ownname.go	client hints for documents of identity.own_name_hosts: Gomium's own name and a made-up one, as the specification asks; not "Chromium", whose engine it hasn't
+own.brands	"Gomium";v="0", "Not/A)Brand";v="8"
+key	own.full_version	fixed	pkg/web/fetch/ownname.go	as in Gomium's own User-Agent
+own.full_version	0.2
+key	own.full_version_list	fixed	pkg/web/fetch/ownname.go	own.brands with whole versions
+own.full_version_list	"Gomium";v="0.2", "Not/A)Brand";v="8.0.0.0"
+key	own.platform	fixed	pkg/web/fetch/ownname.go	Unknown on godeep itself: the specification's list of systems hasn't got it
+own.platform	Unknown
+own.platform@windows	Windows
+own.platform@macos	macOS
+own.platform@linux	Linux
 key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	true whenever a program drives the browser
 navigator.webdriver	the truth
 key	navigator.platform	yes	third_party/blink/renderer/core/frame/navigator_id.cc	
@@ -68,15 +79,39 @@ key	request.priority.style	yes	net/spdy/spdy_http_utils.cc
 request.priority.style	u=0
 key	request.priority.font	yes	net/spdy/spdy_http_utils.cc	
 request.priority.font	u=0
-key	request.priority.script	partly	net/spdy/spdy_http_utils.cc	Chromium: u=2 late in the page, none if deferred
+key	request.priority.script	yes	net/spdy/spdy_http_utils.cc	
 request.priority.script	u=1
-key	request.priority.image	partly	net/spdy/spdy_http_utils.cc	Chromium: raised when the picture is in view
+key	request.priority.image	partly	net/spdy/spdy_http_utils.cc	in Chromium u=1, i if the picture turns out to be in view while the request still waits for a connection
 request.priority.image	i
 key	request.priority.media	yes	net/spdy/spdy_http_utils.cc	
-request.priority.media	u=3, i
+request.priority.media	i
 key	request.priority.worker	yes	net/spdy/spdy_http_utils.cc	
 request.priority.worker	u=4, i
-key	request.priority.fetch	partly	net/spdy/spdy_http_utils.cc	beacons have u=4, i in Chromium
+key	request.priority.fetch	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.script_late	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	one that holds up the parser, after a picture
+request.priority.script_late	u=2
+key	request.priority.script_deferred	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	async, defer, or made by a script; or fetchpriority=low
+request.priority.script_deferred	-
+key	request.priority.style_late	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	after a picture
+request.priority.style_late	u=2
+key	request.priority.style_low	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetchpriority=low
+request.priority.style_low	u=1
+key	request.priority.style_unused	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	its media doesn't match, as with print
+request.priority.style_unused	u=4
+key	request.priority.font_preload	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	<link rel=preload as=font>
+request.priority.font_preload	u=1
+key	request.priority.image_early	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	the first five in the document that aren't small
+request.priority.image_early	u=2, i
+key	request.priority.image_seen	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetchpriority=high
+request.priority.image_seen	u=1, i
+key	request.priority.low	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetch() with priority: "low"
+request.priority.low	i
+key	request.priority.beacon	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	navigator.sendBeacon, and reports
+request.priority.beacon	u=4, i
+key	request.priority.preflight	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	
+request.priority.preflight	u=1, i
+key	request.search_capabilities	yes	components/contextual_tasks/public/features.h	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
+request.search_capabilities	1.6
 request.priority.fetch	u=1, i
 key	request.max_redirects	yes	net/url_request/url_request.h	
 request.max_redirects	20
@@ -219,6 +254,19 @@ request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;
 request.priority.iframe	-
 request.priority.image	u=4, i
 request.priority.worker	u=1, i
+request.priority.media	u=3, i
+request.priority.script_late	u=1
+request.priority.script_deferred	u=1
+request.priority.style_late	u=0
+request.priority.style_low	u=0
+request.priority.style_unused	u=0
+request.priority.font_preload	u=0
+request.priority.image_early	u=4, i
+request.priority.image_seen	u=4, i
+request.priority.low	u=1, i
+request.priority.beacon	u=1, i
+request.priority.preflight	-
+request.search_capabilities	-
 request.max_redirects	10
 connection.per_host	16
 connection.sender	go
@@ -246,6 +294,7 @@ graphics.max_fragment_uniforms	1024
 graphics.max_varyings	31
 
 mode	googlechrome159	chromium162	Google Chrome 159.0.8154.113: with H.264 and AAC, its own name, and what 162 changed as it was
+request.search_capabilities	-
 pinned.source	159.0.8154.113
 pinned.binary	Google Chrome 159.0.8154.113, 64 bit, for Windows, as Google ships it
 identity.version	159.0.8154.113
@@ -259,5 +308,6 @@ permission.magnetometer	granted
 window.chrome.runtime	false
 
 mode	dev	chromium162	For work on Gomium and on sites: its own name, and nothing kept in the cache
+request.search_capabilities	-
 identity.user_agent	gomium
 cache.kept	false

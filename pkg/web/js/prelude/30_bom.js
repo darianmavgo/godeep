@@ -1118,7 +1118,13 @@
     const fullList = makeBrandList(seed, pBrand, full, pFull, true);
     return new NavigatorUAData(brands, fullList, mobile, platform, platformVersion, pFull, architecture, bitness);
   };
-  const uaData = isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
+  // The hints beside Gomium's own name (fetch.OwnHints) are header values.
+  const ownUAData = (h) => {
+    const list = (s) => s.split(", ").map((x) => { const [brand, version] = x.split(";v=").map((v) => JSON.parse(v)); return { brand, version }; });
+    const [platform, full, arch, bits] = [h.Platform, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
+    return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, "", full, arch, bits);
+  };
+  const uaData = mode.own ? ownUAData(mode.own) : isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
 
   class Credential {
     constructor() { throw new TypeError("Failed to construct '" + new.target.name + "': Illegal constructor"); }
@@ -1286,39 +1292,7 @@
     get locks() { return undefined; }, // 46_live.js
     presentation: Object.create(Presentation.prototype),
     get serviceWorker() { return undefined; }, // 44_serviceworker.js
-    sendBeacon: (url, data) => {
-      try {
-        if (typeof g.fetch === "function") {
-          const headers = {};
-          let body = "";
-          if (data == null) {
-            body = "";
-          } else if (typeof data === "string") {
-            body = data;
-            headers["Content-Type"] = "text/plain;charset=UTF-8";
-          } else if (data instanceof Blob) {
-            body = data._bytes ? new TextDecoder().decode(data._bytes) : "";
-            headers["Content-Type"] = data.type || "application/octet-stream";
-          } else if (data instanceof URLSearchParams) {
-            body = data.toString();
-            headers["Content-Type"] = "application/x-www-form-urlencoded;charset=UTF-8";
-          } else if (data instanceof ArrayBuffer) {
-            body = new TextDecoder().decode(new Uint8Array(data));
-            headers["Content-Type"] = "application/octet-stream";
-          } else if (ArrayBuffer.isView(data)) {
-            body = new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
-            headers["Content-Type"] = "application/octet-stream";
-          } else {
-            body = String(data);
-            headers["Content-Type"] = "text/plain;charset=UTF-8";
-          }
-          g.fetch(String(url), { method: "POST", headers, body, credentials: "include", mode: /^(text\/plain|multipart\/form-data|application\/x-www-form-urlencoded)/i.test(headers["Content-Type"] || "text/plain") ? "no-cors" : "cors", keepalive: true }).catch(() => {});
-        }
-        return true;
-      } catch (_) {
-        return false;
-      }
-    },
+    sendBeacon(url, data = null) { return _int.__beacon(url, data); }, // 40_streams.js
     vibrate: () => false,
     connection: navConnection,
     plugins: null,

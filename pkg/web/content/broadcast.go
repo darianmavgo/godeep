@@ -14,6 +14,7 @@ type BroadcastBus struct {
 	pages map[*Page]struct{}
 	idb   *idb.Hub // what indexedDB has for all these pages
 	sw    *swHub   // their service workers
+	home  *swHome  // where those run
 }
 
 // NewBroadcastBus returns an empty same-origin BroadcastChannel hub.

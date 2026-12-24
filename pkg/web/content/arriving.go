@@ -93,6 +93,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 	var jobs []*imageJob
 	picture := func(n *dom.Node, src string) {
 		if src != "" {
+			p.scanned.scan(n, true)
 			jobs = append(jobs, &imageJob{ref: src, from: p.from(n), nodes: []*dom.Node{n}})
 		}
 	}
@@ -100,6 +101,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 		k.Walk(func(n *dom.Node) {
 			switch n.Tag {
 			case "script":
+				p.scanned.scan(n, false)
 				src := strings.TrimSpace(n.Get("src"))
 				if src == "" || !isExecutableScript(n) || isImportMap(n) || p.noJS || p.skipExternalScripts || p.scriptPrefetch[n] != nil {
 					break
@@ -109,6 +111,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 				}
 				p.scriptPrefetch[n] = p.fetchScript(p.loading(), src, p.from(n))
 			case "link":
+				p.scanned.scan(n, false)
 				if isSheetLink(n) && a.sheets[n] == nil {
 					a.sheets[n] = p.startSheet(n)
 				}

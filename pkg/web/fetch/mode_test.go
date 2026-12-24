@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -87,8 +88,10 @@ func TestHintsOfModes(t *testing.T) {
 	if chromiumBrandList(159, "Google Chrome", "159", "159", false) != `"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"` {
 		t.Error("not as Chrome 159")
 	}
-	if _, ok := hints(GomiumUserAgent, m); ok {
-		t.Error("Gomium's own name has hints")
+	// Beside its own name it says what it is, and nothing of Chromium.
+	own, _ := hints(GomiumUserAgent, m)
+	if s := fmt.Sprintf("%+v", own); own.UA != `"Gomium";v="0", "Not/A)Brand";v="8"` || strings.Contains(s, "Chrom") || strings.Contains(s, "159") || !strings.HasSuffix(GomiumUserAgent, "Gomium/"+strings.Trim(own.FullVersion, `"`)) {
+		t.Error(s)
 	}
 }
 
