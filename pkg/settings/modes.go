@@ -5,28 +5,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/ncruces/go-sqlite3"
 
 	"godeep/pkg/web/mode"
 )
 
-// modesSchema is the browser's modes (pkg/web/mode), appended as a migration.
-//
-//	browser_modes     a mode, and the one that it takes the rest from
-//	browser_keys      a value: whether the browser follows it, and the file of
-//	                  Chromium's source that says it
-//	browser_values    a mode's own values; key can end in @windows, @macos, @linux
-//	browser_measured  where Gomium in its default mode and Chromium differed when both
-//	                  loaded the same pages (tools/modecheck)
-//
-// Rows with own = 0 are the build's, and each build writes its own again
-// (BrowserModes). Rows with own = 1 are the user's: they stay, and win.
-//
-//	SELECT * FROM browser_mode_values WHERE mode = 'chromium162' AND platform = 'macos'
-//	SELECT * FROM browser_mode_diff WHERE a = 'chromium162' AND b = 'native' AND platform = 'macos'
-//	SELECT * FROM browser_gaps
+// modesSchema is the first form of browserSettingsSchema. Of its tables only
+// browser_measured is used: where Gomium in a mode and the browser it is named
+// after differed when both loaded the same pages (tools/modecheck).
 const modesSchema = `
 CREATE TABLE IF NOT EXISTS browser_modes (
 	name   TEXT PRIMARY KEY,
@@ -82,108 +72,220 @@ CREATE VIEW browser_gaps AS
 	SELECT 'measured', what, 'no', chrome, gomium FROM browser_measured;
 `
 
+// browserSettingsSchema is the browser's settings in each of its modes: one
+// row for each, with nothing to work out from others. It replaces modesSchema,
+// whose tables stay, as tables never go, but have nothing any more; only
+// browser_measured is still used.
+//
+// To change a setting, change its value: the next window runs with it. Where
+// value isn't default_value it is the user's, and a new build leaves it. A new
+// mode is a row with its name; the settings it lacks are added from
+// chromium162's.
+//
+//	UPDATE browser_settings SET value = '3' WHERE mode = 'chromium162' AND setting = 'connection.per_host'
+//	SELECT * FROM browser_settings_compared WHERE same = 'no'
+const browserSettingsSchema = `
+DROP VIEW IF EXISTS browser_mode_values;
+DROP VIEW IF EXISTS browser_mode_diff;
+DROP VIEW IF EXISTS browser_gaps;
+CREATE TABLE IF NOT EXISTS browser_settings (
+	mode          TEXT NOT NULL,
+	area          TEXT NOT NULL DEFAULT '',
+	setting       TEXT NOT NULL,
+	platform      TEXT NOT NULL DEFAULT 'any',
+	value         TEXT NOT NULL,
+	default_value TEXT NOT NULL DEFAULT '',
+	used          TEXT NOT NULL DEFAULT '',
+	chromium_name TEXT NOT NULL DEFAULT '',
+	source        TEXT NOT NULL DEFAULT '',
+	note          TEXT NOT NULL DEFAULT '',
+	PRIMARY KEY (mode, setting, platform)
+) WITHOUT ROWID;
+DROP VIEW IF EXISTS browser_settings_compared;
+CREATE VIEW browser_settings_compared AS
+	WITH platforms(platform) AS (VALUES ('windows'), ('macos'), ('linux')),
+	each AS (
+		SELECT s.area, s.setting, p.platform, s.mode, s.value, s.used, s.chromium_name, max(s.platform <> 'any') AS own
+		FROM browser_settings s JOIN platforms p ON s.platform IN ('any', p.platform)
+		GROUP BY s.mode, s.setting, p.platform
+	),
+	side AS (
+		SELECT area, setting, platform, used, chromium_name,
+			max(CASE mode WHEN 'chromium162' THEN value END) AS chromium162,
+			max(CASE mode WHEN 'googlechrome159' THEN value END) AS googlechrome159,
+			max(CASE mode WHEN 'native' THEN value END) AS native,
+			max(CASE mode WHEN 'dev' THEN value END) AS dev
+		FROM each GROUP BY setting, platform
+	)
+	SELECT area, setting, CASE count(*) WHEN 3 THEN 'any' ELSE group_concat(platform, ', ') END AS platform,
+		chromium162, googlechrome159, native, dev,
+		CASE WHEN chromium162 = googlechrome159 AND chromium162 = native AND chromium162 = dev THEN 'yes' ELSE 'no' END AS same,
+		used, chromium_name
+	FROM side GROUP BY setting, chromium162, googlechrome159, native, dev ORDER BY setting, platform;
+`
+
 // ModePackage is the namespace of the mode that was chosen, under "mode", and
-// of which build's rows are in the tables, under "rows".
+// of which build's defaults are in browser_settings, under "defaults".
 const ModePackage = "godeep/pkg/web/mode"
 
-// BrowserModes is the table of the browser's modes: the build's, with the
-// user's own rows of godeep.db. It first writes the build's to godeep.db if
-// others are there. When it fails, the table is the build's.
+// settingsSum tells the builds' settings apart.
+var settingsSum = sync.OnceValue(func() string {
+	sum := sha256.Sum256([]byte(browserSettingsSchema + mode.Text() + mode.Measured()))
+	return hex.EncodeToString(sum[:])
+})
+
+// BrowserModes is what browser_settings says. It first brings the build's
+// defaults there, if others are, and what else is missing. When it fails, the
+// table is the build's.
 func (s *Store) BrowserModes(ctx context.Context) (*mode.Table, error) {
 	t := mode.Builtin()
 	if s == nil {
 		return t, nil
 	}
-	sum := sha256.Sum256([]byte(modesSchema + mode.Text() + mode.Measured()))
-	here := hex.EncodeToString(sum[:])
-	kept, _, err := ForPackage[string](s, ModePackage).Get(ctx, "rows")
+	kept, _, err := ForPackage[string](s, ModePackage).Get(ctx, "defaults")
 	if err != nil {
 		return t, err
 	}
-	old := false // whether the user's rows still have a mode's old name
-	if err := s.read(ctx, func(db *sqlite3.Conn) error {
-		rows, err := texts(db, `SELECT 1 FROM browser_modes WHERE own = 1 AND parent = 'chromium' UNION ALL SELECT 1 FROM browser_values WHERE own = 1 AND mode = 'chromium'`)
-		old = len(rows) > 0
+	whole := false
+	if kept == settingsSum() {
+		if err := s.read(ctx, func(db *sqlite3.Conn) (err error) {
+			whole, err = settingsWhole(db)
+			return err
+		}); err != nil {
+			return t, err
+		}
+	}
+	if !whole {
+		if err := s.tx(ctx, true, writeBrowserSettings); err != nil {
+			return t, err
+		}
+		if err := ForPackage[string](s, ModePackage).Put(ctx, "defaults", settingsSum()); err != nil {
+			return t, err
+		}
+	}
+	var rows [][]string
+	if err := s.read(ctx, func(db *sqlite3.Conn) (err error) {
+		rows, err = texts(db, `SELECT mode, setting, platform, value FROM browser_settings`)
 		return err
 	}); err != nil {
 		return t, err
 	}
-	if kept != here || old {
-		if err := s.tx(ctx, true, writeModes); err != nil {
-			return t, err
-		}
-		if err := ForPackage[string](s, ModePackage).Put(ctx, "rows", here); err != nil {
-			return t, err
-		}
+	have := &mode.Table{Keys: t.Keys, Values: map[string]map[string]string{}}
+	for _, m := range t.Modes {
+		have.Modes = append(have.Modes, mode.Info{Name: m.Name, About: m.About})
 	}
-	mine := t.Clone()
-	err = s.read(ctx, func(db *sqlite3.Conn) error {
-		// A mode can be the parent of one that is before it by name.
-		rows, err := texts(db, `SELECT name, parent, about FROM browser_modes WHERE own = 1`)
-		if err != nil {
-			return err
-		}
-		for len(rows) > 0 {
-			var left [][]string
-			var bad error
-			for _, r := range rows {
-				if err := mine.AddMode(mode.Info{Name: r[0], Parent: r[1], About: r[2]}); err != nil {
-					left, bad = append(left, r), err
-				}
-			}
-			if len(left) == len(rows) {
-				return bad
-			}
-			rows = left
-		}
-		rows, err = texts(db, `SELECT mode, key, value FROM browser_values WHERE own = 1`)
-		if err != nil {
-			return err
-		}
-		for _, r := range rows {
-			if err := mine.Set(r[0], r[1], r[2]); err != nil {
-				return err
+	for _, r := range rows {
+		if have.Values[r[0]] == nil {
+			have.Values[r[0]] = map[string]string{}
+			if !slices.ContainsFunc(t.Modes, func(m mode.Info) bool { return m.Name == r[0] }) {
+				have.Modes = append(have.Modes, mode.Info{Name: r[0], About: "one's own"})
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return t, fmt.Errorf("the browser's modes in %s: %w", s.Path(), err)
+		if r[2] != "any" {
+			r[1] += "@" + r[2]
+		}
+		have.Values[r[0]][r[1]] = r[3]
 	}
-	return mine, nil
+	return have, nil
 }
 
-// writeModes writes the build's rows over those of another build.
-func writeModes(db *sqlite3.Conn) error {
-	if err := db.Exec(`DELETE FROM browser_modes WHERE own = 0; DELETE FROM browser_values WHERE own = 0; DELETE FROM browser_keys; DELETE FROM browser_measured`); err != nil {
+// settingsWhole reports whether every mode has every setting, and what is
+// fixed is as it was.
+func settingsWhole(db *sqlite3.Conn) (bool, error) {
+	rows, err := texts(db, `SELECT count(DISTINCT setting) FROM browser_settings GROUP BY mode
+		UNION ALL SELECT -1 FROM browser_settings WHERE used = '' OR used = 'fixed' AND value <> default_value`)
+	if err != nil {
+		return false, err
+	}
+	want := fmt.Sprint(len(mode.Builtin().Keys))
+	return len(rows) >= len(mode.Builtin().Modes) && !slices.ContainsFunc(rows, func(r []string) bool { return r[0] != want }), nil
+}
+
+// writeBrowserSettings brings the build's defaults to browser_settings. Values
+// that aren't the default stay.
+func writeBrowserSettings(db *sqlite3.Conn) error {
+	old, err := texts(db, `SELECT mode, setting, platform, value, default_value FROM browser_settings`)
+	if err != nil {
 		return err
 	}
-	now := mode.Renamed("chromium")
-	if err := insertTexts(db, `UPDATE browser_modes SET parent = ? WHERE own = 1 AND parent = 'chromium'`, now); err != nil {
-		return err
+	type at struct{ mode, setting, platform string }
+	mine := map[at]string{} // what the user changed
+	names := map[string]bool{}
+	for _, m := range mode.Builtin().Modes {
+		names[m.Name] = true
 	}
-	if err := insertTexts(db, `UPDATE OR IGNORE browser_values SET mode = ? WHERE own = 1 AND mode = 'chromium'`, now); err != nil {
-		return err
+	var own []string // the user's modes
+	for _, r := range old {
+		if !names[r[0]] {
+			names[r[0]] = true
+			own = append(own, r[0])
+		}
+		if r[3] != r[4] {
+			mine[at{r[0], r[1], r[2]}] = r[3]
+		}
 	}
-	if err := db.Exec(`DELETE FROM browser_values WHERE own = 1 AND mode = 'chromium'`); err != nil {
-		return err
-	}
-	t := mode.Builtin()
-	for _, m := range t.Modes {
-		// The build's mode takes the place of a user's of the same name.
-		if err := insertTexts(db, `INSERT OR REPLACE INTO browser_modes (name, parent, about, own) VALUES (?, ?, ?, 0)`, m.Name, m.Parent, m.About); err != nil {
+	if len(old) == 0 { // rows of the tables before
+		was, err := texts(db, `SELECT mode, key, value FROM browser_values WHERE own = 1`)
+		if err != nil {
 			return err
 		}
-		for k, v := range t.Values[m.Name] {
-			if err := insertTexts(db, `INSERT INTO browser_values (mode, key, value, own) VALUES (?, ?, ?, 0)`, m.Name, k, v); err != nil {
-				return err
+		for _, r := range was {
+			m := mode.Renamed(r[0])
+			if !names[m] {
+				names[m] = true
+				own = append(own, m)
+			}
+			key, platform, on := strings.Cut(r[1], "@")
+			if !on {
+				platform = "any"
+			}
+			mine[at{m, key, platform}] = r[2]
+		}
+	}
+	rows, err := mode.Builtin().Rows()
+	if err != nil {
+		return err
+	}
+	for _, m := range own {
+		for _, r := range rows {
+			if r.Mode == mode.Default {
+				r.Mode = m
+				rows = append(rows, r)
 			}
 		}
 	}
-	for i, k := range t.Keys {
-		area, _, _ := strings.Cut(k.Name, ".")
-		if err := insertTexts(db, `INSERT INTO browser_keys (key, pos, area, follows, source, note) VALUES (?, ?, ?, ?, ?, ?)`, k.Name, fmt.Sprint(i), area, k.Follows, k.Source, k.Note); err != nil {
+	if err := db.Exec(`DELETE FROM browser_settings; DELETE FROM browser_measured;
+		DELETE FROM browser_modes WHERE own = 0; DELETE FROM browser_values WHERE own = 0; DELETE FROM browser_keys`); err != nil {
+		return err
+	}
+	insert := func(r mode.Row, value string) error {
+		area, _, _ := strings.Cut(r.Name, ".")
+		return insertTexts(db, `INSERT INTO browser_settings (mode, area, setting, platform, value, default_value, used, chromium_name, source, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Mode, area, r.Name, r.Platform, value, r.Value, r.Used, r.Chromium, r.Source, r.Note)
+	}
+	for _, r := range rows {
+		value := r.Value
+		if !r.Fixed() {
+			if v, ok := mine[at{r.Mode, r.Name, "any"}]; ok {
+				value = v
+			}
+			if v, ok := mine[at{r.Mode, r.Name, r.Platform}]; ok {
+				value = v
+			}
+		}
+		if err := insert(r, value); err != nil {
 			return err
+		}
+		if r.Platform != "any" || r.Fixed() {
+			continue
+		}
+		for _, p := range []string{"windows", "macos", "linux"} { // the user's own rows for one of them
+			if v, ok := mine[at{r.Mode, r.Name, p}]; ok {
+				r.Platform = p
+				if err := insert(r, v); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for _, d := range mode.Differences() {

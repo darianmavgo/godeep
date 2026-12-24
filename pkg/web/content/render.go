@@ -144,6 +144,9 @@ type Options struct {
 	// OnHeard is called, on the page's goroutine, when a film or a sound has been
 	// heard for long enough to count for that.
 	OnHeard func()
+	// Icons, if set, has the page load its site's icon (Page.Icon), as Chromium
+	// does for a page in a tab. The pages of a browser share it.
+	Icons *Icons
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -325,6 +328,8 @@ type Page struct {
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
 	scanned             scanned
+	icons               *Icons
+	icon                iconState
 	opensBody           func() // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
@@ -1116,6 +1121,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
 		out.logLoad("load")
+		out.take(out.lookForIcon)
 	}
 	out.take(func() {
 		if out.svgsDirty {

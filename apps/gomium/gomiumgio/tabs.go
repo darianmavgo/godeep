@@ -38,7 +38,8 @@ type Window struct {
 	signIns   *gomium.SignInLog      // nil: none is kept
 	windows   *content.Windows       // the tabs as scripts know them
 	shared    *content.BroadcastBus  // what the pages of all tabs have together
-	scores    *engagement.Index      // of the sites where the user plays media
+	icons     *content.Icons
+	scores    *engagement.Index // of the sites where the user plays media
 	tabs      []*Tab
 	cur       int
 	opened    int // tabs opened from the shown one since it was shown
@@ -96,6 +97,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	})
 	w.windows.AllowPopups = opt.AllowPopups
 	w.shared = content.NewBroadcastBus()
+	w.icons = content.NewIcons(w.opt.Store)
 	w.shared.ClearsFor(w.ensureFetcher(), opt.Store)
 	w.shared.Outlive(context.Background(), func(fn func(context.Context)) {
 		opt.Go("gomium-service-worker", func() { fn(context.Background()) })
