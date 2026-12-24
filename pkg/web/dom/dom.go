@@ -71,7 +71,7 @@ type Media struct {
 }
 
 // State is a set of what selectors like :hover ask about.
-type State uint16
+type State uint32
 
 const (
 	Hover State = 1 << iota
@@ -90,6 +90,7 @@ const (
 	Custom  // a field that a script calls wrong
 	Typed   // a field whose text the person has changed last
 	Touched // a field that the person has been done with once
+	Full    // what a page shows on the full screen
 )
 
 // StyleMark is a set of changes to a node since its style was last computed.

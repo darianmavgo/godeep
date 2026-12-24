@@ -374,12 +374,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		order := toInt(arg(1))
 		kind := toInt(arg(2))
 		n.Top = int32(order)
-		n.State &^= dom.Modal | dom.Popped
+		n.State &^= dom.Modal | dom.Popped | dom.Full
 		switch kind {
 		case 1:
 			n.State |= dom.Modal
 		case 2:
 			n.State |= dom.Popped
+		case 3:
+			n.State |= dom.Full
 		}
 		n.MarkStyle(dom.StyleAttr)
 		d.attrChanged(n, "open")

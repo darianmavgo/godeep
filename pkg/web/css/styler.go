@@ -806,7 +806,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 	}
 	if n.Top != 0 {
-		if st.Position != "fixed" {
+		if st.Position != "fixed" && n.Tag != "html" {
 			st.Position = "absolute"
 		}
 		st.Behind = computeStyle(n, st, take(marker, backdrop), "backdrop", s.dark, root, s.remCache)

@@ -207,7 +207,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return directionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
-	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "target", "valid", "invalid":
+	case "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
 	case "user-valid", "user-invalid":
 		return n.State&stateOf[p.Name] == stateOf[p.Name]
@@ -268,7 +268,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	return false
 }
 
-var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal, "popover-open": dom.Popped, "defined": dom.Defined, "target": dom.Target,
+var stateOf = map[string]dom.State{"hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "target": dom.Target,
 	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched}
 
 // ranged reports whether n has a lowest or a highest value.
