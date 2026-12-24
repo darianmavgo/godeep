@@ -375,8 +375,13 @@
     if (code === 4) { const gen = e.gen; task(() => { if (e.gen === gen) settle(e, err("NotSupportedError", msg)); }); }
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
+  const drawn = new Set(); // whose subtitles are about to be drawn anew
   const texts = tracks({ priv, inner, handlers, idl, task, fire, err, want, finite,
-    redraw: () => {},
+    redraw: (el) => {
+      if (!(el instanceof HTMLVideoElement) || drawn.has(el)) return;
+      drawn.add(el);
+      queueMicrotask(() => { drawn.delete(el); media("cues", idOf(el), texts.shown(el)); });
+    },
     wait: (el, on) => { const e = of(el); if (on && state(el)[READY] > 2) return; e.texts = on; media("wait", idOf(el), on); } });
   for (const o of [M, HTMLMediaElement]) ["NETWORK_EMPTY", "NETWORK_IDLE", "NETWORK_LOADING", "NETWORK_NO_SOURCE", "HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"]
     .forEach((k, i) => Object.defineProperty(o, k, { value: i < 4 ? i : i - 4, enumerable: true }));
