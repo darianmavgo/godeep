@@ -3,7 +3,7 @@ package main
 // edits keep what was named GoFar working under its new name. They are made
 // after the renaming, so old has the new name.
 var edits = []struct{ file, old, new string }{
-	{"pkg/settings/settings.go", "\twebPartitionedSchema,\n}\n", "\twebPartitionedSchema,\n\t// The browser was GoFar until 2026-12-24: its choices, under its new name\n\t// too. The old rows stay for the builds before that.\n\tgomiumSchema,\n}\n"},
+	{"pkg/settings/settings.go", "\n}\n\n// SchemaVersion is", "\n\t// The browser was GoFar until 2026-12-24: its choices, under its new name\n\t// too. The old rows stay for the builds before that.\n\tgomiumSchema,\n}\n\n// SchemaVersion is"},
 	{"apps/sh/browse.go", "\tbuiltins[\"browse\"] = builtin{\n", "\tbuiltins[\"gofar\"] = builtin{\"gofar: Gomium, by the name it had until 2026-12-24\", browseCmd}\n\tbuiltins[\"browse\"] = builtin{\n"},
 	{"apps/sh/desktop.go", "func findApp(name string) *deskApp {\n", "func findApp(name string) *deskApp {\n\tif strings.EqualFold(name, \"GoFar\") {\n\t\tname = \"Gomium\" // in modes and keys that people made before 2026-12-24\n\t}\n"},
 	{"apps/gomium/gomiumgio/bookmarks.go", "\tif p, ok, err := pageTable(", "\t_ = w.opt.Store.Upgrade(ctx) // a disk that can't be written shows the defaults\n\tif p, ok, err := pageTable("},
