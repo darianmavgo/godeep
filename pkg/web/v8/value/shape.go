@@ -395,6 +395,19 @@ func (o *Object) GetOwnDescriptor(key string) *PropDesc {
 	return nil
 }
 
+// Peek is GetOwnDescriptor without making a descriptor: the value of a data
+// property, or the pair of an accessor.
+func (o *Object) Peek(key string) (v Value, a *Accessor) {
+	i := o.Shape.Lookup(key)
+	if i < 0 {
+		return Value{}, nil
+	}
+	if o.Shape.entries[i].flags&AccessorProp != 0 {
+		return Value{}, o.Slots[i].Acc()
+	}
+	return o.Slots[i], nil
+}
+
 // Define creates or replaces an own property with exactly these attributes,
 // without any of the checks of Object.defineProperty.
 func (o *Object) Define(key string, v Value, flags PropFlags) {
@@ -404,6 +417,20 @@ func (o *Object) Define(key string, v Value, flags PropFlags) {
 		return
 	}
 	o.add(key, v, flags)
+}
+
+// List makes the own configurable properties of o enumerable, other than
+// symbols and those that skip reports.
+func (o *Object) List(skip func(key string) bool) {
+	if o == nil {
+		return
+	}
+	for i := 0; i < len(o.Shape.entries); i++ {
+		e := o.Shape.entries[i]
+		if e.flags&(deletedProp|Enumerable|Configurable) == Configurable && !IsSymbolKey(e.key) && !skip(e.key) {
+			o.setFlags(i, e.flags|Enumerable)
+		}
+	}
 }
 
 // DefineProperty is Define taking a descriptor. An accessor keeps the half of

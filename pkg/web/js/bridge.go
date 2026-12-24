@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8"
@@ -38,6 +39,44 @@ func (r *Runtime) initBridge() {
 	r.v8iso.RegisterHostFunc("__isFar", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		return value.FromBool(v8.IsFar(arg(a, 0))), nil
 	})
+}
+
+// initBuiltins gives the prelude __markBuiltin(f, key) and
+// __markBuiltins(depth, ...roots), for "[native code]", and
+// __listMembers(...interfaces), which makes what they have enumerable.
+func (r *Runtime) initBuiltins() {
+	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
+			r.v8iso.MarkBuiltin(a[0].Fn(), a[1].Str())
+		}
+		return value.Undefined(), nil
+	})
+	r.v8iso.RegisterHostFunc("__markBuiltins", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 && a[0].Kind() == value.KindSmi {
+			r.v8iso.MarkBuiltins(ctx, int(a[0].Int()), a[1:]...)
+		}
+		return value.Undefined(), nil
+	})
+	r.v8iso.RegisterHostFunc("__listMembers", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		for _, v := range a {
+			if v.Kind() != value.KindFunction {
+				v.Object(nil).List(unlisted)
+			} else if f := v.Fn(); f.Props != nil { // else it has nothing but what isn't listed
+				f.Props.List(unlisted)
+			}
+		}
+		return value.Undefined(), nil
+	})
+}
+
+// unlisted says whether key is no member of an interface: it is the
+// language's, or of the prelude's own.
+func unlisted(key string) bool {
+	switch key {
+	case "constructor", "prototype", "name", "length", "arguments", "caller":
+		return true
+	}
+	return strings.HasPrefix(key, "_")
 }
 
 // internal calls a function of the prelude.

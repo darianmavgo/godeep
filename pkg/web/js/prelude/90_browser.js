@@ -14,7 +14,6 @@
   const _int = g.__internal;
   const define = _int.__define;
   const own = Object.prototype.hasOwnProperty;
-  const fnToString = Function.prototype.toString;
   const engineGlobals = _int.__engineGlobals || new Set();
   delete _int.__engineGlobals;
   const brand = (proto, name) => {
@@ -169,6 +168,7 @@
   if (g.document && typeof g.HTMLDocument === "function" && Object.getPrototypeOf(g.document) !== g.HTMLDocument.prototype) {
     Object.setPrototypeOf(g.document, g.HTMLDocument.prototype);
   }
+  const interfaces = [];
   // Every global interface the prelude wrote in JS (the engine's own already
   // have theirs) gets its name as Symbol.toStringTag.
   for (const name of Object.getOwnPropertyNames(g)) {
@@ -177,7 +177,10 @@
     const C = d && d.value;
     if (typeof C !== "function" || engineGlobals.has(name) || !C.prototype || typeof C.prototype !== "object") continue;
     brand(C.prototype, name);
+    interfaces.push(C, C.prototype);
   }
+  // Web IDL: the members of an interface are enumerable, and so are its static ones.
+  g.__listMembers(...interfaces);
   if (g.HTMLDocument && g.HTMLDocument.prototype) brand(g.HTMLDocument.prototype, "HTMLDocument");
   if (g.console && typeof g.console === "object") brand(g.console, "console");
   if (g.Intl && typeof g.Intl === "object") brand(g.Intl, "Intl");
@@ -193,56 +196,10 @@
   // singletons such as navigator and console). Accessors are read through
   // their descriptors, never called. Page scripts run later, so nothing of
   // theirs is marked.
-  // native maps each built-in to the property key it was found under, the
-  // name to print when the function itself has none (const f = () => ...).
-  const native = new WeakMap();
-  const seen = new WeakSet();
-  const keyName = (k) => (typeof k === "symbol" ? "[" + (k.description || "") + "]" : k);
-  const note = (f, name) => {
-    if (!native.has(f)) {
-      native.set(f, name);
-      if ((name.startsWith("get ") || name.startsWith("set ")) && (f.name === "" || f.name === "get" || f.name === "set")) {
-        try { Object.defineProperty(f, "name", { value: name, configurable: true }); } catch (_) {}
-      }
-    }
-  };
-  // Web IDL: the members of an interface are enumerable, and so are its static ones.
-  // Those of the language itself are not: idl says which o is.
-  const listed = { enumerable: true }, hidden = new Set(["constructor", "prototype", "name", "length", "arguments", "caller"]);
-  const mark = (o, depth, idl) => {
-    if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
-    seen.add(o);
-    let ds;
-    try { ds = Object.getOwnPropertyDescriptors(o); } catch (_) { return; }
-    for (const k of Reflect.ownKeys(ds)) {
-      const d = ds[k];
-      if (idl && !d.enumerable && d.configurable && typeof k === "string" && !hidden.has(k) && k[0] !== "_") Object.defineProperty(o, k, listed);
-      if (d.get !== undefined) note(d.get, "get " + keyName(k));
-      if (d.set !== undefined) note(d.set, "set " + keyName(k));
-      const v = d.value;
-      if (typeof v === "function") {
-        note(v, keyName(k));
-        if (depth > 0) {
-          const of = o === g && /^[A-Z]/.test(k) && !engineGlobals.has(k), p = v.prototype;
-          mark(v, depth - 1, of);
-          if (p && typeof p === "object") mark(p, depth - 1, of);
-        }
-      } else if (depth > 0 && v && typeof v === "object") {
-        mark(v, depth - 1);
-      }
-    }
-  };
-  const toString = function toString() {
-    if (native.has(this)) {
-      const n = Object.getOwnPropertyDescriptor(this, "name");
-      const name = n && typeof n.value === "string" && n.value !== "" ? n.value : native.get(this);
-      return "function " + name + "() { [native code] }";
-    }
-    return fnToString.call(this);
-  };
-  define(Function.prototype, "toString", toString);
-  mark(g, 2);
-  for (const v of navValues) mark(v, 2);
+  // A built-in without a name (const f = () => ...) prints the key it was
+  // found under.
+  const { __markBuiltin: note, __markBuiltins } = g;
+  __markBuiltins(2, g, ...navValues);
   if (Array.isArray(_int.__iframeFns)) {
     for (const [fn, name] of _int.__iframeFns) note(fn, name);
     delete _int.__iframeFns;
@@ -253,5 +210,4 @@
   delete _int.__defineHandlers;
   delete _int.__handlerNames;
   delete _int.__reflect;
-  native.set(toString, "toString");
 })();

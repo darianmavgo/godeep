@@ -175,3 +175,17 @@ func TestReflectedAttributes(t *testing.T) {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
+
+// URLPattern matches addresses with patterns.
+func TestURLPattern(t *testing.T) {
+	got := outOf(t, `
+		const p = new URLPattern("/books/:id(\\d+){/:page}?", "https://a.test"), out = [];
+		out.push(p.test("https://a.test/books/12"), p.test("https://a.test/books/x"), p.test("https://b.test/books/12"));
+		const m = p.exec("https://a.test/books/12/3").pathname;
+		out.push(m.groups.id, m.groups.page, p.pathname, p.hostname, p.search, p.hasRegExpGroups);
+		try { new URLPattern("/no-base"); } catch (e) { out.push(e.name); }
+		return out.join(" ");`, http.NotFound)
+	if want := `true false false 12 3 /books/:id(\d+){/:page}? a.test * true TypeError`; got != want {
+		t.Errorf("the page got %q, want %q", got, want)
+	}
+}
