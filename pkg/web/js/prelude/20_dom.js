@@ -3380,6 +3380,7 @@
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
+      if (String(type).toLowerCase() === "beforeunloadevent") return _int.__beforeUnload("");
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
       return e;
@@ -3679,6 +3680,21 @@
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
+    _int.__pageTurns("pageshow", false);
+  };
+  _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
+  // __askLeave tells the page that it is about to be left, and reports whether it
+  // wants the user to be asked.
+  _int.__askLeave = () => {
+    if (!g.document.body) return false;
+    const ev = _int.__beforeUnload("beforeunload");
+    _int.__dispatchTo(g, ev);
+    return ev.defaultPrevented || ev.returnValue !== "";
+  };
+  // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
+  _int.__pageTurns = (type, persisted) => {
+    const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
+    _int.__dispatchTo(g, ev);
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {

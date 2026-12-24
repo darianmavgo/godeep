@@ -288,6 +288,22 @@
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
   sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
   sub("PageTransitionEvent", Event, { persisted: false });
+  // Scripts get one from document.createEvent, and none from new.
+  class BeforeUnloadEvent extends Event {
+    constructor(type) {
+      if (!own) throw new TypeError("Illegal constructor");
+      super(type, { cancelable: type !== "" });
+      this[X].text = "";
+    }
+    get returnValue() { checkEvent(this); return this[X].text; }
+    set returnValue(v) { checkEvent(this); this[X].text = String(v); }
+  }
+  define(g, "BeforeUnloadEvent", BeforeUnloadEvent);
+  _int.__beforeUnload = (type) => {
+    const was = own;
+    own = true;
+    try { return new BeforeUnloadEvent(type); } finally { own = was; }
+  };
   more(sub("StorageEvent", Event, { key: null, oldValue: null, newValue: null, url: "", storageArea: null }).prototype, {
     initStorageEvent(type, bubbles = false, cancelable = false, key = null, oldValue = null, newValue = null, url = "", storageArea = null) {
       if (this[X].dispatching) return;
@@ -395,6 +411,7 @@
       const entry = { cb, capture, once: !!o.once, passive, removed: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
+      if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
@@ -591,7 +608,11 @@
               const r = type === "error" && el === g && ev instanceof g.ErrorEvent
                 ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
                 : f.call(this, ev);
-              if (r === false && type !== "beforeunload") ev.preventDefault();
+              if (type === "beforeunload" && ev instanceof BeforeUnloadEvent) {
+                if (r === undefined || r === null) return;
+                ev.preventDefault();
+                if (ev[X].text === "") ev[X].text = String(r);
+              } else if (r === false) ev.preventDefault();
               if (type === "error" && r === true) ev.preventDefault();
             });
           }

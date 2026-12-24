@@ -332,6 +332,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		ports:          p.hub(),
+		leaveHeard:     p.leaveHeard,
 		onSpend: func() {
 			p.usedAt.Store(0)
 			if p.onSpend != nil {

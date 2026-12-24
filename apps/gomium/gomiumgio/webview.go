@@ -1148,6 +1148,9 @@ func (w *Tab) drainPageSignals() {
 
 // navigateReplace loads target in place of the page shown now.
 func (w *Tab) navigateReplace(target string) {
+	if fetch.SchemeOf(target) != "javascript" && !w.mayGo(false, func() { w.navigateReplace(target) }) {
+		return
+	}
 	if w.at >= 0 && w.at < len(w.history) {
 		w.mark()
 		w.history[w.at] = target
@@ -2256,6 +2259,9 @@ func (w *Tab) webFetcher(ctx context.Context) *fetch.Fetcher {
 }
 
 func (w *Tab) navigateFormPost(sub content.FormSubmission) {
+	if !w.mayGo(false, func() { w.navigateFormPost(sub) }) {
+		return
+	}
 	prevBar := w.addressNow()
 	if sub.InPlace && w.at < len(w.history) {
 		w.mark()

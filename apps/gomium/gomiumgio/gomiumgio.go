@@ -161,6 +161,8 @@ type Tab struct {
 	before              *trail                      // the history as it was before the load that goes on
 	noted               struct{ url, title string } // the last one put in the browser's history
 	visit               visiting
+	departs             *departure // waits for what the page says to it
+	agreed              bool       // the page has let the tab go
 
 	web           webState
 	signIn        signInWatch
@@ -215,6 +217,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.tellGone()
 	w.seat.Closed()
 	w.arrives(nil)
 	w.stop()
@@ -302,7 +305,7 @@ func (w *Tab) navigate(target string, push bool) {
 		w.setAddress(w.address)
 		return
 	}
-	if w.noPage(target) || push && w.toFragment(target) {
+	if w.noPage(target) || push && w.toFragment(target) || !w.mayGo(w.comes == "reload", func() { w.navigate(target, push) }) {
 		return
 	}
 	w.mark()
@@ -445,6 +448,7 @@ func (w *Tab) showPage(l loaded) {
 		return
 	}
 	w.before = nil
+	w.tellGone()
 	w.leavePage()
 	w.usedPage()
 	w.keepPlace()

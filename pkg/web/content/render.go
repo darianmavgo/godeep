@@ -109,6 +109,7 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
+	leaveHeard          *atomic.Bool // see Page.leaveHeard
 	Opaque              bool // a sandbox whose origin is no other's
 	IframeDepth         int  // nesting guard for sub-frame loading
 
@@ -204,6 +205,8 @@ type Page struct {
 	PendingReload     bool
 	refresh           refresh
 	loadEnded         bool // the load event is over
+	leaveHeard        *atomic.Bool // a script hears of beforeunload; shared with the frames
+	left              bool         // the page has been told of pagehide
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep

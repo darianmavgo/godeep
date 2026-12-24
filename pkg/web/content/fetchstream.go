@@ -29,6 +29,7 @@ type answer struct {
 	rt    *js.Runtime
 	id    int
 	creds bool                                 // the request may carry credentials
+	keep  bool                                 // keepalive: the request outlives the page
 	done  func()                               // runs on the page's goroutine after the last call
 	facts func(*fetch.Response) map[string]any // see timingOf
 
@@ -41,6 +42,7 @@ type answer struct {
 	ended  bool
 	failed bool
 	posted bool          // deliver is on its way
+	gone   bool          // the page is closed
 	room   chan struct{} // has a value once the page has read something
 
 	begun bool // the page has the head; deliver's own
@@ -100,7 +102,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 
 // post asks for deliver. It unlocks mu.
 func (s *answer) post() {
-	ask := !s.posted
+	ask := !s.posted && !s.gone
 	s.posted = true
 	s.mu.Unlock()
 	if ask {
@@ -133,6 +135,10 @@ func (s *answer) head(res *fetch.Response) {
 
 func (s *answer) body(ctx context.Context, b []byte) error {
 	s.mu.Lock()
+	if s.gone {
+		s.mu.Unlock()
+		return nil
+	}
 	for len(s.buf)+s.unread >= maxUnread {
 		s.mu.Unlock()
 		select {
@@ -159,6 +165,17 @@ func (s *answer) end(failed bool) {
 	s.mu.Lock()
 	s.ended, s.failed = true, failed
 	s.post()
+}
+
+// drop is that nobody reads the answer any more.
+func (s *answer) drop() {
+	s.mu.Lock()
+	s.gone, s.buf, s.unread = true, nil, 0
+	s.mu.Unlock()
+	select {
+	case s.room <- struct{}{}:
+	default:
+	}
 }
 
 // took is that the page has read n bytes.

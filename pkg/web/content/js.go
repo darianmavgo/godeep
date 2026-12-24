@@ -406,6 +406,12 @@ func (p *Page) Close() error {
 	cancels := p.fetchCancels
 	p.fetchCancels = nil
 	p.fetchMu.Unlock()
+	for id, a := range p.answers {
+		if a.keep { // goes on, but nobody reads it
+			delete(cancels, id)
+			a.drop()
+		}
+	}
 	for _, cancel := range cancels {
 		cancel()
 	}
@@ -2799,8 +2805,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
 			}), nil
 		}
-		ctx := p.ctxOrBG()
-		fetchCtx, fetchCancel := context.WithCancel(ctx)
+		fetchCtx, fetchCancel := context.WithCancel(p.ctxOrBG())
+		keep := len(a) > 14 && a[14] == true
+		if keep { // what a page sends as it is left
+			fetchCancel()
+			fetchCtx, fetchCancel = context.WithTimeout(context.WithoutCancel(p.ctxOrBG()), keptFor)
+		}
 		p.fetchMu.Lock()
 		if p.fetchCancels == nil {
 			p.fetchCancels = map[int]context.CancelFunc{}
@@ -2819,7 +2829,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3094,6 +3104,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "leaveHeard":
+		if p.leaveHeard != nil {
+			p.leaveHeard.Store(true)
+		}
+		return nil, nil
 	case "wheelHeard":
 		if len(a) > 2 {
 			p.hearWheel(toIntAny(a[1]), toIntAny(a[2]))

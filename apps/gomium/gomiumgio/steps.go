@@ -158,6 +158,9 @@ func (w *Tab) traverse(i int) {
 	}
 	first, end := w.span(w.at)
 	if i < first || i >= end || !w.showsAt() || w.loading && !w.live || !w.takeBack(awayWait) || w.web.page == nil {
+		if !w.mayGo(false, func() { w.traverse(i) }) {
+			return
+		}
 		w.mark()
 		w.at = i
 		w.comes = "back_forward"
