@@ -926,29 +926,8 @@ func (p *parser) finish() *mp4.File {
 		t := tb.track
 		t.Samples = make([]mp4.Sample, len(tb.samples))
 		for i, rs := range tb.samples {
-			pts := ticksToDuration(rs.ticks, scale)
-			if rs.laceCount > 1 && rs.laceIndex > 0 {
-				var step time.Duration
-				if rs.blockDurTicks > 0 {
-					step = ticksToDuration(int64(rs.blockDurTicks), scale) / time.Duration(rs.laceCount)
-				} else if tb.defaultDuration > 0 {
-					step = time.Duration(tb.defaultDuration)
-				}
-				pts += step * time.Duration(rs.laceIndex)
-			}
-			t.Samples[i] = mp4.Sample{
-				Offset: rs.offset,
-				Size:   rs.size,
-				Decode: pts,
-				Show:   pts,
-				Key:    rs.key && (rs.laceIndex == 0 || tb.track.Kind == "soun"),
-			}
-			end := pts
-			if rs.blockDurTicks > 0 {
-				end = ticksToDuration(rs.ticks, scale) + ticksToDuration(int64(rs.blockDurTicks), scale)
-			} else if tb.defaultDuration > 0 {
-				end = pts + time.Duration(tb.defaultDuration)
-			}
+			var end time.Duration
+			t.Samples[i], end = tb.sample(rs, scale)
 			if end > maxEnd {
 				maxEnd = end
 			}
@@ -962,6 +941,34 @@ func (p *parser) finish() *mp4.File {
 		f.Duration = maxEnd
 	}
 	return f
+}
+
+// sample gives a sample its times. Its end is no later than its beginning if
+// the file doesn't say how long it is.
+func (tb *trackBuilder) sample(rs rawSample, scale uint64) (mp4.Sample, time.Duration) {
+	pts := ticksToDuration(rs.ticks, scale)
+	if rs.laceCount > 1 && rs.laceIndex > 0 {
+		var step time.Duration
+		if rs.blockDurTicks > 0 {
+			step = ticksToDuration(int64(rs.blockDurTicks), scale) / time.Duration(rs.laceCount)
+		} else if tb.defaultDuration > 0 {
+			step = time.Duration(tb.defaultDuration)
+		}
+		pts += step * time.Duration(rs.laceIndex)
+	}
+	end := pts
+	if rs.blockDurTicks > 0 {
+		end = ticksToDuration(rs.ticks, scale) + ticksToDuration(int64(rs.blockDurTicks), scale)
+	} else if tb.defaultDuration > 0 {
+		end = pts + time.Duration(tb.defaultDuration)
+	}
+	return mp4.Sample{
+		Offset: rs.offset,
+		Size:   rs.size,
+		Decode: pts,
+		Show:   pts,
+		Key:    rs.key && (rs.laceIndex == 0 || tb.track.Kind == "soun"),
+	}, end
 }
 
 func ticksToDuration(ticks int64, scale uint64) time.Duration {

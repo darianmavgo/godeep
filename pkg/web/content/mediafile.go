@@ -206,12 +206,29 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	if _, err := f.ReadAt(head, 0); err != nil {
 		return err
 	}
-	if f.whole != nil || isMP3(head) || webm.IsEBML(head) || bytes.HasPrefix(head, []byte("OggS")) {
+	var stream mediaStream
+	var err error
+	if f.whole == nil && f.size > restingFile { // a shorter one is read whole, and has exact times
+		switch {
+		case webm.IsEBML(head):
+			stream, err = openWebM(f, f.size)
+		case bytes.HasPrefix(head, []byte("OggS")):
+			stream, err = newOgg(f, f.size)
+		case isMP3(head):
+			stream, err = newMP3(f, f.size)
+		}
+	} else if f.whole != nil || isMP3(head) || webm.IsEBML(head) || bytes.HasPrefix(head, []byte("OggS")) {
 		b, err := f.all()
 		if err != nil {
 			return err
 		}
 		return pl.file(b)
+	}
+	if err != nil {
+		return err
+	}
+	if stream != nil {
+		return pl.loadStream(ctx, stream)
 	}
 	open := mp4.Open
 	if isWAV(head) {
@@ -221,7 +238,7 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	if err != nil {
 		return err
 	}
-	tracks, err := pl.playable(index)
+	tracks, err := pl.playable(filled(index.Tracks))
 	if err != nil {
 		return err
 	}
@@ -274,19 +291,29 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	return ctx.Err()
 }
 
+// filled leaves out the tracks without samples.
+func filled(tracks []*mp4.Track) (out []*mp4.Track) {
+	for _, t := range tracks {
+		if len(t.Samples) > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // playable picks the first stream of each kind that can be decoded.
-func (pl *mediaPlayer) playable(f *mp4.File) ([]*mp4.Track, error) {
+func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 	var out []*mp4.Track
 	var kinds [2]bool
 	var not []string
-	for _, t := range f.Tracks {
+	for _, t := range tracks {
 		k := 0
 		if t.Kind == "soun" {
 			k = 1
 		} else if t.Kind != "vide" {
 			continue
 		}
-		if kinds[k] || len(t.Samples) == 0 {
+		if kinds[k] {
 			continue
 		}
 		switch t.Codec {
@@ -415,7 +442,7 @@ func (pl *mediaPlayer) file(b []byte) error {
 		if err != nil {
 			return err
 		}
-		tracks, err := pl.playable(f)
+		tracks, err := pl.playable(filled(f.Tracks))
 		if err != nil {
 			return err
 		}
