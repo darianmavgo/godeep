@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -148,10 +149,21 @@ func (p *hintPolicy) gives(feature, origin string) bool {
 // parseHintPolicy reads what Permissions-Policy headers say of hints:
 // ch-dpr=(self "https://cdn.example"), ch-ua-arch=*, ch-width=().
 func parseHintPolicy(headers []string) map[string]hintOrigins {
+	return parsePolicy(headers, func(name string) bool { return strings.HasPrefix(name, "ch-") })
+}
+
+// PolicyAllows reports whether Permissions-Policy headers name feature and allow
+// it to a page of origin.
+func PolicyAllows(headers []string, feature, origin string) bool {
+	l, ok := parsePolicy(headers, func(name string) bool { return name == feature })[feature]
+	return ok && (l.all || l.self || slices.Contains(l.origins, origin))
+}
+
+func parsePolicy(headers []string, wanted func(string) bool) map[string]hintOrigins {
 	var out map[string]hintOrigins
 	for _, member := range splitOutside(strings.Join(headers, ","), ',') {
 		name, value, ok := strings.Cut(strings.TrimSpace(member), "=")
-		if !ok || !strings.HasPrefix(name, "ch-") {
+		if !ok || !wanted(name) {
 			continue
 		}
 		var l hintOrigins

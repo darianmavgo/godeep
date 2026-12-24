@@ -212,22 +212,30 @@ func CheckCORSResponse(initiatorOrigin string, withCredentials bool, respHeader 
 	}
 	acao := strings.Join(respHeader.Values("Access-Control-Allow-Origin"), ", ")
 	if acao == "" {
-		return fmt.Errorf("%w: no Access-Control-Allow-Origin for %s", ErrCORS, initiatorOrigin)
+		return corsf("No 'Access-Control-Allow-Origin' header is present on the requested resource.")
 	}
-	if withCredentials {
-		if acao == "*" {
-			return fmt.Errorf("%w: Access-Control-Allow-Origin is *, which does not cover a request with credentials", ErrCORS)
-		}
-		if acao != initiatorOrigin {
-			return fmt.Errorf("%w: Access-Control-Allow-Origin is %q, not %s", ErrCORS, acao, initiatorOrigin)
-		}
-		if respHeader.Get("Access-Control-Allow-Credentials") != "true" {
-			return fmt.Errorf("%w: Access-Control-Allow-Credentials is not true", ErrCORS)
+	if acao == "*" {
+		if withCredentials {
+			e := corsf("The value of the 'Access-Control-Allow-Origin' header in the response must not be the wildcard '*' when the request's credentials mode is 'include'.")
+			e.creds = true
+			return e
 		}
 		return nil
 	}
-	if acao != "*" && acao != initiatorOrigin {
-		return fmt.Errorf("%w: Access-Control-Allow-Origin is %q, not %s", ErrCORS, acao, initiatorOrigin)
+	if acao != initiatorOrigin {
+		e := corsf("The 'Access-Control-Allow-Origin' header has a value '%s' that is not equal to the supplied origin.", asShown(acao))
+		if u, err := url.Parse(acao); strings.ContainsAny(acao, ", ") {
+			e = corsf("The 'Access-Control-Allow-Origin' header contains multiple values '%s', but only one is allowed.", asShown(acao))
+		} else if acao != "null" && (err != nil || u.Scheme == "" || u.Host == "") {
+			e = corsf("The 'Access-Control-Allow-Origin' header contains the invalid value '%s'.", asShown(acao))
+		}
+		e.header = true
+		return e
+	}
+	if v := strings.Join(respHeader.Values("Access-Control-Allow-Credentials"), ", "); withCredentials && v != "true" {
+		e := corsf("The value of the 'Access-Control-Allow-Credentials' header in the response is '%s' which must be 'true' when the request's credentials mode is 'include'.", asShown(v))
+		e.creds = true
+		return e
 	}
 	return nil
 }

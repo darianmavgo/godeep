@@ -6,7 +6,7 @@
 (function () {
   const g = globalThis;
   const _int = g.__internal;
-  const __now = g.__now;
+  const { __now, __console } = g;
   const define = _int.__define;
   const L = Symbol("listeners");
   // What an event knows is in one object under X: scripts that list or
@@ -379,6 +379,14 @@
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
+  // Chromium has done away with unload: a page hears it only if its header
+  // Permissions-Policy asks for that (__mayUnload).
+  _int.__allowUnload = () => { _int.__mayUnload = true; };
+  const noUnload = () => {
+    if (!("document" in g) || _int.__mayUnload) return false;
+    __console("error", "Permissions policy violation: unload is not allowed in this document.");
+    return true;
+  };
   class EventTarget {
     addEventListener(type, cb, opts) {
       if (cb == null) return;
@@ -389,6 +397,7 @@
       if (o.signal && o.signal.aborted) return;
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
       type = String(type);
+      if (type === "unload" && noUnload()) return;
       let list = map.get(type);
       if (!list) {
         map.set(type, (list = []));
@@ -586,6 +595,7 @@
               this[A][type] = src;
             }
           }
+          if (type === "unload" && (typeof fn === "function" ? noUnload() : !_int.__mayUnload)) return;
           if (!this[H]) Object.defineProperty(this, H, { value: {} });
           const had = type in this[H];
           this[H][type] = typeof fn === "function" ? fn : null;
