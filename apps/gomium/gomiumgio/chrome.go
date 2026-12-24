@@ -315,7 +315,7 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 		layout.W.Layout(egtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0 // W centers only what is free to be lower
 			gtx.Constraints.Min.X = gtx.Constraints.Max.X
-			e := material.Editor(w.th, &w.bar, searchHint())
+			e := material.Editor(w.th, &w.bar, searchHint(w.win.engine()))
 			e.Font, e.TextSize = prose, addressSize
 			e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.ink, w.pal.accent
 			if host != "" { // drawn already
@@ -381,6 +381,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			{label: "Zoom out", keys: "Cmd+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Cmd+F", line: true, act: t.OpenFind},
 			{label: "Developer tools", keys: "F12", act: t.ToggleDevTools},
+			{label: "Search engine", line: true, act: func(layout.Context) { w.openTab(SearchEnginesURL, true) }},
 		}
 		if w.opt.OnCustomize != nil {
 			items = append(items, menuItem{label: "Settings", line: true, act: func(layout.Context) { w.opt.OnCustomize() }})

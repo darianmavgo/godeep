@@ -77,5 +77,3 @@ it; the SQLite files that bookmarks, history and links name open in Sqliter.
 - `webterm`, `tools/webref`, `livecmp`, `look` and the selftests: they test it.
 - Its own honest name, in every mode ([BrowserModes.md](BrowserModes.md)), at `accounts.google.com`
   (`pkg/web/fetch/ownname.go`).
-- DuckDuckGo for searches: it is on Chromium's own list of engines, and Google
-  answers the browser's searches with a CAPTCHA (`gomiumgio/startpage.go:30-36`).

@@ -345,8 +345,8 @@ func (w *Tab) ResetZoom() {
 var notCode = regexp.MustCompile(`(?i)^javascript:[^;=()."]*$`)
 
 // normalizeAddressBarTarget resolves user input from the address bar into a
-// built-in URL, local path, HTTP(S) URL, or search URL.
-func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
+// built-in URL, local path, HTTP(S) URL, or what search makes of it.
+func normalizeAddressBarTarget(raw string, exists func(string) bool, search func(string) string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return HomeURL
@@ -358,7 +358,7 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 	case "":
 	case "javascript":
 		if notCode.MatchString(s) {
-			return searchURL(s)
+			return search(s)
 		}
 		return s
 	case "data":
@@ -383,7 +383,7 @@ func normalizeAddressBarTarget(raw string, exists func(string) bool) string {
 			return "http://" + s // a machine at home, as in Chromium
 		}
 	}
-	return searchURL(s)
+	return search(s)
 }
 
 func isLocalPathInput(s string) bool {

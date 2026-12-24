@@ -173,12 +173,8 @@ graphics.max_fragment_uniforms	4096
 graphics.max_fragment_uniforms@macos	1024
 key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
 graphics.max_varyings	31
-key	search.name	no	third_party/search_engines_data/resources/definitions/prepopulated_engines.json	the default search engine, as the address bar and the new tab page name it
-search.name	Google
-key	search.url	no	components/search_engines/template_url.cc	what the address bar opens. {q} is the text, {typed} what was typed before a suggestion was taken. Chromium also adds gs_lcrp, its statistics of the suggestions, after oq, and source=chrome.ob only from a new tab or a page of results
-search.url	https://www.google.com/search?q={q}&oq={typed}&sourceid=chrome&ie=UTF-8
-key	search.suggest_url	no	components/search_engines/template_url.cc	what is asked while one types: {cursor} is where the cursor is in the text. Chromium adds the kind of input, of page, a session and the key of its build, if it has one
-search.suggest_url	https://www.google.com/complete/search?client=chrome-omni&gs_ri=chrome-ext-ansg&xssi=t&q={q}&cp={cursor}&gs_rn=42
+key	search.engine	yes	components/search_engines/template_url_prepopulate_data.cc	the engine one starts with, by its key in pkg/web/search/engines.txt; country: the one of the country's list. What the person has chosen comes first
+search.engine	country
 key	search.new_tab	no	chrome/common/webui_url_constants.h	the page of a new tab; its address isn't shown
 search.new_tab	chrome://new-tab-page/
 
@@ -196,9 +192,7 @@ key	limits.cache_storage_megabytes	no	pkg/web/content/cachestorage.go	the Cache 
 limits.cache_storage_megabytes	the quota
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
-search.name	DuckDuckGo
-search.url	https://duckduckgo.com/?q={q}
-search.suggest_url	
+search.engine	duckduckgo
 search.new_tab	chrome://newtab/
 media.h264	true
 media.aac	true

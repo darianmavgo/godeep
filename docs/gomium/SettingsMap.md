@@ -6,17 +6,16 @@ difficult to map one to one, what maps, and what Gomium lacks. Paths are of
 Chromium's source or of this repository. It names keys and columns, never what is
 in them.
 
-First version, from reading both sources; no value has been changed because of it
-yet. Decided by Darian on 2026-12-24: the search engines (rows 12 to 15) and the
+First version, from reading both sources; the values follow one by one: a row that is
+done says so. Decided by Darian on 2026-12-24: the search engines (rows 12 to 15) and the
 cookies (3) as suggested, asking the machine on GoDeep, Windows and macOS (34 to
 36), and that a measured value wins over the source's (17). The other rows are
 suggestions.
 
 ## Know this first: Google and the CAPTCHA
 
-Gomium searches with DuckDuckGo because Google answered its searches with a
-CAPTCHA (429, `/sorry`) on 2026-12-22; `apps/gomium/gomiumgio/startpage.go` says
-so. Chromium 162's default in the US is Google. With that default the CAPTCHA may
+Gomium searched with DuckDuckGo until 2026-12-24 because Google answered its searches with a
+CAPTCHA (429, `/sorry`) on 2026-12-22. Chromium 162's default in the US is Google. With that default the CAPTCHA may
 come back. Then the person sees it and answers it, as in Chromium; Gomium must not
 answer or get around it. DuckDuckGo is on Chromium's own list for the US and stays
 a choice.
@@ -43,11 +42,11 @@ a choice.
 
 | # | Setting | Chromium 162 | Gomium | Why it's difficult | Suggested |
 |---|---|---|---|---|---|
-| 12 | Default search engine | lists by country in `third_party/search_engines_data/resources/definitions/regional_settings.json` (US: Google, DuckDuckGo, Brave, Bing, Ecosia); Google if it is on the list, else the first (`GetPrepopulatedFallbackSearch`, `components/search_engines/template_url_prepopulate_data.cc:290`); the person's choice in `default_search_provider_data.template_url_data` | `searchName`, `searchQuery` in `startpage.go`; rows `search.*` of the mode table hold only the result for Google | a mechanism, not a value | a table of engines and one of countries made from those two files, and the person's choice; the `search.*` rows go |
-| 13 | The country | `countryid`, `countryid_at_install` (`components/regional_capabilities`) | none; the desktop knows a time zone | there is nothing to ask that means the same | from the system's region where there is one, else US; changeable |
+| 12 | Default search engine | lists by country in `third_party/search_engines_data/resources/definitions/regional_settings.json` (US: Google, DuckDuckGo, Brave, Bing, Ecosia); Google if it is on the list, else the first (`GetPrepopulatedFallbackSearch`, `components/search_engines/template_url_prepopulate_data.cc:290`); the person's choice in `default_search_provider_data.template_url_data` | `pkg/web/search` (`engines.txt`, `countries.txt`), row `search.engine` of the mode table, the person's choice in godeep.db (`godeep/apps/gomium/gomiumgio`, key `search`) | a mechanism, not a value | done: chosen at chrome://settings/search |
+| 13 | The country | `countryid`, `countryid_at_install` (`components/regional_capabilities`) | `country` beside the choice of the engine, from `LANG` in godeep.db the first time | `LANG` is en_US unless somebody changes it | done; a way to change it comes with the settings page |
 | 14 | Search engine choice screen | shown in some regions, not in the US | none | rules differ by region | leave out until the country can be one of those |
-| 15 | Search address | a template with parts filled in at the time (`components/search_engines/template_url.cc`) | `search.url` | several settings in one row; `gs_lcrp` tells of the suggestions shown | keep Chromium's template; the filling-in is written and waits for this map |
-| 16 | Search suggestions | on, `search.suggest_enabled` (`chrome/browser/profiles/profile.cc:359`); what is typed goes to the engine | none; `search.suggest_url` isn't read | the default sends every key typed to Google, and Chromium's own key for it isn't ours to use | as Chromium, without a key; Darian should know before it is on |
+| 15 | Search address | a template with parts filled in at the time (`components/search_engines/template_url.cc`) | `Engine.URL` in `pkg/web/search/search.go` | `gs_lcrp` tells of the suggestions shown | done: Chromium's template, filled in as a Chromium without Google's own parts does |
+| 16 | Search suggestions | on, `search.suggest_enabled` (`chrome/browser/profiles/profile.cc:359`); what is typed goes to the engine | none; the engines' addresses for it are in `engines.txt` | the default sends every key typed to Google, and Chromium's own key for it isn't ours to use | as Chromium, without a key; Darian should know before it is on |
 | 17 | Field trials | plain builds take `testing/variations/fieldtrial_testing_config.json`, so the source's default isn't always what runs | none | accelerometer, gyroscope, magnetometer, `window.chrome.runtime` and one image priority were measured to differ | the measured value wins, with a note |
 | 18 | Safe Browsing | on, `safebrowsing.enabled`; lists from Google | none | needs Google's service and a key; a plain Chromium has none either | leave out, and say so in the settings page |
 | 19 | Sign-in and sync | `signin.allowed_on_next_startup` and the settings of sync | none | Google's services, for its own builds | leave out; a plain Chromium has no keys for it |

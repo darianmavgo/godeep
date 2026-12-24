@@ -198,7 +198,7 @@ func TestStartPageShortcuts(t *testing.T) {
 func TestMostVisited(t *testing.T) {
 	got := mostVisited([]settings.WebHistoryEntry{
 		{URL: "https://www.a.com/x", Title: "Ax", VisitCount: 1}, {URL: "https://a.com/", Title: "A", VisitCount: 3}, {URL: "https://b.com/", VisitCount: 5},
-		{URL: searchURL("q"), VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
+		{URL: "https://www.google.com/search?q=a&oq=a", VisitCount: 9}, {URL: "https://other.example/?q=a", VisitCount: 9}, {URL: "godeep.db", VisitCount: 9}, {URL: "https://c.com/", Title: "C", VisitCount: 1},
 	}, 2)
 	if len(got) != 2 || got[0] != (shortcut{"https://b.com/", "https://b.com/"}) || got[1] != (shortcut{"A", "https://a.com/"}) {
 		t.Errorf("%+v", got)

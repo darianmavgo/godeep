@@ -137,6 +137,7 @@ type Tab struct {
 	bar                 widget.Editor
 	address             string                   // what the bar shows, unless something is typed in it
 	typed               bool                     // the person has changed the bar and pressed neither Enter nor Escape
+	typedAt             time.Time                // when that began
 	byPage              bool                     // the page sends the tab on, and not the person
 	from                *content.Referral        // the page that leads to where navigate goes next
 	froms               map[int]content.Referral // of the places in history
@@ -298,6 +299,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if w.noPage(target) || push && w.toFragment(target) {
 		return
 	}
+	by, engine := w.searchFrom(target), w.win.engine()
 	w.mark()
 	w.sentOn()
 	if to, done := w.startPageAction(target); done {
@@ -326,7 +328,7 @@ func (w *Tab) navigate(target string, push bool) {
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
 		view.past = past
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, by, engine, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -627,6 +629,12 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch s := ev.(type) {
 		case widget.ChangeEvent:
+			if !w.typed {
+				if w.bar.Text() == w.address { // setAddress did it
+					break
+				}
+				w.typedAt = time.Now()
+			}
 			w.typed = true
 			w.pasted()
 			w.updateAutocomplete()
@@ -635,8 +643,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.ac.open && w.ac.selected >= 0 && w.ac.selected < len(w.ac.items) {
 				dest = w.ac.items[w.ac.selected].URL
 			}
-			w.ac.dismiss()
 			w.navigate(dest, true)
+			w.ac.dismiss()
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 		}
 	}

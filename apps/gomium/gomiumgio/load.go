@@ -15,11 +15,12 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/search"
 )
 
 // loadTarget loads target for a tab: a built-in page, or an answer of the web
 // or a file, which is shown (HTML, text, pictures) or else saved.
-func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.Referral, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
+func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.Referral, by search.By, engine search.Engine, view viewSize, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, seq int, push bool) (page *content.Page, dl *downloadResult, rawSize int, finalTarget string, err error) {
 	f := w.webFetcher(ctx)
 	trimmed := strings.TrimSpace(target)
 	if trimmed == "" {
@@ -50,9 +51,13 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	if source {
 		of = trimmed[len("view-source:"):]
 	}
-	norm := normalizeAddressBarTarget(of, existsLocal)
+	searched := false
+	norm := normalizeAddressBarTarget(of, existsLocal, func(q string) string {
+		searched = true
+		return engine.URL(q, by)
+	})
 
-	if source && (isBuiltInURL(norm) || strings.HasPrefix(norm, searchQuery) && !strings.HasPrefix(of, searchQuery)) {
+	if source && (isBuiltInURL(norm) || searched) {
 		return nil, nil, 0, trimmed, fmt.Errorf("there is no source to show of %s", of)
 	}
 	switch s := fetch.SchemeOf(norm); s {
