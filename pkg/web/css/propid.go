@@ -1,6 +1,7 @@
 package css
 
 import (
+	"godeep/pkg/web/dom"
 	"image/color"
 	"strconv"
 	"strings"
@@ -256,6 +257,12 @@ const (
 	propPerspectiveOrigin
 	propTransformStyle
 	propBackface
+	propOldOrient
+	propOldDirection
+	propOldPack
+	propOldAlign
+	propOldFlex
+	propOldOrder
 	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
@@ -430,6 +437,12 @@ var propByName = map[string]propID{
 	"white-space":                propWhiteSpace,
 	"text-overflow":              propTextOverflow,
 	"-webkit-line-clamp":         propLineClamp,
+	"-webkit-box-orient":         propOldOrient,
+	"-webkit-box-direction":      propOldDirection,
+	"-webkit-box-pack":           propOldPack,
+	"-webkit-box-align":          propOldAlign,
+	"-webkit-box-flex":           propOldFlex,
+	"-webkit-box-ordinal-group":  propOldOrder,
 	"overflow-wrap":              propOverflowWrap,
 	"word-break":                 propWordBreak,
 	"letter-spacing":             propLetterSpacing,
@@ -676,7 +689,7 @@ func preparseDecl(prop, val string) *declParsed {
 		}
 	case propPointerEvents:
 		switch p := strings.ToLower(strings.TrimSpace(val)); p {
-		case "none", "auto":
+		case "none", "auto", "visible", "fill", "all", "stroke", "painted", "visiblepainted", "visiblefill", "visiblestroke", "bounding-box":
 			dp.strVal = p
 		}
 	case propTransform, propTransformOrigin, propTranslate, propRotate, propScale:
@@ -760,8 +773,8 @@ func normalizeDisplay(v string) string {
 		"table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group",
 		"list-item", "contents":
 		return d
-	case "flow-root", "-webkit-box":
-		return d // see FlowRoot, LineClamp
+	case "flow-root", "-webkit-box", "-webkit-inline-box":
+		return d // see FlowRoot, OldBox
 	case "-webkit-flex":
 		return "flex"
 	case "-webkit-inline-flex":
@@ -769,6 +782,38 @@ func normalizeDisplay(v string) string {
 	default:
 		return "inline"
 	}
+}
+
+// ownDisplay is what display d comes to on n: buttons and fields are boxes of
+// their own, and what has nothing in it that could stand without it is gone
+// with display: contents.
+func ownDisplay(n *dom.Node, d string) string {
+	switch n.Tag {
+	case "input", "select", "textarea", "meter", "progress":
+		if d == "contents" {
+			return "none"
+		}
+	case "button":
+	case "svg":
+		if d == "contents" && (n.Parent == nil || n.Parent.Tag != "svg" && n.Parent.Tag != "g") {
+			return "none"
+		}
+		return d
+	case "img", "br", "video", "audio", "iframe", "canvas", "object", "embed", "wbr":
+		if d == "contents" {
+			return "none"
+		}
+		return d
+	default:
+		return d
+	}
+	switch d {
+	case "inline", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group", "table-caption", "table-column", "table-column-group", "inline-table":
+		return "inline-block"
+	case "table", "list-item":
+		return "block"
+	}
+	return d
 }
 
 func normalizeWhiteSpace(v string) string {

@@ -18,6 +18,7 @@ type Filter struct {
 type Outline struct {
 	Width, Offset float64
 	Color         color.NRGBA
+	Clear         bool   // its color is said to be transparent
 	Style         string // none if there is no line, empty if nothing was said about it
 }
 
@@ -139,6 +140,9 @@ func (st *Style) shadows(from []BoxShadow) []BoxShadow {
 // Outlined is the outline to paint, if there is one.
 func (st *Style) Outlined() (Outline, bool) {
 	o := st.Outline
+	if o.Style == "auto" {
+		o.Width = max(o.Width, 2)
+	}
 	return o, o.Style != "" && o.Style != "none" && o.Width > 0 && o.Color.A > 0
 }
 

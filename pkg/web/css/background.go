@@ -137,7 +137,7 @@ func expandBackground(val string, imp bool, order *int, out *[]Decl) {
 	p := splitBackground(val)
 	emit("background-color", p.color, imp, order, out)
 	emit("background-image", p.image, imp, order, out)
-	if p.image != "none" {
+	if usual := splitLayer(""); p.image != "none" || p.size != usual.size || p.repeat != usual.repeat || p.x != usual.x || p.y != usual.y || p.attached != usual.attached {
 		for i, v := range p.all() {
 			if i > 0 {
 				emit(bgProps[i], v, imp, order, out)

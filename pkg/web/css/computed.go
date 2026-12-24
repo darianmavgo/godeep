@@ -30,6 +30,12 @@ func (st *Style) Computed(prop string, used *Used) string {
 	prop = strings.TrimPrefix(strings.ToLower(prop), "-webkit-")
 	switch prop {
 	case "display":
+		if st.OldBox {
+			if strings.HasPrefix(st.Display, "inline") {
+				return "-webkit-inline-box"
+			}
+			return "-webkit-box"
+		}
 		if (st.FlowRoot || st.LineClamp > 0) && st.Display == "block" {
 			return "flow-root"
 		}
@@ -68,25 +74,25 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "box-shadow":
 		return boxShadowText(st.BoxShadows, cssColor(st.Color))
 	case "background-position":
-		return layerTexts(st.BG, "0% 0%", func(l *BGLayer) string { return l.positionText(true) + " " + l.positionText(false) })
+		return layerTexts(st.BG, "0% 0%", func(l *BGLayer) string { return l.positionText(st, true) + " " + l.positionText(st, false) })
 	case "background-position-x":
-		return layerTexts(st.BG, "0%", func(l *BGLayer) string { return l.positionText(true) })
+		return layerTexts(st.BG, "0%", func(l *BGLayer) string { return l.positionText(st, true) })
 	case "background-position-y":
-		return layerTexts(st.BG, "0%", func(l *BGLayer) string { return l.positionText(false) })
+		return layerTexts(st.BG, "0%", func(l *BGLayer) string { return l.positionText(st, false) })
 	case "background-size":
-		return layerTexts(st.BG, "auto", func(l *BGLayer) string { return l.sizeText() })
+		return layerTexts(st.BG, "auto", func(l *BGLayer) string { return l.sizeText(st) })
 	case "background-repeat":
 		return layerTexts(st.BG, "repeat", func(l *BGLayer) string { return l.repeatText() })
 	case "background-origin":
 		return layerTexts(st.BG, "padding-box", func(l *BGLayer) string { return or(l.Origin, "padding-box") })
 	case "mask-position":
-		return layerTexts(st.Masks, "0% 0%", func(l *BGLayer) string { return l.positionText(true) + " " + l.positionText(false) })
+		return layerTexts(st.Masks, "0% 0%", func(l *BGLayer) string { return l.positionText(st, true) + " " + l.positionText(st, false) })
 	case "mask-position-x":
-		return layerTexts(st.Masks, "0%", func(l *BGLayer) string { return l.positionText(true) })
+		return layerTexts(st.Masks, "0%", func(l *BGLayer) string { return l.positionText(st, true) })
 	case "mask-position-y":
-		return layerTexts(st.Masks, "0%", func(l *BGLayer) string { return l.positionText(false) })
+		return layerTexts(st.Masks, "0%", func(l *BGLayer) string { return l.positionText(st, false) })
 	case "mask-size":
-		return layerTexts(st.Masks, "auto", func(l *BGLayer) string { return l.sizeText() })
+		return layerTexts(st.Masks, "auto", func(l *BGLayer) string { return l.sizeText(st) })
 	case "mask-repeat":
 		return layerTexts(st.Masks, "repeat", func(l *BGLayer) string { return l.repeatText() })
 	case "mask-origin":
@@ -238,6 +244,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "unicode-bidi":
 		return or(st.Bidi, "normal")
 	case "vertical-align":
+		if l, ok := parseLen(st.VerticalAlign); ok && l.Unit != UnitAuto {
+			return st.length(l, -1, "baseline")
+		}
 		return or(st.VerticalAlign, "baseline")
 	case "white-space":
 		return st.WhiteSpace
@@ -350,7 +359,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return cssPx(st.Outline.Width)
 	case "outline-color":
-		if st.Outline.Color.A == 0 {
+		if st.Outline.Color.A == 0 && !st.Outline.Clear {
 			return cssColor(st.Color)
 		}
 		return cssColor(st.Outline.Color)
@@ -373,7 +382,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "container-name":
 		return or(st.ContainerName, "none")
 	case "object-position":
-		return positionWords(or(st.ObjectPosition, "50% 50%"))
+		return withUnits(positionWords(or(st.ObjectPosition, "50% 50%")))
 	case "border-horizontal-spacing":
 		return cssPx(st.BorderSpacing[0])
 	case "border-vertical-spacing":
@@ -399,7 +408,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if st.TextIndent.Unit == UnitPercent {
 			return cssNumber(st.TextIndent.Value) + "%" + how
 		}
-		px, _ := Resolve(st.TextIndent, st.FontSize, 0)
+		px, _ := st.px(st.TextIndent, 0)
 		return cssPx(px) + how
 	case "text-wrap", "text-wrap-style":
 		if prop == "text-wrap" && (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") {
@@ -428,6 +437,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		if m, ok := only.TransformMatrix(w, h); ok {
 			return m.String()
+		}
+		if _, ok := only.Transform4(w, h); ok { // of nothing but steps to and fro
+			return Matrix{A: 1, D: 1}.String()
 		}
 		return "none"
 	case "transform-origin":
@@ -522,11 +534,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "align-content":
 		return or(st.AlignContent, "normal")
 	case "grid-auto-flow":
+		if st.GridAutoFlow == "row dense" {
+			return "dense"
+		}
 		return or(st.GridAutoFlow, "row")
 	case "grid-auto-columns":
-		return or(st.GridAutoCols, "auto")
+		return st.tracks(prop, st.GridAutoCols, "auto")
 	case "grid-auto-rows":
-		return or(st.GridAutoRows, "auto")
+		return st.tracks(prop, st.GridAutoRows, "auto")
 	case "justify-items":
 		return st.JustifyItems
 	case "justify-self":
@@ -552,17 +567,17 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return row + " " + col
 	case "grid-template-columns":
-		return or(st.GridTemplateCols, "none")
+		return st.tracks(prop, st.GridTemplateCols, "none")
 	case "grid-template-rows":
-		return or(st.GridTemplateRows, "none")
+		return st.tracks(prop, st.GridTemplateRows, "none")
 	case "grid-template-areas":
 		return or(st.GridTemplateAreas, "none")
 	case "content":
 		if st.ContentParts != nil {
-			return contentValue(st.ContentParts)
+			return contentValue(st.ContentParts, nil)
 		}
 		if st.HasContent {
-			return strconv.Quote(st.Content)
+			return inQuotes(st.Content)
 		}
 		return "normal"
 
@@ -576,12 +591,12 @@ func (st *Style) Computed(prop string, used *Used) string {
 		switch prop {
 		case "margin-" + name:
 			if used != nil {
-				return cssPx(used.Margin[i])
+				return cssPx(snapped(st.Margin[i], used.Margin[i]))
 			}
 			return st.length(st.Margin[i], -1, "auto")
 		case "padding-" + name:
 			if used != nil {
-				return cssPx(used.Pad[i])
+				return cssPx(snapped(st.Padding[i], used.Pad[i]))
 			}
 			return st.length(st.Padding[i], -1, "0px")
 		case "border-" + name + "-width":
@@ -632,9 +647,9 @@ func (st *Style) length(l Length, base float64, auto string) string {
 	case l.Unit == UnitPercent && base < 0:
 		return cssNumber(l.Value) + "%"
 	case l.Unit == UnitCalc && base < 0 && l.OfRoom():
-		return l.Expr
+		return st.sumText(l.Expr)
 	}
-	v, ok := Resolve(l, st.FontSize, base)
+	v, ok := st.px(l, base)
 	if !ok {
 		return auto
 	}

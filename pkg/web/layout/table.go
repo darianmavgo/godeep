@@ -23,6 +23,7 @@ type table struct {
 
 	gapX, gapY float64 // border-spacing
 	collapse   bool
+	item       bool       // of a flex box or a grid
 	border     [4]float64 // of the table, when its borders are merged with those of the cells
 	across     []tableEdge
 	down       []tableEdge
@@ -209,7 +210,7 @@ func (e *engine) tableOf(n *dom.Node, cbW float64) *table {
 		return t
 	}
 	st := e.style(n)
-	t := &table{st: st, collapse: st.BorderCollapse, at: map[[2]int]*tableCell{}}
+	t := &table{st: st, item: e.isItem(n), collapse: st.BorderCollapse, at: map[[2]int]*tableCell{}}
 	if !t.collapse {
 		t.gapX, t.gapY = st.BorderSpacing[0], st.BorderSpacing[1]
 	}
@@ -483,6 +484,8 @@ func (t *table) measure(e *engine, cbW float64) {
 	gaps := 0.0
 	if len(t.cols) > 0 {
 		gaps = t.gapX * float64(len(t.cols)+1)
+	} else if t.st.Width.Unit != css.UnitAuto || t.st.MinWidth.Unit != css.UnitAuto || outOfFlow(t.st) || t.item {
+		gaps = 2 * t.gapX // of an empty one, unless it goes by the room
 	}
 	sumMin, sumMax, rest, shares := 0.0, 0.0, 0.0, 0.0
 	whole := 0.0 // how wide the table is if every share is as wide as it asks
