@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -173,6 +174,7 @@ type gridShare struct {
 	start, span int
 	auto        float64 // the least an auto track gives it
 	min, max    float64 // with every line ended that can be, and with none
+	soft        bool    // auto is for its content, which gets no more than tracks may have
 }
 
 // gridRoom says how much there is for the tracks.
@@ -182,19 +184,135 @@ type gridRoom struct {
 	stretch bool    // auto tracks share what is left
 }
 
+// shareSpans makes tracks large enough for items that are all in as many of
+// them (CSS Grid 12.5, step 3). base and limit are what the tracks have and
+// want to have so far, those that aren't bound any size.
+func shareSpans(tracks []gridTrack, items []gridShare, gap float64, base, limit []float64, bound []bool) {
+	n := len(tracks)
+	content := func(k trackSize) bool { return k != sizeFixed && k != sizeFlex }
+	// grow adds to the sizes what the items lack in all of their tracks. Of
+	// those that takes chooses, each gets the same until it is as large as
+	// upTo says, and only then the ones that beyond chooses get more.
+	wanted := false // the sizes are those that tracks want to have
+	grow := func(size func(i int) float64, need func(s gridShare) float64, takes, beyond func(t gridTrack) bool,
+		upTo func(i int) (float64, bool), add func(i int, by float64)) {
+		planned := make([]float64, n)
+		for _, s := range items {
+			lack := need(s) - gap*float64(s.span-1)
+			var open []int
+			for i := s.start; i < s.start+s.span; i++ {
+				lack -= size(i)
+				if takes(tracks[i]) {
+					open = append(open, i)
+				}
+			}
+			if lack <= 0 || len(open) == 0 {
+				continue
+			}
+			all := slices.Clone(open)
+			got := make(map[int]float64, len(open))
+			for lack > 0.0001 && len(open) > 0 {
+				step := lack / float64(len(open))
+				for _, i := range open {
+					if to, ok := upTo(i); ok {
+						step = min(step, max(to-size(i)-got[i], 0))
+					}
+				}
+				for _, i := range open {
+					got[i] += step
+					lack -= step
+				}
+				open = slices.DeleteFunc(open, func(i int) bool {
+					to, ok := upTo(i)
+					return ok && size(i)+got[i] >= to-0.0001
+				})
+			}
+			if lack > 0.0001 {
+				more := slices.DeleteFunc(slices.Clone(all), func(i int) bool { return !beyond(tracks[i]) })
+				if len(more) == 0 && !wanted {
+					more = all
+				}
+				for _, i := range more {
+					got[i] += lack / float64(len(more))
+				}
+			}
+			for i, v := range got {
+				planned[i] = max(planned[i], v)
+			}
+		}
+		for i, v := range planned {
+			if v > 0 {
+				add(i, v)
+			}
+		}
+	}
+	least := func(need func(s gridShare) float64, takes, beyond func(t gridTrack) bool) {
+		grow(func(i int) float64 { return base[i] }, need, takes, beyond,
+			func(i int) (float64, bool) { return limit[i], bound[i] },
+			func(i int, by float64) { base[i] += by })
+	}
+	byContent := func(t gridTrack) bool { return content(t.maxKind) }
+	least(func(s gridShare) float64 {
+		most := gap * float64(s.span-1)
+		for _, t := range tracks[s.start : s.start+s.span] {
+			if !s.soft || t.maxKind != sizeFixed && t.fit <= 0 {
+				return s.auto
+			}
+			most += cmp.Or(t.fit, t.max)
+		}
+		return min(s.auto, most)
+	}, func(t gridTrack) bool { return content(t.minKind) }, byContent)
+	least(func(s gridShare) float64 { return s.min },
+		func(t gridTrack) bool { return t.minKind == sizeMinContent || t.minKind == sizeMaxContent }, byContent)
+	least(func(s gridShare) float64 { return s.max }, func(t gridTrack) bool { return t.minKind == sizeMaxContent },
+		func(t gridTrack) bool { return content(t.maxKind) && t.maxKind != sizeMinContent })
+
+	free := make([]bool, n) // bound just now, and still for more
+	want := func(i int) float64 {
+		if bound[i] {
+			return max(limit[i], base[i])
+		}
+		return base[i]
+	}
+	most := func(need func(s gridShare) float64, takes func(t gridTrack) bool) {
+		grow(want, need, takes, func(t gridTrack) bool { return takes(t) && t.fit <= 0 },
+			func(i int) (float64, bool) {
+				if t := tracks[i]; t.fit > 0 && free[i] {
+					return max(t.fit, want(i)), true
+				}
+				return want(i), bound[i] && !free[i]
+			},
+			func(i int, by float64) {
+				limit[i] = want(i) + by
+				free[i] = free[i] || !bound[i]
+				bound[i] = true
+			})
+	}
+	wanted = true
+	most(func(s gridShare) float64 { return s.min }, byContent)
+	for _, s := range items { // what has its size without more is bound too
+		for i := s.start; i < s.start+s.span; i++ {
+			if byContent(tracks[i]) && !bound[i] {
+				limit[i], bound[i], free[i] = base[i], true, true
+			}
+		}
+	}
+	most(func(s gridShare) float64 { return s.max }, func(t gridTrack) bool { return content(t.maxKind) && t.maxKind != sizeMinContent })
+}
+
 // sizeGridTracks is CSS Grid's track sizing. gaps between the tracks aren't in
 // the sizes. Tracks that collapse come out as -1.
 func sizeGridTracks(tracks []gridTrack, items []gridShare, gap float64, room gridRoom) []float64 {
 	n := len(tracks)
 	base, limit := make([]float64, n), make([]float64, n)
-	gone := make([]bool, n)
+	gone, bound := make([]bool, n), make([]bool, n) // bound: limit counts, else it is still open
 	count := n
 	for i, t := range tracks {
 		if t.minKind == sizeFixed {
 			base[i] = t.min
 		}
 		if t.maxKind == sizeFixed {
-			limit[i] = t.max
+			limit[i], bound[i] = t.max, true
 		}
 		if t.autoFit && !slices.ContainsFunc(items, func(s gridShare) bool { return s.start <= i && i < s.start+s.span }) {
 			gone[i], base[i], limit[i] = true, 0, 0
@@ -207,8 +325,8 @@ func sizeGridTracks(tracks []gridTrack, items []gridShare, gap float64, room gri
 			return s.min
 		case t.minKind == sizeMaxContent:
 			return s.max
-		case t.maxKind == sizeFixed:
-			return min(s.auto, t.max)
+		case t.maxKind == sizeFixed && s.soft:
+			return min(s.auto, max(t.max, 0))
 		case t.fit > 0:
 			return min(s.auto, max(t.fit, s.min))
 		}
@@ -219,55 +337,36 @@ func sizeGridTracks(tracks []gridTrack, items []gridShare, gap float64, room gri
 		case t.maxKind == sizeMinContent:
 			return s.min
 		case t.fit > 0:
-			return min(s.max, max(t.fit, s.min))
+			return min(s.max, max(t.fit, s.auto))
 		}
 		return s.max
 	}
 	bySpan := slices.Clone(items)
 	slices.SortStableFunc(bySpan, func(a, b gridShare) int { return a.span - b.span })
+	bySpan = slices.DeleteFunc(bySpan, func(s gridShare) bool {
+		return s.start < 0 || s.start+s.span > n || s.span < 1 || s.span > 1 &&
+			slices.ContainsFunc(tracks[s.start:s.start+s.span], func(t gridTrack) bool { return t.maxKind == sizeFlex }) // an fr track gives such an item no least size
+	})
 	for _, s := range bySpan {
-		if s.start < 0 || s.start+s.span > n || s.span < 1 {
-			continue
-		}
 		if s.span == 1 {
 			i := s.start
 			if tracks[i].minKind != sizeFixed {
 				base[i] = max(base[i], least(tracks[i], s))
 			}
 			if k := tracks[i].maxKind; k != sizeFixed && k != sizeFlex {
-				limit[i] = max(limit[i], most(tracks[i], s))
+				limit[i], bound[i] = max(limit[i], most(tracks[i], s)), true
 			}
-			continue
 		}
-		// What the tracks lack for it, those that go by content make up.
-		var small, large []int
-		flex := false
-		lackMin, lackMax := -gap*float64(s.span-1), -gap*float64(s.span-1)
-		needMin, needMax := s.auto, s.max
-		for i := s.start; i < s.start+s.span; i++ {
-			flex = flex || tracks[i].maxKind == sizeFlex
-			if k := tracks[i].minKind; k != sizeFixed {
-				small = append(small, i)
-				if k == sizeMinContent {
-					needMin = max(needMin, s.min)
-				}
-			}
-			if k := tracks[i].maxKind; k != sizeFixed && k != sizeFlex {
-				large = append(large, i)
-			}
-			lackMin -= base[i]
-			limit[i] = max(limit[i], base[i])
-			lackMax -= limit[i]
+	}
+	for from := 0; from < len(bySpan); {
+		to := from
+		for to < len(bySpan) && bySpan[to].span == bySpan[from].span {
+			to++
 		}
-		if flex {
-			continue // an fr track gives such an item no least size
+		if bySpan[from].span > 1 {
+			shareSpans(tracks, bySpan[from:to], gap, base, limit, bound)
 		}
-		for _, i := range small {
-			base[i] += max(0, lackMin+needMin) / float64(len(small))
-		}
-		for _, i := range large {
-			limit[i] += max(0, lackMax+needMax) / float64(len(large))
-		}
+		from = to
 	}
 	gaps := gap * float64(max(count-1, 0))
 	left := room.size - gaps
@@ -594,7 +693,7 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, le
 	s := gridShare{start: start, span: span}
 	if n.Type != dom.TypeElement {
 		s.min = e.minInlineWidth(e.texts(n), cbW)
-		if s.auto = s.min; most {
+		if s.auto, s.soft = s.min, true; most {
 			s.max = e.intrinsicInlineWidth(e.texts(n), cbW)
 		}
 		return s
@@ -610,7 +709,7 @@ func (e *engine) gridShareOf(n *dom.Node, start, span int, cbW float64, most, le
 	if most {
 		s.max = max(s.min, e.intrinsicBorderBoxWidth(n, cbW)+ml+mr)
 	}
-	s.auto = s.min
+	s.auto, s.soft = s.min, auto && !free
 	if free {
 		pad := resolveSides(st.Padding, st.FontSize, cbW)
 		inner := pad[1] + pad[3] + st.BorderWidth[1] + st.BorderWidth[3]
@@ -809,11 +908,12 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		p := &placed[i]
 		room := spanOf(colX, colW, p.colStart, p.colSpan)
 		p.box = e.layoutGridItem(b, p, st, left(p), contentY, room, knownAt(p))
-		h := 0.0
+		h, soft := 0.0, false
 		if p.box != nil {
 			h = p.box.Margin[0] + p.box.H + p.box.Margin[2]
+			soft = p.box.Style != nil && p.box.Style.Height.Unit == css.UnitAuto && p.box.Style.MinHeight.Unit == css.UnitAuto
 		}
-		heights[i] = gridShare{start: p.rowStart, span: p.rowSpan, auto: h, min: h, max: h}
+		heights[i] = gridShare{start: p.rowStart, span: p.rowSpan, auto: h, min: h, max: h, soft: soft}
 		if s := subs[i]; s != nil && s.rows != nil && p.box != nil { // what is in it asks instead
 			heights[i].auto, heights[i].min, heights[i].max = 0, 0, 0
 			for _, share := range p.box.rowsAsked {
