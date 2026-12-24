@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-907 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+908 capabilities of 158 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1331,6 +1331,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Scripts in inserted markup | 2026-12-23 22:24 |  |  | innerHTML, insertAdjacentHTML, outerHTML and DOMParser no longer run the scripts in their markup, as in Chromium; new Text, Comment and DocumentFragment make nodes. Not run on the Mac yet |
 | Streams, fetch and XMLHttpRequest | 2026-12-22 21:37 |  | 2026-12-22 21:46 | Readable, writable and transform streams, compression, and request and response bodies follow the web standards, and an error status with an empty body no longer looks like a lost connection, the likely reason YouTube said it was offline when a video opened in place. 42 cases tested on the host, some against a real local server. A response still arrives whole, not piece by piece. On the M1 Pro: YouTube results, BBC News, GitHub and Google sign-in pages load through it; YouTube's in-place watch page not checked |
 | TextEncoder and TextDecoder | 2026-12-22 21:43 |  |  | Done in Go: decoding 625 KB takes under 1 ms on Windows, and took 4 s in script with the page frozen. All the web's encodings, characters split between two pieces, and invalid bytes as the standard says, fuzzed. Compiled for bare metal, not run there |
+| URLs and a page's location | 2026-12-24 13:41 |  |  | URLs come out as in the Chromium 162 build on the PC: hosts by its IDNA rules, its own schemes, what each part escapes, URLSearchParams. Asked about 4,659 addresses and changes of them, both give the same but for its Windows file paths and some 15 others. location.search, pathname, host, hostname, port and protocol can be set, and an address that can't be is a SyntaxError. Not run on Parallels or the Mac. |
 | URLs read again | 2026-12-23 22:38 |  |  | URL keeps the last few hundred addresses it has read: nytimes.com reads its own 75,000 times while loading, and loads about 10% sooner (saved copy, this PC). Tests on the host; not seen on Parallels or the Mac |
 | V8 Error.stack, WebIDL brands, chrome.runtime & Intl parity | 2026-12-21 22:56 |  |  | Added V8 Error.prototype.stack/captureStackTrace/stackTraceLimit, WebIDL HTMLDocument/Location/History/Performance/Permissions/NetworkInformation/Intl brands, [native code] accessor names, window.chrome.runtime; bgRequest 2283B vs Chromium 2325B (42B delta); verified by go test -count=3 and nofakes |
 | W3C Cache and CacheStorage (window.caches) | 2026-12-22 10:08 |  |  | Implemented spec-compliant Cache (match/matchAll/put/add/addAll/delete/keys) and CacheStorage (open/has/delete/keys/match) wired to window.caches. |

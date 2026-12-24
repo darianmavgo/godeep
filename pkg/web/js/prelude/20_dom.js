@@ -2289,7 +2289,11 @@
   function frameLocation(el) {
     let l = frameLocations.get(el);
     if (l) return l;
-    const go = (v) => setAttr(el, "src", new g.URL(String(v), g.document.baseURI).href);
+    const go = (v) => {
+      const u = g.URL.parse(String(v), g.document.baseURI);
+      if (!u) throw new g.DOMException("Failed to set the 'href' property on 'Location': '" + v + "' is not a valid URL.", "SyntaxError");
+      setAttr(el, "src", u.href);
+    };
     const read = (k) => {
       if (__host("frameState", idOf(el)) === "other") throw new g.DOMException("Failed to read a named property '" + k + "' from 'Location': Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
       const u = new g.URL(el.hasAttribute("srcdoc") ? "about:srcdoc" : "about:blank");
