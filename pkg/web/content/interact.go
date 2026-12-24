@@ -371,7 +371,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
 			if ctl := p.labelTarget(cur); ctl != nil && !byLabel {
-				if disabledField(ctl) {
+				if css.Disabled(ctl) {
 					return res
 				}
 				_, _, marked := p.selected()
@@ -412,7 +412,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		if cur.Tag == "input" {
 			t := inputType(cur)
 			if t == "checkbox" || t == "radio" {
-				if disabledField(cur) {
+				if css.Disabled(cur) {
 					return res
 				}
 				if p.Runtime != nil && p.JSDOM != nil {

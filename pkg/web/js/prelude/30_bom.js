@@ -716,8 +716,8 @@
     const d = g.document, name = hash.slice(1);
     let el = d.getElementById(name);
     if (!el) try { el = d.getElementById(decodeURIComponent(name)); } catch {}
-    if (el?.matches(_int.__canFocus)) el.focus({ preventScroll: true });
-    else if (el && d.activeElement !== d.body) d.activeElement?.blur();
+    if (el && _int.__takesFocus(el)) el.focus({ preventScroll: true });
+    else if (el && _int.__focusedOrBody() !== d.body) _int.__focusedOrBody()?.blur();
     return true;
   };
   // leaves asks the page's scripts before it goes to another document. It
@@ -992,7 +992,7 @@
     resetFocus() {
       const d = g.document, first = d.querySelector("[autofocus]");
       if (first) first.focus();
-      else if (d.activeElement && d.activeElement !== d.body) d.activeElement.blur();
+      else if (_int.__focusedOrBody() !== d.body) _int.__focusedOrBody()?.blur();
     },
   }, (tabHistory?.back || []).map(packedEntry), histStack, histIdx, (tabHistory?.forward || []).map(packedEntry), tabHistory && tabHistory.type ? { type: tabHistory.type, from: tabHistory.from ? packedEntry(tabHistory.from) : null } : null);
   // historyOf is what the methods of h work on. A page may use the methods of

@@ -1011,7 +1011,14 @@
     setHTML(html) { checkNode(this); setHTML(this, String(html)); }
     setHTMLUnsafe(html) { unsafeHTML(this, html); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
-    get activeElement() { return null; }
+    get activeElement() {
+      for (let e = focused?.isConnected ? focused : null; e;) {
+        const root = e.getRootNode();
+        if (root === this) return e;
+        e = root.host;
+      }
+      return null;
+    }
     get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
@@ -1527,9 +1534,12 @@
     if (isWindow(el)) g.scrollTo(num(x), num(y)); else call("scrollElement", id, num(x), num(y));
   };
   // intoView scrolls all that el is in until it can be seen.
-  const intoView = (el, block, inline, ifNeeded) => {
-    const by = (how, a, b, lo, hi) => {
+  // focus: what can be seen in part goes to the nearest edge, and only up or
+  // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
+  const intoView = (el, block, inline, ifNeeded, focus) => {
+    const by = (how, a, b, lo, hi, across) => {
       if (ifNeeded && a >= lo && b <= hi) return 0;
+      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
@@ -1542,11 +1552,11 @@
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
+      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
       if (dx || dy) p.scrollBy(dx, dy);
     }
     const r = el.getBoundingClientRect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0]), dy = by(block, r.top, r.bottom, 0, v[1]);
+    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
     if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
   };
 
@@ -1848,7 +1858,8 @@
   };
   const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
-  const off = (el) => el.hasAttribute("disabled") && /^(button|input|select|textarea|optgroup|option|fieldset)$/.test(el.localName);
+  const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
+    /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
   const clicking = new Set();
@@ -1863,6 +1874,105 @@
     const ev = _int.__userEvent("pointer", "click", init);
     clicking.add(el);
     try { return trusted ? _int.__sendTimed(el, ev, !!from) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
+  };
+  // hasBox reports whether el is part of what is laid out, with an area or not.
+  const hasBox = (el) => {
+    if (el.getClientRects().length) return true;
+    if (getComputedStyle(el).display === "contents") return false;
+    for (let e = el, from = null; e && e.nodeType !== 9; from = e, e = e.assignedSlot || e.parentNode || e.host) {
+      if (e.nodeType !== 1) continue;
+      if (getComputedStyle(e).display === "none") return false;
+      if (from && e.localName === "details" && !e.open && from !== e.querySelector(":scope > summary")) return false;
+    }
+    return true;
+  };
+  const isInert = (el) => {
+    const modal = _int.__topModal();
+    for (let e = el; e; e = e.parentNode || e.host) {
+      if (e.nodeType === 1 && e.hasAttribute("inert")) return true;
+      if (e === modal) return false; // what is around it doesn't matter
+    }
+    return !!modal;
+  };
+  const integer = /^[ \t\n\f\r]*[+-]?\d/;
+  // __focusedOrBody is the element with the focus, also in a shadow tree, or the body.
+  _int.__focusedOrBody = () => (focused?.isConnected ? focused : g.document.body);
+  // supportsFocus is Element::SupportsFocus of Chromium 162, with what the
+  // classes make of it.
+  const supportsFocus = (el) => {
+    const n = el.localName, html = el[NS] === "";
+    if (html) {
+      if (off(el)) return false;
+      if (/^(button|input|select|textarea)$/.test(n)) return n !== "input" || el.type !== "hidden";
+      if ((n === "a" || n === "area") && el.hasAttribute("href") || n === "iframe" || n === "object") return true;
+      if (n === "embed" && el.hasAttribute("src") || (n === "video" || n === "audio") && el.controls) return true;
+      if (n === "dialog" && el.hasAttribute("open")) return true;
+      if (n === "summary" && el.parentNode?.localName === "details" && el.parentNode.querySelector(":scope > summary") === el) return true;
+    } else if (n === "a" && (el.hasAttribute("href") || el.hasAttribute("xlink:href"))) return true;
+    if (integer.test(el.getAttribute("tabindex") ?? "") || _int.__hostOf?.(el) === el) return true;
+    if (el === g.document.body || el === g.document.documentElement) return false;
+    const s = getComputedStyle(el), rolls = /auto|scroll/;
+    return rolls.test(s.overflowY) && el.scrollHeight > el.clientHeight || rolls.test(s.overflowX) && el.scrollWidth > el.clientWidth;
+  };
+  const rootOf = (el) => ex(el).shadow || declared(el);
+  const delegates = (el) => !!rootOf(el)?._delegates;
+  // takesFocus reports whether el can have the focus.
+  const takesFocus = _int.__takesFocus = (el) => {
+    if (!el.isConnected || delegates(el) || !supportsFocus(el)) return false;
+    if (el.localName === "area" && el[NS] === "") {
+      const map = el.closest("map")?.name, img = map && [...g.document.images].find((i) => i.useMap === "#" + map);
+      return !!img && hasBox(img) && !isInert(el);
+    }
+    return hasBox(el) && getComputedStyle(el).visibility === "visible" && !isInert(el);
+  };
+  // focusArea is the element that gets the focus when a script gives it to el,
+  // or null.
+  const focusArea = (el) => {
+    if (!delegates(el)) return takesFocus(el) ? el : null;
+    if (!el.isConnected) return null;
+    for (let e = focused; e; e = e.getRootNode().host) if (e === el) return focused;
+    const all = [...rootOf(el).querySelectorAll("*")];
+    for (const e of [...all.filter((e) => e.hasAttribute("autofocus")), ...all]) {
+      const to = focusArea(e);
+      if (to) return to;
+    }
+    return null;
+  };
+  const focusOn = (el, options) => {
+    if (focused === el) return;
+    if (!byUser) {
+      if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
+      const still = !!options?.preventScroll, to = focusArea(el);
+      if (!to || to === focused) return;
+      moveFocus(to);
+      if (focused === to && !still && !isFrame(to)) intoView(to, "center", "center", true, true);
+      return;
+    }
+    moveFocus(el);
+  };
+  const moveFocus = (el) => {
+    const was = isFrame(focused), into = isFrame(el), old = inside ? null : focused, to = into && byUser ? null : el;
+    if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
+    if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+    if (focused) return; // a listener gave it to another
+    setFocused(el);
+    _int.__focusedArea(el);
+    if (into) {
+      if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
+      if (inside) return;
+      __host("frameFocus", idOf(el), true);
+    }
+    _int.__dispatchTo(el, focusEvent("focus", { relatedTarget: old }));
+    _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
+  };
+  const blurIt = (el) => {
+    if (focused !== el) return;
+    const quiet = inside;
+    setFocused(null);
+    if (isFrame(el)) leaveFrame(el, false);
+    if (quiet) return;
+    _int.__dispatchTo(el, focusEvent("blur"));
+    _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -1901,23 +2011,8 @@
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
-    focus() {
-      if (focused === this) return;
-      const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
-      if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
-      if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
-      if (focused) return; // a listener gave it to another
-      setFocused(this);
-      _int.__focusedArea(this);
-      if (into) {
-        if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
-        if (inside) return;
-        __host("frameFocus", idOf(this), true);
-      }
-      _int.__dispatchTo(this, focusEvent("focus", { relatedTarget: old }));
-      _int.__dispatchTo(this, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
-    }
-    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, focusEvent("blur")); _int.__dispatchTo(this, focusEvent("focusout", { bubbles: true })); } }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
     click() { const there = _int.__movedTo(this); if (there) there.click(); else simulate(this, null, false); }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
@@ -2851,6 +2946,10 @@
       return true;
     }
     const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
+    if (!user && (ev?.shiftKey || ev?.ctrlKey) && !el.hasAttribute("download")) { // for a window or a tab of its own
+      g.open(to, "_blank", "noopener");
+      return true;
+    }
     if (to.includes("#") && to.split("#")[0] === g.location.href.split("#")[0] && (!el.target || el.target === "_self") && !el.hasAttribute("download")) _int.__goToHash(to.slice(to.indexOf("#")), idOf(el), user);
     else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, true);
     return true;
@@ -2941,8 +3040,10 @@
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
 
-    focus() {} blur() {}
-    get tabIndex() { return -1; }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
+    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v; }
+    set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
   define(g, "SVGElement", SVGElement);
@@ -3631,7 +3732,11 @@
     }
     adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
-    get activeElement() { return focused && focused.isConnected ? focused : this.body; }
+    get activeElement() {
+      let e = _int.__focusedOrBody();
+      for (let host; e && (host = e.getRootNode().host);) e = host;
+      return e;
+    }
     hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen ? "hidden" : "visible"; }

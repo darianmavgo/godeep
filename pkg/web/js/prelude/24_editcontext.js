@@ -166,7 +166,7 @@
       if (c) { joined(c, this); contexts.set(this, c); } else contexts.delete(this);
       _int.__rawD("editContext", _int.__idOf(this), !!c);
       // Without it the element may take no focus any more.
-      if (!c && doc.activeElement === this) g.setTimeout(() => { if (doc.activeElement === this && !this.hasAttribute("tabindex") && _int.__hostOf(this) !== this) this.blur(); }, 0);
+      if (!c && _int.__focusedOrBody() === this) g.setTimeout(() => { if (_int.__focusedOrBody() === this && !this.hasAttribute("tabindex") && _int.__hostOf(this) !== this) this.blur(); }, 0);
     }, enumerable: true, configurable: true });
 
   // ---- What the person types. tell sends the host an event of input.
@@ -194,5 +194,5 @@
     return true;
   };
   // __context is the one that keys go to now.
-  _int.__context = () => contexts.get(doc.activeElement) || null;
+  _int.__context = () => contexts.get(_int.__focusedOrBody()) || null;
 })();
