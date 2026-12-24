@@ -322,7 +322,7 @@ func (iso *Isolate) installNumber() {
 			}
 		}
 		if r < 2 || r > 36 {
-			return V{}, iso.throw("RangeError", "toString() radix must be between 2 and 36")
+			return V{}, iso.throw("RangeError", "toString() radix argument must be between 2 and 36")
 		}
 		if r == 10 {
 			return str(value.NumberToString(x)), nil
@@ -471,7 +471,7 @@ func (iso *Isolate) installBigInt() {
 			}
 		}
 		if r < 2 || r > 36 {
-			return V{}, iso.throw("RangeError", "toString() radix must be between 2 and 36")
+			return V{}, iso.throw("RangeError", "toString() radix argument must be between 2 and 36")
 		}
 		return str(b.Text(int(r))), nil
 	})

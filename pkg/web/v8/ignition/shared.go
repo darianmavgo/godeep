@@ -3,6 +3,8 @@ package ignition
 import (
 	"slices"
 	"sync"
+
+	"godeep/pkg/web/v8/value"
 )
 
 // Shared is a script whose code many isolates run, also at once. It is parsed
@@ -65,4 +67,13 @@ func (s *Shared) forget(ba *BytecodeArray) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ba.first.Forget()
+}
+
+// Internal reports whether the function is of a script of the host.
+func (b *BytecodeArray) Internal() bool { return b.src != nil && b.src.Internal }
+
+// InternalFn reports whether f is a function of a script of the host.
+func InternalFn(f *value.Function) bool {
+	b, ok := f.Bytecode.(*BytecodeArray)
+	return ok && b.Internal()
 }

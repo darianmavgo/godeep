@@ -1,0 +1,111 @@
+AnimationEvent < Event animation=null animationName="" elapsedTime=0 pseudoElement="" pseudoTarget=null
+AnimationPlaybackEvent < Event currentTime=null timelineTime=null
+AudioProcessingEvent ! Failed to construct 'AudioProcessingEvent': 2 arguments required, but only 1 present.
+BeforeInstallPromptEvent < Event platforms=[object Array] prompt=fn userChoice=[object Promise]
+BeforeUnloadEvent ! Failed to construct 'BeforeUnloadEvent': Illegal constructor
+BlobEvent ! Failed to construct 'BlobEvent': 2 arguments required, but only 1 present.
+CanvasPaintEvent < Event changedElements=[object Array]
+CharacterBoundsUpdateEvent < Event rangeEnd=0 rangeStart=0
+ClipboardChangeEvent ! Failed to construct 'ClipboardChangeEvent': The provided value is not of type 'ClipboardChangeEventInit'.
+ClipboardEvent < Event clipboardData=null
+CloseEvent < Event code=0 reason="" wasClean=false
+CommandEvent < Event command="" source=null
+CompositionEvent < UIEvent data="" detail=0 initCompositionEvent=fn initUIEvent=fn pseudoTarget=null sourceCapabilities=null view=null which=0
+ContentVisibilityAutoStateChangeEvent < Event skipped=false
+CookieChangeEvent < Event changed=[object Array] deleted=[object Array]
+CustomEvent < Event detail=null initCustomEvent=fn
+DeviceMotionEvent < Event acceleration=null accelerationIncludingGravity=null interval=0 rotationRate=null
+DeviceOrientationEvent < Event absolute=false alpha=null beta=null gamma=null
+DocumentPictureInPictureEvent ! Failed to construct 'DocumentPictureInPictureEvent': 2 arguments required, but only 1 present.
+DragEvent < MouseEvent altKey=false button=0 buttons=0 clientX=0 clientY=0 ctrlKey=false dataTransfer=null detail=0 fromElement=null getModifierState=fn initMouseEvent=fn initUIEvent=fn layerX=0 layerY=0 metaKey=false movementX=0 movementY=0 offsetX=0 offsetY=0 pageX=0 pageY=0 pseudoTarget=null relatedTarget=null screenX=0 screenY=0 shiftKey=false sourceCapabilities=null toElement=null view=null which=1 x=0 y=0
+ElementGeometryUpdateEvent < Event elements=[object Array]
+ErrorEvent < Event colno=0 error=undefined filename="" lineno=0 message=""
+Event <  
+FocusEvent < UIEvent detail=0 initUIEvent=fn pseudoTarget=null relatedTarget=null sourceCapabilities=null view=null which=0
+FontFaceSetLoadEvent < Event fontfaces=[object Array]
+FormDataEvent ! Failed to construct 'FormDataEvent': 2 arguments required, but only 1 present.
+GPUUncapturedErrorEvent ! Failed to construct 'GPUUncapturedErrorEvent': 2 arguments required, but only 1 present.
+GamepadEvent < Event gamepad=null
+HIDConnectionEvent ! Failed to construct 'HIDConnectionEvent': 2 arguments required, but only 1 present.
+HIDInputReportEvent ! Failed to construct 'HIDInputReportEvent': Illegal constructor
+HashChangeEvent < Event newURL="" oldURL=""
+IDBVersionChangeEvent < Event dataLoss="none" dataLossMessage="" newVersion=null oldVersion=0
+InputEvent < UIEvent data=null dataTransfer=null detail=0 getTargetRanges=fn initUIEvent=fn inputType="" isComposing=false pseudoTarget=null sourceCapabilities=null view=null which=0
+InstallResultEvent < Event result="aborted"
+InterestEvent < Event source=null
+KeyboardEvent < UIEvent DOM_KEY_LOCATION_LEFT=1 DOM_KEY_LOCATION_NUMPAD=3 DOM_KEY_LOCATION_RIGHT=2 DOM_KEY_LOCATION_STANDARD=0 altKey=false charCode=0 code="" ctrlKey=false detail=0 getModifierState=fn initKeyboardEvent=fn initUIEvent=fn isComposing=false key="" keyCode=0 location=0 metaKey=false pseudoTarget=null repeat=false shiftKey=false sourceCapabilities=null view=null which=0
+MIDIConnectionEvent < Event port=null
+MIDIMessageEvent < Event data=null
+MediaEncryptedEvent < Event initData=null initDataType=""
+MediaKeyMessageEvent ! Failed to construct 'MediaKeyMessageEvent': 2 arguments required, but only 1 present.
+MediaQueryListEvent < Event matches=false media=""
+MediaStreamEvent < Event stream=null
+MediaStreamTrackEvent ! Failed to construct 'MediaStreamTrackEvent': 2 arguments required, but only 1 present.
+MessageEvent < Event data=null initMessageEvent=fn lastEventId="" origin="" ports=[object Array] source=null userActivation=null
+MouseEvent < UIEvent altKey=false button=0 buttons=0 clientX=0 clientY=0 ctrlKey=false detail=0 fromElement=null getModifierState=fn initMouseEvent=fn initUIEvent=fn layerX=0 layerY=0 metaKey=false movementX=0 movementY=0 offsetX=0 offsetY=0 pageX=0 pageY=0 pseudoTarget=null relatedTarget=null screenX=0 screenY=0 shiftKey=false sourceCapabilities=null toElement=null view=null which=1 x=0 y=0
+NavigateEvent ! Failed to construct 'NavigateEvent': 2 arguments required, but only 1 present.
+NavigationCurrentEntryChangeEvent ! Failed to construct 'NavigationCurrentEntryChangeEvent': 2 arguments required, but only 1 present.
+OfflineAudioCompletionEvent ! Failed to construct 'OfflineAudioCompletionEvent': 2 arguments required, but only 1 present.
+PageRevealEvent < Event viewTransition=null
+PageSwapEvent < Event activation=null viewTransition=null
+PageTransitionEvent < Event persisted=false
+PaymentMethodChangeEvent < PaymentRequestUpdateEvent methodDetails=null methodName="" updateWith=fn
+PaymentRequestUpdateEvent < Event updateWith=fn
+PictureInPictureEvent ! Failed to construct 'PictureInPictureEvent': 2 arguments required, but only 1 present.
+PointerEvent < MouseEvent altKey=false altitudeAngle=1.5707963267948966 azimuthAngle=0 button=0 buttons=0 clientX=0 clientY=0 ctrlKey=false detail=0 fromElement=null getCoalescedEvents=fn getModifierState=fn getPredictedEvents=fn height=1 initMouseEvent=fn initUIEvent=fn isPrimary=false layerX=0 layerY=0 metaKey=false movementX=0 movementY=0 offsetX=0 offsetY=0 pageX=0 pageY=0 persistentDeviceId=0 pointerId=0 pointerType="" pressure=0 pseudoTarget=null relatedTarget=null screenX=0 screenY=0 shiftKey=false sourceCapabilities=null tangentialPressure=0 tiltX=0 tiltY=0 toElement=null twist=0 view=null which=1 width=1 x=0 y=0
+PopStateEvent < Event hasUAVisualTransition=false state=null
+PresentationConnectionAvailableEvent ! Failed to construct 'PresentationConnectionAvailableEvent': 2 arguments required, but only 1 present.
+PresentationConnectionCloseEvent ! Failed to construct 'PresentationConnectionCloseEvent': 2 arguments required, but only 1 present.
+ProgressEvent < Event lengthComputable=false loaded=0 total=0
+PromiseRejectionEvent ! Failed to construct 'PromiseRejectionEvent': 2 arguments required, but only 1 present.
+RTCDTMFToneChangeEvent < Event tone=""
+RTCDataChannelEvent ! Failed to construct 'RTCDataChannelEvent': 2 arguments required, but only 1 present.
+RTCErrorEvent ! Failed to construct 'RTCErrorEvent': 2 arguments required, but only 1 present.
+RTCPeerConnectionIceErrorEvent ! Failed to construct 'RTCPeerConnectionIceErrorEvent': 2 arguments required, but only 1 present.
+RTCPeerConnectionIceEvent < Event candidate=null
+RTCTrackEvent ! Failed to construct 'RTCTrackEvent': 2 arguments required, but only 1 present.
+SecurityPolicyViolationEvent < Event blockedURI="" columnNumber=0 disposition="enforce" documentURI="" effectiveDirective="" lineNumber=0 originalPolicy="" referrer="" sample="" sourceFile="" statusCode=0 violatedDirective=""
+SensorErrorEvent ! Failed to construct 'SensorErrorEvent': 2 arguments required, but only 1 present.
+SnapEvent ! Failed to construct 'SnapEvent': Illegal constructor
+SpeechRecognitionErrorEvent < Event error="" message=""
+SpeechRecognitionEvent < Event resultIndex=0 results=null
+SpeechSynthesisErrorEvent ! Failed to construct 'SpeechSynthesisErrorEvent': 2 arguments required, but only 1 present.
+SpeechSynthesisEvent ! Failed to construct 'SpeechSynthesisEvent': 2 arguments required, but only 1 present.
+StorageEvent < Event initStorageEvent=fn key=null newValue=null oldValue=null storageArea=null url=""
+SubmitEvent < Event submitter=null
+TaskPriorityChangeEvent ! Failed to construct 'TaskPriorityChangeEvent': 2 arguments required, but only 1 present.
+TextEvent ! Failed to construct 'TextEvent': Illegal constructor
+TextFormatUpdateEvent < Event getTextFormats=fn
+TextUpdateEvent < Event selectionEnd=0 selectionStart=0 text="" updateRangeEnd=0 updateRangeStart=0
+ToggleEvent < Event newState="" oldState="" source=null
+TouchEvent < UIEvent altKey=false changedTouches=[object TouchList] ctrlKey=false detail=0 initUIEvent=fn metaKey=false pseudoTarget=null shiftKey=false sourceCapabilities=null targetTouches=[object TouchList] touches=[object TouchList] view=null which=0
+TrackEvent < Event track=null
+TransitionEvent < Event animation=null elapsedTime=0 propertyName="" pseudoElement="" pseudoTarget=null
+UIEvent < Event detail=0 initUIEvent=fn pseudoTarget=null sourceCapabilities=null view=null which=0
+USBConnectionEvent ! Failed to construct 'USBConnectionEvent': 2 arguments required, but only 1 present.
+VirtualKeyboardGeometryChangeEvent < Event 
+WebGLContextEvent < Event statusMessage=""
+WheelEvent < MouseEvent DOM_DELTA_LINE=1 DOM_DELTA_PAGE=2 DOM_DELTA_PIXEL=0 altKey=false button=0 buttons=0 clientX=0 clientY=0 ctrlKey=false deltaMode=0 deltaX=0 deltaY=0 deltaZ=0 detail=0 fromElement=null getModifierState=fn initMouseEvent=fn initUIEvent=fn layerX=0 layerY=0 metaKey=false momentum=false movementX=0 movementY=0 offsetX=0 offsetY=0 pageX=0 pageY=0 pseudoTarget=null relatedTarget=null screenX=0 screenY=0 shiftKey=false sourceCapabilities=null toElement=null view=null wheelDelta=0 wheelDeltaX=0 wheelDeltaY=0 which=1 x=0 y=0
+WindowControlsOverlayGeometryChangeEvent ! Failed to construct 'WindowControlsOverlayGeometryChangeEvent': 2 arguments required, but only 1 present.
+XRInputSourceEvent ! Failed to construct 'XRInputSourceEvent': 2 arguments required, but only 1 present.
+XRInputSourcesChangeEvent ! Failed to construct 'XRInputSourcesChangeEvent': 2 arguments required, but only 1 present.
+XRLayerEvent ! Failed to construct 'XRLayerEvent': 2 arguments required, but only 1 present.
+XRReferenceSpaceEvent ! Failed to construct 'XRReferenceSpaceEvent': 2 arguments required, but only 1 present.
+XRSessionEvent ! Failed to construct 'XRSessionEvent': 2 arguments required, but only 1 present.
+XRVisibilityMaskChangeEvent ! Failed to construct 'XRVisibilityMaskChangeEvent': 2 arguments required, but only 1 present.
+webkitSpeechRecognitionEvent < Event resultIndex=0 results=null
+MouseEvent{"button":2} which=3 button=2 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+MouseEvent{"button":-1} which=0 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+MouseEvent{"buttons":2,"clientX":5.5,"screenX":7.5} which=1 button=0 buttons=2 detail=0 clientX=5 screenX=7 pageX=5 x=5 offsetX=6 layerX=5 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+PointerEvent{"button":-1,"clientX":5.5} which=0 button=-1 buttons=0 detail=0 clientX=5.5 screenX=0 pageX=5.5 x=5.5 offsetX=5.5 layerX=5 movementX=0 keyCode=undefined charCode=undefined pointerId=0 pointerType="" isPrimary=false tiltX=0 altitudeAngle=1.5707963267948966 azimuthAngle=0 deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+PointerEvent{"pointerType":"pen","pointerId":3,"tiltX":30} which=1 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=3 pointerType="pen" isPrimary=false tiltX=30 altitudeAngle=1.0471975511965979 azimuthAngle=0 deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+PointerEvent{"altitudeAngle":1} which=1 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=0 pointerType="" isPrimary=false tiltX=33 altitudeAngle=1 azimuthAngle=0 deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+UIEvent{"which":3,"detail":2} which=0 button=undefined buttons=undefined detail=2 clientX=undefined screenX=undefined pageX=undefined x=undefined offsetX=undefined layerX=undefined movementX=undefined keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+MouseEvent{"which":3} which=1 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+KeyboardEvent{"key":"a","keyCode":65} which=65 button=undefined buttons=undefined detail=0 clientX=undefined screenX=undefined pageX=undefined x=undefined offsetX=undefined layerX=undefined movementX=undefined keyCode=65 charCode=0 pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+KeyboardEvent{"key":"a"} which=0 button=undefined buttons=undefined detail=0 clientX=undefined screenX=undefined pageX=undefined x=undefined offsetX=undefined layerX=undefined movementX=undefined keyCode=0 charCode=0 pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=null
+WheelEvent{"deltaY":3} which=1 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=0 wheelDelta=3 wheelDeltaY=3 sourceCapabilities=null
+MouseEvent{"sourceCapabilities":{}} which=1 button=0 buttons=0 detail=0 clientX=0 screenX=0 pageX=0 x=0 offsetX=0 layerX=0 movementX=0 keyCode=undefined charCode=undefined pointerId=undefined pointerType=undefined isPrimary=undefined tiltX=undefined altitudeAngle=undefined azimuthAngle=undefined deltaMode=undefined wheelDelta=undefined wheelDeltaY=undefined sourceCapabilities=[object InputDeviceCapabilities]
+idc false [object InputDeviceCapabilities] constructor,firesTouchEvents
+Failed to construct 'InputDeviceCapabilities': Please use the 'new' operator, this DOM object constructor cannot be called as a function.
+Failed to construct 'UIEvent': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'.

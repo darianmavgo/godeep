@@ -100,7 +100,7 @@ func TestGM6WasmImportsSharedMemoryAndFloatTypes(t *testing.T) {
 			const after = new Float32Array(mem.buffer)[0];
 			const prevPages = mem.grow(1);
 			const newBytes = mem.buffer.byteLength;
-			const tbl = new WebAssembly.Table({ initial: 2 });
+			const tbl = new WebAssembly.Table({ element: "anyfunc", initial: 2 });
 			const glb = new WebAssembly.Global({ value: "i32", mutable: true }, 42);
 			result = [ret, after, boostCalls, prevPages, newBytes, tbl.length, glb.value].join("|");
 		}).catch((e) => {

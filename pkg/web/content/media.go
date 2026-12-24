@@ -251,6 +251,9 @@ func (p *Page) startMedia() error {
 		return err
 	}
 	p.mediaEls = h
+	p.Runtime.Added("HTMLMediaElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLTrackElement", "MediaError", "MediaSource",
+		"MediaSourceHandle", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "TextTrackCueList", "TextTrackList",
+		"TimeRanges", "VTTCue")
 	return nil
 }
 

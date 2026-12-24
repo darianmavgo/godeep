@@ -268,6 +268,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if w.module {
 		typ = "module"
 	}
+	rt.Unlock()
 	if _, err := rt.Call("__becomeWorker", kind, w.name, w.url, typ); err != nil {
 		return err
 	}
