@@ -2110,20 +2110,27 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, cbW)
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, cbW)
 	// The margin is around the element, so it belongs to the parent's box.
-	gap := func(w float64, n *dom.Node) {
-		if w == 0 {
+	gap := func(w float64, n *dom.Node, clone int8) {
+		if w == 0 && clone == 0 {
 			return
 		}
 		face := e.styleFace(st)
-		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n}
+		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n, clone: clone}
+		if clone > 0 {
+			a.tail = padR + st.BorderWidth[1]
+		}
 		if !forMeasure && !e.quirks {
 			a.upright = e.standing(n)
 		}
 		*out = append(*out, a)
 	}
 	first := len(*out)
-	gap(marL, parent(n))
-	gap(padL+st.BorderWidth[3], n)
+	clone := int8(0)
+	if st.Cloned && padL+padR+st.BorderWidth[1]+st.BorderWidth[3] > 0 {
+		clone = 1
+	}
+	gap(marL, parent(n), 0)
+	gap(padL+st.BorderWidth[3], n, clone)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -2133,8 +2140,8 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	gap(padR+st.BorderWidth[1], n)
-	gap(marR, parent(n))
+	gap(padR+st.BorderWidth[1], n, -clone)
+	gap(marR, parent(n), 0)
 	if len(*out) == before && before == first && !forMeasure && !e.quirks { // it has a place, though there is nothing in it
 		*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), node: n, upright: e.standing(n)})
 	}

@@ -133,3 +133,30 @@ func TestTableLines(t *testing.T) {
 		}
 	}
 }
+
+// TestClonedDecorations has points of an element on two lines that has its
+// border on both, and of one that is cut, where Chromium 149 has them.
+func TestClonedDecorations(t *testing.T) {
+	p, err := LoadHTML(t.Context(), "https://example.test/", `
+<!doctype html><style>body{margin:0}div{position:absolute;top:10px;width:80px;font:0/20px Arial}s{display:inline-block;width:30px;height:10px;vertical-align:top}b{background:#f00;border:solid #00f;border-width:0 5px;padding:5px 0}.c{box-decoration-break:clone}</style>
+<div style="left:10px"><b class=c><s></s><wbr><s></s><wbr><s></s></b></div><div style="left:110px"><b><s></s><wbr><s></s><wbr><s></s></b></div>
+`, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	img := renderPage(p)
+	const none, red, blue = "ffffff", "ff0000", "0000ff"
+	for _, c := range []struct {
+		x, y int
+		want string
+	}{
+		{12, 20, blue}, {17, 20, red}, {77, 20, blue}, {82, 20, none}, {12, 40, blue}, {40, 40, red}, {47, 40, blue}, {52, 40, none},
+		{112, 20, blue}, {160, 20, red}, {177, 20, none}, {112, 40, red}, {142, 40, blue}, {150, 40, none},
+	} {
+		at := img.NRGBAAt(c.x, c.y)
+		if got := fmt.Sprintf("%02x%02x%02x", at.R, at.G, at.B); got != c.want {
+			t.Errorf("%d,%d: %s, want %s", c.x, c.y, got, c.want)
+		}
+	}
+}

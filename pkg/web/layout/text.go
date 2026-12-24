@@ -45,6 +45,8 @@ type atom struct {
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
 	shy   bool    // and it ends with a hyphen then
+	clone int8    // of a gap: 1 if it comes again after every break until one with -1
+	tail  float64 // and how wide that one is
 	level uint8   // odd: it runs to the left (UAX #9)
 }
 
@@ -118,6 +120,22 @@ func clusterWidth(atoms []atom, i int) float64 {
 		w += atoms[j].width()
 	}
 	return w - spaces
+}
+
+// closing is how much of tail, the ends of the elements that are open, is in
+// the cluster at i.
+func closing(atoms []atom, i int, tail float64) (w float64) {
+	if tail == 0 {
+		return 0
+	}
+	depth := 0
+	for j := i + 1; j < len(atoms) && !canBreak(atoms, j); j++ {
+		if depth += int(atoms[j].clone); atoms[j].clone < 0 && depth < 0 {
+			w += atoms[j].advance
+			depth = 0
+		}
+	}
+	return min(w, tail)
 }
 
 // hyphen is what a line that ends at a soft hyphen shows, and how long that is.
@@ -368,6 +386,28 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
 	}
+	// Elements that have all of their border on each line close and open around
+	// a break.
+	var open []*atom
+	tail, kept := 0.0, 0 // what it takes to close the first ones, which began on a line before: Blink keeps no room for others
+	flushLine := flush
+	flush = func(force bool) {
+		edge := func(a *atom, w float64) {
+			cur.add(Run{W: w, Face: a.face, Color: a.st.Ink(), Node: a.node, upright: a.upright, level: a.level})
+		}
+		if len(open) > 0 {
+			cur.trimSpace()
+		}
+		for i := len(open) - 1; i >= 0; i-- {
+			edge(open[i], open[i].tail)
+		}
+		flushLine(force)
+		tail, kept = 0, len(open)
+		for _, a := range open {
+			edge(a, a.advance)
+			tail += a.tail
+		}
+	}
 	next := 0
 	note := func(i int) { // the elements held before atom i stand here
 		for ; next < len(held) && held[next].child.at <= i; next++ {
@@ -385,7 +425,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		a.at(cur.width)
 		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
-		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
+		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i)+tail-closing(atoms, i, tail) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
 			if a.shy && a.brk {
 				s, long := hyphen(a.face)
 				cur.add(Run{Text: s, W: long, Face: a.face, Color: a.st.Ink(), Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level})
@@ -439,6 +479,15 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		case atomGap:
 			cur.add(run)
+			if a.clone > 0 {
+				open = append(open, a)
+			} else if a.clone < 0 && len(open) > 0 {
+				last := len(open) - 1
+				if last < kept {
+					tail, kept = tail-open[last].tail, last
+				}
+				open = open[:last]
+			}
 		case atomSpace:
 			if !a.keep && (empty || space) {
 				continue
@@ -448,8 +497,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			empty, space = false, !a.keep
 		case atomWord:
 			parted, _ := a.st.Parts()
-			for a.wrap && parted && cur.width+run.W > limit {
-				n := fitting(a.face, run.Text, limit-cur.width)
+			for a.wrap && parted && cur.width+run.W > limit-tail {
+				n := fitting(a.face, run.Text, limit-tail-cur.width)
 				if n == 0 && empty {
 					_, n = utf8.DecodeRuneInString(run.Text)
 				}

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-724 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+725 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1218,6 +1218,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Nested column-flex height/grow, line-height units, and block-in-inline | 2026-12-22 07:50 |  |  | Propagated definite cbH into column-flex items, re-laid out grown flex items, added em/rem/% line-height strut units, and laid out block-in-inline boxes; verified via TestNestedColumnFlexGrowAndHeightPercent (50x) and webref diff https://github.com/login (pixdiff 17.08% -> 3.56%). |
 | a small change lays out only what is around it | 2026-12-23 23:00 |  |  | When classes, styles or animations change a page, Gomium lays out the box around the change as before and keeps the rest if that box's size, margins, baselines and asked widths stay the same; else it tries the next box out, or the whole page. Wikipedia's Go article marking a section of its contents: about 30 ms down to 1 to 3. Compared with whole layouts on 6,000 random pages and 389 changes to that article. A changed z-index now restacks. Left: the page is still painted whole after such a change; text and DOM changes still lay out all of it. Not run on the Mac yet. |
 | absolute and fixed boxes | 2026-12-23 01:59 |  |  | Boxes with position absolute or fixed go where Chrome puts them: margins, centring with auto margins, stretching between two edges, the place in the flow when no offset is set, inline and transformed containers, and containers that are made higher later. They no longer break the line they stand in. 30 of 31 cases compared with Chrome on Windows match; fit-content sizes don't. Not seen natively |
+| box-decoration-break | 2026-12-24 04:00 |  |  | box-decoration-break: clone gives each line of an inline element all of its border, padding and round corners, with Blink's line breaks; a test page has no pixel that differs from Chromium 149 on a PC. Not for boxes cut by columns yet |
 | br clear | 2026-12-24 03:45 |  |  | A br with clear goes on below the floats and the box is as high; confirmed against Chromium 149 on a PC |
 | broken pictures | 2026-12-23 18:54 |  |  | A picture that fails to load shows Chromium's icon and its alt text, or a frame when it has a size and no text; a short word now fits beside a float. Colour difference on 16 cases: 1.59 to 0.43 million. Not seen on Parallels or the Mac |
 | flex row sizes | 2026-12-23 01:34 |  | 2026-12-23 01:48 | Items of a row take their widths by the standard's steps: flex grows them past a width, minimum and maximum widths hold, and nothing shrinks below its longest word. BBC's search field fills its row. Columns don't shrink their items yet. On the M1 Pro with 6227396f GitHub's latest-commit row is whole and YouTube search looks right. ecstuning.com's header links wrap onto two lines there with 41455116; cause not looked into |

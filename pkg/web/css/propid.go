@@ -220,6 +220,7 @@ const (
 	propViewLineInset
 	propTimelineScope
 	propTextAlignLast
+	propBoxDecorationBreak
 	propColumnRuleWidth
 	propColumnRuleStyle
 	propColumnRuleColor
@@ -373,6 +374,7 @@ var propByName = map[string]propID{
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
 	"text-align-last":            propTextAlignLast,
+	"box-decoration-break":       propBoxDecorationBreak,
 	"border-image-source":        propBorderImageSource,
 	"border-image-slice":         propBorderImageSlice,
 	"border-image-width":         propBorderImageWidth,

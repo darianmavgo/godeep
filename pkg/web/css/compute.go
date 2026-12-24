@@ -162,6 +162,7 @@ type Style struct {
 	Frame             *BorderImage // what is painted for the border
 	ColumnSpan        bool         // over all columns
 	Unbroken          bool         // it stays in one column
+	Cloned            bool         // each part of it has all of the border and padding
 	GridTemplateCols  string
 	GridTemplateRows  string
 	GridTemplateAreas string
@@ -223,7 +224,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Unbroken == b.Unbroken &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -1748,6 +1749,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
 			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
 		}
+	}
+	if has(propBoxDecorationBreak) {
+		st.Cloned = strings.EqualFold(strings.TrimSpace(strVal(propBoxDecorationBreak)), "clone")
 	}
 	if has(propTextAlignLast) {
 		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {

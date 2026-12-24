@@ -171,6 +171,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.ColumnWidth = from.ColumnWidth
 	case propTextAlignLast:
 		st.AlignLast = from.AlignLast
+	case propBoxDecorationBreak:
+		st.Cloned = from.Cloned
 	case propColumnRuleWidth, propColumnRuleStyle, propColumnRuleColor:
 		st.ColumnRule = from.ColumnRule
 	case propBorderImageSource, propBorderImageSlice, propBorderImageWidth, propBorderImageOutset, propBorderImageRepeat:
