@@ -209,6 +209,7 @@ type Style struct {
 	After          *Style
 	Marker         *Style // ::marker, when a rule sets it
 	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
+	FieldParts     *Parts // of a field, when a rule of the page sets one or the browser's look is off
 	Selected       *Style // ::selection, when a rule sets it for the element or one it is in: only its colors are used
 }
 
@@ -249,7 +250,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
-		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
+		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After) && a.FieldParts.equal(b.FieldParts, (*Style).LayoutEqual)
 }
 
 // Initial is the root style before the user-agent sheet (medium font, black).

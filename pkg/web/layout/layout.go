@@ -36,6 +36,7 @@ type Box struct {
 	abs         []*absChild // the elements out of the flow that are placed in it
 	CaretX      float64
 	Button      float64     // how wide the button of a file field is
+	ButtonIn    [2]float64  // how far its text is below its top, and how high it is, if the page gives it a style
 	MediaFace   *skia.Face  // of the time in the controls of a video or sound
 	CueFonts    *skia.Fonts // a video's, for its subtitles
 	Legend      *Box        // the one in the top border of a fieldset
