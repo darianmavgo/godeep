@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-971 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+974 capabilities of 160 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1089,6 +1089,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | config documents | 2026-12-10 08:46 | n/a | n/a | csv and txt are projected by doctree too (same shapes as mksqlite's: csv header row names the columns, txt one content row per line; all TEXT). mksqlite's converters package is no longer imported: it blank-imports modernc.org/sqlite, which has no GOOS=godeep port, and broke the bare-metal kernel build since 9b348ca1. doctree tests -race -count=50 pass; applem1 kernel builds again. Not run on Parallels or a native boot. |
 | names of the browser's areas of settings | 2026-12-24 13:04 |  |  | The areas of browser_settings have names that say what they are: gomium_identity (Gomium's own name, before: own), browser_identity, client_hints, preference, site_permission, permission_answer, network_quality, compared_with. The table browser_areas and a column of the view chromium162_vs_gomium162 say what each is about. Changed values keep under the new names. Host tests only. |
+| passwords of web sites | 2026-12-24 16:52 |  |  | web_secrets encrypted with a key that Windows protects (DPAPI) and that no longer goes into images or to other machines; form address, field names, last use and never-for-this-site beside it. A password kept with the old key is encrypted again on first use. On GoDeep nothing protects the key yet (no driver for the Secure Enclave). Host tests on Windows; not run on the Mac. |
 | pictures in godeep.db are WebP | 2026-12-09 06:10 | n/a | n/a | Rule: convert only when no worse and smaller. WebP kept as is; PNG to lossless WebP when smaller (all 3 here); JPEG kept (lossless WebP 4.6x bigger). Encoder github.com/deepteams/webp, chosen by benchmark (docs/os/StyleSheets.md). Screen copies lossy WebP q90. |
 
 ## `pkg/speech`
