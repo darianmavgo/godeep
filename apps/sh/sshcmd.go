@@ -18,7 +18,7 @@ import (
 
 func init() {
 	builtins["ssh"] = builtin{
-		"ssh [-p PORT] [-l USER] [-i KEY] [USER@]HOST [CMD...]: connect to a remote SSH server",
+		"ssh [-p PORT] [-l USER] [-i KEY] [USER@]HOST [CMD...]: connect to a remote SSH server; ssh -R HOST: forget its key",
 		sshCmd,
 	}
 }
@@ -58,6 +58,11 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			}
 			i++
 			keyPath = args[i]
+		case "-R":
+			if i+1 >= len(args) {
+				return errors.New("ssh: -R requires a host, or [HOST]:PORT")
+			}
+			return forgetHost(ctx, env, args[i+1])
 		case "-pw":
 			if i+1 >= len(args) {
 				return errors.New("ssh: -pw requires a password")
@@ -173,11 +178,17 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 		go cancelWatch(ctx)
 	}
 
+	known, err := readHostKeys(ctx, env)
+	if err != nil {
+		rawConn.Close()
+		return fmt.Errorf("ssh: %w", err)
+	}
 	cfg := &ssh.ClientConfig{
-		User:            user,
-		Auth:            auths,
-		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
-		Timeout:         15 * time.Second,
+		User:              user,
+		Auth:              auths,
+		HostKeyCallback:   known.callback(ctx, addr, env.errOut()),
+		HostKeyAlgorithms: known.algorithms(addr),
+		Timeout:           15 * time.Second,
 	}
 
 	cc, chans, reqs, err := ssh.NewClientConn(rawConn, addr, cfg)
@@ -308,6 +319,29 @@ func sshCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 			return nil
 		}
 		return err
+	}
+	return nil
+}
+
+// forgetHost is ssh -R.
+func forgetHost(ctx context.Context, env Env, name string) error {
+	addr := name
+	if _, _, err := net.SplitHostPort(name); err != nil {
+		addr = net.JoinHostPort(strings.Trim(name, "[]"), "22")
+	}
+	known, err := readHostKeys(ctx, env)
+	if err != nil {
+		return fmt.Errorf("ssh: %w", err)
+	}
+	n, err := known.forget(ctx, addr)
+	if err != nil {
+		return fmt.Errorf("ssh: %w", err)
+	}
+	fmt.Fprintf(env.out(), "ssh: %d key(s) of %s forgotten\n", n, hostName(addr))
+	if known, err = readHostKeys(ctx, env); err == nil {
+		if left, _ := known.of(addr); len(left) > 0 {
+			fmt.Fprintln(env.out(), "ssh: this computer's own .ssh/known_hosts still knows it: ssh-keygen -R removes it there")
+		}
 	}
 	return nil
 }

@@ -17,6 +17,7 @@ import (
 
 	"godeep/fs/memfs"
 	"godeep/kernel/vfs"
+	"godeep/pkg/settings"
 )
 
 type pipeNet struct {
@@ -121,8 +122,10 @@ func TestSSHClient(t *testing.T) {
 	}
 	clientKeyPEM := pem.EncodeToMemory(pemBlock)
 
+	asked := 0 // for a password; one connection at a time
 	serverCfg := &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			asked++
 			if c.User() == "alice" && string(pass) == "secret" {
 				return nil, nil
 			}
@@ -176,6 +179,10 @@ func TestSSHClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	ns.Mount("ram", ram)
+	ns.Mount("GODEEPDATA", memfs.New("GODEEPDATA"))
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	pn := pipeNet{
 		dial: func(_ context.Context, _, _ string) (net.Conn, error) {
@@ -197,7 +204,7 @@ func TestSSHClient(t *testing.T) {
 	if err := runLine(ctx, env, nil, "ssh -i /ram/id_ed25519 alice@host.local echo hi"); err != nil {
 		t.Fatalf("ssh key auth failed: %v (out=%q)", err, out.String())
 	}
-	if got := strings.TrimSpace(out.String()); got != "remote:echo hi" {
+	if got := strings.TrimSpace(out.String()); !strings.HasPrefix(got, "ssh: host.local is new") || !strings.HasSuffix(got, "\nremote:echo hi") {
 		t.Fatalf("ssh key output = %q, want %q", got, "remote:echo hi")
 	}
 
@@ -209,4 +216,34 @@ func TestSSHClient(t *testing.T) {
 	if got := strings.TrimSpace(out.String()); got != "remote:uname -a" {
 		t.Fatalf("ssh password output = %q, want %q", got, "remote:uname -a")
 	}
+	if asked != 1 {
+		t.Errorf("the server was given a password %d times", asked)
+	}
+
+	// 3. A server whose key has changed gets no password.
+	if err := (&hostKeys{st: mustDB(t, ctx, env)}).change(ctx, func(string) string {
+		return "host.local " + string(ssh.MarshalAuthorizedKey(clientSSHPub))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err = runLine(ctx, env, nil, "ssh -pw secret alice@host.local uname -a")
+	if err == nil || !strings.Contains(out.String(), "HAS CHANGED") || asked != 1 {
+		t.Errorf("a changed server: %v, %q, asked %d times", err, out.String(), asked)
+	}
+	if err := runLine(ctx, env, nil, "ssh -R host.local"); err != nil {
+		t.Error(err)
+	}
+	if err := runLine(ctx, env, nil, "ssh -pw secret alice@host.local uname -a"); err != nil {
+		t.Errorf("after ssh -R: %v", err)
+	}
+}
+
+func mustDB(t *testing.T, ctx context.Context, env Env) *settings.Store {
+	t.Helper()
+	st, err := godeepDB(ctx, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
 }

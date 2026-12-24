@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-840 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+841 capabilities of 152 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -214,6 +214,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | self-tests for Wi-Fi, Bluetooth and settings | 2026-12-17 05:22 | n/a | 2026-12-17 05:29 | TestDesktop and TestSettings pass in one boot (2026-12-17 05:40); TestWiFi and TestBluetooth in the one before. |
 | shell cd and globs on Windows | 2026-12-23 12:52 | n/a | n/a | cd into a subfolder and patterns such as /Volumes/* work in GoDeep's shell on Windows: the vendored mvdan-sh resolves paths with slashes on every host. The build tool now closes GODEEPDATA after reading its godeep.db, and tests outdated by the smaller title font and the web_history schema are corrected. All of apps/sh, cmd/godev and pkg/settings pass on the Windows PC; the Mac image builds. |
 | show commit ID and boot slot in top menu bar | 2026-12-21 19:06 |  |  | Passed kernel.Commit through sh.Env into the desktop top bar as a compact commit pill (e.g. a:49fda93) with click-through commit/slot details; verified 3x with TestTray |
+| ssh knows servers again | 2026-12-24 10:33 | n/a |  | ssh remembers a server's key in godeep.db on first use and shows its fingerprint, refuses a changed or revoked one, and reads the user's own .ssh/known_hosts; ssh -R HOST forgets. git over ssh already checked through go-git. Tested against a real SSH server in the test; not run on the Mac. |
 | terminal typing | 2026-12-23 19:32 |  | 2026-12-23 19:47 | On the Mac a key reaches the screen in 70 ms alone and 54 ms with a video playing (medians of 30, over the network, whose pictures come every 25 to 31 ms). A key draws its row once instead of twice, and typing no longer waits for the compositor's frame. A key takes 0.2 ms from the terminal's input to its pixels at 3456x2160 on the PC, plus 0.6 ms to compose a whole window. Not timed on the Mac. |
 | terminal wheel scrollback | 2026-12-09 20:30 |  |  | Fixed jitter: the wheel's own Invalidate fired Changed, which the desktop treated as new output and snapped back to the live screen, so each scroll drew and then jumped back. Now only Writes (vt.Term.Writes) return to live; table stripes follow the data rows, not the screen (they flipped every 3-line tick). vt test 50x race; both kernels build. Not yet seen on screen: needs make native or make parallels. |
 | time zone and calendar | 2026-12-17 04:45 |  | 2026-12-23 01:28 | Every IANA zone with summer time, week start, clock formats; replaces the fixed EST. Web pages use the chosen zone too: on the M1 Pro with 940487b0 Date, Intl and Temporal say America/New_York (they said UTC). Changing the zone was not tried there |
