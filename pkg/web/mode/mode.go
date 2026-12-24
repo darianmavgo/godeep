@@ -3,7 +3,7 @@
 // say only what they have otherwise. The browser reads its values from the
 // mode it is in (Mode.Get), so that two modes are compared by comparing rows
 // (Compare), and a new mode is a few lines in modes.txt or rows in godeep.db
-// (settings.BrowserModes).
+// (browser_settings, settings.BrowserModes).
 //
 // Two things are the same in every mode, and no row changes them: Gomium's own
 // name where people sign in (pkg/web/fetch/ownname.go), and that scripts are
@@ -41,10 +41,10 @@ var builtin string
 type Info struct{ Name, Parent, About string }
 
 // Key is one value's row: what is known of it apart from the modes.
-type Key struct{ Name, Follows, Source, Note string }
+type Key struct{ Name, Used, Source, Chromium, Note string }
 
 // Fixed says that no mode can change it.
-func (k Key) Fixed() bool { return k.Follows == "fixed" }
+func (k Key) Fixed() bool { return k.Used == "fixed" }
 
 // Table is all modes and their values.
 type Table struct {
@@ -83,11 +83,17 @@ func Parse(text string) (*Table, error) {
 		case f[0] == "mode" && len(f) == 4:
 			at = f[1]
 			err = t.AddMode(Info{f[1], strings.TrimPrefix(f[2], "-"), f[3]})
-		case f[0] == "key" && len(f) == 5:
+		case f[0] == "key" && len(f) == 6:
 			if _, ok := t.Key(f[1]); ok {
 				err = errors.New("the key is there already")
 			}
-			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4]})
+			if f[4] == "-" {
+				f[4], _ = strings.CutPrefix(f[1], "pref.")
+				if f[4] == f[1] {
+					f[4] = ""
+				}
+			}
+			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4], f[5]})
 		case len(f) == 2 && at != "":
 			if _, ok := t.Values[at][f[0]]; ok {
 				err = errors.New("the value is there already")
@@ -291,6 +297,38 @@ func (t *Table) Compare(a, b, platform string) ([]Difference, error) {
 	for _, k := range t.Keys {
 		if va, vb := ma.values[k.Name], mb.values[k.Name]; va != vb {
 			out = append(out, Difference{k, va, vb})
+		}
+	}
+	return out, nil
+}
+
+// Row is a setting of a mode on a platform, or on all of them ("any").
+type Row struct {
+	Mode string
+	Key
+	Platform, Value string
+}
+
+// Rows are all settings of all modes, with those that modes have from their
+// parents.
+func (t *Table) Rows() (out []Row, err error) {
+	for _, info := range t.Modes {
+		var on []*Mode
+		for _, p := range platforms {
+			m, err := t.Mode(info.Name, p)
+			if err != nil {
+				return nil, err
+			}
+			on = append(on, m)
+		}
+		for _, k := range t.Keys {
+			if a := on[0].values[k.Name]; a == on[1].values[k.Name] && a == on[2].values[k.Name] {
+				out = append(out, Row{info.Name, k, "any", a})
+				continue
+			}
+			for i, p := range platforms {
+				out = append(out, Row{info.Name, k, p, on[i].values[k.Name]})
+			}
 		}
 	}
 	return out, nil

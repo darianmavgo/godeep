@@ -1660,6 +1660,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.lookForIcon()
 	}
 }
 

@@ -1,229 +1,230 @@
-# The browser's modes and their values; pkg/web/mode reads this file and copies
-# it to godeep.db (browser_modes, browser_keys, browser_values).
+# The settings of the browser in each of its modes. pkg/web/mode reads this file and
+# copies it to godeep.db (browser_settings), which is what the browser runs from.
 #
 #	mode NAME PARENT ABOUT		PARENT "-": none. What a mode doesn't say, its parent does.
-#	key KEY FOLLOWS SOURCE NOTE	FOLLOWS: whether the browser does what the row says in every mode:
-#					yes, partly, no (it is only written down), fixed (no mode can change it)
+#	key KEY USED SOURCE NAME NOTE	USED: used, partly, not used yet, or fixed (no mode can change it);
+#					for the last three the note says why.
+#					NAME: what Chromium calls it; "-": no name, or with "pref." the rest of KEY
 #	KEY[@PLATFORM] VALUE		of the mode above it; PLATFORM: windows, macos or linux
 #
 # Fields are separated by tabs. Sources are files of Chromium 162.0.8227.0.
 mode	chromium162	-	Chromium 162.0.8227.0: its own default values
 
-key	pinned.source	yes	chrome/VERSION	the version of chromium/src that every value below was read in; another version is another mode
+key	pinned.source	used	chrome/VERSION	-	the version of chromium/src that every value below was read in; another version is another mode
 pinned.source	162.0.8227.0
-key	pinned.binary	yes	chrome/VERSION	the program that tools/modecheck and tools/webref compare with; they refuse others
+key	pinned.binary	used	chrome/VERSION	-	the program that tools/modecheck and tools/webref compare with; they refuse others
 pinned.binary	Chromium 162.0.8227.0, 64 bit, for Windows, built from that source (no Google branding)
 
-key	identity.version	yes	chrome/VERSION	the full version; the User-Agent has only its first part
+key	identity.version	used	chrome/VERSION	-	the full version; the User-Agent has only its first part
 identity.version	162.0.8227.0
-key	identity.brand	yes	components/embedder_support/user_agent_utils.cc	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"; Google Chrome differs from Chromium here
+key	identity.brand	used	components/embedder_support/user_agent_utils.cc	-	the product beside "Chromium" in Sec-CH-UA; a Chromium build has none, Google's has "Google Chrome"; Google Chrome differs from Chromium here
 identity.brand	
-key	identity.user_agent	yes	components/embedder_support/user_agent_utils.cc	{os} is identity.os, {major} the first part of identity.version
+key	identity.user_agent	used	components/embedder_support/user_agent_utils.cc	-	{os} is identity.os, {major} the first part of identity.version
 identity.user_agent	Mozilla/5.0 ({os}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36
-key	identity.os	yes	components/embedder_support/user_agent_utils.cc	GetUnifiedPlatform
+key	identity.os	used	components/embedder_support/user_agent_utils.cc	-	GetUnifiedPlatform
 identity.os@windows	Windows NT 10.0; Win64; x64
 identity.os@macos	Macintosh; Intel Mac OS X 10_15_7
 identity.os@linux	X11; Linux x86_64
-key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	Gomium says its own name there, on purpose: Google asks browsers to be truthful where people sign in
+key	identity.own_name_hosts	fixed	pkg/web/fetch/ownname.go	-	Gomium says its own name there, on purpose: Google asks browsers to be truthful where people sign in
 identity.own_name_hosts	accounts.google.com
-key	identity.more_own_name_hosts	yes	pkg/web/fetch/ownname.go	other hosts where Gomium says its own name; Chromium has no such thing
+key	identity.more_own_name_hosts	used	pkg/web/fetch/ownname.go	-	other hosts where Gomium says its own name; Chromium has no such thing
 identity.more_own_name_hosts	
-key	own.brands	fixed	pkg/web/fetch/ownname.go	client hints for documents of identity.own_name_hosts: Gomium's own name and a made-up one, as the specification asks; not "Chromium", whose engine it hasn't
+key	own.brands	fixed	pkg/web/fetch/ownname.go	-	client hints for documents of identity.own_name_hosts: Gomium's own name and a made-up one, as the specification asks; not "Chromium", whose engine it hasn't
 own.brands	"Gomium";v="0", "Not/A)Brand";v="8"
-key	own.full_version	fixed	pkg/web/fetch/ownname.go	as in Gomium's own User-Agent
+key	own.full_version	fixed	pkg/web/fetch/ownname.go	-	as in Gomium's own User-Agent
 own.full_version	0.2
-key	own.full_version_list	fixed	pkg/web/fetch/ownname.go	own.brands with whole versions
+key	own.full_version_list	fixed	pkg/web/fetch/ownname.go	-	own.brands with whole versions
 own.full_version_list	"Gomium";v="0.2", "Not/A)Brand";v="8.0.0.0"
-key	own.platform	fixed	pkg/web/fetch/ownname.go	Unknown on godeep itself: the specification's list of systems hasn't got it
+key	own.platform	fixed	pkg/web/fetch/ownname.go	-	Unknown on godeep itself: the specification's list of systems hasn't got it
 own.platform	Unknown
 own.platform@windows	Windows
 own.platform@macos	macOS
 own.platform@linux	Linux
-key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	true whenever a program drives the browser
+key	navigator.webdriver	fixed	third_party/blink/renderer/core/frame/navigator.cc	-	true whenever a program drives the browser
 navigator.webdriver	the truth
-key	navigator.platform	yes	third_party/blink/renderer/core/frame/navigator_id.cc	
+key	navigator.platform	used	third_party/blink/renderer/core/frame/navigator_id.cc	-	
 navigator.platform@windows	Win32
 navigator.platform@macos	MacIntel
 navigator.platform@linux	Linux x86_64
-key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
+key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	-	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
 navigator.device_memory	8
-key	navigator.global_privacy_control	yes	third_party/blink/renderer/core/frame/navigator.idl	whether scripts see it at all
+key	navigator.global_privacy_control	used	third_party/blink/renderer/core/frame/navigator.idl	-	whether scripts see it at all
 navigator.global_privacy_control	true
-key	hints.platform	yes	components/embedder_support/user_agent_utils.cc	
+key	hints.platform	used	components/embedder_support/user_agent_utils.cc	-	
 hints.platform@windows	Windows
 hints.platform@macos	macOS
 hints.platform@linux	Linux
-key	hints.platform_version	partly	components/embedder_support/user_agent_utils.cc	Chromium: the system's own version; Gomium doesn't ask the system
+key	hints.platform_version	partly	components/embedder_support/user_agent_utils.cc	-	Chromium: the system's own version; Gomium doesn't ask the system
 hints.platform_version@windows	19.0.0
 hints.platform_version@macos	15.0.0
 hints.platform_version@linux	6.8.0
-key	hints.arch	yes	components/embedder_support/user_agent_utils.cc	
+key	hints.arch	used	components/embedder_support/user_agent_utils.cc	-	
 hints.arch	x86
 hints.arch@macos	arm
-key	hints.bitness	yes	components/embedder_support/user_agent_utils.cc	
+key	hints.bitness	used	components/embedder_support/user_agent_utils.cc	-	
 hints.bitness	64
 
-key	request.accept_language	yes	net/http/http_util.cc	GenerateAcceptLanguageHeader of en-US, en
+key	request.accept_language	used	net/http/http_util.cc	-	GenerateAcceptLanguageHeader of en-US, en
 request.accept_language	en-US,en;q=0.9
-key	request.accept_encoding	yes	net/url_request/url_request_http_job.cc	
+key	request.accept_encoding	used	net/url_request/url_request_http_job.cc	-	
 request.accept_encoding	gzip, deflate, br, zstd
-key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
-key	request.accept.image	partly	third_party/blink/common/loader/network_utils.cc	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.image	partly	third_party/blink/common/loader/network_utils.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
 request.accept.image	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8
-key	request.priority.document	yes	net/spdy/spdy_http_utils.cc	Priority goes only over HTTP/2 and 3; "-" is none
+key	request.priority.document	used	net/spdy/spdy_http_utils.cc	-	Priority goes only over HTTP/2 and 3; "-" is none
 request.priority.document	u=0, i
-key	request.priority.iframe	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.iframe	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.iframe	u=0, i
-key	request.priority.style	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.style	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.style	u=0
-key	request.priority.font	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.font	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.font	u=0
-key	request.priority.script	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.script	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.script	u=1
-key	request.priority.image	partly	net/spdy/spdy_http_utils.cc	in Chromium u=1, i if the picture turns out to be in view while the request still waits for a connection
+key	request.priority.image	partly	net/spdy/spdy_http_utils.cc	-	in Chromium u=1, i if the picture turns out to be in view while the request still waits for a connection
 request.priority.image	i
-key	request.priority.media	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.media	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.media	i
-key	request.priority.worker	yes	net/spdy/spdy_http_utils.cc	
+key	request.priority.worker	used	net/spdy/spdy_http_utils.cc	-	
 request.priority.worker	u=4, i
-key	request.priority.fetch	yes	net/spdy/spdy_http_utils.cc	
-key	request.priority.script_late	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	one that holds up the parser, after a picture
+key	request.priority.fetch	used	net/spdy/spdy_http_utils.cc	-	
+key	request.priority.script_late	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	one that holds up the parser, after a picture
 request.priority.script_late	u=2
-key	request.priority.script_deferred	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	async, defer, or made by a script; or fetchpriority=low
+key	request.priority.script_deferred	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	async, defer, or made by a script; or fetchpriority=low
 request.priority.script_deferred	-
-key	request.priority.style_late	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	after a picture
+key	request.priority.style_late	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	after a picture
 request.priority.style_late	u=2
-key	request.priority.style_low	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetchpriority=low
+key	request.priority.style_low	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	fetchpriority=low
 request.priority.style_low	u=1
-key	request.priority.style_unused	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	its media doesn't match, as with print
+key	request.priority.style_unused	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	its media doesn't match, as with print
 request.priority.style_unused	u=4
-key	request.priority.font_preload	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	<link rel=preload as=font>
+key	request.priority.font_preload	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	<link rel=preload as=font>
 request.priority.font_preload	u=1
-key	request.priority.image_early	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	the first five in the document that aren't small
+key	request.priority.image_early	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	the first five in the document that aren't small
 request.priority.image_early	u=2, i
-key	request.priority.image_seen	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetchpriority=high
+key	request.priority.image_seen	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	fetchpriority=high
 request.priority.image_seen	u=1, i
-key	request.priority.low	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	fetch() with priority: "low"
+key	request.priority.low	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	fetch() with priority: "low"
 request.priority.low	i
-key	request.priority.beacon	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	navigator.sendBeacon, and reports
+key	request.priority.beacon	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	navigator.sendBeacon, and reports
 request.priority.beacon	u=4, i
-key	request.priority.preflight	yes	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	
+key	request.priority.preflight	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	
 request.priority.preflight	u=1, i
-key	request.search_capabilities	yes	components/contextual_tasks/public/features.h	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
+key	request.search_capabilities	used	components/contextual_tasks/public/features.h	-	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
 request.search_capabilities	1.6
 request.priority.fetch	u=1, i
-key	request.max_redirects	yes	net/url_request/url_request.h	
+key	request.max_redirects	used	net/url_request/url_request.h	-	
 request.max_redirects	20
-key	request.header_order	partly	net/http/http_request_headers.cc	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
+key	request.header_order	partly	net/http/http_request_headers.cc	-	as measured; in Chromium the hints come last after a redirect; over a proxy with https Gomium has the order of Go
 request.header_order	Chromium's own
 
-key	connection.sender	no	net/spdy/spdy_session.cc	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
+key	connection.sender	not used yet	net/spdy/spdy_session.cc	-	who puts headers in order and starts HTTP/2: chromium (pkg/web/wire), or go, as net/http does it; go until it has been tried on saved sites
 connection.sender	go
-key	connection.per_host	yes	net/socket/client_socket_pool_manager.cc	HTTP/1 connections to one host
+key	connection.per_host	used	net/socket/client_socket_pool_manager.cc	-	HTTP/1 connections to one host
 connection.per_host	6
-key	connection.total	no	net/socket/client_socket_pool_manager.cc	
+key	connection.total	not used yet	net/socket/client_socket_pool_manager.cc	-	Go's transport has no limit for all servers together
 connection.total	256
-key	connection.idle_seconds	yes	net/socket/client_socket_pool.cc	how long a used one is kept
+key	connection.idle_seconds	used	net/socket/client_socket_pool.cc	-	how long a used one is kept
 connection.idle_seconds	300
-key	http2.settings	yes	net/http/http_network_session.cc	with connection.sender go: those of Go
+key	http2.settings	used	net/http/http_network_session.cc	-	with connection.sender go: those of Go
 http2.settings	HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=6291456 MAX_HEADER_LIST_SIZE=262144
-key	http2.connection_window	yes	net/spdy/spdy_session.h	the first WINDOW_UPDATE
+key	http2.connection_window	used	net/spdy/spdy_session.h	-	the first WINDOW_UPDATE
 http2.connection_window	15663105
-key	http2.pseudo_headers	yes	net/spdy/spdy_http_utils.cc	with connection.sender go: :authority :method :path :scheme
+key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
-key	tls.hello	no	net/socket/ssl_client_socket_impl.cc	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
+key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	-	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
 tls.hello	BoringSSL
 
-key	cookies.per_domain	yes	net/cookies/cookie_monster.cc	kDomainMaxCookies
+key	cookies.per_domain	used	net/cookies/cookie_monster.cc	-	kDomainMaxCookies
 cookies.per_domain	180
-key	cookies.purged_per_domain	yes	net/cookies/cookie_monster.cc	kDomainPurgeCookies: how many go when there are too many
+key	cookies.purged_per_domain	used	net/cookies/cookie_monster.cc	-	kDomainPurgeCookies: how many go when there are too many
 cookies.purged_per_domain	30
-key	cookies.total	yes	net/cookies/cookie_monster.cc	kMaxCookies
+key	cookies.total	used	net/cookies/cookie_monster.cc	-	kMaxCookies
 cookies.total	3300
-key	cookies.purged_total	yes	net/cookies/cookie_monster.cc	kPurgeCookies; those of the last 30 days stay
+key	cookies.purged_total	used	net/cookies/cookie_monster.cc	-	kPurgeCookies; those of the last 30 days stay
 cookies.purged_total	300
-key	cookies.longest_days	yes	net/cookies/canonical_cookie.cc	
+key	cookies.longest_days	used	net/cookies/canonical_cookie.cc	-	
 cookies.longest_days	400
-key	cookies.lax_post_seconds	yes	net/cookies/cookie_constants.cc	kLaxAllowUnsafeMaxAge
+key	cookies.lax_post_seconds	used	net/cookies/cookie_constants.cc	-	kLaxAllowUnsafeMaxAge
 cookies.lax_post_seconds	120
-key	cache.kept	yes	net/http/http_cache.cc	whether answers are used again
+key	cache.kept	used	net/http/http_cache.cc	-	whether answers are used again
 cache.kept	true
-key	cache.megabytes	partly	net/disk_cache/cache_util.cc	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
+key	cache.megabytes	partly	net/disk_cache/cache_util.cc	-	PreferredCacheSize with 2 to 20 GB free; Chromium goes by the free space, up to 320 on Windows and 1280 elsewhere
 cache.megabytes@windows	200
 cache.megabytes@macos	800
 cache.megabytes@linux	800
-key	storage.local_megabytes	partly	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota; the same in Gomium, but not read from here
+key	storage.local_megabytes	partly	components/services/storage/dom_storage/dom_storage_constants.h	-	kPerStorageAreaQuota; the same in Gomium, but not read from here
 storage.local_megabytes	10
-key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
+key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	-	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
 storage.quota_bytes	10737418240
 
-key	permission.accelerometer	yes	components/content_settings/core/browser/content_settings_registry.cc	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
+key	permission.accelerometer	used	components/content_settings/core/browser/content_settings_registry.cc	-	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
 permission.accelerometer	prompt
-key	permission.gyroscope	yes	components/content_settings/core/browser/content_settings_registry.cc	
+key	permission.gyroscope	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission.gyroscope	prompt
-key	permission.magnetometer	yes	components/content_settings/core/browser/content_settings_registry.cc	
+key	permission.magnetometer	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission.magnetometer	prompt
-key	permission.background-sync	yes	components/content_settings/core/browser/content_settings_registry.cc	
+key	permission.background-sync	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission.background-sync	granted
-key	permission.clipboard-write	yes	components/content_settings/core/browser/content_settings_registry.cc	
+key	permission.clipboard-write	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission.clipboard-write	granted
-key	window.chrome.runtime	yes	extensions/renderer/native_extension_bindings_system.cc	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
+key	window.chrome.runtime	used	extensions/renderer/native_extension_bindings_system.cc	-	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
 window.chrome.runtime	true
 
-key	dns.cache_seconds	yes	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds, for names that the system looked up
+key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	-	kCacheEntryTTLSeconds, for names that the system looked up
 dns.cache_seconds	60
-key	http3.broken_seconds	yes	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
+key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	-	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
 http3.broken_seconds	300
-key	network.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	navigator.connection; Chromium measures these three, Gomium doesn't
+key	network.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	navigator.connection; Chromium measures these three, Gomium doesn't
 network.effective_type	4g
-key	network.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	10 is the most that Chromium says
+key	network.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	10 is the most that Chromium says
 network.downlink	10
-key	network.rtt	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	milliseconds; as network.effective_type
+key	network.rtt	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	milliseconds; as network.effective_type
 network.rtt	50
-key	graphics.vendor	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	WebGL's UNMASKED_VENDOR; Chromium asks the graphics card. Here: an M1 Pro on macOS, elsewhere SwiftShader, which draws without a card
+key	graphics.vendor	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	WebGL's UNMASKED_VENDOR; Chromium asks the graphics card. Here: an M1 Pro on macOS, elsewhere SwiftShader, which draws without a card
 graphics.vendor@windows	Google Inc. (Google)
 graphics.vendor@macos	Google Inc. (Apple)
 graphics.vendor@linux	Google Inc. (Google)
-key	graphics.renderer	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	UNMASKED_RENDERER, as graphics.vendor
+key	graphics.renderer	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	UNMASKED_RENDERER, as graphics.vendor
 graphics.renderer@windows	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
 graphics.renderer@macos	ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)
 graphics.renderer@linux	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
-key	graphics.max_texture	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	this and the rest of graphics: the limits of the same graphics card
+key	graphics.max_texture	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	this and the rest of graphics: the limits of the same graphics card
 graphics.max_texture	8192
 graphics.max_texture@macos	16384
-key	graphics.max_viewport	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+key	graphics.max_viewport	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
 graphics.max_viewport@windows	8192
 graphics.max_viewport@macos	16384
 graphics.max_viewport@linux	8192
-key	graphics.max_point	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+key	graphics.max_point	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
 graphics.max_point@windows	1023
 graphics.max_point@macos	511
 graphics.max_point@linux	1023
-key	graphics.max_vertex_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+key	graphics.max_vertex_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
 graphics.max_vertex_uniforms	4096
 graphics.max_vertex_uniforms@macos	1024
-key	graphics.max_fragment_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+key	graphics.max_fragment_uniforms	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
 graphics.max_fragment_uniforms	4096
 graphics.max_fragment_uniforms@macos	1024
-key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	as graphics.max_texture
+key	graphics.max_varyings	partly	third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc	-	as graphics.max_texture
 graphics.max_varyings	31
-key	search.engine	yes	components/search_engines/template_url_prepopulate_data.cc	the engine one starts with, by its key in pkg/web/search/engines.txt; country: the one of the country's list. What the person has chosen comes first
+key	search.engine	used	components/search_engines/template_url_prepopulate_data.cc	-	the engine one starts with, by its key in pkg/web/search/engines.txt; country: the one of the country's list. What the person has chosen comes first
 search.engine	country
-key	search.new_tab	no	chrome/common/webui_url_constants.h	the page of a new tab; its address isn't shown
+key	search.new_tab	not used yet	chrome/common/webui_url_constants.h	-	the page of a new tab; its address isn't shown
 search.new_tab	chrome://new-tab-page/
 
-key	media.h264	yes	build/config/features.gni	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
+key	media.h264	used	build/config/features.gni	-	H.264 and HEVC, if there is a decoder for them. proprietary_codecs, a build option: a plain Chromium has none of them, Google Chrome all
 media.h264	false
-key	media.aac	yes	build/config/features.gni	AAC and HE-AAC: proprietary_codecs too
+key	media.aac	used	build/config/features.gni	-	AAC and HE-AAC: proprietary_codecs too
 media.aac	false
-key	limits.answer_megabytes	no	pkg/web/fetch/fetch.go	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
+key	limits.answer_megabytes	not used yet	pkg/web/fetch/fetch.go	-	the longest answer that is kept whole; Chromium has no limit, Gomium 32 (MaxBody): everything runs in one address space
 limits.answer_megabytes	none
-key	limits.socket_message_megabytes	no	pkg/web/content/websocket.go	the longest WebSocket message; Gomium 64
+key	limits.socket_message_megabytes	not used yet	pkg/web/content/websocket.go	-	the longest WebSocket message; Gomium 64
 limits.socket_message_megabytes	none
-key	limits.site_files_megabytes	no	pkg/web/content/filesystem.go	a site's files; Chromium: the quota, Gomium 1024
+key	limits.site_files_megabytes	not used yet	pkg/web/content/filesystem.go	-	a site's files; Chromium: the quota, Gomium 1024
 limits.site_files_megabytes	the quota
-key	limits.cache_storage_megabytes	no	pkg/web/content/cachestorage.go	the Cache interface; Gomium 256 for all sites together
+key	limits.cache_storage_megabytes	not used yet	pkg/web/content/cachestorage.go	-	the Cache interface; Gomium 256 for all sites together
 limits.cache_storage_megabytes	the quota
 
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own

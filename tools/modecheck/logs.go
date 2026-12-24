@@ -259,7 +259,7 @@ func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event
 		l, rerr = debuglog.Read(r)
 		_, _ = io.Copy(io.Discard, r)
 	}()
-	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, Mode: inMode}, gomium.WebTermEnv{})
+	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode}, gomium.WebTermEnv{})
 	if err != nil {
 		return nil, err
 	}

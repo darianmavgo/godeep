@@ -745,6 +745,8 @@ var migrations = []string{
 	webWorkersSchema,
 	// web_cookie_jar: cookies with their priority, last use and source (webcookies.go).
 	webJarSchema,
+	// browser_settings: the browser's settings in each of its modes (modes.go).
+	browserSettingsSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.
@@ -904,6 +906,11 @@ func migrate(db *sqlite3.Conn, known int) error {
 	for ; v < known; v++ {
 		if err := db.Exec(migrations[v]); err != nil {
 			return fmt.Errorf("settings: schema %d: %w", v+1, err)
+		}
+		if migrations[v] == browserSettingsSchema { // the settings are there to read before the browser has run
+			if err := writeBrowserSettings(db); err != nil {
+				return fmt.Errorf("settings: schema %d: %w", v+1, err)
+			}
 		}
 	}
 	return db.Exec(fmt.Sprintf("PRAGMA user_version = %d", known))
