@@ -30,7 +30,7 @@ func (p *Page) TakesEscape() bool {
 	}
 	var over func(*dom.Node) bool
 	over = func(n *dom.Node) bool {
-		return n.State&(dom.Modal|dom.Popped) != 0 || slices.ContainsFunc(n.Children, over)
+		return n.State&(dom.Modal|dom.Popped|dom.Full) != 0 || slices.ContainsFunc(n.Children, over)
 	}
 	return p.MenuOpen() || over(p.Doc)
 }
@@ -38,6 +38,10 @@ func (p *Page) TakesEscape() bool {
 // keyEscape is what Escape does: scripts hear of it first and may stop it,
 // then what is on top closes, or else the focus goes.
 func (p *Page) keyEscape(focused *dom.Node) (res ClickResult) {
+	if p.Fullscreen() { // the page doesn't hear of this one
+		p.ExitFullscreen()
+		return ClickResult{Handled: true, Changed: true, Focus: focused}
+	}
 	target := focused
 	if target == nil {
 		target = p.Doc.First("body")
@@ -103,4 +107,40 @@ func (p *Page) closeByForm(form, submitter *dom.Node) bool {
 		break
 	}
 	return true
+}
+
+// Fullscreen reports whether the page wants the whole screen, for an element
+// that is still in it.
+func (p *Page) Fullscreen() bool {
+	if p == nil || !p.full {
+		return false
+	}
+	var full func(*dom.Node) bool
+	full = func(n *dom.Node) bool {
+		return n.State&dom.Full != 0 || n.ShadowRoot != nil && full(n.ShadowRoot) || slices.ContainsFunc(n.Children, full)
+	}
+	if !full(p.Doc) {
+		p.ExitFullscreen()
+	}
+	return p.full
+}
+
+// ExitFullscreen ends it, as the person or the window does.
+func (p *Page) ExitFullscreen() {
+	if p == nil || !p.full {
+		return
+	}
+	p.full = false
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__endFullscreen")
+		p.ConsumeDOMChanged()
+	}
+	p.Changed()
+}
+
+// onFull has the window look at Fullscreen.
+func (p *Page) onFull() {
+	if p.onUpdate != nil {
+		p.onUpdate()
+	}
 }

@@ -244,7 +244,9 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 		Automated:   env.Driven.since,
 	}
 	return open(context.Background(), "GoFar", func(th *material.Theme, close func()) GioApp {
-		return gofargio.New(th, gofargio.Options{
+		app := &gofarApp{}
+		app.Window = gofargio.New(th, gofargio.Options{
+			Fullscreen: &gofargio.Fullscreen{Set: app.setFull, On: app.isFull},
 			Open: func(ctx context.Context, t string) (*gofar.Document, error) {
 				readLocal := func(p string) ([]byte, error) { return read(ctx, p) }
 				t = gofarTarget(t, func(p string) bool { _, err := readLocal(p); return err == nil })
@@ -279,7 +281,38 @@ func openGoFarWindow(ctx context.Context, env Env, target string, open func(cont
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)
+		return app
 	})
+}
+
+// gofarApp is GoFar with what it asks of its window on the desktop.
+type gofarApp struct {
+	*gofargio.Window
+	ctx context.Context
+	win screenWindow
+}
+
+// screenWindow is a window that can have the whole screen (*wm.Window).
+type screenWindow interface {
+	SetFullscreen(ctx context.Context, on bool) error
+	Fullscreen(ctx context.Context) (bool, error)
+}
+
+// OnScreen gives it the window, before the first frame.
+func (a *gofarApp) OnScreen(ctx context.Context, win screenWindow) { a.ctx, a.win = ctx, win }
+
+func (a *gofarApp) setFull(on bool) {
+	if a.win != nil {
+		_ = a.win.SetFullscreen(a.ctx, on)
+	}
+}
+
+func (a *gofarApp) isFull() bool {
+	if a.win == nil {
+		return false
+	}
+	on, _ := a.win.Fullscreen(a.ctx)
+	return on
 }
 
 // ispCameraAdapter adapts drivers/apple/isp.Camera to webrtc.CameraSource.

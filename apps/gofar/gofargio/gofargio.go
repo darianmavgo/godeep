@@ -72,6 +72,9 @@ type Options struct {
 	SoundDelay time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
+	// Fullscreen gives the window the whole screen for a page that asks; nil
+	// leaves such a page with the whole window.
+	Fullscreen *Fullscreen
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
 	MediaLog func(string)
 	// OnCustomize, when set, opens godeep's appearance settings.
@@ -80,6 +83,13 @@ type Options struct {
 	Go func(name string, fn func())
 	// Close closes the window.
 	Close func()
+}
+
+// Fullscreen is how the window gets the whole screen: Set asks for it, On
+// reports whether it has it.
+type Fullscreen struct {
+	Set func(on bool)
+	On  func() bool
 }
 
 // Sizes of a page.
@@ -483,6 +493,10 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
+	if w.web.full {
+		w.content(gtx)
+		return
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.topBar),
 		layout.Rigid(w.findBar),

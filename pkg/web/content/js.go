@@ -1881,6 +1881,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
+	case "fullscreen":
+		if len(a) > 1 && a[1] != "can" {
+			p.full = p.canFull && a[1] == "on"
+			p.onFull()
+		}
+		return p.canFull, nil
 	case "windowClose":
 		if len(a) < 2 {
 			p.closeWindow()

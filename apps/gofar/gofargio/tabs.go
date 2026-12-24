@@ -40,6 +40,7 @@ type Window struct {
 	searchBtn widget.Clickable // lists the open tabs
 	menu      menuState
 	started   bool // the first frame is done
+	full      fullState
 	view      atomic.Pointer[viewSize]
 	plusRect  image.Rectangle // the + button in the strip, from the last frame
 	picks     map[*Tab]*widget.Clickable
@@ -215,6 +216,11 @@ func (w *Window) Frame(gtx layout.Context) {
 		}
 	}
 	paint.Fill(gtx.Ops, w.pal.page)
+	if w.fullscreen(gtx) {
+		w.tab().frame(gtx)
+		w.fullHint(gtx)
+		return
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(w.strip),
 		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
