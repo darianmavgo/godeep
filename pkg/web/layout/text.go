@@ -183,7 +183,7 @@ func (e *engine) intrinsicInlineWidth(nodes []*dom.Node, cbW float64) float64 {
 // indent is the text-indent of the first line that nodes give block, 0 if there
 // is something in it before them.
 func (e *engine) indent(nodes []*dom.Node, block *css.Style, w float64) float64 {
-	if block.TextIndent.Value == 0 && block.TextIndent.Unit != css.UnitCalc || len(nodes) == 0 || nodes[0].Parent == nil {
+	if !block.HasIndent() || len(nodes) == 0 || nodes[0].Parent == nil {
 		return 0
 	}
 	for _, n := range nodes[0].Parent.Children {
@@ -303,7 +303,8 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			break
 		}
 	}
-	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
+	indent := 0.0 // of the line
+	betweenFloats := func(atY float64) (lx, lw, nextY float64) {
 		if len(e.floats) == 0 {
 			return x, maxW, atY
 		}
@@ -323,6 +324,22 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		return availL, availR - availL, cy
 	}
 
+	lineBoxBounds := func(atY float64) (lx, lw, nextY float64) {
+		lx, lw, nextY = betweenFloats(atY)
+		if !block.RTL {
+			lx += indent
+		}
+		return lx, lw - indent, nextY
+	}
+	first, hang := 0.0, 0.0 // the indents of a first line, and of others
+	if block.HasIndent() {
+		first, _ = css.Resolve(block.TextIndent, block.FontSize, max(maxW, 0))
+		indent = e.indent(nodes, block, maxW)
+		if block.IndentHangs {
+			first, hang, indent = 0, first, first-indent
+		}
+	}
+
 	marks := annotated{}
 	annotates := annotates(atoms)
 	if annotates {
@@ -330,12 +347,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	}
 	lineX, limit, ny := lineBoxBounds(penY)
 	_, beside := e.nextFloatStepY(ny, strutH)
-	room := limit
-	if in := e.indent(nodes, block, maxW); in != 0 {
-		if limit -= in; !block.RTL {
-			lineX += in
-		}
-	}
+	room := limit + indent
 	wrapAt := math.Inf(1)
 	if block.TextWrap == "balance" && clamp == nil && !beside {
 		wrapAt = balanced(atoms, limit)
@@ -379,6 +391,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 			// Explicit <br> on an empty line emits an empty line box of strut height.
 			cur = built{ascent: strutA, descent: strutD}
+		}
+		if indent = hang; force && block.IndentEach {
+			indent = first
 		}
 		cur.settle()
 		cur.ends = force

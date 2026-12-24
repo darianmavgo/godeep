@@ -25,6 +25,10 @@ func (iso *Isolate) contained(r any, err *error) {
 		return
 	}
 	iso.top, iso.depth, iso.slots, iso.joining = nil, 0, 0, nil
+	for len(iso.fullRegs) > 0 {
+		clear(iso.regs[:iso.regTop])
+		iso.lessRegs()
+	}
 	clear(iso.regs[:iso.regTop])
 	iso.regTop = 0
 	*err = ignition.Throw(iso, "Error", "internal error in the JavaScript engine: %v (%s)", r, panicSite())

@@ -688,7 +688,9 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(prop, val, imp, order, out)
 		return
 	}
-	val = spaced(val)
+	if val = spaced(val); !strings.Contains(val, "var(") {
+		val = plainMath(prop, val)
+	}
 	if all, ok := wideShorthands[prop]; ok && parseWide(val) != notWide {
 		for _, name := range all {
 			emit(name, val, imp, order, out)
@@ -796,7 +798,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
 		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "-webkit-text-stroke-width", "-webkit-text-stroke-color", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
 		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
-		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
+		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":

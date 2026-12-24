@@ -226,6 +226,8 @@ func inheritProp(st, from *Style, id propID) {
 		st.Clip = from.Clip
 	case propAspectRatio:
 		st.AspectRatio = from.AspectRatio
+	case propFieldSizing:
+		st.FieldByText = from.FieldByText
 	case propAppearance:
 		st.Appearance = from.Appearance
 	case propAccentColor:

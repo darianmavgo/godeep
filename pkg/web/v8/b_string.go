@@ -285,7 +285,8 @@ func (iso *Isolate) installString() {
 		if err != nil {
 			return V{}, err
 		}
-		o.Data, o.Exotic = &s, true
+		held := s // s itself stays off the heap: most calls make no object
+		o.Data, o.Exotic = &held, true
 		return value.FromObject(o), nil
 	}
 	c := iso.ctor("String", 1, p, func(ctx Ctx, _ V, a []V) (V, error) { return mk(ctx, V{}, a) }, mk).Own(iso.shapes)
