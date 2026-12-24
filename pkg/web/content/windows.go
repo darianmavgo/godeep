@@ -582,6 +582,7 @@ func (p *Page) SetHidden(hidden bool) {
 		return
 	}
 	p.hidden = hidden
+	p.unseen.Store(hidden)
 	if p.Runtime != nil {
 		_, _ = p.Runtime.Call("__setHidden", hidden, true)
 	}

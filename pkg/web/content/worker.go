@@ -38,6 +38,16 @@ type worker struct {
 	users  map[*Page]int // the pages that have it, and its id there
 	ended  bool
 	closed bool // by its own script; of its goroutine only
+
+	// Of a service worker only.
+	sw        *swVersion
+	swHub     *swHub
+	boss      *Page         // it runs as long as this one
+	ran       chan struct{} // closed once its script has run
+	evalErr   error         // of that; set before
+	retired   bool
+	lastEvent int
+	events    map[int]func(swAnswer) // that it has not answered
 }
 
 // workerSource is what a page asks for.
@@ -194,6 +204,11 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		return err
 	}
 	sub.docNow()
+	var from *swVersion
+	if h := sub.boss.sw.Load(); h != nil && w.sw == nil && !strings.HasPrefix(w.url, "http") {
+		from = h.controlOf(sub.boss)
+	}
+	sub.enterSW(w.kind(), from)
 	if err := sub.EnsureJS(); err != nil {
 		return err
 	}
@@ -211,6 +226,9 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if w.shared {
 		kind = "shared"
 	}
+	if w.sw != nil {
+		kind = "service"
+	}
 	if w.module {
 		typ = "module"
 	}
@@ -221,9 +239,15 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	src = strings.TrimPrefix(src, "\uFEFF")
 	if w.module {
 		<-sub.fetchImports(src, w.url)
-		_ = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
+		w.evalErr = rt.EvalModule(src, w.url) // the runtime reports what goes wrong
 	} else {
-		_ = rt.Eval(src, w.url)
+		w.evalErr = rt.Eval(src, w.url)
+	}
+	if w.sw != nil {
+		on, _ := rt.Call("__swListens", "fetch")
+		w.swHub.mu.Lock()
+		w.sw.fetches = on == true
+		w.swHub.mu.Unlock()
 	}
 	w.mu.Lock()
 	early := w.early
@@ -284,7 +308,8 @@ func (w *worker) end() {
 	w.mu.Lock()
 	was := w.ended
 	w.ended, w.early = true, nil
-	rt := w.rt
+	rt, events := w.rt, w.events
+	w.events = nil
 	w.mu.Unlock()
 	if was {
 		return
@@ -292,6 +317,9 @@ func (w *worker) end() {
 	w.cancel()
 	if rt != nil {
 		rt.Stop()
+	}
+	for _, fn := range events {
+		fn(swAnswer{gone: true})
 	}
 	if w.shared {
 		w.hub.mu.Lock()
@@ -387,6 +415,9 @@ func (p *Page) workerHost(a []any) (any, error) {
 	case "error":
 		if w := p.self; w != nil {
 			msg, file, line, col := str(1), str(2), num(3), num(4)
+			if w.sw != nil {
+				w.boss.AddConsole("error", fmt.Sprintf("%s (%s:%d)", msg, file, line))
+			}
 			w.each(func(p *Page, id int) {
 				p.post(func() { _, _ = p.Runtime.Call("__workerErr", id, msg, file, line, col) })
 			})
@@ -399,6 +430,9 @@ func (p *Page) workerHost(a []any) (any, error) {
 			p.self.closed = true
 		}
 	case "import":
+		if p.self != nil && p.self.sw != nil {
+			return p.swImport(str(1))
+		}
 		return p.importScript(str(1))
 	}
 	return nil, nil

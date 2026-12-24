@@ -273,6 +273,7 @@
     }
   }
   define(g, "EventTarget", EventTarget);
+  _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
 
   function invoke(target, ev, phase) {
     const old = ev[X].trusted && oldNames[ev[X].type];

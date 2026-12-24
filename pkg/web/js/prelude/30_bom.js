@@ -1403,112 +1403,6 @@
     constructor() { throw new TypeError("Illegal constructor"); }
     request(_name, cbOrOpts, cb) { return Promise.resolve((typeof cbOrOpts === "function" ? cbOrOpts : cb)({})); }
   }
-  let swNextReq = 1;
-  const swPending = new Map();
-  const swRegs = new Map(); // scope -> ServiceWorkerRegistration
-  let swController = null;
-  let swReadyResolve = null;
-  const swReady = new Promise((res) => { swReadyResolve = res; });
-
-  class ServiceWorker extends EventTarget {
-    constructor(id, scriptURL, state) {
-      super();
-      this._id = id;
-      this._scriptURL = scriptURL || "";
-      this._state = state || "activated";
-      this.onstatechange = null;
-      this.onerror = null;
-    }
-    get scriptURL() { return this._scriptURL; }
-    get state() { return this._state; }
-    postMessage(data) {
-      host("sw", "postMessage", this._id, JSON.stringify(data === undefined ? null : data));
-    }
-  }
-  class ServiceWorkerRegistration extends EventTarget {
-    constructor(id, scriptURL, scope) {
-      super();
-      this._id = id;
-      this._scope = scope || "";
-      this._active = new ServiceWorker(id, scriptURL, "activated");
-      this.onupdatefound = null;
-    }
-    get scope() { return this._scope; }
-    get installing() { return null; }
-    get waiting() { return null; }
-    get active() { return this._active; }
-    update() { return Promise.resolve(this); }
-    unregister() {
-      const ok = !!host("sw", "unregister", this._id);
-      if (ok) {
-        if (this._active) this._active._state = "redundant";
-        if (swController === this._active) swController = null;
-        swRegs.delete(this._scope);
-        this._active = null;
-      }
-      return Promise.resolve(ok);
-    }
-  }
-  define(_int, "__swRegDone", (reqID, ok, swID, scriptURL, scope, errMsg) => {
-    const p = swPending.get(reqID);
-    if (!p) return;
-    swPending.delete(reqID);
-    if (!ok) {
-      p.reject(new TypeError(errMsg || "ServiceWorker registration failed"));
-      return;
-    }
-    const reg = new ServiceWorkerRegistration(swID, scriptURL, scope);
-    swRegs.set(scope, reg);
-    swController = reg.active;
-    if (swReadyResolve) { const r = swReadyResolve; swReadyResolve = null; r(reg); }
-    const ce = new Event("controllerchange");
-    if (typeof navServiceWorker.oncontrollerchange === "function") navServiceWorker.oncontrollerchange(ce);
-    navServiceWorker.dispatchEvent(ce);
-    p.resolve(reg);
-  });
-  define(_int, "__swClientMsg", (swID, dataJSON) => {
-    let data = null;
-    try { data = JSON.parse(dataJSON); } catch (_) { data = dataJSON; }
-    let src = swController;
-    for (const r of swRegs.values()) {
-      if (r._id === swID) { src = r.active; break; }
-    }
-    const ev = new MessageEvent("message", { data, origin: g.location ? g.location.origin : "", source: src });
-    if (typeof navServiceWorker.onmessage === "function") navServiceWorker.onmessage(ev);
-    navServiceWorker.dispatchEvent(ev);
-  });
-  class ServiceWorkerContainer extends EventTarget {
-    constructor() { throw new TypeError("Illegal constructor"); }
-    get controller() { return swController; }
-    get ready() { return swReady; }
-    register(scriptURL, opts) {
-      if (typeof __host !== "function") return Promise.reject(new TypeError("serviceWorker not supported"));
-      const reqID = swNextReq++;
-      const scopeOpt = opts && opts.scope ? String(opts.scope) : "";
-      return new Promise((resolve, reject) => {
-        swPending.set(reqID, { resolve, reject });
-        const started = host("sw", "register", reqID, String(scriptURL || ""), scopeOpt);
-        if (!started) {
-          swPending.delete(reqID);
-          reject(new TypeError("serviceWorker registration unavailable"));
-        }
-      });
-    }
-    getRegistrations() { return Promise.resolve(Array.from(swRegs.values())); }
-    getRegistration(scope) {
-      if (!scope) {
-        const first = swRegs.values().next();
-        return Promise.resolve(first.done ? undefined : first.value);
-      }
-      const key = String(scope);
-      for (const [sc, reg] of swRegs.entries()) {
-        if (sc === key || sc.endsWith(key)) return Promise.resolve(reg);
-      }
-      return Promise.resolve(undefined);
-    }
-  }
-  define(g, "ServiceWorker", ServiceWorker);
-  define(g, "ServiceWorkerRegistration", ServiceWorkerRegistration);
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
@@ -1563,13 +1457,11 @@
   define(g, "Clipboard", Clipboard);
   define(g, "StorageManager", StorageManager);
   define(g, "LockManager", LockManager);
-  define(g, "ServiceWorkerContainer", ServiceWorkerContainer);
   define(g, "CredentialsContainer", CredentialsContainer);
   const navPermissions = Object.create(Permissions.prototype);
   const navClipboard = Object.create(Clipboard.prototype);
   const navStorage = Object.create(StorageManager.prototype);
   const navLocks = Object.create(LockManager.prototype);
-  const navServiceWorker = Object.create(ServiceWorkerContainer.prototype);
   const navConnection = Object.create(NetworkInformation.prototype);
 
   const navLanguages = Object.freeze(["en-US", "en"]);
@@ -1607,7 +1499,7 @@
     storage: navStorage,
     locks: navLocks,
     presentation: Object.create(Presentation.prototype),
-    serviceWorker: navServiceWorker,
+    get serviceWorker() { return undefined; }, // 44_serviceworker.js
     sendBeacon: (url, data) => {
       try {
         if (typeof g.fetch === "function") {
@@ -4769,63 +4661,6 @@
   define(g, "blur", () => {});
   define(g, "print", () => {});
   define(g, "stop", () => {});
-  // Service Workers & Cache API (W3C CacheStorage / Cache)
-  class Cache {
-    constructor() { this._entries = new Map(); }
-    _key(req) {
-      const u = typeof req === "string" ? req : (req && req.url ? req.url : String(req));
-      try { return new URL(u, g.location ? g.location.href : undefined).href; } catch (_) { return u; }
-    }
-    match(req) {
-      const res = this._entries.get(this._key(req));
-      return Promise.resolve(res ? res.clone() : undefined);
-    }
-    matchAll(req) {
-      if (req === undefined) return Promise.resolve(Array.from(this._entries.values(), (r) => r.clone()));
-      const res = this._entries.get(this._key(req));
-      return Promise.resolve(res ? [res.clone()] : []);
-    }
-    put(req, res) {
-      if (!res || typeof res.clone !== "function") return Promise.reject(new TypeError("Failed to execute 'put' on 'Cache': parameter 2 is not of type 'Response'."));
-      this._entries.set(this._key(req), res.clone());
-      return Promise.resolve();
-    }
-    add(req) {
-      return g.fetch(req).then((res) => {
-        if (!res.ok) throw new TypeError("Request failed");
-        return this.put(req, res);
-      });
-    }
-    addAll(reqs) { return Promise.all(Array.from(reqs || [], (r) => this.add(r))); }
-    delete(req) { return Promise.resolve(this._entries.delete(this._key(req))); }
-    keys() { return Promise.resolve(Array.from(this._entries.keys(), (u) => new Request(u))); }
-  }
-  class CacheStorage {
-    constructor() { this._stores = new Map(); }
-    open(name) {
-      const k = String(name);
-      let c = this._stores.get(k);
-      if (!c) { c = new Cache(); this._stores.set(k, c); }
-      return Promise.resolve(c);
-    }
-    has(name) { return Promise.resolve(this._stores.has(String(name))); }
-    delete(name) { return Promise.resolve(this._stores.delete(String(name))); }
-    keys() { return Promise.resolve(Array.from(this._stores.keys())); }
-    match(req, opts) {
-      if (opts && opts.cacheName) {
-        const c = this._stores.get(String(opts.cacheName));
-        return c ? c.match(req) : Promise.resolve(undefined);
-      }
-      for (const c of this._stores.values()) {
-        const k = c._key(req);
-        if (c._entries.has(k)) return Promise.resolve(c._entries.get(k).clone());
-      }
-      return Promise.resolve(undefined);
-    }
-  }
-  define(g, "Cache", Cache);
-  define(g, "CacheStorage", CacheStorage);
-  define(g, "caches", new CacheStorage());
 
   // ---- WebAssembly JS API (backed by wazero via __wasm) -------------------
   const __wasmImports = new Map();
