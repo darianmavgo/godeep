@@ -512,7 +512,7 @@ func (iso *Isolate) installCollections() {
 	wrp := iso.newObj(iso.objProto)
 	iso.ctor("WeakRef", 1, wrp, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		if !value.CanBeWeak(arg(a, 0)) {
-			return V{}, iso.typeError("WeakRef: target must be an object")
+			return V{}, iso.typeError("WeakRef: invalid target")
 		}
 		o, err := iso.newFrom(ctx, nt, wrp)
 		if err != nil {

@@ -3296,7 +3296,7 @@
   for (const k of tmKeys) {
     Object.defineProperty(TextMetrics.prototype, k, { get() { return this._v[k]; }, enumerable: true, configurable: true });
   }
-  class DOMMatrix {
+  class DOMMatrixReadOnly {
     constructor(init) {
       const m = Array.isArray(init) && init.length === 6 ? init.map(Number) : [1, 0, 0, 1, 0, 0];
       [this.a, this.b, this.c, this.d, this.e, this.f] = m;
@@ -3316,7 +3316,8 @@
     }
     toString() { return "matrix(" + [this.a, this.b, this.c, this.d, this.e, this.f].join(", ") + ")"; }
   }
-  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrix); }
+  class DOMMatrix extends DOMMatrixReadOnly {}
+  if (!g.DOMMatrix) { define(g, "DOMMatrix", DOMMatrix); define(g, "DOMMatrixReadOnly", DOMMatrixReadOnly); }
   define(g, "CanvasGradient", CanvasGradient);
   define(g, "CanvasPattern", CanvasPattern);
   define(g, "TextMetrics", TextMetrics);
@@ -5261,8 +5262,7 @@
     "XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer " +
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +
     "XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource " +
-    "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage " +
-    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
+    "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage"
   ).split(" ");
   for (const name of webidlIfaces) {
     if (name in g) continue;
@@ -5271,4 +5271,5 @@
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
     define(g, name, C);
   }
+  for (const [k, C] of Object.entries({ Grammar: g.SpeechGrammar, GrammarList: g.SpeechGrammarList, RecognitionError: g.SpeechRecognitionErrorEvent, RecognitionEvent: g.SpeechRecognitionEvent })) define(g, "webkitSpeech" + k, C);
 })();

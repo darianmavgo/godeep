@@ -209,7 +209,7 @@ func (r *Runtime) RunPreludeV8(ctx context.Context) error {
 		return fmt.Errorf("js: prelude microtasks: %w", err)
 	}
 	r.builtins = len(r.v8iso.Global().OwnKeys(true))
-	r.guardFunctions()
+	r.guardFunctions(nil)
 	r.noteFunctions()
 	return nil
 }

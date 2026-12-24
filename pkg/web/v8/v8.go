@@ -617,7 +617,11 @@ func (iso *Isolate) call(ctx Ctx, callee, this V, args []V) (V, error) {
 		if fn.Bytecode != nil {
 			if fn.IsClass {
 				if s := iso.signature(fn, this); s != nil {
-					return V{}, ignition.Throw(iso, "TypeError", "%s", s.prefix()+"Please use the 'new' operator, this DOM object constructor cannot be called as a function.")
+					msg, bare := s.withoutNew()
+					if !bare {
+						msg = s.prefix() + msg
+					}
+					return V{}, ignition.Throw(iso, "TypeError", "%s", msg)
 				}
 				return V{}, ignition.Throw(iso, "TypeError", "Class constructor %s cannot be invoked without 'new'", fn.Name)
 			}

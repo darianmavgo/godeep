@@ -67,6 +67,9 @@ func (iso *Isolate) Guard(f *value.Function, s *Signature, check V) bool {
 		iso.guarded.sigs = map[*value.Function][]*Signature{}
 		iso.guarded.checks = map[*Signature]V{}
 	}
+	if slices.Contains(iso.guarded.sigs[f], s) {
+		return true
+	}
 	ba.Guarded = true
 	if check.IsCallable() {
 		iso.guarded.checks[s] = check
@@ -160,11 +163,26 @@ func (iso *Isolate) callGuarded(ctx Ctx, s *Signature, fn *value.Function, this 
 	return V{}, err
 }
 
+// withoutNew says why the constructor can't be called as a function.
+func (s *Signature) withoutNew() (msg string, bare bool) {
+	if s.Kind == 'x' {
+		return "Illegal constructor", true
+	}
+	return "Please use the 'new' operator, this DOM object constructor cannot be called as a function.", false
+}
+
 // wrongCall returns what is wrong with a call, or "", and whether that is the
 // whole message.
 func (iso *Isolate) wrongCall(s *Signature, fn *value.Function, this V, args []V, newTarget V) (msg string, bare bool) {
 	switch s.Kind {
+	case 'c':
+		if newTarget.IsNullish() {
+			return s.withoutNew()
+		}
 	case 'x':
+		if newTarget.IsNullish() {
+			return s.withoutNew()
+		}
 		if newTarget.Fn() == fn {
 			return "Illegal constructor", false
 		}
@@ -288,4 +306,13 @@ func (iso *Isolate) nameError(s *Signature, err error) {
 		t.header = strings.TrimSuffix(t.header, m.Str()) + msg
 		t.msg = msg
 	}
+}
+
+// Own returns the object with f's own properties.
+func (iso *Isolate) Own(f *value.Function) *value.Object { return f.Own(iso.shapes) }
+
+// SetProto has o inherit from proto, unless that would make a circle.
+func (iso *Isolate) SetProto(o, proto *value.Object) bool {
+	ok, err := ignition.SetProto(iso.curCtx(), iso, o.Self(), proto.Self())
+	return ok && err == nil
 }

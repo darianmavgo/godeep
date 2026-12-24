@@ -962,8 +962,14 @@
   _int.__inShadow = (n) => n.getRootNode() instanceof ShadowRoot;
   for (const [n, C] of Object.entries({ CharacterData, Text, Comment, DocumentType, DocumentFragment, ShadowRoot })) define(g, n, C);
   Object.defineProperty(Text.prototype, "assignedSlot", { get() { return slotOf(this, true); }, enumerable: true, configurable: true });
-  define(g, "CDATASection", Text);
-  define(g, "ProcessingInstruction", CharacterData);
+  class CDATASection extends Text {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "CDATASection", CDATASection);
+  class ProcessingInstruction extends CharacterData {
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  define(g, "ProcessingInstruction", ProcessingInstruction);
 
   // declared is the shadow root that the page's markup gave el, or null.
   function declared(el) {
@@ -1996,7 +2002,10 @@
       this.addEventListener("error", end, { once: true });
     });
   };
-  define(g, "Image", function Image(w, h) {
+  const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
+  define(g, "Image", function Image() {
+    if (!new.target) throw new TypeError(needNew("Image"));
+    const [w, h] = arguments;
     const img = g.document.createElement("img");
     if (w !== undefined) img.width = w;
     if (h !== undefined) img.height = h;
@@ -2576,7 +2585,9 @@
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = this.closest("select"); return s ? Array.from(s.options).indexOf(this) : 0; } },
   });
-  define(g, "Option", function Option(text = "", value, defSel, sel) {
+  define(g, "Option", function Option() {
+    if (!new.target) throw new TypeError(needNew("Option"));
+    const [text = "", value, defSel, sel] = arguments;
     const o = g.document.createElement("option");
     o.text = text; if (value !== undefined) o.value = value; if (defSel) o.defaultSelected = true; if (sel) o.selected = true;
     return o;
@@ -2714,7 +2725,7 @@
   Video.prototype.requestVideoFrameCallback = function () { return 0; };
   Video.prototype.getVideoPlaybackQuality = function () { return { droppedVideoFrames: 0, totalVideoFrames: 0 }; };
   html("HTMLAudioElement", ["audio"], null, class HTMLAudioElement extends Media {});
-  define(g, "Audio", function Audio(src) { const a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
+  define(g, "Audio", function Audio() { if (!new.target) throw new TypeError(needNew("Audio")); const [src] = arguments, a = g.document.createElement("audio"); a.preload = "auto"; if (src !== undefined) a.src = src; return a; });
   html("HTMLTrackElement", ["track"], [["src", "url"], ["kind"], ["label"], ["srclang"], ["default", "bool"]]);
 
   const Canvas = html("HTMLCanvasElement", ["canvas"], [["width", "int"], ["height", "int"]]);
@@ -2929,7 +2940,14 @@
     get collapsed() { return this.#sc === this.#ec && this.#so === this.#eo; }
   }
   for (const k of ["_put", "_move"]) Object.defineProperty(AbstractRange.prototype, k, { enumerable: false });
-  class StaticRange extends AbstractRange {
+  class NodeRange extends AbstractRange {
+    constructor(sc, so, ec, eo) {
+      if (new.target === NodeRange) throw new TypeError("Illegal constructor");
+      super(sc, so, ec, eo);
+    }
+  }
+  define(g, "NodeRange", NodeRange);
+  class StaticRange extends NodeRange {
     constructor(init) {
       for (const k of ["endContainer", "endOffset", "startContainer", "startOffset"]) {
         if (!init || init[k] === undefined) throw new TypeError("Failed to construct 'StaticRange': Failed to read the '" + k + "' property from 'StaticRangeInit': Required member is undefined.");
@@ -3010,7 +3028,7 @@
     } else comes(kid, n, ref);
   }
   const showPicked = () => { if (selected) pick(selected, backward); };
-  class Range extends AbstractRange {
+  class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
       if (ranges.length > keptRanges) { eachRange(() => {}); keptRanges = Math.max(64, 2 * ranges.length); }

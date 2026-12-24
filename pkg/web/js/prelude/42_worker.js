@@ -550,6 +550,7 @@
   define(g, "MessageChannel", MessageChannel);
   define(g, "BroadcastChannel", BroadcastChannel);
   define(g, "Worker", Worker);
+  Object.defineProperty(Worker.prototype, Symbol.toStringTag, { value: "Worker", configurable: true });
   define(g, "SharedWorker", SharedWorker);
 
   // ---- Messages to the window itself ------------------------------------------

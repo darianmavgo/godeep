@@ -23,9 +23,10 @@ import (
 var idlText string
 
 type idlIface struct {
-	name string
-	node bool // Node, or inherits from it
-	sigs []*v8.Signature
+	name   string
+	parent string
+	node   bool // Node, or inherits from it
+	sigs   []*v8.Signature
 }
 
 var idl = sync.OnceValue(parseIDL)
@@ -57,6 +58,7 @@ func parseIDL() (l []*idlIface) {
 		if s[0] != ' ' {
 			f = &idlIface{}
 			f.name, s, _ = strings.Cut(s, " ")
+			f.parent = s
 			parent[f.name] = s
 			l = append(l, f)
 			continue
@@ -101,10 +103,19 @@ func parseIDL() (l []*idlIface) {
 	return l
 }
 
-func zzparse() { parseIDL() }
+// Added tells of interfaces that the page's host has defined after the prelude,
+// so that calls of their functions are checked too.
+func (r *Runtime) Added(ifaces ...string) {
+	only := map[string]bool{}
+	for _, n := range ifaces {
+		only[n] = true
+	}
+	r.guardFunctions(only)
+}
 
 // guardFunctions has the functions of the prelude check what a page passes.
-func (r *Runtime) guardFunctions() {
+// If only is given, just those interfaces are looked at.
+func (r *Runtime) guardFunctions(only map[string]bool) {
 	g := r.v8iso.Global()
 	part := func(name string) *value.Object {
 		if r.internalVal.Kind() == value.KindObject {
@@ -117,7 +128,7 @@ func (r *Runtime) guardFunctions() {
 	// These are the page's for good. Chromium has getters for them, which would
 	// cost every use of document.
 	if _, a := g.Peek("document"); a == nil {
-		for _, k := range []string{"window", "document", "top"} {
+		for _, k := range locked {
 			if v, a := g.Peek(k); a == nil && v.IsObject() {
 				g.Define(k, v, value.Enumerable)
 			}
@@ -128,6 +139,7 @@ func (r *Runtime) guardFunctions() {
 			}
 		}
 	}
+	r.classes(only)
 	checks, singles := part("__checks"), part("__singles")
 	has := func(o *value.Object, key string) value.Value {
 		if o.Shape == nil {
@@ -137,6 +149,9 @@ func (r *Runtime) guardFunctions() {
 		return v
 	}
 	for _, f := range idl() {
+		if only != nil && !only[f.name] {
+			continue
+		}
 		c, _ := g.Peek(f.name)
 		single := has(singles, f.name)
 		var proto, class *value.Object
@@ -190,6 +205,20 @@ func (r *Runtime) guardFunctions() {
 		}
 		if !made && c.Kind() == value.KindFunction {
 			r.v8iso.Guard(c.Fn(), &v8.Signature{Iface: f.name, Kind: 'x'}, value.Undefined())
+		}
+	}
+}
+
+// locked are the properties of window that a page can't replace.
+var locked = []string{"window", "document", "top"}
+
+// Unlock lets the global object of a worker, which starts as a window's, lose
+// what only windows have.
+func (r *Runtime) Unlock() {
+	g := r.v8iso.Global()
+	for _, k := range locked {
+		if v, a := g.Peek(k); a == nil && g.HasOwn(k) {
+			g.Define(k, v, value.DefaultFlags)
 		}
 	}
 }
