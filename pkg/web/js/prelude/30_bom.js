@@ -302,6 +302,25 @@
     return true;
   }
 
+  // readRecord returns a new record, or null for what is no URL. Pages ask for
+  // the same few again and again, so it keeps the last ones.
+  let known = new Map(), before = new Map();
+  function readRecord(raw, base) {
+    const k = base === undefined ? raw : raw.length + "," + raw + base; // no URL begins with a digit
+    let u = known.get(k);
+    if (u === undefined) {
+      u = before.get(k);
+      if (u === undefined) {
+        const b = base === undefined ? null : readRecord(base);
+        u = base !== undefined && b === null ? null : parseRecord(raw, b);
+      }
+      if (k.length > 2000) return u;
+      if (known.size >= 256) { before = known; known = new Map(); }
+      known.set(k, u);
+    }
+    if (u === null) return null;
+    return { protocol: u.protocol, username: u.username, password: u.password, host: u.host, port: u.port, path: typeof u.path === "string" ? u.path : u.path.slice(), query: u.query, hash: u.hash };
+  }
   // parseRecord returns null for what is no URL.
   function parseRecord(raw, base) {
     let s = raw;
@@ -436,12 +455,10 @@
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
   const recordFor = (what, raw, base) => {
-    let b = null;
-    if (base !== undefined) {
-      b = parseRecord(String(base));
-      if (!b) throw new TypeError("Failed to " + what + ": Invalid base URL");
-    }
-    const u = parseRecord(String(raw), b);
+    raw = String(raw);
+    if (base !== undefined) base = String(base);
+    const u = readRecord(raw, base);
+    if (!u && base !== undefined && !readRecord(base)) throw new TypeError("Failed to " + what + ": Invalid base URL");
     if (!u) throw new TypeError("Failed to " + what + ": Invalid URL");
     return u;
   };
@@ -540,8 +557,8 @@
     toJSON() { return hrefOf(this.#u); }
     toString() { return hrefOf(this.#u); }
     static canParse(u, b) {
-      const base = b === undefined ? null : parseRecord(String(b));
-      return (b === undefined || base !== null) && parseRecord(String(u), base) !== null;
+      const base = b === undefined ? undefined : String(b);
+      return readRecord(String(u), base) !== null;
     }
     static parse(u, b) { return URL.canParse(u, b) ? new URL(u, b) : null; }
     static createObjectURL(obj) {
