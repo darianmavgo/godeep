@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-958 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
+960 capabilities of 159 drivers and subsystems: 266 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1070,6 +1070,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| BMP | 2026-12-24 15:54 | n/a |  | Own BMP decoder: 1 to 32 bits, bit masks, alpha, RLE4, RLE8 and RLE24, OS/2 headers. Many files didn't show before. The same as Chromium 162 on 95 of its 96 test files at the last comparison; the last one, which must fail, was changed after that. Color profiles in BMP are not read |
 | pictures of moving files | 2026-12-24 15:06 | n/a |  | Decodes the pictures of GIF, animated WebP, PNG and AVIF one at a time from the file. Compared with Chromium 162's ImageDecoder on 61 of its test files: pictures, times and loop counts agree except one PNG with a damaged color table. GIFs whose first picture is smaller than the screen have the right size; animated WebP showed nothing before |
 
 ## `pkg/prores`
@@ -1169,6 +1170,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
+| WebCodecs ImageDecoder | 2026-12-24 15:53 | n/a |  | ImageDecoder, ImageTrack and ImageTrackList for GIF, PNG, JPEG, WebP, AVIF and BMP, whole or as a stream, with Chromium 162's tracks, times, formats and error texts. All public image-decoder checks pass that pass in Chromium 162; compared on 60 files. Not seen on the Mac yet. Left: 10 and 12-bit AVIF comes as 8-bit RGB, JPEGs with another color profile come as sRGB and not YUV, CMYK profiles, XBM, JPEG XL, workers |
 | WebCodecs sound: AudioDecoder, AudioData | 2026-12-24 13:06 |  |  | AudioDecoder, AudioData and EncodedAudioChunk for scripts, with the player's decoders behind them (Opus, Vorbis, FLAC, MP3, plain numbers; AAC where the mode has it). Same samples as the player's decoders in host tests; 165,000 damaged inputs fuzzed. Not compared with a running Chromium 162 yet; not in workers; Opus of more than 2 channels isn't decoded; video, pictures and encoders are missing |
 | WebCodecs: VideoDecoder and VideoFrame | 2026-12-24 14:38 |  |  | VideoDecoder, VideoFrame, VideoColorSpace and EncodedVideoChunk, with the VP8, VP9 and AV1 software decoders and the colors of libyuv. Of the public webcodecs tests that Chromium 162 passes on this PC all but 13 pass (8 need an encoder, 3 ImageDecoder, 2 a load event of SVG's image). isConfigSupported follows the mode. Damaged chunks fuzzed. Left: H.264 only with an avcC description and never run (needs the Mac's decoder); 10 bit comes out as 8 bit I420; VP9 profiles 1 and 3 and AV1 profiles 1 and 2; not in workers |
 | WebM added in pieces | 2026-12-24 00:36 |  | 2026-12-24 00:58 | VP9 videos no longer stop where the page adds more: what is added makes the video longer than its WebM header says, and the picture after the last one of a piece isn't skipped when the guessed length of that one is too long; reproduced with AV1 on the PC. Mac, 61ac9fd8: the VP9 1080p60 page and the VP9 part of the small streaming page run to the end; both stopped on c91e87a0. |
