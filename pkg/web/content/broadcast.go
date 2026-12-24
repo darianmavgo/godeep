@@ -13,6 +13,7 @@ type BroadcastBus struct {
 	mu    sync.RWMutex
 	pages map[*Page]struct{}
 	idb   *idb.Hub // what indexedDB has for all these pages
+	sw    *swHub   // their service workers
 }
 
 // NewBroadcastBus returns an empty same-origin BroadcastChannel hub.

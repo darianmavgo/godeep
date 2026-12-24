@@ -13,7 +13,6 @@
   const __host = g.__host;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
-  delete _int.__bytes;
   const { setTimeout, URL, Blob, File, MessageEvent, Event, EventTarget, DOMException, ImageData, ArrayBuffer, TextDecoder } = g;
   const tagOf = (x) => Object.prototype.toString.call(x).slice(8, -1);
   const task = (fn) => setTimeout(fn, 0);
@@ -479,14 +478,16 @@
     "Lock LockManager MediaCapabilities MediaSource MediaSourceHandle MessageChannel MessageEvent MessagePort NetworkInformation Notification OffscreenCanvas OffscreenCanvasRenderingContext2D Path2D " +
     "Performance PerformanceEntry PerformanceMark PerformanceMeasure PerformanceObserver PerformanceObserverEntryList PerformanceResourceTiming PerformanceServerTiming Permissions PermissionStatus ProgressEvent PromiseRejectionEvent " +
     "ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader ReportBody ReportingObserver Request Response " +
-    "Scheduler SecurityPolicyViolationEvent ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
+    "Scheduler SecurityPolicyViolationEvent NavigationPreloadManager ServiceWorker ServiceWorkerContainer ServiceWorkerRegistration SourceBuffer SourceBufferList StorageManager SubtleCrypto TaskController TaskPriorityChangeEvent TaskSignal TextDecoder TextDecoderStream TextEncoder TextEncoderStream TextMetrics " +
     "TransformStream TransformStreamDefaultController TrustedHTML TrustedScript TrustedScriptURL TrustedTypePolicy TrustedTypePolicyFactory URL URLPattern URLSearchParams UserActivation VideoColorSpace VideoDecoder VideoEncoder VideoFrame EncodedVideoChunk EncodedAudioChunk AudioData AudioDecoder AudioEncoder " +
     "WebAssembly WebGL2RenderingContext WebGLRenderingContext WebSocket WebTransport Worker WritableStream WritableStreamDefaultController WritableStreamDefaultWriter " +
     "XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Intl").split(" "));
+  // What is not in service workers.
+  const notInService = new Set("XMLHttpRequest XMLHttpRequestEventTarget XMLHttpRequestUpload Worker SharedWorker ServiceWorkerContainer FileSystemSyncAccessHandle MediaSource MediaSourceHandle SourceBuffer SourceBufferList Notification requestAnimationFrame cancelAnimationFrame".split(" "));
   const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
   _int.__becomeWorker = (kind, name, href, type) => {
     delete _int.__becomeWorker;
-    const shared = kind === "shared", Kind = shared ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope";
+    const shared = kind !== "dedicated", service = kind === "service", Kind = service ? "ServiceWorkerGlobalScope" : shared ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope";
     const { setTimeout, clearTimeout } = g;
     const nav = g.navigator, navProto = g.Navigator && g.Navigator.prototype;
     const illegal = (n, parent) => {
@@ -498,7 +499,7 @@
     };
     const raf = !shared;
     for (const k of Object.getOwnPropertyNames(g)) {
-      if (engineGlobals.has(k) || inWorkers.has(k) && (raf || !k.endsWith("AnimationFrame"))) continue;
+      if (engineGlobals.has(k) || inWorkers.has(k) && !(service && notInService.has(k)) && (raf || !k.endsWith("AnimationFrame"))) continue;
       if (k === "onmessage" || k === "onmessageerror") { if (!shared) continue; }
       if (!Reflect.deleteProperty(g, k)) console.warn("left in a worker: " + k);
     }
@@ -532,7 +533,6 @@
       return host("worker", "error", message, filename, line, col) === true;
     };
     const methods = {
-      close() { host("worker", "close"); },
       importScripts(...urls) {
         const what = "Failed to execute 'importScripts' on 'WorkerGlobalScope': ";
         if (type === "module") throw new TypeError(what + "Module scripts don't support importScripts().");
@@ -549,8 +549,15 @@
       if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
       host("worker", "tell", sent(what, message, transfer, true));
     };
+    if (!service) methods.close = function close() { host("worker", "close"); };
     for (const [k, f] of Object.entries(methods)) Object.defineProperty(g, k, { value: native(f, k), writable: true, enumerable: true, configurable: true });
-    if (shared) handlers(g, ["onconnect"]);
+    if (shared && !service) handlers(g, ["onconnect"]);
+    if (service) {
+      delete g.name;
+      for (const k of ["createObjectURL", "revokeObjectURL"]) Reflect.deleteProperty(URL, k);
+      _int.__serviceScope();
+      return;
+    }
     // FileReaderSync is only here.
     class FileReaderSync {
       #of(b) { if (!(b instanceof Blob)) throw new TypeError("parameter 1 is not of type 'Blob'."); return b._bytes; }

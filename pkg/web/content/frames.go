@@ -42,6 +42,7 @@ type frameSource struct {
 	noScripts                   bool
 	header                      http.Header
 	charset                     string // what markup was decoded from
+	client                      string // Page.clientID
 	inherits                    bool   // it is markup of the page around it, and so of its origin
 }
 
@@ -239,7 +240,13 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	if p.win != nil {
 		win = p.win.frame()
 	}
+	var control *swVersion
+	if h := p.sw.Load(); h != nil && src.inherits && p.ownFrame(n, src) {
+		control = h.controlOf(p)
+	}
 	return Options{
+		clientID:       src.client,
+		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
 		ViewportWidth:  w,

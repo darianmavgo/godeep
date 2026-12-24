@@ -187,7 +187,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 		if referer != "" {
 			h.Set("Referer", referer)
 		}
-		return p.fetcher.Do(p.withTop(ctx), fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
+		return p.do(ctx, fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
 			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most})
 	}, nil
 }

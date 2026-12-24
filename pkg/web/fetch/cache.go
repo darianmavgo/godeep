@@ -169,6 +169,9 @@ func cacheableRequest(method string, r Request) bool {
 		if _, ok := cc["no-cache"]; ok {
 			return false
 		}
+		if cc["max-age"] == "0" { // to be sure that it is the newest
+			return false
+		}
 		if hasToken(r.Header.Values("Pragma"), "no-cache") {
 			return false
 		}
