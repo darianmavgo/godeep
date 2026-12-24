@@ -10,7 +10,8 @@ import (
 // View is the part of the page that is in the window.
 type View struct {
 	Top, H float64
-	Still  bool // sticky boxes are where the layout has them
+	Still  bool    // sticky boxes are where the layout has them
+	Scale  float64 // the pixels of a unit, if what is contained is to start at a whole one
 
 	base    *Place // the inside of the turned box that is looked in
 	baseOff float64
@@ -34,7 +35,7 @@ func (b *Box) Shift(off float64, in Span, v View) float64 {
 		off = v.Top
 	}
 	if v.Still || !b.sticks() {
-		return off
+		return b.whole(off, v)
 	}
 	at, by := b.Y+off, 0.0
 	if d, ok := css.Resolve(b.Style.Bottom, b.Style.FontSize, v.H); ok {
@@ -43,7 +44,17 @@ func (b *Box) Shift(off float64, in Span, v View) float64 {
 	if d, ok := css.Resolve(b.Style.Top, b.Style.FontSize, v.H); ok {
 		by = max(by, min(v.Top+d-at, max(0, in.Bottom-b.H-at)))
 	}
-	return off + by
+	return b.whole(off+by, v)
+}
+
+// whole moves off so that b starts at a whole pixel, as Chrome has it with
+// what is painted apart from the page around it.
+func (b *Box) whole(off float64, v View) float64 {
+	if v.Scale > 0 && b.Style != nil && b.Style.Contain != 0 && !b.Anon && b.Style.Contains(css.ContainPaint) {
+		at := math.Floor((b.Y+off)*64+1e-6) / 64
+		return math.Floor(at*v.Scale+0.5)/v.Scale - b.Y
+	}
+	return off
 }
 
 func (b *Box) sticks() bool {

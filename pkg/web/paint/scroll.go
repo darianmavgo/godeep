@@ -33,7 +33,7 @@ func Scroll(dst *image.NRGBA, in *Sliding, root *layout.Box, scale float64, from
 	todo := []image.Rectangle{strip}
 	area := strip.Dx() * strip.Dy()
 	h := float64(r.Dy()) / scale
-	m := movers{s: scale, old: layout.View{Top: float64(from) / scale, H: h}, now: layout.View{Top: float64(r.Min.Y) / scale, H: h}}
+	m := movers{s: scale, old: layout.View{Top: float64(from) / scale, H: h, Scale: scale}, now: layout.View{Top: float64(r.Min.Y) / scale, H: h, Scale: scale}}
 	m.find(root, 0, 0, layout.Endless, layout.Endless)
 	for _, b := range m.found {
 		if b = b.Intersect(r); b.Empty() || slices.ContainsFunc(todo, b.In) {

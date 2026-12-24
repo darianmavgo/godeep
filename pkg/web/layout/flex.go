@@ -267,6 +267,8 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 	}
 	if st.ContainerType != "" {
 		// it is as wide as if it were empty
+	} else if st.Contains(css.ContainSize | css.ContainInline) {
+		w = st.Empty(0)
 	} else if strings.HasSuffix(st.Display, "flex") {
 		row := st.FlexDirection != "column" && st.FlexDirection != "column-reverse" && st.FlexWrap != "wrap" && st.FlexWrap != "wrap-reverse"
 		sum, count := 0.0, 0

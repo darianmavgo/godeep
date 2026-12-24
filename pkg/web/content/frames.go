@@ -296,8 +296,9 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			}
 		},
 		Fullscreen: p.canFull && p.mayFull(n, f),
-		onFull: func(on bool) {
+		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
+			return p.fullSize != sizeUnknown
 		},
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		base:        f.src.base,

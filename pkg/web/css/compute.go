@@ -68,6 +68,9 @@ type Style struct {
 	WordSpacing   float64
 	ContainerType string // "", inline-size or size
 	ContainerName string
+	Contain       Containment
+	ContainSize   [2]Length // contain-intrinsic-width and -height, without auto
+	ContainAuto   [2]bool
 	TextIndent    Length // of the first line of a block
 	TextWrap      string // auto, balance, pretty, stable
 	SmallCaps     string // "", small-caps, or all-small-caps for capitals too
@@ -99,16 +102,18 @@ type Style struct {
 	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
 	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
-	Resize               string      // none: the corner of a textarea can't be dragged
-	Overflow             string      // visible, hidden (also for auto and scroll)
-	OverflowX, OverflowY string      // as they are written, or empty
-	FlowRoot             bool        // display is flow-root; Display says block
-	ScrollY              bool        // overflow-y is auto or scroll
-	TextOverflow         string      // clip, ellipsis
-	ListType             string      // of the marker of a list item; "" is disc
-	ListInside           bool        // the marker is on the first line
-	LineClamp            int         // the lines to show at most (-webkit-line-clamp), 0: all
-	Margin               [4]Length   // top right bottom left
+	Caret                color.NRGBA // if HasCaret, else it has the text's color
+	HasCaret             bool
+	Resize               string    // none: the corner of a textarea can't be dragged
+	Overflow             string    // visible, hidden (also for auto and scroll)
+	OverflowX, OverflowY string    // as they are written, or empty
+	FlowRoot             bool      // display is flow-root; Display says block
+	ScrollY              bool      // overflow-y is auto or scroll
+	TextOverflow         string    // clip, ellipsis
+	ListType             string    // of the marker of a list item; "" is disc
+	ListInside           bool      // the marker is on the first line
+	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
+	Margin               [4]Length // top right bottom left
 	Padding              [4]Length
 	BorderWidth          [4]float64 // pixels
 	BorderColor          color.NRGBA
@@ -157,6 +162,7 @@ type Style struct {
 	Vars *Vars // inherited custom properties
 
 	Motion *Motion // nil if nothing of it takes time
+	Lines  *Lines  // that animations can follow, nil if it names none
 
 	Content        string
 	HasContent     bool
@@ -199,7 +205,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -327,6 +333,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		FontFeatures:    parent.FontFeatures,
 		TextTransform:   parent.TextTransform,
 		Accent:          parent.Accent,
+		Caret:           parent.Caret,
+		HasCaret:        parent.HasCaret,
 		ListType:        parent.ListType,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
@@ -576,6 +584,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if svgElement(n) {
 			for _, a := range svgAttrs {
 				if v := strings.TrimSpace(n.Get(a)); v != "" {
+					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
+				}
+			}
+			for _, a := range svgText {
+				if v := strings.TrimSpace(n.Get(a)); v != "" {
+					if _, err := strconv.ParseFloat(v, 64); err == nil && (a == "font-size" || a == "letter-spacing") {
+						v += "px"
+					}
 					consider(&Decl{Prop: a, Value: v}, OriginAuthor, [3]int{0, 0, 0}, -2)
 				}
 			}
@@ -878,6 +894,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.ContainerType = v
 		}
 	}
+	st.computeContain(has, strVal)
 	if has(propContainerName) {
 		if v := strings.TrimSpace(strVal(propContainerName)); !strings.EqualFold(v, "none") {
 			st.ContainerName = v
@@ -970,7 +987,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propViewTransition) && !strings.EqualFold(or(strings.TrimSpace(strVal(propViewTransition)), "none"), "none") {
 		st.Isolated = true
 	}
-	st.Motion = computeMotion(has, strVal)
+	st.Motion, st.Lines = computeMotion(has, strVal), computeLines(has, strVal)
 	if has(propWillChange) && stacks(strVal(propWillChange)) {
 		st.Isolated = true
 	}
@@ -1472,6 +1489,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propResize) {
 		st.Resize = strVal(propResize)
+	}
+	if has(propCaretColor) {
+		st.Caret, st.HasCaret = color.NRGBA{}, false
+		if c, current, ok := parsePlainColor(strVal(propCaretColor), st.UsedDarkScheme, st.Color); ok && !current {
+			st.Caret, st.HasCaret = c, true
+		}
 	}
 	if has(propAccentColor) {
 		st.Accent = color.NRGBA{}

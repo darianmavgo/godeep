@@ -14,6 +14,7 @@ import (
 type scrolling struct {
 	at    map[*dom.Node][2]float64
 	tell  []*dom.Node // those whose "scroll" event is due
+	count int         // of times that one of them was scrolled
 	asked *float64    // where a script wants the window
 
 	// What the wheel moves, until it has been still for a moment. nil is the
@@ -57,6 +58,7 @@ func (p *Page) scrollBox(n *dom.Node, x, y float64) bool {
 		p.scroll.at[n] = b.Scrolled
 	}
 	p.boxes = nil // it has where they were
+	p.scroll.count++
 	for _, m := range p.scroll.tell {
 		if m == n {
 			return true
