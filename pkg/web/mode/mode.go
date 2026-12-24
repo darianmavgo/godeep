@@ -3,11 +3,10 @@
 // say only what they have otherwise. The browser reads its values from the
 // mode it is in (Mode.Get), so that two modes are compared by comparing rows
 // (Compare), and a new mode is a few lines in modes.txt or rows in godeep.db
-// (settings.BrowserModes).
+// (browser_settings, settings.BrowserModes).
 //
-// Two things are the same in every mode, and no row changes them: Gomium's own
-// name where people sign in (pkg/web/fetch/ownname.go), and that scripts are
-// told when a program drives the browser.
+// One thing is the same in every mode, and no row changes it: scripts are told
+// when a program drives the browser. No row is for a single site.
 package mode
 
 import (
@@ -15,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/bits"
 	"runtime"
 	"slices"
 	"strconv"
@@ -22,8 +22,13 @@ import (
 	"sync"
 )
 
-// Default is the mode of a browser that no other was chosen for.
+// Default is the mode that Gomium is to come to, which others say their
+// differences from, and the one of a fetch.Fetcher that was given none.
 const Default = "chromium162"
+
+// Today is the mode of what Gomium does now, of all that Default asks for, and
+// the one that it starts in if none is named.
+const Today = "gomium162"
 
 // Renamed is what the mode called name is called now: "chromium" was the first
 // name of chromium162, and choices and rows in godeep.db may still have it.
@@ -37,20 +42,25 @@ func Renamed(name string) string {
 //go:embed modes.txt
 var builtin string
 
+//go:embed gomium162.txt
+var gomium162 string
+
 // Info is a mode's own row.
 type Info struct{ Name, Parent, About string }
 
 // Key is one value's row: what is known of it apart from the modes.
-type Key struct{ Name, Follows, Source, Note string }
+type Key struct{ Name, Used, Source, Chromium, Note string }
 
 // Fixed says that no mode can change it.
-func (k Key) Fixed() bool { return k.Follows == "fixed" }
+func (k Key) Fixed() bool { return k.Used == "fixed" }
 
 // Table is all modes and their values.
 type Table struct {
 	Modes  []Info
 	Keys   []Key
+	Areas  []Area
 	Values map[string]map[string]string // by mode, then by key, with its @platform
+	Notes  map[string]map[string]string // the same, where a mode says more than the key
 }
 
 var platforms = []string{"windows", "macos", "linux"}
@@ -58,19 +68,21 @@ var platforms = []string{"windows", "macos", "linux"}
 // Builtin is the table that Gomium comes with. It is shared: Clone it first
 // to change it.
 var Builtin = sync.OnceValue(func() *Table {
-	t, err := Parse(builtin)
+	t, err := Parse(Text())
 	if err != nil {
 		panic("mode: modes.txt: " + err.Error()) // a test reads it
 	}
 	return t
 })
 
-// Text is the file Builtin is from.
-func Text() string { return builtin }
+// Text is what Builtin is from: modes.txt, and gomium162.txt as another mode.
+func Text() string {
+	return builtin + "\nmode\t" + Today + "\t" + Default + "\tWhat Gomium really does today, as chromium162: that has the values it is to come to\n" + gomium162
+}
 
 // Parse reads a table in the form of modes.txt.
 func Parse(text string) (*Table, error) {
-	t := &Table{Values: map[string]map[string]string{}}
+	t := &Table{Values: map[string]map[string]string{}, Notes: map[string]map[string]string{}}
 	at := ""
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -83,14 +95,30 @@ func Parse(text string) (*Table, error) {
 		case f[0] == "mode" && len(f) == 4:
 			at = f[1]
 			err = t.AddMode(Info{f[1], strings.TrimPrefix(f[2], "-"), f[3]})
-		case f[0] == "key" && len(f) == 5:
+		case f[0] == "area" && len(f) == 3:
+			t.Areas = append(t.Areas, Area{f[1], f[2]})
+		case f[0] == "key" && len(f) == 6:
 			if _, ok := t.Key(f[1]); ok {
 				err = errors.New("the key is there already")
 			}
-			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4]})
-		case len(f) == 2 && at != "":
+			if f[4] == "-" {
+				f[4], _ = strings.CutPrefix(f[1], "preference.")
+				if f[4] == f[1] {
+					f[4] = ""
+				}
+			}
+			t.Keys = append(t.Keys, Key{f[1], f[2], f[3], f[4], f[5]})
+		case (len(f) == 2 || len(f) == 3) && at != "":
 			if _, ok := t.Values[at][f[0]]; ok {
 				err = errors.New("the value is there already")
+			} else if len(f) == 3 {
+				if t.Notes[at] == nil {
+					t.Notes[at] = map[string]string{}
+				}
+				if t.Notes[at][f[0]] = f[2]; f[1] == "=" { // its parent's
+					continue
+				}
+				err = t.set(at, f[0], f[1], true)
 			} else {
 				err = t.set(at, f[0], f[1], true)
 			}
@@ -106,7 +134,7 @@ func Parse(text string) (*Table, error) {
 
 // Clone is a copy to change.
 func (t *Table) Clone() *Table {
-	c := &Table{Modes: slices.Clone(t.Modes), Keys: slices.Clone(t.Keys), Values: map[string]map[string]string{}}
+	c := &Table{Modes: slices.Clone(t.Modes), Keys: slices.Clone(t.Keys), Values: map[string]map[string]string{}, Notes: t.Notes}
 	for m, v := range t.Values {
 		c.Values[m] = maps.Clone(v)
 	}
@@ -230,12 +258,13 @@ var Chromium = sync.OnceValue(func() *Mode {
 	return m
 })
 
-// Get is the value of key. A nil m is Chromium.
+// Get is the value of key; one to ask for that wasn't (see On) is what the
+// mode has instead. A nil m is Chromium.
 func (m *Mode) Get(key string) string {
 	if m == nil {
 		m = Chromium()
 	}
-	return m.values[key]
+	return strings.TrimPrefix(m.values[key], ask)
 }
 
 // Bool is whether the value of key is "true".
@@ -250,11 +279,10 @@ func (m *Mode) Int(key string) int {
 	return n
 }
 
-// UserAgent is the name that the mode gives: a User-Agent, or the short name
-// of one that pkg/web/fetch has.
+// UserAgent is the name that the mode gives, the same for every site.
 func (m *Mode) UserAgent() string {
-	major, _, _ := strings.Cut(m.Get("identity.version"), ".")
-	return strings.NewReplacer("{os}", m.Get("identity.os"), "{major}", major).Replace(m.Get("identity.user_agent"))
+	major, _, _ := strings.Cut(m.Get("browser_identity.version"), ".")
+	return strings.NewReplacer("{os}", m.Get("browser_identity.os"), "{major}", major, "{arch}", runtime.GOARCH).Replace(m.Get("browser_identity.user_agent"))
 }
 
 // Under is the values whose keys begin with prefix, by the rest of the key.
@@ -265,7 +293,7 @@ func (m *Mode) Under(prefix string) map[string]string {
 	out := map[string]string{}
 	for k, v := range m.values {
 		if rest, ok := strings.CutPrefix(k, prefix); ok {
-			out[rest] = v
+			out[rest] = strings.TrimPrefix(v, ask)
 		}
 	}
 	return out
@@ -294,4 +322,118 @@ func (t *Table) Compare(a, b, platform string) ([]Difference, error) {
 		}
 	}
 	return out, nil
+}
+
+// Area is the first part of the names of some settings, and what they are about.
+type Area struct{ Name, Meaning string }
+
+// Row is a setting of a mode on a platform, or on all of them ("any").
+type Row struct {
+	Mode string
+	Key
+	Platform, Value string
+}
+
+// Rows are all settings of all modes, with those that modes have from their
+// parents.
+func (t *Table) Rows() (out []Row, err error) {
+	for _, info := range t.Modes {
+		var on []*Mode
+		for _, p := range platforms {
+			m, err := t.Mode(info.Name, p)
+			if err != nil {
+				return nil, err
+			}
+			on = append(on, m)
+		}
+		for _, k := range t.Keys {
+			if n, ok := t.Notes[info.Name][k.Name]; ok {
+				k.Note = n
+			}
+			if a := on[0].values[k.Name]; a == on[1].values[k.Name] && a == on[2].values[k.Name] {
+				out = append(out, Row{info.Name, k, "any", a})
+				continue
+			}
+			for i, p := range platforms {
+				out = append(out, Row{info.Name, k, p, on[i].values[k.Name]})
+			}
+		}
+	}
+	return out, nil
+}
+
+// With is m with another value for key.
+func (m *Mode) With(key, value string) *Mode {
+	if m == nil {
+		m = Chromium()
+	}
+	c := &Mode{Info: m.Info, values: maps.Clone(m.values)}
+	c.values[key] = value
+	return c
+}
+
+// ask begins a value that the computer is asked for. The rest is what it is
+// where the computer can't say.
+const ask = "ask, else "
+
+// Computer is what is asked of the computer. Zero and "" are not known.
+type Computer struct {
+	Memory uint64 // physical, in bytes
+	System string // the system's version
+	Disk   int64  // bytes of the disk that godeep.db is on
+}
+
+// On is m with the computer's own values where the mode says "ask".
+func (m *Mode) On(c Computer) *Mode {
+	if m == nil {
+		m = Chromium()
+	}
+	for key, value := range map[string]string{
+		"navigator.device_memory":       deviceMemory(c.Memory),
+		"client_hints.platform_version": c.System,
+		"storage.quota_bytes":           reportedQuota(c.Disk),
+	} {
+		if value != "" && strings.HasPrefix(m.values[key], ask) {
+			m = m.With(key, value)
+		}
+	}
+	return m
+}
+
+// deviceMemory is Chromium's ApproximatedDeviceMemory: the closest power of
+// two of the memory in MiB, in GB from 2 to 32.
+func deviceMemory(bytes uint64) string {
+	mb := bytes >> 20
+	if mb == 0 {
+		return ""
+	}
+	low := uint64(1) << (bits.Len64(mb) - 1)
+	if mb-low > 2*low-mb {
+		low *= 2
+	}
+	return strconv.FormatUint(min(max(low/1024, 2), 32), 10)
+}
+
+// reportedQuota is Chromium's CalculateReportedQuota without what the site
+// uses: 10 GiB, or on a smaller disk its size in whole GiB.
+func reportedQuota(disk int64) string {
+	if disk <= 0 {
+		return ""
+	}
+	return strconv.FormatInt(min((disk+1<<30-1)>>30, 10)<<30, 10)
+}
+
+// areasBefore are the names that areas had until 2026-12-24.
+var areasBefore = map[string]string{
+	"identity": "browser_identity", "hints": "client_hints", "pref": "preference", "site": "site_permission",
+	"permission": "permission_answer", "network": "network_quality", "pinned": "compared_with",
+}
+
+// RenamedSetting is the name now of a setting that a database has.
+func RenamedSetting(name string) string {
+	area, rest, _ := strings.Cut(name, ".")
+	if now, ok := areasBefore[area]; ok {
+		return now + "." + rest
+	}
+	return name
 }

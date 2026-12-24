@@ -19,4 +19,4 @@ What Google has published about browsers in which people may sign in (read 2026-
 - Those pages describe no form, contact or review by which a new browser is accepted.
 - An app can sign a person in through a supported browser, or with a [code that they enter on another device](https://developers.google.com/identity/protocols/oauth2/limited-input-device). The second allows only name and email, files that the app made itself, and YouTube; not Gmail.
 
-Conclusion: what is left is most likely that Google does not know Gomium's name, or how its connection looks. This is a guess: Google does not say why it refuses. Gomium keeps its own name and its own connection at accounts.google.com.
+Conclusion: what is left is most likely that Google does not know Gomium's name, or how its connection looks. This is a guess: Google does not say why it refuses. On 2026-12-24 Darian decided that no site has settings of its own: accounts.google.com gets the name of the chosen mode, which is Chromium's in `chromium162` and Gomium's in `gomium162`. Google's guidance above asks for a browser's own name; no sign-in has been tried since.

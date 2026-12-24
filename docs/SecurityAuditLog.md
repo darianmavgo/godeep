@@ -28,6 +28,7 @@ It doesn't look into the Go fork, or into packages of others.
 | Date | Where | Commit | Kind | Why it's needed | What could go wrong | State |
 |---|---|---|---|---|---|---|
 | 2026-12-24 | `kernel/dma/atomic.go` (`word`, `word64`), `kernel/dma/ram.go` | 75d62aa4 | unsafe | single 32 and 64 bit accesses to memory shared with a device; the browser gets it only through the file systems under godeep.db | an offset past the end or not aligned | open |
+| 2026-12-24 | `board/computer/computer_windows.go` | with this row | unsafe | asks Windows how much memory there is (GlobalMemoryStatusEx), as Chromium does | a wrong size of the struct; nothing from a page gets there | open |
 | 2026-12-24 | `third_party/gioui/internal/byteslice/byteslice.go`, `third_party/gioui/internal/scene/scene.go` | 1c29eab7 | unsafe | Gio (the window's drawing) sees its numbers as bytes without copying | reading past a slice if a length is wrong | open |
 | 2026-12-24 | `third_party/gioui/app/...`, `third_party/gioui/gpu/...`, `third_party/gioui/internal/...` | 1c29eab7 | unsafe | Gio's calls to the window system and the graphics driver of each OS | sizes and lifetimes of what C code holds on to; the pictures come from pages, the calls don't | open |
 | 2026-12-24 | wazero v1.12.0 (compiler, memory, file calls), used by `pkg/web/js` and `pkg/web/v8/native` | 13d581a5 | unsafe | runs WebAssembly, and the hot parts of scripts, as machine code that it makes itself | **look here first**: the code comes from pages. A fault in the compiler lets a page out of its memory, and godeep has one address space | open |
@@ -64,7 +65,7 @@ Only so that the check knows these; the audit of the browser doesn't need them.
 
 ## Planned, for Darian to decide
 
-**GoOutside's clients check the server.** The server will have the same key at
+**GoOutside's clients check the server.** The server has the same key at
 every start (from godeep.db). When every machine runs a build that does, clients
 can remember a server's key on first use, in godeep.db, and refuse another one,
 with a command to forget it, as the shell's `ssh` does. A machine that starts an

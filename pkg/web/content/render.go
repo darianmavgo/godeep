@@ -99,7 +99,9 @@ type Options struct {
 	frameAllow          string // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
-	clientID            string      // see Page.clientID
+	came                *arrived    // see Page.came
+	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
 	quiet, away         bool        // see quietAway and frameAway
@@ -144,6 +146,9 @@ type Options struct {
 	// OnHeard is called, on the page's goroutine, when a film or a sound has been
 	// heard for long enough to count for that.
 	OnHeard func()
+	// Icons, if set, has the page load its site's icon (Page.Icon), as Chromium
+	// does for a page in a tab. The pages of a browser share it.
+	Icons *Icons
 	// Spawn starts fn on a goroutine accounted to the caller's Proc. The
 	// context passed to fn ends when that goroutine should stop. Nil uses a
 	// plain goroutine (library and tool callers without a Proc).
@@ -169,12 +174,14 @@ type Page struct {
 	loadHolds         int                                    // see holdLoad
 	loaded            bool
 	press             press
+	other             press // of the middle or right button
 	sel               selection
 	edits             map[*dom.Node]*edit
-	keyShift, keyCtrl bool
-	keyAgain          bool
+	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold
 	keyPressed        *dom.Node                         // the space bar is down on it
+	wheelHeard        map[*dom.Node]WheelHeard          // who listens for the wheel; nil is the window
+	Held              Held                              // the keys that are down while the mouse does something
 	Extend            bool                              // the next press takes the selection to where it is (Shift)
 	NewTab            bool                              // the press or release has the keys that open links in a new tab
 	broken            map[weak.Pointer[dom.Node]]string // the src of pictures that failed
@@ -220,7 +227,8 @@ type Page struct {
 	eventStops          map[int]context.CancelFunc // of each EventSource
 	hosts               *swHub                     // p is never shown, and only there for service workers of this hub
 	sw                  atomic.Pointer[swHub]      // set once p is one of its clients
-	clientID            string                     // what service workers call p
+	came                *arrived                   // how its document did; nil if there is nothing to tell
+	visit               string                     // Options.Visit
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
@@ -298,7 +306,11 @@ type Page struct {
 	boxesMoved          bool          // since boxes was made, by a transform
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
 	tickScrollY         float64
-	menu                *openMenu // the drop-down that is open
+	menu                *openMenu   // the drop-down that is open
+	player              *playerMenu // the menu of a video or sound that is open
+	playerShut          *dom.Node   // whose menu the last press closed
+	playerHot           *dom.Node   // whose controls the mouse is over
+	playerPanel         bool        // it is at the height of the buttons
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
@@ -325,6 +337,8 @@ type Page struct {
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
 	scanned             scanned
+	icons               *Icons
+	icon                iconState
 	opensBody           func() // openBody, once scripts run
 
 	shut    map[*dom.Node]bool // the iframes whose document can't be shown
@@ -686,7 +700,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ctx = f.WithDocument(ctx, u)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
@@ -742,7 +755,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		opaque:              opt.Opaque,
 		charset:             opt.Charset,
-		clientID:            opt.clientID,
+		came:                opt.came,
+		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
 	out.srcdoc = opt.srcdoc
@@ -1116,6 +1130,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.logLoad("parsed")
 		out.logLoad("DOMContentLoaded")
 		out.logLoad("load")
+		out.take(out.lookForIcon)
 	}
 	out.take(func() {
 		if out.svgsDirty {

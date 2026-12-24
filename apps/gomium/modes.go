@@ -26,7 +26,7 @@ func RunModes(ctx context.Context, o *CLIOptions, st *settings.Store, out io.Wri
 		if err := st.ChooseBrowserMode(ctx, o.ChooseMode); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(out, "Gomium starts in the mode %s from now on; a window that is open stays as it is.\n", o.ChooseMode); err != nil {
+		if _, err := fmt.Fprintf(out, "The choice %s is kept, but Gomium starts in %s for now; --mode=%s is for one launch.\n", o.ChooseMode, mode.Today, o.ChooseMode); err != nil {
 			return err
 		}
 	}
@@ -75,10 +75,10 @@ func RunModes(ctx context.Context, o *CLIOptions, st *settings.Store, out io.Wri
 		fmt.Fprintf(w, "%d of %d values differ\n", len(diff), len(t.Keys))
 	}
 	if o.Gaps {
-		fmt.Fprintln(w, "In the table (partly, no: not as Chromium; fixed: on purpose)")
+		fmt.Fprintln(w, "In the table (partly, not used yet: not as Chromium; fixed: on purpose)")
 		for _, k := range t.Keys {
-			if k.Follows != "yes" {
-				fmt.Fprintf(w, "%s\t%s\t%s\n", k.Name, k.Follows, k.Note)
+			if k.Used != "used" {
+				fmt.Fprintf(w, "%s\t%s\t%s\n", k.Name, k.Used, k.Note)
 			}
 		}
 		ds := mode.Differences()

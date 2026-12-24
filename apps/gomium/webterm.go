@@ -39,7 +39,7 @@ const WebTermUsage = `usage: webterm [FLAGS] [URL]
   --json                print structured JSON inspection report
   --fail-on-error       exit non-zero if JS console or network errors occurred
   --no-js               disable JavaScript execution
-  --mode NAME           the browser's mode (gomium --modes) instead of the one chosen
+  --mode NAME           the browser's mode (gomium --modes) instead of gomium162
   --no-db               use in-memory cookies/storage instead of godeep.db
   --repl                stay in interactive terminal REPL after running flags`
 
@@ -58,6 +58,7 @@ type WebTermOptions struct {
 	NoJS        bool
 	NoDB        bool
 	REPL        bool
+	AsyncImages bool   // load pictures beside the scripts, as the window does
 	Mode        string // of the browser; "": the one chosen
 	Help        bool
 }
@@ -236,6 +237,7 @@ type WebTermEval struct {
 // WebSession holds an active interactive pure-Go browser session for webterm.
 type WebSession struct {
 	shared    *content.BroadcastBus // see bus
+	icons     *content.Icons
 	opt       *WebTermOptions
 	env       WebTermEnv
 	fetcher   *fetch.Fetcher
@@ -279,7 +281,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Dial:      env.Dial,
 		ReadLocal: env.ReadFile,
 	}
-	m, err := st.BrowserMode(ctx, opt.Mode)
+	m, err := ModeHere(ctx, st, opt.Mode)
 	if err != nil {
 		if opt.Mode != "" {
 			return nil, err
@@ -292,6 +294,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		env:     env,
 		fetcher: f,
 		store:   st,
+		icons:   content.NewIcons(st),
 		stored:  map[string]map[string]string{},
 		histAt:  -1,
 	}
@@ -372,9 +375,11 @@ func (s *WebSession) Open(ctx context.Context, target string, push bool) error {
 		Store:          s.store,
 		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
+		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
+		AsyncImages:    s.opt.AsyncImages,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
@@ -394,9 +399,11 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		Store:          s.store,
 		SessionStorage: s.stored,
 		Broadcast:      s.bus(),
+		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
+		AsyncImages:    s.opt.AsyncImages,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {

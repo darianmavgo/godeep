@@ -11,7 +11,10 @@ import (
 	"godeep/pkg/mp4"
 )
 
-type flacDecoder struct{ d flac.Decoder }
+type flacDecoder struct {
+	d     flac.Decoder
+	plain bool // the channels stay in the file's order
+}
 
 func (f *flacDecoder) Decode(b []byte) ([][]float32, error) {
 	in, h, err := f.d.Decode(b)
@@ -25,6 +28,9 @@ func (f *flacDecoder) Decode(b []byte) ([][]float32, error) {
 		for i, v := range s {
 			out[c][i] = float32(v) * scale
 		}
+	}
+	if f.plain {
+		return out, nil
 	}
 	return reorder(out, waveOrder(len(out))), nil
 }

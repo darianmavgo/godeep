@@ -78,6 +78,7 @@ func (p *Page) MouseLeave() bool {
 	old := p.pointer.hover
 	p.pointer.hover = nil
 	p.setHover(nil)
+	p.hoverPlayer(nil, 0, 0)
 	if old != nil && p.Runtime != nil && p.JSDOM != nil {
 		_, _ = p.Runtime.Call("__interactHover", p.JSDOM.ID(old), 0, p.mouseInitJSON(old, p.pointer.x, p.pointer.y, 0, 0, 0))
 	}

@@ -98,7 +98,8 @@ func TestMediaBeforeSource(t *testing.T) {
 
 			v.currentTime = 2; out.start = v.currentTime;
 			end = "waits"; v.play().then(() => end = "plays", (e) => end = e.name);
-			const first = source(true); v.src = URL.createObjectURL(first); URL.revokeObjectURL(v.src);
+			const first = source(true); // its address is known to be gone at once, before any wait ends
+			v.src = URL.createObjectURL(first); URL.revokeObjectURL(v.src);
 			while (end === "waits") await wait(10);
 			out.plays = [end, v.paused, v.currentTime >= 2 && v.currentTime < 3, told()];
 

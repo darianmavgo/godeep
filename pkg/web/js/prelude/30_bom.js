@@ -1121,8 +1121,8 @@
   // The hints beside Gomium's own name (fetch.OwnHints) are header values.
   const ownUAData = (h) => {
     const list = (s) => s.split(", ").map((x) => { const [brand, version] = x.split(";v=").map((v) => JSON.parse(v)); return { brand, version }; });
-    const [platform, full, arch, bits] = [h.Platform, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
-    return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, "", full, arch, bits);
+    const [platform, version, full, arch, bits] = [h.Platform, h.PlatformVersion, h.FullVersion, h.Arch, h.Bitness].map((v) => JSON.parse(v));
+    return new NavigatorUAData(list(h.UA), list(h.FullVersionList), false, platform, version, full, arch, bits);
   };
   const uaData = mode.own ? ownUAData(mode.own) : isChromiumUA ? makeUAData(chromeM, edgeM, uadPlatform, uadPlatformVer, /Android/.test(ua) && /Mobile/.test(ua), uadArch, uadBitness) : undefined;
 
@@ -1415,7 +1415,7 @@
     }
 
     // Each of the two holds as many characters as Chrome's; keys count too.
-    const most = 5 * 1024 * 1024;
+    const most = (mode.local || 10) * 512 * 1024;
     let used = 0;
     for (const [k, v] of map) used += k.length + v.length;
     const need = (n, a, name) => { if (a.length < n) throw new TypeError("Failed to execute '" + name + "' on 'Storage': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
@@ -1991,7 +1991,8 @@
   })), rule._style);
   class CSSStyleRule extends CSSRule {
     constructor(text = "") { super(text, 1); }
-    get selectorText() { return rulePrelude(this._text); }
+    // With one colon these are pseudo-elements all the same, and written as such.
+    get selectorText() { return rulePrelude(this._text).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(^|[^:\\]):(before|after|first-line|first-letter)(?![-\w(])/gi, (all, was, name) => name ? was + "::" + name.toLowerCase() : all); }
     set selectorText(v) { this._set(String(v) + " { " + ruleBody(this._text) + " }"); }
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }

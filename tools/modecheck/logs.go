@@ -44,10 +44,10 @@ const (
 // tells where the logs part.
 func compareLogs(as *mode.Mode, o logOptions, pages []string) error {
 	want := "Chromium "
-	if as.Get("identity.brand") == "Google Chrome" {
+	if as.Get("browser_identity.brand") == "Google Chrome" {
 		want = "Google Chrome "
 	}
-	want += as.Get("pinned.source")
+	want += as.Get("compared_with.source")
 	if o.chrome == "" {
 		var err error
 		if o.chrome, err = webref.FindFor(as); err != nil {
@@ -259,7 +259,7 @@ func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event
 		l, rerr = debuglog.Read(r)
 		_, _ = io.Copy(io.Discard, r)
 	}()
-	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, Mode: inMode}, gomium.WebTermEnv{})
+	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode}, gomium.WebTermEnv{})
 	if err != nil {
 		return nil, err
 	}
