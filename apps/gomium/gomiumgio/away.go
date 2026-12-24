@@ -380,11 +380,8 @@ func (w *Tab) awayEvents(gtx layout.Context, size image.Point, scale, viewCSSH f
 func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH float64) {
 	ws := &w.web
 	ws.away.late = true
-	switch {
-	case ws.hoverPtr:
-		pointer.CursorPointer.Add(gtx.Ops)
-	case ws.hoverText:
-		pointer.CursorText.Add(gtx.Ops)
+	if ws.cursor != pointer.CursorDefault {
+		ws.cursor.Add(gtx.Ops)
 	}
 	if ws.cacheValid {
 		img := ws.cacheImg

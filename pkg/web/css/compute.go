@@ -55,7 +55,9 @@ type Style struct {
 	mono          bool   // the family is monospace and nothing else
 	fixedSize     bool   // the font size doesn't go by the browser's own
 	AlignLast     string // of the last line: "" if it goes by TextAlign
+	Cursor        string // the word for it, which follows pictures: "" if it is auto
 	Emphasis      Emphasis
+	TextStroke    TextStroke
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
@@ -188,6 +190,7 @@ type Style struct {
 	BorderCollapse bool
 	BorderSpacing  [2]float64 // between columns, between rows
 	CaptionBottom  bool
+	HideEmpty      bool      // cells with nothing in them
 	SVG            *SVGStyle // nil when nothing is set
 	Before         *Style
 	HeightFits     bool   // the height is auto, but goes by the content also between two edges
@@ -219,7 +222,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight &&
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
-		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom &&
+		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
@@ -227,7 +230,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
 		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
-		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
+		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
@@ -333,7 +336,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		fixedSize:       parent.fixedSize,
 		TextAlign:       parent.TextAlign,
 		AlignLast:       parent.AlignLast,
+		Cursor:          parent.Cursor,
 		Emphasis:        parent.Emphasis,
+		TextStroke:      parent.TextStroke,
 		AlignWord:       parent.AlignWord,
 		RTL:             parent.RTL,
 		VerticalAlign:   "baseline",
@@ -391,6 +396,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		BorderCollapse:  parent.BorderCollapse,
 		BorderSpacing:   parent.BorderSpacing,
 		CaptionBottom:   parent.CaptionBottom,
+		HideEmpty:       parent.HideEmpty,
 		JustifyContent:  "normal",
 		JustifyItems:    "stretch",
 		JustifySelf:     "auto",
@@ -1264,6 +1270,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propBorderCollapse) {
 		st.BorderCollapse = strings.EqualFold(strings.TrimSpace(strVal(propBorderCollapse)), "collapse")
 	}
+	if has(propEmptyCells) {
+		st.HideEmpty = strings.EqualFold(strings.TrimSpace(strVal(propEmptyCells)), "hide")
+	}
 	if has(propCaptionSide) {
 		st.CaptionBottom = strings.EqualFold(strings.TrimSpace(strVal(propCaptionSide)), "bottom")
 	}
@@ -1768,6 +1777,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.Cloned = strings.EqualFold(strings.TrimSpace(strVal(propBoxDecorationBreak)), "clone")
 	}
 	st.computeEmphasis(has, strVal)
+	st.computeTextStroke(has, strVal)
+	if has(propCursor) {
+		if st.Cursor = cursorWord(strVal(propCursor)); st.Cursor == "auto" {
+			st.Cursor = ""
+		}
+	}
 	if has(propTextAlignLast) {
 		if st.AlignLast = strings.ToLower(strings.TrimSpace(strVal(propTextAlignLast))); st.AlignLast == "auto" {
 			st.AlignLast = ""

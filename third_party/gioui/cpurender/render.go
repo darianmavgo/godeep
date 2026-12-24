@@ -41,6 +41,7 @@ type Renderer struct {
 	states      []f32.Affine2D
 	opac        []float32
 	rgbaScratch *image.RGBA
+	contours    [][]stroke.QuadSegment // of the last path
 
 	// what Damage knows of the last frame (damage.go)
 	items, was []item
@@ -197,10 +198,15 @@ func (r *Renderer) pushClip(parent *clipState, t f32.Affine2D, c ops.ClipOp, pat
 	if apart(t, c.Bounds, width, parent.rect) {
 		return &clipState{parent: parent}
 	}
-	var contours [][]stroke.QuadSegment
+	contours := r.contours[:0]
 	add := func(id uint32, q stroke.QuadSegment, last *uint32) {
 		if len(contours) == 0 || id != *last {
-			contours = append(contours, nil)
+			if n := len(contours); n < cap(contours) {
+				contours = contours[:n+1]
+				contours[n] = contours[n][:0]
+			} else {
+				contours = append(contours, nil)
+			}
 			*last = id
 		}
 		contours[len(contours)-1] = append(contours[len(contours)-1], q)
@@ -239,6 +245,7 @@ func (r *Renderer) pushClip(parent *clipState, t f32.Affine2D, c ops.ClipOp, pat
 			path = path[scene.CommandSize+4:]
 		}
 	}
+	r.contours = contours
 	return r.fillClip(parent, contours)
 }
 

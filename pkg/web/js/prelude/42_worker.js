@@ -66,6 +66,7 @@
         seen.set(x, seen.size);
         return ["P", moved.get(x)];
       }
+      if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
       if (Array.isArray(x)) {
@@ -111,7 +112,7 @@
     };
     return walk(value);
   };
-  const make = (tree, ports, side) => {
+  const make = (tree, ports, side, streams) => {
     const seen = [];
     const bytes = (b) => (side ? side[b] : b64ToBytes(b));
     const put = (o, k, value) => Object.defineProperty(o, k, { value, writable: true, enumerable: true, configurable: true });
@@ -126,7 +127,7 @@
         case "r": return seen[t[1]];
         case "B": seen.push(null); return seen[at] = side ? side[t[1]] : b64ToBytes(t[1]).slice().buffer;
         case "V": { const b = walk(t[2]); out = new views[t[1]](b, t[3], t[4]); break; }
-        case "P": out = ports[t[1]]; break;
+        case "P": out = Array.isArray(t[1]) ? streamOf(t[1][0], t[1].slice(1).map((i) => ports[i])) : ports[t[1]]; if (Array.isArray(t[1])) streams.push(out); break;
         case "=": out = side[t[1]]; break;
         case "A": {
           out = new Array(t[1].length); seen.push(out);
@@ -172,7 +173,81 @@
     return walk(tree);
   };
 
-  // sent is what goes over of value: {tree, ports, side}. With text it is a
+  // ---- Streams that go over ------------------------------------------------
+  // A stream that is transferred stays where it is; the other side gets one of
+  // the same kind, and a port joins the two ("transferable streams" in the
+  // Streams standard).
+  const { ReadableStream, WritableStream, TransformStream } = g;
+  const pipeTo = ReadableStream.prototype.pipeTo;
+  const streamKind = (x) => (x instanceof ReadableStream ? "ReadableStream" : x instanceof WritableStream ? "WritableStream" : x instanceof TransformStream ? "TransformStream" : "");
+  const tell = (port, type, value) => {
+    try { port.postMessage({ type, value }); } catch (e) {
+      try { port.postMessage({ type: "error", value: e }); } catch (_) {}
+      throw e;
+    }
+  };
+  const lastWord = (port, type, value) => { try { tell(port, type, value); } finally { port.close(); } };
+  const listen = (port, on) => {
+    port.addEventListener("message", (e) => on(e.data.type, e.data.value));
+    port.addEventListener("messageerror", () => {
+      const e = new DOMException("chunk could not be cloned", "DataCloneError");
+      try { lastWord(port, "error", e); } catch (_) {}
+      on("error", e);
+    });
+    port.start();
+  };
+  const readsFrom = (port) => new ReadableStream({
+    start(c) {
+      listen(port, (type, value) => {
+        if (type === "chunk") c.enqueue(value);
+        else if (type === "close") { c.close(); port.close(); }
+        else if (type === "error") { c.error(value); port.close(); }
+      });
+    },
+    pull() { tell(port, "pull"); },
+    cancel(reason) { lastWord(port, "error", reason); },
+  }, { highWaterMark: 0 });
+  const writesTo = (port) => {
+    const wait = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
+    let room = wait();
+    return new WritableStream({
+      start(c) {
+        listen(port, (type, value) => {
+          if (type === "error") c.error(value);
+          if (type === "error" || type === "pull") room.go();
+        });
+      },
+      async write(chunk) {
+        await room.p;
+        room = wait();
+        try { tell(port, "chunk", chunk); } catch (e) { port.close(); throw e; }
+      },
+      close() { lastWord(port, "close"); },
+      abort(reason) { lastWord(port, "error", reason); },
+    });
+  };
+  const joined = () => { const a = newPort(), b = newPort(); state(a).peer = state(b); state(b).peer = state(a); return [a, b]; };
+  const quietly = (p) => { p.catch(() => {}); };
+  // farEnds are the ports for the other side of the stream x.
+  const farEnds = (x, kind) => {
+    if (kind === "TransformStream") return [...farEnds(x.readable, "ReadableStream"), ...farEnds(x.writable, "WritableStream")];
+    const [here, there] = joined();
+    if (kind === "ReadableStream") quietly(pipeTo.call(x, writesTo(here)));
+    else quietly(pipeTo.call(readsFrom(here), x));
+    return [there];
+  };
+  const streamOf = (kind, ports) => {
+    if (kind === "ReadableStream") return readsFrom(ports[0]);
+    if (kind === "WritableStream") return writesTo(ports[0]);
+    const t = Object.create(TransformStream.prototype);
+    define(t, "_readable", readsFrom(ports[0]));
+    define(t, "_writable", writesTo(ports[1]));
+    return t;
+  };
+  const locked = (x, kind) => (kind === "TransformStream" ? x.readable.locked || x.writable.locked : x.locked);
+
+  // sent is what goes over of value: {tree, ports, side, own}, where the first
+  // own ports are the message's, and the rest those of streams. With text it is a
   // string that another runtime can read.
   const listOf = (what, o) => {
     if (o === undefined || o === null) return [];
@@ -188,8 +263,9 @@
   const sent = (what, value, transfer, text, source) => {
     const list = listOf(what, transfer), moved = new Map();
     let n = 0;
+    const streams = [];
     list.forEach((x, i) => {
-      if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : "port."), "DataCloneError");
+      if (moved.has(x)) throw new DOMException(what + (isBuffer(x) ? "ArrayBuffer" : streamKind(x) || "Message port") + " at index " + i + " is a duplicate of an earlier " + (isBuffer(x) ? "ArrayBuffer." : streamKind(x) ? "stream." : "port."), "DataCloneError");
       if (x instanceof MessagePort) {
         if (x === source) throw new DOMException(what + "Port at index " + i + " contains the source port.", "DataCloneError");
         if (state(x).gone) throw new DOMException(what + "Port at index " + i + " is already neutered.", "DataCloneError");
@@ -197,29 +273,39 @@
       } else if (isBuffer(x)) {
         if (x.detached) throw new DOMException(what + "ArrayBuffer at index " + i + " is already detached.", "DataCloneError");
         moved.set(x, -1);
+      } else if (streamKind(x)) {
+        if (locked(x, streamKind(x))) throw new DOMException(what + "Cannot transfer a locked stream", "DataCloneError");
+        const at = [streamKind(x)];
+        streams.push([x, at]);
+        moved.set(x, at);
       } else throw new (x !== null && typeof x === "object" ? DOMException : TypeError)(what + "Value at index " + i + " does not have a transferable type.", "DataCloneError");
     });
-    const side = text ? null : [], away = new Map();
+    const own = n;
+    for (const [x, at] of streams) for (let i = at[0] === "TransformStream" ? 2 : 1; i > 0; i--) at.push(n++);
+    const side = text ? null : [];
     const tree = take(value, moved, side, what);
     const ports = [];
     for (const x of list) {
+      if (streamKind(x)) continue;
       if (x instanceof MessagePort) ports.push(text ? leave(x) : pass(x));
       else if (typeof x.transfer === "function") {
         const to = x.transfer();
         if (side) for (let i = 0; i < side.length; i++) if (side[i] === x) side[i] = to;
       }
     }
-    return text ? "\u0001" + JSON.stringify([tree, ports]) : { tree, ports, side };
+    for (const [x, [kind]] of streams) for (const p of farEnds(x, kind)) ports.push(text ? leave(p) : pass(p));
+    return text ? "\u0001" + JSON.stringify([tree, ports, own]) : { tree, ports, side, own };
   };
-  // got is [value, ports] of what was sent.
+  // got is [value, ports, streams] of what was sent.
   const got = (m) => {
-    if (typeof m !== "string") return [make(m.tree, m.ports, m.side), m.ports];
+    const streams = [];
+    if (typeof m !== "string") return [make(m.tree, m.ports, m.side, streams), m.ports.slice(0, m.own), streams];
     if (m[0] !== "\u0001") {
-      try { return [JSON.parse(m), []]; } catch (_) { return [m, []]; }
+      try { return [JSON.parse(m), [], streams]; } catch (_) { return [m, [], streams]; }
     }
-    const [tree, ids] = JSON.parse(m.slice(1));
+    const [tree, ids, own] = JSON.parse(m.slice(1));
     const ports = ids.map(arrive);
-    return [make(tree, ports, null), ports];
+    return [make(tree, ports, null, streams), ports.slice(0, own), streams];
   };
   const eventOf = (m, more) => {
     try {
@@ -304,7 +390,7 @@
     byID.delete(s.id);
     for (const m of s.q) {
       if (typeof m === "string") host("port", "feed", s.id, m);
-      else { const [data, ports] = got(m); host("port", "feed", s.id, sent("", data, ports, true)); }
+      else { const [data, ports, streams] = got(m); host("port", "feed", s.id, sent("", data, [...ports, ...streams], true)); }
     }
     s.gone = true; s.q = [];
     return s.id;

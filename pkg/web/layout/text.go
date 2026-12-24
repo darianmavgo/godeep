@@ -458,6 +458,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if a.kind == atomWord {
 			run.Emphasis = emphasized(a.st)
 		}
+		if a.st.TextStroke.Width > 0 {
+			if run.Stroke = &a.st.TextStroke; !run.Stroke.HasColor {
+				run.Stroke = &css.TextStroke{Width: run.Stroke.Width, Color: a.st.Color}
+			}
+		}
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}

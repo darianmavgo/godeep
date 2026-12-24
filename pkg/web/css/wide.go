@@ -36,10 +36,10 @@ func parseWide(v string) wideKeyword {
 // initials are the initial values of the properties that inherit.
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
-	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propTextEmphasisStyle: "none", propTextEmphasisColor: "currentcolor", propTextEmphasisPosition: "over", propDirection: "ltr",
+	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propCursor: "auto", propTextStrokeWidth: "0px", propTextStrokeColor: "currentcolor", propTextEmphasisStyle: "none", propTextEmphasisColor: "currentcolor", propTextEmphasisPosition: "over", propDirection: "ltr",
 	propWhiteSpace: "normal", propOverflowWrap: "normal", propWordBreak: "normal", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
-	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top",
+	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top", propEmptyCells: "show",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
 	propLineCap: "butt", propLineJoin: "miter", propMiterLimit: "4", propDashArray: "none", propDashOffset: "0px", propFillRule: "nonzero", propTextFill: "currentcolor", propOverscroll: "auto",
 }
@@ -171,10 +171,16 @@ func inheritProp(st, from *Style, id propID) {
 		st.ColumnWidth = from.ColumnWidth
 	case propTextAlignLast:
 		st.AlignLast = from.AlignLast
+	case propCursor:
+		st.Cursor = from.Cursor
 	case propShapeOutside:
 		st.ShapeOutside = from.ShapeOutside
 	case propShapeMargin:
 		st.ShapeMargin = from.ShapeMargin
+	case propTextStrokeWidth:
+		st.TextStroke.Width = from.TextStroke.Width
+	case propTextStrokeColor:
+		st.TextStroke.Color, st.TextStroke.HasColor = from.TextStroke.Color, from.TextStroke.HasColor
 	case propTextEmphasisStyle:
 		st.Emphasis.Mark = from.Emphasis.Mark
 	case propTextEmphasisColor:

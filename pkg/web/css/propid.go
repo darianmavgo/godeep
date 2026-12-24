@@ -152,6 +152,7 @@ const (
 	propBorderCollapse
 	propBorderSpacing
 	propCaptionSide
+	propEmptyCells
 	propFill
 	propStroke
 	propStrokeWidth
@@ -220,8 +221,11 @@ const (
 	propViewLineInset
 	propTimelineScope
 	propTextAlignLast
+	propCursor
 	propShapeOutside
 	propShapeMargin
+	propTextStrokeWidth
+	propTextStrokeColor
 	propTextEmphasisStyle
 	propTextEmphasisColor
 	propTextEmphasisPosition
@@ -379,8 +383,11 @@ var propByName = map[string]propID{
 	"content":                    propContent,
 	"text-align":                 propTextAlign,
 	"text-align-last":            propTextAlignLast,
+	"cursor":                     propCursor,
 	"shape-outside":              propShapeOutside,
 	"shape-margin":               propShapeMargin,
+	"-webkit-text-stroke-width":  propTextStrokeWidth,
+	"-webkit-text-stroke-color":  propTextStrokeColor,
 	"text-emphasis-style":        propTextEmphasisStyle,
 	"text-emphasis-color":        propTextEmphasisColor,
 	"text-emphasis-position":     propTextEmphasisPosition,
@@ -463,6 +470,7 @@ var propByName = map[string]propID{
 	"border-collapse":            propBorderCollapse,
 	"border-spacing":             propBorderSpacing,
 	"caption-side":               propCaptionSide,
+	"empty-cells":                propEmptyCells,
 	"fill":                       propFill,
 	"stroke":                     propStroke,
 	"stroke-width":               propStrokeWidth,
