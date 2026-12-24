@@ -127,10 +127,17 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	case "submit", "button", "reset":
 		return face.Measure(buttonLabel(n)), strutH, true
 	case "range":
-		return 129, 16, true
+		h, m := trackHeight(st, 0)
+		return 129, h + m[0] + m[2], true
 	case "color":
-		return 44, 23, true
+		return 44, swatchHeight(st), true
 	case "file":
+		if bs := fileButtonStyle(st); bs != nil {
+			own, _, _ := e.strut(bs)
+			_, h := partSize(bs, 0, 0, 0, own)
+			m := resolveSides(bs.Margin, bs.FontSize, 0)
+			return face.Ceil(34 * face.Measure("0")), max(strutH, h+m[0]+m[2]), true
+		}
 		return face.Ceil(34 * face.Measure("0")), strutH + 6, true
 	case "date", "time", "datetime-local", "month", "week":
 		typ := FieldType(n)

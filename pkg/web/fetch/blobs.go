@@ -62,6 +62,16 @@ func (f *Fetcher) DropBlob(address string) {
 	}
 }
 
+// HasBlob reports whether address, which may have a fragment, is a blob: URL that
+// stands for something now.
+func (f *Fetcher) HasBlob(address string) bool {
+	address, _, _ = strings.Cut(strings.TrimSpace(address), "#")
+	f.blobs.mu.Lock()
+	defer f.blobs.mu.Unlock()
+	_, ok := f.blobs.m[address]
+	return ok
+}
+
 // blob answers a request for a blob: address, which only pages of the origin
 // that made it may load.
 func (f *Fetcher) blob(ctx context.Context, r Request, method string, u *url.URL) (*Response, error) {
