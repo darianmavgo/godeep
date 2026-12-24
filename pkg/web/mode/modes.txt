@@ -227,6 +227,433 @@ limits.site_files_megabytes	the quota
 key	limits.cache_storage_megabytes	not used yet	pkg/web/content/cachestorage.go	-	the Cache interface; Gomium 256 for all sites together
 limits.cache_storage_megabytes	the quota
 
+# The settings that Chromium keeps for each person, by the paths of its preferences. A person's own
+# choices are kept apart from them.
+key	pref.alternate_error_pages.enabled	not used yet	chrome/browser/net/profile_network_context_service.cc	-	Gomium's error pages offer nothing to try
+pref.alternate_error_pages.enabled	true
+key	pref.autofill.profile_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.profile_enabled	true
+key	pref.autofill.types_blocked	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.types_blocked	
+key	pref.autofill.credit_card_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.credit_card_enabled	true
+key	pref.autofill.email_verification_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.email_verification_enabled	true
+key	pref.autofill.email_verification_state	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.email_verification_state	
+key	pref.autofill.payment_methods_mandatory_reauth	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_methods_mandatory_reauth	false
+key	pref.autofill.autofill_ai.reauth_before_viewing_sensitive_data	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.reauth_before_viewing_sensitive_data	true
+key	pref.autofill.payment_cvc_storage	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_cvc_storage	true
+key	pref.autofill.payment_card_benefits	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.payment_card_benefits	true
+key	pref.autofill.bnpl_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.bnpl_enabled	true
+key	pref.autofill.autofill_ai.identity_entities_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.identity_entities_enabled	true
+key	pref.autofill.autofill_ai.shopping_entities_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.shopping_entities_enabled	true
+key	pref.autofill.autofill_ai.opt_in_status	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.opt_in_status	
+key	pref.autofill.autofill_ai.travel_entities_enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.autofill_ai.travel_entities_enabled	true
+key	pref.autofill.personal_context.settings_toggle_status	not used yet	components/personal_context/core/personal_context_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.personal_context.settings_toggle_status	true
+key	pref.generated.find_and_fill_with_gemini	not used yet	chrome/browser/autofill/generated_find_and_fill_with_gemini_pref.h	-	made from other settings, not kept itself
+pref.generated.find_and_fill_with_gemini	computed
+key	pref.generated.autofill.offers_and_loyalty_cards_enabled	not used yet	chrome/browser/autofill/generated_offers_and_loyalty_cards_pref.h	-	made from other settings, not kept itself
+pref.generated.autofill.offers_and_loyalty_cards_enabled	computed
+key	pref.payments.can_make_payment_enabled	not used yet	components/payments/core/payment_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.payments.can_make_payment_enabled	true
+key	pref.autofill.gmail_otp_filling.enabled	not used yet	components/autofill/core/common/autofill_prefs.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.autofill.gmail_otp_filling.enabled	false
+key	pref.bookmark_bar.show_on_all_tabs	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+pref.bookmark_bar.show_on_all_tabs	false
+key	pref.bookmark_bar.visibility_state	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	1: only on the new tab page. Gomium has no bookmark bar
+pref.bookmark_bar.visibility_state	1
+key	pref.bookmark_bar.show_tab_groups	not used yet	components/bookmarks/browser/bookmark_utils.cc	-	Gomium has no bookmark bar
+pref.bookmark_bar.show_tab_groups	true
+key	pref.side_panel.is_right_aligned	not used yet	chrome/browser/ui/side_panel/side_panel_prefs.cc	-	Gomium has no side panel
+pref.side_panel.is_right_aligned	true
+key	pref.side_panel.alignment_overrides	not used yet	chrome/browser/ui/side_panel/side_panel_prefs.cc	-	Gomium has no side panel; Chromium works the default out at its start
+pref.side_panel.alignment_overrides	computed
+key	pref.vertical_tabs.enabled	not used yet	chrome/browser/ui/tabs/tab_strip_prefs.cc	-	the tab strip has no such part
+pref.vertical_tabs.enabled	false
+key	pref.vertical_tabs.expand_on_hover	not used yet	chrome/browser/ui/tabs/tab_strip_prefs.cc	-	the tab strip has no such part
+pref.vertical_tabs.expand_on_hover	true
+key	pref.tab_search.pinned_to_tabstrip	not used yet	chrome/browser/ui/tabs/tab_strip_prefs.cc	-	the tab strip has no such part
+pref.tab_search.pinned_to_tabstrip	true
+key	pref.tab_scroll_buttons.pinned_to_tabstrip	not used yet	chrome/browser/ui/tabs/tab_strip_prefs.cc	-	the tab strip has no such part
+pref.tab_scroll_buttons.pinned_to_tabstrip	true
+key	pref.everything_menu.pinned_to_tabstrip	not used yet	chrome/browser/ui/tabs/tab_strip_prefs.cc	-	the tab strip has no such part
+pref.everything_menu.pinned_to_tabstrip	true
+key	pref.auto_pin_new_tab_groups	not used yet	components/saved_tab_groups/public/pref_names.cc	-	the tab strip has no such part
+pref.auto_pin_new_tab_groups	true
+key	pref.browser.custom_chrome_frame	not used yet	chrome/browser/ui/browser_view_prefs.cc	-	only on Linux; the toolbar can't be changed yet
+pref.browser.custom_chrome_frame	false
+key	pref.browser.show_home_button	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the toolbar can't be changed yet
+pref.browser.show_home_button	false
+key	pref.contextual_search.drive_consent_state	not used yet	components/contextual_search/contextual_search_service.cc	-	1: restricted. needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_search.drive_consent_state	1
+key	pref.browser.show_forward_button	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the toolbar can't be changed yet
+pref.browser.show_forward_button	true
+key	pref.browser.pin_contextual_task_button	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.pin_contextual_task_button	true
+key	pref.browser.pin_split_tab_button	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the toolbar can't be changed yet
+pref.browser.pin_split_tab_button	false
+key	pref.browser.split_view_drag_and_drop_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the toolbar can't be changed yet
+pref.browser.split_view_drag_and_drop_enabled	true
+key	pref.browser.ctrl_tab_mru	not used yet	chrome/browser/prefs/browser_prefs.cc	-	the toolbar can't be changed yet
+pref.browser.ctrl_tab_mru	false
+key	pref.extensions.theme.id	not used yet	chrome/browser/themes/theme_service.cc	-	Gomium follows the desktop's light or dark; it has no themes
+pref.extensions.theme.id	
+key	pref.toolbar.pinned_actions	not used yet	chrome/browser/ui/toolbar/toolbar_pref_names.cc	-	the toolbar can't be changed yet
+pref.toolbar.pinned_actions	kActionShowChromeLabs
+key	pref.autogenerated.theme.policy.color	not used yet	chrome/browser/themes/theme_service.cc	-	0: none. Gomium follows the desktop's light or dark; it has no themes
+pref.autogenerated.theme.policy.color	0
+key	pref.extensions.theme.system_theme	not used yet	chrome/browser/themes/theme_service.cc	-	only on Linux; Gomium follows the desktop's light or dark; it has no themes
+pref.extensions.theme.system_theme	0
+key	pref.homepage	not used yet	chrome/browser/profiles/profile_impl.cc	-	the toolbar can't be changed yet
+pref.homepage	
+key	pref.homepage_is_newtabpage	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the toolbar can't be changed yet
+pref.homepage_is_newtabpage	true
+key	pref.webkit.webprefs.default_fixed_font_size	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	the same number is fixed in the code
+pref.webkit.webprefs.default_fixed_font_size	13
+key	pref.webkit.webprefs.default_font_size	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	the same number is fixed in the code
+pref.webkit.webprefs.default_font_size	16
+key	pref.webkit.webprefs.minimum_font_size	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	no least size, which is the same as 0
+pref.webkit.webprefs.minimum_font_size	0
+key	pref.webkit.webprefs.fonts.fixed.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
+pref.webkit.webprefs.fonts.fixed.Zyyy@windows	Courier New
+pref.webkit.webprefs.fonts.fixed.Zyyy@macos	Menlo
+pref.webkit.webprefs.fonts.fixed.Zyyy@linux	Monospace
+key	pref.webkit.webprefs.fonts.sansserif.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
+pref.webkit.webprefs.fonts.sansserif.Zyyy@windows	Arial
+pref.webkit.webprefs.fonts.sansserif.Zyyy@macos	Helvetica
+pref.webkit.webprefs.fonts.sansserif.Zyyy@linux	Arial
+key	pref.webkit.webprefs.fonts.math.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
+pref.webkit.webprefs.fonts.math.Zyyy@windows	Cambria Math
+pref.webkit.webprefs.fonts.math.Zyyy@macos	STIX Two Math
+pref.webkit.webprefs.fonts.math.Zyyy@linux	,Latin Modern Math,STIX Two Math,DejaVu Math TeX Gyre,DejaVu Serif
+key	pref.webkit.webprefs.fonts.serif.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
+pref.webkit.webprefs.fonts.serif.Zyyy@windows	Times New Roman
+pref.webkit.webprefs.fonts.serif.Zyyy@macos	Times
+pref.webkit.webprefs.fonts.serif.Zyyy@linux	Times New Roman
+key	pref.webkit.webprefs.fonts.standard.Zyyy	not used yet	chrome/app/resources/locale_settings_win.grd	-	the families are fixed for each platform in pkg/web/raster/families.go; Chromium works the default out at its start
+pref.webkit.webprefs.fonts.standard.Zyyy@windows	Times New Roman
+pref.webkit.webprefs.fonts.standard.Zyyy@macos	Times
+pref.webkit.webprefs.fonts.standard.Zyyy@linux	Times New Roman
+key	pref.intl.charset_default	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	English only; the header is request.accept_language
+pref.intl.charset_default	windows-1252
+key	pref.browser.hovercard.image_previews_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	tabs show no card
+pref.browser.hovercard.image_previews_enabled	true
+key	pref.browser.hovercard.memory_usage_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	tabs show no card
+pref.browser.hovercard.memory_usage_enabled	true
+key	pref.session.restore_on_startup	not used yet	chrome/browser/prefs/session_startup_pref.cc	-	5: the new tab page. Gomium always begins with the new tab page, which is the default
+pref.session.restore_on_startup	5
+key	pref.session.startup_urls	not used yet	chrome/browser/prefs/session_startup_pref.cc	-	Gomium always begins with the new tab page, which is the default
+pref.session.startup_urls	
+key	pref.download.default_directory	not used yet	chrome/browser/download/download_prefs.cc	-	the system's folder for downloads; the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
+pref.download.default_directory	computed
+key	pref.download.prompt_for_download	not used yet	chrome/browser/download/download_prefs.cc	-	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
+pref.download.prompt_for_download	false
+key	pref.gdata.disabled	not used yet	chrome/browser/ash/drive/drive_integration_service.cc	-	only on ChromeOS; needs Google's servers or an account
+pref.gdata.disabled	false
+key	pref.download_bubble.partial_view_enabled	not used yet	chrome/browser/download/download_prefs.cc	-	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
+pref.download_bubble.partial_view_enabled	true
+key	pref.credentials_enable_service	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.credentials_enable_service	true
+key	pref.credentials_enable_autosignin	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.credentials_enable_autosignin	true
+key	pref.credentials_enable_automatic_passkey_upgrades	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.credentials_enable_automatic_passkey_upgrades	true
+key	pref.automated_password_change_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.automated_password_change_enabled	true
+key	pref.password_manager.password_sharing_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.password_manager.password_sharing_enabled	true
+key	pref.profile.password_manager_leak_detection	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.profile.password_manager_leak_detection	true
+key	pref.profile.password_dismiss_compromised_alert	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.profile.password_dismiss_compromised_alert	true
+key	pref.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+pref.password_manager.biometric_authentication_filling	false
+key	pref.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	Gomium plays no protected media
+pref.webkit.webprefs.encrypted_media_enabled	true
+key	pref.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
+pref.intl.app_locale	
+key	pref.net.network_prediction_options	not used yet	chrome/browser/preloading/preloading_prefs.cc	-	1: standard. the default is followed: pages say what to fetch before
+pref.net.network_prediction_options	1
+key	pref.signin.allowed_on_next_startup	not used yet	chrome/browser/signin/account_consistency_mode_manager.cc	-	needs Google's servers or an account
+pref.signin.allowed_on_next_startup	true
+key	pref.dns_over_https.mode	not used yet	chrome/browser/net/default_dns_over_https_config_source.cc	-	Gomium asks the system's DNS server
+pref.dns_over_https.mode	
+key	pref.dns_over_https.templates	not used yet	chrome/browser/net/default_dns_over_https_config_source.cc	-	Gomium asks the system's DNS server
+pref.dns_over_https.templates	
+key	pref.privacy_guide.viewed	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers or an account
+pref.privacy_guide.viewed	false
+key	pref.privacy_sandbox.m1.topics_enabled	not used yet	components/privacy_sandbox/privacy_sandbox_prefs.cc	-	needs Google's servers or an account
+pref.privacy_sandbox.m1.topics_enabled	false
+key	pref.privacy_sandbox.m1.fledge_enabled	not used yet	components/privacy_sandbox/privacy_sandbox_prefs.cc	-	needs Google's servers or an account
+pref.privacy_sandbox.m1.fledge_enabled	false
+key	pref.privacy_sandbox.m1.ad_measurement_enabled	not used yet	components/privacy_sandbox/privacy_sandbox_prefs.cc	-	needs Google's servers or an account
+pref.privacy_sandbox.m1.ad_measurement_enabled	false
+key	pref.generated.password_leak_detection	not used yet	chrome/browser/password_manager/generated_password_leak_detection_pref.cc	-	made from other settings, not kept itself
+pref.generated.password_leak_detection	computed
+key	pref.safebrowsing.enabled	not used yet	components/safe_browsing/core/common/safe_browsing_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.enabled	true
+key	pref.safebrowsing.enhanced	not used yet	components/safe_browsing/core/common/safe_browsing_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.enhanced	false
+key	pref.safebrowsing.scout_reporting_enabled	not used yet	components/safe_browsing/core/common/safe_browsing_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.scout_reporting_enabled	false
+key	pref.safebrowsing.no_protection_disabled_permanently	not used yet	components/safe_browsing/core/common/safe_browsing_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.no_protection_disabled_permanently	false
+key	pref.generated.safe_browsing	not used yet	chrome/browser/safe_browsing/settings/generated_safe_browsing_pref.cc	-	made from other settings, not kept itself
+pref.generated.safe_browsing	computed
+key	pref.https_only_mode_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no warning before http pages, which is the default; there is no switch
+pref.https_only_mode_enabled	false
+key	pref.generated.https_first_mode_enabled	not used yet	chrome/browser/ssl/generated_https_first_mode_pref.cc	-	made from other settings, not kept itself
+pref.generated.https_first_mode_enabled	computed
+key	pref.https_first_mode_bundle_toast_queued	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.https_first_mode_bundle_toast_queued	false
+key	pref.safebrowsing.bundle	not used yet	components/safe_browsing/core/common/safe_browsing_prefs.cc	-	0: standard. needs Google's lists and a key; a plain Chromium has none
+pref.safebrowsing.bundle	0
+key	pref.generated.security_settings_bundle	not used yet	chrome/browser/safe_browsing/generated_security_settings_bundle_pref.h	-	made from other settings, not kept itself
+pref.generated.security_settings_bundle	computed
+key	pref.profile.cookie_controls_mode	not used yet	components/content_settings/core/browser/cookie_settings.cc	-	2: blocks cookies of other sites in incognito only. every cookie is taken; there is no incognito
+pref.profile.cookie_controls_mode	2
+key	pref.generated.cookie_default_content_setting	not used yet	chrome/browser/content_settings/generated_cookie_prefs.cc	-	made from other settings, not kept itself
+pref.generated.cookie_default_content_setting	computed
+key	pref.generated.third_party_cookie_blocking_setting	not used yet	chrome/browser/content_settings/generated_cookie_prefs.cc	-	made from other settings, not kept itself
+pref.generated.third_party_cookie_blocking_setting	computed
+key	pref.enable_do_not_track	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	never sent, which is the default; there is no switch
+pref.enable_do_not_track	false
+key	pref.universal_optout.enabled	not used yet	components/universal_optout/prefs.cc	-	never sent, which is the default; there is no switch
+pref.universal_optout.enabled	false
+key	pref.search.suggest_enabled	not used yet	chrome/browser/profiles/profile.cc	-	nothing typed is sent before Enter; suggestions come from history and bookmarks
+pref.search.suggest_enabled	true
+key	pref.url_keyed_anonymized_data_collection.enabled	not used yet	components/unified_consent/unified_consent_service.cc	-	needs Google's servers or an account
+pref.url_keyed_anonymized_data_collection.enabled	false
+key	pref.price_tracking.email_notifications_enabled	not used yet	components/commerce/core/prefs.cc	-	needs Google's servers or an account
+pref.price_tracking.email_notifications_enabled	false
+key	pref.browser.enable_spellchecking	not used yet	chrome/browser/spellchecker/spellcheck_factory.cc	-	Gomium checks no spelling
+pref.browser.enable_spellchecking	true
+key	pref.spellcheck.dictionaries	not used yet	chrome/browser/spellchecker/spellcheck_factory.cc	-	Gomium checks no spelling
+pref.spellcheck.dictionaries	
+key	pref.spellcheck.forced_dictionaries	not used yet	chrome/browser/spellchecker/spellcheck_factory.cc	-	Gomium checks no spelling
+pref.spellcheck.forced_dictionaries	
+key	pref.spellcheck.blocked_dictionaries	not used yet	chrome/browser/spellchecker/spellcheck_factory.cc	-	Gomium checks no spelling
+pref.spellcheck.blocked_dictionaries	
+key	pref.spellcheck.use_spelling_service	not used yet	chrome/browser/spellchecker/spellcheck_factory.cc	-	Gomium checks no spelling
+pref.spellcheck.use_spelling_service	false
+key	pref.translate.enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate.enabled	true
+key	pref.translate_blocked_languages	not used yet	components/translate/core/browser/translate_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_blocked_languages	en
+key	pref.translate_site_blocklist_with_time	not used yet	components/translate/core/browser/translate_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_site_blocklist_with_time	
+key	pref.intl.selected_languages	not used yet	components/language/core/browser/language_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.intl.selected_languages	
+key	pref.intl.forced_languages	not used yet	components/language/core/browser/language_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.intl.forced_languages	
+key	pref.intl.accept_languages	not used yet	components/language/core/browser/language_prefs.cc	-	English only; the header is request.accept_language
+pref.intl.accept_languages	en-US,en
+key	pref.translate_recent_target	not used yet	components/translate/core/browser/translate_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_recent_target	
+key	pref.translate_allowlists	not used yet	components/translate/core/browser/translate_prefs.cc	-	Gomium does not translate; nor is there a list of languages to choose from
+pref.translate_allowlists	
+key	pref.default_search_provider_data.template_url_data	not used yet	components/search_engines/default_search_manager.cc	-	the person chooses at chrome://settings/search, see search.engine
+pref.default_search_provider_data.template_url_data	
+key	pref.omnibox.keyword_space_triggering_enabled	not used yet	components/omnibox/browser/omnibox_prefs.cc	-	no search by keyword in the address bar
+pref.omnibox.keyword_space_triggering_enabled	true
+key	pref.omnibox_everywhere.enabled	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.enabled	true
+key	pref.omnibox_everywhere.hotkey	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.hotkey	
+key	pref.omnibox_everywhere.show_shortcuts	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	1: no. a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.show_shortcuts	1
+key	pref.omnibox_everywhere.background_mode	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.background_mode	false
+key	pref.omnibox_everywhere.launch_on_startup	not used yet	chrome/browser/ui/omnibox/omnibox_everywhere/omnibox_everywhere_prefs.cc	-	a window of its own over other programs, which Gomium has not
+pref.omnibox_everywhere.launch_on_startup	false
+key	pref.ntp.shortcust_visible	not used yet	chrome/browser/prefs/browser_prefs.cc	-	shortcuts are always shown, which is the default
+pref.ntp.shortcust_visible	true
+key	pref.generated.notification	not used yet	chrome/browser/content_settings/generated_permission_prompting_behavior_pref.cc	-	made from other settings, not kept itself
+pref.generated.notification	computed
+key	pref.generated.geolocation	not used yet	chrome/browser/content_settings/generated_permission_prompting_behavior_pref.cc	-	made from other settings, not kept itself
+pref.generated.geolocation	computed
+key	pref.generated.javascript_optimizer	not used yet	chrome/browser/content_settings/generated_javascript_optimizer_pref.cc	-	made from other settings, not kept itself
+pref.generated.javascript_optimizer	computed
+key	pref.plugins.always_open_pdf_externally	not used yet	chrome/browser/plugins/plugin_prefs_factory.cc	-	Gomium has no PDF viewer yet
+pref.plugins.always_open_pdf_externally	false
+key	pref.profile.default_content_setting_values.protected_media_identifier	not used yet	components/content_settings/core/browser/content_settings_registry.cc	-	1: allowed. Gomium plays no protected media
+pref.profile.default_content_setting_values.protected_media_identifier	1
+key	pref.profile.content_settings.enable_quiet_permission_ui.notifications	not used yet	chrome/browser/permissions/quiet_notification_permission_ui_state.cc	-	Gomium shows no notifications of pages
+pref.profile.content_settings.enable_quiet_permission_ui.notifications	false
+key	pref.safety_hub.unused_site_permissions_revocation.enabled	not used yet	chrome/browser/ui/safety_hub/safety_hub_prefs.cc	-	needs Google's lists and a key; a plain Chromium has none
+pref.safety_hub.unused_site_permissions_revocation.enabled	true
+key	pref.compose.proactive_nudge_enabled	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.compose.proactive_nudge_enabled	true
+key	pref.compose.proactive_nudge_disabled_sites_with_time	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.compose.proactive_nudge_disabled_sites_with_time	
+key	pref.browser.clear_data.browsing_history	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.browsing_history	true
+key	pref.browser.clear_data.download_history	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.download_history	true
+key	pref.browser.clear_data.cache	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.cache	true
+key	pref.browser.clear_data.cookies	not used yet	components/browsing_data/core/pref_names.cc	-	every cookie is taken; there is no incognito
+pref.browser.clear_data.cookies	true
+key	pref.browser.clear_data.passwords	not used yet	components/browsing_data/core/pref_names.cc	-	Gomium has no password manager
+pref.browser.clear_data.passwords	false
+key	pref.browser.clear_data.form_data	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.form_data	false
+key	pref.browser.clear_data.site_settings	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.site_settings	false
+key	pref.browser.clear_data.hosted_apps_data	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.hosted_apps_data	false
+key	pref.browser.clear_data.skills	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
+pref.browser.clear_data.skills	false
+key	pref.browser.clear_data.time_period	not used yet	components/browsing_data/core/pref_names.cc	-	0: the last hour. there is no page to clear data with
+pref.browser.clear_data.time_period	0
+key	pref.settings.a11y.enable_accessibility_image_labels	not used yet	chrome/browser/accessibility/accessibility_labels_service.cc	-	no such help yet
+pref.settings.a11y.enable_accessibility_image_labels	false
+key	pref.accessibility.captions.text_size	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.text_size	
+key	pref.accessibility.captions.text_font	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.text_font	
+key	pref.accessibility.captions.text_color	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.text_color	
+key	pref.accessibility.captions.text_opacity	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.text_opacity	100
+key	pref.accessibility.captions.background_color	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.background_color	
+key	pref.accessibility.captions.text_shadow	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.text_shadow	
+key	pref.accessibility.captions.background_opacity	not used yet	chrome/browser/profiles/profile.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.background_opacity	100
+key	pref.accessibility.captions.live_caption_enabled	not used yet	components/live_caption/live_caption_controller.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.live_caption_enabled	false
+key	pref.accessibility.captions.live_caption_language	not used yet	components/live_caption/live_caption_controller.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.live_caption_language	en-US
+key	pref.accessibility.captions.live_caption_mask_offensive_words	not used yet	components/live_caption/live_caption_controller.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.live_caption_mask_offensive_words	false
+key	pref.accessibility.captions.live_translate_enabled	not used yet	components/live_caption/live_translate_controller.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.live_translate_enabled	false
+key	pref.accessibility.captions.live_translate_target_language	not used yet	components/live_caption/live_translate_controller.cc	-	Gomium draws no captions of its own
+pref.accessibility.captions.live_translate_target_language	en
+key	pref.settings.a11y.overscroll_history_navigation	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no such help yet
+pref.settings.a11y.overscroll_history_navigation	true
+key	pref.settings.toast.alert_level	not used yet	chrome/browser/prefs/browser_prefs.cc	-	no such help yet
+pref.settings.toast.alert_level	0
+key	pref.settings.a11y.requested_page_colors	not used yet	chrome/browser/accessibility/page_colors_controller.cc	-	no such help yet
+pref.settings.a11y.requested_page_colors	0
+key	pref.settings.a11y.apply_page_colors_only_on_increased_contrast	not used yet	chrome/browser/accessibility/page_colors_controller.cc	-	no such help yet
+pref.settings.a11y.apply_page_colors_only_on_increased_contrast	false
+key	pref.settings.a11y.caretbrowsing.enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no such help yet
+pref.settings.a11y.caretbrowsing.enabled	false
+key	pref.background_mode.enabled	not used yet	chrome/browser/background/extensions/background_mode_manager.cc	-	GoDeep's desktop starts programs
+pref.background_mode.enabled	true
+key	pref.hardware_acceleration_mode.enabled	not used yet	chrome/browser/gpu/gpu_mode_manager.cc	-	Gomium draws by CPU
+pref.hardware_acceleration_mode.enabled	true
+key	pref.launch_on_login.foreground.enabled	not used yet	chrome/browser/prefs/browser_prefs.cc	-	only on Windows; GoDeep's desktop starts programs
+pref.launch_on_login.foreground.enabled	false
+key	pref.feature_notifications_enabled	not used yet	chrome/browser/prefs/browser_prefs.cc	-	only on Google's build for Windows; Gomium shows no notifications of pages
+pref.feature_notifications_enabled	true
+key	pref.isolation_state.enabled	not used yet	chrome/browser/browser_process_impl.cc	-	only on Windows; nothing of Gomium for it
+pref.isolation_state.enabled	false
+key	pref.import_dialog_autofill_form_data	not used yet	chrome/browser/ui/webui/settings/settings_ui.cc	-	Gomium fills in no forms and keeps no addresses or cards
+pref.import_dialog_autofill_form_data	true
+key	pref.import_dialog_bookmarks	not used yet	chrome/browser/ui/webui/settings/settings_ui.cc	-	Gomium imports nothing from other browsers
+pref.import_dialog_bookmarks	true
+key	pref.import_dialog_history	not used yet	chrome/browser/ui/webui/settings/settings_ui.cc	-	Gomium imports nothing from other browsers
+pref.import_dialog_history	true
+key	pref.import_dialog_saved_passwords	not used yet	chrome/browser/ui/webui/settings/settings_ui.cc	-	Gomium imports nothing from other browsers
+pref.import_dialog_saved_passwords	true
+key	pref.import_dialog_search_engine	not used yet	chrome/browser/ui/webui/settings/settings_ui.cc	-	Gomium imports nothing from other browsers
+pref.import_dialog_search_engine	true
+key	pref.profile.managed.extensions_may_request_permissions	not used yet	extensions/browser/extension_prefs.cc	-	nothing of Gomium for it
+pref.profile.managed.extensions_may_request_permissions	false
+key	pref.settings.a11y.focus_highlight	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	no such help yet
+pref.settings.a11y.focus_highlight	false
+key	pref.proxy	not used yet	components/proxy_config/pref_proxy_config_tracker_impl.cc	-	only the environment's proxy is used
+pref.proxy	system
+key	pref.proxy_override_rules	not used yet	components/proxy_config/pref_proxy_override_rules_tracker.cc	-	only the environment's proxy is used
+pref.proxy_override_rules	
+key	pref.feedback_allowed	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	nothing of Gomium for it
+pref.feedback_allowed	true
+key	pref.media_router.media_remoting.enabled	not used yet	chrome/browser/media/router/media_router_feature.cc	-	no casting
+pref.media_router.media_remoting.enabled	true
+key	pref.performance_tuning.high_efficiency_mode.state	not used yet	components/performance_manager/user_tuning/prefs.cc	-	0: off. tabs are never put to sleep to save memory
+pref.performance_tuning.high_efficiency_mode.state	0
+key	pref.performance_tuning.high_efficiency_mode.aggressiveness	not used yet	components/performance_manager/user_tuning/prefs.cc	-	1: medium. tabs are never put to sleep to save memory
+pref.performance_tuning.high_efficiency_mode.aggressiveness	1
+key	pref.performance_tuning.high_efficiency_mode.time_before_discard_in_minutes	not used yet	components/performance_manager/user_tuning/prefs.cc	-	tabs are never put to sleep to save memory
+pref.performance_tuning.high_efficiency_mode.time_before_discard_in_minutes	120
+key	pref.performance_tuning.battery_saver_mode.state	not used yet	components/performance_manager/user_tuning/prefs.cc	-	1: when the battery is low. tabs are never put to sleep to save memory
+pref.performance_tuning.battery_saver_mode.state	1
+key	pref.performance_tuning.tab_discarding.exceptions_with_time	not used yet	components/performance_manager/user_tuning/prefs.cc	-	tabs are never put to sleep to save memory
+pref.performance_tuning.tab_discarding.exceptions_with_time	
+key	pref.performance_tuning.tab_discarding.exceptions_managed	not used yet	components/performance_manager/user_tuning/prefs.cc	-	tabs are never put to sleep to save memory
+pref.performance_tuning.tab_discarding.exceptions_managed	
+key	pref.performance_tuning.discard_ring_treatment.enabled	not used yet	components/performance_manager/user_tuning/prefs.cc	-	tabs are never put to sleep to save memory
+pref.performance_tuning.discard_ring_treatment.enabled	true
+key	pref.performance_tuning.intervention_notification.enabled	not used yet	components/performance_manager/user_tuning/prefs.cc	-	tabs are never put to sleep to save memory
+pref.performance_tuning.intervention_notification.enabled	true
+key	pref.cpu_performance_tier_override	not used yet	chrome/browser/chrome_content_browser_client.cc	-	-1: none. tabs are never put to sleep to save memory
+pref.cpu_performance_tier_override	-1
+key	pref.contextual_tasks.share_open_tabs_every_thread	not used yet	chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_tasks.share_open_tabs_every_thread	false
+key	pref.contextual_tasks.site_exclusions	not used yet	chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_tasks.site_exclusions	
+key	pref.agents.auto_approve_permissions	not used yet	chrome/browser/agents/agent_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.agents.auto_approve_permissions	false
+key	pref.skills.enabled	not used yet	components/skills/public/skills_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.skills.enabled	true
+key	pref.optimization_guide.model_execution.compose_enterprise_policy_allowed	not used yet	components/optimization_guide/core/feature_registry/feature_registration.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.optimization_guide.model_execution.compose_enterprise_policy_allowed	0
+key	pref.contextual_cueing.chrome_suggestions_settings	not used yet	components/optimization_guide/core/feature_registry/feature_registration.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_cueing.chrome_suggestions_settings	0
+key	pref.contextual_tasks.smart_tab_sharing_settings	not used yet	components/contextual_tasks/public/prefs.cc	-	0: on. needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.contextual_tasks.smart_tab_sharing_settings	0
+key	pref.glic.pinned_to_tabstrip	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.pinned_to_tabstrip	true
+key	pref.glic.launcher_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.launcher_enabled	false
+key	pref.glic.closed_captioning_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.closed_captioning_enabled	false
+key	pref.glic.media_understanding_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.media_understanding_enabled	true
+key	pref.glic.geolocation_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.geolocation_enabled	false
+key	pref.glic.microphone_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.microphone_enabled	false
+key	pref.glic.tab_context_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.tab_context_enabled	false
+key	pref.glic.default_tab_context_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.default_tab_context_enabled	true
+key	pref.glic.user_status	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.user_status	
+key	pref.browser.gemini_settings	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.gemini_settings	0
+key	pref.glic.keep_sidepanel_open_on_new_tabs_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.keep_sidepanel_open_on_new_tabs_enabled	true
+key	pref.glic.shake_trigger_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.shake_trigger_enabled	false
+key	pref.glic.hotkey_global_scope_enabled	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.hotkey_global_scope_enabled	false
+key	pref.glic.quick_answers_fre_accepted	not used yet	chrome/browser/glic/glic_pref_names.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.glic.quick_answers_fre_accepted	false
+key	pref.browser.voice_typing_hotkey	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.voice_typing_hotkey@windows	Ctrl+Space
+pref.browser.voice_typing_hotkey@macos	Alt+Space
+pref.browser.voice_typing_hotkey@linux	Ctrl+Space
+key	pref.browser.voice_typing_press_and_hold_hotkey	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.voice_typing_press_and_hold_hotkey	Ctrl+Shift+Alt+D
+key	pref.browser.voice_typing_on_device_enabled	not used yet	chrome/browser/prefs/browser_prefs.cc	-	needs Google's servers and an account; a plain Chromium shows nothing of it
+pref.browser.voice_typing_on_device_enabled	false
+
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
 search.engine	duckduckgo
 search.new_tab	chrome://newtab/

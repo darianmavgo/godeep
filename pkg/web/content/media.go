@@ -726,9 +726,11 @@ func (p *Page) mediaType(t string) string {
 		k, v, _ := strings.Cut(strings.TrimSpace(f), "=")
 		v = strings.Trim(strings.TrimSpace(v), `"`)
 		n, err := strconv.ParseFloat(v, 64)
-		switch k {
+		switch k = strings.TrimSpace(k); k {
 		case "codecs":
-			codecs = v
+			if codecs == "" { // the first counts
+				codecs = v
+			}
 		case "width", "height", "framerate", "channels":
 			// Upright videos too: the longest side and the area have a limit.
 			if most := map[string]float64{"width": 1920, "height": 1920, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
@@ -743,7 +745,7 @@ func (p *Page) mediaType(t string) string {
 			if k == "eotf" && v != "bt709" {
 				return ""
 			}
-		default: // cryptoblockformat, tunnelmode, decode-to-texture...
+		case "cryptoblockformat", "tunnelmode", "decode-to-texture", "experimental": // what YouTube asks for
 			if v != "false" {
 				return ""
 			}
