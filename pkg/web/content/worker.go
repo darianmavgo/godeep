@@ -502,8 +502,9 @@ func (p *Page) importScript(ref string) (any, error) {
 	if err != nil || p.fetcher == nil {
 		return nil, nil
 	}
+	first := u
 	may := func(to *url.URL, redirected bool) error {
-		return p.allowed(p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: to, Redirected: redirected, Dynamic: true})
+		return p.allowed(p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: to, Redirected: redirected, First: first, Dynamic: true})
 	}
 	if may(u, false) != nil {
 		return nil, nil

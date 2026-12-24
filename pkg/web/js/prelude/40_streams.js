@@ -242,9 +242,9 @@
         const w = walkers.get(this);
         if (!w) throw new TypeError("Illegal invocation");
         const e = (w.h.all ||= sorted(w.h))[w.at];
-        if (!e) return { value: undefined, done: true };
+        if (!e) return { done: true, value: undefined };
         w.at++;
-        return { value: w.of(e), done: false };
+        return { done: false, value: w.of(e) };
       }, writable: true, enumerable: true, configurable: true,
     },
     [Symbol.toStringTag]: { value: "Headers Iterator", configurable: true },

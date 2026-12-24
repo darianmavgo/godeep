@@ -1,0 +1,106 @@
+new DOMMatrix() => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix([1,2,3,4,5,6]) => DOMMatrix 2d 1,2,0,0,3,4,0,0,0,0,1,0,5,6,0,1
+new DOMMatrix([1,2,3,4,5,6]).toString() => matrix(1, 2, 3, 4, 5, 6)
+new DOMMatrix('translate(10px, 5px) rotate(45deg) scale(2)') => DOMMatrix 2d 1.414213562,1.414213562,0,0,-1.414213562,1.414213562,0,0,0,0,1,0,10,5,0,1
+new DOMMatrix('matrix3d(1,0,0,0,0,1,0,0,0,0,1,0,1,2,3,1)').toString() => matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1)
+new DOMMatrix('none') => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('') => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('translate(1em)') => SyntaxError: Failed to construct 'DOMMatrix': Values must be resolvable at parse time
+new DOMMatrix('translate(50%)') => SyntaxError: Failed to construct 'DOMMatrix': Values must be resolvable at parse time
+new DOMMatrix('foo') => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse 'foo'.
+new DOMMatrix('perspective(100px) rotateX(1rad)') => DOMMatrix 3d 1,0,0,0,0,0.540302306,0.841470985,-0.00841471,0,-0.841470985,0.540302306,-0.005403023,0,0,0,1
+new DOMMatrix('skew(10deg,20deg)') => DOMMatrix 2d 1,0.363970234,0,0,0.176326981,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('skewX(0.1turn)') => DOMMatrix 2d 1,0,0,0,0.726542528,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix([1,2]) => TypeError: Failed to construct 'DOMMatrix': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.
+new DOMMatrix(null) => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse 'null'.
+new DOMMatrix(5) => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse '5'.
+new DOMMatrix({a:2}) => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse '[object Object]'.
+DOMMatrix.fromMatrix({a:2,m11:3}) => TypeError: Failed to execute 'fromMatrix' on 'DOMMatrix': Property mismatch on matrix initialization.
+DOMMatrix.fromMatrix({a:2,f:3}) => DOMMatrix 2d 2,0,0,0,0,1,0,0,0,0,1,0,0,3,0,1
+DOMMatrix.fromMatrix({m13:3}) => DOMMatrix 3d 1,0,3,0,0,1,0,0,0,0,1,0,0,0,0,1
+DOMMatrix.fromMatrix({m13:3,is2D:true}) => TypeError: Failed to execute 'fromMatrix' on 'DOMMatrix': The is2D member is set to true but the input matrix is a 3d matrix.
+DOMMatrix.fromMatrix({is2D:false}) => DOMMatrix 3d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+DOMMatrixReadOnly.fromMatrix() => DOMMatrixReadOnly 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+DOMMatrix.fromFloat32Array(new Float32Array(6)) => DOMMatrix 2d 0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,1
+DOMMatrix.fromFloat32Array([1]) => TypeError: Failed to execute 'fromFloat32Array' on 'DOMMatrix': parameter 1 is not of type 'Float32Array'.
+DOMMatrix.fromFloat64Array(new Float64Array(5)) => TypeError: Failed to execute 'fromFloat64Array' on 'DOMMatrix': The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.
+M.rotate(90) => DOMMatrix 2d 3,5,0,0,-1,-2,0,0,0,0,1,0,5,6,0,1
+M.rotate(10,20,30) => DOMMatrix 3d 2.223336613,3.976826915,-0.342020143,0,2.206722747,3.530881375,0.163175911,0,0.43260724,0.847186169,0.925416578,0,5,6,0,1
+M.rotate(10,20) => DOMMatrix 3d 0.939692621,1.879385242,-0.342020143,0,3.013814434,5.042821114,0.163175911,0,-0.184120444,-0.194592711,0.925416578,0,5,6,0,1
+M.rotate(0,0,30) => DOMMatrix 2d 2.366025404,4.232050808,0,0,2.098076211,3.330127019,0,0,0,0,1,0,5,6,0,1
+M.scale(2) => DOMMatrix 2d 2,4,0,0,6,10,0,0,0,0,1,0,5,6,0,1
+M.scale(2,3) => DOMMatrix 2d 2,4,0,0,9,15,0,0,0,0,1,0,5,6,0,1
+M.scale(2,3,4) => DOMMatrix 3d 2,4,0,0,9,15,0,0,0,0,4,0,5,6,0,1
+M.scale(2,3,1,5,6) => DOMMatrix 2d 2,4,0,0,9,15,0,0,0,0,1,0,-36,-64,0,1
+M.scale(2,3,1,5,6,7) => DOMMatrix 3d 2,4,0,0,9,15,0,0,0,0,1,0,-36,-64,0,1
+M.scale3d(2,1,2,3) => DOMMatrix 3d 2,4,0,0,6,10,0,0,0,0,2,0,-2,-6,-3,1
+M.scaleNonUniform(2) => DOMMatrix 2d 2,4,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.scaleNonUniform(2,3) => DOMMatrix 2d 2,4,0,0,9,15,0,0,0,0,1,0,5,6,0,1
+M.translate(1,2) => DOMMatrix 2d 1,2,0,0,3,5,0,0,0,0,1,0,12,18,0,1
+M.translate(1,2,3) => DOMMatrix 3d 1,2,0,0,3,5,0,0,0,0,1,0,12,18,3,1
+M.rotateFromVector(1,1) => DOMMatrix 2d 2.828427125,4.949747468,0,0,1.414213562,2.121320344,0,0,0,0,1,0,5,6,0,1
+M.rotateFromVector() => DOMMatrix 2d 1,2,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.rotateAxisAngle(1,2,3,40) => DOMMatrix 3d 2.429152155,4.309505443,-0.293451096,0,2.016712242,3.200535595,0.272058882,0,0.17914112,0.429807789,0.916444444,0,5,6,0,1
+M.rotateAxisAngle(0,0,3,40) => DOMMatrix 2d 2.694407272,4.746026935,0,0,1.65534572,2.544646996,0,0,0,0,1,0,5,6,0,1
+M.rotateAxisAngle() => DOMMatrix 2d 1,2,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.skewX(10) => DOMMatrix 2d 1,2,0,0,3.176326981,5.352653961,0,0,0,0,1,0,5,6,0,1
+M.skewY(10) => DOMMatrix 2d 1.528980942,2.881634904,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.flipX() => DOMMatrix 2d -1,-2,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.flipY() => DOMMatrix 2d 1,2,0,0,-3,-5,0,0,0,0,1,0,5,6,0,1
+M.inverse() => DOMMatrix 2d -5,2,0,0,3,-1,0,0,0,0,1,0,7,-4,0,1
+M.inverse().multiply(M) => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix([1,1,1,1,0,0]).inverse() => DOMMatrix 3d NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN
+new DOMMatrix([1,1,1,1,0,0]).inverse().toString() => InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.
+M.multiply({a:2}) => DOMMatrix 2d 2,4,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+M.multiply() => DOMMatrix 2d 1,2,0,0,3,5,0,0,0,0,1,0,5,6,0,1
+new DOMMatrix(M).multiplySelf(new DOMMatrix('rotateY(30deg)')) => DOMMatrix 3d 0.866025404,1.732050808,-0.5,0,3,5,0,0,0.5,1,0.866025404,0,5,6,0,1
+new DOMMatrix(M).preMultiplySelf({e:4}) => DOMMatrix 2d 1,2,0,0,3,5,0,0,0,0,1,0,9,6,0,1
+new DOMMatrix('rotate3d(1,1,0,60deg) translateZ(4px)').inverse() => DOMMatrix 3d 0.75,0.25,0.612372436,0,0.25,0.75,-0.612372436,0,-0.612372436,0.612372436,0.5,0,0,0,-4,1
+JSON.stringify(M) => {"a":1,"b":2,"c":3,"d":5,"e":5,"f":6,"m11":1,"m12":2,"m13":0,"m14":0,"m21":3,"m22":5,"m23":0,"m24":0,"m31":0,"m32":0,"m33":1,"m34":0,"m41":5,"m42":6,"m43":0,"m44":1,"is2D":true,"isIdentity":false}
+JSON.stringify(new DOMMatrix('rotateX(90deg)')) => {"a":1,"b":0,"c":0,"d":0,"e":0,"f":0,"m11":1,"m12":0,"m13":0,"m14":0,"m21":0,"m22":0,"m23":1,"m24":0,"m31":0,"m32":-1,"m33":0,"m34":0,"m41":0,"m42":0,"m43":0,"m44":1,"is2D":false,"isIdentity":false}
+M.transformPoint({x:1,y:2}) => DOMPoint{"x":12,"y":18,"z":0,"w":1}
+M.transformPoint() => DOMPoint{"x":5,"y":6,"z":0,"w":1}
+new DOMMatrix('perspective(100px)').transformPoint({x:1,y:2,z:3}) => DOMPoint{"x":1,"y":2,"z":3,"w":0.97}
+{const m=new DOMMatrix();m.m13=2;m} => DOMMatrix 3d 1,0,2,0,0,1,0,0,0,0,1,0,0,0,0,1
+{const m=new DOMMatrix();m.m33=2;m} => DOMMatrix 3d 1,0,0,0,0,1,0,0,0,0,2,0,0,0,0,1
+{const m=new DOMMatrix();m.a='4';m.m42=7;m.b+' '+m.f+' '+m.is2D+' '+m.isIdentity} => 0 7 true false
+{const m=new DOMMatrix();m.setMatrixValue('scale(3)')} => DOMMatrix 2d 3,0,0,0,0,3,0,0,0,0,1,0,0,0,0,1
+{const m=new DOMMatrixReadOnly();m.a=3;m.a} => 1
+new DOMMatrixReadOnly([1,2,3,4,5,6]).translate(1).constructor.name => DOMMatrix
+new DOMPoint(1,2) => DOMPoint{"x":1,"y":2,"z":0,"w":1}
+new DOMPointReadOnly(1,2,3,4).matrixTransform(M) => DOMPoint{"x":27,"y":36,"z":3,"w":4}
+new DOMPoint(1,2).matrixTransform({a:3}) => DOMPoint{"x":3,"y":2,"z":0,"w":1}
+DOMPoint.fromPoint({y:3}) => DOMPoint{"x":0,"y":3,"z":0,"w":1}
+DOMPointReadOnly.fromPoint() => DOMPointReadOnly{"x":0,"y":0,"z":0,"w":1}
+{const p=new DOMPoint();p.x='5';p} => DOMPoint{"x":5,"y":0,"z":0,"w":1}
+new DOMPoint() instanceof DOMPointReadOnly => true
+new DOMQuad() => DOMQuad{"p1":{"x":0,"y":0,"z":0,"w":1},"p2":{"x":0,"y":0,"z":0,"w":1},"p3":{"x":0,"y":0,"z":0,"w":1},"p4":{"x":0,"y":0,"z":0,"w":1}}
+new DOMQuad({x:1},{y:2},{x:9,y:9},{x:-4}).getBounds() => DOMRect{"x":-4,"y":0,"width":13,"height":9,"top":0,"right":9,"bottom":9,"left":-4}
+DOMQuad.fromRect({x:1,y:2,width:3,height:-4}) => DOMQuad{"p1":{"x":1,"y":2,"z":0,"w":1},"p2":{"x":4,"y":2,"z":0,"w":1},"p3":{"x":4,"y":-2,"z":0,"w":1},"p4":{"x":1,"y":-2,"z":0,"w":1}}
+DOMQuad.fromQuad({p2:{x:3}}) => DOMQuad{"p1":{"x":0,"y":0,"z":0,"w":1},"p2":{"x":3,"y":0,"z":0,"w":1},"p3":{"x":0,"y":0,"z":0,"w":1},"p4":{"x":0,"y":0,"z":0,"w":1}}
+{const q=new DOMQuad();q.p1===q.p1&&q.p1.constructor.name} => DOMPoint
+DOMRect.fromRect({x:1,width:4}) => DOMRect{"x":1,"y":0,"width":4,"height":0,"top":0,"right":5,"bottom":0,"left":1}
+DOMRectReadOnly.fromRect() => DOMRectReadOnly{"x":0,"y":0,"width":0,"height":0,"top":0,"right":0,"bottom":0,"left":0}
+DOMRect.fromRect().constructor.name => DOMRect
+Object.keys(DOMMatrix.prototype).join() => a,b,c,d,e,f,m11,m12,m13,m14,m21,m22,m23,m24,m31,m32,m33,m34,m41,m42,m43,m44,invertSelf,multiplySelf,preMultiplySelf,rotateAxisAngleSelf,rotateFromVectorSelf,rotateSelf,scale3dSelf,scaleSelf,skewXSelf,skewYSelf,translateSelf,setMatrixValue
+Object.keys(DOMMatrixReadOnly.prototype).join() => a,b,c,d,e,f,m11,m12,m13,m14,m21,m22,m23,m24,m31,m32,m33,m34,m41,m42,m43,m44,is2D,isIdentity,flipX,flipY,inverse,multiply,rotate,rotateAxisAngle,rotateFromVector,scale,scale3d,scaleNonUniform,skewX,skewY,toFloat32Array,toFloat64Array,toJSON,transformPoint,translate,toString
+Object.keys(DOMPoint.prototype).join() => x,y,z,w
+Object.keys(DOMQuad.prototype).join() => p1,p2,p3,p4,getBounds,toJSON
+document.createElement('canvas').getContext('2d').getTransform() => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+{const c=document.createElement('canvas').getContext('2d');c.setTransform({a:2,f:3});c.getTransform()} => DOMMatrix 2d 2,0,0,0,0,1,0,0,0,0,1,0,0,3,0,1
+{const c=document.createElement('canvas').getContext('2d');c.setTransform(new DOMMatrix([1,2,3,4,5,6]));c.getTransform()} => DOMMatrix 2d 1,2,0,0,3,4,0,0,0,0,1,0,5,6,0,1
+new WebKitCSSMatrix('scale(2)') => DOMMatrix 2d 2,0,0,0,0,2,0,0,0,0,1,0,0,0,0,1
+WebKitCSSMatrix===DOMMatrix => true
+structuredClone(new DOMMatrix([1,2,3,4,5,6])) => DOMMatrix 2d 1,2,0,0,3,4,0,0,0,0,1,0,5,6,0,1
+structuredClone(new DOMPoint(1,2)) => DOMPoint{"x":1,"y":2,"z":0,"w":1}
+structuredClone(new DOMRect(1,2,3,4)) => DOMRect{"x":1,"y":2,"width":3,"height":4,"top":2,"right":4,"bottom":6,"left":1}
+new DOMMatrix('ROTATE(1DEG)') => DOMMatrix 2d 0.999847695,0.017452406,0,0,-0.017452406,0.999847695,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('rotate(10)') => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse 'rotate(10)'.
+new DOMMatrix('rotate(0)') => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('scale(50%)') => DOMMatrix 2d 0.5,0,0,0,0,0.5,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('translate(calc(1px + 2px))') => DOMMatrix 2d 1,0,0,0,0,1,0,0,0,0,1,0,3,0,0,1
+new DOMMatrix('initial') => SyntaxError: Failed to construct 'DOMMatrix': Failed to parse 'initial'.
+M.rotate(45) => DOMMatrix 2d 2.828427125,4.949747468,0,0,1.414213562,2.121320344,0,0,0,0,1,0,5,6,0,1
+new DOMMatrix('rotateZ(45deg)') => DOMMatrix 2d 0.707106781,0.707106781,0,0,-0.707106781,0.707106781,0,0,0,0,1,0,0,0,0,1
+new DOMMatrix('translate3d(1px,2px,0)') => DOMMatrix 3d 1,0,0,0,0,1,0,0,0,0,1,0,1,2,0,1
+new DOMMatrix([NaN,0,0,1,0,0]).toString() => InvalidStateError: Failed to execute 'toString' on 'DOMMatrixReadOnly': DOMMatrix cannot be serialized with NaN or Infinity values.

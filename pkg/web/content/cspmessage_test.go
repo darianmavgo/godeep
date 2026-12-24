@@ -15,9 +15,13 @@ import (
 func TestPolicyMessages(t *testing.T) {
 	const policy = "default-src 'self'; script-src 'self' 'nonce-x' 'unsafe-inline'; connect-src  'self'   a.test"
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/away" {
+			http.Redirect(w, r, "https://b.test/there", http.StatusFound)
+			return
+		}
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, `<!doctype html><body onclick="x()"><style>p{}</style><iframe src="https://b.test/f"></iframe><script nonce=x>fetch("https://b.test/a?b").catch(() => {}); document.body.append(Object.assign(new Image(), { src: "https://b.test/i.png" }))</script>`)
+		io.WriteString(w, `<!doctype html><body onclick="x()"><script nonce=x>seen = []; addEventListener("securitypolicyviolation", e => { if (/connect|frame/.test(e.violatedDirective)) { seen.push(e.blockedURI); seen.sort((a, b) => a < b ? 1 : -1) } })</script><style>p{}</style><iframe src="https://b.test/f"></iframe><script nonce=x>fetch("https://b.test/a?b").catch(() => {}); fetch("/away").catch(() => {}); document.body.append(Object.assign(new Image(), { src: "https://b.test/i.png" }))</script>`)
 	}))
 	defer s.Close()
 	p, err := LoadWithOptions(t.Context(), s.URL, Options{Fetcher: fetch.New(), ViewportWidth: 800, ViewportHeight: 600})
@@ -28,6 +32,9 @@ func TestPolicyMessages(t *testing.T) {
 	for range 20 {
 		p.Tick()
 		time.Sleep(10 * time.Millisecond)
+	}
+	if v, err := p.EvalV8(t.Context(), `seen.join(" ")`); err != nil || v != "https://b.test/a?b https://b.test "+s.URL+"/away" {
+		t.Errorf("blockedURI: %v %v", v, err)
 	}
 	var l []string
 	for _, c := range p.Console {

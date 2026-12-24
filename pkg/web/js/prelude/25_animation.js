@@ -139,7 +139,7 @@
   };
   const keyframes = (src) => {
     if (src === null || src === undefined) return [];
-    if (typeof src !== "object") throw new TypeError("Failed to execute 'animate' on 'Element': The provided value is not of type 'object'.");
+    if (typeof src !== "object" && typeof src !== "function") throw new TypeError("Failed to execute 'animate' on 'Element': The provided value is not of type 'object'.");
     let list = [];
     if (typeof src[Symbol.iterator] === "function") {
       for (const f of src) list.push(Object.assign({}, f));
@@ -279,9 +279,9 @@
   class Animation extends EventTarget {
     #effect = null; #start = null; #hold = null; #rate = 1; #finished = null; #done = false; #replace = "active"; #soon = 0;
     #from = "normal"; #to = "normal";
-    id = "";
     constructor(effect, tl) {
       super();
+      this.id = "";
       this._id = ++ids;
       this._tl = tl === undefined ? timeline : tl;
       if (effect) { this.#effect = effect; effect._of = this; }

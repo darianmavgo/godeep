@@ -45,7 +45,7 @@
     if (typeof g[k] === "function") views[k] = g[k];
   }
   const isBuffer = (x) => x instanceof ArrayBuffer;
-  const quads = { DOMRect: ["x", "y", "width", "height"], DOMRectReadOnly: ["x", "y", "width", "height"], DOMPoint: ["x", "y", "z", "w"], DOMPointReadOnly: ["x", "y", "z", "w"] };
+  const quads = { DOMRect: ["x", "y", "width", "height"], DOMRectReadOnly: ["x", "y", "width", "height"], DOMPoint: ["x", "y", "z", "w"], DOMPointReadOnly: ["x", "y", "z", "w"], DOMQuad: ["p1", "p2", "p3", "p4"] };
   const cannot = (what, x) => {
     let name;
     if (typeof x === "function" || typeof x === "symbol") name = String(x);
@@ -130,6 +130,7 @@
       if (x instanceof ImageData) return ["I", bytes(new Uint8Array(x.data.buffer, x.data.byteOffset, x.data.byteLength)), x.width, x.height];
       const tag = x[Symbol.toStringTag];
       if (typeof tag === "string" && typeof g[tag] === "function" && x instanceof g[tag]) {
+        if (tag === "DOMMatrix" || tag === "DOMMatrixReadOnly") return ["Q", tag, [walk(x.is2D ? [x.a, x.b, x.c, x.d, x.e, x.f] : Array.from(x.toFloat64Array()))]];
         if (quads[tag]) return ["Q", tag, quads[tag].map((k) => walk(x[k]))];
         if (tag === "FileList") return ["A", Array.from(x).map(walk)];
         const file = _int.__fileFacts && _int.__fileFacts(x);
