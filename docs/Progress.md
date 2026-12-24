@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-845 capabilities of 153 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
+846 capabilities of 154 drivers and subsystems: 258 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1041,6 +1041,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | VP8 video | 2026-12-24 04:06 | n/a |  | A decoder in plain Go (key pictures from golang.org/x/image/vp8, prediction from earlier pictures added), which Gomium's pages play VP8 WebM with. Every picture of 11 libvpx clips is libvpx's own, checked by checksum. About 1 ms a 304x224 picture on the PC. Not tried on the Mac. Left: it decodes on one core |
+
+## `pkg/vp9/soft`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| VP9 in software | 2026-12-24 10:43 | n/a |  | Profiles 0 and 2 on several cores, without unsafe code. Every picture of the ten clips, of Chromium's two test files with known sums and of 720p and 1080p clips encoded and decoded by Google Chrome is the same to the last bit; damaged streams give errors, never panics. On the PC a picture takes 10 ms (720p) and 26 ms (1080p) on one core, 3 and 7 ms on all. Gomium plays VP9 with it from files and MediaSource, in WebM and MP4, wherever the hardware decoder is missing or not to be used. Where that decodes H.264, sites are still told to stream H.264. Not on the Mac yet |
 
 ## `pkg/web`
 
