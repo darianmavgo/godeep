@@ -1,0 +1,44 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Settings{{if .Sub}} - {{.Title}}{{end}}</title><style>
+{{with .C}}body{margin:0;min-height:100vh;background:{{.Page}};color:{{.Text}};font:13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+#side{position:fixed;left:0;top:0;width:266px}
+#side h1{height:56px;margin:0 0 8px;padding-left:67px;font-size:22px;font-weight:500;line-height:58px}
+#side a{display:flex;align-items:center;box-sizing:border-box;height:40px;width:264px;padding-left:24px;gap:20px;border-radius:0 20px 20px 0;color:{{.Text}};font-weight:500;font-size:14px;text-decoration:none}
+#side a svg{width:20px;height:20px;fill:currentColor}
+#side a:hover{background:{{.Hover}}}
+#side a.on{background:{{.On}};color:{{.Accent}}}
+main{width:680px;margin:0 auto;padding:85px 0 40px 114px}
+main h2{margin:0 0 16px;font-size:14px;font-weight:400}
+.card{background:{{.Card}};border-radius:8px;box-shadow:0 1px 2px #0003,0 1px 3px 1px #0002}
+.row{display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:0 20px;border-top:1px solid {{.Rule}}}
+.row:first-child,.in,[role=radio]{border-top:0}
+.in{padding-left:60px}
+.row>span{flex:1}
+.row small{display:block;font-size:13px;color:{{.Dim}}}
+.two{min-height:64px}
+a.row{color:inherit;text-decoration:none}
+.knob{position:relative;width:26px;height:16px;border-radius:8px;background:{{.Off}}}
+.knob:after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:4px;background:{{.OffKnob}}}
+.knob.on{background:{{.Accent}}}
+.knob.on:after{left:12px;top:2px;width:12px;height:12px;border-radius:6px;background:{{.OnKnob}}}
+.dot{box-sizing:border-box;width:16px;height:16px;margin-right:20px;border:2px solid {{.Dim}};border-radius:8px}
+.dot.on{border-color:{{.Accent}};background:radial-gradient({{.Accent}} 4px,transparent 4.5px)}
+select{box-sizing:border-box;width:200px;height:36px;padding:0 8px;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit}
+form{display:flex;flex:1;gap:8px;margin:0}
+input{box-sizing:border-box;flex:1;height:32px;padding:0 8px;border:0;border-radius:8px;background:{{.Field}};color:{{.Text}};font:inherit}
+button,.button{box-sizing:border-box;height:32px;padding:5px 16px;border:1px solid {{.Edge}};border-radius:16px;background:transparent;color:{{.Accent}};font:500 13px/20px Roboto,"Segoe UI",system-ui,sans-serif;text-decoration:none}
+{{end}}</style></head><body>
+<nav id="side"><h1>Settings</h1>
+{{range .Menu}}<a href="{{.To}}"{{if .On}} class="on"{{end}}><svg viewBox="0 -960 960 960"><path d="{{.Icon}}"/></svg>{{.Name}}</a>
+{{end}}</nav>
+<main><h2>{{.Title}}</h2><div class="card">
+{{range .Rows}}{{if eq .Kind "toggle"}}<a class="row{{if .Sub}} two{{end}}" id="{{.ID}}" role="switch" aria-checked="{{.On}}" href="{{.To}}"><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span><i class="knob{{if .On}} on{{end}}"></i></a>
+{{else if eq .Kind "radio"}}<a class="row{{if .In}} in{{end}}" id="{{.ID}}" role="radio" aria-checked="{{.On}}" href="{{.To}}"><i class="dot{{if .On}} on{{end}}"></i><span>{{.Name}}{{with .Sub}} <small>{{.}}</small>{{end}}</span></a>
+{{else if eq .Kind "select"}}<div class="row"><span>{{.Name}}</span><select id="{{.ID}}" aria-label="{{.Name}}">{{range .Options}}<option value="{{.To}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+{{else if eq .Kind "text"}}<div class="row in"><form action="{{.To}}"><input type="hidden" name="key" value="{{.Key}}"><input id="{{.ID}}" name="value" value="{{.Value}}" placeholder="{{.Name}}" aria-label="{{.Name}}"><button>{{.Do}}</button></form></div>
+{{else if eq .Kind "page"}}<div class="row in"><span>{{.Name}}</span><a class="button" href="{{.To}}">Remove</a></div>
+{{else if eq .Kind "link"}}<div class="row in"><a class="button" id="{{.ID}}" href="{{.To}}">{{.Name}}</a></div>
+{{else}}<div class="row two"><span>{{.Name}}<small>{{.Sub}}</small></span></div>
+{{end}}{{end}}</div></main>
+<script>for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => { location.href = s.value; });</script>
+</body></html>

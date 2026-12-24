@@ -19,8 +19,11 @@ import (
 //
 // A path is the names from the root on, with "/" between them; the root is "".
 
-// maxSiteFiles is how much a site may keep.
-const maxSiteFiles = 1 << 30
+const (
+	maxSiteFiles = 1 << 30   // of a site, where the size of the disk isn't known
+	maxOpenFiles = 1 << 30   // of a site's files that are open: those are in memory
+	maxSiteFile  = 950 << 20 // one, a value in SQLite
+)
 
 type siteFile struct {
 	dir      bool
@@ -43,6 +46,8 @@ type siteFiles struct {
 	store *settings.Store
 	ctx   context.Context
 	name  string // of the origin
+	disk  *diskRoom
+	most  string // limits.site_files_megabytes
 	files map[string]*siteFile
 	locks []fileLock
 	last  int
@@ -51,6 +56,7 @@ type siteFiles struct {
 // fileHub has the files of every origin that uses them.
 type fileHub struct {
 	mu    sync.Mutex
+	disk  diskRoom // for all that sites keep
 	sites map[string]*siteFiles
 }
 
@@ -60,7 +66,7 @@ func (h *fileHub) site(p *Page) (*siteFiles, error) {
 	if s := h.sites[p.origin]; s != nil {
 		return s, nil
 	}
-	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: p.origin, files: map[string]*siteFile{}}
+	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: p.origin, disk: &h.disk, most: p.fetcher.Mode().Get("limits.site_files_megabytes"), files: map[string]*siteFile{}}
 	if s.store != nil {
 		list, err := s.store.WebFiles(s.ctx, s.name)
 		if err != nil {
@@ -132,6 +138,9 @@ func (s *siteFiles) load(p string, f *siteFile) error {
 	if f.read || f.dir {
 		return nil
 	}
+	if s.open(f)+f.size > maxOpenFiles {
+		return errors.New("NotReadableError:Too much of the site's files is open.")
+	}
 	if s.store != nil {
 		b, err := s.store.WebFileData(s.ctx, s.name, p)
 		if err != nil {
@@ -200,14 +209,28 @@ func (s *siteFiles) unlock(i int) error {
 	return err
 }
 
-// room reports whether f may have n bytes.
-func (s *siteFiles) room(f *siteFile, n int64) bool {
+// open is how much of the site's files is in memory, besides f.
+func (s *siteFiles) open(f *siteFile) (n int64) {
 	for _, o := range s.files {
 		if o != f {
-			n += o.size
+			n += int64(len(o.data))
 		}
 	}
-	return n <= maxSiteFiles
+	return n
+}
+
+// room reports whether f may have n bytes, and takes them of the disk.
+func (s *siteFiles) room(f *siteFile, n int64) bool {
+	if n > maxSiteFile || s.open(f)+n > maxOpenFiles {
+		return false
+	}
+	all := n
+	for _, o := range s.files {
+		if o != f {
+			all += o.size
+		}
+	}
+	return (n <= f.size || all <= s.disk.quota(s.ctx, s.store, s.most, maxSiteFiles)) && s.disk.take(s.ctx, s.store, n-f.size)
 }
 
 // resize makes f n bytes long, with zeros after what it had.
@@ -244,6 +267,7 @@ func (s *siteFiles) remove(at string, all bool) error {
 		return errors.New("InvalidModificationError:The object can not be modified in this way.")
 	}
 	for _, p := range gone {
+		s.disk.take(s.ctx, s.store, -s.files[p].size)
 		delete(s.files, p)
 	}
 	return s.save(gone)
@@ -425,7 +449,7 @@ func (p *Page) filesCall(a []any) (any, error) {
 		}
 		b, _ := base64.StdEncoding.DecodeString(str(4))
 		from := max(0, num(3))
-		if from > maxSiteFiles {
+		if from > maxSiteFile {
 			return nil, errFilesFull
 		}
 		if end := from + int64(len(b)); end > f.size {
@@ -441,7 +465,7 @@ func (p *Page) filesCall(a []any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if num(3) > maxSiteFiles {
+		if num(3) > maxSiteFile {
 			return nil, errFilesFull
 		}
 		return nil, s.resize(f, max(0, num(3)))

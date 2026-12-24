@@ -584,6 +584,13 @@ func (p *Page) windowHost(op string, a []any) any {
 	if op == "windowActive" {
 		return map[string]any{"ever": p.everUsed.Load(), "now": p.active(), "sound": p.maySound(), "uses": p.uses.Load()}
 	}
+	if op == "windowName" && p.frameName != nil {
+		if len(a) > 0 {
+			s, _ := a[0].(string)
+			p.frameName.set(s)
+		}
+		return p.frameName.get()
+	}
 	if w == nil {
 		if op == "windowClosed" {
 			return true

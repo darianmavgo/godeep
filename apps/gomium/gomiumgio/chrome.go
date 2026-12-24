@@ -40,7 +40,7 @@ const (
 	stripBtn   = unit.Dp(28) // tab search and +
 	toolPitch  = unit.Dp(36) // from one toolbar button to the next
 	toolSize   = unit.Dp(34)
-	fieldLeft  = unit.Dp(121)
+	fieldLeft  = unit.Dp(121) // with three buttons before it
 	fieldRight = unit.Dp(85)
 	fieldH     = unit.Dp(34)
 
@@ -262,15 +262,24 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
 	}
 	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
-	button(&w.fwdBtn, gtx.Dp(23+toolPitch), "forward", w.can(1))
+	m := w.win.ensureFetcher().Mode()
+	next := unit.Dp(23 + toolPitch)
+	if m.Bool(showForward) {
+		button(&w.fwdBtn, gtx.Dp(next), "forward", w.can(1))
+		next += toolPitch
+	}
 	reload := "reload"
 	if w.loading {
 		reload = "close"
 	}
-	button(&w.reloadBtn, gtx.Dp(23+2*toolPitch), reload, true)
+	button(&w.reloadBtn, gtx.Dp(next), reload, true)
+	if m.Bool(showHome) {
+		next += toolPitch
+		button(&w.homeBtn, gtx.Dp(next), "home", true)
+	}
 	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
-	x := gtx.Dp(fieldLeft)
+	x := gtx.Dp(next + fieldLeft - 23 - 2*toolPitch)
 	origin := image.Pt(x, mid-gtx.Dp(fieldH)/2)
 	sz := image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH))
 	w.omni.rect = image.Rectangle{Min: origin, Max: origin.Add(sz)}
@@ -282,7 +291,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 
 // field is the address field: what is typed there is opened or searched.
 func (w *Tab) field(gtx layout.Context, sz image.Point) {
-	w.ac.anchorX, w.ac.anchorW = gtx.Dp(fieldLeft), sz.X
+	w.ac.anchorX, w.ac.anchorW = w.omni.rect.Min.X, sz.X
 	w.omniboxEvents(gtx)
 	r := sz.Y / 2
 	focused := gtx.Focused(&w.bar)
@@ -480,10 +489,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			{label: "Zoom out", keys: "Ctrl+-", act: func(layout.Context) { t.ZoomOut() }},
 			{label: "Find…", keys: "Ctrl+F", line: true, act: t.OpenFind},
 			{label: "Developer tools", keys: "F12", act: t.ToggleDevTools},
-			{label: "Search engine", line: true, act: func(layout.Context) { w.openTab(SearchEnginesURL, true) }},
-		}
-		if w.opt.OnCustomize != nil {
-			items = append(items, menuItem{label: "Settings", line: true, act: func(layout.Context) { w.opt.OnCustomize() }})
+			{label: "Settings", line: true, act: func(layout.Context) { w.openTab(SettingsURL, true) }},
 		}
 		w.menu.show(image.Pt(-gtx.Dp(8), gtx.Dp(stripH+barH-4)), 280, items)
 	}

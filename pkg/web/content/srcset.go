@@ -115,7 +115,7 @@ func slotSize(sizes string, vw float64, media func(string) bool) float64 {
 		if cond := strings.TrimSpace(part[:cut]); cond != "" && !media(cond) {
 			continue
 		}
-		if v, ok := css.Resolve(length, css.RootFontSize, vw); ok && v >= 0 {
+		if v, ok := css.Resolve(length, css.InitialFontSize(), vw); ok && v >= 0 {
 			return v
 		}
 	}

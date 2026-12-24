@@ -82,15 +82,22 @@ func previewText(s string, maxLen int) string {
 }
 
 // AddConsole appends a console entry and bumps DevToolsRev.
-func (p *Page) AddConsole(level, text string) {
+func (p *Page) AddConsole(level, text string) { p.addConsole(level, text, text) }
+
+// addConsole is AddConsole with another text for the log; without a text for
+// the developer tools there is only that.
+func (p *Page) addConsole(level, text, log string) {
 	if p == nil {
 		return
 	}
 	if p.boss != nil || p.hosts != nil {
-		p.tells().AddConsole(level, text)
+		p.tells().addConsole(level, text, log)
 		return
 	}
-	p.logConsole(level, text)
+	p.logConsole(level, log)
+	if text == "" && log != "" {
+		return
+	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
@@ -329,7 +336,7 @@ func (p *Page) DeliverMessage(dataJSON, origin string) {
 		return
 	}
 	rt := p.Runtime
-	rt.Post(func() {
+	rt.PostAll(func() {
 		_, _ = rt.Call("__deliverWindowMessage", dataJSON, origin)
 	})
 }
@@ -457,9 +464,7 @@ func (p *Page) EnsureJS() error {
 		Engine:  engine,
 		Virtual: !p.wallClock,
 		OnPost:  p.onUpdate,
-		Console: func(level, msg string) {
-			p.AddConsole(level, msg)
-		},
+		Console: p.addConsole,
 	})
 	if err != nil {
 		return err
@@ -664,6 +669,8 @@ func (p *Page) InvalidateSheets() {
 var styling sync.Mutex
 
 func (p *Page) useViewport() {
+	m := p.fetcher.Mode()
+	css.SetFontSizes(m.Int("preference.webkit.webprefs.default_font_size"), m.Int("preference.webkit.webprefs.default_fixed_font_size"))
 	css.SetPixelRatio(p.PixelRatio())
 	p.fonts.SetPixelRatio(p.PixelRatio())
 	p.Doc.Scrolled = p.scrollY

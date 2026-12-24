@@ -151,6 +151,9 @@ func (h *swHub) save() {
 		}
 		h.mu.Lock()
 		for _, e := range bodies {
+			if !e.gone {
+				h.unsaved -= e.size
+			}
 			e.body, e.saved = "", true
 		}
 		h.mu.Unlock()
@@ -187,14 +190,30 @@ func (h *swHub) keep(reg *swReg) {
 	})
 }
 
-// room makes room for n bytes more: the sites used longest ago, that have no
+// room makes room for n bytes more of p's site: the sites used longest ago, that have no
 // page now, lose their caches, and with them the service workers that count on
 // those, as in Chromium. It is called with mu held.
-func (h *swHub) room(n int) bool {
-	if h.cached+n <= maxCaches {
+func (h *swHub) room(p *Page, n int) bool {
+	if h.unsaved+n > maxCaches {
+		return false
+	}
+	its := n
+	for _, c := range h.caches {
+		if c.origin == p.origin {
+			for _, e := range c.entries {
+				its += e.size
+			}
+		}
+	}
+	disk := &h.files.disk
+	if int64(its) > disk.quota(h.ctx, h.store, p.fetcher.Mode().Get("limits.cache_storage_megabytes"), maxCaches) {
+		return false
+	}
+	fits := func() bool { return (disk.known() || h.cached+n <= maxCaches) && disk.take(h.ctx, h.store, int64(n)) }
+	if fits() {
 		return true
 	}
-	if h.store == nil || n > maxCaches {
+	if h.store == nil {
 		return false
 	}
 	all, _, err := h.store.WebWorkerSites(h.ctx)
@@ -202,8 +221,8 @@ func (h *swHub) room(n int) bool {
 		return false
 	}
 	for _, s := range all {
-		if h.cached+n <= maxCaches {
-			break
+		if fits() {
+			return true
 		}
 		if s.Bytes == 0 || len(h.audience(s.Origin)) > 0 {
 			continue
@@ -218,6 +237,7 @@ func (h *swHub) room(n int) bool {
 			h.regs = slices.DeleteFunc(h.regs, func(r *swReg) bool { return r.origin == s.Origin })
 		} else {
 			h.cached -= int(s.Bytes)
+			disk.take(h.ctx, h.store, -s.Bytes)
 			if s.Top == "" { // it has nothing left to read
 				if h.known == nil {
 					h.known = map[string]bool{}
@@ -227,7 +247,7 @@ func (h *swHub) room(n int) bool {
 		}
 		h.later(func(t *settings.WebWorkerTx) { t.Forget(of) })
 	}
-	return h.cached+n <= maxCaches
+	return fits()
 }
 
 // bodyOf is the body of an entry, in base64.

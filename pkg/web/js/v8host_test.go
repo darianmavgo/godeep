@@ -13,7 +13,7 @@ func TestRuntimeV8IntegrationAndCleanWindowSurface(t *testing.T) {
 	var logs []string
 	rt, err := New(Options{
 		Virtual: true,
-		Console: func(level, msg string) {
+		Console: func(level, msg, _ string) {
 			logs = append(logs, level+":"+msg)
 		},
 	})
@@ -99,7 +99,7 @@ func TestEvalV8RealRuntimeDOMHostBridge(t *testing.T) {
 	var logs []string
 	rt, err := New(Options{
 		Virtual: true,
-		Console: func(level, msg string) {
+		Console: func(level, msg, _ string) {
 			logs = append(logs, level+":"+msg)
 		},
 	})
@@ -232,7 +232,7 @@ func TestV8ExecutesPrelude(t *testing.T) {
 	var logs []string
 	rt, err := New(Options{
 		Virtual: true,
-		Console: func(level, msg string) {
+		Console: func(level, msg, _ string) {
 			logs = append(logs, level+":"+msg)
 		},
 	})

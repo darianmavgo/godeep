@@ -213,7 +213,7 @@
     for (const n of names) { if (!Object.prototype.hasOwnProperty.call(v, n)) put(v, n, {}); v = v[n]; }
     put(v, last, key);
   };
-  const pack = (v, what) => _int.__pack(what, v);
+  const pack = (v, what) => _int.__pack(what, v, undefined, true);
   const unpack = (s) => _int.__unpackValue(s);
 
   // DOMStringList of sorted names

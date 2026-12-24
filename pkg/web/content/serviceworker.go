@@ -40,6 +40,7 @@ type swHub struct {
 	files   fileHub
 	caches  map[int]*swCache
 	cached  int // bytes in all of them, and in those only the database has
+	unsaved int // bytes in those that are in memory alone
 
 	// See swkeep.go.
 	store   *settings.Store

@@ -71,10 +71,26 @@ func TestSiteIcon(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer p.Close()
-		wait := func() {
-			for end := time.Now().Add(400 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		ticks := func() {
+			for range 20 {
 				p.Tick()
+				time.Sleep(2 * time.Millisecond)
 			}
+		}
+		wait := func() { // for the search to begin, to end, and to be told
+			ticks()
+			if icons == nil {
+				return
+			}
+			for end := time.Now().Add(20 * time.Second); time.Now().Before(end); ticks() {
+				select {
+				case <-p.icon.done:
+					ticks()
+					return
+				default:
+				}
+			}
+			t.Error(path, "still looks for its icon")
 		}
 		wait()
 		if script != "" {

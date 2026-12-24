@@ -843,13 +843,13 @@
     state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
-      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state);
+      const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state, undefined, true);
       goTo(next);
       historyPush(_int.__unpackValue(packed), next, packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
-      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state);
+      const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state, undefined, true);
       histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
       goTo(next);
       host("replaceState", next, packed);
@@ -2741,7 +2741,9 @@
         if (!h) throw new DOMException("The source height is zero or not a number.", "IndexSizeError");
         data = new Uint8ClampedArray(w * h * 4);
       }
-      Object.defineProperty(this, "_v", { value: { data, width: w, height: h, colorSpace: (settings && settings.colorSpace) || "srgb" } });
+      const space = settings?.colorSpace === undefined ? "srgb" : String(settings.colorSpace);
+      if (space !== "srgb" && space !== "display-p3") throw new TypeError("Failed to construct 'ImageData': Failed to read the 'colorSpace' property from 'ImageDataSettings': The provided value '" + space + "' is not a valid enum value of type PredefinedColorSpace.");
+      Object.defineProperty(this, "_v", { value: { data, width: w, height: h, colorSpace: space } });
     }
     get width() { return this._v.width; }
     get height() { return this._v.height; }
@@ -2897,6 +2899,7 @@
   // What an image source is to __canvas2d: [kind, id], or
   // null when it has no picture yet.
   const bitmaps = new WeakMap(); // ImageBitmap -> { id, width, height }
+  const frames = { is: () => false }; // VideoFrame, once pkg/web/content/webvideo.js has it
   const isA = (v, name) => !!g[name] && v instanceof g[name]; // a worker has no elements
   function imageSource(v, name) {
     const empty = (what) => new DOMException("Failed to execute '" + name + "': The image source is " + what + ".", "InvalidStateError");
@@ -2904,6 +2907,11 @@
     if (bm) {
       if (!bm.id) throw empty("detached");
       return ["bitmap", bm.id];
+    }
+    if (frames.is(v)) {
+      const id = frames.picture(v);
+      if (id === null) throw new DOMException("Failed to execute '" + name + "': The VideoFrame has been closed", "InvalidStateError");
+      return id ? ["bitmap", id] : null;
     }
     if (isA(v, "HTMLCanvasElement") || isA(v, "OffscreenCanvas")) {
       if (!v.width || !v.height) throw empty("a canvas element with a width or height of 0");
@@ -3006,7 +3014,7 @@
     _gensure() {
       const [w, h] = this._gsize();
       if (!this._gid) {
-        this._gid = c2d("new", w, h, this._attrs.alpha ? 0 : 1) || 0;
+        this._gid = c2d("new", w, h, (this._attrs.alpha ? 0 : 1) | (this._attrs.colorSpace === "srgb" ? 0 : 2)) || 0;
         this._gw = w; this._gh = h;
         if (this._gid && c2dFree) c2dFree.register(this, this._gid);
       } else if (w !== this._gw || h !== this._gh) {
@@ -3253,10 +3261,10 @@
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     createImageData(a, b, settings) {
-      if (a instanceof ImageData) return new ImageData(a.width, a.height);
+      if (a instanceof ImageData) return new ImageData(a.width, a.height, { colorSpace: a.colorSpace });
       a = Math.abs(Math.trunc(num(a))); b = Math.abs(Math.trunc(num(b)));
       if (!a || !b) throw new DOMException("Failed to execute 'createImageData' on 'CanvasRenderingContext2D': The source " + (a ? "height" : "width") + " is zero or not a number.", "IndexSizeError");
-      return new ImageData(a, b, settings);
+      return new ImageData(a, b, { colorSpace: settings?.colorSpace ?? this._attrs.colorSpace });
     }
     getImageData(x, y, w, h, settings) {
       x = Math.trunc(num(x)); y = Math.trunc(num(y)); w = Math.trunc(num(w)); h = Math.trunc(num(h));
@@ -3266,8 +3274,8 @@
       if (h < 0) { y += h; h = -h; }
       this._flush();
       this._gflush();
-      const img = new ImageData(w, h, settings);
-      const b64 = this._gid ? readable(c2d("get", this._gid, x, y, w, h), "getImageData' on 'CanvasRenderingContext2D") : "";
+      const img = new ImageData(w, h, { colorSpace: settings?.colorSpace ?? this._attrs.colorSpace });
+      const b64 = this._gid ? readable(c2d("get", this._gid, x, y, w, h, img.colorSpace === "display-p3" ? 1 : 0), "getImageData' on 'CanvasRenderingContext2D") : "";
       if (b64) img.data.set(b64ToClamped(b64, w * h * 4));
       return img;
     }
@@ -3279,7 +3287,7 @@
       if (!fin(dx, dy, ...r)) throw new TypeError("Failed to execute 'putImageData' on 'CanvasRenderingContext2D': The provided double value is non-finite.");
       if (!this._gensure()) return;
       this._gflush();
-      c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3]);
+      c2d("put", this._gid, dx, dy, img.width, img.height, bytesToB64Chunked(img.data), r[0], r[1], r[2], r[3], img.colorSpace === "display-p3" ? 1 : 0);
       if (!this._dirty) { this._dirty = true; __dirtyCanvases.add(this); }
     }
     // _encode serializes the bitmap: [mime, base64].
@@ -3458,7 +3466,7 @@
     for (const c of Array.from(__dirtyCanvases)) c._flush();
   });
   define(g, "CanvasRenderingContext2D", CanvasRenderingContext2D);
-  define(_int, "__canvas", { c2d, c2dFree, bitmaps, imageSource, ImageData, bytesToB64Chunked, CanvasRenderingContext2D });
+  define(_int, "__canvas", { c2d, c2dFree, bitmaps, imageSource, frames, ImageData, bytesToB64Chunked, CanvasRenderingContext2D });
 
   // ---- WebGLRenderingContext & WebGL2RenderingContext ----------------------
   class WebGLObject {}

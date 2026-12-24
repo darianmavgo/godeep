@@ -165,7 +165,7 @@ func (d *Decoder) Decode(b []byte) (*image.YCbCr, error) {
 	} else if d.refs[refLast] == nil {
 		return nil, errNoKey
 	}
-	if first > len(b) {
+	if first == 0 || first > len(b) {
 		return nil, errShort
 	}
 	d.fp.init(b[:first])
@@ -180,6 +180,14 @@ func (d *Decoder) Decode(b []byte) (*image.YCbCr, error) {
 		for mbx := range d.mbw {
 			d.reconstruct(mbx, mby)
 		}
+	}
+	// Pictures made of such data are wrong, and those after them.
+	short := d.fp.overrun()
+	for i := range d.nOP {
+		short = short || d.op[i].overrun()
+	}
+	if short {
+		return nil, errShort
 	}
 	// "Loop filtering must be skipped entirely if loop_filter_level at either
 	// the frame header level or macroblock override level is 0" (section 15).
@@ -348,7 +356,7 @@ func (d *Decoder) parseFilterHeader() {
 }
 
 // parseOtherPartitions finds the other partitions, as specified in section
-// 9.5. A part that is cut short reads as zeros at its end.
+// 9.5. None may be empty or cut short.
 func (d *Decoder) parseOtherPartitions(b []byte) error {
 	d.nOP = 1 << d.fp.readUint(uniformProb, 2)
 	sizes := b
@@ -359,7 +367,10 @@ func (d *Decoder) parseOtherPartitions(b []byte) error {
 	for i := range d.nOP {
 		n := len(b)
 		if i < d.nOP-1 {
-			n = min(n, int(sizes[3*i])|int(sizes[3*i+1])<<8|int(sizes[3*i+2])<<16)
+			n = int(sizes[3*i]) | int(sizes[3*i+1])<<8 | int(sizes[3*i+2])<<16
+		}
+		if n == 0 || n > len(b) {
+			return errShort
 		}
 		d.op[i].init(b[:n])
 		b = b[n:]
