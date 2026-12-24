@@ -23,8 +23,6 @@ media.vp9@macos	false	Windows and Linux: decoded in software. The Mac: sites are
 
 navigator.webdriver	=	true when a program drives it, as in Chromium
 
-request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	it can't show JPEG XL
-request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	it can't show JPEG XL
 request.priority.image	=	Chromium says u=1, i if the picture comes into view while the request waits; Gomium doesn't
 request.header_order.page	=	only with connection.sender chromium
 request.header_order.page_redirected	=	only with connection.sender chromium

@@ -1,8 +1,2 @@
 # Written by go run ./tools/modecheck -write: what differs, Chrome, Gomium, where.
 # reference: Chromium 162.0.8227.0, 64 bit, for Windows, built from that source (no Google branding)
-http header accept	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	GET /background.png, GET /favicon.ico, GET /icon.png, GET /image-cross.png
-http header accept	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	GET /frame-cross.html, GET /frame.html, GET /index.html, GET /start
-http script window.missing	BarcodeDetector FedCM	BarcodeDetector FedCM GPU MediaRecorder	
-https header accept	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8	GET /background.png, GET /favicon.ico, GET /icon.png, GET /image-cross.png
-https header accept	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7	GET /frame-cross.html, GET /frame.html, GET /index.html, GET /start
-https script window.missing	BarcodeDetector FedCM	BarcodeDetector FedCM GPU MediaRecorder	

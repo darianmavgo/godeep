@@ -82,9 +82,9 @@ key	request.accept_language	used	net/http/http_util.cc	GenerateAcceptLanguageHea
 request.accept_language	en-US,en;q=0.9
 key	request.accept_encoding	used	net/url_request/url_request_http_job.cc	-	
 request.accept_encoding	gzip, deflate, br, zstd
-key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	kFrameAcceptHeaderValue	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.document	used	content/public/browser/frame_accept_header.cc	kFrameAcceptHeaderValue	-
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
-key	request.accept.image	partly	third_party/blink/common/loader/network_utils.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.image	used	third_party/blink/common/loader/network_utils.cc	-	-
 request.accept.image	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8
 key	request.priority.document	used	net/spdy/spdy_http_utils.cc	-	Priority goes only over HTTP/2 and 3; "-" is none
 request.priority.document	u=0, i

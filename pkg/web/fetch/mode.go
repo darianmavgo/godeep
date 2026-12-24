@@ -37,10 +37,7 @@ func (f *Fetcher) Mode() *mode.Mode {
 }
 
 // AcceptImage is the Accept header of a request for a picture.
-func (f *Fetcher) AcceptImage() string { return shown(f.Mode().Get("request.accept.image")) }
-
-// shown leaves out what Gomium can't show: a server would send it.
-func shown(accept string) string { return strings.ReplaceAll(accept, "image/jxl,", "") }
+func (f *Fetcher) AcceptImage() string { return f.Mode().Get("request.accept.image") }
 
 // hints are the client hints that go with the name ua: those of the mode with
 // its own name, else what the name says of itself.
