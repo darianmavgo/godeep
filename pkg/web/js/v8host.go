@@ -52,6 +52,9 @@ func (s V8Summary) Format() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
+// AllowEval says whether scripts may make code of strings.
+func (r *Runtime) AllowEval(on bool) { r.v8iso.SetDisallowCodegenFromStrings(!on) }
+
 func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)

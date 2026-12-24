@@ -72,7 +72,9 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, view viewSize
 			return nil, dl, len(res.Body), finalURL, nil
 		}
 		opt := w.pageOptions(ctx, load, view, f, w.onLive(ctx, seq, "", push))
-		opt.Header = res.Header
+		if _, own := content.Markup(ct, finalURL, res.Body); !own {
+			opt.Header = res.Header // else the page is Gomium's own, which shows the file
+		}
 		markup, charset := content.DocumentMarkup(ct, finalURL, res.Body)
 		opt.Charset = charset
 		p, err := content.LoadHTMLWithOptions(ctx, finalURL, markup, opt)

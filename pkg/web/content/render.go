@@ -92,6 +92,7 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	policies            fetch.CSPs // of the document that this one is a part of
 	clientID            string     // see Page.clientID
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
@@ -237,6 +238,12 @@ type Page struct {
 	onSpend             func() // tells the page around it that a click is spent
 	noPopups            bool   // its sandbox forbids them
 	hidden              bool   // see SetHidden
+	csp                 fetch.CSPs
+	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
+	evalAllowed         bool
+	scriptNonce         string             // of the last script with one: the modules it imports have it too
+	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
+	styleSeen           map[*dom.Node]styleCheck
 	scroll              scrolling
 	frames              map[*dom.Node]*frame // what the iframes show
 	fitting             bool                 // fitFrames runs
@@ -420,6 +427,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			pu.Path = "/"
 			docURL = pu.String()
 		}
+		hopOpt.Header = res.Header
 		if hopOpt.ReferrerPolicy == "" && res.Header != nil {
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
@@ -569,6 +577,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.Window != nil && abs == "about:blank" && opt.origin == "" {
 		opt.base, opt.origin = opt.Window.blank()
 	}
+	policies := opt.documentPolicies(u)
 	if t := XMLType(opt.Header, u); IsPage(t, markup) {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
@@ -583,13 +592,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	base := u
 	if opt.base != nil {
 		base = opt.base
-	}
-	if b := doc.First("base"); b != nil {
-		if href := strings.TrimSpace(b.Get("href")); href != "" {
-			if bu, err := url.Parse(href); err == nil {
-				base = base.ResolveReference(bu)
-			}
-		}
 	}
 
 	vw := opt.ViewportWidth
@@ -662,6 +664,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.turn != nil {
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
+	out.readPolicies(policies, u)
+	out.readBase(base)
 	if opt.Window != nil {
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
 			out.sessionStorage = opt.Window.session
@@ -719,7 +723,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			if shadow > 0 || isNonScreenMedia(media) {
 				break
 			}
-			sheetItems = append(sheetItems, sheetItem{node: n, inline: n.TextContent(), media: media})
+			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n), media: media})
 		case "link":
 			rel := n.Get("rel")
 			href := strings.TrimSpace(n.Get("href"))
@@ -1133,6 +1137,9 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 // fetchSubresourceWithMeta runs on any goroutine: see fetchFrom.
 func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
 	if strings.HasPrefix(ref, "data:") {
+		if err := p.subresourceAllowed(from, dest, &url.URL{Scheme: "data"}, false); err != nil {
+			return nil, subresourceMeta{}, err
+		}
 		b, err := decodeData(ref)
 		return b, subresourceMeta{}, err
 	}
@@ -1145,9 +1152,15 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return nil, subresourceMeta{}, err
 	}
 	abs := base.ResolveReference(u)
+	if from.csp.Upgrades() {
+		abs = fetch.Upgraded(abs)
+	}
 	meta := subresourceMeta{URL: abs.String()}
 	if abs.Scheme == "file" && p.origin != "" {
 		return nil, meta, fmt.Errorf("blocked file URL from %s", p.origin)
+	}
+	if err := p.subresourceAllowed(from, dest, abs, false); err != nil {
+		return nil, meta, err
 	}
 	if err := fetch.CheckMixedContent(p.siteURL(from.doc.url), abs, dest); err != nil {
 		return nil, meta, err
@@ -1191,6 +1204,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		InitiatorOrigin: p.initiator(),
 		Mode:            mode,
 		Dest:            dest,
+		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
 	})
 	if res != nil {
 		if res.StatusCode != 0 {

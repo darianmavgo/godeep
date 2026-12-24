@@ -355,7 +355,7 @@ func (n *Node) ReplaceChildren(frag *Node) {
 
 // Clone copies n, and its descendants when deep is set. The copy is detached.
 func (n *Node) Clone(deep bool) *Node {
-	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner}
+	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent}
 	if n.Attr != nil {
 		c.Attr = map[string]string{}
 		for _, k := range n.AttrNames() {
@@ -398,4 +398,25 @@ func (n *Node) ShadowRootNode() *Node {
 		}
 	}
 	return nil
+}
+
+// SpendScripts makes the scripts in the tree at n, which came from the markup,
+// ones that don't run.
+func (n *Node) SpendScripts(markup string) {
+	if !strings.Contains(strings.ToLower(markup), "<script") {
+		return
+	}
+	var walk func(*Node)
+	walk = func(n *Node) {
+		if n == nil {
+			return
+		}
+		n.Spent = n.Spent || n.Tag == "script"
+		walk(n.Content)
+		walk(n.ShadowRoot)
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	walk(n)
 }
