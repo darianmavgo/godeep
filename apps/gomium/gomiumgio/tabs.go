@@ -262,6 +262,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	if w.fullscreen(gtx) {
 		w.tab().frame(gtx)
 		w.fullHint(gtx)
+		w.layoutMenu(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,

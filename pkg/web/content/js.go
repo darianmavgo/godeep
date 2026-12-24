@@ -2692,6 +2692,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.Replaced[n] = img
 				p.boxDirty = true
 				p.frameDirty = true
+				if p.canvasIDs == nil {
+					p.canvasIDs = map[weak.Pointer[dom.Node]]int{}
+				}
+				if _, ok := p.canvasIDs[weak.Make(n)]; !ok {
+					maps.DeleteFunc(p.canvasIDs, func(at weak.Pointer[dom.Node], _ int) bool { return at.Value() == nil })
+				}
+				p.canvasIDs[weak.Make(n)] = toIntAny(a[2])
 			}
 		}
 		return nil, nil

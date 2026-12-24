@@ -52,7 +52,12 @@ func (w *Tab) otherButton(e pointer.Event, docX, docY float64) bool {
 				}
 				p.Held = held(e.Modifiers)
 				return p.ReleaseOther(docX, docY, n, focused)
-			}, func(res content.ClickResult) { w.applyWebResult(res, mods) })
+			}, func(res content.ClickResult) {
+				w.applyWebResult(res, mods)
+				if res.Menu != nil {
+					w.openContextMenu(res.Menu, e.Position.Round())
+				}
+			})
 		}
 		return !ws.pressed
 	}
