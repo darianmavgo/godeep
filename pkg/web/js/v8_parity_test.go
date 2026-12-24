@@ -197,7 +197,7 @@ func TestV8ParityBrandsAndDescriptors(t *testing.T) {
 		"docVis":          "visible",
 		"docHidden":       false,
 		"docHasFocus":     true,
-		"chromeRuntime":   "object",
+		"chromeRuntime":   "undefined", // as in Chrome, where no extension can be reached
 		"chromeLoadTimes": "function",
 		"chromeCsi":       "function",
 		"chromeApp":       "object",

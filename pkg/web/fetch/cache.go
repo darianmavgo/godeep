@@ -38,7 +38,7 @@ type CacheStats struct {
 // cache returns the Fetcher's subresource cache, creating it on first use
 // (so a Fetcher{} literal gets one too), or nil if DisableCache is set.
 func (f *Fetcher) cache() *lruCache {
-	if f.DisableCache {
+	if f.DisableCache || !f.Mode().Bool("cache.kept") {
 		return nil
 	}
 	f.cacheOnce.Do(func() {
