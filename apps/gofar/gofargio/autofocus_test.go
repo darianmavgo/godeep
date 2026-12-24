@@ -12,7 +12,7 @@ import (
 
 // What is typed as a page opens goes to the field that asks for the focus,
 // without a click. Nothing gives the page the keyboard first: a window begins
-// with it nowhere, or in the address.
+// with it nowhere.
 func TestAutofocusTakesTheKeys(t *testing.T) {
 	const field = `<!doctype html><input id=a><input id=b autofocus>`
 	const later = `<!doctype html><input id=a><input id=b><script>setTimeout(() => b.focus(), 50)</script>`
@@ -22,7 +22,7 @@ func TestAutofocusTakesTheKeys(t *testing.T) {
 		want       string
 	}{
 		{"nowhere", field, -1, "m"},
-		{"address", field, 0, "m"},
+		{"address", field, 0, ""}, // someone is about to type there
 		{"script", later, -1, "m"},
 		{"typing an address", later, 1, ""}, // focus() doesn't take it away
 	} {
