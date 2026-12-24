@@ -135,11 +135,44 @@ func (e *engine) forget(n *dom.Node) {
 	}
 }
 
+// basisHeight is how high the items of a column without a height want to be
+// together, if one of them says it with a flex-basis.
+func (e *engine) basisHeight(boxes []*Box, gap float64) (h float64, ok bool) {
+	for _, b := range boxes {
+		if !b.Anon && b.Style != nil && !ok {
+			_, ok = outerHeight(b, b.Style.FlexBasis, -1)
+		}
+	}
+	if ok {
+		for _, f := range columnItems(boxes, -1) {
+			h += max(min(f.base, f.max), f.min)
+		}
+		h += gap * float64(len(boxes)-1)
+	}
+	return h, ok
+}
+
 // flexColumn gives the items of a column their heights, now that they have
 // been laid out as high as they are by themselves, and moves them to their
 // places from y down. room is the height of the container if it has one, or
 // less than 0. It returns how much of avail is left over.
 func (e *engine) flexColumn(boxes []*Box, y, avail, gap, room float64) (left float64) {
+	items := columnItems(boxes, room)
+	avail -= gap * float64(max(len(boxes)-1, 0))
+	used := 0.0
+	for i, h := range resolveFlex(items, avail) {
+		b := boxes[i]
+		shiftBox(b, 0, y+b.Margin[0]-(b.Y-b.moved[1]))
+		e.setHeight(b, h-b.Margin[0]-b.Margin[2], room)
+		h = b.H + b.Margin[0] + b.Margin[2]
+		y += h + gap
+		used += h
+	}
+	return avail - used
+}
+
+// columnItems are the boxes of a column as they go into its heights.
+func columnItems(boxes []*Box, room float64) []flexItem {
 	items := make([]flexItem, len(boxes))
 	for i, b := range boxes {
 		out := b.Margin[0] + b.Margin[2]
@@ -170,15 +203,5 @@ func (e *engine) flexColumn(boxes []*Box, y, avail, gap, room float64) (left flo
 		}
 		items[i] = f
 	}
-	avail -= gap * float64(max(len(boxes)-1, 0))
-	used := 0.0
-	for i, h := range resolveFlex(items, avail) {
-		b := boxes[i]
-		shiftBox(b, 0, y+b.Margin[0]-(b.Y-b.moved[1]))
-		e.setHeight(b, h-b.Margin[0]-b.Margin[2], room)
-		h = b.H + b.Margin[0] + b.Margin[2]
-		y += h + gap
-		used += h
-	}
-	return avail - used
+	return items
 }

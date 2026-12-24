@@ -18,6 +18,7 @@ type absChild struct {
 	of     *Box      // the flex box that fx and fy are about
 	at     int       // the atom it stands before, on a line
 
+	in           *Box // it is placed in, nil for the page
 	placed       bool
 	sx, sy       float64 // the place in the flow, from the corner of the box it is placed in
 	roomW, roomH float64 // of which fx and fy say where it goes
@@ -102,6 +103,7 @@ func (e *engine) placeAll(b *Box, mark int) {
 
 // placeIn places c in the padding box of b.
 func (e *engine) placeIn(b *Box, c *absChild) {
+	c.in = b
 	bw := b.BorderW
 	e.place(c, b.X+bw[3], b.Y+bw[0], max(0, b.W-bw[1]-bw[3]), max(0, b.H-bw[0]-bw[2]))
 }
@@ -114,7 +116,7 @@ func (e *engine) placeAgain(b *Box) {
 		}
 		st := e.style(c.node)
 		if st.Bottom.Unit != css.UnitAuto || c.fy != 0 ||
-			st.Top.Unit == css.UnitPercent || st.Height.Unit == css.UnitPercent || st.MaxHeight.Unit == css.UnitPercent || st.MinHeight.Unit == css.UnitPercent {
+			tied(st) || st.Top.Unit == css.UnitPercent || st.Height.Unit == css.UnitPercent || st.MaxHeight.Unit == css.UnitPercent || st.MinHeight.Unit == css.UnitPercent {
 			mark := len(e.pending)
 			e.placeIn(b, c)
 			e.pending = e.pending[:mark] // what is fixed waits already
@@ -123,11 +125,12 @@ func (e *engine) placeAgain(b *Box) {
 }
 
 // placeRest places what no box holds: in the page, or the window.
-func (e *engine) placeRest(w, h float64) {
+func (e *engine) placeRest(root *Box, w, h float64) {
 	for len(e.pending) > 0 {
 		wait := e.pending
 		e.pending = nil
 		for _, c := range wait {
+			c.in = root
 			if c.box.Style.Position != "fixed" {
 				e.place(c, 0, 0, w, h)
 				continue
@@ -139,22 +142,39 @@ func (e *engine) placeRest(w, h float64) {
 			if vh <= 0 {
 				vh = h
 			}
+			if st := e.style(c.node); tied(st) {
+				if a := e.anchorOf(c, st.Anchor.Default()); a.ok && !a.pinned {
+					// It goes with its anchor when the page scrolls.
+					e.place(c, 0, e.doc.Scrolled, vw, vh)
+					continue
+				}
+			}
 			e.place(c, 0, 0, vw, vh)
 			c.box.Pinned = true
 		}
 	}
 }
 
-// place lays c out and places it in the box at x, y (CSS 2.1, 10.3.7 and
-// 10.6.4).
+// place lays c out and places it in the box at x, y.
 func (e *engine) place(c *absChild, x, y, w, h float64) {
-	n, st := c.node, e.style(c.node)
-	font := st.FontSize
+	st := e.style(c.node)
 	if !c.placed {
 		c.placed = true
 		c.sx, c.sy = c.box.X-x, c.box.Y-y
 		c.roomW, c.roomH = c.box.W, c.box.H
 	}
+	if tied(st) {
+		e.placeTied(c, st, x, y, w, h)
+		return
+	}
+	e.placeBy(c, st, x, y, w, h, nil)
+}
+
+// placeBy places c in the box at x, y as st says (CSS 2.1, 10.3.7 and 10.6.4).
+// If t isn't nil, the box is the area that t is about.
+func (e *engine) placeBy(c *absChild, st *css.Style, x, y, w, h float64, t *tie) {
+	n := c.node
+	font := st.FontSize
 	inset := func(l css.Length, of float64) (float64, bool) {
 		if l.Unit == css.UnitAuto {
 			return 0, false
@@ -165,11 +185,21 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 	right, hasR := inset(st.Right, w)
 	top, hasT := inset(st.Top, h)
 	bottom, hasB := inset(st.Bottom, h)
+	var how [2]string
+	if t != nil {
+		how = t.how
+		hasL, hasR = hasL || t.area || how[0] == "anchor", hasR || t.area || how[0] == "anchor"
+		hasT, hasB = hasT || t.area || how[1] == "anchor", hasB || t.area || how[1] == "anchor"
+	}
+	fills := func(axis int) bool { return how[axis] == "" || how[axis] == "stretch" }
 
 	var m [4]float64
 	var auto [4]bool
 	for i := range m {
 		m[i], auto[i] = marginUsed(st.Margin[i], font, w)
+		if auto[i] && how[(i+1)%2] != "" {
+			m[i], auto[i] = 0, false
+		}
 	}
 	cp := *st
 	for i := range m {
@@ -188,7 +218,7 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 	}
 	if st.Width.Unit == css.UnitAuto && !repl {
 		chrome := pad[1] + pad[3] + bw[1] + bw[3]
-		if hasL && hasR {
+		if hasL && hasR && fills(0) {
 			cp.Width = px(w-left-right-m[1]-m[3], chrome)
 		} else if v, ok := inset(st.Height, h); ok && st.AspectRatio > 0 {
 			cp.Width = css.Length{Unit: css.UnitPx, Value: v * st.AspectRatio}
@@ -204,7 +234,7 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 			cp.Width = px(fit, chrome)
 		}
 	}
-	if st.Height.Unit == css.UnitAuto && !st.HeightFits && !repl && hasT && hasB && (st.AspectRatio <= 0 || st.Width.Unit == css.UnitAuto) {
+	if st.Height.Unit == css.UnitAuto && !st.HeightFits && !repl && hasT && hasB && fills(1) && (st.AspectRatio <= 0 || st.Width.Unit == css.UnitAuto) {
 		cp.Height = px(h-top-bottom-m[0]-m[2], pad[0]+pad[2]+bw[0]+bw[2])
 	}
 	orig, had := e.styles[n]
@@ -249,6 +279,16 @@ func (e *engine) place(c *absChild, x, y, w, h float64) {
 	}
 	dx := along(b.W, w, left, right, hasL, hasR, 3, 1, c.sx, c.roomW, c.fx, false)
 	dy := along(b.H, h, top, bottom, hasT, hasB, 0, 2, c.sy, c.roomH, c.fy, true)
+	if t != nil {
+		if hasL && hasR && !fills(0) {
+			dx = t.align(0, left+m[3], w-right-m[1], b.W)
+		}
+		if hasT && hasB && !fills(1) {
+			dy = t.align(1, top+m[0], h-bottom-m[2], b.H)
+		}
+		t.fits = dx-m[3] >= left-0.02 && dx+b.W+m[1] <= w-right+0.02 && dy-m[0] >= top-0.02 && dy+b.H+m[2] <= h-bottom+0.02
+		x, y, dx, dy = t.turned(x, y, dx, dy, b.W, b.H, &m)
+	}
 	b.Margin = m
 	if transformed(st) {
 		tx, ty := b.turn(st)

@@ -68,6 +68,10 @@ const (
 	propRadiusTR
 	propRadiusBR
 	propRadiusBL
+	propCornerTL
+	propCornerTR
+	propCornerBR
+	propCornerBL
 	propOverflowX
 	propAspectRatio
 	propObjectFit
@@ -152,6 +156,11 @@ const (
 	propBorderCollapse
 	propBorderSpacing
 	propFieldSizing
+	propAnchorName
+	propAnchorScope
+	propPositionAnchor
+	propPositionArea
+	propPositionTry
 	propCaptionSide
 	propEmptyCells
 	propFill
@@ -362,6 +371,10 @@ var propByName = map[string]propID{
 	"border-top-right-radius":    propRadiusTR,
 	"border-bottom-right-radius": propRadiusBR,
 	"border-bottom-left-radius":  propRadiusBL,
+	"corner-top-left-shape":      propCornerTL,
+	"corner-top-right-shape":     propCornerTR,
+	"corner-bottom-right-shape":  propCornerBR,
+	"corner-bottom-left-shape":   propCornerBL,
 	"overflow-x":                 propOverflowX,
 	"overflow-y":                 propOverflowY,
 	"aspect-ratio":               propAspectRatio,
@@ -471,6 +484,11 @@ var propByName = map[string]propID{
 	"border-collapse":            propBorderCollapse,
 	"border-spacing":             propBorderSpacing,
 	"field-sizing":               propFieldSizing,
+	"anchor-name":                propAnchorName,
+	"anchor-scope":               propAnchorScope,
+	"position-anchor":            propPositionAnchor,
+	"position-area":              propPositionArea,
+	"position-try-fallbacks":     propPositionTry,
 	"caption-side":               propCaptionSide,
 	"empty-cells":                propEmptyCells,
 	"fill":                       propFill,

@@ -400,6 +400,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		order := toInt(arg(1))
 		kind := toInt(arg(2))
 		n.Top = int32(order)
+		n.Opener = node(3)
 		n.State &^= dom.Modal | dom.Popped | dom.Full
 		switch kind {
 		case 1:
