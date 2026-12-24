@@ -213,6 +213,7 @@
       for (const l of list) there.addEventListener(type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
     }
   });
+  define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   class EventTarget {
     addEventListener(type, cb, opts) {
