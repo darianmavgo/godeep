@@ -758,6 +758,8 @@ var migrations = []string{
 	iconPagesSchema,
 	// web_download_sites: which site led to a download (webdownloads.go).
 	webDownloadsSchema,
+	// web_site_changed: when sites last changed what they keep (webclear.go).
+	webChangedSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

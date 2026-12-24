@@ -337,6 +337,7 @@ func (w *Window) keys(gtx layout.Context) {
 		key.Filter{Name: "T", Required: key.ModShortcut | key.ModShift},
 		key.Filter{Name: "W", Required: key.ModShortcut | key.ModShift},
 		downloadsKey,
+		clearKey,
 	}
 	for _, d := range "123456789" {
 		filters = append(filters, key.Filter{Name: key.Name(string(d)), Required: key.ModShortcut})
@@ -368,6 +369,8 @@ func (w *Window) keys(gtx layout.Context) {
 			}
 		case "N":
 			w.newWindow()
+		case clearKey.Name:
+			w.showOwn(clearDataURL)
 		case downloadsKey.Name:
 			w.showOwn(DownloadsURL)
 		case key.NameTab:

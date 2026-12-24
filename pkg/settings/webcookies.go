@@ -253,36 +253,50 @@ func deleteFromJar(db *sqlite3.Conn, c *WebCookie) error {
 // WebCookieDelete removes the cookie with the domain, path, name, HostOnly and
 // PartitionKey of c.
 func (s *Store) WebCookieDelete(ctx context.Context, c WebCookie) error {
+	return s.WebCookiesDelete(ctx, []WebCookie{c})
+}
+
+// WebCookiesDelete removes many, or with an error none.
+func (s *Store) WebCookiesDelete(ctx context.Context, all []WebCookie) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		if err := deleteFromJar(db, &c); err != nil {
-			return err
+		for _, c := range all {
+			if err := deleteCookie(db, c); err != nil {
+				return err
+			}
 		}
-		// The older tables have one row for the cookie of the host alone and
-		// that of the hosts below it: the other one, if it is there, stays.
-		q, args := `DELETE FROM web_cookies WHERE domain = ? AND path = ? AND name = ?`, []any{c.Domain, c.Path, c.Name}
-		if c.PartitionKey != "" {
-			q, args = `DELETE FROM web_cookies_partitioned WHERE domain = ? AND path = ? AND name = ? AND partition_key = ?`, append(args, c.PartitionKey)
-		}
-		if err := execWith(db, q, args...); err != nil {
-			return err
-		}
-		other := c
-		other.HostOnly = !c.HostOnly
-		host, top, crossed := other.place()
-		st, _, err := db.Prepare(`SELECT value, is_secure, is_httponly, samesite, expires_ms, created_ms FROM web_cookie_jar
-			WHERE host_key = ? AND top_frame_site_key = ? AND has_cross_site_ancestor = ? AND name = ? AND path = ?`)
-		if err != nil {
-			return err
-		}
-		defer st.Close()
-		bindAll(st, host, top, crossed, c.Name, c.Path)
-		if !st.Step() {
-			return st.Err()
-		}
-		other.Value, other.Secure, other.HttpOnly, other.SameSite = st.ColumnText(0), st.ColumnInt(1) != 0, st.ColumnInt(2) != 0, st.ColumnInt(3)
-		other.ExpiresMS, other.CreatedMS = st.ColumnInt64(4), st.ColumnInt64(5)
-		return putOlder(db, &other)
+		return nil
 	})
+}
+
+func deleteCookie(db *sqlite3.Conn, c WebCookie) error {
+	if err := deleteFromJar(db, &c); err != nil {
+		return err
+	}
+	// The older tables have one row for the cookie of the host alone and
+	// that of the hosts below it: the other one, if it is there, stays.
+	q, args := `DELETE FROM web_cookies WHERE domain = ? AND path = ? AND name = ?`, []any{c.Domain, c.Path, c.Name}
+	if c.PartitionKey != "" {
+		q, args = `DELETE FROM web_cookies_partitioned WHERE domain = ? AND path = ? AND name = ? AND partition_key = ?`, append(args, c.PartitionKey)
+	}
+	if err := execWith(db, q, args...); err != nil {
+		return err
+	}
+	other := c
+	other.HostOnly = !c.HostOnly
+	host, top, crossed := other.place()
+	st, _, err := db.Prepare(`SELECT value, is_secure, is_httponly, samesite, expires_ms, created_ms FROM web_cookie_jar
+		WHERE host_key = ? AND top_frame_site_key = ? AND has_cross_site_ancestor = ? AND name = ? AND path = ?`)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	bindAll(st, host, top, crossed, c.Name, c.Path)
+	if !st.Step() {
+		return st.Err()
+	}
+	other.Value, other.Secure, other.HttpOnly, other.SameSite = st.ColumnText(0), st.ColumnInt(1) != 0, st.ColumnInt(2) != 0, st.ColumnInt(3)
+	other.ExpiresMS, other.CreatedMS = st.ColumnInt64(4), st.ColumnInt64(5)
+	return putOlder(db, &other)
 }
 
 // WebCookiesUsed notes when these cookies were last used (LastAccessMS).

@@ -1,0 +1,85 @@
+<style>
+{{with .C}}#shade{position:fixed;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#0009}
+#clear{display:block;flex:none;box-sizing:border-box;width:512px;max-height:min(600px,100vh);margin:0;border-radius:12px;background:{{.Page}};box-shadow:0 0 16px #0002,0 16px 16px #0004}
+#clear h2{margin:0;padding:20px 20px 14px;font-size:16px;font-weight:500;line-height:24px}
+#periods{position:relative;display:flex;padding:0 20px 20px}
+#periods>button{display:flex;align-items:center;gap:4px;height:28px;margin-right:5px;padding:0 8px;border-radius:8px;color:{{.Text}};font-size:12px;white-space:nowrap}
+#periods>button svg{width:16px;height:16px;fill:currentColor}
+#periods>button[aria-checked=true]{border-color:{{.On}};background:{{.On}};color:{{.Accent}}}
+#periods>[aria-checked=false] svg{display:none}
+#more-periods{position:absolute;right:20px;top:33px;z-index:1;padding:8px 0;border-radius:12px;background:{{.Field}};box-shadow:0 1px 2px #0004,0 2px 6px 2px #0002}
+#more-periods button{display:block;width:100%;padding:4px 16px;border:0;border-radius:0;color:{{.Text}};font-size:13px;font-weight:400;text-align:left}
+#more-periods button:hover{background:{{.Hover}}}
+#kinds{margin:0 20px;padding:8px 20px 12px;border-radius:12px;background:{{.Card}}}
+#kinds.cut{margin-bottom:2px;border-radius:12px 12px 4px 4px}
+#kinds label{display:flex;align-items:center;min-height:40px;margin-top:8px;font-weight:500}
+#kinds input{flex:none;width:16px;height:16px;margin:0 20px 0 0;accent-color:{{.Accent}}}
+#kinds small{display:block;color:{{.Dim}};font-size:13px;font-weight:400}
+#show-more{display:flex;align-items:center;justify-content:center;gap:8px;width:472px;height:auto;margin:0 20px;padding:12px 16px;border:0;border-radius:4px 4px 12px 12px;background:{{.Card}};color:{{.Text}}}
+#show-more svg{width:20px;height:20px;fill:currentColor}
+#do{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:20px}
+#delete{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}}}
+#clear button:disabled{opacity:.38}
+#busy{width:22px;height:22px;margin-right:8px;border:3px solid {{.Accent}};border-right-color:transparent;border-radius:14px;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+[hidden]{display:none!important}
+{{end}}</style>
+<div id="shade"><form id="clear" role="dialog" aria-label="Delete browsing data" action="{{.Do}}">
+<h2>Delete browsing data</h2>
+<input type="hidden" id="period" name="period" value="{{.Period}}">
+<div id="periods" role="radiogroup" aria-label="Time range">
+{{range .Periods}}<button type="button" role="radio" aria-checked="{{if eq .Value $.Period}}true{{else}}false{{end}}" data-period="{{.Value}}"><svg viewBox="0 0 24 24"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>{{.Name}}</button>
+{{end}}<button type="button" id="more" aria-haspopup="menu">More<svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg></button>
+<div id="more-periods" role="menu" hidden></div></div>
+<div id="kinds" class="cut">
+{{range .Kinds}}<label{{if not .On}} class="rare" hidden{{end}}><input type="checkbox" id="{{.ID}}" name="{{.ID}}"{{if .On}} checked{{end}}><span>{{.Name}}<small data-kind="{{.ID}}">{{index (index $.Counts $.Period) .ID}}</small></span></label>
+{{end}}</div>
+<button type="button" id="show-more">Show more<svg viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></button>
+<div id="do"><i id="busy" hidden></i><a class="button" id="cancel" href="{{.Cancel}}">Cancel</a><button id="delete">Delete from this device</button></div>
+</form></div>
+<script>
+{
+	const counts = {{.Counts}}, $ = (id) => document.getElementById(id);
+	const chips = [...document.querySelectorAll("#periods>[data-period]")], menu = $("more-periods"), most = 4;
+	const boxes = [...document.querySelectorAll("#kinds input")], rare = document.querySelectorAll("#kinds .rare");
+	// The first of them, and the one chosen (computeExpandedOptionList_).
+	const show = (period) => {
+		$("period").value = period;
+		const at = chips.findIndex((c) => c.dataset.period === period);
+		menu.replaceChildren();
+		chips.forEach((c, i) => {
+			c.setAttribute("aria-checked", String(i === at));
+			c.hidden = i >= most - 1 && i !== (at < most - 1 ? most - 1 : at);
+			if (!c.hidden) return;
+			const item = document.createElement("button");
+			item.type = "button";
+			item.setAttribute("role", "menuitem");
+			item.textContent = c.textContent;
+			item.addEventListener("click", () => { menu.hidden = true; show(c.dataset.period); });
+			menu.append(item);
+		});
+		for (const s of document.querySelectorAll("#kinds small")) s.textContent = counts[period][s.dataset.kind];
+	};
+	for (const c of chips) c.addEventListener("click", () => show(c.dataset.period));
+	show($("period").value);
+	$("more").addEventListener("click", (e) => { menu.hidden = !menu.hidden; e.stopPropagation(); });
+	document.addEventListener("click", () => { menu.hidden = true; });
+	const rest = () => { $("show-more").hidden = true; $("kinds").className = ""; for (const r of rare) r.hidden = false; };
+	if (!rare.length) rest();
+	$("show-more").addEventListener("click", rest);
+	const any = () => { $("delete").disabled = !boxes.some((b) => b.checked); };
+	for (const b of boxes) b.addEventListener("change", any);
+	any();
+	let busy = false;
+	$("clear").addEventListener("submit", (e) => {
+		if (busy) return e.preventDefault();
+		busy = true;
+		$("busy").hidden = false;
+		setTimeout(() => { for (const b of boxes) b.disabled = true; $("delete").disabled = true; });
+	});
+	document.addEventListener("keydown", (e) => {
+		if (e.key !== "Escape" || busy) return;
+		if (!menu.hidden) menu.hidden = true; else $("cancel").click();
+	});
+}
+</script>
