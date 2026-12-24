@@ -18,6 +18,15 @@ type soundDecoder interface {
 	Decode(sample []byte) ([][]float32, error)
 }
 
+// decodedRate is the rate of what d gave last, if it was opened for rate:
+// only HE-AAC's frames show that they have twice as many samples.
+func decodedRate(d soundDecoder, rate float64) float64 {
+	if d, ok := d.(*aac.Decoder); ok {
+		return float64(d.Rate)
+	}
+	return rate
+}
+
 // openSound returns the decoder for a track, the rate of what it gives, and
 // how many samples before the wanted one it needs first.
 func openSound(t *mp4.Track) (d soundDecoder, rate float64, warm int, err error) {

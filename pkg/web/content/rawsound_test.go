@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"slices"
 	"strings"
+	"os"
 	"testing"
 	"time"
 
@@ -137,4 +138,40 @@ func FuzzAppendRaw(f *testing.F) {
 		_ = buf.append(b[cut:])
 		_, _, _ = openFrames(b)
 	})
+}
+
+// HE-AAC's header names half the rate that the sound has.
+func TestHEAAC(t *testing.T) {
+	b, err := os.ReadFile("../../aac/testdata/stereo.aac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	track, frames, err := openFrames(b)
+	if err != nil || track.Rate != 24000 || len(frames) != 16 {
+		t.Fatal(track, len(frames), err)
+	}
+	pl := testPlayer(nil, frames)
+	pl.volume, pl.running = 1, true
+	pl.base, pl.since = 200*time.Millisecond, time.Now()
+	s := &soundStream{pl: pl}
+	s.fill()
+	if s.frameRate != 48000 || len(s.left) != 2048 || s.step != 48000./soundRate {
+		t.Errorf("%g Hz, %d samples, step %g", s.frameRate, len(s.left), s.step)
+	}
+	for range 6 { // the first are silent
+		s.fill()
+	}
+	same := true
+	for i, v := range s.left {
+		same = same && v == s.right[i]
+	}
+	if same {
+		t.Error("both channels are the same")
+	}
+	var p Page
+	for _, c := range []string{"mp4a.40.5", "mp4a.40.05", "mp4a.40.29"} {
+		if a := p.mediaType(`audio/mp4; codecs="` + c + `"`); a != "probably" {
+			t.Errorf("%s: %q", c, a)
+		}
+	}
 }
