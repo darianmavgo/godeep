@@ -216,8 +216,8 @@
     if (page || _int.__readyState !== "loading") return;
     _int.__domReady();
     _int.__loadDone();
-    const frame = g.frameElement;
-    if (!frame || firing) return;
+    const frame = _int.__frame; // a script may have a frameElement of its own
+    if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;
     try { _int.__dispatchTo(frame, new frame.ownerDocument.defaultView.Event("load")); } finally { firing = false; }
   };

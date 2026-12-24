@@ -412,6 +412,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
 		ancestors:      append([]string{own}, p.ancestors...),
+		outsides:       append([]outside{{p, rt, p.JSDOM, own}}, p.outsides...),
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),
