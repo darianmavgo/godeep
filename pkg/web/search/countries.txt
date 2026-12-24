@@ -1,0 +1,254 @@
+# The engines Chromium 162 offers by country, in its order, from regional_settings.json beside prepopulated_engines.json. ZZ is for the other countries.
+AD	=ZZ
+AE	google brave bing duckduckgo yandex_ru
+AF	google bing brave duckduckgo ecosia
+AG	=ZZ
+AI	=GB
+AL	google brave yep duckduckgo bing
+AM	google yandex_ru brave bing duckduckgo
+AO	google brave bing duckduckgo ecosia
+AQ	=ZZ
+AR	google brave bing duckduckgo ecosia
+AS	=US
+AT	google brave duckduckgo perplexity ecosia bing yahoo_at qwant
+AU	google brave duckduckgo bing ecosia
+AW	=NL
+AX	=FI
+AZ	google yandex_ru brave bing duckduckgo
+BA	google yep brave bing duckduckgo
+BB	=ZZ
+BD	google brave bing duckduckgo ecosia
+BE	google brave duckduckgo ecosia perplexity bing qwant privacywall
+BF	google bing brave duckduckgo ecosia
+BG	google brave perplexity duckduckgo bing ecosia yep qwant
+BH	=ZZ
+BI	=ZZ
+BJ	google brave bing duckduckgo ecosia
+BL	=FR
+BM	=GB
+BN	=ZZ
+BO	google brave bing duckduckgo ecosia
+BQ	=NL
+BR	google brave bing duckduckgo ecosia
+BS	=ZZ
+BT	=ZZ
+BV	=NO
+BW	=ZZ
+BY	google yandex_by bing brave duckduckgo
+BZ	=ZZ
+CA	google brave duckduckgo bing ecosia
+CC	=AU
+CD	google bing brave duckduckgo you
+CF	=ZZ
+CG	google bing brave duckduckgo ecosia
+CH	google brave duckduckgo bing ecosia
+CI	google bing brave duckduckgo ecosia
+CK	=ZZ
+CL	google brave bing duckduckgo ecosia
+CM	google bing brave duckduckgo ecosia
+CN	baidu bing sogou so_360 google
+CO	google brave bing duckduckgo ecosia
+CQ	=GB
+CR	google brave bing duckduckgo ecosia
+CU	google brave duckduckgo bing yandex_com
+CV	=ZZ
+CW	=NL
+CX	=AU
+CY	google brave perplexity duckduckgo bing ecosia qwant privacywall
+CZ	google seznam brave perplexity duckduckgo bing ecosia privacywall
+DE	google duckduckgo brave ecosia perplexity bing startpage yahoo_de
+DJ	=ZZ
+DK	google brave duckduckgo perplexity bing ecosia qwant yahoo_dk
+DM	=ZZ
+DO	google brave bing duckduckgo ecosia
+DZ	google brave bing duckduckgo ecosia
+EA	=ES
+EC	google brave bing duckduckgo ecosia
+EE	google brave duckduckgo bing perplexity ecosia privacywall qwant
+EG	google brave bing duckduckgo yandex_com
+EH	=ZZ
+ER	=ZZ
+ES	google brave perplexity duckduckgo bing ecosia yahoo_es privacywall
+ET	google bing brave duckduckgo ecosia
+FI	google brave duckduckgo perplexity bing ecosia qwant privacywall
+FJ	=ZZ
+FK	=GB
+FM	=ZZ
+FO	=DK
+FR	google brave ecosia perplexity qwant duckduckgo bing yahoo_fr
+GA	=ZZ
+GB	google duckduckgo brave bing ecosia
+GD	=ZZ
+GE	google yandex_com brave bing duckduckgo
+GF	=FR
+GG	=GB
+GH	google bing brave duckduckgo ecosia
+GI	=GB
+GL	=DK
+GM	google bing duckduckgo brave ecosia
+GN	google bing duckduckgo brave ecosia
+GP	=FR
+GQ	=ZZ
+GR	google brave perplexity duckduckgo bing yahoo_emea ecosia qwant
+GS	=GB
+GT	google brave bing duckduckgo ecosia
+GU	=US
+GW	=ZZ
+GY	=ZZ
+HK	google baidu brave bing naver
+HM	=AU
+HN	google brave bing duckduckgo ecosia
+HR	google brave perplexity duckduckgo bing ecosia yep privacywall
+HT	=ZZ
+HU	google brave perplexity duckduckgo bing ecosia qwant yep
+IC	=ES
+ID	google brave bing duckduckgo naver
+IE	google duckduckgo brave perplexity bing ecosia yahoo_uk privacywall
+IL	google brave bing duckduckgo yandex_ru
+IM	=GB
+IN	google brave bing yahoo_in duckduckgo
+IO	=GB
+IQ	google brave bing duckduckgo ecosia
+IR	google brave bing duckduckgo ecosia
+IS	google duckduckgo brave bing perplexity ecosia privacywall qwant
+IT	google brave perplexity duckduckgo bing ecosia yahoo_it qwant
+JE	=GB
+JM	=ZZ
+JO	google brave bing duckduckgo ecosia
+JP	google yahoo_jp perplexity bing duckduckgo
+KE	google brave bing duckduckgo you
+KG	google yandex_ru brave bing duckduckgo
+KH	google brave bing naver baidu
+KI	=ZZ
+KM	=ZZ
+KN	=ZZ
+KP	=ZZ
+KR	google naver daum brave bing
+KW	=ZZ
+KY	=GB
+KZ	google yandex_kz brave bing duckduckgo
+LA	google brave bing naver baidu
+LB	google brave bing duckduckgo ecosia
+LC	=ZZ
+LI	google duckduckgo brave ecosia perplexity bing startpage qwant
+LK	google brave bing duckduckgo ecosia
+LR	=ZZ
+LS	=ZZ
+LT	google brave duckduckgo bing perplexity ecosia qwant yahoo_emea
+LU	google brave duckduckgo perplexity bing ecosia qwant yahoo_emea
+LV	google brave duckduckgo bing perplexity ecosia privacywall qwant
+LY	google brave bing duckduckgo ecosia
+MA	google brave bing duckduckgo you
+MC	=ZZ
+MD	google yandex_ru brave bing duckduckgo
+ME	google yep brave duckduckgo bing
+MF	=FR
+MG	google bing brave duckduckgo ecosia
+MH	=ZZ
+MK	google yep brave bing duckduckgo
+ML	google bing duckduckgo brave ecosia
+MM	google bing brave baidu duckduckgo
+MN	google brave naver bing daum
+MO	google baidu brave bing naver
+MP	=US
+MQ	=FR
+MR	=ZZ
+MS	=GB
+MT	google brave bing perplexity duckduckgo ecosia privacywall qwant
+MU	=ZZ
+MV	=ZZ
+MW	=ZZ
+MX	google brave bing duckduckgo ecosia
+MY	google brave bing baidu duckduckgo
+MZ	google bing brave you duckduckgo
+NA	=ZZ
+NC	=FR
+NE	google bing brave duckduckgo ecosia
+NF	=AU
+NG	google brave bing duckduckgo ecosia
+NI	=ZZ
+NL	google duckduckgo brave perplexity bing ecosia privacywall qwant
+NO	google duckduckgo brave bing perplexity ecosia yahoo_emea qwant
+NP	google brave bing duckduckgo ecosia
+NR	=ZZ
+NU	=ZZ
+NZ	google brave duckduckgo bing ecosia
+OM	=ZZ
+PA	=ZZ
+PE	google brave bing duckduckgo ecosia
+PF	=FR
+PG	=ZZ
+PH	google brave bing duckduckgo naver
+PK	google brave bing duckduckgo ecosia
+PL	google brave perplexity duckduckgo bing ecosia privacywall yahoo_emea
+PM	=FR
+PN	=GB
+PR	=US
+PS	=ZZ
+PT	google brave perplexity duckduckgo bing ecosia qwant yep
+PW	=ZZ
+PY	=ZZ
+QA	=ZZ
+RE	=FR
+RO	google brave perplexity duckduckgo bing yahoo_emea ecosia qwant
+RS	google brave yep duckduckgo bing
+RU	google yandex_ru duckduckgo brave bing
+RW	=ZZ
+SA	google brave bing duckduckgo ecosia
+SB	=ZZ
+SC	=ZZ
+SD	google brave duckduckgo bing ecosia
+SE	google duckduckgo brave perplexity bing ecosia yahoo_se qwant
+SG	google brave baidu bing duckduckgo
+SH	=GB
+SI	google brave duckduckgo bing perplexity ecosia qwant yep
+SJ	=NO
+SK	google brave perplexity duckduckgo bing seznam ecosia privacywall
+SL	google bing brave you duckduckgo
+SM	=IT
+SN	google bing brave duckduckgo ecosia
+SO	google brave bing duckduckgo ecosia
+SR	=ZZ
+ST	=ZZ
+SV	google brave bing duckduckgo ecosia
+SX	=NL
+SY	=ZZ
+SZ	=ZZ
+TC	=GB
+TD	google bing brave duckduckgo ecosia
+TF	=FR
+TG	google bing brave duckduckgo ecosia
+TH	google brave bing naver duckduckgo
+TJ	google yandex_ru brave bing duckduckgo
+TK	=NZ
+TL	=ZZ
+TM	google yandex_ru brave duckduckgo bing
+TN	google brave bing duckduckgo ecosia
+TO	=ZZ
+TR	google yandex_tr brave bing duckduckgo
+TT	=ZZ
+TV	=ZZ
+TW	google brave baidu bing yahoo_tw
+TZ	google bing brave duckduckgo ecosia
+UA	google yandex_ru brave bing duckduckgo
+UG	google bing brave duckduckgo ecosia
+UM	=US
+US	google duckduckgo brave bing ecosia
+UY	google brave bing duckduckgo ecosia
+UZ	google yandex_ru brave bing naver
+VA	=IT
+VC	=ZZ
+VE	google bing brave you duckduckgo
+VG	=GB
+VI	=US
+VN	google coccoc brave bing naver
+VU	=ZZ
+WF	=FR
+WS	=ZZ
+XK	google yep brave bing duckduckgo
+YE	google bing brave duckduckgo ecosia
+YT	=FR
+ZA	google brave bing duckduckgo ecosia
+ZM	=ZZ
+ZW	google bing brave you duckduckgo
+ZZ	google bing yahoo

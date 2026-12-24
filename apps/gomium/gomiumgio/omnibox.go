@@ -30,6 +30,7 @@ type omniboxPointer struct {
 	selectOnRelease bool
 	pressAt         f32.Point
 	right           int // left edge of the star and pills, in field coordinates
+	left            int // right edge of the buttons before the address, 0 without
 	rect            image.Rectangle
 	editor          image.Rectangle // the text editor, in field coordinates
 
@@ -70,7 +71,7 @@ func (w *Tab) omniboxEvents(gtx layout.Context) {
 			if e.Buttons != pointer.ButtonPrimary {
 				continue
 			}
-			if o.right > 0 && int(e.Position.X) >= o.right {
+			if o.right > 0 && int(e.Position.X) >= o.right || int(e.Position.X) < o.left {
 				continue
 			}
 			o.pressing = true
@@ -247,7 +248,7 @@ func (w *Tab) omniboxInput(gtx layout.Context, sz image.Point) {
 	if w.omni.right > 0 && w.omni.right < sz.X {
 		textRight = w.omni.right
 	}
-	defer clip.Rect{Max: image.Pt(textRight, sz.Y)}.Push(gtx.Ops).Pop()
+	defer clip.Rect{Min: image.Pt(w.omni.left, 0), Max: image.Pt(textRight, sz.Y)}.Push(gtx.Ops).Pop()
 	pointer.CursorText.Add(gtx.Ops)
 }
 

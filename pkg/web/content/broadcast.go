@@ -1,6 +1,7 @@
 package content
 
 import (
+	"context"
 	"strings"
 	"sync"
 
@@ -16,6 +17,11 @@ type BroadcastBus struct {
 	sw    *swHub   // their service workers
 	home  *swHome  // where those run
 	ports *portHub // message ports and shared workers
+
+	// Allowed says whether the person has allowed a site one of Permissions'
+	// kinds. It is for workers that no page has, which can't ask; nil allows
+	// nothing. It is set before the first page.
+	Allowed func(ctx context.Context, site, kind string) bool
 }
 
 // NewBroadcastBus returns an empty same-origin BroadcastChannel hub.

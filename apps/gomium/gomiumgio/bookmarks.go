@@ -35,6 +35,9 @@ func (w *Window) loadBrowserData() {
 	if p, ok, err := pageTable(w.opt.Store).Get(ctx, "pages"); err == nil {
 		css.SetReducedMotion(ok && p.ReduceMotion)
 	}
+	if p, _, err := zoomTable(w.opt.Store).Get(ctx, "zoom"); err == nil {
+		w.zooms = p.PerHost
+	}
 	if bms, err := w.opt.Store.WebBookmarks(ctx); err == nil {
 		w.bookmarks = bms
 		clear(w.bookmarkSet)
@@ -52,8 +55,7 @@ func (w *Window) loadBrowserData() {
 func (w *Window) snapshotBrowserData() ([]settings.WebBookmark, []settings.WebHistoryEntry) {
 	bms := make([]settings.WebBookmark, len(w.bookmarks))
 	copy(bms, w.bookmarks)
-	hist := make([]settings.WebHistoryEntry, len(w.historyEntries))
-	copy(hist, w.historyEntries)
+	hist := w.HistoryEntries()
 	return bms, hist
 }
 
@@ -67,9 +69,7 @@ func (w *Window) Bookmarks() []settings.WebBookmark {
 // HistoryEntries returns a copy of the window's recorded browsing history, most
 // recently visited first.
 func (w *Window) HistoryEntries() []settings.WebHistoryEntry {
-	out := make([]settings.WebHistoryEntry, len(w.historyEntries))
-	copy(out, w.historyEntries)
-	return out
+	return slices.Clone(w.recentHistory())
 }
 
 // IsBookmarked reports whether rawURL is currently bookmarked.

@@ -38,6 +38,9 @@ type WindowAsk struct {
 	Replace bool // the page it leaves is not to go back to
 	Post    *FormSubmission
 	From    Referral // of URL
+
+	Name string          // of the file, for WindowDownload
+	Blob *fetch.Response // what a blob: address had, which may be gone soon
 }
 
 // Referral is what the page that sends a window on says of itself.
@@ -46,13 +49,14 @@ type Referral struct {
 	Origin   string // "" for the user, and for the browser's own pages
 	by       *use   // what the user has done in the page
 	Alone    bool   // the page does it by itself: no click or key came just before
+	Used     int64  // when the last click or key in the page was, in Unix nanoseconds; 0: never
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
 // the link, form or iframe that does, if that is not nil.
 func (p *Page) Referral(to string, by *dom.Node) Referral {
 	did := p.use()
-	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active()}
+	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load()}
 	base := p.Base
 	if base == nil {
 		base = &url.URL{}
@@ -91,11 +95,12 @@ func seenFrom(referrer string, u *url.URL) string {
 type WindowDo int
 
 const (
-	WindowOpen    WindowDo = iota // it's new: show it, with URL or Post
-	WindowGo                      // load URL or Post in it
-	WindowClose                   //
-	WindowShow                    // bring it to the front
-	WindowBlocked                 // its page wanted to open URL, and may not
+	WindowOpen     WindowDo = iota // it's new: show it, with URL or Post
+	WindowGo                       // load URL or Post in it
+	WindowClose                    //
+	WindowShow                     // bring it to the front
+	WindowBlocked                  // its page wanted to open URL, and may not
+	WindowDownload                 // save what URL has, as Name if nothing better is known
 )
 
 // Window is one of them. Its page comes and goes; what others know it by stays.
@@ -494,6 +499,9 @@ func apart(features string) bool {
 // elsewhere opens to, or post, where the target of the link or form n says, if
 // that isn't the window that n is in.
 func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) bool {
+	if post == nil && p.saves(n, to) {
+		return true
+	}
 	if target = strings.TrimSpace(target); target == "" {
 		target = strings.TrimSpace(n.Get("target"))
 	}
@@ -532,6 +540,31 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 	rel := strings.ToLower(n.Get("rel"))
 	alone := hasWord(rel, "noopener") || hasWord(rel, "noreferrer") || strings.EqualFold(target, "_blank") && !hasWord(rel, "opener")
 	p.openWindow(to, target, alone, p.Referral(to, n), post)
+	return true
+}
+
+// saves has what the link n leads to saved instead of opened, if its attribute
+// download asks for that. It counts only for what the page itself may read, as in
+// Chromium (html_anchor_element.cc). It reports whether that was all.
+func (p *Page) saves(n *dom.Node, to string) bool {
+	if p.win == nil || n.Tag != "a" && n.Tag != "area" || !n.HasAttr("download") {
+		return false
+	}
+	u, err := url.Parse(to)
+	if err != nil || u.Scheme != "data" && !p.sameOrigin(u) {
+		return false
+	}
+	if p.noDownloads {
+		p.Console = append(p.Console, ConsoleEntry{Level: "error", Text: "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag 'allow-downloads' is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details."})
+		return true
+	}
+	ask := WindowAsk{Do: WindowDownload, Window: p.win.top(), URL: to, From: p.Referral(to, n), Name: n.Get("download")}
+	if u.Scheme == "blob" && p.fetcher != nil {
+		if ask.Blob, err = p.fetcher.Do(p.ctxOrBG(), fetch.Request{Method: "GET", URL: to, InitiatorOrigin: p.initiator()}); err != nil {
+			return true
+		}
+	}
+	p.win.ws.ask(ask)
 	return true
 }
 

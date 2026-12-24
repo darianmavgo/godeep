@@ -94,6 +94,9 @@ func (sub FormSubmission) Request() fetch.Request {
 	if sub.ContentType != "" {
 		hdr.Set("Content-Type", sub.ContentType)
 	}
+	if method == http.MethodPost {
+		hdr.Set("Cache-Control", "max-age=0") // as Chromium sends a form
+	}
 	origin := strings.TrimSpace(sub.Origin)
 	if origin == "" && sub.Referrer != "" {
 		origin = originOfURL(sub.Referrer)
@@ -492,7 +495,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 						return res
 					}
 				}
-				if !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+				if p.NewTab && p.saves(cur, abs) || !p.NewTab && p.elsewhere(cur, "", abs, nil) {
 					return res
 				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)

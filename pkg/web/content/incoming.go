@@ -2,6 +2,7 @@ package content
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"sync"
@@ -24,6 +25,7 @@ type Incoming struct {
 	head   *fetch.Response
 	body   []byte // what has come, until the page takes it
 	size   int
+	most   int // bytes; 0: fetch.MaxBody
 	began  time.Time
 	ended  bool
 	res    *fetch.Response // of the end
@@ -63,6 +65,7 @@ func (in *Incoming) tell() {
 
 // Fetch gets the answer to r. It returns once all of that is there.
 func (in *Incoming) Fetch(ctx context.Context, f *fetch.Fetcher, r fetch.Request) {
+	in.most = f.MaxBody()
 	in.fetch(ctx, r, f.Do)
 }
 
@@ -92,7 +95,7 @@ func (in *Incoming) onBody(b []byte) error {
 	if in.size == 0 {
 		in.began = time.Now()
 	}
-	if in.size += len(b); in.size > fetch.MaxBody {
+	if in.size += len(b); in.size > cmp.Or(in.most, fetch.MaxBody) {
 		return errors.New("content: the document is too long")
 	}
 	in.body = append(in.body, b...)

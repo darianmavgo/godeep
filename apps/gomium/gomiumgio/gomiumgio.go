@@ -59,6 +59,9 @@ type Options struct {
 	// BindWebRTC, when set, is invoked whenever JS creates an RTCPeerConnection
 	// so the host can attach a live hardware MediaBridge to it.
 	BindWebRTC func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
+	// Media is the machine's cameras and microphones, which pages may use once the
+	// person allows it; nil: there are none.
+	Media content.MediaProvider
 	// Sound plays the sound of <video> and <audio>; nil leaves them silent.
 	Sound content.SoundFunc
 	// SoundDelay is how long after Sound takes a sample it is heard.
@@ -148,6 +151,7 @@ type Tab struct {
 	bar                 widget.Editor
 	address             string                   // what the bar shows, unless something is typed in it
 	typed               bool                     // the person has changed the bar and pressed neither Enter nor Escape
+	typedAt             time.Time                // when that began
 	byPage              bool                     // the page sends the tab on, and not the person
 	from                *content.Referral        // the page that leads to where navigate goes next
 	froms               map[int]content.Referral // of the places in history
@@ -171,7 +175,10 @@ type Tab struct {
 	find          findState
 	devtools      devToolsState
 	ac            autocompleteState
+	asked         questions
+	info          siteInfo // what its site may use
 	downloadToast downloadToastState
+	downloads     downloadLimits
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
 	shownAt       time.Time   // when it was last the one shown
@@ -213,7 +220,6 @@ func newTab(win *Window, seat *content.Window) *Tab {
 	w.find.init()
 	w.devtools.init()
 	w.ac.init()
-	w.web.zoom = 1.0
 	return w
 }
 
@@ -309,6 +315,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if w.noPage(target) || push && w.toFragment(target) {
 		return
 	}
+	by, engine := w.searchFrom(target), w.win.engine()
 	w.mark()
 	w.sentOn()
 	if to, done := w.startPageAction(target); done {
@@ -316,12 +323,19 @@ func (w *Tab) navigate(target string, push bool) {
 	} else if to != target {
 		target, push = to, push && to != HomeURL
 	}
+	cache := map[string]string{"reload": "no-cache", "back_forward": "force-cache"}[w.comes] // content.Options.Cache
 	if push && w.showsAt() && w.err == nil && w.web.url() == target {
 		push = false // the same page again takes its own place
+		if w.from == nil {
+			cache = "no-cache" // the user wants it again
+		}
 	}
 	prevBar := w.addressNow()
 	if push {
 		w.push(target, w.newDoc())
+	}
+	if w.from == nil && push {
+		w.downloads.clear()
 	}
 	past, visit := w.past(), w.comes
 	sentBy := w.referral(push)
@@ -336,8 +350,8 @@ func (w *Tab) navigate(target string, push bool) {
 	bms, hist := w.win.snapshotBrowserData()
 	w.opt.Go("gomium-load", func() {
 		view := w.awaitView(ctx)
-		view.past, view.visit = past, visit
-		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, view, bms, hist, seq, push)
+		view.past, view.visit, view.cache = past, visit, cache
+		page, dl, rawSize, finalTarget, err := w.loadTarget(ctx, load, target, sentBy, by, engine, view, bms, hist, seq, push)
 		l := loaded{
 			seq:           seq,
 			target:        finalTarget,
@@ -364,6 +378,7 @@ func (w *Tab) navigate(target string, push bool) {
 // receive takes the pages that have come and the ends of their loads, and gives
 // the page to its load when that waits for it.
 func (w *Tab) receive() {
+	w.tellSaved()
 	for {
 		select {
 		case l := <-w.pages:
@@ -450,6 +465,7 @@ func (w *Tab) showPage(l loaded) {
 	}
 	w.before = nil
 	w.leavePage()
+	w.downloads.left()
 	w.usedPage()
 	w.keepPlace()
 	w.web.reset()
@@ -492,6 +508,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	if w.web.full {
+		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
 		return
 	}
@@ -503,6 +520,8 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
+	w.questionOverlay(gtx)
+	w.infoOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -573,7 +592,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	filters := w.commandFilters(inField)
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField {
+	if !inField || w.asked.shown != nil || w.info.open {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -618,6 +637,16 @@ func (w *Tab) keys(gtx layout.Context) {
 		}
 		switch e.Name {
 		case key.NameEscape:
+			if w.asked.shown != nil {
+				if !w.win.driven() {
+					w.answer("")
+				}
+				continue
+			}
+			if w.info.open {
+				w.info.open = false
+				continue
+			}
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)
 			}
@@ -657,6 +686,9 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.bar.Text() == w.barWas {
 				break // setAddress, which the editor tells of as well
 			}
+			if !w.typed {
+				w.typedAt = time.Now()
+			}
 			w.typed = true
 			w.pasted()
 			w.updateAutocomplete()
@@ -665,8 +697,8 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.ac.open && w.ac.selected >= 0 && w.ac.selected < len(w.ac.items) {
 				dest = w.ac.items[w.ac.selected].URL
 			}
-			w.ac.dismiss()
 			w.navigate(dest, true)
+			w.ac.dismiss()
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 		}
 	}
@@ -699,6 +731,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 }
 
 func (w *Tab) reload() {
+	w.downloads.clear()
 	if w.at < len(w.history) {
 		w.comes = "reload"
 		w.navigate(w.history[w.at], false)

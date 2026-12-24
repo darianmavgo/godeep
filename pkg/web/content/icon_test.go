@@ -113,3 +113,87 @@ func TestSiteIcon(t *testing.T) {
 	visit(NewIcons(st), "/page", "", "/plain.png", "/ideal.png")
 	visit(nil, "/page", "")
 }
+
+// The page's policy and its service worker have their say about icons, as in
+// Chromium 162's Document::IconURLs and MultiResolutionImageResourceFetcher.
+func TestSiteIconRules(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	site := func(name string) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			switch r.URL.Path {
+			case "/sw.js":
+				w.Header().Set("Content-Type", "text/javascript")
+				_, _ = w.Write([]byte(`addEventListener("activate", (e) => e.waitUntil(clients.claim())); addEventListener("fetch", (e) => e.respondWith(new Response("", {status: 404})))`))
+			case "/none", "/named", "/order", "/worker":
+				if r.URL.Path != "/order" && r.URL.Path != "/worker" {
+					w.Header().Set("Content-Security-Policy", "img-src 'none'")
+				}
+				head := map[string]string{
+					"/named":  `<link rel=icon href=/named.png>`,
+					"/order":  `<link rel=icon href=/1.png><link rel=icon href=/2.png><link rel=icon href=/3.png>`,
+					"/worker": `<link rel=icon href="data:,">`,
+				}[r.URL.Path]
+				_, _ = w.Write([]byte("<!doctype html><title>x</title>" + head))
+			default:
+				mu.Lock()
+				asked = append(asked, name+r.URL.Path)
+				mu.Unlock()
+				http.NotFound(w, r)
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	own, other := site("own"), site("other")
+	for _, c := range []struct {
+		path, script string
+		want         []string
+		told         int // violations
+	}{
+		{"/none", "", nil, 0}, // the page didn't ask for favicon.ico
+		{"/named", "", nil, 1},
+		{"/order", "", []string{"own/3.png", "own/2.png", "own/1.png"}, 0},
+		{"/worker", `navigator.serviceWorker.addEventListener("controllerchange", () => {
+			for (const at of ["/own.png", "` + other.URL + `/other.png"]) { const l = document.createElement("link"); l.rel = "icon"; l.href = at; document.head.append(l) }
+		}); navigator.serviceWorker.register("/sw.js")`, []string{"other/other.png"}, 0},
+	} {
+		mu.Lock()
+		asked = nil
+		mu.Unlock()
+		f := fetch.New()
+		p, err := LoadWithOptions(t.Context(), own.URL+c.path, Options{Fetcher: f, Icons: NewIcons(nil), ViewportWidth: 800, ViewportHeight: 600, WallClock: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := p.EvalV8(t.Context(), c.script+";0"); err != nil {
+			t.Fatal(err)
+		}
+		came := func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return len(asked) >= len(c.want)
+		}
+		start := time.Now()
+		for least, most := start.Add(400*time.Millisecond), start.Add(10*time.Second); time.Now().Before(least) || !came() && time.Now().Before(most); time.Sleep(2 * time.Millisecond) {
+			p.Tick()
+		}
+		mu.Lock()
+		if !slices.Equal(asked, c.want) {
+			t.Errorf("%s asked for %q, want %q", c.path, asked, c.want)
+		}
+		mu.Unlock()
+		told := 0
+		for _, l := range p.ConsoleSnapshot() {
+			if strings.Contains(l.Text, "Content-Security-Policy") {
+				told++
+			}
+		}
+		if told != c.told {
+			t.Errorf("%s: %d messages about the policy, want %d", c.path, told, c.told)
+		}
+		p.Close()
+		f.Close()
+	}
+}

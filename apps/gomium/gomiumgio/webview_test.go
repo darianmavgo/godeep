@@ -638,10 +638,10 @@ func TestNormalizeAddressBarTarget(t *testing.T) {
 		{"go.dev/doc", "https://go.dev/doc"},
 		{"news.ycombinator.com", "https://news.ycombinator.com"},
 		{"192.168.1.1", "https://192.168.1.1"},
-		{"weather", "https://duckduckgo.com/?q=weather"},
-		{"golang slices", "https://duckduckgo.com/?q=golang+slices"},
-		{"go 1.27 release notes", "https://duckduckgo.com/?q=go+1.27+release+notes"},
-		{"3.14", "https://duckduckgo.com/?q=3.14"},
+		{"weather", "search: weather"},
+		{"golang slices", "search: golang slices"},
+		{"go 1.27 release notes", "search: go 1.27 release notes"},
+		{"3.14", "search: 3.14"},
 		// Addresses with spaces stay on the machine or go to their site.
 		{"data:text/html,<b>hello there</b>", "data:text/html,<b>hello there</b>"},
 		{"DATA:text/html,a\nb", "data:text/html,ab"},
@@ -652,16 +652,16 @@ func TestNormalizeAddressBarTarget(t *testing.T) {
 		{"about:blank", "about:blank"},
 		// From Chromium's autocomplete_input_unittest.cc.
 		{"en.wikipedia.org/wiki/Jim Beam", "https://en.wikipedia.org/wiki/Jim Beam"},
-		{"foo bar.com", "https://duckduckgo.com/?q=foo+bar.com"},
-		{"foo.c", "https://duckduckgo.com/?q=foo.c"},
+		{"foo bar.com", "search: foo bar.com"},
+		{"foo.c", "search: foo.c"},
 		{"foo:81", "http://foo:81"},
 		{"www.foo.com:81", "https://www.foo.com:81"},
-		{"node.js", "https://duckduckgo.com/?q=node.js"},
+		{"node.js", "search: node.js"},
 		{"foo.test", "https://foo.test"},
 	}
 
 	for _, tc := range cases {
-		if got := normalizeAddressBarTarget(tc.in, exists); got != tc.want {
+		if got := normalizeAddressBarTarget(tc.in, exists, func(q string) string { return "search: " + q }); got != tc.want {
 			t.Errorf("normalizeAddressBarTarget(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -734,18 +734,18 @@ func TestWebViewPageZoom(t *testing.T) {
 		t.Fatalf("after Cmd+0, ZoomPercent = %d, want 100", w.ZoomPercent())
 	}
 
-	// Verify clamping at 50% and 200%.
+	// Verify the limits, 25% and 500%.
 	for range 20 {
 		w.ZoomIn()
 	}
-	if w.ZoomPercent() != 200 {
-		t.Fatalf("max ZoomPercent = %d, want 200", w.ZoomPercent())
+	if w.ZoomPercent() != 500 {
+		t.Fatalf("max ZoomPercent = %d, want 500", w.ZoomPercent())
 	}
 	for range 20 {
 		w.ZoomOut()
 	}
-	if w.ZoomPercent() != 50 {
-		t.Fatalf("min ZoomPercent = %d, want 50", w.ZoomPercent())
+	if w.ZoomPercent() != 25 {
+		t.Fatalf("min ZoomPercent = %d, want 25", w.ZoomPercent())
 	}
 	w.ResetZoom()
 	if w.ZoomPercent() != 100 {

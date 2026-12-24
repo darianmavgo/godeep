@@ -164,8 +164,8 @@ func isDownloadResponse(contentType, contentDisposition string, body []byte) boo
 }
 
 // downloadFilename determines a safe filename from Content-Disposition, the
-// response URL path, and Content-Type.
-func downloadFilename(contentDisposition, rawURL, contentType string) string {
+// name that the link had, the response URL path, and Content-Type.
+func downloadFilename(contentDisposition, suggested, rawURL, contentType string) string {
 	if cd := strings.TrimSpace(contentDisposition); cd != "" {
 		if _, params, err := mime.ParseMediaType(cd); err == nil {
 			if fn := strings.TrimSpace(params["filename"]); fn != "" {
@@ -173,6 +173,14 @@ func downloadFilename(contentDisposition, rawURL, contentType string) string {
 					return clean
 				}
 			}
+		}
+	}
+	if suggested = strings.TrimSpace(suggested); suggested != "" {
+		if clean := SanitizeDownloadFilename(strings.NewReplacer("/", "_", "\\", "_").Replace(suggested)); clean != "" && clean != "download" {
+			if pathpkg.Ext(clean) == "" {
+				clean += extForMIME(parseMediaType(contentType))
+			}
+			return clean
 		}
 	}
 	if u, err := url.Parse(strings.TrimSpace(rawURL)); err == nil && u.Path != "" {
@@ -234,6 +242,8 @@ func SanitizeDownloadFilename(name string) string {
 
 func extForMIME(mt string) string {
 	switch mt {
+	case "text/html":
+		return ".html"
 	case "application/zip", "application/x-zip-compressed":
 		return ".zip"
 	case "application/gzip", "application/x-gzip":
