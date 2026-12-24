@@ -1164,10 +1164,19 @@ func rebindBoxStyles(b *layout.Box, styles map[*dom.Node]*css.Style) {
 }
 
 func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(func()) bool, settle time.Duration, staticIframes ...[]*dom.Node) error {
-	if err := p.EnsureJS(); err != nil {
-		return err
+	if p.liveTo { // the first part of the document had no script
+		var err error
+		if !p.take(func() { err = p.EnsureJS() }) {
+			return ctx.Err()
+		} else if err != nil {
+			return err
+		}
+	} else {
+		if err := p.EnsureJS(); err != nil {
+			return err
+		}
+		p.ctx, p.onLive = ctx, live
 	}
-	p.ctx = ctx
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
 		if isExecutableScript(n) {
@@ -1182,7 +1191,6 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
-	p.onLive = live
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
@@ -1279,13 +1287,26 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		name string
 	}
 	var early, late []item
-	for i, s := range scripts {
-		it := item{s, fmt.Sprintf("script#%d", i)}
-		if afterParsing(s) {
-			late = append(late, it)
-		} else {
-			early = append(early, it)
+	count := 0
+	add := func(stops []*dom.Node) {
+		for _, s := range stops {
+			if s.Tag != "script" { // a style sheet
+				early = append(early, item{n: s})
+				continue
+			}
+			it := item{s, fmt.Sprintf("script#%d", count)}
+			count++
+			if afterParsing(s) {
+				late = append(late, it)
+			} else {
+				early = append(early, it)
+			}
 		}
+	}
+	add(scripts)
+	var frames []*dom.Node
+	if len(staticIframes) > 0 {
+		frames = staticIframes[0]
 	}
 	var load context.Context // stopping the load is the end of the document too
 	var links []*dom.Node
@@ -1299,7 +1320,38 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	}
 	// Links that come in later start then.
 	came := func(n *dom.Node) { links = append(links, p.startLinks(n)...) }
+	a := p.arriving
+	if a != nil {
+		a.came = func(n *dom.Node) {
+			p.cameIn(n)
+			links = append(links, p.startLinks(n)...)
+			n.Walk(func(n *dom.Node) {
+				if isFrame(n) && !slices.Contains(frames, n) {
+					frames = append(frames, n)
+				}
+			})
+		}
+		came = a.came
+	}
 	p.opensBody = func() { p.openBody(came) }
+	// Scripts hear of the links that have come, and the frames start, at the end of
+	// the document, or when the parser waits for more of it.
+	tellLinks := func() {
+		done := links
+		links = nil
+		for _, n := range done {
+			p.linkDone(n, p.sheets.of[n] != nil)
+		}
+	}
+	startFrames := func() {
+		in := frames
+		frames = nil
+		for _, n := range in {
+			if ctx.Err() == nil {
+				p.handleIframeResource(n)
+			}
+		}
+	}
 	// run goes on until a script is still to come, and returns what tells of it.
 	now := make(chan struct{})
 	close(now)
@@ -1308,9 +1360,34 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		if p.onLive != nil {
 			budget = beforeLive
 		}
-		for len(*list) > 0 && load.Err() == nil {
+		for load.Err() == nil {
+			if len(*list) == 0 {
+				if a == nil || list != &early {
+					return nil
+				}
+				p.lookAhead()
+				stops, wait := p.nextPart()
+				if wait != nil {
+					tellLinks()
+					startFrames()
+					p.startImageEvents()
+					return wait
+				}
+				if len(stops) == 0 {
+					return nil
+				}
+				add(stops)
+				continue // they may all be for later
+			}
 			it := (*list)[0]
 			p.bring(it.n, came)
+			if it.n.Tag != "script" {
+				if wait := p.sheetToCome(it.n); wait != nil {
+					return wait
+				}
+				*list = (*list)[1:]
+				continue
+			}
 			if it.n.HasAttr("async") && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
@@ -1319,6 +1396,13 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			if wait := p.scriptToCome(load, it.n, it.name); wait != nil {
 				return wait
+			}
+			if p.writesHead(it.n) {
+				p.lookAhead()
+				add(p.holdMore())
+				if p.writesHead(it.n) && len(a.queue) == 0 && !a.ended {
+					return a.in.more
+				}
 			}
 			*list = (*list)[1:]
 			p.executeScriptNode(it.n, it.name)
@@ -1349,17 +1433,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			if wait == nil {
 				return true
 			}
-			var show <-chan time.Time
-			if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
-				show = time.After(left)
-			} else {
-				p.goLive()
-			}
-			select {
-			case <-wait:
-			case <-show:
-			case <-load.Done():
-			}
+			p.await(load.Done(), wait, blank)
 		}
 	}
 	return all(&early, func() {
@@ -1369,19 +1443,12 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		_, _ = p.Runtime.Call("__parsed")
 	}) && all(&late, func() {
 		p.parsing = false
-		for _, n := range links {
-			p.linkDone(n, p.sheets.of[n] != nil)
+		if a != nil {
+			p.arriving, p.scriptPrefetch = nil, nil
 		}
+		tellLinks()
 		_, _ = p.Runtime.Call("__domReady")
-
-		if len(staticIframes) > 0 {
-			for _, ifr := range staticIframes[0] {
-				if ctx.Err() != nil {
-					break
-				}
-				p.handleIframeResource(ifr)
-			}
-		}
+		startFrames()
 
 		p.holdLoad(-1)
 		p.startImageEvents()

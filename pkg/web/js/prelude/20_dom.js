@@ -3164,20 +3164,21 @@
 
   define(g, "document", wrap(rawD("doc")));
   define(_int, "__connected", connected);
-  // __came: the parser has added the last n nodes in the one with this id.
-  _int.__came = (id, n) => {
+  // __came: the parser has added n nodes in the one with this id, the last of them
+  // before the one at end.
+  _int.__came = (id, n, end) => {
     if (!observing && !registry.size) return;
-    const kids = kidsOf(wrap(id)), added = kids.slice(-n);
+    const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
     // The parser adds each element before what is in it.
-    const tell = (to, added, before) => {
+    const tell = (to, added, before, after) => {
       if (!watched(to, "childList")) return;
       for (const c of added) {
-        record("childList", to, { addedNodes: [c], previousSibling: before });
+        record("childList", to, { addedNodes: [c], previousSibling: before, nextSibling: after });
         before = c;
-        if (c[NT] === 1) tell(c, kidsOf(c), null);
+        if (c[NT] === 1) tell(c, kidsOf(c), null, null);
       }
     };
-    if (observing) tell(wrap(id), added, kids[kids.length - n - 1] || null);
+    if (observing) tell(wrap(id), added, kids[end - n - 1] || null, kids[end] || null);
     if (!registry.size || !rawD("connected", id)) return;
     const begun = begin();
     for (const c of added) if (c[NT] === 1) {
@@ -3188,6 +3189,17 @@
       }
     }
     finish(begun);
+  };
+
+  // __left: the parser has moved a node out of the one with this id. __grew: it
+  // has added to a text.
+  _int.__left = (id, kid) => {
+    const from = wrap(id);
+    if (watched(from, "childList")) record("childList", from, { removedNodes: [wrap(kid)] });
+  };
+  _int.__grew = (id, old) => {
+    const text = wrap(id);
+    if (watched(text, "characterData")) record("characterData", text, { oldValue: old });
   };
 
   // Event path: node → parent → … → document → window.
