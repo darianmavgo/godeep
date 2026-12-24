@@ -281,7 +281,7 @@ func NewWebSession(ctx context.Context, opt *WebTermOptions, env WebTermEnv) (*W
 		Dial:      env.Dial,
 		ReadLocal: env.ReadFile,
 	}
-	m, err := st.BrowserMode(ctx, opt.Mode)
+	m, err := ModeHere(ctx, st, opt.Mode)
 	if err != nil {
 		if opt.Mode != "" {
 			return nil, err

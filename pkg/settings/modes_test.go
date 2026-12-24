@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/ncruces/go-sqlite3"
@@ -128,6 +129,61 @@ func TestBrowserSettings(t *testing.T) {
 	}
 	if r := ask(`SELECT count(DISTINCT setting), sum(chromium162 IS NULL OR native IS NULL OR dev IS NULL OR googlechrome159 IS NULL) FROM browser_settings_compared`); r[0][0] != fmt.Sprint(len(mode.Builtin().Keys)) || r[0][1] != "0" {
 		t.Errorf("compared: %q", r)
+	}
+}
+
+// TestGomium162View: Chromium 162 beside what Gomium does, what isn't the same
+// first, and a changed value shows.
+func TestGomium162View(t *testing.T) {
+	ctx := t.Context()
+	st := Open(memfs.New("GODEEPDATA"))
+	if _, err := st.BrowserMode(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(sql string, write bool) [][]string {
+		t.Helper()
+		r, err := st.Query(ctx, sql, write)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Rows
+	}
+	one := func(setting string) string {
+		r := ask(`SELECT chromium162, gomium162, same FROM chromium162_vs_gomium162 WHERE setting = '`+setting+`'`, false)
+		if len(r) != 1 {
+			t.Fatalf("%s has %d rows", setting, len(r))
+		}
+		return strings.Join(r[0], "|")
+	}
+	for setting, want := range map[string]string{
+		"limits.frames":            "1000|24|no",
+		"connection.per_host":      "6|6|yes",
+		"site.media-stream-mic":    "ask|refuses, as it can't ask yet|no",
+		"site.usb-guard":           "ask|no setting by site, and no question to ask|no",
+		"pref.enable_do_not_track": "false|never sent, which is the default; there is no switch|yes",
+	} {
+		if got := one(setting); got != want {
+			t.Errorf("%s: %q, want %q", setting, got, want)
+		}
+	}
+	ask(`UPDATE browser_settings SET value = '3' WHERE mode = 'chromium162' AND setting = 'connection.per_host'`, true)
+	if got := one("connection.per_host"); got != "6|3|no" {
+		t.Errorf("changed: %q", got)
+	}
+	rows := ask(`SELECT same, note LIKE 'measured: %' FROM chromium162_vs_gomium162`, false)
+	measured, sames := 0, false
+	for _, r := range rows {
+		if r[1] == "1" {
+			measured++
+		}
+		if r[0] == "yes" {
+			sames = true
+		} else if sames {
+			t.Fatal("a difference comes after what is the same")
+		}
+	}
+	if measured == 0 || !sames {
+		t.Errorf("%d measured differences, and something is the same: %v", measured, sames)
 	}
 }
 

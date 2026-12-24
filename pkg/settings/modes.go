@@ -124,13 +124,49 @@ CREATE VIEW browser_settings_compared AS
 	FROM side GROUP BY setting, chromium162, googlechrome159, native, dev ORDER BY setting, platform;
 `
 
+// compareSchema has what Gomium does where its value doesn't say it
+// (pkg/web/mode/gomium162.txt), and the view for people that puts Chromium 162
+// beside it: everything that isn't the same comes first, with what
+// tools/modecheck measured on pages.
+//
+//	SELECT * FROM chromium162_vs_gomium162
+const compareSchema = `
+CREATE TABLE IF NOT EXISTS browser_gomium162 (
+	setting  TEXT PRIMARY KEY,
+	same     TEXT NOT NULL,
+	gomium   TEXT NOT NULL,
+	chromium TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+DROP VIEW IF EXISTS chromium162_vs_gomium162;
+CREATE VIEW chromium162_vs_gomium162 AS
+	SELECT setting, platform, chromium162, gomium162, same, note FROM (
+		SELECT s.setting, s.platform,
+			CASE WHEN coalesce(g.chromium, '') <> '' THEN replace(g.chromium, '{value}', s.default_value) ELSE s.default_value END AS chromium162,
+			CASE WHEN g.setting IS NOT NULL AND s.used = 'partly' AND s.value <> s.default_value THEN s.value || ' (' || replace(g.gomium, '{value}', s.value) || ')'
+				WHEN g.setting IS NOT NULL THEN replace(g.gomium, '{value}', s.value)
+				WHEN s.used = 'not used yet' THEN 'not used yet'
+				ELSE s.value END AS gomium162,
+			CASE WHEN g.setting IS NOT NULL AND (s.used <> 'partly' OR s.value = s.default_value) THEN g.same
+				WHEN s.used = 'used' AND s.value = s.default_value THEN 'yes'
+				ELSE 'no' END AS same,
+			s.used || CASE WHEN s.note = '' THEN '' ELSE ': ' || s.note END AS note,
+			CASE s.area WHEN 'pref' THEN 3 WHEN 'site' THEN 2 ELSE 0 END AS part
+		FROM browser_settings s LEFT JOIN browser_gomium162 g ON g.setting = s.setting
+		WHERE s.mode = 'chromium162'
+		UNION ALL
+		SELECT what, 'windows', CASE chrome WHEN '' THEN 'nothing' ELSE chrome END, CASE gomium WHEN '' THEN 'nothing' ELSE gomium END,
+			'no', 'measured: ' || seen_in, 1
+		FROM browser_measured WHERE reference LIKE 'Chromium 162.%'
+	) ORDER BY same, part, setting, platform;
+`
+
 // ModePackage is the namespace of the mode that was chosen, under "mode", and
 // of which build's defaults are in browser_settings, under "defaults".
 const ModePackage = "godeep/pkg/web/mode"
 
 // settingsSum tells the builds' settings apart.
 var settingsSum = sync.OnceValue(func() string {
-	sum := sha256.Sum256([]byte(browserSettingsSchema + mode.Text() + mode.Measured()))
+	sum := sha256.Sum256([]byte(browserSettingsSchema + compareSchema + mode.Text() + mode.Gomium162() + mode.Measured()))
 	return hex.EncodeToString(sum[:])
 })
 
@@ -254,7 +290,7 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 			}
 		}
 	}
-	if err := db.Exec(`DELETE FROM browser_settings; DELETE FROM browser_measured;
+	if err := db.Exec(`DELETE FROM browser_settings; DELETE FROM browser_measured; DELETE FROM browser_gomium162;
 		DELETE FROM browser_modes WHERE own = 0; DELETE FROM browser_values WHERE own = 0; DELETE FROM browser_keys`); err != nil {
 		return err
 	}
@@ -286,6 +322,19 @@ func writeBrowserSettings(db *sqlite3.Conn) error {
 					return err
 				}
 			}
+		}
+	}
+	for _, k := range mode.Builtin().Keys {
+		t, ok := k.Today()
+		if !ok {
+			continue
+		}
+		same := "no"
+		if t.Same {
+			same = "yes"
+		}
+		if err := insertTexts(db, `INSERT INTO browser_gomium162 (setting, same, gomium, chromium) VALUES (?, ?, ?, ?)`, k.Name, same, t.Gomium, t.Chromium); err != nil {
+			return err
 		}
 	}
 	for _, d := range mode.Differences() {

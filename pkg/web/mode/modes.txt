@@ -46,18 +46,18 @@ key	navigator.platform	used	third_party/blink/renderer/core/frame/navigator_id.c
 navigator.platform@windows	Win32
 navigator.platform@macos	MacIntel
 navigator.platform@linux	Linux x86_64
-key	navigator.device_memory	partly	third_party/blink/common/device_memory/approximated_device_memory.cc	ApproximatedDeviceMemory	Chromium: this computer's memory in GB, a power of 2 from 2 to 32; Gomium doesn't ask the computer
-navigator.device_memory	8
+key	navigator.device_memory	used	third_party/blink/common/device_memory/approximated_device_memory.cc	ApproximatedDeviceMemory	Chromium: this computer's memory in GB, a power of 2 from 2 to 32
+navigator.device_memory	ask, else 8
 key	navigator.global_privacy_control	used	third_party/blink/renderer/core/frame/navigator.idl	-	whether scripts see it at all
 navigator.global_privacy_control	true
 key	hints.platform	used	components/embedder_support/user_agent_utils.cc	GetPlatformForUAMetadata	
 hints.platform@windows	Windows
 hints.platform@macos	macOS
 hints.platform@linux	Linux
-key	hints.platform_version	partly	components/embedder_support/user_agent_utils.cc	GetPlatformVersion	Chromium: the system's own version; Gomium doesn't ask the system
-hints.platform_version@windows	19.0.0
-hints.platform_version@macos	15.0.0
-hints.platform_version@linux	6.8.0
+key	hints.platform_version	used	components/embedder_support/user_agent_utils.cc	GetPlatformVersion	Chromium: the system's own version: on Windows the UniversalApiContract, on macOS its own, on Linux none. On bare metal there is no macOS to ask
+hints.platform_version@windows	ask, else 19.0.0
+hints.platform_version@macos	ask, else 15.0.0
+hints.platform_version@linux	
 key	hints.arch	used	components/embedder_support/user_agent_utils.cc	GetCpuArchitecture	
 hints.arch	x86
 hints.arch@macos	arm
@@ -171,7 +171,7 @@ cache.megabytes@linux	800
 key	storage.local_megabytes	used	components/services/storage/dom_storage/dom_storage_constants.h	kPerStorageAreaQuota	for each of localStorage and sessionStorage of a site, two bytes to a character
 storage.local_megabytes	10
 key	storage.quota_bytes	partly	storage/browser/quota/quota_manager_impl.cc	QuotaSettings	CalculateReportedQuota: 10 GiB and what the site uses, less on a small disk; Gomium says 10 GiB, and always 0 as what is used
-storage.quota_bytes	10737418240
+storage.quota_bytes	ask, else 10737418240
 
 key	permission.accelerometer	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SENSORS	what navigator.permissions says before anyone was asked. The source says granted; a build without Google's branding also runs the experiments of testing/variations/fieldtrial_testing_config.json, SensorsAskByDefault among them
 permission.accelerometer	prompt
@@ -687,10 +687,10 @@ key	site.geolocation	not used yet	components/content_settings/core/browser/conte
 site.geolocation	ask
 key	site.notifications	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::NOTIFICATIONS	Gomium has no permission by site yet, and no question to ask
 site.notifications	ask
-key	site.media-stream-mic	fixed	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_MIC	Chromium asks. Gomium refuses until it has that question, so that no mode opens the microphone
-site.media-stream-mic	block
-key	site.media-stream-camera	fixed	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_CAMERA	Chromium asks. Gomium refuses until it has that question, so that no mode opens the camera
-site.media-stream-camera	block
+key	site.media-stream-mic	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_MIC	Gomium refuses until it has the question to ask
+site.media-stream-mic	ask
+key	site.media-stream-camera	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MEDIASTREAM_CAMERA	Gomium refuses until it has the question to ask
+site.media-stream-camera	ask
 key	site.automatic-downloads	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOMATIC_DOWNLOADS	Gomium has no permission by site yet, and no question to ask
 site.automatic-downloads	ask
 key	site.midi-sysex	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::MIDI_SYSEX	Gomium has no permission by site yet, and no question to ask

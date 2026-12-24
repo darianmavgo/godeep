@@ -34,6 +34,8 @@ runs from it:
 |---|---|
 | **`browser_settings`** | **every setting of every mode**: `mode`, `area`, `setting`, `platform` (`any`, or one row each for windows, macos and linux), `value`, `default_value`, `used`, `chromium_name`, `source` (the file of Chromium that says it), `note` |
 | `browser_settings_compared` | the same with a column for each mode; `same` says whether they differ |
+| `chromium162_vs_gomium162` (view) | Chromium 162 beside what Gomium really does today: `setting`, `platform`, `chromium162`, `gomium162`, `same`, `note`. What differs comes first; notes that begin with `measured` are what `tools/modecheck` saw on pages |
+| `browser_gomium162` | what that view says of settings that Gomium does not fully use, from `pkg/web/mode/gomium162.txt` |
 | `browser_measured` | every difference that was measured between a mode and the browser it is named after |
 
 `used` is one of `used`, `partly`, `not used yet` and `fixed` (no mode can change
