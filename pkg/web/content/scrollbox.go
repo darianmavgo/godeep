@@ -229,12 +229,14 @@ func (p *Page) StepWheel(by float64) (part image.Rectangle, going bool) {
 
 // PaintPart paints again what is in part, in CSS pixels of the document, of a
 // dst that RenderViewport painted.
-func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) {
+func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) (painted image.Rectangle) {
 	if p.lastBox == nil || part.Empty() {
-		return
+		return painted
 	}
 	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
-	paint.PaintPart(dst, p.lastBox, scale, image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1))
+	painted = image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1).Intersect(dst.Rect)
+	paint.PaintPart(dst, p.lastBox, scale, painted)
+	return painted
 }
 
 // ScrollBar is the scroll bar of a box in the page, in CSS pixels of the

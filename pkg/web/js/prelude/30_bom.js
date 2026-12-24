@@ -5413,11 +5413,14 @@
     if (!(k in g)) define(g, k, C);
   }
 
+  // Left out are those a page looks for before it constructs one and GoFar can't
+  // make (URLPattern, SharedWorker, MediaRecorder, ScrollTimeline, ...): the page
+  // then takes its other way.
   // Standard WebIDL non-constructible interface objects (WebIDL §3.7.2:
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
   const webidlIfaces = (
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
-    "AudioData AudioDecoder AudioEncoder AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet AudioWorkletNode " +
+    "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
     "BatteryManager BeforeInstallPromptEvent BeforeUnloadEvent BlobEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
@@ -5428,11 +5431,11 @@
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasCaptureMediaStreamTrack CanvasPaintEvent CaptureController CaretPosition " +
-    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CloseWatcher CommandEvent " +
+    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
     "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
     "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
     "DelegatedInkTrailPresenter DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent DevicePosture " +
-    "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline EditContext ElementGeometryUpdateEvent " +
+    "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline ElementGeometryUpdateEvent " +
     "ElementImage ElementInternals EncodedAudioChunk EncodedVideoChunk EventCounts External EyeDropper FeaturePolicy FederatedCredential FetchLaterResult " +
     "FileList FileSystemDirectoryHandle FileSystemFileHandle FileSystemHandle FileSystemObserver FileSystemWritableFileStream FontData FontFaceSet " +
     "FontFaceSetLoadEvent FormDataEvent FragmentDirective GPUAdapter GPUAdapterInfo GPUBindGroup GPUBindGroupLayout GPUBuffer GPUCanvasContext " +
@@ -5446,16 +5449,16 @@
     "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
     "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
-    "ImageCapture ImageDecoder ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
+    "ImageCapture ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
     "InteractionContentfulPaint InterestEvent Keyboard KeyboardLayoutMap KeyframeEffect LanguageDetector LanguageModel LargestContentfulPaint " +
     "LaunchParams LaunchQueue LayoutShift LayoutShiftAttribution LinearAccelerationSensor Lock MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap " +
     "MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaCapabilities MediaDeviceInfo MediaDevices MediaElementAudioSourceNode MediaEncryptedEvent " +
-    "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaRecorder MediaSession " +
+    "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaSession " +
     "MediaSource MediaSourceHandle MediaStreamAudioDestinationNode MediaStreamAudioSourceNode MediaStreamEvent MediaStreamTrackAudioStats " +
     "MediaStreamTrackEvent MediaStreamTrackGenerator MediaStreamTrackProcessor MediaStreamTrackVideoStats NamedNodeMap NavigateEvent Navigation " +
     "NavigationActivation NavigationCurrentEntryChangeEvent NavigationDestination NavigationHistoryEntry NavigationPrecommitController " +
     "NavigationPreloadManager NavigationTransition NavigatorLogin NavigatorManagedData NodeFilter NodeIterator NodeRange NotRestoredReasonDetails " +
-    "NotRestoredReasons OTPCredential Observable OfflineAudioCompletionEvent OpaqueRange " +
+    "NotRestoredReasons OTPCredential OfflineAudioCompletionEvent OpaqueRange " +
     "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PannerNode PasswordCredential PaymentAddress PaymentManager " +
     "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
     "PerformanceLongAnimationFrameTiming PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming PerformanceScriptTiming " +
@@ -5477,17 +5480,17 @@
     "SVGLength SVGLengthList SVGLinearGradientElement SVGMPathElement SVGMarkerElement SVGMaskElement SVGMatrix SVGMetadataElement SVGNumber SVGNumberList " +
     "SVGPatternElement SVGPoint SVGPointList SVGPreserveAspectRatio SVGRadialGradientElement SVGRect SVGScriptElement SVGSetElement SVGStopElement " +
     "SVGStringList SVGStyleElement SVGSwitchElement SVGTextContentElement SVGTextPathElement SVGTextPositioningElement SVGTitleElement SVGTransform " +
-    "SVGTransformList SVGUnitTypes SVGViewElement Sanitizer Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode ScrollTimeline Selection " +
-    "Sensor SensorErrorEvent Serial SerialPort SharedWorker SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
-    "SpeechGrammarList SpeechRecognition SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
+    "SVGTransformList SVGUnitTypes SVGViewElement Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode Selection " +
+    "Sensor SensorErrorEvent Serial SerialPort SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
+    "SpeechGrammarList SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
     "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StereoPannerNode StorageBucket StorageBucketManager StylePropertyMap " +
-    "StylePropertyMapReadOnly StyleSheetList Subscriber Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
+    "StylePropertyMapReadOnly StyleSheetList Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
     "TaskPriorityChangeEvent TaskSignal TextEvent TextFormat TextFormatUpdateEvent TextTrack TextTrackCue TextTrackCueList TextTrackList TextUpdateEvent " +
     "TimeRanges TimelineTrigger TimelineTriggerRange TimelineTriggerRangeList ToggleEvent Touch TouchList TrackEvent TransformStreamDefaultController " +
-    "Translator TrustedHTMLParserOptions TrustedTypePolicy TrustedTypePolicyFactory URLPattern USBAlternateInterface USBConfiguration USBConnectionEvent " +
+    "Translator TrustedHTMLParserOptions TrustedTypePolicy TrustedTypePolicyFactory USBAlternateInterface USBConfiguration USBConnectionEvent " +
     "USBDevice USBEndpoint USBInTransferResult USBInterface USBIsochronousInTransferPacket USBIsochronousInTransferResult USBIsochronousOutTransferPacket " +
-    "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace VideoDecoder VideoEncoder VideoFrame " +
-    "VideoPlaybackQuality ViewTimeline ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
+    "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace " +
+    "VideoPlaybackQuality ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
     "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
     "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
     "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
@@ -5497,7 +5500,7 @@
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +
     "XRRenderState XRRigidTransform XRSession XRSessionEvent XRSpace XRSubImage XRSystem XRTransientInputHitTestResult XRTransientInputHitTestSource " +
     "XRView XRViewerPose XRViewport XRVisibilityMaskChangeEvent XRWebGLBinding XRWebGLDepthInformation XRWebGLLayer XRWebGLSubImage " +
-    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognition webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
+    "webkitSpeechGrammar webkitSpeechGrammarList webkitSpeechRecognitionError webkitSpeechRecognitionEvent"
   ).split(" ");
   for (const name of webidlIfaces) {
     if (name in g) continue;
