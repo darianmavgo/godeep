@@ -91,7 +91,7 @@ func (r *Runtime) initBuiltins() {
 	r.v8iso.RegisterHostFunc("__finishClasses", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var engine *value.JSMap
 		if len(a) > 0 && a[0].Kind() == value.KindObject {
-			engine, _ = a[0].Obj().Data.(*value.JSMap)
+			engine = a[0].Obj().SetData()
 		}
 		g := r.v8iso.Global()
 		for _, name := range g.OwnKeys(true) {
