@@ -9,6 +9,23 @@
   const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
   const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: o[k][0] || o[k], set: o[k][1] }); };
   const err = (name, msg) => new DOMException(msg || name, name);
+  // onsourceopen = fn and the like, for what isn't an element.
+  const handlers = (C, names) => {
+    const set = new WeakMap();
+    for (const name of names.split(" ")) Object.defineProperty(C.prototype, "on" + name, {
+      configurable: true, enumerable: true,
+      get() { return set.get(this)?.[name]?.fn ?? null; },
+      set(fn) {
+        let all = set.get(this);
+        if (!all) set.set(this, (all = {}));
+        if (all[name]) all[name].fn = typeof fn === "function" ? fn : null;
+        else if (typeof fn === "function") {
+          const h = (all[name] = { fn });
+          this.addEventListener(name, (ev) => h.fn?.call(this, ev));
+        }
+      },
+    });
+  };
 
   class TimeRanges {
     #r;
@@ -17,6 +34,7 @@
     #at(i, k) { if (!(i >= 0 && i < this.length)) throw err("IndexSizeError"); return this.#r[2 * i + k]; }
     start(i) { return this.#at(i, 0); }
     end(i) { return this.#at(i, 1); }
+    get [Symbol.toStringTag]() { return "TimeRanges"; }
   }
   def("TimeRanges", TimeRanges);
 
@@ -24,6 +42,7 @@
     constructor() { super(); this.length = 0; }
     [Symbol.iterator]() { return Array.prototype[Symbol.iterator].call(this); }
   }
+  handlers(SourceBufferList, "addsourcebuffer removesourcebuffer");
   const add = (l, b) => { l[l.length++] = b; task(() => fire(l, "addsourcebuffer")); };
   const drop = (l, b) => {
     const i = Array.prototype.indexOf.call(l, b);
@@ -96,6 +115,7 @@
       });
     }
   }
+  handlers(SourceBuffer, "updatestart update updateend error abort");
   const reopen = (ms) => {
     const p = priv.get(ms);
     if (p.state !== "ended") return;
@@ -151,6 +171,7 @@
     static isTypeSupported(t) { return !!t && /^\s*(video|audio)\/(mp4|x-m4a|webm)/i.test(t) && media("type", String(t)) === "probably"; }
     static get canConstructInDedicatedWorker() { return false; }
   }
+  handlers(MediaSource, "sourceopen sourceended sourceclose");
   def("MediaSource", MediaSource);
   def("SourceBuffer", SourceBuffer);
   def("SourceBufferList", SourceBufferList);
@@ -172,7 +193,7 @@
 
   // One record for each element that was given something to play.
   const els = new WeakMap();
-  const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { src: "", ms: null, vol: 1, muted: null, rate: 1, plays: [], error: null, net: 0 })); return e; };
+  const of = (el) => { let e = els.get(el); if (!e) els.set(el, (e = { ms: null, vol: 1, muted: null, rate: 1, usual: 1, plays: [], error: null, net: 0, wants: false, start: 0 })); return e; };
   const TIME = 0, PAUSED = 1, SEEKING = 2, ENDED = 3, READY = 4, DURATION = 5, W = 6, H = 7, SHOWN = 8, DROPPED = 9;
   const idle = [0, true, false, false, 0, NaN, 0, 0, 0, 0];
   const state = (el) => { const e = els.get(el); return e && e.live ? media("state", idOf(el), []) : idle; };
@@ -203,16 +224,21 @@
   }
   // What there is to play: src, or the sources of a type that can play.
   const choices = (el) => {
-    const src = of(el).src || el.getAttribute("src");
+    const src = el.getAttribute("src");
     if (src) return [src];
     return [...el.querySelectorAll("source")].filter((s) => s.src && (!s.type || el.canPlayType(s.type))).map((s) => s.src);
   };
   // rest: load what shows the length and the first picture only.
   function load(el, rest) {
-    const e = of(el), had = e.live;
+    const e = of(el), net = e.net;
     unload(el);
-    settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
-    if (had) task(() => fire(el, "emptied"));
+    if (net !== 0) {
+      // A play() from before there was anything to play still counts.
+      e.wants = false; e.start = 0;
+      settle(e, err("AbortError", "The play() request was interrupted by a new load request."));
+      task(() => { if (net !== 3) fire(el, "abort"); fire(el, "emptied"); });
+    }
+    if (e.rate !== e.usual) { e.rate = e.usual; task(() => fire(el, "ratechange")); }
     e.seen = true;
     e.choices = choices(el);
     open(el, rest);
@@ -224,6 +250,7 @@
     e.live = true; e.net = 2; e.file = false;
     const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
     task(() => fire(el, "loadstart"));
+    if (e.wants) { e.wants = false; media("play", idOf(el)); }
     const ms = urls.get(src);
     if (ms) {
       const p = priv.get(ms);
@@ -242,7 +269,7 @@
       e.net = 1;
     }).catch((x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); });
   }
-  const ready = (el) => { const e = of(el); if (!e.live && (e.src || el.getAttribute("src") || el.querySelector("source"))) load(el); return e; };
+  const ready = (el) => { const e = of(el); if (!e.live && (el.getAttribute("src") || el.querySelector("source"))) load(el); return e; };
 
   Object.assign(M, {
     canPlayType(t) { return media("type", String(t)); },
@@ -250,17 +277,16 @@
     play() {
       const e = ready(this);
       if (e.error) return Promise.reject(err("NotSupportedError", e.error.message));
-      if (!e.live) return new Promise((ok, no) => { e.plays.push([ok, no]); });
-      const was = state(this);
-      media("play", idOf(this));
-      if (was[PAUSED]) task(() => fire(this, "play"));
-      if (!was[PAUSED] && was[READY] > 2) return Promise.resolve();
+      const was = state(this), paused = this.paused;
+      if (e.live) media("play", idOf(this)); else e.wants = true;
+      if (paused) task(() => { fire(this, "play"); if (was[READY] < 3) fire(this, "waiting"); });
+      if (!paused && was[READY] > 2) return Promise.resolve();
       return new Promise((ok, no) => { e.plays.push([ok, no]); });
     },
     pause() {
       const e = of(this);
-      if (state(this)[PAUSED]) return;
-      media("pause", idOf(this));
+      if (this.paused) return;
+      if (e.live) media("pause", idOf(this)); else e.wants = false;
       task(() => { fire(this, "timeupdate"); fire(this, "pause"); });
       settle(e, err("AbortError", "The play() request was interrupted by a call to pause()."));
     },
@@ -268,20 +294,20 @@
   });
   const srcAttr = Object.getOwnPropertyDescriptor(M, "src");
   getters(M, {
-    src: [function () { const e = els.get(this); return (e && e.src) || srcAttr.get.call(this); }, function (v) {
+    src: [function () { return srcAttr.get.call(this); }, function (v) {
       v = String(v);
-      const e = of(this);
-      e.src = urls.has(v) ? v : "";
       srcAttr.set.call(this, v);
       const how = (this.getAttribute("preload") || "").toLowerCase();
       load(this, !this.autoplay && how !== "auto" && this.isConnected);
     }],
     currentSrc: function () { return this.src; },
-    currentTime: [function () { return state(this)[TIME]; }, function (t) {
+    currentTime: [function () { const s = state(this); return s[READY] ? s[TIME] : of(this).start; }, function (t) {
       const e = of(this);
-      if (e.live) media("seek", idOf(this), +t);
+      if (!Number.isFinite(t = +t)) throw new TypeError("The provided double value is non-finite.");
+      // Before anything is known of what plays, it is where to begin.
+      if (state(this)[READY]) media("seek", idOf(this), t); else e.start = t;
     }],
-    paused: function () { return state(this)[PAUSED]; },
+    paused: function () { return state(this)[PAUSED] && !of(this).wants; },
     seeking: function () { return state(this)[SEEKING]; },
     ended: function () { return state(this)[ENDED]; },
     readyState: function () { return state(this)[READY]; },
@@ -304,6 +330,7 @@
       task(() => fire(this, "volumechange"));
     }],
     defaultMuted: [function () { return this.hasAttribute("muted"); }, function (v) { this.toggleAttribute("muted", !!v); }],
+    defaultPlaybackRate: [function () { return of(this).usual; }, function (v) { of(this).usual = +v; }],
     playbackRate: [function () { return of(this).rate; }, function (v) {
       const e = of(this);
       if (e.rate === +v) return;
@@ -398,6 +425,7 @@
     }
     if (type === "error") { fail(el, 3, msg); return; }
     if (type === "playing") settle(e);
+    if (type === "loadedmetadata" && e.start) { media("seek", idOf(el), e.start); e.start = 0; }
     if (type === "canplaythrough" && e.file) e.net = 1;
     if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }
     fire(el, type);

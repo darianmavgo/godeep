@@ -1,6 +1,7 @@
 package css
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -349,10 +350,19 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 			return val == "light"
 		case "forced-colors":
 			return val == "none"
-		case "-ms-high-contrast":
-			return val == "none"
-		case "prefers-contrast":
+		case "prefers-contrast", "prefers-reduced-transparency", "prefers-reduced-data":
 			return val == "no-preference"
+		case "inverted-colors", "scripting", "update", "color-gamut", "dynamic-range", "video-dynamic-range",
+			"overflow-block", "overflow-inline", "display-mode", "grid":
+			return slices.Contains(strings.Fields(mediaValues[name]), val)
+		case "min-color":
+			v, err := strconv.Atoi(val)
+			return err == nil && v <= 8
+		case "color":
+			return val == "8"
+		case "max-color":
+			v, err := strconv.Atoi(val)
+			return err == nil && v >= 8
 		case "hover", "any-hover":
 			return val == "hover"
 		case "pointer", "any-pointer":
@@ -383,18 +393,26 @@ func evalMediaFeatureFor(expr string, on Screen) bool {
 			}
 			return false
 		}
-		return true
+		return false // as every browser does with one that it doesn't know
 	}
-	if strings.TrimSpace(expr) == "prefers-reduced-motion" {
+	switch expr = strings.TrimSpace(expr); expr {
+	case "prefers-reduced-motion":
 		return ReducedMotion()
+	case "color", "hover", "any-hover", "pointer", "any-pointer", "width", "height", "device-width", "device-height", "aspect-ratio", "device-aspect-ratio", "orientation", "resolution",
+		"-webkit-device-pixel-ratio", "-webkit-transform-3d", "prefers-color-scheme", "scripting", "update", "color-gamut", "display-mode", "overflow-block", "overflow-inline":
+		return true // what it is isn't none or 0
 	}
 	// Media Queries Level 4 range syntax, e.g. (width >= 1012px), (width < 48rem),
 	// (48rem <= width < 64rem), (height <= 600px).
 	if ok, handled := evalMediaRangeFor(expr, on); handled {
 		return ok
 	}
-	return true
+	return false
 }
+
+// mediaValues are the values that are so of a window on a common screen.
+var mediaValues = map[string]string{"inverted-colors": "none", "scripting": "enabled", "update": "fast", "color-gamut": "srgb", "dynamic-range": "standard",
+	"video-dynamic-range": "standard", "overflow-block": "scroll", "overflow-inline": "scroll", "display-mode": "browser", "grid": "0"}
 
 func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
 	vw, vh := on.W, on.H

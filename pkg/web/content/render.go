@@ -74,6 +74,7 @@ type Options struct {
 	Sound               SoundFunc                                                         // optional speakers for <video> and <audio>; nil plays them silently
 	SoundDelay          time.Duration                                                     // from when Sound takes a sample until it is heard: pictures wait as long
 	VideoDecoder        VideoDecoderFunc                                                  // optional hardware decoder for H.264
+	MediaLog            func(string)                                                      // told the steps of playback, without names or addresses
 	NoJS                bool                                                              // disable JavaScript execution
 	ReferrerPolicy      string                                                            // the document response's Referrer-Policy header
 	Settle              time.Duration                                                     // virtual clock settle duration after load
@@ -174,6 +175,7 @@ type Page struct {
 	sound               SoundFunc
 	soundDelay          time.Duration
 	videoDecoder        VideoDecoderFunc
+	mediaLog            func(string)
 	mediaEls            *mediaHost
 	metMedia            map[*dom.Node]bool // video and audio elements told to media.js
 	newMedia            bool               // some were not told yet
@@ -570,6 +572,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sound:               opt.Sound,
 		soundDelay:          opt.SoundDelay,
 		videoDecoder:        opt.VideoDecoder,
+		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
 		origin:              origin,
 		respRefPolicy:       fetch.ParseReferrerPolicy(opt.ReferrerPolicy),

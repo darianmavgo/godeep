@@ -82,7 +82,7 @@ func svgNumbers(s string) (out []float64, ok bool) {
 }
 
 func svgColor(s string, st *Style) (color.NRGBA, bool) {
-	c, current, ok := ParseColor(s)
+	c, current, ok := parsePlainColor(s, st.UsedDarkScheme, st.Color)
 	if current {
 		return st.Color, true
 	}
