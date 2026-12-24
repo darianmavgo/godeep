@@ -1696,6 +1696,7 @@
       w.parent = g;
       w.top = g;
       w.frameElement = el;
+      w.length = 0; // what is in it isn't known here
       w.addEventListener = iframeAddEventListener;
       w.removeEventListener = iframeRemoveEventListener;
       w.dispatchEvent = iframeDispatchEvent;
