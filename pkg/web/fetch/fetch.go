@@ -496,7 +496,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var resp *http.Response
 		var err error
 		usedH3 := false
-		if secure && f.Dial == nil && f.shouldTryH3(r2) {
+		if secure && f.shouldTryH3(r2) {
 			resp, usedH3, err = f.sendRacing(rt, r2)
 		} else {
 			resp, err = sendAgain(rt, r2)

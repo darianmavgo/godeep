@@ -240,6 +240,8 @@ window.chrome.runtime	https://*.google.com/search* https://*.corp.google.com/sea
 
 key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds	kCacheEntryTTLSeconds, for names that the system looked up
 dns.cache_seconds	60
+key	http3.allowed	used	chrome/common/pref_names.h	kQuicAllowed	whether servers that say with Alt-Svc that they have HTTP/3 are asked that way (net.quic_allowed); the way back if a network carries UDP badly
+http3.allowed	true
 key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
 http3.broken_seconds	300
 key	network_quality.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't

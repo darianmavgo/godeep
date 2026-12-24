@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/quic-go/quic-go"
@@ -123,6 +124,7 @@ type altSvcRecord struct {
 type altSvcCache struct {
 	mu      sync.RWMutex
 	records map[string]altSvcRecord
+	tell    atomic.Pointer[func()] // of KeepAlternatives
 }
 
 func newAltSvcCache() *altSvcCache {
@@ -153,8 +155,12 @@ func (f *Fetcher) recordAltSvc(u *url.URL, hdr http.Header) {
 		entries, clear := ParseAltSvc(v)
 		if clear {
 			c.mu.Lock()
+			_, had := c.records[origin]
 			delete(c.records, origin)
 			c.mu.Unlock()
+			if had {
+				c.changed()
+			}
 			return
 		}
 		for _, e := range entries {
@@ -170,17 +176,23 @@ func (f *Fetcher) recordAltSvc(u *url.URL, hdr http.Header) {
 			}
 			c.mu.Lock()
 			rec := c.records[origin]
+			// Most answers say it again: that is worth writing down when half of
+			// the time is over, as in HttpServerProperties::SetAlternativeServicesInternal.
+			news := rec.expires.Sub(now) < e.MaxAge/2 || rec.expires.Sub(now) > 2*e.MaxAge
 			rec.entry = e
 			rec.expires = now.Add(e.MaxAge)
-			c.records[origin] = rec
+			c.put(origin, rec)
 			c.mu.Unlock()
+			if news {
+				c.changed()
+			}
 			return
 		}
 	}
 }
 
 func (f *Fetcher) shouldTryH3(r *http.Request) bool {
-	if f == nil || r == nil || r.URL == nil || !strings.EqualFold(r.URL.Scheme, "https") {
+	if f == nil || r == nil || r.URL == nil || !strings.EqualFold(r.URL.Scheme, "https") || !f.Mode().Bool("http3.allowed") {
 		return false
 	}
 	// Never try H3 on loopback or raw IP test endpoints.
@@ -221,8 +233,9 @@ func (f *Fetcher) markH3Failed(u *url.URL) {
 	rec := c.records[origin]
 	rec.failUntil = now.Add(min(time.Duration(f.Mode().Int("http3.broken_seconds"))*time.Second<<min(rec.failed, 10), 48*time.Hour))
 	rec.failed++
-	c.records[origin] = rec
+	c.put(origin, rec)
 	c.mu.Unlock()
+	c.changed()
 }
 
 // h3Worked has the next failure count as the first.
@@ -230,11 +243,16 @@ func (f *Fetcher) h3Worked(u *url.URL) {
 	c := f.altSvcStore()
 	origin := strings.ToLower(u.Host)
 	c.mu.Lock()
-	if rec, ok := c.records[origin]; ok && rec.failed > 0 {
+	rec, ok := c.records[origin]
+	again := ok && rec.failed > 0
+	if again {
 		rec.failed = 0
 		c.records[origin] = rec
 	}
 	c.mu.Unlock()
+	if again {
+		c.changed()
+	}
 }
 
 func (f *Fetcher) http3Transport() http.RoundTripper {
@@ -242,26 +260,15 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 		f.h3RT = &http3.Transport{
 			TLSClientConfig: &tls.Config{
 				MinVersion: tls.VersionTLS13,
+				Time:       f.Now,
 			},
 			QUICConfig: &quic.Config{
 				HandshakeIdleTimeout: 3 * time.Second,
 				MaxIdleTimeout:       30 * time.Second,
 			},
 			DisableCompression: true,
-			// Only to public addresses: over TCP it is known who may go to others.
 			Dial: func(ctx context.Context, addr string, tc *tls.Config, qc *quic.Config) (*quic.Conn, error) {
-				host, port, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				ips, err := net.DefaultResolver.LookupHost(ctx, host)
-				if err != nil {
-					return nil, err
-				}
-				if space := hostSpace(ips[0]); space != "" {
-					return nil, &errLocalAddress{space}
-				}
-				return quic.DialAddrEarly(ctx, net.JoinHostPort(ips[0], port), tc, qc)
+				return f.openQUIC(ctx, addr, tc, qc, false)
 			},
 		}
 	})

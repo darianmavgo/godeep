@@ -73,6 +73,7 @@ var effects = map[string]effect{
 	"connection.per_host":      {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"connection.idle_seconds":  {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"dns.cache_seconds":        {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
+	"http3.allowed":            {"", "", "pkg/web/fetch: TestHTTP3GoesOverDial"},
 	"http3.broken_seconds":     {"", "", "pkg/web/fetch: TestRowsOfTheNetwork"},
 	"http2.settings":           {"HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 INITIAL_WINDOW_SIZE=7654321 MAX_HEADER_LIST_SIZE=262144", "http2 start", "7654321"},
 	"http2.connection_window":  {"8765432", "http2 start", "8765432"},
