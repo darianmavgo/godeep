@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-608 capabilities of 141 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
+609 capabilities of 141 drivers and subsystems: 231 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1102,6 +1102,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | properties of elements | 2026-12-23 18:09 |  |  | Pages can redefine checked, type, value, files, sheet, width and all other properties of element interfaces, and those show up in for-in, as in Chrome. YouTube got 'Cannot redefine property: checked'; not yet seen gone on YouTube itself |
 | regular expressions in pages | 2026-12-23 14:43 |  | 2026-12-23 15:07 | Text search in pages is over 200 times faster on the Mac: the regular expression job of the speed page takes 2.9 ms on cfc8aa6c and took 642 to 685 ms on 20b7bfad; the whole page takes 0.2 s instead of 0.9 s. exec and test over long text no longer check the whole text again on every match. The old shortcut also matched ^ and word starts in the wrong place |
 | uncaught errors and rejections | 2026-12-23 07:39 |  |  | window.onerror and error listeners now get every uncaught error, also those of scripts themselves, once, with Chrome's message (Uncaught TypeError: ...), file, line and column; scripts of other origins loaded without CORS only give Script error.; unhandledrejection and rejectionhandled are sent; a rethrown value keeps its place; frames of godeep's own prelude are not in stack traces. import defer: then, async cycles; for-in under a proxy or namespace named keys twice. V8's message tests, new in tools/v8conf (-suite message/fail): 143 of 269. A script that is redirected to another origin is not muted yet. Not tested on Parallels or the Mac. |
+| walk of changing URLSearchParams and FormData | 2026-12-23 22:24 |  |  | A walk (forEach, for of) follows the list as scripts change it, as Chromium: core-js tests that and put its own slow URL in place of ours, Target loads in 9.9 s instead of 13.1 s (saved copy, this PC); FormData.forEach; the graph's code is one flat list. Tests on the host; not seen on Parallels or the Mac |
 
 ## `pkg/web/layout`
 
