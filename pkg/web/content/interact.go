@@ -665,7 +665,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			return res
 		}
 	}
-	if EditHost(focused) == focused {
+	if focused.EditContext || EditHost(focused) == focused {
 		p.keyArea(focused, ev, &res)
 	}
 	if isRange(focused) {

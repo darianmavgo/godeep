@@ -10,12 +10,11 @@
 
   // Events whose fields are what their init dictionary says.
   const events = {
-    CanvasPaintEvent: { changedElements: [] }, CharacterBoundsUpdateEvent: { rangeStart: 0, rangeEnd: 0 },
+    CanvasPaintEvent: { changedElements: [] },
     DeviceMotionEvent: { acceleration: null, accelerationIncludingGravity: null, rotationRate: null, interval: 0 },
     DeviceOrientationEvent: { alpha: null, beta: null, gamma: null, absolute: false }, ElementGeometryUpdateEvent: { elements: [] },
     InstallResultEvent: { result: "aborted" }, InterestEvent: { source: null }, MIDIConnectionEvent: { port: null }, MIDIMessageEvent: { data: null },
     PaymentRequestUpdateEvent: {}, SpeechRecognitionErrorEvent: { error: "", message: "" }, SpeechRecognitionEvent: { resultIndex: 0, results: null },
-    TextFormatUpdateEvent: {}, TextUpdateEvent: { updateRangeStart: 0, updateRangeEnd: 0, text: "", selectionStart: 0, selectionEnd: 0 },
     VirtualKeyboardGeometryChangeEvent: {},
     BeforeInstallPromptEvent: {}, BlobEvent: { data: null, timecode: 0 }, ContentVisibilityAutoStateChangeEvent: { skipped: false },
     FontFaceSetLoadEvent: { fontfaces: [] }, FormDataEvent: { formData: null }, GamepadEvent: { gamepad: null },
@@ -44,7 +43,6 @@
     updateWith() { throw new DOMException("Failed to execute 'updateWith' on 'PaymentRequestUpdateEvent': Cannot update details when the event is not trusted", "InvalidStateError"); },
   }));
   eventClass("PaymentMethodChangeEvent", PaymentRequestUpdateEvent, { methodName: "", methodDetails: null });
-  Object.defineProperties(TextFormatUpdateEvent.prototype, Object.getOwnPropertyDescriptors({ getTextFormats() { return []; } }));
 
   class MediaMetadata {
     #art = Object.freeze([]);

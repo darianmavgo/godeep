@@ -10,7 +10,7 @@ import (
 // LocalFrame::NavigationShouldReplaceCurrentHistoryEntry, HttpRefreshScheduler
 // and the skipping of entries in NavigationControllerImpl.
 func TestPagesThatGoOn(t *testing.T) {
-	const say = `<script>document.title = location.pathname + " " + history.length</script>`
+	const say = `<script>onpageshow = () => { document.title = location.pathname + " " + history.length }</script>`
 	for _, c := range []struct {
 		name, page string
 		header     string
@@ -56,10 +56,18 @@ func TestPagesThatGoOn(t *testing.T) {
 			w.goBack(1)
 			b.title(c.title)
 			// The page's own script goes to every entry, also to those the button passes by.
+			// Such a page is as it was: it doesn't send the user on once more, unless it
+			// was left while it loaded.
 			if c.title == "/end 3" {
 				b.wait(time.Second, func() bool { return w.web.has() && !w.loading })
+				kept := w.kept[w.at-1] != nil
 				w.traverse(w.at - 1)
-				b.title(c.title) // it is sent on once more
+				if kept {
+					b.title("mid")
+					b.never("it goes on again", func() bool { return w.title() != "mid" })
+				} else {
+					b.title(c.title)
+				}
 			}
 		})
 	}

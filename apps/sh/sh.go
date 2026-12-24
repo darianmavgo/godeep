@@ -93,7 +93,8 @@ type Env struct {
 	Sh *State
 	// Ports are the named ipc services this shell may find and offer.
 	Ports *ipc.Namespace
-	// Driven is when a program last gave the desktop input (look); nil: no
+	// Driven is when a program last gave the desktop input (look, or
+	// GoOutside's desktop stream when it says so); nil: no
 	// desktop. Pages in Gomium can ask.
 	Driven *driven
 	// Browsers has what the windows of Gomium on the desktop share; nil: nothing.

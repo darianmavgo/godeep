@@ -282,18 +282,18 @@ func (v *desktopView) frame() (b []byte, w, h int) {
 }
 
 // click maps pixel x,y on the latest frame into DesktopAbsMax and sends a
-// move plus a left-button press and release.
-func (v *desktopView) click(x, y float64) error {
+// move plus a left-button press and release. program says that no person did it.
+func (v *desktopView) click(x, y float64, program bool) error {
 	_, w, h := v.frame()
 	if w <= 1 || h <= 1 {
 		return errors.New("gooutside: no frame size yet")
 	}
 	ax := x * float64(DesktopAbsMax) / float64(w-1)
 	ay := y * float64(DesktopAbsMax) / float64(h-1)
-	if err := v.writeMsg(DesktopMsgInput, DesktopInput{Kind: "move", X: float32(ax), Y: float32(ay)}); err != nil {
+	if err := v.writeMsg(DesktopMsgInput, DesktopInput{Kind: "move", X: float32(ax), Y: float32(ay), Program: program}); err != nil {
 		return err
 	}
-	down := DesktopInput{Kind: "button", X: float32(ax), Y: float32(ay), Button: 0, Down: true}
+	down := DesktopInput{Kind: "button", X: float32(ax), Y: float32(ay), Button: 0, Down: true, Program: program}
 	if err := v.writeMsg(DesktopMsgInput, down); err != nil {
 		return err
 	}
@@ -341,14 +341,15 @@ func viewerMux(ctx context.Context, cl *Client, caps *captionState, view *deskto
 			return
 		}
 		var body struct {
-			X float64 `json:"x"`
-			Y float64 `json:"y"`
+			X       float64 `json:"x"`
+			Y       float64 `json:"y"`
+			Program bool    `json:"program"` // no person clicked
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := view.click(body.X, body.Y); err != nil {
+		if err := view.click(body.X, body.Y, body.Program); err != nil {
 			http.Error(w, err.Error(), http.StatusServiceUnavailable)
 			return
 		}

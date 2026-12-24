@@ -346,7 +346,7 @@ func (w *worker) preloaded(p *Page, id, to int) {
 		return
 	}
 	l.once.Do(func() {
-		l.to = &answer{rt: p.Runtime, id: to, creds: true, room: make(chan struct{}, 1), done: func() { delete(p.answers, to) }}
+		l.to = &answer{rt: p.Runtime, page: p, id: to, creds: true, room: make(chan struct{}, 1), done: func() { delete(p.answers, to) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}

@@ -6,6 +6,7 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
+  const __host = g.__host;
   const setAttr = _int.__setAttr, removeAttr = _int.__removeAttr;
   const setTop = _int.__setTop, wrap = _int.__wrapID;
   const Element = g.HTMLElement, Dialog = g.HTMLDialogElement;
@@ -13,13 +14,106 @@
   let order = 0;
   const later = (f) => g.setTimeout(f, 0);
   const at = (el) => top.findIndex((t) => t.el === el);
-  const leave = (el) => { const i = at(el); if (i < 0) return null; setTop(el, 0, 0); return top.splice(i, 1)[0]; };
+  const leave = (el) => { const i = at(el); if (i < 0) return null; setTop(el, 0, 0); unwatch(el); return top.splice(i, 1)[0]; };
   const enter = (el, kind, invoker) => {
     leave(el);
     order += 2;
     top.push({ el, kind, invoker, back: g.document.activeElement });
     setTop(el, order, kind === "dialog" ? 1 : kind === "full" ? 3 : 2, invoker || null);
+    if (kind === "auto" || kind === "hint") watch(el, { cancel: () => true, close: () => hide(el, true) });
+    else if (kind === "dialog") watchDialog(el);
   };
+
+  // What the Escape key closes: dialogs, popovers and the CloseWatchers of
+  // scripts, in the order in which they came. Those that came without the user
+  // having done anything in between are a group, which closes at once (Chromium's
+  // CloseWatcher::WatcherStack).
+  const groups = [];
+  let allowed = 1, nextAllows = true, uses = 0, fresh = false; // fresh: the user has done something since a close was refused
+  const catchUp = () => {
+    const n = __host("windowActive").uses;
+    if (n === uses) return;
+    uses = n;
+    fresh = true;
+    if (nextAllows) allowed++;
+    nextAllows = false;
+  };
+  class Watcher {
+    constructor(by) { this.by = by; this.closed = this.asking = false; }
+    get on() { return !this.by.on || this.by.on(); }
+    add() {
+      catchUp();
+      if (groups.length < allowed) groups.push([this]); else groups[groups.length - 1].push(this);
+      nextAllows = true;
+      return this;
+    }
+    destroy() {
+      if (this.closed) return;
+      this.closed = true;
+      const i = groups.findIndex((s) => s.includes(this));
+      if (i < 0) return;
+      groups[i].splice(groups[i].indexOf(this), 1);
+      if (!groups[i].length) groups.splice(i, 1);
+    }
+    // It reports false if the page wants it to stay.
+    request(always) {
+      if (this.closed || this.asking || !this.on) return true;
+      catchUp();
+      this.asking = true;
+      let go;
+      try { go = this.by.cancel(always || (groups.length < allowed && fresh)); } finally { this.asking = false; }
+      if (!go) { fresh = false; return false; }
+      this.close();
+      return true;
+    }
+    close() {
+      if (this.closed || !this.on) return;
+      this.destroy();
+      this.by.close();
+    }
+  }
+  const watchers = new Map(); // of the elements
+  const watch = (el, by) => { unwatch(el); watchers.set(el, new Watcher(by).add()); };
+  const unwatch = (el) => { const w = watchers.get(el); if (w) { watchers.delete(el); w.destroy(); } };
+  const watchDialog = (d) => watch(d, {
+    on: () => d.closedBy !== "none",
+    cancel: (can) => _int.__dispatchTo(d, new g.Event("cancel", { cancelable: can })),
+    close: () => close(d),
+  });
+  const closeRequest = () => {
+    for (const el of Array.from(watchers.keys())) if (!el.isConnected || (el instanceof Dialog && at(el) < 0 && !el.hasAttribute("open"))) unwatch(el);
+    if (!groups.some((s) => s.some((w) => w.on))) return false;
+    catchUp();
+    for (const w of groups[groups.length - 1].slice().reverse()) if (!w.request(false)) break;
+    if (allowed > 1) allowed--;
+    return true;
+  };
+
+  const inside = new WeakMap();
+  const its = (w) => { const i = inside.get(w); if (!i) throw new TypeError("Illegal invocation"); return i; };
+  class CloseWatcher extends g.EventTarget {
+    constructor(options = {}) {
+      if (options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to construct 'CloseWatcher': The provided value is not of type 'CloseWatcherOptions'.");
+      const signal = options ? options.signal : undefined;
+      if (signal !== undefined && !(signal instanceof g.AbortSignal)) throw new TypeError("Failed to construct 'CloseWatcher': Failed to read the 'signal' property from 'CloseWatcherOptions': Failed to convert value to 'AbortSignal'.");
+      super();
+      const w = new Watcher({
+        cancel: (can) => _int.__dispatchTo(this, new g.Event("cancel", { cancelable: can })),
+        close: () => { _int.__dispatchTo(this, new g.Event("close")); },
+      });
+      inside.set(this, w);
+      if (signal && signal.aborted) { w.closed = true; return; }
+      if (signal) signal.addEventListener("abort", () => w.destroy(), { once: true });
+      w.add();
+    }
+    requestClose() { its(this).request(true); }
+    close() { its(this).close(); }
+    destroy() { its(this).destroy(); }
+  }
+  for (const k of ["requestClose", "close", "destroy"]) Object.defineProperty(CloseWatcher.prototype, k, { enumerable: true });
+  Object.defineProperty(CloseWatcher.prototype, Symbol.toStringTag, { value: "CloseWatcher", configurable: true });
+  _int.__defineHandlers(CloseWatcher.prototype, ["oncancel", "onclose"]);
+  define(g, "CloseWatcher", CloseWatcher);
   // What left the document, or was closed by its attribute, is out of it.
   const tidy = () => { for (const t of top.slice()) if (t.kind === "full" && !t.el.isConnected) { leave(t.el); later(() => tellFull(t.el, t.how, "change")); } else if (!t.el.isConnected || (t.kind === "dialog" && !t.el.hasAttribute("open")) || (t.kind !== "dialog" && t.kind !== "full" && kindOf(t.el) !== t.kind)) leave(t.el); };
   const kindOf = (el) => {
@@ -168,6 +262,7 @@
     if (!d.hasAttribute("open")) return;
     removeAttr(d, "open");
     const t = leave(d) || backs.get(d);
+    unwatch(d);
     backs.delete(d);
     if (v !== undefined) returned.set(d, String(v));
     if (t) giveBack(t);
@@ -190,7 +285,7 @@
     hideUntil(holding(d.parentNode || d), false);
     const back = { el: d, back: g.document.activeElement };
     setAttr(d, "open", "");
-    if (modal) enter(d, "dialog", null); else backs.set(d, back);
+    if (modal) enter(d, "dialog", null); else { backs.set(d, back); watchDialog(d); }
     after(d, "open", source);
     focusIn(d, true);
   };
@@ -262,19 +357,17 @@
   _int.__escape = () => {
     tidy();
     for (let i = top.length - 1; i >= 0; i--) {
-      const { el, kind } = top[i];
+      const { kind } = top[i];
       if (kind === "manual") continue;
-      if (kind === "full") _int.__endFullscreen();
-      else if (kind !== "dialog") hide(el, true);
-      else if (el.closedBy !== "none") requestClose(el);
+      if (kind !== "full") break;
+      _int.__endFullscreen();
       return true;
     }
-    return false;
+    return closeRequest();
   };
 
   // The full screen (Fullscreen API). The window makes itself large when it
   // sees that the page asked, and the event comes when it has, as in Chrome.
-  const __host = g.__host;
   _int.__hostFull = (what) => __host("fullscreen", what);
   const fulls = () => top.filter((t) => t.kind === "full");
   // Once the page has been told, the documents in its frames are.

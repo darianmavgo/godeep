@@ -399,6 +399,10 @@ func (p *Page) Close() error {
 		return nil
 	}
 	p.asks.end()
+	if p.unwatchKept != nil {
+		p.unwatchKept()
+		p.unwatchKept = nil
+	}
 	p.stopAsyncImages()
 	p.endPictureWait()
 	p.closeFrames()
@@ -2890,7 +2894,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -3180,7 +3184,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {

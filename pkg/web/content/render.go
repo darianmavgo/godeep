@@ -51,6 +51,7 @@ type Options struct {
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
+	Good           bool                                                              // the document is the answer 200 to a GET
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
 	Media          MediaProvider                                                     // optional real camera/mic provider
@@ -194,9 +195,13 @@ type Page struct {
 	PendingPost       *FormSubmission
 	PendingReload     bool
 	refresh           refresh
-	loadEnded         bool         // the load event is over
-	leaveHeard        *atomic.Bool // a script hears of beforeunload; shared with the frames
-	left              bool         // the page has been told of pagehide
+	loadEnded         bool                 // the load event is over
+	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
+	kept              atomic.Pointer[kept] // see Keep; nil: it isn't
+	unwatchKept       func()
+	cameWell          bool        // the document is the answer 200 to a GET
+	live              atomic.Bool // it has had what a page with no-store isn't kept with
+	left              bool        // the page has been told of pagehide
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
@@ -246,7 +251,8 @@ type Page struct {
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex
 	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate            func()   // Options.OnUpdate
+	onUpdate            func()   // calls updated; nil without Options.OnUpdate
+	update              func()   // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
 	captures            captures                       // of media
@@ -271,13 +277,15 @@ type Page struct {
 	srcdoc              bool
 	broadcast           *BroadcastBus
 	win                 *Window
+	coop                string       // its Cross-Origin-Opener-Policy, for win
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
 	lastUsed            atomic.Int64 // the last click or key
 	everUsed            atomic.Bool
-	usedBefore          bool        // see use
-	ruled, engaged      bool        // there is a rule for sound; Options.Engaged of the page
-	given               bool        // a frame, which may do what the page around it may
-	above               func() bool // whether that page may play sound
+	uses                atomic.Int64 // how often, for close watchers
+	usedBefore          bool         // see use
+	ruled, engaged      bool         // there is a rule for sound; Options.Engaged of the page
+	given               bool         // a frame, which may do what the page around it may
+	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
 	onSpend             func()     // tells the page around it that a click is spent
@@ -757,7 +765,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
-		onUpdate:            opt.OnUpdate,
+		update:              opt.OnUpdate,
 		sound:               opt.Sound,
 		soundDelay:          opt.SoundDelay,
 		soundClock:          opt.SoundClock,
@@ -796,7 +804,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
-	out.load, out.arrival = ctx, opt.Header
+	if opt.OnUpdate != nil {
+		out.onUpdate = out.updated
+	}
+	out.load, out.arrival, out.cameWell = ctx, opt.Header, opt.Good
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load
