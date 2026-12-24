@@ -3169,7 +3169,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 	if csp.Upgrades() {
 		u = fetch.Upgraded(u)
 	}
-	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil {
+	_, unsafe := p.secured(u, "iframe")
+	if unsafe != nil {
+		p.AddConsole("error", unsafe.Error())
+	}
+	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil || unsafe != nil {
 		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
 		return
 	}
@@ -3181,6 +3185,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, fireLoad func()) {
 		above = append(above, fetch.Origin(p.top))
 	}
 	ctx := p.loading()
+	if p.securePage() != nil {
+		ctx = fetch.WithoutMixed(ctx)
+	}
 	start := time.Now()
 	rt := p.Runtime
 	rt.Begin()
