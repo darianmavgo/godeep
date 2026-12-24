@@ -154,6 +154,11 @@ func (c *chrome) open(address string) (session string, done func(), err error) {
 	}
 	_ = c.call(at.SessionID, "Emulation.setFocusEmulationEnabled", args{"enabled": true}, nil)
 	_ = c.call(at.SessionID, "Emulation.setDeviceMetricsOverride", args{"width": viewW, "height": viewH, "deviceScaleFactor": 1, "mobile": false}, nil)
+	// Passkeys are the page's own and none of this computer's: without this,
+	// a page that asks for one opens a window of Windows.
+	if err = c.call(at.SessionID, "WebAuthn.enable", args{"enableUI": false}, nil); err != nil {
+		return "", done, err
+	}
 	return at.SessionID, done, c.call(at.SessionID, "Page.navigate", args{"url": address}, nil)
 }
 
