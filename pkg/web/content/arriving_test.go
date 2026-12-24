@@ -356,3 +356,79 @@ func TestIncomingText(t *testing.T) {
 		t.Errorf("%q", got.String())
 	}
 }
+
+// A frame shows its document while that comes in, of the page's own site and of
+// another, and the page's load waits for its end. A site's page about an error is
+// shown too.
+func TestFramesBeforeTheirEnd(t *testing.T) {
+	step := map[string]chan bool{"/own": make(chan bool), "/other": make(chan bool)}
+	frame := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/none":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, "<p>nothing here")
+			return
+		case "/own", "/other":
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, `<!doctype html><meta charset=windows-1252><title>`+r.URL.Path+`</title><script>window.n = 1</script><body><p>first `+"\xe9")
+		w.(http.Flusher).Flush()
+		select {
+		case <-step[r.URL.Path]:
+		case <-r.Context().Done():
+			return
+		}
+		io.WriteString(w, `<p>last<script>window.n++</script>`)
+	})
+	other := httptest.NewServer(frame)
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			frame(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		io.WriteString(w, `<!doctype html><body><iframe id=own src=/own></iframe><iframe id=other src="`+other.URL+`/other"></iframe><iframe id=none src=/none></iframe><script>R = []; onload = () => R.push("load " + own.contentWindow.n)</script>`)
+	}))
+	t.Cleanup(srv.Close)
+	o, done := &owner{}, make(chan *Page, 1)
+	go func() {
+		p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{Fetcher: fetch.New(), ViewportWidth: 800, ViewportHeight: 600, Settle: 10 * time.Millisecond, AsyncImages: true, OnLive: o.live})
+		if err != nil {
+			t.Error(err)
+		}
+		done <- p
+	}()
+	text := func(id string) (s string) {
+		o.see(func(p *Page) bool {
+			p.Tick()
+			if f := p.frames[p.Doc.ByID(id)]; f != nil && f.page != nil {
+				s = f.page.Doc.First("body").TextContent()
+			}
+			return true
+		})
+		return s
+	}
+	waitFor(t, "first part of both, and the error page", func() bool {
+		return text("own") == "first é" && text("other") == "first é" && text("none") == "nothing here"
+	})
+	o.see(func(p *Page) bool {
+		evals(t, p, [][2]string{{`R.length + own.contentDocument.readyState + own.contentWindow.n + own.contentDocument.characterSet`, "0loading1windows-1252"}})
+		return true
+	})
+	step["/own"] <- true
+	step["/other"] <- true
+	waitFor(t, "end", func() bool {
+		return strings.HasPrefix(text("own"), "first élast") && strings.HasPrefix(text("other"), "first élast")
+	})
+	p := <-done
+	if p == nil {
+		return
+	}
+	defer p.Close()
+	waitFor(t, "load", func() bool { p.Tick(); return p.loaded })
+	evals(t, p, [][2]string{{`R.join()`, "load 2"}})
+}
