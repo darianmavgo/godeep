@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-662 capabilities of 143 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
+665 capabilities of 144 drivers and subsystems: 247 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -94,7 +94,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | link previews on Wikipedia | 2026-12-23 20:14 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: resting the pointer on a link in Wikipedia's Gopher article opens its preview with picture and text. |
 | live node lists | 2026-12-23 20:52 |  |  | childNodes, children and getElementsBy lists follow the tree as in Chrome (TestLiveLists has Chrome's answers); a loop over 2001 children 20 times takes 0.02 s, was 16.6 s. Not seen on Parallels or the Mac |
 | live web tests (tests/web) | 2026-12-10 14:31 |  |  | make check-web: GoFar against mavgo.com, darianhickman.com and google.com/gmail over the real network on a temporary godeep.db, run on Linux 2026-12-10: all 3 sites load, have a title, text and links, at most 4 layers, and are drawn by cpurender. Second visits fetched fewer bytes (37 KB -> 34 KB, 788 KB -> 68 KB, 947 KB -> 944 KB: Gmail's sign-in page is no-store). Gmail's script error (atob) is fixed: atob and btoa were added. Page requests to localhost are refused and flagged. TestWebLocalhostListeners fails with REVIEW lines for every localhost listener (Linux /proc; the macOS lsof and Windows netstat paths have not been run). |
-| load times on the Mac | 2026-12-23 23:58 |  | 2026-12-24 00:42 | webterm signed out with 4 s settle, middle of three runs (range), 6e2afb83, c91e87a0, 93a205cd: CNN 29.6, 24.4, 13.4 s (12.8-14.9); AP 33.1, 37.2, 29.0 s (26.6-29.0); Amazon 12.5, 9.5, 11.6 s (11.3-12.8). On AP restyling fell from 49 % to 23 % of the first 30 s; scripts are now most of it. |
+| load times on the Mac | 2026-12-23 23:58 |  | 2026-12-24 00:42 | webterm signed out with 4 s settle, middle of three runs (range), 6e2afb83, c91e87a0, 93a205cd: CNN 29.6, 24.4, 13.4 s (12.8-14.9); AP 33.1, 37.2, 29.0 s (26.6-29.0); Amazon 12.5, 9.5, 11.6 s (11.3-12.8). On AP restyling fell from 49 % to 23 % of the first 30 s; scripts are now most of it. Heap in use right after a load was 1.1 to 1.9 GiB on 93a205cd. |
 | omnibox hover and click-to-select like Chrome on macOS | 2026-12-23 00:06 |  |  | Address field darkens on hover, shows the I-beam left of the star, and the focusing click selects all on release unless dragged; icon and padding clicks and drags behave like Chrome; suggestion rows become active on hover. TestOmniboxHoverAndClickSelect passed 50x on the host; not yet checked visually on the Mac. |
 | only Chromium's behaviour | 2026-12-23 23:56 |  |  | The first renderer, the second window, curl's options and the boot showcase are gone: every page goes through pkg/web, text and JSON are Chromium's one <pre>, pictures its image page, a loading tab has its spinner, and the command takes --headless, --dump-dom and --screenshot. Tested on a Windows host only; left: chrome:// addresses, the fixed load cut-offs, the rename to Gomium |
 | overlapped script prefetch, decoded image LRU, OnPreview instant paint, and default tracker blocking | 2026-12-21 17:58 |  |  | Overlapped external script prefetch with stylesheet fetch, skipped non-screen (media=print) sheets, bumped assetWorkers 6->12, added 48 MiB / 256-entry decoded image LRU cache, wired race-free OnPreview instant first paint before JS runs, and enabled BlockTrackers by default in GoFar; verified 3x across pkg/web/content and apps/gofar |
@@ -107,6 +107,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |
 | shadow DOM styles and slots | 2026-12-23 19:24 |  |  | Shadow trees style their host, slots and parts, templates with shadowrootmode become shadow trees, and their pictures load with the page. MDN pages show their article and closed menus. Compared with Chrome on Windows; not run on the Mac. Left: exportparts, event retargeting |
 | sign-in forms that swap in place | 2026-12-23 18:29 | n/a |  | On the Mac (c10a0f20) Google's page takes letters typed while it loads, and its logo, field and Next look right after a reload. Still broken there: after 'Use another account' the page stays dimmed halfway through its change and takes no letters, three times of three, with no console errors. The keyboard follows a field that a page's script focuses later, and leaves one it blurs or removes. Clicks and keys on a page still loading are kept for it. Needs that fix and a real sign-in |
+| slow script modules | 2026-12-24 00:55 |  |  | A module and all it imports are downloaded together in the background before the engine gets them, so a slow one no longer freezes the window for 4 s or fails: import(), modules that scripts add, and modules and written scripts in frames. TestSlowModulesDoNotHoldTheWindow: frames under 2 s with 5 s modules. Not seen on the Mac or Parallels yet. |
 | start page icons | 2026-12-23 20:23 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: all eight tiles of the start page show their site's icon, none a broken picture. |
 | sticky at the bottom | 2026-12-23 20:52 |  |  | position: sticky with bottom in the window, held by its container (TestStickyBottom); BBC's subscribe bar shows, and its frame opens before it has a height. Not seen on Parallels or the Mac |
 | svg icons and css masks | 2026-12-23 19:24 |  | 2026-12-23 19:37 | On the Mac the icons and arrows on pkg.go.dev, Wikipedia, w3schools and MDN show. Line ends, joins, dashes, fill rules, gradients, style rules inside an svg, and mask with size, place, repeat and gradients are drawn as in Chrome, compared on test pages on Windows; Left: mask elements, several masks |
@@ -1105,6 +1106,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | form validation | 2026-12-23 21:13 |  |  | Forms with wrong fields are not sent; :valid, :invalid, :user-invalid, :in-range and :read-only match; the message bubble looks like Chromium's in light and dark (compared on this PC); outlines can be dashed, dotted and double. Not run on the Mac yet |
 
+## `pkg/web/idb`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| IndexedDB | 2026-12-24 00:50 |  |  | The databases that sites keep in the browser work as in Chrome: versions, indexes, cursors, key ranges and transactions that undo what they did, shared by the pages and workers of a profile and kept in godeep.db (web_indexeddb). What an older godeep has kept is carried over when a site makes its database again. Of 28 shared tests outside service workers 25 pass in full; before, 7% of the area. Not done: service workers, sandboxed frames. A database is held in memory while a page uses it. Seen in GoFar's window code on the PC, not on Parallels or the Mac. |
+
 ## `pkg/web/js`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1309,6 +1316,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| video drawing | 2026-12-24 00:51 |  |  | Turning decoded pictures into pixels takes about a fifth less time when a video is shown larger than it is (1080p to 3456x1944 on one core of the PC: 24 to 30 ms, was 29 to 35), with the same picture but for rounding; not measured on the Mac |
 | video pictures to the screen | 2026-12-16 16:02 | n/a | 2026-12-16 16:17 | Boot 13: 5.7 ms per 1080p picture inside the player, 9.7 ms on one core. NV12 and P010 to BGRA, scaled and turned, BT.601/709/2020. Only 8-bit BT.709 unscaled was shown natively. |
 
 ## `tests/gooutside`
