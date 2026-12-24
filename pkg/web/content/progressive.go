@@ -849,6 +849,14 @@ type scriptFetch struct {
 	body []byte
 	err  error
 	dur  time.Duration
+
+	policy string // its Referrer-Policy, or ""
+}
+
+func (sf *scriptFetch) get(p *Page, ctx context.Context, src string, from fetchFrom) {
+	var meta subresourceMeta
+	sf.body, meta, sf.err = p.fetchSubresourceWithMeta(ctx, src, "script", from, "*/*", "", "", false)
+	sf.policy = meta.ReferrerPolicy
 }
 
 // prefetchExternalScripts walks p.Doc for executable scripts and starts
@@ -890,7 +898,7 @@ func (p *Page) fetchScript(ctx context.Context, src string, from fetchFrom) *scr
 	p.spawn(func(context.Context) {
 		defer close(sf.done)
 		start := time.Now()
-		sf.body, sf.err = p.fetchSubresource(ctx, src, "script", from, "*/*")
+		sf.get(p, ctx, src, from)
 		sf.dur = time.Since(start)
 	})
 	return sf

@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8/ast"
 )
 
@@ -27,6 +29,9 @@ type moduleFile struct {
 	err     error
 	dur     time.Duration
 	imports []ast.ModuleRequest
+	policy  string // the referrer policy of what it imports
+	origin  string // the headers it was asked for with
+	referer string
 }
 
 func moduleKey(url, kind string) string { return url + "\x00" + kind }
@@ -54,25 +59,31 @@ func (w *moduleWalk) failure() error {
 	return w.err
 }
 
-// walkModules starts a walk; finished must be called once its roots are named.
-func (p *Page) walkModules(nonce string) *moduleWalk {
+// walkModules starts a walk, for the script element el or nil; finished must be called once its roots are named.
+func (p *Page) walkModules(nonce string, el *dom.Node) *moduleWalk {
 	p.ensureModuleLoader()
+	from := p.fromModule(nonce)
+	if el != nil { // what it imports is asked for as it was
+		e := p.from(el)
+		from.cors, from.crossorigin, from.policy = e.cors, e.crossorigin, e.policy
+	}
 	return &moduleWalk{p: p, ctx: p.loading(), names: &p.names, base: p.Base, seen: map[string]bool{}, left: 1, done: make(chan struct{}),
-		from: p.fromModule(nonce)}
+		from: from}
 }
 
 // fetchImports downloads what the module src at modURL needs. The walk is
 // done when it can run, or when it can't. Only the page's goroutine may call
 // it.
-func (p *Page) fetchImports(src, modURL, nonce string) *moduleWalk {
-	w := p.walkModules(nonce)
-	p.spawn(func(context.Context) { w.root(src, modURL) })
+func (p *Page) fetchImports(src, modURL, nonce string, el *dom.Node) *moduleWalk {
+	w := p.walkModules(nonce, el)
+	p.spawn(func(context.Context) { w.root(src, modURL, "") })
 	return w
 }
 
-// root names the module src at modURL as the only one the walk starts with.
-func (w *moduleWalk) root(src, modURL string) {
-	f := &moduleFile{done: make(chan struct{}), src: src, imports: importsOf(src)}
+// root names the module src at modURL as the only one the walk starts with. policy
+// is the Referrer-Policy it came with, if it had one.
+func (w *moduleWalk) root(src, modURL, policy string) {
+	f := &moduleFile{done: make(chan struct{}), src: src, imports: importsOf(src), policy: cmp.Or(policy, w.from.policy)}
 	close(f.done)
 	if strings.Contains(modURL, ":") { // else the name of an inline script
 		key, all := moduleKey(modURL, ""), &w.p.modules
@@ -87,15 +98,28 @@ func (w *moduleWalk) root(src, modURL string) {
 	w.finished(nil)
 }
 
-// fetchModule downloads the module at address, for import().
-func (p *Page) fetchModule(address, kind string) <-chan struct{} {
-	w := p.walkModules(p.scriptNonce)
-	w.want(address, kind)
+// fetchModule downloads the module at address, for import() in the
+// script by.
+func (p *Page) fetchModule(by, address, kind string) <-chan struct{} {
+	w := p.walkModules(p.scriptNonce, nil)
+	policy := w.from.policy
+	p.modules.mu.Lock()
+	if f := p.modules.m[moduleKey(by, "")]; f != nil {
+		select {
+		case <-f.done:
+			policy = f.policy
+		default:
+		}
+	}
+	p.modules.mu.Unlock()
+	w.want(address, kind, by, policy)
 	w.finished(nil)
 	return w.done
 }
 
-func (w *moduleWalk) want(address, kind string) {
+// want adds the module at address, which the script by imports under its referrer
+// policy.
+func (w *moduleWalk) want(address, kind, by, policy string) {
 	key := moduleKey(address, kind)
 	w.mu.Lock()
 	seen := w.seen[key]
@@ -107,7 +131,7 @@ func (w *moduleWalk) want(address, kind string) {
 	if seen {
 		return
 	}
-	f := w.file(address, kind)
+	f := w.file(address, kind, by, policy)
 	then := func() {
 		if f.err == nil {
 			w.follow(address, f)
@@ -129,7 +153,7 @@ func (w *moduleWalk) follow(address string, f *moduleFile) {
 	for _, r := range f.imports {
 		// The engine tells of a name that means nothing.
 		if u, err := w.names.resolve(address, r.Specifier, w.base); err == nil {
-			w.want(u, r.Type)
+			w.want(u, r.Type, address, f.policy)
 		}
 	}
 }
@@ -151,7 +175,7 @@ func (w *moduleWalk) finished(err error) {
 
 // file returns the module at address, whose download it starts if there is none.
 // One that failed is tried again.
-func (w *moduleWalk) file(address, kind string) *moduleFile {
+func (w *moduleWalk) file(address, kind, by, policy string) *moduleFile {
 	all, key := &w.p.modules, moduleKey(address, kind)
 	all.mu.Lock()
 	defer all.mu.Unlock()
@@ -171,8 +195,14 @@ func (w *moduleWalk) file(address, kind string) *moduleFile {
 		defer close(f.done)
 		start := time.Now()
 		from := w.from
-		from.integrity = w.names.integrityOf(address)
-		b, err := w.p.fetchSubresource(w.ctx, address, "script", from, "*/*")
+		from.integrity, from.policy = w.names.integrityOf(address), policy
+		if u, err := url.Parse(by); err == nil && u.Scheme != "" { // else an inline script
+			from.doc.url = u
+		} else {
+			from.doc.url = w.base
+		}
+		b, meta, err := w.p.fetchSubresourceWithMeta(w.ctx, address, "script", from, "*/*", "", "", false)
+		f.policy, f.origin, f.referer = cmp.Or(meta.ReferrerPolicy, policy), meta.Origin, meta.Referer
 		f.src, f.err, f.dur = string(b), err, time.Since(start)
 		if err == nil && kind == "" {
 			f.imports = importsOf(f.src)
@@ -229,7 +259,7 @@ func (p *Page) ensureModuleLoader() {
 			}
 			select {
 			case <-f.done:
-				return p.moduleLoaded(address, f.src, f.err, f.dur)
+				return p.moduleLoaded(address, f)
 			default: // another one failed first
 				return "", failed
 			}
@@ -238,12 +268,12 @@ func (p *Page) ensureModuleLoader() {
 			return p.names.resolve(baseName, moduleName, p.Base)
 		},
 	)
-	p.Runtime.PrepareModule = func(address, kind string, ready func()) {
+	p.Runtime.PrepareModule = func(by, address, kind string, ready func()) {
 		if p.skipExternalScripts {
 			ready()
 			return
 		}
-		done := p.fetchModule(address, kind)
+		done := p.fetchModule(by, address, kind)
 		p.spawn(func(context.Context) {
 			<-done
 			ready()
@@ -252,40 +282,32 @@ func (p *Page) ensureModuleLoader() {
 }
 
 // moduleLoaded records the fetch of a module and returns its source.
-func (p *Page) moduleLoaded(moduleName string, src string, err error, dur time.Duration) (string, error) {
-	var modOrigin, modReferer string
-	if u, perr := url.Parse(moduleName); perr == nil && p.Base != nil {
-		abs := p.Base.ResolveReference(u)
-		modReferer = p.referrerFor(abs)
-		if !strings.EqualFold(abs.Scheme+"://"+abs.Host, p.origin) && p.origin != "" {
-			modOrigin = p.origin
-		}
-	}
-	if err != nil {
+func (p *Page) moduleLoaded(moduleName string, f *moduleFile) (string, error) {
+	if f.err != nil {
 		p.AddNetwork(NetworkEntry{
 			Kind:       "script",
 			Method:     "GET",
 			URL:        moduleName,
 			Status:     0,
-			DurationMS: dur.Milliseconds(),
-			Error:      err.Error(),
-			Origin:     modOrigin,
-			Referer:    modReferer,
+			DurationMS: f.dur.Milliseconds(),
+			Error:      f.err.Error(),
+			Origin:     f.origin,
+			Referer:    f.referer,
 		})
-		return "", err
+		return "", f.err
 	}
 	p.AddNetwork(NetworkEntry{
 		Kind:       "script",
 		Method:     "GET",
 		URL:        moduleName,
 		Status:     200,
-		DurationMS: dur.Milliseconds(),
-		Bytes:      len(src),
-		Origin:     modOrigin,
-		Referer:    modReferer,
+		DurationMS: f.dur.Milliseconds(),
+		Bytes:      len(f.src),
+		Origin:     f.origin,
+		Referer:    f.referer,
 	})
 	p.ScriptsRun++
-	return src, nil
+	return f.src, nil
 }
 
 // executeESModule evaluates a module script. modURL is its URL, or a name

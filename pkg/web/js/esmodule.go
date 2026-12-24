@@ -92,13 +92,13 @@ func (h moduleHost) CheckAttribute(key, value string) error {
 }
 
 // PrepareModule implements v8.Preparer.
-func (h moduleHost) PrepareModule(url, kind string, ready func(context.Context)) bool {
+func (h moduleHost) PrepareModule(referrer, url, kind string, ready func(context.Context)) bool {
 	r := h.r
 	if r.PrepareModule == nil {
 		return false
 	}
 	r.Begin()
-	r.PrepareModule(url, kind, func() {
+	r.PrepareModule(referrer, url, kind, func() {
 		r.Post(func() {
 			defer r.Done()
 			ctx, cancel := r.taskCtx()
