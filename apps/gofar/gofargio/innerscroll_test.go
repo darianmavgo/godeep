@@ -2,6 +2,7 @@ package gofargio
 
 import (
 	"image"
+	"math"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestWheelInABox(t *testing.T) {
 	run(4)
 	at := func() float64 {
 		_, y := w.WebPage().ScrollOffset(w.WebPage().Doc.ByID("a"))
-		return y
+		return math.Round(y)
 	}
 	same := func(what string) {
 		t.Helper()
@@ -88,5 +89,36 @@ func TestWheelInABox(t *testing.T) {
 	run(60)
 	if y := at(); y < 620 || y > 640 {
 		t.Errorf("Page Up in the box moved it to %v", y)
+	}
+	press := func(name key.Name) (box, page float64) {
+		r.router.Queue(key.Event{Name: name, State: key.Press})
+		run(60)
+		return at(), w.web.scrollY
+	}
+	// Keys move the box until it is at its end, and then the page.
+	was := at()
+	if y, page := press(key.NameDownArrow); y <= was || page != 0 {
+		t.Errorf("the arrow moved the box from %v to %v and the page to %v", was, y, page)
+	}
+	if y, page := press(key.NameEnd); y != 800 || page != 0 {
+		t.Errorf("End moved the box to %v and the page to %v, want 800 and 0", y, page)
+	}
+	if y, page := press(key.NamePageDown); y != 800 || page < 200 {
+		t.Errorf("Page Down at the end of the box: it is at %v and the page at %v", y, page)
+	}
+	w.scrollWebBy(-1e6)
+	run(1)
+	// So does the wheel, once it has been still.
+	wheel(100, 100, -100)
+	run(60)
+	wheel(100, 100, 300)
+	run(60)
+	if y := at(); y != 800 || w.web.scrollY != 0 {
+		t.Errorf("the wheel moved the box to %v and the page to %v, want 800 and 0", y, w.web.scrollY)
+	}
+	wheel(100, 100, 100)
+	run(60)
+	if y := at(); y != 800 || w.web.scrollY != 100 {
+		t.Errorf("the wheel at the end of the box: it is at %v and the page at %v, want 800 and 100", y, w.web.scrollY)
 	}
 }

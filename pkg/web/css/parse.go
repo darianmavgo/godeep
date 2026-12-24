@@ -80,6 +80,11 @@ func Parse(cssText string, origin Origin, order *int) []Rule {
 	return rules
 }
 
+// Supports is what evaluates the condition of @supports. Package js sets it once,
+// before any page is open: it knows which values each property takes. Without
+// it the rules in every @supports apply.
+var Supports func(condition string) bool
+
 func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 	j := i + 1
 	name, n := ident(s[j:])
@@ -132,7 +137,9 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule) int {
 		}
 		*rules = append(append(*rules, Rule{Origin: origin, Layer: in}), inner...)
 	case "supports":
-		*rules = append(*rules, Parse(body, origin, order)...)
+		if Supports == nil || Supports(prelude) {
+			*rules = append(*rules, Parse(body, origin, order)...)
+		}
 	}
 	return after
 }
@@ -647,8 +654,8 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
-		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
+		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-area", "grid-column", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "appearance", "-webkit-appearance", "accent-color", "resize", "content",
@@ -680,6 +687,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 				emit("grid-template-columns", c, imp, order, out)
 			}
 		}
+		emit("grid-template-rows", gridRowSizes(rowsPart), imp, order, out)
 		if areas := extractQuotedGridAreas(rowsPart); areas != "" {
 			emit("grid-template-areas", areas, imp, order, out)
 		}
@@ -791,7 +799,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandBackground(val, imp, order, out)
 	case "mask", "-webkit-mask":
 		expandMask(val, imp, order, out)
-	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-position-x", "-webkit-mask-position-y":
+	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-position-x", "-webkit-mask-position-y", "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite", "-webkit-background-clip", "-webkit-background-origin", "-webkit-background-size":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "background-position", "mask-position", "-webkit-mask-position":
 		of := strings.TrimPrefix(prop, "-webkit-")
@@ -1223,6 +1231,33 @@ func Inline(style string) []Decl {
 
 // SplitDecls splits a declaration list on top-level semicolons.
 func SplitDecls(s string) []string { return splitSemi(s) }
+
+// gridRowSizes are the rows in the part of grid-template before the slash. A
+// row of areas without a size is auto.
+func gridRowSizes(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '"' || r == '\'' })
+	if !strings.ContainsAny(s, "\"'") {
+		return strings.TrimSpace(s)
+	}
+	var out []string // before, areas, sizes, areas, sizes...
+	first := len(s) - len(strings.TrimLeft(s, " \t\n"))
+	if s[first] != '"' && s[first] != '\'' {
+		out, parts = append(out, strings.TrimSpace(parts[0])), parts[1:]
+	} else if first > 0 {
+		parts = parts[1:]
+	}
+	for i := 0; i < len(parts); i += 2 {
+		size := ""
+		if i+1 < len(parts) {
+			size = strings.TrimSpace(parts[i+1])
+		}
+		if size == "" || strings.HasPrefix(size, "[") {
+			size = strings.TrimSpace("auto " + size)
+		}
+		out = append(out, size)
+	}
+	return strings.Join(out, " ")
+}
 
 func extractQuotedGridAreas(s string) string {
 	var out []string

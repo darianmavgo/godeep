@@ -1,0 +1,180 @@
+package layout
+
+import (
+	"math"
+	"strings"
+
+	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
+)
+
+// heights are how high b must and may be with its border, in an area that is
+// h high (less than 0 if that isn't known). least is less than 0 if its
+// min-height is auto.
+func heightLimits(b *Box, h float64) (least, most float64) {
+	least, most = -1, math.Inf(1)
+	if b.Anon || b.Style == nil {
+		return
+	}
+	if v, ok := outerHeight(b, b.Style.MaxHeight, h); ok {
+		most = v
+	}
+	if v, ok := outerHeight(b, b.Style.MinHeight, h); ok {
+		least = v
+	}
+	return least, max(most, least)
+}
+
+// outerHeight is l as the height of b with its border. ok is false if l is
+// auto, or a part of what isn't known.
+func outerHeight(b *Box, l css.Length, h float64) (v float64, ok bool) {
+	if l.Unit == css.UnitAuto || l.ByContent() || h < 0 && (l.Unit == css.UnitPercent || l.Unit == css.UnitCalc && strings.Contains(l.Expr, "%")) {
+		return 0, false
+	}
+	if v, ok = css.Resolve(l, b.Style.FontSize, h); !ok || v < 0 {
+		return 0, false
+	}
+	if inner := b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]; b.Style.BoxSizing != "border-box" {
+		return v + inner, true
+	} else {
+		return max(v, inner), true
+	}
+}
+
+// natural is how high b would be with its border if its content said so.
+func natural(b *Box) float64 {
+	top := b.Y - b.moved[1] + b.BorderW[0] + b.Pad[0]
+	end := top
+	for i := range b.Lines {
+		end = max(end, b.Lines[i].Y+b.Lines[i].H-b.moved[1])
+	}
+	for _, c := range b.Children {
+		if c.Style == nil || c.Anon || !outOfFlow(c.Style) {
+			end = max(end, c.Y+c.H-c.moved[1]-b.moved[1]+max(0, c.Margin[2]))
+		}
+	}
+	return end - top + b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]
+}
+
+// setHeight makes an item h high with its border, whatever is in it. room is
+// the height of what it is in, or less than 0.
+func (e *engine) setHeight(b *Box, h, room float64) {
+	by := h - b.H
+	if math.Abs(by) < 0.01 || b.Anon || b.Style == nil || b.Node == nil {
+		return
+	}
+	if by > 0 && !strings.HasSuffix(b.Style.Display, "flex") || by < 0 && plainBlock(b) {
+		e.stretch(b, by)
+		return
+	}
+	// What is in it goes by its height, so it is laid out again.
+	px := func(v float64) css.Length { return css.Length{Unit: css.UnitPx, Value: v} }
+	auto := css.Length{Unit: css.UnitAuto}
+	st := b.Style
+	cp := *st
+	cp.BoxSizing = "border-box"
+	cp.Width, cp.Height = px(b.W), px(h)
+	cp.MinWidth, cp.MaxWidth, cp.MinHeight, cp.MaxHeight = auto, auto, auto, auto
+	for i := range 4 {
+		cp.Margin[i], cp.Padding[i] = px(b.Margin[i]), px(b.Pad[i])
+	}
+	e.forget(b.Node)
+	e.item = b.Node
+	again := e.layoutAs(b.Node, &cp, b.X-b.moved[0]-b.Margin[3], b.Y-b.moved[1]-b.Margin[0], b.W+b.Margin[1]+b.Margin[3], room)
+	if again == nil {
+		return
+	}
+	again.Style = st
+	*b = *again
+	for _, c := range b.abs {
+		if c.of == again {
+			c.of = b
+		}
+	}
+	for _, c := range e.pending {
+		if c.of == again {
+			c.of = b
+		}
+	}
+}
+
+// plainBlock reports whether b can get lower and nothing in it changes.
+func plainBlock(b *Box) bool {
+	st := b.Style
+	if n := b.Node; n.Tag == "button" || n.Tag == "input" || n.Tag == "textarea" || IsMenu(n) || replacedTag(n.Tag) ||
+		st.Display != "block" && st.Display != "list-item" && st.Display != "inline-block" {
+		return false
+	}
+	for _, c := range b.Children {
+		if c.Style != nil && !c.Anon && (c.Style.Height.Unit == css.UnitPercent || c.Style.Height.OfRoom() || c.Style.Height.Unit == css.UnitCalc || c.Style.MaxHeight.Unit == css.UnitPercent || c.Style.MinHeight.Unit == css.UnitPercent) {
+			return false
+		}
+	}
+	return true
+}
+
+// forget drops what in n waits for a box further out, before n is laid out
+// again.
+func (e *engine) forget(n *dom.Node) {
+	kept := e.pending[:0:0]
+	for _, c := range e.pending {
+		p := c.node
+		for p != nil && p != n {
+			p = parent(p)
+		}
+		if p == nil {
+			kept = append(kept, c)
+		}
+	}
+	if len(kept) < len(e.pending) {
+		e.pending = append(e.pending[:0], kept...)
+	}
+}
+
+// flexColumn gives the items of a column their heights, now that they have
+// been laid out as high as they are by themselves, and moves them to their
+// places from y down. room is the height of the container if it has one, or
+// less than 0. It returns how much of avail is left over.
+func (e *engine) flexColumn(boxes []*Box, y, avail, gap, room float64) (left float64) {
+	items := make([]flexItem, len(boxes))
+	for i, b := range boxes {
+		out := b.Margin[0] + b.Margin[2]
+		f := flexItem{base: b.H + out, min: b.H + out, max: math.Inf(1), chrome: out}
+		if st := b.Style; !b.Anon && st != nil {
+			f.chrome += b.Pad[0] + b.Pad[2] + b.BorderW[0] + b.BorderW[2]
+			f.grow, f.shrink = st.FlexGrow, st.FlexShrink
+			least, most := heightLimits(b, room)
+			f.max = most + out
+			set := st.Height.Unit != css.UnitAuto
+			if v, ok := outerHeight(b, st.FlexBasis, room); ok {
+				f.base = v + out
+			} else if v, ok := outerHeight(b, st.Height, room); ok {
+				f.base = v + out
+			}
+			switch {
+			case least >= 0:
+				f.min = least + out
+			case st.Overflow == "hidden":
+				f.min = 0
+			default:
+				if set && b.Image == nil {
+					f.min = min(b.H, natural(b)) + out
+				}
+				f.min = min(f.min, f.max)
+			}
+			f.min = max(f.min, f.chrome)
+		}
+		items[i] = f
+	}
+	avail -= gap * float64(max(len(boxes)-1, 0))
+	used := 0.0
+	for i, h := range resolveFlex(items, avail) {
+		b := boxes[i]
+		shiftBox(b, 0, y+b.Margin[0]-(b.Y-b.moved[1]))
+		e.setHeight(b, h-b.Margin[0]-b.Margin[2], room)
+		h = b.H + b.Margin[0] + b.Margin[2]
+		y += h + gap
+		used += h
+	}
+	return avail - used
+}

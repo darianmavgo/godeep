@@ -163,6 +163,13 @@ const (
 	propMaskRepeat
 	propMaskX
 	propMaskY
+	propMaskOrigin
+	propMaskClip
+	propMaskComposite
+	propBGOrigin
+	propBGClip
+	propTextFill
+	propOverscroll
 	propTextShadow
 	propFilter
 	propBackdropFilter
@@ -208,6 +215,14 @@ var propByName = map[string]propID{
 	"mask-repeat":                propMaskRepeat,
 	"mask-position-x":            propMaskX,
 	"mask-position-y":            propMaskY,
+	"mask-origin":                propMaskOrigin,
+	"mask-clip":                  propMaskClip,
+	"mask-composite":             propMaskComposite,
+	"background-origin":          propBGOrigin,
+	"background-clip":            propBGClip,
+	"-webkit-text-fill-color":    propTextFill,
+	"overscroll-behavior":        propOverscroll,
+	"overscroll-behavior-y":      propOverscroll,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
 	"box-sizing":                 propBoxSizing,
@@ -383,8 +398,7 @@ type declParsed struct {
 	numVal     float64
 	numOK      bool
 	strVal     string
-	grad       *RadialGradient
-	linGrad    *LinearGradient
+	layers     []BGLayer
 	shadows    []BoxShadow
 }
 
@@ -409,7 +423,7 @@ func preparseDecl(prop, val string) *declParsed {
 		if fields := strings.Fields(val); len(fields) > 0 {
 			dp.lenVal, dp.lenOK = parseLen(fields[0])
 		}
-	case propColor, propBackgroundColor, propBorderColor,
+	case propColor, propTextFill, propBackgroundColor, propBorderColor,
 		propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor:
 		if isSchemeDependentColor(val) {
 			dp.hasVar = true
@@ -417,9 +431,11 @@ func preparseDecl(prop, val string) *declParsed {
 			dp.colVal, dp.colCurrent, dp.colOK = ParseColor(val)
 		}
 	case propBackgroundImage, propMaskImage:
-		dp.grad = parseRadialGradient(val)
-		dp.linGrad = parseLinearGradient(val)
-		dp.strVal = parseBackgroundURL(val)
+		if strings.Contains(strings.ToLower(val), "light-dark(") {
+			dp.hasVar = true
+		} else {
+			dp.layers = imageLayers(val, false)
+		}
 	case propBoxShadow:
 		dp.shadows = parseBoxShadows(val, RootFontSize)
 	case propOpacity:

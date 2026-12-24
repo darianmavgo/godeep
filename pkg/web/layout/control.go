@@ -171,7 +171,7 @@ func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w, specH f
 	if label == "" {
 		return h
 	}
-	run := Run{Text: label, X: x, W: face.Measure(label), Face: face, Color: st.Color, Node: n}
+	run := Run{Text: label, X: x, W: face.Measure(label), Face: face, Color: st.Ink(), Node: n}
 	switch st.TextAlign {
 	case "center":
 		run.X += max(0, (w-run.W)/2)

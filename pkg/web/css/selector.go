@@ -24,9 +24,10 @@ type AttrSel struct {
 // Pseudo is a pseudo-class. A and B hold an+b for the nth family; Args holds
 // the list inside :not(), :is(), and :where().
 type Pseudo struct {
-	Name string
-	A, B int
-	Args []Selector
+	Name  string
+	A, B  int
+	Args  []Selector
+	Words []string // of :dir() and :lang(), in small letters
 }
 
 // Selector is a compound list. Combs[i] joins Parts[i] and Parts[i+1]
@@ -605,6 +606,24 @@ func (p *selParser) pseudo() (Pseudo, error) {
 			return ps, errSel
 		}
 		ps.Args = args
+	case "dir", "lang":
+		for {
+			p.space()
+			var word string
+			if c := p.peek(); ps.Name == "lang" && (c == '"' || c == '\'') {
+				word, _ = p.str()
+			} else {
+				word = p.ident()
+			}
+			if word == "" {
+				return ps, errSel
+			}
+			ps.Words = append(ps.Words, strings.ToLower(word))
+			if p.space(); ps.Name == "dir" || p.peek() != ',' {
+				break
+			}
+			p.i++
+		}
 	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
 		end := strings.IndexByte(p.s[p.i:], ')')
 		if end < 0 {

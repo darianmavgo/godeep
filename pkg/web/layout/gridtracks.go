@@ -737,6 +737,10 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			h = p.box.Margin[0] + p.box.H + p.box.Margin[2]
 		}
 		heights[i] = gridShare{start: p.rowStart, span: p.rowSpan, auto: h, min: h, max: h}
+		if b := p.box; b != nil && !b.Anon && (b.Style.Overflow == "hidden" || b.Style.MinHeight.Unit != css.UnitAuto) && (b.Style.Height.Unit == css.UnitAuto || b.Style.Height.Unit == css.UnitPercent) {
+			least, _ := heightLimits(b, -1) // its content doesn't hold it open
+			heights[i].auto = min(h, max(least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])+b.Margin[0]+b.Margin[2])
+		}
 	}
 	size := func(room float64) (at, tall []float64, sum float64) {
 		tall = sizeGridTracks(rows, heights, st.RowGap, gridRoom{size: room, stretch: true})
@@ -787,7 +791,7 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			dy += free / 2
 		case how == "flex-end":
 			dy += free
-		case free > 0 && how != "flex-start" && how != "baseline" && !child.Anon:
+		case !before && !after && free != 0 && how != "flex-start" && how != "baseline" && !child.Anon:
 			e.stretchItem(child, free)
 		}
 		if dy != 0 {

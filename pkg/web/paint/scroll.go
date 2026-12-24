@@ -204,7 +204,7 @@ func unseen(b *layout.Box) bool {
 // shows reports whether b itself may be painted, apart from what is in it.
 func shows(b *layout.Box) bool {
 	st := b.Style
-	if b.Focused || b.Image != nil || b.BGImage != nil || b.MaskImage != nil || len(b.Rules) > 0 || st == nil {
+	if b.Focused || b.Image != nil || len(b.Rules) > 0 || st == nil {
 		return true
 	}
 	if b.Node != nil {
@@ -214,7 +214,7 @@ func shows(b *layout.Box) bool {
 		}
 	}
 	return !b.Anon && st.Visibility != "hidden" && st.Visibility != "collapse" &&
-		(st.HasBG && st.Background.A > 0 || st.LinearGrad != nil || st.RadialGrad != nil || len(st.BoxShadows) > 0 || hasBorder(b) || st.Backdrop != nil || st.Outline.Width > 0)
+		(st.HasBG && st.Background.A > 0 || st.Pictured() || len(st.BoxShadows) > 0 || hasBorder(b) || st.Backdrop != nil || st.Outline.Width > 0)
 }
 
 // outside is how far b's shadows reach out of it.
