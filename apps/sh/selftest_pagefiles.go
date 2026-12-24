@@ -1,0 +1,119 @@
+package sh
+
+import (
+	"context"
+	_ "embed"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"godeep/kernel/proc"
+	"godeep/pkg/web/content"
+	webfetch "godeep/pkg/web/fetch"
+)
+
+//go:embed testdata/beep.mp3
+var beepMP3 []byte
+
+// testPageFiles plays a film, an MP3 and an MP4 with sound only that lie
+// beside a web page, in the page: each from its beginning, then from the
+// middle. A file that isn't there has to end in an error.
+func testPageFiles(ctx context.Context, env Env) error {
+	if env.Table == nil || env.Dev == nil {
+		return skipf("no process table or devices")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if !pollUntil(ctx, func() bool { return hasSpeakers(env) && findVideoEngine(env) != nil }) {
+		return errors.New("no speakers or video decoder came up")
+	}
+	const dir = "ram:/pagefiles-"
+	for name, b := range map[string][]byte{"film.mp4": film, "beep.mp3": beepMP3, "beep.mp4": beepAudio} {
+		if err := writeShellFile(ctx, env, dir+name, b); err != nil {
+			return err
+		}
+	}
+	var notes []string
+	child := env.Table.Spawn(ctx, 0, proc.Spec{Name: "pageFiles", Main: func(ctx context.Context, p *proc.Proc) error {
+		opts := pageMedia(env)
+		opts.WallClock = true
+		opts.Spawn = func(fn func(context.Context)) { p.Go(fn) }
+		opts.Fetcher = &webfetch.Fetcher{OpenLocal: openLocal(env)}
+		opts.Sound = func(ctx context.Context, next func() (float64, float64, bool)) error {
+			return onSpeakers(ctx, env, quieter(0.2, next))
+		}
+		page, err := content.LoadHTMLWithOptions(ctx, "file:///ram/pagefiles.html", `<video id=v controls width=960 height=540></video>
+			<script>const v = document.getElementById("v"); let why = ""; v.addEventListener("error", () => { why = v.error.message; });</script>`, opts)
+		if err != nil {
+			return err
+		}
+		defer page.Close()
+		run := func(script string) (string, error) { return page.EvalV8(ctx, script) }
+		// until runs the page until the script gives "true" or "false: why".
+		until := func(what, script string) error {
+			end := time.Now().Add(8 * time.Second)
+			for {
+				page.Tick()
+				got, err := run(script)
+				if err != nil {
+					return err
+				}
+				if got == "true" {
+					return nil
+				}
+				if time.Now().After(end) {
+					state, _ := run(`why + " at " + v.currentTime + " of " + v.duration + ", readyState " + v.readyState`)
+					return fmt.Errorf("%s: %s", what, state)
+				}
+				select {
+				case <-time.After(4 * time.Millisecond):
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+		}
+		for _, name := range []string{"film.mp4", "beep.mp3", "beep.mp4"} {
+			start := time.Now()
+			if _, err := run(`v.src = "pagefiles-` + name + `"; v.play().catch(() => {}); ""`); err != nil {
+				return err
+			}
+			if err := until(name+" plays", `String(v.currentTime > 1)`); err != nil {
+				return err
+			}
+			began := time.Since(start) - time.Second
+			if _, err := run(`v.currentTime = 2.5; ""`); err != nil {
+				return err
+			}
+			if err := until(name+" goes on from 2.5 s", `String(v.currentTime > 3 && !v.seeking)`); err != nil {
+				return err
+			}
+			said, err := run(`v.duration.toFixed(1) + " s, " + v.getVideoPlaybackQuality().totalVideoFrames + " pictures, " + v.getVideoPlaybackQuality().droppedVideoFrames + " left out"`)
+			if err != nil {
+				return err
+			}
+			notes = append(notes, fmt.Sprintf("%s: began after %v, %s", name, began.Round(time.Millisecond), said))
+			if name == "film.mp4" {
+				if err := until("the film has pictures", `String(v.videoWidth === 1920 && v.getVideoPlaybackQuality().totalVideoFrames > 30)`); err != nil {
+					return err
+				}
+			}
+		}
+		if _, err := run(`v.src = "pagefiles-gone.mp4"; v.play().catch(() => {}); ""`); err != nil {
+			return err
+		}
+		if err := until("a missing file ends in an error", `String(why !== "" && v.paused)`); err != nil {
+			return err
+		}
+		for _, c := range page.Console {
+			if strings.HasPrefix(c.Text, "sound:") {
+				return errors.New(c.Text)
+			}
+		}
+		return nil
+	}})
+	if err := child.Wait(ctx); err != nil {
+		return fmt.Errorf("%w\n(%s)", err, strings.Join(notes, "; "))
+	}
+	return passed{strings.Join(notes, "; ")}
+}

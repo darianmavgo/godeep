@@ -148,7 +148,7 @@
     }
     setLiveSeekableRange() {}
     clearLiveSeekableRange() {}
-    static isTypeSupported(t) { return !!t && media("type", String(t)) === "probably"; }
+    static isTypeSupported(t) { return !!t && !/^\s*audio\/(mpeg|mp3)/i.test(t) && media("type", String(t)) === "probably"; }
     static get canConstructInDedicatedWorker() { return false; }
   }
   def("MediaSource", MediaSource);
@@ -180,6 +180,9 @@
   const fail = (el, code, msg) => {
     const e = of(el);
     e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
+    console.error("media: " + (el.currentSrc || el.tagName) + ": " + msg);
+    // What failed no longer plays, and its controls say so.
+    if (code === 4) { e.live = false; media("close", idOf(el)); } else media("pause", idOf(el));
     settle(e, err("NotSupportedError", msg));
     fire(el, "error");
   };
@@ -206,7 +209,7 @@
     }
     if (!src) return;
     const run = (e.run = (e.run || 0) + 1);
-    e.live = true; e.net = 2;
+    e.live = true; e.net = 2; e.file = false;
     const sid = media("open", idOf(el), e.vol, el.muted, e.rate);
     task(() => fire(el, "loadstart"));
     const ms = urls.get(src);
@@ -215,6 +218,10 @@
       e.ms = ms; p.id = sid; p.el = el; p.state = "open";
       p.fail = (msg) => fail(el, 3, msg);
       task(() => { if (e.run === run) fire(ms, "sourceopen"); });
+      return;
+    }
+    if (!/^(blob|data):/i.test(src)) {
+      try { media("load", sid, src); e.file = true; } catch (x) { task(() => { if (e.run === run) fail(el, 4, String(x && x.message || x)); }); }
       return;
     }
     fetch(src).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }).then((b) => {
@@ -332,7 +339,8 @@
     for (const el of document.querySelectorAll("video[autoplay], audio[autoplay]")) ready(el);
   });
   // The controls, which package paint draws. A click on the picture plays or
-  // pauses too. With a hardware decoder that opens the video player instead.
+  // pauses too.
+  // After a failure it tries again.
   g.addEventListener("click", (ev) => {
     const el = ev.target, video = el instanceof HTMLVideoElement;
     if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
@@ -345,15 +353,16 @@
       case "play": break;
       default: if (!video) return;
     }
-    if (video && !els.get(el)?.live && media("type", 'video/mp4; codecs="avc1.4d401e"')) return;
+    if (els.get(el)?.error) load(el);
     if (el.paused) el.play().catch(() => {}); else el.pause();
   });
 
   // From the player: something happened to an element.
   return (el, type, msg) => {
     const e = of(el);
-    if (type === "error") { fail(el, 3, msg); return; }
+    if (type === "error" || type === "nofile") { fail(el, type === "error" ? 3 : 4, msg); return; }
     if (type === "playing") settle(e);
+    if (type === "canplaythrough" && e.file) e.net = 1;
     if (type === "canplaythrough" && el.hasAttribute("autoplay") && state(el)[PAUSED] && !e.auto) { e.auto = true; el.play().catch(() => {}); }
     fire(el, type);
   };
