@@ -10,7 +10,6 @@ import (
 
 	gotext "github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/harfbuzz"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 	"golang.org/x/image/vector"
@@ -32,8 +31,9 @@ type WebFont struct {
 
 type webFont struct {
 	WebFont
-	state int
-	font  *gotext.Font
+	state  int
+	font   *gotext.Font
+	shaper *shaper
 }
 
 const (
@@ -86,13 +86,13 @@ func (fs *Fonts) Wanted() []int {
 // must be laid out again after it. A nil data says that the font can't be
 // had.
 func (fs *Fonts) LoadWeb(n int, data []byte) error {
-	f, err := parseWebFont(data)
+	f, sh, err := parseWebFont(data)
 	fs.mu.Lock()
 	defer fs.mu.Unlock()
 	if n < 0 || n >= len(fs.web) {
 		return err
 	}
-	fs.web[n].font, fs.web[n].state = f, webReady
+	fs.web[n].font, fs.web[n].shaper, fs.web[n].state = f, sh, webReady
 	if err != nil {
 		fs.web[n].state = webFailed
 	}
@@ -100,25 +100,25 @@ func (fs *Fonts) LoadWeb(n int, data []byte) error {
 	return err
 }
 
-func parseWebFont(b []byte) (f *gotext.Font, err error) {
+func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, err error) {
 	defer func() {
 		if r := recover(); r != nil { // a damaged font must not end the page
-			f, err = nil, errBadFont
+			f, sh, err = nil, nil, errBadFont
 		}
 	}()
 	if woff2.Is(b) {
 		if b, err = woff2.Decode(b); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(b) == 0 {
-		return nil, errBadFont
+		return nil, nil, errBadFont
 	}
 	face, err := gotext.ParseTTF(bytes.NewReader(b))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return face.Font, nil
+	return face.Font, newShaper(face.Font), nil
 }
 
 type fontError string
@@ -216,7 +216,7 @@ type webFace struct {
 	parts  []webPart
 	fall   fineFace // when no web font has the character
 	glyphs map[rune]webGlyph
-	kerns  map[[2]gotext.GID]float64
+	pairs  map[[2]gotext.GID]pair
 	buf    vector.Rasterizer
 }
 
@@ -224,8 +224,7 @@ type webPart struct {
 	web   *webFont
 	face  *gotext.Face // nil: not loaded
 	scale float32      // pixels a font unit
-	hb    *harfbuzz.Font
-	bold  float32 // how much wider to draw a font without a bold, in pixels
+	bold  float32      // how much wider to draw a font without a bold, in pixels
 }
 
 // webGlyph is what a character is drawn with.
@@ -353,31 +352,29 @@ func (wf *webFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) { return to26(wf.g
 
 func (wf *webFace) fineAdvance(r rune) float64 { return wf.glyph(r).adv }
 
-func (wf *webFace) Kern(a, b rune) fixed.Int26_6 { return to26(wf.fineKern(a, b)) }
+func (wf *webFace) Kern(a, b rune) fixed.Int26_6 { return to26(wf.pair(a, b).kern) }
 
-func (wf *webFace) fineKern(a, b rune) float64 {
+func (wf *webFace) pair(a, b rune) pair {
 	x, y := wf.glyph(a), wf.glyph(b)
 	if x.part != y.part || x.blank || y.blank {
-		return 0
+		return pair{}
 	}
 	if x.part < 0 {
-		return wf.fall.fineKern(a, b)
+		return wf.fall.pair(a, b)
 	}
 	if a >= firstLigature || b >= firstLigature {
-		return 0
+		return pair{}
 	}
 	key := [2]gotext.GID{x.gid, y.gid}
-	k, ok := wf.kerns[key]
+	k, ok := wf.pairs[key]
 	if !ok {
 		p := &wf.parts[x.part]
-		if p.hb == nil {
-			p.hb = harfbuzz.NewFont(p.face)
+		k = pairOf(p.web.shaper, p.face, a, b)
+		k.kern *= float64(p.scale)
+		if wf.pairs == nil {
+			wf.pairs = map[[2]gotext.GID]pair{}
 		}
-		k = float64(pairKern(p.hb, a, b) * p.scale)
-		if wf.kerns == nil {
-			wf.kerns = map[[2]gotext.GID]float64{}
-		}
-		wf.kerns[key] = k
+		wf.pairs[key] = k
 	}
 	return k
 }

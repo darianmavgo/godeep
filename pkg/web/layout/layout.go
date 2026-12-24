@@ -2075,6 +2075,15 @@ func (e *engine) strut(st *css.Style) (h, ascent, descent float64) {
 	return h, ascent, h - ascent
 }
 
+// normalLine reports whether lines are as high as the fonts on them say.
+func normalLine(st *css.Style) bool {
+	switch st.LineHeight.Unit {
+	case css.UnitPx, css.UnitNumber, css.UnitEm, css.UnitRem, css.UnitPercent:
+		return false
+	}
+	return true
+}
+
 // collect is what nodes put on lines. The caller releases it.
 func (e *engine) collect(nodes []*dom.Node, cbW, cbH float64, forMeasure bool) []atom {
 	out := e.atomRoom()

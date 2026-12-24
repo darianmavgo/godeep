@@ -296,6 +296,9 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}
 		run := Run{Text: a.text, W: a.advance, Face: a.face, Color: a.st.Color, Shadows: a.st.TextShadows, Node: a.node, upright: a.upright, level: a.level}
+		if a.kind == atomWord && normalLine(a.st) {
+			run.grow()
+		}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
@@ -351,6 +354,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 				cur.runs[last].Text += run.Text
 				cur.runs[last].W += run.W
 				cur.width += run.W
+				cur.reach(&run)
 			} else {
 				cur.add(run)
 			}
@@ -449,6 +453,11 @@ type built struct {
 func (b *built) add(r Run) {
 	b.runs = append(b.runs, r)
 	b.width += r.W
+	b.reach(&r)
+}
+
+// reach makes the line high enough for r.
+func (b *built) reach(r *Run) {
 	if r.edge != "" {
 		if h := r.up + r.down; h > b.edges {
 			b.edges, b.bottom = h, r.edge == "bottom"
@@ -457,6 +466,22 @@ func (b *built) add(r Run) {
 	}
 	b.ascent = max(b.ascent, r.rise+r.up)
 	b.descent = max(b.descent, r.down-r.rise)
+}
+
+// grow makes room for the characters that come from other fonts.
+func (r *Run) grow() {
+	for i := range len(r.Text) {
+		if r.Text[i] >= 0x80 {
+			if p := parent(r.Node); p != nil && (p.Tag == "ruby" || p.Tag == "rb") {
+				return // what it says stays near
+			}
+			r.Face.OtherLines(r.Text[i:], func(ascent, descent, gap float64) {
+				lead := halfLeading(gap)
+				r.up, r.down = max(r.up, ascent+lead), max(r.down, descent+gap-lead)
+			})
+			return
+		}
+	}
 }
 
 // blank reports whether there is nothing on the line but empty elements.
@@ -692,6 +717,10 @@ func (a *atom) at(x float64) {
 func (e *engine) capitals(word string, st *css.Style, face *skia.Face, add func(string, *skia.Face)) {
 	if st.SmallCaps == "" {
 		add(word, face)
+		return
+	}
+	if own := face.SmallCaps(st.SmallCaps == "all-small-caps"); own != nil {
+		add(word, own)
 		return
 	}
 	cp := *st

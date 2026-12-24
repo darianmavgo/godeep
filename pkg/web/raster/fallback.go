@@ -17,6 +17,7 @@ import (
 // fallback is a font for the characters that a page's own fonts lack.
 type fallback struct {
 	load func(bold bool) ([]byte, error)
+	only *unicode.RangeTable // the characters it is for, nil for all
 	once [2]sync.Once
 	font [2]*opentype.Font // regular and bold, nil if there is none
 	file [2]*fontData
@@ -100,6 +101,9 @@ func (f *fallbackFace) find(r rune) ownFace {
 	// An icon of a font that didn't come isn't another font's icon.
 	if !has(f.own) && !unicode.Is(unicode.Co, r) {
 		for _, fb := range fallbacks {
+			if fb.only != nil && !unicode.Is(fb.only, r) {
+				continue
+			}
 			x, data := fb.get(f.bold)
 			if x == nil || !has(x) {
 				continue
@@ -146,17 +150,18 @@ func (f *fallbackFace) GlyphAdvance(r rune) (fixed.Int26_6, bool) {
 	return f.face(r).GlyphAdvance(r)
 }
 
-func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 { return to26(f.fineKern(a, b)) }
+func (f *fallbackFace) Kern(a, b rune) fixed.Int26_6 { return to26(f.pair(a, b).kern) }
 
-func (f *fallbackFace) fineKern(a, b rune) float64 {
+func (f *fallbackFace) pair(a, b rune) pair {
 	if f.face(a) != f.Face || f.face(b) != f.Face {
-		return 0
+		return pair{}
 	}
-	if k, ok := f.data.kern(a, b); ok {
-		return k * f.size
+	if k, ok := f.data.pair(a, b); ok {
+		k.kern *= f.size
+		return k
 	}
 	// opentype.Face.Kern gives font units, whatever the size of the font.
-	return float64(f.Face.Kern(a, b)) * f.size / float64(f.own.UnitsPerEm())
+	return pair{kern: float64(f.Face.Kern(a, b)) * f.size / float64(f.own.UnitsPerEm())}
 }
 
 // fineAdvance is the width of r as the font has it. Fixed point numbers are
@@ -186,5 +191,5 @@ func to26(v float64) fixed.Int26_6 { return fixed.Int26_6(math.Round(v * 64)) }
 type fineFace interface {
 	font.Face
 	fineAdvance(r rune) float64
-	fineKern(a, b rune) float64
+	pair(a, b rune) pair
 }
