@@ -107,6 +107,8 @@
   let writing = 0;
   const HEAD = /^(?:SCRIPT|STYLE|LINK|META|TITLE|BASE|TEMPLATE|NOSCRIPT|#comment)$/;
 
+  let anyBody = null; // what is written is parsed for, while the page has no body
+
   class Stream {
     // at is the script that writes, or null for all of the page.
     constructor(at) { this.at = at; this.text = ""; this.upto = 0; this.old = null; this.made = new Map(); this.inBody = false; }
@@ -116,7 +118,7 @@
       if (upto <= this.upto) return;
       this.upto = upto;
       const text = this.text.slice(0, upto), old = this.old, made = this.made = new Map(this.made);
-      const now = this.old = this.at ? wrap(rawD("parseFragment", idOf(g.document.body || g.document.documentElement), text)) : wrap(rawD("parseDocument", text));
+      const now = this.old = this.at ? wrap(rawD("parseFragment", idOf(g.document.body || (anyBody ||= g.document.createElement("body"))), text)) : wrap(rawD("parseDocument", text));
       writing++;
       try {
         if (!this.at) {
@@ -129,8 +131,11 @@
     // put adds a node behind the script, or at the start of the page if it is
     // one that ends the head.
     put(n, last) {
-      const after = tail(last) || this.at, body = g.document.body;
-      if (body && !this.inBody && after.parentNode === g.document.head && !HEAD.test(n.nodeName) && !(n.nodeType === 3 && !n.data.trim())) {
+      const after = tail(last) || this.at;
+      const endsHead = !this.inBody && after.parentNode === g.document.head && !HEAD.test(n.nodeName) && !(n.nodeType === 3 && !n.data.trim());
+      if (endsHead && !g.document.body) __host("openBody");
+      const body = g.document.body;
+      if (body && endsHead) {
         this.inBody = true;
         body.insertBefore(n, body.firstChild);
         return;
@@ -189,6 +194,7 @@
     }
     if (!page) {
       if (_int.__readyState === "loading") { // a timer while the page loads
+        if (!g.document.body) __host("openBody");
         const b = g.document.body;
         if (b) b.insertAdjacentHTML("beforeend", text);
         return;

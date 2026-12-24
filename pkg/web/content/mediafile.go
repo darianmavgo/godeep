@@ -307,6 +307,9 @@ func filled(tracks []*mp4.Track) (out []*mp4.Track) {
 
 // playable picks the first stream of each kind that can be decoded.
 func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
+	if err := pl.refused(tracks); err != nil { // not its sound alone either
+		return nil, err
+	}
 	var out []*mp4.Track
 	var kinds [2]bool
 	var not []string

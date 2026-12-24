@@ -3164,6 +3164,31 @@
 
   define(g, "document", wrap(rawD("doc")));
   define(_int, "__connected", connected);
+  // __came: the parser has added the last n nodes in the one with this id.
+  _int.__came = (id, n) => {
+    if (!observing && !registry.size) return;
+    const kids = kidsOf(wrap(id)), added = kids.slice(-n);
+    // The parser adds each element before what is in it.
+    const tell = (to, added, before) => {
+      if (!watched(to, "childList")) return;
+      for (const c of added) {
+        record("childList", to, { addedNodes: [c], previousSibling: before });
+        before = c;
+        if (c[NT] === 1) tell(c, kidsOf(c), null);
+      }
+    };
+    if (observing) tell(wrap(id), added, kids[kids.length - n - 1] || null);
+    if (!registry.size || !rawD("connected", id)) return;
+    const begun = begin();
+    for (const c of added) if (c[NT] === 1) {
+      const els = rawD("customs", c[ID]);
+      for (let i = 0; i < els.length; i += 3) {
+        const e = wrapKnown(els[i], 1, els[i + 1], els[i + 2]);
+        if (!e[DEF] && registry.has(els[i + 1])) owe(e, () => upgrade(e));
+      }
+    }
+    finish(begun);
+  };
 
   // Event path: node → parent → … → document → window.
   _int.__eventParent = (t, ev) => {

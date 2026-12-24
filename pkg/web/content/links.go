@@ -114,12 +114,12 @@ func (p *Page) linkDone(n *dom.Node, ok bool) {
 	_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), event, false)
 }
 
-// startLinks starts the stylesheets of the document that did not hold up its
+// startLinks starts the stylesheets in a node of the document that did not hold up the
 // first picture, such as those for print. It returns the links that did: they
 // are there, or failed.
-func (p *Page) startLinks() []*dom.Node {
+func (p *Page) startLinks(in *dom.Node) []*dom.Node {
 	var done []*dom.Node
-	p.Doc.Walk(func(n *dom.Node) {
+	in.Walk(func(n *dom.Node) {
 		if n.Type != dom.TypeElement || n.Tag != "link" || !hasWord(n.Get("rel"), "stylesheet") || strings.TrimSpace(n.Get("href")) == "" {
 			return
 		}
