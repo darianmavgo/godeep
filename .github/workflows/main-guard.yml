@@ -44,5 +44,6 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go vet ./pkg/... ./apps/... ./tools/...
-      - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o /dev/null ./cmd/godeep
+      - run: GOOS=windows go vet ./pkg/... ./apps/... ./tools/...
+      # Without cgo there is no window on a Mac; the rest builds from here.
+      - run: GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./pkg/... ./kernel/... ./tools/... ./apps/gomium
