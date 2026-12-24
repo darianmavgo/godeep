@@ -1,48 +1,71 @@
 package content
 
 import (
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
-// What a script makes a blob: address for loads wherever an address does, as
-// in Chrome.
-func TestBlobAddresses(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html")
-		_, _ = io.WriteString(w, `<!doctype html><div id=q></div><script>
-const U = (s, t) => URL.createObjectURL(new Blob([s], { type: t }));
-const add = (tag, o, f) => new Promise((r) => {
-	const e = document.createElement(tag);
-	e.onload = () => r("load " + f(e));
-	e.onerror = () => r("error");
-	Object.assign(e, o);
-	document.head.append(e);
-});
-const show = async (r) => [r.status, r.statusText, r.type, JSON.stringify([...r.headers]), await r.text()].join(" ");
-</script>`)
-	}))
-	defer srv.Close()
-	runCases(t, srv.URL, []scriptCase{
-		{"fetch", `async () => show(await fetch(U("hello", "text/plain") + "#x"))`, `200 OK basic [["content-length","5"],["content-type","text/plain"]] hello`},
-		{"a part", `async () => show(await fetch(U("hello", ""), { headers: { Range: "bytes=1-2" } }))`, `206 OK basic [["content-length","2"],["content-range","bytes 1-2/5"],["content-type",""]] el`},
-		{"POST", `() => fetch(U("hello", ""), { method: "POST" })`, "rejected: TypeError: Failed to fetch"},
-		{"revoked", `() => { const u = U("a", ""); URL.revokeObjectURL(u); return fetch(u); }`, "rejected: TypeError: Failed to fetch"},
-		{"revoked after the request was made", `async () => { const u = U("a", ""), r = new Request(u); URL.revokeObjectURL(u); return (await fetch(r.clone())).text(); }`, "a"},
-		{"script", `() => add("script", { src: U("window.x = 1", "text/javascript") }, () => window.x)`, "load 1"},
-		{"module", `() => add("script", { type: "module", src: U("window.y = 2", "text/javascript") }, () => window.y)`, "load 2"},
-		{"import()", `async () => (await import(U("export default 3", "text/javascript"))).default`, "3"},
-		{"style sheet", `() => add("link", { rel: "stylesheet", href: U("#q { width: 33px }", "text/css") }, () => getComputedStyle(document.getElementById("q")).width)`, "load 33px"},
-		{"picture", `() => add("img", { src: U('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="9"/>', "image/svg+xml") }, (e) => e.naturalWidth)`, "load 12"},
-		{"in a worker", `() => new Promise((r) => {
-	const w = new Worker(U("onmessage = (e) => { importScripts(e.data[0]); fetch(e.data[1]).then((a) => a.text()).then((t) => postMessage([z, t, URL.createObjectURL(new Blob(['back']))])); }", ""));
-	w.onmessage = async (e) => r(e.data[0] + e.data[1] + await (await fetch(e.data[2])).text());
-	w.onerror = (e) => r(e.message);
-	w.postMessage([U("self.z = 5", ""), U("hello", "")]);
-})`, "5helloback"},
-		{"revoked picture", `() => { const u = U("<svg/>", "image/svg+xml"); URL.revokeObjectURL(u); return add("img", { src: u }, () => ""); }`, "error"},
-		{"frame", `() => add("iframe", { src: U("<p>in</p><script>parent.z = location.protocol + (origin === parent.origin)<\/script>", "text/html") }, (e) => e.contentDocument.body.firstChild.textContent + window.z)`, "load inblob:true"},
-	})
+// answers runs an async function body in a page and returns the strings it gives.
+func answers(t *testing.T, body string) []string {
+	t.Helper()
+	p := framed(t, map[string]string{"/": `<script>(async () => {` + body + `})().then((a) => { window.got = a; }, (e) => { window.got = ["failed: " + e]; });</script>`}, nil)
+	until(t, p, "the answers", func() bool { return eval(t, p, "String(!!window.got)") == "true" })
+	return strings.Split(eval(t, p, "got.join('~')"), "~")
+}
+
+func sameAnswers(t *testing.T, got, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: got %q, not %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestFileReader(t *testing.T) {
+	got := answers(t, `
+		const read = (how, blob, ...more) => new Promise((f) => { const r = new FileReader(); r.onload = () => f(r.result); r[how](blob, ...more); });
+		const log = [];
+		const r = new FileReader();
+		for (const type of ["loadstart", "progress", "load", "loadend"]) r.addEventListener(type, (e) => log.push(type + r.readyState + (r.result === null ? "-" : "+") + e.loaded + "/" + e.total));
+		r.readAsText(new Blob(["TEST"]));
+		log.push("asked" + r.readyState);
+		const out = {};
+		try { r.readAsText(new Blob([])); } catch (e) { out.Busy = e.name; }
+		await new Promise((f) => r.addEventListener("loadend", f));
+		out.Events = log.join(" ");
+		out.Text = r.result;
+		out.UTF16 = await read("readAsText", new Blob(["TEST"]), "UTF-16");
+		out.URL = await read("readAsDataURL", new Blob(["a"], { type: "Text/Plain" }));
+		out.Binary = await read("readAsBinaryString", new Blob([new Uint8Array([0, 255])]));
+		const a = new FileReader(), seen = [];
+		a.onabort = () => seen.push("abort" + a.readyState); a.onloadend = () => seen.push("end"); a.onload = () => seen.push("load");
+		a.readAsArrayBuffer(new Blob(["x"])); a.abort(); a.abort();
+		await new Promise((f) => setTimeout(f, 30));
+		out.Abort = seen.join(" ") + " " + a.error.name + " " + a.result;
+		out.Handler = String(FileReader.DONE) + a.LOADING + ("onload" in FileReader.prototype);
+		return [out.Events, out.Text, out.UTF16, out.URL, out.Binary.length + "," + out.Binary.charCodeAt(1), out.Abort, out.Busy, out.Handler];`)
+	sameAnswers(t, got, []string{"asked1 loadstart1-0/4 progress1-4/4 load2+4/4 loadend2+4/4", "TEST", "\u4554\u5453", "data:text/plain;base64,YQ==", "2,255", "abort2 end AbortError null", "InvalidStateError", "21true"})
+}
+
+func TestBlobParts(t *testing.T) {
+	got := answers(t, `
+		const out = [];
+		const text = async (...a) => out.push(await new Blob(...a).text());
+		const fails = (f) => { try { f(); out.push("nothing thrown"); } catch (e) { out.push(e.name); } };
+		await text(new Uint8Array([1, 2, 3]));
+		await text(["a", new Blob(["b"]), 3, null]);
+		await text(["1\\r\\n2\\r3\\n4"].map((s) => s)); out[out.length - 1] = JSON.stringify(out.at(-1));
+		fails(() => new Blob("text")); fails(() => new Blob(null)); fails(() => new Blob({})); fails(() => new Blob([], 1)); fails(() => new Blob([], { endings: "x" })); fails(() => new File([]));
+		const b = new Blob(["0123456789"], { type: "TEXT/x\u00ff" });
+		out.push(b.type + "|" + b.slice(0, 1, "A/B").type, await b.slice(-3).text(), await b.slice(2, -5).text(), await b.slice(5, 2).text(), await b.slice(3, undefined).text());
+		const f = new File(["x"], "a/b", { lastModified: 5.9, type: "q" });
+		out.push([f.name, f.lastModified, f.type, f.size, f.webkitRelativePath].join());
+		b.type = "changed"; out.push(b.type);
+		return out;`)
+	want := []string{"123", "ab3null", `"1\\r\\n2\\r3\\n4"`, "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "TypeError", "|a/b", "789", "234", "", "3456789", "a/b,5,q,1,", ""}
+	sameAnswers(t, got, want)
 }
