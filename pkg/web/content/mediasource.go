@@ -20,6 +20,8 @@ type appending struct {
 	inside   bool          // a WebM cluster has begun, and its end wasn't there yet
 	from, to time.Duration // the append window; to is 0 for none
 	group    *frameGroup
+	mime     string   // the type that the page named
+	held     string   // what the last initialization segment has, in words
 	codecs   []string // that the type names, nil if it doesn't
 	kinds    [2]int   // how many pictures and sounds the first initialization segment had
 }
@@ -195,6 +197,8 @@ func codecName(c string) string {
 	switch c = strings.ToLower(c); c {
 	case "avc3":
 		return "avc1"
+	case "hev1":
+		return "hvc1"
 	case "vp8":
 		return "vp08"
 	case "vp9":
@@ -210,6 +214,7 @@ func codecName(c string) string {
 func (b *mediaBuffer) fits(tracks []*mp4.Track) error {
 	var kinds [2]int
 	var have []string
+	b.held = heldBy(tracks)
 	for _, t := range tracks {
 		switch t.Kind {
 		case "vide":
@@ -262,4 +267,36 @@ func (b *mediaBuffer) room(n int) error {
 		return errors.New("QuotaExceededError: the buffer is full")
 	}
 	return nil
+}
+
+// explain says of a refused append what the page named and what came.
+func (b *mediaBuffer) explain(err error) error {
+	held := "there was no initialization segment"
+	if b.held != "" {
+		held = "the initialization segment has " + b.held
+	}
+	return fmt.Errorf("append refused: %w (the type is %.120q, %s)", err, b.mime, held)
+}
+
+// heldBy names tracks with their codecs as a type does, such as avc1.640028.
+func heldBy(tracks []*mp4.Track) string {
+	var all []string
+	for _, t := range tracks {
+		c := t.Codec
+		if len(t.Config) >= 4 && (c == "avc1" || c == "avc3") {
+			c = fmt.Sprintf("%s.%x", c, t.Config[1:4])
+		}
+		switch t.Kind {
+		case "vide":
+			all = append(all, fmt.Sprintf("video %.40q %dx%d", c, t.Width, t.Height))
+		case "soun":
+			all = append(all, fmt.Sprintf("audio %.40q %d Hz", c, t.Rate))
+		default:
+			all = append(all, fmt.Sprintf("a %.8q track", t.Kind))
+		}
+	}
+	if all == nil {
+		return "no tracks"
+	}
+	return strings.Join(all, " and ")
 }

@@ -67,6 +67,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 	}
 	if w, ok := outer(st.MinWidth); ok {
 		f.min = w
+	} else if n.Tag == "svg" { // Chrome lets it shrink away, unlike other pictures
 	} else if st.Overflow != "hidden" && f.shrink > 0 {
 		// An item doesn't get narrower than its longest word, unless it says so.
 		f.min = min(e.leastItemWidth(n, contentW)+ml+mr, f.max)
@@ -378,6 +379,10 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.setHeight(b, b.H+by, -1)
 		return
 	}
+	if by > 0 && linesOfParts(b) {
+		e.layoutAgain(b, b.H+by, -1)
+		return
+	}
 	b.H += by
 	b.ContentH += by
 	defer e.placeAgain(b)
@@ -495,6 +500,26 @@ func columnOfParts(b *Box) bool {
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
 		return !c.Anon && c.Style != nil && !outOfFlow(c.Style) && c.Style.Height.Unit == css.UnitPercent
 	})
+}
+
+// linesOfParts reports whether b is a block with a box or a picture in a line
+// of its text whose height is a part of the height of b.
+func linesOfParts(b *Box) bool {
+	if b.Anon || b.Style == nil || b.Node == nil || b.Node.Tag == "button" || b.Style.Display != "block" && b.Style.Display != "list-item" {
+		return false
+	}
+	in := func(lines []Line) bool {
+		return slices.ContainsFunc(lines, func(l Line) bool {
+			return slices.ContainsFunc(l.Runs, func(r Run) bool {
+				st := r.Style
+				if r.Box != nil {
+					st = own(r.Box)
+				}
+				return (r.Box != nil || r.Img != nil) && st != nil && st.Height.Unit == css.UnitPercent
+			})
+		})
+	}
+	return in(b.Lines) || slices.ContainsFunc(b.Children, func(c *Box) bool { return c.Anon && in(c.Lines) })
 }
 
 // stretchPart makes a box whose height is a part of h higher, now that h is

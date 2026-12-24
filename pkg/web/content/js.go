@@ -1699,7 +1699,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func())) {
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 	code := n.TextContent()
-	if !p.inlineAllowed(n, "script-src-elem", code) {
+	if !p.inlineAllowed(n, "script-src-elem", code, name == madeByScript) {
 		complete(func() {})
 		return
 	}
@@ -1732,7 +1732,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
-		p.addImportMap(s)
+		p.addImportMap(s, fallbackName == madeByScript)
 		return
 	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
@@ -1796,7 +1796,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		p.muteErrors(resolved, p.from(s))
 	} else {
 		code = s.TextContent()
-		if !p.inlineAllowed(s, "script-src-elem", code) {
+		if !p.inlineAllowed(s, "script-src-elem", code, fallbackName == madeByScript) {
 			return
 		}
 	}
@@ -2434,7 +2434,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
-		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
+		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
 	case "codegen": // the browser's own scripts make a function of a string
 		if len(a) > 1 {
 			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)
@@ -2484,11 +2484,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if written {
 						complete = p.Runtime.ReserveInOrder()
 					}
-					p.loadInlineModule(n, "dynamic-script", complete)
+					p.loadInlineModule(n, madeByScript, complete)
 				} else if written && srcAttr == "" {
 					p.Runtime.ReserveInOrder()(func() { p.executeScriptNode(n, "written-script") })
 				} else if srcAttr == "" {
-					p.executeScriptNode(n, "dynamic-script")
+					p.executeScriptNode(n, madeByScript)
 				} else if !p.skipExternalScripts {
 					_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
 					// A script whose .async was set to false runs in insertion

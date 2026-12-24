@@ -18,6 +18,7 @@ import (
 	"godeep/kernel/font"
 	"godeep/kernel/gpu"
 	"godeep/kernel/proc"
+	"godeep/pkg/pic"
 )
 
 func init() {
@@ -69,7 +70,7 @@ func viewCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
 	}
 
 	// 3. Static image (PNG, JPEG, single-frame GIF).
-	img, format, err := image.Decode(bytes.NewReader(data))
+	img, format, err := pic.Decode(data)
 	if err != nil {
 		return fmt.Errorf("view %s: %w", args[0], err)
 	}

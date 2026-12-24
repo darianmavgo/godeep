@@ -11,7 +11,8 @@ import (
 	"strings"
 
 	"golang.org/x/image/draw"
-	_ "golang.org/x/image/webp"
+
+	"godeep/pkg/pic"
 )
 
 // maxPicturePixels bounds a picture DecodePicture accepts (8K × 8K): the
@@ -29,7 +30,7 @@ func DecodePicture(data []byte) (image.Image, error) {
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width*cfg.Height > maxPicturePixels {
 		return nil, fmt.Errorf("picture %dx%d: too large", cfg.Width, cfg.Height)
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, _, err := pic.Decode(data)
 	return img, err
 }
 
