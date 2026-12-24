@@ -2229,7 +2229,7 @@
         g.location.hash = rawHref;
         return;
       }
-      if (typeof __host === "function") __host("navigate", a.href);
+      if (typeof __host === "function" && __host("follow", idOf(a), a.href) !== true) __host("navigate", a.href);
     }
   });
 
@@ -2876,7 +2876,13 @@
     set location(v) { g.location.href = v; }
     get URL() { return g.location.href; }
     get documentURI() { return g.location.href; }
-    get baseURI() { const b = this.querySelector("base[href]"); if (b) { try { return new URL(b.getAttribute("href"), g.location.href).href; } catch (e) {} } return g.location.href; }
+    get baseURI() {
+      let at = g.location.href;
+      if (at.startsWith("about:")) try { at = __host("baseURL") || at; } catch {} // that of the page that made this one
+      const b = this.querySelector("base[href]");
+      if (b) try { return new URL(b.getAttribute("href"), at).href; } catch (e) {}
+      return at;
+    }
     get domain() { return g.location.hostname; }
     set domain(v) {}
     get referrer() { return __host("referrer") || ""; }

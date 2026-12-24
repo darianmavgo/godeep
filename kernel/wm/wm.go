@@ -23,6 +23,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -254,6 +255,7 @@ type Manager struct {
 	hover    *Window    // its close button is under the pointer
 	next     int        // cascade position for new windows
 	damage   image.Rectangle
+	drawn    gpu.Areas // what windows have drawn, damage too
 	ctx      context.Context
 
 	// Core Animation layer tree & compositor (owned by Run's goroutine).
@@ -1043,21 +1045,33 @@ func (w *Window) SetTitle(ctx context.Context, title string) error {
 
 // Present shows the damaged part of the window's pixels.
 func (w *Window) Present(ctx context.Context, damage image.Rectangle) error {
-	damage = damage.Intersect(w.Bounds())
-	if damage.Empty() {
+	return w.PresentAreas(ctx, []image.Rectangle{damage})
+}
+
+// PresentAreas shows several damaged parts of the window's pixels at once.
+func (w *Window) PresentAreas(ctx context.Context, damage []image.Rectangle) error {
+	var areas gpu.Areas
+	for _, r := range damage {
+		areas.Add(r.Intersect(w.Bounds()))
+	}
+	if areas.Empty() {
 		return nil
 	}
 	return w.m.do(ctx, func() {
 		if w.closed {
 			return
 		}
-		o := damage.Min.Y*4*w.w + 4*damage.Min.X
-		gpu.CopyRows(w.shown[o:], 4*w.w, w.pix[o:], 4*w.w, 4*damage.Dx(), damage.Dy())
+		for _, r := range areas.All() {
+			o := r.Min.Y*4*w.w + 4*r.Min.X
+			gpu.CopyRows(w.shown[o:], 4*w.w, w.pix[o:], 4*w.w, 4*r.Dx(), r.Dy())
+		}
 		if w.m.over.on {
 			w.m.overviewChanged(w)
 			return
 		}
-		w.m.damage = w.m.damage.Union(damage.Add(w.content().Min))
+		for _, r := range areas.All() {
+			w.m.drawn.Add(r.Add(w.content().Min))
+		}
 	})
 }
 
@@ -1467,17 +1481,46 @@ func (m *Manager) flush() {
 		m.movePointer(m.ptr.Add(image.Pt(int(dx), int(dy))))
 	}
 	t0 := time.Now()
-	r := m.damage.Intersect(m.screen.Bounds())
-	m.damage = image.Rectangle{}
-	redrawCursor := m.ptrOn && !m.hwShown && (m.ptrDirty || !m.ptrSaved || m.ptrBox.Overlaps(r))
+	areas := gpu.AreasOf(m.damage.Intersect(m.screen.Bounds()))
+	for _, r := range m.drawn.All() {
+		areas.Add(r.Intersect(m.screen.Bounds()))
+	}
+	if m.over.on {
+		areas = gpu.AreasOf(areas.Box())
+	}
+	m.damage, m.drawn = image.Rectangle{}, gpu.Areas{}
+	redrawCursor := m.ptrOn && !m.hwShown && (m.ptrDirty || !m.ptrSaved || areas.Overlaps(m.ptrBox))
 	m.ptrDirty = false
 	var oldCursor image.Rectangle
 	if m.ptrSaved && (m.hwShown || redrawCursor) {
 		oldCursor = m.restorePointer()
 	}
-	if !r.Empty() && m.over.on {
+	for _, r := range areas.All() {
+		m.drawScene(r)
+	}
+	var cur image.Rectangle
+	if redrawCursor {
+		cur = m.stampPointer()
+	}
+	t1 := time.Now()
+	if m.filterMoved { // the magnifier's view moved: all of it changes
+		m.filterMoved = false
+		m.presentRects([]image.Rectangle{m.all()})
+	} else {
+		m.presentRects(areas.All(), oldCursor, cur)
+	}
+	if !areas.Empty() {
+		m.frames.Add(1)
+		m.drawing.Add(int64(t1.Sub(t0)))
+		m.presenting.Add(int64(time.Since(t1)))
+	}
+}
+
+// drawScene draws all of the scene in r, but for the pointer.
+func (m *Manager) drawScene(r image.Rectangle) {
+	if m.over.on {
 		m.drawOverview(r)
-	} else if !r.Empty() {
+	} else {
 		// The desktop shows wherever the window that covers most of r doesn't.
 		var most image.Rectangle
 		for _, w := range m.wins {
@@ -1510,27 +1553,9 @@ func (m *Manager) flush() {
 			m.drawOverlay(r)
 		}
 	}
-	if !r.Empty() {
-		m.drawToasts(r)
-		m.drawPick(r)
-		m.drawDrag(r)
-	}
-	var cur image.Rectangle
-	if redrawCursor {
-		cur = m.stampPointer()
-	}
-	t1 := time.Now()
-	if m.filterMoved { // the magnifier's view moved: all of it changes
-		m.filterMoved = false
-		m.presentRects(m.all())
-	} else {
-		m.presentRects(r, oldCursor, cur)
-	}
-	if !r.Empty() {
-		m.frames.Add(1)
-		m.drawing.Add(int64(t1.Sub(t0)))
-		m.presenting.Add(int64(time.Since(t1)))
-	}
+	m.drawToasts(r)
+	m.drawPick(r)
+	m.drawDrag(r)
 }
 
 // FrameTimes is how many times the manager of w has drawn, and how long
@@ -1539,34 +1564,25 @@ func (w *Window) FrameTimes() (frames int, drawing, presenting time.Duration) {
 	return int(w.m.frames.Load()), time.Duration(w.m.drawing.Load()), time.Duration(w.m.presenting.Load())
 }
 
-// presentRects pushes scene, then any cursor rectangle not already inside an
-// earlier one. Cursor rectangles stay separate so a long move does not
-// repaint the span between them.
-func (m *Manager) presentRects(scene image.Rectangle, extra ...image.Rectangle) {
-	var rects [3]image.Rectangle
-	n := 0
-	add := func(r image.Rectangle) {
-		r = r.Intersect(m.screen.Bounds())
-		if r.Empty() || n == len(rects) {
-			return
-		}
-		for i := range n {
-			if r.In(rects[i]) {
-				return
-			}
-		}
-		rects[n] = r
-		n++
+// presentRects pushes the scene's areas in one frame, then any cursor
+// rectangle not already inside one of them. Cursor rectangles stay separate so
+// a long move does not repaint the span between them.
+func (m *Manager) presentRects(scene []image.Rectangle, extra ...image.Rectangle) {
+	var frames [][]image.Rectangle
+	if len(scene) > 0 {
+		frames = append(frames, scene)
 	}
-	add(scene)
 	for _, r := range extra {
-		add(r)
+		in := func(rs []image.Rectangle) bool { return slices.ContainsFunc(rs, r.In) }
+		if r = r.Intersect(m.screen.Bounds()); !r.Empty() && !slices.ContainsFunc(frames, in) {
+			frames = append(frames, []image.Rectangle{r})
+		}
 	}
-	if n == 0 {
+	if len(frames) == 0 {
 		return
 	}
 	if m.caTree != nil && m.comp != nil {
-		if !scene.Empty() || m.sceneSnap == nil {
+		if len(scene) > 0 || m.sceneSnap == nil {
 			m.caTree.Commit(func(root *ca.Layer) {
 				root.Dirty = true
 				// Keep Core Animation sublayer metadata in sync with visible windows.
@@ -1586,16 +1602,16 @@ func (m *Manager) presentRects(scene image.Rectangle, extra ...image.Rectangle) 
 			})
 			m.sceneSnap, _ = m.caTree.Snapshot(time.Now())
 		}
-		for i := range n {
-			if stats, err := m.comp.ComposeDamage(m.ctx, m.sceneSnap, rects[i]); err == nil {
+		for _, rs := range frames {
+			if stats, err := m.comp.ComposeDamage(m.ctx, m.sceneSnap, rs...); err == nil {
 				m.lastPlan = stats
 			}
-			m.presentMonitor(rects[i])
+			m.presentMonitor(rs...)
 		}
 		return
 	}
-	for i := range n {
-		m.screen.Present(m.ctx, rects[i])
+	for _, rs := range frames {
+		_ = gpu.PresentAreas(m.ctx, m.screen, rs)
 	}
 }
 

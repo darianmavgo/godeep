@@ -25,20 +25,29 @@ type painter struct {
 const severalCores = 1 << 17
 
 // draw brings pix, the pixels of a window with bounds b, from the last frame
-// to o, and returns the part that is different now.
-func (p *painter) draw(pix []byte, stride int, b image.Rectangle, o *op.Ops) image.Rectangle {
+// to o, and returns the parts that are different now.
+func (p *painter) draw(pix []byte, stride int, b image.Rectangle, o *op.Ops) (changed gpu.Areas) {
 	if b.Empty() {
-		return image.Rectangle{}
+		return changed
 	}
 	fresh := p.buf == nil || p.buf.Rect != b || p.pix != &pix[0]
 	if fresh {
 		p.buf, p.pix = image.NewRGBA(b), &pix[0]
 		p.diff.Forget()
 	}
-	r := p.diff.Damage(b, o)
-	if r.Empty() {
-		return r
+	var todo gpu.Areas
+	p.diff.Damage(b, o, todo.Add)
+	for _, r := range todo.All() {
+		changed.Add(p.drawIn(r, pix, stride, o))
 	}
+	if fresh {
+		return gpu.AreasOf(b)
+	}
+	return changed
+}
+
+// drawIn draws r of o, and returns the box around the pixels that differ now.
+func (p *painter) drawIn(r image.Rectangle, pix []byte, stride int, o *op.Ops) (changed image.Rectangle) {
 	n := 1
 	if r.Dx()*r.Dy() >= severalCores {
 		n = min(2*runtime.GOMAXPROCS(0), max(1, r.Dy()/16))
@@ -73,10 +82,6 @@ func (p *painter) draw(pix []byte, stride int, b image.Rectangle, o *op.Ops) ima
 	if e := failed.Load(); e != nil {
 		panic(*e)
 	}
-	if fresh {
-		return b
-	}
-	var changed image.Rectangle
 	for _, c := range parts {
 		changed = changed.Union(c)
 	}

@@ -95,7 +95,7 @@ func Run(ctx context.Context, w *wm.Window, opt Options, frame func(gtx layout.C
 		} else if at, ok := router.WakeupTime(); ok {
 			timer.Reset(max(0, time.Until(at)))
 		}
-		return w.Present(ctx, damage) // nothing, if it is empty
+		return w.PresentAreas(ctx, damage.All()) // nothing, if it is empty
 	}
 	take := func(e kinput.Event) {
 		if opt.RightClick != nil && e.Kind == kinput.Button && e.Code == 1 {

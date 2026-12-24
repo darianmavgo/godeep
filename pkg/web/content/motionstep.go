@@ -176,13 +176,31 @@ func (p *Page) stepMotions() {
 		p.frameDirty = true
 		return
 	}
-	view := image.Rect(0, int(p.scrollY)-1, int(math.Ceil(p.viewportW)), int(math.Ceil(p.scrollY+p.viewportH))+1)
+	view := p.windowPart()
 	for i, who := range movers {
 		is, _ := p.reach(who)
 		if is = is.Union(was[i]).Intersect(view); !is.Empty() {
 			m.moved(is)
 		}
 	}
+}
+
+// windowPart is what the window shows of the document.
+func (p *Page) windowPart() image.Rectangle {
+	return image.Rect(0, int(p.scrollY)-1, int(math.Ceil(p.viewportW)), int(math.Ceil(p.scrollY+p.viewportH))+1)
+}
+
+// redrawn has only n painted again, whose picture is another one. It reports
+// false if that isn't enough.
+func (p *Page) redrawn(n *dom.Node) bool {
+	if !p.motions.shown {
+		return false // nobody asks for the parts
+	}
+	r, ok := p.reach(mover{n: n})
+	if r = r.Intersect(p.windowPart()); ok && !r.Empty() {
+		p.motions.moved(r)
+	}
+	return ok
 }
 
 // moved adds r to the parts, and joins it with those it touches.

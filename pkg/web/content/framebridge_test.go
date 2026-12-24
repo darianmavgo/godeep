@@ -139,3 +139,25 @@ func TestFrameBridgeNested(t *testing.T) {
 	sealed := loadHTML(t, `<!doctype html><iframe sandbox="allow-scripts" srcdoc="<iframe id=g srcdoc='<title>inner</title><script></script>'></iframe><script>onload = () => parent.postMessage(String(g.contentDocument), '*')</script>"></iframe><script>onmessage = (e) => { globalThis.got = e.data }</script>`)
 	evals(t, sealed, [][2]string{{`got`, "null"}})
 }
+
+// A page whose History methods were replaced uses those of a blank frame for
+// its own history, as YouTube does.
+func TestFrameHistory(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><iframe id=f src="about:blank" sandbox="allow-same-origin" style="display:none"></iframe></body>`)
+	for _, c := range [][2]string{
+		{`globalThis.w = document.getElementById("f").contentWindow; history.pushState = History.prototype.pushState = () => { throw Error("replaced") };
+		  w.history.pushState.bind(window.history)({ a: 1 }, "", "/x?y=2"); location.href + JSON.stringify(history.state) + history.length + w.location.href`, `https://fields.test/x?y=2{"a":1}2about:blank`},
+		{`w.History.prototype.replaceState.call(history, { a: 2 }, "", "z"); location.href + JSON.stringify(history.state) + history.length`, `https://fields.test/z{"a":2}2`},
+		{`globalThis.at = []; addEventListener("popstate", (e) => at.push(location.pathname)); w.history.back.call(history); at.join()`, "/"},
+		{`globalThis.o = { a: 1 }; history.replaceState(o, ""); o.a = 2; history.state.a`, "1"},
+		{`w.document.baseURI + new w.Request("/r").url`, "https://fields.test/https://fields.test/r"},
+		{`try { w.history.pushState(1, "", "/q") } catch (e) { e.name + w.location.href }`, "SecurityErrorabout:blank"},
+	} {
+		got, err := p.EvalV8(t.Context(), c[0])
+		if err != nil {
+			t.Errorf("%s: %v", c[0], err)
+		} else if got != c[1] {
+			t.Errorf("%s: %s, want %s", c[0], got, c[1])
+		}
+	}
+}

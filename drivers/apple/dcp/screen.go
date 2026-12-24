@@ -22,7 +22,7 @@ type pendingSwap struct {
 	id      uint32
 	t0      time.Time
 	bufIdx  int
-	dirty   image.Rectangle // region to mark stale on the other buffer once completed
+	dirty   gpu.Areas // to mark stale on the other buffer once completed
 	width   int
 	height  int
 	stride  int
@@ -49,7 +49,7 @@ type screen struct {
 
 	mu        sync.Mutex
 	bufs      [2]*dma.Buffer
-	stale     [2]image.Rectangle // per buffer: rows it lacks
+	stale     [2]gpu.Areas // per buffer: what it lacks
 	front       int                // the buffer on the panel; -1: iBoot's
 	frontW      int                // active width/height/stride in bufs[front]
 	frontH      int
@@ -112,7 +112,7 @@ func (s *screen) alloc() error {
 			return fmt.Errorf("dcp: scanout buffer %d (%d MB): %w", i, n>>20, err)
 		}
 		s.bufs[i] = b
-		s.stale[i] = image.Rectangle{Max: s.size}
+		s.stale[i] = s.all()
 	}
 	return nil
 }
@@ -133,14 +133,14 @@ func (s *screen) finishPendingLocked(ctx context.Context) error {
 			return err
 		}
 		s.pending = pendingSwap{}
-		s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
+		s.stale = [2]gpu.Areas{s.all(), s.all()}
 		return err
 	}
 	s.pending = pendingSwap{}
-	s.stale[p.bufIdx] = image.Rectangle{}
-	s.stale[1-p.bufIdx] = s.stale[1-p.bufIdx].Union(p.dirty)
+	s.stale[p.bufIdx] = gpu.Areas{}
+	s.stale[1-p.bufIdx].AddAll(p.dirty)
 	if p.direct { // neither buffer holds the surface's own pixels now
-		s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
+		s.stale = [2]gpu.Areas{s.all(), s.all()}
 	}
 	s.front = p.bufIdx
 	s.frontW, s.frontH, s.frontStride = p.width, p.height, p.stride
@@ -153,7 +153,7 @@ func (s *screen) finishPendingLocked(ctx context.Context) error {
 
 // submit swaps buffer buf in with the pointer over it, and leaves the swap
 // pending. No other may be. Called with s.mu held.
-func (s *screen) submit(ctx context.Context, buf, w, h, stride int, dirty image.Rectangle) error {
+func (s *screen) submit(ctx context.Context, buf, w, h, stride int, dirty gpu.Areas) error {
 	sw := iomfb.Swap{
 		Timestamps: s.x.has120Hz(),
 		Surfaces: [iomfb.SwapSurfaces]*iomfb.Surface{0: {
@@ -262,12 +262,15 @@ func (s *screen) bootBack() {
 	s.hwScaled = false
 	s.changed()
 	// Both buffers lack whatever the next surface draws.
-	s.stale = [2]image.Rectangle{{Max: s.size}, {Max: s.size}}
+	s.stale = [2]gpu.Areas{s.all(), s.all()}
 }
 
-// present copies r of sf (and whatever the back buffer lacks) into the
+// all is the whole panel.
+func (s *screen) all() gpu.Areas { return gpu.AreasOf(image.Rectangle{Max: s.size}) }
+
+// present copies damage of sf (and whatever the back buffer lacks) into the
 // back buffer in parallel across CPU cores and swaps it in. Called with s.mu held.
-func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) error {
+func (s *screen) present(ctx context.Context, sf *surface, damage ...image.Rectangle) error {
 	if err := s.finishPendingLocked(ctx); err != nil {
 		return err
 	}
@@ -275,14 +278,37 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 	if s.front == 0 {
 		back = 1
 	}
-	r = r.Intersect(sf.Bounds())
-	dirty := s.stale[back].Union(r).Intersect(image.Rectangle{Max: s.size})
-	if dirty.Empty() && s.front >= 0 && !s.hwScaled {
+	var changed gpu.Areas
+	for _, r := range damage {
+		changed.Add(r.Intersect(sf.Bounds()).Intersect(image.Rectangle{Max: s.size}))
+	}
+	todo := s.stale[back]
+	todo.AddAll(changed)
+	if todo.Empty() && s.front >= 0 && !s.hwScaled {
 		return nil
 	}
-	b := s.bufs[back].Bytes
 	stride := 4 * s.size.X
 	t0 := time.Now()
+	s.copyB = 0
+	for _, r := range todo.All() {
+		s.fill(back, sf, r)
+		s.copyB += 4 * r.Dx() * r.Dy()
+	}
+	s.copyT = time.Since(t0)
+	// Once submitted, the swap stays pending until the firmware says it is
+	// on the panel, also if ctx ends first: until then this buffer may be
+	// the one on the panel and must not be drawn in.
+	if err := s.submit(ctx, back, s.size.X, s.size.Y, stride, changed); err != nil {
+		s.stale[back].AddAll(changed)
+		return err
+	}
+	return s.finishPendingLocked(ctx)
+}
+
+// fill copies dirty, a part of the panel, from sf into a buffer.
+func (s *screen) fill(back int, sf *surface, dirty image.Rectangle) {
+	b := s.bufs[back].Bytes
+	stride := 4 * s.size.X
 	if dirty.Min.X == 0 && dirty.Max.X == s.size.X && sf.w == s.size.X && dirty.Max.Y <= sf.h {
 		// Fast full-width parallel DMA upload across all cores.
 		gpu.ParallelCopyRect(
@@ -304,15 +330,6 @@ func (s *screen) present(ctx context.Context, sf *surface, r image.Rectangle) er
 			clear(row[n:])
 		}
 	}
-	s.copyT, s.copyB = time.Since(t0), 4*dirty.Dx()*dirty.Dy()
-	// Once submitted, the swap stays pending until the firmware says it is
-	// on the panel, also if ctx ends first: until then this buffer may be
-	// the one on the panel and must not be drawn in.
-	if err := s.submit(ctx, back, s.size.X, s.size.Y, stride, r); err != nil {
-		s.stale[back] = s.stale[back].Union(r)
-		return err
-	}
-	return s.finishPendingLocked(ctx)
 }
 
 // canHWScale reports whether (w, h, stride) satisfies Apple DCP's linear
@@ -352,7 +369,6 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 		back = 1
 	}
 	b := s.bufs[back].Bytes
-	full := image.Rectangle{Max: s.size}
 
 	// Fast path 1: Apple DCP hardware scaler (4x less DMA bandwidth, 0 CPU upscale).
 	if s.canHWScale(w, h, srcStride) {
@@ -360,7 +376,7 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 		gpu.ParallelCopyRect(b, srcStride, src, srcStride, w*4, h)
 		s.copyT, s.copyB = time.Since(t0), w*h*4
 
-		err := s.submit(ctx, back, w, h, srcStride, full)
+		err := s.submit(ctx, back, w, h, srcStride, s.all())
 		if err == nil {
 			s.hwScaled, s.pending.direct = true, true
 			s.changed()
@@ -408,7 +424,7 @@ func (s *screen) presentScaled(ctx context.Context, sf *surface, src []byte, w, 
 	}
 	s.copyT, s.copyB = time.Since(t0), 4*s.size.X*s.size.Y
 
-	if err := s.submit(ctx, back, s.size.X, s.size.Y, dstride, full); err != nil {
+	if err := s.submit(ctx, back, s.size.X, s.size.Y, dstride, s.all()); err != nil {
 		return err
 	}
 	s.hwScaled, s.pending.direct = false, true
@@ -428,7 +444,7 @@ func (s *screen) reswap(ctx context.Context) error {
 		_, err := s.x.SwapBoot(ctx, 0)
 		return err
 	}
-	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, image.Rectangle{}); err != nil {
+	if err := s.submit(ctx, s.front, s.frontW, s.frontH, s.frontStride, gpu.Areas{}); err != nil {
 		return err
 	}
 	return s.finishPendingLocked(ctx)
@@ -476,12 +492,17 @@ func (f *surface) Pix() []byte             { return f.pix }
 func (f *surface) Stride() int             { return 4 * f.w }
 
 func (f *surface) Present(ctx context.Context, r image.Rectangle) error {
+	return f.PresentAreas(ctx, []image.Rectangle{r})
+}
+
+// PresentAreas implements gpu.AreasPresenter: one swap for all of them.
+func (f *surface) PresentAreas(ctx context.Context, damage []image.Rectangle) error {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
 	if f.s.shown != f {
 		return nil
 	}
-	return f.s.present(ctx, f, r)
+	return f.s.present(ctx, f, damage...)
 }
 
 // PresentScaled implements gpu.ScaledPresenter for direct hardware-scaled

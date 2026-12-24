@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"sort"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -311,6 +312,19 @@ func StrokeRoundedRect(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw flo
 	StrokeBorder(dst, x, y, w, h, radii, [4]float64{bw, bw, bw, bw}, [4]color.NRGBA{c, c, c, c})
 }
 
+// holeIn is the pixels of a row, among those from x0 to x1, that lie wholly in
+// the rounded box. As that has no dents, they are in one piece around its middle.
+func holeIn(py float64, x0, x1 int, bx0, by0, bx1, by1 float64, radii Radii) (from, to int) {
+	in := func(x int) bool { return roundedRectCoverage(float64(x)+0.5, py, bx0, by0, bx1, by1, radii) >= 1 }
+	mid := int((bx0 + bx1) / 2)
+	if mid < x0 || mid >= x1 || !in(mid) {
+		return 0, 0
+	}
+	from = x0 + sort.Search(mid-x0, func(i int) bool { return in(x0 + i) })
+	to = mid + sort.Search(x1-mid, func(i int) bool { return !in(mid + i) })
+	return from, to
+}
+
 // StrokeBorder draws a box's border inside x, y, w, h: its top, right, bottom
 // and left side each with a width, 0 for none, and a color.
 func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float64, cols [4]color.NRGBA) {
@@ -361,7 +375,15 @@ func StrokeBorder(dst *image.NRGBA, x, y, w, h float64, radii Radii, bw [4]float
 			m0, m1, mid = max(m0, i0), min(m1, i1), mid-in
 		}
 		m0, m1 = max(m0, x0), min(m1, x1)
+		h0, h1 := 0, 0
+		if hollow {
+			h0, h1 = holeIn(py, max(x0, int(ix0)), min(x1, int(math.Ceil(ix1))), ix0, iy0, ix1, iy1, inR)
+		}
 		for pxi := x0; pxi < x1; pxi++ {
+			if pxi == h0 && h0 < h1 {
+				pxi = h1 - 1
+				continue
+			}
 			if pxi == m0 && m0 < m1 && (oneColor || mid <= 0) {
 				if mid > 0 {
 					c := cols[0]

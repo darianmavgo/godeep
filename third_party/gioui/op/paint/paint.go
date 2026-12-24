@@ -96,6 +96,17 @@ func NewImageOp(src image.Image) ImageOp {
 	}
 }
 
+// Changed is the ImageOp of the same image after the pixels in parts, counted
+// from its top left, were changed: a renderer that has just drawn i needs to
+// draw no more than those again. i must not be used after that.
+func (i ImageOp) Changed(parts ...image.Rectangle) ImageOp {
+	if i.src != nil {
+		v := ops.VersionOf(i.handle)
+		i.handle = &ops.ImageVersion{Of: v.Of, N: v.N + 1, Parts: parts}
+	}
+	return i
+}
+
 func (i ImageOp) Size() image.Point {
 	if i.src == nil {
 		return image.Point{}
