@@ -9,7 +9,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"godeep/drivers/apple/dcp"
 	"godeep/kernel/dev"
 	"godeep/kernel/fdt"
 )
@@ -103,7 +105,7 @@ func runFeatures(ctx context.Context, d *dev.Device) error {
 type features struct{ d *dev.Device }
 
 func (f features) Features() []dev.Feature {
-	out := []dev.Feature{smpFeature{}}
+	out := []dev.Feature{smpFeature{}, dcpRestart{f.d}}
 	for _, x := range deferreds {
 		out = append(out, deferredFeature{x, f.d})
 	}
@@ -230,6 +232,41 @@ func (smpFeature) Enable(ctx context.Context) error {
 	blog("smp: start (enable smp)\n")
 	startSMP(bootRoot, 0, nil)
 	blog("smp: " + SMPInfo() + "\n")
+	return nil
+}
+
+// panelNode is dcp0 as devices.go made it.
+var panelNode dev.Node
+
+// dcpRestart tries dcp0 again after its firmware stayed silent, now with a
+// restart of the firmware's processor. Not done at boot until it has worked
+// on the Mac: what the firmware does to the picture then isn't known.
+type dcpRestart struct{ d *dev.Device }
+
+func (dcpRestart) Name() string { return "dcp-restart" }
+func (dcpRestart) Help() string {
+	return "after dcp0 failed (no HELLO): start it again, restarting its firmware's processor; the screen may go dark until a restart"
+}
+func (dcpRestart) State() string { return "off" }
+func (x dcpRestart) Enable(ctx context.Context) error {
+	c, ok := panelNode.Config.(dcp.FDTConfig)
+	if !ok {
+		return errors.New("no display coprocessor")
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	switch _, err := x.d.Lookup(ctx, panelNode.Name); {
+	case err == nil:
+		return errors.New("dcp0 works: nothing to restart")
+	case ctx.Err() != nil:
+		return errors.New("dcp0 is still trying: wait until lsdev says failed")
+	}
+	c.Restart = true
+	n := panelNode
+	n.Config = c
+	if !x.d.Replace(n) {
+		return errors.New("dcp0 can't be started again")
+	}
 	return nil
 }
 
