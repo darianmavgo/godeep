@@ -109,14 +109,15 @@ func browseCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error 
 	if env.OpenGio == nil {
 		return errors.New("gomium: the window needs the desktop; here use --headless with --dump-dom or --screenshot, or webterm")
 	}
-	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts, env.OpenGio)
+	return openGomiumWindow(ctx, env, cmp.Or(opts.Target, gomiumgio.HomeURL), opts, env.OpenGio, nil)
 }
 
 // openGomiumWindow opens Gomium on target in a Gio window of the desktop, in
 // the mode of opts and with its debug log
-// (open is Env.OpenGio). The window's loads run on kernel threads; each
+// (open is Env.OpenGio). made, if there is one, gets it before its first frame.
+// The window's loads run on kernel threads; each
 // reads through the window's own context, so closing it stops them.
-func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error) error {
+func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.CLIOptions, open func(context.Context, string, func(*material.Theme, func()) GioApp) error, made func(*gomiumgio.Window)) error {
 	read := gomiumRead(env)
 	st, _ := godeepDB(ctx, env)
 	m, err := gomium.ModeHere(ctx, st, opts.Mode)
@@ -189,6 +190,12 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
+			NewWindow: func(target string, made func(*gomiumgio.Window)) {
+				again := *opts
+				again.DebugLog = "" // that is about this window
+				proc.Kthread("gomium-window", func() { _ = openGomiumWindow(context.Background(), env, target, &again, open, made) })
+			},
+			Files: gomiumFiles(env),
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},
@@ -200,12 +207,34 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			Go:    proc.Kthread,
 			Close: close,
 		}, target)
+		if made != nil {
+			made(app.Window)
+		}
 		return app
 	})
 	if err != nil && !built && profile != nil {
 		profile.Unused()
 	}
 	return err
+}
+
+// gomiumFiles is the shell's volumes and the desktop's Files for downloads.
+func gomiumFiles(env Env) *gomiumgio.FileManager {
+	f := &gomiumgio.FileManager{Exists: func(p string) bool {
+		vol, rel, err := openPath(context.Background(), env, p)
+		if err != nil {
+			return false
+		}
+		st, err := fs.Stat(vol, rel)
+		return err == nil && !st.IsDir()
+	}}
+	if env.desk != nil {
+		f.Show = func(p string) error {
+			proc.Kthread("gomium-files", func() { env.desk.openFiles(context.Background(), p) })
+			return nil
+		}
+	}
+	return f
 }
 
 // gomiumApp is Gomium with what it asks of its window on the desktop.

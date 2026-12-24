@@ -144,6 +144,7 @@ func (w *Window) Closed() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
 	defer cancel()
 	w.closeTabs(ctx)
+	w.closingAll()
 	for _, t := range w.tabs {
 		t.close()
 	}
@@ -209,6 +210,11 @@ func (w *Window) closeTab(i int) {
 		return
 	}
 	opener, shown := t.seat.Opener(), i == w.cur
+	if len(w.tabs) > 1 { // else the window closes, with its last tab
+		w.closing(t)
+	} else {
+		t.keepPlace()
+	}
 	t.close()
 	delete(w.picks, t)
 	delete(w.closes, t)
@@ -327,6 +333,10 @@ func (w *Window) keys(gtx layout.Context) {
 		key.Filter{Name: homeKey, Required: homeMods},
 		key.Filter{Name: "W", Required: key.ModShortcut},
 		key.Filter{Name: key.NameTab, Required: key.ModCtrl, Optional: key.ModShift},
+		key.Filter{Name: "N", Required: key.ModShortcut},
+		key.Filter{Name: "T", Required: key.ModShortcut | key.ModShift},
+		key.Filter{Name: "W", Required: key.ModShortcut | key.ModShift},
+		downloadsKey,
 	}
 	for _, d := range "123456789" {
 		filters = append(filters, key.Filter{Name: key.Name(string(d)), Required: key.ModShortcut})
@@ -340,18 +350,31 @@ func (w *Window) keys(gtx layout.Context) {
 		if !ok || e.State != key.Press {
 			continue
 		}
+		shift := e.Modifiers.Contain(key.ModShift)
 		switch e.Name {
 		case homeKey:
 			w.tab().navigate(w.home(), true)
 		case "T":
-			w.newTab(gtx)
+			if shift {
+				w.reopen()
+			} else {
+				w.newTab(gtx)
+			}
 		case "W":
-			w.closeTab(w.cur)
+			if !shift {
+				w.closeTab(w.cur)
+			} else if w.opt.Close != nil {
+				w.opt.Close()
+			}
+		case "N":
+			w.newWindow()
+		case downloadsKey.Name:
+			w.showOwn(DownloadsURL)
 		case key.NameTab:
 			n := len(w.tabs)
 			if w.ensureFetcher().Mode().Bool(ctrlTabMRU) { // with Shift too, as Chromium
 				w.setCur(w.lastTab())
-			} else if e.Modifiers.Contain(key.ModShift) {
+			} else if shift {
 				w.setCur((w.cur + n - 1) % n)
 			} else {
 				w.setCur((w.cur + 1) % n)
@@ -377,6 +400,7 @@ func (w *Window) clicks(gtx layout.Context) {
 		if c := w.picks[t]; c != nil && c.Clicked(gtx) {
 			w.selectTab(i)
 		}
+		w.otherOnTab(gtx, t)
 	}
 }
 

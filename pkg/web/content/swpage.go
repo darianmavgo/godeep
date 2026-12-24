@@ -57,7 +57,7 @@ func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
 			return h.document(ctx, r, client, nav, by.came, f.Do, func(u *url.URL) *Page {
 				// Who the worker for u starts with: there is no page yet.
 				q := &Page{
-					opened: time.Now(), URL: u.String(), fetcher: f, store: by.Store, broadcast: by.Broadcast, origin: fetch.Origin(u),
+					opened: time.Now(), URL: u.String(), fetcher: f, store: by.Store, broadcast: by.Broadcast, origin: fetch.Origin(u), secure: fetch.SecureContext(u.String()),
 					viewportW: by.ViewportWidth, viewportH: by.ViewportHeight, ratio: by.PixelRatio, wallClock: true, darkMode: by.DarkMode, darkModeSet: by.DarkMode,
 					spawn: spawner(by.Spawn), ctx: ctx, top: u, ports: ports, videoDecoder: by.VideoDecoder, noVP9: by.NoVP9, mediaLog: by.MediaLog,
 				}
