@@ -44,6 +44,10 @@ The captures go to a new folder in `../godeep-private/captures` (`-args -save DI
 
 To know when reading the differences: Chromium runs without a window and says so (`HeadlessChrome` in its name, which the comparison leaves out), and some sites answer that with 403. HTTP/3 is off in both. Gomium runs as `webterm` does: the window's engine and network code, without the window.
 
+### Forms
+
+`go test -tags signin -v -count=1 -run TestFormsHere ./tools/modecheck` serves 23 forms on this computer, with every kind of field, and has Chromium 162 and Gomium as chromium162 fill them in with single keys and clicks and send them. What arrives is compared, field by field and byte by byte. It fails as long as anything differs, and lists it; `-args -save DIR` keeps the pictures and `result.txt`. `TestFormsLive` does the same once with two public pages made for trying forms, httpbin.org and selenium.dev, and keeps the traffic as above. The dates are typed in the order year, month, day, as this computer has them. The colour and drop-down pop-ups are not opened, and a file is given to Chromium without its dialog.
+
 ## No fake hardware
 
 Nothing in this repository stands in for hardware: no register models, device or firmware models, simulated coprocessors, buses, NICs, disks, RAM disks, disk images or in-memory/generated disks used as disks (`fat.Format`, `block.MakeGPT`, in-memory `io.ReaderAt`/`io.WriterAt` disk builders), invented IOMMU/DART address-translation callbacks (`DARTLookup`), displays, framebuffers, fake `/proc` or `/sys` trees, mocking libraries, replays of recorded traffic, or tests that replay saved hardware-status databases (`hardware.db` / `StatusConfirmed`) instead of checking a real boot log (CLAUDE.md, GEMINI.md, GROK.md). **Parallels is a real environment**, as are the Mac, Omarchy on the Mac, and the host OS for pure logic. Code that no real environment can run yet has no test, and its docs say **"not tested against real X; needs Y"**.
