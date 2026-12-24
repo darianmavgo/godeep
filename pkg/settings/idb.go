@@ -209,6 +209,13 @@ func (b idbSaver) DeleteIDB(origin, name string) error {
 	})
 }
 
+func (b idbSaver) SizeIDB(origin string) (n int64, err error) {
+	err = b.read(func(db *sqlite3.Conn) error {
+		return eachRow(db, `SELECT total(length(key) + length(value)) FROM web_indexeddb_records WHERE origin = ?`, func(st *sqlite3.Stmt) { n = st.ColumnInt64(0) }, origin)
+	})
+	return n, err
+}
+
 func (b idbSaver) ListIDB(origin string) (map[string]uint64, error) {
 	out := map[string]uint64{}
 	err := b.read(func(db *sqlite3.Conn) error {

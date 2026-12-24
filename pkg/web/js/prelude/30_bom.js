@@ -1337,11 +1337,21 @@
     readText() { return Promise.resolve(""); }
     writeText() { return Promise.resolve(); }
   }
+  const usage = (name) => {
+    const d = host("storageUsage");
+    if (d === "") throw new TypeError("Failed to execute '" + name + "' on 'StorageManager': The operation is not supported in this context.");
+    return JSON.parse(d || "{}");
+  };
   class StorageManager {
     constructor() { throw new TypeError("Illegal constructor"); }
-    estimate() { return Promise.resolve({ quota: mode.quota || 0, usage: 0, usageDetails: {} }); }
-    persisted() { return Promise.resolve(false); }
-    persist() { return Promise.resolve(false); }
+    async estimate() {
+      const d = usage("estimate");
+      let n = 0;
+      for (const k in d) n += d[k];
+      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+    }
+    async persisted() { usage("persisted"); return false; }
+    async persist() { usage("persist"); return false; }
   }
   // Presentation API: there are no displays to present on, and the API says so.
   class PresentationAvailability extends EventTarget {

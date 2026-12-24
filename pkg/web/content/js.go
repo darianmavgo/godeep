@@ -2399,6 +2399,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			parts = append(parts, k+"="+v)
 		}
 		return strings.Join(parts, "; "), nil
+	case "storageUsage":
+		return p.storageUsage(), nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
