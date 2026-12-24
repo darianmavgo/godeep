@@ -30,14 +30,18 @@ type shape struct {
 
 // repaint changes some of the picture's pixels, and says which.
 func (s *shape) repaint(r *rand.Rand) {
-	a, b := image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y)), image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y))
-	part := image.Rectangle{Min: a, Max: b}.Canon()
-	for y := part.Min.Y; y < part.Max.Y; y++ {
-		for x := part.Min.X; x < part.Max.X; x++ {
-			s.pix.SetRGBA(x, y, color.RGBA{uint8(r.IntN(256)), uint8(r.IntN(256)), 9, 0xff})
+	var parts []image.Rectangle
+	for range 1 + r.IntN(3) {
+		a, b := image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y)), image.Pt(r.IntN(s.size.X), r.IntN(s.size.Y))
+		part := image.Rectangle{Min: a, Max: b}.Canon()
+		for y := part.Min.Y; y < part.Max.Y; y++ {
+			for x := part.Min.X; x < part.Max.X; x++ {
+				s.pix.SetRGBA(x, y, color.RGBA{uint8(r.IntN(256)), uint8(r.IntN(256)), 9, 0xff})
+			}
 		}
+		parts = append(parts, part)
 	}
-	s.img = s.img.Changed(part)
+	s.img = s.img.Changed(parts...)
 }
 
 func randomShape(r *rand.Rand, b image.Point) shape {
@@ -145,7 +149,7 @@ func TestPainterLikeAFullDraw(t *testing.T) {
 		var whole painter
 		want := make([]byte, len(pix))
 		whole.draw(want, stride, b, &ops)
-		if frame > 0 && d.Dx()*d.Dy() < b.Dx()*b.Dy()/2 {
+		if frame > 0 && d.Box().Dx()*d.Box().Dy() < b.Dx()*b.Dy()/2 {
 			small++
 		}
 		for i := range pix {
@@ -153,7 +157,7 @@ func TestPainterLikeAFullDraw(t *testing.T) {
 			if diff := int(pix[i]) - int(want[i]); diff > 2 || diff < -2 {
 				t.Fatalf("frame %d: %v is %d, drawn whole %d (changed %v)", frame, at, pix[i], want[i], d)
 			}
-			if pix[i] != was[i] && !at.In(d) {
+			if pix[i] != was[i] && !d.Overlaps(image.Rectangle{Min: at, Max: at.Add(image.Pt(1, 1))}) {
 				t.Fatalf("frame %d: %v changed outside %v", frame, at, d)
 			}
 		}

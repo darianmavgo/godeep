@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-596 capabilities of 138 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
+597 capabilities of 138 drivers and subsystems: 226 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -885,6 +885,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Gio apps in Go Mono | 2026-12-10 11:55 |  |  | gioTheme (apps/sh/giodemo.go) and gotable's theme set material.Theme.Face = "Go Mono" (verified as gofont's typeface name); a style's own terminal font still wins in gioTheme. Host build and tests pass; not yet seen on a screen. |
 | Gio apps in godeep windows (CPU-drawn) | 2026-12-09 09:17 |  | 2026-12-09 | The demo drew in a native desktop window on 12-09 (user report). Bug: typed text in the text field shows reversed. Not yet run on Parallels. |
 | Gio demo by default at a native boot | 2026-12-09 09:36 |  | 2026-12-09 | Removed 2026-12-10 at the user's request: the boot loads nothing ahead of time (Cmd+D opens the demo). |
+| a frame carries up to four separate areas | 2026-12-23 21:45 |  |  | What a frame changes goes as up to four areas (gpu.Areas) from the page through the painter, the window manager and the compositor to the Mac's display, in one swap; other displays get the box around them. Two spinners in opposite corners at 3456x2100 on the PC: 81% of a core down to 6%. A new picture of a video or of its controls paints only the video: a playing WebM 79% down to 25%. The display driver's part is not tested against the real DCP; needs a boot of the Mac. |
 | dragging inside Gio apps | 2026-12-16 23:46 |  | 2026-12-16 23:47 | Boot 30: a drag in Files works. Before, any drag in a Gio app made Gio's router panic and killed the app |
 | draws only the part of a picture that changed | 2026-12-23 21:18 |  |  | A small CSS spinner in GoFar had the whole window drawn, converted and split over all cores for each frame; now only the box around it. On the PC at 3456x2100: 7,257,600 px a frame down to 13,084, 110% of a core down to 5%. The hollow of a ring isn't computed any more. Several things that move far apart still share one box. Not measured on the Mac yet. |
 | draws only what a frame changes | 2026-12-23 18:17 |  | 2026-12-23 18:28 | On the Mac GoFar on a still page went from a full core (9.9 s of samples in 10 s) to 0.13 s, and a letter in the address bar shows after 56 ms (median of 20, seen over the desktop stream, whose frames come every 28 ms or more). Scrolling pkg.go.dev down and back gives the same picture to the pixel. A frame draws and presents only what differs from the last one, on several cores if it is large, and a frame that changes nothing draws nothing. Typing in terminals and page fields is not timed yet |

@@ -242,17 +242,21 @@ func (m *Manager) onScreen(p image.Point) image.Point {
 	return image.Pt(min(max(p.X, r.Min.X), r.Max.X-1), min(max(p.Y, r.Min.Y), r.Max.Y-1))
 }
 
-// presentMonitor gives the monitor its part of r.
-func (m *Manager) presentMonitor(r image.Rectangle) {
+// presentMonitor gives the monitor its part of rs.
+func (m *Manager) presentMonitor(rs ...image.Rectangle) {
 	if m.mon == nil {
 		return
 	}
 	at := m.mon.rect.Min
-	if r = r.Intersect(m.mon.rect).Sub(at); r.Empty() {
+	var damage gpu.Areas
+	for _, r := range rs {
+		damage.Add(r.Intersect(m.mon.rect).Sub(at))
+	}
+	if damage.Empty() {
 		return
 	}
 	stride := m.screen.Stride()
-	_ = m.mon.backend.Submit(m.ctx, compositor.Frame{Damage: r, Planes: []compositor.Plane{{
+	_ = m.mon.backend.Submit(m.ctx, compositor.Frame{Damage: damage.All(), Planes: []compositor.Plane{{
 		Pixels: m.screen.Pix()[at.Y*stride+4*at.X:], Stride: stride,
 	}}})
 }
