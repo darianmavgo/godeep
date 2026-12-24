@@ -598,6 +598,28 @@
   const farThis = (o) => o && !o[ID] && _int.__isFar(o);
   // What media.js wants to know of: (element, what, more).
   let onMedia = null;
+  // alike is whether two nodes are equal with all that is in them; the order
+  // of attributes doesn't count.
+  const alike = (a, b) => {
+    for (const todo = [[a, b]]; todo.length;) {
+      [a, b] = todo.pop();
+      if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+      if (a.nodeType !== 1 && a.nodeType !== 11) { if (!a.isEqualNode(b)) return false; continue; }
+      if (a.nodeType === 1) {
+        if (a.namespaceURI !== b.namespaceURI || a.prefix !== b.prefix) return false;
+        const p = rawD("attrs", a[ID]), q = rawD("attrs", b[ID]);
+        if (p.length !== q.length) return false;
+        const had = new Map();
+        for (let i = 0; i < q.length; i += 2) had.set(q[i], q[i + 1]);
+        for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) return false;
+      }
+      const x = kidsOf(a), y = kidsOf(b);
+      if (x.length !== y.length) return false;
+      for (let i = x.length; i--;) todo.push([x[i], y[i]]);
+      if (a.localName === "template" && a.content && b.content) todo.push([a.content, b.content]);
+    }
+    return true;
+  };
   _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
@@ -741,7 +763,7 @@
     isEqualNode(o) {
       checkNode(this);
       if (!o || o.nodeType !== this.nodeType) return false;
-      if (this.nodeType === 1 || this.nodeType === 11) return rawD("outerHTML", checkNode(this)) === rawD("outerHTML", o[ID]) && rawD("innerHTML", checkNode(this)) === rawD("innerHTML", o[ID]);
+      if (this.nodeType === 1 || this.nodeType === 11) return alike(this, o);
       return this.nodeName === o.nodeName && this.nodeValue === o.nodeValue;
     }
     normalize() {

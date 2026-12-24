@@ -22,7 +22,7 @@ const most = 100
 // look notes where the elements in res are, before the layout changes. It is
 // nil if all of the page is to be painted again.
 func (p *Page) look(res *css.Result) *surroundings {
-	if !p.motions.shown || p.frameDirty || p.boxDirty || p.lastBox == nil || p.lastBox.Node == nil || p.menu != nil || p.bubble != nil ||
+	if !p.motions.shown || p.frameDirty || p.boxDirty || p.lastBox == nil || p.lastBox.Node == nil || p.MenuOpen() || p.bubble != nil ||
 		len(res.Nodes) > most || p.svgUses && len(res.Drawn) > 0 || p.oldIndex().Backdrops {
 		return nil
 	}

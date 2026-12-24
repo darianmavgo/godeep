@@ -77,6 +77,7 @@ func (p *Page) begins(opt *Options, u *url.URL) {
 	p.everUsed.Store(now)
 	p.usedBefore = before
 	p.above, p.onUsed, p.onHeard = opt.above, opt.onUsed, opt.OnHeard
+	p.icons = opt.Icons
 	p.ruled = opt.ruled
 	if opt.Engaged != nil && opt.above == nil && !(opt.view != nil && opt.view.kind == "media") {
 		p.ruled, p.engaged = true, opt.Engaged(u)

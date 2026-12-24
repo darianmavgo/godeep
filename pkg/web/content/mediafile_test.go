@@ -292,7 +292,7 @@ func TestMediaFilesPlay(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		p.Click(b.X+200, b.Y+80, nil)
+		p.Click(b.X+24, b.Y+152, nil) // the play button
 		if !c.plays {
 			until("fails", func() bool { return strings.Contains(log(), "error") })
 			if n.Media != nil && n.Media.Playing {
@@ -309,7 +309,7 @@ func TestMediaFilesPlay(t *testing.T) {
 			t.Fatal(err)
 		}
 		until("seeks", func() bool { return n.Media.At >= 2.5 && strings.Contains(log(), "seeked") })
-		p.Click(b.X+200, b.Y+80, nil)
+		p.Click(b.X+24, b.Y+152, nil) // the play button
 		until("pauses", func() bool { return !n.Media.Playing })
 		_ = p.Close()
 	}

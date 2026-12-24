@@ -1415,7 +1415,7 @@
     }
 
     // Each of the two holds as many characters as Chrome's; keys count too.
-    const most = 5 * 1024 * 1024;
+    const most = (mode.local || 10) * 512 * 1024;
     let used = 0;
     for (const [k, v] of map) used += k.length + v.length;
     const need = (n, a, name) => { if (a.length < n) throw new TypeError("Failed to execute '" + name + "' on 'Storage': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
@@ -1991,7 +1991,8 @@
   })), rule._style);
   class CSSStyleRule extends CSSRule {
     constructor(text = "") { super(text, 1); }
-    get selectorText() { return rulePrelude(this._text); }
+    // With one colon these are pseudo-elements all the same, and written as such.
+    get selectorText() { return rulePrelude(this._text).replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(^|[^:\\]):(before|after|first-line|first-letter)(?![-\w(])/gi, (all, was, name) => name ? was + "::" + name.toLowerCase() : all); }
     set selectorText(v) { this._set(String(v) + " { " + ruleBody(this._text) + " }"); }
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }

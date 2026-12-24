@@ -251,8 +251,8 @@
   // begin loads the file of n if its track is on and it is in a media element.
   const begin = (n) => {
     const r = rec(n);
-    if (r.src !== null || n.track.mode === "disabled" || !(n.parentNode instanceof HTMLMediaElement) || !n.hasAttribute("src")) return;
-    const el = n.parentNode, run = ++r.run, src = (r.src = n.getAttribute("src"));
+    if (r.src !== null || n.track.mode === "disabled" || !(n.parentNode instanceof HTMLMediaElement)) return;
+    const el = n.parentNode, run = ++r.run, src = (r.src = n.getAttribute("src") || "");
     waiting(el);
     const end = (ready) => { if (r.run !== run) return; r.ready = ready; fire(n, ready === 2 ? "load" : "error"); waiting(el); };
     task(() => {
@@ -275,6 +275,7 @@
   // renewed is that the src of n was set.
   const renewed = (n) => {
     const r = rec(n), p = priv.get(n.track);
+    if (r.ready > 0 && r.src === (n.getAttribute("src") || "")) return; // the same again
     if (r.src !== null && r.ready < 2) task(() => fire(n, "error")); // that one was given up
     r.run++; r.src = null; r.ready = 0;
     for (const c of p.cues.splice(0)) { const q = priv.get(c); q.track = null; q.active = false; }

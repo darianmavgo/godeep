@@ -1,0 +1,76 @@
+package gomiumgio
+
+import (
+	"bytes"
+	_ "embed"
+	"image"
+	"image/png"
+	"sync"
+
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	xdraw "golang.org/x/image/draw"
+)
+
+// The globe of a site without an icon: ui/resources/default_200_percent/common
+// of Chromium.
+var (
+	//go:embed pics/default_favicon.png
+	globePNG []byte
+	//go:embed pics/default_favicon_dark.png
+	globeDarkPNG []byte
+
+	globes = sync.OnceValue(func() (out [2]image.Image) {
+		for i, b := range [][]byte{globePNG, globeDarkPNG} {
+			out[i], _ = png.Decode(bytes.NewReader(b))
+		}
+		return out
+	})
+)
+
+// tabIcon is a site's icon as the strip shows it.
+type tabIcon struct {
+	of image.Image
+	px int
+	op paint.ImageOp
+}
+
+func (ws *webState) icon() image.Image {
+	if ws.away != nil {
+		return ws.away.icon
+	}
+	return ws.page.Icon()
+}
+
+// siteIcon draws the icon of t's site, or the globe, in a box of side px at at.
+func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
+	img := t.web.icon()
+	if img == nil {
+		img = globes()[0]
+		if !w.pal.light {
+			img = globes()[1]
+		}
+	}
+	if img == nil || px <= 0 {
+		return
+	}
+	if t.icon.of != img || t.icon.px != px {
+		small := image.NewRGBA(image.Rect(0, 0, px, px))
+		size, to := img.Bounds().Size(), small.Rect
+		if size.X > size.Y {
+			h := max(1, px*size.Y/size.X)
+			to = image.Rect(0, (px-h)/2, px, (px-h)/2+h)
+		} else if size.Y > size.X {
+			wide := max(1, px*size.X/size.Y)
+			to = image.Rect((px-wide)/2, 0, (px-wide)/2+wide, px)
+		}
+		xdraw.CatmullRom.Scale(small, to, img, img.Bounds(), xdraw.Src, nil)
+		t.icon = tabIcon{img, px, paint.NewImageOp(small)}
+	}
+	defer op.Offset(at).Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: image.Pt(px, px)}.Push(gtx.Ops).Pop()
+	t.icon.op.Add(gtx.Ops)
+	paint.PaintOp{}.Add(gtx.Ops)
+}

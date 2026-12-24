@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/settings"
 	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
 )
@@ -75,13 +76,13 @@ func main() {
 	var wg sync.WaitGroup
 	for _, secure := range []bool{true, false} {
 		wg.Go(func() {
-			m := measure(ctx, secure, func(url string, done <-chan struct{}) { chrome(ctx, *chromePath, url, done) })
+			m := measure(ctx, secure, nil, func(url string, done <-chan struct{}) { chrome(ctx, *chromePath, url, done) })
 			mu.Lock()
 			defer mu.Unlock()
 			maps.Copy(want, m)
 		})
 		wg.Go(func() {
-			m := measure(ctx, secure, func(url string, done <-chan struct{}) { ours(ctx, url, *inMode, done) })
+			m := measure(ctx, secure, nil, func(url string, done <-chan struct{}) { ours(ctx, url, *inMode, nil, done) })
 			mu.Lock()
 			defer mu.Unlock()
 			maps.Copy(got, m)
@@ -156,7 +157,9 @@ func check(err error) {
 	}
 }
 
-func measure(ctx context.Context, secure bool, browse func(url string, done <-chan struct{})) map[string]string {
+// measure has browse open the pages and returns what the server and the scripts
+// saw. More, if it isn't nil, answers first.
+func measure(ctx context.Context, secure bool, more func(*Seen) (Answer, bool), browse func(url string, done <-chan struct{})) map[string]string {
 	rec := newRecord()
 	s, err := newServer(rec)
 	check(err)
@@ -167,7 +170,16 @@ func measure(ctx context.Context, secure bool, browse func(url string, done <-ch
 		}
 		return "http://" + host + ":" + port(s.Plain.Addr().String())
 	}
-	s.answer = site(rec, func(secure bool) string { return base("127.0.0.1", secure) })
+	pages := site(rec, func(secure bool) string { return base("127.0.0.1", secure) })
+	s.answer = func(q *Seen) Answer {
+		if more != nil {
+			if a, ok := more(q); ok {
+				rec.add(q)
+				return a
+			}
+		}
+		return pages(q)
+	}
 	done := make(chan struct{})
 	var report []byte
 	go func() {
@@ -247,8 +259,8 @@ func chrome(ctx context.Context, program, url string, done <-chan struct{}) {
 	}
 }
 
-func ours(ctx context.Context, url, inMode string, done <-chan struct{}) {
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: time.Second, Mode: inMode}, gomium.WebTermEnv{})
+func ours(ctx context.Context, url, inMode string, st *settings.Store, done <-chan struct{}) {
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: time.Second, AsyncImages: true, Mode: inMode}, gomium.WebTermEnv{Store: st})
 	check(err)
 	defer s.Close()
 	if err := s.Open(ctx, url, true); err != nil {

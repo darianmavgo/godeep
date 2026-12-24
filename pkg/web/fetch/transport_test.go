@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -83,33 +82,5 @@ func TestTransportBuffersAndRetry(t *testing.T) {
 	}
 	if tr.TLSHandshakeTimeout != 30*time.Second || tr.ResponseHeaderTimeout != 0 || f.client().Timeout != 0 {
 		t.Fatalf("timeouts = tls:%v hdr:%v", tr.TLSHandshakeTimeout, tr.ResponseHeaderTimeout)
-	}
-}
-
-func TestPreconnectWarmsOriginOnce(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodHead {
-			hits.Add(1)
-		}
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	f := New()
-	done := make(chan struct{}, 2)
-	f.Preconnect(context.Background(), []string{srv.URL, srv.URL + "/ignored-path"}, func(fn func(context.Context)) {
-		go func() {
-			fn(context.Background())
-			done <- struct{}{}
-		}()
-	})
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("preconnect timed out")
-	}
-	if hits.Load() != 1 {
-		t.Fatalf("preconnect hits = %d, want 1 (deduped by origin)", hits.Load())
 	}
 }

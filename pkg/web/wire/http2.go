@@ -13,17 +13,41 @@ import (
 
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
+
+	"godeep/pkg/web/mode"
 )
 
 // Settings are what a connection says of itself when it starts.
 type Settings struct {
 	list   []http2.Setting // in the order they are sent
 	Window uint32          // of the connection, past the first 65535 bytes
+	order  orders
+	pseudo map[string]int // the order of :method and the others
 }
 
 var settingIDs = map[string]http2.SettingID{
 	"HEADER_TABLE_SIZE": http2.SettingHeaderTableSize, "ENABLE_PUSH": http2.SettingEnablePush,
 	"INITIAL_WINDOW_SIZE": http2.SettingInitialWindowSize, "MAX_HEADER_LIST_SIZE": http2.SettingMaxHeaderListSize,
+}
+
+// Of are the settings of the browser's mode.
+func Of(m *mode.Mode) (Settings, error) {
+	s, err := ParseSettings(m.Get("http2.settings"), uint32(m.Int("http2.connection_window")))
+	if err != nil {
+		return s, err
+	}
+	s.pseudo = places(m.Get("http2.pseudo_headers"))
+	for _, n := range []string{":method", ":authority", ":scheme", ":path"} {
+		if _, ok := s.pseudo[n]; !ok {
+			return Settings{}, fmt.Errorf("wire: http2.pseudo_headers has no %s", n)
+		}
+	}
+	s.pseudo[":protocol"] = len(s.pseudo)
+	s.order = orders{}
+	for kind, names := range m.Under("request.header_order.") {
+		s.order[kind] = places(names)
+	}
+	return s, nil
 }
 
 // ParseSettings reads "HEADER_TABLE_SIZE=65536 ENABLE_PUSH=0 …".
@@ -209,8 +233,6 @@ func frameHead(b []byte, size int, kind http2.FrameType, flags http2.Flags, id u
 	return binary.BigEndian.AppendUint32(b, id)
 }
 
-var pseudo = map[string]int{":method": 1, ":authority": 2, ":scheme": 3, ":path": 4, ":protocol": 5}
-
 // headers writes the header block again, in Chromium's order.
 func (c *conn2) headers(out []byte, id uint32) ([]byte, error) {
 	sizes, block, err := c.sizes(c.block)
@@ -233,8 +255,8 @@ func (c *conn2) headers(out []byte, id uint32) ([]byte, error) {
 		for n < len(fs) && strings.HasPrefix(fs[n].name, ":") {
 			n++
 		}
-		slices.SortStableFunc(fs[:n], func(a, b field) int { return pseudo[a.name] - pseudo[b.name] })
-		arrange(fs[n:])
+		slices.SortStableFunc(fs[:n], func(a, b field) int { return c.settings.pseudo[a.name] - c.settings.pseudo[b.name] })
+		c.settings.order.arrange(fs[n:])
 		for _, f := range fs[n:] {
 			if f.name == "priority" {
 				urgency = urgencyOf(f.value)

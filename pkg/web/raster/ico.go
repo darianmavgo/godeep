@@ -136,3 +136,25 @@ func decodeDIB(b []byte) (image.Image, error) {
 	}
 	return img, nil
 }
+
+// ICOSizes are the sizes of the pictures in a Windows icon, nil if b is none.
+func ICOSizes(b []byte) (out []image.Point) {
+	if !isICO(b) {
+		return nil
+	}
+	for i := range int(binary.LittleEndian.Uint16(b[4:])) {
+		at := 6 + 16*i
+		if at+16 > len(b) {
+			break
+		}
+		s := image.Pt(int(b[at]), int(b[at+1]))
+		if s.X == 0 {
+			s.X = 256
+		}
+		if s.Y == 0 {
+			s.Y = 256
+		}
+		out = append(out, s)
+	}
+	return out
+}

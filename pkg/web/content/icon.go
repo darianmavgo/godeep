@@ -1,0 +1,275 @@
+package content
+
+import (
+	"cmp"
+	"context"
+	"image"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"godeep/pkg/settings"
+	"godeep/pkg/web/dom"
+	skia "godeep/pkg/web/raster"
+)
+
+// Icons is what a browser has of the icons of sites. Chromium asks for one
+// again after a week (kFaviconRefetchDelta), and for one that there isn't
+// when it is started again.
+type Icons struct {
+	store *settings.Store // nil: nothing is kept over a restart
+
+	mu      sync.Mutex
+	kept    map[string]siteIcon
+	missing map[string]bool
+}
+
+type siteIcon struct {
+	img   image.Image
+	score float64
+	at    time.Time
+}
+
+const (
+	iconAge      = 7 * 24 * time.Hour
+	iconBytes    = 8 << 20 // of all icons in the store
+	oneIconBytes = 1 << 20 // a longer one is shown, but not kept
+	iconsKept    = 500     // in memory
+)
+
+// NewIcons keeps icons in st, or in memory alone if st is nil.
+func NewIcons(st *settings.Store) *Icons {
+	return &Icons{store: st, kept: map[string]siteIcon{}, missing: map[string]bool{}}
+}
+
+func (ic *Icons) cache() settings.Cache { return ic.store.Cache("gomium.icons") }
+
+// find returns what is kept for address, and whether the site needn't be asked.
+func (ic *Icons) find(ctx context.Context, address string, now time.Time) (siteIcon, bool) {
+	ic.mu.Lock()
+	k, ok := ic.kept[address]
+	missing := ic.missing[address]
+	ic.mu.Unlock()
+	if !ok && ic.store != nil {
+		if e, found, err := ic.cache().Get(ctx, address); err == nil && found {
+			if img, score, err := readIcon(e.Value); err == nil {
+				k = siteIcon{img, score, e.Updated}
+				ic.hold(address, k)
+			}
+		}
+	}
+	return k, missing || k.img != nil && now.Sub(k.at) < iconAge
+}
+
+func (ic *Icons) hold(address string, k siteIcon) {
+	ic.mu.Lock()
+	defer ic.mu.Unlock()
+	if len(ic.kept) >= iconsKept {
+		clear(ic.kept) // the store has them
+	}
+	ic.kept[address] = k
+}
+
+func (ic *Icons) keep(ctx context.Context, address string, b []byte, k siteIcon) {
+	ic.hold(address, k)
+	if ic.store != nil && len(b) <= oneIconBytes && ic.cache().Put(ctx, address, b, nil) == nil {
+		_, _ = ic.cache().Prune(ctx, iconBytes)
+	}
+}
+
+func readIcon(b []byte) (image.Image, float64, error) {
+	img, format, err := skia.Decode(b)
+	if err != nil {
+		return nil, 0, err
+	}
+	if format == "svg" { // drawn in the size that is wanted
+		return img, 1, nil
+	}
+	sizes := skia.ICOSizes(b)
+	if sizes == nil {
+		sizes = []image.Point{img.Bounds().Size()}
+	}
+	return img, iconScore(sizes), nil
+}
+
+// iconScore is how well pictures of these sizes do for the 16 and 32 pixels
+// of a tab (GetCandidateIndicesWithBestScores of
+// components/favicon_base/select_favicon_frames.cc).
+func iconScore(sizes []image.Point) float64 {
+	total := 0.0
+	for _, want := range []int{16, 32} {
+		best := 0.0
+		for _, s := range sizes {
+			edge, side := float64(s.X+s.Y)/2, float64(want)
+			score := 0.0
+			switch {
+			case s.X == want && s.Y == want:
+				score = 1
+			case edge <= 0:
+			case s.X >= 8*want || s.Y >= 8*want:
+				score = math.Min(1, side/edge) * 0.01
+			case s.X >= want && s.Y >= want:
+				score = side/edge*0.01 + 0.15
+			default:
+				score = math.Min(1, edge/side)*0.01 + 0.1
+			}
+			best = max(best, score)
+		}
+		total += best
+	}
+	return total / 2
+}
+
+type iconCandidate struct {
+	url   string
+	score float64
+}
+
+// iconCandidates are the icons that the document names, best first, or the
+// site's favicon.ico (Document::IconURLs and
+// FaviconHandler::OnGotFinalIconURLCandidates).
+func (p *Page) iconCandidates() []iconCandidate {
+	var out []iconCandidate
+	if head := p.Doc.First("head"); head != nil {
+		for _, n := range head.Children {
+			if n.Type != dom.TypeElement || n.Tag != "link" || !hasWord(n.Get("rel"), "icon") || strings.TrimSpace(n.Get("href")) == "" {
+				continue
+			}
+			if media := strings.TrimSpace(n.Get("media")); media != "" && !p.screen().Matches(media) {
+				continue
+			}
+			at, err := p.Resolve(strings.TrimSpace(n.Get("href")))
+			if err != nil {
+				continue
+			}
+			c := iconCandidate{at, 1}
+			if sizes, anySize := iconSizes(n.Get("sizes")); !anySize && len(sizes) > 0 {
+				c.score = iconScore(sizes)
+			}
+			out = append(out, c)
+		}
+	}
+	// The last one counts most; the others stay in their order after it.
+	if n := len(out); n > 0 {
+		out = append([]iconCandidate{out[n-1]}, out[:n-1]...)
+	} else if u := p.documentURL(); u != nil && (u.Scheme == "http" || u.Scheme == "https") {
+		out = []iconCandidate{{u.Scheme + "://" + u.Host + "/favicon.ico", 1}}
+	}
+	slices.SortStableFunc(out, func(a, b iconCandidate) int { return cmp.Compare(b.score, a.score) })
+	return out
+}
+
+func iconSizes(attr string) (sizes []image.Point, anySize bool) {
+	for _, s := range strings.Fields(strings.ToLower(attr)) {
+		if s == "any" {
+			return nil, true
+		}
+		w, h, _ := strings.Cut(s, "x")
+		x, xerr := strconv.Atoi(w)
+		y, yerr := strconv.Atoi(h)
+		if xerr == nil && yerr == nil && x > 0 && y > 0 {
+			sizes = append(sizes, image.Pt(x, y))
+		}
+	}
+	return sizes, false
+}
+
+// Icon is the site's icon, or nil. Any goroutine may ask.
+func (p *Page) Icon() image.Image {
+	if p == nil {
+		return nil
+	}
+	if img := p.icon.img.Load(); img != nil {
+		return *img
+	}
+	return nil
+}
+
+// iconState is a page's part in it.
+type iconState struct {
+	img   atomic.Pointer[image.Image]
+	asked []iconCandidate // what the last search was for
+	stop  context.CancelFunc
+}
+
+// lookForIcon loads the site's icon once the page has loaded, and again when
+// the page names others.
+func (p *Page) lookForIcon() {
+	if p.icons == nil || p.fetcher == nil || p.Runtime != nil && !p.loaded {
+		return
+	}
+	all := p.iconCandidates()
+	if len(all) == 0 || slices.Equal(all, p.icon.asked) {
+		return
+	}
+	if p.icon.stop != nil {
+		p.icons.mu.Lock()
+		p.icon.stop()
+		p.icons.mu.Unlock()
+	}
+	ctx, cancel := context.WithCancel(p.ctxOrBG())
+	p.icon.asked, p.icon.stop = all, cancel
+	from := p.from(nil)
+	from.priority = "fetch"
+	p.spawn(func(context.Context) {
+		defer cancel()
+		var best siteIcon
+		for _, c := range all {
+			if best.img != nil && c.score <= best.score {
+				break
+			}
+			if k := p.loadIcon(ctx, c.url, from); k.img != nil && k.score > best.score {
+				best = k
+			}
+		}
+		if best.img == nil {
+			return
+		}
+		p.icons.mu.Lock()
+		last := ctx.Err() == nil // none has been looked for since
+		if last {
+			p.icon.img.Store(&best.img)
+		}
+		p.icons.mu.Unlock()
+		if last && p.onUpdate != nil {
+			p.onUpdate()
+		}
+	})
+}
+
+func (p *Page) iconClock() time.Time {
+	if p.fetcher.Now != nil {
+		return p.fetcher.Now()
+	}
+	return time.Now()
+}
+
+func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) siteIcon {
+	kept, enough := p.icons.find(ctx, address, p.iconClock())
+	if enough {
+		return kept
+	}
+	b, meta, err := p.fetchSubresourceWithMeta(ctx, address, "image", from, p.fetcher.AcceptImage(), "", "", false)
+	if err != nil || meta.Status != 0 && meta.Status != 200 {
+		if meta.Status == 404 {
+			p.icons.mu.Lock()
+			p.icons.missing[address] = true
+			p.icons.mu.Unlock()
+		}
+		return kept
+	}
+	img, score, err := readIcon(b)
+	if err != nil {
+		return kept
+	}
+	k := siteIcon{img, score, p.iconClock()}
+	if u, err := url.Parse(address); err == nil && u.Scheme != "data" {
+		p.icons.keep(ctx, address, b, k)
+	}
+	return k
+}
