@@ -1437,7 +1437,11 @@ func StoreGlobal(ctx Ctx, h Host, name string, v V, strict bool, ic *value.Prope
 		// the global inherits from has it, unless that has a say in it.
 		plain := true
 		for p := h.Global().Proto; p != nil; p = p.Proto {
-			if d := p.GetOwnDescriptor(name); d != nil || p.Exotic {
+			d := p.GetOwnDescriptor(name)
+			if _, named := p.Data.(*value.Named); named && d == nil {
+				continue // the elements and frames that a window has by name don't count
+			}
+			if d != nil || p.Exotic {
 				plain = d != nil && d.Get.Kind() == value.KindUndefined && d.Set.Kind() == value.KindUndefined && d.Writable
 				break
 			}
@@ -2080,10 +2084,11 @@ func superConstruct(ctx Ctx, h Host, parent V, self *value.Function, args []V, n
 	if !parent.IsConstructor() {
 		name := "anonymous class"
 		if self.Name != "" {
-			name = "class '" + self.Name + "'"
+			name = self.Name
 		}
+		// A class that extends null has the function that all functions are of.
 		p := "null"
-		if parent.Kind() != value.KindNull {
+		if none := parent.Kind() == value.KindNull || parent.Kind() == value.KindFunction && parent.Fn() == h.Shapes().Intrinsics.FuncProto.FnOwner; !none {
 			p = Describe(parent)
 		}
 		return V{}, Throw(h, "TypeError", "Super constructor %s of %s is not a constructor", p, name)

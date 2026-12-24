@@ -13,6 +13,7 @@ type Options struct {
 	SuperProp          bool
 	SuperCall          bool
 	NoArgs             bool     // in a class field initializer: arguments is an error
+	paramsEnd          int      // where the parameters for the Function constructor end, or 0
 	PrivateEnv         bool     // private names may come from outside
 	Private            []string // the names that may, if known
 	ExperimentalRegexp bool     // V8's experimental regexp l flag
@@ -47,6 +48,7 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 	}
 	p := &parser{lex: NewLexer(src), src: src, cover: -1, dup: -1, module: module, eval: opt.Eval, experimentalRegexp: opt.ExperimentalRegexp, nestLimit: nest}
 	p.fn = &fnState{strict: opt.Strict, isFn: opt.Function, superProp: opt.SuperProp, superCall: opt.SuperCall, noArgs: opt.NoArgs}
+	p.private, p.paramsEnd = opt.PrivateEnv, opt.paramsEnd
 	if module != nil {
 		p.lex.html = false
 		p.fn.async = true
@@ -77,9 +79,14 @@ func ParseFunctionWith(params, body string, async, generator bool, opt Options) 
 	parse := func(params, body string) (*Program, error) {
 		// An unnamed function expression: the constructor's "anonymous" name
 		// is not a binding inside the body (Function("return typeof anonymous")).
-		src := "(" + head + " (" + params + "\n) {\n" + body + "\n})"
-		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp, NestLimit: opt.NestLimit})
+		src := "(" + head + " (" + params + "\n"
+		end := len(src)
+		src += ") {\n" + body + "\n})"
+		prog, err := ParseWith(src, Options{ExperimentalRegexp: opt.ExperimentalRegexp, NestLimit: opt.NestLimit, paramsEnd: end})
 		if err != nil {
+			if se, ok := err.(*SyntaxError); ok && se.Line == 1 {
+				se.Col += len("anonymous")
+			}
 			return nil, err
 		}
 		if len(prog.Body) == 1 {
@@ -89,7 +96,11 @@ func ParseFunctionWith(params, body string, async, generator bool, opt Options) 
 				}
 			}
 		}
-		return nil, &SyntaxError{Kind: "SyntaxError", Msg: "Unexpected token ')'", Line: 1}
+		return nil, &SyntaxError{Kind: "SyntaxError", Msg: "Single function literal required", Line: 1 + strings.Count(src, "\n"), Col: 2}
+	}
+	prog, err := parse(params, body)
+	if err != nil {
+		return nil, err
 	}
 	if _, err := parse("", body); err != nil {
 		return nil, err
@@ -97,7 +108,7 @@ func ParseFunctionWith(params, body string, async, generator bool, opt Options) 
 	if _, err := parse(params, ""); err != nil {
 		return nil, err
 	}
-	return parse(params, body)
+	return prog, nil
 }
 
 type fnState struct {
@@ -137,6 +148,8 @@ type parser struct {
 	awaitAt            int     // the last place where await was read as a name, plus one; 0 if none
 	eval               bool    // eval code
 	names              int     // about how many names were read
+	private            bool    // in a class, or in code that may be in one
+	paramsEnd          int     // see Options
 }
 
 func (p *parser) next() Token {
@@ -272,6 +285,9 @@ func (p *parser) checkOctal(t Token) {
 			}
 			p.fail(t.OctalPos, "Octal escape sequences are not allowed in strict mode.")
 		}
+		if s := p.src[t.Pos:t.End]; strings.ContainsAny(s, "89") {
+			p.fail(t.Pos, "Decimals with leading zeros are not allowed in strict mode.")
+		}
 		p.fail(t.Pos, "Octal literals are not allowed in strict mode.")
 	}
 }
@@ -404,7 +420,7 @@ func (p *parser) usingDecls(kind int, head bool) *VarDeclList {
 			d.Init = p.assign()
 			p.checkCover()
 		} else if !head || len(l.Decls) > 0 || !(p.is(TokIn) || p.word("of")) {
-			p.fail(p.cur.Pos, "Missing initializer in using declaration")
+			p.fail(pos, "Missing initializer in using declaration")
 		}
 		l.Decls = append(l.Decls, d)
 		if !p.eat(TokComma) {
@@ -433,7 +449,7 @@ func (p *parser) stmt(decl bool) Stmt {
 		return s
 	case TokConst:
 		if !decl {
-			p.fail(t.Pos, "Lexical declaration cannot appear in a single-statement context")
+			p.unexpected(t)
 		}
 		s := p.varDecls(TokConst)
 		p.semi()
@@ -455,7 +471,7 @@ func (p *parser) stmt(decl bool) Stmt {
 	case TokIf:
 		p.next()
 		cond := p.paren()
-		s := &IfStmt{Cond: cond, Then: p.ifBody()}
+		s := &IfStmt{Cond: cond, Then: p.ifBody(), Pos: t.Pos}
 		if p.eat(TokElse) {
 			s.Else = p.ifBody()
 		}
@@ -473,15 +489,17 @@ func (p *parser) stmt(decl bool) Stmt {
 		return s
 	case TokWhile:
 		p.next()
+		at := p.peek().Pos
 		cond := p.paren()
-		return &WhileStmt{Cond: cond, Body: p.loopBody()}
+		return &WhileStmt{Cond: cond, Body: p.loopBody(), Pos: at}
 	case TokDo:
 		p.next()
 		b := p.loopBody()
 		p.expect(TokWhile)
+		at := p.peek().Pos
 		cond := p.paren()
 		p.eat(TokSemicolon)
-		return &DoWhileStmt{Body: b, Cond: cond}
+		return &DoWhileStmt{Body: b, Cond: cond, Pos: at}
 	case TokFor:
 		return p.forStmt()
 	case TokBreak, TokContinue:
@@ -521,7 +539,7 @@ func (p *parser) stmt(decl bool) Stmt {
 		}
 		p.next()
 		obj := p.paren()
-		return &WithStmt{Object: obj, Body: p.stmt(false)}
+		return &WithStmt{Object: obj, Body: p.stmt(false), Pos: t.Pos}
 	case TokTry:
 		return p.tryStmt()
 	case TokThrow:
@@ -575,7 +593,7 @@ func (p *parser) stmt(decl bool) Stmt {
 	}
 	e := p.expr()
 	p.semi()
-	return &ExprStmt{Expr: e}
+	return &ExprStmt{Expr: e, Pos: t.Pos}
 }
 
 func (p *parser) labeled(decl bool) Stmt {
@@ -599,8 +617,8 @@ func (p *parser) labeled(decl bool) Stmt {
 	p.fn.labels = append(p.fn.labels, label{t.Lit, loop})
 	var body Stmt
 	if p.is(TokFunction) && !p.fn.strict {
-		if p.peek().Kind == TokStar {
-			p.fail(p.cur.Pos, "Generators can only be declared at the top level or inside a block.")
+		if n := p.peek(); n.Kind == TokStar {
+			p.fail(n.Pos, "Generators can only be declared at the top level or inside a block.")
 		}
 		if !decl {
 			p.stmt(false)
@@ -672,7 +690,7 @@ func (p *parser) varDecls(kind TokenKind) *VarDeclList {
 // accepted; the caller checks it.
 func (p *parser) declarator(kind TokenKind, head bool) *VarDecl {
 	pos := p.cur.Pos
-	d := &VarDecl{Target: p.bindingTarget()}
+	d := &VarDecl{Target: p.bindingTarget(false)}
 	d.last = p.prevPos
 	if kind != TokVar {
 		boundNames(d.Target, func(id *Ident) {
@@ -702,8 +720,14 @@ func (p *parser) needInit(d *VarDecl, kind TokenKind, pos int) {
 	}
 }
 
-func (p *parser) bindingTarget() Expr {
+// bindingTarget parses what is declared; inner says that it is in a pattern,
+// where V8 has parsed an expression before it knows better.
+func (p *parser) bindingTarget(inner bool) Expr {
 	switch p.cur.Kind {
+	case TokNumber, TokString, TokBigInt, TokTrue, TokFalse, TokNull, TokThis:
+		if inner {
+			p.fail(p.cur.Pos, "Invalid destructuring assignment target")
+		}
 	case TokLBracket:
 		ap := &ArrayPattern{Pos: p.cur.Pos}
 		p.next()
@@ -713,13 +737,13 @@ func (p *parser) bindingTarget() Expr {
 				continue
 			}
 			if p.eat(TokSpread) {
-				ap.Rest = p.bindingTarget()
+				ap.Rest = p.bindingTarget(true)
 				if p.is(TokComma) {
 					p.fail(p.cur.Pos, "Rest element must be last element")
 				}
 				break
 			}
-			ap.Elements = append(ap.Elements, p.bindingElement())
+			ap.Elements = append(ap.Elements, p.bindingElement(true))
 			if !p.eat(TokComma) {
 				break
 			}
@@ -744,7 +768,7 @@ func (p *parser) bindingTarget() Expr {
 			key := p.propKey(false)
 			var v Expr
 			if p.eat(TokColon) {
-				v = p.bindingElement()
+				v = p.bindingElement(true)
 			} else {
 				if t.Kind != TokIdent || key.Computed != nil {
 					p.unexpected(t)
@@ -755,7 +779,9 @@ func (p *parser) bindingTarget() Expr {
 				}
 				v = &Ident{Name: n, Pos: t.Pos}
 				if p.eat(TokAssign) {
-					v = &AssignPattern{Left: v, Right: p.assignIn()}
+					at := p.cur.Pos
+					v = &AssignPattern{Left: v, Right: p.assignIn(), Pos: at}
+					v.(*AssignPattern).End = p.prevEnd
 				}
 			}
 			op.Props = append(op.Props, ObjectPatternProp{Key: key, Value: v})
@@ -767,7 +793,7 @@ func (p *parser) bindingTarget() Expr {
 		return op
 	}
 	id := p.bindingIdent()
-	if p.is(TokDot) || p.is(TokLBracket) || p.is(TokOptChain) || p.is(TokLParen) || p.is(TokTemplate) || p.is(TokTemplateHead) {
+	if inner && (p.is(TokDot) || p.is(TokLBracket) || p.is(TokOptChain) || p.is(TokLParen) || p.is(TokTemplate) || p.is(TokTemplateHead)) {
 		e := p.tail(id, id.Pos, true)
 		p.rejectDeclTarget(e)
 		return e
@@ -793,7 +819,7 @@ func (p *parser) rejectDeclTarget(e Expr) {
 	}
 }
 
-func (p *parser) bindingElement() Expr {
+func (p *parser) bindingElement(inner bool) Expr {
 	if p.word("await") && p.fn.async && !p.fn.params {
 		switch p.peek().Kind {
 		case TokRBracket, TokRBrace, TokComma, TokAssign:
@@ -801,9 +827,11 @@ func (p *parser) bindingElement() Expr {
 			p.fail(p.cur.Pos, "Invalid destructuring assignment target")
 		}
 	}
-	t := p.bindingTarget()
+	t := p.bindingTarget(inner)
 	if p.eat(TokAssign) {
-		return &AssignPattern{Left: t, Right: p.assignIn()}
+		a := &AssignPattern{Left: t, Pos: p.cur.Pos}
+		a.Right, a.End = p.assignIn(), p.prevEnd
+		return a
 	}
 	return t
 }
@@ -823,7 +851,7 @@ func (p *parser) forStmt() Stmt {
 	await := false
 	if p.word("await") {
 		if !p.fn.async {
-			p.unexpected(p.cur)
+			p.fail(p.cur.Pos, "Unexpected reserved word")
 		}
 		p.awaits()
 		p.next()
@@ -850,7 +878,7 @@ func (p *parser) forStmt() Stmt {
 		p.noIn = false
 		if d := l.Decls[0]; d.Init == nil {
 			if p.is(TokIn) {
-				p.fail(start.Pos, "Invalid left-hand side in for-in loop: Must have a single binding.")
+				p.fail(p.cur.Pos, "Invalid 'using' in for-in loop")
 			}
 			return p.forInOf(&ForInOfStmt{IsOf: true, IsAwait: await, Kind: TokConst, Target: d.Target, Using: u})
 		}
@@ -880,7 +908,8 @@ func (p *parser) forStmt() Stmt {
 				})
 			}
 			if len(decls) != 1 {
-				p.fail(pos, "Invalid left-hand side in for-loop")
+				p.needInit(d, kind, pos)
+				p.fail(pos, "Invalid left-hand side in %s loop: Must have a single binding.", map[bool]string{true: "for-of", false: "for-in"}[isOf])
 			}
 			d = decls[0]
 			if d.Init != nil {
@@ -889,7 +918,7 @@ func (p *parser) forStmt() Stmt {
 					p.fail(d.last, "%s loop variable declaration may not have an initializer.", map[bool]string{true: "for-of", false: "for-in"}[isOf])
 				}
 			}
-			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init}
+			f := &ForInOfStmt{IsOf: isOf, IsAwait: await, Kind: kind, Target: d.Target, VarInit: d.Init, Last: d.last}
 			return p.forInOf(f)
 		}
 		p.needInit(d, kind, pos)
@@ -917,7 +946,18 @@ func (p *parser) forStmt() Stmt {
 				p.fail(start.Pos, "The left-hand side of a for-of loop may not start with 'let'.")
 			}
 			p.noIn = false
-			tgt := p.target(e, start.Pos, "Invalid left-hand side in for-loop")
+			msg := "Invalid left-hand side in for-loop"
+			switch e := e.(type) {
+			case *ObjectLit:
+				if e.Paren {
+					msg = "Invalid destructuring assignment target"
+				}
+			case *ArrayLit:
+				if e.Paren {
+					msg = "Invalid destructuring assignment target"
+				}
+			}
+			tgt := p.target(e, start.Pos, msg)
 			if _, ok := tgt.(*AssignPattern); ok {
 				p.fail(start.Pos, "Invalid left-hand side in for-loop")
 			}
@@ -929,7 +969,7 @@ func (p *parser) forStmt() Stmt {
 		p.noIn = false
 		p.checkCover()
 		p.cover = cover
-		init = &ExprStmt{Expr: e}
+		init = &ExprStmt{Expr: e, Pos: start.Pos}
 	}
 	if await {
 		p.unexpected(p.cur)
@@ -937,10 +977,12 @@ func (p *parser) forStmt() Stmt {
 	p.expect(TokSemicolon)
 	f := &ForStmt{Init: init}
 	if !p.is(TokSemicolon) {
+		f.CondPos = p.cur.Pos
 		f.Cond = p.expr()
 	}
 	p.expect(TokSemicolon)
 	if !p.is(TokRParen) {
+		f.PostPos = p.cur.Pos
 		f.Post = p.expr()
 	}
 	p.expect(TokRParen)
@@ -964,8 +1006,9 @@ func (p *parser) forInOf(f *ForInOfStmt) Stmt {
 }
 
 func (p *parser) switchStmt() Stmt {
+	at := p.cur.Pos
 	p.next()
-	s := &SwitchStmt{Discriminant: p.paren()}
+	s := &SwitchStmt{Discriminant: p.paren(), Pos: at}
 	p.expect(TokLBrace)
 	p.fn.switches++
 	def := false
@@ -1006,7 +1049,7 @@ func (p *parser) tryStmt() Stmt {
 	if p.eat(TokCatch) {
 		s.HasCatch = true
 		if p.eat(TokLParen) {
-			s.Param = p.bindingTarget()
+			s.Param = p.bindingTarget(false)
 			p.expect(TokRParen)
 		}
 		s.Catch = p.block()
@@ -1015,7 +1058,7 @@ func (p *parser) tryStmt() Stmt {
 		s.Finally = p.block()
 	}
 	if !s.HasCatch && s.Finally == nil {
-		p.fail(p.cur.Pos, "Missing catch or finally after try")
+		p.fail(p.prevPos, "Missing catch or finally after try")
 	}
 	return s
 }
@@ -1094,7 +1137,7 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	st.params = true
 	for !p.is(TokRParen) {
 		if p.eat(TokSpread) {
-			arg := p.bindingTarget()
+			arg := p.bindingTarget(false)
 			if p.eat(TokAssign) {
 				p.fail(p.prevPos, "Rest parameter may not have a default initializer")
 			}
@@ -1104,25 +1147,27 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 			}
 			break
 		}
-		f.Params = append(f.Params, p.bindingElement())
+		f.Params = append(f.Params, p.bindingElement(false))
 		if !p.is(TokRParen) {
 			if !p.is(TokComma) {
-				p.fail(p.cur.Pos, "missing ) after formal parameters")
+				p.paramsDone()
+				p.unexpected(p.cur)
 			}
 			p.next()
 		}
 	}
+	p.paramsDone()
 	p.expect(TokRParen)
 	st.params = false
 	if len(f.Params) > maxArgs {
 		p.fail(pos, "Too many parameters in function definition (only 65534 allowed)")
 	}
 	if kind == FuncGetter && len(f.Params) != 0 {
-		p.fail(pos, "Getter must not have any formal parameters.")
+		p.fail(open, "Getter must not have any formal parameters.")
 	}
 	if kind == FuncSetter {
 		if len(f.Params) != 1 {
-			p.fail(pos, "Setter must have exactly one formal parameter.")
+			p.fail(open, "Setter must have exactly one formal parameter.")
 		}
 		if _, ok := f.Params[0].(*RestElement); ok {
 			p.fail(open, "Setter function argument must not be a rest parameter")
@@ -1132,6 +1177,19 @@ func (p *parser) function(kind FuncKind, async, gen bool, pos int) *Func {
 	p.fn = up
 	p.noIn, p.cover = noIn, cover
 	return f
+}
+
+// paramsDone checks that the text of the parameters for the Function constructor
+// ends where the parameters do.
+func (p *parser) paramsDone() {
+	if end := p.paramsEnd; end > 0 && p.fn.up.up == nil {
+		p.paramsEnd = 0
+		if p.cur.Pos < end {
+			p.fail(p.cur.Pos, "Arg string terminates parameters early")
+		} else if p.cur.Pos > end {
+			p.fail(end-2, "Unexpected end of arg string")
+		}
+	}
 }
 
 // maxArgs is the most parameters or arguments that a function takes.
@@ -1230,7 +1288,7 @@ func boundNames(e Expr, fn func(*Ident)) {
 	}
 }
 
-func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
+func (p *parser) arrow(items []Expr, at []int, async bool, pos int) Expr {
 	if p.cur.NewlineBefore {
 		p.unexpected(p.cur)
 	}
@@ -1253,10 +1311,10 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 			if _, ok := s.Arg.(*NumberLit); ok {
 				p.fail(pos, "Unexpected number")
 			}
-			f.Params = append(f.Params, &RestElement{Arg: p.binding(s.Arg, pos)})
+			f.Params = append(f.Params, &RestElement{Arg: p.binding(s.Arg, s.Pos)})
 			continue
 		}
-		f.Params = append(f.Params, p.binding(it, pos))
+		f.Params = append(f.Params, p.binding(it, at[i]))
 	}
 	if len(f.Params) > maxArgs {
 		p.fail(pos, "Too many parameters in function definition (only 65534 allowed)")
@@ -1271,9 +1329,10 @@ func (p *parser) arrow(items []Expr, async bool, pos int) Expr {
 		p.noIn = false
 		p.funcBody(f)
 	} else {
+		at := p.cur.Pos
 		e := p.assign()
 		p.checkCover()
-		f.Body = []Stmt{&ReturnStmt{Arg: e, Pos: f.Pos}}
+		f.Body = []Stmt{&ReturnStmt{Arg: e, Pos: at, Implied: true}}
 		f.End = p.prevEnd
 		f.Strict = p.fn.strict
 		p.finishFunc(f, false, pos)
@@ -1367,7 +1426,11 @@ func (p *parser) checkYieldParam(e Expr) {
 // binding converts a parsed expression to a binding pattern (no member
 // expressions, nothing parenthesized).
 func (p *parser) binding(e Expr, pos int) Expr {
-	e = p.target(e, pos, "Invalid destructuring assignment target")
+	if m, ok := e.(*MemberExpr); ok && !m.Optional {
+		p.checkCover()
+		p.fail(pos, "Invalid destructuring assignment target")
+	}
+	e = p.convert(e, pos, "Invalid destructuring assignment target", true)
 	var check func(Expr)
 	check = func(e Expr) {
 		switch e := e.(type) {
@@ -1407,9 +1470,18 @@ func (p *parser) binding(e Expr, pos int) Expr {
 }
 
 // target converts an expression to an assignment target.
-func (p *parser) target(e Expr, pos int, msg string) Expr {
+func (p *parser) target(e Expr, pos int, msg string) Expr { return p.convert(e, pos, msg, false) }
+
+// convert is target, or for a binding, if bind is set, whose places it knows.
+func (p *parser) convert(e Expr, pos int, msg string, bind bool) Expr {
+	elem := func(e Expr, pos int) Expr {
+		return p.convert(e, pos, "Invalid destructuring assignment target", bind)
+	}
 	switch e := e.(type) {
 	case *Ident:
+		if bind && e.Paren {
+			p.fail(pos, "Invalid destructuring assignment target")
+		}
 		if p.fn.strict && (e.Name == "eval" || e.Name == "arguments") {
 			p.fail(e.Pos, "Unexpected eval or arguments in strict mode")
 		}
@@ -1418,6 +1490,10 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 		if e.Optional {
 			p.checkCover()
 			p.fail(pos, "%s", msg)
+		}
+		if bind {
+			p.checkCover()
+			p.fail(pos, "Illegal property in declaration context")
 		}
 		return e
 	case *OptChain:
@@ -1433,7 +1509,7 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 		return e
 	case *AssignExpr:
 		if e.Op == TokAssign && !e.paren {
-			return &AssignPattern{Left: p.elemTarget(e.Left, pos), Right: e.Right}
+			return &AssignPattern{Left: elem(e.Left, pos), Right: e.Right, Pos: e.Pos, End: e.End}
 		}
 	case *ArrayLit:
 		if e.Paren {
@@ -1443,19 +1519,19 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 		for i, x := range e.Elements {
 			if s, ok := x.(*SpreadExpr); ok {
 				if i != len(e.Elements)-1 || e.comma {
-					p.fail(e.Pos, "Rest element must be last element")
+					p.fail(int(e.at[i]), "Rest element must be last element")
 				}
 				if _, ok := s.Arg.(*AssignExpr); ok {
-					p.fail(e.Pos, "Invalid destructuring assignment target")
+					p.fail(s.Pos, "Invalid destructuring assignment target")
 				}
-				ap.Rest = p.elemTarget(s.Arg, e.Pos)
+				ap.Rest = elem(s.Arg, s.Pos)
 				break
 			}
 			if x == nil {
 				ap.Elements = append(ap.Elements, nil)
 				continue
 			}
-			ap.Elements = append(ap.Elements, p.elemTarget(x, e.Pos))
+			ap.Elements = append(ap.Elements, elem(x, int(e.at[i])))
 		}
 		return ap
 	case *ObjectLit:
@@ -1467,19 +1543,19 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 			switch x.Kind {
 			case "spread":
 				if i != len(e.Props)-1 || e.comma {
-					p.fail(e.Pos, "Rest element must be last element")
+					p.fail(x.Pos, "Rest element must be last element")
 				}
 				switch x.Value.(type) {
 				case *Ident, *MemberExpr:
-					op.Rest = p.elemTarget(x.Value, e.Pos)
+					op.Rest = elem(x.Value, x.Pos)
 				default:
 					p.checkCover()
 					p.fail(x.Pos, "`...` must be followed by an assignable reference in assignment contexts")
 				}
 			case "", "proto":
-				op.Props = append(op.Props, ObjectPatternProp{Key: x.Key, Value: p.elemTarget(x.Value, e.Pos)})
+				op.Props = append(op.Props, ObjectPatternProp{Key: x.Key, Value: elem(x.Value, x.Pos)})
 			default:
-				p.fail(e.Pos, "Invalid destructuring assignment target")
+				p.fail(x.Pos, "Invalid destructuring assignment target")
 			}
 		}
 		return op
@@ -1489,17 +1565,14 @@ func (p *parser) target(e Expr, pos int, msg string) Expr {
 	return nil
 }
 
-func (p *parser) elemTarget(e Expr, pos int) Expr {
-	return p.target(e, pos, "Invalid destructuring assignment target")
-}
-
 // --- Classes ---
 
 func (p *parser) class(decl bool) *ClassExpr {
 	c := &ClassExpr{Pos: p.cur.Pos}
 	p.next()
-	strict := p.fn.strict
+	strict, private := p.fn.strict, p.private
 	p.fn.strict = true
+	defer func() { p.private = private }()
 	if p.is(TokIdent) {
 		c.Name = p.bindingIdent().Name
 	} else if decl {
@@ -1510,16 +1583,20 @@ func (p *parser) class(decl bool) *ClassExpr {
 		p.checkCover()
 	}
 	p.expect(TokLBrace)
-	private := map[string]string{}
+	p.private = true
+	names := map[string]string{}
 	declare := func(t Token, kind string, static bool) {
 		if t.Lit == "#constructor" {
-			p.fail(t.Pos, "Classes may not have a private field named '#constructor'")
+			if kind == "field" {
+				p.fail(t.Pos, "Classes may not have a field named 'constructor'")
+			}
+			p.fail(t.Pos, "Class constructor may not be a private method")
 		}
 		k := kind
 		if static {
 			k += " static"
 		}
-		old, ok := private[t.Lit]
+		old, ok := names[t.Lit]
 		if ok && !((old == "get" && k == "set") || (old == "set" && k == "get") || (old == "get static" && k == "set static") || (old == "set static" && k == "get static")) {
 			p.fail(t.Pos, "Identifier '%s' has already been declared", t.Lit)
 		}
@@ -1528,7 +1605,7 @@ func (p *parser) class(decl bool) *ClassExpr {
 		} else {
 			c.Private = append(c.Private, &Var{Name: t.Lit, Kind: VarPrivate})
 		}
-		private[t.Lit] = k
+		names[t.Lit] = k
 	}
 	for !p.is(TokRBrace) {
 		if p.eat(TokSemicolon) {
@@ -1596,7 +1673,13 @@ func (p *parser) class(decl bool) *ClassExpr {
 			ctor := plain && !m.Static && m.Key.Name == "constructor"
 			if ctor {
 				if m.Kind != "method" || async || gen {
-					p.fail(nameTok.Pos, "Class constructor may not be a%s", map[bool]string{true: " generator", false: "n accessor"}[gen])
+					what := "n accessor"
+					if gen {
+						what = " generator"
+					} else if async {
+						what = "n async method"
+					}
+					p.fail(nameTok.Pos, "Class constructor may not be a%s", what)
 				}
 				if c.Ctor != nil {
 					p.fail(nameTok.Pos, "A class may only have one constructor")
@@ -1696,6 +1779,7 @@ func (p *parser) exprFrom(e Expr) Expr {
 	}
 	s := &SeqExpr{Exprs: []Expr{e}}
 	for p.eat(TokComma) {
+
 		s.Exprs = append(s.Exprs, p.assign())
 	}
 	return s
@@ -1718,7 +1802,7 @@ func (p *parser) assign() Expr {
 		}
 		if t.Lit == "async" && !t.Escaped {
 			if n := p.peek(); n.Kind == TokIdent && !n.NewlineBefore {
-				if a := p.peek2(); a.Kind == TokArrow && !a.NewlineBefore {
+				if a := p.peek2(); a.Kind == TokArrow {
 					p.next()
 					id := &Ident{Name: p.cur.Lit, Pos: p.cur.Pos}
 					if id.Name == "await" {
@@ -1728,7 +1812,7 @@ func (p *parser) assign() Expr {
 					if !p.is(TokArrow) {
 						p.unexpected(p.cur)
 					}
-					return p.arrow([]Expr{id}, true, t.Pos)
+					return p.arrow([]Expr{id}, []int{id.Pos}, true, t.Pos)
 				}
 			}
 		}
@@ -1740,7 +1824,7 @@ func (p *parser) assign() Expr {
 		if id, ok := left.(*Ident); ok && !id.Paren {
 			p.identName(t)
 			p.cover = saved
-			return p.arrow([]Expr{id}, false, t.Pos)
+			return p.arrow([]Expr{id}, []int{id.Pos}, false, t.Pos)
 		}
 		p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 	}
@@ -1852,11 +1936,19 @@ func binaryPrec(k TokenKind) int {
 	return 0
 }
 
+// noPrivate fails for the private name t outside of all classes.
+func (p *parser) noPrivate(at int, t Token) {
+	p.fail(at, "Private field '%s' must be declared in an enclosing class", t.Lit)
+}
+
 func (p *parser) binary(min int) Expr {
 	var left Expr
 	pos := p.cur.Pos
 	if p.is(TokPrivate) {
 		t := p.next()
+		if !p.private {
+			p.noPrivate(t.Pos, t)
+		}
 		if !p.is(TokIn) || min > 8 || p.noIn {
 			p.unexpected(t)
 		}
@@ -1888,14 +1980,22 @@ func (p *parser) binary(min int) Expr {
 		if op == TokStarStar {
 			next = prec
 		}
+		if op == TokNullish {
+			next = binaryPrec(TokBitOr)
+		}
+		at := opTok.Pos
+		if op == TokNullish {
+			at = p.cur.Pos
+		}
 		right := p.binary(next)
+		if op == TokNullish && (p.is(TokAnd) || p.is(TokOr)) {
+			p.unexpected(p.cur)
+		}
 		if op == TokAnd || op == TokOr || op == TokNullish {
-			for _, s := range []Expr{left, right} {
-				if l, ok := s.(*LogicalExpr); ok && !l.paren && (l.Op == TokNullish) != (op == TokNullish) {
-					p.unexpected(opTok)
-				}
+			if l, ok := left.(*LogicalExpr); ok && !l.paren && (l.Op == TokNullish) != (op == TokNullish) {
+				p.unexpected(opTok)
 			}
-			left = &LogicalExpr{Op: op, Left: left, Right: right}
+			left = &LogicalExpr{Op: op, Left: left, Right: right, Pos: at}
 		} else {
 			left = &BinaryExpr{Op: op, Left: left, Right: right, Pos: opTok.Pos, End: p.prevEnd}
 		}
@@ -1916,20 +2016,20 @@ func (p *parser) unary() Expr {
 		if t.Kind == TokDelete {
 			if id, ok := arg.(*Ident); ok && p.fn.strict {
 				_ = id
-				p.fail(t.Pos, "Delete of an unqualified identifier in strict mode.")
+				p.fail(p.prevPos, "Delete of an unqualified identifier in strict mode.")
 			}
 			x := arg
 			if c, ok := x.(*OptChain); ok {
 				x = c.Expr
 			}
 			if m, ok := x.(*MemberExpr); ok && m.Private != nil {
-				p.fail(t.Pos, "Private fields can not be deleted")
+				p.fail(p.prevPos, "Private fields can not be deleted")
 			}
 		}
 		if n, ok := arg.(*NumberLit); ok && t.Kind == TokMinus {
 			return &NumberLit{Value: -n.Value}
 		}
-		return &UnaryExpr{Op: t.Kind, Arg: arg}
+		return &UnaryExpr{Op: t.Kind, Arg: arg, Pos: t.Pos}
 	case TokInc, TokDec:
 		p.next()
 		pos := p.cur.Pos
@@ -1980,7 +2080,8 @@ func (p *parser) leftHandSide() Expr {
 				p.cover = -1
 				await := p.awaitAt
 				p.awaitAt = 0
-				args := p.args()
+				var at []int
+				args := p.args(&at)
 				if p.is(TokArrow) {
 					if p.awaitAt != 0 {
 						p.fail(p.awaitAt-1, "'await' is not a valid identifier name in an async function")
@@ -1988,7 +2089,7 @@ func (p *parser) leftHandSide() Expr {
 					if !ok {
 						p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 					}
-					e := p.arrow(args, true, pos)
+					e := p.arrow(args, at, true, pos)
 					p.cover = cover
 					return e
 				}
@@ -2026,6 +2127,9 @@ func (p *parser) dotName(m *MemberExpr) {
 		m.Property = t.Lit
 	default:
 		p.unexpected(t)
+	}
+	if t.Kind == TokPrivate && !p.private {
+		p.noPrivate(dot, t)
 	}
 	p.next()
 	m.End = p.prevEnd
@@ -2129,7 +2233,7 @@ func (p *parser) tail(e Expr, pos int, calls bool) Expr {
 func (p *parser) callArgs() []Expr {
 	cover := p.cover
 	p.cover = -1
-	a := p.args()
+	a := p.args(nil)
 	p.checkCover()
 	p.cover = cover
 	return a
@@ -2143,12 +2247,16 @@ func (p *parser) spread() *SpreadExpr {
 	return s
 }
 
-func (p *parser) args() []Expr {
+// args parses arguments. at, if it isn't nil, gets where they begin.
+func (p *parser) args(at *[]int) []Expr {
 	noIn := p.noIn
 	p.noIn = false
 	p.expect(TokLParen)
 	var out []Expr
 	for !p.is(TokRParen) {
+		if at != nil {
+			*at = append(*at, p.cur.Pos)
+		}
 		if p.eat(TokSpread) {
 			out = append(out, p.spread())
 		} else {
@@ -2210,11 +2318,8 @@ func (p *parser) newExpr() Expr {
 		c = p.newExpr()
 		p.depth--
 	} else if p.is(TokImport) {
-		if p.peek().Kind != TokDot {
-			p.fail(pos, "Cannot use new with import")
-		}
 		if c = p.primary(); !isImportMeta(c) {
-			p.fail(pos, "Cannot use new with import")
+			p.fail(p.prevPos, "Cannot use new with import")
 		}
 	} else {
 		c = p.primary()
@@ -2237,7 +2342,7 @@ func (p *parser) templateParts(part func(Token), exprs *[]Expr) {
 		*exprs = append(*exprs, p.expr())
 		p.noIn = noIn
 		if !p.is(TokRBrace) {
-			p.unexpected(p.cur)
+			p.fail(p.prevPos, "Missing } in template expression")
 		}
 		t = p.lex.TemplateRest(p.cur)
 		p.cur = t
@@ -2284,7 +2389,10 @@ func (p *parser) primary() Expr {
 		}
 		if check != nil {
 			if err := check(re.Lit, re.Flags); err != nil {
-				p.fail(t.Pos, "%s", err.Error())
+				if err.Error() == "Invalid regular expression flags" {
+					p.fail(t.Pos, "%s", err.Error())
+				}
+				p.fail(t.Pos, "Invalid regular expression: /%s/%s: %s", re.Lit, re.Flags, err.Error())
 			}
 		}
 		p.next()
@@ -2309,7 +2417,7 @@ func (p *parser) primary() Expr {
 				} else if !p.word("meta") {
 					p.unexpected(p.cur)
 				} else if p.module == nil {
-					p.fail(t.Pos, "Cannot use 'import.meta' outside a module")
+					p.fail(p.cur.Pos, "Cannot use 'import.meta' outside a module")
 				} else {
 					p.next()
 					return &ImportMeta{}
@@ -2324,14 +2432,18 @@ func (p *parser) primary() Expr {
 			if p.peek().Kind == TokRParen {
 				p.fail(p.cur.Pos, "import() requires a specifier")
 			}
-			a := p.callArgs()
 			c := &ImportCall{Phase: phase}
-			if c.Arg = a[0]; len(a) > 1 {
-				c.Options = a[1]
+			cover, noIn := p.cover, p.noIn
+			p.cover, p.noIn = -1, false
+			p.next()
+			c.Arg = p.assign()
+			if p.eat(TokComma) && !p.is(TokRParen) {
+				c.Options = p.assign()
+				p.eat(TokComma)
 			}
-			if len(a) > 2 || hasSpread(a) {
-				p.fail(t.Pos, "Unexpected token")
-			}
+			p.expect(TokRParen)
+			p.checkCover()
+			p.cover, p.noIn = cover, noIn
 			return c
 		}
 		if p.is(TokOptChain) && p.fn.superProp {
@@ -2367,9 +2479,10 @@ func (p *parser) primary() Expr {
 		a := &ArrayLit{Pos: t.Pos}
 		for !p.is(TokRBracket) {
 			if p.eat(TokComma) {
-				a.Elements = append(a.Elements, nil)
+				a.Elements, a.at = append(a.Elements, nil), append(a.at, 0)
 				continue
 			}
+			a.at = append(a.at, int32(p.cur.Pos))
 			if p.eat(TokSpread) {
 				a.Elements = append(a.Elements, p.spread())
 			} else {
@@ -2391,10 +2504,10 @@ func (p *parser) primary() Expr {
 	return nil
 }
 
-// patterns reports the first of items that cannot be a parameter.
-func (p *parser) patterns(items []Expr, pos int) {
-	for _, e := range items {
-		p.binding(e, pos)
+// patterns reports the first of items, which begin at at, that cannot be a parameter.
+func (p *parser) patterns(items []Expr, at []int) {
+	for i, e := range items {
+		p.binding(e, at[i])
 	}
 }
 
@@ -2405,25 +2518,27 @@ func (p *parser) parenOrArrow() Expr {
 	p.noIn, p.cover = false, -1
 	p.next()
 	var items []Expr
+	var at []int
 	mustArrow := false
 	spreadPos := -1
 	for !p.is(TokRParen) {
+		at = append(at, p.cur.Pos)
 		if p.is(TokSpread) {
 			spreadPos = p.cur.Pos
 			p.next()
 			s := p.spread()
 			if a, ok := s.Arg.(*AssignExpr); ok && a.Op == TokAssign {
-				at := len(strings.TrimRight(p.src[:a.OpPos], " \t\r\n")) - 1
+				end := len(strings.TrimRight(p.src[:a.OpPos], " \t\r\n")) - 1
 				if id, ok := a.Left.(*Ident); ok {
-					at = id.Pos
+					end = id.Pos
 				}
-				p.patterns(items, start)
-				p.fail(at, "Rest parameter may not have a default initializer")
+				p.patterns(items, at)
+				p.fail(end, "Rest parameter may not have a default initializer")
 			}
 			items = append(items, s)
 			mustArrow = true
 			if p.is(TokComma) {
-				p.patterns(items[:len(items)-1], start)
+				p.patterns(items[:len(items)-1], at)
 				p.fail(p.prevPos, "Rest parameter must be last formal parameter")
 			}
 			if !p.is(TokRParen) {
@@ -2444,7 +2559,7 @@ func (p *parser) parenOrArrow() Expr {
 		if !arrowOK {
 			p.fail(p.cur.Pos, "Malformed arrow function parameter list")
 		}
-		e := p.arrow(items, false, start)
+		e := p.arrow(items, at, false, start)
 		p.cover = saved
 		return e
 	}
@@ -2482,8 +2597,8 @@ func (p *parser) objectLit() Expr {
 	p.noIn = false
 	proto := false
 	for !p.is(TokRBrace) {
-		var x ObjectProp
 		start := p.cur
+		x := ObjectProp{Pos: start.Pos}
 		if p.eat(TokSpread) {
 			x.Kind, x.Pos = "spread", p.cur.Pos
 			x.Value = p.assign()
@@ -2521,6 +2636,7 @@ func (p *parser) objectLit() Expr {
 				f.Name = x.Key.Name
 				x.Value = &FuncExpr{Fn: f}
 			case p.eat(TokColon):
+				x.Pos = p.cur.Pos
 				x.Value = p.assign()
 				if x.Key.Computed == nil && x.Key.Name == "__proto__" {
 					x.Kind = "proto"
@@ -2541,7 +2657,7 @@ func (p *parser) objectLit() Expr {
 				x.Value, x.shorthand = id, true
 				if p.is(TokAssign) {
 					if p.cover < 0 {
-						p.cover = p.cur.Pos
+						p.cover = t.Pos
 					}
 					p.next()
 					x.coverInit = true

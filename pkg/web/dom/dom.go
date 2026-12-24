@@ -55,6 +55,9 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
+	// Line and Col are where the text of a script begins in its document, from
+	// 0. A script that did not come with the document has 0 too.
+	Line, Col int32
 	// Opener is what showed the popover, and Scrolled how far down the page of
 	// a document is: both matter for what is placed by an anchor.
 	Opener   *Node
@@ -238,6 +241,7 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 		}
 		el := NewElement(doc, name)
 		el.NS = n.Namespace
+		el.Line, el.Col = n.Line, n.Col
 		el.Parent = parent
 		for _, a := range n.Attr {
 			key := a.Key

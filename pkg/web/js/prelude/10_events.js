@@ -65,7 +65,12 @@
       constructor(type, init = {}) {
         super(type, init);
         const s = this[X];
-        for (const k of names) { const v = init[k]; s[k] = v !== undefined ? v : fields[k]; }
+        init ??= {};
+        for (let i = 0; i < names.length; i++) {
+          const k = names[i], d = fields[k], v = init[k];
+          s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
+            : typeof d === "boolean" ? !!v : typeof d === "string" ? String(v) : typeof d === "number" ? +v : v;
+        }
         if (post) post.call(this, init || {});
       }
     };
@@ -77,6 +82,7 @@
     return C;
   };
   define(g, "Event", Event);
+  _int.__eventClass = sub;
   sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
   // own: the browser itself makes the event, and says more of it than scripts
   // can (pageX, offsetX, which, the key's code).
@@ -99,7 +105,7 @@
   const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, sourceCapabilities: null }, function (init) {
     const s = this[X];
     s.detail = Math.trunc(s.detail) || 0;
-    if (s.sourceCapabilities !== null && !fires.has(s.sourceCapabilities)) throw new TypeError("Failed to construct '" + new.target.name + "': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'.");
+    if (s.sourceCapabilities !== null && !fires.has(s.sourceCapabilities)) throw new TypeError("Failed to construct '" + this.constructor.name + "': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'.");
     if (own && init.which !== undefined) s.which = init.which;
   });
   more(UIEvent.prototype, {
@@ -126,6 +132,7 @@
     s.movementX = Math.trunc(s.movementX) || 0;
     s.movementY = Math.trunc(s.movementY) || 0;
     if (g.PointerEvent && this instanceof g.PointerEvent && !wholeClicks[s.type]) return;
+    s.exactX = s.pageX; s.exactY = s.pageY; // offsetX is rounded from these
     for (const k of ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "x", "y"]) s[k] = Math.floor(s[k]) || 0;
     if (s.offsetX !== undefined) { s.offsetX = Math.round(s.offsetX) || 0; s.offsetY = Math.round(s.offsetY) || 0; }
   });
@@ -135,7 +142,7 @@
     checkEvent(e);
     const s = e[X], x = k === "X";
     if (s["offset" + k] !== undefined) return s["offset" + k];
-    let v = s["page" + k];
+    let v = s["exact" + k] ?? s["page" + k];
     if (s.target && s.target.nodeType === 1 && s.target.isConnected) {
       const r = s.target.getBoundingClientRect();
       v = s["client" + k] - (x ? r.left + s.target.clientLeft : r.top + s.target.clientTop);
@@ -172,7 +179,7 @@
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: Math.trunc(button) || 0, relatedTarget, buttons: Math.trunc(buttons) || 0, sourceCapabilities: null });
       s.x = s.clientX; s.y = s.clientY;
       s.pageX = s.clientX + (view === g ? g.scrollX : 0); s.pageY = s.clientY + (view === g ? g.scrollY : 0);
-      delete s.offsetX; delete s.offsetY; delete s.which;
+      delete s.offsetX; delete s.offsetY; delete s.which; delete s.exactX; delete s.exactY;
     },
   });
   MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
@@ -274,10 +281,41 @@
       this[X].data = String(data);
     },
   });
-  sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false });
+  const spots = { identifier: 0, target: null, screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, radiusX: 0, radiusY: 0, rotationAngle: 0, force: 0 };
+  class Touch {
+    constructor(init) {
+      const s = this[X] = Object.assign({}, spots);
+      for (const k in spots) if (init[k] !== undefined) s[k] = k === "target" ? init[k] : +init[k];
+      s.identifier |= 0;
+    }
+  }
+  for (const k in spots) Object.defineProperty(Touch.prototype, k, { get() { checkEvent(this); return this[X][k]; }, enumerable: true, configurable: true });
+  let making = false;
+  class TouchList {
+    constructor() { if (!making) throw new TypeError("Illegal constructor"); }
+    get length() { return this[X].length; }
+    item(i) { return this[X][i >>> 0] ?? null; }
+    [Symbol.iterator]() { return this[X].values(); }
+  }
+  for (const [name, C] of [["Touch", Touch], ["TouchList", TouchList]]) {
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
+    define(g, name, C);
+  }
+  const touchList = (of) => {
+    making = true;
+    let l;
+    try { l = new TouchList(); } finally { making = false; }
+    l[X] = [...of];
+    for (let i = 0; i < l[X].length; i++) Object.defineProperty(l, i, { value: l[X][i], enumerable: true, configurable: true });
+    return l;
+  };
+  sub("TouchEvent", UIEvent, { touches: [], targetTouches: [], changedTouches: [], ctrlKey: false, shiftKey: false, altKey: false, metaKey: false }, function () {
+    const s = this[X];
+    for (const k of ["touches", "targetTouches", "changedTouches"]) s[k] = touchList(s[k]);
+  });
   _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined });
   _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
-  more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [] }).prototype, {
+  more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }).prototype, {
     initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = "", lastEventId = "", source = null, ports = []) {
       if (this[X].dispatching) return;
       this.initEvent(type, bubbles, cancelable);
@@ -312,9 +350,9 @@
       Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: String(url), storageArea });
     },
   });
-  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
-  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "" });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("SubmitEvent", Event, { submitter: null });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });

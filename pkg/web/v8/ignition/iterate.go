@@ -21,6 +21,18 @@ const intermediate = "(intermediate value)"
 
 func (f *frame) notDestructurable(h Host, v V, ins *Instruction) error {
 	s := f.source()
+	switch ins.C {
+	case described:
+		s = callSiteOf(v)
+	case namedFor:
+		s = ".for"
+	case namedCatch:
+		s = ".catch"
+	case defaulted:
+		s = intermediate + intermediate + intermediate
+	case readOnly:
+		return Throw(h, "TypeError", "Cannot read properties of %s (reading '%s')", v.ToString(), f.ba.Names[ins.B-1])
+	}
 	if s == "" || s == intermediate {
 		s = v.ToString()
 	}

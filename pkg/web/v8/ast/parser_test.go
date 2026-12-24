@@ -74,8 +74,8 @@ func TestParseErrorOrder(t *testing.T) {
 		{`function* g() { (b = yield a, 1) => {}; }`, "Yield expression not allowed in formal parameter"},
 		{`(async function() { for await (let a, [a] of x) {} })`, "Identifier 'a' has already been declared"},
 		{`"use strict"; '\8'`, `\8 and \9 are not allowed in strict mode.`},
-		{`function foo() { 'use strict'; for (let x, y in {}) { } }`, "Invalid left-hand side in for-loop"},
-		{`function foo() { 'use strict'; for (let x = 3, y in {}) { } }`, "Invalid left-hand side in for-loop"},
+		{`function foo() { 'use strict'; for (let x, y in {}) { } }`, "Invalid left-hand side in for-in loop: Must have a single binding."},
+		{`function foo() { 'use strict'; for (let x = 3, y in {}) { } }`, "Invalid left-hand side in for-in loop: Must have a single binding."},
 		{"var \u2e2f;", "Invalid or unexpected token"},
 	}
 	for _, tc := range cases {

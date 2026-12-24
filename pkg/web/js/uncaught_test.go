@@ -9,7 +9,10 @@ import (
 func TestUncaught(t *testing.T) {
 	p := loadPage(t, 800, 600)
 	const url = "https://a.example/x.js"
-	run := func(src, name string) { _ = p.Runtime.Eval(src, name) }
+	run := func(src, name string) {
+		_ = p.Runtime.Eval(src, name)
+		p.Runtime.Tick(false) // rejections are a task of their own
+	}
 	run(`var log = [], stop = false;
 window.onerror = (...a) => { log.push("on|" + a.slice(0, 4).join("|") + "|" + (a[4] instanceof Error ? a[4].name : String(a[4]))); return stop; };
 addEventListener("error", (e) => log.push("ev|" + e.message + "|" + e.isTrusted + "|" + e.cancelable));
