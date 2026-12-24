@@ -43,6 +43,7 @@ type Rule struct {
 	frames *keyframes       // of a @keyframes rule, which has no selector
 	prop   string           // that a @property rule is about
 	reg    Property         // what it says
+	count  *numeral         // of a @counter-style rule
 }
 
 // Parse parses a stylesheet. Unknown at-rules and selectors outside the
@@ -162,6 +163,13 @@ func consumeAt(s string, i int, origin Origin, order *int, rules *[]Rule, parse 
 	case "property":
 		if name, p, ok := parseProperty(prelude, body); ok {
 			*rules = append(*rules, Rule{Origin: origin, prop: name, reg: p})
+		}
+	case "counter-style":
+		if name := numeralName(strings.TrimSpace(prelude)); name != "" && !fixedNumerals[name] && !strings.ContainsAny(name, " \t\"'") {
+			if n := parseNumeral(body, numeralName); n != nil {
+				n.name = name
+				*rules = append(*rules, Rule{Origin: origin, count: n})
+			}
 		}
 	case "supports":
 		if Supports == nil || Supports(prelude) {

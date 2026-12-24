@@ -252,12 +252,12 @@ func listType(val string) string {
 				depth--
 			}
 		}
-		word := strings.ToLower(val[:end])
+		word := numeralName(val[:end])
 		val = val[end:]
 		switch {
 		case word == "none":
 			none = true
-		case word == "inside" || word == "outside" || strings.Contains(word, "("):
+		case strings.EqualFold(word, "inside") || strings.EqualFold(word, "outside") || strings.Contains(word, "("):
 		default:
 			kind = word
 		}

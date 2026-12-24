@@ -114,6 +114,7 @@ type Style struct {
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
 	ListType             string    // of the marker of a list item; "" is disc
+	Numerals             *Numerals // the counter styles of the page
 	ListInside           bool      // the marker is on the first line
 	LineClamp            int       // the lines to show at most (-webkit-line-clamp), 0: all
 	Margin               [4]Length // top right bottom left
@@ -347,6 +348,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Caret:           parent.Caret,
 		HasCaret:        parent.HasCaret,
 		ListType:        parent.ListType,
+		Numerals:        parent.Numerals,
 		ListInside:      parent.ListInside,
 		TabSize:         parent.TabSize,
 		Quotes:          parent.Quotes,

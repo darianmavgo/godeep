@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-722 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
+723 capabilities of 145 drivers and subsystems: 257 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1098,6 +1098,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |
+| counter styles | 2026-12-24 03:52 |  |  | All 62 counter styles of Chromium and @counter-style: Hebrew, Georgian, Chinese and so on; 27 styles with 21 numbers each confirmed against Chromium 149 on a PC. CSSCounterStyleRule for scripts is left |
 | custom properties that need others | 2026-12-23 07:09 |  |  | var() in a custom property is resolved where it is declared, and one that needs itself is dropped so the fallback applies: Wikipedia's icons have their full size. Compared with Chrome on Windows; not seen on the Mac yet |
 | fill and stroke of svg shapes | 2026-12-23 07:09 |  |  | Rules, attributes and inheritance decide the paint of svg shapes, so YouTube's verified badge is grey and its heart red. Compared with Chrome on Windows; not seen on the Mac yet |
 | font units | 2026-12-24 03:25 | n/a |  | ch, ex, cap, ic, lh and rlh are measured from the page's font, and styles follow when a web font arrives. Same widths as Chrome to half a pixel in a test. Not tested on Parallels or the Mac. |

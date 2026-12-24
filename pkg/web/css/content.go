@@ -159,7 +159,7 @@ func contentParts(s string) ([]ContentPart, bool) {
 			return nil, false
 		}
 		if style < len(args) {
-			p.List = strings.ToLower(args[style])
+			p.List = numeralName(args[style])
 		}
 		out = append(out, p)
 	}
