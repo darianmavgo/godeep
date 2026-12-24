@@ -33,7 +33,7 @@ func TestConstructors(t *testing.T) {
 		k.removeCue(q); was.removed = k.cues.length === 0 && q.track === null;
 		was.event = new RTCPeerConnectionIceEvent("icecandidate", { candidate: null, bubbles: true }).bubbles && new BlobEvent("x", { data: 3 }).data === 3;
 		was.quota = new QuotaExceededError("full", { quota: 5 }).quota === 5 && new QuotaExceededError() instanceof DOMException && new QuotaExceededError().name === "QuotaExceededError";
-		was.highlight = new Highlight(1, 2).size === 2;
+		was.highlight = new Highlight(new Range(), new Range()).size === 2;
 		was.absent = typeof MediaRecorder === "undefined";
 		was.illegal = throws(() => new TextTrack(), "TypeError") && throws(() => new Scheduler(), "TypeError");
 		document.getElementById("p").autofocus = true; was.autofocus = document.getElementById("p").hasAttribute("autofocus");

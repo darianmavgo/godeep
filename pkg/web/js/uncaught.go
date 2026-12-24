@@ -15,11 +15,11 @@ import (
 
 func (r *Runtime) initUncaught() {
 	r.v8iso.TrackRejections()
-	r.v8iso.RegisterHostFunc("__caught", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+	r.v8iso.RegisterHostFunc("__caught", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 0 {
 			return value.Undefined(), nil
 		}
-		return r.errorInfo(r.v8iso.Caught(a[0])), nil
+		return r.errorInfo(ctx, r.v8iso.Caught(a[0])), nil
 	})
 }
 
@@ -29,7 +29,7 @@ func (r *Runtime) muted(script string) bool { return r.Muted[script] }
 
 // errorInfo is [message, filename, line, column] of an ErrorEvent, or null
 // for an error that the page may not see.
-func (r *Runtime) errorInfo(err error) value.Value {
+func (r *Runtime) errorInfo(ctx context.Context, err error) value.Value {
 	script, line, col := r.v8iso.Where(err)
 	if r.muted(script) {
 		return value.Null()
@@ -43,7 +43,7 @@ func (r *Runtime) errorInfo(err error) value.Value {
 		}
 		msg = "Uncaught " + kind + ": " + se.Msg
 	} else {
-		msg = err.Error()
+		msg = r.v8iso.Uncaught(ctx, err)
 	}
 	if script != "" && !strings.Contains(script, ":") {
 		script = r.DocumentURL // of an inline script
@@ -66,7 +66,9 @@ func (r *Runtime) dispatchUncaught(err error) bool {
 	default:
 		return false // the end of the task's time and such
 	}
-	return r.callInternal("__dispatchError", r.errorInfo(err), val)
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	return r.callInternal("__dispatchError", r.errorInfo(ctx, err), val)
 }
 
 // callInternal calls a function of the prelude and reports whether it
@@ -86,23 +88,34 @@ func (r *Runtime) callInternal(name string, args ...value.Value) bool {
 }
 
 // rejections tells the page about promises that were rejected and have no
-// handler, or got one too late. It reports whether there were any.
-func (r *Runtime) rejections() bool {
+// handler, or got one too late. That is a task of its own, which comes after
+// those that wait already.
+func (r *Runtime) rejections() {
 	unhandled, handled := r.v8iso.Rejections()
+	if len(unhandled)+len(handled) > 0 {
+		r.After(0, func() {
+			r.task(func() { r.tellRejections(unhandled, handled) })
+		})
+	}
+}
+
+func (r *Runtime) tellRejections(unhandled, handled []*value.JSPromise) {
 	for _, p := range unhandled {
 		if p.Handled || p.Self == nil {
 			continue
 		}
+		p.Told = true
 		script, _, _ := r.v8iso.Where(&ignition.JSException{Val: p.Result})
 		if r.muted(script) {
 			continue
 		}
 		r.callInternal("__reportRejection", p.Self.Self(), p.Result)
+		r.microtasks()
 	}
 	for _, p := range handled {
 		if p.Self != nil {
 			r.callInternal("__rejectionHandled", p.Self.Self(), p.Result)
+			r.microtasks()
 		}
 	}
-	return len(unhandled)+len(handled) > 0
 }

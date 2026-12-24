@@ -231,12 +231,15 @@
 
   // ---- Events -----------------------------------------------------------------
   class IDBVersionChangeEvent extends Event {
-    #old; #new;
+    #old; #new; #loss; #lossText;
     constructor(type, init = {}) {
       if (!arguments.length) throw new TypeError("Failed to construct 'IDBVersionChangeEvent': 1 argument required, but only 0 present.");
       super(type, init);
       this.#old = Number(init.oldVersion ?? 0); this.#new = init.newVersion === undefined || init.newVersion === null ? null : Number(init.newVersion);
+      this.#loss = String(init.dataLoss ?? "none"); this.#lossText = String(init.dataLossMessage ?? "");
     }
+    get dataLoss() { return this.#loss; }
+    get dataLossMessage() { return this.#lossText; }
     get oldVersion() { return this.#old; }
     get newVersion() { return this.#new; }
   }

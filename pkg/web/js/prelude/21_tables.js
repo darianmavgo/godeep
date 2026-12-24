@@ -17,7 +17,11 @@
   // place is where among n things a script wants to insert or, with last, delete.
   const place = (i, n, last, what) => {
     i = i | 0;
-    if (i < -1 || i > n || last && i === n && n > 0 || last && n === 0 && i !== -1) throw error("IndexSizeError", what + ": The value provided (" + i + ") is outside the range [-1, " + n + "].");
+    if (i < -1 || i > n || last && i === n && n > 0 || last && n === 0 && i !== -1) {
+      const table = what.endsWith("'HTMLTableElement'"), cell = what.includes("Cell'"), low = cell && last ? 0 : -1;
+      throw error("IndexSizeError", what + ": The " + (cell ? "value" : "index") + " provided (" + i + ") is " + (!table ? "outside the range [" + low + ", " + n + (cell && last ? ")." : "].") :
+        i < -1 ? "less than the minimum bound (-1)." : "greater than the number of rows in the table (" + n + ")."));
+    }
     return i;
   };
 

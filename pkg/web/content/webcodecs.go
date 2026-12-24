@@ -94,6 +94,7 @@ func (p *Page) startCodecs() error {
 	if err != nil {
 		return err
 	}
+	p.Runtime.Added("AudioData", "AudioDecoder", "EncodedAudioChunk")
 	_, err = p.Runtime.Call("__codecClones", h.handler)
 	return err
 }

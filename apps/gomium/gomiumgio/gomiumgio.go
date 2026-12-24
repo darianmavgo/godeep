@@ -141,6 +141,7 @@ type Tab struct {
 	cancel   context.CancelFunc // ends the running load, or the page shown
 	leave    context.CancelFunc // ends the page shown while the next one loads
 	stopLoad context.CancelFunc // the stop button's: ends the load, not the page
+	hung     hungPage
 	seq      int
 	pages    chan loaded
 	comes    string // what navigate is for: Options.Visit
@@ -780,7 +781,10 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 	w.measured(gtx)
+	defer w.hungDialog(gtx)
 	switch {
+	case w.err == errHung:
+		w.awSnap(gtx)
 	case w.err != nil:
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():

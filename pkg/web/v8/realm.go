@@ -237,4 +237,5 @@ func (iso *Isolate) installBuiltins() {
 	iso.installTemporal()
 	iso.installMisc()
 	iso.installWorker()
+	iso.installWasm()
 }

@@ -901,7 +901,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			var err error
 			sels, err = css.ParseSelectors(selStr)
 			if err != nil {
-				return nil, domError("SyntaxError", fmt.Sprintf("'%s' is not a valid selector", selStr))
+				if strings.TrimSpace(selStr) == "" {
+					return nil, domError("SyntaxError", "The provided selector is empty.")
+				}
+				return nil, domError("SyntaxError", "'"+selStr+"' is not a valid selector.")
 			}
 			if len(d.selCache) < 512 {
 				d.selCache[selStr] = sels

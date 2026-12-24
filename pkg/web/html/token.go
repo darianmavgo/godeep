@@ -170,6 +170,37 @@ type Tokenizer struct {
 	convertNUL bool
 	// allowCDATA is whether CDATA sections are allowed in the current context.
 	allowCDATA bool
+
+	// line and col are the place of buf[seen] in the document: see place.
+	line, col int32
+	seen      int
+}
+
+// place returns where the current token ends: how many line ends are before that
+// in the document, and how many UTF-16 units in its line.
+func (z *Tokenizer) place() (line, col int32) {
+	z.advance(z.raw.end)
+	return z.line, z.col
+}
+
+func (z *Tokenizer) advance(to int) {
+	if to <= z.seen {
+		return
+	}
+	b := z.buf[z.seen:to]
+	z.seen = to
+	if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+		z.line += int32(bytes.Count(b, []byte{'\n'}))
+		z.col, b = 0, b[i+1:]
+	}
+	for _, c := range b {
+		if c < 0x80 || c >= 0xC0 {
+			z.col++
+		}
+		if c >= 0xF0 {
+			z.col++ // two units
+		}
+	}
 }
 
 // AllowCDATA sets whether or not the tokenizer recognizes <![CDATA[foo]]> as
@@ -251,6 +282,8 @@ func (z *Tokenizer) readByte() byte {
 		} else {
 			buf1 = z.buf[:d]
 		}
+		z.advance(z.raw.start)
+		z.seen -= z.raw.start
 		copy(buf1, z.buf[z.raw.start:z.raw.end])
 		if x := z.raw.start; x != 0 {
 			// Adjust the data/attr spans to refer to the same contents after the copy.

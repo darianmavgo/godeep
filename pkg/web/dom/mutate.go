@@ -189,16 +189,41 @@ func (n *Node) Remove() {
 	p.MarkStyle(StyleKids)
 }
 
+// misplaced says that a node of child's type can't be in n.
+func misplaced(child, n *Node) string {
+	return "Nodes of type '" + child.nodeName() + "' may not be inserted inside nodes of type '" + n.nodeName() + "'."
+}
+
+// nodeName is the DOM's name for the node, in messages.
+func (n *Node) nodeName() string {
+	switch n.Type {
+	case TypeElement:
+		if n.NS == "" {
+			return strings.ToUpper(n.Tag)
+		}
+		return n.Tag
+	case TypeText:
+		return "#text"
+	case TypeComment:
+		return "#comment"
+	case TypeDocument:
+		return "#document"
+	case TypeFragment:
+		return "#document-fragment"
+	}
+	return n.Tag
+}
+
 // checkInsert is the DOM standard's "ensure pre-insertion validity", where
 // replacing is the child that the insertion will take the place of.
 func (n *Node) checkInsert(child, ref, replacing *Node) error {
 	switch n.Type {
 	case TypeDocument, TypeFragment, TypeElement:
 	default:
-		return hierarchy("this node cannot have children")
+		return hierarchy("This node type does not support this method.")
 	}
 	if child.Contains(n) {
-		return hierarchy("the new child contains the parent")
+		return hierarchy("The new child element contains the parent.")
 	}
 	if n.Root().Type == TypeFragment { // maybe the content of a template
 		inTemplate := false
@@ -206,18 +231,18 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 			inTemplate = inTemplate || c.Type == TypeElement && c.Content != nil && c.Content.Contains(n)
 		})
 		if inTemplate {
-			return hierarchy("the new child contains the parent")
+			return hierarchy("The new child element contains the parent.")
 		}
 	}
 	if ref != nil && ref.Parent != n {
-		return &Error{"NotFoundError", "the reference node is not a child of this node"}
+		return &Error{"NotFoundError", "The node before which the new node is to be inserted is not a child of this node."}
 	}
 	if child.Type == TypeDocument {
-		return hierarchy("a document cannot be inserted")
+		return hierarchy(misplaced(child, n))
 	}
 	if n.Type != TypeDocument {
 		if child.Type == TypeDoctype {
-			return hierarchy("a doctype belongs in a document")
+			return hierarchy(misplaced(child, n))
 		}
 		return nil
 	}
@@ -229,7 +254,7 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 	for _, a := range added {
 		switch a.Type {
 		case TypeText:
-			return hierarchy("text cannot be a child of a document")
+			return hierarchy(misplaced(a, n))
 		case TypeElement:
 			els++
 		case TypeDoctype:
@@ -251,19 +276,19 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 		case TypeElement:
 			els++
 			if types > 0 && i < pos {
-				return hierarchy("a doctype must precede the document element")
+				return hierarchy("Can't insert a doctype after the root element.")
 			}
 		case TypeDoctype:
 			if types > 0 {
-				return hierarchy("a document has one doctype")
+				return hierarchy("Only one doctype on document allowed.")
 			}
 			if els > 0 && i >= pos {
-				return hierarchy("the document element must follow the doctype")
+				return hierarchy("Can't insert an element before a doctype.")
 			}
 		}
 	}
 	if els > 1 {
-		return hierarchy("a document has one element child")
+		return hierarchy("Only one element on document allowed.")
 	}
 	return nil
 }
@@ -283,6 +308,9 @@ func (n *Node) InsertBefore(child, ref *Node) error {
 
 // ReplaceChild puts child where old is.
 func (n *Node) ReplaceChild(child, old *Node) error {
+	if old.Parent != n && n.Type != TypeText && n.Type != TypeComment && !child.Contains(n) {
+		return &Error{"NotFoundError", "The node to be replaced is not a child of this node."}
+	}
 	if err := n.checkInsert(child, old, old); err != nil {
 		return err
 	}

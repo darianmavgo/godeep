@@ -350,12 +350,16 @@ func attrCompare(a, b Attribute) int {
 
 // addElement adds a child element based on the current token.
 func (p *parser) addElement() {
-	p.addChild(&Node{
+	n := &Node{
 		Type:     ElementNode,
 		DataAtom: p.tok.DataAtom,
 		Data:     p.tok.Data,
 		Attr:     p.tok.Attr,
-	})
+	}
+	if n.DataAtom == a.Script && !p.fragment {
+		n.Line, n.Col = p.tokenizer.place()
+	}
+	p.addChild(n)
 }
 
 // Section 12.2.4.3.

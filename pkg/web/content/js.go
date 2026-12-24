@@ -418,6 +418,10 @@ func (p *Page) Close() error {
 		p.rtc = nil
 		p.rtcSend.Store(nil)
 	}
+	if p.unwatchLoad != nil {
+		p.unwatchLoad()
+		p.unwatchLoad = nil
+	}
 	if p.Runtime != nil {
 		err := p.Runtime.Close()
 		p.Runtime = nil
@@ -439,6 +443,7 @@ func (p *Page) EnsureJS() error {
 		}
 	}
 	rt, err := js.New(js.Options{
+		Context: p.ctxOrBG(),
 		Engine:  engine,
 		Virtual: !p.wallClock,
 		OnPost:  p.onUpdate,
@@ -448,6 +453,9 @@ func (p *Page) EnsureJS() error {
 	})
 	if err != nil {
 		return err
+	}
+	if p.wallClock {
+		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
@@ -511,6 +519,11 @@ func (p *Page) EnsureJS() error {
 	}
 	if p.motions.missed {
 		p.stylesDirty = true // to begin them, after the scripts that listen for it
+	}
+	// From here on: the engine's own start is not to be cut off, and a load that
+	// was stopped before has no script to end.
+	if load := p.loading(); load.Err() == nil {
+		p.unwatchLoad = context.AfterFunc(load, rt.StopScript)
 	}
 	return nil
 }
@@ -1899,7 +1912,11 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	_, _ = p.Runtime.Call("__setCurrentScript", p.JSDOM.ID(s))
 	p.ScriptsRun++
 	p.logScript(name)
-	if err := p.Runtime.Eval(code, name); err != nil {
+	line, col := int(s.Line), int(s.Col)
+	if srcAttr != "" {
+		line, col = 0, 0
+	}
+	if err := p.Runtime.EvalAt(code, name, line, col); err != nil {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("script-err(%s): %v", name, err))
 	}
 	_, _ = p.Runtime.Call("__setCurrentScript", 0)

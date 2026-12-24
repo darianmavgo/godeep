@@ -49,6 +49,6 @@ func TestSVGForScripts(t *testing.T) {
 		{`["M40 30C50 30 60 40 70 30","M70 30a5 5 0 0 1 10 0","M80 30q5 5 10 0","M80 30q5 5 10 0t10 0","M0 0C100 0 100 100 0 100","M0 0q50 100 100 0","M0 0a50 30 20 1 1 40 40","M0 0A9 9 0 0 0 9 9"].map(d=>{var e=document.createElementNS('http://www.w3.org/2000/svg','path');e.setAttribute('d',d);$('s').append(e);var b=e.getBBox(),l=e.getTotalLength();e.remove();return l.toFixed(1)+' '+[b.x,b.y,b.width,b.height].map(n)}).join('|')`,
 			"31.8 40,30,30,4.444|15.7 70,25,10,5|11.5 80,30,10,2.5|23.0 80,27.5,20,5|200.0 0,0,75,100|147.9 0,0,100,50|195.3 0,-21.92,96.181,65.944|14.1 0,0,9,9"},
 		{"(e=>[e.color,e.fontSize,e.opacity,e.visibility].join('|'))(($('rr').outerHTML='<rect id=rr color=blue opacity=.5 font-size=10 visibility=hidden />',getComputedStyle($('rr'))))", "rgb(0, 0, 255)|10px|0.5|hidden"},
-		{"(()=>{try{new SVGLength}catch(e){return e+''}})()", "TypeError: Illegal constructor"},
+		{"(()=>{try{new SVGLength}catch(e){return e+''}})()", "TypeError: Failed to construct 'SVGLength': Illegal constructor"},
 	})
 }
