@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS web_secrets (
 CREATE INDEX IF NOT EXISTS idx_web_secrets_origin ON web_secrets(origin, updated_at DESC);
 `
 
-// webHistorySchema is appended as a migration in settings.go to store GoFar's
+// webHistorySchema is appended as a migration in settings.go to store Gomium's
 // persistent browsing history inside godeep.db.
 const webHistorySchema = `
 CREATE TABLE IF NOT EXISTS web_history (

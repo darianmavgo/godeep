@@ -47,9 +47,9 @@ var platformSeed = []PlatformCap{
 	{"app menu", "desktop", "yes", "yes", "yes", "yes", "The system panel lists every app."},
 	{"workspaces", "desktop", "yes", "yes", "yes", "yes", "Ten workspaces, from the bar or Super+number."},
 	{"terminal", "desktop", "yes", "yes", "yes", "yes", "The shell in a window."},
-	{"web browser", "desktop", "yes", "yes", "yes", "partial", "GoFar. It is not a full browser."},
+	{"web browser", "desktop", "yes", "yes", "yes", "partial", "Gomium. It is not a full browser."},
 	{"clipboard", "desktop", "yes", "yes", "yes", "yes", "Copy and paste, including the host clipboard when one is connected."},
-	{"file manager", "desktop", "yes", "yes", "yes", "partial", "The shell and GoFar open files. There is no spatial file window."},
+	{"file manager", "desktop", "yes", "yes", "yes", "partial", "The shell and Gomium open files. There is no spatial file window."},
 	{"keyboard backlight", "desktop", "yes", "partial", "no", "partial", "kbdlight and the battery menu. The 2021 function row has no backlight keys. Not confirmed on this boot."},
 }
 

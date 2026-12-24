@@ -28,7 +28,7 @@ const DefaultCookieSyncURL = "https://accounts.google.com"
 // DefaultCookieSyncPort is the default localhost Chrome DevTools Protocol port.
 const DefaultCookieSyncPort = 9222
 
-// DefaultCookieSyncDomains are the default domain suffixes synced into GoFar.
+// DefaultCookieSyncDomains are the default domain suffixes synced into Gomium.
 var DefaultCookieSyncDomains = []string{"google.com", "youtube.com", "github.com"}
 
 // CDPCookie matches the Chrome DevTools Protocol Network.Cookie object returned
@@ -147,7 +147,7 @@ func MapCDPSameSite(raw string) int {
 	}
 }
 
-// ConvertCDPCookie maps one CDP Network.Cookie into GoFar's settings.WebCookie
+// ConvertCDPCookie maps one CDP Network.Cookie into Gomium's settings.WebCookie
 // schema. It returns false for malformed or already-expired cookies.
 //
 // Matching pkg/web/cookies/cookies.go:

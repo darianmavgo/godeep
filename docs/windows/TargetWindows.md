@@ -1,6 +1,6 @@
 # TargetWindows — Windows 11 dev station
 
-Windows 11 is a dev station for a Mac running godeep bare metal. From the PC you watch the Mac's screen, read `dmesg` and goroutine stacks, and run commands over QUIC. The same tools also build as ordinary Windows programs (`godeep-hosted`, GoFar).
+Windows 11 is a dev station for a Mac running godeep bare metal. From the PC you watch the Mac's screen, read `dmesg` and goroutine stacks, and run commands over QUIC. The same tools also build as ordinary Windows programs (`godeep-hosted`, Gomium).
 
 The boot slots and the cable protocol are [`docs/mac/DevStation.md`](../mac/DevStation.md). The 2026-12-03 USB-C session log is [`USBNetworking.md`](USBNetworking.md).
 
@@ -115,4 +115,4 @@ go run ./cmd/godeep godev win11-hot
 
 Closing `GoDeepUI.exe` leaves `godeep.exe` running in the System Tray; left-clicking the tray icon (or launching **GoDeep** again from Windows Search) reopens or focuses the native UI, and right-clicking the tray icon → **Quit GoDeep** performs a clean kernel shutdown.
 
-GoFar's host command (`cmd/gofar`) also builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`.
+Gomium's host command (`cmd/gomium`) also builds for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0`.

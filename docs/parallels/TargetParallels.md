@@ -42,7 +42,7 @@ Status key: **✅** verified on Parallels (`make parallels` / `make check-parall
 
 ## 3. What "Complete" on Parallels Means
 
-Parallels is `godeep`'s **primary fast-iteration bare-metal environment** (`docs/Testing.md`). Core OS work—SMP, `netstack`, `sshd`, `vfs`, `wm`/desktop, `gofar`, and `tests/parallels`—is already green here. Remaining hardware-specific gaps on Parallels are optional polish:
+Parallels is `godeep`'s **primary fast-iteration bare-metal environment** (`docs/Testing.md`). Core OS work—SMP, `netstack`, `sshd`, `vfs`, `wm`/desktop, `gomium`, and `tests/parallels`—is already green here. Remaining hardware-specific gaps on Parallels are optional polish:
 
 1. **Intel HDA audio playback** (`drivers/hda` PCM output stream) for testing `kernel/audio` and desktop media without rebooting to bare-metal Mac.
 2. **AHCI (`PRL4010`) block driver** if a persistent virtual SATA disk is needed alongside USB mass storage.

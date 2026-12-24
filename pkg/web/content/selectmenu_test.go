@@ -39,7 +39,7 @@ func TestSelectMenu(t *testing.T) {
 	}
 	p.LayoutBox(400, sel)
 	rows := p.menu.Rows
-	if f := os.Getenv("GOFAR_SHOTS"); f != "" {
+	if f := os.Getenv("GOMIUM_SHOTS"); f != "" {
 		img := image.NewNRGBA(image.Rect(0, 0, 800, 300))
 		p.RenderViewport(img, 2, sel)
 		w, _ := os.Create(filepath.Join(f, "selectmenu.png"))

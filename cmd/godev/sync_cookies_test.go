@@ -119,7 +119,7 @@ func TestSyncCookiesLocalDBRoundTrip(t *testing.T) {
 		t.Fatalf("upsertCookiesLocal: %v", err)
 	}
 
-	// Re-open the same DB file and verify GoFar's CookieJar loads them.
+	// Re-open the same DB file and verify Gomium's CookieJar loads them.
 	st2, closeDB2, err := openLocalSettingsDB(dbPath)
 	if err != nil {
 		t.Fatalf("reopen db: %v", err)

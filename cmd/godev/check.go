@@ -49,7 +49,7 @@ func init() {
 	add("check-focus", "this computer: is focus's site block really in force now (real godeep.db, hosts file, system resolver)", func(r *Run, _ []string) error {
 		return r.Go(nil, "test", "-tags", "focus", "-v", "-count=1", "./tests/focus/")
 	})
-	add("check-web", "this computer, live internet: GoFar against real sites (mavgo.com, darianhickman.com, google.com/gmail), and flag localhost listeners for review", func(r *Run, _ []string) error {
+	add("check-web", "this computer, live internet: Gomium against real sites (mavgo.com, darianhickman.com, google.com/gmail), and flag localhost listeners for review", func(r *Run, _ []string) error {
 		return r.Go(nil, "test", "-tags", "web", "-v", "-count=1", "./tests/web/")
 	})
 }

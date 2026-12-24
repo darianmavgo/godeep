@@ -1,5 +1,5 @@
 // Package banquetframe is the frame every godeep app window wears, so
-// GoFar, Notes, the shell and the rest look and work alike:
+// Gomium, Notes, the shell and the rest look and work alike:
 //
 //	┌──────────────────────────────────────────────────────────────┐
 //	│ ≡ ← →  [ the Banquet bar: an address, a command, a search ] ⓘ │  bar
@@ -12,7 +12,7 @@
 //	│ status                                                status │  status line
 //	└──────────────────────────────────────────────────────────────┘
 //
-// The Banquet bar is one field that takes what the app takes: GoFar an
+// The Banquet bar is one field that takes what the app takes: Gomium an
 // address or a Banquet URL, Notes a search, the shell a command. As in
 // Banquet (github.com/darianmavgo/banquet, standards/), the bar always
 // shows the canonical address of what is on screen: the app sets Address,

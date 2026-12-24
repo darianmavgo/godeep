@@ -63,7 +63,7 @@ func TestDecodeFormats(t *testing.T) {
 	}
 
 	// testdata/gopher.webp is gopher-doc.1bpp.lossless.webp from
-	// golang.org/x/image/testdata (BSD), the WebP package GoFar registers.
+	// golang.org/x/image/testdata (BSD), the WebP package Gomium registers.
 	webp, err := os.ReadFile("testdata/gopher.webp")
 	if err != nil {
 		t.Fatal(err)

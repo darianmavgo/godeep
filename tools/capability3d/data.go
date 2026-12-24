@@ -290,8 +290,8 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "y06_https", Axis: "Y", SortOrder: 6, Pct: 34, X: 0, Y: 34, Z: 0, LogoKey: "https",
 			Name: "HTTPS (HTTP/1.1 & HTTP/2 over TLS)", ShortLabel: "HTTPS (H1/H2)",
-			Category: "Web & API", Status: "implemented", Package: "net/http, apps/sh/{curl,httpd}.go, apps/gofar",
-			SpecOrMIME: "RFC 9110 / 9113", Evidence: "curl, httpd, and GoFar HTTP fetch pass host & Parallels checks",
+			Category: "Web & API", Status: "implemented", Package: "net/http, apps/sh/{curl,httpd}.go, apps/gomium",
+			SpecOrMIME: "RFC 9110 / 9113", Evidence: "curl, httpd, and Gomium HTTP fetch pass host & Parallels checks",
 			Notes: "Full HTTP/1.1 and HTTP/2 client/server with TLS verification.",
 		},
 		{
@@ -340,14 +340,14 @@ func canonicalMilestones() []Milestone {
 			ID: "y13_websocket_wss", Axis: "Y", SortOrder: 13, Pct: 77, X: 0, Y: 77, Z: 0, LogoKey: "websocket",
 			Name: "WebSocket Secure (WSS, RFC 6455)", ShortLabel: "WebSocket (WSS)",
 			Category: "Realtime Messaging", Status: "partial", Package: "github.com/coder/websocket",
-			SpecOrMIME: "RFC 6455 over TLS 1.3", Evidence: "Library in go.mod; GoFar browser API wiring pending",
+			SpecOrMIME: "RFC 6455 over TLS 1.3", Evidence: "Library in go.mod; Gomium browser API wiring pending",
 			Notes: "Full-duplex encrypted framing over HTTPS for interactive web apps.",
 		},
 		{
 			ID: "y14_http3_grpc", Axis: "Y", SortOrder: 14, Pct: 83, X: 0, Y: 83, Z: 0, LogoKey: "quic",
 			Name: "HTTP/3 & gRPC (Protobuf over H2/H3)", ShortLabel: "HTTP/3 & gRPC",
 			Category: "Modern Web & RPC", Status: "planned", Package: "github.com/quic-go/quic-go/http3",
-			SpecOrMIME: "RFC 9114 / gRPC", Evidence: "quic-go already in go.mod; HTTP/3 transport not wired in curl/gofar",
+			SpecOrMIME: "RFC 9114 / gRPC", Evidence: "quic-go already in go.mod; HTTP/3 transport not wired in curl/gomium",
 			Notes: "0-RTT / QPACK HTTP/3 and typed RPC services over QUIC and HTTP/2.",
 		},
 		{
@@ -390,29 +390,29 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "x03_markdown_code", Axis: "X", SortOrder: 3, Pct: 16, X: 16, Y: 0, Z: 0, LogoKey: "golang",
 			Name: "Markdown & Syntax-Highlighted Source Code", ShortLabel: "Markdown & Code",
-			Category: "Documents & Editor", Status: "implemented", Package: "apps/edit, apps/gofar",
-			SpecOrMIME: "text/markdown, text/x-go", Evidence: "edit + GoFar Markdown tables/headings tested",
-			Notes: "Full terminal syntax-highlighted editing and formatted Markdown tables/links in GoFar.",
+			Category: "Documents & Editor", Status: "implemented", Package: "apps/edit, apps/gomium",
+			SpecOrMIME: "text/markdown, text/x-go", Evidence: "edit + Gomium Markdown tables/headings tested",
+			Notes: "Full terminal syntax-highlighted editing and formatted Markdown tables/links in Gomium.",
 		},
 		{
 			ID: "x04_sqlite3", Axis: "X", SortOrder: 4, Pct: 22, X: 22, Y: 0, Z: 0, LogoKey: "sqlite",
 			Name: "SQLite3 Databases (Tables, Views & Queries)", ShortLabel: "SQLite3 Inspector",
-			Category: "Databases", Status: "native_verified", Package: "pkg/sqlvfs, apps/gofar, apps/gotable",
-			SpecOrMIME: "application/vnd.sqlite3", Evidence: "TestSQLite passed on Mac SSD 12-05; GoFar/GoTable render DBs",
+			Category: "Databases", Status: "native_verified", Package: "pkg/sqlvfs, apps/gomium, apps/gotable",
+			SpecOrMIME: "application/vnd.sqlite3", Evidence: "TestSQLite passed on Mac SSD 12-05; Gomium/GoTable render DBs",
 			Notes: "Pure-Go SQLite3 reader/renderer inspecting schemas, views, and live table rows.",
 		},
 		{
 			ID: "x05_core_raster", Axis: "X", SortOrder: 5, Pct: 28, X: 28, Y: 0, Z: 0, LogoKey: "image",
 			Name: "Core Raster Images: PNG, JPEG, Animated GIF", ShortLabel: "PNG / JPEG / GIF",
-			Category: "Raster Images", Status: "implemented", Package: "image/{png,jpeg,gif}, apps/sh/media.go, apps/gofar",
-			SpecOrMIME: "image/png, image/jpeg, image/gif", Evidence: "view builtin + GoFar render PNG/JPEG/GIF on gpu.Display",
+			Category: "Raster Images", Status: "implemented", Package: "image/{png,jpeg,gif}, apps/sh/media.go, apps/gomium",
+			SpecOrMIME: "image/png, image/jpeg, image/gif", Evidence: "view builtin + Gomium render PNG/JPEG/GIF on gpu.Display",
 			Notes: "Stdlib pure-Go image decoding with frame-paced animated GIF playback.",
 		},
 		{
 			ID: "x06_ext_raster", Axis: "X", SortOrder: 6, Pct: 34, X: 34, Y: 0, Z: 0, LogoKey: "image",
 			Name: "Extended Raster: BMP, TIFF, WebP (VP8/VP8L)", ShortLabel: "BMP / TIFF / WebP",
-			Category: "Raster Images", Status: "implemented", Package: "golang.org/x/image/{bmp,tiff,webp}, apps/gofar",
-			SpecOrMIME: "image/bmp, image/tiff, image/webp", Evidence: "Compiled and wired into GoFar image decoder",
+			Category: "Raster Images", Status: "implemented", Package: "golang.org/x/image/{bmp,tiff,webp}, apps/gomium",
+			SpecOrMIME: "image/bmp, image/tiff, image/webp", Evidence: "Compiled and wired into Gomium image decoder",
 			Notes: "Lossy VP8 and lossless VP8L WebP plus BMP and TIFF decoding in pure Go.",
 		},
 		{
@@ -424,9 +424,9 @@ func canonicalMilestones() []Milestone {
 		},
 		{
 			ID: "x08_html5_basic", Axis: "X", SortOrder: 8, Pct: 46, X: 46, Y: 0, Z: 0, LogoKey: "html5",
-			Name: "HTML5 (Flattened Text, Tables & Inline Images)", ShortLabel: "HTML5 Basic (GoFar)",
-			Category: "Web Documents", Status: "implemented", Package: "apps/gofar/gofar.go, golang.org/x/net/html",
-			SpecOrMIME: "text/html, application/xhtml+xml", Evidence: "GoFar unit tests + HTTP cache + desktop display",
+			Name: "HTML5 (Flattened Text, Tables & Inline Images)", ShortLabel: "HTML5 Basic (Gomium)",
+			Category: "Web Documents", Status: "implemented", Package: "apps/gomium/gomium.go, golang.org/x/net/html",
+			SpecOrMIME: "text/html, application/xhtml+xml", Evidence: "Gomium unit tests + HTTP cache + desktop display",
 			Notes: "WHATWG HTML5 parser rendering headings, links, code blocks, tables, and inline images.",
 		},
 		{
@@ -439,8 +439,8 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "x10_pdf", Axis: "X", SortOrder: 10, Pct: 58, X: 58, Y: 0, Z: 0, LogoKey: "pdf",
 			Name: "PDF Documents (Parse -> Full Page Raster)", ShortLabel: "PDF Viewer",
-			Category: "Paginated Docs", Status: "partial", Package: "apps/gofar/gofar.go",
-			SpecOrMIME: "application/pdf", Evidence: "GoFar detects PDF version & streams; full content-stream raster pending",
+			Category: "Paginated Docs", Status: "partial", Package: "apps/gomium/gomium.go",
+			SpecOrMIME: "application/pdf", Evidence: "Gomium detects PDF version & streams; full content-stream raster pending",
 			Notes: "Header/metadata extraction today; full pdfcpu + canvas content-stream rasterizer next.",
 		},
 		{
@@ -454,21 +454,21 @@ func canonicalMilestones() []Milestone {
 			ID: "x12_nextgen_images", Axis: "X", SortOrder: 12, Pct: 70, X: 70, Y: 0, Z: 0, LogoKey: "image",
 			Name: "Next-Gen Images: AVIF, HEIC, JPEG XL, PSD, ICO/ICNS", ShortLabel: "AVIF / HEIC / JXL",
 			Category: "Modern Images", Status: "planned", Package: "planned (pure-Go + wazero WASM codecs)",
-			SpecOrMIME: "image/avif, image/heic, image/jxl", Evidence: "Cataloged in docs/os/gofar.md; decoders not yet added to go.mod",
+			SpecOrMIME: "image/avif, image/heic, image/jxl", Evidence: "Cataloged in docs/os/gomium.md; decoders not yet added to go.mod",
 			Notes: "Zero-cgo modern image formats via pure Go or wazero interpreter.",
 		},
 		{
 			ID: "x13_css_layout", Axis: "X", SortOrder: 13, Pct: 76, X: 76, Y: 0, Z: 0, LogoKey: "css3",
 			Name: "Full CSS2.1/CSS3 + Flexbox/Grid Layout (WPT/Acid2)", ShortLabel: "CSS2.1/3 Layout Engine",
-			Category: "Browser Layout", Status: "partial", Package: "apps/gofar/engine",
+			Category: "Browser Layout", Status: "partial", Package: "apps/gomium/engine",
 			SpecOrMIME: "text/css, text/html", Evidence: "Tokenizer/selectors/cascade/block layout written; inline/paint/WPT pending",
-			Notes: "Pure-Go GoFar engine targeting >=90% CSS2 WPT reftests + Acid2 + pkg/ca layer painting.",
+			Notes: "Pure-Go Gomium engine targeting >=90% CSS2 WPT reftests + Acid2 + pkg/ca layer painting.",
 		},
 		{
 			ID: "x14_wasm_js", Axis: "X", SortOrder: 14, Pct: 82, X: 82, Y: 0, Z: 0, LogoKey: "wasm",
 			Name: "WebAssembly & ES2020+ JavaScript + Web APIs", ShortLabel: "WASM + ES2020 JS + DOM",
 			Category: "Scripting & Web APIs", Status: "planned", Package: "planned (goja / wazero + DOM)",
-			SpecOrMIME: "application/wasm, application/javascript", Evidence: "Designed in docs/os/gofar.md; runtime not yet integrated",
+			SpecOrMIME: "application/wasm, application/javascript", Evidence: "Designed in docs/os/gomium.md; runtime not yet integrated",
 			Notes: "Cooperative-cancel JS VM + WebAssembly interpreter + Fetch/Canvas/MediaDevices Web APIs.",
 		},
 		{
@@ -488,9 +488,9 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "x17_google_meet", Axis: "X", SortOrder: 17, Pct: 100, X: 100, Y: 0, Z: 0, LogoKey: "gmeet",
 			Name: "Live Google Meet Streaming (WebRTC + Opus + VP9/AV1 + Live DOM/Canvas + Camera/Mic)", ShortLabel: "Google Meet (100% X)",
-			Category: "Interactive Web Apex", Status: "planned", Package: "planned (GoFar + WebRTC + ISP + Audio + AGX)",
+			Category: "Interactive Web Apex", Status: "planned", Package: "planned (Gomium + WebRTC + ISP + Audio + AGX)",
 			SpecOrMIME: "application/x-webrtc-meet", Evidence: "Apex target combining full browser DOM/JS, WebRTC, A/V codecs, ISP & Audio",
-			Notes: "Real-time multi-party encrypted video/audio call inside GoFar on native Apple Silicon.",
+			Notes: "Real-time multi-party encrypted video/audio call inside Gomium on native Apple Silicon.",
 		},
 
 		// --- XYZ Composite Trajectory Checkpoints ---
@@ -525,14 +525,14 @@ func canonicalMilestones() []Milestone {
 		{
 			ID: "v05_current_frontier", Axis: "XYZ", SortOrder: 5, Pct: 53, X: 46, Y: 58, Z: 54, LogoKey: "godeep",
 			Name: "2026-12-08 Current Verified Frontier (RTKit SIO/DCP/AGX Up)", ShortLabel: "12-08 Frontier (Now)",
-			Category: "Trajectory", Status: "native_verified", Package: "sio, dcp, agx, gofar, sqlfs",
+			Category: "Trajectory", Status: "native_verified", Package: "sio, dcp, agx, gomium, sqlfs",
 			SpecOrMIME: "HTML5/PNG/PDF-detect + Secure QUIC/SSH/BT", Evidence: "12-07 20:24 boot (sio, dcp0, agx RTKit up) + 12-08 IOMFB",
-			Notes: "Current position of GoDeep: core native hardware + secure networking + GoFar base viewer.",
+			Notes: "Current position of GoDeep: core native hardware + secure networking + Gomium base viewer.",
 		},
 		{
 			ID: "v06_daily_driver", Axis: "XYZ", SortOrder: 6, Pct: 80, X: 78, Y: 85, Z: 76, LogoKey: "godeep",
 			Name: "Target: Daily-Driver Mac OS (DCP + Audio + AIC2 + S3 + H3 + Full CSS/JS)", ShortLabel: "Target Daily Driver",
-			Category: "Trajectory", Status: "planned", Package: "aic, dcp, audio, dwc3, net, gofar/engine",
+			Category: "Trajectory", Status: "planned", Package: "aic, dcp, audio, dwc3, net, gomium/engine",
 			SpecOrMIME: "Full CSS/PDF/Audio + H3/S3/WireGuard", Evidence: "Defined in NativeMac.md section 3",
 			Notes: "Usable daily-driver OS on MacBook Pro with hardware display, speakers, USB-C, AIC2 IRQs, and full web/S3.",
 		},

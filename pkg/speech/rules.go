@@ -363,7 +363,7 @@ var words = func() map[string][]string {
 	for _, l := range strings.Split(strings.TrimSpace(`
 a#=EY1|b#=B IY1|c#=S IY1|d#=D IY1|e#=IY1|f#=EH1 F|g#=JH IY1|h#=EY1 CH|i#=AY1|j#=JH EY1|k#=K EY1|l#=EH1 L|m#=EH1 M
 n#=EH1 N|o#=OW1|p#=P IY1|q#=K Y UW1|r#=AA1 R|s#=EH1 S|t#=T IY1|u#=Y UW1|v#=V IY1|w#=D AH1 B AX L Y UW|x#=EH1 K S|y#=W AY1|z#=Z IY1
-godeep=G OW1 D IY1 P|gofar=G OW1 F AA1 R|go=G OW1|deep=D IY1 P|files=F AY1 L Z|file=F AY1 L|sqlite=S IY1 K W AX L AY T|wifi=W AY1 F AY|bluetooth=B L UW1 T UW TH
+godeep=G OW1 D IY1 P|gomium=G OW1 M IY AX M|go=G OW1|deep=D IY1 P|files=F AY1 L Z|file=F AY1 L|sqlite=S IY1 K W AX L AY T|wifi=W AY1 F AY|bluetooth=B L UW1 T UW TH
 zero=Z IH1 R OW|four=F AO1 R|eight=EY1 T|seven=S EH1 V AX N|eleven=IH L EH1 V AX N|thirty=TH ER1 T IY|hundred=HH AH1 N D R AX D|thousand=TH AW1 Z AX N D|million=M IH1 L Y AX N
 of=AX V|was=W AA1 Z|is=IH1 Z|his=HH IH1 Z|has=HH AE1 Z|as=AE1 Z|says=S EH1 Z|with=W IH1 DH|your=Y AO1 R|are=AA1 R|done=D AH1 N|gone=G AO1 N|none=N AH1 N|live=L IH1 V|give=G IH1 V|give=G IH1 V
 window=W IH1 N D OW|windows=W IH1 N D OW Z|desktop=D EH1 S K T AA P|terminal=T ER1 M IH N AX L|battery=B AE1 T ER IY|monitor=M AA1 N IH T ER|screenshot=S K R IY1 N SH AA T|screenshots=S K R IY1 N SH AA T S

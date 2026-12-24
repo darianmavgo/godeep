@@ -25,7 +25,7 @@ import (
 const MaxBody = 32 << 20
 
 // DefaultUserAgent identifies this engine when no impersonation preset is set.
-const DefaultUserAgent = "GoFar/0.2 (pure Go)"
+const DefaultUserAgent = "Gomium/0.2 (pure Go)"
 
 // Request describes an HTTP(S) request (GET, POST, PUT, PATCH, DELETE, etc.).
 type Request struct {
@@ -247,7 +247,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
 
-		if ua := f.UserAgentFor(r2.Context(), r2.URL); r2.Header.Get("User-Agent") == "" || ua == GoFarUserAgent {
+		if ua := f.UserAgentFor(r2.Context(), r2.URL); r2.Header.Get("User-Agent") == "" || ua == GomiumUserAgent {
 			r2.Header.Set("User-Agent", ua)
 		}
 		if r2.Header.Get("Accept-Language") == "" {

@@ -54,7 +54,7 @@ func (dk *desktop) rightClick(w *wm.Window, _ image.Point) bool {
 
 var desktopMenu = []menuItem{
 	menuOf("New Terminal", "new"),
-	menuOf("Open GoFar", "app:GoFar"),
+	menuOf("Open Gomium", "app:Gomium"),
 	menuOf("Open Files", "files"),
 	menuOf("Open Editor", "app:Edit"),
 	menuRule(),

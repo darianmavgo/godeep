@@ -16,7 +16,7 @@ import (
 )
 
 func TestDecompressBrotliGzipZstd(t *testing.T) {
-	const payload = "hello compressed web world from GoFar + Caddy-style stdlib transport!"
+	const payload = "hello compressed web world from Gomium + Caddy-style stdlib transport!"
 	var gotAE string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAE = r.Header.Get("Accept-Encoding")

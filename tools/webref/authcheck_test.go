@@ -103,14 +103,14 @@ func TestCookieRedactionAndHeaderDiff(t *testing.T) {
 		t.Errorf("normalizeHeaders = %v", n)
 	}
 	chromium := []HeaderKV{{"accept", "*/*"}, {"content-length", "10"}, {"cookie", "a=<1B>; b=<2B>"}, {"priority", "u=1, i"}}
-	gofar := []HeaderKV{{"accept", "*/*"}, {"content-length", "99"}, {"cookie", "b=<9B>; a=<1B>"}, {"x-extra", "1"}}
-	d := DiffHeaders(chromium, gofar)
+	gomium := []HeaderKV{{"accept", "*/*"}, {"content-length", "99"}, {"cookie", "b=<9B>; a=<1B>"}, {"x-extra", "1"}}
+	d := DiffHeaders(chromium, gomium)
 	wantD := []HeaderDelta{{"priority", "u=1, i", "(absent)"}, {"x-extra", "(absent)", "1"}}
 	if !reflect.DeepEqual(d, wantD) {
 		t.Errorf("DiffHeaders = %+v", d)
 	}
 	d = DiffHeaders([]HeaderKV{{"cookie", "a=<1B>"}}, []HeaderKV{{"cookie", "c=<1B>"}})
-	if len(d) != 1 || d[0].Chromium != "a" || d[0].GoFar != "c" {
+	if len(d) != 1 || d[0].Chromium != "a" || d[0].Gomium != "c" {
 		t.Errorf("cookie name diff = %+v", d)
 	}
 }
