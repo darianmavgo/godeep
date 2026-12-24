@@ -2,7 +2,6 @@ package content
 
 import (
 	"net/url"
-	"strings"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/cookies"
@@ -29,14 +28,4 @@ func (p *Page) storageKeyFor(u *url.URL, origin string) string {
 }
 
 // siteOf is a storage key as godeep.db has it for service workers and caches.
-func siteOf(key string) settings.WebWorkerSite {
-	origin, top, _ := strings.Cut(key, "^")
-	return settings.WebWorkerSite{Origin: origin, Top: top}
-}
-
-func keyOf(s settings.WebWorkerSite) string {
-	if s.Top == "" {
-		return s.Origin
-	}
-	return s.Origin + "^" + s.Top
-}
+func siteOf(key string) settings.WebWorkerSite { return settings.WebWorkerSiteOf(key) }

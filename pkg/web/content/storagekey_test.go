@@ -70,11 +70,32 @@ func TestStorageOfFramesIsKeptApart(t *testing.T) {
 	defer srv.Close()
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	at := func(site, rest string) string { return "http://" + site + ".localhost:" + port + rest }
-	in := func(top, inner string) string { return at(top, "/around?in="+strings.NewReplacer("?", "%3F", "&", "%26", "%", "%25").Replace(inner)) }
+	in := func(top, inner string) string {
+		return at(top, "/around?in="+strings.NewReplacer("?", "%3F", "&", "%26", "%", "%25").Replace(inner))
+	}
 
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	if err := st.WebStorageSet(t.Context(), "http://old.localhost:"+port, "k", "older"); err != nil {
 		t.Fatal(err)
+	}
+	visit := func(bus *BroadcastBus, address string) string {
+		f := fetch.New()
+		f.Client, f.Dial = nil, func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
+		}
+		bus.ClearsFor(f, st)
+		p, err := LoadWithOptions(t.Context(), address, Options{Fetcher: f, Store: st, Broadcast: bus, WallClock: true})
+		if err != nil {
+			t.Fatal(address, err)
+		}
+		defer p.Close()
+		got := "-"
+		for end := time.Now().Add(10 * time.Second); got == "-" && time.Now().Before(end); time.Sleep(3 * time.Millisecond) {
+			p.Tick()
+			title, _ := p.EvalV8(t.Context(), "document.title")
+			got = fmt.Sprint(title)
+		}
+		return got
 	}
 	for profile, visits := range [][]struct{ name, url, want string }{
 		{
@@ -106,30 +127,36 @@ func TestStorageOfFramesIsKeptApart(t *testing.T) {
 	} {
 		bus := NewBroadcastBus()
 		for _, v := range visits {
-			f := fetch.New()
-			f.Client, f.Dial = nil, func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return new(net.Dialer).DialContext(ctx, network, srv.Listener.Addr().String())
-			}
-			bus.ClearsFor(f, st)
-			p, err := LoadWithOptions(t.Context(), v.url, Options{Fetcher: f, Store: st, Broadcast: bus, WallClock: true})
-			if err != nil {
-				t.Fatal(v.name, err)
-			}
-			got := "-"
-			for end := time.Now().Add(10 * time.Second); got == "-" && time.Now().Before(end); time.Sleep(3 * time.Millisecond) {
-				p.Tick()
-				title, _ := p.EvalV8(t.Context(), "document.title")
-				got = fmt.Sprint(title)
-			}
-			if got != v.want {
+			if got := visit(bus, v.url); got != v.want {
 				t.Errorf("profile %d, %s: %q, want %q", profile, v.name, got, v.want)
 			}
-			_ = p.Close()
 		}
 		bus.Close()
 	}
 	// An older godeep finds its own where it looks for it.
 	if v, _, err := st.WebStorageGet(t.Context(), "http://one.localhost:"+port, "k"); v != "own" || err != nil {
 		t.Errorf("by origin alone: %q, %v", v, err)
+	}
+
+	// "Delete browsing data" finds what frames keep, in the profile of a browser that has just started.
+	for name, since := range map[string]time.Time{"the last hour": time.Now().Add(-time.Hour), "all time": {}} {
+		bus := NewBroadcastBus()
+		if got := visit(bus, in("two", at("one", "/keep?put=two"))); got != "all two" {
+			t.Errorf("%s, before: %q", name, got)
+		}
+		bus.Close()
+		bus = NewBroadcastBus()
+		if err := bus.Forget(t.Context(), st, since); err != nil {
+			t.Error(name, err)
+		}
+		if got := visit(bus, in("two", at("one", "/keep"))); got != "all undefined" {
+			t.Errorf("%s: left is %q", name, got)
+		}
+		bus.Close()
+		bus = NewBroadcastBus()
+		if got := visit(bus, in("two", at("one", "/keep"))); got != "all undefined" {
+			t.Errorf("%s, after a restart: left is %q", name, got)
+		}
+		bus.Close()
 	}
 }

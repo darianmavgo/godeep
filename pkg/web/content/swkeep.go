@@ -220,7 +220,7 @@ func (h *swHub) room(p *Page, n int) bool {
 		if fits() {
 			return true
 		}
-		key := keyOf(s.WebWorkerSite)
+		key := s.Key()
 		if s.Bytes == 0 || len(h.audience(key)) > 0 {
 			continue
 		}

@@ -157,7 +157,7 @@ func (b *BroadcastBus) Forget(ctx context.Context, st *settings.Store, t time.Ti
 	for p := range b.pages {
 		all = append(all, p)
 		if t.IsZero() || st == nil {
-			sites[p.origin] = true
+			sites[p.storageKey()] = true
 		}
 	}
 	b.mu.RUnlock()
