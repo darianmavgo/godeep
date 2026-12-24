@@ -98,6 +98,20 @@ func (b *Bridge) Into(to int, v V) V {
 			return value.FromObject(o)
 		}
 	}
+	made := b.StandIn(to, v)
+	if !b.gone {
+		b.have[to][v] = standIn{made: weak.Make(made.Obj())}
+		b.count++
+		id, dead := b.count, b.dead
+		b.ids[to][id] = v
+		value.OnCollect(made, func() { dead.add(to, id) })
+	}
+	return made
+}
+
+// StandIn makes another object that stands in the Isolate to for v of the other
+// one. Scripts are to see the one that Into gives.
+func (b *Bridge) StandIn(to int, v V) V {
 	iso := b.iso[to]
 	o := iso.newObj(nil)
 	o.Exotic = true
@@ -106,15 +120,19 @@ func (b *Bridge) Into(to int, v V) V {
 		target = iso.array(nil)
 	}
 	o.Data = &value.JSProxy{Target: target, Handler: target, Callable: v.IsCallable(), Ctor: v.IsConstructor(), Far: &far{b, 1 - to, v}}
-	made := value.FromObject(o)
-	if !b.gone {
-		b.have[to][v] = standIn{made: weak.Make(o)}
-		b.count++
-		id, dead := b.count, b.dead
-		b.ids[to][id] = v
-		value.OnCollect(made, func() { dead.add(to, id) })
+	return value.FromObject(o)
+}
+
+// Real is the object of the other Isolate that v stands for in the Isolate to.
+func (b *Bridge) Real(to int, v V) (V, bool) {
+	if v.Kind() == value.KindObject {
+		if p := v.Obj().ProxyData(); p != nil {
+			if f, _ := p.Far.(*far); f != nil && f.b == b && f.home != to {
+				return f.real, true
+			}
+		}
 	}
-	return made
+	return v, false
 }
 
 // forget lets go of what nothing stands for any more.

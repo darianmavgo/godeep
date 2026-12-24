@@ -207,6 +207,7 @@
   let moved = null;
   define(_int, "__movedTo", (el) => moved && moved.get(el));
   define(_int, "__moved", (el, there) => {
+    if (!there) { if (moved) moved.delete(el); return; } // it is here again
     (moved ||= new WeakMap()).set(el, there);
     for (const [type, list] of el[L] || []) {
       for (const l of list) there.addEventListener(type, l.cb, { capture: l.capture, once: l.once, passive: l.passive });
