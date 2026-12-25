@@ -975,6 +975,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if res&insertedInto == 0 {
 			return res, nil
 		}
+		if asksFocus(added) {
+			res |= wantsFocus
+		}
 		out := []any{res}
 		for _, a := range added {
 			out = d.arrivals(out, a, true, arg(3) == true)
@@ -1937,6 +1940,14 @@ func (d *DOM) leaves(n *dom.Node) func() {
 		return func() {}
 	}
 	return d.slots.Leaves(n)
+}
+
+// asksFocus reports whether something in nodes has autofocus.
+func asksFocus(nodes []*dom.Node) (yes bool) {
+	for _, n := range nodes {
+		n.Walk(func(n *dom.Node) { yes = yes || n.Type == dom.TypeElement && n.HasAttr("autofocus") })
+	}
+	return yes
 }
 
 func (d *DOM) came(nodes []*dom.Node) {

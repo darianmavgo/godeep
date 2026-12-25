@@ -3,14 +3,12 @@ package gomiumgio
 import (
 	"context"
 	"image"
-	"io"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -258,7 +256,7 @@ func (w *Tab) bookmarkMenu(m *settings.WebBookmarkNode, at image.Point) {
 		}},
 		{label: window, off: len(ids) == 0 || w.opt.NewWindow == nil, act: func(layout.Context) { w.openMarks(ids, "window") }},
 		{label: "&Copy", line: true, off: m.URL == "", act: func(gtx layout.Context) {
-			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(m.URL))})
+			copyText(gtx, m.URL)
 		}},
 		{label: "&Delete", line: true, act: func(layout.Context) {
 			if w.opt.Store == nil {

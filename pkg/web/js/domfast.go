@@ -13,6 +13,7 @@ import (
 const (
 	insertedFrom = 1 // the node was in the page
 	insertedInto = 2 // the parent is in the page
+	wantsFocus   = 4 // and something there has autofocus
 )
 
 // owner is the document to make nodes for: doc, or the page's if that is nil.

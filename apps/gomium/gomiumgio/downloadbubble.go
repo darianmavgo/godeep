@@ -287,7 +287,7 @@ func (w *Tab) hoverRow(gtx layout.Context, c *widget.Clickable, r image.Rectangl
 	gtx.Constraints = layout.Exact(r.Size())
 	c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		if c.Hovered() || gtx.Focused(c) {
-			fill(gtx, withAlpha(w.pal.ink, 0x12), r.Size())
+			fill(gtx, w.win.shade(overRow), r.Size())
 		}
 		draw(gtx)
 		return layout.Dimensions{Size: r.Size()}

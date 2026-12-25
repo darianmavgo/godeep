@@ -6,3 +6,12 @@ import _ "embed"
 
 //go:embed Roboto-Regular.ttf
 var TTF []byte
+
+// Medium and Bold are its heavier weights, for windows only: Chromium's
+// ui/webui/resources/roboto, still packed (pkg/woff2).
+var (
+	//go:embed Roboto-Medium.woff2
+	Medium []byte
+	//go:embed Roboto-Bold.woff2
+	Bold []byte
+)

@@ -24,6 +24,12 @@ type ModuleHost interface {
 	InitImportMeta(url string, meta *value.Object)
 }
 
+// SheetMaker is a ModuleHost with modules of the type "css", whose default export
+// is the style sheet that MakeSheet makes of the text.
+type SheetMaker interface {
+	MakeSheet(ctx Ctx, text string) (V, error)
+}
+
 // Preparer is a ModuleHost that can get a module and all it imports while other
 // scripts run. referrer is the script that asks. It calls ready in a task of its own when LoadModule has them, or
 // the error. It returns false if LoadModule needs no preparation.
@@ -153,6 +159,16 @@ func (iso *Isolate) load(ctx Ctx, referrer, specifier, kind string) (*module, er
 	switch kind {
 	case "json":
 		v, _, err := iso.parseJSON(ctx, src, false)
+		if err != nil {
+			return nil, err
+		}
+		m = iso.synthetic(url, v)
+	case "css":
+		maker, ok := iso.ModuleHost.(SheetMaker)
+		if !ok {
+			return nil, iso.typeError("\"css\" is not a valid module type.")
+		}
+		v, err := maker.MakeSheet(ctx, src)
 		if err != nil {
 			return nil, err
 		}

@@ -141,9 +141,10 @@ func rgb(c uint32) color.NRGBA {
 // Tables and tools are in the theme's face; the window is in Roboto, which is
 // Chromium's own where the system has no typeface for windows.
 var (
-	sans  = font.Font{}
-	mono  = font.Font{}
-	prose = font.Font{Typeface: "Roboto"}
+	sans   = font.Font{}
+	mono   = font.Font{}
+	prose  = font.Font{Typeface: "Roboto"}
+	medium = font.Font{Typeface: "Roboto", Weight: font.Medium}
 )
 
 // Tab is one tab's state: its page, history and loads.
@@ -159,7 +160,8 @@ type Tab struct {
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
-	shown    int // when it was shown last, by Window.shows
+	shown    int       // when it was shown last, by Window.shows
+	came     time.Time // when it became the one shown
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it

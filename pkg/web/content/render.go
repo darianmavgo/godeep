@@ -483,7 +483,7 @@ type Page struct {
 	scriptImports                         map[*dom.Node]*moduleWalk  // of modules, as above
 	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
-	keyFocus                              bool                       // the keyboard moved the focus last
+	ring                                  focusRing                  // whether the focus shows
 	pointer                               pointerState               // native mouse position and hover target
 }
 

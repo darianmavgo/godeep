@@ -44,6 +44,7 @@ const (
 	cmdClearData
 	cmdSettings
 	cmdTabSearch
+	cmdDuplicate
 	// Those of the window, of which no page hears (IsReservedCommandOrKey).
 	cmdNewTab
 	cmdCloseTab
@@ -132,6 +133,7 @@ var otherShortcuts = []keyCommand{
 	{cmdDownloads, []chord{{ctrl, "J"}}},
 	{cmdClearData, []chord{{ctrl | shift, key.NameDeleteForward}}},
 	{cmdTabSearch, []chord{{ctrl | shift, "A"}}},
+	{cmdDuplicate, []chord{{alt | shift, "D"}}},
 	{cmdFullScreen, []chord{{0, key.NameF11}}},
 	{cmdNewWindow, []chord{{ctrl, "N"}}},
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
@@ -289,6 +291,8 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
 	case cmdTabSearch:
-		w.win.finder.show()
+		w.win.showFinder()
+	case cmdDuplicate:
+		w.win.duplicate(w.win.tabOf(w.seat))
 	}
 }
