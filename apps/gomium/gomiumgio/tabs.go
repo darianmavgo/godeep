@@ -114,7 +114,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.loadBrowserData()
 	w.watchMemory()
 	w.tabs = []*Tab{newTab(w, nil)}
-	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && (target == "" || isHomeURL(target)) {
+	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && isHomeURL(target) {
 		w.tab().navigate(first[0], true)
 		for _, at := range first[1:] {
 			w.openTab(at, false)
@@ -201,6 +201,17 @@ func (w *Window) openTabFrom(from content.Referral, target string, show bool) {
 	w.place(t, show)
 	if target != "" {
 		t.navigateFrom(from, target, true)
+	}
+}
+
+// openWindowFrom opens target in a new window, for the page of from.
+func (w *Window) openWindowFrom(from content.Referral, target string) {
+	if w.opt.NewWindow == nil {
+		w.openTabFrom(from, target, true)
+		return
+	}
+	if !w.tab().handed(target) {
+		w.opt.NewWindow("", func(to *Window) { to.tab().navigateFrom(from, target, true) })
 	}
 }
 

@@ -1303,7 +1303,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				extend, newTab := e.Modifiers.Contain(key.ModShift), e.Modifiers.Contain(key.ModShortcut)
+				extend, newTab := e.Modifiers.Contain(key.ModShift), opensElsewhere(e.Modifiers)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
 					p.Extend, p.NewTab, p.Held = extend, newTab, held(e.Modifiers)
 					return p.Press(x, y, focused)
@@ -1322,12 +1322,16 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					p.CancelPress()
 					return content.ClickResult{}
 				}
-				p.NewTab, p.Held = e.Modifiers.Contain(key.ModShortcut), held(e.Modifiers)
+				p.NewTab, p.Held = opensElsewhere(e.Modifiers), held(e.Modifiers)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
 	}
 }
+
+// opensElsewhere reports whether a click with mods opens a link in a new tab or
+// window.
+func opensElsewhere(mods key.Modifiers) bool { return mods&(key.ModShift|key.ModShortcut) != 0 }
 
 // held is mods for the events of a page.
 func held(mods key.Modifiers) content.Held {
@@ -2081,6 +2085,8 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 			w.win.openTabFrom(res.From, resolved, true)
 		case mods.Contain(key.ModShortcut):
 			w.win.openTabFrom(res.From, resolved, false)
+		case mods.Contain(key.ModShift):
+			w.win.openWindowFrom(res.From, resolved)
 		default:
 			w.navigateFrom(res.From, resolved, true)
 		}

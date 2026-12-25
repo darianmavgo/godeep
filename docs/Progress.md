@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1031 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1032 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -137,6 +137,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | keys as in Chromium 162 | 2026-12-24 13:04 | n/a |  | Pages hear of every key first, also of Ctrl, Alt, Meta and Shift themselves and of what is held with them, so a site's own Ctrl+K or Ctrl+F works; the window does its part only if no script prevents it. Keys for tabs stay the window's, and all of them do once a script has hung for a second. keyup comes when the key goes up, a held key repeats in fields, and copy, cut and paste events come from the keyboard. Enter, deleting nothing and the value of a checkbox are as Chromium 162 told local pages. Host tests; full suites not run yet, not run on Parallels or the Mac. Left: no composition events, Ctrl and Shift always count as the left ones. |
 | keys before scripts, quiet pages rest | 2026-12-23 18:17 |  |  | A quiet page no longer asks for frame after frame (Gomium kept one core of the Mac at 100%), and a key shows in the frame that takes it, before the page's timers run. Posted tasks wake the window; a page is looked at every 200 ms otherwise, 30 ms with video or audio. Race detector not run: no C compiler on the PC. Not yet measured on the Mac |
 | launch screen like Chromium | 2026-12-22 17:41 |  | 2026-12-22 20:46 | The Add shortcut tile is a flex column, so its icon stays level with the others now that a button centres its content. On the M1 Pro with dd311d32: the logo is full width and centred at 2x, Back after a search returns to the start page, and Add shortcut opens with the cursor in Name |
+| link in a new window, copy image | 2026-12-24 21:15 | n/a |  | Links open in a new window from their menu and with Shift and a click; Copy image and Copy video frame put a PNG and a bitmap in the clipboard of Windows. Host tests; the real clipboard of Windows is not tried yet. GoDeep's clipboard takes text only, so the entry is missing there |
 | link previews on Wikipedia | 2026-12-23 20:14 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: resting the pointer on a link in Wikipedia's Gopher article opens its preview with picture and text. |
 | live node lists | 2026-12-23 20:52 |  |  | childNodes, children and getElementsBy lists follow the tree as in Chrome (TestLiveLists has Chrome's answers); a loop over 2001 children 20 times takes 0.02 s, was 16.6 s. Not seen on Parallels or the Mac |
 | live pages while they load | 2026-12-24 02:08 |  | 2026-12-24 02:57 | Closing a page while a frame in it loads is no longer a data race: the frame's loader keeps the engine it started with, and whether the window has a page is told before it gets that. A page and its frames are live from the first picture on. The race detector found it in a Linux container; it can't run on the PC, so the fix has yet to be run under it. |

@@ -3,12 +3,16 @@
 package app
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"gioui.org/io/transfer"
 	syscall "golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"math"
 	"os"
@@ -1036,7 +1040,78 @@ func (w *window) Configure(options []Option) {
 }
 
 func (w *window) WriteClipboard(mime string, s []byte) {
+	if mime == "image/png" {
+		w.writePicture(s)
+		return
+	}
 	w.writeClipboard(string(s))
+}
+
+// writePicture puts a PNG file in the clipboard, as the file and as a bitmap.
+// The file is first: some programs take the first format they know, and read
+// see-through bitmaps wrong.
+func (w *window) writePicture(file []byte) error {
+	img, err := png.Decode(bytes.NewReader(file))
+	if err != nil {
+		return err
+	}
+	format, err := windows.RegisterClipboardFormat("PNG")
+	if err != nil {
+		return err
+	}
+	if err := windows.OpenClipboard(w.hwnd); err != nil {
+		return err
+	}
+	defer windows.CloseClipboard()
+	if err := windows.EmptyClipboard(); err != nil {
+		return err
+	}
+	return errors.Join(setClipboard(format, file), setClipboard(windows.CF_DIBV5, dibV5(img)))
+}
+
+// dibV5 is img as the clipboard has bitmaps: a BITMAPV5HEADER, and the rows
+// from the lowest up, with 4 bytes for each pixel.
+func dibV5(img image.Image) []byte {
+	const header = 124
+	size := img.Bounds().Size()
+	n := size.X * size.Y * 4
+	b := make([]byte, header, header+n)
+	put := binary.LittleEndian.PutUint32
+	put(b[0:], header)
+	put(b[4:], uint32(size.X))
+	put(b[8:], uint32(size.Y))
+	b[12], b[14] = 1, 32 // planes, bits of a pixel
+	put(b[20:], uint32(n))
+	put(b[52:], 0xff000000) // where alpha is; the colors are where BI_RGB has them
+	put(b[56:], 0x57696e20) // LCS_WINDOWS_COLOR_SPACE
+	put(b[108:], 4)         // LCS_GM_IMAGES
+	for y := img.Bounds().Max.Y - 1; y >= img.Bounds().Min.Y; y-- {
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			b = append(b, c.B, c.G, c.R, c.A)
+		}
+	}
+	return b
+}
+
+// setClipboard puts data in the open clipboard.
+func setClipboard(format uint32, data []byte) error {
+	mem, err := windows.GlobalAlloc(len(data))
+	if err != nil {
+		return err
+	}
+	ptr, err := windows.GlobalLock(mem)
+	if err != nil {
+		windows.GlobalFree(mem)
+		return err
+	}
+	copy(unsafe.Slice((*byte)(ptr), len(data)), data)
+	windows.GlobalUnlock(mem)
+	if err := windows.SetClipboardData(format, mem); err != nil {
+		windows.GlobalFree(mem)
+		return err
+	}
+	return nil
 }
 
 func (w *window) writeClipboard(s string) error {

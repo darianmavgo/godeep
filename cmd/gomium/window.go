@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -151,12 +152,15 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		},
 		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile},
 		NewWindow: b.open,
-		Profile:   profile,
-		Store:     b.st,
-		NoVP9:     !gomium.VP9(b.ctx, b.st, false),
-		MediaLog:  func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
-		Go:        func(_ string, fn func()) { go fn() },
-		Close:     func() { win.Perform(system.ActionClose) },
+
+		CopiesPictures: runtime.GOOS == "windows",
+
+		Profile:  profile,
+		Store:    b.st,
+		NoVP9:    !gomium.VP9(b.ctx, b.st, false),
+		MediaLog: func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
+		Go:       func(_ string, fn func()) { go fn() },
+		Close:    func() { win.Perform(system.ActionClose) },
 
 		Frame:      frame.strip,
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},

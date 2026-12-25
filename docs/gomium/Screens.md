@@ -58,7 +58,11 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 48 | Settings | a search field, and 13 more pages | none; four pages | seen |
 | 49 | Settings, privacy | Privacy Guide, Safety Check, cookies, security | none | seen |
 | 50 | Site settings | a page for each permission and each site | none | seen |
-| 51 | Right-click menu of a page | entries for windows, printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
+| 51 | Right-click menu of a page | entries for printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
+| 51a | Right-click menu of a link | "Open link in new window", and Shift with a click | the same | done |
+| 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | none; goes with row 14 | source |
+| 51c | Right-click menu of a link | "Open link in split view", "Create QR code for this link" | none | source |
+| 51d | Right-click menu of a picture | "Copy image", for a video "Copy video frame" | on Windows; GoDeep needs a clipboard for pictures first | source |
 | 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |
 | 53 | Printing | print preview | none | source |
 | 54 | Zoom | a bubble with percent and Reset | a button in the address bar | source |

@@ -125,6 +125,9 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ws.copied))})
 		ws.copied = ""
 	}
+	if b := w.copiedPicture.Swap(nil); b != nil {
+		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(b)})
+	}
 	for len(ws.shortcuts) > 0 && ws.page != nil {
 		e := ws.shortcuts[0]
 		ws.shortcuts = ws.shortcuts[1:]

@@ -121,12 +121,12 @@ Chromium's words, order, lines, shortcuts, letters and greyed-out rules
 
 | Entry | In the menu of | Why |
 |---|---|---|
-| Open link in new window, in incognito window, in split view, as another profile | link | Gomium opens no second window from a page, and has no incognito, split view or profiles |
+| Open link in incognito window, in split view, as another profile | link | Gomium has no incognito, split view or profiles |
 | Print..., Cast... | page, selected text, video, sound | no printing, no casting |
 | Create QR code, Send to your devices | page, link, picture | not built; the second needs a Google account |
 | Open in reading mode, Translate to ... | page, selected text, text field | not built |
 | Search with Google Lens, Search web for image, Search for video frame | page, picture, video | not built |
-| Copy image, Copy video frame | picture, canvas, video | the clipboard of the window takes text only |
+| Copy image, Copy video frame | picture, canvas, video | there on Windows. On GoDeep the clipboard of the desktop takes text only, and so does that of the window on macOS and Linux. Chromium also gives the address of the picture as HTML |
 | Copy link to highlight | selected text | not built |
 | Load image | picture that isn't there | not built |
 | Picture in picture | video | not built |

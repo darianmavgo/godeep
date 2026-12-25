@@ -10,6 +10,7 @@
 package gomiumgio
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -97,6 +98,9 @@ type Options struct {
 	// NewWindow opens one more window of this browser on target. made, if it is
 	// set, is called with it before its first frame.
 	NewWindow func(target string, made func(*Window))
+	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
+	// a picture in the clipboard. Not every system's window can do that.
+	CopiesPictures bool
 	// Files is for the files that are saved; nil: they are only named.
 	Files *FileManager
 }
@@ -137,6 +141,8 @@ type Tab struct {
 
 	icon  tabIcon
 	other tabOther
+
+	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
