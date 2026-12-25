@@ -80,7 +80,8 @@ func (r *Runtime) initCSSOMHost() {
 //
 //	__cssom("props")              camelCase names, Chromium's order
 //	__cssom("canon", name)        canonical dashed property, or "" if unknown
-//	__cssom("value", name, v)     the serialized value, or null if invalid
+//	__cssom("value", name, v)     the serialized value, or null if invalid. With true after
+//	                              it, and after what "parse" has, as in quirks mode
 //	__cssom("parse", cssText)     [[name, value, "important"|"", of, whole], ...], shorthands taken apart
 //	__cssom("shorthands")         name, "part part", name, ...
 //	__cssom("parts", name, v)     name, value, of, whole of each part, or nothing
@@ -115,13 +116,21 @@ func cssomCall(a []any) (any, error) {
 	case "canon":
 		return cssomCanon(arg(1)), nil
 	case "value":
-		v, ok := cssomValue(arg(1), arg(2))
+		text := arg(2)
+		if arg(3) == "true" {
+			text = css.QuirkyValue(arg(1), text)
+		}
+		v, ok := cssomValue(arg(1), text)
 		if !ok {
 			return nil, nil
 		}
 		return v, nil
 	case "parse":
-		ds := cssomParse(arg(1))
+		text := arg(1)
+		if arg(2) == "true" {
+			text = css.Quirky(text, true)
+		}
+		ds := cssomParse(text)
 		out := make([]any, len(ds))
 		for i, d := range ds {
 			out[i] = []any{d.name, d.value, d.prio, d.of, d.whole}

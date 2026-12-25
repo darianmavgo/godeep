@@ -1401,14 +1401,23 @@
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
-    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
+    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
+    // _quirks reports whether the element is in a document without <!DOCTYPE html>,
+    // where 100 is 100px and ff0000 is a color.
+    _quirks() {
+      if (this._old === null) {
+        const doc = this._el && this._el.ownerDocument;
+        this._old = !!(doc && doc[ID] && rawD("mode", doc[ID]) === 3);
+      }
+      return this._old;
+    }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
     // _decls are the declarations, for reading only: a change is made in a copy
     // of the list and with new declarations.
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s) : [];
+      const decls = s ? __cssom("parse", s, this._quirks()) : [];
       this._cache = { src: s, decls };
       return decls;
     }
@@ -1424,7 +1433,7 @@
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v));
+      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
@@ -1460,7 +1469,7 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
-      const val = __cssom("value", p, v);
+      const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
       const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
       if (parts && parts.length) for (let i = 0, none = !d.length, first = d.findIndex((x) => x[0] === parts[0]), last = first >= 0 && first + parts.length / 4 === d.length; i < parts.length; i += 4) {

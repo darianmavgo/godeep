@@ -327,3 +327,20 @@ func TestSupportsRules(t *testing.T) {
 		t.Errorf("opacity %v, color %v", st.Opacity, st.Color)
 	}
 }
+
+// Scripts in a document without a doctype may leave out px and #.
+func TestStylesInQuirksMode(t *testing.T) {
+	for _, c := range [][3]string{{"width", "100", "100px"}, {"color", "ff0000", "rgb(255, 0, 0)"}, {"margin", "1 2", "1px 2px"}, {"line-height", "3", "3"}} {
+		if v, _ := cssomCall([]any{"value", c[0], c[1], true}); v != c[2] {
+			t.Errorf("%s: %s = %v in quirks mode, want %s", c[0], c[1], v, c[2])
+		}
+	}
+	for _, c := range [][2]string{{"width", "100"}, {"color", "ff0000"}} {
+		if v, _ := cssomCall([]any{"value", c[0], c[1], false}); v != nil {
+			t.Errorf("%s: %s = %v, want nothing", c[0], c[1], v)
+		}
+	}
+	if d, _ := cssomCall([]any{"parse", "height: 20; color: 00ff00", true}); len(d.([]any)) != 2 {
+		t.Errorf("cssText in quirks mode is %v", d)
+	}
+}
