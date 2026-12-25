@@ -192,7 +192,7 @@ func (s *sheet) list() []string {
 			head = slices.DeleteFunc(head, isImport)
 		}
 		s.rules = append(head, slices.DeleteFunc(knownRules(rest), func(r string) bool {
-			return isImport(r) || len(r) > 8 && strings.EqualFold(r[:8], "@charset")
+			return isImport(r) || r != "" && r[0] != '@' && !strings.Contains(r, "{") || len(r) > 8 && strings.EqualFold(r[:8], "@charset")
 		})...)
 		if s.owner == nil {
 			s.text = ""

@@ -2345,7 +2345,8 @@
     outside = !on;
     _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
   };
-  const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
+  // shown is what a script says of the ring of the focus, if anything.
+  const setFocused = (el, shown) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0, byUser, shown); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
   const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
     /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
@@ -2428,23 +2429,26 @@
     return null;
   };
   const focusOn = (el, options) => {
-    if (focused === el) return;
+    if (focused === el && byUser) return;
     if (!byUser) {
       if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
+      let shown = options?.focusVisible;
+      if (shown !== undefined) shown = !!shown;
       const still = !!options?.preventScroll, to = focusArea(el);
+      if (to && to === focused) setFocused(to, shown);
       if (!to || to === focused) return;
-      moveFocus(to);
+      moveFocus(to, shown);
       if (focused === to && !still && !isFrame(to)) intoView(to, "center", "center", true, true);
       return;
     }
     moveFocus(el);
   };
-  const moveFocus = (el) => {
+  const moveFocus = (el, shown) => {
     const was = isFrame(focused), into = isFrame(el), old = inside ? null : focused, to = into && byUser ? null : el;
     if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
     if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
     if (focused) return; // a listener gave it to another
-    setFocused(el);
+    setFocused(el, shown);
     _int.__focusedArea(el);
     if (into) {
       if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));

@@ -26,9 +26,14 @@ func (h moduleHost) LoadModule(_ context.Context, url, kind string) (string, err
 	}
 	src, err := h.r.modLoader(url, kind)
 	if err != nil {
-		return "", errors.New("Failed to fetch dynamically imported module: " + url + " (" + err.Error() + ")")
+		return "", errors.New("Failed to fetch dynamically imported module: " + url) // the console has the reason
 	}
 	return src, nil
+}
+
+// MakeSheet implements v8.SheetMaker.
+func (h moduleHost) MakeSheet(ctx context.Context, text string) (value.Value, error) {
+	return h.r.internal(ctx, "__cssModule", value.FromString(text))
 }
 
 func (h moduleHost) InitImportMeta(url string, meta *value.Object) {
@@ -85,7 +90,7 @@ func (h moduleHost) CheckAttribute(key, value string) error {
 	if key != "type" {
 		return errors.New("Invalid attribute key \"" + key + "\".")
 	}
-	if value != "json" && value != "text" {
+	if value != "json" && value != "text" && (value != "css" || h.r.dom == nil) {
 		return errors.New("\"" + value + "\" is not a valid module type.")
 	}
 	return nil
