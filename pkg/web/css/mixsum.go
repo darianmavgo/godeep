@@ -155,39 +155,7 @@ func allSides(prop, v string) string {
 			return v + " " + v
 		}
 	case "clip-path", "shape-outside":
-		args, ok := strings.CutPrefix(v, "inset(")
-		if !ok || !strings.HasSuffix(args, ")") {
-			return v
-		}
-		args, round, _ := strings.Cut(strings.TrimSuffix(args, ")"), "round")
-		at := topFields(args)
-		if len(at) == 0 {
-			return v
-		}
-		for i := len(at); i < 4; i++ { // the right one stands for the left, else the first for all
-			at = append(at, at[max(0, i-2)])
-		}
-		if round != "" {
-			round = " round" + round
-		}
-		return "inset(" + strings.Join(at, " ") + round + ")"
+		return wholeShape(v)
 	}
 	return v
-}
-
-// fewSides leaves out the sides of an inset() that say what others do.
-func fewSides(v string) string {
-	args, ok := strings.CutPrefix(v, "inset(")
-	if !ok || !strings.HasSuffix(args, ")") {
-		return v
-	}
-	args, round, _ := strings.Cut(strings.TrimSuffix(args, ")"), " round")
-	at := topFields(args)
-	for n := len(at); n > 1 && at[n-1] == at[max(0, n-3)]; n-- {
-		at = at[:n-1]
-	}
-	if round != "" {
-		round = " round" + round
-	}
-	return "inset(" + strings.Join(at, " ") + round + ")"
 }

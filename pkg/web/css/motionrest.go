@@ -106,7 +106,10 @@ func (st Step) mixRest(prop, a, b string, k float64, whole bool) (string, bool) 
 		return cssNumber(math.Exp(mixed(math.Log(x), math.Log(y), k))) + " / 1", true
 	}
 	v, ok := mixText(st.New.on.toPx(allSides(prop, a)), st.New.on.toPx(allSides(prop, b)), k, st.New.FontSize, whole || wholeProps[prop], notBelowZero[prop])
-	return fewSides(v), ok
+	if ok && (prop == "clip-path" || prop == "shape-outside") {
+		v = ShapeText(prop, v, true)
+	}
+	return v, ok
 }
 
 // ratio is the number that an aspect-ratio of nothing else stands for.

@@ -154,7 +154,9 @@ func inheritProp(st, from *Style, id propID) {
 	case propFlexBasis:
 		st.FlexBasis = from.FlexBasis
 	case propTransform:
-		st.Transform = from.Transform
+		st.setTransform(from.onlyTransform())
+	case propTranslate, propRotate, propScale:
+		st.setMove(int(id-propTranslate), from.ownMove(int(id-propTranslate)))
 	case propPerspective, propPerspectiveOrigin, propTransformStyle, propBackface:
 		st.Space = from.Space
 	case propTransformOrigin:

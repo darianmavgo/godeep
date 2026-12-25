@@ -157,11 +157,12 @@ type Style struct {
 	FlexShrink        float64
 	FlexBasis         Length
 	Order             int
-	Visibility        string // visible, hidden, collapse
-	PointerEvents     string // auto, none
-	UserSelect        string // auto, text, none, contain, all
-	moves             int    // how much of Transform isn't of the property transform
-	Transform         string // the functions of translate, rotate, scale and transform, as they are written
+	Visibility        string     // visible, hidden, collapse
+	PointerEvents     string     // auto, none
+	UserSelect        string     // auto, text, none, contain, all
+	moves             int        // how much of Transform isn't of the property transform
+	own               *[3]string // see moveNames
+	Transform         string     // the functions of translate, rotate, scale and transform, as they are written
 	TransformOrigin   string
 	Space             *Space // nil if it is flat
 	RowGap            Gap
@@ -1418,17 +1419,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propTranslate) || has(propRotate) || has(propScale) {
 		own := [3]string{}
+		if st.own != nil { // inherited
+			own = *st.own
+		}
 		for i, id := range [3]propID{propTranslate, propRotate, propScale} {
 			if has(id) {
 				own[i] = strVal(id)
 			}
 		}
-		if first := ownTransforms(own[0], own[1], own[2]); first != "" {
-			if st.Transform == "none" {
-				st.Transform = ""
-			}
-			st.Transform, st.moves = first+st.Transform, len(first)
-		}
+		st.setMoves(&own, st.Transform)
 	}
 	if has(propPerspective) || has(propTransformStyle) || has(propBackface) {
 		var sp Space

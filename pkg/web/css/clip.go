@@ -40,7 +40,7 @@ func parseClip(val string) *ClipShape {
 
 // parseClipPath reads the basic shapes of clip-path, nil for others.
 func parseClipPath(val string) *ClipShape {
-	written := strings.TrimSpace(val)
+	written := strings.TrimSpace(ShapeText("clip-path", val, true))
 	val = strings.ToLower(written)
 	open := strings.IndexByte(val, '(')
 	if open < 0 {

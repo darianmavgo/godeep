@@ -50,7 +50,9 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 			if v = f.computed(st, prop); v == "" {
 				v = st.said(prop, declared)
 			}
-			if adds {
+			if adds && (prop == "clip-path" || prop == "shape-outside") {
+				v = st.addShapes(prop, st.now(prop), v)
+			} else if adds {
 				v = addText(st.now(prop), v)
 			}
 		}

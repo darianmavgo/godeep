@@ -310,8 +310,6 @@ func covers(name, prop string) bool {
 		return prop == "top" || prop == "right" || prop == "bottom" || prop == "left"
 	case "gap":
 		return prop == "row-gap" || prop == "column-gap"
-	case "translate", "rotate", "scale": // Style has them in one with transform
-		return prop == "transform"
 	}
 	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform" && name != "fill" && name != "stroke"
 }

@@ -71,9 +71,14 @@ var animatables = func() []animatable {
 	add("opacity", func(a, b *Style) bool { return a.Opacity != b.Opacity },
 		func(out, a, b *Style, k float64) { out.Opacity = min(1, max(0, mixed(a.Opacity, b.Opacity, k))) })
 	plus(func(out, under, by *Style) { out.Opacity = under.Opacity + by.Opacity })
-	add("transform", func(a, b *Style) bool { return a.Transform != b.Transform },
-		func(out, a, b *Style, k float64) { out.Transform = mixTransform(a, b, k) })
-	plus(func(out, under, by *Style) { out.Transform = oneAfter(under.Transform, by.Transform) })
+	add("transform", func(a, b *Style) bool { return a.onlyTransform() != b.onlyTransform() },
+		func(out, a, b *Style, k float64) { out.setTransform(mixTransform(a.unmoved(), b.unmoved(), k)) })
+	plus(func(out, under, by *Style) { out.setTransform(oneAfter(under.onlyTransform(), by.onlyTransform())) })
+	for i, name := range moveNames {
+		add(name, func(a, b *Style) bool { return a.ownMove(i) != b.ownMove(i) },
+			func(out, a, b *Style, k float64) { out.setMove(i, out.mixMove(i, a.ownMove(i), b.ownMove(i), k)) })
+		plus(func(out, under, by *Style) { out.setMove(i, out.addMove(i, under.ownMove(i), by.ownMove(i))) })
+	}
 	add("transform-origin", func(a, b *Style) bool { return a.TransformOrigin != b.TransformOrigin }, func(out, a, b *Style, k float64) {
 		if v, ok := mixText(originText(a.TransformOrigin), originText(b.TransformOrigin), k, out.FontSize, false, false); ok {
 			out.TransformOrigin = v

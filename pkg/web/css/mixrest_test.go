@@ -41,8 +41,8 @@ func TestMixText(t *testing.T) {
 
 func TestAllSides(t *testing.T) {
 	for _, c := range [][3]string{
-		{"clip-path", "inset(0px)", "inset(0px 0px 0px 0px)"}, {"clip-path", "inset(1px 2px)", "inset(1px 2px 1px 2px)"},
-		{"clip-path", "inset(1px 2px 3px)", "inset(1px 2px 3px 2px)"}, {"clip-path", "inset(1px round 4px)", "inset(1px 1px 1px 1px round 4px)"},
+		{"clip-path", "inset(0px)", "inset(0px 0px 0px 0px round 0px 0px 0px 0px / 0px 0px 0px 0px)"}, {"clip-path", "inset(1px 2px)", "inset(1px 2px 1px 2px round 0px 0px 0px 0px / 0px 0px 0px 0px)"},
+		{"clip-path", "inset(1px 2px 3px)", "inset(1px 2px 3px 2px round 0px 0px 0px 0px / 0px 0px 0px 0px)"}, {"clip-path", "inset(1px round 4px)", "inset(1px 1px 1px 1px round 4px 4px 4px 4px / 4px 4px 4px 4px)"},
 		{"clip-path", "circle(5px)", "circle(5px)"}, {"border-spacing", "4px", "4px 4px"}, {"border-spacing", "0px 8px", "0px 8px"}, {"zoom", "1", "1"},
 	} {
 		if got := allSides(c[0], c[1]); got != c[2] {
@@ -56,7 +56,7 @@ func TestFewSides(t *testing.T) {
 		"inset(0px 0px 0px 0px)": "inset(0px)", "inset(1px 2px 1px 2px)": "inset(1px 2px)", "inset(1px 2px 3px 2px)": "inset(1px 2px 3px)",
 		"inset(1px 2px 1px 3px)": "inset(1px 2px 1px 3px)", "inset(1px 1px 1px 1px round 4px)": "inset(1px round 4px)", "circle(5px)": "circle(5px)",
 	} {
-		if got := fewSides(in); got != want {
+		if got := ShapeText("clip-path", in, true); got != want {
 			t.Errorf("%s is %s, want %s", in, got, want)
 		}
 	}
