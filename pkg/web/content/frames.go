@@ -765,12 +765,12 @@ func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
 }
 
 // frameLoaded returns what tells scripts that n has loaded.
-func (p *Page) frameLoaded(n *dom.Node) func() {
-	return func() {
+func (p *Page) frameLoaded(n *dom.Node) loadTeller {
+	return tellLoad(func() {
 		if p.inDocument(n) {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
-	}
+	}, nil)
 }
 
 // frameAt is the frame at a point of the document, and the point in it.

@@ -60,3 +60,28 @@ func TestFrameWrittenByAddress(t *testing.T) {
 		t.Errorf("the frame's loads: %s", got)
 	}
 }
+
+// Frames whose address is a script show the text it gives, as in Chromium 162.
+func TestFrameWithScriptAddress(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{{`var said = [];
+		for (const u of ["javascript:'a'", "javascript:1", "javascript:'<b>'+location.href", "javascript:document.write('w');document.close()"]) {
+			const f = document.createElement("iframe"), i = said.length;
+			said.push("");
+			f.onload = () => { said[i] += "L" + f.contentDocument.body.textContent; };
+			f.src = u;
+			document.body.append(f);
+		}
+		var n = document.createElement("iframe"), a = document.createElement("a");
+		n.name = "to"; a.target = "to"; a.href = "javascript:'link'"; document.body.append(n, a); a.click();
+		n.contentDocument.body.textContent`, ""}})
+	const want = `"La|L|Labout:blank|Lw|link|5"`
+	got := ""
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && got != want; time.Sleep(20 * time.Millisecond) {
+		p.Tick()
+		got, _ = p.Runtime.EvalValue(`[...said, n.contentDocument.body.textContent, document.querySelectorAll("iframe").length].join("|")`, "test")
+	}
+	if got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}

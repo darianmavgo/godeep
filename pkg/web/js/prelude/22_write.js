@@ -280,6 +280,7 @@
     page = null;
     if (__host("written") === true) _int.__writtenDone(); // else it's called after the scripts
   }
+  _int.__isOpen = () => !!page;
   _int.__writtenDone = () => {
     if (page || _int.__readyState !== "loading") return;
     const d = g.document;

@@ -3816,7 +3816,7 @@
     const rawHref = el.getAttribute("href").trim();
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
-      if (!_int.__noScripts) __host("navigate", rawHref);
+      if (!_int.__noScripts && __host("follow", idOf(el), rawHref) !== true) __host("navigate", rawHref);
       return true;
     }
     const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;

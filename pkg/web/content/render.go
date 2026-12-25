@@ -238,6 +238,7 @@ type Page struct {
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
+	atAddress         bool        // a javascript address is at work: the page opens its document itself
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64

@@ -44,6 +44,17 @@ func TestHistoryAddressesAsChromium(t *testing.T) {
 	})
 }
 
+// A form whose action is a script runs it as it is.
+func TestFormRunsScript(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><form action="javascript:void(document.title='sent')"><button id=x>`)
+	x, y, w, h, _ := layout.NodeRect(p.LayoutBox(800, nil), p.Doc.ByID("x"))
+	if res := p.Click(x+w/2, y+h/2, nil); res.Navigate != "" {
+		t.Errorf("leads to %q", res.Navigate)
+	}
+	p.Tick()
+	evals(t, p, [][2]string{{`document.title`, "sent"}})
+}
+
 // Scripts may lead the page somewhere 200 times in ten seconds, as in Chromium 162.
 func TestHistoryLimit(t *testing.T) {
 	p := loadHTML(t, `<!doctype html><body>`)
