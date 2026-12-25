@@ -788,7 +788,7 @@
   const none = { lengthComputable: false, loaded: 0, total: 0 };
   const isToken = (s) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(s);
   // xmlOf is the document in a response, or null if it has an error.
-  const xmlOf = (r) => { const d = new DOMParser().parseFromString(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
+  const xmlOf = (r) => { const d = _int.__tt.document(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
   // readable are the headers that every answer lets a script read.
   const readable = new Set(["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"]);
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
@@ -913,7 +913,7 @@
       const res = { text }, type = (this._mime || resp.headers.get("content-type") || "text/xml").split(";")[0].trim().toLowerCase();
       if (type === "image/svg+xml" || type === "application/xhtml+xml") res.xml = type;
       else if (/^(text|application)\/xml$|\+xml$/.test(type)) res.xml = "application/xml";
-      if (kind === "document") return { size, res: { value: res.xml ? xmlOf(res) : type === "text/html" ? new DOMParser().parseFromString(text, type) : null } };
+      if (kind === "document") return { size, res: { value: res.xml ? xmlOf(res) : type === "text/html" ? _int.__tt.document(text, type) : null } };
       return { size, res };
     }
     _head(resp) {

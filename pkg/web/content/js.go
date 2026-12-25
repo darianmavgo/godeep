@@ -644,6 +644,7 @@ func (p *Page) EvalConsole(expr string) (string, error) {
 		return out, nil
 	}
 	p.Runtime.AllowEval(true) // the page's policy is not for the person at the console
+	p.Runtime.NeedTrust(p.csp.TrustedTypes(), true)
 	val, err := p.Runtime.EvalValue(expr, "devtools-console")
 	p.restrictEval()
 	if err != nil {
@@ -1864,8 +1865,8 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 // in it once what it imports is there. complete is as for loadScript.
 func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func())) {
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(n))
-	code := n.TextContent()
-	if !p.inlineAllowed(n, "script-src-elem", code, name == madeByScript) {
+	code, ok := p.scriptCode(n, false)
+	if !ok || !p.inlineAllowed(n, "script-src-elem", code, name == madeByScript) {
 		complete(func() {})
 		return
 	}
@@ -1970,7 +1971,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		name = resolved
 		p.muteErrors(resolved, p.from(s))
 	} else {
-		code = s.TextContent()
+		var ok bool
+		if code, ok = p.scriptCode(s, false); !ok {
+			return
+		}
 		if !p.inlineAllowed(s, "script-src-elem", code, fallbackName == madeByScript) {
 			return
 		}
@@ -2800,6 +2804,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return false, nil // it may be one later
 			}
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
+				if len(a) > 4 {
+					if text, ok := a[4].(string); ok {
+						if p.trustedCode == nil {
+							p.trustedCode = map[*dom.Node]string{}
+						}
+						p.trustedCode[n] = text
+					}
+				}
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
 				if isData(n) && !written {
@@ -2897,6 +2909,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "img":
 					p.loadScriptImage(n, len(a) > 2)
+				case "meta":
+					p.addPolicy(n)
 				case "base":
 					if p.baseFrom != nil {
 						p.readBase(p.baseFrom)
