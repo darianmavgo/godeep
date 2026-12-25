@@ -767,6 +767,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
+	p.tellWatchers()
 	p.lookAround()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {

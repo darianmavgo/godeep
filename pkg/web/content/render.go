@@ -485,6 +485,7 @@ type Page struct {
 	answer                                *fetch.Response // see Options.Answer
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
+	watchers                              map[any]func()  // see Watch
 	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub

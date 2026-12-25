@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"image"
 	"strings"
 	"sync/atomic"
 
@@ -8,6 +9,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op/paint"
 	"gioui.org/unit"
+
+	"godeep/pkg/web/devtools"
 )
 
 // ToolsWindow is a window with the developer tools of a tab, when they aren't docked
@@ -95,6 +98,7 @@ func (t *toolsView) show(gtx layout.Context, top int) {
 // dock puts the tools in the tab's window or in one of their own.
 func (t *toolsView) dock(on bool) {
 	t.docked, t.focus = on, true
+	defer func() { t.when(func(f *devtools.Frontend) { f.OwnMenus(t.out.Load() != nil) }) }()
 	switch out := t.out.Load(); {
 	case on && out != nil:
 		t.shutWindow()
@@ -118,4 +122,43 @@ func (t *toolsView) raise() {
 		out.ahead.Store(true)
 		out.poke()
 	}
+}
+
+// menu opens a menu of the tools in the tab's window, at a point of their page.
+func (t *toolsView) menu(x, y float64, items []devtools.MenuItem) {
+	in, win := t.tab, t.of.win
+	still := func() bool { return win.tab() == t.of && !t.ended && t.out.Load() == nil }
+	if !still() || in.web.cacheScale <= 0 {
+		t.when((*devtools.Frontend).MenuShut)
+		return
+	}
+	at := image.Pt(in.viewX+int(x*in.web.cacheScale), in.viewY+int(y*in.web.cacheScale))
+	win.menu.show(at, 0, t.menuItems(items))
+	win.menu.still = still
+	win.menu.gone = func() { // the choice, if there is one, comes in this frame
+		t.tell(func(layout.Context) {
+			t.focus = true
+			t.when((*devtools.Frontend).MenuShut)
+		})
+	}
+	t.of.poke()
+}
+
+func (t *toolsView) menuItems(from []devtools.MenuItem) (items []menuItem) {
+	line := false
+	for _, m := range from {
+		if m.Type == "separator" {
+			line = len(items) > 0
+			continue
+		}
+		it := menuItem{label: strings.ReplaceAll(m.Label, "&", "&&"), own: true, line: line, off: m.Enabled != nil && !*m.Enabled, check: m.Type == "checkbox", on: m.Checked}
+		line = false
+		if m.Type == "subMenu" {
+			it.sub = func() []menuItem { return t.menuItems(m.Items) }
+		} else {
+			it.act = func(layout.Context) { t.when(func(f *devtools.Frontend) { f.MenuChose(m.ID) }) }
+		}
+		items = append(items, it)
+	}
+	return items
 }

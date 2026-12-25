@@ -68,7 +68,7 @@ func newRuntime(s *Session) Part {
 	}
 }
 
-var errOff = errors.New("Runtime agent is not enabled")
+var errRuntimeOff = errors.New("Runtime agent is not enabled")
 
 func (r *scripts) setStackSize(c *Call) (any, error) {
 	var in struct {
@@ -81,7 +81,7 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 		return nil, errors.New("maxCallStackSizeToCapture should be non-negative")
 	}
 	if !r.on {
-		return nil, errOff
+		return nil, errRuntimeOff
 	}
 	if r.w != nil {
 		n := in.Size
@@ -95,7 +95,7 @@ func (r *scripts) setStackSize(c *Call) (any, error) {
 
 func (r *scripts) needsOn(*Call) (any, error) {
 	if !r.on {
-		return nil, errOff
+		return nil, errRuntimeOff
 	}
 	return nil, nil
 }
@@ -730,7 +730,7 @@ func (r *scripts) compile(c *Call) (result any, err error) {
 		return nil, err
 	}
 	if !r.on {
-		return nil, errOff
+		return nil, errRuntimeOff
 	}
 	w, err := r.in(in.World, nil)
 	if err != nil {
@@ -762,7 +762,7 @@ func (r *scripts) runScript(c *Call) (result any, err error) {
 		return nil, err
 	}
 	if !r.on {
-		return nil, errOff
+		return nil, errRuntimeOff
 	}
 	id, _ := strconv.Atoi(in.Script)
 	code := r.compiled[id]

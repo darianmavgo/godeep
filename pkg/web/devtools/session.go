@@ -155,6 +155,7 @@ type Session struct {
 	page   *content.Page
 	parts  map[string]Part
 	run    *scripts // the part for Runtime
+	nodes  *Nodes
 	over   bool
 
 	mu     sync.Mutex // for send: messages go one at a time, in order

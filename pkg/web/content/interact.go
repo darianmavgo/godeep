@@ -1025,7 +1025,9 @@ func (p *Page) lookUnder() {
 	}
 	p.underStale = false
 	if at.known && !at.out && !p.press.held {
-		p.MouseRests(at.cx+p.scrollX, at.cy+p.scrollY)
+		if p.MouseRests(at.cx+p.scrollX, at.cy+p.scrollY) { // which has taken note of the changes: Tick is to tell of them
+			p.frameDirty = true
+		}
 	}
 }
 
