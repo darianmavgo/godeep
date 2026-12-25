@@ -2,7 +2,6 @@ package css
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -14,53 +13,10 @@ import (
 // that roots matches, unless it is in one that limits matches in there.
 type scoping struct {
 	roots, limits []Selector
-	here          bool      // it names no roots: its root is what the sheet is in
-	sheet         int       // the number of that sheet in SheetMark, if any
-	owner         *dom.Node // the element with the sheet; nil: it's right in a shadow tree
-}
-
-// at is the element that is the root of a @scope without one, in the tree that
-// ends in top (CSS Cascade 6: the parent of the element with the sheet, or the host).
-func (sc *scoping) at(top *dom.Node) *dom.Node {
-	if sc.owner != nil && sc.owner.Parent != nil && sc.owner.Parent.Type == dom.TypeElement {
-		return sc.owner.Parent
-	}
-	return top.ShadowHost
-}
-
-// SheetMark puts a sheet of a shadow tree in a rule that says which it is, for
-// what @scope without a root is about. Styler.Owner is asked for its element.
-func SheetMark(sheet int, text string) string {
-	return "@-sheet " + strconv.Itoa(sheet) + " {" + text + "\n}"
-}
-
-// ScopesHere reports whether text may have a @scope rule without a root.
-func ScopesHere(text string) bool {
-	for {
-		_, rest, ok := strings.Cut(text, "@scope")
-		if !ok {
-			return false
-		}
-		if rest = strings.TrimSpace(stripComments(rest[:min(len(rest), 200)])); rest != "" && rest[0] != '(' {
-			return true
-		}
-		text = text[len(text)-len(rest):]
-	}
-}
-
-func eachHere(rules []Rule, fn func(*scoping)) {
-	for i := range rules {
-		for _, sc := range rules[i].scopes {
-			if sc.here {
-				fn(sc)
-			}
-		}
-	}
-}
-
-// In says which element has the sheet that b is of.
-func (b *Block) In(owner *dom.Node) {
-	eachHere(b.rules, func(sc *scoping) { sc.owner = owner })
+	// implicit: it has no roots of its own. Its root is the parent of the element that the
+	// sheet belongs to, or with whole the host of the shadow tree that the rule is in.
+	implicit, whole bool
+	root            *dom.Node
 }
 
 // inScope stands for & and before selectors without it, right in a @scope.
@@ -73,16 +29,9 @@ func scopeParents() *parents {
 	return p
 }
 
-// parseScope reads a @scope rule in p, which is nil if no other rule is
-// around it.
-func parseScope(prelude, body string, p *parents, origin Origin, order *int) []Rule {
-	prelude = strings.TrimSpace(prelude)
-	in, to, ok := strings.Cut(prelude, "(")
-	in = strings.TrimSpace(in)
-	here := prelude == "" || ok && strings.EqualFold(in, "to")
-	if !here && (in != "" || !ok) {
-		return nil
-	}
+// newScoping reads what is before the block of a @scope rule in p, which is nil if no
+// other rule is around it.
+func newScoping(prelude string, p *parents) (*scoping, bool) {
 	list := func(s string, p *parents) ([]Selector, bool) {
 		of := topParents(s)
 		if p != nil {
@@ -95,29 +44,36 @@ func parseScope(prelude, body string, p *parents, origin Origin, order *int) []R
 		}
 		return of.sels, len(of.sels) >= len(splitTop(s, ','))
 	}
-	sc := &scoping{here: here}
-	if here {
-		to = prelude
-	} else {
-		end := closing(to)
+	to, ok := strings.TrimSpace(prelude), false
+	sc := &scoping{implicit: !strings.HasPrefix(to, "(")}
+	if !sc.implicit {
+		end := closing(to[1:])
 		if end < 0 {
-			return nil
+			return nil, false
 		}
-		if sc.roots, ok = list(to[:end], p); !ok {
-			return nil
+		if sc.roots, ok = list(to[1:end+1], p); !ok {
+			return nil, false
 		}
-		to = strings.TrimSpace(to[end+1:])
+		to = strings.TrimSpace(to[end+2:])
 	}
-	if to != "" {
-		if len(to) < 2 || !strings.EqualFold(to[:2], "to") {
-			return nil
-		}
-		if to = strings.TrimSpace(to[2:]); !strings.HasPrefix(to, "(") || closing(to[1:]) != len(to)-2 {
-			return nil
-		}
-		if sc.limits, ok = list(to[1:len(to)-1], scopeParents()); !ok {
-			return nil
-		}
+	if to == "" {
+		return sc, true
+	}
+	if len(to) < 2 || !strings.EqualFold(to[:2], "to") {
+		return nil, false
+	}
+	if to = strings.TrimSpace(to[2:]); !strings.HasPrefix(to, "(") || closing(to[1:]) != len(to)-2 {
+		return nil, false
+	}
+	sc.limits, ok = list(to[1:len(to)-1], scopeParents())
+	return sc, ok
+}
+
+// parseScope reads a @scope rule in p.
+func parseScope(prelude, body string, p *parents, origin Origin, order *int) []Rule {
+	sc, ok := newScoping(prelude, p)
+	if !ok {
+		return nil
 	}
 	var rules []Rule
 	parseNested(body, scopeParents(), origin, order, &rules)
@@ -162,10 +118,6 @@ func closing(s string) int {
 // trace makes of sel what tells which changes concern it: with the roots in
 // place of :scope, and with all that the scope depends on.
 func (sc *scoping) trace(sel *Selector) {
-	roots := sc.roots
-	if sc.here {
-		roots = []Selector{{Parts: []Compound{{Tag: "*"}}}}
-	}
 	var swap func(sel Selector) Selector
 	swap = func(sel Selector) Selector {
 		sel.Parts = slices.Clone(sel.Parts)
@@ -174,8 +126,8 @@ func (sc *scoping) trace(sel *Selector) {
 			c.Pseudos = slices.Clone(c.Pseudos)
 			for j := range c.Pseudos {
 				p := &c.Pseudos[j]
-				if p.Name == "scope" {
-					*p = Pseudo{Name: "is", Args: roots}
+				if p.Name == "scope" && !sc.implicit {
+					*p = Pseudo{Name: "is", Args: sc.roots}
 				} else if p.Name != "has" && len(p.Args) > 0 {
 					p.Args = slices.Clone(p.Args)
 					for k := range p.Args {
@@ -194,8 +146,73 @@ func (sc *scoping) trace(sel *Selector) {
 			Combs: append(slices.Clone(s.Combs), ' '),
 		})
 	}
+	if len(about.Args) == 0 {
+		return
+	}
 	last := &sel.Parts[len(sel.Parts)-1]
 	last.Pseudos = append(last.Pseudos, about)
+}
+
+// ownedBy gives the @scope rules without a root theirs: the parent of the element that the
+// sheet belongs to. In a shadow tree it is the host if the parent is the shadow root, or
+// the sheet is adopted (owner is nil). It reports whether there are any.
+func ownedBy(rules []Rule, owner *dom.Node) (any bool) {
+	var root *dom.Node
+	if owner != nil {
+		root = owner.Parent
+	}
+	whole := owner == nil || root != nil && root.ShadowHost != nil
+	seen := map[*scoping]bool{}
+	for i := range rules {
+		r := &rules[i]
+		for k, sc := range r.scopes {
+			last := k == len(r.scopes)-1
+			if sc.implicit {
+				any = true
+				if sc.root = nil; !whole {
+					sc.root = root
+				}
+				if sc.whole = whole; whole && last {
+					r.Sel, r.traced = scopeIsHost(r.Sel), scopeIsHost(r.traced)
+				}
+			}
+			if seen[sc] || !whole {
+				continue
+			}
+			seen[sc] = true
+			if sc.implicit {
+				scopesAreHost(sc.limits)
+			} else if k > 0 && r.scopes[k-1].implicit {
+				scopesAreHost(sc.roots)
+			}
+		}
+	}
+	return any
+}
+
+func scopesAreHost(l []Selector) {
+	for i := range l {
+		l[i] = scopeIsHost(l[i])
+	}
+}
+
+// scopeIsHost is sel with :host for :scope.
+func scopeIsHost(sel Selector) Selector {
+	sel.Parts = slices.Clone(sel.Parts)
+	for i := range sel.Parts {
+		c := &sel.Parts[i]
+		c.Pseudos = slices.Clone(c.Pseudos)
+		for j := range c.Pseudos {
+			p := &c.Pseudos[j]
+			if p.Name == "scope" {
+				p.Name = "host"
+				continue
+			}
+			p.Args = slices.Clone(p.Args)
+			scopesAreHost(p.Args)
+		}
+	}
+	return sel
 }
 
 // early is c without what depends on the root of a scope. To look for the roots
@@ -214,28 +231,24 @@ func early(c *Compound) *Compound {
 }
 
 // eachRoot gives try the elements from n up that are roots of the innermost of
-// scopes and have n in their scope, with the way to them, until it takes one.
-// tree is that of the rule, if n may be its host.
-func eachRoot(scopes []*scoping, n, tree *dom.Node, try func(root *dom.Node, far int) bool) bool {
+// scopes and have n in their scope, with the way to them, until it takes one. scope is what
+// a rule in no @scope is matched in, and so is one for all of a shadow tree.
+func eachRoot(scopes []*scoping, n, scope *dom.Node, try func(root *dom.Node, far int) bool) bool {
 	if len(scopes) == 0 {
-		return try(nil, 0)
+		return try(scope, 0)
 	}
 	sc := scopes[len(scopes)-1]
-	host := isHostIn(n, tree)
-	var here *dom.Node
-	if sc.here {
-		top := tree
-		if !host {
-			top = n.Root()
-		}
-		if here = sc.at(top); here == nil {
-			return false
-		}
+	if sc.whole {
+		return eachWhole(scopes, n, scope, try)
 	}
 	far := 0
 	for r := n; r != nil && r.Type == dom.TypeElement; r = r.Parent {
-		if (here == nil || r == here) && eachRoot(scopes[:len(scopes)-1], r, tree, func(out *dom.Node, _ int) bool {
-			if here == nil && !MatchAnyScope(sc.roots, r, out) {
+		if sc.implicit && r != sc.root {
+			far++
+			continue
+		}
+		if eachRoot(scopes[:len(scopes)-1], r, scope, func(out *dom.Node, _ int) bool {
+			if !sc.implicit && !MatchAnyScope(sc.roots, r, out) {
 				return false
 			}
 			for m := n; len(sc.limits) > 0; m = m.Parent {
@@ -251,23 +264,33 @@ func eachRoot(scopes []*scoping, n, tree *dom.Node, try func(root *dom.Node, far
 			return true
 		}
 		far++
-		if host {
-			break // the tree sees nothing around it
-		}
-		if r.Parent != nil && r.Parent.ShadowHost != nil && r.Parent.ShadowHost == here {
-			r = r.Parent
-			// The host is in no tree but its own, so it goes on from there.
-			return eachRoot(scopes[:len(scopes)-1], here, r, func(*dom.Node, int) bool {
-				for m := n; len(sc.limits) > 0 && m != r; m = m.Parent {
-					if MatchAnyScope(sc.limits, m, here) {
-						return false
-					}
-				}
-				return try(here, far)
-			})
-		}
 	}
 	return false
+}
+
+// eachWhole is eachRoot for a scope that is all of a shadow tree: its root is the host.
+func eachWhole(scopes []*scoping, n, scope *dom.Node, try func(root *dom.Node, far int) bool) bool {
+	for _, out := range scopes[:len(scopes)-1] {
+		if !out.whole { // the host is in no scope that begins in the tree
+			return false
+		}
+	}
+	if isHostIn(n, scope) {
+		return try(scope, 0)
+	}
+	far := 1
+	for m := n; m.ShadowHost == nil; m = m.Parent {
+		if m.Parent == nil {
+			return false // not in a shadow tree
+		}
+		for _, sc := range scopes {
+			if m.Type == dom.TypeElement && MatchAnyScope(sc.limits, m, scope) {
+				return false
+			}
+		}
+		far++
+	}
+	return try(scope, far)
 }
 
 // Matches reports whether the rule is for n, media queries aside.
