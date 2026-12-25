@@ -189,8 +189,9 @@ type Step struct {
 	Old, Shown, New *Style
 	Hidden          bool // it is in something with display: none
 
-	// Of custom properties: Below is what the animations before this one make
-	// of them, and Moved what all do, for the var() of others.
+	// Below is what the animations before this one make of what no Style has a
+	// place for, and Moved what all do of custom properties, for the var() of
+	// others.
 	Below, Moved map[string]string
 
 	s      *Styler

@@ -197,6 +197,7 @@ type Style struct {
 	Vars *Vars // inherited custom properties
 
 	Motion *Motion // nil if nothing of it takes time
+	seldom []*Rule // of the element, those that declare such properties
 	// animated are the declarations of Step.With.
 	animated []Decl
 	Lines    *Lines // that animations can follow, nil if it names none
@@ -525,7 +526,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if place = r.place; r.Layer == "" {
 			place = unlayered
 		}
-		near = r.near
+		if near = r.near; r.moves {
+			st.seldom = append(st.seldom, r)
+		}
 		for i := range r.Decls {
 			consider(&r.Decls[i], r.Origin, r.Spec, r.base+r.Decls[i].Order)
 		}
@@ -674,7 +677,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if n.Quirks() {
 				inline = Quirky(inline, true)
 			}
-			decls := parseDecls(inline, &ord)
+			decls, rest := parseRule(inline, &ord)
+			if own := (&Rule{Decls: decls, Rest: rest, Origin: OriginAuthor, Spec: [3]int{0xffff, 0, 0}, place: unlayered}); own.hasSeldom() {
+				st.seldom = append(st.seldom, own)
+			}
 			for i := range decls {
 				// Inline style beats every selector, however many ids it has.
 				consider(&decls[i], OriginAuthor, [3]int{0xffff, 0, 0}, decls[i].Order)
