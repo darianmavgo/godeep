@@ -5,7 +5,7 @@
   const g = globalThis, _int = g.__internal;
   if (!g.document) return;
   const { Element, URL } = g;
-  const get = Element.prototype.getAttribute, set = function (n, v) { _int.__setAttr(this, n, v); }, remove = Element.prototype.removeAttribute, has = Element.prototype.hasAttribute;
+  const get = function (a) { return _int.__attrOf(this, a); }, set = function (n, v) { _int.__setAttr(this, n, v); }, remove = Element.prototype.removeAttribute, has = function (a) { return _int.__attrOf(this, a) !== null; };
   // whole reads an integer as HTML does, or gives null.
   const whole = (s) => {
     const m = s === null ? null : /^[\t\n\f\r ]*([+-]?\d+)/.exec(s);

@@ -42,7 +42,7 @@ func TestContentStrings(t *testing.T) {
 		{`"\"" 'b'`, `"b`, true},
 		{`"\f0e0" / "Mail"`, "\uf0e0", true},
 		{`""`, "", true},
-		{`"a" url(x)`, "", false},
+		{`"a" url(x`, "", false},
 		{`"open`, "", false},
 		{`"a\`, "", false},
 	} {

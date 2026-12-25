@@ -21,6 +21,7 @@ const (
 	ContentAttr
 	ContentCounter  // the innermost counter of the name
 	ContentCounters // all of them, from the outermost on
+	ContentImage    // the next of Style.ContentPics; Text is how the value names it
 	ContentOpenQuote
 	ContentCloseQuote
 	ContentNoOpenQuote
@@ -120,6 +121,15 @@ func contentParts(s string) ([]ContentPart, bool) {
 			out, s = append(out, p), s[end:]
 			continue
 		}
+		if word == "url" || word == "image-set" || word == "-webkit-image-set" || strings.HasSuffix(word, "-gradient") {
+			n := closing(s[end+1:])
+			if n < 0 {
+				return nil, false
+			}
+			n += end + 2
+			out, s = append(out, ContentPart{Kind: ContentImage, Text: s[:n]}), s[n:]
+			continue
+		}
 		var args []string
 		s = strings.TrimSpace(s[end+1:])
 		for {
@@ -204,6 +214,8 @@ func contentValue(parts []ContentPart, attr func(string) string) string {
 			out = append(out, "counter("+p.Text+list+")")
 		case ContentCounters:
 			out = append(out, "counters("+p.Text+", "+inQuotes(p.Sep)+list+")")
+		case ContentImage:
+			out = append(out, p.Text)
 		case ContentOpenQuote:
 			out = append(out, "open-quote")
 		case ContentCloseQuote:
@@ -215,4 +227,32 @@ func contentValue(parts []ContentPart, attr func(string) string) string {
 		}
 	}
 	return strings.Join(out, " ")
+}
+
+// contentPics gives the pictures that parts name, and has the parts name them as a
+// computed value does.
+func (st *Style) contentPics(parts []ContentPart, on *Screen) []BGLayer {
+	var out []BGLayer
+	for i := range parts {
+		if parts[i].Kind != ContentImage {
+			continue
+		}
+		pic := imageLayers(parts[i].Text, st.UsedDarkScheme, on)
+		if len(pic) != 1 {
+			pic = make([]BGLayer, 1)
+		} else {
+			parts[i].Text = picturesText(pic, st)
+		}
+		out = append(out, pic[0])
+	}
+	return out
+}
+
+// Stands is the picture that an element with this style shows in place of what is
+// in it: its content is one picture. It is nil if there is none.
+func (st *Style) Stands() *BGLayer {
+	if len(st.ContentParts) != 1 || st.ContentParts[0].Kind != ContentImage {
+		return nil
+	}
+	return &st.ContentPics[0]
 }

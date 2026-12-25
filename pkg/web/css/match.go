@@ -233,11 +233,16 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		if matchAttr(p.Attr, n) {
 			return true
 		}
-		for name := range n.Attr {
-			if at := strings.LastIndexByte(name, ':'); at >= 0 && strings.EqualFold(name[at+1:], p.Attr.Name) {
+		for key := range n.Attr {
+			name := dom.AttrName(key)
+			if len(name) == len(key) && strings.IndexByte(name, ':') < 0 {
+				continue
+			}
+			if strings.EqualFold(name[strings.LastIndexByte(name, ':')+1:], p.Attr.Name) {
 				a := *p.Attr
-				a.Name = name
-				return matchAttr(&a, n)
+				if a.Name = key; matchAttr(&a, n) {
+					return true
+				}
 			}
 		}
 		return false
