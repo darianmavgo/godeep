@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1035 capabilities of 165 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1036 capabilities of 165 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -117,6 +117,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | files kept between runs | 2026-12-24 15:24 |  |  | The store in godeep.db also keeps redirects (301 and 308 for good, others as long as they say), errors that say for how long, and answers to requests with an Authorization; an answer within its stale-while-revalidate is used at once while a newer one is fetched beside it, not for pages and frames; Clear-Site-Data cache empties the disk too. Rules from Chromium 162's net/http. Host tests with a local server; not run on the Mac. What comes after a redirect isn't kept yet. |
 | flex and grid sizing | 2026-12-23 20:14 |  |  | Items share and squeeze into a fixed height, grid-template sets rows, max-height holds when stretched; 17 layouts give Chrome's numbers. Not yet seen on Parallels or the Mac. |
 | fonts cut for their size (opsz) | 2026-12-24 09:58 | n/a |  | A font with an opsz axis is cut for the size in CSS pixels, so small text on a display with 2 pixels for each is drawn as wide as it was measured; words had gaps that were too wide in Inter, as on Cloudflare's sign-in page. As wide as in Chrome 159 at both scales (Inter 4, 13 to 28 px); host tests; not run on the Mac. Left: font-optical-sizing and opsz in font-variation-settings. |
+| form controls by Chromium's own tests | 2026-12-24 22:03 | n/a |  | 10,017 of the 10,592 tests in blink/fast/forms and html/semantics/forms that Chromium 162 passes (8,321 before): dates and steps, options, radio groups, form owners, type changes, autocomplete, sending. Frames show texts and pictures. Left: selectedcontent, textarea metrics in quirks mode, field widths, state after a reload. Checked on Windows, not on the Mac. |
 | forms in frames | 2026-12-24 05:52 |  |  | The answer to a form in a frame, GET or POST, is shown in that frame, in the iframe its target names, or in the whole tab for _top; before, a POST took over the tab and in a sandbox did nothing. A POST from a page that hides where it is says Origin: null. Tested with local sites on the PC (TestSignInFormInFrame). Not run on the Mac yet. |
 | forms, compared with Chromium 162 | 2026-12-24 17:24 |  |  | TestFormsHere: all 32 forms with 169 fields arrive the same; httpbin.org and selenium.dev too. Left: pop-ups for dates and colours, seconds in time fields, min and max of the parts of a date |
 | height of address suggestions | 2026-12-24 04:08 |  |  | A suggestion's row is as high as its two lines need in the fonts there are, instead of a fixed 38 dp; reported cut off on the Mac. On the PC at scale 1 the lines need 39. Not seen on the Mac yet. |

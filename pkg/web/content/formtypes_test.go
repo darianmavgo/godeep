@@ -61,7 +61,7 @@ func TestDateKeys(t *testing.T) {
 // Numbers: only what can be one is typed, and the arrows step.
 func TestNumberKeys(t *testing.T) {
 	p := loadHTML(t, `<!doctype html><input id=a type=number min=1 max=6 step=2.5><input id=b type=number value=abc><input id=c type=range><input id=d type=color value=red><input id=e type=email value=" a@b.c ">`)
-	evals(t, p, [][2]string{{"[b.value, b.validity.badInput, c.value, d.value, e.value].join()", ",false,50,#000000,a@b.c"}})
+	evals(t, p, [][2]string{{"[b.value, b.validity.badInput, c.value, d.value, e.value].join()", ",false,50,#ff0000,a@b.c"}})
 	a := keys(p, p.Doc.ByID("a"), "1", "x", "2")
 	evals(t, p, [][2]string{{"a.value", "12"}})
 	keys(p, a, "Backspace", "ArrowUp")

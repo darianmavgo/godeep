@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
 )
 
@@ -434,12 +435,12 @@ func (p *Page) slide(docX float64) {
 // setRange gives the slider n the value nearest to v that it can have, and
 // reports whether that is another one.
 func (p *Page) setRange(n *dom.Node, v float64) bool {
-	was, _ := layout.RangeValue(n)
-	v = layout.RangeNear(n, v)
-	if v == was {
+	was := forms.Value(n)
+	to := forms.SlidTo(n, v)
+	if to == was {
 		return false
 	}
-	n.SetLive("value", strconv.FormatFloat(v, 'f', -1, 64), true)
+	n.SetLive("value", to, true)
 	p.Changed()
 	p.dispatchSimpleEvent(n, "input", true)
 	return true

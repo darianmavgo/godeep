@@ -210,6 +210,7 @@ type Page struct {
 	PendingNav        string
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
+	sending           []*sending // to frames
 	PendingReload     bool
 	holdScroll        bool // see HoldsScroll
 	pendingNavPush    bool // PendingNav makes a new entry in any case

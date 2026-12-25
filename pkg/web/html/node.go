@@ -59,6 +59,8 @@ type Node struct {
 	// For who copies a document while it comes in (Stream): the copy, the node
 	// that this was in then, and how much text or how many attributes it had.
 	Copy   any
+	Made   any   // the node of who copies it at all
+	Form   *Node // the form that the parser was in, for a field
 	CopyIn *Node
 	Copied int
 

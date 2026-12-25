@@ -10,7 +10,6 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/forms"
-	"godeep/pkg/web/layout"
 )
 
 // formEntry is what a control of a form sends.
@@ -109,8 +108,8 @@ func (p *Page) FormRequest(form, submitter *dom.Node) (to string, post *FormSubm
 func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubmission) {
 	attr := func(name string) string {
 		if submitter != nil {
-			if v := strings.TrimSpace(submitter.Get("form" + name)); v != "" {
-				return v
+			if v, ok := submitter.Attr["form"+name]; ok {
+				return strings.TrimSpace(v)
 			}
 		}
 		return strings.TrimSpace(form.Get(name))
@@ -126,7 +125,7 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 	charset := p.formCharset(form)
 	vals := p.collectFormValues(form, submitter)
 	for i := range vals {
-		if strings.EqualFold(vals[i].name, "_charset_") && vals[i].value == "" {
+		if isCharset(vals[i].name) && (vals[i].value == "" || vals[i].value == "UTF-8") {
 			vals[i].value = charset
 		}
 	}
@@ -174,9 +173,42 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 	return "", post
 }
 
-// collectFormValues finds what the controls of form send.
+// collectFormValues finds what form sends: what its controls hold, unless a
+// script changes that at the event formdata.
 func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
-	var out formEntries
+	if p.Runtime == nil || p.JSDOM == nil {
+		out, _ := p.controlValues(form, submitter)
+		return out
+	}
+	v, _ := p.Runtime.Call("__sent", p.JSDOM.ID(form), p.JSDOM.ID(submitter))
+	list, _ := v.([]any)
+	out := formEntries{}
+	for i, e := range list {
+		e, _ := e.([]any)
+		if len(e) < 2 {
+			continue
+		}
+		name, _ := e[0].(string)
+		value, _ := e[1].(string)
+		entry := formEntry{name: name, value: value}
+		if len(e) > 3 {
+			kind, _ := e[2].(string)
+			if kind == "" {
+				kind = "application/octet-stream"
+			}
+			buf := p.Runtime.V8().NewArrayBuffer(make([]byte, toIntAny(e[3])))
+			_, _ = p.Runtime.Call("__sentFile", i, buf)
+			entry.file = &formFile{kind: kind, data: bufferBytes(buf)}
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// controlValues finds what the controls of form send. fields has the field that
+// an entry is a file of.
+func (p *Page) controlValues(form, submitter *dom.Node) (out formEntries, fields map[int]*dom.Node) {
+	fields = map[int]*dom.Node{}
 	add := func(name, value string) { out = append(out, formEntry{name: name, value: value}) }
 	direction := func(n *dom.Node) { // dirname asks for it
 		as := n.Get("dirname")
@@ -238,18 +270,28 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 			case "submit":
 				if n == submitter {
 					add(name, n.Get("value"))
+					direction(n)
 				}
 			case "button", "reset", "image":
 			case "file":
-				out = append(out, p.chosenFiles(name, n)...)
+				fields[len(out)] = n
+				out = append(out, formEntry{name: name, file: &formFile{kind: "application/octet-stream"}})
 			case "text", "search", "tel", "url", "email", "hidden", "password":
-				add(name, p.FieldValue(n))
+				if forms.Type(n) == "hidden" && isCharset(name) {
+					add(name, "UTF-8") // or what the form is sent in
+				} else {
+					add(name, forms.Value(n))
+				}
 				direction(n)
 			default:
-				add(name, p.FieldValue(n))
+				add(name, forms.Value(n))
 			}
 		case "textarea":
-			add(name, nodeValue(n))
+			v := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(nodeValue(n))
+			if strings.EqualFold(n.Get("wrap"), "hard") {
+				v = hardWrapped(v, columns(n))
+			}
+			add(name, v)
 			direction(n)
 		case "button":
 			if n == submitter {
@@ -261,41 +303,67 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 			}
 		}
 	})
-	return out
+	return out, fields
 }
 
 // selected is the values of the options that sel sends.
 func selected(sel *dom.Node) []string {
-	value := func(o *dom.Node) string {
-		if o.HasAttr("value") {
-			return o.Get("value")
-		}
-		return strings.Join(strings.Fields(o.TextContent()), " ")
-	}
-	disabled := func(o *dom.Node) bool {
-		return o.HasAttr("disabled") || o.Parent != nil && o.Parent.Tag == "optgroup" && o.Parent.HasAttr("disabled")
-	}
 	var out []string
-	var first, last *dom.Node
-	for _, o := range layout.Options(sel) {
-		if first == nil && !disabled(o) {
-			first = o
+	for _, o := range sel.Options() {
+		if o.HasAttr("selected") && !dom.OptionOff(o) {
+			out = append(out, dom.OptionValue(o))
 		}
-		if o.HasAttr("selected") {
-			last = o
-			if !disabled(o) {
-				out = append(out, value(o))
+	}
+	return out
+}
+
+// isCharset reports whether a hidden field of this name sends the encoding.
+func isCharset(name string) bool {
+	return len(name) == len("_charset_") && strings.EqualFold(name, "_charset_")
+}
+
+// columns is how many characters wide a text area is.
+func columns(n *dom.Node) int {
+	digits := strings.TrimPrefix(strings.TrimLeft(n.Get("cols"), " \t\n\f\r"), "+")
+	end := 0
+	for end < len(digits) && digits[end] >= '0' && digits[end] <= '9' {
+		end++
+	}
+	if v, err := strconv.Atoi(digits[:end]); err == nil && v > 0 {
+		return v
+	}
+	return 20
+}
+
+// hardWrapped breaks the lines of s that are longer than cols characters, after
+// a space if there is one. Spaces at the end of a line hang over.
+func hardWrapped(s string, cols int) string {
+	var out strings.Builder
+	for i, line := range strings.Split(s, "\n") {
+		if i > 0 {
+			out.WriteByte('\n')
+		}
+		for l := []rune(line); len(l) > 0; {
+			at := len(l)
+			if at > cols {
+				at = cols
+				if l[at] != ' ' {
+					for k := cols; k > 0; k-- {
+						if l[k-1] == ' ' {
+							at = k
+							break
+						}
+					}
+				}
+				for at < len(l) && l[at] == ' ' {
+					at++
+				}
+			}
+			out.WriteString(string(l[:at]))
+			if l = l[at:]; len(l) > 0 {
+				out.WriteByte('\n')
 			}
 		}
 	}
-	if sel.HasAttr("multiple") {
-		return out
-	}
-	if last == nil {
-		last = first
-	}
-	if last == nil || disabled(last) {
-		return nil
-	}
-	return []string{value(last)}
+	return out.String()
 }

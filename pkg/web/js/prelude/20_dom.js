@@ -311,8 +311,8 @@
   const namedIn = (list, name) => {
     if (name === "") return null;
     if (list instanceof HTMLFormControlsCollection) {
-      const all = Array.from(list).filter((e) => called(e, name));
-      return all.length > 1 ? new RadioNodeList(all) : all[0] || null;
+      const f = wrap(list._of), all = rawD("calledIn", list._of, name);
+      return all.length > 1 ? liveList(f, RadioNodeList.prototype, "calledIn", name) : wrap(all[0] || 0);
     }
     for (let i = 0; i < list._n; i++) if (called(list[i], name)) return list[i];
     return null;
@@ -337,14 +337,18 @@
   }
   define(g, "RadioNodeList", RadioNodeList);
   define(g, "HTMLFormControlsCollection", HTMLFormControlsCollection);
-  const formControls = (items) => {
-    const c = new HTMLFormControlsCollection(items);
-    for (const e of items) {
-      for (const name of [e.id, e.getAttribute("name")]) {
-        if (name && !(name in c)) Object.defineProperty(c, name, { value: namedIn(c, name), configurable: true });
+  // nameFields gives such a list, t, its elements by name as properties.
+  const nameFields = (t, old) => {
+    for (const k of old) delete t[k];
+    const names = [];
+    for (let i = 0; i < t._n; i++) {
+      for (const name of [attrOf(t[i], "id"), attrOf(t[i], "name")]) {
+        if (!name || isPlace(name) || name in t) continue;
+        Object.defineProperty(t, name, { get: () => namedIn(t, name), configurable: true });
+        names.push(name);
       }
     }
-    return c;
+    return names;
   };
   define(g, "NodeList", NodeList);
   define(g, "HTMLCollection", HTMLCollection);
@@ -395,6 +399,7 @@
       for (let i = n; i < this.has_; i++) delete t[i];
       this.has_ = n;
       this.ids = this.hold = null;
+      if (this.op === "controls") this.names = nameFields(t, this.names || []);
       this.get = this.has = this.ownKeys = undefined;
     }
     getOwnPropertyDescriptor(t, p) {
@@ -438,6 +443,7 @@
     if (l) return l.proxy;
     const target = Object.create(proto);
     define(target, "_n", 0);
+    if (op === "controls") define(target, "_of", n[ID]);
     l = new LiveList(target, n[ID], op, a, b);
     l.proxy = new Proxy(target, l);
     if (own) all[op] = l; else all.deep.set(key, l);
@@ -504,10 +510,15 @@
     if (l.elements) l.elements.stale();
   };
   const allStale = (ls) => { if (ls.length) for (const l of ls.splice(0)) l.stale(); };
+  const listing = new Set(["selected", "multiple", "size", "id", "name", "for", "form", "type"]); // attributes that lists go by
   function moved(op, id, a, b) {
     switch (op) {
       case "setData": return;
-      case "setAttr": case "removeAttr": if (String(a).toLowerCase() === "class") allStale(classLists); return;
+      case "setAttr": case "removeAttr": {
+        const k = String(a).toLowerCase();
+        if (k === "class") allStale(classLists); else if (deepLists.length && listing.has(k)) allStale(deepLists);
+        return;
+      }
       case "classOp": allStale(classLists); return;
       case "insert": case "replace": if (ownListed) { ownStale(a); ownStale(rawD("parentNode", a)); ownStale(id); } break;
       case "remove": case "adopt": if (ownListed) ownStale(rawD("parentNode", id)); break;
@@ -1264,6 +1275,9 @@
     toString() { return this.value; }
   }
   for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(DOMTokenList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
+  Object.setPrototypeOf(DOMTokenList.prototype, new Proxy(Object.create(Object.prototype), { // list[0] is its first word
+    get(t, k, l) { return typeof k === "string" && isPlace(k) && l._el ? l._get()[k] : Reflect.get(t, k, l); },
+  }));
   define(g, "DOMTokenList", DOMTokenList);
 
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -2134,11 +2148,39 @@
   define(_int, "__setFocused", setFocused);
 
   // reflect: string, bool, int, url (resolved against the document) attributes.
+  // wholeOf is the whole number that v starts with, or null.
+  const wholeOf = (v) => {
+    const m = /^[ \t\n\f\r]*([+-]?\d+)/.exec(v ?? "");
+    return m && Math.abs(+m[1]) < 2147483648 ? +m[1] : null;
+  };
+  const failSet = (el, prop, why) => { throw new DOMException("Failed to set the '" + prop + "' property on '" + el.constructor.name + "': " + why, "IndexSizeError"); };
+  // An attribute that is a length: -1 if it says none, and not above or below the other.
+  const lengthOf = (el, attr) => { const v = wholeOf(attrOf(el, attr)); return v === null || v < 0 ? -1 : v; };
+  const setLength = (el, prop, v) => {
+    v |= 0;
+    if (v < 0) failSet(el, prop, "The value provided (" + v + ") is not positive or 0.");
+    const least = prop === "maxLength", other = lengthOf(el, least ? "minlength" : "maxlength");
+    if (other >= 0 && (least ? v < other : v > other)) failSet(el, prop, "The " + prop + " provided (" + v + ") is " + (least ? "less than the minimum" : "greater than the maximum") + " bound (" + other + ").");
+    setAttr(el, prop.toLowerCase(), String(v));
+  };
+  const words = { // what an attribute may say, the first if it says anything else
+    method: ["get", "post", "dialog"], enctype: ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"],
+  };
+  const wordOf = (kind, v) => { v = v.toLowerCase(); return words[kind].includes(v) ? v : words[kind][0]; };
   const reflect = (C, spec) => {
-    for (const [prop, kind, attr0] of spec) {
+    for (const [prop, kind, attr0, or] of spec) {
       const attr = attr0 || prop.toLowerCase();
       let d;
-      if (kind === "bool") d = { get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } };
+      if (kind === "length") d = { get() { checkNode(this); return lengthOf(this, attr); }, set(v) { checkNode(this); setLength(this, prop, v); } };
+      else if (kind === "count") d = { // a number above 0, or else the usual one
+        get() { checkNode(this); const v = wholeOf(attrOf(this, attr)); return v > 0 ? v : or; },
+        set(v) { checkNode(this); v >>>= 0; if (!v && prop === "size") failSet(this, prop, "The value provided is 0, which is an invalid size."); setAttr(this, attr, String(v > 0 && v < 2147483648 ? v : or)); } };
+      else if (kind === "natural") d = { get() { checkNode(this); return Math.max(0, wholeOf(attrOf(this, attr)) ?? 0); }, set(v) { v >>>= 0; setAttr(this, attr, String(v < 2147483648 ? v : 0)); } };
+      else if (words[kind]) d = { get() { checkNode(this); const v = attrOf(this, attr); return v == null ? or : wordOf(kind, v); }, set(v) { setAttr(this, attr, v); } };
+      else if (kind === "action") d = {
+        get() { checkNode(this); const v = (attrOf(this, attr) ?? "").trim(); if (!v) return this.ownerDocument.URL; try { return new URL(inQuery(v), this.ownerDocument.baseURI).href; } catch (e) { return v; } },
+        set(v) { setAttr(this, attr, v); } };
+      else if (kind === "bool") d = { get() { return this.hasAttribute(attr); }, set(v) { this.toggleAttribute(attr, !!v); } };
       else if (kind === "int") d = { get() { const v = parseInt(this.getAttribute(attr), 10); return isNaN(v) ? 0 : v; }, set(v) { setAttr(this, attr, String(Math.trunc(Number(v)) || 0)); } };
       else if (kind === "url") d = { get() { const v = this.getAttribute(attr); if (v === null) return ""; try { return new URL(inQuery(v), g.document.baseURI).href; } catch (e) { return v; } }, set(v) { setAttr(this, attr, v); } };
       else d = { get() { return this.getAttribute(attr) ?? ""; }, set(v) { setAttr(this, attr, v); } };
@@ -2606,7 +2648,7 @@
       return ensureIframeWin(this);
     }, configurable: true });
   html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]);
-  html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"]]);
+  html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
   defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea";
@@ -2614,8 +2656,10 @@
     const el = f && this.isConnected ? this.getRootNode().getElementById(f) : null;
     return el && el.matches(can) ? el : null;
   } });
+  defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? c.form : null; } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
-  html("HTMLLegendElement", ["legend"]);
+  html("HTMLLegendElement", ["legend"], [["align"]]);
+  defProp(g.HTMLLegendElement.prototype, "form", { get() { checkNode(this); const p = this.parentNode; return p && p[LN] === "fieldset" && p[NS] === "" ? formOf(p) : null; } });
   html("HTMLMarqueeElement", ["marquee"]);
   html("HTMLParamElement", ["param"]);
   html("HTMLFrameElement", ["frame"]);
@@ -2630,7 +2674,7 @@
   html("HTMLTimeElement", ["time"], [["dateTime", "", "datetime"]]);
   html("HTMLMeterElement", ["meter"]);
   html("HTMLProgressElement", ["progress"]);
-  html("HTMLOutputElement", ["output"]);
+  html("HTMLOutputElement", ["output"], [["name"]]);
   html("HTMLModElement", ["ins", "del"], [["cite", "url"], ["dateTime", "", "datetime"]]);
   html("HTMLFontElement", ["font"], [["color"], ["face"], ["size"]]);
   html("HTMLUnknownElement", []);
@@ -2646,10 +2690,11 @@
   const setFlag = (el, name, on) => {
     if (isLive(el, name) !== on) setLive(el, name, on ? "" : null);
   };
-  const setMixed = (el, on) => { if (!!ex(el).indeterminate !== on) { ex(el).indeterminate = on; D("setMixed", el[ID], on); } };
+  const isMixed = (el) => rawD("mixed", checkNode(el));
+  const setMixed = (el, on) => { if (isMixed(el) !== on) D("setMixed", el[ID], on); };
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
-  const cleaned = new Set(["number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
+  const cleaned = new Set(["text", "search", "tel", "password", "number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
   const setFiles = (el, l) => { ex(el).files = l; D("setChosen", el[ID], l.length > 1 ? l.length + " files" : l.length ? l[0].name : ""); };
   // __filesChosen takes the files that the person has chosen for a field: name,
   // type, time and contents of each. Chromium tells of the same ones again too.
@@ -2662,9 +2707,38 @@
     _int.__sendTimed(el, new Event("input", { bubbles: true, composed: true }));
     _int.__sendTimed(el, new Event("change", { bubbles: true }));
   };
-  // What a form sends: the files of a field, and then the bytes of one, into to.
-  _int.__fieldFiles = (id) => { const el = wrap(id); return el && el.type === "file" ? Array.from(el.files, (f) => [f.name, f.type, f.size]) : []; };
-  _int.__fieldFile = (id, i, to) => { new Uint8Array(to).set(wrap(id).files[i]._bytes); };
+  // __entries is what form sends, after the scripts at its event formdata have
+  // seen it, or null if one of them asks for it.
+  _int.__entries = (form, submitter) => {
+    if (ex(form).listing) return null;
+    ex(form).listing = true;
+    try {
+      const l = [];
+      for (const [name, v] of __host("formEntries", form[ID], idOf(submitter)) || []) {
+        if (typeof v === "string") { l.push([name, v]); continue; }
+        const files = Array.from(wrap(v).files);
+        for (const f of files.length ? files : [new g.File([], "", { type: "application/octet-stream" })]) l.push([name, f]);
+      }
+      const data = _int.__formData(l);
+      _int.__dispatchTo(form, new FormDataEvent("formdata", { bubbles: true, formData: data }));
+      return data._entries.slice();
+    } finally { ex(form).listing = false; }
+  };
+  let sent = [];
+  _int.__sent = (id, by) => {
+    sent = _int.__entries(wrap(id), wrap(by)) || [];
+    return sent.map(([name, v]) => (typeof v === "string" ? [name, v] : [name, v.name, v.type, v.size]));
+  };
+  _int.__sentFile = (i, to) => { new Uint8Array(to).set(sent[i][1]._bytes); };
+  // asks sends form the event submit, and reports whether it may be sent.
+  const asks = (form, submitter) => {
+    const e = ex(form);
+    if (e.asking || !form.isConnected) return false;
+    e.asking = true;
+    try {
+      return _int.__dispatchTo(form, new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null }));
+    } finally { e.asking = false; }
+  };
   const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
@@ -2678,8 +2752,13 @@
         if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
         if (area) v = v.replace(/\r\n?/g, "\n");
         else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
-        const moves = this.value !== v;
+        const was = this.value;
         setLive(this, "value", v);
+        if (!area && cleaned.has(this.type)) {
+          const fits = rawD("fieldValue", this[ID]);
+          if (fits !== v) setLive(this, "value", v = fits);
+        }
+        const moves = was !== v;
         if (area && this.textContent !== v) D("setText", checkNode(this), v);
         if (moves) rawD("setFieldSelection", checkNode(this), v.length, v.length, false); // the caret goes to the end
         _int.__changed && _int.__changed();
@@ -2687,19 +2766,6 @@
     defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
       set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) this.textContent = v; }, configurable: true },
   });
-  // uncheckGroup returns the radio button that was checked instead of el.
-  const uncheckGroup = (el) => {
-    const name = el.getAttribute("name");
-    let was = null;
-    if (!name) return was;
-    for (const r of (el.form || el.getRootNode()).querySelectorAll("input")) {
-      if (r !== el && r.type === "radio" && r.getAttribute("name") === name && r.form === el.form) {
-        if (isLive(r, "checked")) was = r;
-        setFlag(r, "checked", false);
-      }
-    }
-    return was;
-  };
   // A click changes a checkbox or radio button before its listeners run (HTML
   // "legacy-pre-activation behavior"), and not through the property, which a
   // script may have replaced: React compares the two to see the change. A
@@ -2715,14 +2781,14 @@
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
       if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
       if (!box && t !== "radio" || el.hasAttribute("disabled")) return null;
-      const was = isLive(el, "checked"), mixed = ex(el).indeterminate;
-      const other = box ? null : uncheckGroup(el);
-      setFlag(el, "checked", !box || !was);
+      const was = isLive(el, "checked"), mixed = isMixed(el);
+      const other = box ? null : wrap(rawD("onInGroup", el[ID]));
+      D("setChecked", el[ID], !box || !was);
       if (box) setMixed(el, false);
       return (canceled) => {
         if (canceled) {
-          setFlag(el, "checked", was);
-          if (other) setFlag(other, "checked", true);
+          D("setChecked", el[ID], was);
+          if (other) D("setChecked", other[ID], true);
           if (box) setMixed(el, !!mixed);
         } else if (el.isConnected && (box || !was)) {
           _int.__dispatchTo(el, new Event("input", { bubbles: true, composed: true }));
@@ -2732,22 +2798,39 @@
     }
     return null;
   };
-  // formOf is the form that a field is of: the one its attribute form names, or
-  // the one it is in.
-  const formOf = (el) => {
-    const id = attrOf(el, "form");
-    if (id == null || !el.isConnected) return el.closest("form");
-    const f = el.getRootNode().querySelector("[id=\"" + id.replace(/["\\]/g, "\\$&") + "\"]");
-    return f && f[LN] === "form" ? f : null;
+  // formOf is the form that a field is of.
+  const formOf = (el) => wrap(rawD("form", el[ID]));
+  // What the attribute autocomplete says, as far as it is known.
+  const filled = new Map();
+  for (const [n, l] of [
+    [1, "off on"], [5, "webauthn"], [4, "tel tel-country-code tel-national tel-area-code tel-local tel-local-prefix tel-local-suffix tel-extension email impp"],
+    [3, "name honorific-prefix given-name additional-name family-name honorific-suffix nickname organization-title username new-password current-password one-time-code organization street-address address-line1 address-line2 address-line3 address-level4 address-level3 address-level2 address-level1 country country-name postal-code cc-name cc-given-name cc-additional-name cc-family-name cc-number cc-exp cc-exp-month cc-exp-year cc-csc cc-type transaction-currency transaction-amount language bday bday-day bday-month bday-year sex url photo"],
+  ]) for (const k of l.split(" ")) filled.set(k, n);
+  const autofill = (el) => {
+    const l = (attrOf(el, "autocomplete") ?? "").replace(/[A-Z]+/g, (s) => s.toLowerCase()).split(/[ \t\n\f\r]+/).filter(Boolean);
+    let last = l.pop(), most = filled.get(last);
+    if (!most || l.length >= most) return "";
+    if (most === 1) return el[LN] === "input" && el.type === "hidden" ? "" : last;
+    const out = [last];
+    if (most === 5 && l.length) {
+      last = l.pop(); most = filled.get(last);
+      if (most !== 3 && most !== 4 || l.length >= most) return "";
+      out.unshift(last);
+    }
+    if (most === 4 && /^(home|work|mobile|fax|pager)$/.test(l[l.length - 1])) out.unshift(l.pop());
+    if (/^(shipping|billing)$/.test(l[l.length - 1])) out.unshift(l.pop());
+    if (l.length > 1 || l.length && !l[0].startsWith("section-")) return "";
+    return l.concat(out).join(" ");
   };
+  const labelsOf = (el) => { const l = liveList(el, NodeList.prototype, "labels"); byProxy.get(l).stale(); return l; };
   const control = { get form() { checkNode(this); return formOf(this); },
     get labels() {
       checkNode(this);
       if (this[LN] === "input" && this.type === "hidden") return null;
-      return new NodeList(Array.from(this.getRootNode().querySelectorAll("label")).filter((l) => l.control === this));
+      return labelsOf(this);
     },
     checkValidity() { checkNode(this); return checkField(this); }, reportValidity() { checkNode(this); return report(checkField(this) ? [] : [this]); },
-    setCustomValidity(s) { const id = checkNode(this); ex(this).custom = String(s); rawD("setCustom", id, String(s) !== ""); },
+    setCustomValidity(s) { const id = checkNode(this); ex(this).custom = String(s).replace(/\r\n?/g, "\n"); rawD("setCustom", id, String(s) !== ""); },
     get validity() { checkNode(this); const e = ex(this); if (!e.validity) define(e.validity = Object.create(ValidityState.prototype), "_el", this); return e.validity; },
     get validationMessage() { checkNode(this); return flawText(this)[0]; }, get willValidate() { return rawD("flaws", checkNode(this))[0]; } };
   // Whether what is in the fields is what the page asks for (package forms).
@@ -2756,6 +2839,7 @@
     Object.defineProperty(ValidityState.prototype, name, { get() { return !!(flawsOf(this._el) & 1 << i); }, enumerable: true, configurable: true }));
   define(g, "ValidityState", ValidityState);
   const flawsOf = (el) => rawD("flaws", el[ID])[1];
+  const wrong = (el) => { const f = rawD("flaws", el[ID]); return f[0] && !!f[1]; };
   const flawText = (el) => {
     const [checked, , text, sub] = rawD("flaws", el[ID]), own = ex(el).custom;
     return !checked ? ["", ""] : own ? [own, ""] : [text, sub];
@@ -2763,7 +2847,7 @@
   let unhandled = false; // whether the last field that was wrong is left to the browser
   const checkField = (el) => {
     unhandled = false;
-    if (!flawsOf(el)) return true;
+    if (!wrong(el)) return true;
     unhandled = _int.__dispatchTo(el, new Event("invalid", { cancelable: true }));
     return false;
   };
@@ -2781,9 +2865,8 @@
     return false;
   };
   const checkForm = (form) => {
-    const l = form.elements.filter ? form.elements : Array.from(form.elements);
     let ok = true;
-    const left = l.filter((e) => typeof e.checkValidity === "function" && e.localName !== "fieldset" && e.localName !== "output" && !checkField(e) && ((ok = false), unhandled));
+    const left = Array.from(controlsOf(form)).filter((e) => formOf(e) === form && !checkField(e) && formOf(e) === form && ((ok = false), unhandled));
     unhandled = left.length > 0;
     return [ok, left];
   };
@@ -2793,23 +2876,15 @@
     return ok;
   };
   _int.__validate = (id) => reportForm(wrap(id));
-  const numberOr = (s, or) => { const v = s === null || s.trim() === "" ? NaN : Number(s); return isFinite(v) ? v : or; };
   const step = (el, name, by) => {
     checkNode(el);
-    const range = el.type === "range";
     const fail = (why) => { throw new DOMException("Failed to execute '" + name + "' on 'HTMLInputElement': " + why, "InvalidStateError"); };
-    if (!range && el.type !== "number") { if (/^(date|time|month|week|datetime-local)$/.test(el.type)) return; fail("This form element is not steppable."); }
-    if ((el.getAttribute("step") || "").trim().toLowerCase() === "any") fail("This form element does not have an allowed value step.");
-    let by1 = numberOr(el.getAttribute("step"), 1); if (by1 <= 0) by1 = 1;
-    const lo = numberOr(el.getAttribute("min"), range ? 0 : -Infinity), hi = numberOr(el.getAttribute("max"), range ? 100 : Infinity);
-    if (hi < lo) return;
-    const base = lo > -Infinity ? lo : 0, v = numberOr(el.value, 0), at = (v - base) / by1, near = Math.round(at);
-    let to = Math.abs(at - near) > 1e-9 ? (by > 0 ? Math.floor(at) : Math.ceil(at)) + by : near + by;
-    if (hi < Infinity) to = Math.min(to, Math.floor((hi - base) / by1 + 1e-9));
-    if (base + to * by1 < lo) to = 0;
-    if (by > 0 ? base + to * by1 < v : base + to * by1 > v) return;
-    el.value = String(+(base + to * by1).toFixed(10));
+    if (!numbered.has(el.type)) fail("This form element is not steppable.");
+    const v = rawD("step", el[ID], by);
+    if (v === false) fail("This form element does not have an allowed value step.");
+    if (v !== null) el.value = v;
   };
+  const fills = (C) => defProp(C.prototype, "autocomplete", { get() { checkNode(this); return autofill(this); }, set(v) { setAttr(this, "autocomplete", v); } });
   // The caret and the selection of text fields.
   const withCaret = new Set(["text", "search", "url", "tel", "password", "textarea"]);
   const editable = (C, name) => {
@@ -2846,6 +2921,7 @@
         text = String(text);
         let [a, b] = read(this);
         const v = this.value;
+        if (arguments.length > 3 && !["select", "start", "end", "preserve"].includes(mode = String(mode))) throw new TypeError(what + ": The provided value '" + mode + "' is not a valid enum value of type SelectionMode.");
         if (from === undefined) { from = a; to = b; }
         from >>>= 0; to >>>= 0;
         if (from > to) throw new DOMException(what + ": The provided start value (" + from + ") is larger than the provided end value (" + to + ").", "IndexSizeError");
@@ -2864,33 +2940,27 @@
     });
   };
   const inputTypes = new Set(["text", "search", "url", "tel", "password", "email", "number", "date", "time", "month", "week", "datetime-local", "checkbox", "radio", "range", "color", "file", "hidden", "submit", "reset", "button", "image"]);
-  // The values of date and time fields as milliseconds since 1970, and back.
-  const dated = /^(date|time|month|week|datetime-local)$/, day = 864e5;
-  const weekStart = (year) => { const d = Date.parse(String(year).padStart(4, "0") + "-01-04T00:00Z"); return d - ((new Date(d).getUTCDay() + 6) % 7) * day; };
-  const timeOf = (t, v) => {
-    if (!v) return NaN;
-    if (t === "time") return Date.parse("1970-01-01T" + v + "Z");
-    if (t === "datetime-local") return Date.parse(v + "Z");
-    if (t === "week") { const [y, w] = v.split("-W"); return weekStart(+y) + (w - 1) * 7 * day; }
-    return Date.parse((t === "month" ? v + "-01" : v) + "T00:00Z");
-  };
-  const timeText = (t, ms) => {
-    if (isNaN(ms) || isNaN(new Date(ms).getTime())) return "";
-    const s = new Date(ms).toISOString(), at = s.indexOf("T"), clock = s.slice(at + 1, -1).replace(/(:00)?\.000$/, "");
-    if (t === "week") {
-      const thursday = new Date(ms + (3 - (new Date(ms).getUTCDay() + 6) % 7) * day), y = thursday.getUTCFullYear();
-      return String(y).padStart(4, "0") + "-W" + String(Math.floor((thursday - weekStart(y)) / (7 * day)) + 1).padStart(2, "0");
-    }
-    return { date: s.slice(0, at), month: s.slice(0, at - 3), time: clock, "datetime-local": s.slice(0, at) + "T" + clock }[t];
-  };
-  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "int", "maxlength"], ["minLength", "int", "minlength"], ["size", "int"], ["inputMode", "", "inputmode"], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["width", "int"], ["height", "int"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+  const numbered = new Set(["number", "range", "date", "time", "month", "week", "datetime-local"]); // whose value stands for a number
+  const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
+  // How wide and high the picture is that a form is sent with; others have none.
+  const sideOf = (k) => ({
+    get() {
+      const id = checkNode(this);
+      if (this.type !== "image") return 0;
+      if (!this.isConnected) return Math.max(0, wholeOf(attrOf(this, k)) ?? 0);
+      const v = parseFloat(rawD("computed", id, k));
+      return v ? Math.round(v) : 0;
+    },
+    set(v) { v >>>= 0; setAttr(this, k, String(v < 2147483648 ? v : 0)); },
+  });
   valueProp(Input);
   mix(Input, control);
   defProps(Input.prototype, {
-    type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return inputTypes.has(t) ? t : "text"; }, set(v) { setAttr(this, "type", v); } },
-    checked: { get() { checkNode(this); return isLive(this, "checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
+    type: { get() { return rawD("inputType", checkNode(this)); }, set(v) { setAttr(this, "type", v); } },
+    width: sideOf("width"), height: sideOf("height"),
+    checked: { get() { checkNode(this); return isLive(this, "checked"); }, set(v) { D("setChecked", checkNode(this), !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
-    indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
+    indeterminate: { get() { return isMixed(this); }, set(v) { setMixed(this, !!v); } },
     files: { get() { checkNode(this); if (this.type !== "file") return null; const e = ex(this); return e.files || (e.files = _int.__fileList([])); }, set(v) {
       checkNode(this);
       if (v === null || v === undefined) return;
@@ -2898,30 +2968,24 @@
       if (this.type === "file") setFiles(this, v);
     } },
     webkitEntries: { get() { checkNode(this); return []; } },
-    valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = timeOf(t, this.value); return isNaN(ms) ? null : new Date(ms); },
+    valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = rawD("fieldDate", this[ID]); return ms === null ? null : new Date(ms); },
       set(v) {
         checkNode(this);
+        if (v != null && !(v instanceof Date)) throw new TypeError("Failed to set the 'valueAsDate' property on 'HTMLInputElement': The provided value is not a Date.");
         if (!/^(date|time|month|week)$/.test(this.type)) throw new DOMException("Failed to set the 'valueAsDate' property on 'HTMLInputElement': This input element does not support Date values.", "InvalidStateError");
-        if (v !== null && !(v instanceof Date)) throw new TypeError("Failed to set the 'valueAsDate' property on 'HTMLInputElement': The provided value is not a Date.");
-        this.value = v === null ? "" : timeText(this.type, v.getTime());
+        this.value = v == null || isNaN(v.getTime()) ? "" : rawD("numberText", this[ID], v.getTime(), true);
       } },
     valueAsNumber: { get() {
         checkNode(this);
-        const t = this.type, v = this.value;
-        if (t === "number" || t === "range") return v === "" ? NaN : Number(v);
-        if (!dated.test(t)) return NaN;
-        const ms = timeOf(t, v);
-        if (t !== "month" || isNaN(ms)) return ms;
-        const d = new Date(ms);
-        return (d.getUTCFullYear() - 1970) * 12 + d.getUTCMonth();
+        return numbered.has(this.type) ? rawD("fieldNumber", this[ID]) ?? NaN : NaN;
       },
       set(v) {
         checkNode(this);
         const t = this.type;
         v = Number(v);
         if (Math.abs(v) === Infinity) throw new TypeError("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': The value provided is infinite.");
-        if (t === "number" || t === "range") this.value = isNaN(v) ? "" : String(v);
-        else if (dated.test(t)) this.value = t === "month" && !isNaN(v) ? timeText(t, Date.UTC(1970, v)) : timeText(t, v);
+        if (t === "number") this.value = isNaN(v) ? "" : String(v);
+        else if (numbered.has(t)) this.value = isNaN(v) ? "" : rawD("numberText", this[ID], v, false);
         else throw new DOMException("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.", "InvalidStateError");
       } },
   });
@@ -2932,38 +2996,40 @@
       if (!g.navigator.userActivation.isActive) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.", "NotAllowedError");
       if (this.type === "file") __host("chooseFiles", idOf(this));
     },
-    stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
-  const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
+    stepUp(n = 1) { step(this, "stepUp", n | 0); }, stepDown(n = 1) { step(this, "stepDown", -(n | 0)); }, createValueRange() { return g.document.createRange(); } });
+  const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "count", "rows", 2], ["cols", "count", "cols", 20], ["wrap"], ["maxLength", "length"], ["minLength", "length"], ["dirName", "", "dirname"], ["autofocus", "bool"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
   editable(Input, "HTMLInputElement");
   editable(TextArea, "HTMLTextAreaElement");
-  defProps(TextArea.prototype, { type: { get() { return "textarea"; } } });
-  const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "url", "formaction"], ["formMethod", "", "formmethod"], ["formEnctype", "", "formenctype"], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"], ["autofocus", "bool"]]);
+  fills(Input); fills(TextArea);
+  defProps(TextArea.prototype, { type: { get() { return "textarea"; } }, textLength: { get() { return this.value.length; } } });
+  const Button = html("HTMLButtonElement", ["button"], [["name"], ["disabled", "bool"], ["value"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"], ["autofocus", "bool"]]);
   mix(Button, control);
-  defProp(Button.prototype, "type", { get() { const t = (this.getAttribute("type") || "submit").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : "submit"; }, set(v) { setAttr(this, "type", v); } });
-  const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "int"]]);
+  defProp(Button.prototype, "type", { get() { checkNode(this); const t = (attrOf(this, "type") || "").toLowerCase(); return ["submit", "reset", "button"].includes(t) ? t : attrOf(this, "command") != null || attrOf(this, "commandfor") != null ? "button" : "submit"; }, set(v) { setAttr(this, "type", v); } });
+  const Select = html("HTMLSelectElement", ["select"], [["name"], ["disabled", "bool"], ["multiple", "bool"], ["required", "bool"], ["size", "natural"], ["autocomplete"], ["autofocus", "bool"]]);
   mix(Select, control);
-  // A drop-down always shows an option: the last one marked as selected, or else
-  // the first that is not disabled, unless a script chose one that is not there.
-  const chosen = (s) => {
-    const all = Array.from(s.options), l = all.filter((o) => isLive(o, "selected"));
-    if (s.multiple) return l;
-    if (l.length) return l.slice(-1);
-    if (parseInt(s.getAttribute("size"), 10) > 1 || ex(s).none) return l;
-    const o = all.find((o) => !o.disabled && !(o.parentNode.localName === "optgroup" && o.parentNode.disabled));
-    return o ? [o] : l;
-  };
-  const choose = (s, is) => {
-    const all = Array.from(s.options), i = all.findIndex(is);
-    all.forEach((o, j) => setFlag(o, "selected", j === i));
-    ex(s).none = i < 0;
-  };
+  fills(Select);
+  const Output = g.HTMLOutputElement;
+  for (const C of [g.HTMLFieldSetElement, Output, g.HTMLObjectElement]) mix(C, control);
+  for (const C of [g.HTMLFieldSetElement, g.HTMLObjectElement]) delete C.prototype.labels;
+  for (const C of [g.HTMLMeterElement, g.HTMLProgressElement]) defProp(C.prototype, "labels", { get() { checkNode(this); return labelsOf(this); } });
+  defProps(g.HTMLFieldSetElement.prototype, { type: { get() { checkNode(this); return "fieldset"; } }, elements: { get() { return liveList(this, HTMLCollection.prototype, "listed"); } } });
+  // What an output shows is its default value until a script sets another.
+  defProps(Output.prototype, {
+    type: { get() { checkNode(this); return "output"; } },
+    htmlFor: { get() { checkNode(this); const e = ex(this); return e.htmlFor || (e.htmlFor = new DOMTokenList(this, "for")); }, set(v) { setAttr(this, "for", v); } },
+    value: { get() { return this.textContent; }, set(v) { const e = ex(this); e.usual = this.defaultValue; this.textContent = v; } },
+    defaultValue: { get() { return ex(this).usual ?? this.textContent; }, set(v) { const e = ex(this); if (e.usual == null) this.textContent = v; else e.usual = String(v); } },
+  });
+  // Which option is chosen follows from rules (dom/choice.go).
+  const chosen = (s) => wrapList(rawD("chosen", checkNode(s)));
+  const choose = (s, o) => { D("choose", s[ID], o ? o[ID] : 0); allStale(deepLists); };
   defProps(Select.prototype, {
     options: { get() { return optionsOf(this); } },
-    selectedOptions: { get() { const l = chosen(this), was = ex(this).chosen; return was && was._n === l.length && l.every((o, i) => o === was[i]) ? was : (ex(this).chosen = new HTMLCollection(l)); } },
-    selectedIndex: { get() { return Array.from(this.options).indexOf(chosen(this)[0]); }, set(i) { i |= 0; choose(this, (o, j) => j === i); } },
-    value: { get() { const o = chosen(this)[0]; return o ? o.value : ""; }, set(v) { v = String(v); choose(this, (o) => o.value === v); } },
+    selectedOptions: { get() { const l = liveList(this, HTMLCollection.prototype, "chosen"); byProxy.get(l).stale(); return l; } }, // the person may have chosen since
+    selectedIndex: { get() { const o = rawD("chosen", checkNode(this))[0]; return o ? rawD("options", this[ID]).indexOf(o) : -1; }, set(i) { checkNode(this); choose(this, optionsOf(this)[i | 0]); } },
+    value: { get() { const o = chosen(this)[0]; return o ? optionValue(o) : ""; }, set(v) { checkNode(this); v = String(v); choose(this, Array.from(optionsOf(this)).find((o) => optionValue(o) === v)); } },
     length: { get() { return optionsOf(this).length; }, set(n) { cutOptions(this, n >>> 0); } },
     type: { get() { return this.multiple ? "select-multiple" : "select-one"; } },
   });
@@ -2979,7 +3045,7 @@
   define(g, "HTMLOptionsCollection", HTMLOptionsCollection);
   const selectOf = new WeakMap();
   const optionsOf = (s) => {
-    const l = liveList(s, HTMLOptionsCollection.prototype, "byTag", "option", "options");
+    const l = liveList(s, HTMLOptionsCollection.prototype, "options");
     if (!selectOf.has(l)) {
       selectOf.set(l, s);
       byProxy.get(l).set = (t, k, v, r) => {
@@ -2993,74 +3059,88 @@
   const cutOptions = (s, n) => {
     const all = Array.from(optionsOf(s));
     for (const o of all.slice(n)) o.remove();
-    if (n <= 100000) for (let i = all.length; i < n; i++) s.appendChild(g.document.createElement("option"));
+    if (n > 100000) g.console.warn("Unable to expand the option list to length " + n + ". The maximum allowed list length is 100000.");
+    else for (let i = all.length; i < n; i++) s.appendChild(g.document.createElement("option"));
   };
   const setOption = (s, i, v) => {
     const all = optionsOf(s);
     if (v == null) { all[i]?.remove(); return; }
     if (v[LN] !== "option") throw new TypeError("Failed to set an indexed property [" + i + "] on '" + (s ? "HTMLSelectElement" : "") + "': parameter 2 is not of type 'HTMLOptionElement'.");
     const old = all[i];
+    if (i >= 100000) { g.console.warn("Unable to expand the option list and set an option at index=" + i + ". The maximum allowed list length is 100000."); return; }
     if (old) { old.parentNode.replaceChild(v, old); return; }
     if (i > all.length) cutOptions(s, i);
     s.appendChild(v);
   };
   legacy.select = _int.__legacy("HTMLSelectElement", (s) => optionsOf(s).length, (s, i) => optionsOf(s)[i], setOption, undefined);
-  Select.prototype.add = function (o, before) { this.insertBefore(o, typeof before === "number" ? this.options[before] || null : before || null); };
-  Select.prototype.item = function (i) { return this.options[i] || null; };
-  const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"], ["label"]]);
+  const insertInto = Node.prototype.insertBefore;
+  Select.prototype.add = function add(o, before = null) {
+    checkNode(this);
+    const fail = (n, what) => { throw new TypeError("Failed to execute 'add' on '" + this.constructor.name + "': " + (what || "parameter " + n + " is not of type ") + "."); };
+    if (!arguments.length) fail(1, "1 argument required, but only 0 present");
+    if (!(o instanceof HTMLElement) || o[LN] !== "option" && o[LN] !== "optgroup") throw new TypeError("Failed to execute 'add' on '" + this.constructor.name + "': The provided value is not of type '(HTMLOptGroupElement or HTMLOptionElement)'.");
+    let at = this;
+    if (before !== null && !(before instanceof HTMLElement)) {
+      before = optionsOf(this)[Number(before) | 0] || null;
+      if (before) at = before.parentNode;
+    }
+    insertInto.call(at, o, before);
+  };
+  Object.assign(Select.prototype, {
+    item(i) { return optionsOf(this)[i >>> 0] || null; },
+    namedItem(name) { return namedIn(optionsOf(this), String(name)); },
+    remove(i) { checkNode(this); if (arguments.length) optionsOf(this)[i | 0]?.remove(); else Element.prototype.remove.call(this); },
+  });
+  const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"]]);
+  const optionText = (o) => rawD("optionText", o[ID]);
+  const optionValue = (o) => attrOf(o, "value") ?? optionText(o);
   defProps(Option.prototype, {
-    value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { setAttr(this, "value", v); } },
-    text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
-    selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : isLive(this, "selected"); },
-      set(v) {
-        const s = this.closest("select");
-        if (s) ex(s).none = false;
-        if (v && s && !s.multiple) for (const o of s.options) if (o !== this) setFlag(o, "selected", false);
-        setFlag(this, "selected", !!v);
-      } },
+    value: { get() { checkNode(this); return optionValue(this); }, set(v) { setAttr(this, "value", v); } },
+    text: { get() { return optionText(checkNode(this) && this); }, set(v) { this.textContent = v; } },
+    label: { get() { return attrOf(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
+    form: { get() { const s = wrap(rawD("selectOf", checkNode(this))); return s && formOf(s); } },
+    selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) { D("setSelected", checkNode(this), !!v); allStale(deepLists); } },
     defaultSelected: { get() { return this.hasAttribute("selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
-    index: { get() { const s = this.closest("select"); return s ? Array.from(s.options).indexOf(this) : 0; } },
+    index: { get() { const s = rawD("selectOf", checkNode(this)); return s ? rawD("options", s).indexOf(this[ID]) : 0; } },
   });
   define(g, "Option", function Option() {
     if (!new.target) throw new TypeError(needNew("Option"));
     const [text = "", value, defSel, sel] = arguments;
     const o = g.document.createElement("option");
-    o.text = text; if (value !== undefined) o.value = value; if (defSel) o.defaultSelected = true; if (sel) o.selected = true;
+    o.text = text; if (value !== undefined) o.value = value; if (defSel) o.defaultSelected = true; D("startSelected", o[ID], !!sel);
     return o;
   });
   g.Option.prototype = Option.prototype;
   html("HTMLOptGroupElement", ["optgroup"], [["disabled", "bool"], ["label"]]);
   html("HTMLDataListElement", ["datalist"]);
-  const Form = html("HTMLFormElement", ["form"], [["action", "url"], ["method"], ["name"], ["target"], ["enctype"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
+  defProp(g.HTMLDataListElement.prototype, "options", { get() { return liveList(this, HTMLCollection.prototype, "byTag", "option"); } });
+  const Form = html("HTMLFormElement", ["form"], [["action", "action"], ["method", "method", "method", "get"], ["name"], ["target"], ["enctype", "enctype", "enctype", "application/x-www-form-urlencoded"], ["encoding", "enctype", "enctype", "application/x-www-form-urlencoded"], ["noValidate", "bool", "novalidate"], ["autocomplete"], ["acceptCharset", "", "accept-charset"]]);
   // The fields of a form: those inside, and those elsewhere that name it.
-  const fieldTags = "input,select,textarea,button,fieldset,output,object";
   const formOnly = (f) => { checkNode(f); if (f[LN] !== "form") throw new TypeError("Illegal invocation"); return f; };
   const controlsOf = (form) => {
     if (!form || !form[ID]) throw new TypeError("Illegal invocation");
-    const id = attrOf(form, "id"), root = form.isConnected ? form.getRootNode() : form;
-    const far = id && root !== form && root.querySelector("[form]");
-    return Array.from((far ? root : form).querySelectorAll(fieldTags)).filter((e) => (e[LN] !== "input" || e.type !== "image") && (!far || e.form === form));
+    return liveList(form, HTMLFormControlsCollection.prototype, "controls");
   };
-  defProp(Form.prototype, "elements", { get() { return formControls(controlsOf(formOnly(this))); } });
+  defProp(Form.prototype, "autocomplete", { get() { checkNode(this); return (attrOf(this, "autocomplete") ?? "").toLowerCase() === "off" ? "off" : "on"; }, set(v) { setAttr(this, "autocomplete", v); } });
+  defProp(Form.prototype, "elements", { get() { return controlsOf(formOnly(this)); } });
   defProp(Form.prototype, "length", { get() { return controlsOf(formOnly(this)).length; } });
   define(Form.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
   // form.name is the field with that id or name, else such a picture, else the
   // field that had the name when it was last asked for.
   legacy.form = _int.__legacy("HTMLFormElement", (f) => controlsOf(f).length, (f, i) => controlsOf(f)[i], undefined, (f, name) => {
-    let all = controlsOf(f).filter((e) => called(e, name));
-    if (!all.length) all = Array.from(f.querySelectorAll("img")).filter((e) => called(e, name));
-    const x = ex(f);
-    if (all.length > 1) { // the same list as long as the same fields are in it
-      const l = x.lists && x.lists.get(name);
-      if (l && l.length === all.length && all.every((e, i) => l[i] === e)) return l;
-      const made = new RadioNodeList(all);
-      (x.lists ||= new Map()).set(name, made);
-      return made;
-    }
+    const all = rawD("called", f[ID], name), x = ex(f);
+    if (all.length > 1) return liveList(f, RadioNodeList.prototype, "called", name);
+    if (all.length) all[0] = wrap(all[0]);
     if (all.length) { (x.past ||= new Map()).set(name, all[0]); return all[0]; }
     const old = x.past && x.past.get(name);
     return old && (old[LN] === "img" ? old.closest("form") : old.form) === f ? old : undefined;
   });
+  // needSubmit throws if b is no button that sends form.
+  const needSubmit = _int.__needSubmit = (form, b, what) => {
+    if (!(b instanceof HTMLElement)) throw new TypeError("Failed to " + what + ": parameter " + (what.includes("construct") ? 2 : 1) + " is not of type 'HTMLElement'.");
+    if (!(b[LN] === "button" && b.type === "submit" || b[LN] === "input" && /^(submit|image)$/.test(b.type))) throw new TypeError("Failed to " + what + ": The specified element is not a submit button.");
+    if (formOf(b) !== form) throw new DOMException("Failed to " + what + ": The specified element is not owned by this form element.", "NotFoundError");
+  };
   const resetForm = (form) => {
     checkNode(form);
     if (ex(form).resets) return;
@@ -3068,24 +3148,22 @@
     try {
       if (!_int.__dispatchTo(form, new Event("reset", { bubbles: true, cancelable: true }))) return;
     } finally { ex(form).resets = false; }
-    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else { ex(e).indeterminate = false; if (ex(e).files) setFiles(e, _int.__fileList([])); } }
+    for (const e of Array.from(controlsOf(form))) if (e[LN] === "output" && ex(e).usual != null) { e.textContent = ex(e).usual; ex(e).usual = null; }
+    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName !== "select") { if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
   Object.assign(Form.prototype, {
-    submit() { if (typeof __host === "function") __host("submitForm", this[ID], 0); },
-    requestSubmit(submitter) {
-      if (submitter != null) {
-        const formAttr = typeof submitter.getAttribute === "function" ? submitter.getAttribute("form") : null;
-        const owner = formAttr ? g.document.getElementById(formAttr) : (submitter.closest ? submitter.closest("form") : null);
-        if (owner !== this) throw new DOMException("The specified element is not owned by this form element.", "NotFoundError");
-      }
+    submit() { checkNode(this); if (!ex(this).listing && this.isConnected) __host("submitForm", this[ID], 0); },
+    requestSubmit(submitter = null) {
+      checkNode(this);
+      if (submitter !== null) needSubmit(this, submitter, "execute 'requestSubmit' on 'HTMLFormElement'");
+      if (ex(this).asking || !this.isConnected) return;
       if (!this.noValidate && !(submitter && submitter.hasAttribute("formnovalidate"))) {
         __host("touch", this[ID]);
         if (!reportForm(this)) return;
       }
-      const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
-      if (_int.__dispatchTo(this, ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
+      if (asks(this, submitter) && !ex(this).listing) __host("submitForm", this[ID], idOf(submitter), true);
     },
     reset() { resetForm(this); },
     checkValidity() { checkNode(this); return checkForm(this)[0]; }, reportValidity() { checkNode(this); return reportForm(this); },
@@ -3094,7 +3172,7 @@
   // __activate does what a script's click ev on target does by itself.
   define(_int, "__activate", (target, ev) => {
     let busy = false; // something between target and here is for clicks itself
-    for (let el = target; el; el = ev.bubbles ? _int.__eventParent(el, ev) : null) {
+    for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
       busy ||= /^(details|iframe|embed)$/.test(el.localName) || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
@@ -4456,9 +4534,7 @@
   _int.__submitForm = (fid, sid) => {
     const f = wrap(fid);
     if (!f) return 1;
-    const s = sid ? wrap(sid) : null;
-    const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
-    return _int.__dispatchTo(f, ev) ? 1 : 0;
+    return asks(f, sid ? wrap(sid) : null) ? 1 : 0;
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
@@ -4537,9 +4613,7 @@
   _int.__interactSubmit = (formId, submitterId) => {
     const f = wrap(formId);
     if (!f) return false;
-    const s = submitterId ? wrap(submitterId) : null;
-    const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: s });
-    return !_int.__dispatchTo(f, ev);
+    return !asks(f, submitterId ? wrap(submitterId) : null);
   };
   _int.__idOfSelector = (sel) => idOf(g.document.querySelector(sel));
 })();

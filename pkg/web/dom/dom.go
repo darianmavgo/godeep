@@ -80,6 +80,14 @@ type Node struct {
 	// Script is what package js keeps about the node.
 	Script any
 
+	// InForm is the form that the parser was in when it met this field, if that
+	// isn't one around it.
+	InForm *Node
+
+	settled     bool // a select whose options are chosen by its rules
+	ruled       bool // an option that is only chosen, or not, by those
+	strayFields bool // a document in which nodes have InForm
+
 	attrOrder []string
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
 }
@@ -190,6 +198,7 @@ func Parse(r io.Reader) (*Node, error) {
 // ParseString parses an HTML document from s.
 func ParseString(s string) (*Node, error) {
 	if doc, ok := fastParseHTML(s); ok {
+		came(doc.Children)
 		return doc, nil
 	}
 	return Parse(strings.NewReader(s))
@@ -207,6 +216,7 @@ func parse(r io.Reader, scripting bool) (*Node, error) {
 	}
 	doc := &Node{Type: TypeDocument}
 	convertChildren(doc, doc, root)
+	came(doc.Children)
 	return doc, nil
 }
 
@@ -229,6 +239,7 @@ func ParseFragment(context *Node, s string) (*Node, error) {
 			frag.Children = append(frag.Children, c)
 		}
 	}
+	came(frag.Children)
 	return frag, nil
 }
 
@@ -250,6 +261,9 @@ func convert(doc, parent *Node, n *html.Node) *Node {
 		to, doc = el.Content, el.Content.Owner
 	}
 	convertChildren(doc, to, n)
+	if to != el {
+		came(to.Children)
+	}
 	return el
 }
 
@@ -272,6 +286,12 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 			}
 			el.SetAttr(key, a.Val)
 		}
+		n.Made = el
+		if n.Form != nil {
+			if f, ok := n.Form.Made.(*Node); ok && !within(el, f) {
+				el.InForm, doc.strayFields = f, true
+			}
+		}
 		return el
 	case html.TextNode:
 		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
@@ -282,6 +302,12 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	default:
 		return nil
 	}
+}
+
+func within(n, around *Node) bool {
+	for ; n != nil && n != around; n = n.Parent {
+	}
+	return n != nil
 }
 
 // Get returns an attribute. Missing attributes are empty. In SVG, whose names
