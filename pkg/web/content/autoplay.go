@@ -77,7 +77,7 @@ func (p *Page) begins(opt *Options, u *url.URL) {
 	now, before := carry(from, by, u, opt.above != nil)
 	p.everUsed.Store(now)
 	p.usedBefore = before
-	p.above, p.onUsed, p.onHeard = opt.above, opt.onUsed, opt.OnHeard
+	p.above, p.onUsed, p.onHeard, p.onCopy = opt.above, opt.onUsed, opt.OnHeard, opt.OnCopy
 	p.icons = opt.Icons
 	if p.leaveHeard = opt.leaveHeard; p.leaveHeard == nil {
 		p.leaveHeard = new(atomic.Bool)
@@ -128,7 +128,7 @@ func (p *Page) openerActive() bool {
 // p.
 func (p *Page) frameSounds(opt *Options, n *dom.Node, f *frame) {
 	may := p.soundGiven() && allows(n.Get("allow"), "autoplay", p.origin, f.src.origin, !p.opaque && !sandboxed(n) && f.src.origin == p.origin)
-	opt.from, opt.ruled, opt.OnHeard = f.before, p.ruled, p.onHeard
+	opt.from, opt.ruled, opt.OnHeard, opt.OnCopy = f.before, p.ruled, p.onHeard, p.onCopy
 	opt.above = func() bool { return may && p.heard() }
 	opt.given = may
 	opt.onUsed = func(origin string) {

@@ -11,7 +11,7 @@ import (
 
 func applyDocStyles(doc *dom.Node) map[*dom.Node]*css.Style {
 	order := 0
-	rules := css.Parse(css.UserAgent, css.OriginUA, &order)
+	rules := css.Parse(css.UserAgent+css.QuirkySheet, css.OriginUA, &order)
 	if st := doc.First("style"); st != nil {
 		rules = append(rules, css.Parse(st.TextContent(), css.OriginAuthor, &order)...)
 	}
@@ -145,8 +145,8 @@ func TestQuirksModeLineHeightAndFormMargin(t *testing.T) {
 	}
 	// The 1em that quirks mode puts below a form sticks out of #wrap, as any
 	// margin there does.
-	if math.Abs(wrap.H-32) > 0.5 || math.Abs(root.H-48) > 0.5 {
-		t.Fatalf("wrap H = %.1f, root H = %.1f, want 32 (10 + 2 + 20) and 48", wrap.H, root.H)
+	if math.Abs(wrap.H-32) > 0.5 || math.Abs(root.H-800) > 0.5 {
+		t.Fatalf("wrap H = %.1f, root H = %.1f, want 32 (10 + 2 + 20) and 800, as high as the window", wrap.H, root.H)
 	}
 }
 

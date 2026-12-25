@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -49,6 +50,7 @@ type webState struct {
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
 	margin    margin
+	tip       tip               // of what is under the mouse
 	paints    uint64            // how often the page has been painted anew
 	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
 
@@ -86,23 +88,16 @@ type webState struct {
 	dirtyLayout  bool
 	dirtyPaint   bool
 
-	// Hover, click flash & action toast feedback.
-	hoverPtr     bool
-	hoverText    bool
-	cursor       pointer.Cursor // the one the page asks for
-	hasHoverRect bool
-	hoverRect    [4]float64 // CSS doc coords: x, y, w, h
-	moveAt       time.Time  // last native mousemove sent to the page (~60 Hz)
-	mouse        mouseAt
-	pressed      bool       // the page was told that the button is down
-	clickAt      time.Time  // of the last click; once shown, of the first frame that did
-	clickNew     bool       // no frame has shown it yet
-	clickPos     [2]float64 // CSS doc coords: x, y
-	hasClickRect bool
-	clickRect    [4]float64
-	actionToast  string
-	actionUntil  time.Time
-	viewTag      int
+	// What is under the mouse, and the action toast.
+	hoverPtr    bool
+	hoverText   bool
+	cursor      pointer.Cursor // the one the page asks for
+	moveAt      time.Time      // last native mousemove sent to the page (~60 Hz)
+	mouse       mouseAt
+	pressed     bool // the page was told that the button is down
+	actionToast string
+	actionUntil time.Time
+	viewTag     int
 
 	// Interactive vertical scrollbar (a hit strip along the right edge).
 	sbHover bool    // pointer over the strip: the thumb widens and brightens
@@ -123,14 +118,15 @@ type webState struct {
 	turns       []wheelTurn                        // of the wheel, that the page is to hear of
 	other       pointer.Buttons                    // the middle or the right one, if it is down
 	row         wheelRow
-	unstopped   []wheelTurn    // that no script has kept from scrolling
-	freeKeys    []event.Filter // of what it hears of when nothing has the focus
-	filters     []event.Filter // of what the page hears of
-	shortcuts   []key.Event    // the same, of those held with others
-	copied      string         // for the clipboard
-	typedKey    key.Event      // whose text is to come
-	scrollKeys  []key.Event    // that the page has left to the window
-	frameN      uint64         // webView frames
+	unstopped   []wheelTurn            // that no script has kept from scrolling
+	freeKeys    []event.Filter         // of what it hears of when nothing has the focus
+	filters     []event.Filter         // of what the page hears of
+	shortcuts   []key.Event            // the same, of those held with others
+	copied      string                 // for the clipboard
+	puts        atomic.Pointer[string] // the same, of a script
+	typedKey    key.Event              // whose text is to come
+	scrollKeys  []key.Event            // that the page has left to the window
+	frameN      uint64                 // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -168,9 +164,6 @@ func (ws *webState) reset() {
 	ws.hoverPtr = false
 	ws.hoverText = false
 	ws.cursor = pointer.CursorDefault
-	ws.hasHoverRect = false
-	ws.clickAt = time.Time{}
-	ws.hasClickRect = false
 	ws.actionToast = ""
 	ws.actionUntil = time.Time{}
 	ws.sbHover, ws.sbDrag, ws.sbGrab = false, false, 0
@@ -197,11 +190,12 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Media:          w.opt.Media,
-		Sound:          w.opt.Sound,
+		Sound:          w.sound(),
 		SoundDelay:     w.opt.SoundDelay,
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
+		MediaKeys:      w.opt.MediaKeys,
 		ChooseFiles:    w.opt.ChooseFiles,
 		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
@@ -215,9 +209,13 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
+		OnCopy:         w.toClipboard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
+	}
+	if w.opt.OpenFloat != nil {
+		o.Float = w.float
 	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
@@ -750,8 +748,6 @@ func (w *Tab) webView(gtx layout.Context) {
 	case w.PaintWebViewport(size, scale) != nil:
 		widget.Image{Src: ws.cacheOp, Fit: widget.Fill}.Layout(igtx)
 		w.paintFindHighlights(gtx, size, scale)
-		w.paintWebHoverHighlight(gtx, size, scale)
-		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintFocusedInput(gtx, size, scale)
 		w.keepMargin(gtx, ws.paints != paints)
 	}
@@ -1128,7 +1124,7 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 	if !ws.wantKeys && !ws.opened {
 		return
 	}
-	busy := gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+	busy := w.editing(gtx)
 	ws.wantKeys, ws.opened = false, false
 	if !busy && !gtx.Focused(&ws.viewTag) {
 		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
@@ -1308,7 +1304,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				extend, newTab := e.Modifiers.Contain(key.ModShift), e.Modifiers.Contain(key.ModShortcut)
+				extend, newTab := e.Modifiers.Contain(key.ModShift), opensElsewhere(e.Modifiers)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
 					p.Extend, p.NewTab, p.Held = extend, newTab, held(e.Modifiers)
 					return p.Press(x, y, focused)
@@ -1327,12 +1323,16 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					p.CancelPress()
 					return content.ClickResult{}
 				}
-				p.NewTab, p.Held = e.Modifiers.Contain(key.ModShortcut), held(e.Modifiers)
+				p.NewTab, p.Held = opensElsewhere(e.Modifiers), held(e.Modifiers)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
 	}
 }
+
+// opensElsewhere reports whether a click with mods opens a link in a new tab or
+// window.
+func opensElsewhere(mods key.Modifiers) bool { return mods&(key.ModShift|key.ModShortcut) != 0 }
 
 // held is mods for the events of a page.
 func held(mods key.Modifiers) content.Held {
@@ -1542,7 +1542,9 @@ func fieldKeyOn(mac bool, e key.Event) (ev content.KeyInputEvent, ok bool) {
 	}
 	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(word)}
 	arrow := e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow
-	if mac && e.Modifiers.Contain(short|key.ModAlt) || !mac && arrow && e.Modifiers.Contain(key.ModAlt) {
+	if mac && e.Modifiers.Contain(short|key.ModAlt) ||
+		!mac && (arrow || e.Name == key.NameHome) && e.Modifiers.Contain(key.ModAlt) ||
+		!mac && e.Name == key.NameDeleteForward && e.Modifiers == key.ModCtrl|key.ModShift {
 		return ev, false // for the window
 	}
 	switch e.Name {
@@ -1757,8 +1759,8 @@ func (w *Tab) clearWebHover() {
 	w.web.hoverPtr = false
 	w.web.hoverText = false
 	w.web.cursor = pointer.CursorDefault
-	w.web.hasHoverRect = false
 	w.hover = ""
+	w.web.tip = tip{}
 }
 
 // mouseAt is where the mouse is in the window, for a page that is told at most
@@ -1792,6 +1794,7 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		gtx.Execute(op.InvalidateCmd{At: due})
 		return
 	}
+	moved := m.moved
 	m.moved, m.since = false, time.Time{}
 	ws.moveAt = gtx.Now
 	// A selection that is dragged past an edge scrolls the page.
@@ -1813,10 +1816,12 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		return
 	}
 	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
-	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
+	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY, moved)
 }
 
-func (w *Tab) updateWebHover(docX, docY float64) {
+// updateWebHover tells the page that the mouse is there: that it has moved, or
+// that the page has.
+func (w *Tab) updateWebHover(docX, docY float64, moved bool) {
 	ws := &w.web
 	if ws.page == nil {
 		w.clearWebHover()
@@ -1830,6 +1835,9 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	keys := ws.mouse.held
 	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 		p.Held = keys
+		if !moved {
+			return content.ClickResult{Changed: p.MouseRests(docX, docY)}
+		}
 		return content.ClickResult{Changed: p.MouseMove(docX, docY)}
 	}, func(content.ClickResult) { w.showHover(docX, docY) })
 }
@@ -1842,6 +1850,9 @@ func (w *Tab) showHover(docX, docY float64) {
 	if href != "" {
 		w.hover = strings.TrimSpace(href)
 	}
+	if n, says := ws.page.Tooltip(docX, docY); n != nil {
+		ws.tip = tip{n, says}
+	}
 	ws.cursor = cursors[cursor]
 	switch cursor {
 	case "pointer", "zoom-in", "zoom-out": // Gio has no magnifying glass
@@ -1849,99 +1860,12 @@ func (w *Tab) showHover(docX, docY float64) {
 	case "text":
 		ws.hoverText = true
 	}
-	if ws.hoverPtr && ws.box != nil {
-		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
-			if x, y, bw, bh, ok := ws.page.Rect(n); ok && bw > 0 && bh > 0 {
-				ws.hoverRect = [4]float64{x, y + ws.scrollY, bw, bh}
-				ws.hasHoverRect = true
-			}
-		}
-	}
-}
-
-func interactiveAncestor(n *dom.Node) *dom.Node {
-	for cur := n; cur != nil; cur = cur.Up() {
-		if cur.Type != dom.TypeElement {
-			continue
-		}
-		switch cur.Tag {
-		case "a", "button", "video", "input", "select", "textarea", "summary":
-			return cur
-		}
-		if cur.Get("onclick") != "" || cur.Get("role") == "button" || cur.Get("role") == "link" {
-			return cur
-		}
-	}
-	return nil
 }
 
 func (w *Tab) showActionToast(msg string, dur time.Duration) {
 	w.web.actionToast = msg
 	w.web.actionUntil = time.Now().Add(dur)
 	w.poke()
-}
-
-func (w *Tab) paintWebHoverHighlight(gtx layout.Context, size image.Point, scale float64) {
-	ws := &w.web
-	if !ws.hasHoverRect || !ws.hoverPtr {
-		return
-	}
-	r := docRectToViewport(ws.hoverRect, ws.scrollY, scale, size)
-	if r.Empty() {
-		return
-	}
-	bw := max(2, gtx.Dp(2))
-	rad := gtx.Dp(6)
-	st := op.Offset(r.Min).Push(gtx.Ops)
-	rrect(gtx, r.Size(), rad, withAlpha(w.pal.accent, 0x22))
-	borderCol := withAlpha(w.pal.accent, 0xcc)
-	wpx, hpx := r.Dx(), r.Dy()
-	rrect(gtx, image.Pt(wpx, bw), 1, borderCol)
-	bop := op.Offset(image.Pt(0, max(0, hpx-bw))).Push(gtx.Ops)
-	rrect(gtx, image.Pt(wpx, bw), 1, borderCol)
-	bop.Pop()
-	rrect(gtx, image.Pt(bw, hpx), 1, borderCol)
-	rop := op.Offset(image.Pt(max(0, wpx-bw), 0)).Push(gtx.Ops)
-	rrect(gtx, image.Pt(bw, hpx), 1, borderCol)
-	rop.Pop()
-	st.Pop()
-}
-
-func (w *Tab) paintWebClickFeedback(gtx layout.Context, size image.Point, scale float64) {
-	ws := &w.web
-	if ws.clickAt.IsZero() {
-		return
-	}
-	if ws.clickNew { // from here on by the frames' clock, however late they are
-		ws.clickAt, ws.clickNew = gtx.Now, false
-	}
-	const dur = 320 * time.Millisecond
-	elapsed := gtx.Now.Sub(ws.clickAt)
-	if elapsed >= dur {
-		ws.clickAt = time.Time{}
-		ws.hasClickRect = false
-		return
-	}
-	t := float64(elapsed) / float64(dur)
-	fade := 1.0 - t
-	if ws.hasClickRect {
-		r := docRectToViewport(ws.clickRect, ws.scrollY, scale, size)
-		if !r.Empty() {
-			st := op.Offset(r.Min).Push(gtx.Ops)
-			rrect(gtx, r.Size(), gtx.Dp(6), withAlpha(w.pal.accent, uint8(0x55*fade)))
-			st.Pop()
-		}
-	}
-	cx := int(math.Round(ws.clickPos[0] * scale))
-	cy := int(math.Round((ws.clickPos[1] - ws.scrollY) * scale))
-	rad := gtx.Dp(6) + int(math.Round(float64(gtx.Dp(18))*t))
-	dotRect := image.Rect(cx-rad, cy-rad, cx+rad, cy+rad).Intersect(image.Rectangle{Max: size})
-	if !dotRect.Empty() {
-		st := op.Offset(dotRect.Min).Push(gtx.Ops)
-		rrect(gtx, dotRect.Size(), rad, withAlpha(w.pal.accent, uint8(0x70*fade)))
-		st.Pop()
-	}
-	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(16 * time.Millisecond)})
 }
 
 func (w *Tab) paintActionToast(gtx layout.Context, size image.Point) {
@@ -2023,19 +1947,7 @@ func (w *Tab) click(docX, docY float64, mods key.Modifiers, went func(url string
 	if ws.box == nil {
 		w.EnsureWebLayout(ws.viewW, ws.viewH)
 	}
-	ws.clickAt, ws.clickNew = time.Now(), true
-	ws.clickPos = [2]float64{docX, docY}
 	ws.inner.keys = ws.page.HitTest(docX, docY)
-	ws.hasClickRect = ws.hasHoverRect
-	ws.clickRect = ws.hoverRect
-	if !ws.hasClickRect && ws.box != nil {
-		if n := interactiveAncestor(ws.page.HitTest(docX, docY)); n != nil {
-			if x, y, bw, bh, ok := ws.page.Rect(n); ok && bw > 0 && bh > 0 {
-				ws.clickRect = [4]float64{x, y + ws.scrollY, bw, bh}
-				ws.hasClickRect = true
-			}
-		}
-	}
 	w.poke()
 	ws.used = true
 	ws.pressed = true
@@ -2084,6 +1996,8 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 			w.win.openTabFrom(res.From, resolved, true)
 		case mods.Contain(key.ModShortcut):
 			w.win.openTabFrom(res.From, resolved, false)
+		case mods.Contain(key.ModShift):
+			w.win.openWindowFrom(res.From, resolved)
 		default:
 			w.navigateFrom(res.From, resolved, true)
 		}

@@ -3,12 +3,16 @@
 package app
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"gioui.org/io/transfer"
 	syscall "golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"math"
 	"os"
@@ -118,8 +122,10 @@ func newWindow(win *callbacks, options []Option) {
 		defer winMap.Delete(w.hwnd)
 		w.Configure(options)
 		w.ProcessEvent(Win32ViewEvent{HWND: uintptr(w.hwnd)})
-		windows.SetForegroundWindow(w.hwnd)
-		windows.SetFocus(w.hwnd)
+		if w.config.aside == (image.Point{}) {
+			windows.SetForegroundWindow(w.hwnd)
+			windows.SetFocus(w.hwnd)
+		}
 		// Since the window class for the cursor is null,
 		// set it here to show the cursor.
 		w.SetCursor(pointer.CursorDefault)
@@ -236,6 +242,8 @@ func (w *window) update() {
 
 	style := windows.GetWindowLong(w.hwnd, windows.GWL_STYLE)
 	switch {
+	case p.IsMinimized():
+		w.config.Mode = Minimized
 	case p.IsMaximized() && style&windows.WS_OVERLAPPEDWINDOW != 0:
 		w.config.Mode = Maximized
 	case p.IsMaximized():
@@ -405,6 +413,11 @@ func windowProc(hwnd syscall.Handle, msg uint32, wParam, lParam uintptr) uintptr
 	case windows.WM_WINDOWPOSCHANGED:
 		w.update()
 		return 0
+	case windows.WM_SIZING:
+		if w.config.aside != (image.Point{}) {
+			w.keepShape(wParam, (*windows.Rect)(unsafe.Pointer(lParam)))
+			return windows.TRUE
+		}
 	case windows.WM_GETMINMAXINFO:
 		mm := (*windows.MinMaxInfo)(unsafe.Pointer(lParam))
 
@@ -606,6 +619,13 @@ func transformRect(t f32.Affine2D, r image.Rectangle) windows.Rect {
 	}
 }
 
+// keepShape gives r, which a window is about to be resized to, the shape of its
+// Aside option.
+func (w *window) keepShape(edge uintptr, r *windows.Rect) {
+	in := keepShape(edge, image.Rect(int(r.Left), int(r.Top), int(r.Right), int(r.Bottom)), w.frameDims, w.config.MinSize, w.config.aside)
+	r.Left, r.Top, r.Right, r.Bottom = int32(in.Min.X), int32(in.Min.Y), int32(in.Max.X), int32(in.Max.Y)
+}
+
 // ownFrame makes the client area out of the rectangle of a window that draws
 // its own title bar. The edges that resize it stay outside of the client area
 // at the left, right and bottom, as Chromium has it: with any of them at the
@@ -792,14 +812,19 @@ func (w *window) scrollEvent(wParam, lParam uintptr, horizontal bool, kmods key.
 	})
 }
 
+// unseenFrame is the least time between the frames of a minimized window.
+const unseenFrame = 15 * time.Millisecond
+
 // Adapted from https://blogs.msdn.microsoft.com/oldnewthing/20060126-00/?p=32513/
 func (w *window) runLoop() {
 	msg := new(windows.Msg)
 loop:
 	for {
-		anim := w.animating
-		p := windows.GetWindowPlacement(w.hwnd)
-		if anim && !p.IsMinimized() && !windows.PeekMessage(msg, 0, 0, 0, windows.PM_NOREMOVE) {
+		if w.animating && !windows.PeekMessage(msg, 0, 0, 0, windows.PM_NOREMOVE) {
+			if p := windows.GetWindowPlacement(w.hwnd); p.IsMinimized() {
+				// No screen sets the pace of what isn't seen.
+				time.Sleep(unseenFrame)
+			}
 			w.draw(false)
 			continue
 		}
@@ -868,11 +893,13 @@ func (w *window) draw(sync bool) {
 	}
 	dpi := windows.GetWindowDPI(w.hwnd)
 	cfg := configForDPI(dpi)
+	p := windows.GetWindowPlacement(w.hwnd)
 	w.ProcessEvent(frameEvent{
 		FrameEvent: FrameEvent{
 			Now:    time.Now(),
 			Size:   w.config.Size,
 			Metric: cfg,
+			Unseen: p.IsMinimized(),
 		},
 		Sync: sync,
 	})
@@ -1004,7 +1031,14 @@ func (w *window) Configure(options []Option) {
 			width += 2 * border
 			height += border
 		}
-		if w.config.Mode != Windowed && cnf.Size == w.config.Size {
+		if shape := cnf.aside; shape != (image.Point{}) && w.config.aside == (image.Point{}) {
+			swpStyle |= windows.SWP_NOACTIVATE
+			showMode = windows.SW_SHOWNOACTIVATE
+			if r := mi.WorkArea; monitor {
+				away := ((r.Right - r.Left - width) + (r.Bottom - r.Top - height)) / 100
+				x, y = r.Right-width-away, r.Bottom-height-away
+			}
+		} else if w.config.Mode != Windowed && cnf.Size == w.config.Size {
 			swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE // back to where it was
 		}
 
@@ -1015,6 +1049,8 @@ func (w *window) Configure(options []Option) {
 			after = &mi.Monitor
 		}
 	}
+
+	w.config.aside = cnf.aside
 
 	// Disable the maximize button if MaxSize is set.
 	if cnf.MaxSize != (image.Point{}) {
@@ -1036,7 +1072,78 @@ func (w *window) Configure(options []Option) {
 }
 
 func (w *window) WriteClipboard(mime string, s []byte) {
+	if mime == "image/png" {
+		w.writePicture(s)
+		return
+	}
 	w.writeClipboard(string(s))
+}
+
+// writePicture puts a PNG file in the clipboard, as the file and as a bitmap.
+// The file is first: some programs take the first format they know, and read
+// see-through bitmaps wrong.
+func (w *window) writePicture(file []byte) error {
+	img, err := png.Decode(bytes.NewReader(file))
+	if err != nil {
+		return err
+	}
+	format, err := windows.RegisterClipboardFormat("PNG")
+	if err != nil {
+		return err
+	}
+	if err := windows.OpenClipboard(w.hwnd); err != nil {
+		return err
+	}
+	defer windows.CloseClipboard()
+	if err := windows.EmptyClipboard(); err != nil {
+		return err
+	}
+	return errors.Join(setClipboard(format, file), setClipboard(windows.CF_DIBV5, dibV5(img)))
+}
+
+// dibV5 is img as the clipboard has bitmaps: a BITMAPV5HEADER, and the rows
+// from the lowest up, with 4 bytes for each pixel.
+func dibV5(img image.Image) []byte {
+	const header = 124
+	size := img.Bounds().Size()
+	n := size.X * size.Y * 4
+	b := make([]byte, header, header+n)
+	put := binary.LittleEndian.PutUint32
+	put(b[0:], header)
+	put(b[4:], uint32(size.X))
+	put(b[8:], uint32(size.Y))
+	b[12], b[14] = 1, 32 // planes, bits of a pixel
+	put(b[20:], uint32(n))
+	put(b[52:], 0xff000000) // where alpha is; the colors are where BI_RGB has them
+	put(b[56:], 0x57696e20) // LCS_WINDOWS_COLOR_SPACE
+	put(b[108:], 4)         // LCS_GM_IMAGES
+	for y := img.Bounds().Max.Y - 1; y >= img.Bounds().Min.Y; y-- {
+		for x := img.Bounds().Min.X; x < img.Bounds().Max.X; x++ {
+			c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+			b = append(b, c.B, c.G, c.R, c.A)
+		}
+	}
+	return b
+}
+
+// setClipboard puts data in the open clipboard.
+func setClipboard(format uint32, data []byte) error {
+	mem, err := windows.GlobalAlloc(len(data))
+	if err != nil {
+		return err
+	}
+	ptr, err := windows.GlobalLock(mem)
+	if err != nil {
+		windows.GlobalFree(mem)
+		return err
+	}
+	copy(unsafe.Slice((*byte)(ptr), len(data)), data)
+	windows.GlobalUnlock(mem)
+	if err := windows.SetClipboardData(format, mem); err != nil {
+		windows.GlobalFree(mem)
+		return err
+	}
+	return nil
 }
 
 func (w *window) writeClipboard(s string) error {

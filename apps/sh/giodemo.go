@@ -104,6 +104,17 @@ func (dk *desktop) openGioApp(name string, mk func(th *material.Theme, close fun
 // tile like any other). An app with a Window method is given its window
 // (to start drags), one with Drop what is dropped on it.
 func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *material.Theme, close func()) GioApp) error {
+	return dk.openGioIn(name, func(ctx context.Context, scale int) (*wm.Window, error) {
+		sz := dk.m.Size()
+		if size == (image.Point{}) {
+			return dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
+		}
+		return dk.m.NewFloating(ctx, name, min(size.X*scale, sz.X*9/10), min(size.Y*scale, sz.Y*8/10))
+	}, mk)
+}
+
+// openGioIn opens app in the window that open makes at the display's scale.
+func (dk *desktop) openGioIn(name string, open func(ctx context.Context, scale int) (*wm.Window, error), mk func(th *material.Theme, close func()) GioApp) error {
 	ctx := dk.ctx
 	if ctx == nil {
 		return errors.New("no desktop")
@@ -112,14 +123,7 @@ func (dk *desktop) openGioSized(name string, size image.Point, mk func(th *mater
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel() // closes the window
 		st := dk.style.Load()
-		sz := dk.m.Size()
-		var win *wm.Window
-		var err error
-		if size == (image.Point{}) {
-			win, err = dk.m.NewWindow(ctx, name, max(200, sz.X*2/3), max(200, sz.Y*3/4))
-		} else {
-			win, err = dk.m.NewFloating(ctx, name, min(size.X*st.scale, sz.X*9/10), min(size.Y*st.scale, sz.Y*8/10))
-		}
+		win, err := open(ctx, st.scale)
 		if err != nil {
 			return err
 		}

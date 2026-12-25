@@ -224,8 +224,8 @@ func (t *stream) defaultDevice() (dev *object, id string, err error) {
 	return dev, id, nil
 }
 
-// open fills t, as far as it gets: close it in any case.
-func (t *stream) open() error {
+// find has the default device in t, as far as it gets.
+func (t *stream) find() error {
 	r, _, _ := coCreateInstance.Call(uintptr(unsafe.Pointer(&classEnumerator)), 0, clsctxAll, uintptr(unsafe.Pointer(&iidEnumerator)), uintptr(unsafe.Pointer(&t.enumerator)))
 	if err := result("the list of devices", r); err != nil {
 		return err
@@ -237,16 +237,34 @@ func (t *stream) open() error {
 	if err := t.device.call("opening the device", deviceActivate, uintptr(unsafe.Pointer(&iidAudioClient)), clsctxAll, 0, uintptr(unsafe.Pointer(&t.client))); err != nil {
 		return err
 	}
-	var mix *byte
+	return nil
+}
+
+// mixFormat is the format that Windows mixes in, which is t.format after it. The
+// caller frees it.
+func (t *stream) mixFormat() (mix *byte, err error) {
 	if err := t.client.call("the device's format", clientGetMixFormat, uintptr(unsafe.Pointer(&mix))); err != nil {
-		return err
+		return nil, err
 	}
-	defer windows.CoTaskMemFree(unsafe.Pointer(mix))
 	head := unsafe.Slice(mix, waveHeader)
 	more := int(head[16]) | int(head[17])<<8 // cbSize
 	if t.format, err = parseFormat(unsafe.Slice(mix, waveHeader+more)); err != nil {
+		windows.CoTaskMemFree(unsafe.Pointer(mix))
+		return nil, err
+	}
+	return mix, nil
+}
+
+// open fills t, as far as it gets: close it in any case.
+func (t *stream) open() error {
+	if err := t.find(); err != nil {
 		return err
 	}
+	mix, err := t.mixFormat()
+	if err != nil {
+		return err
+	}
+	defer windows.CoTaskMemFree(unsafe.Pointer(mix))
 	if err := t.client.call("starting a stream", clientInitialize, 0, streamEvent|streamNoPersist, uintptr(bufferLength/100), 0, uintptr(unsafe.Pointer(mix)), 0); err != nil {
 		return err
 	}
@@ -395,4 +413,29 @@ func (s *Speakers) playOn(ctx context.Context, next func() (l, r float64, ok boo
 		}
 	}
 	return played, false, nil
+}
+
+// DeviceRate is how many samples a second the default device takes; without a
+// device it is what Chromium has then. It makes no sound.
+func DeviceRate() (rate int) {
+	rate = 44100 // AudioParameters::UnavailableDeviceParams and what blink makes of it
+	done := make(chan int, 1)
+	go func() {
+		defer func() { _ = recover(); done <- rate }()
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := windows.CoInitializeEx(0, windows.COINIT_MULTITHREADED); err == nil || errors.Is(err, syscall.Errno(windows.S_FALSE)) {
+			defer windows.CoUninitialize()
+		}
+		t := &stream{}
+		defer t.close()
+		if t.find() == nil {
+			mix, err := t.mixFormat()
+			if err == nil {
+				windows.CoTaskMemFree(unsafe.Pointer(mix))
+				rate = t.format.Rate
+			}
+		}
+	}()
+	return <-done
 }

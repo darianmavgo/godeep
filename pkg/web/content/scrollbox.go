@@ -240,6 +240,9 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	}
 	px := func(v int) int { return int(math.Round(float64(v) * scale)) }
 	painted = image.Rect(px(part.Min.X)-1, px(part.Min.Y)-1, px(part.Max.X)+1, px(part.Max.Y)+1).Intersect(dst.Rect)
+	if !painted.Empty() && p.oldIndex().Backdrops {
+		painted = paint.Blurred(p.lastBox, scale, dst.Rect, painted)
+	}
 	paint.PaintPart(dst, p.lastBox, scale, painted)
 	return painted
 }

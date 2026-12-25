@@ -19,7 +19,7 @@ func (p *Page) barred(codec string) bool {
 	case "avc1", "avc3", "hvc1", "hev1":
 		return !p.fetcher.Mode().Bool("media.h264")
 	case "mp4a":
-		return !isMP3Name(codec) && !p.fetcher.Mode().Bool("media.aac")
+		return codec != "mp4a.69" && codec != "mp4a.6b" && !p.fetcher.Mode().Bool("media.aac")
 	}
 	return false
 }

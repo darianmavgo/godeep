@@ -24,23 +24,24 @@ import (
 // frame is the document in an <iframe>: a page of its own, which its element
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
-	src     frameSource
-	page    *Page // nil until it can be shown, and if nothing of it can be seen
-	live    *Page // what page was set to
-	cancel  context.CancelFunc
-	asked   bool                 // it is loading
-	loaded  atomic.Pointer[Page] // on its way to page
-	gone    atomic.Bool
-	counted *atomic.Int32 // Page.frameCount, while it counts there
-	ticked  time.Time
-	focus   *dom.Node
-	bridge  *js.Bridge     // to the scripts of the page around it, if they may
-	used    bool           // those have asked for it
-	spoke   bool           // it has sent a message
-	early   []earlyMessage // the messages for it from then until it has a page
-	before  use            // of the page that was there before
-	name    *frameName
-	signed  *SignIn // sent from its page: the next one shows whether it worked
+	anchored *Page // the page that has been scrolled to its fragment
+	src      frameSource
+	page     *Page // nil until it can be shown, and if nothing of it can be seen
+	live     *Page // what page was set to
+	cancel   context.CancelFunc
+	asked    bool                 // it is loading
+	loaded   atomic.Pointer[Page] // on its way to page
+	gone     atomic.Bool
+	counted  *atomic.Int32 // Page.frameCount, while it counts there
+	ticked   time.Time
+	focus    *dom.Node
+	bridge   *js.Bridge     // to the scripts of the page around it, if they may
+	used     bool           // those have asked for it
+	spoke    bool           // it has sent a message
+	early    []earlyMessage // the messages for it from then until it has a page
+	before   use            // of the page that was there before
+	name     *frameName
+	signed   *SignIn // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
@@ -78,11 +79,13 @@ type frameSource struct {
 	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	charset                     string    // what markup was decoded from
-	incoming                    *Incoming // where the markup comes from, if it is still coming in
-	came                        *arrived  // see Page.came
-	referrer                    string    // what it was asked for with
-	inherits                    bool      // it is markup of the page around it, and so of its origin
+	charset                     string          // what markup was decoded from
+	incoming                    *Incoming       // where the markup comes from, if it is still coming in
+	came                        *arrived        // see Page.came
+	answer                      *fetch.Response // that brought it
+	referrer                    string          // what it was asked for with
+	inherits                    bool            // it is markup of the page around it, and so of its origin
+	view                        *ownView        // of a file that Gomium shows
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -415,7 +418,9 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	opt := Options{
 		came:           src.came,
+		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
+		view:           src.view,
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
@@ -439,6 +444,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
+		MediaKeys:      p.mediaKeys,
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,
@@ -480,6 +486,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			}
 		},
 		Fullscreen: p.canFull && p.mayFull(n, f),
+		Float:      p.openFloat,
+		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown
@@ -646,6 +654,12 @@ func (f *frame) layout() {
 	page := f.page // its scripts can end it
 	box := page.LayoutBox(page.viewportW, f.focus)
 	_, h := box.Extent()
+	if frag := page.Fragment(); frag != "" && !page.parsing && f.anchored != page {
+		f.anchored = page
+		if y, ok := page.ScrollForFragment(frag); ok {
+			page.scrollY = y
+		}
+	}
 	if y, ok := page.ScrollAsked(); ok {
 		page.scrollY = y
 	}

@@ -110,7 +110,7 @@ func TestLocalNetworkRedirect(t *testing.T) {
 	roots := srv.Client().Transport.(*http.Transport).TLSClientConfig
 	public := &http.Transport{DialContext: f.publicOnly(dial), TLSClientConfig: roots}
 	local := &http.Transport{DialContext: f.noting(dial), TLSClientConfig: roots.Clone()}
-	f.Client = &http.Client{Transport: &wrappedTransport{base: public, fn: f.wrapRoundTrip(spaced{f, apart{public}, apart{local}, nil})}}
+	f.Client = &http.Client{Transport: &wrappedTransport{base: public, fn: f.wrapRoundTrip(spaced{f, apart{RoundTripper: public}, apart{RoundTripper: local}, nil})}}
 	f.wrappedClient = f.Client
 	f.hosts.add("example.com", "") // which it was when the page came
 	ask := func(path string) error {

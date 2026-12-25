@@ -125,6 +125,7 @@ func (w *Tab) takeSuggestions() {
 		if w.typed && s.of == strings.TrimLeft(w.bar.Text(), " \t") && w.ac.selected < 0 {
 			w.sug.rows, w.sug.of = s.rows, s.of
 			w.updateAutocomplete()
+			w.aheadSuggested()
 		}
 	default:
 	}
@@ -154,7 +155,9 @@ func searchedFor(typed string) (is bool) {
 }
 
 // destination is where row i of the list under the address bar leads.
-func (w *Tab) destination(i int) string {
+func (w *Tab) destination(i int) string { return w.rowAddress(i, "") }
+
+func (w *Tab) rowAddress(i int, ahead string) string {
 	it := w.ac.items[i]
 	switch it.Kind {
 	case suggestSearch:
@@ -164,7 +167,7 @@ func (w *Tab) destination(i int) string {
 		return it.URL
 	}
 	by := w.searchFrom("")
-	by.Typed, by.Chosen = strings.TrimSpace(w.ac.query), i+1
+	by.Typed, by.Chosen, by.Ahead = strings.TrimSpace(w.ac.query), i+1, ahead
 	if w.ac.items[0].Kind == suggestTyped {
 		by.Chosen = i
 	}

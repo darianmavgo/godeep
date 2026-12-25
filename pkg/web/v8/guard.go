@@ -31,7 +31,7 @@ type Signature struct {
 // ArgType is the type of an argument as far as it is checked.
 type ArgType struct {
 	// Kind is 'I' interface, 'F' function, 'L' callback interface, 'O'
-	// dictionary, 'E' enumeration, 'D' finite number, 'N' number, 'T' string, 'Q'
+	// dictionary, 'E' enumeration, 'D' finite number, 'R' the same as a float, 'N' number, 'T' string, 'Q'
 	// sequence, or '-' for one that isn't checked.
 	Kind     byte
 	Nullable bool
@@ -269,12 +269,15 @@ func (iso *Isolate) wrongArg(t *ArgType, a V) string {
 		if a.Kind() == value.KindSymbol {
 			return "Cannot convert a Symbol value to a number"
 		}
-	case 'D':
+	case 'D', 'R':
 		if a.Kind() == value.KindSymbol {
 			return "Cannot convert a Symbol value to a number"
 		}
 		if !a.IsObject() && a.Kind() != value.KindBigInt {
 			if f := a.ToNumber(); math.IsNaN(f) || math.IsInf(f, 0) {
+				if t.Kind == 'R' {
+					return "The provided float value is non-finite."
+				}
 				return "The provided double value is non-finite."
 			}
 		}

@@ -256,7 +256,7 @@ func boxRadius(b *layout.Box) skia.Radii {
 	if b == nil {
 		return skia.Radii{}
 	}
-	if b.Style != nil && plainField(b, b.Style.BorderColors) && isButton(b) && !restyled(b) {
+	if plainField(b) && isButton(b) {
 		return skia.Round(3) // a button as the browser draws it
 	}
 	if ownField(b) && layout.FieldType(b.Node) == "color" {
@@ -390,6 +390,9 @@ func (p painter) straight(b *layout.Box) {
 		b = &rest
 	}
 	ownRad := boxRadius(b)
+	if p.s != 1 && ownRad.Max() == 0 && ownField(b) {
+		ownRad = skia.Round(2 + 0.5*max(1, math.Floor(p.s))/p.s)
+	}
 	by := b.Y + p.offY
 	out := outside(b)
 	inView := (b.H <= 0 || by+b.H+out >= p.minY && by-out <= p.maxY) && (b.W <= 0 || b.X+b.W+out >= p.minX && b.X-out <= p.maxX)
@@ -412,7 +415,7 @@ func (p painter) straight(b *layout.Box) {
 			if ownRad.Max() == 0 {
 				defer p.corners(b)()
 			}
-			b = p.disabledField(b)
+			b = nativeField(b)
 		}
 		if b.Style != nil && b.Style.Backdrop != nil {
 			p.backdrop(b, ownRad)
@@ -449,7 +452,7 @@ func (p painter) straight(b *layout.Box) {
 		p.withLegend(b, func(b *layout.Box) { p.border(b, ownRad) })
 		p.between(b)
 		p.fileButton(b)
-		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
+		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 && !p.floated(b) {
 			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Inner(b.BorderW)
 			p.object(b.Style, b.Node, x0, y0, x1, y1, b.Image, imgRad)
@@ -585,14 +588,7 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 		c := b.Style.BorderColor
 		cols = [4]color.NRGBA{c, c, c, c}
 	}
-	plain := plainField(b, cols)
-	if plain && restyled(b) {
-		plain = false
-		if isButton(b) && !b.Node.HasAttr("disabled") {
-			black := color.NRGBA{A: 255}
-			cols = [4]color.NRGBA{black, black, black, black}
-		}
-	}
+	plain := plainField(b)
 	if plain {
 		bt, br, bb, bl = 1, 1, 1, 1
 	}

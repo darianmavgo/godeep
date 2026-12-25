@@ -7,6 +7,7 @@
   const _int = g.__internal;
   const define = _int.__define;
   const wrap = _int.__wrap, idOf = _int.__idOf, rawD = _int.__rawD;
+  const __host = g.__host; // before scripts run
   const doc = g.document, selection = g.getSelection();
   // ownStyle sets the attribute style, also where the policy of the page is against it.
   const ownStyle = _int.__ownStyle;
@@ -188,12 +189,11 @@
     let p = n.parentNode;
     kept = {};
     while (p !== block && p.childNodes.length === 1 && !isBlock(p)) {
-      for (const k of Object.keys(looks)) {
-        const l = looks[k];
-        if (k === "createLink") continue;
-        if (l.tags && l.tags.test(p.localName)) kept[k] = true;
-        else if (l.attr && p.localName === l.tag && p.hasAttribute(l.attr)) kept[k] = p.getAttribute(l.attr);
-      }
+      const had = {}, t = Object.hasOwn(L.byTag, p.localName) && L.byTag[p.localName];
+      if (t) had[t[0]] = t[1];
+      if (p.localName === "font") for (const a in L.byFont) { const v = p.getAttribute(a) && (a === "size" ? L.sizeFrom(p.getAttribute(a)) : L.parse(L.byFont[a], p.getAttribute(a))); if (v) had[L.byFont[a]] = v; }
+      L.addOwn(had, p);
+      for (const k in had) if (typed_.test(k) && !(k in kept && k !== LINE)) L.add(kept, k, had[k]);
       n = p; p = n.parentNode;
     }
     const at = indexOf(n);
@@ -270,7 +270,9 @@
   };
   const cutSelected = (host) => { if (!selection.isCollapsed) cut(host, selection.getRangeAt(0).cloneRange()); };
 
-  let style = {}; // what is to be typed next has, by command, where no text is selected
+  const LINE = "text-decoration-line";
+  const typed_ = /^(font-|text-decoration-line$|color$|background-color$|vertical-align$)/; // what goes on in what is typed
+  let style = {}; // what is to be typed next has, by property, where no text is selected
   let styleAt = null;
   const typed = (host, s) => {
     cutSelected(host);
@@ -286,7 +288,7 @@
     }
     write(t, o, 0, s);
     caret(t, o + s.length);
-    for (const k of Object.keys(looks)) look(host, [t], k, looks[k]);
+    if (Object.keys(looks).length) L.run({ style: looks, goes: () => false }, [t, 0], [t, s.length]);
     spaces(t, o + s.length, o + s.length, host);
     if (/[^ \t\n]/.test(s)) spaces(t, o, o, host);
     caret(t, o + s.length);
@@ -491,52 +493,28 @@
   };
 
   // ---- How text looks -----------------------------------------------------
+  const L = _int.__looks({ put, drop, attr, rename: (el, tag) => rename(el, tag), split: (t, o) => split(t, o), isText, isBr, isBlock, isAtom, keepsSpace, hostOf, withCSS: () => withCSS });
   const looks = {
-    bold: { tag: "b", tags: /^(b|strong)$/, is: (s) => parseInt(s.fontWeight, 10) >= 600 },
-    italic: { tag: "i", tags: /^(i|em)$/, is: (s) => s.fontStyle === "italic" },
-    underline: { tag: "u", tags: /^u$/, line: "underline" },
-    strikeThrough: { tag: "strike", tags: /^(s|strike|del)$/, line: "line-through" },
-    subscript: { tag: "sub", tags: /^sub$/, is: (s) => s.verticalAlign === "sub" },
-    superscript: { tag: "sup", tags: /^sup$/, is: (s) => s.verticalAlign === "super" },
-    foreColor: { tag: "font", attr: "color", css: "color" },
-    fontName: { tag: "font", attr: "face", css: "fontFamily" },
-    fontSize: { tag: "font", attr: "size", css: "fontSize" },
-    backColor: { tag: "span", style: "background-color", css: "backgroundColor" },
-    hiliteColor: { tag: "span", style: "background-color", css: "backgroundColor" },
-    createLink: { tag: "a", attr: "href", tags: /^a$/ },
+    bold: ["font-weight", "bold", "normal"], italic: ["font-style", "italic", "normal"],
+    subscript: ["vertical-align", "sub", "baseline"], superscript: ["vertical-align", "super", "baseline"],
+    underline: [LINE, "underline"], strikeThrough: [LINE, "line-through"],
+    foreColor: ["color"], backColor: ["background-color"], hiliteColor: ["background-color"], fontName: ["font-family"], fontSize: ["font-size"],
   };
-  const has = (n, k, host) => {
-    const l = looks[k], el = elementOf(n);
-    if (l.is) return l.is(g.getComputedStyle(el));
-    for (let e = el; e; e = e.parentElement) {
-      if (l.tags && l.tags.test(e.localName) || l.line && String(e.style.textDecorationLine || e.style.textDecoration).includes(l.line)) return true;
-      if (e === host) break;
-    }
-    return false;
+  // has reports whether n, or its text, has the look k.
+  const has = (n, k) => {
+    const [prop, v] = looks[k], el = elementOf(n);
+    if (!el) return false;
+    if (prop === LINE) return L.lines(el).has(v);
+    const s = g.getComputedStyle(el);
+    if (prop === "font-weight") return L.bold(s.fontWeight);
+    if (prop === "font-style") return L.slanted(s.fontStyle);
+    for (let e = el; e && g.getComputedStyle(e).verticalAlign !== v; e = e.parentElement) if (e === el && s.verticalAlign !== "baseline" || !e.parentElement) return false;
+    return true;
   };
+  let withCSS = false; // styleWithCSS: looks are styles, not elements
   const unwrap = (el) => { while (el.firstChild) put(el.parentNode, el.firstChild, el); drop(el); };
-  // look gives texts the look k with the value v, or takes it away (false).
-  const look = (host, texts, k, v) => {
-    const l = looks[k], w = where();
-    for (const t of texts) {
-      if (v === true && has(t, k, host)) continue;
-      for (let e = t.parentElement; e && e !== host;) {
-        const up = e.parentElement;
-        if (l.tags && l.tags.test(e.localName)) { alone(t, e); unwrap(e); }
-        e = up;
-      }
-      if (v === false) {
-        const css = { bold: ["font-weight", "normal"], italic: ["font-style", "normal"] }[k];
-        if (css && has(t, k, host)) shell(t, "span", (c) => ownStyle(c, css[0] + ": " + css[1] + ";"));
-      } else if (v !== true || !has(t, k, host)) {
-        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) ownStyle(c, l.style + ": " + v + ";"); });
-      }
-    }
-    back(w);
-  };
   // alone splits the element e so that it has nothing but t.
   const alone = (t, e) => {
-    if (leafEdge(t, e, true)) { let n = t; while (n.parentNode !== e) n = n.parentNode; }
     const parent = e.parentNode;
     const cloneSide = (before) => {
       let n = t, made = null;
@@ -554,48 +532,87 @@
     };
     cloneSide(true); cloneSide(false);
   };
-  const leafEdge = () => false;
-  const shell = (t, tag, set) => {
-    const c = doc.createElement(tag);
-    set(c);
-    const p = t.previousSibling;
-    if (p && p.nodeType === 1 && p.localName === tag && p.cloneNode(false).isEqualNode(c)) { put(p, t, null); return; }
-    const f = t.nextSibling;
-    if (f && f.nodeType === 1 && f.localName === tag && f.cloneNode(false).isEqualNode(c)) { put(f, t, f.firstChild); return; }
-    put(t.parentNode, c, t);
-    put(c, t, null);
-  };
-  // textsIn are the texts that are selected, split at the ends.
-  const textsIn = () => {
-    const r = selection.getRangeAt(0).cloneRange(), back_ = selection.direction === "backward";
-    let sc = r.startContainer, so = r.startOffset, ec = r.endContainer, eo = r.endOffset;
-    if (isText(ec) && eo < ec.data.length && eo > 0) split(ec, eo);
-    if (isText(sc) && so > 0 && so < sc.data.length) { const b = split(sc, so); if (ec === sc) { ec = b; eo -= so; } sc = b; so = 0; }
-    const out = [];
-    const q = rangeOf(sc, so, ec, eo);
-    for (const n of q._nodes()) if (isText(n)) { const [a, b] = q._part(n); if (b > a && (/[^ \t\n]/.test(n.data) || keepsSpace(n) || !isBlock(n.parentNode))) out.push(n); }
-    if (out.length) { const f = out[0], l = out[out.length - 1]; back_ ? back([l, l.data.length, f, 0]) : back([f, 0, l, l.data.length]); }
-    return out;
-  };
-  const state = (host, k) => {
-    if (!selection.rangeCount) return false;
-    if (selection.isCollapsed) { const w = where(); if (styleAt && w.every((v, i) => v === styleAt[i]) && k in style) return style[k] !== false; return has(selection.focusNode, k, host); }
-    let some = false;
+  // seen are the texts, pictures and <br>s that show in what is selected.
+  const seen = () => {
+    if (!selection.rangeCount || selection.isCollapsed) return [];
     const r = selection.getRangeAt(0);
-    for (const n of r._nodes()) if (isText(n)) { const [a, b] = r._part(n); if (b > a && /[^ \t\n]/.test(n.data)) { if (!has(n, k, host)) return false; some = true; } }
-    return some;
+    return Array.from(r._nodes()).filter((n) => {
+      if (!isText(n)) return shows(n) && r._contains(n);
+      const [a, b] = r._part(n);
+      return b > a && L.laid(n);
+    });
   };
-  const dress = (host, k, v, quiet) => {
-    const kinds = { bold: "formatBold", italic: "formatItalic", underline: "formatUnderline", strikeThrough: "formatStrikeThrough", subscript: "formatSubscript", superscript: "formatSuperscript", createLink: "insertLink" };
-    if (v === undefined) v = !state(host, k);
-    if (selection.isCollapsed) {
-      if (k === "createLink") return false;
-      const w = where();
-      if (!styleAt || !w.every((x, i) => x === styleAt[i])) style = {};
-      style[k] = v; styleAt = w;
+  // stateOf is what is(node) says of all that is selected: "true", "false" or
+  // "mixed". The first node counts whatever it is, of the others the texts.
+  const stateOf = (is) => {
+    if (!selection.rangeCount) return "false";
+    const all = seen().filter((n) => hostOf(n)), first = is(all[0] || selection.getRangeAt(0).startContainer);
+    return all.some((n, i) => i > 0 && isText(n) && is(n) !== first) ? "mixed" : String(first);
+  };
+  // chosen is what is to be typed at the caret has other than the text there.
+  const chosen = () => { if (!styleAt || !selection.isCollapsed) return {}; const w = where(); return w && w.every((v, i) => v === styleAt[i]) ? style : {}; };
+  const linesAt = (n) => { const c = chosen(), all = L.lines(elementOf(n)); if (!(LINE in c)) return all; if (c[LINE] === "none") return new Set(); for (const w of L.words(c[LINE])) all.add(w); return all; };
+  const lookState = (k) => {
+    const c = chosen(), [prop, v] = looks[k];
+    if (prop in c) return String(prop === LINE ? linesAt(selection.focusNode).has(v) : prop === "font-weight" ? L.bold(c[prop]) : prop === "font-style" ? L.slanted(c[prop]) : c[prop] === v);
+    return stateOf((n) => has(n, k));
+  };
+  // restyle gives what is selected a look, or what is typed next.
+  const restyle = (host, kind, job, data, quiet) => {
+    const all = seen().filter((n) => hostOf(n));
+    if (!all.length) {
+      if (job.wrap) return false;
+      if (!Object.keys(job.style).length) { style = {}; styleAt = null; return true; }
+      const next = Object.assign({}, chosen(), job.style), el = elementOf(selection.focusNode);
+      style = {}; styleAt = where();
+      for (const p in next) {
+        if (p === LINE) { const has = L.lines(el), l = L.words(next[p]); if (next[p] === "none" ? has.size : l.length !== has.size || l.some((w) => !has.has(w))) style[p] = next[p]; }
+        else if (p === "background-color" ? !/, 0\)$|^transparent$/.test(next[p]) && L.colorOf(next[p]) !== L.colorOf(behind(el)) : L.missing(p, next[p], el) !== null) style[p] = next[p];
+      }
       return true;
     }
-    return edit(host, kinds[k] || "", v === true || v === false ? null : String(v), () => { const t = textsIn(); if (k === "subscript" || k === "superscript") look(host, t, k === "subscript" ? "superscript" : "subscript", false); look(host, t, k, v); }, { quiet });
+    if (!job.wrap && !job.always && !Object.keys(job.style).length) return true;
+    edit(host, kind, data, () => {
+      const r = selection.getRangeAt(0), back_ = selection.direction === "backward";
+      const [a, b] = L.run(job, [all[0], all[0] === r.startContainer ? r.startOffset : 0], [all[all.length - 1], all[all.length - 1] === r.endContainer ? r.endOffset : kids(all[all.length - 1])]);
+      const from = isText(a) ? [a, 0] : [a.parentNode, indexOf(a)], to = isText(b) ? [b, b.data.length] : [b.parentNode, indexOf(b) + 1];
+      back(back_ ? to.concat(from) : from.concat(to));
+    }, { quiet });
+    return true;
+  };
+  const behind = (el) => { for (let e = el; e; e = e.parentElement) { const v = g.getComputedStyle(e).backgroundColor; if (!/^rgba\(.*, 0\)$|^transparent$/.test(v)) return v; } return "rgba(0, 0, 0, 0)"; };
+  // dress gives the look k: on or off, or with a value.
+  const dress = (host, k, v, quiet) => {
+    const kinds = { bold: "formatBold", italic: "formatItalic", underline: "formatUnderline", strikeThrough: "formatStrikeThrough", subscript: "formatSubscript", superscript: "formatSuperscript" };
+    const [prop, on, off] = looks[k];
+    if (prop === LINE) {
+      const l = linesAt(seen()[0] || selection.focusNode);
+      if (!l.delete(on)) l.add(on);
+      v = [...l].join(" ") || "none";
+    } else if (on) v = lookState(k) === "true" ? off : on;
+    else if (k === "fontSize") { v = L.sizeFrom(v); if (!v) return false; }
+    else v = L.parse(prop, prop !== "font-family" && /^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) ? "#" + v : v);
+    return restyle(host, kinds[k] || "", { style: v ? { [prop]: v } : {}, goes: () => false }, on ? null : v, quiet);
+  };
+  const link = (host, url) => {
+    if (url === "") return false;
+    if (seen().length) return restyle(host, "insertLink", { style: {}, goes: (el) => el.localName === "a", tag: "a", wrap: () => { const a = doc.createElement("a"); a.setAttribute("href", url); return a; } }, url, true);
+    return edit(host, "insertLink", url, () => {
+      const a = doc.createElement("a"), n = selection.focusNode, o = selection.focusOffset;
+      a.setAttribute("href", url); a.append(url);
+      put(isText(n) ? n.parentNode : n, a, isText(n) ? split(n, o) : n.childNodes[o] || null);
+      selection.selectAllChildren(a);
+    }, { quiet: true });
+  };
+  const plainly = /^(acronym|b|bdo|big|cite|code|dfn|em|font|i|ins|kbd|nobr|q|s|samp|small|strike|strong|sub|sup|tt|u|var)$/;
+  const unformat = (host) => {
+    const s = g.getComputedStyle(host), base = { "background-color": "transparent" }, blocky = ["text-align", "text-indent", "orphans", "widows"];
+    for (const p of ["color", "font-family", "font-size", "font-style", "font-weight", "font-variant-caps", "font-variant-ligatures", "letter-spacing", "text-transform", "word-spacing", "-webkit-text-fill-color", "-webkit-text-stroke-color", "-webkit-text-stroke-width", "caret-color", "text-wrap-mode", "white-space-collapse"]) base[p] = s.getPropertyValue(p);
+    base[LINE] = [...L.lines(host)].join(" ") || "none";
+    const all = seen();
+    return restyle(host, "formatRemove", { style: base, always: true, goes: (el) => plainly.test(el.localName) }, null, true) && (all.length === 0 || edit(host, "formatRemove", null, () => {
+      for (const b of new Set(all.map((n) => blockOf(n, host)))) if (b !== host) for (const p of blocky) if (b.style.getPropertyValue(p)) L.unset(b, p);
+    }, { quiet: true }) || true);
   };
 
   // ---- Blocks -------------------------------------------------------------
@@ -709,14 +726,14 @@
     justifyleft: one("formatJustifyLeft", align("left")), justifycenter: one("formatJustifyCenter", align("center")),
     justifyright: one("formatJustifyRight", align("right")), justifyfull: one("formatJustifyFull", align("justify")),
     unlink: one("", (h) => { const w = where(); for (const n of new Set(Array.from(selection.getRangeAt(0)._nodes()).concat(selection.focusNode))) { const a = elementOf(n) && elementOf(n).closest("a"); if (a && h.contains(a) && a !== h) unwrap(a); } back(w); }),
-    removeformat: one("formatRemove", (h) => { if (selection.isCollapsed) return false; const w0 = textsIn(); const w = where(); for (const t of w0) for (let e = t.parentElement; e && e !== h && !isBlock(e);) { const up = e.parentElement; if (e.localName !== "a") { alone(t, e); unwrap(e); } e = up; } back(w); }),
+    removeformat: (h) => (selection.isCollapsed ? false : unformat(h)), createlink: link,
     selectall: (h) => { all(h); return true; },
     undo: (h) => { if (!undo(false)) return false; tell(h, "input", "historyUndo"); return true; },
     redo: (h) => { if (!undo(true)) return false; tell(h, "input", "historyRedo"); return true; },
-    stylewithcss: () => true, usecss: () => true, enableobjectresizing: () => true, enableinlinetableediting: () => true,
+    stylewithcss: (h, v) => { withCSS = v.toLowerCase() !== "false"; return true; }, usecss: (h, v) => { withCSS = v.toLowerCase() === "false"; return true; }, enableobjectresizing: () => true, enableinlinetableediting: () => true,
     defaultparagraphseparator: (h, v) => { v = v.toLowerCase(); if (v !== "div" && v !== "p") return false; separator = v; return true; },
   };
-  for (const k of Object.keys(looks)) commands[k.toLowerCase()] = (h, v) => (looks[k].attr || looks[k].style ? v !== "" && dress(h, k, v, true) : dress(h, k, undefined, true));
+  for (const k of Object.keys(looks)) commands[k.toLowerCase()] = (h, v) => dress(h, k, v, true);
   const clip = { copy: true, cut: true };
   const anywhere = /^(stylewithcss|usecss|defaultparagraphseparator|enable)/;
   const field = () => { const e = _int.__inField && _int.__focusedOrBody(); return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
@@ -749,7 +766,7 @@
       const ev = new g.ClipboardEvent(name, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
       const own = !_int.__dispatchTo(on, ev), put = _int.__transferDone(data), text = own ? put : s;
       if (text === "" && !own) return false;
-      g.navigator.clipboard.writeText(text).catch(() => {});
+      if (typeof __host !== "function" || !__host("clipboardWrite", text, true)) return false;
       if (name === "cut" && !own) { const h = e ? null : target(); if (e) rawD("fieldCommand", idOf(e), "delete", ""); else if (h) erase(h, "left", "deleteByCut", true); }
       return true;
     }
@@ -771,33 +788,52 @@
     return !!target() || !!field() && name in fields;
   });
   const lookOf = (name) => Object.keys(looks).find((k) => k.toLowerCase() === name);
-  const blockHere = () => { const h = target(); return h && [h, blockOf(selection.focusNode, h)]; };
-  method("queryCommandState", function queryCommandState(name) {
-    name = String(name).toLowerCase();
+  // listState says whether what is selected is in one list of the kind tag.
+  const listState = (tag) => {
+    const all = seen(), of = (n) => { const e = elementOf(n), l = e && e.closest(tag); return l && hostOf(l) ? l : null; };
+    if (!all.length) return !!of(selection.focusNode);
+    const l = of(all[0]);
+    return !!l && l === of(all[all.length - 1]) && !Array.prototype.some.call(l.children, (c) => c.localName === (tag === "ul" ? "ol" : "ul"));
+  };
+  const alignOf = (n) => { const s = g.getComputedStyle(elementOf(n)), v = s.textAlign.replace("-webkit-", ""); return v === "start" || v === "end" ? ((v === "start") === (s.direction !== "rtl") ? "left" : "right") : v; };
+  const formatted = /^(address|article|aside|blockquote|dd|div|dl|dt|footer|h[1-6]|header|hgroup|main|nav|p|pre|section)$/;
+  const triState = (name) => {
+    if (name === "stylewithcss") return String(withCSS);
     const k = lookOf(name), h = target();
-    if (!h || _int.__context()) return false;
-    if (k && !looks[k].attr && !looks[k].style) return state(h, k);
-    const li = elementOf(selection.focusNode).closest("li"), l = li && h.contains(li) ? li.parentNode.localName : "";
-    if (name === "insertorderedlist") return l === "ol";
-    if (name === "insertunorderedlist") return l === "ul";
-    const a = /^justify(left|center|right|full)$/.exec(name);
-    if (a) { const v = g.getComputedStyle(blockHere()[1]).textAlign; return v === { left: "left", center: "center", right: "right", full: "justify" }[a[1]] || a[1] === "left" && v === "start"; }
-    return false;
+    if (!h) return "false";
+    if (k && looks[k][1]) return lookState(k);
+    if (name === "insertorderedlist") return String(listState("ol"));
+    if (name === "insertunorderedlist") return String(listState("ul"));
+    const a = /^justify(left|center|right|full)$/.exec(name), v = a && (a[1] === "full" ? "justify" : a[1]);
+    return a ? stateOf((n) => alignOf(n) === v) : "false";
+  };
+  const stated = /^(bold|italic|underline|strikethrough|subscript|superscript|insertorderedlist|insertunorderedlist)$/;
+  method("queryCommandState", function queryCommandState(name) {
+    return !_int.__context() && triState(String(name).toLowerCase()) === "true";
   });
   method("queryCommandValue", function queryCommandValue(name) {
     name = String(name).toLowerCase();
     if (name === "defaultparagraphseparator") return separator;
     const h = target(), k = lookOf(name);
-    if (!h) return "";
-    if (name === "formatblock") { let b = blockHere()[1]; while (b && b !== h && /^(li|ul|ol|td|th)$/.test(b.localName)) b = b.parentElement; return b && b !== h ? b.localName : ""; }
-    if (k && looks[k].css) {
-      const s = g.getComputedStyle(elementOf(selection.focusNode));
-      if (k === "fontSize") { const px = parseFloat(s.fontSize), t = [10, 13, 16, 18, 24, 32, 48]; return String(1 + t.reduce((b, v, i) => (Math.abs(v - px) < Math.abs(t[b] - px) ? i : b), 0)); }
-      return s[looks[k].css];
+    if (stated.test(name)) return _int.__context() ? "false" : String(triState(name) === "true");
+    if (!h || _int.__context()) return "";
+    const all = seen(), first = all[0] || selection.focusNode;
+    if (name === "formatblock") {
+      let b = all.length > 1 ? rangeOf(first, 0, all[all.length - 1], 0).commonAncestorContainer : elementOf(first);
+      while (b && b !== h && !formatted.test(b.localName)) b = b.parentElement;
+      return b && b !== h && h.contains(b) ? b.localName : "";
     }
-    return ""; // bold and the like have a state and no value
+    if (/^justify(left|center|right|full|none)$/.test(name)) return alignOf(first);
+    if (k) {
+      const c = chosen(), prop = looks[k][0], s = g.getComputedStyle(elementOf(first));
+      if (prop in c) return k === "fontSize" ? String(L.sizes.indexOf(c[prop])) : c[prop];
+      if (k === "fontSize") return String(L.sizeOf(s));
+      if (prop === "background-color") return behind(elementOf(all.length > 1 ? rangeOf(first, 0, all[all.length - 1], 0).commonAncestorContainer : first));
+      return s.getPropertyValue(prop);
+    }
+    return "";
   });
-  method("queryCommandIndeterm", function queryCommandIndeterm() { return false; });
+  method("queryCommandIndeterm", function queryCommandIndeterm(name) { return !_int.__context() && triState(String(name).toLowerCase()) === "mixed"; });
   Object.defineProperty(P, "designMode", { get() { return this === doc && design ? "on" : "off"; }, set(v) { if (this !== doc) return; design = String(v).toLowerCase() === "on"; rawD("designMode", idOf(doc), design); }, enumerable: true, configurable: true });
   const placeAt = (x, y) => { const r = rawD("textPoint", idOf(doc), +x, +y); const n = r[0] ? wrap(r[0]) : null; return n ? [n, r[1]] : null; };
   method("caretRangeFromPoint", function caretRangeFromPoint(x, y) { const p = placeAt(x, y); return p && rangeOf(p[0], p[1], p[0], p[1]); });

@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -28,6 +30,17 @@ import (
 )
 
 // window is Gomium's window without godeep's desktop around it.
+// saveAs saves in the Downloads folder.
+func saveAs(mode fs.FileMode) func(context.Context, string, []byte) (string, error) {
+	return func(_ context.Context, name string, data []byte) (string, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return saveIn(filepath.Join(home, "Downloads"), name, data, mode)
+	}
+}
+
 func window(opts *gomium.CLIOptions) {
 	go func() {
 		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
@@ -138,25 +151,24 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
 	gopt := gomiumgio.Options{
-		ReadFile: func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
-		SaveDownload: func(_ context.Context, name string, data []byte) (string, error) {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return "", err
-			}
-			return saveIn(filepath.Join(home, "Downloads"), name, data)
-		},
+		ReadFile:     func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
+		SaveDownload: saveAs(0o644),
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},
-		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile},
+		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile, Delete: os.Remove, SaveOwn: saveAs(0o600)},
 		NewWindow: b.open,
+
+		CopiesPictures: runtime.GOOS == "windows",
+
 		Profile:   profile,
 		Store:     b.st,
 		NoVP9:     !gomium.VP9(b.ctx, b.st, false),
 		MediaLog:  func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
 		Go:        func(_ string, fn func()) { go fn() },
 		Close:     func() { win.Perform(system.ActionClose) },
+		Raise:     func() { win.Perform(system.ActionRaise) },
+		OpenFloat: b.float,
 
 		Frame: frame.strip,
 		Place: func() (gomiumgio.Place, bool) {
@@ -179,7 +191,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 			win.Invalidate()
 		}
 	}()
-	var ops op.Ops
+	var ops, unseen op.Ops
 	for {
 		ev := win.Event()
 		if h, ok := handleOf(ev); ok {
@@ -195,6 +207,11 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		case app.ConfigEvent:
 			frame.configured(e.Config)
 		case app.FrameEvent:
+			if e.Unseen {
+				w.Unseen(app.NewContext(&unseen, e))
+				e.Frame(&ops) // as it was: what has the focus keeps it
+				continue
+			}
 			w.Frame(app.NewContext(&ops, e))
 			e.Frame(&ops)
 		}

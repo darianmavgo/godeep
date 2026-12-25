@@ -211,7 +211,7 @@ func TestStartup(t *testing.T) {
 	r.win.closeTab(0)
 	r.win.Closed()
 
-	r = openWith(t, st, "")
+	r = openWith(t, st, HomeURL)
 	if got := tabs(r); got != HistoryURL+" "+startupURL || r.win.cur != 0 {
 		t.Errorf("it goes on with %s, tab %d", got, r.win.cur)
 	}

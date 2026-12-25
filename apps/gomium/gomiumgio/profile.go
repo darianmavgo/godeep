@@ -23,19 +23,26 @@ type Profile struct {
 	// With in.mu held, if there is an in.
 	users int
 
-	once      sync.Once
-	fetcher   *fetch.Fetcher
-	shared    *content.BroadcastBus
-	store     *settings.Store // nil: nothing is kept
-	sites     toldSites
-	stopCache func() <-chan struct{} // nil: nothing is kept on disk
-	signIns   *gomium.SignInLog      // nil: none is kept
-	forgets   forgetting
-	run       func(name string, fn func())
-	own       bool // the fetcher was made here
+	once             sync.Once
+	fetcher          *fetch.Fetcher
+	shared           *content.BroadcastBus
+	store            *settings.Store // nil: nothing is kept
+	sites            toldSites
+	stopCache        func() <-chan struct{} // nil: nothing is kept on disk
+	stopAlternatives func() <-chan struct{}
+	signIns          *gomium.SignInLog // nil: none is kept
+	forgets          forgetting
+	marks            marking
+	unlisted         unlisted
+	run              func(name string, fn func())
+	own              bool // the fetcher was made here
+
+	floatMu sync.Mutex
+	float   *content.Float // the last picture in picture
 
 	closedMu sync.Mutex
 	closed   []closedEntry // tabs and windows, the last one closed at the end
+	closedID int
 }
 
 // Profiles are those with open windows, by name. The zero value has none.
@@ -85,6 +92,7 @@ func (p *Profile) start(opt Options) {
 			if f.Keeper == nil {
 				p.stopCache = gomium.KeepOnDisk(f, opt.Store, start)
 			}
+			p.stopAlternatives = gomium.KeepAlternatives(f, opt.Store, start)
 			if f.Observe == nil {
 				p.signIns = gomium.KeepSignInLog(opt.Store, start)
 				f.Observe = p.signIns.Request
@@ -128,6 +136,12 @@ func (p *Profile) leave(ctx context.Context) {
 		select {
 		case <-p.stopCache():
 		case <-ctx.Done(): // the files are fetched again
+		}
+	}
+	if p.stopAlternatives != nil {
+		select {
+		case <-p.stopAlternatives():
+		case <-ctx.Done(): // they are learnt again
 		}
 	}
 	if p.signIns != nil {

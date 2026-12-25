@@ -26,7 +26,7 @@ func TestRunnable(t *testing.T) {
 		if c.nosniff {
 			h.Set("X-Content-Type-Options", "nosniff")
 		}
-		if got := runnable(h, false); got != c.want {
+		if got := runnable(h); got != c.want {
 			t.Errorf("%q, nosniff %v: %v", c.kind, c.nosniff, got)
 		}
 	}

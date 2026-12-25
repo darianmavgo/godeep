@@ -284,12 +284,13 @@ const (
 
 	ABM_GETAUTOHIDEBAREX = 0x000B
 
-	SW_SHOWDEFAULT   = 10
-	SW_SHOWMINIMIZED = 2
-	SW_SHOWMAXIMIZED = 3
-	SW_SHOWNORMAL    = 1
-	SW_SHOW          = 5
-	SW_RESTORE       = 9
+	SW_SHOWDEFAULT    = 10
+	SW_SHOWMINIMIZED  = 2
+	SW_SHOWMAXIMIZED  = 3
+	SW_SHOWNORMAL     = 1
+	SW_SHOWNOACTIVATE = 4
+	SW_SHOW           = 5
+	SW_RESTORE        = 9
 
 	SWP_FRAMECHANGED  = 0x0020
 	SWP_NOACTIVATE    = 0x0010
@@ -411,6 +412,7 @@ const (
 	WM_SETFOCUS              = 0x0007
 	WM_SHOWWINDOW            = 0x0018
 	WM_SIZE                  = 0x0005
+	WM_SIZING                = 0x0214
 	WM_STYLECHANGED          = 0x007D
 	WM_SYSKEYDOWN            = 0x0104
 	WM_SYSKEYUP              = 0x0105
@@ -449,6 +451,7 @@ const (
 	GHND = 0x0042
 
 	CF_UNICODETEXT = 13
+	CF_DIBV5       = 17
 	IMAGE_BITMAP   = 0
 	IMAGE_ICON     = 1
 	IMAGE_CURSOR   = 2
@@ -515,6 +518,7 @@ var (
 	_PeekMessage                  = user32.NewProc("PeekMessageW")
 	_PostMessage                  = user32.NewProc("PostMessageW")
 	_PostQuitMessage              = user32.NewProc("PostQuitMessage")
+	_RegisterClipboardFormat      = user32.NewProc("RegisterClipboardFormatW")
 	_ReleaseCapture               = user32.NewProc("ReleaseCapture")
 	_RegisterClassExW             = user32.NewProc("RegisterClassExW")
 	_RegisterTouchWindow          = user32.NewProc("RegisterTouchWindow")
@@ -1111,6 +1115,19 @@ func SetClipboardData(format uint32, mem syscall.Handle) error {
 		return fmt.Errorf("SetClipboardData: %v", err)
 	}
 	return nil
+}
+
+// RegisterClipboardFormat is the number of the clipboard's format of that name.
+func RegisterClipboardFormat(name string) (uint32, error) {
+	s, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return 0, err
+	}
+	r, _, err := _RegisterClipboardFormat.Call(uintptr(unsafe.Pointer(s)))
+	if r == 0 {
+		return 0, fmt.Errorf("RegisterClipboardFormat: %v", err)
+	}
+	return uint32(r), nil
 }
 
 func SetCursor(h syscall.Handle) {

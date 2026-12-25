@@ -137,6 +137,14 @@ func TestPasswordsAreSaved(t *testing.T) {
 	r.answer("Update password")
 	kept("ann=made-up-3")
 
+	// With the offer turned off nothing is asked.
+	f := r.win.ensureFetcher()
+	was := f.Mode()
+	f.SetMode(was.With(savePasswords, "false"))
+	r.signIn(srv.URL+"/", "bob", "made-up-4")
+	r.hasQuestion(false)
+	f.SetMode(was)
+
 	// Whoever drives the browser is not asked, and can't answer.
 	r.win.ensureFetcher().Automated = func(time.Time) bool { return true }
 	r.signIn(srv.URL+"/", "bob", "made-up-4")
@@ -191,7 +199,7 @@ func TestPasswordsPage(t *testing.T) {
 		t.Fatal("it opened", got)
 	}
 	secret := func() string {
-		return r.eval(`[document.documentElement.outerHTML.includes("made-up"), ...[...document.querySelectorAll("input[id]")].map((e) => e.type)].join()`)
+		return r.eval(`[document.documentElement.outerHTML.includes("made-up"), ...[...document.querySelectorAll(".login input[id]")].map((e) => e.type)].join()`)
 	}
 	if got := secret(); got != "false,password,password" {
 		t.Error("before anybody asks:", got)

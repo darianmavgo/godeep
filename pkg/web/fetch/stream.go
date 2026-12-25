@@ -25,6 +25,10 @@ func (f *Fetcher) head(meta reqMeta, resp *http.Response) *Response {
 		WireBytes:  int(max(resp.ContentLength, 0)),
 		local:      f.hosts.spaceOf(u.Hostname()),
 	}
+	for q := resp.Request; q != nil && q.Response != nil && q.Response.Request != nil; q = q.Response.Request {
+		res.Redirects++
+		res.Crossed = res.Crossed || Origin(q.URL) != Origin(q.Response.Request.URL)
+	}
 	if resp.ProtoMajor == 1 {
 		_, res.StatusText, _ = strings.Cut(resp.Status, " ")
 	}

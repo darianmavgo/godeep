@@ -154,6 +154,41 @@ func (p *Page) pageTime() float64 {
 	return p.Runtime.NowMS()
 }
 
+// arrivedSizes says how much res was.
+func arrivedSizes(v map[string]any, res *fetch.Response, size int) {
+	wire := res.WireBytes
+	if wire == 0 || res.Header.Get("Content-Encoding") == "" {
+		wire = size
+	}
+	v["transferSize"], v["encodedBodySize"], v["decodedBodySize"] = wire+300, wire, size
+	if res.FromCache {
+		v["transferSize"] = 0
+	}
+}
+
+// tellSizes tells the scripts how much a document was whose parts they have seen
+// come.
+func (p *Page) tellSizes() {
+	if p.answer == nil || p.incoming == nil {
+		return
+	}
+	_, size, err := p.incoming.Ended()
+	if err != nil {
+		return
+	}
+	p.incoming.mu.Lock()
+	end := p.incoming.res
+	p.incoming.mu.Unlock()
+	res := *p.answer
+	if end != nil && end.WireBytes > 0 {
+		res.WireBytes = end.WireBytes
+	}
+	v := map[string]any{}
+	arrivedSizes(v, &res, size)
+	b, _ := json.Marshal(v)
+	_, _ = p.Runtime.Call("__navTiming", string(b))
+}
+
 // tellArrival tells the scripts how the document came.
 func (p *Page) tellArrival(h http.Header) {
 	v := map[string]any{}
@@ -175,9 +210,25 @@ func (p *Page) tellArrival(h http.Header) {
 	if p.visit != "" {
 		v["type"] = p.visit
 	}
+	if r := p.answer; r != nil {
+		if !r.Crossed {
+			v["redirectCount"] = r.Redirects
+		}
+		if r.StatusCode != 0 {
+			v["responseStatus"] = r.StatusCode
+		}
+		if r.FromCache {
+			v["deliveryType"] = "cache"
+		} else {
+			v["nextHopProtocol"] = r.Protocol
+		}
+		if p.incoming == nil {
+			arrivedSizes(v, r, len(r.Body))
+		}
+	}
 	if a := p.came; a != nil {
 		v["asked"] = a.worker
-		if !a.crossed {
+		if !a.crossed && a.redirects > 0 { // 0 also if nobody counted
 			v["redirectCount"] = a.redirects
 		}
 		if a.status != 0 {

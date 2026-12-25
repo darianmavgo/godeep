@@ -12,3 +12,5 @@ func memory() uint64 {
 
 // Chromium says none on Linux.
 func systemVersion() string { return "" }
+
+func systemColor(string) (uint32, bool) { return 0, false }

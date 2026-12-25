@@ -18,6 +18,8 @@ import (
 // navigator.storage.getDirectory. The script side is prelude/49_files.js.
 //
 // A path is the names from the root on, with "/" between them; the root is "".
+// What webkitRequestFileSystem gives (49_filesystem.js) is apart from that, in
+// "/temporary" and "/persistent".
 
 const (
 	maxSiteFiles = 1 << 30   // of a site, where the size of the disk isn't known
@@ -109,7 +111,10 @@ var (
 
 // under reports whether at is dir or in it.
 func under(at, dir string) bool {
-	return dir == "" || at == dir || strings.HasPrefix(at, dir+"/")
+	if dir == "" {
+		return !strings.HasPrefix(at, "/")
+	}
+	return at == dir || strings.HasPrefix(at, dir+"/")
 }
 
 func parentOf(at string) string {
@@ -120,7 +125,7 @@ func parentOf(at string) string {
 }
 
 func (s *siteFiles) at(p string, dir bool) (*siteFile, error) {
-	if p == "" {
+	if p == "" || p == "/" {
 		return &siteFile{dir: true, id: "root"}, nil
 	}
 	f := s.files[p]
@@ -312,6 +317,51 @@ func (s *siteFiles) move(from, to string) error {
 	return nil
 }
 
+// copy makes to a copy of from, with all that is in it.
+func (s *siteFiles) copy(from, to string) error {
+	if s.files[from] == nil {
+		return errFileGone
+	}
+	if _, err := s.at(parentOf(to), true); err != nil {
+		return err
+	}
+	if s.locked(from) || s.locked(to) {
+		return errFileLocked
+	}
+	if under(to, from) || under(from, to) {
+		return errors.New("InvalidModificationError:The object can not be modified in this way.")
+	}
+	var list []string
+	for p := range s.files {
+		if under(p, from) {
+			list = append(list, p)
+		}
+	}
+	slices.Sort(list)
+	var now []string
+	for _, p := range list {
+		f, q := s.files[p], to+p[len(from):]
+		if err := s.load(p, f); err != nil {
+			return err
+		}
+		c := s.files[q]
+		if c == nil {
+			c = &siteFile{dir: f.dir, id: newClientID()}
+		}
+		if !s.room(c, f.size) {
+			return errFilesFull
+		}
+		c.data, c.size, c.read, c.modified = slices.Clone(f.data), f.size, true, time.Now().UnixMilli()
+		s.files[q] = c
+		now = append(now, q)
+		if err := s.save(nil, q); err != nil {
+			return err
+		}
+		s.forget(p, q)
+	}
+	return nil
+}
+
 // forget drops the data of files that nobody has open and that are saved.
 func (s *siteFiles) forget(paths ...string) {
 	for _, p := range paths {
@@ -401,6 +451,14 @@ func (p *Page) filesCall(a []any) (any, error) {
 			return nil, err
 		}
 		return f.id, nil
+	case "stat": // [whether it is a directory, the time, the size]
+		f := s.files[at]
+		if f == nil {
+			return nil, errFileGone
+		}
+		return jsonOf([]any{f.dir, f.modified, f.size}), nil
+	case "copy": // from, to
+		return nil, s.copy(at, str(2))
 	case "read": // the time, a space and the data
 		f, err := s.at(at, false)
 		if err == nil {

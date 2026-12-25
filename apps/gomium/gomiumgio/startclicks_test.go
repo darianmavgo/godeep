@@ -156,29 +156,20 @@ func TestStartPageClicks(t *testing.T) {
 	}
 	item := func(label string) {
 		t.Helper()
-		m := &win.menu
-		y := m.at.Y + 8
-		for _, it := range m.items {
-			if it.line {
-				y += 17
-			}
-			if it.label == label {
-				right := m.at.X
-				if right < 0 {
-					right += size.X
-				} else {
-					right += int(m.w)
-				}
-				r.click(float32(right-int(m.w)+30), float32(y+16))
+		m := win.menu.last()
+		for i, it := range m.items {
+			if name, _ := mnemonic(it.label); name == label {
+				sub := it.sub != nil
+				at := m.rows[i].Min.Add(m.rows[i].Size().Div(2))
+				r.click(float32(at.X), float32(at.Y))
 				run()
 				settle(t, win)
 				run()
-				if len(win.menu.items) != 0 {
-					t.Errorf("%s left the menu open", label)
+				if len(win.menu.items) != 0 != sub {
+					t.Errorf("%s: the menu is open: %v", label, !sub)
 				}
 				return
 			}
-			y += 32
 		}
 		t.Fatalf("no item %q", label)
 	}
@@ -188,18 +179,19 @@ func TestStartPageClicks(t *testing.T) {
 	if len(win.menu.items) != 0 {
 		t.Error("Escape left the menu open")
 	}
-	menu("account", 1205, 63)
+	menu("more", 1241, 63)
 	r.click(300, 700)
 	run()
 	if len(win.menu.items) != 0 {
 		t.Error("a click outside left the menu open")
 	}
 	menu("more", 1241, 63)
-	item("New &tab")
+	item("New tab")
 	if win.Tabs() != 2 {
 		t.Fatalf("New tab made %d tabs", win.Tabs())
 	}
 	menu("more", 1241, 63)
+	item("More tools")
 	item("Developer tools")
 	if !win.tab().devtools.open {
 		t.Error("Developer tools did not open")
@@ -209,16 +201,14 @@ func TestStartPageClicks(t *testing.T) {
 	if got := win.tab().currentURL(); got != SettingsURL || win.Tabs() != 3 {
 		t.Errorf("Settings opened %s in %d tabs", got, win.Tabs())
 	}
-	menu("account", 1205, 63)
-	item("Bookmarks")
-	if got := win.tab().currentURL(); got != BookmarksURL {
-		t.Errorf("Bookmarks opened %q", got)
+	r.click(20, 20)
+	run()
+	if !win.finder.open {
+		t.Error("the tab search did not open")
 	}
-	menu("tabsearch", 20, 20)
-	item("New Tab")
-	if win.cur != 0 {
-		t.Errorf("tab search shows tab %d", win.cur)
-	}
+	r.click(20, 20)
+	win.selectTab(0)
+	run()
 
 	// The search box opens what is typed in it.
 	typeIn(id("q"), HistoryURL)

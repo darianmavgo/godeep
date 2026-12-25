@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
 )
 
@@ -106,6 +107,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		p.MouseMove(docX, docY)
 	}
 	p.press = press{held: true, target: target}
+	p.setActive(target)
 	if part, kept := p.playerPartAt(target, docX, docY); kept {
 		p.taken()
 		if target != currentFocus {
@@ -121,6 +123,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p.Runtime != nil && p.JSDOM != nil {
 		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, clicks, 0.5))
 		p.press.downPrevented = v == true
+		p.pressedOn(target)
 	}
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
@@ -251,6 +254,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	}
 	p.MouseMove(docX, docY)
 	p.press = press{}
+	p.setActive(nil)
 	target := p.under(docX, docY)
 	if was.kept {
 		if was.player != nil {
@@ -308,6 +312,7 @@ func (p *Page) CancelPress() {
 	}
 	was := p.press
 	p.press = press{}
+	p.setActive(nil)
 	if was.frame != nil {
 		was.frame.page.CancelPress()
 	} else if was.kept {
@@ -434,12 +439,12 @@ func (p *Page) slide(docX float64) {
 // setRange gives the slider n the value nearest to v that it can have, and
 // reports whether that is another one.
 func (p *Page) setRange(n *dom.Node, v float64) bool {
-	was, _ := layout.RangeValue(n)
-	v = layout.RangeNear(n, v)
-	if v == was {
+	was := forms.Value(n)
+	to := forms.SlidTo(n, v)
+	if to == was {
 		return false
 	}
-	n.SetLive("value", strconv.FormatFloat(v, 'f', -1, 64), true)
+	n.SetLive("value", to, true)
 	p.Changed()
 	p.dispatchSimpleEvent(n, "input", true)
 	return true

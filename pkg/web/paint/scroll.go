@@ -59,6 +59,45 @@ func Scroll(dst *image.NRGBA, in *Sliding, root *layout.Box, scale float64, from
 	}
 }
 
+// Blurred is part and all of the boxes it touches that blur what is behind
+// them: that isn't the same if only a piece of it is there.
+func Blurred(root *layout.Box, scale float64, window, part image.Rectangle) image.Rectangle {
+	v := layout.View{Top: float64(window.Min.Y) / scale, H: float64(window.Dy()) / scale, Scale: scale}
+	var all []image.Rectangle
+	var find func(b *layout.Box, off float64, in layout.Span)
+	find = func(b *layout.Box, off float64, in layout.Span) {
+		if b == nil || unseen(b) {
+			return
+		}
+		off = b.Shift(off, in, v)
+		if b.Style != nil && !b.Anon && slices.ContainsFunc(b.Style.Backdrop, func(f css.Filter) bool { return f.Op == "blur" }) {
+			r := snapped(b.X*scale, (b.Y+off)*scale, (b.X+b.W)*scale, (b.Y+off+b.H)*scale).Intersect(window)
+			if !r.Empty() && !r.In(part) {
+				all = append(all, r)
+			}
+		}
+		in = b.Holds(off, in)
+		for _, c := range b.Children {
+			find(c, off, in)
+		}
+		for _, l := range b.Lines {
+			for i := range l.Runs {
+				find(l.Runs[i].Box, off, in)
+			}
+		}
+	}
+	find(root, 0, layout.Endless)
+	for more := true; more; {
+		more = false
+		for _, r := range all {
+			if r.Overlaps(part) && !r.In(part) {
+				part, more = part.Union(r), true
+			}
+		}
+	}
+	return part
+}
+
 // PaintPart paints part of dst again, which holds what PaintScaled painted.
 func PaintPart(dst *image.NRGBA, root *layout.Box, scale float64, part image.Rectangle) {
 	if part = part.Intersect(dst.Rect); !part.Empty() {

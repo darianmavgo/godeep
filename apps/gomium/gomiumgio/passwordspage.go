@@ -21,14 +21,14 @@ import (
 
 // chrome://password-manager as Chromium 162 draws it: the saved passwords by
 // site, one site's, and the settings. A password isn't in the page's markup:
-// it comes when the person asks to see or to copy it. There is no checkup
-// (which needs Google's lists), no import or export, and nothing asks for the
-// computer's own password first, as Chromium does on Windows and a Mac.
+// it comes when the person asks to see, to copy or to change it. There is no
+// checkup (which needs Google's lists), and nothing asks for the computer's own
+// password first, as Chromium does on Windows and a Mac.
 const (
 	PasswordsURL    = "chrome://password-manager"
 	passwordsOf     = PasswordsURL + "/passwords/" // and the name of a site
 	passwordsPrefs  = PasswordsURL + "/settings"
-	passwordsDo     = PasswordsURL + "/do/" // and what: show, copy, user, delete (with id), allow (with site)
+	passwordsDo     = PasswordsURL + "/do/" // and what: passwordsDo
 	autofillURL     = SettingsURL + "/autofill"
 	passwordsWaits  = 2 * time.Second
 	hiddenPassword  = "••••••••••" // whatever the length
@@ -49,10 +49,10 @@ var (
 )
 
 type passwordRow struct {
-	ID                       int64
-	Site, User               string
-	Link                     template.URL // "": the site isn't one of http or https
-	Show, Copy, Name, Delete template.URL
+	ID                             int64
+	Site, User, Note               string
+	Link                           template.URL // "": the site isn't one of http or https
+	Show, Copy, Name, Edit, Delete template.URL
 }
 
 type passwordGroup struct {
@@ -81,17 +81,18 @@ func passwordsDoes(what string, id int64) template.URL {
 // passwordsPageHTML is the page at, for logins without their passwords.
 func passwordsPageHTML(at string, all []settings.WebLogin, never []string, m *mode.Mode, light bool) string {
 	d := struct {
-		C                               settingsColors
-		Search, Key, Globe, Gear, Clear string
-		Prefs, On, Any                  bool
-		Site, Dots                      string
-		Home, Settings, Set             template.URL
-		Groups                          []passwordGroup
-		Rows                            []passwordRow
-		Never                           []passwordRow
+		C                                settingsColors
+		Search, Key, Globe, Gear, Clear  string
+		Prefs, On, Any, Auto             bool
+		Site, Dots                       string
+		Home, Settings, Set, SetAuto, Do template.URL
+		Groups                           []passwordGroup
+		Rows                             []passwordRow
+		Never                            []passwordRow
 	}{C: settingsPalette(light), Search: iconSearch, Key: iconKey, Globe: iconGlobe, Gear: iconGear, Clear: iconClear,
 		Dots: hiddenPassword, Home: PasswordsURL, Settings: passwordsPrefs, On: m.Bool(savePasswords), Any: len(all) > 0,
-		Set: setTo(savePasswords, strconv.FormatBool(!m.Bool(savePasswords))), Prefs: at == passwordsPrefs}
+		Set: setTo(savePasswords, strconv.FormatBool(!m.Bool(savePasswords))), Prefs: at == passwordsPrefs,
+		Auto: m.Bool(autoSignIn), SetAuto: setTo(autoSignIn, strconv.FormatBool(!m.Bool(autoSignIn))), Do: passwordsDo}
 	if site, ok := strings.CutPrefix(at, passwordsOf); ok {
 		if s, err := url.PathUnescape(site); err == nil {
 			d.Site = s
@@ -101,8 +102,8 @@ func passwordsPageHTML(at string, all []settings.WebLogin, never []string, m *mo
 		name := passwordsGroup(l.Origin)
 		if d.Site != "" {
 			if name == d.Site {
-				d.Rows = append(d.Rows, passwordRow{ID: l.ID, Site: siteShown(l.Origin), User: l.Username, Link: template.URL(l.Origin),
-					Show: passwordsDoes("show", l.ID), Copy: passwordsDoes("copy", l.ID), Name: passwordsDoes("user", l.ID), Delete: passwordsDoes("delete", l.ID)})
+				d.Rows = append(d.Rows, passwordRow{ID: l.ID, Site: siteShown(l.Origin), User: l.Username, Note: l.Note, Link: template.URL(l.Origin),
+					Show: passwordsDoes("show", l.ID), Copy: passwordsDoes("copy", l.ID), Name: passwordsDoes("user", l.ID), Edit: passwordsDoes("edit", l.ID), Delete: passwordsDoes("delete", l.ID)})
 			}
 			continue
 		}
@@ -131,7 +132,10 @@ func isPasswords(at string) bool {
 	return at == PasswordsURL || at == passwordsPrefs || strings.HasPrefix(at, passwordsOf)
 }
 
-// passwordsDo does what a control of chrome://password-manager asks for. It
+// passwordsDo does what a control of chrome://password-manager asks for: show,
+// copy, user, edit or delete one (by its id), adding and save (what is in the
+// page's form), allow (a site), import, importreplace, importskip,
+// importcancel, importdone, export. It
 // returns the page to load then, or true if that one stays. No program that
 // drives the browser gets a password out of here.
 func (w *Tab) passwordsDo(what string, q url.Values) (string, bool) {
@@ -150,6 +154,9 @@ func (w *Tab) passwordsDo(what string, q url.Values) (string, bool) {
 			return fail(err)
 		}
 		return at, false
+	}
+	if s, done, ok := w.passwordsMore(ctx, what, q); ok {
+		return s, done
 	}
 	all, err := st.WebLoginList(ctx)
 	if err != nil {
@@ -176,7 +183,7 @@ func (w *Tab) passwordsDo(what string, q url.Values) (string, bool) {
 	case "user":
 		w.web.copied = l.Username
 		w.showActionToast("Username copied to clipboard", passwordsAnswer)
-	case "show", "copy":
+	case "edit", "show", "copy":
 		c, ok, err := st.WebSecretGet(ctx, l.Origin, l.Username)
 		if err != nil {
 			return fail(err)
@@ -184,6 +191,25 @@ func (w *Tab) passwordsDo(what string, q url.Values) (string, bool) {
 		if !ok {
 			w.showActionToast("Another computer or person has encrypted this password", passwordsAnswer)
 			return "", true
+		}
+		if what == "edit" {
+			f := passwordForm{ID: id, Site: l.Origin, User: l.Username, Password: c.Password, Taken: map[string][]string{l.Origin: {}}}
+			for _, o := range all {
+				if o.Origin == l.Origin && o.ID != id {
+					f.Taken[o.Origin] = append(f.Taken[o.Origin], o.Username)
+				}
+			}
+			known, err := st.WebLoginsOf(ctx, l.Origin)
+			if err != nil {
+				return fail(err)
+			}
+			for _, o := range known {
+				if o.ID == id {
+					f.Note = o.Note
+				}
+			}
+			w.tellPage("formShows", f)
+			break
 		}
 		if what == "copy" {
 			w.web.copied = c.Password

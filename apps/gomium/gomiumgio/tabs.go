@@ -36,6 +36,7 @@ type Window struct {
 	pal        palette
 	wake       chan struct{}
 	profile    *Profile
+	lastFind   string            // what was looked for last in a page
 	windows    *content.Windows  // the tabs as scripts know them
 	scores     *engagement.Index // of the sites where the user plays media
 	tabs       []*Tab
@@ -47,6 +48,7 @@ type Window struct {
 	searching  *searchPrefs // see engine; nil until something is searched for
 	token      string       // see suggestToken
 	tokenEnds  time.Time
+	early      fetch.Ahead        // results of searches
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64
@@ -62,14 +64,24 @@ type Window struct {
 	started   bool // the first frame is done
 	kept      tabKeeper
 	marks     markBar
+	card      tabCard
+	tips      tooltips
+	finder    tabFinder
+	account   accountCard
+	searchAt  image.Rectangle // the button's place
+	loads     loadList
+	starred   starBubble
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
-	plusRect  image.Rectangle // the + button in the strip, from the last frame
+	wanted    atomic.Pointer[Tab] // askShow
+	plusRect  image.Rectangle     // the + button in the strip, from the last frame
 	picks     map[*Tab]*widget.Clickable
 	closes    map[*Tab]*widget.Clickable
 
 	bookmarks      []settings.WebBookmark
+	markRoot       *settings.WebBookmarkNode // nil without a store
+	marksSeen      int64                     // of profile.marks.changes
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
 	historyKept    atomic.Pointer[chan struct{}] // closed once the last visit is in the store
@@ -108,7 +120,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.loadBrowserData()
 	w.watchMemory()
 	w.tabs = []*Tab{newTab(w, nil)}
-	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && (target == "" || isHomeURL(target)) {
+	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && isHomeURL(target) {
 		w.tab().navigate(first[0], true)
 		for _, at := range first[1:] {
 			w.openTab(at, false)
@@ -198,11 +210,22 @@ func (w *Window) openTabFrom(from content.Referral, target string, show bool) {
 	}
 }
 
+// openWindowFrom opens target in a new window, for the page of from.
+func (w *Window) openWindowFrom(from content.Referral, target string) {
+	if w.opt.NewWindow == nil {
+		w.openTabFrom(from, target, true)
+		return
+	}
+	if !w.tab().handed(target) {
+		w.opt.NewWindow("", func(to *Window) { to.tab().navigateFrom(from, target, true) })
+	}
+}
+
 // place puts the new tab t right of the shown one.
 func (w *Window) place(t *Tab, show bool) {
 	// Chromium's order: tabs opened from a page go after it in the order
 	// they were opened, until another tab is shown.
-	at := min(w.cur+1+w.opened, len(w.tabs))
+	at := max(min(w.cur+1+w.opened, len(w.tabs)), w.pinned())
 	t.behind.Store(!show)
 	w.tabs = append(w.tabs[:at], append([]*Tab{t}, w.tabs[at:]...)...)
 	if show {
@@ -284,11 +307,14 @@ func (w *Window) Frame(gtx layout.Context) {
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for i, t := range w.tabs {
 		t.behind.Store(i != w.cur)
+		t.heardOf.at(t.currentURL())
 		t.do(t.receive) // tabs in the back load too
 	}
+	w.syncMarks()
 	w.renderers()
 	w.sweep(gtx.Now)
 	w.serveScripts()
+	w.showWanted()
 	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {
@@ -316,6 +342,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		w.tabFrame(gtx)
 		w.fullHint(gtx)
 		w.layoutMenu(gtx)
+		w.layoutTip(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -326,8 +353,11 @@ func (w *Window) Frame(gtx layout.Context) {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}),
 	)
+	w.layoutCard(gtx)
+	w.layoutFinder(gtx)
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
+	w.layoutTip(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {
@@ -345,6 +375,8 @@ func (w *Window) keys(gtx layout.Context) {
 		if !ok || e.State != key.Press {
 			continue
 		}
+		w.card.close()
+		w.tips.close()
 		n := len(w.tabs)
 		do := commandIn(shortcuts(), e)
 		switch {
@@ -354,6 +386,8 @@ func (w *Window) keys(gtx layout.Context) {
 			w.newWindow()
 		case do == cmdReopen:
 			w.reopen()
+		case do == cmdFullScreen:
+			w.toggleFull()
 		case do == cmdCloseTab:
 			w.closeTab(w.cur)
 		case do == cmdCloseWindow:
@@ -381,10 +415,12 @@ func (w *Window) clicks(gtx layout.Context) {
 	for i := len(w.tabs) - 1; i >= 0; i-- {
 		t := w.tabs[i]
 		if c := w.closes[t]; c != nil && c.Clicked(gtx) {
+			w.card.close()
 			w.closeTab(i)
 			continue
 		}
 		if c := w.picks[t]; c != nil && c.Clicked(gtx) {
+			w.card.close()
 			w.selectTab(i)
 		}
 		w.otherOnTab(gtx, t)

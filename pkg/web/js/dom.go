@@ -12,6 +12,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/xpath"
 )
@@ -67,9 +68,11 @@ type DOM struct {
 	host     Host
 	doc      *dom.Node
 	bridges  []*Bridge // to the frames that scripts use the documents of
+	above    *Bridge   // to the page around this one, likewise
 	nodes    nodeTable
 	selCache map[string][]css.Selector
 	xpaths   map[string]*xpath.Expr
+	writers  map[*dom.Node]*dom.Stream // of the documents that scripts write
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -89,6 +92,8 @@ type DOM struct {
 	tells    bool
 
 	shadows bool // there are or were shadow roots
+
+	slots dom.SlotChanges // since a script was last told
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -438,14 +443,18 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n == nil {
 			return nil, errors.New("no such node")
 		}
-		kind := nodeTypes[n.Type]
-		switch {
-		case n.Tag != "" && n.Type == dom.TypeText:
-			kind = 4
-		case n.Tag != "" && n.Type == dom.TypeComment:
-			kind = 7
+		return []any{nodeType(n), n.Tag, n.NS}, nil
+	case "doctype": // [name, public name, system name]
+		return []any{n.Tag, n.Attr["public"], n.Attr["system"]}, nil
+	case "newDoctype":
+		return d.ID(dom.NewDoctype(d.owner(node(0)), toStr(arg(1)), toStr(arg(2)), toStr(arg(3)))), nil
+	case "quirks":
+		return n.Quirks(), nil
+	case "mayInsert": // what insert would say
+		if err := n.CheckInsert(node(1), node(2)); err != nil {
+			return nil, asDOMError(err)
 		}
-		return []any{kind, n.Tag, n.NS}, nil
+		return nil, nil
 	case "parent":
 		return d.ID(n.Parent), nil
 	case "children":
@@ -485,10 +494,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setText":
 		only := !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !written(c) })
 		for _, c := range append([]*dom.Node(nil), n.Children...) {
+			left := d.leaves(c)
 			c.Remove()
+			left()
 		}
 		if s := toStr(arg(1)); s != "" {
 			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
+			d.came(n.Children)
 		}
 		d.invalidateIdx()
 		if only {
@@ -528,6 +540,61 @@ func (d *DOM) call(a []any) (res any, err error) {
 			n.State &^= dom.Typed
 		}
 		d.attrChanged(n, k)
+		return nil, nil
+	case "setChecked":
+		n.SetChecked(arg(1) == true)
+		d.attrChanged(n, "checked")
+		return nil, nil
+	case "onInGroup": // the radio button that n turns off
+		return d.ID(n.OnInGroup()), nil
+	case "form":
+		return d.ID(n.Form()), nil
+	case "selectOf": // an option
+		return d.ID(dom.SelectOf(n)), nil
+	case "labels":
+		return d.idList(n.Labels()), nil
+	case "listed": // the fields in a fieldset
+		var l []*dom.Node
+		d.walk(n, func(c *dom.Node) bool {
+			if c.Listed() {
+				l = append(l, c)
+			}
+			return true
+		})
+		return d.idList(l), nil
+	case "controls": // of a form
+		return d.idList(n.Controls()), nil
+	case "called", "calledIn": // the fields of a form with a name or id, or else the pictures
+		name := toStr(arg(1))
+		l := n.Controls()
+		not := func(c *dom.Node) bool { return name == "" || c.Get("id") != name && c.Get("name") != name }
+		l = slices.DeleteFunc(l, not)
+		if len(l) == 0 && op == "called" {
+			n.Root().Walk(func(c *dom.Node) {
+				if c.Type == dom.TypeElement && c.NS == "" && c.Tag == "img" && !not(c) && c.Form() == n {
+					l = append(l, c)
+				}
+			})
+		}
+		return d.idList(l), nil
+	case "optionText":
+		return dom.OptionText(n), nil
+	case "options":
+		return d.idList(n.Options()), nil
+	case "chosen":
+		return d.idList(slices.DeleteFunc(n.Options(), func(o *dom.Node) bool { return !o.HasAttr("selected") })), nil
+	case "choose": // the option arg(1) of a select, or none
+		n.Choose(node(1))
+		d.attrChanged(n, "selected")
+		return nil, nil
+	case "startSelected":
+		n.Start(arg(1) == true)
+		return nil, nil
+	case "mixed":
+		return n.State&dom.Mixed != 0, nil
+	case "setSelected":
+		n.SetSelected(arg(1) == true)
+		d.attrChanged(n, "selected")
 		return nil, nil
 	case "markedText":
 		return n.MarkedText(), nil
@@ -595,10 +662,31 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "fieldValue": // of an input, without what doesn't fit its type
-		if host, ok := d.host.(interface{ FieldValue(*dom.Node) string }); ok && n != nil {
-			return host.FieldValue(n), nil
+		return forms.Value(n), nil
+	case "inputType":
+		return forms.Type(n), nil
+	case "fieldNumber": // as a number, or null
+		if v, ok := forms.AsNumber(n); ok {
+			return v, nil
 		}
-		return n.Get("value"), nil
+		return nil, nil
+	case "fieldDate": // in milliseconds since 1970, or null
+		if v, ok := forms.AsDate(n); ok {
+			return v, nil
+		}
+		return nil, nil
+	case "numberText": // the value for a number, or with true for a date
+		v := toFloat(arg(1))
+		return forms.NumberText(n, v, arg(2) == true), nil
+	case "step": // the value that many steps on, null for none, or false if the field has no steps
+		if forms.RangeOf(n).Any {
+			return false, nil
+		}
+		by := toFloat(arg(1))
+		if v, same := forms.Moved(n, by); !same {
+			return v, nil
+		}
+		return nil, nil
 	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
 		host, ok := d.host.(interface {
 			FieldSelection(*dom.Node) (from, to int, back bool)
@@ -648,6 +736,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
+		if together(n, k) {
+			d.give(n, k, v, true)
+			return nil, nil
+		}
 		if n.SetMarked(k, v, true) {
 			return nil, nil
 		}
@@ -658,7 +750,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if old, ok := n.Attr[k]; ok && old == v && !again {
 			return nil, nil
 		}
+		renamed := d.renames(n, k)
 		n.SetAttr(k, v)
+		if renamed != nil {
+			renamed()
+		}
 		if again {
 			n.MarkStyle(dom.StyleAttr)
 		}
@@ -673,20 +769,30 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
+		if together(n, k) {
+			d.give(n, k, "", false)
+			return nil, nil
+		}
 		if n.SetMarked(k, "", false) {
 			return nil, nil
 		}
+		renamed := d.renames(n, k)
 		n.RemoveAttr(k)
+		if renamed != nil {
+			renamed()
+		}
 		if k == "style" {
 			d.inlineStyle(n) // what was refused before is forgotten
 		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"), token
@@ -696,62 +802,24 @@ func (d *DOM) call(a []any) (res any, err error) {
 		cop := toStr(arg(1))
 		tok := toStr(arg(2))
 		cur := n.Get("class")
-		has := dom.HasClassWord(cur, tok)
-		var next string
-		var res bool
-		changed := false
-		switch cop {
-		case "add":
-			res = true
-			if !has {
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
-		case "remove":
-			res = false
-			if has {
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			}
-		case "toggle":
-			if has {
-				res = false
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			} else {
-				res = true
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
+		words := classWords(cur)
+		at := slices.Index(words, tok)
+		if cop == "remove" && !n.HasAttr("class") {
+			return false, nil
 		}
-		if changed {
+		switch {
+		case at < 0 && cop != "remove":
+			words = append(words, tok)
+		case at >= 0 && cop != "add":
+			words = slices.Delete(words, at, at+1)
+		}
+		if next := strings.Join(words, " "); next != cur || !n.HasAttr("class") {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
 			d.attrChanged(n, "class")
 		}
-		return res, nil
+		return cop == "add" || cop == "toggle" && at < 0, nil
+
 	case "attrs": // [name, value, name, value, ...]
 		var out []any
 		for _, k := range n.MarkedNames() {
@@ -760,7 +828,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return out, nil
 	case "create":
-		el := dom.NewElement(d.owner(node(1)), strings.ToLower(toStr(arg(0))))
+		el := dom.NewElement(d.owner(node(1)), asciiLower(toStr(arg(0))))
 		return d.ID(el), nil
 	case "createNS":
 		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
@@ -769,7 +837,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "createText":
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
+		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+	case "createPI": // with a target
 		return d.ID(&dom.Node{Type: dom.TypeComment, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+	case "createCDATA":
+		return d.ID(&dom.Node{Type: dom.TypeText, Tag: dom.CDATA, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
 	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
@@ -778,6 +850,30 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		_, clonable := n.ShadowRoot.Attr["clonable"]
 		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable}, nil
+	case "assigned": // to the slot n
+		return d.idList(n.AssignedNodes()), nil
+	case "assign": // to the slot n
+		var in []*dom.Node
+		ids, _ := arg(1).([]any)
+		for _, id := range ids {
+			if c := d.Node(toInt(id)); c != nil {
+				in = append(in, c)
+			}
+		}
+		if lost, changed := n.Assign(in); changed {
+			d.slots.Given(n, lost)
+			for _, s := range append(lost, n) {
+				if host := s.Root().ShadowHost; host != nil {
+					d.changedIn(host)
+				}
+			}
+		}
+		return nil, nil
+	case "slotChanges": // since the last time; whether anybody listens
+		if told := d.slots.Take(); arg(1) == true {
+			return d.idList(told), nil
+		}
+		return nil, nil
 	case "slotOf":
 		if s := n.AssignedSlot(); s != nil {
 			return d.ID(s), nil
@@ -806,6 +902,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
 		}
+		if arg(3) == true { // its slots are filled by scripts
+			frag.Manual = &dom.Manual{}
+		}
 		if n != nil {
 			n.ShadowRoot = frag
 			d.shadows = true
@@ -833,9 +932,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 				added = append([]*dom.Node(nil), c.Children...)
 			}
 		}
+		left := d.leaves(c)
 		if err := n.InsertBefore(c, node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
+		left()
+		d.came(added)
 		if d.shown(n) {
 			res |= insertedInto
 			if written(c) {
@@ -862,11 +964,22 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "replace": // parent, new, old
 		d.changedIn(node(1))
+		added := []*dom.Node{node(1)}
+		if node(1).Type == dom.TypeFragment {
+			added = slices.Clone(node(1).Children)
+		}
+		left, old := d.leaves(node(1)), d.leaves(node(2))
 		if err := n.ReplaceChild(node(1), node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
+		left()
+		if node(1) != node(2) {
+			old()
+		}
+		d.came(added)
 		d.invalidateIdx()
 		d.changedIn(n)
+		d.removed()
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
@@ -875,8 +988,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			} else {
 				d.changedIn(n)
 			}
+			left := d.leaves(n)
 			n.Remove()
+			left()
 			d.invalidateIdx()
+			d.removed()
 		}
 		return nil, nil
 	case "clone":
@@ -937,7 +1053,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n.Content != nil {
 			target = n.Content
 		}
+		var left []func()
+		if d.shadows {
+			for _, c := range target.Children {
+				left = append(left, d.leaves(c))
+			}
+		}
 		target.ReplaceChildren(frag)
+		for _, f := range left {
+			f()
+		}
+		d.came(target.Children)
 		d.invalidateIdx()
 		d.changedIn(n)
 		return nil, nil
@@ -964,6 +1090,61 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.learn(doc)
 		return d.ID(doc), nil
+	case "mode": // [mode]: 1 for no quirks, 2 for limited, 3 for quirks mode
+		if len(a) > 2 {
+			n.Mode = html.Mode(toInt(arg(1)))
+		}
+		if n.LineQuirks() && !n.Quirks() {
+			return int(html.ModeLimited), nil
+		} else if n.Quirks() {
+			return int(html.ModeQuirks), nil
+		}
+		return int(html.ModeNoQuirks), nil
+	case "writeOpen": // the document starts again, empty, for write
+		if d.writers == nil {
+			d.writers = map[*dom.Node]*dom.Stream{}
+		}
+		n.Mode = html.ModeNoQuirks
+		d.writers[n] = dom.NewWriter(n)
+		return nil, nil
+	case "writePart": // text, whether it is the last → what is left behind a script, and the pieces before
+		w := d.writers[n]
+		if w == nil {
+			return nil, nil
+		}
+		last := arg(2) == true
+		pieces, _ := w.Write(toStr(arg(1)), last)
+		rest := w.Rest()
+		if last && rest == "" {
+			delete(d.writers, n)
+		}
+		out := []any{rest}
+		for _, p := range pieces {
+			switch {
+			case p.Mode != 0:
+				p.Add()
+			case p.Text != "":
+				out = append(out, []any{d.ID(p.Parent), p.Text})
+			case p.Attrs != nil:
+				names := []any{}
+				for _, at := range p.Attrs {
+					names = append(names, at[0], at[1])
+				}
+				out = append(out, []any{d.ID(p.Parent), names})
+			default:
+				kids := []any{}
+				for _, k := range p.Kids {
+					d.learn(k)
+					kids = append(kids, d.ID(k))
+				}
+				before := 0
+				if p.Before != nil {
+					before = d.ID(p.Before)
+				}
+				out = append(out, []any{d.ID(p.Parent), kids, before, p.Shadow})
+			}
+		}
+		return out, nil
 	case "parseXML": // text, media type
 		doc := dom.ParseXML(toStr(arg(0)), toStr(arg(1)))
 		d.learn(doc)
@@ -971,7 +1152,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "newXML": // media type
 		return d.ID(dom.NewXML(toStr(arg(0)))), nil
 	case "namespace": // the URI of a prefix at n
-		if uri, _ := n.Namespace(toStr(arg(1))); uri != "" {
+		if uri, _ := attrSpace(n, toStr(arg(1))); uri != "" {
 			return uri, nil
 		}
 		return nil, nil
@@ -979,7 +1160,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.AttrNames() {
 			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
-				if at, ok := n.Namespace(k[:i]); at == uri || !ok && uri != "" {
+				if at, ok := attrSpace(n, k[:i]); at == uri || !ok && uri != "" {
 					return k, nil
 				}
 			}
@@ -1001,7 +1182,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "contains":
 		return n != nil && n.Contains(node(1)), nil
 	case "compare":
-		return compareDocumentPosition(n, node(1)), nil
+		at := compareDocumentPosition(n, node(1))
+		if at&1 != 0 && d.ID(n) > d.ID(node(1)) { // in no order, but the same one from both sides
+			at ^= 6
+		}
+		return at, nil
 	case "xpathRead": // an expression: whether it is one, and the prefixes in it
 		e, err := d.readXPath(toStr(arg(1)))
 		names := make([]any, len(e.Prefixes))
@@ -1100,7 +1285,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(tableParts(op, n)), nil
 	case "byTag": // a list, in another list if not all are HTML elements
 		name := toStr(arg(1))
-		tag := strings.ToLower(name)
+		tag := asciiLower(name)
 		var out []*dom.Node
 		foreign := false
 		add := func(e *dom.Node) bool {
@@ -1134,7 +1319,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		})
 		return d.idList(out), nil
 	case "byClass":
-		want := strings.Fields(toStr(arg(1)))
+		want := classWords(toStr(arg(1)))
 		if len(want) == 0 {
 			return []any{}, nil
 		}
@@ -1202,6 +1387,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
 		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "toPx": // a length of a part of a drawing in pixels; percentages are of the third argument
+		if host, ok := d.host.(interface {
+			LengthToPx(n *dom.Node, v string, of float64) (float64, bool)
+		}); ok {
+			if px, ok := host.LengthToPx(n, toStr(arg(1)), toFloat(arg(2))); ok {
+				return px, nil
+			}
+		}
+		return nil, nil
+	case "svgFrame": // how a drawing stands in the window, and its size, nil if it is not shown
+		if host, ok := d.host.(interface {
+			SVGFrame(*dom.Node) ([8]float64, bool)
+		}); ok {
+			if f, ok := host.SVGFrame(n); ok {
+				return []any{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]}, nil
+			}
+		}
+		return nil, nil
+	case "svgLaid": // whether a part of a drawing has a box
+		host, ok := d.host.(interface{ SVGLaid(*dom.Node) bool })
+		return ok && d.shown(n) && host.SVGLaid(n), nil
 	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
 		if host, ok := d.host.(interface {
 			SVGTurn(*dom.Node) ([6]float64, bool)
@@ -1263,10 +1469,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		w, h := d.scrollSize(n)
 		return []any{w, h}, nil
 	case "flaws": // whether a control is checked, what is wrong with it, the message and a second line
-		if !forms.Checked(n) {
-			return []any{false, 0, "", ""}, nil
-		}
 		f := forms.Flaws(n)
+		if !forms.Checked(n) {
+			return []any{false, int(f), "", ""}, nil
+		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
 	case "setCustom":
@@ -1290,8 +1496,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			_, _, cw, ch := d.client(root)
-			w, h := d.scrollSize(root)
+			cw, ch, _, _ := d.host.Viewport()
+			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
 		}
 		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
@@ -1300,6 +1506,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.host.ScrollTo(x, y)
 		}
 		return nil, nil
+	case "scroller": // of the document n: what stands for its window as something is scrolled
+		return d.ID(d.scroller(n)), nil
 	case "scrolled":
 		x, y := d.scrolled(n)
 		return []any{x, y}, nil
@@ -1379,7 +1587,7 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 // is inside its borders. Something in a line has none, and the page's is the
 // window.
 func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
-	if n.Tag == "html" && n.NS == "" {
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == firstBody(n.Document())) {
 		w, h, _, _ = d.host.Viewport()
 		return 0, 0, w, h
 	}
@@ -1398,18 +1606,13 @@ func (d *DOM) boxed(n *dom.Node) bool {
 
 // scrollSize is the size of what is in n, shown or not.
 func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
-	_, _, w, h = d.client(n)
-	if n.Tag == "html" && n.NS == "" {
-		_, _, rw, rh, _ := d.flat(n)
-		w, h = max(w, rw), max(h, rh)
-		if s, ok := d.host.(interface {
-			ScrollSize(*dom.Node) (w, h float64, ok bool)
-		}); ok && w+h > 0 {
-			sw, sh, _ := s.ScrollSize(n)
-			w, h = max(w, sw), max(h, sh)
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == d.scroller(n.Document())) {
+		if n.Tag == "body" {
+			n = n.Parent
 		}
-		return w, h
+		return d.contents(n)
 	}
+	_, _, w, h = d.client(n)
 	if s, ok := d.host.(interface {
 		ScrollSize(*dom.Node) (w, h float64, ok bool)
 	}); ok && w+h > 0 {
@@ -1418,6 +1621,82 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 		}
 	}
 	return w, h
+}
+
+// contents is the size of the page, whose root element is root: at least that of
+// the window.
+func (d *DOM) contents(root *dom.Node) (w, h float64) {
+	w, h, _, _ = d.host.Viewport()
+	_, _, rw, rh, _ := d.flat(root)
+	w, h = max(w, rw), max(h, rh)
+	if s, ok := d.host.(interface {
+		ScrollSize(*dom.Node) (w, h float64, ok bool)
+	}); ok && w+h > 0 {
+		sw, sh, _ := s.ScrollSize(root)
+		w, h = max(w, sw), max(h, sh)
+	}
+	return w, h
+}
+
+// firstBody is the element body of doc, or nil.
+func firstBody(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	for _, root := range doc.Children {
+		if root.Type != dom.TypeElement {
+			continue
+		}
+		if root.Tag != "html" || root.NS != "" {
+			return nil
+		}
+		for _, c := range root.Children {
+			if c.Type == dom.TypeElement && c.Tag == "body" && c.NS == "" {
+				return c
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// scroller is document.scrollingElement (CSSOM View 5): the root element, or in quirks
+// mode the body, if that isn't scrolled itself.
+func (d *DOM) scroller(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	if !doc.Quirks() {
+		for _, c := range doc.Children {
+			if c.Type == dom.TypeElement {
+				return c
+			}
+		}
+		return nil
+	}
+	body := firstBody(doc)
+	if body == nil || !d.shown(body) || d.host == nil {
+		return body
+	}
+	if show := d.host.ComputedStyle(body, "display"); show == "none" || show == "contents" || show == "inline" {
+		return body
+	}
+	// What the root element leaves as visible, the window takes from the body.
+	if d.overflow(body.Parent) != "visible" {
+		if o := d.overflow(body); o != "visible" && o != "clip" {
+			return nil
+		}
+	}
+	return body
+}
+
+// overflow is what n does with what doesn't fit in it. A table isn't scrolled.
+func (d *DOM) overflow(n *dom.Node) string {
+	o := d.host.ComputedStyle(n, "overflow-x")
+	if o == "" || (o == "scroll" || o == "auto") && strings.HasSuffix(d.host.ComputedStyle(n, "display"), "table") {
+		return "visible"
+	}
+	return o
 }
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.
@@ -1552,12 +1831,119 @@ func (d *DOM) textChanged(n *dom.Node) {
 	d.changedIn(n)
 }
 
+// classWords is the words of a class attribute, each once.
+func classWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' && r != '\v' }) {
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// asciiLower is s with A to Z made small and other letters left alone.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// nodeType is what scripts see as the nodeType of n.
+func nodeType(n *dom.Node) int {
+	switch {
+	case n.Type == dom.TypeComment && n.Tag != "":
+		return 7
+	case n.Type == dom.TypeText && n.Tag == dom.CDATA:
+		return 4
+	}
+	return nodeTypes[n.Type]
+}
+
 // written reports whether n is text or a comment.
 func written(n *dom.Node) bool {
 	return n != nil && (n.Type == dom.TypeText || n.Type == dom.TypeComment)
 }
 
+// leaves, came and renames tell d.slots what happens, once there is a shadow tree.
+func (d *DOM) leaves(n *dom.Node) func() {
+	if !d.shadows || n == nil || n.Parent == nil {
+		return func() {}
+	}
+	return d.slots.Leaves(n)
+}
+
+func (d *DOM) came(nodes []*dom.Node) {
+	if d.shadows {
+		d.slots.Came(nodes)
+	}
+}
+
+func (d *DOM) renames(n *dom.Node, k string) func() {
+	if !d.shadows || n == nil || k != "slot" && k != "name" {
+		return nil
+	}
+	return d.slots.Renames(n, k)
+}
+
 // attrChanged notes that attribute k of n has changed.
+// also does what else follows from a new or removed attribute k of n.
+func (d *DOM) also(n *dom.Node, k string) {
+	if n.NS != "" {
+		return
+	}
+	switch k {
+	case "name", "form":
+		if n.Tag == "input" {
+			n.JoinGroup()
+		}
+	case "disabled":
+		switch n.Tag {
+		case "option", "optgroup":
+			if !n.HasAttr(k) {
+				n.Freed()
+			}
+		}
+		switch n.Tag {
+		case "optgroup", "select", "fieldset": // and what is in it
+			n.Walk(func(c *dom.Node) {
+				if c.Listed() || c.Tag == "option" || c.Tag == "optgroup" {
+					c.MarkStyle(dom.StyleAttr)
+				}
+			})
+		}
+	}
+}
+
+func (d *DOM) give(n *dom.Node, k, v string, on bool) {
+	if k != "type" {
+		n.Give(k, v, on)
+	} else if forms.Retype(n, v, on) {
+		_, _ = d.call([]any{"setFieldSelection", d.ID(n), 0, 0, false})
+	}
+	d.attrChanged(n, k)
+}
+
+// together reports whether the attribute k of n also changes what other controls
+// hold, or what n does.
+func together(n *dom.Node, k string) bool {
+	if n.NS != "" {
+		return false
+	}
+	switch n.Tag {
+	case "input":
+		return k == "checked" || k == "type"
+	case "option":
+		return k == "selected"
+	case "select":
+		return k == "multiple" || k == "size"
+	}
+	return false
+}
+
 func (d *DOM) attrChanged(n *dom.Node, k string) {
 	if !d.shown(n) {
 		d.elsewhere(n)
@@ -1590,5 +1976,22 @@ func onlyStyles(n *dom.Node, k string) bool {
 func (d *DOM) changed() {
 	if d.host != nil {
 		d.host.Changed()
+	}
+}
+
+// attrSpace is the namespace of n's attributes with a prefix. The HTML parser
+// knows xlink without a declaration (HTML, "adjust foreign attributes").
+func attrSpace(n *dom.Node, prefix string) (string, bool) {
+	uri, ok := n.Namespace(prefix)
+	if !ok && prefix == "xlink" {
+		return "http://www.w3.org/1999/xlink", true
+	}
+	return uri, ok
+}
+
+// removed tells the page that a node was taken out of its place.
+func (d *DOM) removed() {
+	if h, ok := d.host.(interface{ NodeRemoved() }); ok {
+		h.NodeRemoved()
 	}
 }

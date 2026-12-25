@@ -978,9 +978,7 @@ func applySessionKey(kind string, arg int) {
 	case "quiet":
 		session.apply("quiet")
 	case "media-toggle":
-		if !session.snap().HasTrack {
-			session.apply("play")
-		} else {
+		if session.snap().HasTrack { // else there is nothing to play
 			session.apply("toggle")
 		}
 	case "media":

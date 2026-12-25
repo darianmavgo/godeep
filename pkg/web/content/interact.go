@@ -153,6 +153,7 @@ func LoadFormPost(ctx context.Context, sub FormSubmission, opt Options) (*Page, 
 	}
 	opt.Referrer = sub.Referrer
 	markup := opt.ShowAnswer(res.Header, finalURL, res.Body)
+	opt.Answer = res
 	page, loadErr := LoadHTMLWithOptions(ctx, finalURL, markup, opt)
 	if page != nil {
 		status := res.StatusCode
@@ -442,16 +443,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			switch t {
 			case "checkbox":
-				if cur.HasAttr("checked") {
-					cur.SetLive("checked", "", false)
-				} else {
-					cur.SetLive("checked", "", true)
-				}
+				cur.SetChecked(!cur.HasAttr("checked"))
 				p.Changed()
 				res.Changed = true
 				return res
 			case "radio":
-				p.selectRadio(cur)
+				cur.SetChecked(true)
 				p.Changed()
 				res.Changed = true
 				return res
@@ -821,12 +818,16 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		case fn := <-p.Runtime.Posted():
 			p.tellDownloads() // before the load event of what came
 			p.Runtime.RunPosted(fn)
+			if p.Runtime == nil { // it took this page away
+				return false, 0, false
+			}
 			more = time.Since(start) > tickBudget
 		default:
 			goto drained
 		}
 	}
 drained:
+	p.lookUnder()
 	wf := !p.hidden && p.Runtime.WantsFrame()
 	p.Runtime.Tick(wf)
 	p.loadWebFonts() // what scripts drew on canvases may need some
@@ -848,6 +849,9 @@ drained:
 		nextWait = 16 * time.Millisecond
 	}
 	if dirty && p.lazy.waiting > 0 && !p.hidden { // something may be near the window then
+		nextWait = 16 * time.Millisecond
+	}
+	if (dirty || p.underStale) && !p.hidden && p.pointer.known && !p.pointer.out { // or under the mouse
 		nextWait = 16 * time.Millisecond
 	}
 	if d, ok := p.Runtime.NextTimer(); ok {
@@ -960,9 +964,106 @@ func (p *Page) consumePending(res *ClickResult) bool {
 // pointerState is where the native mouse is: its last document position
 // and the element it hovers, for movementX/Y and over/out/enter/leave.
 type pointerState struct {
-	x, y  float64
-	hover *dom.Node
-	known bool
+	x, y   float64
+	cx, cy float64 // in the window
+	hover  *dom.Node
+	known  bool
+	out    bool // the mouse has left the page
+	gone   bool // what it was over was taken out of the page: hover is what that was in
+}
+
+// mouseIs notes where the mouse is.
+func (p *Page) mouseIs(docX, docY float64, hover *dom.Node) {
+	p.pointer = pointerState{x: docX, y: docY, cx: docX - p.scrollX, cy: docY - p.scrollY, hover: hover, known: true}
+}
+
+// overLast is what the mouse was last over. If that is gone, it is what it was
+// in.
+func (p *Page) overLast() *dom.Node {
+	if n := p.pointer.hover; n == nil || isConnected(n) {
+		return n
+	}
+	p.pointer.hover, p.pointer.gone = nil, true
+	for _, n := range p.hovered {
+		if isConnected(n) {
+			p.pointer.hover = n
+			break
+		}
+	}
+	p.setHover(p.pointer.hover)
+	return p.pointer.hover
+}
+
+// lookUnder sees, once the layout is another one, whether something else is
+// under a mouse that rests: a player's controls that go away, or a preview
+// that comes. Scripts hear of what it is over then, but not of a move. Chromium
+// does so at the frame after each layout, and not for a visibility or an
+// opacity.
+func (p *Page) lookUnder() {
+	at := &p.pointer
+	if !p.underStale || p.hidden || p.boxDirty && p.lastBox == nil {
+		return
+	}
+	p.underStale = false
+	if at.known && !at.out && !p.press.held {
+		p.MouseRests(at.cx+p.scrollX, at.cy+p.scrollY)
+	}
+}
+
+// MouseRests is MouseMove for a mouse that hasn't moved, but the page has. It
+// reports whether something else is under it now, or the page has changed.
+func (p *Page) MouseRests(docX, docY float64) bool {
+	if p == nil || p.Doc == nil || p.MenuOpen() || p.press.frame != nil {
+		return false
+	}
+	target, was := p.under(docX, docY), p.overLast()
+	_, f, x, y := p.frameAt(docX, docY)
+	p.leaveFrame(was, f)
+	if f != nil {
+		f.page.Held = p.Held
+		if f.page.MouseRests(x, y) {
+			f.layout()
+			p.frameDirty = true
+		}
+	}
+	gone := p.pointer.gone
+	if target == was && !gone {
+		p.mouseIs(docX, docY, target)
+		return p.ConsumeDOMChanged()
+	}
+	p.underNew = true
+	p.setHover(target)
+	changed := p.hoverPlayer(target, docX, docY)
+	p.mouseIs(docX, docY, target)
+	if p.Runtime != nil && p.JSDOM != nil {
+		init := p.mouseInitJSON(target, docX, docY, 0, 0, 0) // the mouse is there already: no movement
+		from, to := 0, 0
+		if was != nil {
+			from = p.JSDOM.ID(was)
+		}
+		if target != nil {
+			to = p.JSDOM.ID(target)
+		}
+		_, _ = p.Runtime.Call("__interactHover", from, to, init, gone)
+	}
+	return p.ConsumeDOMChanged() || changed
+}
+
+// leaveFrame tells the page in the frame was, if that isn't is, that the mouse
+// has left it.
+func (p *Page) leaveFrame(was *dom.Node, is *frame) {
+	if f := p.frames[was]; f != nil && f != is && f.page != nil && f.page.MouseLeave() {
+		f.layout()
+		p.frameDirty = true
+	}
+}
+
+// TakeUnder reports whether something else has come under a mouse that rests
+// since the last call.
+func (p *Page) TakeUnder() bool {
+	was := p.underNew
+	p.underNew = false
+	return was
 }
 
 // mouseInitJSON is the MouseEvent/PointerEvent init dictionary for a native
@@ -989,7 +1090,7 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 	mx, my := 0.0, 0.0
 	if p.pointer.known {
 		// Between whole positions: many small moves add up.
-		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
+		mx, my = math.Floor(cx)-math.Floor(p.pointer.cx), math.Floor(cy)-math.Floor(p.pointer.cy)
 	}
 	sx, sy := p.onScreen(cx, cy)
 	return map[string]any{
@@ -1038,28 +1139,30 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		}
 		return p.ConsumeDOMChanged()
 	}
-	if p.pointer.known && p.pointer.x == docX && p.pointer.y == docY {
+	if p.pointer.known && !p.pointer.out && p.pointer.x == docX && p.pointer.y == docY {
 		return false
 	}
 	target := p.under(docX, docY)
 	defer p.slide(docX)
 	p.dragCorner(docX, docY)
-	if target != p.pointer.hover {
+	if target != p.overLast() {
 		p.setHover(target)
+		p.pointedAt(target)
 	}
 	if p.press.player != nil {
 		p.dragPlayer(docX)
-		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+		p.mouseIs(docX, docY, target)
 		p.ConsumeDOMChanged()
 		return true // the page hears nothing of it
 	} else if p.hoverPlayer(target, docX, docY) {
 		changed = true
 	}
 	if p.Runtime == nil || p.JSDOM == nil {
-		p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
+		p.mouseIs(docX, docY, target)
 		return p.ConsumeDOMChanged() || changed
 	}
 	_, f, x, y := p.frameAt(docX, docY)
+	p.leaveFrame(p.pointer.hover, f)
 	if f != nil {
 		f.page.Held = p.Held
 	}
@@ -1072,9 +1175,9 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		buttons, pressure = 1, 0.5
 	}
 	init := p.mouseInitJSON(target, docX, docY, buttons, 0, pressure)
-	oldHover := p.pointer.hover
-	p.pointer = pointerState{x: docX, y: docY, hover: target, known: true}
-	if target != oldHover {
+	oldHover, gone := p.pointer.hover, p.pointer.gone
+	p.mouseIs(docX, docY, target)
+	if target != oldHover || gone {
 		oldID, newID := 0, 0
 		if oldHover != nil {
 			oldID = p.JSDOM.ID(oldHover)
@@ -1082,7 +1185,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 		if target != nil {
 			newID = p.JSDOM.ID(target)
 		}
-		_, _ = p.Runtime.Call("__interactHover", oldID, newID, init)
+		_, _ = p.Runtime.Call("__interactHover", oldID, newID, p.mouseInitJSON(target, docX, docY, buttons, 0, pressure), gone) // which tells of no movement
 	}
 	if target != nil {
 		_, _ = p.Runtime.Call("__interactMove", p.JSDOM.ID(target), init)
@@ -1207,6 +1310,7 @@ func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
 		res.Changed = true
 		return
 	}
+	p.dontSend(form, nil)
 	p.queueFormSubmit(form, submitter)
 	p.consumePending(res)
 }
@@ -1217,13 +1321,21 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	}
 	target := ""
 	if submitter != nil {
-		target = submitter.Get("formtarget")
+		if v, ok := submitter.Attr["formtarget"]; ok {
+			target = cmp.Or(strings.TrimSpace(v), "_self")
+		}
 	}
 	p.sentForm(form)
 	to, post := p.FormRequest(form, submitter)
 	at := to
 	if post != nil {
 		at = post.URL
+	}
+	if isJavaScript(at) {
+		if p.Runtime != nil {
+			p.Runtime.Post(func() { p.RunAddress(at, false) })
+		}
+		return
 	}
 	switch {
 	case to == "" && post == nil:
@@ -1235,6 +1347,28 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	default:
 		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
+}
+
+// sending is a form that is about to be sent to a frame.
+type sending struct{ form, frame *dom.Node }
+
+// sendSoon sends form to a frame in a task of its own. Until then it can be sent
+// again, which takes the place of this, as does another form for that frame.
+func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
+	p.dontSend(nil, frame)
+	s := &sending{form, frame}
+	p.sending = append(p.sending, s)
+	p.Runtime.Post(func() {
+		if i := slices.Index(p.sending, s); i >= 0 {
+			p.sending = slices.Delete(p.sending, i, i+1)
+			send()
+		}
+	})
+}
+
+// dontSend forgets what was to be sent from form, or to frame.
+func (p *Page) dontSend(form, frame *dom.Node) {
+	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return s.form == form || s.frame == frame })
 }
 
 // postForm is form if it is sent with post, which a navigate event shows.
@@ -1264,40 +1398,13 @@ func (p *Page) resetForm(form *dom.Node) {
 		switch {
 		case n.Type != dom.TypeElement || forms.Form(n) != form:
 		case n.Tag == "select":
-			for _, o := range layout.Options(n) {
-				o.ResetLive()
-			}
+			n.ResetOptions()
 		case n.Tag == "input" || n.Tag == "textarea":
 			n.ResetLive()
 		}
 	})
 	p.closeBubble()
 	p.Changed()
-}
-
-func (p *Page) selectRadio(radio *dom.Node) {
-	name := radio.Get("name")
-	form := associatedForm(p.Doc, radio)
-	root := p.Doc
-	if root == nil {
-		root = form
-	}
-	if name != "" && root != nil {
-		var walk func(*dom.Node)
-		walk = func(n *dom.Node) {
-			if n == nil {
-				return
-			}
-			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name && associatedForm(p.Doc, n) == form {
-				n.SetLive("checked", "", false)
-			}
-			for _, c := range n.Children {
-				walk(c)
-			}
-		}
-		walk(root)
-	}
-	radio.SetLive("checked", "", true)
 }
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
@@ -1394,15 +1501,10 @@ func associatedForm(doc, n *dom.Node) *dom.Node {
 	if n == nil {
 		return nil
 	}
-	if fid := strings.TrimSpace(n.Get("form")); fid != "" {
-		if doc != nil {
-			if f := doc.ByID(fid); f != nil && f.Type == dom.TypeElement && f.Tag == "form" {
-				return f
-			}
-		}
-		return nil
+	if n.Tag == "form" && n.NS == "" {
+		return n
 	}
-	return enclosingForm(n)
+	return n.Form()
 }
 
 func enclosingForm(n *dom.Node) *dom.Node {
@@ -1415,11 +1517,7 @@ func enclosingForm(n *dom.Node) *dom.Node {
 }
 
 func inputType(n *dom.Node) string {
-	t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-	if t == "" {
-		return "text"
-	}
-	return t
+	return forms.Type(n)
 }
 
 func isEditableNode(n *dom.Node) bool {

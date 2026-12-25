@@ -7,6 +7,7 @@
   const { watchers, defineHandlers } = page;
   const g = globalThis, secret = {};
   const task = (f) => setTimeout(f, 0);
+  sound.tools.send = page.dispatchTo;
 
   class BlobEvent extends Event {
     #data; #timecode;
@@ -74,7 +75,7 @@
     captureStream() {
       const el = this, stream = new MediaStream();
       if (!(el instanceof HTMLMediaElement)) throw new TypeError("Illegal invocation");
-      const event = (type, track) => task(() => stream.dispatchEvent(new MediaStreamTrackEvent(type, { track })));
+      const event = (type, track) => task(() => page.dispatchTo(stream, new MediaStreamTrackEvent(type, { track })));
       let again = false; // it ended, and playing it gives new tracks
       const own = () => !(el.srcObject instanceof MediaStream);
       const drop = () => {
@@ -82,7 +83,7 @@
         for (const t of all) {
           if (t.readyState !== "live") continue;
           t.stop();
-          t.dispatchEvent(new Event("ended"));
+          page.dispatchTo(t, new Event("ended"));
         }
         for (const t of all) { stream.removeTrack(t); event("removetrack", t); }
       };
@@ -101,8 +102,11 @@
         }
         for (const t of have) stream.addTrack(t);
       }
-      el.addEventListener("loadedmetadata", () => { again = false; drop(); if (!own() || !codec("media foreign", 0, el)) add(); });
-      el.addEventListener("emptied", () => { again = false; drop(); });
+      el.addEventListener("loadedmetadata", () => { // the tracks of another file before stay, as in Chromium
+        again = false;
+        if (!own()) drop();
+        if (!own() || !codec("media foreign", 0, el)) add();
+      });
       el.addEventListener("ended", () => { drop(); again = true; });
       el.addEventListener("play", () => { if (again && own()) { again = false; add(); } });
       return stream;
@@ -243,7 +247,7 @@
       codec("stop", run.id);
     }
     #tell(e) {
-      if (this.#events.push(e) === 1) task(() => { for (const e of this.#events.splice(0)) this.dispatchEvent(e); });
+      if (this.#events.push(e) === 1) task(() => { for (const e of this.#events.splice(0)) page.dispatchTo(this, e); });
     }
     #changed(what, how) {
       const run = this.#run;

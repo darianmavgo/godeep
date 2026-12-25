@@ -84,8 +84,11 @@ type Violation struct {
 	File      string
 	Line, Col int
 
+	Sample string // of a text that is no trusted type
+
 	sources       []string // of the directive Effective
 	address, hash string   // what was blocked: where it is, or what the text has for a hash
+	why           string   // Message, if not made from the rest
 }
 
 // Error implements error.
@@ -417,4 +420,43 @@ func Upgraded(u *url.URL) *url.URL {
 	v.Scheme = map[string]string{"http": "https", "ws": "wss"}[u.Scheme]
 	v.Host = strings.TrimSuffix(v.Host, ":80")
 	return &v
+}
+
+// AllowRules asks for the speculation rules in a script element: a policy that
+// has 'inline-speculation-rules' takes them all.
+func (cs CSPs) AllowRules(nonce, text string, dynamic bool) (blocked *Violation, seen []*Violation) {
+	var others CSPs
+	for _, c := range cs {
+		if list, _, _ := c.sources("script-src-elem"); !hasSource(list, "'inline-speculation-rules'") {
+			others = append(others, c)
+		}
+	}
+	return others.AllowInline("script-src-elem", nonce, text, dynamic)
+}
+
+// trustedTypes reports whether the policy wants no plain texts where markup and
+// scripts are taken.
+func (c *CSP) trustedTypes() bool {
+	return slices.ContainsFunc(c.directives["require-trusted-types-for"], func(s string) bool { return strings.EqualFold(s, "'script'") })
+}
+
+// TrustedTypes is the same of all of them, also of those that only report.
+func (cs CSPs) TrustedTypes() bool { return slices.ContainsFunc(cs, (*CSP).trustedTypes) }
+
+// AllowUntrusted asks for the use of a plain text. why is what the console and
+// the exception say, and sample is where it was used and how it begins.
+func (cs CSPs) AllowUntrusted(why, sample string) (blocked *Violation, seen []*Violation) {
+	for _, c := range cs {
+		if !c.trustedTypes() {
+			continue
+		}
+		v := &Violation{Directive: "require-trusted-types-for", Effective: "require-trusted-types-for", Blocked: "trusted-types-sink",
+			Policy: c.text, ReportOnly: c.ReportOnly, Sample: sample, why: why, Quiet: !c.ReportOnly}
+		if c.ReportOnly {
+			seen = append(seen, v)
+		} else if blocked == nil {
+			blocked = v
+		}
+	}
+	return blocked, seen
 }

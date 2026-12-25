@@ -27,6 +27,7 @@
   class Event {
     constructor(type, init = {}) {
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
+      init ??= {};
       this[X] = { type: String(type), bubbles: !!init.bubbles, cancelable: !!init.cancelable, composed: !!init.composed,
         target: null, current: null, phase: 0, canceled: false, stop: false, stopNow: false, passive: false,
         dispatching: false, trusted: false, path: null, timeStamp: typeof __now === "function" ? __now() : 0 };
@@ -46,12 +47,17 @@
     set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
     get cancelBubble() { checkEvent(this); return this[X].stop; }
     set cancelBubble(v) { checkEvent(this); if (v) this[X].stop = true; }
-    composedPath() { return this[X].path ? this[X].path.slice() : []; }
+    composedPath() {
+      checkEvent(this);
+      const { path, current } = this[X];
+      return !path || !current ? [] : this[X].across ? this[X].across.path(this[X].at) : path.slice();
+    }
     preventDefault() { if (this[X].cancelable && !this[X].passive) this[X].canceled = true; }
     stopPropagation() { this[X].stop = true; }
     stopImmediatePropagation() { this[X].stop = true; this[X].stopNow = true; }
     initEvent(type, bubbles, cancelable) {
       if (this[X].dispatching) return;
+      _int.__uninitialized?.delete(this);
       this[X].type = String(type); this[X].bubbles = !!bubbles; this[X].cancelable = !!cancelable;
       this[X].canceled = false; this[X].stop = false; this[X].stopNow = false;
     }
@@ -59,13 +65,14 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
-  const sub = (name, Base, fields, post) => {
+  const sub = (name, Base, fields, post, check) => {
     const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
-        super(type, init);
-        const s = this[X];
         init ??= {};
+        super(type, init);
+        if (check) check(init, "Failed to construct '" + name + "': ", arguments.length);
+        const s = this[X];
         for (let i = 0; i < names.length; i++) {
           const k = names[i], d = fields[k], v = init[k];
           s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
@@ -83,7 +90,7 @@
   };
   define(g, "Event", Event);
   _int.__eventClass = sub;
-  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
+  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b = false, c = false, d = null) { checkEvent(this); if (this[X].dispatching) return; this.initEvent(t, b, c); this[X].detail = d; };
   // own: the browser itself makes the event, and says more of it than scripts
   // can (pageX, offsetX, which, the key's code).
   let own = false;
@@ -314,7 +321,12 @@
     for (const k of ["touches", "targetTouches", "changedTouches"]) s[k] = touchList(s[k]);
   });
   _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined });
-  _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
+  _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined }, function () {
+    if (!(this[X].promise instanceof Promise)) this[X].promise = Promise.resolve(this[X].promise);
+  }, (init, failed, given) => {
+    if (given < 2) throw new TypeError(failed + "2 arguments required, but only " + given + " present.");
+    if (init.promise === undefined) throw new TypeError(failed + "Failed to read the 'promise' property from 'PromiseRejectionEventInit': Required member is undefined.");
+  });
   more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }).prototype, {
     initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = "", lastEventId = "", source = null, ports = []) {
       if (this[X].dispatching) return;
@@ -354,7 +366,13 @@
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
-  sub("SubmitEvent", Event, { submitter: null });
+  sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
+    if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
+    if (!(init.formData instanceof g.FormData)) throw new TypeError(what + "Failed to read the 'formData' property from 'FormDataEventInit': " + (init.formData === undefined ? "Required member is undefined." : "Failed to convert value to 'FormData'."));
+  });
+  sub("SubmitEvent", Event, { submitter: null }, null, (init, what) => {
+    if (init.submitter != null && !(init.submitter instanceof g.HTMLElement)) throw new TypeError(what + "Failed to read the 'submitter' property from 'SubmitEventInit': Failed to convert value to 'HTMLElement'.");
+  });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
   sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "", documentURI: "", referrer: "", effectiveDirective: "", originalPolicy: "", sourceFile: "", sample: "", disposition: "enforce", statusCode: 0, lineNumber: 0, columnNumber: 0 });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
@@ -390,8 +408,9 @@
   // old ancestor the pointer left, pointerover/mouseover on the new target
   // and pointerenter/mouseenter on each new ancestor, outermost first.
   // All pointer events come before the mouse events, and say that no button
-  // changed.
-  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init) => {
+  // changed. With gone, what the pointer was over was taken out of the page:
+  // oldEl, which it was in, hears of no pointerout.
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
     const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
@@ -400,7 +419,7 @@
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
       const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
-        send(oldEl, "out", newEl, true, was);
+        if (!gone) send(oldEl, "out", newEl, true, was);
         for (const n of left) send(n, "leave", newEl, false);
       }
       if (newEl) {
@@ -413,12 +432,12 @@
   // The names that transitions and animations had first. A listener for one
   // hears the browser's own event if its target has none for the new name
   // (DOM 2.10).
-  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
-    animationstart: ["webkitAnimationStart", "webkitanimationstart"], animationiteration: ["webkitAnimationIteration", "webkitanimationiteration"] };
+  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd"], animationend: ["webkitAnimationEnd"],
+    animationstart: ["webkitAnimationStart"], animationiteration: ["webkitAnimationIteration"] };
   let motionHeard = false;
   const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
-  const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
+  const flags = (opts) => (opts !== null && (typeof opts === "object" || typeof opts === "function") ? opts : { capture: !!opts });
 
   // Nodes that are in a frame now, where their listeners are too, as its
   // scripts see them.
@@ -443,12 +462,11 @@
   };
   class EventTarget {
     addEventListener(type, cb, opts) {
-      if (cb == null) return;
       const self = this ?? g;
       const there = moved && moved.get(self);
       if (there) return there.addEventListener(type, cb, opts);
-      const o = flags(opts);
-      if (o.signal && o.signal.aborted) return;
+      const { capture: early, once, passive: calm, signal } = flags(opts), o = { capture: early, once, passive: calm, signal };
+      if (cb == null || signal && signal.aborted) return;
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
       type = String(type);
       if (type === "unload" && noUnload()) return;
@@ -469,6 +487,7 @@
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
     removeEventListener(type, cb, opts) {
+      const capture = !!flags(opts).capture;
       const self = this ?? g;
       const there = moved && moved.get(self);
       if (there) return there.removeEventListener(type, cb, opts);
@@ -476,7 +495,6 @@
       if (!map) return;
       const list = map.get(String(type));
       if (!list) return;
-      const capture = !!flags(opts).capture;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
       if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
@@ -515,11 +533,11 @@
   define(g, "EventTarget", EventTarget);
   _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
 
-  function invoke(target, ev, phase) {
+  function invoke(target, ev, phase, capture) {
     const old = ev[X].trusted && oldNames[ev[X].type];
-    if (invokeType(target, ev, phase) || !old) return;
+    if (invokeType(target, ev, phase, capture) || !old) return;
     const type = ev[X].type;
-    for (const name of old) { ev[X].type = name; invokeType(target, ev, phase); }
+    for (const name of old) { ev[X].type = name; invokeType(target, ev, phase, capture); }
     ev[X].type = type;
   }
 
@@ -530,11 +548,15 @@
     get() { return now === null || now[X].current?.nodeType === 1 && _int.__inShadow?.(now[X].current) ? undefined : now; },
     set(v) { Object.defineProperty(g, "event", { value: v, writable: true, configurable: true, enumerable: true }); } });
 
-  // invokeType reports whether target has a listener for the event.
-  function invokeType(target, ev, phase) {
+  // invokeType calls the listeners of target that are for capturing, or those
+  // that are not, and reports whether there is one.
+  function invokeType(target, ev, phase, capture) {
     let found = false;
+    if (_int.__gone) return false; // a frame that is no longer there
+    // The submit and reset of a form in another are nothing to the outer one.
+    if (!capture && target !== ev[X].target && (ev[X].type === "submit" || ev[X].type === "reset") && target.nodeType === 1 && target.localName === "form") { ev[X].stop = true; return true; }
     // A handler is not for the capture phase.
-    if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev[X].type);
+    if (!capture && target.nodeType === 1) attrHandler(target, ev[X].type);
     else if (target === g && _int.__bodyHandlers) _int.__bodyHandlers(ev[X].type);
     const map = target[L];
     const list = map && map.get(ev[X].type);
@@ -544,9 +566,8 @@
       const was = now;
       now = ev;
       for (const l of list.slice()) {
-        if (l.removed) continue;
-        if (phase === 1 && !l.capture) continue;
-        if (phase === 3 && l.capture) continue;
+        if (l.removed || _int.__gone) continue;
+        if (l.capture !== capture) continue;
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
@@ -557,7 +578,7 @@
             if (typeof f !== "function") throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': The provided callback is not callable.");
             f.call(l.cb, ev);
           }
-        } catch (e) { _int.__reportError(e); }
+        } catch (e) { _int.__reportErrorOf(l.cb, e); }
         ev[X].passive = false;
         if (ev[X].stopNow) break;
       }
@@ -575,6 +596,7 @@
     return ok;
   };
   define(_int, "__scripted", scripted);
+  define(_int, "__pathOf", (ev) => ev[X].was);
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
@@ -584,16 +606,38 @@
     return dispatch(target, ev);
   };
 
+  // dispatch is Chromium's EventDispatcher: listeners for capturing from the
+  // window down, the others from the target up. In a shadow tree and at its host
+  // the event has the target that those there may know of (across, see
+  // __across); the host is a target too, also of an event that doesn't bubble.
   function dispatch(target, ev) {
-    ev[X].dispatching = true;
-    ev[X].target = target;
+    const x = ev[X];
+    x.dispatching = true;
+    x.target = x.first = target;
     const path = [target];
-    for (let p = _int.__eventParent(target, ev); p; p = _int.__eventParent(p, ev)) path.push(p);
-    ev[X].path = path;
-    const done = ev[X].type === "click" ? _int.__clicked(path, ev) : null;
-    for (let i = path.length - 1; i > 0 && !ev[X].stop; i--) invoke(path[i], ev, 1);
-    if (!ev[X].stop) invoke(target, ev, 2);
-    if (ev[X].bubbles) for (let i = 1; i < path.length && !ev[X].stop; i++) invoke(path[i], ev, 3);
+    for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
+    const across = _int.__across(path, x.relatedTarget ?? null);
+    x.path = x.was = path; // was stays for what comes after the dispatch
+    x.across = across;
+    if (across?.none) { // it comes from inside of target
+      x.dispatching = false; x.path = x.across = null;
+      return !x.canceled;
+    }
+    const done = x.type === "click" ? _int.__clicked(path, ev) : null;
+    const at = (i, capture) => {
+      if (across !== null) { x.target = across.targets[i]; if (x.relatedTarget) x.relatedTarget = across.related[i]; }
+      x.at = i;
+      const phase = i === 0 || across !== null && across.targets[i] === path[i] ? 2 : capture ? 1 : 3;
+      if (phase !== 3 || x.bubbles) invoke(path[i], ev, phase, capture);
+    };
+    for (let i = path.length - 1; i >= 0 && !x.stop; i--) at(i, true);
+    const up = x.bubbles || across !== null ? path.length : 1;
+    for (let i = 0; i < up && !x.stop; i++) at(i, false);
+    if (across !== null) {
+      x.target = across.clear ? null : across.targets[path.length - 1];
+      if (x.relatedTarget) x.relatedTarget = across.clear ? null : across.related[path.length - 1];
+    }
+    x.path = x.across = null;
     ev[X].dispatching = false;
     ev[X].current = null;
     ev[X].phase = 0;
@@ -604,74 +648,94 @@
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
   define(_int, "__clicked", () => null);
+  define(_int, "__across", () => null);
+  define(_int, "__firstTarget", (ev) => ev[X].first);
 
-  // on* handler properties: element.onclick = fn adds one listener that
-  // calls whatever the property holds.
+  const prefixed = { __proto__: null, onwebkitanimationstart: "webkitAnimationStart", onwebkitanimationiteration: "webkitAnimationIteration", onwebkitanimationend: "webkitAnimationEnd", onwebkittransitionend: "webkitTransitionEnd" };
+  // on* handler properties: element.onclick = fn adds one listener that calls
+  // whatever the property holds, in the place where it was first set. null takes
+  // it away.
   const H = _int.__secret("handlers");
+  const { addEventListener: hear, removeEventListener: unhear } = EventTarget.prototype; // a page may put others there
+  // Text is an attribute's, of which a function is made when it is first needed.
+  // If that fails there is no handler, but its place is kept.
+  class Text { constructor(src) { this.src = src; } }
+  const nameOf = (type) => "on" + (type.startsWith("webkit") ? type.toLowerCase() : type);
+  const handler = (o, type) => {
+    const h = o[H]?.[type];
+    if (h === undefined) return null;
+    if (h.v instanceof Text) {
+      if (windowless(o)) return null;
+      const src = h.v.src;
+      h.v = null;
+      try { h.v = _int.__handlerOf(src, nameOf(type), o); } catch (e) { _int.__reportError(e); }
+    }
+    return h.v;
+  };
+  const windowless = (o) => o.nodeType === 1 && o.ownerDocument !== g.document && !o.ownerDocument?.defaultView;
+  const hold = (o, type, v, first) => {
+    if (!o[H]) Object.defineProperty(o, H, { value: { __proto__: null } });
+    const h = o[H][type] ??= { v: null, cb: null };
+    h.v = v;
+    if (v === null) {
+      if (h.cb) unhear.call(o, type, h.cb);
+      h.cb = null;
+      return;
+    }
+    if (h.cb) return;
+    hear.call(o, type, h.cb = function (ev) {
+      const f = handler(o, type);
+      if (typeof f !== "function") return;
+      if (type === "error" && o === g && ev instanceof g.ErrorEvent) {
+        if (f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) === true) ev.preventDefault();
+        return;
+      }
+      const r = f.call(this, ev);
+      if (type === "beforeunload" && ev instanceof BeforeUnloadEvent) {
+        if (r === undefined || r === null) return;
+        ev.preventDefault();
+        if (ev[X].text === "") ev[X].text = String(r);
+      } else if (r === false) ev.preventDefault();
+    });
+    const list = first && o[L]?.get(type);
+    if (list) list.unshift(list.pop());
+  };
   // attrHandler makes the text of an event attribute (onclick="...") the
   // element's handler, as el.onclick = fn would: when it is first needed, and
-  // again when the attribute has changed. It runs before the listeners that
-  // scripts added, since the parser saw it first.
+  // when a script sets the attribute (set). It runs before the listeners that
+  // scripts added if the parser saw it first.
   const A = _int.__secret("handler attributes");
-  function attrHandler(el, type) {
+  function attrHandler(el, type, set) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
-    const src = el.getAttribute("on" + type);
+    const src = el.getAttribute(("on" + type).toLowerCase());
     const seen = el[A] ? el[A][type] : undefined;
-    if (src === (seen ?? null)) return;
-    if (!el[A]) Object.defineProperty(el, A, { value: {} });
+    if (!set && src === (seen ?? null)) return;
+    if (!el[A]) Object.defineProperty(el, A, { value: { __proto__: null } });
     el[A][type] = src;
-    if (!(("on" + type) in el)) return;
-    let fn = null;
-    if (src !== null) {
-      try { fn = _int.__handlerOf(src, "on" + type, el); } catch (e) { _int.__reportError(e); }
-    }
-    const first = !(el[H] && type in el[H]);
-    el["on" + type] = fn;
-    const list = first && el[L] && el[L].get(type);
-    if (list) list.unshift(list.pop());
+    if (!(nameOf(type) in el)) return;
+    hold(el, type, src === null ? null : new Text(src), !set);
   }
+  // __attrHandler is for a script that sets or takes away the attribute name:
+  // once before, for the one that is there, and once after.
+  _int.__attrHandler = (el, name, set) => attrHandler(el, prefixed[name] ?? name.slice(2), set);
   define(_int, "__defineHandlers", (proto, names) => {
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
-      const type = name.slice(2);
-      Object.defineProperty(proto, name, {
-        configurable: true, enumerable: true,
-        get() {
+      const type = prefixed[name] ?? name.slice(2);
+      const d = {
+        get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
-          return (this[H] && this[H][type]) || null;
+          return handler(this, type);
         },
-        set(fn) {
+        set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
-          if (this.nodeType === 1) { // the attribute's text no longer counts
-            const src = this.getAttribute(name);
-            if (src !== null) {
-              if (!this[A]) Object.defineProperty(this, A, { value: {} });
-              this[A][type] = src;
-            }
-          }
+          if (this.nodeType === 1) attrHandler(this, type); // whose place it takes
           if (type === "unload" && (typeof fn === "function" ? noUnload() : !_int.__mayUnload)) return;
-          if (!this[H]) Object.defineProperty(this, H, { value: {} });
-          const had = type in this[H];
-          this[H][type] = typeof fn === "function" || typeof fn === "object" ? fn : null;
-          if (!had) {
-            const el = this;
-            this.addEventListener(type, function (ev) {
-              const f = el[H][type];
-              if (typeof f !== "function") return;
-              const r = type === "error" && el === g && ev instanceof g.ErrorEvent
-                ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
-                : f.call(this, ev);
-              if (type === "beforeunload" && ev instanceof BeforeUnloadEvent) {
-                if (r === undefined || r === null) return;
-                ev.preventDefault();
-                if (ev[X].text === "") ev[X].text = String(r);
-              } else if (r === false) ev.preventDefault();
-              if (type === "error" && r === true) ev.preventDefault();
-            });
-          }
+          hold(this, type, typeof fn === "function" || typeof fn === "object" ? fn : null, false);
         },
-      });
+      };
+      Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));
     }
   });
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a
@@ -679,35 +743,55 @@
   define(_int, "__handlerNames", ("abort auxclick beforecopy beforecut beforeinput beforematch beforepaste beforetoggle beforexrselect blur cancel canplay canplaythrough change click close command contentvisibilityautostatechange contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata fullscreenchange fullscreenerror input installresult invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup progress ratechange reset resize scroll scrollend scrollsnapchange scrollsnapchanging search securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationcancel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture webkitanimationend webkitanimationiteration webkitanimationstart webkitfullscreenchange webkitfullscreenerror webkittransitionend")
     .split(" ").map((n) => "on" + n));
 
-  // AbortController / AbortSignal
+  // AbortController / AbortSignal. What runs when a signal is aborted runs in the
+  // order of the DOM's standard: first the algorithms of the browser itself
+  // (__onAbort), then the event; and all that of a signal before that of those
+  // that any() made of it.
+  const abortedNow = (s) => {
+    const l = s._algorithms;
+    s._algorithms = null;
+    if (l) for (const fn of [...l]) if (l.has(fn)) fn();
+    _int.__dispatchTo(s, new Event("abort"));
+  };
+  const abortSignal = (s, reason) => {
+    if (s._aborted) return;
+    s._aborted = true;
+    s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
+    const follow = [];
+    for (const d of s._leads || []) if (!d._aborted) { d._aborted = true; d._reason = s._reason; follow.push(d); }
+    abortedNow(s);
+    follow.forEach(abortedNow);
+  };
   class AbortSignal extends EventTarget {
-    constructor() { super(); this._aborted = false; this._reason = undefined; }
+    constructor() { super(); this._aborted = false; this._reason = undefined; Object.defineProperties(this, { _algorithms: { value: null, writable: true }, _leads: { value: null, writable: true }, _from: { value: null, writable: true } }); }
     get aborted() { return this._aborted; }
     get reason() { return this._reason; }
     throwIfAborted() { if (this._aborted) throw this._reason; }
-    static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
-    static timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; }
+    static abort(reason) { const s = new AbortSignal(); s._aborted = true; s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason; return s; }
+    static timeout(ms) { const s = new AbortSignal(); setTimeout(() => abortSignal(s, new DOMException("signal timed out", "TimeoutError")), ms); return s; }
     static any(signals) {
-      const c = new AbortController();
-      for (const s of signals) {
-        if (!s) continue;
-        if (s.aborted) { c.abort(s.reason); break; }
-        s.addEventListener("abort", () => c.abort(s.reason), { once: true });
+      const s = new AbortSignal(), all = [...signals].filter(Boolean), done = all.find((x) => x._aborted);
+      if (done) { s._aborted = true; s._reason = done._reason; return s; }
+      s._from = new Set();
+      for (const x of all) for (const from of x._from || [x]) { // those that a controller aborts
+        s._from.add(from);
+        (from._leads || (from._leads = new Set())).add(s);
       }
-      return c.signal;
+      return s;
     }
   }
   _int.__defineHandlers(AbortSignal.prototype, ["onabort"]);
+  // __onAbort has fn run when s is aborted, before scripts hear of it. It returns
+  // what takes that back.
+  _int.__onAbort = (s, fn) => {
+    if (s._aborted) return () => {};
+    (s._algorithms || (s._algorithms = new Set())).add(fn);
+    return () => { if (s._algorithms) s._algorithms.delete(fn); };
+  };
   class AbortController {
     constructor() { this._signal = new AbortSignal(); }
     get signal() { return this._signal; }
-    abort(reason) {
-      const s = this._signal;
-      if (s._aborted) return;
-      s._aborted = true;
-      s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
-      _int.__dispatchTo(s, new Event("abort"));
-    }
+    abort(reason) { abortSignal(this._signal, reason); }
   }
   define(g, "AbortSignal", AbortSignal);
   define(g, "AbortController", AbortController);

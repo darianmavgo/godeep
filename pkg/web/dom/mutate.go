@@ -182,6 +182,7 @@ func (n *Node) Remove() {
 	if i < 0 {
 		return
 	}
+	defer n.goes()()
 	p := n.Parent
 	// A fresh slice, so callers ranging over the old one are not disturbed.
 	p.Children = append(p.Children[:i:i], p.Children[i+1:]...)
@@ -219,6 +220,9 @@ func (n *Node) nodeName() string {
 	}
 	return n.Tag
 }
+
+// CheckInsert says why child can't be put before ref in n, or nil.
+func (n *Node) CheckInsert(child, ref *Node) error { return n.checkInsert(child, ref, nil) }
 
 // checkInsert is the DOM standard's "ensure pre-insertion validity", where
 // replacing is the child that the insertion will take the place of.
@@ -275,7 +279,7 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 		pos = ref.Index()
 	}
 	for i, c := range n.Children {
-		if c == replacing || c == child {
+		if c == replacing {
 			continue
 		}
 		switch c.Type {
@@ -360,6 +364,7 @@ func (n *Node) insert(child, ref *Node) {
 		a.Adopt(doc)
 	}
 	n.MarkStyle(StyleKids)
+	came(added)
 }
 
 // Adopt makes doc the owner of n's subtree.
@@ -389,7 +394,7 @@ func (n *Node) ReplaceChildren(frag *Node) {
 
 // Clone copies n, and its descendants when deep is set. The copy is detached.
 func (n *Node) Clone(deep bool) *Node {
-	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent}
+	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent, State: n.State & Mixed}
 	if n.Attr != nil {
 		c.Attr = map[string]string{}
 		for _, k := range n.AttrNames() {
@@ -397,6 +402,10 @@ func (n *Node) Clone(deep bool) *Node {
 		}
 	}
 	c.marked = maps.Clone(n.marked)
+	if n.html("option") { // its choice is not copied
+		c.ResetLive()
+		c.ruled = false
+	}
 	if n.Type == TypeElement && n.Content != nil {
 		c.Content = &Node{Type: TypeFragment, Owner: n.Owner.inert()}
 		if deep {
@@ -422,6 +431,9 @@ func (n *Node) Clone(deep bool) *Node {
 			for _, k := range c.Children {
 				k.Adopt(c)
 			}
+		}
+		if n.html("select") {
+			c.settle(false)
 		}
 	}
 	return c
@@ -455,7 +467,9 @@ func (n *Node) SpendScripts(markup string) {
 			return
 		}
 		n.Spent = n.Spent || n.Tag == "script"
-		walk(n.Content)
+		if n.Type == TypeElement { // a document has the one that its templates use, and that has itself
+			walk(n.Content)
+		}
 		walk(n.ShadowRoot)
 		for _, c := range n.Children {
 			walk(c)
