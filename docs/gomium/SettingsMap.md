@@ -31,7 +31,7 @@ a choice.
 | 3 | Cookies | `Cookies`, `net/extras/sqlite/sqlite_persistent_cookie_store.cc` | `web_cookie_jar`, with Chromium's priority, last use, last update, source scheme, port and type, beside the older `web_cookies` for older builds | `has_expires` and `is_persistent` are folded into `expires_ms`; `has_cross_site_ancestor` against `partition_key` is unchecked | done |
 | 4 | History | `History`: `urls`, `visits`, `visit_source`, `segments`, `keyword_search_terms`, clusters | `web_history`: one row for an address with a count and the last time | single visits, how one came there and typed counts aren't kept, so ranking and the history page can't be the same; old visits can't be recovered | add `web_visits` and `typed_count`; begin with the visits from then on |
 | 5 | How long history is kept | 90 days, `kExpireDaysThreshold`, `components/history/core/browser/history_backend.h:211` | `history.days`: 90 in chromium162, gomium162, googlechrome159 and dev, `forever` in native | a value that is not a whole number above 0, or a row that can not be read, deletes nothing; expiry goes by the last visit of an address, since single visits are not kept | done, with the icons (`web_icon_pages`); a bookmark keeps both. Visited links come with `:visited` |
-| 6 | Bookmarks | JSON file `Bookmarks` (`components/bookmarks/browser/bookmark_codec.cc`): a tree with bar, other and mobile folders, order, ids | `web_bookmarks`: a flat list, one row for an address | folders and order don't exist, and an address can be in it only once | new table with parent and position; today's rows go into the bar in their order |
+| 6 | Bookmarks | JSON file `Bookmarks` (`components/bookmarks/browser/bookmark_codec.cc`): a tree with bar, other and mobile folders, order, ids | `web_bookmark_nodes`: a tree with parent, position, title and address; `web_bookmarks` keeps saying which addresses have a bookmark, for older builds | in use since 2026-12-24; no account and mobile folders, no guid | nothing |
 | 7 | Passwords | `Login Data`, encrypted with a key that the system guards (OSCrypt) | `web_secrets`, AES-GCM; its key is in godeep.db too (`webMasterKey`, `pkg/settings/web.go`), and no page uses the table yet | GoDeep has no system key store; on Windows and macOS the hosts have one | a key kept by the host where there is one; on bare metal a decision by Darian |
 | 8 | Addresses, cards, form entries | `Web Data`, `components/autofill` | `web_autofill` (name, value, count) exists, no page uses it | Chromium has profiles, cards, types recognised by a server | form entries first (`autofill.profile_enabled` and the rest need a design of their own) |
 | 9 | Downloads | tables `downloads`, `downloads_url_chains`, `downloads_slices` in `History` | `web_downloads` | in use since 2026-12-24 (chrome://downloads); no chain of addresses, no parts to resume, no danger reason, only ended downloads | add the columns when resuming is built |
@@ -160,9 +160,9 @@ says when: always, only on the new tab page and if there are bookmarks (Chromium
 never; Appearance has the control, Ctrl+Shift+B switches between always and never. The page of
 all bookmarks has Chromium's Ctrl+Shift+O, the history Ctrl+H (Cmd+Y on a Mac). Not the same:
 
-- No folders, so no "All Bookmarks" button either; the bookmarks are in the order they were made.
-- Nothing can be dragged. The menu of a bookmark has Open in new tab, Copy, Delete and
-  Bookmark manager; the bar itself has no menu.
+- No "All Bookmarks" button; a folder within a folder opens in the place of its menu, not beside it.
+- Nothing can be dragged in the bar (chrome://bookmarks can). The menu of a bookmark has no Edit, Cut and Paste;
+  the bar itself has no menu.
 - No tab groups and no Apps button, which Chromium hides by default as well.
 - Chromium hides the bar for good after it was there on 15 days without a click
   (`BookmarkBarController::MaybeUpdateAutoRemovalPrefs`); Gomium never does.

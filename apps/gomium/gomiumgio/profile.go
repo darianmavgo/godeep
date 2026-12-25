@@ -31,6 +31,7 @@ type Profile struct {
 	stopCache func() <-chan struct{} // nil: nothing is kept on disk
 	signIns   *gomium.SignInLog      // nil: none is kept
 	forgets   forgetting
+	marks     marking
 	run       func(name string, fn func())
 	own       bool // the fetcher was made here
 

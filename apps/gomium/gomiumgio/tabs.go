@@ -71,6 +71,8 @@ type Window struct {
 	closes    map[*Tab]*widget.Clickable
 
 	bookmarks      []settings.WebBookmark
+	markRoot       *settings.WebBookmarkNode // nil without a store
+	marksSeen      int64                     // of profile.marks.changes
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
 	historyKept    atomic.Pointer[chan struct{}] // closed once the last visit is in the store
@@ -287,6 +289,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		t.behind.Store(i != w.cur)
 		t.do(t.receive) // tabs in the back load too
 	}
+	w.syncMarks()
 	w.renderers()
 	w.sweep(gtx.Now)
 	w.serveScripts()

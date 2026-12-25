@@ -4,7 +4,9 @@ import (
 	"context"
 	"image"
 	"io"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -21,8 +23,7 @@ import (
 	"godeep/pkg/settings"
 )
 
-// The bookmarks bar is Chromium 162's BookmarkBarView, without folders: Gomium
-// has none.
+// The bookmarks bar is Chromium 162's BookmarkBarView.
 
 const (
 	barShown = "preference.bookmark_bar.visibility_state"
@@ -66,7 +67,7 @@ func (w *Window) elided(gtx layout.Context, s string, room int) string {
 
 // markBar is the bookmarks bar of a window.
 type markBar struct {
-	buttons map[string]*markButton // by address
+	buttons map[int64]*markButton // by id
 	more    widget.Clickable
 	mu      sync.Mutex // for icons
 	icons   map[string]image.Image
@@ -123,15 +124,6 @@ func (w *Window) barIcon(at string) image.Image {
 	return nil
 }
 
-// barMarks are the bookmarks as the bar has them: the oldest first.
-func (w *Window) barMarks() []settings.WebBookmark {
-	all := w.Bookmarks()
-	for i, j := 0, len(all)-1; i < j; i, j = i+1, j-1 {
-		all[i], all[j] = all[j], all[i]
-	}
-	return all
-}
-
 func (w *Tab) bookmarkBar(gtx layout.Context) layout.Dimensions {
 	if !w.win.bookmarkBarShown() {
 		return layout.Dimensions{}
@@ -144,9 +136,9 @@ func (w *Tab) bookmarkBar(gtx layout.Context) layout.Dimensions {
 	up.Pop()
 	hline(gtx, w.pal.rule, size.Y-1, size.X)
 
-	marks := w.win.barMarks()
+	marks := w.win.barNodes()
 	if b.buttons == nil {
-		b.buttons = map[string]*markButton{}
+		b.buttons = map[int64]*markButton{}
 	}
 	if len(marks) == 0 {
 		return layout.Dimensions{Size: size}
@@ -166,22 +158,18 @@ func (w *Tab) bookmarkBar(gtx layout.Context) layout.Dimensions {
 	if shown < len(marks) {
 		x := last + gtx.Dp(markPitch)
 		if b.more.Clicked(gtx) {
-			var rest []menuItem
-			for _, m := range marks[shown:] {
-				rest = append(rest, menuItem{label: strings.ReplaceAll(shortened(m.Title, 40), "&", "&&"), act: func(layout.Context) { w.navigate(m.URL, true) }})
-			}
-			w.win.menu.show(image.Pt(x, w.viewY+gtx.Dp(markH)), 0, rest)
+			w.marksMenu(marks[shown:], image.Pt(x, w.viewY+gtx.Dp(markH)))
 		}
 		w.win.iconButton(gtx, &b.more, image.Rect(x, -1, x+more, gtx.Dp(markH)-1), "overflow", 16, gtx.Dp(markH)/2, w.pal.bar, w.pal.icon, true)
 	}
 	return layout.Dimensions{Size: size}
 }
 
-func (w *Tab) bookmarkButton(gtx layout.Context, m settings.WebBookmark, r image.Rectangle) {
-	b := w.win.marks.buttons[m.URL]
+func (w *Tab) bookmarkButton(gtx layout.Context, m *settings.WebBookmarkNode, r image.Rectangle) {
+	b := w.win.marks.buttons[m.ID]
 	if b == nil {
 		b = &markButton{}
-		w.win.marks.buttons[m.URL] = b
+		w.win.marks.buttons[m.ID] = b
 	}
 	for {
 		c, ok := b.click.Update(gtx)
@@ -189,6 +177,8 @@ func (w *Tab) bookmarkButton(gtx layout.Context, m settings.WebBookmark, r image
 			break
 		}
 		switch {
+		case m.URL == "":
+			w.marksMenu(m.Children, image.Pt(r.Min.X, w.viewY+gtx.Dp(markH)))
 		case c.Modifiers.Contain(key.ModShortcut):
 			w.win.openTab(m.URL, c.Modifiers.Contain(key.ModShift))
 		default:
@@ -204,7 +194,11 @@ func (w *Tab) bookmarkButton(gtx layout.Context, m settings.WebBookmark, r image
 		if e, ok := ev.(pointer.Event); ok && e.Kind == pointer.Press {
 			switch e.Buttons {
 			case pointer.ButtonTertiary:
-				w.win.openTab(m.URL, false)
+				for _, c := range append([]*settings.WebBookmarkNode{m}, m.Children...) { // all of a folder
+					if c.URL != "" {
+						w.win.openTab(c.URL, false)
+					}
+				}
 			case pointer.ButtonSecondary:
 				w.bookmarkMenu(m, e.Position.Round().Add(image.Pt(r.Min.X, w.viewY+r.Min.Y)))
 			}
@@ -218,7 +212,11 @@ func (w *Tab) bookmarkButton(gtx layout.Context, m settings.WebBookmark, r image
 			rrect(gtx, size, size.Y/2, withAlpha(w.pal.ink, 0x18))
 		}
 		in, box := gtx.Dp(markInset), gtx.Dp(16)
-		w.win.drawSite(gtx, &b.icon, w.win.barIcon(m.URL), image.Pt(in, (size.Y-box)/2), box)
+		if m.URL == "" {
+			drawIcon(gtx, "folder", image.Pt(in+box/2, size.Y/2), box, w.pal.icon)
+		} else {
+			w.win.drawSite(gtx, &b.icon, w.win.barIcon(m.URL), image.Pt(in, (size.Y-box)/2), box)
+		}
 		text := image.Rect(in+box+gtx.Dp(6), 0, size.X-in, size.Y)
 		if b.full != m.Title || b.room != text.Dx() {
 			b.full, b.room, b.name = m.Title, text.Dx(), w.win.elided(gtx, m.Title, text.Dx())
@@ -231,19 +229,46 @@ func (w *Tab) bookmarkButton(gtx layout.Context, m settings.WebBookmark, r image
 	event.Op(gtx.Ops, &b.other)
 }
 
-// bookmarkMenu is BookmarkContextMenuController's, for one bookmark.
-func (w *Tab) bookmarkMenu(m settings.WebBookmark, at image.Point) {
+// bookmarkMenu is BookmarkContextMenuController's, for a bookmark or a folder.
+func (w *Tab) bookmarkMenu(m *settings.WebBookmarkNode, at image.Point) {
+	ids, open := []int64{m.ID}, "&Open in new tab"
+	if m.URL == "" {
+		ids = nil
+		for _, c := range m.Children {
+			if c.URL != "" {
+				ids = append(ids, c.ID)
+			}
+		}
+		if open = "&Open all"; len(ids) > 1 {
+			open += " (" + strconv.Itoa(len(ids)) + ")"
+		}
+	}
+	window := "Open in new &window"
+	if m.URL == "" {
+		window = open + " in new &window"
+		window = strings.Replace(window, "&O", "O", 1)
+	}
 	items := []menuItem{
-		{label: "&Open in new tab", act: func(layout.Context) { w.win.openTab(m.URL, false) }},
-		{label: "&Copy", line: true, act: func(gtx layout.Context) {
+		{label: open, off: len(ids) == 0, act: func(layout.Context) {
+			if w.opt.Store == nil {
+				w.win.openTab(m.URL, false)
+				return
+			}
+			w.openMarks(ids, "tab")
+		}},
+		{label: window, off: len(ids) == 0 || w.opt.NewWindow == nil, act: func(layout.Context) { w.openMarks(ids, "window") }},
+		{label: "&Copy", line: true, off: m.URL == "", act: func(gtx layout.Context) {
 			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(m.URL))})
 		}},
 		{label: "&Delete", line: true, act: func(layout.Context) {
-			if w.win.IsBookmarked(m.URL) {
+			if w.opt.Store == nil {
 				w.win.toggleBookmark(m.URL, m.Title)
+				return
 			}
+			w.marksDoes("remove", url.Values{"id": {strconv.FormatInt(m.ID, 10)}})
 		}},
 		{label: "&Bookmark manager", line: true, act: func(layout.Context) { w.win.openTab(BookmarksURL, true) }},
+		{label: "&Show bookmarks bar", check: true, on: w.win.ensureFetcher().Mode().Get(barShown) == barAlways, act: func(layout.Context) { w.toggleBookmarkBar() }},
 	}
 	for i := range items {
 		items[i].label = menuCase(items[i].label)

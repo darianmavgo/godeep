@@ -2,8 +2,6 @@ package gomiumgio
 
 import (
 	"context"
-	"fmt"
-	"html"
 	"slices"
 	"strings"
 	"time"
@@ -38,13 +36,8 @@ func (w *Window) loadBrowserData() {
 	if p, _, err := zoomTable(w.opt.Store).Get(ctx, "zoom"); err == nil {
 		w.zooms = p.PerHost
 	}
-	if bms, err := w.opt.Store.WebBookmarks(ctx); err == nil {
-		w.bookmarks = bms
-		clear(w.bookmarkSet)
-		for _, b := range bms {
-			w.bookmarkSet[b.URL] = true
-		}
-	}
+	w.marksSeen = w.profile.marks.changes.Load()
+	w.readMarks(ctx)
 	if hist, err := w.opt.Store.WebHistoryList(ctx, 500); err == nil {
 		w.historyEntries = hist
 	}
@@ -90,12 +83,19 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 	if title == "" || title == "New Tab" || title == "Could not open it" {
 		title = u
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-
 	if w.bookmarkSet[u] {
 		if w.opt.Store != nil {
-			_ = w.opt.Store.WebBookmarkDelete(ctx, u)
+			_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
+				for _, m := range root.Marks() {
+					if m.URL == u {
+						_, in, i := root.Find(m.ID)
+						in.Children = slices.Delete(in.Children, i, i+1)
+					}
+				}
+				return nil
+			})
+			w.syncMarks()
+			return false
 		}
 		delete(w.bookmarkSet, u)
 		kept := w.bookmarks[:0]
@@ -110,7 +110,13 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 
 	now := time.Now().Unix()
 	if w.opt.Store != nil {
-		_ = w.opt.Store.WebBookmarkPut(ctx, u, title)
+		_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
+			bar := root.Children[0]
+			bar.Children = append(bar.Children, &settings.WebBookmarkNode{URL: u, Title: title})
+			return nil
+		})
+		w.syncMarks()
+		return w.bookmarkSet[u]
 	}
 	w.bookmarkSet[u] = true
 	entry := settings.WebBookmark{URL: u, Title: title, Created: now}
@@ -200,77 +206,4 @@ func (w *Tab) IsBookmarked() bool {
 // and returns true if the URL is now bookmarked.
 func (w *Tab) ToggleBookmark() bool {
 	return w.win.toggleBookmark(w.currentURL(), w.title())
-}
-
-func formatUnixTime(sec int64) string {
-	if sec <= 0 {
-		return ""
-	}
-	return time.Unix(sec, 0).Format("2006-01-02 15:04")
-}
-
-func bookmarksPageHTML(items []settings.WebBookmark) string {
-	var b strings.Builder
-	b.WriteString(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>Gomium — Bookmarks</title>
-<style>
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #181a1f; color: #e6e9ef; font-family: sans-serif; }
-  .wrap { max-width: 920px; margin: 0 auto; padding: 36px 28px 56px 28px; }
-  .hero { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #2b2f3a; }
-  .title { margin: 0; font-size: 24px; font-weight: bold; color: #f4f7fb; }
-  .sub { margin: 4px 0 0 0; font-size: 12px; color: #9aa3b2; }
-  .nav { display: flex; gap: 10px; }
-  .nav a { padding: 6px 12px; border-radius: 6px; background: #222630; border: 1px solid #303644; color: #00bcd7; font-size: 12px; text-decoration: none; }
-  .list { display: flex; flex-direction: column; gap: 10px; }
-  .entry { display: block; padding: 14px 16px; border-radius: 10px; background: #20232b; border: 1px solid #2e3442; text-decoration: none; color: #eef1f6; }
-  .entry-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-  .entry-title { font-size: 14px; font-weight: bold; color: #ffffff; }
-  .entry-date { font-size: 11px; color: #8b95a7; }
-  .entry-url { font-size: 12px; color: #00bcd7; }
-  .empty { padding: 32px 20px; border-radius: 10px; background: #20232b; border: 1px solid #2e3442; color: #9aa3b2; font-size: 13px; text-align: center; }
-</style>
-</head>
-<body>
-  <div class="wrap">
-    <div class="hero">
-      <div>
-        <h1 class="title">★ Bookmarks</h1>
-        <p class="sub">`)
-	fmt.Fprintf(&b, "%d saved in godeep.db · Press %s to toggle bookmark", len(items), keysFor(cmdBookmark))
-	b.WriteString(`</p>
-      </div>
-      <div class="nav">
-        <a id="nav-home" href="chrome://newtab">Start Page</a>
-        <a id="nav-history" href="chrome://history">History</a>
-      </div>
-    </div>`)
-	if len(items) == 0 {
-		b.WriteString(`<div class="empty" id="empty-bookmarks">No bookmarks yet. Press ` + keysFor(cmdBookmark) + ` or click ☆ in the toolbar to bookmark any page.</div>`)
-	} else {
-		b.WriteString(`<div class="list" id="bookmarks-list">`)
-		for i, item := range items {
-			title := strings.TrimSpace(item.Title)
-			if title == "" {
-				title = item.URL
-			}
-			fmt.Fprintf(&b,
-				`<a class="entry" id="bm-%d" href="%s"><div class="entry-top"><span class="entry-title">%s</span><span class="entry-date">%s</span></div><div class="entry-url">%s</div></a>`,
-				i,
-				html.EscapeString(item.URL),
-				html.EscapeString(title),
-				html.EscapeString(formatUnixTime(item.Created)),
-				html.EscapeString(item.URL),
-			)
-		}
-		b.WriteString(`</div>`)
-	}
-	b.WriteString(`
-  </div>
-</body>
-</html>`)
-	return b.String()
 }
