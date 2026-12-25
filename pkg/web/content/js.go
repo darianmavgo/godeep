@@ -1782,6 +1782,9 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			defer rt.Done()
 			run := func() {
 				defer p.holdLoad(-1)
+				if n.Spent { // what wrote it was stopped
+					return
+				}
 				if err != nil {
 					p.AddNetwork(NetworkEntry{
 						Kind:       "script",
@@ -3135,6 +3138,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.filesHost(a[1:]), nil
 	case "credential":
 		return p.credentialHost(a[1:]), nil
+	case "markup":
+		return p.markupHost(a[1:]), nil
 	case "mediaEnumerate":
 		b, _ := json.Marshal(p.devices())
 		return string(b), nil

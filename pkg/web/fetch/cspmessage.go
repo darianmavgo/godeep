@@ -19,6 +19,9 @@ var cspDeeds = map[string]string{
 // Message is what Chromium's console says of the violation (csp_directive_list.cc,
 // and content_security_policy.cc of its network service for frames).
 func (v *Violation) Message() string {
+	if v.why != "" {
+		return v.why
+	}
 	rule := v.Effective + " " + strings.Join(v.sources, " ")
 	end := " The action has been blocked."
 	if v.ReportOnly {
