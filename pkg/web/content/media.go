@@ -91,6 +91,7 @@ type mediaSample struct {
 	show        time.Duration
 	lead        time.Duration // how much earlier a range that it begins does: the sound's or the picture's first of the same segment
 	key         bool
+	discard     time.Duration // of the decoded sound's end
 	data        []byte
 }
 
@@ -398,6 +399,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		h.last++
 		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, clock: p.soundClock, duration: -1, toldLength: -1,
 			rate: num(4), bends: on(5), volume: num(2), paused: true, page: p}
+		pl.sound = p.soundOf(pl)
 		if on(3) {
 			pl.volume = 0
 		}
@@ -901,7 +903,7 @@ func samplesOf(t *mp4.Track, b []byte, end, offset time.Duration) []mediaSample 
 			next = t.Samples[i+1].Decode
 		}
 		out = append(out, mediaSample{track: t, decode: s.Decode + offset, end: max(next, s.Decode) + offset, show: s.Show + offset,
-			key: s.Key, data: b[s.Offset : s.Offset+int64(s.Size)]})
+			key: s.Key, discard: s.Discard, data: b[s.Offset : s.Offset+int64(s.Size)]})
 	}
 	return out
 }

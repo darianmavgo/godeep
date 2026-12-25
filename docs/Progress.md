@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-999 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1000 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1699,6 +1699,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Requests as Chromium sends them | 2026-12-24 08:58 |  |  | On by default in chromium162 and gomium162; connection.sender go is the way back. Tried on this PC with the saved files of 3 sites over HTTP/1 and HTTP/2: 35172 answers each way, none wrong, as fast as Go's own, the 3 pages the same; 100 MB both ways. Not run on the Mac. Left: after a redirect Chromium sends the hints last; TLS is still Go's. Headers without a place in the table have one fixed order. The comparison with Chromium also runs as GoDeep's desktop runs Gomium: with its clock and dialer, at a public address. |
+
+## `pkg/webaudio`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Web Audio | 2026-12-24 19:35 | n/a |  | Web Audio in Go: all nodes, automation, AudioWorklet with processors in a runtime of their own, decodeAudioData, media elements and streams as sources, live contexts. 146 channels of OfflineAudioContext compared with Chromium 162: 80 identical, the others within 6e-6; what scripts see compared too. Left: renderSizeHint other than 128, chained Ogg files, MP3 comes with 16 bits. Never heard from a device yet: every test is muted; needs a try by hand on the Mac and on Windows |
 
 ## `pkg/webm`
 

@@ -235,6 +235,7 @@ type Page struct {
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
+	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
