@@ -793,7 +793,7 @@
   // or srcdoc has changed. was is the src before.
   function frameGoes(el, attr, was) {
     if (!el.isConnected || attr === "src" && el.hasAttribute("srcdoc")) return;
-    const to = el.getAttribute("src");
+    const to = attrOf(el, "src");
     if (attr === "src" && was && to && to.includes("#")) {
       try {
         const base = el.ownerDocument.baseURI, a = new g.URL(was, base), b = new g.URL(to, base);
@@ -2142,9 +2142,10 @@
   let odd = false; // whether there has been one of those
   const shown = (key) => { const i = odd ? key.indexOf("\0") : -1; return i < 0 ? key : key.slice(0, i); };
   const keyNS = (el, ns, n) => rawD("attrNS", checkNode(el), ns == null ? "" : String(ns), String(n));
+  const plainSpace = /^http:\/\/www\.w3\.org\/(?:1999\/xlink|XML\/1998\/namespace|2000\/xmlns\/)$/; // of attributes that HTML knows
   const newKey = (el, ns, name) => {
     const id = checkNode(el);
-    if ((ns === null || /^http:\/\/www\.w3\.org\/(?:1999\/xlink|XML\/1998\/namespace|2000\/xmlns\/)$/.test(ns)) && !(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
+    if ((ns === null || plainSpace.test(ns)) && !(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
     odd = true;
     return name + "\0" + (ns ?? "");
   };
@@ -2301,6 +2302,7 @@
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
   const intoView = (el, block, inline, ifNeeded, focus, how) => {
+    if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;
@@ -2352,9 +2354,10 @@
     return T.attribute(el.namespaceURI, el.localName, xlink ? "http://www.w3.org/1999/xlink" : null, xlink ? "href" : name, v, "Failed to execute '" + op + "' on 'Element': ");
   };
   // checkedAttrNS is that for the attribute n of a namespace. The browser goes by
-  // the name alone, so that "onclick" is a handler and "src" an address in any
-  // namespace, and so must this.
+  // the key: one that newKey makes odd means nothing to it, and any other counts by
+  // its name, so that "onclick" is a handler in the namespace of XLink too.
   const checkedAttrNS = (el, ns, n, v, why) => {
+    if (ns === null ? el[NS] === "" && /[A-Z]/.test(n) : !plainSpace.test(ns)) return String(v);
     const name = el[NS] === "" ? asciiLower(n) : n;
     if (name === "xlink:href") return T.attribute(el.namespaceURI, el.localName, "http://www.w3.org/1999/xlink", "href", v, why);
     return T.attribute(el.namespaceURI, el.localName, name.includes(":") ? ns : null, name.slice(name.indexOf(":") + 1), v, why);
@@ -3339,7 +3342,7 @@
     if (__host("frameBlank", idOf(el)) === true || __host("frameEmpty", idOf(el)) === true) return ensureIframeWin(el).document;
     let d = iframeDocs.get(el);
     if (!d) {
-      const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
+      const markup = attrOf(el, "srcdoc") || "<!doctype html><html><head></head><body></body></html>";
       d = documentOf(String(markup), "text/html");
       if (d && d !== g.document) {
         if (typeof d.open !== "function") {
@@ -4208,7 +4211,7 @@
     }
     if (tag === "summary") return !busy && _int.__fold(el);
     if (tag !== "a" && tag !== "area" || !el.hasAttribute("href")) return false;
-    const rawHref = el.getAttribute("href").trim();
+    const rawHref = (attrOf(el, "href") ?? "").trim();
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts && __host("follow", idOf(el), rawHref) !== true) __host("navigate", rawHref);

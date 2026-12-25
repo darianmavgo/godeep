@@ -46,22 +46,23 @@ func (p *Page) glideOf(n *dom.Node) *glide {
 	return nil
 }
 
-// scrolledTo is where n, a box or the document, is scrolled to, and how far it can be.
-func (p *Page) scrolledTo(n *dom.Node) (at, most [2]float64, ok bool) {
+// scrolledTo is where n, a box or the document, is scrolled to, and the
+// least and the greatest that it can be.
+func (p *Page) scrolledTo(n *dom.Node) (at [2]float64, can [2][2]float64, ok bool) {
 	b := p.boxIndex().Box(n)
 	if n == p.Doc {
 		if p.lastBox == nil {
-			return at, most, false
+			return at, can, false
 		}
 		w, h := p.lastBox.Extent()
 		vw, vh, x, y := p.Viewport()
-		return [2]float64{x, y}, [2]float64{max(0, w-vw), max(0, h-vh)}, true
+		return [2]float64{x, y}, [2][2]float64{1: {max(0, w-vw), max(0, h-vh)}}, true
 	}
 	if b == nil {
-		return at, most, false
+		return at, can, false
 	}
-	most[0], most[1] = b.ScrollRange()
-	return b.Scrolled, most, true
+	can[0], can[1] = b.ScrollLimits()
+	return b.Scrolled, can, true
 }
 
 // Glide scrolls n, a box or the document, to x, y smoothly. It reports false if
@@ -70,11 +71,11 @@ func (p *Page) Glide(n *dom.Node, x, y float64) bool {
 	if css.ReducedMotion() || p.Runtime == nil || p.hidden || math.IsNaN(x) || math.IsNaN(y) {
 		return false
 	}
-	at, most, ok := p.scrolledTo(n)
+	at, can, ok := p.scrolledTo(n)
 	if !ok {
 		return false
 	}
-	to := [2]float64{max(0, min(x, most[0])), max(0, min(y, most[1]))}
+	to := [2]float64{max(can[0][0], min(x, can[1][0])), max(can[0][1], min(y, can[1][1]))}
 	p.chosenBy(n)
 	p.scroll.glides++
 	if g := p.glideOf(n); g != nil && g.to == to {

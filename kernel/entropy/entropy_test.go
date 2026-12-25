@@ -61,6 +61,21 @@ func TestJitterDeterministicCounterHasNoEntropy(t *testing.T) {
 // Real timing noise: two runs differ, and the host clock carries entropy.
 func TestJitterRealCounter(t *testing.T) {
 	now := func() uint64 { return uint64(time.Now().UnixNano()) }
+	// Windows moves this clock on every 0.5 ms or so, about as long as all of
+	// Jitter takes. A run that no step falls into sees no time pass, and rightly
+	// counts 0 bits. The boards time with the CPU's counter, which has no such steps.
+	step := ^uint64(0)
+	for range 5 {
+		a := now()
+		b := now()
+		for b == a {
+			b = now()
+		}
+		step = min(step, b-a)
+	}
+	if step > 10_000 {
+		t.Skipf("the host's clock moves in steps of %d us, too coarse to time single rounds", step/1000)
+	}
 	a, bitsA := Jitter(now)
 	b, _ := Jitter(now)
 	if bytes.Equal(a, b) {
