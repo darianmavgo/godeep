@@ -416,6 +416,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		SoundDelay:     p.soundDelay,
 		SoundClock:     p.soundClock,
 		VideoDecoder:   p.videoDecoder,
+		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,

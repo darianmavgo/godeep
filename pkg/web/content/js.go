@@ -2737,6 +2737,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
 		}
 		return nil, nil
+	case "chooseFiles":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.chooseFiles(n)
+			}
+		}
+		return nil, nil
 	case "touch":
 		if len(a) > 1 {
 			if f := p.JSDOM.Node(toIntAny(a[1])); f != nil {

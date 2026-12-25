@@ -453,6 +453,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 					res.Changed = true
 				}
 				return res
+			case "file":
+				p.chooseFiles(cur)
+				return res
 			case "button", "range":
 				return res
 			}

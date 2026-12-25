@@ -49,6 +49,8 @@ type Options struct {
 	// Content-Disposition: attachment or binary MIME type) and returns the
 	// saved path.
 	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
+	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
+	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
 	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
 	Fetcher *fetch.Fetcher
