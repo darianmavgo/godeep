@@ -51,12 +51,13 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	Bare        bool        // it is seen from the side, so only what is in it is painted
-	spaced      bool        // its Turn is that of the space it is in
-	depth       float64     // how near it is to the eye there
-	Between     []Rule      // the lines between columns of text. Those to the bottom of the content have no height
-	GridCols    []float64   // how wide the columns of a grid are
-	gridRows    []float64   // see GridRows
+	Bare        bool      // it is seen from the side, so only what is in it is painted
+	spaced      bool      // its Turn is that of the space it is in
+	depth       float64   // how near it is to the eye there
+	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64 // how wide the columns of a grid are
+	gridRows    []float64 // see GridRows
+	cells       *gridCells
 	shares      bool        // it is a subgrid
 	rowsAsked   []gridShare // what a subgrid asks of the rows it shares
 	least, most float64     // the least and the greatest height of its content
@@ -228,6 +229,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 }
 
 type intrKey struct {
+	loose bool // without its own min-width and max-width
 	inner bool // see part
 	min   bool // min-content
 	free  bool // without the width that node is given
@@ -772,7 +774,19 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if heightSet && (specH > contentH || !growsWithContent(st)) {
 		contentH = specH
 	}
-	if st.MaxHeight.Unit != css.UnitAuto {
+	// byContent is a limit that goes by what is in the box, or fills the one around it.
+	byContent := func(l css.Length) float64 {
+		if l.Unit == css.UnitStretch {
+			if cbH < 0 {
+				return contentH
+			}
+			return max(0, cbH-b.Margin[0]-b.Margin[2]-pad[0]-pad[2]-bw[0]-bw[2])
+		}
+		return natural
+	}
+	if st.MaxHeight.ByContent() {
+		contentH = min(contentH, byContent(st.MaxHeight))
+	} else if st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && mh >= 0 {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
@@ -782,7 +796,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if st.MinHeight.Unit != css.UnitAuto {
+	if st.MinHeight.ByContent() {
+		contentH = max(contentH, byContent(st.MinHeight))
+	} else if st.MinHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
@@ -883,6 +899,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	val := n.Get("value")
 	if n.Tag == "textarea" && !n.HasAttr("value") {
 		val = n.TextContent()
+	}
+	if n.Suggested != "" {
+		val = n.Suggested
 	}
 	isPlaceholder := false
 	display := val
@@ -1116,7 +1135,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		for i, it := range items {
 			sum += e.intrinsicItemWidth(it, st, cbW)
 			if i+1 < len(items) {
-				sum += st.ColGap
+				sum += st.ColGap.In(0)
 			}
 		}
 		return clamp(sum + chrome)
@@ -1152,7 +1171,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if inColumns(st) {
 		maxW = max(maxW, st.ColumnWidth)
 		if n := float64(st.ColumnCount); n > 0 {
-			maxW = maxW*n + columnGap(st)*(n-1)
+			maxW = maxW*n + columnGap(st, 0)*(n-1)
 		}
 	}
 	return clamp(maxW + chrome)
@@ -1197,12 +1216,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return 0
 	}
 	isCol := st.FlexDirection == "column" || st.FlexDirection == "column-reverse"
-	gap := st.ColGap
+	gap := st.ColGap.In(contentW)
 	if isCol {
-		gap = st.RowGap
-	}
-	if gap == 0 {
-		gap = st.Gap
+		if gap = st.RowGap.In(0); heightSet {
+			gap = st.RowGap.In(specH)
+		}
 	}
 	// Sort flex items stably by CSS order when any item sets a non-zero order.
 	hasOrder := false
@@ -1414,9 +1432,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
-	rowGap := st.RowGap
-	if rowGap == 0 {
-		rowGap = st.Gap
+	rowGap := st.RowGap.In(0)
+	if heightSet {
+		rowGap = st.RowGap.In(specH)
 	}
 	cy := contentY
 	flexCBH := -1.0

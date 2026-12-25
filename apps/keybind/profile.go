@@ -33,6 +33,9 @@ type Profile struct {
 	Description string   `json:"description,omitempty"`
 	Unbinds     []string `json:"unbinds,omitempty"`
 	Bindings    []Rule   `json:"bindings"`
+	// Since is which of the built-in keys the profile has had: one saved before
+	// macVersion gets those that came later as it is read (upgraded).
+	Since int `json:"since,omitempty"`
 }
 
 // Rule maps one normalized key combo to either a synthesized app shortcut

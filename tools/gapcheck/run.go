@@ -238,7 +238,7 @@ func worker() {
 func ask(j job) (o outcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), j.Limit)
 	defer cancel()
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: viewW, Height: viewH, Scale: 1, Settle: time.Millisecond, AsyncImages: true, NoDB: true, Mode: "chromium162"}, gomium.WebTermEnv{})
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: viewW, Height: viewH, Scale: 1, Settle: time.Millisecond, AsyncImages: true, Motion: true, NoDB: true, Mode: "chromium162"}, gomium.WebTermEnv{})
 	check(err)
 	defer s.Close()
 	if err := s.Open(ctx, j.URL, true); err != nil {

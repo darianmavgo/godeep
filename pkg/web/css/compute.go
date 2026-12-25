@@ -157,16 +157,16 @@ type Style struct {
 	FlexShrink        float64
 	FlexBasis         Length
 	Order             int
-	Visibility        string // visible, hidden, collapse
-	PointerEvents     string // auto, none
-	UserSelect        string // auto, text, none, contain, all
-	moves             int    // how much of Transform isn't of the property transform
-	Transform         string // the functions of translate, rotate, scale and transform, as they are written
+	Visibility        string     // visible, hidden, collapse
+	PointerEvents     string     // auto, none
+	UserSelect        string     // auto, text, none, contain, all
+	moves             int        // how much of Transform isn't of the property transform
+	own               *[3]string // see moveNames
+	Transform         string     // the functions of translate, rotate, scale and transform, as they are written
 	TransformOrigin   string
 	Space             *Space // nil if it is flat
-	Gap               float64
-	RowGap            float64
-	ColGap            float64
+	RowGap            Gap
+	ColGap            Gap
 	HasColGap         bool    // it isn't normal, which is 1em between columns of text
 	HasRowGap         bool    // it isn't normal
 	ColumnCount       int     // 0: auto
@@ -243,7 +243,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AlignContent == b.AlignContent && a.AlignUnsafe == b.AlignUnsafe && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
 		a.AlignItems == b.AlignItems && a.AlignSelf == b.AlignSelf &&
 		a.FlexGrow == b.FlexGrow && a.FlexShrink == b.FlexShrink && a.FlexBasis == b.FlexBasis &&
-		a.Order == b.Order && a.Gap == b.Gap && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap &&
+		a.Order == b.Order && a.RowGap == b.RowGap && a.ColGap == b.ColGap && a.HasColGap == b.HasColGap && a.HasRowGap == b.HasRowGap &&
 		a.ColumnCount == b.ColumnCount && a.ColumnWidth == b.ColumnWidth && a.ColumnSpan == b.ColumnSpan && a.ColumnRule == b.ColumnRule && a.AlignLast == b.AlignLast && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.Anchor.Equal(b.Anchor) && a.Unbroken == b.Unbroken && a.Cloned == b.Cloned && a.ShapeOutside == b.ShapeOutside && a.ShapeMargin == b.ShapeMargin &&
 		a.GridTemplateCols == b.GridTemplateCols && a.GridTemplateRows == b.GridTemplateRows &&
 		a.GridTemplateAreas == b.GridTemplateAreas &&
@@ -1229,7 +1229,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if w.parsed.strVal != "" {
 				st.JustifyItems = w.parsed.strVal
 			}
-		} else if a := normalizeAlign(strVal(propJustifyItems)); a != "" {
+		} else if a := normalizeAcross(strVal(propJustifyItems)); a != "" {
 			st.JustifyItems = a
 		}
 	}
@@ -1243,7 +1243,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			v := strings.ToLower(strings.TrimSpace(strVal(propJustifySelf)))
 			if v == "auto" {
 				st.JustifySelf = "auto"
-			} else if a := normalizeAlign(v); a != "" {
+			} else if a := normalizeAcross(v); a != "" {
 				st.JustifySelf = a
 			}
 		}
@@ -1419,17 +1419,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propTranslate) || has(propRotate) || has(propScale) {
 		own := [3]string{}
+		if st.own != nil { // inherited
+			own = *st.own
+		}
 		for i, id := range [3]propID{propTranslate, propRotate, propScale} {
 			if has(id) {
 				own[i] = strVal(id)
 			}
 		}
-		if first := ownTransforms(own[0], own[1], own[2]); first != "" {
-			if st.Transform == "none" {
-				st.Transform = ""
-			}
-			st.Transform, st.moves = first+st.Transform, len(first)
-		}
+		st.setMoves(&own, st.Transform)
 	}
 	if has(propPerspective) || has(propTransformStyle) || has(propBackface) {
 		var sp Space
@@ -1463,36 +1461,24 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.TransformOrigin = strings.TrimSpace(strVal(propTransformOrigin))
 	}
 	if has(propGap) {
-		fields := tokenize(strVal(propGap))
-		if len(fields) > 0 {
-			if l, ok := parseLen(fields[0]); ok {
-				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-					st.Gap = px
-					st.RowGap, st.HasRowGap = px, true
-					st.ColGap, st.HasColGap = px, true
-				}
-			}
-		}
-		if len(fields) > 1 {
-			if l, ok := parseLen(fields[1]); ok {
-				if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-					st.ColGap, st.HasColGap = px, true
+		fields := topFields(strVal(propGap))
+		for i, field := range fields[:min(len(fields), 2)] {
+			if g, ok := st.parseGap(field); ok {
+				st.ColGap, st.HasColGap = g, true
+				if i == 0 {
+					st.RowGap, st.HasRowGap = g, true
 				}
 			}
 		}
 	}
 	if has(propRowGap) {
-		if l, ok := parseLen(strVal(propRowGap)); ok {
-			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-				st.RowGap, st.HasRowGap = px, true
-			}
+		if g, ok := st.parseGap(strVal(propRowGap)); ok {
+			st.RowGap, st.HasRowGap = g, true
 		}
 	}
 	if has(propColumnGap) {
-		if l, ok := parseLen(strVal(propColumnGap)); ok {
-			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
-				st.ColGap, st.HasColGap = px, true
-			}
+		if g, ok := st.parseGap(strVal(propColumnGap)); ok {
+			st.ColGap, st.HasColGap = g, true
 		}
 	}
 	if has(propColumnCount) {
@@ -1971,12 +1957,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propMinHeight) {
-		if l, ok := lenVal(propMinHeight); ok && !l.ByContent() {
+		if l, ok := lenVal(propMinHeight); ok {
 			st.MinHeight = l
 		}
 	}
 	if has(propMaxHeight) {
-		if l, ok := lenVal(propMaxHeight); ok && !l.ByContent() {
+		if l, ok := lenVal(propMaxHeight); ok {
 			st.MaxHeight = l
 		}
 	}

@@ -52,7 +52,7 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 	if !m.shown || len(m.run) == 0 {
 		return nil, 0
 	}
-	now := p.Runtime.Now()
+	now := p.Runtime.TaskNow()
 	since := now - m.last
 	for who, runs := range m.of {
 		moves, ends := false, false
@@ -118,11 +118,12 @@ func (p *Page) forget(who mover, now time.Duration) {
 func (p *Page) stepMotions() {
 	m := &p.motions
 	movers, _ := p.inMotion()
-	now := p.Runtime.Now()
+	now := p.Runtime.TaskNow()
 	if len(movers) == 0 || now-m.last < m.gap()-3*time.Millisecond {
 		return
 	}
 	m.last = now
+	_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	for _, who := range movers {
 		p.styler.Tick(who.n)
 	}

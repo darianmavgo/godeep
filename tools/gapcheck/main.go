@@ -28,7 +28,7 @@ import (
 
 func main() {
 	home, _ := os.UserHomeDir()
-	suites := flag.String("suite", "css,values,members,boxes,blink", "which suites to run")
+	suites := flag.String("suite", "css,values,motion,members,boxes,blink", "which suites to run")
 	src := flag.String("src", filepath.Join(home, "Documents", "chromium_project", "chromium", "src"), "Chromium's source")
 	program := flag.String("chrome", "", "the Chromium to compare with (default: the one of version "+webref.ChromiumVersion+")")
 	sites := flag.String("sites", "", "folder of saved sites, to weigh the gaps by; needed once, the counts are kept")
@@ -91,6 +91,16 @@ func main() {
 			}
 			r.weigh = func(g string) int { return u["prop "+g] }
 			r.kind = cssKind
+		case "motion":
+			pages, err := motionPages(*src, u)
+			check(err)
+			r = c.compare(pages)
+			r.weigh = func(g string) int { return u["prop "+g] }
+			r.group = func(q string) (string, int) {
+				name, _, _ := strings.Cut(q, ": ")
+				return name, r.weigh(name)
+			}
+			r.kind = motionKind
 		case "boxes":
 			r, small := c.boxes(u, *seed, *n, *shrink)
 			fmt.Printf("boxes: %d of %d small pages are Chromium's (%.2f%%), %d pages broken, in %v\n", r.same, r.asked, 100*float64(r.same)/float64(r.asked), len(r.broken), time.Since(begun).Round(time.Second))
@@ -109,7 +119,7 @@ func main() {
 				}
 			}
 			fmt.Printf("blink: %d of %d tests that Chromium passes (%.2f%%), %d of %d files broken, in %v\n", same, passed, 100*float64(same)/float64(max(1, passed)), broken, len(all), time.Since(begun).Round(time.Second))
-			check(os.WriteFile(filepath.Join(*out, "blink.txt"), []byte(writeBlink(all)), 0o644))
+			check(os.WriteFile(filepath.Join(*out, "blink.txt"), []byte(writeBlink(all, u)), 0o644))
 			keep(name, fmt.Sprintf("%d files", *files), same, passed, broken)
 			continue
 		case "members":

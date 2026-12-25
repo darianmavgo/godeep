@@ -40,6 +40,7 @@ type frame struct {
 	early    []earlyMessage // the messages for it from then until it has a page
 	before   use            // of the page that was there before
 	name     *frameName
+	signed   *SignIn // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
@@ -278,6 +279,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		done()
 		return
 	}
+	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name}
@@ -422,6 +424,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		PixelRatio:     p.PixelRatio(),
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
+		Passwords:      p.passwords,
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
@@ -431,6 +434,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		SoundDelay:     p.soundDelay,
 		SoundClock:     p.soundClock,
 		VideoDecoder:   p.videoDecoder,
+		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
@@ -463,6 +467,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 				rt.Post(func() { p.frameSteps(n, f, sub) })
 			}
 		},
+		signed:     f.signed,
+		onSigned:   func(s SignIn) { f.signed = &s },
 		ports:      p.hub(),
 		leaveHeard: p.leaveHeard,
 		onSpend: func() {
@@ -479,11 +485,13 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		frameAllow:  n.Get("allow"),
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		noDownloads: p.noDownloads || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-downloads"),
+		dialogs:     dialogs{p.dialogs.tabDialogs, p.dialogs.forbidden || modalsForbidden(n), p.dialogs.from},
 		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
+		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
@@ -501,6 +509,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+	f.signed = nil
 	p.frameSounds(&opt, n, f)
 	return opt
 }
@@ -682,6 +691,9 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			page.ShowMotion()
 		}
 		p.setRoot(n, f, x, y, ok)
+		if f.bridge != nil {
+			page.setAround(p, n)
+		}
 		changed, next, wants := page.Tick()
 		if f.page != page { // what it said made p take the frame away
 			dirty = true

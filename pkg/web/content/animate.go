@@ -83,9 +83,9 @@ func (p *Page) animateHost(op string, a []any) any {
 		}
 	case "animateCSS":
 		if run := m.byID(toIntAny(arg(0))); run != nil {
-			run.start, run.paused, run.ended = p.Runtime.Now()-millis(arg(1)), false, false
+			run.start, run.paused, run.ended = p.Runtime.TaskNow()-millis(arg(1)), false, false
 			if !flag(3) {
-				run.paused, run.held = true, p.Runtime.Now()
+				run.paused, run.held = true, p.Runtime.TaskNow()
 			}
 			run.byHand = run.paused
 			p.endMotion(run)
@@ -124,7 +124,7 @@ func (p *Page) animateHost(op string, a []any) any {
 			Reverse: dir == "reverse" || dir == "alternate-reverse", Alternate: dir == "alternate" || dir == "alternate-reverse",
 			Before: fill == "backwards" || fill == "both", After: fill == "forwards" || fill == "both"}
 		run := &motion{key: k, id: id, delay: s.a.Delay, takes: s.a.Whole(), script: s}
-		now, current := p.Runtime.Now(), millis(arg(11))
+		now, current := p.Runtime.TaskNow(), millis(arg(11))
 		if flag(13) && s.rate != 0 {
 			run.start = now - time.Duration(float64(current)/s.rate)
 		} else {
@@ -193,7 +193,7 @@ func (p *Page) animations(id int, below bool) any {
 	for _, of := range m.of {
 		runs = append(runs, of...)
 	}
-	now := p.Runtime.Now()
+	now := p.Runtime.TaskNow()
 	var out []any
 	sortMotions(runs)
 	for _, run := range runs {
@@ -246,7 +246,7 @@ func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 		far, ok := lineProgress(&a, s.lineFar())
 		return layer{frames: st.FramesOf(s.frames), far: s.ease.At(far), ease: s.a.Ease}, ok
 	}
-	at := run.at(p.Runtime.Now())
+	at := run.at(p.Runtime.TaskNow())
 	if !p.motions.shown && !run.paused { // its end at once, if it stays
 		if at = math.MaxInt64; s.rate < 0 {
 			at = -1

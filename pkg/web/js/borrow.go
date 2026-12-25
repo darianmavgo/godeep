@@ -13,7 +13,7 @@ import (
 // their own page, so the page's own ones, as they were at first, stand in.
 
 // borrowed are the interfaces whose methods are lent that way.
-var borrowed = [...]string{"EventTarget", "Node", "Element", "HTMLElement", "Document", "DocumentFragment", "CharacterData", "Window", "History", "Storage", "XMLHttpRequest",
+var borrowed = [...]string{"EventTarget", "Node", "Element", "HTMLElement", "Document", "DocumentFragment", "ShadowRoot", "CharacterData", "Window", "History", "Storage", "XMLHttpRequest",
 	"HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLIFrameElement", "HTMLImageElement", "HTMLScriptElement", "HTMLAnchorElement", "HTMLFormElement", "HTMLCanvasElement", "HTMLMediaElement",
 	"Event", "NodeList", "CSSStyleDeclaration", "DOMTokenList", "MessagePort", "Response", "Request", "Headers", "Function", "Object", "Array", "Date", "Map", "Set", "WeakMap", "RegExp", "String", "Promise"}
 

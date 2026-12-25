@@ -40,14 +40,19 @@ func restDecls(decls, rest []Decl) []Decl {
 // to what is there. It is "" where that stays as it is.
 func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) string {
 	text := func(f Frame, adds bool) (v string, own bool) {
+		declared := ""
 		for i := range f.Rest {
 			if f.Rest[i].Prop == prop {
-				v, own = f.Rest[i].Value, true
+				declared, own = f.Rest[i].Value, true
 			}
 		}
 		if own {
-			v = st.said(prop, v)
-			if adds {
+			if v = f.computed(st, prop); v == "" {
+				v = st.said(prop, declared)
+			}
+			if adds && (prop == "clip-path" || prop == "shape-outside") {
+				v = st.addShapes(prop, st.now(prop), v)
+			} else if adds {
 				v = addText(st.now(prop), v)
 			}
 		}
@@ -66,7 +71,7 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 		if !ownB {
 			b = st.now(prop)
 		}
-		if v, ok := mixText(st.New.on.toPx(a), st.New.on.toPx(b), k, st.New.FontSize, custom && reg.Syntax == "<integer>" || wholeProps[prop], notBelowZero[prop]); ok {
+		if v, ok := st.mixRest(prop, a, b, k, custom && reg.Syntax == "<integer>"); ok {
 			return v
 		}
 	}
@@ -197,9 +202,27 @@ func (st *Style) animatedValue(prop string) (v string, ok bool) {
 
 // textPart is a number with its unit in a value, or what is between two.
 type textPart struct {
-	text   string // the unit of a number
+	text   string // the unit of a number; "calc" if it is sum
 	number bool
 	v      float64
+	sum    lengthSum
+}
+
+// asSum is p as a length, with em for the font's size.
+func (p textPart) asSum(em float64) (lengthSum, bool) {
+	switch {
+	case p.text == "calc":
+		return p.sum, true
+	case p.text == "%":
+		return lengthSum{percent: p.v, percents: true}, true
+	case p.text == "":
+		return lengthSum{}, p.v == 0
+	case !isLengthUnit(p.text):
+		return lengthSum{}, false
+	}
+	l, _ := parseLen(numberText(p.v) + p.text)
+	px, ok := Resolve(l, em, em)
+	return lengthSum{px: px}, ok
 }
 
 func textParts(s string) []textPart {
@@ -216,7 +239,17 @@ func textParts(s string) []textPart {
 			i = max(i+1, skipString(s, i))
 			continue
 		case c == '#' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' || c >= 0x80 || c == '-' && i+1 < len(s) && !(s[i+1] >= '0' && s[i+1] <= '9' || s[i+1] == '.'):
+			begun := i
 			for i++; i < len(s) && (nameByte(s[i]) || s[i] >= 0x80); i++ {
+			}
+			if strings.EqualFold(s[begun:i], "calc") && i < len(s) && s[i] == '(' {
+				if end := min(len(s), closeParen(s, i)+1); end > i {
+					if sum, ok := sumOf(Length{Unit: UnitCalc, Expr: s[begun:end]}); ok {
+						between(begun)
+						out = append(out, textPart{text: "calc", number: true, sum: sum})
+						i, from = end, end
+					}
+				}
 			}
 			continue
 		}
@@ -231,7 +264,7 @@ func textParts(s string) []textPart {
 		for end < len(s) && (s[end] == '%' || s[end] >= 'a' && s[end] <= 'z' || s[end] >= 'A' && s[end] <= 'Z') {
 			end++
 		}
-		out = append(out, textPart{strings.ToLower(s[i+n : end]), true, v})
+		out = append(out, textPart{text: strings.ToLower(s[i+n : end]), number: true, v: v})
 		i, from = end, end
 	}
 	between(len(s))
@@ -265,18 +298,15 @@ func mixText(a, b string, k, em float64, whole, noLess bool) (string, bool) {
 			out = append(out, p.text)
 			continue
 		}
-		if p.text != q.text {
-			if p.v == 0 && p.text == "" && isLengthUnit(q.text) {
-				p.text = q.text
-			} else if q.v == 0 && q.text == "" && isLengthUnit(p.text) {
-				q.text = p.text
-			}
-		}
-		if p.text != q.text && p.text != "%" && q.text != "%" && isLengthUnit(p.text) && isLengthUnit(q.text) {
-			for _, one := range [2]*textPart{&p, &q} {
-				l, _ := parseLen(numberText(one.v) + one.text)
-				if px, ok := Resolve(l, em, em); ok {
-					one.v, one.text = px, "px"
+		if p.text != q.text || p.text == "calc" {
+			if a, ok := p.asSum(em); ok {
+				if b, ok := q.asSum(em); ok {
+					sum := a.mix(b, k)
+					if noLess && !sum.percents {
+						sum.px = max(0, sum.px)
+					}
+					out = append(out, sum.text())
+					continue
 				}
 			}
 		}
@@ -290,8 +320,6 @@ func mixText(a, b string, k, em float64, whole, noLess bool) (string, bool) {
 				v = max(0, v)
 			}
 			out = append(out, numberText(v)+p.text)
-		case isLengthUnit(p.text) && isLengthUnit(q.text):
-			out = append(out, "calc("+numberText(p.v*(1-k))+p.text+" + "+numberText(q.v*k)+q.text+")")
 		default:
 			u, ok := parseAngle(numberText(p.v) + p.text)
 			w, ok2 := parseAngle(numberText(q.v) + q.text)

@@ -17,7 +17,13 @@ func addSVG(add func(string, func(a, b *Style) bool, func(out, a, b *Style, k fl
 			}
 			return initial
 		}
-		add(name, func(a, b *Style) bool { return of(a) != of(b) }, func(out, a, b *Style, k float64) {
+		add(name, func(a, b *Style) bool {
+			if of(a) == of(b) {
+				return false
+			}
+			_, ok := mix(of(a), of(b), a, b, 0.5)
+			return ok
+		}, func(out, a, b *Style, k float64) {
 			v, ok := mix(of(a), of(b), a, b, k)
 			if !ok { // changes half way
 				if v = of(a); k >= 0.5 {
@@ -70,9 +76,9 @@ func addSVG(add func(string, func(a, b *Style) bool, func(out, a, b *Style, k fl
 		}
 		out := make([]string, n)
 		for i := range out {
-			out[i] = strconv.FormatFloat(max(0, mixed(x[i%len(x)], y[i%len(y)], k)), 'f', -1, 64)
+			out[i] = strconv.FormatFloat(max(0, mixed(x[i%len(x)], y[i%len(y)], k)), 'f', -1, 64) + "px"
 		}
-		return strings.Join(out, " "), true
+		return strings.Join(out, ", "), true
 	})
 }
 

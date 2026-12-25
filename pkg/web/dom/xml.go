@@ -87,6 +87,7 @@ func (n *Node) Namespace(prefix string) (string, bool) {
 	return "", prefix == ""
 }
 
+
 // ParseXML makes a document from XML. If s has an error, the document has what
 // comes before it and a parsererror element that says what is wrong, as in
 // Chrome.
@@ -102,6 +103,7 @@ func ParseXML(s, mime string) *Node {
 	var root *Node
 	for err == nil {
 		var tok xml.Token
+		from := min(len(s), int(dec.InputOffset()))
 		if tok, err = dec.RawToken(); err != nil {
 			break
 		}
@@ -157,7 +159,9 @@ func ParseXML(s, mime string) *Node {
 				}
 				break
 			}
-			if l := len(at.Children); l > 0 && at.Children[l-1].Type == TypeText {
+			if strings.HasPrefix(s[from:], "<![CDATA[") {
+				at.Children = append(at.Children, &Node{Type: TypeText, Tag: CDATA, Text: string(t), Parent: at, Owner: doc})
+			} else if l := len(at.Children); l > 0 && at.Children[l-1].Type == TypeText && at.Children[l-1].Tag == "" {
 				at.Children[l-1].Text += string(t)
 			} else {
 				at.Children = append(at.Children, &Node{Type: TypeText, Text: string(t), Parent: at, Owner: doc})

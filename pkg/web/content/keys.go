@@ -50,6 +50,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyDown(f.focus, ev), &res)
 		return res
 	}
+	p.usedHere()
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res

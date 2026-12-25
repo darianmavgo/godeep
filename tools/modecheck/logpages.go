@@ -186,7 +186,8 @@ func (p logPage) answer(other func() string) func(*Seen) Answer {
 	}
 }
 
-// folder answers with the files of a saved page.
+// folder answers with the files of a saved page. headers.txt, if there is one, has
+// more headers for index.html, a line each.
 func folder(dir string) func(*Seen) Answer {
 	return func(q *Seen) Answer {
 		at, _, _ := strings.Cut(q.Path, "?")
@@ -200,7 +201,16 @@ func folder(dir string) func(*Seen) Answer {
 				if kind == "" {
 					kind = "application/octet-stream"
 				}
-				return text(kind, string(b))
+				a := text(kind, string(b))
+				if at == "/index.html" {
+					more, _ := os.ReadFile(filepath.Join(dir, "headers.txt"))
+					for line := range strings.Lines(string(more)) {
+						if k, v, ok := strings.Cut(strings.TrimSpace(line), ": "); ok {
+							a.Headers = append(a.Headers, Header{k, v})
+						}
+					}
+				}
+				return a
 			}
 		}
 		return Answer{Status: 404, Headers: []Header{{"Content-Type", "text/plain"}}, Body: "no"}

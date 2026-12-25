@@ -1,6 +1,7 @@
 package layout
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/css"
@@ -107,6 +108,14 @@ func (e *engine) stretchTracks(b *Box, by float64) {
 	t.size = append([]float64(nil), was...)
 	at := t.spread(by)
 	b.tracks = &t
+	if b.cells != nil {
+		moved := *b.cells
+		moved.rowAt = slices.Clone(moved.rowAt)
+		for i := range moved.rowAt {
+			moved.rowAt[i] += at[i]
+		}
+		b.cells = &moved
+	}
 	for _, it := range t.items {
 		last := it.start + it.span - 1
 		room := 0.0

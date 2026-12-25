@@ -9,7 +9,7 @@
   const __dom = g.__dom;
   const __host = g.__host;
   const __cssom = g.__cssom;
-  const __now = g.__now;
+  const { __now, __console } = g;
   const define = _int.__define;
   const rawD = __dom;
   // The document's encoding, in which it writes the queries of its addresses.
@@ -39,9 +39,11 @@
   // their ends before op changes the tree; the selection is shown after that.
   const rangeEnds = new Map(); // by the id of the node that an end is in
   let repick = false;
+  let versions = null; // see __versionOf
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
+    if (versions) { const o = idOf(wrap(rawD("owner", id))) || id; versions.set(o, (versions.get(o) || 0) + 1); }
     if (rangeEnds.size || walks.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
@@ -51,6 +53,9 @@
     return res;
   };
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  // __versionOf is how often the document with this id has changed since the
+  // first question, for the iterators of 23_xpath.js.
+  _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
@@ -1183,6 +1188,7 @@
   class ProcessingInstruction extends CharacterData {
     constructor() { throw new TypeError("Illegal constructor"); }
     get target() { checkNode(this); return this[LN]; }
+    get sheet() { checkNode(this); return null; }
   }
   define(g, "ProcessingInstruction", ProcessingInstruction);
 
@@ -1356,6 +1362,7 @@
   // against.
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
+  _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
@@ -1831,9 +1838,14 @@
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
-    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", checkNode(this)); return new DOMRect(x, y, w, h); }
+    getBoundingClientRect() {
+      const id = checkNode(this), r = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const [x, y, w, h] = r === undefined ? rawD("rect", id) : r || [0, 0, 0, 0];
+      return new DOMRect(x, y, w, h);
+    }
     getClientRects() {
-      const r = rawD("pieces", checkNode(this)), out = [];
+      const id = checkNode(this), at = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const r = at === undefined ? rawD("pieces", id) : at || [], out = [];
       for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
       return rectList(out);
     }
@@ -2705,6 +2717,21 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const cleaned = new Set(["number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
+  const setFiles = (el, l) => { ex(el).files = l; D("setChosen", el[ID], l.length > 1 ? l.length + " files" : l.length ? l[0].name : ""); };
+  // __filesChosen takes the files that the person has chosen for a field: name,
+  // type, time and contents of each. Chromium tells of the same ones again too.
+  _int.__filesChosen = (id, ...of) => {
+    const el = wrap(id), files = [];
+    if (!el || el.type !== "file") return;
+    if (!of.length) { _int.__sendTimed(el, new Event("cancel", { bubbles: true })); return; }
+    for (let i = 0; i < of.length; i += 4) files.push(new g.File([of[i + 3]], of[i], { type: of[i + 1], lastModified: of[i + 2] }));
+    setFiles(el, _int.__fileList(files));
+    _int.__sendTimed(el, new Event("input", { bubbles: true, composed: true }));
+    _int.__sendTimed(el, new Event("change", { bubbles: true }));
+  };
+  // What a form sends: the files of a field, and then the bytes of one, into to.
+  _int.__fieldFiles = (id) => { const el = wrap(id); return el && el.type === "file" ? Array.from(el.files, (f) => [f.name, f.type, f.size]) : []; };
+  _int.__fieldFile = (id, i, to) => { new Uint8Array(to).set(wrap(id).files[i]._bytes); };
   const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
@@ -2712,7 +2739,7 @@
         v = v === null ? "" : String(v);
         if (!area && this.type === "file") {
           if (v !== "") throw new DOMException("Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError");
-          ex(this).files = _int.__fileList([]);
+          setFiles(this, _int.__fileList([]));
           return;
         }
         if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
@@ -2935,7 +2962,7 @@
       checkNode(this);
       if (v === null || v === undefined) return;
       if (!(v instanceof g.FileList)) throw new TypeError("Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.");
-      if (this.type === "file") ex(this).files = v;
+      if (this.type === "file") setFiles(this, v);
     } },
     webkitEntries: { get() { checkNode(this); return []; } },
     valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = timeOf(t, this.value); return isNaN(ms) ? null : new Date(ms); },
@@ -2965,7 +2992,14 @@
         else throw new DOMException("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.", "InvalidStateError");
       } },
   });
-  Object.assign(Input.prototype, { showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
+  Object.assign(Input.prototype, {
+    showPicker() {
+      checkNode(this);
+      if (off(this) || this.readOnly) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() cannot be used on immutable controls.", "InvalidStateError");
+      if (!g.navigator.userActivation.isActive) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.", "NotAllowedError");
+      if (this.type === "file") __host("chooseFiles", idOf(this));
+    },
+    stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
@@ -3101,7 +3135,7 @@
     try {
       if (!_int.__dispatchTo(form, new Event("reset", { bubbles: true, cancelable: true }))) return;
     } finally { ex(form).resets = false; }
-    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else ex(e).indeterminate = false; }
+    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else { ex(e).indeterminate = false; if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
@@ -3148,7 +3182,7 @@
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
-      }
+      } else if (t === "file") __host("chooseFiles", idOf(el));
       return true; // __clicked did it for a checkbox
     }
     if (tag === "button") {
@@ -4199,10 +4233,9 @@
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
     get compatMode() { return rawD("quirks", checkNode(this)) ? "BackCompat" : "CSS1Compat"; }
-    get characterSet() { return charset(); }
-    get charset() { return charset(); }
-    get inputEncoding() { return charset(); }
-    get inputEncoding() { return "UTF-8"; }
+    get characterSet() { return this === g.document ? charset() : "UTF-8"; }
+    get charset() { return this.characterSet; }
+    get inputEncoding() { return this.characterSet; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
@@ -4220,7 +4253,7 @@
       return at;
     }
     get domain() { return g.location.hostname; }
-    set domain(v) {}
+    set domain(v) { if (!siteKeyed) __console("warn", "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed."); }
     get referrer() { return __host("referrer") || ""; }
     get cookie() { if (this !== g.document) return ""; boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
     set cookie(v) { v = String(v); if (this !== g.document) return; boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
@@ -4281,9 +4314,9 @@
       nameParts("createAttributeNS", ns, name, false);
       return newAttr(null, name, "", ns);
     }
-    createExpression(expr) { return _int.__as("XPathExpression", { evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); } }); }
+    createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
-    evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); }
+    evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
     exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
@@ -4342,7 +4375,7 @@
     }
   });
   define(g, "XMLSerializer", class XMLSerializer {
-    serializeToString(n) { return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
+    serializeToString(n) { if (n instanceof Attr) return ""; return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
   });
 
   define(g, "document", wrap(rawD("doc")));
@@ -4479,6 +4512,9 @@
     const from = el || body;
     return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
+  // __siteKeyed: the header Origin-Agent-Cluster says that pages of one site go together.
+  let siteKeyed = false;
+  _int.__siteKeyed = () => { siteKeyed = true; };
   _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
