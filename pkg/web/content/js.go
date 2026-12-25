@@ -2683,6 +2683,23 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return "", nil
+	case "pictureNow":
+		n := p.JSDOM.Node(toIntAny(a[1]))
+		if n == nil {
+			return nil, nil
+		}
+		there := p.pictureNow(n)
+		if p.imageSrc(n) == "" {
+			return "", nil
+		}
+		return there, nil
+	case "pictureGone":
+		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+			p.clearPicture(n)
+		}
+		return nil, nil
+	case "imageGood":
+		return len(a) > 1 && p.picture(p.JSDOM.Node(toIntAny(a[1]))) != nil, nil
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
@@ -2690,11 +2707,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return nil, nil
 			}
 			if img := p.picture(n); img != nil {
-				b := img.Bounds()
-				if d := float64(n.Density); d > 0 && n.Tag == "img" {
-					return []any{int(math.Round(float64(b.Dx()) / d)), int(math.Round(float64(b.Dy()) / d))}, nil
+				d := float64(n.Density)
+				if len(a) > 2 { // of the file
+					d = 1
 				}
-				return []any{b.Dx(), b.Dy()}, nil
+				w, h := skia.NaturalOf(img, d).Size()
+				if _, ok := img.(*skia.SVG); ok {
+					return []any{int(math.Round(w)), int(math.Round(h))}, nil
+				}
+				return []any{int(float32(w)), int(float32(h))}, nil
 			}
 			if src, ok := p.broken[weak.Make(n)]; ok && src == p.imageSrc(n) {
 				return []any{0, 0}, nil

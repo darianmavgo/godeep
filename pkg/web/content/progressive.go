@@ -623,9 +623,29 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 // n, and fires load or error when it ends. The script goes on meanwhile, as
 // in any browser. arrived is whether n only came into the document: what it
 // has or loads already it keeps.
-func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
+func (p *Page) loadScriptImage(n *dom.Node, arrived bool) { p.loadPicture(n, arrived, false) }
+
+// loadPicture is loadScriptImage. quiet is for a file that the window asks for, not
+// a script: that it can't be had is no error.
+func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	was, key := p.imageSrc(n), weak.Make(n)
 	src := p.choosePicture(n)
+	if src == "" && !arrived && p.Runtime != nil {
+		p.clearPicture(n)
+		if _, said := n.Attr["src"]; said || n.Get("srcset") != "" { // but nothing that could be loaded
+			over, rt := p.imageEvents.begin(n), p.Runtime
+			rt.Begin()
+			p.spawn(func(context.Context) {
+				rt.Post(func() {
+					defer rt.Done()
+					if over() && !quiet {
+						p.fireImageEvent(n, false)
+					}
+				})
+			})
+		}
+		return
+	}
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
@@ -650,10 +670,8 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 	if hold {
 		p.holdPicture(1)
 	}
-	if p.imageEvents.changing == nil {
-		p.imageEvents.changing = map[weak.Pointer[dom.Node]]string{}
-	}
-	p.imageEvents.changing[key] = src
+	p.imageEvents.loading(n, src)
+	over := p.imageEvents.begin(n)
 	j := &imageJob{ref: src, from: p.from(n)}
 	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
 		delete(p.imageEvents.changing, key)
@@ -671,7 +689,7 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 				if hold {
 					defer p.holdPicture(-1)
 				}
-				if p.imageSrc(n) == src && !p.isChanging(n) {
+				if over() {
 					p.fireImageEvent(n, true)
 				}
 			})
@@ -679,15 +697,13 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 		return
 	}
 	p.downloadImage(j, func(img image.Image) {
-		if p.imageEvents.changing[key] == src {
-			delete(p.imageEvents.changing, key)
-		}
 		if hold {
 			defer p.holdPicture(-1)
 		}
-		if p.imageSrc(n) != src {
+		if !over() {
 			return // changed again: that download reports
 		}
+		delete(p.imageEvents.changing, key)
 		if img != nil {
 			p.restartPicture(img)
 			if p.picture(n) != img {
@@ -699,6 +715,10 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 		} else if p.picture(n) != nil {
 			p.dropPicture(n) // the one before
 			p.boxDirty, p.frameDirty = true, true
+		}
+		if img == nil && quiet {
+			p.setBroken(n, true)
+			return
 		}
 		p.fireImageEvent(n, img != nil)
 	})

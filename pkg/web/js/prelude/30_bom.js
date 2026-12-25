@@ -1996,7 +1996,17 @@
       if (a.length === 0) throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
-    escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    // CSSOM, "serialize an identifier".
+    escape(ident) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'escape' on 'CSS': 1 argument required, but only 0 present.");
+      const s = String(ident);
+      if (s === "-") return "\\-";
+      return s.replace(/^-?\d|[\0-\x1f\x7f]|[^\w\x80-\uffff-]/g, (c) => {
+        if (c === "\0") return "\ufffd";
+        const last = c.slice(-1), code = last.charCodeAt(0);
+        return c.slice(0, -1) + "\\" + (code < 0x20 || code === 0x7f || last >= "0" && last <= "9" ? code.toString(16) + " " : last);
+      });
+    },
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
