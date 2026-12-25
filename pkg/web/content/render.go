@@ -367,6 +367,8 @@ type Page struct {
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since
+	underStale          bool        // and since lookUnder
+	underNew            bool        // it found something else under the mouse
 	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
