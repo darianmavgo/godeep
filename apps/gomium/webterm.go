@@ -499,6 +499,9 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 	deadline := time.Now().Add(dur)
 	for {
+		if s.opt.Motion {
+			s.page.ShowMotion()
+		}
 		dirty, nextWait, wantsFrame := s.page.Tick()
 		if dirty {
 			changes++

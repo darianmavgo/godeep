@@ -24,7 +24,7 @@ ElementInternals form setFormValue()1 setValidity()1 shadowRoot states
 FontFaceSet onloading= onloadingdone= onloadingerror= ready size status
 GainNode gain
 Highlight priority= type=
-IntersectionObserver root rootMargin thresholds
+IntersectionObserver delay root rootMargin scrollMargin thresholds trackVisibility
 MediaDevices ondevicechange=
 MediaSession metadata= playbackState=
 MediaStream id

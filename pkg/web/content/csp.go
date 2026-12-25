@@ -230,14 +230,18 @@ func (p *Page) styleText(n *dom.Node) string {
 // restrictEval makes eval throw if the policies say so.
 func (p *Page) restrictEval() {
 	p.Runtime.AllowEval(p.evalAllowed)
-	p.Runtime.OnEvalRefused(func() {
-		blocked, seen := p.csp.AllowEval()
-		if blocked == nil {
-			return // it is the browser that doesn't want it here
-		}
-		blocked.Quiet = true
-		_ = p.violated(p.askedAt(nil))(blocked, seen)
-	})
+	p.Runtime.OnEvalRefused(func() { p.evalMay(true) })
+}
+
+// evalMay reports whether a script may run a text, and notes what the policies have
+// against it. quiet: the script gets an exception.
+func (p *Page) evalMay(quiet bool) bool {
+	blocked, seen := p.csp.AllowEval()
+	if blocked == nil {
+		return true
+	}
+	blocked.Quiet = quiet
+	return p.violated(p.askedAt(nil))(blocked, seen) == nil
 }
 
 // fromModule is what the modules that a script imports are asked for with:
