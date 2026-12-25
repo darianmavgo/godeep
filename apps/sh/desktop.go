@@ -160,6 +160,7 @@ type desktop struct {
 	menuKey atomic.Int64                 // when a menu last took a key (time.Now().UnixNano())
 	menuUp  atomic.Bool                  // a menu of items has the keyboard
 	house   *housekeeper                 // notifications, night color, second monitor (deskhouse.go)
+	levels  *levelKeeper                 // what the volume and brightness keys set, on the screen (desklevel.go)
 	wifi    *wifiKeeper                  // the radios (radios.go)
 	styling sync.Mutex                   // one restyle at a time
 	disp    atomic.Pointer[displaysPref] // as last read
@@ -562,6 +563,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	actions := dk.acts
 	tray := &trayState{icons: wm.HasNerdIcons(theme.BarFont)}
 	dk.house = newHousekeeper(dk, tray)
+	dk.levels = newLevelKeeper(dk)
 	dk.wifi = newWifiKeeper(dk)
 	// infoUp: a menu of the bar or the cheat sheet is up; the first key that
 	// isn't a shortcut closes it and goes on to the terminal (you started typing).
@@ -765,7 +767,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				if kind, arg, ok := macFnKind(action); ok {
 					act(kind, arg, false)
 				}
-			})
+			}, func(nits int) { dk.levels.set(brightnessLevel(nits)) })
 		})
 	}
 	if keys != nil {
@@ -1005,6 +1007,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 					break
 				}
 				applySessionKey(a.kind, a.arg)
+				if a.kind == "mute" || a.kind == "volume" {
+					dk.levels.set(volumeLevel(session.snap()))
+				}
 				overlayKind = dk.barAfterSession(ctx, env, tray, overlayKind)
 			case "esc":
 				shut()
