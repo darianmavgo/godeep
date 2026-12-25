@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1089 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1090 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1658,6 +1658,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | dark mode (prefers-color-scheme), z-index, linear-gradient, box-shadow, SVG transforms | 2026-12-20 22:51 |  |  | Added per-Page/RuleSet prefers-color-scheme:dark\|light + live window.matchMedia change events (github.com/golang/go pixdiff vs Chrome dropped 91.58% -> 24.58%, -67pp; youtube.com 6.12%), z-index stacking order, linear-gradient with rounded-corner clipping, outer/inset SDF-Erfc box-shadow, and inline SVG <g transform>/viewBox/preserveAspectRatio/CSS sizing; 3x pkg/web + tools/webref tests, nofakes, go vet, and applem1 build pass |
 | filters, shadows and outlines | 2026-12-23 13:52 |  |  | filter, backdrop-filter, text-shadow, outline, opacity of a whole group, one large round corner, and turned boxes; compared by eye with Chrome's pictures of test pages. Clip in one direction and blend modes are not done. Not run on Parallels or the Mac yet |
 | focus ring of outline: auto | 2026-12-23 18:38 |  |  | Drawn as Chrome does: 2 pixels of #101010 on the edge of the element with a white line around it, white in dark for color-scheme: dark; pixels compared with Chrome's screenshot. Gomium's own test asserts it. The dark one is from Chromium's source, not compared. Same-settings numbers for the form controls: 60 controls 2,792,429 to 1,024,432, 60 more cases 4,638,027 to 1,563,053 |
+| form controls at the screen's scale | 2026-12-25 00:24 |  |  | The browser's own thin border, corners, check boxes, list arrow and resize corner at 125, 150 and 200 %, compared by picture with Chromium 162 on Windows; whether a control is the browser's own follows Chromium's rule (the page set a background or border). Not seen on the Mac; left: a list's arrow is 3 px off at 200 %, text baseline of text areas at 125 %, colors under the mouse |
 | mix-blend-mode | 2026-12-24 03:25 | n/a |  | All 16 modes and plus-lighter are drawn, also inside isolated, faded and turned groups: 204 colors as Chrome shows them in a test. Left: more than six blended boxes that overlap in a chain, background-blend-mode. Not tested on Parallels or the Mac. |
 | object-fit and object-position | 2026-12-23 23:08 | n/a |  | contain, none and scale-down keep the shape of a picture, which was pulled to its box, and object-position moves it; ten cases as Chrome has them. Left: a video that says nothing should be contain. |
 | page background | 2026-12-24 03:34 |  |  | The background of html or body fills the window behind z-index -1 layers, pictures and gradients too; confirmed against Chromium 149 on a PC |

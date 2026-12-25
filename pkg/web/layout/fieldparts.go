@@ -140,7 +140,7 @@ func fileButtonStyle(st *css.Style) *css.Style {
 
 // ownButton reports whether the browser draws the button st of a file field.
 func ownButton(st *css.Style) bool {
-	return st.Appearance != "none" && st.BorderWidth == [4]float64{2, 2, 2, 2} && st.BorderStyles[0] == css.LineOutset && len(st.BG) == 0 && (st.Background.R == 239 && st.Background.G == 239 && st.Background.B == 239)
+	return st.Appearance != "none" && !st.Restyled
 }
 
 // FileButtonBox is the button of the file field b, and whether the browser's
