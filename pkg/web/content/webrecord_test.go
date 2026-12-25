@@ -223,3 +223,32 @@ func TestRecordSound(t *testing.T) {
 		}
 	}
 }
+
+// MP4 files have VP9 and Opus, in one go or in parts.
+func TestMediaRecorderMP4(t *testing.T) {
+	for _, slice := range []string{"", "50"} {
+		got := codecPage(t, recordTools+`
+			const said = [], parts = [], track = c.captureStream().getTracks()[0], ac = new AudioContext(), to = ac.createMediaStreamDestination(), sound = to.stream.getTracks()[0];
+			const quiet = new ConstantSourceNode(ac, { offset: 0 }); quiet.connect(to); quiet.start();
+			const r = new MediaRecorder(new MediaStream([track, sound]), { mimeType: "video/mp4" }), done = watch(r, said, parts);
+			r.start(`+slice+`); await wait(400); r.stop(); await done;
+			clearInterval(drawing);
+			const can = ["video/mp4;codecs=vp9,opus", "audio/mp4", "video/mp4;codecs=VP9", "video/mp4;codecs=vp8", "audio/mp4;codecs=vp9", "video/mp4;codecs=pcm", "video/mp4;codecs=vp09.00.10.08"].map((t) => +MediaRecorder.isTypeSupported(t)).join("");
+			out = can + " " + r.mimeType + " " + new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64();`, Options{})
+		file, ok := strings.CutPrefix(got, "1100000 video/mp4;codecs=vp9,opus ")
+		if !ok {
+			t.Fatalf("%.300s", got)
+		}
+		b, err := base64.StdEncoding.DecodeString(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := mp4.Open(bytes.NewReader(b), int64(len(b)))
+		if err != nil || len(f.Tracks) != 2 {
+			t.Fatal(err, len(b))
+		}
+		if a, b := len(f.Tracks[0].Samples), len(f.Tracks[1].Samples); a < 4 || b < 10 {
+			t.Errorf("%d and %d samples", a, b)
+		}
+	}
+}
