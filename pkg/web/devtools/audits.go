@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"errors"
+	"fmt"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
@@ -69,17 +70,15 @@ func (a *audits) watch() {
 		a.tell(i)
 	}
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
-		a.add("QuirksModeIssue", "quirksModeIssueDetails", fields{"isLimitedQuirksMode": !p.Doc.Quirks(), "documentNodeId": a.node(p.Doc),
-			"url": p.URL, "frameId": a.s.FrameID(), "loaderId": a.s.LoaderID()})
+		a.quirks(p.Doc)
 	}
 }
 
-// node is n as the protocol's BackendNodeId.
-func (a *audits) node(n *dom.Node) int {
-	if p := a.s.page; p.EnsureJS() == nil && p.JSDOM != nil {
-		return p.JSDOM.ID(n)
+func (a *audits) quirks(doc *dom.Node) {
+	if p := a.s.Nodes().Page(doc); p != nil { // else the frame shows another by now
+		a.add("QuirksModeIssue", "quirksModeIssueDetails", fields{"isLimitedQuirksMode": !doc.Quirks(), "documentNodeId": a.s.Nodes().Backend(doc),
+			"url": p.URL, "frameId": a.s.Nodes().FrameIDOf(doc), "loaderId": fmt.Sprintf("%p", p)})
 	}
-	return 0
 }
 
 // violationType is what a policy was broken with (ContentSecurityPolicyViolationType).
@@ -94,6 +93,8 @@ var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "
 // tell sends i. It runs on any goroutine.
 func (a *audits) tell(i content.Issue) {
 	switch {
+	case i.Quirks != nil:
+		a.quirks(i.Quirks)
 	case i.Violation != nil:
 		v := i.Violation
 		kind := violationType[v.Blocked]
@@ -105,6 +106,9 @@ func (a *audits) tell(i content.Issue) {
 		if v.Line > 0 {
 			d["sourceCodeLocation"] = fields{"url": v.File, "lineNumber": v.Line - 1, "columnNumber": max(v.Col-1, 0)}
 		}
+		if i.Node != nil {
+			d["violatingNodeId"] = a.s.Nodes().Backend(i.Node)
+		}
 		a.add("ContentSecurityPolicyIssue", "contentSecurityPolicyIssueDetails", d)
 	case i.CORS != nil:
 		code, parameter, at := "InvalidResponse", "", i.URL
@@ -115,8 +119,20 @@ func (a *audits) tell(i content.Issue) {
 		} else if errors.Is(i.CORS, fetch.ErrCORS) { // the local network
 			code = "LocalNetworkAccessPermissionDenied"
 		}
+		space, policy := map[string]string{"loopback": "Loopback", "local": "Local"}[i.Space], "PermissionBlock"
+		if space == "" {
+			space = "Public"
+		}
+		if !i.Secure {
+			policy = "BlockFromInsecureToMorePrivate"
+		}
+		by := i.Origin // as the address of its root
+		if by != "null" && by != "" {
+			by += "/"
+		}
 		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
-			"isWarning": false, "request": fields{"url": at}, "initiatorOrigin": i.Origin})
+			"isWarning": false, "request": fields{"url": at}, "initiatorOrigin": by,
+			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
 	case i.Mixed != "":
 		d := fields{"resolutionStatus": "MixedContentBlocked", "insecureURL": i.URL, "mainResourceURL": i.Page, "request": fields{"url": i.URL}}
 		if i.Upgraded {
@@ -130,14 +146,18 @@ func (a *audits) tell(i content.Issue) {
 }
 
 func (a *audits) forms(c *Call) (any, error) {
-	if c.Page != nil && c.Page.Doc != nil && a.on {
-		for _, i := range formIssues(c.Page.Doc) {
-			d := fields{"errorType": i.kind, "frameId": a.s.FrameID(), "violatingNodeId": a.node(i.node)}
-			if i.attr != "" {
-				d["violatingNodeAttribute"] = i.attr
-			}
-			a.add("GenericIssue", "genericIssueDetails", d)
+	var look func(p *content.Page)
+	look = func(p *content.Page) {
+		if p == nil || p.Doc == nil {
+			return
 		}
+		for _, i := range formIssues(p.Doc) {
+			a.add("GenericIssue", "genericIssueDetails", fields{"errorType": i.kind, "violatingNodeId": a.s.Nodes().Backend(i.node), "violatingNodeAttribute": i.attr})
+		}
+		p.Frames(func(_ *dom.Node, sub *content.Page) { look(sub) })
+	}
+	if a.on {
+		look(c.Page)
 	}
 	return fields{"formIssues": []any{}}, nil // all of them come as events
 }

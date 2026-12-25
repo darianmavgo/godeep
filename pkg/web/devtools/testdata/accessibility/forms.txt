@@ -1,0 +1,503 @@
+RootWebArea 144 "Forms"
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? relatedElement title computedString "Forms" of -
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      form 87 "Ask"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "Ask" of string "Ask"
+          ? attribute title superseded
+        LabelText 104 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "Name"
+              ? contents  computedString "Name" of -
+            InlineTextBox 101 * "Name"
+        textbox 170 "Name" = string "Jo"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . multiline boolean false
+            . readonly boolean false
+            . required boolean true
+            . labelledby nodeList → "Name"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement labelfor computedString "Name" of - nodeList → "Name"
+            ? attribute title superseded
+            ? placeholder placeholder superseded
+            ? placeholder aria-placeholder superseded
+            ? attribute title superseded
+          generic 88 ""
+              . editable token "plaintext"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+            StaticText 158 "Jo"
+                . editable token "plaintext"
+                ? contents  computedString "Jo" of -
+              InlineTextBox 101 * "Jo"
+                  . editable token "plaintext"
+        none 0 ignored labelFor(idref → "")
+          none 0 ignored presentationalRole(boolean true)
+          checkbox 14 "Wrapped"
+              . invalid token "false"
+              . focusable booleanOrUndefined true
+              . required boolean false
+              . checked tristate "true"
+              . labelledby nodeList → "Wrapped "
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? relatedElement labelwrapped computedString "Wrapped" of - nodeList → "Wrapped "
+              ? contents  superseded
+              ? attribute title superseded
+        radio 141 "One"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . required boolean false
+            . checked tristate "false"
+            . labelledby nodeList → "One"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement labelfor computedString "One" of - nodeList → "One"
+            ? contents  superseded
+            ? attribute title superseded
+        none 0 ignored labelFor(idref →r1 "")
+          none 0 ignored presentationalRole(boolean true)
+        textbox 170 "Write here"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . multiline boolean false
+            . readonly boolean false
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+            ? placeholder placeholder computedString "Write here" of string "Write here"
+            ? placeholder aria-placeholder superseded
+            ? attribute title superseded
+          none 0 ignored
+          generic 88 ""
+              . editable token "plaintext"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+        textbox 170 "Secret" = string "•••"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . multiline boolean false
+            . readonly boolean false
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Secret" of string "Secret"
+            ? relatedElement label superseded
+            ? attribute title superseded
+            ? placeholder placeholder superseded
+            ? placeholder aria-placeholder superseded
+            ? attribute title superseded
+          generic 88 ""
+              . editable token "plaintext"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+            StaticText 158 "•••"
+                . editable token "plaintext"
+                ? contents  computedString "•••" of -
+              InlineTextBox 101 * "•••"
+                  . editable token "plaintext"
+        searchbox 153 ""
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+            ? placeholder placeholder
+            ? placeholder aria-placeholder
+            ? attribute title
+          none 0 ignored
+            generic 88 ""
+                . editable token "plaintext"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+        textbox 170 "" = string "no"
+            . invalid token "true"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . multiline boolean false
+            . readonly boolean false
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+            ? placeholder placeholder
+            ? placeholder aria-placeholder
+            ? attribute title
+          generic 88 ""
+              . editable token "plaintext"
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+            StaticText 158 "no"
+                . editable token "plaintext"
+                ? contents  computedString "no" of -
+              InlineTextBox 101 * "no"
+                  . editable token "plaintext"
+        spinbutton 156 "Count" = number 4
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . settable booleanOrUndefined true
+            . required boolean false
+            . valuemin number 1
+            . valuemax number 9
+            . valuetext string "4"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Count" of string "Count"
+            ? relatedElement label superseded
+            ? attribute title superseded
+            ? placeholder placeholder superseded
+            ? placeholder aria-placeholder superseded
+            ? attribute title superseded
+          none 0 ignored
+            generic 88 ""
+                . editable token "plaintext"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+              StaticText 158 "4"
+                  . editable token "plaintext"
+                  ? contents  computedString "4" of -
+                InlineTextBox 101 * "4"
+                    . editable token "plaintext"
+        slider 155 "Slide" = number 3
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . settable booleanOrUndefined true
+            . orientation token "horizontal"
+            . valuemin number 0
+            . valuemax number 10
+            . valuetext string "3"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title computedString "Slide" of string "Slide"
+        button 9 "Submit"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute value
+            ? contents  computedString "Submit" of -
+            ? attribute title superseded
+          StaticText 158 "Submit"
+              ? contents  computedString "Submit" of -
+            InlineTextBox 101 * "Submit"
+        button 9 "Press"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute value computedString "Press" of -
+            ? contents  computedString "Press" of - superseded
+            ? attribute title superseded
+          StaticText 158 "Press"
+              ? contents  computedString "Press" of -
+            InlineTextBox 101 * "Press"
+        button 9 "Reset"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute value
+            ? contents  computedString "Reset" of -
+            ? attribute title superseded
+          StaticText 158 "Reset"
+              ? contents  computedString "Reset" of -
+            InlineTextBox 101 * "Reset"
+        button 9 "Choose File" = string "No file chosen"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents value computedString "Choose File" of -
+            ? contents  superseded
+            ? attribute title superseded
+        button 9 "A button"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "A button" of -
+            ? attribute title superseded
+          StaticText 158 "A button"
+              ? contents  computedString "A button" of -
+            InlineTextBox 101 * "A button"
+        button 9 "Another" described "Tip"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "Another" of -
+            ? attribute title computedString "Tip" of string "Tip" superseded
+          StaticText 158 "Another"
+              ? contents  computedString "Another" of -
+            InlineTextBox 101 * "Another"
+        button 9 "Off"
+            . disabled boolean true
+            . invalid token "false"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "Off" of -
+            ? attribute title superseded
+          StaticText 158 "Off"
+              ? contents  computedString "Off" of -
+            InlineTextBox 101 * "Off"
+        button 175 "Toggle"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . pressed tristate "true"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "Toggle" of -
+            ? attribute title superseded
+          StaticText 158 "Toggle"
+              ? contents  computedString "Toggle" of -
+            InlineTextBox 101 * "Toggle"
+        button 137 "Menu"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . hasPopup token "menu"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "Menu" of -
+            ? attribute title superseded
+          StaticText 158 "Menu"
+              ? contents  computedString "Menu" of -
+            InlineTextBox 101 * "Menu"
+        button 9 "Open"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . expanded booleanOrUndefined false
+            . controls idrefList "area" →area ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? contents  computedString "Open" of -
+            ? attribute title superseded
+          StaticText 158 "Open"
+              ? contents  computedString "Open" of -
+            InlineTextBox 101 * "Open"
+        textbox 170 "" = string "Text in an area"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . editable token "plaintext"
+            . multiline boolean true
+            . readonly boolean true
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+            ? placeholder placeholder
+            ? placeholder aria-placeholder
+            ? attribute title
+          generic 88 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+            StaticText 158 "Text in an area"
+                ? contents  computedString "Text in an area" of -
+              InlineTextBox 101 * "Text in an area"
+        combobox 209 "Pick" = string "Two"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . hasPopup token "menu"
+            . required boolean false
+            . expanded booleanOrUndefined false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Pick" of string "Pick"
+            ? relatedElement label superseded
+            ? attribute title superseded
+          MenuListPopup 128 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            option 127 "One"
+                . focusable booleanOrUndefined true
+                . selected booleanOrUndefined false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "One" of -
+                ? attribute title superseded
+            option 127 "Two"
+                . focusable booleanOrUndefined true
+                . selected booleanOrUndefined true
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "Two" of -
+                ? attribute title superseded
+            group 93 "More"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? attribute  computedString "More" of -
+                ? attribute title superseded
+              none 0 ignored uninteresting(boolean true)
+                option 127 "Three"
+                    . focusable booleanOrUndefined true
+                    . selected booleanOrUndefined false
+                    ? relatedElement aria-labelledby
+                    ? attribute aria-label
+                    ? contents  computedString "Three" of -
+                    ? attribute title superseded
+        listbox 112 "Many"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . multiselectable boolean true
+            . orientation token "vertical"
+            . required boolean false
+            . activedescendant idref → ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Many" of string "Many"
+            ? relatedElement label superseded
+            ? attribute title superseded
+          none 0 ignored uninteresting(boolean true)
+            option 113 "One"
+                . focusable booleanOrUndefined true
+                . selected booleanOrUndefined true
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "One" of -
+                ? contents  computedString "One" of - superseded
+                ? attribute title superseded
+            option 113 "Two"
+                . focusable booleanOrUndefined true
+                . selected booleanOrUndefined false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "Two" of -
+                ? contents  computedString "Two" of - superseded
+                ? attribute title superseded
+        group 93 "Group"
+            . invalid token "false"
+            . labelledby nodeList → "Group"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement legend computedString "Group" of - nodeList → "Group"
+            ? attribute title superseded
+          Legend 108 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            StaticText 158 "Group"
+                ? contents  computedString "Group" of -
+              InlineTextBox 101 * "Group"
+          textbox 170 "" described "Some help"
+              . invalid token "false"
+              . focusable booleanOrUndefined true
+              . editable token "plaintext"
+              . settable booleanOrUndefined true
+              . multiline boolean false
+              . readonly boolean false
+              . required boolean false
+              . describedby idrefList "help" →help ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? relatedElement label
+              ? attribute title
+              ? placeholder placeholder
+              ? placeholder aria-placeholder
+              ? attribute title
+            generic 88 ""
+                . editable token "plaintext"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+        paragraph 133 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "Some help"
+              ? contents  computedString "Some help" of -
+            InlineTextBox 101 * "Some help"
+        progressbar 140 "Done" = number 0.5
+            . valuemin number 0
+            . valuemax number 1
+            . valuetext string ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Done" of string "Done"
+            ? relatedElement label superseded
+            ? attribute title superseded
+        meter 129 "" = number 7
+            . valuemin number 0
+            . valuemax number 10
+            . valuetext string ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+        status 159 ""
+            . live token "polite"
+            . atomic boolean true
+            . relevant tokenList "additions text"
+            . invalid token "false"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? relatedElement label
+            ? attribute title
+          StaticText 158 "Result"
+              ? contents  computedString "Result" of -
+            InlineTextBox 101 * "Result"
+        generic 88 "" = string "Edited text"
+            . focusable booleanOrUndefined true
+            . editable token "richtext"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? placeholder aria-placeholder
+            ? attribute title
+          StaticText 158 "Edited "
+              . editable token "richtext"
+              ? contents  computedString "Edited " of -
+            InlineTextBox 101 * "Edited "
+                . editable token "richtext"
+          StaticText 158 "text"
+              . editable token "richtext"
+              ? contents  computedString "text" of -
+            InlineTextBox 101 * "text"
+                . editable token "richtext"
+        Date 27 "Day" = string "2026-12-25"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . settable booleanOrUndefined true
+            . required boolean false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Day" of string "Day"
+            ? relatedElement label superseded
+            ? attribute title superseded
+        ColorWell 17 "Color" = string "#000000"
+            . invalid token "false"
+            . focusable booleanOrUndefined true
+            . settable booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Color" of string "Color"
+            ? relatedElement label superseded
+            ? attribute title superseded

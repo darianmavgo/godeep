@@ -49,6 +49,7 @@ type Options struct {
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
+	passkeys       *passkeys                                                         // of the page around it
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
 	mime           string                                                            // of a file that isn't a page, for scripts
@@ -126,6 +127,7 @@ type Options struct {
 	onNote              func(source, level, text, url string) // is told of each of the browser's own
 	Failure             error                                 // that the page is there to explain: it is the browser's own
 	onSocket            func(SocketEvent)                     // is told of the web sockets, in place of those that watch the page
+	onIssue             func(Issue)                           // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -343,6 +345,7 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	passwords           Passwords
+	passkeys            *passkeys
 	markup              map[int]*markupStream // what scripts stream into the page (sethtml.go)
 	markups             int
 	logins              logins
@@ -514,6 +517,7 @@ type Page struct {
 	manifest                              string                                // the web app manifest that was asked for, as its link has it
 	request                               string                                // see Request
 	onSocket                              func(SocketEvent)                     // see Options.onSocket
+	onIssue                               func(Issue)                           // has the issues instead, those of a frame
 	socketWatch                           socketWatch
 	Failure                               error // see Options.Failure
 	frameCount                            *atomic.Int32
@@ -886,6 +890,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
+		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
@@ -944,6 +949,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		onNote:              opt.onNote,
+		onIssue:             opt.onIssue,
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,

@@ -25,6 +25,9 @@ type SiteLogins interface {
 
 // credentialHost serves the scripts.
 func (p *Page) credentialHost(a []any) any {
+	if len(a) > 0 && a[0] == "passkey" {
+		return p.passkeyHost(a[1:])
+	}
 	keeper, ok := p.passwords.(SiteLogins)
 	if !ok || len(a) == 0 {
 		return "none"

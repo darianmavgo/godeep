@@ -398,6 +398,9 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
+	if sub.Doc != nil && sub.URL != aboutBlank && sub.Doc.LineQuirks() {
+		sub.addIssue(Issue{Quirks: sub.Doc})
+	}
 	if f.heard {
 		p.Runtime.After(0, f.tellLoad)
 	}
@@ -483,6 +486,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
 		Passwords:      p.passwords,
+		passkeys:       p.passkeys,
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
@@ -510,6 +514,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
 		onNote:         p.showNote,
+		onIssue:        p.addIssue,
 		onSocket:       p.tellSocket,
 		request:        p.request,
 		frameCount:     p.frameCount,

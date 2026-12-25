@@ -3364,7 +3364,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					by = "xmlhttprequest"
 				}
 				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
-				p.addIssue(Issue{CORS: err, URL: resolvedURL, Origin: initiatorOrigin})
+				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)
 		})
@@ -3601,7 +3601,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame", "motionSpied", "motionPace":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {

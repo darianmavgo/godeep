@@ -25,6 +25,7 @@
   // A page may ask for the passkeys of its own domain and of those above it.
   const ofThisSite = (id) => {
     const host = g.location.hostname;
+    if (/^(\[.*|\d+\.\d+\.\d+\.\d+)$/.test(host)) throw new DOMException("This is an invalid domain.", "SecurityError");
     if (id !== undefined && id !== host && !(id.includes(".") && host.endsWith("." + id))) {
       throw new DOMException("The relying party ID is not a registrable domain suffix of, nor equal to the current domain.", "SecurityError");
     }
@@ -34,6 +35,59 @@
     const end = setTimeout(() => no(new DOMException(refused, "NotAllowedError")), 50);
     signal?.addEventListener("abort", () => { clearTimeout(end); no(signal.reason); }, { once: true });
   });
+
+  // passkey asks the authenticators that the developer tools have for this tab.
+  const ask = (kind, q) => {
+    const s = __host("credential", "passkey", kind, JSON.stringify(q));
+    return !s || s === "none" ? null : JSON.parse(s);
+  };
+  const url64 = (b) => toB64(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const buffer = (s) => (s === null || s === undefined ? null : fromB64(s).buffer);
+  let pending = false;
+  const passkey = async (kind, q, k, signal) => {
+    if (pending) throw new DOMException("A request is already pending.", "OperationError");
+    const { extensions: x = {}, timeout } = k;
+    const prf = (v) => v && { First: toB64(v.first), Second: v.second === undefined ? undefined : toB64(v.second) };
+    const blob = x.largeBlob ?? {};
+    if (blob.read && blob.write !== undefined) throw new DOMException("Only one of the 'largeBlob' extension's 'read' and 'write' parameters is allowed at a time", "NotSupportedError");
+    if (blob.write !== undefined && q.Credentials.length !== 1) throw new DOMException("The 'largeBlob' extension's 'write' parameter can only be used with a single credential present on 'allowCredentials'", "NotSupportedError");
+    q.ID = Math.random() + " " + g.performance.now();
+    q.Challenge = toB64(k.challenge);
+    q.Extensions = {
+      CredProps: x.credProps === true, HMACCreateSecret: x.hmacCreateSecret === true,
+      PRF: x.prf && (prf(x.prf.eval) ?? {}), PRFs: x.prf?.evalByCredential && Object.fromEntries(Object.entries(x.prf.evalByCredential).map(([id, v]) => [id, prf(v)])),
+      LargeBlob: kind === "create" && x.largeBlob ? String(blob.support ?? "preferred") : "", ReadBlob: blob.read === true, WriteBlob: blob.write === undefined ? undefined : toB64(blob.write),
+    };
+    let a = ask(kind, q);
+    if (!a) return nobody(signal);
+    if (a.State === "") {
+      // It may still be that one is added, or that its user agrees.
+      const end = timeout === undefined ? Infinity : g.performance.now() + Number(timeout);
+      pending = true;
+      try {
+        while (a && a.State === "" && g.performance.now() < end) {
+          await new Promise((ok) => setTimeout(ok, 50));
+          if (signal?.aborted) throw signal.reason;
+          a = ask(kind, q);
+        }
+      } finally { pending = false; }
+    }
+    if (a?.State === "excluded") throw new DOMException("The user attempted to register an authenticator that contains one of the credentials already registered with the relying party.", "InvalidStateError");
+    if (a?.State !== "ok") throw new DOMException(refused, "NotAllowedError");
+    const made = (C, f) => { const o = Object.create(C.prototype); facts.set(o, f); return o; };
+    const raw = fromB64(a.ID);
+    const response = kind === "create"
+      ? made(g.AuthenticatorAttestationResponse, { clientDataJSON: buffer(a.ClientData), attestationObject: buffer(a.Attestation), data: a.Auth, key: a.PublicKey, algorithm: a.Algorithm, transports: a.Transports })
+      : made(g.AuthenticatorAssertionResponse, { clientDataJSON: buffer(a.ClientData), authenticatorData: buffer(a.Auth), signature: buffer(a.Signature), userHandle: buffer(a.UserHandle) });
+    return made(PKC, { id: url64(raw), type: "public-key", rawId: raw.buffer, response, authenticatorAttachment: a.Attachment, results: a.Extensions ?? {} });
+  };
+  // results are the extensions' with their bytes as as gives them.
+  const results = (r, as) => {
+    const out = { ...r };
+    if (r.prf?.results) out.prf = { ...r.prf, results: Object.fromEntries(Object.entries(r.prf.results).map(([n, v]) => [n, as(v)])) };
+    if (r.largeBlob?.blob !== undefined) out.largeBlob = { blob: as(r.largeBlob.blob) };
+    return out;
+  };
 
   // ---- passwords -------------------------------------------------------------
   const facts = new WeakMap();
@@ -50,6 +104,36 @@
     }
   };
   own(g.Credential, ["id", "type"]);
+  const { AuthenticatorResponse: Answer, AuthenticatorAttestationResponse: Made, AuthenticatorAssertionResponse: Shown } = g;
+  const method = (C, name, f) => {
+    const m = { [name]() { const o = facts.get(this); if (!o || !(this instanceof C)) throw new TypeError("Illegal invocation"); return f(o); } }[name];
+    Object.defineProperty(C.prototype, name, { value: m, writable: true, enumerable: true, configurable: true });
+  };
+  if (Answer && Made && Shown) {
+    for (const K of [Made, Shown]) { Object.setPrototypeOf(K, Answer); Object.setPrototypeOf(K.prototype, Answer.prototype); }
+    own(Answer, ["clientDataJSON"]);
+    own(Made, ["attestationObject"]);
+    own(Shown, ["authenticatorData", "signature", "userHandle"]);
+    method(Made, "getAuthenticatorData", (f) => buffer(f.data));
+    method(Made, "getPublicKey", (f) => buffer(f.key));
+    method(Made, "getPublicKeyAlgorithm", (f) => f.algorithm);
+    method(Made, "getTransports", (f) => [...f.transports]);
+    own(PKC, ["rawId", "response", "authenticatorAttachment"]);
+    method(PKC, "getClientExtensionResults", (f) => results(f.results, buffer));
+    method(PKC, "toJSON", (f) => {
+      const r = facts.get(f.response), text = (s) => url64(fromB64(s));
+      const response = r.data === undefined
+        ? { authenticatorData: url64(r.authenticatorData), clientDataJSON: url64(r.clientDataJSON), signature: url64(r.signature) }
+        : { attestationObject: url64(r.attestationObject), authenticatorData: text(r.data), clientDataJSON: url64(r.clientDataJSON), publicKey: text(r.key), publicKeyAlgorithm: r.algorithm, transports: [...r.transports] };
+      if (r.userHandle) response.userHandle = url64(r.userHandle);
+      return { authenticatorAttachment: f.authenticatorAttachment, clientExtensionResults: results(f.results, text), id: f.id, rawId: f.id, response, type: f.type };
+    });
+  }
+  const { isUserVerifyingPlatformAuthenticatorAvailable: usual } = PKC;
+  Object.defineProperty(PKC, "isUserVerifyingPlatformAuthenticatorAvailable", { value: { isUserVerifyingPlatformAuthenticatorAvailable() {
+    const a = ask("uvpaa", {});
+    return a ? Promise.resolve(a.State === "ok") : usual.call(PKC);
+  } }.isUserVerifyingPlatformAuthenticatorAvailable, writable: true, enumerable: true, configurable: true });
   const said = (C, what) => new TypeError("Failed to construct '" + C + "': " + what);
   // members reads a dictionary's in the order that WebIDL does: sorted.
   const members = (C, dict, o, list, needed) => {
@@ -139,6 +223,13 @@
     return ["http:", "ws:"].includes(u.protocol) && /^(localhost|.*\.localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(u.hostname);
   };
 
+  const ids = (list) => Array.from(list ?? [], (c) => toB64(c.id));
+  // mayAsk: a frame of another site needs the page's leave.
+  const mayAsk = (what) => {
+    if ((__host("ancestors") || []).some((o) => o !== g.origin) && !rights().allowed.includes("publickey-credentials-" + what)) {
+      throw new DOMException("The 'publickey-credentials-" + what + "' feature is not enabled in this document. Permissions Policy may be used to delegate Web Authentication capabilities to cross-origin child frames.", "NotAllowedError");
+    }
+  };
   const only = "Only exactly one of 'password', 'federated', and 'publicKey' credential types are currently supported.";
   const methods = {
     async get(options = {}) {
@@ -158,8 +249,10 @@
       }
       if (mediation === "conditional") throw new TypeError("Conditional mediation is not supported for this credential type");
       if (mediation === "silent") throw new DOMException("Silent mediation is not supported for this credential type", "NotSupportedError");
-      ofThisSite(k.rpId === undefined ? undefined : String(k.rpId));
-      return nobody(signal);
+      const rp = k.rpId === undefined ? undefined : String(k.rpId);
+      ofThisSite(rp);
+      mayAsk("get");
+      return passkey("get", { RP: rp ?? g.location.hostname, Credentials: ids(k.allowCredentials), Verification: String(k.userVerification ?? "preferred") }, k, signal);
     },
     async create(options = {}) {
       const { publicKey: k, signal, password, federated } = options ?? {};
@@ -176,8 +269,17 @@
       if (k === undefined && (password !== undefined) !== (federated !== undefined)) return password ? new PasswordCredential(password) : new FederatedCredential(federated);
       if (k === undefined || password !== undefined || federated !== undefined) throw new DOMException(only, "NotSupportedError");
       if (k.user.id.byteLength < 1 || k.user.id.byteLength > 64) throw new TypeError("User handle exceeds 64 bytes.");
-      ofThisSite(k.rp.id === undefined ? undefined : String(k.rp.id));
-      return nobody(signal);
+      const rp = k.rp.id === undefined ? undefined : String(k.rp.id);
+      ofThisSite(rp);
+      mayAsk("create");
+      const s = k.authenticatorSelection ?? {};
+      const algs = Array.from(k.pubKeyCredParams, (p) => Number(p.alg));
+      return passkey("create", {
+        RP: rp ?? g.location.hostname, User: { ID: toB64(k.user.id), Name: String(k.user.name), DisplayName: String(k.user.displayName) },
+        Algorithms: algs.length ? algs : [-7, -257], Credentials: ids(k.excludeCredentials), Attestation: String(k.attestation ?? "none"),
+        ResidentKey: String(s.residentKey ?? (s.requireResidentKey ? "required" : "discouraged")), Verification: String(s.userVerification ?? "preferred"),
+        Attachment: String(s.authenticatorAttachment ?? ""),
+      }, k, signal);
     },
     async store(credential) {
       if (arguments.length < 1) throw wrong("store", "", "1 argument required, but only 0 present.");
@@ -224,6 +326,27 @@
     for (const k of ["authenticatorSelection", "extensions", "timeout"]) if (o[k] !== undefined) out[k] = o[k];
     return out;
   });
+
+  // ---- what a site knows of its passkeys -----------------------------------
+  const signal = (name, type, members, read) => {
+    const f = { async [name](o) {
+      const how = "Failed to execute '" + name + "' on 'PublicKeyCredential': ";
+      if (arguments.length < 1) throw new TypeError(how + "1 argument required, but only 0 present.");
+      if (o === null || typeof o !== "object") throw new TypeError(how + "The provided value is not of type '" + type + "'.");
+      for (const m of members) if (o[m] === undefined) throw new TypeError(how + "Failed to read the '" + m + "' property from '" + type + "': Required member is undefined.");
+      const decode = (m, s) => { try { return toB64(bytes(s)); } catch { throw new TypeError("Invalid base64url string for " + m + "."); } };
+      const q = read(o, decode);
+      ofThisSite(String(o.rpId));
+      ask("signal", { RP: String(o.rpId), ...q });
+    } }[name];
+    Object.defineProperty(PKC, name, { value: f, writable: true, enumerable: true, configurable: true });
+  };
+  signal("signalAllAcceptedCredentials", "AllAcceptedCredentialsOptions", ["allAcceptedCredentialIds", "rpId", "userId"], (o, decode) => ({
+    Signal: "accepted", Credentials: Array.from(o.allAcceptedCredentialIds, (id) => decode("allAcceptedCredentialIds", id)), User: { ID: decode("userId", o.userId) } }));
+  signal("signalCurrentUserDetails", "CurrentUserDetailsOptions", ["displayName", "name", "rpId", "userId"], (o, decode) => ({
+    Signal: "details", User: { ID: decode("userId", o.userId), Name: String(o.name), DisplayName: String(o.displayName) } }));
+  signal("signalUnknownCredential", "UnknownCredentialOptions", ["credentialId", "rpId"], (o, decode) => ({
+    Signal: "unknown", Credentials: [decode("credentialId", o.credentialId)] }));
 
   // ---- document.featurePolicy ----------------------------------------------
   // rights says what there is, and what this page may use.

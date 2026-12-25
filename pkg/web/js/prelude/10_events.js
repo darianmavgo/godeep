@@ -594,6 +594,7 @@
       const entry = { cb, capture, once: !!o.once, passive, removed: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
+      if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
       if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
