@@ -8,7 +8,6 @@ import (
 	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op/paint"
-	"gioui.org/unit"
 
 	"godeep/pkg/web/devtools"
 )
@@ -16,18 +15,16 @@ import (
 // ToolsWindow is a window with the developer tools of a tab, when they aren't docked
 // in it. The host opens it (Options.OpenTools) and calls Frame on its own goroutine.
 type ToolsWindow struct {
-	t     *toolsView
-	wake  chan struct{}
-	gone  atomic.Bool
-	ahead atomic.Bool
+	t      *toolsView
+	wake   chan struct{}
+	gone   atomic.Bool
+	ahead  atomic.Bool
+	placed placing
 
 	// Raise, if the host sets it before the first frame, brings the window to the
 	// front. Frame calls it.
 	Raise func()
 }
-
-// Size is how large it opens (DevToolsWindow::CreateDevToolsBrowser).
-func (w *ToolsWindow) Size() (width, height unit.Dp) { return 640, 640 }
 
 // Title is what its title bar says now.
 func (w *ToolsWindow) Title() string {
@@ -74,6 +71,9 @@ func (w *ToolsWindow) Frame(gtx layout.Context) {
 		w.Raise()
 	}
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
+	if size := gtx.Constraints.Max; !w.gone.Load() {
+		w.sized(gtx.Metric.PxToDp(size.X), gtx.Metric.PxToDp(size.Y))
+	}
 	paint.Fill(gtx.Ops, win.pal.page)
 	if w.gone.Load() || t.front == nil {
 		return
@@ -104,6 +104,11 @@ func (t *toolsView) dock(on bool) {
 		t.shutWindow()
 	case !on && out == nil && t.of.win.opt.OpenTools != nil:
 		out = &ToolsWindow{t: t, wake: make(chan struct{}, 1)}
+		if at := t.of.win.toolsAt.Load(); at != nil {
+			out.placed.now, out.placed.saved = at.orFirst(), *at
+		} else {
+			out.placed.now = ToolsPlace{}.orFirst()
+		}
 		t.out.Store(out)
 		t.of.win.opt.OpenTools(out)
 	}

@@ -405,3 +405,70 @@ func TestToolsMenu(t *testing.T) {
 		t.Error("the menu is still open")
 	}
 }
+
+// The tools come back as they were left: the panel, the side, and the place and size of
+// a window of their own.
+func TestToolsKept(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	start := func() (r *settingsRig, opened chan *ToolsWindow) {
+		r = openWith(t, st, "data:text/html,<title>x</title><h1>x")
+		opened = make(chan *ToolsWindow, 1)
+		r.win.opt.OpenTools = func(w *ToolsWindow) { opened <- w }
+		r.press(key.NameF12, 0)
+		r.toolsSay("Elements")
+		return r, opened
+	}
+	window := func(r *settingsRig, opened chan *ToolsWindow) *ToolsWindow {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			select {
+			case w := <-opened:
+				return w
+			default:
+				r.frame(16*time.Millisecond, r.win.Frame)
+				time.Sleep(2 * time.Millisecond)
+			}
+		}
+		t.Fatal("the tools have no window")
+		return nil
+	}
+	r, opened := start()
+	if _, _, err := r.win.tab().tools.tab.WebPage().Runtime.EvalText(`InspectorFrontendHost.setPreference("currentDockState", '"undocked"'); InspectorFrontendHost.setPreference("panel-selected-tab", '"network"'); ""`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	w := window(r, opened)
+	if at := w.Place(); at.Width != 640 || at.Height != 640 || at.At != nil || at.Maximized {
+		t.Errorf("at first the window opens as %+v", at)
+	}
+	r.toolsSay("Keep log")
+	own := newRig(image.Pt(800, 500))
+	own.frame(16*time.Millisecond, w.Frame)
+	w.Moved(image.Pt(30, 40), false)
+	w.Moved(image.Pt(-8, -8), true)
+	big := newRig(image.Pt(1900, 1000))
+	big.frame(16*time.Millisecond, w.Frame)
+	w.Closed()
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	w = window(r, opened)
+	if at := w.Place(); at.Width != 800 || at.Height != 500 || at.At == nil || *at.At != image.Pt(30, 40) || !at.Maximized {
+		t.Errorf("the window opens as %+v, not as it was left", at)
+	}
+	w.Moved(image.Pt(30, 40), false)
+	small := newRig(image.Pt(300, 500))
+	small.frame(16*time.Millisecond, w.Frame)
+	w.Closed()
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	if at := window(r, opened).Place(); at.Width != 640 || at.Height != 640 {
+		t.Errorf("after one that is too small the window opens as %+v", at)
+	}
+}
