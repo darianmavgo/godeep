@@ -174,6 +174,7 @@
   define(g, "InputDeviceCapabilities", InputDeviceCapabilities);
   const aMouse = new InputDeviceCapabilities();
   define(_int, "__aMouse", aMouse);
+  const aFinger = new InputDeviceCapabilities({ firesTouchEvents: true });
   const more = (proto, o) => {
     const d = Object.getOwnPropertyDescriptors(o);
     for (const k in d) d[k].enumerable = true;
@@ -487,13 +488,18 @@
   // Native user input (content.Page Click, MouseMove, KeyInput): the events a
   // person causes are trusted (isTrusted true), unlike ones scripts create,
   // and carry the window as view.
+  // Of a finger, the page hears no mouse: 1 is for the click that a tap makes, whose
+  // pointer is up already, and 2 for the other buttons.
+  let muted = 0;
+  _int.__mute = (n) => { muted = n; };
   const userEvent = (kind, type, init) => {
-    const C = { mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
+    const C = { touch: g.TouchEvent, mouse: g.MouseEvent, pointer: g.PointerEvent, wheel: g.WheelEvent, key: g.KeyboardEvent, input: g.InputEvent }[kind] || Event;
     const was = own;
     own = true;
     try {
       init = Object.assign({ view: g }, init);
-      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = aMouse;
+      if (kind === "mouse" || kind === "key" || wholeClicks[type] && init.pointerType === "mouse") init.sourceCapabilities = muted === 1 ? aFinger : aMouse;
+      else if (kind === "touch" || wholeClicks[type] && init.pointerType === "touch") init.sourceCapabilities = aFinger;
       const ev = new C(type, init);
       ev[X].trusted = true;
       if (type === "pointermove") { ev[X].coalesced = [new C(type, init)]; ev[X].coalesced[0][X].trusted = true; }
@@ -512,7 +518,7 @@
   define(_int, "__userEvent", userEvent);
   // __userInput dispatches one trusted event and reports whether it was
   // not canceled (like dispatchEvent).
-  define(_int, "__userInput", (el, kind, type, init) => (el ? sendTimed(el, userEvent(kind, type, init)) : true));
+  define(_int, "__userInput", (el, kind, type, init) => (el && !(muted && (type.startsWith("pointer") || muted > 1 && (type.startsWith("mouse") || type === "auxclick"))) ? sendTimed(el, userEvent(kind, type, init)) : true));
   // __userHover moves the pointer from oldEl to newEl the way Chrome does:
   // pointerout/mouseout on the old target, pointerleave/mouseleave on each
   // old ancestor the pointer left, pointerover/mouseover on the new target
@@ -520,12 +526,13 @@
   // All pointer events come before the mouse events, and say that no button
   // changed. With gone, what the pointer was over was taken out of the page:
   // oldEl, which it was in, hears of no pointerout.
-  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false, finger = false) => {
     // The document is one of them, and so are slots and the hosts of shadow trees.
     const chain = (n) => { const a = []; for (let c = n?.isConnected ? n : null; c?.nodeType; c = _int.__eventParent(c)) if (c.nodeType !== 11) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
     for (const kind of ["pointer", "mouse"]) {
+      if (muted > (kind === "mouse" ? 1 : 0) || finger && kind === "mouse") continue;
       const which = { which: init.buttons || button === 0 ? 1 : 0 };
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
       const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));

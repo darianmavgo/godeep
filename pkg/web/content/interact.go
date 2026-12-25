@@ -1146,6 +1146,13 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 // when the element under it changes, then pointermove and mousemove, all
 // trusted. It reports whether the page's DOM changed.
 func (p *Page) MouseMove(docX, docY float64) bool {
+	if p.touches() {
+		if p.press.finger != nil {
+			return p.fingerMove(docX, docY)
+		} else if !p.press.held {
+			return false // a finger that isn't there
+		}
+	}
 	changed := p.mouseMove(docX, docY)
 	if p != nil && p.press.held && p.press.frame == nil {
 		if p.press.field != nil {

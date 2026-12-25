@@ -182,6 +182,10 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 			wait = minWait(wait, left)
 			return false
 		}
+		if f := p.press.finger; f != nil && f.scrolls { // it may go on
+			wait = minWait(wait, 16*time.Millisecond)
+			return false
+		}
 		over = append(over, e)
 		return true
 	})

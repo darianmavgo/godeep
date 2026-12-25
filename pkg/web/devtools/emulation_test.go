@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -163,4 +164,61 @@ func TestEmulationErrors(t *testing.T) {
 		}
 	}
 	c.evals(size, "800,600,800,1")
+}
+
+// TestTouch has what Chromium 162 tells a page of a tap, a drag and a scroll.
+func TestTouch(t *testing.T) {
+	at := site(t, map[string]string{"/": `<!DOCTYPE html><meta name="viewport" content="width=device-width, initial-scale=1"><body style="margin:0;height:3000px">
+<button id=b style="position:absolute;left:0;top:0;width:100px;height:60px">b</button><div id=n style="position:absolute;left:0;top:100px;width:100px;height:100px;touch-action:none"></div><div id=v style="position:absolute;left:0;top:300px;width:100px;height:100px"></div>
+<script>var log = [];
+for (const n of ["pointerover","pointerenter","pointerdown","pointermove","pointerup","pointercancel","pointerout","pointerleave","touchstart","touchmove","touchend","touchcancel","mouseover","mousemove","mousedown","mouseup","mouseout","click","contextmenu","gotpointercapture","lostpointercapture"])
+	document.addEventListener(n, (e) => { if (e.target.id) log.push(n + (e.pointerType ? "/" + e.pointerType + e.button + e.buttons + "p" + e.pressure + "w" + e.width : "") + (e.touches ? "/" + e.touches.length + e.targetTouches.length + e.changedTouches.length + "," + e.changedTouches[0].clientY + (e.cancelable ? "C" : "") : "")); }, {capture: true, passive: false});
+const said = () => log.splice(0).join(" ");</script>`})
+	b := newTab(t, at+"/")
+	c := newClient(t, b)
+	c.must("Emulation.setDeviceMetricsOverride", `{"width":390,"height":844,"deviceScaleFactor":1,"mobile":true}`)
+	c.must("Emulation.setTouchEmulationEnabled", `{"enabled":true}`)
+	c.must("Emulation.setEmitTouchEventsForMouse", `{"enabled":true,"configuration":"mobile"}`)
+	b.Reload(false)
+	b.tick()
+	mouse := func(kind string, y int) {
+		c.must("Input.dispatchMouseEvent", `{"type":"mouse`+kind+`","x":50,"y":`+strconv.Itoa(y)+`,"button":"left","clickCount":1}`)
+	}
+	const (
+		starts = "pointerover/touch01p1w23 pointerenter/touch01p1w23 pointerdown/touch01p1w23 touchstart/111,"
+		leaves = " lostpointercapture/touch00p0w1 pointerout/touch00p0w1 pointerleave/touch00p0w1"
+		moves  = " pointermove/touch-11p1w23"
+	)
+	mouse("Moved", 30)
+	c.evals("said()", "")
+	mouse("Pressed", 30)
+	mouse("Released", 30)
+	c.evals("said()", starts+"30C gotpointercapture/touch00p0w1 pointerup/touch00p0w1"+leaves+" touchend/001,30C mouseover mousemove mousedown mouseup click/touch00p0w1")
+	drag := func(from int, to ...int) {
+		mouse("Pressed", from)
+		for _, y := range to {
+			mouse("Moved", y)
+		}
+		mouse("Released", to[len(to)-1])
+	}
+	drag(130, 144, 160)
+	c.evals("said()", starts+"130C gotpointercapture/touch-11p1w23"+moves+" touchmove/111,144C"+moves+" touchmove/111,160 pointerup/touch00p0w1"+leaves+" touchend/001,160")
+	c.evals("scrollY", "0")
+	drag(380, 375, 340, 320)
+	c.evals("said()", starts+"380C gotpointercapture/touch-11p1w23"+moves+moves+" touchmove/111,340C pointercancel/touch00p0w1"+leaves+" touchmove/111,320 touchend/001,320")
+	c.evals("scrollY", "52")
+	c.evals(`(scrollTo(0, 0), addEventListener("touchmove", (e) => e.preventDefault(), {passive: false}), said(), scrollY)`, "0")
+	drag(380, 340, 320)
+	c.evals("scrollY", "0")
+
+	// What a script takes away under the finger does no harm.
+	c.evals(`(addEventListener("touchstart", (e) => e.target.remove()), 1)`, "1")
+	drag(380, 340)
+	mouse("Pressed", 30)
+	b.page.CancelPress()
+	mouse("Released", 30)
+	c.must("Emulation.setEmitTouchEventsForMouse", `{"enabled":false}`)
+	c.eval("said()")
+	mouse("Moved", 130)
+	c.evals("said().split(' ').pop()", "mousemove")
 }
