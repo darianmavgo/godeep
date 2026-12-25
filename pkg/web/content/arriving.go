@@ -103,7 +103,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 	picture := func(n *dom.Node, src string) {
 		if src != "" {
 			p.scanned.scan(n, true)
-			if n.Tag == "img" && p.loadsLater(n, src) {
+			if n.IsPicture() && p.loadsLater(n, src) {
 				return
 			}
 			line = append(line, queued{n, func() {
@@ -134,8 +134,10 @@ func (p *Page) startPiece(pc dom.Piece) {
 				if a.sheets[n] == nil && p.importsStyle(n) {
 					a.sheets[n] = p.startSheet(n)
 				}
-			case "img":
-				picture(n, p.choosePicture(n))
+			case "img", "input":
+				if n.IsPicture() {
+					picture(n, p.choosePicture(n))
+				}
 			case "image":
 				if isSVGPicture(n) {
 					picture(n, svgPictureSrc(n))

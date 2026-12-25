@@ -22,6 +22,7 @@
   _int.__isFar = g.__isFar;
   _int.__packFar = g.__packFar;
   _int.__inModule = g.__inModule;
+  _int.__fixProto = g.__fixProto;
   _int.__caught = __caught;
   _int.__checkpoint = __checkpoint;
   _int.__farCall = g.__farCall;
@@ -199,12 +200,13 @@
     return id;
   });
   define(g, "cancelAnimationFrame", (id) => { frames.delete(id |= 0); firing.delete(id); });
-  _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__autofocusDue) _int.__autofocusDue(); };
+  _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__motionFrame) _int.__motionFrame(); if (_int.__autofocusDue) _int.__autofocusDue(); };
   _int.__fireFrame = (id, now) => {
     const fn = firing.get(id);
     if (fn) guard(fn, g, [now]);
   };
   _int.__endFrames = () => {
+    if (_int.__motionFramed) _int.__motionFramed();
     if (_int.__flushObservers) _int.__flushObservers();
   };
   define(g, "requestIdleCallback", (fn) => setTimer(() => fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })), 1, [], false));

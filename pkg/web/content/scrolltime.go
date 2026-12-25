@@ -49,13 +49,15 @@ func lineProgress(a *css.Animation, at lineAt) (far float64, ok bool) {
 	if at.far >= 1 && at.last {
 		b.After = true
 	}
+	on := time.Duration(at.far*whole) - b.Delay
 	switch {
 	case at.far < 0:
-		return progress(&b, -1)
+		on = longAgo
 	case at.far >= 1:
-		return progress(&b, math.MaxInt64)
+		on = never
 	}
-	return progress(&b, time.Duration(at.far*whole)-b.Delay)
+	far, ok, _ = progress(&b, on, false)
+	return far, ok
 }
 
 // follow looks at where the animations are that follow scrolling. It reports

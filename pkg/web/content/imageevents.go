@@ -171,7 +171,7 @@ func (p *Page) showBroken() (changed bool) {
 	e.mu.Unlock()
 	for _, j := range failed {
 		for _, n := range j.nodes {
-			if n.Tag == "img" && p.imageSrc(n) == j.ref && p.setBroken(n, true) {
+			if n.IsPicture() && p.imageSrc(n) == j.ref && p.setBroken(n, true) {
 				changed = true
 			}
 		}
@@ -180,7 +180,7 @@ func (p *Page) showBroken() (changed bool) {
 }
 
 func (p *Page) setBroken(n *dom.Node, to bool) (changed bool) {
-	if n.Tag != "img" || (n.State&dom.Broken != 0) == to {
+	if !n.IsPicture() || (n.State&dom.Broken != 0) == to {
 		return false
 	}
 	n.State ^= dom.Broken

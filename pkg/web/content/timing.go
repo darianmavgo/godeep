@@ -376,8 +376,8 @@ func (v *view) pictures(st *css.Style, n *dom.Node) {
 		return
 	}
 	for i, layers := range st.Pictures() {
-		if i == 1 {
-			continue // a mask
+		if i == 1 || i > 2 {
+			continue // a mask, or what has a box of its own
 		}
 		for j := range layers {
 			l := &layers[j]

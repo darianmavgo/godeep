@@ -188,6 +188,7 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 				s.match(&idx.after, c, nil)
 				s.match(&idx.placeholder, c, nil)
 				s.match(&idx.marker, c, nil)
+				s.match(&idx.bars, c, nil)
 				if len(s.hits) > 0 {
 					rec.need = restyleSelf
 					c.MarkStyle(dom.StyleAttr)

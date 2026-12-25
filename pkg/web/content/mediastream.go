@@ -74,7 +74,7 @@ func (w *webmStream) next() ([]mediaSample, error) {
 			if _, err := w.r.ReadAt(data, b.Offset); err != nil {
 				return nil, err
 			}
-			out = append(out, mediaSample{track: t, decode: b.Decode, show: b.Show, end: b.End, key: b.Key, data: data})
+			out = append(out, mediaSample{track: t, decode: b.Decode, show: b.Show, end: b.End, key: b.Key, data: data, crypt: b.Crypt})
 		}
 	}
 	return out, nil
@@ -95,6 +95,7 @@ func (pl *mediaPlayer) loadStream(ctx context.Context, st mediaStream) error {
 		pl.bufs = append(pl.bufs, b)
 		bufs[t] = b
 	}
+	pl.meetKeys(tracks)
 	pl.duration = st.length()
 	gen := pl.gen - 1
 	pl.mu.Unlock()
@@ -214,7 +215,15 @@ func (pl *mediaPlayer) loadStream(ctx context.Context, st mediaStream) error {
 }
 
 // covers reports whether decoding for the moment t can begin with what is
-// there.
+// there. After a jump, sound may begin a little later: a cluster's first sound
+// isn't always as early as its first picture.
 func (b *mediaBuffer) covers(t time.Duration) bool {
-	return len(b.samples) > 0 && t >= b.samples[0].decode && (b.audio || b.samples[0].key || b.keyBefore(t) > 0) && b.has(t)
+	if len(b.samples) == 0 || !b.has(t) {
+		return false
+	}
+	first := &b.samples[0]
+	if b.audio {
+		return t >= first.decode-gapAllowed
+	}
+	return t >= first.decode && (first.key || b.keyBefore(t) > 0)
 }

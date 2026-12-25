@@ -149,7 +149,9 @@ func (p painter) control(b *layout.Box) {
 		p.broken(b)
 		return
 	case "::marker":
-		p.disclosure(b)
+		if b.Image == nil {
+			p.disclosure(b)
+		}
 		return
 
 	case "progress", "meter", "select", "input":

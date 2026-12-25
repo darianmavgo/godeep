@@ -118,7 +118,7 @@ preference.password_manager.password_sharing_enabled	none	needs Google's servers
 preference.profile.password_manager_leak_detection	none	needs Google's servers or an account
 preference.profile.password_dismiss_compromised_alert	none	needs Google's servers or an account
 preference.password_manager.biometric_authentication_filling	=	nothing asks the system who sits there, which comes to the same
-preference.webkit.webprefs.encrypted_media_enabled	none	Gomium plays no protected media
+preference.webkit.webprefs.encrypted_media_enabled	=	Clear Key plays, as it does there, and nothing turns it off
 preference.intl.app_locale	en-US	English only
 preference.signin.allowed_on_next_startup	none	needs Google's servers or an account
 preference.dns_over_https.mode	off	it asks the system's DNS server
@@ -173,7 +173,7 @@ preference.generated.notification	none	made from other settings, not kept itself
 preference.generated.geolocation	none	made from other settings, not kept itself
 preference.generated.javascript_optimizer	none	made from other settings, not kept itself
 preference.plugins.always_open_pdf_externally	none	Gomium has no PDF viewer yet
-preference.profile.default_content_setting_values.protected_media_identifier	none	Gomium plays no protected media
+preference.profile.default_content_setting_values.protected_media_identifier	none	Clear Key, the only one that Gomium plays, needs no identifier
 preference.profile.content_settings.enable_quiet_permission_ui.notifications	=	Gomium shows no notifications of pages, which comes to the same
 preference.safety_hub.unused_site_permissions_revocation.enabled	none	needs Google's lists and a key; a plain Chromium has none
 preference.compose.proactive_nudge_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it

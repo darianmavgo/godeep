@@ -44,7 +44,7 @@ func (p *Page) svgPicture(n *dom.Node) image.Image {
 }
 
 // showsPicture reports whether n has a picture of its own that scripts hear of.
-func showsPicture(n *dom.Node) bool { return n.Tag == "img" || isSVGPicture(n) }
+func showsPicture(n *dom.Node) bool { return n.IsPicture() || isSVGPicture(n) }
 
 // svgPictureSrc is the address of the picture of an <image>, "" for none and
 // for a place in the document itself.
@@ -175,7 +175,7 @@ func (p *Page) forgetReadable() {
 func (p *Page) canvasSource(id int) (image.Image, bool) {
 	n := p.JSDOM.Node(id)
 	img := p.picture(n)
-	if img != nil && n.Tag == "img" && (p.imageSrc(n) == "" || p.isChanging(n)) {
+	if img != nil && n.IsPicture() && (p.imageSrc(n) == "" || p.isChanging(n)) {
 		img = nil // shown until the new one comes, but no longer its picture
 	}
 	if img == nil {
@@ -183,6 +183,9 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	}
 	if m, ok := img.(*mediaPicture); ok {
 		return img, m.pl.foreign == nil || !m.pl.foreign()
+	}
+	if n.Tag == "video" && p.captures.shownIn(n) {
+		return img, true // of a stream that scripts have, which has nothing of other sites
 	}
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()

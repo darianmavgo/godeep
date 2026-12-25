@@ -83,6 +83,9 @@ func (p *Page) followScripts() (moved bool) {
 			p.styler.Tick(run.key.n)
 			moved = true
 		}
+		if at.on && !l.at.on {
+			p.motions.tell(p, run.id, "line")
+		}
 		l.at = at
 		if l.held {
 			continue
@@ -94,8 +97,7 @@ func (p *Page) followScripts() (moved bool) {
 			if over {
 				how = "there"
 			}
-			id := run.id
-			p.Runtime.After(0, func() { _, _ = p.Runtime.Call("__animated", id, how) })
+			p.motions.tell(p, run.id, how)
 		}
 	}
 	return moved

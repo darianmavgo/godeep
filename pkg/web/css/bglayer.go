@@ -162,13 +162,15 @@ func shows(layers []BGLayer) bool {
 // Pictured reports whether the background has more than a color.
 func (st *Style) Pictured() bool { return shows(st.BG) }
 
-// Pictures are the layers of the background, of the mask and of the border,
-// each of which may have a picture to fetch.
-func (st *Style) Pictures() [3][]BGLayer {
+// Pictures are the layers of the background, of the mask and of the border, the
+// pictures in the content and the bullet, each of which may have a picture to
+// fetch.
+func (st *Style) Pictures() [5][]BGLayer {
+	all := [5][]BGLayer{st.BG, st.Masks, nil, st.ContentPics, st.ListPic}
 	if st.Frame != nil {
-		return [3][]BGLayer{st.BG, st.Masks, st.Frame.Of}
+		all[2] = st.Frame.Of
 	}
-	return [3][]BGLayer{st.BG, st.Masks}
+	return all
 }
 
 // Masked reports whether a mask hides parts of the element.

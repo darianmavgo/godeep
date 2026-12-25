@@ -114,6 +114,7 @@ func (d *Demuxer) Step(at int64) (next int64, blocks []Block, err error) {
 		return at, nil, errors.New("webm: not a WebM stream")
 	}
 	d.begun = true
+	d.p.strict = d.Strict
 	switch id {
 	case idSegment:
 		d.segment = from

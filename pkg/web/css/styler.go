@@ -745,7 +745,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
 		a.zoomed == b.zoomed && a.ownZoom == b.ownZoom && a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.AlignLast == b.AlignLast && a.Cursor == b.Cursor && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.Caret == b.Caret && a.HasCaret == b.HasCaret && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.Caret == b.Caret && a.HasCaret == b.HasCaret && a.ListType == b.ListType && a.ListInside == b.ListInside && sameLayers(a.ListPic, b.ListPic) && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
 		a.Vars.equal(b.Vars)
 }
@@ -964,6 +964,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if partFrom < partTo {
 		s.match(&s.rs.parts, n, nil)
 	}
+	partsEnd := len(s.hits)
+	if s.rs.bars.count > 0 {
+		s.match(&s.rs.bars, n, nil)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -1073,11 +1077,11 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if placeholder > after {
 		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.on, root, s.remCache, s.units)
 	}
-	if partFrom < partTo && (st.Appearance == "none" || slices.ContainsFunc(s.hits[selection:], func(c *crule) bool { return c.r.Origin != OriginUA })) {
+	if partFrom < partTo && (st.Appearance == "none" || slices.ContainsFunc(s.hits[selection:partsEnd], func(c *crule) bool { return c.r.Origin != OriginUA })) {
 		st.FieldParts = &Parts{}
 		for i := partFrom; i < partTo; i++ {
 			s.rules = s.rules[:0]
-			for _, c := range s.hits[selection:] {
+			for _, c := range s.hits[selection:partsEnd] {
 				if c.r.Sel.PseudoElem == partNames[i] {
 					s.rules = append(s.rules, c.r)
 				}
@@ -1089,6 +1093,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
 		st.ByFont = st.ByFont || p != nil && p.ByFont
 	}
+	st.Bars = s.barsOf(n, st, s.hits[partsEnd:], root)
 	if share {
 		if len(s.shared) > 1<<14 {
 			s.shared = map[shareKey]*Style{}

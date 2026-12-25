@@ -97,6 +97,7 @@ type DOM struct {
 	tells    bool
 
 	shadows bool // there are or were shadow roots
+	filled  shownState
 
 	slots dom.SlotChanges // since a script was last told
 }
@@ -149,6 +150,9 @@ func (d *DOM) scan(n *dom.Node) {
 			}
 		}
 		d.nameDoc(e)
+		if isHTML(e, "selectedcontent") {
+			d.firstShown()
+		}
 		if e.Content != nil {
 			d.scan(e.Content)
 		}
@@ -236,6 +240,7 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	r.dom = d
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
+	d.startShown()
 	r.Register("__dom", d.call)
 	d.registerFast()
 	d.registerNamed()
@@ -581,12 +586,15 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(l), nil
 	case "controls": // of a form
 		return d.idList(n.Controls()), nil
-	case "called", "calledIn": // the fields of a form with a name or id, or else the pictures
+	case "called", "calledIn", "calledPictures": // the fields of a form with a name or id, or else the pictures
 		name := toStr(arg(1))
 		l := n.Controls()
 		not := func(c *dom.Node) bool { return name == "" || c.Get("id") != name && c.Get("name") != name }
 		l = slices.DeleteFunc(l, not)
-		if len(l) == 0 && op == "called" {
+		if op == "calledPictures" {
+			l = nil
+		}
+		if len(l) == 0 && op != "calledIn" {
 			n.Root().Walk(func(c *dom.Node) {
 				if c.Type == dom.TypeElement && c.NS == "" && c.Tag == "img" && !not(c) && c.Form() == n {
 					l = append(l, c)
@@ -861,11 +869,40 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "create":
 		el := dom.NewElement(d.owner(node(1)), asciiLower(toStr(arg(0))))
+		if el.Tag == "selectedcontent" {
+			d.firstShown()
+		}
 		return d.ID(el), nil
 	case "createNS":
 		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
 		el.NS = dom.ShortNS(toStr(arg(0)))
+		if isHTML(el, "selectedcontent") {
+			d.firstShown()
+		}
 		return d.ID(el), nil
+	case "shows":
+		d.filled.asked = true
+		return d.filled.any, nil
+	case "choices": // whether an attribute has changed, whether moveBefore is at work
+		now, later := d.choices(arg(0) == true, arg(1) == true)
+		return []any{d.idList(now), d.idList(later)}, nil
+	case "choicesParsed":
+		return d.idList(d.parsedShown(n)), nil
+	case "choicePending":
+		s := d.showingOf(n, false)
+		return s != nil && s.pending, nil
+	case "showing": // the selectedcontents of a select, which are filled now
+		s := d.showingOf(n, false)
+		if s == nil {
+			return nil, nil
+		}
+		s.pending = false
+		if s.look(n); s.many {
+			return nil, nil
+		}
+		return d.idList(shownIn(n)), nil
+	case "choiceCopy":
+		return d.idList(d.choiceCopy(n)), nil
 	case "createText":
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
@@ -1551,6 +1588,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		w -= d.px(n, "border-left-width") + d.px(n, "border-right-width") + d.px(n, "padding-left") + d.px(n, "padding-right")
 		h -= d.px(n, "border-top-width") + d.px(n, "border-bottom-width") + d.px(n, "padding-top") + d.px(n, "padding-bottom")
+		bar := d.barRoom(n)
+		w, h = w-bar[1]-bar[3], h-bar[0]-bar[2]
 		z := d.zoom(n)
 		return []any{math.Round(max(0, w/z)), math.Round(max(0, h/z))}, nil
 	case "client":
@@ -1648,13 +1687,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return []any{1280.0, 720.0, 0.0, 0.0}, nil
 		}
 		w, h, sx, sy := d.host.Viewport()
+		if len(a) > 1 { // without its scroll bars
+			w, h = d.window()
+		}
 		return []any{w, h, sx, sy}, nil
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			cw, ch, _, _ := d.host.Viewport()
+			cw, ch := d.window()
 			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
+		}
+		if d.glides(d.doc.First("html"), d.doc, x, y, toStr(arg(2))) {
+			_, _, id := d.host.(glider).GoesTo(d.doc)
+			return id, nil
 		}
 		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
 			s.ScrollWindow(x, y)
@@ -1673,7 +1719,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 			ScrollElement(n *dom.Node, x, y float64)
 		}); ok && d.shown(n) {
 			z := d.zoom(n)
-			s.ScrollElement(n, toFloat(arg(1))*z, toFloat(arg(2))*z)
+			x, y := toFloat(arg(1))*z, toFloat(arg(2))*z
+			if d.glides(n, n, x, y, toStr(arg(3))) {
+				x, y, id := d.host.(glider).GoesTo(n)
+				was, top := d.scrolled(n)
+				return []any{(x - was) / z, (y - top) / z, id}, nil // there yet to go
+			}
+			s.ScrollElement(n, x, y)
 		}
 		return nil, nil
 	case "adopt":
@@ -1681,6 +1733,23 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("__dom: unknown op %q", op)
+}
+
+// glider is a host that can scroll smoothly. It calls __glided with the id, and
+// whether something else has scrolled n since, when that is over.
+type glider interface {
+	Glide(n *dom.Node, x, y float64) bool
+	GoesTo(n *dom.Node) (x, y float64, id int)
+}
+
+// glides scrolls n, a box or the document, smoothly to x, y if how or, for
+// "auto", scroll-behavior of the element of says so. It reports whether it does.
+func (d *DOM) glides(of, n *dom.Node, x, y float64, how string) bool {
+	h, ok := d.host.(glider)
+	if !ok || of == nil || how != "smooth" && (how == "instant" || d.host.ComputedStyle(of, "scroll-behavior") != "smooth") {
+		return false
+	}
+	return h.Glide(n, x, y)
 }
 
 // scrolled is how far what is in n is scrolled.
@@ -1786,7 +1855,7 @@ func (d *DOM) holdsFixed(n *dom.Node) bool {
 // window.
 func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == firstBody(n.Document())) {
-		w, h, _, _ = d.host.Viewport()
+		w, h = d.window()
 		return 0, 0, w, h
 	}
 	_, _, w, h, ok := d.flat(n)
@@ -1794,7 +1863,27 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 		return 0, 0, 0, 0
 	}
 	x, y = d.px(n, "border-left-width"), d.px(n, "border-top-width")
-	return x, y, max(0, w-x-d.px(n, "border-right-width")), max(0, h-y-d.px(n, "border-bottom-width"))
+	bar := d.barRoom(n)
+	x, y = x+bar[3], y+bar[0]
+	return x, y, max(0, w-x-bar[1]-d.px(n, "border-right-width")), max(0, h-y-bar[2]-d.px(n, "border-bottom-width"))
+}
+
+// window is the size of the window without its scroll bars.
+func (d *DOM) window() (w, h float64) {
+	w, h, _, _ = d.host.Viewport()
+	if b, ok := d.host.(interface{ WindowBars() (w, h float64) }); ok {
+		bw, bh := b.WindowBars()
+		w, h = max(0, w-bw), max(0, h-bh)
+	}
+	return w, h
+}
+
+// barRoom is the room that the scroll bars of n take on each side.
+func (d *DOM) barRoom(n *dom.Node) (room [4]float64) {
+	if b, ok := d.host.(interface{ BarRoom(*dom.Node) [4]float64 }); ok {
+		room = b.BarRoom(n)
+	}
+	return room
 }
 
 // boxed reports whether n has a box of its own also in a line of text.
@@ -1824,7 +1913,7 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 // contents is the size of the page, whose root element is root: at least that of
 // the window.
 func (d *DOM) contents(root *dom.Node) (w, h float64) {
-	w, h, _, _ = d.host.Viewport()
+	w, h = d.window()
 	_, _, rw, rh, _ := d.flat(root)
 	w, h = max(w, rw), max(h, rh)
 	if s, ok := d.host.(interface {
@@ -2090,6 +2179,9 @@ func asksFocus(nodes []*dom.Node) (yes bool) {
 }
 
 func (d *DOM) came(nodes []*dom.Node) {
+	if d.filled.any {
+		d.cameShown(nodes)
+	}
 	if d.shadows {
 		d.slots.Came(nodes)
 	}

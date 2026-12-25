@@ -37,9 +37,9 @@ func dirOf(n *dom.Node) string {
 	return "ltr"
 }
 
-// directionOf is the direction of n by the dir attribute of it or of what it is
+// DirectionOf is the direction of n by the dir attribute of it or of what it is
 // in, which is what :dir() asks about.
-func directionOf(n *dom.Node) string {
+func DirectionOf(n *dom.Node) string {
 	for ; n != nil; n = n.Up() {
 		if n.Type == dom.TypeElement {
 			if dir := dirOf(n); dir != "" {
@@ -96,7 +96,7 @@ func (o *otherSides) put(id propID, w winner, lost bool) {
 // turn gives what was declared for the start and the end of a line the sides
 // that these are where text runs to the left. They were parsed as if it ran to
 // the right.
-func (o otherSides) turn(wins *[propCount]winner, mask *[4]uint64, l, r propID) {
+func (o otherSides) turn(wins *[propCount]winner, mask *propMask, l, r propID) {
 	var placed, inline [2]*winner // for the left and the right
 	for i, id := range [2]propID{l, r} {
 		file := func(w winner) {
