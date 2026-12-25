@@ -1419,7 +1419,7 @@ func (p *Page) labelTarget(label *dom.Node) *dom.Node {
 		if n == nil || found != nil {
 			return
 		}
-		if n.Type == dom.TypeElement && (n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" || n.Tag == "button") {
+		if n.Type == dom.TypeElement && (n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select" || n.Tag == "button" || n.IsField()) {
 			found = n
 			return
 		}

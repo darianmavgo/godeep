@@ -88,6 +88,15 @@ func data(method, address string) (*Response, error) {
 	return &Response{URL: address, StatusCode: http.StatusOK, StatusText: "OK", Header: http.Header{"Content-Type": {kind}}, Body: body, Type: "basic"}, nil
 }
 
+// DataBytes is what a data: address holds.
+func DataBytes(address string) ([]byte, error) {
+	r, err := data(http.MethodGet, address)
+	if err != nil {
+		return nil, err
+	}
+	return r.Body, nil
+}
+
 // unescape decodes %41 and the like. A % that begins no such code stays.
 func unescape(s string) []byte {
 	out := make([]byte, 0, len(s))

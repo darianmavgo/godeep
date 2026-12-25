@@ -58,7 +58,7 @@ func (p *Page) editing(n *dom.Node) *edit {
 		p.edits.put(n, e)
 	}
 	if v := nodeValue(n); v != e.text { // a script has set it
-		same := n.Tag == "textarea" && !n.Own("value")
+		same := n.Tag == "textarea" && !n.Holds("value")
 		if at := utf8.RuneCountInString(v); !same {
 			e.put(at, false)
 		} else if oneBreak.Replace(v) != oneBreak.Replace(e.text) { // the markup has changed

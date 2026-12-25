@@ -191,7 +191,7 @@ func TestStartPageClicks(t *testing.T) {
 		t.Fatalf("New tab made %d tabs", win.Tabs())
 	}
 	menu("more", 1241, 63)
-	item("More tools")
+	item("Find, edit, and more tools")
 	item("Developer tools")
 	if !win.tab().devtools.open {
 		t.Error("Developer tools did not open")

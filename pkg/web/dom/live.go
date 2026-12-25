@@ -145,6 +145,6 @@ func (n *Node) DropLive(name string) {
 	}
 }
 
-// Own reports whether the control holds a name of its own by now, which the
+// Holds reports whether the control holds a name of its own by now, which the
 // markup doesn't change any more.
-func (n *Node) Own(name string) bool { _, kept := n.marked[name]; return kept }
+func (n *Node) Holds(name string) bool { _, kept := n.marked[name]; return kept }

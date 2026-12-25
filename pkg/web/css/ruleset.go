@@ -557,6 +557,10 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 			continue
 		}
 		for j := range p.Args {
+			if strings.HasPrefix(p.Name, "nth-") { // which siblings count
+				f.selector(&p.Args[j], u|useNext, false)
+				continue
+			}
 			around := f.rule.around
 			f.rule.around = around || len(p.Args[j].Parts) > 1
 			f.selector(&p.Args[j], u, len(p.Args[j].Parts) == 1)
