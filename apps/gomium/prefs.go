@@ -30,6 +30,7 @@ var choices = map[string]func(string) bool{
 	"preference.homepage":                                func(s string) bool { return s == "" || isPage(s) },
 	"preference.session.restore_on_startup":              oneOf("1", "4", "5"),
 	"preference.session.startup_urls":                    func(s string) bool { return !slices.ContainsFunc(strings.Fields(s), notPage) },
+	"preference.search.suggest_enabled":                  onOff,
 	"preference.webkit.webprefs.default_font_size":       fontSize,
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }

@@ -130,6 +130,7 @@ func (w *Tab) searchFrom(target string) search.By {
 	}
 	for _, it := range w.ac.items {
 		switch {
+		case it.Kind == suggestTyped: // By has it
 		case it.Kind == suggestSearch || it.Kind == suggestSite:
 			by.Shown = append(by.Shown, it.row)
 		case it.Kind == suggestBookmark:

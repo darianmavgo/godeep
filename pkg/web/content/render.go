@@ -83,11 +83,13 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	noDownloads         bool
-	frameAllow          string // the allow attribute of the frame that it is in
+	dialogs             dialogs // of the page around it
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
 	came                *arrived    // see Page.came
 	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	Dialog              DialogFunc  // shows alert, confirm and prompt; nil: they are answered with no
 	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
@@ -159,7 +161,10 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL               string // after redirects
+	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
+	heldIn            *dom.Node
+	shownIn           [9]float64 // where that was, and what of it could be seen
+	URL               string     // after redirects
 	Doc               *dom.Node
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
@@ -295,8 +300,9 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()     // tells the page around it that a click is spent
-	noPopups            bool       // its sandbox forbids them
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	dialogs             dialogs
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
@@ -821,6 +827,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask
+	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
@@ -840,7 +847,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.noticeHeaders(opt.Header)
 	out.checkAttrs(doc)
+	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base

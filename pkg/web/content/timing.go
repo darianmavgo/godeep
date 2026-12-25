@@ -200,6 +200,10 @@ func (p *Page) tellArrival(h http.Header) {
 			v["serverTiming"] = strings.Join(s, ",")
 		}
 	}
+	v["featurePolicy"] = p.featurePolicy(h)
+	if strings.TrimSpace(h.Get("Origin-Agent-Cluster")) == "?0" {
+		_, _ = p.Runtime.Call("__siteKeyed")
+	}
 	if v := h.Values("Permissions-Policy"); len(v) > 0 && fetch.PolicyAllows(v, "unload", p.origin) {
 		_, _ = p.Runtime.Call("__allowUnload")
 	}

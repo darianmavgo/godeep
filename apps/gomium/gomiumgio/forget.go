@@ -54,7 +54,11 @@ func (g *forgetting) start(f *fetch.Fetcher, st *settings.Store, run func(string
 				return
 			case <-time.After(wait):
 			}
-			_, _ = g.forget(ctx, st, f.Mode().Name, time.Now()) // a disk that can't be written: later
+			name := "" // the one chosen
+			if m := f.Mode(); m != nil {
+				name = m.Name
+			}
+			_, _ = g.forget(ctx, st, name, time.Now()) // a disk that can't be written: later
 		}
 	})
 }

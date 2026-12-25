@@ -63,7 +63,7 @@
     "Document.adoptNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is of type '#document', which may not be adopted."); },
     "Document.importNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is a document, which may not be imported."); },
     "=Document.body"(b) { if (b === null || b.localName !== "body" && b.localName !== "frameset") fail("HierarchyRequestError", "The new body element is of type '" + b?.tagName + "'. It must be either a 'BODY' or 'FRAMESET' element."); },
-    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
+    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (d === "") fail("SecurityError", "'' is an empty domain."); if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
     "Element.setAttributeNS"(ns, q) { qualified(q, true, space(ns)); },
     "Element.attachShadow"(init) {
       const mode = init?.mode;
@@ -83,11 +83,10 @@
     "ResizeObserver.observe"(t, o) { oneOf(o, "ResizeObserverOptions", "box", "ResizeObserverBoxOptions", ["border-box", "content-box", "device-pixel-content-box"]); },
     "new IntersectionObserver"(cb, o) {
       if (!o) return;
-      const { root, rootMargin, threshold } = o;
+      const { root, threshold } = o;
       if (root !== undefined && root !== null && !(_int.__isFar?.(root)) && !(root instanceof Element || root instanceof Document)) member("IntersectionObserverInit", "root", "The provided value is not of type '(Document or Element)'.");
       const l = threshold === undefined ? [] : typeof threshold === "object" && threshold !== null && threshold[Symbol.iterator] ? [...threshold] : [threshold];
       for (const t of l) if (!Number.isFinite(+t)) member("IntersectionObserverInit", "threshold", "The provided double value is non-finite.");
-      if (rootMargin !== undefined && !/^\s*(([-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(px|%|cm|mm|in|pt|pc|q)|[-+]?0+(\.0*)?)(\s+|$)){0,4}$/i.test(rootMargin)) fail("SyntaxError", "rootMargin must be specified in absolute length units or percent.");
       for (const t of l) if (t < 0 || t > 1) throw new RangeError("Threshold values must be numbers between 0 and 1");
     },
     "new DOMMatrix"(init) {

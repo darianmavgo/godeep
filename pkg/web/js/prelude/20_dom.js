@@ -9,7 +9,7 @@
   const __dom = g.__dom;
   const __host = g.__host;
   const __cssom = g.__cssom;
-  const __now = g.__now;
+  const { __now, __console } = g;
   const define = _int.__define;
   const rawD = __dom;
   // The document's encoding, in which it writes the queries of its addresses.
@@ -39,9 +39,11 @@
   // their ends before op changes the tree; the selection is shown after that.
   const rangeEnds = new Map(); // by the id of the node that an end is in
   let repick = false;
+  let versions = null; // see __versionOf
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
+    if (versions) { const o = idOf(wrap(rawD("owner", id))) || id; versions.set(o, (versions.get(o) || 0) + 1); }
     if (rangeEnds.size || walks.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
@@ -50,6 +52,9 @@
     return res;
   };
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  // __versionOf is how often the document with this id has changed since the
+  // first question, for the iterators of 23_xpath.js.
+  _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
@@ -679,7 +684,8 @@
   });
 
   // ---- Node ---------------------------------------------------------------
-  const names = { 3: "#text", 8: "#comment", 9: "#document", 11: "#document-fragment" };
+  const isData = (t) => t === 3 || t === 8 || t === 4 || t === 7;
+  const names = { 3: "#text", 4: "#cdata-section", 8: "#comment", 9: "#document", 11: "#document-fragment" };
   const checkNode = (o) => {
     if (!o || !o[ID]) throw new TypeError("Illegal invocation");
     return o[ID];
@@ -723,7 +729,7 @@
       checkNode(this);
       const t = this[NT], tag = this[LN], ns = this[NS];
       if (t === 1) return ns === "" && !(anyXML && this.ownerDocument[NS] === "xml") ? tag.toUpperCase() : tag;
-      if (t === 10) return tag;
+      if (t === 10 || t === 7) return tag;
       return names[t];
     }
     get baseURI() { checkNode(this); return document.baseURI; }
@@ -744,13 +750,13 @@
     hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
     get isConnected() { return rawD("isConnected", checkNode(this)); }
     getRootNode(opt) { checkNode(this); let n = this; for (let p = n.parentNode || opt && opt.composed && n._host; p; p = n.parentNode || opt && opt.composed && n._host) n = p; return n; }
-    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? rawD("data", id) : null; }
-    set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
+    get nodeValue() { const id = checkNode(this); const t = this[NT]; return isData(t) ? rawD("data", id) : null; }
+    set nodeValue(v) { checkNode(this); const t = this[NT]; if (isData(t)) this.data = v; }
     get textContent() {
       const id = checkNode(this);
       const t = this[NT];
       if (t === 9 || t === 10) return null;
-      if (t === 3 || t === 8) return rawD("data", id);
+      if (isData(t)) return rawD("data", id);
       syncCache();
       if (textCache.has(id)) return textCache.get(id);
       const v = rawD("text", id);
@@ -759,7 +765,7 @@
     }
     set textContent(v) {
       const t = this.nodeType;
-      if (t === 3 || t === 8) { this.data = v; return; }
+      if (isData(t)) { this.data = v; return; }
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
       const removed = who && kidsOf(this);
@@ -1103,8 +1109,12 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "CDATASection", CDATASection);
+  const start = ":A-Z_a-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u02ff\\u0370-\\u037d\\u037f-\\u1fff\\u200c\\u200d\\u2070-\\u218f\\u2c00-\\u2fef\\u3001-\\ud7ff\\uf900-\\ufdcf\\ufdf0-\\ufffd\\u{10000}-\\u{effff}";
+  const xmlName = new RegExp("^[" + start + "][" + start + ".0-9\\u00b7\\u0300-\\u036f\\u203f\\u2040-]*$", "u");
   class ProcessingInstruction extends CharacterData {
     constructor() { throw new TypeError("Illegal constructor"); }
+    get target() { checkNode(this); return this[LN]; }
+    get sheet() { checkNode(this); return null; }
   }
   define(g, "ProcessingInstruction", ProcessingInstruction);
 
@@ -1770,9 +1780,14 @@
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
-    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", checkNode(this)); return new DOMRect(x, y, w, h); }
+    getBoundingClientRect() {
+      const id = checkNode(this), r = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const [x, y, w, h] = r === undefined ? rawD("rect", id) : r || [0, 0, 0, 0];
+      return new DOMRect(x, y, w, h);
+    }
     getClientRects() {
-      const r = rawD("pieces", checkNode(this)), out = [];
+      const id = checkNode(this), at = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const r = at === undefined ? rawD("pieces", id) : at || [], out = [];
       for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
       return rectList(out);
     }
@@ -3220,6 +3235,8 @@
         return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
       case 8: return Comment.prototype;
+      case 4: return CDATASection.prototype;
+      case 7: return ProcessingInstruction.prototype;
       case 9: return ns === "xml" ? XMLDocument.prototype : HTMLDocument.prototype;
       case 10: return DocumentType.prototype;
       case 11: return DocumentFragment.prototype;
@@ -3902,8 +3919,18 @@
     }
     createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
     createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
-    createCDATASection(s) { return this.createTextNode(s); }
-    createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
+    createCDATASection(s) {
+      s = String(s);
+      if (this[NS] !== "xml") throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "NotSupportedError");
+      if (s.includes("]]>")) throw new DOMException("Failed to execute 'createCDATASection' on 'Document': String cannot contain ']]>' since that is the end delimiter of a CData section.", "InvalidCharacterError");
+      return wrapKnown(rawD("createText", s, this[ID], "#cdata-section"), 4, "#cdata-section", "");
+    }
+    createProcessingInstruction(t, s) {
+      t = String(t); s = String(s);
+      if (!xmlName.test(t)) throw new DOMException("Failed to execute 'createProcessingInstruction' on 'Document': The target provided ('" + t + "') is not a valid name.", "InvalidCharacterError");
+      if (s.includes("?>")) throw new DOMException("Failed to execute 'createProcessingInstruction' on 'Document': The data provided ('" + s + "') contains '?>'.", "InvalidCharacterError");
+      return wrapKnown(rawD("createComment", s, this[ID], t), 7, t, "");
+    }
     createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) {
       n = String(n);
@@ -3953,10 +3980,9 @@
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
-    get characterSet() { return charset(); }
-    get charset() { return charset(); }
-    get inputEncoding() { return charset(); }
-    get inputEncoding() { return "UTF-8"; }
+    get characterSet() { return this === g.document ? charset() : "UTF-8"; }
+    get charset() { return this.characterSet; }
+    get inputEncoding() { return this.characterSet; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
@@ -3974,7 +4000,7 @@
       return at;
     }
     get domain() { return g.location.hostname; }
-    set domain(v) {}
+    set domain(v) { if (!siteKeyed) __console("warn", "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed."); }
     get referrer() { return __host("referrer") || ""; }
     get cookie() { if (this !== g.document) return ""; boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
     set cookie(v) { v = String(v); if (this !== g.document) return; boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
@@ -4048,9 +4074,9 @@
     releaseEvents() {}
     clear() {}
     createAttributeNS(ns, name) { return newAttr(null, String(name), "", ns == null || ns === "" ? null : String(ns)); }
-    createExpression(expr) { return _int.__as("XPathExpression", { evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); } }); }
+    createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
-    evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); }
+    evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
     exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
@@ -4109,7 +4135,7 @@
     }
   });
   define(g, "XMLSerializer", class XMLSerializer {
-    serializeToString(n) { return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
+    serializeToString(n) { if (n instanceof Attr) return ""; return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
   });
 
   define(g, "document", wrap(rawD("doc")));
@@ -4210,6 +4236,9 @@
     const from = el || body;
     return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
+  // __siteKeyed: the header Origin-Agent-Cluster says that pages of one site go together.
+  let siteKeyed = false;
+  _int.__siteKeyed = () => { siteKeyed = true; };
   _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
