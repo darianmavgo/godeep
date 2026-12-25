@@ -45,7 +45,7 @@ func (d *DOM) arrivals(out []any, n *dom.Node, load, custom bool) []any {
 		return out
 	}
 	visit := func(e *dom.Node) {
-		if custom && e.NS == "" && e.Attr["is"] != "" { // one that extends a built-in element
+		if custom && e.NS == "" && e.IsValue() != "" { // one that extends a built-in element
 			out = append(out, d.ID(e), "="+e.Tag, e.NS)
 		}
 		switch e.Tag {

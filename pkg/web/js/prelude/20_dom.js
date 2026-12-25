@@ -449,16 +449,24 @@
       this.has_ = n;
       this.ids = this.hold = null;
       if (this.op === "controls") this.names = nameFields(t, this.names || []);
-      this.get = this.has = this.ownKeys = undefined;
+      this.get = this.has = undefined; // the names can change without the list
     }
     getOwnPropertyDescriptor(t, p) {
       this.settle();
-      const d = Reflect.getOwnPropertyDescriptor(t, p);
+      const d = Reflect.getOwnPropertyDescriptor(t, p), n = d ? null : this.named(p);
+      if (n) return { value: n, writable: false, enumerable: false, configurable: true };
       if (d && typeof p === "string" && isPlace(p)) d.writable = false;
       return d;
     }
-    defineProperty(t, p, d) { return typeof p === "string" && isPlace(p) ? false : Reflect.defineProperty(t, p, d); }
-    deleteProperty(t, p) { this.settle(); return typeof p === "string" && isPlace(p) ? !(p in t) : Reflect.deleteProperty(t, p); }
+    defineProperty(t, p, d) { return typeof p === "string" && isPlace(p) || !Object.hasOwn(t, p) && this.named(p) ? false : Reflect.defineProperty(t, p, d); }
+    deleteProperty(t, p) { this.settle(); return typeof p === "string" && isPlace(p) ? !(p in t) : Object.hasOwn(t, p) ? Reflect.deleteProperty(t, p) : !this.named(p); }
+    // named is the element that p names, which counts as the list's own property.
+    named(p) {
+      const t = this.target;
+      if (typeof p !== "string" || !(t instanceof HTMLCollection) || p in t) return null;
+      this.settle();
+      return byName(t, p);
+    }
     settle() { if (this.old) this.look(); if (this.ids) this.fill(); }
   }
   const trapGet = function (t, p, r) {
@@ -475,7 +483,18 @@
     return Reflect.get(t, p, r);
   };
   const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
-  const trapKeys = function (t) { this.settle(); return Reflect.ownKeys(t); };
+  const trapKeys = function (t) {
+    this.settle();
+    const keys = Reflect.ownKeys(t);
+    if (!(t instanceof HTMLCollection)) return keys;
+    const names = new Set();
+    for (let i = 0; i < t._n; i++) for (const k of ["id", "name"]) {
+      const v = k === "id" || t[i][NS] === "" ? attrOf(t[i], k) : null;
+      if (v && !names.has(v) && !Object.hasOwn(t, v) && this.named(v)) names.add(v);
+    }
+    if (!names.size) return keys;
+    return [...keys.slice(0, t._n), ...names, ...keys.slice(t._n)];
+  };
   const byProxy = new WeakMap();
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
@@ -728,7 +747,8 @@
         continue;
       }
       const def = e[DEF];
-      if (!def) { if (defOf(e)) owe(e, () => upgrade(e)); }
+      if (!def) tryUpgrade(e);
+      else if (movesNow && def.moved) react(e, def.moved, []);
       else if (def.connected) react(e, def.connected, []);
       if (!turn) moved = true;
     }
@@ -737,11 +757,17 @@
     const begun = begin();
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
-      if (def && def.disconnected) react(e, def.disconnected, []);
+      if (def && def.disconnected && !(movesNow && def.moved)) react(e, def.disconnected, []);
     }
     finish(begun);
   }
+  // What leaves the page loses the focus, also when it goes to another place.
+  const losesFocus = (node) => {
+    if (focused === null || movesNow) return;
+    for (let n = focused; n; n = n.parentNode || n._host || n.host) if (n === node) { setFocused(null); return; }
+  };
   function disconnected(node) {
+    losesFocus(node);
     if (!node || node[NT] !== 1 || !registry.size) return;
     leaving(rawD("customs", node[ID]));
   }
@@ -749,38 +775,109 @@
   // it has been constructed.
   const DEF = _int.__secret("definition");
   const registry = new Map(), definitions = new Map(); // by name, by class
+  // moving and hasMoved call what custom elements want to know of a node that
+  // comes from a document other than that of the page, or goes to one: moving
+  // looks before the change and gives null if there are none.
+  function moving(c) {
+    if (!otherDocuments || !registry.size || c[NT] !== 1 && c[NT] !== 11) return null;
+    const l = rawD("customs", c[ID]), els = [];
+    for (let i = 0; i < l.length; i += 3) {
+      const e = wrapKnown(l[i], 1, tagOf(l[i + 1]), l[i + 2]);
+      if (e[DEF]) els.push(e);
+    }
+    if (!els.length) return null;
+    return { els, from: els[0].ownerDocument, was: rawD("isConnected", c[ID]) };
+  }
+  function hasMoved(m, told) { // told: disconnectedCallback has been seen to
+    const to = m.els[0].ownerDocument;
+    for (const e of m.els) {
+      const def = e[DEF];
+      if (!told && m.was && def.disconnected) react(e, def.disconnected, []);
+      if (to !== m.from && def.adopted) react(e, def.adopted, [m.from, to]);
+    }
+  }
+  const joinedThere = (els) => { for (const e of els) if (e[DEF].connected && rawD("isConnected", e[ID])) react(e, e[DEF].connected, []); };
+  let movesNow = false; // whether moveBefore is at work
+  let nsNow = null; // the namespace of the attribute that setAttributeNS or removeAttributeNS changes
+  const localNow = (name) => (nsNow === null ? name : name.slice(name.indexOf(":") + 1));
+  const interfaces = new Set(); // the classes of HTML elements
+  // The elements whose constructor failed, or runs. What they are stays so.
+  const failed = new WeakSet();
+  const reservedNames = new Set(["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"]);
+  const isCustomName = (s) => /^[a-z][^\t\n\f\r \/>\0A-Z]*$/.test(s) && s.includes("-") && !reservedNames.has(s);
   // An element that extends a built-in one (is="my-button") comes with "=" in
   // front of its tag in the lists of the DOM.
   const tagOf = (t) => (t[0] === "=" ? t.slice(1) : t);
   const defOf = (el) => {
     const t = el[LN], own = registry.get(t);
     if (own && !own.extends) return own;
-    const is = registry.size ? rawD("getAttr", el[ID], "is") : null, def = is === null ? undefined : registry.get(is);
+    const is = registry.size ? rawD("isValue", el[ID]) : "", def = is === "" ? undefined : registry.get(is);
     return def && def.extends === t ? def : undefined;
   };
-  // upgrade constructs el if its name is defined, and calls the callbacks for
-  // what it has already.
-  function upgrade(el) {
+  // tryUpgrade has el made a custom element if its name is defined.
+  function tryUpgrade(el) {
     const def = defOf(el);
-    if (!def || el[DEF] || el[NS] !== "") return false;
-    if (otherDocuments && el.ownerDocument !== g.document) return false;
-    def.stack.push(el);
-    Object.setPrototypeOf(el, def.C.prototype);
-    el[DEF] = def;
-    try { Reflect.construct(def.C, []); rawD("defined", el[ID]); } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    if (!def || el[DEF] || failed.has(el) || el[NS] !== "") return;
+    if (otherDocuments && el.ownerDocument !== g.document) return;
+    owe(el, () => upgrade(el, def));
+  }
+  // upgrade constructs el, and has the callbacks called for what it has
+  // already, in the order of CustomElementDefinition::Upgrade: what the
+  // constructor changes calls none, and one that fails has none called.
+  function upgrade(el, def) {
+    if (el[DEF] || failed.has(el)) return;
+    failed.add(el);
+    const q = owed.get(el);
     if (def.attribute && def.observed.size) {
       const a = rawD("attrs", el[ID]);
-      for (let i = 0; i < a.length; i += 2) if (def.observed.has(a[i])) _int.__guard(def.attribute, el, [a[i], null, a[i + 1], null]);
+      for (let i = 0; i < a.length; i += 2) {
+        const at = el.getAttributeNode(a[i]), local = at ? at.localName : a[i];
+        if (def.observed.has(local)) q.push(() => _int.__guard(def.attribute, el, [local, null, a[i + 1], at ? at.namespaceURI : null]));
+      }
     }
-    if (def.connected && rawD("connected", el[ID])) _int.__guard(def.connected, el, []);
-    return true;
+    if (def.connected && rawD("isConnected", el[ID])) q.push(() => _int.__guard(def.connected, el, []));
+    def.stack.push(el);
+    let ok = false;
+    try {
+      if (def.noShadow && (ex(el).shadow || declared(el))) throw new DOMException("The element already has a ShadowRoot though it is disabled by disabledFeatures static field.", "NotSupportedError");
+      if (Reflect.construct(def.C, []) !== el) throw new TypeError("custom element constructors must call super() first and must not return a different object");
+      ok = true;
+    } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    if (!ok) { q.length = 0; return; }
+    become(el, def);
+  }
+  function become(el, def) {
+    failed.delete(el);
+    el[DEF] = def;
+    rawD("defined", el[ID]);
+  }
+  // construct is what createElement does for the name of a custom element.
+  function construct(def) {
+    const no = (why) => new DOMException("Failed to execute 'createElement' on 'Document': The result must " + why, "NotSupportedError");
+    try {
+      const el = Reflect.construct(def.C, []);
+      if (!el || !el[ID] || !(el instanceof HTMLElementBase)) throw new TypeError("Failed to execute 'createElement' on 'Document': The result must implement HTMLElement interface");
+      if (rawD("attrs", el[ID]).length) throw no("not have attributes");
+      if (rawD("count", el[ID])) throw no("not have children");
+      if (el.parentNode) throw no("not have a parent");
+      if (el.ownerDocument !== g.document) throw no("be in the same document");
+      if (el[LN] !== def.name) throw no("have the same localName");
+      return el;
+    } catch (e) { _int.__reportError(e); }
+    const el = wrapKnown(rawD("create", def.name), 1, def.name, "");
+    Object.setPrototypeOf(el, g.HTMLUnknownElement.prototype);
+    failed.add(el);
+    return el;
   }
   // upgradeCopy upgrades what is in a new copy of a node.
   function upgradeCopy(node) {
     if (!registry.size || node[NT] !== 1 && node[NT] !== 11) return;
     if (otherDocuments && node.ownerDocument !== g.document) return;
     const els = rawD("customs", node[ID]);
-    for (let i = 0; i < els.length; i += 3) upgrade(wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]));
+    if (!els.length) return;
+    const begun = begin();
+    for (let i = 0; i < els.length; i += 3) tryUpgrade(wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]));
+    finish(begun);
   }
   // Until a script gets at another document, or at what is in a template,
   // every node belongs to g.document.
@@ -820,7 +917,13 @@
         if (p.length !== q.length) return false;
         const had = new Map();
         for (let i = 0; i < q.length; i += 2) had.set(q[i], q[i + 1]);
-        for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) return false;
+        for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) {
+          // Those with a prefix are the same by namespace and local name.
+          const key = (x) => (x.namespaceURI ?? "") + "\0" + x.localName, by = new Map();
+          for (const x of b.attributes) by.set(key(x), x.value);
+          for (const x of a.attributes) if (by.get(key(x)) !== x.value) return false;
+          break;
+        }
       }
       const x = childrenOf(a), y = childrenOf(b);
       if (x.length !== y.length) return false;
@@ -894,7 +997,7 @@
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
       const removed = who && kidsOf(this);
-      const gone = registry.size && rawD("connected", checkNode(this)) ? rawD("customs", checkNode(this)) : null;
+      const gone = registry.size && rawD("isConnected", checkNode(this)) ? rawD("customs", checkNode(this)) : null;
       D("setText", checkNode(this), v == null ? "" : String(v));
       if (gone) left(this, gone);
       if (who) {
@@ -927,19 +1030,21 @@
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
       const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
+      const m = moving(c);
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
       if (this[LN] === "picture") inPicture(this, c);
       const flags = typeof res === "number" ? res : res[0];
-      const begun = flags === 3 && begin();
+      const begun = (flags === 3 || m !== null) && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
+      if (m) hasMoved(m, flags & 1);
       if (oldWho) record("childList", oldParent, { removedNodes: oldParent === c ? added : [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
         if (res !== flags) arrived(res, 1);
         if (this[LN] === "script" && !started.has(this)) connected(this);
-      }
+      } else if (m) joinedThere(m.els);
       finish(begun);
       return c;
     }
@@ -950,7 +1055,7 @@
       if (farThis(c)) throw new DOMException("Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.", "NotFoundError");
       need(c, "removeChild");
       if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
-      const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
+      const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("isConnected", c[ID]);
       const who = watched(this, "childList");
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
@@ -978,12 +1083,14 @@
       let nextSib = who && old.nextSibling;
       if (who && prevSib === n) prevSib = n.previousSibling;
       if (who && nextSib === n) nextSib = n.nextSibling;
-      const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
-      const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
+      const oldWasConnected = old[NT] === 1 && rawD("isConnected", old[ID]);
+      const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("isConnected", n[ID]);
+      const m = moving(n);
       call("replace", checkNode(this), n[ID], old[ID]);
       if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
+      if (m) hasMoved(m, true);
       if (oldWasConnected) disconnected(old);
       if (oldWho && !frag) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
       if (oldWho && frag) record("childList", n, { removedNodes: fragKids });
@@ -1209,15 +1316,30 @@
   };
   // pointed is the element at a place as root sees it: for what is in a shadow
   // tree in it, the host of that.
-  function pointed(root, x, y) {
-    const at = wrap(rawD("elementAt", 0, +x, +y));
-    for (let n = at; n;) {
+  const pointed = (root, x, y) => knownIn(root, wrap(rawD("elementAt", 0, +x, +y)));
+  // knownIn is what a script in the tree of root may know of n: itself, or
+  // the host of the shadow tree that it is in.
+  const knownIn = (root, n) => {
+    if (!n) return n;
+    for (;;) {
       const r = n.getRootNode();
-      if (r === root) return n;
-      n = r instanceof ShadowRoot ? r._host : null;
+      if (!(r instanceof ShadowRoot)) return n;
+      for (let up = root; up; up = up instanceof ShadowRoot ? up._host.getRootNode() : null) if (up === r) return n;
+      n = r._host;
     }
-    return at;
-  }
+  };
+  // pointedAll is the element at a point and what it is in as it shows, with
+  // those of the shadow trees that root may know of.
+  const pointedAll = (root, x, y) => {
+    const out = [];
+    for (let n = wrap(rawD("elementAt", 0, +x, +y)); n;) {
+      const k = knownIn(root, n);
+      if (k !== out.at(-1) && g.getComputedStyle(n).display !== "contents") out.push(k);
+      const slot = rawD("slotOf", n[ID]), r = slot ? null : n.parentNode;
+      n = slot ? wrap(slot) : r instanceof ShadowRoot ? r._host : n.parentElement;
+    }
+    return out;
+  };
   class ShadowRoot extends DocumentFragment {
     get host() { return this._host; }
     get clonable() { return !!this._clonable; }
@@ -1227,7 +1349,7 @@
     get styleSheets() { return _int.__styleSheets ? _int.__styleSheets(this) : []; }
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
-    elementsFromPoint(x, y) { const out = []; for (let n = pointed(this, x, y); n; n = n.parentElement) out.push(n); return out; }
+    elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1337,7 +1459,7 @@
     const begun = begin();
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
-      if (e !== n && def && def.disconnected && !rawD("connected", e[ID])) react(e, def.disconnected, []);
+      if (e !== n && def && def.disconnected && !rawD("isConnected", e[ID])) react(e, def.disconnected, []);
     }
     finish(begun);
   }
@@ -1608,9 +1730,8 @@
     constructor(key, el, name, value, ns) {
       if (key !== attrKey || !key) throw new TypeError("Illegal constructor");
       super();
-      const i = name.indexOf(":");
       this.#on = el; this.#name = name; this.#value = value;
-      this.#ns = ns !== undefined ? ns : el && (i > 0 || name === "xmlns") ? rawD("namespace", el[ID], i > 0 ? name.slice(0, i) : name) : null;
+      this.#ns = ns !== undefined ? ns : el ? rawD("attrSpace", el[ID], name) : null;
     }
     // _on puts it on an element, or takes it off that with the value it had.
     _on(el, value) { this.#on = el; if (!el) this.#value = value; }
@@ -1675,6 +1796,12 @@
     const e = extra.get(el), a = e && e.attrs && e.attrs.get(name);
     if (a) { e.attrs.delete(name); a._on(null, old); }
   };
+  // spaced tells the element which namespace its new attribute is of.
+  const spaced = (el, name, ns) => {
+    if (ns === null && !name.includes(":") && name !== "xmlns") return;
+    if (el[NS] === "" && !rawD("hasAttr", el[ID], name)) return;
+    rawD("setAttrSpace", el[ID], name, ns ?? "");
+  };
   // attrPut puts the attribute node a on el and gives back the one it replaces.
   function attrPut(el, a, op) {
     checkNode(el);
@@ -1683,8 +1810,11 @@
     if (a.ownerElement) throw new DOMException("Failed to execute '" + op + "': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
     const old = attrNamed(el, a.name), v = a.value;
     if (old) attrGone(el, old.name, old.value);
-    setAttr(el, a.name, v);
+    const was = nsNow;
+    nsNow = a.namespaceURI;
+    try { setAttr(el, a.name, v); } finally { nsNow = was; }
     const name = attrName(el, a.name);
+    if (name !== null) spaced(el, name, a.namespaceURI);
     if (name !== null) {
       const e = ex(el);
       attrNodes = true;
@@ -1833,7 +1963,7 @@
       v = String(v);
       const low = this[NS] === "" ? n.toLowerCase() : n, tag = this[LN], def = this[DEF];
       const who = watched(this, "attributes");
-      const mine = def !== undefined && def.observed.has(low);
+      const mine = def !== undefined && def.observed.has(localNow(low));
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
@@ -1841,13 +1971,16 @@
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
+      const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110; // "on"
+      if (handles) _int.__attrHandler(this, low, false);
       D("setAttr", checkNode(this), n, v, own);
+      if (handles) _int.__attrHandler(this, low, true);
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (opens) _int.__opened(this, true);
       if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
-      if (mine) react(this, def.attribute, [low, old, v, null]);
+      if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
       if (relink) __host("resource", this[ID]);
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
@@ -1855,7 +1988,15 @@
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
-      setAttr(this, n, v);
+      const was = nsNow;
+      ns = nsNow = ns == null || ns === "" ? null : String(ns);
+      n = String(n);
+      try {
+        const local = ns === null ? n : n.slice(n.indexOf(":") + 1), has = rawD("attrNS", checkNode(this), ns ?? "", local);
+        if (has) { setAttr(this, has, v); return; }
+        setAttr(this, n, v);
+        spaced(this, n, ns);
+      } finally { nsNow = was; }
     }
     removeAttribute(n) {
       n = String(n);
@@ -1864,7 +2005,10 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       const showed = this[LN] === "img" ? imageNow(this) : null;
+      const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110;
+      if (handles) _int.__attrHandler(this, low, false);
       D("removeAttr", checkNode(this), n);
+      if (handles) _int.__attrHandler(this, low, true);
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
@@ -1874,9 +2018,13 @@
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
-      if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
+      if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
     }
-    removeAttributeNS(ns, n) { removeAttr(this, rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
+    removeAttributeNS(ns, n) {
+      const was = nsNow;
+      nsNow = ns == null || ns === "" ? null : String(ns);
+      try { removeAttr(this, rawD("attrNS", checkNode(this), nsNow ?? "", String(n))); } finally { nsNow = was; }
+    }
     toggleAttribute(n, force) {
       n = String(n);
       if (this[NS] === "") n = asciiLower(n);
@@ -1971,7 +2119,7 @@
       const e = ex(this);
       const own = e.shadow || declared(this);
       if (init.slotAssignment !== undefined && init.slotAssignment !== "manual" && init.slotAssignment !== "named") throw new TypeError("Failed to execute 'attachShadow' on 'Element': Failed to read the 'slotAssignment' property from 'ShadowRootInit': The provided value '" + init.slotAssignment + "' is not a valid enum value of type SlotAssignmentMode.");
-      const def = this[NS] === "" ? registry.get(this.getAttribute("is") ?? this[LN]) : undefined;
+      const def = this[NS] === "" ? registry.get(rawD("isValue", this[ID]) || this[LN]) : undefined;
       if (def?.C?.disabledFeatures && Array.from(def.C.disabledFeatures).includes("shadow")) throw new DOMException("Failed to execute 'attachShadow' on 'Element': attachShadow() is disabled by disabledFeatures static field.", "NotSupportedError");
       if (own && own._declared && own._mode === init.mode) { // from the page's markup: a script takes it over once
         own._declared = false;
@@ -2024,7 +2172,11 @@
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     ariaNotify() {}
-    moveBefore(node, child) { return this.insertBefore(node, child || null); }
+    moveBefore(node, child) {
+      const was = movesNow;
+      movesNow = !!node && node.isConnected && this.isConnected;
+      try { return this.insertBefore(node, child || null); } finally { movesNow = was; }
+    }
     requestPointerLock() {}
     setPointerCapture(id) {
       checkNode(this);
@@ -2303,7 +2455,10 @@
     _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
   };
   const blurIt = (el) => {
-    if (focused !== el) return;
+    if (focused !== el) { // the host of the shadow tree that has it, too
+      if (!focused || !rootOf(el) || el.getRootNode().activeElement !== el) return;
+      el = focused;
+    }
     const quiet = inside;
     setFocused(null);
     if (isFrame(el)) leaveFrame(el, false);
@@ -2315,16 +2470,27 @@
     // Only custom elements are constructed: by an upgrade, or by `new`.
     constructor() {
       const def = definitions.get(new.target);
-      if (!def) throw new TypeError("Illegal constructor");
-      const up = def.stack[def.stack.length - 1];
-      if (up) { // a second super() for it makes a new element
-        def.stack[def.stack.length - 1] = null;
-        return up;
+      let active = new.target; // the interface whose constructor it is
+      while (typeof active === "function" && !interfaces.has(active)) active = Object.getPrototypeOf(active);
+      if (typeof active !== "function") active = HTMLElement;
+      if (!def || active === new.target) throw new TypeError("Illegal constructor");
+      if (!def.extends && active !== HTMLElement) throw new TypeError("Illegal constructor: autonomous custom elements must extend HTMLElement");
+      if (def.extends && protoFor(1, def.extends, "") !== active.prototype) throw new TypeError("Illegal constructor: localName does not match the HTML element interface");
+      let proto = new.target.prototype;
+      if (proto === null || typeof proto !== "object" && typeof proto !== "function") proto = active.prototype;
+      const at = def.stack.length - 1;
+      let el;
+      if (at >= 0) {
+        el = def.stack[at];
+        if (!el) throw new TypeError("This instance is already constructed");
+        def.stack[at] = null;
+      } else {
+        const tag = def.extends || def.name;
+        el = wrapKnown(rawD("create", tag), 1, tag, "");
+        if (def.extends) rawD("setIs", el[ID], def.name);
+        become(el, def);
       }
-      const tag = def.extends || def.name, el = wrapKnown(rawD("create", tag), 1, tag, "");
-      if (def.extends) rawD("setAttr", el[ID], "is", def.name);
-      Object.setPrototypeOf(el, new.target.prototype);
-      el[DEF] = def;
+      if (!Reflect.setPrototypeOf(el, proto)) throw new TypeError("Unable to call SetPrototype on this element");
       return el;
     }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
@@ -2363,6 +2529,7 @@
   }
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
+  interfaces.add(HTMLElement);
   define(_int, "__focused", () => focused);
   define(_int, "__focusedID", () => (focused && focused.isConnected ? idOf(focused) : 0));
   define(_int, "__setFocused", setFocused);
@@ -2425,6 +2592,7 @@
     Object.defineProperty(C, "name", { value: name });
     if (spec) reflect(C, spec);
     define(g, name, C);
+    interfaces.add(C);
     for (const t of tags) classes[t] = C;
     return C;
   };
@@ -2479,6 +2647,7 @@
     if (!take) return;
     let fn = null;
     if (src !== null) {
+      g[name] = null; // it doesn't hear of what is wrong with the new one
       try { fn = _int.__handlerOf(src, name, null, b); } catch (e) { _int.__reportError(e); }
     }
     g[name] = fn;
@@ -3637,14 +3806,14 @@
       const failed = "Failed to execute 'define' on 'CustomElementRegistry': ";
       if (typeof C !== "function") throw new TypeError(failed + "parameter 2 is not of type 'Function'.");
       name = String(name);
-      if (!/^[a-z][^\0\t\n\f\r \/>A-Z]*$/.test(name) || !name.includes("-")) throw new DOMException(failed + "\"" + name + "\" is not a valid custom element name", "SyntaxError");
+      if (!isCustomName(name)) throw new DOMException(failed + "\"" + name + "\" is not a valid custom element name", "SyntaxError");
       if (registry.has(name)) throw new DOMException(failed + "the name \"" + name + "\" has already been used with this registry", "NotSupportedError");
       if (definitions.has(C)) throw new DOMException(failed + "this constructor has already been used with this registry", "NotSupportedError");
       const ext = options && options.extends !== undefined ? String(options.extends) : null;
-      if (ext !== null && ext.includes("-")) throw new DOMException(failed + "\"" + ext + "\" is a valid custom element name", "NotSupportedError");
+      if (ext !== null && isCustomName(ext)) throw new DOMException(failed + "\"" + ext + "\" is a valid custom element name", "NotSupportedError");
       if (ext !== null && protoFor(1, ext, "") === g.HTMLUnknownElement.prototype) throw new DOMException(failed + "\"" + ext + "\" is an HTMLUnknownElement", "NotSupportedError");
-      if (defining) throw new DOMException(failed + "definition is already running", "NotSupportedError");
-      const def = { name, C, extends: ext, stack: [], observed: new Set(), connected: undefined, disconnected: undefined, adopted: undefined, attribute: undefined };
+      if (defining) throw new DOMException(failed + "an element definition is already being processed", "NotSupportedError");
+      const def = { name, C, extends: ext, stack: [], observed: new Set(), connected: undefined, disconnected: undefined, moved: undefined, adopted: undefined, attribute: undefined, noShadow: false, noInternals: false, form: false };
       defining = true;
       try {
         const proto = C.prototype;
@@ -3656,20 +3825,29 @@
         };
         def.connected = callback("connectedCallback");
         def.disconnected = callback("disconnectedCallback");
+        def.moved = callback("connectedMoveCallback");
         def.adopted = callback("adoptedCallback");
         def.attribute = callback("attributeChangedCallback");
         if (def.attribute) { const l = C.observedAttributes; if (l !== undefined) for (const a of l) def.observed.add(String(a)); }
+        const off = C.disabledFeatures;
+        if (off !== undefined) for (const f of [...off].map(String)) if (f === "shadow") def.noShadow = true; else if (f === "internals") def.noInternals = true;
+        def.form = !!C.formAssociated;
+        if (def.form) for (const k of ["formAssociatedCallback", "formResetCallback", "formDisabledCallback", "formStateRestoreCallback", "toolFillCallback"]) def[k] = callback(k);
       } finally { defining = false; }
       registry.set(name, def);
       definitions.set(C, def);
-      if (ext === null) for (const id of rawD("named", name)) upgrade(wrap(id));
-      else for (const id of rawD("named", ext)) if (rawD("getAttr", id, "is") === name) upgrade(wrap(id));
+      const begun = begin();
+      if (ext === null) for (const id of rawD("named", name)) tryUpgrade(wrap(id));
+      else for (const id of rawD("named", ext)) if (rawD("isValue", id) === name) tryUpgrade(wrap(id));
+      finish(begun);
       const w = whenDefined.get(name);
       if (w) { whenDefined.delete(name); w.resolve(C); }
     }
     get(name) { const d = registry.get(name); return d && d.C; }
     getName(C) { const d = definitions.get(C); return d ? d.name : null; }
     whenDefined(name) {
+      name = String(name);
+      if (!isCustomName(name)) return Promise.reject(new DOMException("Failed to execute 'whenDefined' on 'CustomElementRegistry': \"" + name + "\" is not a valid custom element name", "SyntaxError"));
       if (registry.has(name)) return Promise.resolve(registry.get(name).C);
       let w = whenDefined.get(name);
       if (!w) { let resolve; const p = new Promise((r) => { resolve = r; }); w = { p, resolve }; whenDefined.set(name, w); }
@@ -3688,7 +3866,7 @@
         if (ns === "svg") return (svgClasses[tag] || SVGElement).prototype;
         if (ns === "math") return g.MathMLElement.prototype;
         if (ns !== "") return Element.prototype;
-        return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
+        return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext|basefont|dd|dt|layer|nolayer|noscript|rb|rtc)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
       case 4: return CDATASection.prototype;
       case 7: return ProcessingInstruction.prototype;
@@ -3711,9 +3889,13 @@
     if (w.busy) throw new DOMException("Filter function can't be recursive", "InvalidStateError");
     if (!((1 << (n.nodeType - 1)) & what)) return 3;
     if (!filter) return 1;
-    if (typeof filter !== "function" && typeof filter.acceptNode !== "function") throw new TypeError("Failed to execute 'acceptNode' on 'NodeFilter': The provided callback is not callable.");
     w.busy = true;
-    try { return +(typeof filter === "function" ? filter(n) : filter.acceptNode(n)); } finally { w.busy = false; }
+    try {
+      if (typeof filter === "function") return +filter(n);
+      const f = filter.acceptNode;
+      if (typeof f !== "function") throw new TypeError("Failed to execute 'acceptNode' on 'NodeFilter': The provided callback is not callable.");
+      return +Reflect.apply(f, filter, [n]);
+    } finally { w.busy = false; }
   };
   const isNode = (n, where) => { if (!idOf(n)) throw new TypeError("Failed to execute '" + where + "' on 'Document': parameter 1 is not of type 'Node'."); return n; };
   let making = false;
@@ -3812,7 +3994,8 @@
   const lastIn = (n) => { while (n.lastChild) n = n.lastChild; return n; };
   let iterates;
   class NodeIterator {
-    #root; #what; #filter; #at; #before = true; #w = { busy: false };
+    // #next and #nextBefore are the place that the filter is asked about.
+    #root; #what; #filter; #at; #before = true; #next = null; #nextBefore = false; #w = { busy: false };
     constructor(root, what, filter) {
       if (!making) throw new TypeError("Illegal constructor");
       this.#root = this.#at = root; this.#what = what; this.#filter = filter;
@@ -3821,13 +4004,17 @@
     }
     static {
       iterates = (it, n) => { // n is to leave the tree
-        if (n === it.#root || !n.contains(it.#at) || !it.#root.contains(n)) return;
-        if (it.#before) {
-          const next = nextNode(n, true);
-          if (next && it.#root.contains(next)) { it.#at = next; return; }
-          it.#before = false;
-        }
-        it.#at = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+        if (n === it.#root || !it.#root.contains(n)) return;
+        const move = (at, before) => {
+          if (!at || !n.contains(at)) return [at, before];
+          if (before) {
+            const next = nextNode(n, true);
+            if (next && it.#root.contains(next)) return [next, true];
+          }
+          return [n.previousSibling ? lastIn(n.previousSibling) : n.parentNode, false];
+        };
+        [it.#at, it.#before] = move(it.#at, it.#before);
+        [it.#next, it.#nextBefore] = move(it.#next, it.#nextBefore);
       };
     }
     get root() { return this.#root; }
@@ -3835,31 +4022,28 @@
     get pointerBeforeReferenceNode() { return this.#before; }
     get whatToShow() { return this.#what; }
     get filter() { return this.#filter; }
-    nextNode() {
-      let n = this.#at, before = this.#before;
-      for (;;) {
-        if (before) before = false;
-        else {
-          let s = n.firstChild;
-          for (let up = n; !s && up; up = up.parentNode) { if (up === this.#root) return null; s = up.nextSibling; }
-          if (!s) return null;
-          n = s;
-        }
-        if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = n; this.#before = false; return n; }
-      }
-    }
-    previousNode() {
-      let n = this.#at, before = this.#before;
-      for (;;) {
-        if (!before) before = true;
-        else {
-          if (n === this.#root) return null;
-          n = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+    #walk(back) {
+      this.#next = this.#at; this.#nextBefore = this.#before;
+      try {
+        for (;;) {
+          let n = this.#next;
+          if (this.#nextBefore !== back) this.#nextBefore = back;
+          else if (back) {
+            if (n === this.#root) return null;
+            n = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+          } else {
+            let s = n.firstChild;
+            for (let up = n; !s && up; up = up.parentNode) { if (up === this.#root) return null; s = up.nextSibling; }
+            n = s;
+          }
           if (!n) return null;
+          this.#next = n;
+          if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = this.#next; this.#before = this.#nextBefore; return n; }
         }
-        if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = n; this.#before = true; return n; }
-      }
+      } finally { this.#next = null; }
     }
+    nextNode() { return this.#walk(false); }
+    previousNode() { return this.#walk(true); }
     detach() {}
   }
   define(g, "NodeIterator", NodeIterator);
@@ -4171,10 +4355,10 @@
       }
       const partial = (n, a, ao, b, bo) => {
         if (typeof n.data === "string") { cut(n, n === a ? ao : 0, n === b ? bo : n.data.length, frag); return; }
-        const r = new Range();
+        const r = new Range(), c = copy ? n.cloneNode(false) : null;
         r._put(a, ao, b, bo);
         const f = r._take(del, copy);
-        if (copy) { const c = n.cloneNode(false); c.appendChild(f); frag.appendChild(c); }
+        if (copy) { c.appendChild(f); frag.appendChild(c); }
       };
       if (first) partial(first, sc, so, first, nodeLength(first));
       for (const n of inner) {
@@ -4185,9 +4369,9 @@
       if (del) this._put(node, at, node, at);
       return frag;
     }
-    deleteContents() { this._take(true, false); }
-    extractContents() { return this._take(true, true); }
-    cloneContents() { return this._take(false, true); }
+    deleteContents() { const begun = begin(); try { this._take(true, false); } finally { finish(begun); } }
+    extractContents() { const begun = begin(); try { return this._take(true, true); } finally { finish(begun); } }
+    cloneContents() { const begun = begin(); try { return this._take(false, true); } finally { finish(begun); } }
     insertNode(n) {
       const sc = this.startContainer;
       if (sc.nodeType === 8 || sc.nodeType === 7 || isText(sc) && !sc.parentNode || sc === n) throw rangeError("HierarchyRequestError", "Failed to execute 'insertNode' on 'Range': This node type does not support this method.");
@@ -4412,13 +4596,14 @@
       }
       if (this[NS] === "xml") return wrap(rawD("createNS", this[LN] === "application/xhtml+xml" ? HTML_NS : "", tag, this[ID]));
       const other = this !== g.document;
+      const def = other || !registry.size ? undefined : registry.get(low);
+      if (def !== undefined && def.extends === null) return construct(def);
       const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
       if (low === "script") forceAsync.add(el);
-      if (opts) {
-        const is = typeof opts === "string" ? opts : opts.is;
-        if (is) setAttr(el, "is", is);
+      if (opts && typeof opts === "object" && opts.is !== undefined) {
+        rawD("setIs", el[ID], String(opts.is));
+        if (!other && registry.size) tryUpgrade(el);
       }
-      if (!other && registry.size && (opts || registry.has(low))) upgrade(el);
       return el;
     }
     createElementNS(ns, qname, opts) {
@@ -4491,7 +4676,14 @@
     adoptNode(n) {
       need(take(n), "adoptNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.", "NotSupportedError");
-      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
+      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) n.parentNode.removeChild(n);
+      const m = moving(n), begun = m !== null && begin();
+      D("adopt", n[ID], this[ID]);
+      if (m) hasMoved(m, true);
+      finish(begun);
+      if (n[LN] === "img") repicture(n);
+      return n;
+    }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() {
       if (this !== g.document) return this.body;
@@ -4554,7 +4746,7 @@
       return i;
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
-    elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
+    elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     getSelection() { return g.getSelection(); }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}
@@ -4592,7 +4784,11 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    moveBefore(node, child) { return this.insertBefore(node, child || null); }
+    moveBefore(node, child) {
+      const was = movesNow;
+      movesNow = !!node && node.isConnected && this.isConnected;
+      try { return this.insertBefore(node, child || null); } finally { movesNow = was; }
+    }
     queryCommandIndeterm() { return false; }
     webkitCancelFullScreen() { this.webkitExitFullscreen(); }
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
@@ -4700,7 +4896,7 @@
       const els = rawD("customs", c[ID]);
       for (let i = 0; i < els.length; i += 3) {
         const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]);
-        if (!e[DEF] && defOf(e)) owe(e, () => upgrade(e));
+        if (!e[DEF]) tryUpgrade(e);
       }
     }
     finish(begun);
