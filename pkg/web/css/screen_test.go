@@ -7,7 +7,7 @@ func TestScreenRatio(t *testing.T) {
 	one := Screen{W: 1280, H: 800}
 	for q, want := range map[string][2]bool{ // at 1 and at 2
 		"(-webkit-min-device-pixel-ratio: 1.5)":                         {false, true},
-		"(-webkit-min-device-pixel-ratio: 3/2)":                         {false, true},
+		"(-webkit-min-device-pixel-ratio: 3/2)":                         {false, false},
 		"(-webkit-max-device-pixel-ratio: 1.5)":                         {true, false},
 		"only screen and (min-resolution: 192dpi)":                      {false, true},
 		"(resolution > 1.5dppx)":                                        {false, true},

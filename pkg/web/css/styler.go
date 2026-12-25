@@ -216,6 +216,7 @@ func (s *Styler) update(root *dom.Node, inherit *Style, all bool) Result {
 }
 
 func (s *Styler) evalMedia() {
+	s.rs.placeOn(s.on)
 	s.mediaOn = s.mediaOn[:0]
 	for _, m := range s.rs.media {
 		s.mediaOn = append(s.mediaOn, s.on.Matches(m))

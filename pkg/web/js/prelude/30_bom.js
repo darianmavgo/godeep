@@ -2123,10 +2123,10 @@
   }
   class MediaList {
     constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
-    get mediaText() { return this._t; }
+    get mediaText() { return mediaInfo(this._t)[1]; }
     set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
-    get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
-    item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
+    get length() { const t = this.mediaText; return t ? t.split(", ").length : 0; }
+    item(i) { return this.mediaText.split(", ")[i] || null; }
     toString() { return this.mediaText; }
   }
   const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
