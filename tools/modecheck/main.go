@@ -8,6 +8,7 @@
 //	go run ./tools/modecheck -mode native    # another mode of Gomium
 //	go run ./tools/modecheck -write          # into pkg/web/mode/measured
 //	go run ./tools/modecheck -logs           # the insides: what each does, in order (docs/os/BrowserLogs.md)
+//	go run ./tools/modecheck -speed SITE...   # how long saved sites take to load (the same file)
 //
 //go:debug x509usefallbackroots=1
 package main
@@ -46,13 +47,29 @@ func main() {
 	behind := flag.Bool("minimized", false, "with -session, on Windows: don't take the focus")
 	asFile := flag.String("compare", "", "with -logs: compare two logs that are there: CHROMIUM.jsonl,GOMIUM.jsonl")
 	account := flag.String("account", "", "ask for the user name and password of this site (https://HOST) and keep them in godeep.db, for go test -tags signin")
+	fast := flag.Bool("speed", false, "how long folders of saved sites take to load in both browsers (docs/os/BrowserLogs.md)")
+	runs := flag.Int("runs", 3, "with -speed: how often each browser loads a site")
+	prof := flag.Bool("profile", false, "with -speed: write what Gomium's time goes to into the folder of -out, as SITE.pprof")
 	flag.Parse()
+	if at := os.Getenv(speedAt); at != "" && *fast {
+		check(speedOfGomium(logOptions{mode: *inMode, out: *out, profile: *prof}, flag.Arg(0)))
+		return
+	}
 	if *account != "" {
 		check(keepAccount(*account))
 		return
 	}
 	as, err := mode.Builtin().Mode(*inMode, mode.Platform())
 	check(err)
+	if *fast {
+		o := logOptions{chrome: *chromePath, mode: as.Name, out: *out, profile: *prof}
+		if o.chrome == "" {
+			o.chrome, err = webref.FindFor(as)
+			check(err)
+		}
+		check(speed(o, flag.Args(), *runs))
+		return
+	}
 	if *logs || *inWindow != "" || *asFile != "" {
 		if *asFile != "" {
 			check(compareFiles(*asFile))

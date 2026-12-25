@@ -810,7 +810,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
 		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "-webkit-text-stroke-width", "-webkit-text-stroke-color", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
-		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
+		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "-webkit-box-orient", "-webkit-box-direction", "-webkit-box-pack", "-webkit-box-align", "-webkit-box-flex", "-webkit-box-ordinal-group", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
@@ -846,8 +846,6 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 	case "word-wrap":
 		emit("overflow-wrap", val, imp, order, out)
-	case "line-clamp":
-		emit("-webkit-line-clamp", val, imp, order, out)
 	case "border-color":
 		sides := boxSides(val)
 		if sides == nil {

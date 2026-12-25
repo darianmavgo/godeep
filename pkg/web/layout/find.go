@@ -162,6 +162,9 @@ func NewIndex(root *Box) *Index {
 			}
 			walk(c, in, span)
 		}
+		for _, s := range b.empties {
+			ix.pieces[s.node] = append(ix.pieces[s.node], [4]float64{s.x, s.y, 0, 0})
+		}
 	}
 	walk(root, nil, Endless)
 	return ix
@@ -255,8 +258,17 @@ func (ix *Index) blocksIn(n *dom.Node, parts [][4]float64) [][4]float64 {
 		}
 	}
 	walk(n)
-	slices.SortStableFunc(out, func(a, b [4]float64) int { return cmp.Compare(a[1], b[1]) })
-	return out
+	byY := func(a, b [4]float64) int { return cmp.Compare(a[1], b[1]) }
+	if len(parts) == 0 || len(out) == len(parts) {
+		slices.SortStableFunc(out, byY)
+		return out
+	}
+	// The last part is where n ends, after the blocks.
+	slices.SortStableFunc(out[:len(parts)], byY)
+	end := out[len(parts)-1]
+	out = slices.Delete(out, len(parts)-1, len(parts))
+	slices.SortStableFunc(out, byY)
+	return append(out, end)
 }
 
 // shownIn are the children of n in the flat tree, those of its shadow tree or
