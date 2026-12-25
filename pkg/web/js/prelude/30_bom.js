@@ -1459,10 +1459,58 @@
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
+  // What a script puts on the clipboard: types and, for each, a Blob, a text or a
+  // promise of one.
+  const inItem = new WeakMap();
+  const clipTypes = new Set(["text/plain", "text/html", "image/png", "image/svg+xml"]);
+  class ClipboardItem {
+    constructor(items, options) {
+      const what = "Failed to construct 'ClipboardItem': ";
+      if (arguments.length === 0) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (items === null || typeof items !== "object" && typeof items !== "function") throw new TypeError(what + "The provided value is not of type 'record<DOMString, Promise<(Blob or DOMString)>>'.");
+      const of = new Map(Object.keys(items).map((k) => [k, Promise.resolve(items[k])]));
+      if (!of.size) throw new TypeError(what + "Empty dictionary argument");
+      for (const p of of.values()) p.catch(() => {}); // who asks for it hears of it
+      inItem.set(this, { of, types: Object.freeze([...of.keys()]) });
+    }
+    get types() { return inItem.get(this).types; }
+    async getType(type) {
+      const p = inItem.get(this).of.get(String(type));
+      if (!p) throw new DOMException("Failed to execute 'getType' on 'ClipboardItem': The type was not found", "NotFoundError");
+      const v = await p;
+      return v instanceof g.Blob ? v : new g.Blob([String(v)], { type: String(type) });
+    }
+    static supports(type) { type = String(type); return clipTypes.has(type) || /^web [^\s\/]+\/[^\s\/]+$/.test(type); }
+  }
+  define(g, "ClipboardItem", ClipboardItem);
   class Clipboard extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     readText() { return Promise.resolve(""); }
-    writeText() { return Promise.resolve(); }
+    // The machine's clipboard has text only: of an item it takes text/plain.
+    async write(data) {
+      const what = "Failed to execute 'write' on 'Clipboard': ";
+      const no = (why) => new DOMException(what + why, "NotAllowedError");
+      if (arguments.length === 0) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (data === null || typeof data !== "object" || typeof data[Symbol.iterator] !== "function") throw new TypeError(what + "The provided value cannot be converted to a sequence.");
+      const items = [...data];
+      if (items.some((x) => !inItem.has(x))) throw new TypeError(what + "Failed to convert value to 'ClipboardItem'.");
+      if (!items.length) return;
+      if (items.length > 1) throw no("Support for multiple ClipboardItems is not implemented.");
+      if (!g.document.hasFocus()) throw no("Document is not focused.");
+      const { of, types } = inItem.get(items[0]);
+      const bad = types.find((t) => !ClipboardItem.supports(t));
+      if (bad !== undefined) throw no("Type " + bad + " not supported on write.");
+      if (!of.has("text/plain")) throw no("Write permission denied.");
+      const v = await of.get("text/plain");
+      if (!host("clipboardWrite", v instanceof g.Blob ? await v.text() : String(v))) throw no("Write permission denied.");
+    }
+    writeText(text) {
+      const no = (why) => Promise.reject(new DOMException("Failed to execute 'writeText' on 'Clipboard': " + why, "NotAllowedError"));
+      if (arguments.length === 0) return Promise.reject(new TypeError("Failed to execute 'writeText' on 'Clipboard': 1 argument required, but only 0 present."));
+      text = String(text);
+      if (!g.document.hasFocus()) return no("Document is not focused.");
+      return host("clipboardWrite", text) ? Promise.resolve() : no("The Clipboard API has been blocked because of a permissions policy applied to the current document. See https://crbug.com/414348233 for more details.");
+    }
   }
   const usage = (name) => {
     const d = host("storageUsage");

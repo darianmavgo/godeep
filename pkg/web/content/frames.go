@@ -443,6 +443,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
+		MediaKeys:      p.mediaKeys,
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,

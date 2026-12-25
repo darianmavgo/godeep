@@ -29,6 +29,7 @@ import (
 	"godeep/kernel/vt"
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 	"godeep/pkg/yuv"
 )
 
@@ -546,7 +547,7 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 	if store, err := godeepDB(ctx, env); err == nil {
 		disp = deskPref(ctx, store, "displays", defDisplays)
 	}
-	env.Driven, env.Browsers = new(driven), new(gomiumgio.Profiles)
+	env.Driven, env.Browsers, env.MediaKeys = new(driven), new(gomiumgio.Profiles), new(content.MediaKeys)
 	dk := &desktop{env: env, parent: p, terms: map[*wm.Window]*terminal{}, ctx: ctx, panel: d,
 		acts: make(chan desktopAction, 32), barPoke: make(chan struct{}, 1)}
 	dk.look_ = deskLook{sheet: sheet, assets: assets}
@@ -1006,7 +1007,9 @@ func runDesktop(ctx context.Context, env Env, p *proc.Proc, d gpu.Display, sheet
 				if macFnMenu(a.kind) != "" {
 					break
 				}
-				applySessionKey(a.kind, a.arg)
+				if !pageMediaKey(env.MediaKeys, a.kind, a.arg, session.snap()) {
+					applySessionKey(a.kind, a.arg)
+				}
 				if a.kind == "mute" || a.kind == "volume" {
 					dk.levels.set(volumeLevel(session.snap()))
 				}
@@ -1505,6 +1508,8 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 		selB      image.Point
 		selecting bool
 		hasSel    bool
+		ptrAt     image.Point // the pointer, in pixels; where it was pressed
+		pressAt   image.Point
 	)
 	normSel := func() (image.Point, image.Point) {
 		a, b := selA, selB
@@ -1611,9 +1616,10 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				}
 			case input.Absolute:
 				cw := max(1, st.mono.Advance)
+				ptrAt = image.Pt(int(e.X), int(e.Y))
 				ptrCell = image.Pt(max(0, (int(e.X)-pad)/cw), max(0, (int(e.Y)-pad)/max(1, ch)))
 				if selecting {
-					if ptrCell != selB {
+					if ptrCell != selB && (hasSel || dragged(pressAt, ptrAt, st.scale)) {
 						selB = ptrCell
 						hasSel = selA != selB
 						screen.Invalidate()
@@ -1626,6 +1632,7 @@ func (dk *desktop) render(ctx context.Context, dt *terminal, win *wm.Window, scr
 				if e.Code == 0 {
 					if e.Down {
 						selecting = true
+						pressAt = ptrAt
 						selA, selB = ptrCell, ptrCell
 						dt.setSel("")
 						if hasSel {
