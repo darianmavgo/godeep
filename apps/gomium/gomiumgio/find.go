@@ -462,7 +462,7 @@ func (w *Tab) findPlace(gtx layout.Context) image.Rectangle {
 	if f := &w.find; f.cur >= 0 && f.cur < len(f.matches) && w.web.cacheScale > 0 {
 		s := w.web.cacheScale
 		m := f.matches[f.cur]
-		x, y := int(m.x*s), w.viewY-gtx.Dp(stripH)+int((m.y-w.web.scrollY)*s)
+		x, y := w.viewX+int(m.x*s), w.viewY-gtx.Dp(stripH)+int((m.y-w.web.scrollY)*s)
 		hit := image.Rect(x, y, x+int(m.w*s), y+int(m.h*s))
 		if left := x - size.X - gtx.Dp(findApart); hit.Overlaps(r) && left >= 0 {
 			r = r.Add(image.Pt(left-r.Min.X, 0))

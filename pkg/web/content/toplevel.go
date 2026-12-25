@@ -16,7 +16,7 @@ func (p *Page) withTop(ctx context.Context) context.Context {
 		ctx = fetch.WithUpgrades(ctx)
 	}
 	ctx = p.isolation.embedding(ctx, p.initiator())
-	return fetch.WithTopLevel(p.withClient(ctx), p.top, p.crossSiteFrame)
+	return fetch.WithDocument(fetch.WithTopLevel(p.withClient(ctx), p.top, p.crossSiteFrame), p.request)
 }
 
 // withClient is ctx for a request made by p, which may not get at local
@@ -58,4 +58,15 @@ func (p *Page) screenNow() fetch.Screen {
 // screen is what a page with these options will show itself on.
 func (opt *Options) screen() fetch.Screen {
 	return fetch.Screen{Width: opt.ViewportWidth, Height: opt.ViewportHeight, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()}
+}
+
+// Request is the name that the request for the page, or for the one around a frame,
+// has for the developer tools (fetch.Watch); "" if there was none.
+func (p *Page) Request() string { return p.request }
+
+func (o *Options) requested() string {
+	if o.request == "" && o.Answer != nil {
+		return o.Answer.Request
+	}
+	return o.request
 }

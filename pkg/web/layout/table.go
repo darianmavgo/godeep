@@ -673,9 +673,7 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 
 	// Cells one row high make the rows, then those that take in several.
 	rowH := make([]float64, nr)
-	sizes := make([]*rowSize, nr)
 	for r, row := range t.rows {
-		sizes[r] = &rowSize{percent: percentOf(row.st.Height), fixed: row.st.Height.Unit != css.UnitAuto}
 		// A min-height does nothing here, as in Chromium.
 		l := row.st.Height
 		if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
@@ -709,10 +707,6 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			}
 			if c.rowSpan == 1 {
 				rowH[r] = max(rowH[r], c.needs)
-				sizes[r].percent = max(sizes[r].percent, percentOf(c.st.Height))
-				sizes[r].fixed = sizes[r].fixed || c.st.Height.Unit != css.UnitAuto
-			} else {
-				sizes[r].spans = true
 			}
 		}
 		rowH[r] = max(rowH[r], above[r]+below[r])
@@ -725,19 +719,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		}
 		return h
 	}
-	grow := func(do func()) {
-		for r, h := range rowH {
-			sizes[r].h = h
-		}
-		do()
-		for r := range rowH {
-			rowH[r] = sizes[r].h
-		}
-	}
+	asks := t.rowAsks()
 	for _, c := range t.cells {
 		if c.rowSpan > 1 && c.box != nil {
 			if lack := c.needs - tall(c.row, c.rowSpan); lack > 0 {
-				grow(func() { growRows(sizes[c.row:c.row+c.rowSpan], c.needs, t.gapY, -1, true) })
+				growRows(rowH[c.row:c.row+c.rowSpan], asks[c.row:c.row+c.rowSpan], lack, -1, true)
 			}
 		}
 	}
@@ -757,17 +743,19 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			bare[g.from] += h
 			bares += h
 		} else if lack := h - tall(g.from, g.to-g.from); lack > 0 {
-			grow(func() { growRows(sizes[g.from:g.to], h, t.gapY, h, false) })
+			growRows(rowH[g.from:g.to], asks[g.from:g.to], lack, h, false)
 		}
 	}
 	gridH := bares
 	if nr > 0 {
 		gridH += tall(0, nr) + 2*t.gapY
 		if heightSet && specH > gridH {
-			grow(func() {
-				l := t.sections(sizes)
-				t.growTable(sizes, l, specH-bares-t.gapY*float64(len(l)+1))
-			})
+			t.growGroups(rowH, asks, specH-gridH, specH-float64(len(t.groups)+1)*t.gapY, func(i int) float64 {
+				if g := t.groups[i]; g.to > g.from {
+					return tall(g.from, g.to-g.from)
+				}
+				return bare[t.groups[i].from]
+			}, func(i int, by float64) { bare[t.groups[i].from] += by })
 			gridH = specH
 		}
 	} else if heightSet {

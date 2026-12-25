@@ -62,7 +62,8 @@ type Window struct {
 	searchBtn widget.Clickable // lists the open tabs
 	frameBtns frameButtons
 	menu      menuState
-	started   bool // the first frame is done
+	started   bool       // the first frame is done
+	frames    sync.Mutex // one window draws at a time: this one, or that of a tab's developer tools
 	kept      tabKeeper
 	marks     markBar
 	card      tabCard
@@ -181,9 +182,11 @@ func (w *Window) Closed() {
 	defer cancel()
 	w.closeTabs(ctx)
 	w.closingAll()
+	w.frames.Lock()
 	for _, t := range w.tabs {
 		t.do(t.close)
 	}
+	w.frames.Unlock()
 	if w.unwatch != nil {
 		w.unwatch()
 	}
@@ -319,6 +322,8 @@ func (w *Window) lastTab() int {
 
 // Frame lays out one frame.
 func (w *Window) Frame(gtx layout.Context) {
+	w.frames.Lock()
+	defer w.frames.Unlock()
 	// The desktop's text size is not for this window: its bars have fixed
 	// heights, and Chromium's text keeps its size in them too. Pages have zoom.
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
@@ -336,6 +341,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	for i, t := range w.tabs {
 		if i != w.cur {
 			t.dialogBehind()
+			t.do(func() { t.unseenTools(gtx) })
 			t.do(func() { t.runUnseen(gtx) })
 		}
 	}
