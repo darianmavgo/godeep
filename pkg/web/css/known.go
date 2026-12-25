@@ -44,6 +44,9 @@ func KnownRule(rule string) bool {
 			_, _, ok := parseProperty(head, strings.TrimSuffix(strings.TrimSpace(body), "}"))
 			return ok
 		}
+		if len(rule) > 10 && strings.EqualFold(rule[:10], "@container") {
+			return knownContainer(rule[10:headEnd(rule)])
+		}
 		return true
 	}
 	for i := 0; i < len(rule); i++ {
@@ -59,6 +62,21 @@ func KnownRule(rule string) bool {
 		}
 	}
 	return true
+}
+
+// headEnd is where the block of a rule starts, or its end without one.
+func headEnd(rule string) int {
+	for i := 0; i < len(rule); i++ {
+		switch rule[i] {
+		case '\\':
+			i++
+		case '"', '\'':
+			i = skipString(rule, i) - 1
+		case '{', ';':
+			return i
+		}
+	}
+	return len(rule)
 }
 
 func knownPseudos(s string) bool {

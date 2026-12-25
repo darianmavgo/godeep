@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1128 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1129 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -197,6 +197,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | start page icons | 2026-12-23 20:23 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: all eight tiles of the start page show their site's icon, none a broken picture. |
 | sticky at the bottom | 2026-12-23 20:52 |  |  | position: sticky with bottom in the window, held by its container (TestStickyBottom); BBC's subscribe bar shows, and its frame opens before it has a height. Not seen on Parallels or the Mac |
 | storage estimate | 2026-12-24 15:24 | n/a |  | navigator.storage.estimate says what a site keeps in indexedDB, caches, files and service workers, and a quota of 10 GiB more than that, as Chromium 162 does; a sandboxed page gets Chromium's error. Gomium counts the data, Chromium its files, so the numbers differ. Host tests; not run on the Mac. |
+| style() container queries | 2026-12-25 02:26 | n/a |  | @container style() with values, ranges and bare names, and or not, across shadow trees and slots, registered types, pseudo-elements that aren't drawn, rch rex rcap ric, invalid rules dropped, CSSContainerRule.conditions. A page of 70 questions answers as Chromium 162, and its container query tests went from 741 to 1195 of 1504 (TestContainerQueriesOfScripts). Left: scroll-state() and anchored(), vertical writing modes, if(), cq units in SVG lengths |
 | svg icons and css masks | 2026-12-23 19:24 |  | 2026-12-23 19:37 | On the Mac the icons and arrows on pkg.go.dev, Wikipedia, w3schools and MDN show. Line ends, joins, dashes, fill rules, gradients, style rules inside an svg, and mask with size, place, repeat and gradients are drawn as in Chrome, compared on test pages on Windows; Left: mask elements, several masks |
 | tab cards, sound and pinning | 2026-12-24 20:31 | n/a |  | A card with title and site after Chromium 162's delays, a loudspeaker on tabs that are heard, Mute site kept for each site, pinned tabs. Checked off screen; no real speakers and no real window yet; left: the card's picture and memory, pinned tabs at the next start |
 | tab search | 2026-12-24 22:03 | n/a |  | A panel with a search field, the open tabs by when they were shown and the closed ones, found and ordered as Chromium's tab search does. With the page in focus Ctrl+Shift+A selected all of it and Ctrl+Shift+C copied; now they search tabs and inspect. Host tests and pictures off screen; not tried in a real window. Left: tabs of other windows |

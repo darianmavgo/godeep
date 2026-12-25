@@ -735,7 +735,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 	at := layout.BoxesOf(root, p.styler.Containers())
 	return p.styler.Fit(func(n *dom.Node) (w, h float64, ok bool) {
 		b := at[n]
-		if b == nil {
+		if b == nil || b.Style != nil && !css.HoldsSize(b.Style.Display) {
 			return 0, 0, false
 		}
 		return b.ContentW, b.ContentH, true
@@ -2288,15 +2288,19 @@ func (p *Page) settleStyles(n *dom.Node) {
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	p.settleStyles(n)
-	st := p.Styles[n].Part(pseudo)
+	var st *css.Style
+	if p.styler != nil {
+		st = p.styler.PartStyle(n, pseudo)
+	}
 	if st == nil {
-		if prop == "content" {
-			return "none"
-		}
 		st = css.Initial()
 	}
+	pseudo = strings.TrimLeft(pseudo, ":")
+	if (pseudo == "before" || pseudo == "after") && !st.HasContent && prop == "content" {
+		return "none"
+	}
 	var used *css.Used
-	if pn := p.boxIndex().Pseudo(n, pseudo); pn != nil {
+	if pn := p.boxIndex().Pseudo(n, "::"+pseudo); pn != nil {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}

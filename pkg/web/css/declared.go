@@ -393,7 +393,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) {
 				continue
 			}
 			near, ok := r.matches(n, nil)

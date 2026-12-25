@@ -352,7 +352,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	dark := on.Dark
 	around := n // whose container the lengths are parts of
 	if pseudoElem == "" {
-		around = n.Up()
+		around = n.Above()
 	}
 	st := &Style{
 		on:              on,

@@ -145,6 +145,9 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 		*rules = append(*rules, inner...)
 	case "container":
+		if !knownContainer(prelude) {
+			break
+		}
 		inner := parse(body)
 		q := parseContainerQuery(prelude)
 		for i := range inner {

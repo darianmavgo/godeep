@@ -142,7 +142,11 @@ type record struct {
 	need              restyle
 	empty, watched    bool
 	room              *room
-	contains, settle  bool // it is among the containers; it got its room only now
+	asked             []answer          // of queries about it
+	ahead             func() *Style     // the new style, while its pseudo-elements get theirs
+	undrawn           map[string]*Style // of pseudo-elements, for scripts (PartStyle)
+	again             uint32            // the update of the document in which its answers were dropped
+	contains, settle  bool              // it is among the containers; it got its room only now
 	gen               uint32
 	// Which conditions about siblings hold (compoundSet.holding), if placedAt
 	// isn't 0: the gen of the trace that found it.
@@ -613,7 +617,7 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 			rec.animated = st != base
 		}
 		rec.style = st
-		all = s.contain(n, rec, old) || all
+		all = s.contain(n, rec, old, all)
 		s.Styles[n] = st
 		s.res.Elements++
 		if st != old {
@@ -818,7 +822,80 @@ func (s *Styler) Beneath(n *dom.Node, parent *Style) *Style {
 	return in.compute(n, &as, parent, false)
 }
 
+// PartStyle is the style of a pseudo-element of n such as "::before", also
+// if there is none to be seen.
+func (s *Styler) PartStyle(n *dom.Node, pseudo string) *Style {
+	in := s.of(n)
+	if in == nil {
+		return nil
+	}
+	rec := in.rec(n)
+	if rec == nil || rec.style == nil {
+		return nil
+	}
+	name, at, idx := strings.TrimLeft(pseudo, ":"), -1, &in.rs.parts
+	switch name {
+	case "before":
+		at, idx = 1, &in.rs.before
+	case "after":
+		at, idx = 2, &in.rs.after
+	case "backdrop":
+		idx = &in.rs.backdrop
+	case "marker":
+		idx = &in.rs.marker
+	case "selection":
+		idx = &in.rs.selection
+	case "placeholder":
+		idx = &in.rs.placeholder
+	case "first-line", "first-letter":
+		idx = &in.rs.lines
+	}
+	if at > 0 || name == "backdrop" {
+		if st := rec.style.Part("::" + name); st != nil {
+			return st
+		}
+	}
+	if st := rec.undrawn[name]; st != nil {
+		return st
+	}
+	for up := n.Parent; up != nil; up = up.Parent {
+		in.filter.add(up, 1)
+		defer in.filter.add(up, ^uint16(0))
+	}
+	was := in.hits
+	in.hits = nil
+	in.match(idx, n, nil)
+	if at > 0 {
+		in.reach(n, rec, at)
+	}
+	var rules []*Rule
+	for _, c := range in.hits {
+		if c.r.Sel.PseudoElem == name {
+			rules = append(rules, c.r)
+		}
+	}
+	in.hits = was
+	st := computeStyle(n, rec.style, rules, name, in.on, in.rootFont, in.remCache, in.units)
+	switch name {
+	case "backdrop":
+		st.Position = "absolute"
+		if st.Display == "inline" {
+			st.Display = "block"
+		}
+	case "marker":
+		if st.Display == "inline" {
+			st.Display = "inline-block"
+		}
+	}
+	if rec.undrawn == nil {
+		rec.undrawn = map[string]*Style{}
+	}
+	rec.undrawn[name] = st
+	return st
+}
+
 func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *Style {
+	rec.undrawn = nil
 	f := &s.rs.feat
 	if fresh {
 		s.note(n, rec)
@@ -839,6 +916,24 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	s.match(&s.rs.main, n, nil)
 	reach(0)
 	main := len(s.hits)
+	if len(s.hits) > 0 { // rules for its pseudo-elements may ask for the style it is about to get
+		var st *Style
+		rec.ahead = func() *Style {
+			if st == nil {
+				rules := make([]*Rule, 0, main)
+				for _, c := range s.hits[:main] {
+					rules = append(rules, c.r)
+				}
+				root := s.rootFont
+				if n.Parent != nil && n.Parent.Type == dom.TypeDocument {
+					root = s.on.medium()
+				}
+				st = computeStyle(n, parent, rules, "", s.on, root, s.remCache, s.units)
+			}
+			return st
+		}
+		defer func() { rec.ahead = nil }()
+	}
 	if s.rs.before.count > 0 {
 		s.match(&s.rs.before, n, nil)
 	}
@@ -900,7 +995,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 		if s.rs.room {
 			for _, tall := range [2]bool{false, true} {
-				if r := container(n.Up(), "", tall); r != nil {
+				if r := container(n.Above(), "", tall); r != nil {
 					h = (h^math.Float64bits(r.w))*0x100000001b3 ^ math.Float64bits(r.h)
 					r.units = true
 				}

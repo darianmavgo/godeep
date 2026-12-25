@@ -16,7 +16,9 @@ type Screen struct {
 	WholeW, WholeH float64
 	Ratio          float64 // pixels of the screen for a CSS pixel
 	Dark           bool
-	Within         bool // it is what is inside a container, not a screen
+	Within         bool    // it is what is inside a container, not a screen
+	roomless       bool    // it has no size
+	within         *styled // that container, for style()
 	// Text and Fixed are how large text is that no style sheet gives a size, and
 	// such monospace text, in px: Chromium's default_font_size and
 	// default_fixed_font_size. 0: 16 and 13.

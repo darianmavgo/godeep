@@ -2095,7 +2095,7 @@
   define(g, "getComputedStyle", (el, pseudo) => {
     if (_int.__isFar(el)) return el.ownerDocument.defaultView.getComputedStyle(el, pseudo);
     const id = _int.__idOf ? _int.__idOf(el) : 0;
-    const part = /^::?(before|after|backdrop)$/i.exec(pseudo || ""), of = part ? "::" + part[1].toLowerCase() : "";
+    const part = /^(?::(before|after|first-line|first-letter)|::(before|after|backdrop|marker|first-line|first-letter|selection|placeholder|file-selector-button))$/i.exec(pseudo || ""), of = part ? "::" + (part[1] || part[2]).toLowerCase() : "";
     return new ComputedStyle(id, of);
   });
   // matchMedia (CSSOM View Â§4.2): the page host evaluates against the real
@@ -2331,7 +2331,13 @@
     toString() { return this.mediaText; }
   }
   const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
-  const rulePrelude = (t) => { const a = t.indexOf("{"); return (a < 0 ? t : t.slice(0, a)).trim(); };
+  const headEnd = (t) => { // where the block starts: not at \{ or in a string
+    const a = t.indexOf("{");
+    if (a < 0 || !/[\\"']/.test(t.slice(0, a))) return a;
+    const head = /^(?:\\[^]|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|[^{\\])*/.exec(t)[0].length;
+    return head < t.length ? head : -1;
+  };
+  const rulePrelude = (t) => { const a = headEnd(t); return (a < 0 ? t : t.slice(0, a)).trim(); };
   class CSSRule {
     constructor(text = "", type = 0) {
       define(this, "_text", String(text));
@@ -2417,7 +2423,21 @@
     get _head() { return "@media " + this.media.mediaText; }
   }
   class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
-  class CSSContainerRule extends CSSConditionRule {}
+  class CSSContainerRule extends CSSConditionRule {
+    get containerName() { return this._asks.length === 3 ? this._asks[1] : ""; }
+    get containerQuery() { return this._asks.length === 3 ? this._asks[2] : ""; }
+    get conditions() {
+      if (!this._conditions) {
+        const list = [];
+        for (let i = 1; i < this._asks.length; i += 2) list.push({ name: this._asks[i], query: this._asks[i + 1] });
+        define(this, "_conditions", Object.freeze(list));
+      }
+      return this._conditions;
+    }
+    get conditionText() { return this._asks[0]; }
+    get _asks() { return host("sheet", "container", 0, rulePrelude(this._text).replace(/^@container\s*/i, "")) || ["", "", ""]; }
+    get _head() { return "@container " + this._asks[0]; }
+  }
   class CSSLayerBlockRule extends CSSGroupingRule { get name() { return rulePrelude(this._text).replace(/^@layer\s*/i, ""); } }
   class CSSLayerStatementRule extends CSSRule {
     get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }

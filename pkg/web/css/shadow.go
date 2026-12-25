@@ -215,7 +215,7 @@ func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited, moved bool) {
 		if rec := s.rec(c); rec != nil && rec.from != parent {
 			again = again || rec.from == nil || !rec.from.inheritEqual(parent)
 		}
-		s.element(c, parent, all, again)
+		s.element(c, parent, all || moved && s.asksAgain(slot, n), again)
 		if rec := s.rec(c); rec != nil {
 			rec.from = parent
 		}

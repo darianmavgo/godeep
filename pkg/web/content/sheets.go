@@ -323,6 +323,14 @@ func (p *Page) handleSheet(a []any) any {
 	if op == "import" { // [import, 0, text]
 		return importText(fmt.Sprint(a[2]))
 	}
+	if op == "container" { // [container, 0, prelude]
+		text, asks := css.ContainerText(fmt.Sprint(a[2]))
+		out := []any{text}
+		for _, q := range asks {
+			out = append(out, q[0], q[1])
+		}
+		return out
+	}
 	if op == "property" { // [property, 0, text]
 		return propertyRule(fmt.Sprint(a[2]))
 	}
