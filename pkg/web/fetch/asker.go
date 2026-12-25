@@ -34,6 +34,7 @@ type Asker struct {
 	policy   hintPolicy
 	top      *Asker // the document in the address bar
 	topURL   *url.URL
+	who      *who // of the tab; nil: nobody else
 }
 
 type askerKey struct{}
@@ -43,26 +44,40 @@ func askerOf(ctx context.Context) *Asker {
 	return a
 }
 
+func whoOf(ctx context.Context) *who {
+	if a := askerOf(ctx); a != nil {
+		return a.who
+	}
+	return nil
+}
+
+// WithIdentity is the context for opening an address in a tab that says it is id; it
+// comes from WithScreen.
+func WithIdentity(ctx context.Context, id *Identity) context.Context {
+	askerOf(ctx).SetIdentity(id)
+	return ctx
+}
+
 // WithScreen is the context for opening an address in a tab with this screen.
 func WithScreen(ctx context.Context, s Screen) context.Context {
-	a := &Asker{}
+	a := &Asker{who: new(who)}
 	a.SetScreen(s)
 	return context.WithValue(ctx, askerKey{}, a)
 }
 
 // WithWorker is the context for what a worker asks for: that has no hints.
 func WithWorker(ctx context.Context) context.Context {
-	return context.WithValue(ctx, askerKey{}, &Asker{worker: true})
+	return context.WithValue(ctx, askerKey{}, &Asker{worker: true, who: whoOf(ctx)})
 }
 
 // WithDocumentHints is the context for the requests of the document at u, which came with
 // header h. If it is in a frame, ctx is one of the page around it, and allow
 // that frame's allow attribute.
 func (f *Fetcher) WithDocumentHints(ctx context.Context, u *url.URL, h http.Header, frame bool, allow string, s Screen) (context.Context, *Asker) {
-	a := &Asker{document: true, policy: hintPolicy{self: Origin(u), lists: parseHintPolicy(h.Values("Permissions-Policy"))}}
+	a := &Asker{document: true, who: new(who), policy: hintPolicy{self: Origin(u), lists: parseHintPolicy(h.Values("Permissions-Policy"))}}
 	a.top, a.topURL = a, u
 	if around := askerOf(ctx); frame && around != nil && around.document {
-		a.top, a.topURL = around.top, around.topURL
+		a.top, a.topURL, a.who = around.top, around.topURL, around.who
 		a.policy.parent, a.policy.allow = &around.policy, parseHintAllow(allow, around.policy.self, a.policy.self)
 	}
 	a.wanted = f.acceptedHintsFor(a.topURL)

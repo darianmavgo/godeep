@@ -377,6 +377,11 @@ func (j *CookieJar) storeOneLocked(u *url.URL, c *http.Cookie, fromJS bool, part
 
 // tryLocked is storeOneLocked; it returns why c was refused, in Chromium's words.
 func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string) (why string) {
+	return j.storeLocked(u, c, fromJS, partition, nil)
+}
+
+// storeLocked is tryLocked; with a source the cookie is of the developer tools (Keep).
+func (j *CookieJar) storeLocked(u *url.URL, c *http.Cookie, fromJS bool, partition string, from *source) (why string) {
 	if c != nil && c.Expires.IsZero() && c.RawExpires != "" {
 		known := *c
 		known.Expires = parseExpires(c.RawExpires)
@@ -417,10 +422,10 @@ func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition
 	// Prefix rules (__Secure- and __Host-), SameSite=None; Secure (RFC 6265bis §5.3.7),
 	// and CHIPS Partitioned; Secure.
 	isSecureScheme := Trusted(u)
-	if !c.Partitioned && j.refusesLocked(partition) {
+	if from == nil && !c.Partitioned && j.refusesLocked(partition) {
 		return "USER_PREFERENCES"
 	}
-	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
+	if from == nil && fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
 		return sameSiteWhy(c.SameSite)
 	}
 	switch {
@@ -513,6 +518,9 @@ func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition
 		used:         now.UnixMilli(),
 		priority:     priorityOf(c),
 		source:       sourceOf(u, fromJS, now),
+	}
+	if from != nil {
+		sc.source = *from
 	}
 	j.cookies[key] = sc
 	if prev == nil || !prev.looksLike(sc) {
