@@ -79,7 +79,7 @@ func List(ctx context.Context, st *settings.Store) ([]Profile, error) {
 		if p.Name == "" {
 			p.Name = it.Key
 		}
-		out = append(out, p)
+		out = append(out, upgraded(p))
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -103,7 +103,7 @@ func Get(ctx context.Context, st *settings.Store, name string) (Profile, bool, e
 	if p.Name == "" {
 		p.Name = n
 	}
-	return p, true, nil
+	return upgraded(p), true, nil
 }
 
 // Put validates and saves p into godeep.db.

@@ -63,7 +63,21 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.base = contentW
 		return f
 	} else {
-		if f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr; e.style(n.Parent).OldBox {
+		if st.MaxWidth.Unit != css.UnitAuto || st.MinWidth.Unit != css.UnitAuto { // they don't count for how much it shrinks
+			free := *e.style(n)
+			free.MaxWidth, free.MinWidth = css.Length{Unit: css.UnitAuto}, css.Length{Unit: css.UnitAuto}
+			key := e.widthKey(n, contentW, false)
+			key.loose = true
+			v, known := e.intrCache[key]
+			if !known {
+				e.with(n, &free, func() { v = asked{e.intrinsicBorderBoxWidthUncached(n, contentW), contentW} })
+				e.intrCache[key] = v
+			}
+			f.base = v.w + ml + mr
+		} else {
+			f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr
+		}
+		if e.style(n.Parent).OldBox {
 			f.base = min(f.base, contentW)
 		}
 	}
@@ -317,7 +331,7 @@ func (e *engine) minContentWidthUncached(n *dom.Node, cbW float64, ownWidth bool
 		}
 		walk(n)
 		if row {
-			w = max(w, sum+st.ColGap*float64(max(count-1, 0)))
+			w = max(w, sum+st.ColGap.In(0)*float64(max(count-1, 0)))
 		}
 	} else if strings.HasSuffix(st.Display, "grid") {
 		w = e.gridContentWidth(n, st, cbW, true)
@@ -615,6 +629,10 @@ func upTo(b *Box, by, h float64) float64 {
 	if by <= 0 || b.Anon || st == nil || st.MaxHeight.Unit == css.UnitAuto {
 		return by
 	}
+	if st.MaxHeight.ByContent() {
+		_, most := heightLimits(b, h)
+		return min(by, max(0, most-b.H))
+	}
 	most, ok := css.Resolve(st.MaxHeight, st.FontSize, h)
 	if !ok {
 		return by
@@ -625,32 +643,41 @@ func upTo(b *Box, by, h float64) float64 {
 	return min(by, max(0, most-b.H))
 }
 
+// standsOn is how far the baseline of c, an item of a box with the style st, is
+// below its top. It reports false if c isn't aligned by that.
+func standsOn(c *Box, st *css.Style) (float64, bool) {
+	how := st.AlignItems
+	if !c.Anon && c.Style != nil {
+		if s := c.Style.AlignSelf; s != "" && s != "auto" {
+			how = s
+		}
+		if c.Style.Margin[0].Unit == css.UnitAuto || c.Style.Margin[2].Unit == css.UnitAuto {
+			how = ""
+		}
+	}
+	if how != "baseline" {
+		return 0, false
+	}
+	if y, ok := lineBaseline(c, false); ok {
+		return y - c.Y, true
+	} else if n := c.Node; n != nil && n.Tag == "input" {
+		if v, ok := baseline(c, c.Style); ok {
+			return v, true
+		}
+	}
+	return c.H, true // without text it stands on its bottom edge
+}
+
 // alignBaselines moves down the items of a row that stand on one baseline so
 // that they do, and returns how high they are together.
 func alignBaselines(items []*Box, st *css.Style) float64 {
 	var ups []float64
 	up, down := 0.0, 0.0
 	for _, c := range items {
-		how := st.AlignItems
-		if !c.Anon && c.Style != nil {
-			if s := c.Style.AlignSelf; s != "" && s != "auto" {
-				how = s
-			}
-			if c.Style.Margin[0].Unit == css.UnitAuto || c.Style.Margin[2].Unit == css.UnitAuto {
-				how = ""
-			}
-		}
-		if how != "baseline" {
+		base, ok := standsOn(c, st)
+		if !ok {
 			ups = append(ups, -1)
 			continue
-		}
-		base := c.H // without text it stands on its bottom edge
-		if y, ok := lineBaseline(c, false); ok {
-			base = y - c.Y
-		} else if n := c.Node; n != nil && n.Tag == "input" {
-			if v, ok := baseline(c, c.Style); ok {
-				base = v
-			}
 		}
 		ups = append(ups, c.Margin[0]+base)
 		up = max(up, c.Margin[0]+base)

@@ -65,7 +65,7 @@ func TestWriteBlink(t *testing.T) {
 		{name: "blink/fast/css/a.html", same: 1, passed: 3, failed: []gap{{"x", "PASS", "FAIL 1"}, {"y", "PASS", "FAIL 2"}}},
 		{name: "css/css-grid/b.html", same: 0, passed: 1, failed: []gap{{"z", "PASS", "FAIL 3"}}},
 		{name: "dom/c.html", same: 2, passed: 2},
-	})
+	}, nil)
 	for _, want := range []string{"1 of      3  blink/fast/css\n", "0 of      1  css/css-grid\n", "2 of      2  dom\n", "2 files, 3 tests: FAIL …\n", "1 of 3  blink/fast/css/a.html"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)
@@ -81,5 +81,22 @@ func TestHistoryText(t *testing.T) {
 	got := historyText([]count{{When: when, Commit: "abc", Suite: "boxes", What: "10 pages", Same: 1, Asked: 4}})
 	if !strings.Contains(got, "25.00") || !strings.Contains(got, "10 pages") || strings.Count(got, "\n") != 2 {
 		t.Error(got)
+	}
+}
+
+func TestAreas(t *testing.T) {
+	u := usage{"prop align-items": 40, "prop order": 12, "name order": 30, "name scrollIntoView": 25, "prop zoom": 3}
+	for in, want := range map[string]int{"align-items: center": 40, "property 'order'": 12, "order": 0, "e.scrollIntoView()": 25, "align-items-valid": 40, "A.prototype.b": 0, "scrollIntoView": 25} {
+		if _, got := touches(in, u); got != want {
+			t.Errorf("%s: %d, want %d", in, got, want)
+		}
+	}
+	got := areas([]tested{
+		{name: "css/css-grid/a.html", failed: []gap{{"x", "PASS", "FAIL"}}},
+		{name: "css/css-flexbox/b.html", failed: []gap{{"x", "PASS", "FAIL"}, {"align-items", "PASS", "FAIL"}}},
+		{name: "dom/c.html"},
+	}, u)
+	if len(got) != 2 || got[0].name != "css/css-flexbox" || got[0].tests != 2 || got[0].what != "align-items" {
+		t.Errorf("%+v", got)
 	}
 }

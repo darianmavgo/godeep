@@ -490,6 +490,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
+		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
