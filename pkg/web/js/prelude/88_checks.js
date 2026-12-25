@@ -63,7 +63,7 @@
     "Document.adoptNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is of type '#document', which may not be adopted."); },
     "Document.importNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is a document, which may not be imported."); },
     "=Document.body"(b) { if (b === null || b.localName !== "body" && b.localName !== "frameset") fail("HierarchyRequestError", "The new body element is of type '" + b?.tagName + "'. It must be either a 'BODY' or 'FRAMESET' element."); },
-    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
+    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (d === "") fail("SecurityError", "'' is an empty domain."); if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
     "Element.setAttributeNS"(ns, q) { qualified(q, true, space(ns)); },
     "Element.attachShadow"(init) {
       const mode = init?.mode;

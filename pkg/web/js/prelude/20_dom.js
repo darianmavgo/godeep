@@ -9,7 +9,7 @@
   const __dom = g.__dom;
   const __host = g.__host;
   const __cssom = g.__cssom;
-  const __now = g.__now;
+  const { __now, __console } = g;
   const define = _int.__define;
   const rawD = __dom;
   // The document's encoding, in which it writes the queries of its addresses.
@@ -3988,7 +3988,7 @@
       return at;
     }
     get domain() { return g.location.hostname; }
-    set domain(v) {}
+    set domain(v) { if (!siteKeyed) __console("warn", "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed."); }
     get referrer() { return __host("referrer") || ""; }
     get cookie() { if (this !== g.document) return ""; boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
     set cookie(v) { v = String(v); if (this !== g.document) return; boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
@@ -4224,6 +4224,9 @@
     const from = el || body;
     return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
+  // __siteKeyed: the header Origin-Agent-Cluster says that pages of one site go together.
+  let siteKeyed = false;
+  _int.__siteKeyed = () => { siteKeyed = true; };
   _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
