@@ -1,9 +1,11 @@
 package forms
 
 import (
-	"math"
+	"math/big"
 	"regexp"
 	"strings"
+
+	"golang.org/x/net/idna"
 
 	"godeep/pkg/web/dom"
 )
@@ -11,11 +13,15 @@ import (
 var (
 	aNumber = regexp.MustCompile(`^-?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$`)
 	aColor  = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	hosts   = idna.New(idna.MapForLookup(), idna.BidiRule(), idna.StrictDomainName(true))
 )
 
+// AsColor writes a CSS colour as #rrggbb. Package css, which imports this one,
+// sets it before anything runs.
+var AsColor func(s string) (string, bool)
+
 // Clean is the value of the input n as scripts and sites get it: what doesn't
-// fit the type is left out, though the field may show it. Of sliders
-// it says nothing: package layout knows them.
+// fit the type is left out, though the field may show it.
 func Clean(n *dom.Node) string {
 	v := n.Get("value")
 	switch Type(n) {
@@ -23,35 +29,64 @@ func Clean(n *dom.Node) string {
 		if n.State&dom.Typed != 0 { // more may follow
 			v = strings.TrimSuffix(v, ".")
 		}
-		if _, ok := number(v); !ok || !aNumber.MatchString(v) {
+		if _, ok := number(v); !ok {
 			return ""
 		}
+	case "range":
+		return RangeOf(n).text("range", Slid(n))
 	case "date", "month", "week", "time", "datetime-local":
-		v = strings.TrimSpace(v)
-		if l := DateValues(Type(n), v); len(l) == 0 || l[0] < 0 {
-			return ""
-		}
-		if Type(n) == "datetime-local" {
-			return strings.Replace(v, " ", "T", 1)
-		}
+		return cleanDate(Type(n), v)
 	case "color":
-		if !aColor.MatchString(v) {
-			return "#000000"
+		if aColor.MatchString(v) {
+			return strings.ToLower(v)
 		}
-		return strings.ToLower(v)
+		if AsColor != nil && v != "" {
+			if c, ok := AsColor(v); ok {
+				return c
+			}
+		}
+		return "#000000"
 	case "url":
 		return strings.Trim(oneLine(v), " \t\f")
 	case "email":
 		if !n.HasAttr("multiple") {
-			return strings.Trim(oneLine(v), " \t\f")
+			return plainAddress(oneLine(v))
 		}
 		l := strings.Split(oneLine(v), ",")
 		for i := range l {
-			l[i] = strings.Trim(l[i], " \t\f")
+			l[i] = plainAddress(l[i])
 		}
 		return strings.Join(l, ",")
 	case "text", "search", "tel", "password":
 		return oneLine(v)
+	}
+	return v
+}
+
+// Slid is where the slider n is.
+func Slid(n *dom.Node) *big.Rat {
+	r := RangeOf(n)
+	x, ok := Number("range", n.Get("value"))
+	if !ok {
+		x = r.Min
+		if r.Max.Cmp(r.Min) > 0 {
+			x = new(big.Rat).Add(r.Min, r.Max)
+			x.Mul(x, big.NewRat(1, 2))
+		}
+	}
+	return r.Near(x)
+}
+
+// plainAddress is an email address without spaces around it and with its host
+// in ASCII, if it is one then.
+func plainAddress(v string) string {
+	v = strings.Trim(v, " \t\f")
+	local, host, ok := strings.Cut(v, "@")
+	if !ok || strings.IndexFunc(host, func(c rune) bool { return c >= 0x80 }) < 0 {
+		return v
+	}
+	if s, err := hosts.ToASCII(host); err == nil && isAddress(local+"@"+s) {
+		return local + "@" + s
 	}
 	return v
 }
@@ -61,42 +96,6 @@ func oneLine(v string) string {
 		return v
 	}
 	return strings.NewReplacer("\r", "", "\n", "").Replace(v)
-}
-
-// Step is the value of a number field after an arrow key: the next that its
-// step allows, up or down. ok is false if there is none.
-func Step(n *dom.Node, up bool) (v string, ok bool) {
-	by, has := number(n.Get("step"))
-	if !has || by <= 0 {
-		by = 1
-	}
-	lo, hasLo := number(n.Get("min"))
-	hi, hasHi := number(n.Get("max"))
-	if hasLo && hasHi && hi < lo {
-		return "", false
-	}
-	base := lo // 0 without a least value
-	was, _ := number(Clean(n))
-	at := (was - base) / by
-	if near := math.Round(at); math.Abs(at-near) < 1e-9*max(1, math.Abs(at)) {
-		at = near
-	}
-	if up {
-		at = math.Floor(at) + 1
-	} else {
-		at = math.Ceil(at) - 1
-	}
-	if hasHi {
-		at = min(at, math.Floor((hi-base)/by+1e-9))
-	}
-	if hasLo {
-		at = max(at, 0)
-	}
-	to := base + at*by
-	if up && to < was || !up && to > was || to == was && n.Get("value") != "" {
-		return "", false
-	}
-	return plain(to), true
 }
 
 // Typeable is what of s a number field takes from the keyboard.

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +26,13 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
 
@@ -63,8 +66,11 @@ type Options struct {
 	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
+	MediaKeys      *MediaKeys                                                        // optional: gives the page the media keys
 	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
+	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
+	noFloat        bool                                                              // the page around it doesn't let it have one
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -153,6 +159,9 @@ type Options struct {
 	// OnHeard is called, on the page's goroutine, when a film or a sound has been
 	// heard for long enough to count for that.
 	OnHeard func()
+	// OnCopy is called, on the page's goroutine, with what a script puts on the
+	// clipboard. If nil, no script can.
+	OnCopy func(text string)
 	// Icons, if set, has the page load its site's icon (Page.Icon), as Chromium
 	// does for a page in a tab. The pages of a browser share it.
 	Icons *Icons
@@ -213,6 +222,7 @@ type Page struct {
 	PendingNav        string
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
+	sending           []*sending // to frames
 	PendingReload     bool
 	holdScroll        bool // see HoldsScroll
 	pendingNavPush    bool // PendingNav makes a new entry in any case
@@ -254,6 +264,11 @@ type Page struct {
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
+	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
+	openFloat           func(*Float) bool          // Options.Float
+	noFloat             bool
+	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
+	floatJS             value.Value
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
@@ -266,7 +281,9 @@ type Page struct {
 	fullUp              func(on bool) bool // Options.onFull
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
-	failedNotes         int // failed requests told to it
+	mediaKeys           *MediaKeys
+	mediaKeyed          mediaKeyed // what mediaKeys was told
+	failedNotes         int        // failed requests told to it
 	mediaEls            *mediaHost
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
 	metMedia            byNode[bool]                   // video and audio elements told to media.js
@@ -294,6 +311,8 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	passwords           Passwords
+	markup              map[int]*markupStream // what scripts stream into the page (sethtml.go)
+	markups             int
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
@@ -318,6 +337,7 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
+	onCopy              func(string)
 	onSpend             func() // tells the page around it that a click is spent
 	noPopups            bool   // its sandbox forbids them
 	dialogs             dialogs
@@ -362,6 +382,7 @@ type Page struct {
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
+	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since
@@ -529,7 +550,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return nil, err
 	}
 	if abs == "about:blank" {
-		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
 	if f == nil {
@@ -758,6 +779,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
 	}
+	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
+		doc.Mode = html.ModeNoQuirks
+	}
 	doc.AttachShadowRoots()
 	base := u
 	if opt.base != nil {
@@ -828,8 +852,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
+		openFloat:           opt.Float,
+		noFloat:             opt.noFloat,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
+		mediaKeys:           opt.MediaKeys,
 		media:               opt.Media,
 		origin:              origin,
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),
@@ -984,7 +1011,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
@@ -1227,7 +1254,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, it := range sheetItems {
 		if it.file != nil {
 			out.useSheet(it.node, it.file)
-		} else if it.inline != "" {
+		} else { // also without text: a script may give it some
 			if out.Base != nil {
 				clearInlineStylesheetReferrers(it.inline, out.Base, out.cssReferrers)
 			}
@@ -1387,6 +1414,12 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		if err := p.subresourceAllowed(from, dest, &url.URL{Scheme: "data"}, nil); err != nil {
 			return nil, subresourceMeta{}, err
 		}
+		if dest == "script" && from.module {
+			if err := moduleType(from.kind, dataType(ref)); err != nil {
+				p.AddConsole("error", err.Error())
+				return nil, subresourceMeta{}, err
+			}
+		}
 		b, err := decodeData(ref)
 		return b, subresourceMeta{}, err
 	}
@@ -1483,7 +1516,12 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if meta.Status == 0 {
 		meta.Status = http.StatusOK
 	}
-	if dest == "script" && res.Header != nil && !runnable(res.Header, from.module) {
+	if dest == "script" && from.module && res.Header != nil {
+		if err := moduleType(from.kind, fetch.ContentType(res.Header)); err != nil {
+			p.AddConsole("error", err.Error())
+			return nil, meta, err
+		}
+	} else if dest == "script" && res.Header != nil && abs.Scheme != "blob" && !runnable(res.Header) {
 		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
 	}
 	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
@@ -1506,27 +1544,6 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		return textOf(dest, fetch.ContentType(res.Header), res.Body, from.charset, from.doc.charset), meta, nil
 	}
 	return res.Body, meta, nil
-}
-
-// runnable reports whether a browser runs what came with h as a script (Fetch,
-// "should response to request be blocked due to its MIME type" and nosniff).
-func runnable(h http.Header, module bool) bool {
-	kind, _, _ := strings.Cut(fetch.ContentType(h), ";")
-	kind = strings.ToLower(strings.TrimSpace(kind))
-	switch major, _, _ := strings.Cut(kind, "/"); {
-	case major == "image", major == "audio", major == "video", kind == "text/csv":
-		return false
-	}
-	if module || !strings.EqualFold(strings.TrimSpace(h.Get("X-Content-Type-Options")), "nosniff") {
-		return true
-	}
-	switch kind {
-	case "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript",
-		"application/x-ecmascript", "text/jscript", "text/livescript", "text/x-ecmascript", "text/x-javascript",
-		"text/javascript1.0", "text/javascript1.1", "text/javascript1.2", "text/javascript1.3", "text/javascript1.4", "text/javascript1.5":
-		return true
-	}
-	return false
 }
 
 func decodeData(s string) ([]byte, error) {

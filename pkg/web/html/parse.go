@@ -359,6 +359,14 @@ func (p *parser) addElement() {
 	if !p.fragment && (asks(n.DataAtom) || handles(n.Attr)) {
 		n.Line, n.Col = p.tokenizer.place()
 	}
+	if p.form != nil && !p.fragment {
+		switch n.DataAtom {
+		case a.Button, a.Fieldset, a.Input, a.Object, a.Output, a.Select, a.Textarea, a.Img:
+			if !p.oe.contains(a.Template) {
+				n.Form = p.form
+			}
+		}
+	}
 	p.addChild(n)
 }
 
@@ -543,10 +551,17 @@ func initialIM(p *parser) bool {
 		n, quirks := parseDoctype(p.tok.Data)
 		p.doc.AppendChild(n)
 		p.quirks = quirks
+		p.doc.Mode = ModeNoQuirks
+		if quirks {
+			p.doc.Mode = ModeQuirks
+		} else if limited(n) {
+			p.doc.Mode = ModeLimited
+		}
 		p.im = beforeHTMLIM
 		return true
 	}
 	p.quirks = true
+	p.doc.Mode = ModeQuirks
 	p.im = beforeHTMLIM
 	return false
 }

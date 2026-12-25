@@ -74,7 +74,11 @@ type Options struct {
 	SoundClock func() time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
-	NoVP9        bool // see content.Options
+	NoVP9        bool               // see content.Options
+	MediaKeys    *content.MediaKeys // see content.Options
+	// WriteClipboard has what is copied at once, on any goroutine. If nil, Gio has
+	// it with the next frame.
+	WriteClipboard func(text string)
 	// FreeSound lets every page play sound before a click, for tests: Chromium's
 	// --autoplay-policy=no-user-gesture-required.
 	FreeSound bool
@@ -104,6 +108,11 @@ type Options struct {
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
+	// OpenFloat opens the small window of a video, over all others; nil: pages have
+	// no picture in picture.
+	OpenFloat func(*Floating)
+	// Raise brings this window to the front.
+	Raise func()
 	// Files is for the files that are saved; nil: they are only named.
 	Files *FileManager
 }
@@ -132,9 +141,10 @@ func rgb(c uint32) color.NRGBA {
 // Tables and tools are in the theme's face; the window is in Roboto, which is
 // Chromium's own where the system has no typeface for windows.
 var (
-	sans  = font.Font{}
-	mono  = font.Font{}
-	prose = font.Font{Typeface: "Roboto"}
+	sans   = font.Font{}
+	mono   = font.Font{}
+	prose  = font.Font{Typeface: "Roboto"}
+	medium = font.Font{Typeface: "Roboto", Weight: font.Medium}
 )
 
 // Tab is one tab's state: its page, history and loads.
@@ -150,7 +160,8 @@ type Tab struct {
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
-	shown    int // when it was shown last, by Window.shows
+	shown    int       // when it was shown last, by Window.shows
+	came     time.Time // when it became the one shown
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
@@ -215,6 +226,8 @@ type Tab struct {
 	sug       suggesting
 	asked     questions
 	signs     signIns
+	autos     autoSigns
+	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
 	info      siteInfo // what its site may use
@@ -610,6 +623,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
 	w.saveOverlay(gtx)
+	w.autoOverlay(gtx)
 	w.infoOverlay(gtx)
 	if !bare {
 		w.blockedOverlay(gtx)

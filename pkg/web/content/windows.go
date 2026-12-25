@@ -551,10 +551,18 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 		}
 	})
 	if in != nil {
-		if post != nil {
-			p.postFrame(in, post)
+		from := p.Referral(to, n)
+		send := func() {
+			if post != nil {
+				p.postFrame(in, post)
+			} else {
+				p.goFrameFrom(in, to, from)
+			}
+		}
+		if n.Tag == "form" && p.Runtime != nil {
+			p.sendSoon(n, in, send)
 		} else {
-			p.goFrameFrom(in, to, p.Referral(to, n))
+			send()
 		}
 		return true
 	}

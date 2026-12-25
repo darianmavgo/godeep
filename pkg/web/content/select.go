@@ -320,19 +320,13 @@ func eachChild(n *dom.Node, at func(i int) bool, visit func(*dom.Node) bool) boo
 		return true
 	}
 	if n.Tag == "slot" {
-		if root := n.Root(); root != nil && root.ShadowHost != nil {
-			any := false
-			for _, c := range root.ShadowHost.Children {
-				if c.AssignedSlot() == n {
-					any = true
-					if !visit(c) {
-						return false
-					}
+		if in := n.AssignedNodes(); len(in) > 0 {
+			for _, c := range in {
+				if !visit(c) {
+					return false
 				}
 			}
-			if any {
-				return true
-			}
+			return true
 		}
 	}
 	for i, c := range n.Children {

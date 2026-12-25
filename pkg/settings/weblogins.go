@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -53,6 +54,28 @@ CREATE VIEW web_passwords AS
 	FROM web_secrets s LEFT JOIN web_logins l ON l.origin = s.origin AND l.username = s.username;
 `
 
+// webLoginNotesSchema is the migration for what a login can have besides: a
+// note of the person's, encrypted as its password is, and that a page gets it
+// only when the person picks it, as after signing out (Chromium's
+// skip_zero_click).
+const webLoginNotesSchema = `
+CREATE TABLE IF NOT EXISTS web_login_notes (
+	origin   TEXT NOT NULL,
+	username TEXT NOT NULL,
+	nonce    BLOB NOT NULL,
+	note     BLOB NOT NULL,
+	PRIMARY KEY (origin, username)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS web_login_asks (
+	origin   TEXT NOT NULL,
+	username TEXT NOT NULL,
+	PRIMARY KEY (origin, username)
+) WITHOUT ROWID;
+`
+
+// ErrLoginExists is that a site has a password for that user name already.
+var ErrLoginExists = errors.New("settings: there is a password with this user name")
+
 // oldVaultKey is the secret that had the vault's key as it is, until December
 // 2026. It went with the other secrets to every machine and into its image.
 const oldVaultKey = "GODEEP_WEB_VAULT_KEY"
@@ -64,6 +87,8 @@ type WebLogin struct {
 	UsernameField, PasswordField string // the names of its fields
 	Used                         int
 	LastUsed                     int64 // Unix milliseconds
+	Note                         string
+	Asks                         bool // a page gets it only when the person picks it
 }
 
 // vaultCipher is for the passwords of one origin.
@@ -102,6 +127,9 @@ func unsealed(keys [][]byte, origin, username string, nonce, text []byte) (strin
 	}
 	return "", false
 }
+
+// noteOf is what a note is sealed for, so that it can't pass for the password.
+func noteOf(username string) string { return username + "\x00note" }
 
 type vaultKey struct {
 	id   int64
@@ -155,29 +183,36 @@ func vault(db *sqlite3.Conn) ([]byte, error) {
 		old = append(old, k.key)
 	}
 	type row struct {
-		id           int64
-		origin, user string
-		nonce, text  []byte
+		table, text   string // where it is
+		origin, user  string
+		nonce, sealed []byte
 	}
 	var rows []row
-	if err := eachRow(db, `SELECT id, origin, username, nonce, ciphertext FROM web_secrets`, func(st *sqlite3.Stmt) {
-		rows = append(rows, row{st.ColumnInt64(0), st.ColumnText(1), st.ColumnText(2), st.ColumnBlob(3, nil), st.ColumnBlob(4, nil)})
-	}); err != nil {
-		return nil, err
+	for _, r := range []row{{table: "web_secrets", text: "ciphertext"}, {table: "web_login_notes", text: "note"}} {
+		if err := eachRow(db, `SELECT origin, username, nonce, `+r.text+` FROM `+r.table, func(st *sqlite3.Stmt) {
+			r.origin, r.user, r.nonce, r.sealed = st.ColumnText(0), st.ColumnText(1), st.ColumnBlob(2, nil), st.ColumnBlob(3, nil)
+			rows = append(rows, r)
+		}); err != nil {
+			return nil, err
+		}
 	}
 	if err := db.Exec(`PRAGMA secure_delete = ON`); err != nil { // what goes is written over
 		return nil, err
 	}
 	for _, r := range rows {
-		p, ok := unsealed(old, r.origin, r.user, r.nonce, r.text)
+		whose := r.user
+		if r.table == "web_login_notes" {
+			whose = noteOf(r.user)
+		}
+		p, ok := unsealed(old, r.origin, whose, r.nonce, r.sealed)
 		if !ok {
 			continue // of a key that isn't here: it stays as it is
 		}
-		nonce, text, err := sealed(key, r.origin, r.user, p)
+		nonce, text, err := sealed(key, r.origin, whose, p)
 		if err != nil {
 			return nil, err
 		}
-		if err := eachRow(db, `UPDATE web_secrets SET nonce = ?, ciphertext = ? WHERE id = ?`, nil, nonce, text, r.id); err != nil {
+		if err := eachRow(db, `UPDATE `+r.table+` SET nonce = ?, `+r.text+` = ? WHERE origin = ? AND username = ?`, nil, nonce, text, r.origin, r.user); err != nil {
 			return nil, err
 		}
 	}
@@ -202,48 +237,137 @@ func (s *Store) WebSecretSet(ctx context.Context, rawOrigin, username, password 
 	return s.WebLoginSave(ctx, WebLogin{WebSecretCredential: WebSecretCredential{WebSecretMeta: WebSecretMeta{Origin: rawOrigin, Username: username}, Password: password}})
 }
 
-// WebLoginSave keeps l, in the place of the one that has the same origin and user name.
+// WebLoginSave keeps l, in the place of the one that has the same origin and
+// user name. Without a note that one's stays.
 func (s *Store) WebLoginSave(ctx context.Context, l WebLogin) error {
-	origin, err := NormalizeWebOrigin(l.Origin)
-	if err != nil {
-		return err
+	return s.WebLoginsSave(ctx, []WebLogin{l})
+}
+
+// WebLoginsSave keeps all of them, or none.
+func (s *Store) WebLoginsSave(ctx context.Context, all []WebLogin) error {
+	all = slices.Clone(all)
+	for i, l := range all {
+		origin, err := NormalizeWebOrigin(l.Origin)
+		if err != nil {
+			return err
+		}
+		if l.Password == "" {
+			return errors.New("settings: no password")
+		}
+		all[i].Origin, all[i].Username = origin, strings.TrimSpace(l.Username)
 	}
-	if l.Password == "" {
-		return errors.New("settings: no password")
+	if len(all) == 0 {
+		return nil
 	}
-	user, now := strings.TrimSpace(l.Username), time.Now()
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
 		key, err := vault(db)
 		if err != nil {
 			return err
 		}
-		nonce, text, err := sealed(key, origin, user, l.Password)
+		for _, l := range all {
+			if err := saveLogin(db, key, l); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func saveLogin(db *sqlite3.Conn, key []byte, l WebLogin) error {
+	nonce, text, err := sealed(key, l.Origin, l.Username, l.Password)
+	if err != nil {
+		return err
+	}
+	if err := eachRow(db, `INSERT INTO web_secrets(origin, username, nonce, ciphertext, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?5)
+		ON CONFLICT(origin, username) DO UPDATE SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`, nil,
+		l.Origin, l.Username, nonce, text, time.Now().Unix()); err != nil {
+		return err
+	}
+	if l.Note != "" {
+		if err := saveNote(db, key, l.Origin, l.Username, l.Note); err != nil {
+			return err
+		}
+	}
+	return eachRow(db, `INSERT INTO web_logins(origin, username, action_url, username_element, password_element, times_used, last_used) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
+		ON CONFLICT(origin, username) DO UPDATE SET action_url = iif(?3 = '', action_url, ?3), username_element = iif(?4 = '', username_element, ?4),
+			password_element = iif(?5 = '', password_element, ?5), times_used = max(times_used, ?6), last_used = max(last_used, ?7)`, nil,
+		l.Origin, l.Username, l.Action, l.UsernameField, l.PasswordField, l.Used, l.LastUsed)
+}
+
+func saveNote(db *sqlite3.Conn, key []byte, origin, user, note string) error {
+	if note == "" {
+		return eachRow(db, `DELETE FROM web_login_notes WHERE origin = ? AND username = ?`, nil, origin, user)
+	}
+	nonce, text, err := sealed(key, origin, noteOf(user), note)
+	if err != nil {
+		return err
+	}
+	return eachRow(db, `INSERT OR REPLACE INTO web_login_notes(origin, username, nonce, note) VALUES(?, ?, ?, ?)`, nil, origin, user, nonce, text)
+}
+
+// WebLoginEdit gives the login with an ID another user name, password and note.
+// It fails with ErrLoginExists if its site has one of that user name.
+func (s *Store) WebLoginEdit(ctx context.Context, id int64, username, password, note string) error {
+	if password == "" {
+		return errors.New("settings: no password")
+	}
+	username = strings.TrimSpace(username)
+	return s.forgetRows(ctx, func(db *sqlite3.Conn) error {
+		if err := db.Exec(`PRAGMA secure_delete = ON`); err != nil {
+			return err
+		}
+		key, err := vault(db)
 		if err != nil {
 			return err
 		}
-		if err := eachRow(db, `INSERT INTO web_secrets(origin, username, nonce, ciphertext, created_at, updated_at) VALUES(?1, ?2, ?3, ?4, ?5, ?5)
-			ON CONFLICT(origin, username) DO UPDATE SET nonce = excluded.nonce, ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`, nil,
-			origin, user, nonce, text, now.Unix()); err != nil {
+		origin, was, found, taken := "", "", false, false
+		if err := eachRow(db, `SELECT origin, username FROM web_secrets WHERE id = ?`, func(st *sqlite3.Stmt) { origin, was, found = st.ColumnText(0), st.ColumnText(1), true }, id); err != nil {
 			return err
 		}
-		return eachRow(db, `INSERT INTO web_logins(origin, username, action_url, username_element, password_element, times_used, last_used) VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7)
-			ON CONFLICT(origin, username) DO UPDATE SET action_url = iif(?3 = '', action_url, ?3), username_element = iif(?4 = '', username_element, ?4),
-				password_element = iif(?5 = '', password_element, ?5), times_used = max(times_used, ?6), last_used = max(last_used, ?7)`, nil,
-			origin, user, l.Action, l.UsernameField, l.PasswordField, l.Used, l.LastUsed)
+		if !found {
+			return errors.New("settings: this password is no longer there")
+		}
+		if err := eachRow(db, `SELECT 1 FROM web_secrets WHERE origin = ? AND username = ? AND id <> ?`, func(*sqlite3.Stmt) { taken = true }, origin, username, id); err != nil {
+			return err
+		}
+		if taken {
+			return ErrLoginExists
+		}
+		nonce, text, err := sealed(key, origin, username, password)
+		if err != nil {
+			return err
+		}
+		if err := eachRow(db, `UPDATE web_secrets SET username = ?, nonce = ?, ciphertext = ?, updated_at = ? WHERE id = ?`, nil, username, nonce, text, time.Now().Unix(), id); err != nil {
+			return err
+		}
+		if username != was { // what is left there is of a login that is gone
+			for _, table := range []string{"web_logins", "web_login_asks"} {
+				if err := eachRow(db, `UPDATE OR REPLACE `+table+` SET username = ? WHERE origin = ? AND username = ?`, nil, username, origin, was); err != nil {
+					return err
+				}
+			}
+			if err := saveNote(db, key, origin, was, ""); err != nil {
+				return err
+			}
+		}
+		return saveNote(db, key, origin, username, note)
 	})
 }
 
 // webLogins reads those of an origin, or of all with "", the last used first.
-func webLogins(db *sqlite3.Conn, origin string) (out []WebLogin, texts [][2][]byte, err error) {
+func webLogins(db *sqlite3.Conn, origin string) (out []WebLogin, texts [][4][]byte, err error) {
 	err = eachRow(db, `SELECT s.id, s.origin, s.username, s.created_at, s.updated_at, coalesce(l.action_url, ''), coalesce(l.username_element, ''),
-			coalesce(l.password_element, ''), coalesce(l.times_used, 0), coalesce(l.last_used, 0), s.nonce, s.ciphertext
+			coalesce(l.password_element, ''), coalesce(l.times_used, 0), coalesce(l.last_used, 0), s.nonce, s.ciphertext,
+			n.nonce, n.note, a.origin IS NOT NULL
 		FROM web_secrets s LEFT JOIN web_logins l ON l.origin = s.origin AND l.username = s.username
+			LEFT JOIN web_login_notes n ON n.origin = s.origin AND n.username = s.username
+			LEFT JOIN web_login_asks a ON a.origin = s.origin AND a.username = s.username
 		WHERE ?1 = '' OR s.origin = ?1 ORDER BY max(coalesce(l.last_used, 0), s.created_at * 1000) DESC, s.id DESC`, func(st *sqlite3.Stmt) {
 		out = append(out, WebLogin{
 			WebSecretCredential: WebSecretCredential{WebSecretMeta: WebSecretMeta{ID: st.ColumnInt64(0), Origin: st.ColumnText(1), Username: st.ColumnText(2),
 				CreatedAt: st.ColumnInt64(3), UpdatedAt: st.ColumnInt64(4)}},
-			Action: st.ColumnText(5), UsernameField: st.ColumnText(6), PasswordField: st.ColumnText(7), Used: st.ColumnInt(8), LastUsed: st.ColumnInt64(9)})
-		texts = append(texts, [2][]byte{st.ColumnBlob(10, nil), st.ColumnBlob(11, nil)})
+			Action: st.ColumnText(5), UsernameField: st.ColumnText(6), PasswordField: st.ColumnText(7), Used: st.ColumnInt(8), LastUsed: st.ColumnInt64(9), Asks: st.ColumnBool(14)})
+		texts = append(texts, [4][]byte{st.ColumnBlob(10, nil), st.ColumnBlob(11, nil), st.ColumnBlob(12, nil), st.ColumnBlob(13, nil)})
 	}, origin)
 	return out, texts, err
 }
@@ -294,6 +418,14 @@ func (s *Store) WebLoginsOf(ctx context.Context, rawOrigin string) ([]WebLogin, 
 	if err != nil {
 		return nil, err
 	}
+	return s.openLogins(ctx, origin)
+}
+
+// WebLoginsAll are those of all sites with their passwords, to compare with an
+// imported file or to export.
+func (s *Store) WebLoginsAll(ctx context.Context) ([]WebLogin, error) { return s.openLogins(ctx, "") }
+
+func (s *Store) openLogins(ctx context.Context, origin string) ([]WebLogin, error) {
 	var out []WebLogin
 	stale := false
 	read := func(db *sqlite3.Conn) error {
@@ -314,6 +446,7 @@ func (s *Store) WebLoginsOf(ctx context.Context, rawOrigin string) ([]WebLogin, 
 		for i, l := range all {
 			if p, ok := unsealed(plain, l.Origin, l.Username, texts[i][0], texts[i][1]); ok {
 				l.Password = p
+				l.Note, _ = unsealed(plain, l.Origin, noteOf(l.Username), texts[i][2], texts[i][3])
 				out = append(out, l)
 			}
 		}
@@ -356,10 +489,27 @@ func (s *Store) WebLoginDelete(ctx context.Context, id int64) error {
 		if err := db.Exec(`PRAGMA secure_delete = ON`); err != nil {
 			return err
 		}
-		if err := eachRow(db, `DELETE FROM web_logins WHERE (origin, username) IN (SELECT origin, username FROM web_secrets WHERE id = ?)`, nil, id); err != nil {
-			return err
+		for _, table := range []string{"web_logins", "web_login_notes", "web_login_asks"} {
+			if err := eachRow(db, `DELETE FROM `+table+` WHERE (origin, username) IN (SELECT origin, username FROM web_secrets WHERE id = ?)`, nil, id); err != nil {
+				return err
+			}
 		}
 		return eachRow(db, `DELETE FROM web_secrets WHERE id = ?`, nil, id)
+	})
+}
+
+// WebLoginsAsk has pages get the logins of an origin, or of all with "", only
+// when the person picks one: they have signed out.
+func (s *Store) WebLoginsAsk(ctx context.Context, origin string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return eachRow(db, `INSERT OR IGNORE INTO web_login_asks(origin, username) SELECT origin, username FROM web_secrets WHERE ?1 = '' OR origin = ?1`, nil, origin)
+	})
+}
+
+// WebLoginAsksNot takes that back for one that the person has picked.
+func (s *Store) WebLoginAsksNot(ctx context.Context, origin, username string) error {
+	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
+		return eachRow(db, `DELETE FROM web_login_asks WHERE origin = ? AND username = ?`, nil, origin, username)
 	})
 }
 

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -393,10 +394,7 @@ func (w *Tab) bubbleAt(gtx layout.Context, x int, at *map[string]image.Rectangle
 func (w *Tab) bubbleFrom(gtx layout.Context, from image.Point, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
 	width := min(gtx.Dp(wide), gtx.Constraints.Max.X-gtx.Dp(8))
 	x, top := min(max(gtx.Dp(4), from.X), gtx.Constraints.Max.X-width-gtx.Dp(4)), from.Y
-	bg := w.pal.page
-	if !w.pal.light {
-		bg = w.pal.strip
-	}
+	bg, line := w.bubbleColors()
 	*at = map[string]image.Rectangle{}
 	inside := op.Record(gtx.Ops)
 	size := image.Pt(width, draw(gtx, width, *at))
@@ -406,7 +404,7 @@ func (w *Tab) bubbleFrom(gtx layout.Context, from image.Point, at *map[string]im
 	}
 
 	defer op.Offset(image.Pt(x, top)).Push(gtx.Ops).Pop()
-	rrect(gtx, size, gtx.Dp(12), w.pal.ruleStrong)
+	rrect(gtx, size, gtx.Dp(12), line)
 	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
 	rrect(gtx, size.Sub(image.Pt(2, 2)), gtx.Dp(11), bg)
 	in.Pop()
@@ -421,6 +419,14 @@ func (w *Tab) bubbleFrom(gtx layout.Context, from image.Point, at *map[string]im
 	pointer.CursorDefault.Add(gtx.Ops)
 	drawn.Add(gtx.Ops)
 	return image.Rectangle{Max: size}.Add(image.Pt(x, top))
+}
+
+// bubbleColors are the colors of a bubble and of the line around it.
+func (w *Tab) bubbleColors() (bg, line color.NRGBA) {
+	if w.pal.light {
+		return w.pal.page, w.pal.rule
+	}
+	return rgb(0x191b1f), rgb(0x33353a)
 }
 
 // wrapped draws s at at in lines as wide as room, and returns their height.
@@ -439,11 +445,11 @@ func (w *Tab) textButton(gtx layout.Context, c *widget.Clickable, r image.Rectan
 	c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		rrect(gtx, r.Size(), r.Dy()/2, bg)
 		if c.Hovered() || gtx.Focused(c) {
-			rrect(gtx, r.Size(), r.Dy()/2, withAlpha(ink, 0x18))
+			rrect(gtx, r.Size(), r.Dy()/2, over(bg, ink, 0x18))
 		}
 		pointer.CursorPointer.Add(gtx.Ops)
-		gw := w.win.labelWidth(gtx, name, 13)
-		w.win.labelMid(gtx, name, 13, ink, image.Rect((r.Dx()-gw)/2, 0, r.Dx(), r.Dy()))
+		gw := w.win.weighedWidth(gtx, name, 13, font.Medium)
+		w.win.labelMidIn(gtx, medium, name, 13, ink, image.Rect((r.Dx()-gw)/2, 0, r.Dx(), r.Dy()))
 		return layout.Dimensions{Size: r.Size()}
 	})
 }

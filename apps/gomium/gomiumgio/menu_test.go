@@ -64,19 +64,19 @@ func TestAppMenu(t *testing.T) {
 		}
 	}
 	m := r.appMenu()
-	want("the menu", m.labels(), "New tab|(New window)|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Find and edit|Save and share|More tools|Settings")
+	want("the menu", m.labels(), "New tab|(New window)|Your Gomium|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Save and share|Find, edit, and more tools|Exit|Settings")
 
 	// Keys: into a menu and out again, and no farther.
 	r.press("H", 0)
-	want("H", m.last().labels(), "Open history page|(Recently closed)")
+	want("H", m.last().labels(), "Open history page")
 	r.press(key.NameLeftArrow, 0)
-	if m.child != nil || len(m.items) == 0 || m.hot != 3 {
+	if m.child != nil || len(m.items) == 0 || m.hot != 4 {
 		t.Errorf("after ←: child %v, marked %d", m.child != nil, m.hot)
 	}
 	r.press(key.NameDownArrow, 0)
 	r.press(key.NameDownArrow, 0)
 	r.press(key.NameRightArrow, 0)
-	want("→", m.last().labels(), "Bookmark this tab...|Show bookmarks bar|Open bookmarks manager")
+	want("→", m.last().labels(), "Bookmark this tab...|Show bookmark bar|Open bookmark manager|Other bookmarks")
 	r.press(key.NameEscape, 0)
 	r.press(key.NameEscape, 0)
 	if len(m.items) != 0 {
@@ -90,18 +90,18 @@ func TestAppMenu(t *testing.T) {
 		r.pointer(pointer.Move, float32(p.X), float32(p.Y), 0)
 		r.run()
 	}
-	over(8)
+	over(10)
 	if m.child != nil {
 		t.Error("it opens at once")
 	}
 	for range 30 {
 		r.frame(16*time.Millisecond, win.Frame)
 	}
-	want("rested", m.last().labels(), "Find...|Cut|Copy|Paste")
+	want("rested", m.last().labels(), "Find|Cut|Copy|Paste|More tools|Tab search|Developer tools")
 	if a, b := m.area, m.child.area; b.Max.X != a.Min.X+3 { // no room at the right
 		t.Errorf("the menus are at %v and %v", a, b)
 	}
-	over(4)
+	over(5)
 	for range 30 {
 		r.frame(16*time.Millisecond, win.Frame)
 	}
@@ -165,6 +165,71 @@ func TestAppMenu(t *testing.T) {
 	r.pick("R&D")
 	if got := win.tab().currentURL(); got != srv.URL+"/d" {
 		t.Errorf("the bookmark went to %s", got)
+	}
+}
+
+// What is typed in the menu's field finds commands, bookmarks and closed tabs.
+func TestMenuSearch(t *testing.T) {
+	if onMac {
+		t.Skip("the keys here are those of Windows")
+	}
+	srv := manyPages(t)
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/a")
+	win := r.win
+	if err := win.editMarks(func(root *settings.WebBookmarkNode) error {
+		root.Children[0].Children = []*settings.WebBookmarkNode{{Title: "Zoo of Zurich", URL: "https://zoo.test/x"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	m := r.appMenu()
+	whole := m.labels()
+	r.router.Source().Execute(key.FocusCmd{Tag: &m.input})
+	r.run()
+	find := func(q, want string) {
+		t.Helper()
+		r.router.Queue(key.SelectionEvent{Start: 0, End: m.input.Len()}, key.EditEvent{Range: key.Range{Start: 0, End: m.input.Len()}, Text: q})
+		r.run()
+		if got := m.labels(); got != want {
+			t.Errorf("%q finds %s\nwant %s", q, got, want)
+		}
+	}
+	find("z", whole)
+	find("zoo", "Make text larger|Make text smaller|Bookmarks|Zoo of Zurich")
+	find("downlo", "Downloads|Save page as...")
+	find("inspect", "Developer tools")
+	find("qqqq", "(No search results found)")
+	find("", whole)
+	find("text larger", "Make text larger")
+	r.press(key.NameDownArrow, 0)
+	r.press(key.NameReturn, 0)
+	if got := win.tab().ZoomPercent(); got != 110 || len(m.items) != 0 {
+		t.Errorf("zoom %d, open %v", got, len(m.items) != 0)
+	}
+	m = r.appMenu()
+	if m.found || m.input.Len() != 0 {
+		t.Error("the menu still has what was searched for")
+	}
+}
+
+// "Exit" closes all windows of a profile, each in its own frame.
+func TestExit(t *testing.T) {
+	if onMac {
+		t.Skip("a Mac has it in its own menu")
+	}
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), manyPages(t).URL+"/a")
+	closed := 0
+	r.win.opt.Close = func() { closed++ }
+	r.run()
+	if closed != 0 {
+		t.Fatal("it closed by itself")
+	}
+	r.appMenu()
+	r.pick("Exit")
+	r.run()
+	if closed != 1 {
+		t.Errorf("closed %d times", closed)
 	}
 }
 

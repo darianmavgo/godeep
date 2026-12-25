@@ -21,6 +21,7 @@ var choices = map[string]func(string) bool{
 	"preference.browser.show_forward_button":             onOff,
 	"preference.browser.ctrl_tab_mru":                    onOff,
 	"preference.credentials_enable_service":              onOff,
+	"preference.credentials_enable_autosignin":           onOff,
 	"preference.browser.clear_data.browsing_history":     onOff,
 	"preference.browser.clear_data.cookies":              onOff,
 	"preference.browser.clear_data.cache":                onOff,

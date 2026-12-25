@@ -246,9 +246,10 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 			w.newTab(gtx)
 		}},
 		{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
-		{label: "Duplicate", off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
+		{label: "Duplicate", keys: keysFor(cmdDuplicate), off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
 		w.pinItem(t),
 		t.muteItem(),
+		{label: "Copy link", icon: "copy", line: true, off: t.currentURL() == "", act: func(gtx layout.Context) { copyText(gtx, t.currentURL()) }},
 		{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
 		{label: "Close other tabs", off: !slices.ContainsFunc(w.tabs, func(o *Tab) bool { return o != t && !o.pinned }), act: shutAll(func(i, of int) bool { return i != of })},
 		{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},

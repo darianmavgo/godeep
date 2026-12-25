@@ -13,7 +13,7 @@ import (
 
 // saveIn saves a download in dir, never over another file: a name that is taken
 // gets a number, as in Chromium.
-func saveIn(dir, name string, data []byte) (string, error) {
+func saveIn(dir, name string, data []byte, mode fs.FileMode) (string, error) {
 	name = filepath.Base(name)
 	ext := extension(name)
 	stem := strings.TrimSuffix(name, ext)
@@ -25,7 +25,7 @@ func saveIn(dir, name string, data []byte) (string, error) {
 			name = fmt.Sprintf("%s (%d)%s", stem, i, ext)
 		}
 		to := filepath.Join(dir, name)
-		out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
@@ -33,7 +33,10 @@ func saveIn(dir, name string, data []byte) (string, error) {
 			return "", err
 		}
 		_, err = out.Write(data)
-		return to, errors.Join(err, out.Close())
+		if err = errors.Join(err, out.Close()); err != nil {
+			_ = os.Remove(to) // a part of it
+		}
+		return to, err
 	}
 	return "", fs.ErrExist
 }

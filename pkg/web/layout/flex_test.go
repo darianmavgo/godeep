@@ -32,6 +32,7 @@ func TestFlexRowWidths(t *testing.T) {
 		{"margins", "", `<i style="flex:1;margin:0 10px"></i><i style="flex:1"></i>`, "190 190"},
 		{"gap", "gap:20px", `<i style="flex:1"></i><i style="flex:1"></i>`, "190 190"},
 		{"percent", "", `<i style="flex:0 0 50%;max-width:50%"></i><i style="width:25%"></i>`, "200 100"},
+		{"longest word, shrink:0", "", `<i style="flex:1 0 0">abcdefghij</i><i style="flex:none;width:380px"></i>`, "60 380"},
 		{"wrap", "flex-wrap:wrap", `<i style="flex:1 0 300px"></i><i style="flex:1 0 300px"></i>`, "400 400"},
 	} {
 		doc, styles := styled(t, `<!doctype html><style>body{margin:0;font:10px Go Mono}i,b{font-style:normal;font-weight:400}</style><div id=t style="display:flex;width:400px;`+c.row+`">`+c.html+`</div>`)

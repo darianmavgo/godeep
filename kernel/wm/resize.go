@@ -24,7 +24,7 @@ func (w *Window) leftButton(i int) image.Rectangle {
 
 // leftButtonAt is which of the three p is on, or -1.
 func (w *Window) leftButtonAt(p image.Point) int {
-	if !w.m.th.ButtonsLeft || !w.m.th.CloseButton || w.m.th.TitleH == 0 || w.fullscreen == 2 {
+	if !w.m.th.ButtonsLeft || !w.m.th.CloseButton || w.m.th.TitleH == 0 || w.fullscreen == 2 || w.over.on {
 		return -1
 	}
 	for i := range 3 {
@@ -62,7 +62,7 @@ const (
 // startSizing begins resizing w if p is on one of its edges. The top edge
 // is the title bar, which moves the window.
 func (m *Manager) startSizing(w *Window, p image.Point) bool {
-	if !w.floating || w.fullscreen != 0 || m.th.TitleH == 0 {
+	if !w.floating || w.fullscreen != 0 || m.th.TitleH == 0 && !w.over.on {
 		return false
 	}
 	f, e := w.frame(), m.th.BorderW+4*m.th.Scale
@@ -92,6 +92,9 @@ func (m *Manager) sizeTo(p image.Point) {
 	}
 	if z.bot {
 		r.Max.Y = max(r.Max.Y+d.Y, r.Min.Y+minWinH*s)
+	}
+	if o := z.win.over; o.on {
+		r = o.shaped(r, z, m.th.BorderW)
 	}
 	if r == z.win.frame() {
 		return

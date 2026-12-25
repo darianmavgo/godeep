@@ -55,7 +55,8 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.max = w
 	}
 	width, hasWidth := outer(st.Width)
-	if w, ok := outer(st.FlexBasis); ok {
+	w, based := outer(st.FlexBasis)
+	if based {
 		f.base = w
 	} else if hasWidth {
 		f.base = width
@@ -84,7 +85,7 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 	if w, ok := outer(st.MinWidth); ok {
 		f.min = w
 	} else if n.Tag == "svg" { // Chrome lets it shrink away, unlike other pictures
-	} else if st.Overflow != "hidden" && f.shrink > 0 {
+	} else if st.Overflow != "hidden" && (f.shrink > 0 || based) {
 		// An item doesn't get narrower than its longest word, unless it says so.
 		f.min = min(e.leastItemWidth(n, contentW)+ml+mr, f.max)
 		if hasWidth {
@@ -412,7 +413,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.setHeight(b, b.H+by, -1)
 		return
 	}
-	if by > 0 && linesOfParts(b) {
+	if by > 0 && linesOfParts(b) || e.old && by >= 0 && !b.Anon && deepParts(b) {
 		e.layoutAgain(b, b.H+by, -1)
 		return
 	}

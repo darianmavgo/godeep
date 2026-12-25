@@ -213,3 +213,22 @@ func TestSiteIconRules(t *testing.T) {
 		f.Close()
 	}
 }
+
+// An icon in a data: address is remembered with its page, as in Chromium.
+func TestDataIconKept(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	const page = "https://icons.example/a"
+	const at = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='8' fill='red'/></svg>`
+	NewIcons(st).note(t.Context(), page, at)
+	ic := NewIcons(st)
+	if ic.Of(t.Context(), page) == nil {
+		t.Error("the picture is gone")
+	}
+	if got := ic.DataOf(t.Context(), page); !strings.HasPrefix(got, "data:image/svg+xml;base64,") {
+		t.Errorf("its address is %q", got)
+	}
+	NewIcons(st).note(t.Context(), page+"b", at+strings.Repeat(" ", dataIconMost))
+	if ic.Of(t.Context(), page+"b") != nil {
+		t.Error("a long one is kept")
+	}
+}

@@ -74,12 +74,14 @@ type Window struct {
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
-	plusRect  image.Rectangle // the + button in the strip, from the last frame
+	wanted    atomic.Pointer[Tab] // askShow
+	plusRect  image.Rectangle     // the + button in the strip, from the last frame
 	picks     map[*Tab]*widget.Clickable
 	closes    map[*Tab]*widget.Clickable
 
 	bookmarks      []settings.WebBookmark
 	markRoot       *settings.WebBookmarkNode // nil without a store
+	quits          int                       // of the profile, that it has heeded
 	marksSeen      int64                     // of profile.marks.changes
 	bookmarkSet    map[string]bool
 	historyEntries []settings.WebHistoryEntry
@@ -112,6 +114,7 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		default:
 		}
 	})
+	prof.add(w)
 	w.windows.AllowPopups = opt.AllowPopups
 	w.windows.Shares(prof.shared)
 	w.icons = content.NewIcons(w.opt.Store)
@@ -172,6 +175,7 @@ func (w *Window) Closed() {
 		w.unwatch()
 	}
 	w.awaitHistory(ctx)
+	w.profile.gone(w)
 	w.profile.leave(ctx)
 	if w.opt.OnClosed != nil {
 		w.opt.OnClosed(ctx)
@@ -286,6 +290,7 @@ func (w *Window) setCur(i int) {
 	w.cur = i
 	w.shows++
 	w.tabs[i].shown = w.shows
+	w.tabs[i].came = time.Now()
 }
 
 // lastTab is the tab that was shown before the one shown.
@@ -313,6 +318,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.renderers()
 	w.sweep(gtx.Now)
 	w.serveScripts()
+	w.showWanted()
 	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {
@@ -323,6 +329,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	if at := w.keepTabs(gtx.Now); !at.IsZero() {
 		gtx.Execute(op.InvalidateCmd{At: at})
 	}
+	w.mayQuit()
 	w.departures(gtx)
 	w.menuEvents(gtx)
 	w.keys(gtx)

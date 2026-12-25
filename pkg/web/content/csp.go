@@ -148,7 +148,7 @@ func (p *Page) tellViolations() {
 		if !v.Quiet {
 			p.AddConsole(level, v.Message())
 		}
-		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly, v.File, v.Line, v.Col)
+		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly, v.File, v.Line, v.Col, v.Sample)
 	}
 }
 
