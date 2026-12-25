@@ -41,13 +41,17 @@ func runnable(h http.Header) bool {
 }
 
 // moduleType is an error, with Chromium's words, if a module of the type want, which
-// is that of the import ("", "json" or "text"), can't be of contentType. Unlike classic
+// is that of the import ("", "css", "json" or "text"), can't be of contentType. Unlike classic
 // scripts, modules must have the right one.
 func moduleType(want, contentType string) error {
 	kind, name := typeOf(contentType), "JavaScript-or-Wasm"
 	switch want {
 	case "text":
 		return nil
+	case "css":
+		if name = "CSS"; kind == "text/css" {
+			return nil
+		}
 	case "json":
 		name = "JSON"
 		if major, minor, ok := strings.Cut(kind, "/"); kind == "application/json" || kind == "text/json" || ok && major != "" && len(minor) > len("+json") && strings.HasSuffix(minor, "+json") {
