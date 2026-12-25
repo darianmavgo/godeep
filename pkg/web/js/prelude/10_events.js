@@ -321,7 +321,12 @@
     for (const k of ["touches", "targetTouches", "changedTouches"]) s[k] = touchList(s[k]);
   });
   _int.__ErrorEvent = sub("ErrorEvent", Event, { message: "", filename: "", lineno: 0, colno: 0, error: undefined });
-  _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined });
+  _int.__PromiseRejectionEvent = sub("PromiseRejectionEvent", Event, { promise: null, reason: undefined }, function () {
+    if (!(this[X].promise instanceof Promise)) this[X].promise = Promise.resolve(this[X].promise);
+  }, (init, failed, given) => {
+    if (given < 2) throw new TypeError(failed + "2 arguments required, but only " + given + " present.");
+    if (init.promise === undefined) throw new TypeError(failed + "Failed to read the 'promise' property from 'PromiseRejectionEventInit': Required member is undefined.");
+  });
   more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }).prototype, {
     initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = "", lastEventId = "", source = null, ports = []) {
       if (this[X].dispatching) return;
@@ -646,33 +651,73 @@
   define(_int, "__across", () => null);
   define(_int, "__firstTarget", (ev) => ev[X].first);
 
-  // on* handler properties: element.onclick = fn adds one listener that
-  // calls whatever the property holds.
+  const prefixed = { __proto__: null, onwebkitanimationstart: "webkitAnimationStart", onwebkitanimationiteration: "webkitAnimationIteration", onwebkitanimationend: "webkitAnimationEnd", onwebkittransitionend: "webkitTransitionEnd" };
+  // on* handler properties: element.onclick = fn adds one listener that calls
+  // whatever the property holds, in the place where it was first set. null takes
+  // it away.
   const H = _int.__secret("handlers");
+  const { addEventListener: hear, removeEventListener: unhear } = EventTarget.prototype; // a page may put others there
+  // Text is an attribute's, of which a function is made when it is first needed.
+  // If that fails there is no handler, but its place is kept.
+  class Text { constructor(src) { this.src = src; } }
+  const nameOf = (type) => "on" + (type.startsWith("webkit") ? type.toLowerCase() : type);
+  const handler = (o, type) => {
+    const h = o[H]?.[type];
+    if (h === undefined) return null;
+    if (h.v instanceof Text) {
+      if (windowless(o)) return null;
+      const src = h.v.src;
+      h.v = null;
+      try { h.v = _int.__handlerOf(src, nameOf(type), o); } catch (e) { _int.__reportError(e); }
+    }
+    return h.v;
+  };
+  const windowless = (o) => o.nodeType === 1 && o.ownerDocument !== g.document && !o.ownerDocument?.defaultView;
+  const hold = (o, type, v, first) => {
+    if (!o[H]) Object.defineProperty(o, H, { value: { __proto__: null } });
+    const h = o[H][type] ??= { v: null, cb: null };
+    h.v = v;
+    if (v === null) {
+      if (h.cb) unhear.call(o, type, h.cb);
+      h.cb = null;
+      return;
+    }
+    if (h.cb) return;
+    hear.call(o, type, h.cb = function (ev) {
+      const f = handler(o, type);
+      if (typeof f !== "function") return;
+      if (type === "error" && o === g && ev instanceof g.ErrorEvent) {
+        if (f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error) === true) ev.preventDefault();
+        return;
+      }
+      const r = f.call(this, ev);
+      if (type === "beforeunload" && ev instanceof BeforeUnloadEvent) {
+        if (r === undefined || r === null) return;
+        ev.preventDefault();
+        if (ev[X].text === "") ev[X].text = String(r);
+      } else if (r === false) ev.preventDefault();
+    });
+    const list = first && o[L]?.get(type);
+    if (list) list.unshift(list.pop());
+  };
   // attrHandler makes the text of an event attribute (onclick="...") the
   // element's handler, as el.onclick = fn would: when it is first needed, and
-  // again when the attribute has changed. It runs before the listeners that
-  // scripts added, since the parser saw it first.
+  // when a script sets the attribute (set). It runs before the listeners that
+  // scripts added if the parser saw it first.
   const A = _int.__secret("handler attributes");
-  function attrHandler(el, type) {
+  function attrHandler(el, type, set) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
     const src = el.getAttribute(("on" + type).toLowerCase());
     const seen = el[A] ? el[A][type] : undefined;
-    if (src === (seen ?? null)) return;
-    if (!el[A]) Object.defineProperty(el, A, { value: {} });
+    if (!set && src === (seen ?? null)) return;
+    if (!el[A]) Object.defineProperty(el, A, { value: { __proto__: null } });
     el[A][type] = src;
-    const on = "on" + (type.startsWith("webkit") ? type.toLowerCase() : type);
-    if (!(on in el)) return;
-    let fn = null;
-    if (src !== null) {
-      try { fn = _int.__handlerOf(src, on, el); } catch (e) { _int.__reportError(e); }
-    }
-    const first = !(el[H] && type in el[H]);
-    el[on] = fn;
-    const list = first && el[L] && el[L].get(type);
-    if (list) list.unshift(list.pop());
+    if (!(nameOf(type) in el)) return;
+    hold(el, type, src === null ? null : new Text(src), !set);
   }
-  const prefixed = { __proto__: null, onwebkitanimationstart: "webkitAnimationStart", onwebkitanimationiteration: "webkitAnimationIteration", onwebkitanimationend: "webkitAnimationEnd", onwebkittransitionend: "webkitTransitionEnd" };
+  // __attrHandler is for a script that sets or takes away the attribute name:
+  // once before, for the one that is there, and once after.
+  _int.__attrHandler = (el, name, set) => attrHandler(el, prefixed[name] ?? name.slice(2), set);
   define(_int, "__defineHandlers", (proto, names) => {
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
@@ -681,37 +726,13 @@
         get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
-          return (this[H] && this[H][type]) || null;
+          return handler(this, type);
         },
         set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
-          if (this.nodeType === 1) { // the attribute's text no longer counts
-            const src = this.getAttribute(name);
-            if (src !== null) {
-              if (!this[A]) Object.defineProperty(this, A, { value: {} });
-              this[A][type] = src;
-            }
-          }
+          if (this.nodeType === 1) attrHandler(this, type); // whose place it takes
           if (type === "unload" && (typeof fn === "function" ? noUnload() : !_int.__mayUnload)) return;
-          if (!this[H]) Object.defineProperty(this, H, { value: {} });
-          const had = type in this[H];
-          this[H][type] = typeof fn === "function" || typeof fn === "object" ? fn : null;
-          if (!had) {
-            const el = this;
-            this.addEventListener(type, function (ev) {
-              const f = el[H][type];
-              if (typeof f !== "function") return;
-              const r = type === "error" && el === g && ev instanceof g.ErrorEvent
-                ? f.call(this, ev.message, ev.filename, ev.lineno, ev.colno, ev.error)
-                : f.call(this, ev);
-              if (type === "beforeunload" && ev instanceof BeforeUnloadEvent) {
-                if (r === undefined || r === null) return;
-                ev.preventDefault();
-                if (ev[X].text === "") ev[X].text = String(r);
-              } else if (r === false) ev.preventDefault();
-              if (type === "error" && r === true) ev.preventDefault();
-            });
-          }
+          hold(this, type, typeof fn === "function" || typeof fn === "object" ? fn : null, false);
         },
       };
       Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));

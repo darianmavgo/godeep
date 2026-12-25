@@ -60,10 +60,17 @@ func TestEventAttributeAndProperty(t *testing.T) {
 	}
 	defer p.Close()
 	got, err := p.Runtime.EvalAny(`out.join(" | ")`)
-	want := "attr,listener | attr,listener | function | changed,listener | prop,listener | listener | again,listener | listener | listener | 1 | 3"
+	want := "attr,listener | attr,listener | function | changed,listener | prop,listener | listener | listener,again | listener | listener | 1 | 3"
 	if err != nil || got != want {
 		t.Errorf("got  %v %v\nwant %s", got, err, want)
 	}
+	// As in Chromium: what a script changes keeps or loses its place, and only the
+	// window's handler of an ErrorEvent cancels with true.
+	evals(t, p, [][2]string{
+		{`(()=>{var l=[],q=document.createElement("b"),add=n=>q.addEventListener("click",()=>l.push(n));add(1);q.setAttribute("onclick","zz()");add(2);q.onclick=null;add(3);q.onclick=()=>l.push("h");add(4);q.click();return l.join()})()`, "1,2,3,h,4"},
+		{`(()=>{var q=new DOMParser().parseFromString("<b onclick='1'>","text/html").querySelector("b");return q.onclick+typeof document.adoptNode(q).onclick})()`, "nullfunction"},
+		{`(()=>{var q=document.createElement("b");q.onerror=()=>true;var a=q.dispatchEvent(new ErrorEvent("error",{cancelable:true}));onerror=()=>true;var c=dispatchEvent(new ErrorEvent("error",{cancelable:true})),d=dispatchEvent(new Event("error",{cancelable:true}));onerror=null;return [a,c,d].join()})()`, "true,false,true"},
+	})
 }
 
 // A page with neither scripts nor event attributes has no engine.
