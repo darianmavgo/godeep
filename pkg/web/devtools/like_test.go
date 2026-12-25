@@ -23,8 +23,8 @@ import (
 // comes back has to be the same. testdata/NAME.txt has what Chromium 162 said. With
 // DEVTOOLS_CHROMIUM, the path of a Chromium, a test asks that one and writes the file.
 
-// client is one who sends commands.
-type client interface {
+// asker is one who sends commands.
+type asker interface {
 	// do sends a command and returns all messages up to its answer.
 	do(method, params string) []string
 	// run runs a script in the page and returns the messages that come of it.
@@ -126,7 +126,7 @@ var ofNode = regexp.MustCompile(`"(targetNodeId|insertBeforeNodeId)": "([^"]+)"`
 
 var rootOfAnswer = regexp.MustCompile(`"root":\{"nodeId":(\d+)`)
 
-func byName(c client, root int, step string, plain func([]string) string) (string, bool) {
+func byName(c asker, root int, step string, plain func([]string) string) (string, bool) {
 	what, rest, _ := strings.Cut(step, " ")
 	var b strings.Builder
 	last := func(l []string) (m struct {
@@ -187,7 +187,7 @@ func byName(c client, root int, step string, plain func([]string) string) (strin
 // or, for one whose messages come as time will have it, "load SCRIPT": they aren't compared.
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
-	say := func(c client) string {
+	say := func(c asker) string {
 		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}}
 		var b strings.Builder
 		root := 1
