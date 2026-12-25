@@ -1377,9 +1377,11 @@ func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
 	p.dontSend(nil, frame)
 	s := &sending{form, frame}
 	p.sending = append(p.sending, s)
+	p.holdLoad(1) // the frame is loading from now on, as in Chromium
 	p.Runtime.Post(func() {
 		if i := slices.Index(p.sending, s); i >= 0 {
 			p.sending = slices.Delete(p.sending, i, i+1)
+			defer p.holdLoad(-1)
 			send()
 		}
 	})
@@ -1387,7 +1389,11 @@ func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
 
 // dontSend forgets what was to be sent from form, or to frame.
 func (p *Page) dontSend(form, frame *dom.Node) {
-	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return s.form == form || s.frame == frame })
+	n := len(p.sending)
+	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return form != nil && s.form == form || frame != nil && s.frame == frame })
+	if n -= len(p.sending); n > 0 {
+		p.Runtime.Post(func() { p.holdLoad(-n) })
+	}
 }
 
 // postForm is form if it is sent with post, which a navigate event shows.

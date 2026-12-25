@@ -474,6 +474,24 @@ func FrontOf(v V) *Front {
 	return f
 }
 
+// behind is what v stands for, if it is a Front or an object of another page.
+func behind(v V) V {
+	for range 8 {
+		if v.Kind() != value.KindObject || v.Obj().ProxyData() == nil {
+			break
+		}
+		switch f := v.Obj().ProxyData().Far.(type) {
+		case *far:
+			v = f.real
+		case *Front:
+			v = f.at
+		default:
+			return v
+		}
+	}
+	return v
+}
+
 // Aim makes it stand for at.
 func (f *Front) Aim(at V) { f.at = at }
 
