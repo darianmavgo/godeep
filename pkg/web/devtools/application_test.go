@@ -186,14 +186,14 @@ func TestApplicationPanel(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Add("Set-Cookie", "biscuit=crumbs; HttpOnly; SameSite=Strict")
-		_, _ = w.Write([]byte(`<title>One</title><script>localStorage.setItem("shelf", "books")</script>`))
+		_, _ = w.Write([]byte(`<title>One</title><script>localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
 	}))
 	defer s.Close()
 	b := newTab(t, "")
 	b.bus = content.NewBroadcastBus()
 	b.fetcher.SetCookieJar(cookies.NewCookieJar())
 	b.Navigate(s.URL + "/")
-	f, err := Open(t.Context(), content.Options{ViewportWidth: 1200, ViewportHeight: 700, Fetcher: b.fetcher}, b, Window{}, "resources")
+	f, err := Open(t.Context(), content.Options{ViewportWidth: 1200, ViewportHeight: 700, Fetcher: b.fetcher, AsyncImages: true}, b, Window{}, "resources")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,4 +246,16 @@ func TestApplicationPanel(t *testing.T) {
 	}
 	until("on the jar")
 	shot(t, f.Page, "application-tree")
+	open("IndexedDB", "ArrowRight")
+	open("cupboard", "ArrowRight")
+	open("jars", "ArrowRight")
+	until("by lid")
+	open("cupboard", "Enter")
+	until("Object stores")
+	shot(t, f.Page, "application-databases")
+	open("Cache storage", "ArrowRight")
+	open("pantry", "Enter")
+	until("/jam")
+	until("Total entries")
+	shot(t, f.Page, "application-caches")
 }

@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -62,6 +63,9 @@ type Commands map[string]Command
 // Part is a domain in one session.
 type Part struct {
 	Commands Commands
+	// Direct are commands that run at once on the goroutine that calls Receive, many at
+	// a time, and have no Call.Page: the page may wait for them.
+	Direct Commands
 	// Page is told of the page that the tab shows from now on; it may be nil. For the
 	// page at the start it isn't called: a part finds that in Session.Page.
 	Page func(*content.Page)
@@ -70,12 +74,6 @@ type Part struct {
 }
 
 var parts = map[string]func(*Session) Part{}
-var more []extension
-
-type extension struct {
-	domain string
-	of     func(*Session) Commands
-}
 
 // Register makes a domain known. Call it from init.
 func Register(domain string, of func(*Session) Part) {
@@ -85,15 +83,70 @@ func Register(domain string, of func(*Session) Part) {
 	parts[domain] = of
 }
 
-// Extend adds commands to a domain that is a part of its own, such as those for cookies
-// to Network. Call it from init.
-func Extend(domain string, of func(*Session) Commands) { more = append(more, extension{domain, of}) }
+var added = map[string][]func(*Session) Part{}
+
+// Join adds a part to a domain, whether that is registered or not. Of a command
+// that both have, such as enable, both functions run, and the answer is that of the
+// registered part. Call it from init.
+func Join(domain string, of func(*Session) Part) { added[domain] = append(added[domain], of) }
+
+// joinedPart makes the part of a domain for s, with all that was added to it.
+func joinedPart(s *Session, domain string) Part {
+	var all []Part
+	if of := parts[domain]; of != nil {
+		all = append(all, of(s))
+	}
+	for _, of := range added[domain] {
+		all = append(all, of(s))
+	}
+	if len(all) == 1 {
+		return all[0]
+	}
+	whole := Part{Commands: Commands{}, Direct: Commands{}}
+	for _, p := range all {
+		maps.Copy(whole.Direct, p.Direct)
+		for name, do := range p.Commands {
+			first := whole.Commands[name]
+			if first == nil {
+				whole.Commands[name] = do
+				continue
+			}
+			whole.Commands[name] = func(c *Call) (any, error) {
+				result, err := first(c)
+				if _, other := do(c); err == nil {
+					err = other
+				}
+				return result, err
+			}
+		}
+	}
+	whole.Page = func(shown *content.Page) {
+		for _, p := range all {
+			if p.Page != nil {
+				p.Page(shown)
+			}
+		}
+	}
+	whole.Close = func() {
+		for _, p := range all {
+			if p.Close != nil {
+				p.Close()
+			}
+		}
+	}
+	return whole
+}
 
 // Domains are the names of those there are.
 func Domains() []string {
 	var l []string
 	for name := range parts {
 		l = append(l, name)
+	}
+	for name := range added {
+		if parts[name] == nil {
+			l = append(l, name)
+		}
 	}
 	sort.Strings(l)
 	return l
@@ -156,6 +209,7 @@ type Session struct {
 	parts  map[string]Part
 	nodes  *Nodes
 	over   bool
+	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
@@ -167,17 +221,14 @@ func NewSession(t Target, send func(message []byte)) *Session {
 	s := &Session{target: t, send: send, parts: map[string]Part{}}
 	t.Do(func(p *content.Page) {
 		s.page = p
-		for name, of := range parts {
-			s.parts[name] = of(s)
-		}
-		for _, e := range more {
-			p := s.parts[e.domain]
-			if p.Commands == nil {
-				p.Commands = Commands{}
+		direct := Commands{}
+		for _, name := range Domains() {
+			s.parts[name] = joinedPart(s, name)
+			for k, c := range s.parts[name].Direct {
+				direct[name+"."+k] = c
 			}
-			maps.Copy(p.Commands, e.of(s))
-			s.parts[e.domain] = p
 		}
+		s.direct.Store(&direct)
 	})
 	return s
 }
@@ -252,6 +303,10 @@ func (s *Session) Receive(message []byte) {
 		s.answer(id, nil, &Error{Code: invalidRequest, Message: "Message must have string 'method' property"})
 		return
 	}
+	if all := s.direct.Load(); all != nil && (*all)[m.Method] != nil {
+		s.do((*all)[m.Method], &Call{Session: s, Method: m.Method, Params: m.Params, id: id})
+		return
+	}
 	s.target.Do(func(p *content.Page) {
 		if s.over {
 			return
@@ -259,20 +314,26 @@ func (s *Session) Receive(message []byte) {
 		domain, name, _ := strings.Cut(m.Method, ".")
 		do := s.parts[domain].Commands[name]
 		if do == nil {
+			do = s.parts[domain].Direct[name]
+		}
+		if do == nil {
 			s.answer(id, nil, &Error{Code: notFound, Message: fmt.Sprintf("'%s' wasn't found", m.Method)})
 			return
 		}
-		c := &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id}
-		var result any
-		var err error
-		if !s.guard(m.Method, func() { result, err = do(c) }) {
-			result, err = nil, &Error{Code: -32603, Message: "Internal error"}
-			c.later = false
-		}
-		if !c.later {
-			s.answer(id, result, err)
-		}
+		s.do(do, &Call{Session: s, Page: p, Method: m.Method, Params: m.Params, id: id})
 	})
+}
+
+func (s *Session) do(command Command, c *Call) {
+	var result any
+	var err error
+	if !s.guard(c.Method, func() { result, err = command(c) }) {
+		result, err = nil, &Error{Code: -32603, Message: "Internal error"}
+		c.later = false
+	}
+	if !c.later {
+		s.answer(c.id, result, err)
+	}
 }
 
 func (s *Session) answer(id int64, result any, err error) {

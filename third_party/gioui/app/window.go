@@ -1017,6 +1017,15 @@ func Aside(shape image.Point) Option {
 	}
 }
 
+// At has the window open with its upper left corner there, in pixels, as Place has
+// it, or as near as it can be seen. With nil the system finds a place. Only on
+// Windows so far.
+func At(corner *image.Point) Option {
+	return func(_ unit.Metric, cnf *Config) {
+		cnf.at = corner
+	}
+}
+
 // flushEvent is sent to detect when the user program
 // has completed processing of all prior events. Its an
 // [io/event.Event] but only for internal use.

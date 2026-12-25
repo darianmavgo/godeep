@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// client sends commands to a tab, and keeps the events it gets.
-type client struct {
+// talker sends commands to a tab, and keeps the events it gets.
+type talker struct {
 	t      *testing.T
 	b      *tab
 	s      *Session
@@ -27,8 +27,8 @@ func (c *client) said() []string {
 	return slices.Clone(c.events)
 }
 
-func newClient(t *testing.T, b *tab) *client {
-	c := &client{t: t, b: b}
+func newTalker(t *testing.T, b *tab) *talker {
+	c := &talker{t: t, b: b}
 	c.s = NewSession(b, func(m []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -44,7 +44,7 @@ func newClient(t *testing.T, b *tab) *client {
 }
 
 // ask sends a command and returns its result, or the message of its error.
-func (c *client) ask(method, params string) string {
+func (c *talker) ask(method, params string) string {
 	c.t.Helper()
 	c.id++
 	c.answer = ""
@@ -64,7 +64,7 @@ func (c *client) ask(method, params string) string {
 	return string(m.Result)
 }
 
-func (c *client) eval(js string) string {
+func (c *talker) eval(js string) string {
 	c.t.Helper()
 	s, _, err := c.b.page.Runtime.EvalText(js, "test")
 	if err != nil {
@@ -83,7 +83,7 @@ for (const n of ["mousedown", "mouseup", "click", "dblclick", "contextmenu"]) b.
 for (const n of ["keydown", "keypress", "keyup", "input"]) document.addEventListener(n, (e) => log.push(n + ":" + (e.key ?? e.data) + (e.ctrlKey ? "C" : "")));
 addEventListener("wheel", (e) => log.push("wheel" + e.deltaY));
 const said = () => log.splice(0).join(" ");</script>`, "/two": "<title>Two</title>"})
-	c := newClient(t, newTab(t, at+"/"))
+	c := newTalker(t, newTab(t, at+"/"))
 	mouse := func(typ, button string, x, y, mods int) {
 		t.Helper()
 		if got := c.ask("Input.dispatchMouseEvent", fmt.Sprintf(`{"type":%q,"button":%q,"x":%d,"y":%d,"modifiers":%d,"clickCount":1}`, typ, button, x, y, mods)); got != "{}" {

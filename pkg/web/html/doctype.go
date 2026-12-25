@@ -63,7 +63,7 @@ func parseDoctype(s string) (n *Node, quirks bool) {
 		}
 	}
 
-	if key != "" || s != "" {
+	if s != "" || key == "public" || key == "system" && len(n.Attr) == 0 { // a public identifier alone will do
 		quirks = true
 	} else if len(n.Attr) > 0 {
 		if n.Attr[0].Key == "public" {

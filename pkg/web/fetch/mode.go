@@ -94,6 +94,22 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 	if h.Get("Priority") != "" {
 		return
 	}
+	if v := priority(dest, m); v != "-" && v != "" && !strings.EqualFold(u.Scheme, "http") {
+		h.Set("Priority", v)
+	}
+}
+
+// urgency is that of a request for dest: 0 is the first, and 3 what is said of none.
+func urgency(dest string, m *mode.Mode) int {
+	for _, p := range strings.Split(priority(dest, m), ",") {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(p), "u="); ok && len(v) == 1 && v[0] >= '0' && v[0] <= '7' {
+			return int(v[0] - '0')
+		}
+	}
+	return 3
+}
+
+func priority(dest string, m *mode.Mode) string {
 	what := "fetch"
 	switch dest = strings.ToLower(strings.TrimSpace(dest)); dest {
 	case "document", "iframe", "style", "font", "script", "image":
@@ -109,9 +125,7 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 			what = dest
 		}
 	}
-	if v := m.Get("request.priority." + what); v != "-" && v != "" && !strings.EqualFold(u.Scheme, "http") {
-		h.Set("Priority", v)
-	}
+	return m.Get("request.priority." + what)
 }
 
 // isWorker: a worker's own script is asked for without hints.

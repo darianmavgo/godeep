@@ -1,6 +1,7 @@
 package devtools
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -109,6 +110,24 @@ func resourceType(kind string) string {
 	return "Other"
 }
 
+// stackTrace is the protocol's Runtime.StackTrace.
+func stackTrace(l []fetch.StackFrame) map[string]any {
+	now, later := []any{}, []any{}
+	for _, s := range l {
+		f := map[string]any{"functionName": s.Function, "scriptId": "", "url": s.URL, "lineNumber": s.Line - 1, "columnNumber": s.Column - 1}
+		if s.Async || len(later) > 0 {
+			later = append(later, f)
+		} else {
+			now = append(now, f)
+		}
+	}
+	m := map[string]any{"callFrames": now}
+	if len(later) > 0 {
+		m["parent"] = map[string]any{"description": "await", "callFrames": later}
+	}
+	return m
+}
+
 // priority is the protocol's Network.ResourcePriority: what the request says of
 // itself (RFC 9218), else what such a one has in Chromium.
 func priority(s *fetch.Sent) string {
@@ -184,12 +203,27 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
 		safe = "secure"
 	}
-	return map[string]any{
+	m := map[string]any{
 		"url": a.URL, "status": a.Status, "statusText": a.StatusText, "headers": joined(a.Header, spelling(a.Protocol)),
-		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0,
-		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": 0,
+		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0, "alternateProtocolUsage": "unspecifiedReason",
+		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": a.Encoded,
 		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
 	}
+	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+		m["securityDetails"] = d
+	}
+	timing(a.Timing, m)
+	return m
+}
+
+// memoryCached is for what Blink has a cache of its own for (MemoryCache); the rest
+// comes from that of the network, which the protocol calls the disk.
+func memoryCached(resource string) bool {
+	switch resource {
+	case "Stylesheet", "Script", "Image", "Font":
+		return true
+	}
+	return false
 }
 
 // step is told by the fetcher (fetch.Watch).
@@ -239,10 +273,13 @@ func (n *network) goes(t *fetch.Sent) {
 			asked["postData"] = string(t.Body)
 		}
 	}
-	by := map[string]any{"type": "parser", "url": t.From}
+	by := map[string]any{"type": "parser", "url": cmp.Or(t.From, t.Page)}
 	switch resourceType(t.Kind) {
 	case "XHR", "Fetch", "EventSource":
-		by["type"] = "script"
+		by = map[string]any{"type": "script"}
+		if len(t.Stack) > 0 {
+			by["stack"] = stackTrace(t.Stack)
+		}
 	case "Preflight":
 		by = map[string]any{"type": "preflight", "requestId": strings.TrimSuffix(t.ID, ".preflight")}
 	case "Document":
@@ -293,6 +330,11 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
+	if a.Kept == "memory" && !memoryCached(resourceType(r.sent.Kind)) {
+		b := *a
+		b.Kept = "disk"
+		a = &b
+	}
 	r.head = a
 	if a.Kept == "memory" {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})

@@ -1,0 +1,27 @@
+package v8
+
+// StackFrame is a function that runs, for the developer tools.
+type StackFrame struct {
+	Function     string // its name, "" if it has none
+	URL          string // of the script
+	Line, Column int    // from 1
+	Async        bool   // it awaits what the ones before it do
+}
+
+// StackFrames are the functions of the page that run now, at most limit, the
+// innermost first.
+func (iso *Isolate) StackFrames(limit int) []StackFrame {
+	var l []StackFrame
+	for _, s := range iso.capture(limit, 0, nil) {
+		url, _, line, col := s.position()
+		if line <= 0 {
+			continue // it's no function of a script
+		}
+		name := s.name()
+		if name == "" {
+			name = s.inferred()
+		}
+		l = append(l, StackFrame{Function: name, URL: url, Line: line, Column: col, Async: s.async})
+	}
+	return l
+}

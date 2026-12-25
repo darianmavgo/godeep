@@ -3284,8 +3284,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
+		var stack []fetch.StackFrame
+		if fetch.Watching(p.ctxOrBG()) {
+			for _, s := range p.Runtime.StackFrames(200) {
+				stack = append(stack, fetch.StackFrame(s))
+			}
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
+				Stack:  stack,
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
@@ -3350,6 +3357,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
+				Stack:           stack,
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -3393,7 +3401,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					by = "xmlhttprequest"
 				}
 				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
-				p.addIssue(Issue{CORS: err, URL: resolvedURL, Origin: initiatorOrigin})
+				p.corsIssue(err, resolvedURL, initiatorOrigin)
 			}
 			ans.end(failed)
 		})
@@ -3630,7 +3638,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame", "motionSpied", "motionPace":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {
