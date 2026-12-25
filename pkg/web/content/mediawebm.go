@@ -43,6 +43,9 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 				break
 			}
 			b.start(d.Tracks(), d.Duration())
+			b.pl.mu.Lock()
+			b.pl.meetKeys(d.Tracks())
+			b.pl.mu.Unlock()
 		}
 		for _, s := range blocks {
 			to := b.of(s.Track)
@@ -59,7 +62,7 @@ func (b *mediaBuffer) appendWebM(data []byte) error {
 			if got[s.Track] == nil {
 				order = append(order, s.Track)
 			}
-			got[s.Track] = append(got[s.Track], mediaSample{track: s.Track, decode: decode, show: decode, end: s.End + b.offset, key: s.Key,
+			got[s.Track] = append(got[s.Track], mediaSample{track: s.Track, decode: decode, show: decode, end: s.End + b.offset, key: s.Key, crypt: s.Crypt,
 				data: all[s.Offset : s.Offset+int64(s.Size) : s.Offset+int64(s.Size)]})
 		}
 	}

@@ -5159,8 +5159,8 @@
       registerProtocolHandler() {},
       unregisterProtocolHandler() {},
       requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
-      // As a Chromium without a module for protected video, and here also for
-      // org.w3.clearkey: nothing is decrypted.
+      // As a Chromium without a module for protected video. For org.w3.clearkey
+      // this gives way to content/encrypted.js.
       requestMediaKeySystemAccess(name, configs) {
         const no = (m) => Promise.reject(new TypeError("Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': " + m));
         if (arguments.length < 2) return no("2 arguments required, but only " + arguments.length + " present.");

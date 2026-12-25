@@ -74,7 +74,7 @@ func (w *webmStream) next() ([]mediaSample, error) {
 			if _, err := w.r.ReadAt(data, b.Offset); err != nil {
 				return nil, err
 			}
-			out = append(out, mediaSample{track: t, decode: b.Decode, show: b.Show, end: b.End, key: b.Key, data: data})
+			out = append(out, mediaSample{track: t, decode: b.Decode, show: b.Show, end: b.End, key: b.Key, data: data, crypt: b.Crypt})
 		}
 	}
 	return out, nil
@@ -95,6 +95,7 @@ func (pl *mediaPlayer) loadStream(ctx context.Context, st mediaStream) error {
 		pl.bufs = append(pl.bufs, b)
 		bufs[t] = b
 	}
+	pl.meetKeys(tracks)
 	pl.duration = st.length()
 	gen := pl.gen - 1
 	pl.mu.Unlock()
