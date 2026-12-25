@@ -5,6 +5,7 @@ package forms
 import (
 	"context"
 	"math"
+	"math/big"
 	"net/url"
 	"slices"
 	"strconv"
@@ -33,9 +34,19 @@ const (
 	CustomError
 )
 
+// lower has the letters A to Z small, and no others.
+func lower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
 // Type is the type of an input, with "text" for those that aren't known.
 func Type(n *dom.Node) string {
-	switch t := strings.ToLower(n.Get("type")); t {
+	switch t := lower(n.Get("type")); t {
 	case "hidden", "search", "tel", "url", "email", "password", "date", "month", "week", "time", "datetime-local", "number",
 		"range", "color", "checkbox", "radio", "file", "submit", "image", "reset", "button":
 		return t
@@ -144,20 +155,7 @@ func Writable(n *dom.Node) bool {
 }
 
 // Form is the form that n belongs to, or nil.
-func Form(n *dom.Node) *dom.Node {
-	if n.HasAttr("form") {
-		if f := n.Document().ByID(n.Get("form")); f != nil && f.Tag == "form" {
-			return f
-		}
-		return nil
-	}
-	for up := n.Parent; up != nil; up = up.Parent {
-		if up.Tag == "form" {
-			return up
-		}
-	}
-	return nil
-}
+func Form(n *dom.Node) *dom.Node { return n.Form() }
 
 func length(s string) int { return len(utf16.Encode([]rune(s))) }
 
@@ -166,7 +164,7 @@ func attrLength(n *dom.Node, name string) (int, bool) {
 	return v, err == nil && v >= 0
 }
 
-// Flaws is what is wrong with n, which is Checked.
+// Flaws is what is wrong with n. It only counts if n is Checked.
 func Flaws(n *dom.Node) (f Flaw) {
 	if n.State&dom.Custom != 0 {
 		f |= CustomError
@@ -177,9 +175,11 @@ func Flaws(n *dom.Node) (f Flaw) {
 			f |= ValueMissing
 		}
 		return f
-	case "button":
+	case "input", "textarea":
+	default:
 		return f
 	}
+	fixed := Disabled(n) || n.HasAttr("readonly") && (n.Tag == "textarea" || takesReadOnly(n))
 	v, t := Value(n), "textarea"
 	if n.Tag == "input" {
 		t = Type(n)
@@ -196,7 +196,7 @@ func Flaws(n *dom.Node) (f Flaw) {
 		case "range", "color", "submit", "image":
 		case "radio":
 		default:
-			if v == "" {
+			if v == "" && !fixed {
 				f |= ValueMissing
 			}
 		}
@@ -209,7 +209,7 @@ func Flaws(n *dom.Node) (f Flaw) {
 	}
 	switch t {
 	case "text", "search", "tel", "url", "email", "password", "textarea":
-		if n.State&dom.Typed != 0 {
+		if n.State&dom.Typed != 0 && !(t == "textarea" && fixed) {
 			if most, ok := attrLength(n, "maxlength"); ok && length(v) > most {
 				f |= TooLong
 			}
@@ -217,7 +217,7 @@ func Flaws(n *dom.Node) (f Flaw) {
 				f |= TooShort
 			}
 		}
-		if p := n.Get("pattern"); p != "" && t != "textarea" && !matches(p, v, t == "email" && n.HasAttr("multiple")) {
+		if p, ok := n.Attr["pattern"]; ok && t != "textarea" && !matches(p, v, t == "email" && n.HasAttr("multiple")) {
 			f |= PatternMismatch
 		}
 	}
@@ -230,24 +230,17 @@ func Flaws(n *dom.Node) (f Flaw) {
 		if u, err := url.Parse(strings.TrimSpace(v)); err != nil || u.Scheme == "" || u.Host == "" && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ftp" || u.Scheme == "ws" || u.Scheme == "wss") {
 			f |= TypeMismatch
 		}
-	case "number":
-		x, _ := number(v)
-		lo, hasLo := number(n.Get("min"))
-		if hasLo && x < lo {
+	}
+	if x, ok := Number(t, v); ok && Steppable(t) {
+		r := RangeOf(n)
+		if r.under(x) {
 			f |= RangeUnderflow
 		}
-		if hi, ok := number(n.Get("max")); ok && x > hi {
+		if r.above(x) {
 			f |= RangeOverflow
 		}
-		if _, _, off := steps(n, x); off {
+		if r.off(x) {
 			f |= StepMismatch
-		}
-	case "date", "month", "week", "time", "datetime-local":
-		if lo := n.Get("min"); len(lo) >= 5 && v < lo {
-			f |= RangeUnderflow
-		}
-		if hi := n.Get("max"); len(hi) >= 5 && v > hi {
-			f |= RangeOverflow
 		}
 	}
 	return f
@@ -263,57 +256,26 @@ func badlyTyped(n *dom.Node, t string) bool {
 }
 
 func number(s string) (float64, bool) {
-	v, err := strconv.ParseFloat(strings.TrimSpace(s), 64)
-	return v, err == nil && !math.IsInf(v, 0) && !math.IsNaN(v)
-}
-
-// steps are the values around x that the step of n allows. off is false if x
-// is one.
-func steps(n *dom.Node, x float64) (low, high float64, off bool) {
-	if strings.EqualFold(strings.TrimSpace(n.Get("step")), "any") {
-		return x, x, false
+	if !aNumber.MatchString(s) {
+		return 0, false
 	}
-	by, ok := number(n.Get("step"))
-	if !ok || by <= 0 {
-		by = 1
-	}
-	base, _ := number(n.Get("min"))
-	at := (x - base) / by
-	if math.Abs(at-math.Round(at)) < 1e-9*max(1, math.Abs(at)) {
-		return x, x, false
-	}
-	return base + math.Floor(at)*by, base + math.Ceil(at)*by, true
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil
 }
 
 func emptyChoice(sel *dom.Node) bool {
-	var opts []*dom.Node
-	sel.Walk(func(o *dom.Node) {
-		if o.Tag == "option" {
-			opts = append(opts, o)
-		}
-	})
 	size, _ := attrLength(sel, "size")
 	menu := !sel.HasAttr("multiple") && size <= 1
-	at := -1
-	for i, o := range opts {
-		if o.HasAttr("selected") {
-			at = i
-		}
+	o := sel.ChosenOption()
+	if o == nil {
+		return true
 	}
-	for i := 0; at < 0 && menu && i < len(opts); i++ {
-		if !opts[i].HasAttr("disabled") {
-			at = i
-		}
+	first := true
+	sel.EachOption(func(f *dom.Node) bool { first = f == o; return false })
+	if !first {
+		return false
 	}
-	if at != 0 {
-		return at < 0
-	}
-	o := opts[0]
-	v := o.Get("value")
-	if !o.HasAttr("value") {
-		v = strings.TrimSpace(o.TextContent())
-	}
-	return menu && v == "" && o.Parent == sel
+	return menu && dom.OptionValue(o) == "" && o.Parent == sel
 }
 
 // groupChosen reports whether a radio button of the group of n is on, or none
@@ -339,6 +301,9 @@ func groupChosen(n *dom.Node) bool {
 }
 
 func matches(pattern, v string, list bool) bool {
+	if _, err := regexp.Compile(pattern, regexp.Flags{UnicodeSets: true}); err != nil { // as in "a)(b"
+		return true
+	}
 	prog, err := regexp.Compile("^(?:"+pattern+")$", regexp.Flags{UnicodeSets: true})
 	if err != nil {
 		return true
@@ -445,6 +410,8 @@ func Message(n *dom.Node, f Flaw) (text, sub string) {
 			s = " character)."
 		}
 		return "Please lengthen this text to " + strings.TrimSpace(n.Get("minlength")) + " characters or more (you are currently using " + strconv.Itoa(length(v)) + s, ""
+	case dated && f&(RangeUnderflow|RangeOverflow) != 0 && turned(n):
+		return "Minimum date (" + show("min") + ") must come before Maximum date (" + show("max") + ").", ""
 	case f&(RangeUnderflow|RangeOverflow) != 0 && n.Get("min") != "" && n.Get("min") == n.Get("max"):
 		return "Value must be " + show("min") + ".", ""
 	case f&RangeUnderflow != 0 && dated:
@@ -456,14 +423,28 @@ func Message(n *dom.Node, f Flaw) (text, sub string) {
 	case f&RangeOverflow != 0:
 		return "Value must be less than or equal to " + show("max") + ".", ""
 	case f&StepMismatch != 0:
-		x, _ := number(v)
-		low, high, _ := steps(n, x)
-		if hi, ok := number(n.Get("max")); ok && high > hi {
-			return "Please enter a valid value. The nearest valid value is " + plain(low) + ".", ""
+		x, _ := Number(t, v)
+		r := RangeOf(n)
+		show := func(x *big.Rat) string {
+			if s := r.text(t, x); !dated {
+				return s
+			} else {
+				return showDate(t, s)
+			}
 		}
-		return "Please enter a valid value. The two nearest valid values are " + plain(low) + " and " + plain(high) + ".", ""
+		low, high := r.at(x, down), r.at(x, up)
+		if show(low) == show(high) || high.Cmp(r.Max) > 0 {
+			return "Please enter a valid value. The nearest valid value is " + show(low) + ".", ""
+		}
+		return "Please enter a valid value. The two nearest valid values are " + show(low) + " and " + show(high) + ".", ""
 	}
 	return "", ""
+}
+
+// turned reports whether the least value of n is over the greatest.
+func turned(n *dom.Node) bool {
+	r := RangeOf(n)
+	return !r.over && r.Min.Cmp(r.Max) > 0
 }
 
 func plain(x float64) string {

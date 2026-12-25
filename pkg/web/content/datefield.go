@@ -203,12 +203,3 @@ func (p *Page) stepNumber(n *dom.Node, up bool) bool {
 	p.dispatchSimpleEvent(n, "change", true)
 	return true
 }
-
-// FieldValue is the value of an input as scripts and sites get it.
-func (p *Page) FieldValue(n *dom.Node) string {
-	if isRange(n) {
-		v, _ := layout.RangeValue(n)
-		return strconv.FormatFloat(v, 'f', -1, 64)
-	}
-	return forms.Value(n)
-}
