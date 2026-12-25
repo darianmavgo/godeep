@@ -244,6 +244,7 @@ type Page struct {
 	history           *History // of the tab
 	steps             []HistoryStep
 	atAddress         bool        // a javascript address is at work: the page opens its document itself
+	halted            bool        // window.stop was called before the load event
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64

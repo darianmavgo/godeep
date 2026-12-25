@@ -53,6 +53,10 @@
   }
   Object.setPrototypeOf(Window.prototype, named);
   try { Object.setPrototypeOf(g, Window.prototype); } catch (_) {}
+  if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
+    for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
+    _int.__fixProto(g, true);
+  }
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
     define(Window.prototype, m, EventTarget.prototype[m]);
   }
@@ -816,6 +820,7 @@
       configurable: false,
     });
     const loc = Object.create(Location.prototype);
+    _int.__fixProto(loc);
     locationSetFromHistory.set(loc, (u) => {
       try { cur = parseURL(u); cur._raw = u; } catch (_) {}
     });
@@ -836,6 +841,7 @@
       hash: {
         get() { sync(); return cur.hash; },
         set(v) {
+          if (left()) return;
           sync();
           const s = String(v), next = new URL(curHref());
           next.hash = s;
@@ -955,6 +961,7 @@
     return u.href;
   };
   const goTo = _int.__goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  let going = null; // the entry that a script's step leads to, until it is there
   const ownHistory = {
     length: () => { const own = tabHistory ? tabHistory.before + histStack.length + tabHistory.after : histStack.length; return host("historyLength", own) || Math.min(50, own); },
     state: historyState,
@@ -978,7 +985,15 @@
       if (went === true) return;
       // The page is there in a task of its own, not when go returns.
       if (typeof went === "number") delta = went;
-      _int.__task(() => _int.__traverse(histIdx + delta, false));
+      // Steps count from where the last one leads, and a push meanwhile doesn't
+      // matter to them, as in NavigationControllerImpl::GetIndexForOffset.
+      const from = going ? histStack.indexOf(going) : histIdx, to = histStack[from + delta];
+      if (!to) return;
+      going = to;
+      _int.__task(() => {
+        if (going === to) going = null;
+        _int.__traverse(histStack.indexOf(to), false);
+      });
     },
   };
   _int.__goes = (delta) => { _int.__traverse(histIdx + delta, false); };
@@ -5105,7 +5120,7 @@
   define(g, "focus", () => {});
   define(g, "blur", () => {});
   define(g, "print", () => {});
-  define(g, "stop", () => { _int.__navigation.stop(); });
+  define(g, "stop", () => { _int.__navigation.stop(); host("stop"); });
 
   // ---- WebAssembly: the engine has it, but for what takes a Response ------
   // (v8_wasm_response_extensions.cc)

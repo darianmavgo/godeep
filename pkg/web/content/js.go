@@ -1813,7 +1813,7 @@ func (p *Page) holdLoad(n int) {
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
-		_, _ = p.Runtime.Call("__loadDone")
+		_, _ = p.Runtime.Call("__loadDone", p.halted)
 		if p.onLoad != nil {
 			p.onLoad()
 		}
@@ -2993,7 +2993,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.readBase(p.baseFrom)
 					}
 				case "iframe":
-					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
+					if at := blankOf(n); at != "" && n.Get("srcdoc") == "" {
+						f := p.frames[n]
+						if strings.HasPrefix(at, aboutBlank+"#") && (f == nil || f.page != nil && f.page.URL == aboutBlank) {
+							if f != nil {
+								f.page.moveTo(at)
+							}
+							return nil, nil // a place in the page that is there already
+						}
 						p.leaveBlank(n)
 						return true, nil // the empty page is there at once
 					}
@@ -3604,6 +3611,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "historyNow":
 		return p.historyNow(), nil
+	case "stop": // window.stop
+		p.stop()
+		return nil, nil
 	case "historyGo":
 		if own := toIntAny(a[1]); len(a) == 2 && p.iframeDepth == 0 {
 			if own = p.joint.leads(own); own == 0 {
