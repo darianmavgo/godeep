@@ -740,9 +740,28 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			}
 		}
 	}
-	gridH := 0.0
+	// A group that has a height of its own shares it among its rows, or takes it
+	// without any.
+	bare := make([]float64, nr+1)
+	bares := 0.0
+	for _, g := range t.groups {
+		if g.st.Height.Unit == css.UnitAuto || g.st.Height.Unit == css.UnitPercent {
+			continue
+		}
+		h, ok := css.Resolve(g.st.Height, g.st.FontSize, -1)
+		if !ok {
+			continue
+		}
+		if g.to == g.from {
+			bare[g.from] += h
+			bares += h
+		} else if lack := h - tall(g.from, g.to-g.from); lack > 0 {
+			grow(rowH[g.from:g.to], lack)
+		}
+	}
+	gridH := bares
 	if nr > 0 {
-		gridH = tall(0, nr) + 2*t.gapY
+		gridH += tall(0, nr) + 2*t.gapY
 		if heightSet && specH > gridH {
 			grow(rowH, specH-gridH)
 			gridH = specH
@@ -752,11 +771,14 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	}
 	rowY := make([]float64, nr+1)
 	y := contentY + t.gapY
+	bareY := make([]float64, nr+1)
 	for r, h := range rowH {
+		bareY[r] = y
+		y += bare[r]
 		rowY[r] = y
 		y += h + t.gapY
 	}
-	rowY[nr] = y
+	rowY[nr], bareY[nr] = y, y
 
 	// Groups are behind rows, and rows behind all cells.
 	part := func(n *dom.Node, st *css.Style, from, to int) *Box {
@@ -768,6 +790,9 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	for _, g := range t.groups {
 		if g.to > g.from {
 			part(g.node, g.st, g.from, g.to)
+		} else if h := bare[g.from]; h > 0 {
+			box := part(g.node, g.st, g.from, g.from)
+			box.Y, box.H, box.ContentH = bareY[g.from], h, h
 		}
 	}
 	rowBoxes := make([]*Box, nr)

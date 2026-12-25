@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1078 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1079 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1599,6 +1599,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | position:fixed pinning, positioned ancestor CB, column flex-grow | 2026-12-20 16:08 |  |  | Fixed position:fixed viewport containing block and scroll pinning in paint, position:absolute nearest positioned ancestor CB (skipping static wrappers), and column-flex flex-grow distribution; 5x host tests, nofakes, go vet, and applem1 kernel build pass; not tested on Parallels or native Mac yet |
 | pretty lines, joined texts, svg sizes | 2026-12-24 00:47 |  |  | text-wrap: pretty breaks 59 of 60 paragraphs as Chrome does; texts with a comment between them are one item of a flex box or grid; svg width and height are hints and keep the shape of viewBox; @media inside @media; border-inline-* and border-block-* pairs. Left: paragraph 22 of the test, which Chrome breaks one word later |
 | reversed flex rows and columns | 2026-12-23 18:29 | n/a |  | row-reverse and column-reverse begin at their far end, and each line of a wrapped reversed row is reversed by itself: Google's Next button is at the right. |
+| room on lines, captions and rows without a table, aspect-ratio of pictures | 2026-12-24 23:13 | n/a |  | Boxes and pictures in an element with a taller line, what ends after a line break, heights of row groups, as in Blink: 1,777 of 2,000 small pages, from 1,768. Not run natively. Left: vertical writing modes, zoom on margins |
 | ruby, dashes, img hints | 2026-12-23 18:57 |  |  | Readings stand above their text (ruby, rt), dotted and dashed underlines have Chromium's spacing, img border, hspace, vspace and align work. A reading wider than its text takes its own room; Chromium lets it hang over. Not seen on Parallels or the Mac |
 | set heights | 2026-12-23 01:30 |  | 2026-12-23 01:39 | A box keeps its set height when its content is taller, and what it hides can't be clicked or lengthen the page: w3schools' menu bar no longer covers a third of the page. Seen on Windows, and on the M1 Pro with bb67ff82, where w3schools, Wikipedia and BBC scroll to their footers. Boxes that should scroll still grow, as nothing scrolls inside a box yet |
 | shape-outside | 2026-12-24 04:19 |  |  | Lines go along the shape of a float: circle, ellipse, inset, polygon and the boxes with round corners, with shape-margin; all 67 lines of 8 test blocks begin where Chromium 149's do on a PC. Not for the shape of a picture yet |

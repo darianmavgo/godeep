@@ -111,6 +111,7 @@ type Style struct {
 	MinWidth, MaxWidth   Length
 	MinHeight, MaxHeight Length
 	AspectRatio          float64     // width / height when > 0
+	AspectAuto           bool        // a picture's own shape goes before that
 	ObjectFit            string      // fill, cover, contain, none, scale-down
 	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
@@ -252,7 +253,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
-		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
+		a.AspectRatio == b.AspectRatio && a.AspectAuto == b.AspectAuto && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After) && a.FieldParts.equal(b.FieldParts, (*Style).LayoutEqual)
@@ -1678,8 +1679,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		w := wins[propAspectRatio]
 		if !w.parsed.hasVar && w.parsed.numOK {
 			st.AspectRatio = w.parsed.numVal
-		} else if r, ok := parseAspectRatio(strVal(propAspectRatio)); ok {
-			st.AspectRatio = r
+		} else {
+			text, auto := cutAuto(strVal(propAspectRatio))
+			if r, ok := parseAspectRatio(text); ok {
+				st.AspectRatio, st.AspectAuto = r, auto
+			}
 		}
 	}
 	if has(propContent) {
@@ -2066,7 +2070,19 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		inheritProp(st, parent, id)
 	}
 	st.setOverflow()
+	if strings.HasPrefix(st.Display, "table-") && (st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed") {
+		st.Display = "block" // it isn't in a table
+	}
 	return st
+}
+
+// cutAuto is an aspect-ratio without the word auto, and whether that was there.
+func cutAuto(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if rest, ok := strings.CutPrefix(s, "auto"); ok {
+		return rest, true
+	}
+	return strings.CutSuffix(s, "auto")
 }
 
 func parseAspectRatio(s string) (float64, bool) {

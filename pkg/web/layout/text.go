@@ -45,6 +45,7 @@ type atom struct {
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
 	shy   bool    // and it ends with a hyphen then
+	shuts bool    // of a gap: it's where an element ends
 	clone int8    // of a gap: 1 if it comes again after every break until one with -1
 	tail  float64 // and how wide that one is
 	level uint8   // odd: it runs to the left (UAX #9)
@@ -370,6 +371,23 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	least = 24
 	penY = ny
 
+	// An element with a box or a picture in it makes its line as high as its own text would.
+	var within *dom.Node
+	reach := func(n *dom.Node) {
+		if e.quirks || n == nil || parent(n) == within {
+			return
+		}
+		within = parent(n)
+		for p := within; p != nil && p != b.Node && p.Type == dom.TypeElement; p = parent(p) {
+			if e.style(p).Display == "contents" {
+				continue
+			}
+			if !e.isInline(p) {
+				break
+			}
+			cur.reach(&Run{upright: e.standing(p)})
+		}
+	}
 	var waiting []*atom // floats that go below the line
 	float := func(a *atom) {
 		fy := penY
@@ -426,7 +444,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: limit})
 		penY += cur.height + below
-		cur = newLine()
+		cur, within = newLine(), nil
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
 	}
@@ -461,6 +479,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}
 	}
+	shut := 0 // the first atom after the ends of elements that are on the line already
 	for i := range atoms {
 		note(i)
 		a := &atoms[i]
@@ -499,10 +518,17 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}
+		if i < shut {
+			continue
+		}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
 			cur.add(Run{Face: a.face, Color: a.st.Ink(), Node: a.node, upright: a.upright})
+			for shut = i + 1; shut < len(atoms) && atoms[shut].kind == atomGap && atoms[shut].shuts && atoms[shut].clone == 0; shut++ { // what ends here ends on this line
+				g := &atoms[shut]
+				cur.add(Run{W: g.advance, Face: g.face, Color: g.st.Ink(), Node: g.node, upright: g.upright, level: g.level})
+			}
 			flush(true)
 			if side := a.st.Clear; side == "left" || side == "right" || side == "both" {
 				if y := e.nextFloatClearY(penY, side); y > penY {
@@ -579,9 +605,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			run = pictureRun(a.img, a.w-a.margin[3]-a.margin[1], a.h, a.margin, a.node, a.st)
 			run.upright, run.level = a.upright, a.level
 			cur.add(run)
+			reach(a.node)
 			empty, space = false, false
 		case atomBox:
 			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright, level: a.level})
+			reach(a.node)
 			empty, space = false, false
 		}
 	}
