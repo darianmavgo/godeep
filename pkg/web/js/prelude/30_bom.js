@@ -1889,7 +1889,17 @@
       if (a.length === 0) throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
-    escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    // CSSOM, "serialize an identifier".
+    escape(ident) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'escape' on 'CSS': 1 argument required, but only 0 present.");
+      const s = String(ident);
+      if (s === "-") return "\\-";
+      return s.replace(/^-?\d|[\0-\x1f\x7f]|[^\w\x80-\uffff-]/g, (c) => {
+        if (c === "\0") return "\ufffd";
+        const last = c.slice(-1), code = last.charCodeAt(0);
+        return c.slice(0, -1) + "\\" + (code < 0x20 || code === 0x7f || last >= "0" && last <= "9" ? code.toString(16) + " " : last);
+      });
+    },
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
@@ -1942,7 +1952,7 @@
     if (typeof __host === "function") {
       try {
         const v = __host("matchMedia", q);
-        if (typeof v === "boolean") return v && mediaInfo(q)[1] !== "not all";
+        if (typeof v === "boolean") return v;
       } catch (_) {}
     }
     return !!mediaInfo(q)[0];
@@ -2116,17 +2126,48 @@
   // Stylesheets. The page (content) keeps the rules of each, by the id of its
   // element or a negative number for one a script made; these objects show
   // them and pass changes on.
-  const sheetFail = (name, call, why) => new DOMException("Failed to execute '" + call + "' on 'CSSStyleSheet': " + why, name);
+  const sheetFail = (name, call, why, on = "CSSStyleSheet") => new DOMException("Failed to execute '" + call + "' on '" + on + "': " + why, name);
   class CSSRuleList extends Array {
     item(i) { return this[i >>> 0] || null; }
     static get [Symbol.species]() { return Array; }
   }
+  // A MediaList is about a rule or a sheet, whose media queries the two functions
+  // read and write. What is read is as Chromium writes it.
+  const queriesOf = (text) => __webapi("medias", text);
   class MediaList {
-    constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
-    get mediaText() { return this._t; }
-    set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
-    get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
-    item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
+    constructor(read, write) { define(this, "_read", read); define(this, "_write", write); this._look(); }
+    _look() {
+      const raw = String(this._read() ?? "");
+      if (raw !== this._raw) {
+        define(this, "_raw", raw);
+        define(this, "_q", queriesOf(raw));
+        for (let i = 0; i < this._q.length || Object.hasOwn(this, i); i++) {
+          if (i < this._q.length) Object.defineProperty(this, i, { value: this._q[i], enumerable: true, configurable: true, writable: false });
+          else delete this[i];
+        }
+      }
+      return this._q;
+    }
+    _put(q) { this._write(q.join(", ")); this._look(); }
+    get mediaText() { return this._look().join(", "); }
+    set mediaText(v) { this._put(queriesOf(v === null ? "" : String(v))); }
+    get length() { return this._look().length; }
+    item(i) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'item' on 'MediaList': 1 argument required, but only 0 present.");
+      return this._look()[i >>> 0] ?? null;
+    }
+    appendMedium(medium) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'appendMedium' on 'MediaList': 1 argument required, but only 0 present.");
+      const add = queriesOf(String(medium)), q = this._look();
+      if (add.length === 1 && !q.includes(add[0])) this._put([...q, add[0]]);
+    }
+    deleteMedium(medium) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'deleteMedium' on 'MediaList': 1 argument required, but only 0 present.");
+      const less = queriesOf(String(medium)), q = this._look();
+      if (less.length !== 1) return;
+      if (!q.includes(less[0])) throw sheetFail("NotFoundError", "deleteMedium", "Failed to delete '" + medium + "'.", "MediaList");
+      this._put(q.filter((x) => x !== less[0]));
+    }
     toString() { return this.mediaText; }
   }
   const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
@@ -2195,6 +2236,10 @@
       this._list.splice(idx, 1)[0]._within = null;
       this._rebuild();
     }
+    // As Blink's AppendCSSTextForItems writes it.
+    get cssText() { return this._head + " {\n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
+    set cssText(_) {}
+    get _head() { return rulePrelude(this._text); }
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   class CSSConditionRule extends CSSGroupingRule {
@@ -2202,7 +2247,13 @@
   }
   class CSSMediaRule extends CSSConditionRule {
     constructor(t = "") { super(t, 4); }
-    get media() { const l = new MediaList(this.conditionText); l._rule = this; return l; }
+    get media() {
+      if (!this._media) define(this, "_media", new MediaList(() => rulePrelude(this._text).replace(/^@media/i, ""), (v) => this._set("@media " + v + " { " + ruleBody(this._text) + " }")));
+      return this._media;
+    }
+    set media(v) { this.media.mediaText = v; }
+    get conditionText() { return this.media.mediaText; }
+    get _head() { return "@media " + this.media.mediaText; }
   }
   class CSSSupportsRule extends CSSConditionRule { constructor(t = "") { super(t, 12); } }
   class CSSContainerRule extends CSSConditionRule {}
@@ -2217,7 +2268,12 @@
     get href() { return this._parts[0]; }
     get layerName() { return this._parts[1]; }
     get supportsText() { return this._parts[2]; }
-    get media() { const m = new MediaList(this._parts[3]); define(this, "media", m); return m; }
+    get media() { 
+      let text = this._parts[3];
+      const m = new MediaList(() => text, (v) => { text = v; });
+      define(this, "media", m);
+      return m;
+    }
     get cssText() { return this._parts[4]; }
     set cssText(_) {}
     get styleSheet() {
@@ -2280,9 +2336,15 @@
       define(this, "_off", false);
       if (!owner && options && options.disabled) this.disabled = true;
       if (by) define(this, "_media", by.rule.media);
-      else if (!owner) define(this, "_media", new MediaList(options && options.media && (options.media.mediaText || options.media)));
+      else if (owner) define(this, "_media", new MediaList(() => host("sheet", "media", this._id) ?? owner.getAttribute("media"), (v) => host("sheet", "setMedia", this._id, v)));
+      else {
+        const said = options && options.media;
+        host("sheet", "setMedia", this._id, said ? String(said.mediaText ?? said) : "");
+        define(this, "_media", new MediaList(() => host("sheet", "media", this._id), (v) => host("sheet", "setMedia", this._id, v)));
+      }
     }
-    get media() { return this._media || new MediaList(this._owner.getAttribute("media")); }
+    get media() { return this._media; }
+    set media(v) { this._media.mediaText = v; }
     get ownerRule() { return this._by ? this._by.rule : null; }
     get parentStyleSheet() { return this._by ? this._by.rule._sheet : null; }
     get href() { return this._by ? this._by.href : super.href; }

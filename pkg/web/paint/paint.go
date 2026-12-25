@@ -216,8 +216,8 @@ func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img 
 	}
 	size := img.Bounds().Size()
 	iw, ih := float64(size.X), float64(size.Y)
-	if n != nil && n.Tag == "img" && n.Density > 0 {
-		iw, ih = iw/float64(n.Density), ih/float64(n.Density)
+	if n != nil && n.Tag == "img" {
+		iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 	}
 	x, y, w, h := st.FitObject(x1-x0, y1-y0, iw, ih)
 	r := snapped(x0*p.s, (y0+p.offY)*p.s, x1*p.s, (y1+p.offY)*p.s)

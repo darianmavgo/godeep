@@ -45,7 +45,7 @@ type answer struct {
 }
 
 func (q *containerQuery) holds(r *room) bool {
-	return r.known && (q.cond == "" || evalMediaConditionFor(q.cond, Screen{W: r.w, H: r.h, Ratio: 1}))
+	return r.known && (q.cond == "" || Screen{W: r.w, H: r.h, Ratio: 1}.boxed(q.cond))
 }
 
 // container finds the element that a query, or a unit for q == nil, is about,

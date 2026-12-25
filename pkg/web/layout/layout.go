@@ -1626,6 +1626,9 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 		}
 		return specW, specH
 	}
+	if n.Tag == "img" && img != nil {
+		return pictureSize(skia.NaturalOf(img, float64(n.Density)), specW, specH, wSet, hSet)
+	}
 	iw, ih := intrinsic(n, img)
 	if w, h := svgShape(n); img != nil && w > 0 && h > 0 {
 		iw, ih = max(iw, 1), max(iw, 1)*h/w // the picture of it has whole pixels
@@ -1644,6 +1647,24 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 	default:
 		return iw, ih
 	}
+}
+
+// pictureSize is the size of a picture in an img of which style gives some.
+func pictureSize(n skia.Natural, specW, specH float64, wSet, hSet bool) (float64, float64) {
+	w, h := n.Size()
+	switch {
+	case wSet && hSet:
+		return specW, specH
+	case wSet && n.Ratio > 0:
+		return specW, specW / n.Ratio
+	case hSet && n.Ratio > 0:
+		return specH * n.Ratio, specH
+	case wSet:
+		return specW, h
+	case hSet:
+		return w, specH
+	}
+	return w, h
 }
 
 // svgShape is the shape of an svg element that doesn't say how large it is:
@@ -1670,8 +1691,8 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	if img != nil {
 		b := img.Bounds()
 		iw, ih = float64(b.Dx()), float64(b.Dy())
-		if d := float64(n.Density); d > 0 && n.Tag == "img" {
-			iw, ih = iw/d, ih/d
+		if n.Tag == "img" {
+			iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 		}
 	}
 	if n.Tag == "canvas" || (n.Tag == "video" && img == nil) {

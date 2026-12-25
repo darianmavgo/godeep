@@ -937,7 +937,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

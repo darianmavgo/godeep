@@ -15,6 +15,7 @@ const (
 	sumAngle           // in radians
 	sumTime            // in seconds
 	sumPixels          // only on the way: a length by itself is left as it is
+	sumDots            // and so is a resolution, in dppx
 )
 
 type sum struct {
@@ -73,7 +74,7 @@ func plainMath(prop, val string) string {
 			}
 			p := sumParser{s: val, i: i}
 			s, ok := p.term()
-			if !ok || s.kind == sumPixels || math.IsNaN(s.v) {
+			if !ok || s.kind >= sumPixels || math.IsNaN(s.v) {
 				i = closeParen(val, end) // what is in it is part of a length
 				continue
 			}
@@ -279,6 +280,12 @@ func unitOf(v float64, unit string, ok bool) (sum, bool) {
 	case "px", "pt", "pc", "in", "cm", "mm", "q":
 		l, good := parseLen("1" + unit)
 		return sum{v * l.Value, sumPixels}, ok && good
+	case "x", "dppx":
+		return sum{v, sumDots}, ok
+	case "dpi":
+		return sum{v / 96, sumDots}, ok
+	case "dpcm":
+		return sum{v * 2.54 / 96, sumDots}, ok
 	}
 	return sum{}, false
 }
