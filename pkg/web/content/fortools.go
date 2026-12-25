@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/paint"
 )
@@ -62,4 +63,39 @@ func (p *Page) Picture(x, y, w, h, scale float64, done func(*image.NRGBA)) {
 		paint.PaintScaled(img, box, scale)
 	}
 	p.spawn(func(context.Context) { done(img) })
+}
+
+// initiatedBy says for the developer tools what has p ask for something now: el, a script
+// that runs, or neither. It is nil if they don't listen. Only the page's goroutine
+// may call it.
+func (p *Page) initiatedBy(el *dom.Node) *fetch.Initiator {
+	if !fetch.Watching(p.ctxOrBG()) {
+		return nil
+	}
+	by := &fetch.Initiator{Type: "other"}
+	made := el != nil && p.fromParser(el)
+	switch {
+	case made:
+		by.Type, by.URL, by.Line, by.Col = "parser", p.Address(), int(el.Line)+1, int(el.Col)+1
+	case el != nil && el.IsPicture() || p.Runtime == nil: // pictures are asked for once the script is through
+	default:
+		for _, s := range p.Runtime.StackFrames(200) {
+			by.Type = "script"
+			by.Stack = append(by.Stack, fetch.StackFrame(s))
+		}
+	}
+	return by
+}
+
+// askedBy is who asks for a file of kind dest that the style sheet at the address
+// sheet names; by itself if there's none.
+func askedBy(by *fetch.Initiator, dest, sheet string) *fetch.Initiator {
+	if by == nil || sheet == "" {
+		return by
+	}
+	to := &fetch.Initiator{Type: "parser", URL: sheet, Blocks: by.Blocks}
+	if dest == "style" { // an @import, whose place Chromium doesn't look for either
+		to.Line, to.Col = 1, 1
+	}
+	return to
 }

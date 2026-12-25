@@ -41,6 +41,7 @@ type fetchFrom struct {
 	blocking    bool                         // nothing is painted before it is there
 	answered    func(*fetch.Response, error) // gets the answer as it came, if set
 	at          place                        // who asked, for reports of its policy
+	by          *fetch.Initiator             // and for the developer tools, if they listen
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -58,6 +59,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	f := fetchFrom{doc: p.docNow()}
 	f.policy = f.doc.policy
 	f.csp = p.policiesFor(el)
+	f.by = p.initiatedBy(el)
 	if el == nil {
 		return f
 	}
@@ -68,6 +70,11 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 	if f.turn = p.turns[el]; f.turn != nil {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)
+	}
+	if f.by != nil && (el.Tag == "script" || el.Tag == "link") {
+		if f.by.Blocks = "NonBlocking"; f.blocking {
+			f.by.Blocks = "Blocking"
+		}
 	}
 	if !el.IsPicture() {
 		f.begun = time.Now()

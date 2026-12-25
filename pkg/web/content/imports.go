@@ -86,6 +86,9 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 	if s.up == nil {
 		f.at = s.from.at
 	}
+	if s.from.by != nil { // Chromium doesn't look for the rule's place either
+		f.by = &fetch.Initiator{Type: "parser", URL: s.from.by.URL, Line: 1, Col: 1, Blocks: s.from.by.Blocks}
+	}
 	c := &sheetFetch{href: im.URL, up: s, asked: abs, from: f}
 	if s.inline {
 		c.from.policy = s.from.doc.policy

@@ -1,7 +1,6 @@
 package devtools
 
 import (
-	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -230,6 +229,16 @@ func priority(s *fetch.Sent) string {
 	if m := urgency.FindStringSubmatch(s.Header.Get("Priority")); m != nil {
 		return []string{"VeryHigh", "High", "Medium", "Low", "VeryLow", "VeryLow", "VeryLow", "VeryLow"}[m[1][0]-'0']
 	}
+	switch s.Priority { // of the mode's values
+	case "image_early", "script_late", "style_low":
+		return "Medium"
+	case "image_seen":
+		return "High"
+	case "script_deferred":
+		return "Low"
+	case "style_unused":
+		return "VeryLow"
+	}
 	switch resourceType(s.Kind) {
 	case "Document", "Stylesheet":
 		return "VeryHigh"
@@ -240,6 +249,44 @@ func priority(s *fetch.Sent) string {
 }
 
 var urgency = regexp.MustCompile(`\bu=([0-7])`)
+
+// pageHeaders is what the page's side of t says: in Chromium the network's process adds the
+// rest later, which only the event with the extra information has.
+func pageHeaders(t *fetch.Sent) http.Header {
+	h := t.Header.Clone()
+	asked := t.Again().Header
+	kind := resourceType(t.Kind)
+	script := kind == "XHR" || kind == "Fetch"
+	for _, name := range []string{"Accept", "Accept-Encoding", "Accept-Language", "Cookie", "Priority", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site", "Sec-Fetch-User", "Sec-Fetch-Storage-Access"} {
+		if asked.Get(name) == "" || !script {
+			delete(h, name)
+		}
+	}
+	if script {
+		delete(h, "Origin")
+	}
+	if t.Redirect != nil {
+		for _, name := range []string{"Sec-Ch-Ua", "Sec-Ch-Ua-Mobile", "Sec-Ch-Ua-Platform"} {
+			delete(h, name)
+		}
+	}
+	return h
+}
+
+// headSize is how many bytes the head of an answer had. For later versions than
+// HTTP/1 it isn't known: they compress it.
+func headSize(a *fetch.Answered) int {
+	if a.Kept != "" || !strings.HasPrefix(a.Protocol, "http/1") {
+		return 0
+	}
+	n := len("HTTP/1.1 200 ") + len(a.StatusText) + 4
+	for name, l := range a.Header {
+		for _, v := range l {
+			n += len(name) + len(v) + 4
+		}
+	}
+	return n
+}
 
 // joined is h with one text for each name, as the protocol has it.
 func joined(h http.Header, spell func(string) string) map[string]string {
@@ -299,10 +346,16 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
 		safe = "secure"
 	}
+	shown := joined(a.Header, spelling(a.Protocol))
+	if a.Sent != nil { // it's in the event with the extra information
+		delete(shown, "Set-Cookie")
+		delete(shown, "set-cookie")
+	}
+	address, _, _ := strings.Cut(a.URL, "#")
 	return map[string]any{
-		"url": a.URL, "status": a.Status, "statusText": a.StatusText, "headers": joined(a.Header, spelling(a.Protocol)),
+		"url": address, "status": a.Status, "statusText": a.StatusText, "headers": shown,
 		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0,
-		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": 0,
+		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": headSize(a),
 		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
 	}
 }
@@ -337,8 +390,7 @@ func (n *network) goes(t *fetch.Sent) {
 	}
 	r = &request{id: t.ID, sent: t}
 	n.open[t.ID] = r
-	shown := joined(t.Header, wire.Spelled)
-	delete(shown, "Cookie")
+	shown := joined(pageHeaders(t), wire.Spelled)
 	address, fragment, _ := strings.Cut(t.URL, "#")
 	asked := map[string]any{
 		"url": address, "method": t.Method, "headers": shown, "initialPriority": priority(t),
@@ -354,24 +406,29 @@ func (n *network) goes(t *fetch.Sent) {
 			asked["postData"] = string(t.Body)
 		}
 	}
-	by := map[string]any{"type": "parser", "url": cmp.Or(t.From, t.Page)}
-	switch resourceType(t.Kind) {
-	case "XHR", "Fetch", "EventSource":
-		by = map[string]any{"type": "script"}
-		if len(t.Stack) > 0 {
-			by["stack"] = stackTrace(t.Stack)
-		}
-	case "Preflight":
+	by := map[string]any{"type": "other"}
+	switch {
+	case t.Kind == "preflight":
 		by = map[string]any{"type": "preflight", "requestId": strings.TrimSuffix(t.ID, ".preflight")}
-	case "Document":
-		if t.Kind == "document" {
-			by = map[string]any{"type": "other"}
+	case t.By != nil && !(led && len(t.By.Stack) > 0): // no script runs when an answer leads elsewhere
+		by["type"] = t.By.Type
+		if t.By.URL != "" {
+			by["url"] = t.By.URL
+		}
+		if t.By.Line > 0 {
+			by["lineNumber"], by["columnNumber"] = t.By.Line-1, t.By.Col-1
+		}
+		if len(t.By.Stack) > 0 {
+			by["stack"] = stackTrace(t.By.Stack)
 		}
 	}
 	e := map[string]any{
 		"requestId": t.ID, "loaderId": t.Document, "documentURL": t.Page, "request": asked, "timestamp": Timestamp(t.At),
 		"wallTime": float64(t.At.UnixMicro()) / 1e6, "initiator": by, "redirectHasExtraInfo": led && t.Redirect.Sent != nil,
-		"type": resourceType(t.Kind), "frameId": n.s.FrameID(), "hasUserGesture": t.Gesture,
+		"type": resourceType(t.Kind), "frameId": n.s.FrameID(), "hasUserGesture": t.Gesture && t.Header.Get("Sec-Fetch-Site") != "none", // that is an address of the user's
+	}
+	if t.By != nil && t.By.Blocks != "" && (e["type"] == "Script" || e["type"] == "Stylesheet") {
+		e["renderBlockingBehavior"] = t.By.Blocks
 	}
 	if led {
 		e["redirectResponse"] = n.response(t.Redirect)
@@ -416,9 +473,13 @@ func (n *network) answered(r *request, a *fetch.Answered) {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})
 	}
 	n.extra(r, a)
+	head := n.response(a)
+	if r.sent.Redirect != nil && !strings.HasPrefix(a.URL, "https:") {
+		head["securityState"] = "unknown" // Chromium asks for it only at the first address
+	}
 	n.s.Event("Network.responseReceived", map[string]any{
 		"requestId": r.id, "loaderId": r.sent.Document, "timestamp": Timestamp(a.At), "type": resourceType(r.sent.Kind),
-		"response": n.response(a), "hasExtraInfo": a.Sent != nil, "frameId": n.s.FrameID(),
+		"response": head, "hasExtraInfo": a.Sent != nil, "frameId": n.s.FrameID(),
 	})
 }
 
@@ -449,7 +510,14 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		old.body, old.whole = nil, false
 		n.kept = n.kept[1:]
 	}
-	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes})
+	all := t.WireBytes
+	if r.head != nil {
+		all += headSize(r.head)
+	}
+	if t.WireBytes > 0 && r.sent.Kind != "document" { // known only now, for all parts together
+		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": t.WireBytes})
+	}
+	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": all, "encodedBodyLength": t.WireBytes})
 }
 
 // errorText is Chromium's name of err.
