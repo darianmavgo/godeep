@@ -634,7 +634,7 @@
         const l = li.parentNode, p = li.previousElementSibling;
         if (p && list(p)) put(p, li, null); else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
       } else {
-        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); q.style.cssText = margin; put(b.parentNode, q, b); }
+        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); _int.__ownStyle(q, margin); put(b.parentNode, q, b); }
         put(q, b, null);
       }
       back(w);

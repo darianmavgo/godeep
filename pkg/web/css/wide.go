@@ -160,9 +160,9 @@ func inheritProp(st, from *Style, id propID) {
 	case propTransformOrigin:
 		st.TransformOrigin = from.TransformOrigin
 	case propGap:
-		st.Gap, st.RowGap, st.ColGap = from.Gap, from.RowGap, from.ColGap
+		st.RowGap, st.HasRowGap, st.ColGap, st.HasColGap = from.RowGap, from.HasRowGap, from.ColGap, from.HasColGap
 	case propRowGap:
-		st.RowGap = from.RowGap
+		st.RowGap, st.HasRowGap = from.RowGap, from.HasRowGap
 	case propColumnGap:
 		st.ColGap, st.HasColGap = from.ColGap, from.HasColGap
 	case propCounterReset, propCounterIncrement, propCounterSet:

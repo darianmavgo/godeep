@@ -51,12 +51,13 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	Bare        bool        // it is seen from the side, so only what is in it is painted
-	spaced      bool        // its Turn is that of the space it is in
-	depth       float64     // how near it is to the eye there
-	Between     []Rule      // the lines between columns of text. Those to the bottom of the content have no height
-	GridCols    []float64   // how wide the columns of a grid are
-	gridRows    []float64   // see GridRows
+	Bare        bool      // it is seen from the side, so only what is in it is painted
+	spaced      bool      // its Turn is that of the space it is in
+	depth       float64   // how near it is to the eye there
+	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64 // how wide the columns of a grid are
+	gridRows    []float64 // see GridRows
+	cells       *gridCells
 	shares      bool        // it is a subgrid
 	rowsAsked   []gridShare // what a subgrid asks of the rows it shares
 	least, most float64     // the least and the greatest height of its content
@@ -1126,7 +1127,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		for i, it := range items {
 			sum += e.intrinsicItemWidth(it, st, cbW)
 			if i+1 < len(items) {
-				sum += st.ColGap
+				sum += st.ColGap.In(0)
 			}
 		}
 		return clamp(sum + chrome)
@@ -1162,7 +1163,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if inColumns(st) {
 		maxW = max(maxW, st.ColumnWidth)
 		if n := float64(st.ColumnCount); n > 0 {
-			maxW = maxW*n + columnGap(st)*(n-1)
+			maxW = maxW*n + columnGap(st, 0)*(n-1)
 		}
 	}
 	return clamp(maxW + chrome)
@@ -1207,12 +1208,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return 0
 	}
 	isCol := st.FlexDirection == "column" || st.FlexDirection == "column-reverse"
-	gap := st.ColGap
+	gap := st.ColGap.In(contentW)
 	if isCol {
-		gap = st.RowGap
-	}
-	if gap == 0 {
-		gap = st.Gap
+		if gap = st.RowGap.In(0); heightSet {
+			gap = st.RowGap.In(specH)
+		}
 	}
 	// Sort flex items stably by CSS order when any item sets a non-zero order.
 	hasOrder := false
@@ -1424,9 +1424,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
-	rowGap := st.RowGap
-	if rowGap == 0 {
-		rowGap = st.Gap
+	rowGap := st.RowGap.In(0)
+	if heightSet {
+		rowGap = st.RowGap.In(specH)
 	}
 	cy := contentY
 	flexCBH := -1.0

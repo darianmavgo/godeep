@@ -199,19 +199,14 @@ var animatables = func() []animatable {
 	number("word-spacing", none, func(s *Style) *float64 { return &s.WordSpacing })
 	number("flex-grow", 0, func(s *Style) *float64 { return &s.FlexGrow })
 	number("flex-shrink", 0, func(s *Style) *float64 { return &s.FlexShrink })
-	gap := func(name string, of func(*Style) *float64, said func(*Style) *bool) {
-		add(name, func(a, b *Style) bool {
-			return max(*of(a), a.Gap) != max(*of(b), b.Gap) && (*said(a) || a.Gap > 0) && (*said(b) || b.Gap > 0)
-		}, func(out, a, b *Style, k float64) {
-			v := max(0, mixed(max(*of(a), a.Gap), max(*of(b), b.Gap), k))
-			if out.Gap > 0 { // it stands for both
-				out.RowGap, out.ColGap, out.Gap = max(out.RowGap, out.Gap), max(out.ColGap, out.Gap), 0
-			}
-			*of(out), *said(out) = v, *said(b) || b.Gap > 0
+	gap := func(name string, of func(*Style) *Gap, said func(*Style) *bool) {
+		add(name, func(a, b *Style) bool { return *of(a) != *of(b) && *said(a) && *said(b) }, func(out, a, b *Style, k float64) {
+			x, y := *of(a), *of(b)
+			*of(out), *said(out) = Gap{max(0, mixed(x.Px, y.Px, k)), mixed(x.Part, y.Part, k)}, *said(b)
 		})
 	}
-	gap("row-gap", func(s *Style) *float64 { return &s.RowGap }, func(s *Style) *bool { return &s.HasRowGap })
-	gap("column-gap", func(s *Style) *float64 { return &s.ColGap }, func(s *Style) *bool { return &s.HasColGap })
+	gap("row-gap", func(s *Style) *Gap { return &s.RowGap }, func(s *Style) *bool { return &s.HasRowGap })
+	gap("column-gap", func(s *Style) *Gap { return &s.ColGap }, func(s *Style) *bool { return &s.HasColGap })
 	line("outline-width", func(s *Style) *float64 { return &s.Outline.Width })
 	line("outline-offset", func(s *Style) *float64 { return &s.Outline.Offset })
 	outlineColor := func(s *Style) color.NRGBA {

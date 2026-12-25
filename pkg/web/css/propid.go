@@ -629,12 +629,12 @@ func preparseDecl(prop, val string) *declParsed {
 	case propGridAutoCols, propGridAutoRows:
 		dp.strVal = strings.TrimSpace(val)
 	case propJustifyItems:
-		dp.strVal = normalizeAlign(val)
+		dp.strVal = normalizeAcross(val)
 	case propJustifySelf:
 		if strings.EqualFold(strings.TrimSpace(val), "auto") {
 			dp.strVal = "auto"
 		} else {
-			dp.strVal = normalizeAlign(val)
+			dp.strVal = normalizeAcross(val)
 		}
 	case propAlignItems:
 		dp.strVal = normalizeAlign(val)
@@ -906,6 +906,40 @@ func positionOf(d string) string {
 		return "flex-end"
 	}
 	return ""
+}
+
+// normalizeAcross is normalizeAlign for justify-items and justify-self, whose
+// words may be about the direction of the item, or none.
+func normalizeAcross(v string) string {
+	switch d, safe := overflowSafe(v); d {
+	case "left", "right", "self-start", "self-end":
+		return safe + d
+	}
+	return normalizeAlign(v)
+}
+
+// Across is how, a value of justify-items or justify-self, counted from the
+// left: rtl is the direction of the box around the item, own that of the item.
+func Across(how string, rtl, own bool) string {
+	d, safe := overflowSafe(how)
+	switch d {
+	case "left":
+		d, rtl = "flex-start", false
+	case "right":
+		d, rtl = "flex-end", false
+	case "self-start":
+		d, rtl = "flex-start", own
+	case "self-end":
+		d, rtl = "flex-end", own
+	case "baseline":
+		d = "flex-start"
+	}
+	if rtl && d == "flex-start" {
+		d = "flex-end"
+	} else if rtl && d == "flex-end" {
+		d = "flex-start"
+	}
+	return safe + d
 }
 
 func normalizeAlign(v string) string {

@@ -554,12 +554,12 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if !st.HasRowGap {
 			return "normal"
 		}
-		return cssPx(st.RowGap)
+		return st.RowGap.text()
 	case "column-gap":
 		if !st.HasColGap {
 			return "normal"
 		}
-		return cssPx(st.ColGap)
+		return st.ColGap.text()
 	case "gap":
 		row, col := st.Computed("row-gap", nil), st.Computed("column-gap", nil)
 		if row == col {
