@@ -142,7 +142,18 @@ func cssomCanon(name string) string {
 		}
 		return ""
 	}
-	return cssomProps[strings.ToLower(name)]
+	name = strings.ToLower(name)
+	if of := cssomEpub[name]; of != "" {
+		return of
+	}
+	return cssomProps[name]
+}
+
+// cssomEpub are names that Chromium takes and doesn't list.
+var cssomEpub = map[string]string{
+	"-epub-caption-side": "caption-side", "-epub-text-combine": "-webkit-text-combine", "-epub-text-emphasis": "text-emphasis",
+	"-epub-text-emphasis-color": "text-emphasis-color", "-epub-text-emphasis-style": "text-emphasis-style", "-epub-text-orientation": "-webkit-text-orientation",
+	"-epub-text-transform": "text-transform", "-epub-word-break": "word-break", "-epub-writing-mode": "-webkit-writing-mode",
 }
 
 type cssomDecl struct{ name, value, prio string }
@@ -296,6 +307,10 @@ func cssomValue(name, v string) (string, bool) {
 		// Pending-substitution values are checked at computed-value time.
 		return cssomGeneric(v), true
 	}
+	ok, known := valueGrammars().takes(canon, v)
+	if known && !ok {
+		return "", false
+	}
 	switch canon {
 	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		return css.FontValue(canon, v)
@@ -305,7 +320,9 @@ func cssomValue(name, v string) (string, bool) {
 		return css.TimelineValue(canon, v)
 	}
 	if check, ok := cssomCheckers[canon]; ok {
-		return check(v)
+		if text, ok := check(v); ok || !known {
+			return text, ok
+		}
 	}
 	return cssomGeneric(v), true
 }

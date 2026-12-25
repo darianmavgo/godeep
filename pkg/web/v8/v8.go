@@ -68,6 +68,7 @@ type Isolate struct {
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
 	disallowCodegen        bool
+	CodegenRefused         func() // if set, is told when that has made something throw
 	unsafeFunctionCtor     bool
 	experimentalRegexp     bool
 	hiddenFns              map[*value.Function]bool
@@ -243,6 +244,9 @@ func (iso *Isolate) SetAllowUnsafeFunctionConstructor(on bool) { iso.unsafeFunct
 
 func (iso *Isolate) codegenAllowed() error {
 	if iso.disallowCodegen {
+		if iso.CodegenRefused != nil {
+			iso.CodegenRefused()
+		}
 		return iso.throw("EvalError", "Code generation from strings disallowed for this context")
 	}
 	return nil

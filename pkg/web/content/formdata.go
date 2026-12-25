@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -13,7 +14,15 @@ import (
 )
 
 // formEntry is what a control of a form sends.
-type formEntry struct{ name, value string }
+type formEntry struct {
+	name, value string // of a file, its name
+	file        *formFile
+}
+
+type formFile struct {
+	kind string
+	data []byte
+}
 
 // formEntries is what a form sends, in the order of the document.
 type formEntries []formEntry
@@ -91,7 +100,7 @@ func (p *Page) FormRequest(form, submitter *dom.Node) (to string, post *FormSubm
 			to = u.String()
 		}
 	}
-	if p.allowed(p.csp, fetch.CSPUse{Directive: "form-action", URL: u}) != nil {
+	if p.allowed(p.csp, fetch.CSPUse{Directive: "form-action", URL: u}, p.askedAt(nil)) != nil {
 		return "", nil
 	}
 	return to, post
@@ -136,6 +145,10 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 	switch strings.ToLower(attr("enctype")) {
 	case "text/plain":
 		post.ContentType = "text/plain"
+		if !strings.EqualFold(strings.TrimSpace(form.Get("method")), http.MethodPost) { // only the button says POST: Chromium writes it like an address
+			b.WriteString(vals.Encode(charset))
+			break
+		}
 		for _, e := range vals {
 			b.WriteString(encodeAs(charset, crlf(e.name+"="+e.value), same) + "\r\n")
 		}
@@ -144,7 +157,12 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 		post.ContentType = "multipart/form-data; boundary=" + boundary
 		quoted := strings.NewReplacer("\r", "%0D", "\n", "%0A", `"`, "%22")
 		for _, e := range vals {
-			b.WriteString("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted.Replace(encodeAs(charset, crlf(e.name), same)) + "\"\r\n\r\n")
+			b.WriteString("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + quoted.Replace(encodeAs(charset, crlf(e.name), same)) + "\"")
+			if e.file != nil {
+				b.WriteString("; filename=\"" + quoted.Replace(encodeAs(charset, e.value, same)) + "\"\r\nContent-Type: " + e.file.kind + "\r\n\r\n" + string(e.file.data) + "\r\n")
+				continue
+			}
+			b.WriteString("\r\n\r\n")
 			b.WriteString(encodeAs(charset, crlf(e.value), same) + "\r\n")
 		}
 		b.WriteString("--" + boundary + "--\r\n")
@@ -159,7 +177,20 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 // collectFormValues finds what the controls of form send.
 func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 	var out formEntries
-	add := func(name, value string) { out = append(out, formEntry{name, value}) }
+	add := func(name, value string) { out = append(out, formEntry{name: name, value: value}) }
+	direction := func(n *dom.Node) { // dirname asks for it
+		as := n.Get("dirname")
+		if as == "" {
+			return
+		}
+		for up := n; up != nil; up = up.Parent {
+			if d := strings.ToLower(up.Get("dir")); d == "rtl" || d == "ltr" {
+				add(as, d)
+				return
+			}
+		}
+		add(as, "ltr")
+	}
 	top := form
 	for top.Parent != nil {
 		top = top.Parent
@@ -186,8 +217,8 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 			if name != "" {
 				name += "."
 			}
-			add(name+"x", "0")
-			add(name+"y", "0")
+			add(name+"x", strconv.Itoa(p.imageAt[0]))
+			add(name+"y", strconv.Itoa(p.imageAt[1]))
 			return
 		}
 		if name == "" {
@@ -208,12 +239,18 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 				if n == submitter {
 					add(name, n.Get("value"))
 				}
-			case "button", "reset", "image", "file":
+			case "button", "reset", "image":
+			case "file": // none is chosen
+				out = append(out, formEntry{name: name, file: &formFile{kind: "application/octet-stream"}})
+			case "text", "search", "tel", "url", "email", "hidden", "password":
+				add(name, p.FieldValue(n))
+				direction(n)
 			default:
-				add(name, n.Get("value"))
+				add(name, p.FieldValue(n))
 			}
 		case "textarea":
 			add(name, nodeValue(n))
+			direction(n)
 		case "button":
 			if n == submitter {
 				add(name, n.Get("value"))
