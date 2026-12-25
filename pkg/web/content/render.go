@@ -380,13 +380,13 @@ type Page struct {
 	boxesOf             *layout.Box
 	boxesMoved          bool          // since boxes was made, by a transform
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY         float64
-	menu                *openMenu   // the drop-down that is open
-	player              *playerMenu // the menu of a video or sound that is open
-	playerShut          *dom.Node   // whose menu the last press closed
-	playerFocus         playerPart  // of the controls of the element that has the focus
-	playerHot           *dom.Node   // whose controls the mouse is over
-	playerPanel         bool        // it is at the height of the buttons
+	tickScrolled        [2]float64    // where the page knows the window to be
+	menu                *openMenu     // the drop-down that is open
+	player              *playerMenu   // the menu of a video or sound that is open
+	playerShut          *dom.Node     // whose menu the last press closed
+	playerFocus         playerPart    // of the controls of the element that has the focus
+	playerHot           *dom.Node     // whose controls the mouse is over
+	playerPanel         bool          // it is at the height of the buttons
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
@@ -1054,6 +1054,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if out.loadsLater(n, src) {
 					break
 				}
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
+			}
+		case "image":
+			if src := svgPictureSrc(n); src != "" && isSVGPicture(n) {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 				line = append(line, queued{n: n})
 			}

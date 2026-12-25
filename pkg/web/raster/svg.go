@@ -53,12 +53,12 @@ func DecodeSVGWithColor(b []byte, currentColor color.NRGBA) (image.Image, string
 // DecodeSVGWithOptions rasterizes an SVG document using currentColor and optional
 // CSS target dimensions (targetW, targetH in px; <= 0 uses SVG width/height/viewBox).
 func DecodeSVGWithOptions(b []byte, currentColor color.NRGBA, targetW, targetH float64) (image.Image, string, error) {
-	return decodeSVG(b, currentColor, targetW, targetH, 1, nil)
+	return decodeSVG(b, currentColor, targetW, targetH, 1, nil, nil)
 }
 
 // decodeSVG is DecodeSVGWithOptions with zoom device pixels to a CSS px. An
 // svg without a viewBox is zoomed too, though its CSS size doesn't scale it.
-func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64, svgFonts *Fonts) (image.Image, string, error) {
+func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float64, svgFonts *Fonts, pictures map[string]image.Image) (image.Image, string, error) {
 	dec := xml.NewDecoder(bytes.NewReader(b))
 	dec.Strict = false
 
@@ -581,7 +581,7 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		sh.attrs = svgPercent(sh.attrs, unitsW, unitsH)
 		m := page.mul(sh.m)
 		if sh.tag == "image" {
-			drawSVGImage(img, sh.attrs, m, clamp01(sh.op))
+			drawSVGImage(img, sh.attrs, m, clamp01(sh.op), pictures)
 			return
 		}
 		effSY := math.Hypot(m[2], m[3])
@@ -781,11 +781,11 @@ func svgPercent(attrs map[string]string, w, h float64) map[string]string {
 	return attrs
 }
 
-// drawSVGImage draws an <image> that carries its picture in a data: URL.
-func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op float64) {
-	head, body, ok := strings.Cut(attrs["href"], ",")
-	if !ok || op <= 0 || !strings.HasPrefix(strings.ToLower(head), "data:") {
-		return
+// dataPicture is the picture in a data: URL, nil if there is none.
+func dataPicture(href string) image.Image {
+	head, body, ok := strings.Cut(href, ",")
+	if !ok || !strings.HasPrefix(strings.ToLower(head), "data:") {
+		return nil
 	}
 	var raw []byte
 	var err error
@@ -796,14 +796,32 @@ func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op flo
 		raw, err = base64.RawStdEncoding.DecodeString(strings.TrimRight(strings.Join(strings.Fields(body), ""), "="))
 	}
 	if err != nil {
-		return
+		return nil
 	}
 	src, _, err := Decode(raw)
-	if err != nil || src.Bounds().Empty() {
+	if err != nil {
+		return nil
+	}
+	return src
+}
+
+// drawSVGImage draws an <image>. Its picture is the one of pictures that its
+// href names, or in a data: URL.
+func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op float64, pictures map[string]image.Image) {
+	if op <= 0 {
 		return
 	}
-	sb := src.Bounds()
-	sw, sh := float64(sb.Dx()), float64(sb.Dy())
+	src := pictures[attrs["href"]]
+	if src == nil {
+		src = dataPicture(attrs["href"])
+	}
+	if src == nil || src.Bounds().Empty() {
+		return
+	}
+	sw, sh := NaturalOf(src, 1).Size()
+	if sw <= 0 || sh <= 0 {
+		return
+	}
 	x, y := parseSVGLen(attrs["x"]), parseSVGLen(attrs["y"])
 	w, h := parseSVGLen(attrs["width"]), parseSVGLen(attrs["height"])
 	switch {
@@ -815,15 +833,57 @@ func drawSVGImage(dst *image.NRGBA, attrs map[string]string, m svgMatrix, op flo
 		h = w * sh / sw
 	}
 	kx, ky := w/sw, h/sh
-	if !strings.HasPrefix(strings.ToLower(attrs["preserveaspectratio"]), "none") {
-		k := math.Min(kx, ky)
-		x, y = x+(w-sw*k)/2, y+(h-sh*k)/2
+	full := [4]float64{x, y, x + w, y + h} // what doesn't fit isn't seen
+	cut := false
+	if par := strings.Fields(strings.ToLower(attrs["preserveaspectratio"])); len(par) == 0 || par[0] != "none" {
+		k, at := math.Min(kx, ky), "xmidymid"
+		if len(par) > 0 {
+			at = par[0]
+		}
+		if len(par) > 1 && par[1] == "slice" {
+			k, cut = math.Max(kx, ky), true
+		}
+		place := func(room float64, low, high bool) float64 {
+			switch {
+			case low:
+				return 0
+			case high:
+				return room
+			}
+			return room / 2
+		}
+		x += place(w-sw*k, strings.HasPrefix(at, "xmin"), strings.HasPrefix(at, "xmax"))
+		y += place(h-sh*k, strings.HasSuffix(at, "ymin"), strings.HasSuffix(at, "ymax"))
 		kx, ky = k, k
 	}
+	if now, ok := src.(interface{ Now() image.Image }); ok {
+		src = now.Now()
+	}
+	if s, ok := src.(*SVG); ok { // drawn as sharp as it is seen
+		big := func(k, a, b float64) int { return int(math.Round(k * math.Hypot(a, b))) }
+		if size := image.Pt(big(sw*kx, m[0], m[1]), big(sh*ky, m[2], m[3])); size.X > 0 && size.Y > 0 {
+			src = s.at(size)
+		}
+	}
+	if p, ok := src.(*Picture); ok {
+		src = p.Image
+	}
+	sb := src.Bounds()
+	kx, ky = kx*sw/float64(sb.Dx()), ky*sh/float64(sb.Dy())
 	t := m.mul(svgMatrix{kx, 0, 0, ky, x - float64(sb.Min.X)*kx, y - float64(sb.Min.Y)*ky})
 	var opt *xdraw.Options
 	if op < 1 {
 		opt = &xdraw.Options{SrcMask: image.NewUniform(color.Alpha{A: uint8(math.Round(op * 255))})}
+	}
+	if cut {
+		all := image.NewNRGBA(dst.Rect)
+		xdraw.CatmullRom.Transform(all, f64.Aff3{t[0], t[2], t[4], t[1], t[3], t[5]}, src, sb, xdraw.Over, opt)
+		seen := make([][2]float64, 4)
+		for i, c := range [4][2]float64{{full[0], full[1]}, {full[2], full[1]}, {full[2], full[3]}, {full[0], full[3]}} {
+			seen[i][0], seen[i][1] = m.at(c[0], c[1])
+		}
+		fillShape(dst, [][][2]float64{seen}, false, func(x, y int) color.NRGBA { return all.NRGBAAt(x, y) })
+		return
 	}
 	xdraw.CatmullRom.Transform(dst, f64.Aff3{t[0], t[2], t[4], t[1], t[3], t[5]}, src, sb, xdraw.Over, opt)
 }
@@ -1035,24 +1095,25 @@ func roundedRect(x, y, w, h, rx, ry, k float64) [][2]float64 {
 // denser screen or a zoomed page.
 type SVG struct {
 	*image.NRGBA
-	markup  []byte
-	color   color.NRGBA
-	w, h    float64
-	old     bool // NRGBA is what the picture was before
-	natural Natural
-	fonts   *Fonts // of the page
-	dense   atomic.Pointer[denseSVG]
+	markup   []byte
+	color    color.NRGBA
+	w, h     float64
+	old      bool // NRGBA is what the picture was before
+	natural  Natural
+	fonts    *Fonts                 // of the page
+	pictures map[string]image.Image // by the href of the <image> elements in it
+	dense    atomic.Pointer[denseSVG]
 }
 
 // Redrawn is the picture after a change of its markup or color, at the density
 // that s was painted at last. Where that is another one than its own, s's own
 // pixels stay in the result until it is painted at that size.
-func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
+func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA, pictures map[string]image.Image) (*SVG, error) {
 	d := s.dense.Load()
 	if d == nil || d.zoom == 0 {
-		return s.fonts.NewSVG(markup, currentColor, s.w, s.h)
+		return s.fonts.NewSVG(markup, currentColor, s.w, s.h, pictures)
 	}
-	img, _, err := decodeSVG(markup, currentColor, s.w, s.h, d.zoom, s.fonts)
+	img, _, err := decodeSVG(markup, currentColor, s.w, s.h, d.zoom, s.fonts, pictures)
 	if err != nil {
 		return nil, err
 	}
@@ -1060,7 +1121,7 @@ func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts}
+	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts, pictures: pictures}
 	out.natural = naturalSVG(out.tag())
 	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
 	return out, nil
@@ -1074,12 +1135,13 @@ type denseSVG struct {
 
 // NewSVG is DecodeSVGWithOptions with its result kept as an SVG.
 func NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error) {
-	return (*Fonts)(nil).NewSVG(markup, currentColor, w, h)
+	return (*Fonts)(nil).NewSVG(markup, currentColor, w, h, nil)
 }
 
-// NewSVG is an SVG whose text is in the fonts of fs.
-func (fs *Fonts) NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (*SVG, error) {
-	img, _, err := decodeSVG(markup, currentColor, w, h, 1, fs)
+// NewSVG is an SVG whose text is in the fonts of fs, and whose <image> elements
+// show the pictures that their href names.
+func (fs *Fonts) NewSVG(markup []byte, currentColor color.NRGBA, w, h float64, pictures map[string]image.Image) (*SVG, error) {
+	img, _, err := decodeSVG(markup, currentColor, w, h, 1, fs, pictures)
 	if err != nil {
 		return nil, err
 	}
@@ -1087,7 +1149,7 @@ func (fs *Fonts) NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (
 	if !ok {
 		return nil, errors.New("svg: not drawn")
 	}
-	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h, fonts: fs}
+	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h, fonts: fs, pictures: pictures}
 	s.natural = naturalSVG(s.tag())
 	return s, nil
 }
@@ -1124,7 +1186,7 @@ func (s *SVG) Unboxed(size image.Point, scale float64) image.Image {
 		if d := s.dense.Load(); d != nil && d.size == size {
 			return d.NRGBA
 		}
-		img, _, err := decodeSVG(s.markup, s.color, w, h, scale, s.fonts)
+		img, _, err := decodeSVG(s.markup, s.color, w, h, scale, s.fonts, s.pictures)
 		if d, ok := img.(*image.NRGBA); err == nil && ok {
 			s.dense.Store(&denseSVG{NRGBA: d, size: size})
 			return d
@@ -1142,7 +1204,7 @@ func (s *SVG) at(size image.Point) image.Image {
 	// In a box of another shape it isn't stretched, but placed as its
 	// preserveAspectRatio says.
 	if dx, dy := float64(size.X)-float64(size.Y)*float64(own.X)/float64(own.Y), float64(size.Y)-float64(size.X)*float64(own.Y)/float64(own.X); math.Abs(dx) > 1.5 && math.Abs(dy) > 1.5 && size.X <= 4096 && size.Y <= 4096 && s.hasViewBox() {
-		img, _, err := decodeSVG(s.markup, s.color, float64(size.X), float64(size.Y), 1, s.fonts)
+		img, _, err := decodeSVG(s.markup, s.color, float64(size.X), float64(size.Y), 1, s.fonts, s.pictures)
 		if d, ok := img.(*image.NRGBA); err == nil && ok {
 			s.dense.Store(&denseSVG{NRGBA: d, size: size})
 			return d
@@ -1159,7 +1221,7 @@ func (s *SVG) at(size image.Point) image.Image {
 	if d := s.dense.Load(); d != nil && d.zoom == k {
 		return d.NRGBA
 	}
-	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k, s.fonts)
+	img, _, err := decodeSVG(s.markup, s.color, s.w, s.h, k, s.fonts, s.pictures)
 	if d, ok := img.(*image.NRGBA); err == nil && ok {
 		s.dense.Store(&denseSVG{NRGBA: d, zoom: k})
 		return d
