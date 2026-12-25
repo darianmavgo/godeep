@@ -522,6 +522,7 @@ var (
 	_RegisterTouchWindow          = user32.NewProc("RegisterTouchWindow")
 	_ReleaseDC                    = user32.NewProc("ReleaseDC")
 	_ScreenToClient               = user32.NewProc("ScreenToClient")
+	_ClientToScreen               = user32.NewProc("ClientToScreen")
 	_ShowWindow                   = user32.NewProc("ShowWindow")
 	_IsIconic                     = user32.NewProc("IsIconic")
 	_SendMessage                  = user32.NewProc("SendMessageW")
@@ -1085,6 +1086,18 @@ func SetFocus(hwnd syscall.Handle) {
 	_SetFocus.Call(uintptr(hwnd))
 }
 
+// InPixels runs f with sizes in pixels, as SetThreadDpiAwarenessContext makes them, on any thread.
+func InPixels(f func()) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if _SetThreadDpiAwarenessContext.Find() == nil {
+		if was, _, _ := _SetThreadDpiAwarenessContext.Call(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); was != 0 {
+			defer _SetThreadDpiAwarenessContext.Call(was)
+		}
+	}
+	f()
+}
+
 func SetThreadDpiAwarenessContext() {
 	_SetThreadDpiAwarenessContext.Call(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
 }
@@ -1125,6 +1138,13 @@ func SetTimer(hwnd syscall.Handle, nIDEvent uintptr, uElapse uint32, timerProc u
 		return fmt.Errorf("SetTimer failed: %v", err)
 	}
 	return nil
+}
+
+// SM_CMONITORS is how many monitors there are.
+const SM_CMONITORS = 80
+
+func ClientToScreen(hwnd syscall.Handle, p *Point) {
+	_ClientToScreen.Call(uintptr(hwnd), uintptr(unsafe.Pointer(p)))
 }
 
 func ScreenToClient(hwnd syscall.Handle, p *Point) {

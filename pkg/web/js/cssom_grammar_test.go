@@ -53,6 +53,7 @@ func FuzzValueGrammars(f *testing.F) {
 // that a simpler check gets wrong.
 func TestValuesTakenAndRefused(t *testing.T) {
 	for _, c := range []struct{ prop, taken, refused string }{
+		{"width", "calc(anchor-size(width) * 2);anchor-size(--a height, 3px)", "calc(anchor(left) + 1px)"},
 		{"vertical-align", "middle;-2px;super", "center;1px 2px"},
 		{"position", "sticky", "-webkit-sticky"},
 		{"transition-delay", "0s;-1s, 2ms", "0;1px"},
