@@ -2,6 +2,7 @@ package fetch
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"net/http"
 	"slices"
@@ -20,6 +21,9 @@ type Watch struct {
 	to   map[int]func(any)
 	some atomic.Bool  // is there anyone
 	past atomic.Int32 // see PastCache
+
+	holder atomic.Pointer[Holder] // held.go
+	holds  atomic.Int64
 
 	first []*string // see First
 }
@@ -145,6 +149,9 @@ type Answered struct {
 	Kept       string      // "memory" or "disk": it came from there
 	Space      string      // the address space of the server, "" for the public one
 	At         time.Time
+	Timing     *Timing // nil if the answer never came to that
+	TLS        *tls.ConnectionState
+	Encoded    int // the length of the head as it came, over HTTP/1
 }
 
 // Came is a part of the body.
@@ -160,7 +167,7 @@ type Ended struct {
 	Err       error
 	Body      []byte // decoded; nil if it is longer than what is kept
 	Whole     bool   // Body is all
-	WireBytes int
+	WireBytes int    // with the head and the marks of chunks, over HTTP/1
 	At        time.Time
 }
 
@@ -203,6 +210,8 @@ type watched struct {
 	page     string
 	r        Request
 	spaceOf  func(host string) string
+	times    timed
+	begun    time.Time
 
 	mu   sync.Mutex
 	sent bool
@@ -217,12 +226,13 @@ type watched struct {
 
 // watch begins to follow r; nil if nobody may ask for it. The ID is given also when
 // nobody listens yet: the page that comes is known by it.
-func watch(ctx context.Context, r Request) *watched {
+func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	w, _ := ctx.Value(watchKey{}).(*Watch)
 	if w == nil || r.Own {
 		return nil
 	}
-	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r}
+	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
+	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
 	if page, _, ok := TopLevel(ctx); ok && page != nil {
 		t.page = page.String()
@@ -258,6 +268,7 @@ func (t *watched) goes(r *http.Request) {
 	if !t.on() {
 		return
 	}
+	t.times.starts(time.Now())
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		return // see asks
 	}
@@ -293,6 +304,7 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	}
 	a := answerOf(t.id, r, resp)
 	a.Kept, a.Space = kept, t.spaceOf(r.URL.Hostname())
+	a.Timing = t.times.done()
 	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
 		t.preflight(r, a)
 		return
@@ -309,8 +321,25 @@ func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
 	if resp.ProtoMajor != 1 {
 		text = ""
 	}
-	return &Answered{ID: id, URL: r.URL.String(), Status: resp.StatusCode, StatusText: text, Header: resp.Header.Clone(),
+	return &Answered{TLS: resp.TLS, Encoded: headLength(resp), ID: id, URL: r.URL.String(), Status: resp.StatusCode, StatusText: text, Header: resp.Header.Clone(),
 		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: time.Now()}
+}
+
+// headLength is how long the head of an answer over HTTP/1 is.
+func headLength(resp *http.Response) int {
+	if resp.ProtoMajor != 1 {
+		return 0
+	}
+	n := len("HTTP/1.1 \r\n\r\n") + len(resp.Status)
+	for name, l := range resp.Header {
+		for _, v := range l {
+			n += len(name) + len(": \r\n") + len(v)
+		}
+	}
+	for _, v := range resp.TransferEncoding { // Go takes it away
+		n += len("Transfer-Encoding: \r\n") + len(v)
+	}
+	return n
 }
 
 // preflight tells of the question that goes before a request to another origin, which
@@ -350,7 +379,12 @@ func (t *watched) heads(res *Response) {
 	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
-		a = &Answered{ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: time.Now()}
+		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: time.Now()}
+	}
+	if res.altered { // by who holds it
+		b := *a
+		b.Status, b.StatusText, b.Header = res.StatusCode, res.StatusText, res.Header.Clone()
+		a = &b
 	}
 	a.Space = res.local
 	t.head = true
@@ -435,6 +469,8 @@ func (t *watched) ends(res *Response, err error) {
 		}
 		if t.kept != "" {
 			e.WireBytes = 0
+		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
+			e.WireBytes = int(a.Timing.got.Bytes())
 		}
 	}
 	t.body = nil
@@ -443,7 +479,7 @@ func (t *watched) ends(res *Response, err error) {
 
 // Do executes an HTTP(S) request with custom headers and body.
 func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
-	t := watch(ctx, r)
+	t := f.watch(ctx, r)
 	if t == nil {
 		return f.do(ctx, r)
 	}
@@ -451,7 +487,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
 		r.Cache = "reload"
 	}
-	res, err := f.do(context.WithValue(ctx, watchedKey{}, t), t.follow(r))
+	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)
 	return res, err
 }

@@ -1,0 +1,68 @@
+0 GET http://127.0.0.1:1/refused XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:1/refused XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0  Failed [] 
+0 GET http://127.0.0.1:PORT/answer XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/answer XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=20; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/cached XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/cached XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/cached XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Cache-Control=max-age=100; Content-Length=4; Content-Type=text/plain; charset=utf-8] 
+0 GET http://127.0.0.1:PORT/cached XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Cache-Control=max-age=100; Content-Length=4; Content-Type=text/plain; charset=utf-8] 
+0 GET http://127.0.0.1:PORT/change XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/events XHR High "" [Accept=text/event-stream; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/events XHR High "" [Accept=text/event-stream; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=20; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/fail XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/frame Document VeryHigh "" [Accept=text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; Upgrade-Insecure-Requests=1; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/frame Document VeryHigh "" [Accept=text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; Upgrade-Insecure-Requests=1; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=19; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/fulfill XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/fulfillmove XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/header XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/header XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=20; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/late.css Stylesheet VeryHigh "" [Accept=text/css,*/*;q=0.1; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/late.css Stylesheet VeryHigh "" [Accept=text/css,*/*;q=0.1; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=22; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/late.js Script Low "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/late.js Script Low "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=21; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/late.png Image Low "" [Accept=image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/late.png Image Low "" [Accept=image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=22; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/missing XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/missing XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 404 Not Found  [Content-Length=0] 
+0 GET http://127.0.0.1:PORT/plain XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/plain XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=19; Content-Type=text/plain] 
+0 GET http://127.0.0.1:PORT/redirect XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://127.0.0.1:PORT/redirect XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent] 302 Found  [Content-Length=30; Content-Type=text/html; charset=utf-8; Location=/target] 
+0 GET http://127.0.0.1:PORT/worker.js Other VeryLow "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/] 0   [] 
+0 GET http://127.0.0.1:PORT/worker.js Other VeryLow "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/] 200 OK  [Content-Length=23; Content-Type=text/plain] 
+0 GET http://localhost:PORT/cross XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://localhost:PORT/cross XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=19; Content-Type=text/plain] 
+0 GET http://localhost:PORT/crossfulfill XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 GET http://localhost:PORT/crossfulfillok XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 OPTIONS http://localhost:PORT/withpre XHR High "" [Accept=*/*; Access-Control-Request-Headers=x-a; Access-Control-Request-Method=PUT; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; Sec-Fetch-Mode=cors; User-Agent] 0   [] 
+0 OPTIONS http://localhost:PORT/withpre XHR High "" [Accept=*/*; Access-Control-Request-Headers=x-a; Access-Control-Request-Method=PUT; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; Sec-Fetch-Mode=cors; User-Agent] 200 OK  [Access-Control-Allow-Headers=x-a; Access-Control-Allow-Methods=PUT; Access-Control-Allow-Origin=*; Content-Length=0] 
+0 POST http://127.0.0.1:PORT/beacon Ping VeryLow "x" [Accept=*/*; Content-Type=text/plain;charset=UTF-8; Cookie=mine=1; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 POST http://127.0.0.1:PORT/beacon Ping VeryLow "x" [Accept=*/*; Content-Type=text/plain;charset=UTF-8; Cookie=mine=1; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=22; Content-Type=text/plain] 
+0 POST http://127.0.0.1:PORT/post XHR High "hé" [Accept=*/*; Content-Type=text/plain;charset=UTF-8; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; X-A=b; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 POST http://127.0.0.1:PORT/post XHR High "hé" [Accept=*/*; Content-Type=text/plain;charset=UTF-8; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; X-A=b; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=23; Content-Type=text/plain] 
+0 PUT http://127.0.0.1:PORT/changed XHR High "put" [Cookie=mine=1; Referer=http://127.0.0.1:PORT/; X-A=new] 200 OK  [Content-Length=27; Content-Type=text/plain] 
+0 PUT http://localhost:PORT/withpre XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; X-A=1; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 
+0 PUT http://localhost:PORT/withpre XHR High "" [Accept=*/*; Origin=http://127.0.0.1:PORT; Referer=http://127.0.0.1:PORT/; User-Agent; X-A=1; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Access-Control-Allow-Headers=x-a; Access-Control-Allow-Methods=PUT; Access-Control-Allow-Origin=*; Content-Length=0] 
+1 GET http://127.0.0.1:PORT/moved XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 0   [] 0
+1 GET http://127.0.0.1:PORT/moved XHR High "" [Accept=*/*; Cookie=mine=1; Referer=http://127.0.0.1:PORT/; User-Agent; sec-ch-ua; sec-ch-ua-mobile; sec-ch-ua-platform] 200 OK  [Content-Length=19; Content-Type=text/plain] 0
+1 GET http://127.0.0.1:PORT/target XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent] 0   [] 0
+1 GET http://127.0.0.1:PORT/target XHR High "" [Accept=*/*; Referer=http://127.0.0.1:PORT/; User-Agent] 200 OK  [Content-Length=20; Content-Type=text/plain] 0
+
+/plain 200 OK basic /plain false content-length,19;content-type,text/plain;date,Fri, 25 Dec 2026 14:58:53 GMT server GET /plain  
+/post 200 OK basic /post false content-length,23;content-type,text/plain;date,Fri, 25 Dec 2026 14:58:53 GMT server POST /post b hé
+/redirect 200 OK basic /target true content-length,20;content-type,text/plain;date,Fri, 25 Dec 2026 14:58:53 GMT server GET /target  
+/fail Failed to fetch
+/fulfill 203 Non-Authoritative Information basic /fulfill false x-mine,1 mine
+/fulfillmove 200 OK basic /moved true content-length,19;content-type,text/plain;date,Fri, 25 Dec 2026 14:58:53 GMT server GET /moved  
+/answer 200 OK basic /answer false x-mine,2 changed
+/header 201 Other basic /header false x-mine,3 server GET /header  
+/change 200 OK basic /change false content-length,27;content-type,text/plain;date,Fri, 25 Dec 2026 14:58:53 GMT server PUT /changed new put
+/missing 404 Not Found basic /missing false content-length,0;date,Fri, 25 Dec 2026 14:58:53 GMT 
+http://localhost:PORT/cross Failed to fetch
+http://localhost:PORT/crossfulfill Failed to fetch
+http://localhost:PORT/crossfulfillok 200 OK cors http://localhost:PORT/crossfulfillok false  mine
+http://127.0.0.1:1/refused Failed to fetch
+http://localhost:PORT/withpre 200 OK cors http://localhost:PORT/withpre false content-length,0 
+/cached 200 OK basic /cached false cache-control,max-age=100;content-length,4;content-type,text/plain; charset=utf-8;date,Fri, 25 Dec 2026 14:58:53 GMT kept
+/cached 200 OK basic /cached false cache-control,max-age=100;content-length,4;content-type,text/plain; charset=utf-8;date,Fri, 25 Dec 2026 14:58:53 GMT kept
+mine=1

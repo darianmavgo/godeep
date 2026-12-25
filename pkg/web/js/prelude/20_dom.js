@@ -5814,6 +5814,16 @@
     if (o === g || o === g.document) __host("wheelHeard", 0, Math.max(_int.__hearing(g), _int.__hearing(g.document)));
     else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
   };
+  // What has heard of the mouse's buttons, for the accessibility tree.
+  let mouse = new Map();
+  _int.__mouseHeard = (o) => { if (o !== g && o.nodeType === 1 && !mouse.has(idOf(o))) mouse.set(idOf(o), new WeakRef(o)); };
+  _int.__ofMouse = () => {
+    for (const [id, r] of mouse) {
+      const o = r.deref();
+      if (!o || !["click", "mousedown", "mouseup"].some((t) => _int.__listens(o, t))) mouse.delete(id);
+    }
+    return [...mouse.keys()].join(" ");
+  };
   _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
   _int.__wrap = wrap;
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };

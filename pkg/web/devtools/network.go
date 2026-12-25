@@ -273,21 +273,6 @@ func pageHeaders(t *fetch.Sent) http.Header {
 	return h
 }
 
-// headSize is how many bytes the head of an answer had. For later versions than
-// HTTP/1 it isn't known: they compress it.
-func headSize(a *fetch.Answered) int {
-	if a.Kept != "" || !strings.HasPrefix(a.Protocol, "http/1") {
-		return 0
-	}
-	n := len("HTTP/1.1 200 ") + len(a.StatusText) + 4
-	for name, l := range a.Header {
-		for _, v := range l {
-			n += len(name) + len(v) + 4
-		}
-	}
-	return n
-}
-
 // joined is h with one text for each name, as the protocol has it.
 func joined(h http.Header, spell func(string) string) map[string]string {
 	m := make(map[string]string, len(h))
@@ -352,12 +337,27 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 		delete(shown, "set-cookie")
 	}
 	address, _, _ := strings.Cut(a.URL, "#")
-	return map[string]any{
+	m := map[string]any{
 		"url": address, "status": a.Status, "statusText": a.StatusText, "headers": shown,
-		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0,
-		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": headSize(a),
+		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0, "alternateProtocolUsage": "unspecifiedReason",
+		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": a.Encoded,
 		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
 	}
+	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+		m["securityDetails"] = d
+	}
+	timing(a.Timing, m)
+	return m
+}
+
+// memoryCached is for what Blink has a cache of its own for (MemoryCache); the rest
+// comes from that of the network, which the protocol calls the disk.
+func memoryCached(resource string) bool {
+	switch resource {
+	case "Stylesheet", "Script", "Image", "Font":
+		return true
+	}
+	return false
 }
 
 // step is told by the fetcher (fetch.Watch).
@@ -468,6 +468,11 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
+	if a.Kept == "memory" && !memoryCached(resourceType(r.sent.Kind)) {
+		b := *a
+		b.Kept = "disk"
+		a = &b
+	}
 	r.head = a
 	if a.Kept == "memory" {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})
@@ -510,14 +515,14 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		old.body, old.whole = nil, false
 		n.kept = n.kept[1:]
 	}
-	all := t.WireBytes
+	body := t.WireBytes
 	if r.head != nil {
-		all += headSize(r.head)
+		body = max(0, body-r.head.Encoded)
 	}
-	if t.WireBytes > 0 && r.sent.Kind != "document" { // known only now, for all parts together
-		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": t.WireBytes})
+	if body > 0 && r.sent.Kind != "document" { // known only now, for all parts together
+		n.s.Event("Network.dataReceived", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "dataLength": 0, "encodedDataLength": body})
 	}
-	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": all, "encodedBodyLength": t.WireBytes})
+	n.s.Event("Network.loadingFinished", map[string]any{"requestId": r.id, "timestamp": Timestamp(t.At), "encodedDataLength": t.WireBytes, "encodedBodyLength": body})
 }
 
 // errorText is Chromium's name of err.

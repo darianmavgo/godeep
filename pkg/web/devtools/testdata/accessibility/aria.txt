@@ -1,0 +1,495 @@
+RootWebArea 144 "ARIA"
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? relatedElement title computedString "ARIA" of -
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      button 9 "Div button"
+          . focusable booleanOrUndefined true
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Div button" of -
+          ? attribute title superseded
+        StaticText 158 "Div button"
+            ? contents  computedString "Div button" of -
+          InlineTextBox 101 * "Div button"
+      button 9 "Said so"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "Said so" of string "Said so"
+          ? contents  computedString "Other" of - superseded
+          ? attribute title superseded
+        StaticText 158 "Other"
+            ? contents  computedString "Other" of -
+          InlineTextBox 101 * "Other"
+      checkbox 14 "First second"
+          . required boolean false
+          . checked tristate "mixed"
+          . labelledby nodeList →l1 "First" →l2 "second"
+          ? relatedElement aria-labelledby computedString "First second" of idrefList "l1 l2" →l1 "First" →l2 "second"
+          ? attribute aria-label superseded
+          ? contents  computedString "x" of - superseded
+          ? attribute title superseded
+        StaticText 158 "x"
+            ? contents  computedString "x" of -
+          InlineTextBox 101 * "x"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "First"
+            ? contents  computedString "First" of -
+          InlineTextBox 101 * "First"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "second"
+            ? contents  computedString "second" of -
+          InlineTextBox 101 * "second"
+      tablist 165 ""
+          . multiselectable boolean false
+          . orientation token "horizontal"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        tab 164 "One"
+            . selected booleanOrUndefined true
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "One" of -
+            ? attribute title superseded
+          StaticText 158 "One"
+              ? contents  computedString "One" of -
+            InlineTextBox 101 * "One"
+        tab 164 "Two"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "Two" of -
+            ? attribute title superseded
+          StaticText 158 "Two"
+              ? contents  computedString "Two" of -
+            InlineTextBox 101 * "Two"
+      tabpanel 166 "Panel"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "Panel" of string "Panel"
+          ? attribute title superseded
+        StaticText 158 "Inside"
+            ? contents  computedString "Inside" of -
+          InlineTextBox 101 * "Inside"
+      heading 96 "Four"
+          . level integer 4
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Four" of -
+          ? attribute title superseded
+        StaticText 158 "Four"
+            ? contents  computedString "Four" of -
+          InlineTextBox 101 * "Four"
+      heading 96 "Two"
+          . level integer 2
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Two" of -
+          ? attribute title superseded
+        StaticText 158 "Two"
+            ? contents  computedString "Two" of -
+          InlineTextBox 101 * "Two"
+      none 0 ignored presentationalRole(boolean true)
+        none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "• "
+              ? contents  computedString "• " of -
+            InlineTextBox 101 * "• "
+        StaticText 158 "Item"
+            ? contents  computedString "Item" of -
+          InlineTextBox 101 * "Item"
+      StaticText 158 "None"
+          ? contents  computedString "None" of -
+        InlineTextBox 101 * "None"
+      list 111 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "Listed"
+              ? contents  computedString "Listed" of -
+            InlineTextBox 101 * "Listed"
+      slider 155 "S" = number 5
+          . settable booleanOrUndefined true
+          . orientation token "horizontal"
+          . valuemin number 0
+          . valuemax number 20
+          . valuetext string ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "S" of string "S"
+          ? attribute title superseded
+      alert 2 ""
+          . live token "assertive"
+          . atomic boolean true
+          . relevant tokenList "additions text"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Alert"
+            ? contents  computedString "Alert" of -
+          InlineTextBox 101 * "Alert"
+      status 159 ""
+          . live token "polite"
+          . atomic boolean true
+          . relevant tokenList "additions text"
+          . busy boolean 1
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Status"
+            ? contents  computedString "Status" of -
+          InlineTextBox 101 * "Status"
+      generic 88 ""
+          . live token "polite"
+          . atomic boolean false
+          . relevant tokenList "additions text"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Live "
+            ? contents  computedString "Live " of -
+          InlineTextBox 101 * "Live "
+        StaticText 158 "region"
+            ? contents  computedString "region" of -
+          InlineTextBox 101 * "region"
+      dialog 35 "D"
+          . modal boolean true
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "D" of string "D"
+          ? attribute title superseded
+        StaticText 158 "Dialog"
+            ? contents  computedString "Dialog" of -
+          InlineTextBox 101 * "Dialog"
+      grid 92 "G"
+          . multiselectable boolean false
+          . readonly boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "G" of string "G"
+          ? attribute title superseded
+        row 145 "H C"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "H C" of -
+            ? attribute title superseded
+          columnheader 19 "H"
+              . readonly boolean false
+              . required boolean false
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? contents  computedString "H" of -
+              ? attribute title superseded
+            StaticText 158 "H"
+                ? contents  computedString "H" of -
+              InlineTextBox 101 * "H"
+          gridcell 212 "C"
+              . readonly boolean false
+              . required boolean false
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? contents  computedString "C" of -
+              ? attribute title superseded
+            StaticText 158 "C"
+                ? contents  computedString "C" of -
+              InlineTextBox 101 * "C"
+      tree 178 "T"
+          . multiselectable boolean false
+          . orientation token "vertical"
+          . required boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "T" of string "T"
+          ? attribute title superseded
+        treeitem 180 "Branch"
+            . level integer 1
+            . expanded booleanOrUndefined true
+            . selected booleanOrUndefined false
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "Branch" of -
+            ? attribute title superseded
+          StaticText 158 "Branch"
+              ? contents  computedString "Branch" of -
+            InlineTextBox 101 * "Branch"
+          group 93 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            treeitem 180 "Leaf"
+                . level integer 2
+                . selected booleanOrUndefined false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "Leaf" of -
+                ? attribute title superseded
+              StaticText 158 "Leaf"
+                  ? contents  computedString "Leaf" of -
+                InlineTextBox 101 * "Leaf"
+      combobox 20 "C"
+          . hasPopup token "listbox"
+          . required boolean false
+          . expanded booleanOrUndefined false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "C" of string "C"
+          ? attribute title superseded
+        StaticText 158 "Choice"
+            ? contents  computedString "Choice" of -
+          InlineTextBox 101 * "Choice"
+      textbox 170 "B" = string "Box"
+          . focusable booleanOrUndefined true
+          . editable token "richtext"
+          . settable booleanOrUndefined true
+          . multiline boolean true
+          . readonly boolean false
+          . required boolean false
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "B" of string "B"
+          ? placeholder aria-placeholder superseded
+          ? attribute title superseded
+        StaticText 158 "Box"
+            . editable token "richtext"
+            ? contents  computedString "Box" of -
+          InlineTextBox 101 * "Box"
+              . editable token "richtext"
+      image 99 "I"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "I" of string "I"
+          ? attribute title superseded
+      separator 157 ""
+          . settable booleanOrUndefined true
+          . orientation token "horizontal"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Unnamed"
+            ? contents  computedString "Unnamed" of -
+          InlineTextBox 101 * "Unnamed"
+      region 143 "R"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "R" of string "R"
+          ? attribute title superseded
+        StaticText 158 "Named"
+            ? contents  computedString "Named" of -
+          InlineTextBox 101 * "Named"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Nothing"
+            ? contents  computedString "Nothing" of -
+          InlineTextBox 101 * "Nothing"
+      link 110 "Second role"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Second role" of -
+          ? attribute title superseded
+        StaticText 158 "Second role"
+            ? contents  computedString "Second role" of -
+          InlineTextBox 101 * "Second role"
+      group 93 ""
+          . roledescription string "slide"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Slide"
+            ? contents  computedString "Slide" of -
+          InlineTextBox 101 * "Slide"
+      paragraph 133 "Wrong"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "Wrong" of string "Wrong"
+        StaticText 158 "Paragraph"
+            ? contents  computedString "Paragraph" of -
+          InlineTextBox 101 * "Paragraph"
+      paragraph 133 "" described "Tip"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Titled"
+            ? contents  computedString "Titled" of -
+          InlineTextBox 101 * "Titled"
+      generic 88 "" described "Described"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Div"
+            ? contents  computedString "Div" of -
+          InlineTextBox 101 * "Div"
+      LayoutTable 105 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement tablecaption
+          ? attribute summary
+          ? attribute title
+        none 0 ignored uninteresting(boolean true)
+          LayoutTableRow 107 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            LayoutTableCell 106 "a"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "a" of -
+                ? attribute title superseded
+              StaticText 158 "a"
+                  ? contents  computedString "a" of -
+                InlineTextBox 101 * "a"
+            LayoutTableCell 106 "b"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "b" of -
+                ? attribute title superseded
+              StaticText 158 "b"
+                  ? contents  computedString "b" of -
+                InlineTextBox 101 * "b"
+      table 167 "Data"
+          . labelledby nodeList → "Data"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement tablecaption computedString "Data" of - nodeList → "Data"
+          ? attribute summary superseded
+          ? attribute title superseded
+        caption 11 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "Data"
+              ? contents  computedString "Data" of -
+            InlineTextBox 101 * "Data"
+        none 0 ignored uninteresting(boolean true)
+          row 145 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            columnheader 19 "H1"
+                . readonly boolean false
+                . required boolean false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "H1" of -
+                ? attribute title superseded
+              StaticText 158 "H1"
+                  ? contents  computedString "H1" of -
+                InlineTextBox 101 * "H1"
+            columnheader 19 "H2"
+                . readonly boolean false
+                . required boolean false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "H2" of -
+                ? attribute title superseded
+              StaticText 158 "H2"
+                  ? contents  computedString "H2" of -
+                InlineTextBox 101 * "H2"
+          row 145 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            cell 13 "1"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "1" of -
+                ? attribute title superseded
+              StaticText 158 "1"
+                  ? contents  computedString "1" of -
+                InlineTextBox 101 * "1"
+            cell 13 "2"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "2" of -
+                ? attribute title superseded
+              StaticText 158 "2"
+                  ? contents  computedString "2" of -
+                InlineTextBox 101 * "2"
+      table 167 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement tablecaption
+          ? attribute summary
+          ? attribute title
+        none 0 ignored uninteresting(boolean true)
+          row 145 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            rowheader 147 "R"
+                . readonly boolean false
+                . required boolean false
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "R" of -
+                ? attribute title superseded
+              StaticText 158 "R"
+                  ? contents  computedString "R" of -
+                InlineTextBox 101 * "R"
+            cell 13 "1"
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? contents  computedString "1" of -
+                ? attribute title superseded
+              StaticText 158 "1"
+                  ? contents  computedString "1" of -
+                InlineTextBox 101 * "1"
+      menu 122 "M"
+          . orientation token "vertical"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label computedString "M" of string "M"
+          ? attribute title superseded
+        menuitem 124 "A"
+            . keyshortcuts string "A"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "A" of -
+            ? attribute title superseded
+          StaticText 158 "A"
+              ? contents  computedString "A" of -
+            InlineTextBox 101 * "A"
+        menuitemcheckbox 125 "B"
+            . checked tristate "true"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "B" of -
+            ? attribute title superseded
+          StaticText 158 "B"
+              ? contents  computedString "B" of -
+            InlineTextBox 101 * "B"
+      Iframe 97 "Frame"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title computedString "Frame" of string "Frame"
+      StaticText 158 "No link"
+          ? contents  computedString "No link" of -
+        InlineTextBox 101 * "No link"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Anchor"
+            ? contents  computedString "Anchor" of -
+          InlineTextBox 101 * "Anchor"
+      link 110 "Disabled"
+          . disabled boolean true
+          . focusable booleanOrUndefined true
+          . url string "SITE/x"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "Disabled" of -
+          ? attribute title superseded
+        StaticText 158 "Disabled"
+            ? contents  computedString "Disabled" of -
+          InlineTextBox 101 * "Disabled"
+      generic 88 ""
+          . focusable booleanOrUndefined true
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Focusable"
+            ? contents  computedString "Focusable" of -
+          InlineTextBox 101 * "Focusable"

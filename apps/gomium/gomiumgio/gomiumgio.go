@@ -163,6 +163,7 @@ type Tab struct {
 	icon  tabIcon
 	other tabOther
 
+
 	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
 	clips         clipReads
 

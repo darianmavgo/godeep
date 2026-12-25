@@ -21,7 +21,7 @@ import (
 // The commands of Page that aren't about where the tab is (InspectorPageAgent and
 // PageHandler).
 
-func init() { Extend("Page", newPageMore) }
+func init() { Join("Page", newPageMore) }
 
 type pageMore struct {
 	s     *Session
@@ -29,9 +29,9 @@ type pageMore struct {
 	first map[string]func() // ends a script for new documents, by its identifier
 }
 
-func newPageMore(s *Session) Commands {
+func newPageMore(s *Session) Part {
 	p := &pageMore{s: s, first: map[string]func(){}}
-	return Commands{
+	return Part{Commands: Commands{
 		"getResourceTree":                     p.tree,
 		"getResourceContent":                  p.content,
 		"searchInResource":                    p.search,
@@ -39,7 +39,7 @@ func newPageMore(s *Session) Commands {
 		"captureScreenshot":                   p.picture,
 		"addScriptToEvaluateOnNewDocument":    p.add,
 		"removeScriptToEvaluateOnNewDocument": p.remove,
-	}
+	}}
 }
 
 // kinds are the protocol's types of what content.NetworkEntry has, and what such a

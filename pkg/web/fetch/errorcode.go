@@ -68,6 +68,8 @@ func ErrorCode(err error) string {
 		return "ERR_TOO_MANY_REDIRECTS"
 	case errors.Is(err, ErrLocalNetwork):
 		return "ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS"
+	case strings.HasPrefix(err.Error(), "net::"):
+		return strings.TrimPrefix(err.Error(), "net::")
 	case errors.Is(err, fs.ErrNotExist):
 		return "ERR_FILE_NOT_FOUND"
 	case errors.As(err, &dns):

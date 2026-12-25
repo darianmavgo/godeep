@@ -405,3 +405,122 @@ func TestToolsMenu(t *testing.T) {
 		t.Error("the menu is still open")
 	}
 }
+
+// The tools come back as they were left: the panel, the side, and the place and size of
+// a window of their own.
+func TestToolsKept(t *testing.T) {
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	start := func() (r *settingsRig, opened chan *ToolsWindow) {
+		r = openWith(t, st, "data:text/html,<title>x</title><h1>x")
+		opened = make(chan *ToolsWindow, 1)
+		r.win.opt.OpenTools = func(w *ToolsWindow) { opened <- w }
+		r.press(key.NameF12, 0)
+		r.toolsSay("Elements")
+		return r, opened
+	}
+	window := func(r *settingsRig, opened chan *ToolsWindow) *ToolsWindow {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); time.Now().Before(end); {
+			select {
+			case w := <-opened:
+				return w
+			default:
+				r.frame(16*time.Millisecond, r.win.Frame)
+				time.Sleep(2 * time.Millisecond)
+			}
+		}
+		t.Fatal("the tools have no window")
+		return nil
+	}
+	r, opened := start()
+	if _, _, err := r.win.tab().tools.tab.WebPage().Runtime.EvalText(`InspectorFrontendHost.setPreference("currentDockState", '"undocked"'); InspectorFrontendHost.setPreference("panel-selected-tab", '"network"'); ""`, "test"); err != nil {
+		t.Fatal(err)
+	}
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	w := window(r, opened)
+	if at := w.Place(); at.Width != 640 || at.Height != 640 || at.At != nil || at.Maximized {
+		t.Errorf("at first the window opens as %+v", at)
+	}
+	r.toolsSay("Keep log")
+	own := newRig(image.Pt(800, 500))
+	own.frame(16*time.Millisecond, w.Frame)
+	w.Moved(image.Pt(30, 40), false)
+	w.Moved(image.Pt(-8, -8), true)
+	big := newRig(image.Pt(1900, 1000))
+	big.frame(16*time.Millisecond, w.Frame)
+	w.Closed()
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	w = window(r, opened)
+	if at := w.Place(); at.Width != 800 || at.Height != 500 || at.At == nil || *at.At != image.Pt(30, 40) || !at.Maximized {
+		t.Errorf("the window opens as %+v, not as it was left", at)
+	}
+	w.Moved(image.Pt(30, 40), false)
+	small := newRig(image.Pt(300, 500))
+	small.frame(16*time.Millisecond, w.Frame)
+	w.Closed()
+	r.run()
+	r.win.Closed()
+
+	r, opened = start()
+	if at := window(r, opened).Place(); at.Width != 640 || at.Height != 640 {
+		t.Errorf("after one that is too small the window opens as %+v", at)
+	}
+}
+
+// The line between the page and the tools moves with the mouse, over the page too, and
+// is where it was left when they open again.
+func TestToolsDivider(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>x</title><h1>x")
+	tab := r.win.tab()
+	settled := func() {
+		for range 60 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled()
+	drag := func(by float32) (before, after int) {
+		t.Helper()
+		before = tab.viewSize.X
+		x, y := float32(tab.viewX+before)+1, float32(tab.viewY+400)
+		r.pointer(pointer.Move, x, y, 0)
+		r.run()
+		r.pointer(pointer.Press, x, y, pointer.ButtonPrimary)
+		r.run()
+		for i := range 10 {
+			r.pointer(pointer.Move, x+by*float32(i+1)/10, y, pointer.ButtonPrimary)
+			r.run()
+		}
+		r.pointer(pointer.Release, x+by, y, 0)
+		settled()
+		return before, tab.viewSize.X
+	}
+	for _, by := range []int{-150, 100} {
+		if before, after := drag(float32(by)); after < before+by-3 || after > before+by+3 {
+			t.Errorf("dragged by %d the page goes from %d to %d", by, before, after)
+		}
+	}
+	if got := r.eval("String(innerWidth)"); got != strconv.Itoa(tab.viewSize.X) {
+		t.Errorf("the page has %s px, not %d", got, tab.viewSize.X)
+	}
+	if got := r.eval("String(getSelection())"); got != "" {
+		t.Errorf("the page has %q selected", got)
+	}
+	left := tab.viewSize.X
+	r.press(key.NameF12, 0)
+	settled()
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled()
+	if tab.viewSize.X != left {
+		t.Errorf("opened again the tools leave the page %d px, not %d", tab.viewSize.X, left)
+	}
+}
