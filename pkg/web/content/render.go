@@ -51,6 +51,7 @@ type Options struct {
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
+	mime           string                                                            // of a file that isn't a page, for scripts
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -783,7 +784,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
 		opt.Charset = opt.Incoming.charset
-	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
+	} else if t := XMLType(opt.Header, u); IsPage(t, markup) || t != "" && opt.IframeDepth > 0 {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
@@ -795,6 +796,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
 		doc.Mode = html.ModeNoQuirks
+	}
+	if opt.mime != "" {
+		doc.Tag = opt.mime
 	}
 	doc.AttachShadowRoots()
 	base := u

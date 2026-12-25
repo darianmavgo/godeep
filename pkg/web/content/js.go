@@ -3788,7 +3788,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
 		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
-		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
+		xml := XMLType(res.Header, nil) != "" // of any kind: only a tab shows the source of one
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
 			if whole {
@@ -3808,7 +3808,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			if _, own := Markup(ct, finalURL, res.Body); own {
 				var o Options
 				source.markup = o.ShowAnswer(res.Header, finalURL, res.Body)
-				source.charset, source.view = o.Charset, o.view
+				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
