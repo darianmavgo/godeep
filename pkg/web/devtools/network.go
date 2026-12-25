@@ -203,12 +203,27 @@ func (n *network) response(a *fetch.Answered) map[string]any {
 	if u, err := url.Parse(a.URL); err == nil && fetch.Trustworthy(u) {
 		safe = "secure"
 	}
-	return map[string]any{
+	m := map[string]any{
 		"url": a.URL, "status": a.Status, "statusText": a.StatusText, "headers": joined(a.Header, spelling(a.Protocol)),
-		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0,
-		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": 0,
+		"mimeType": kind, "charset": params["charset"], "connectionReused": false, "connectionId": 0, "alternateProtocolUsage": "unspecifiedReason",
+		"fromDiskCache": a.Kept == "disk", "fromServiceWorker": false, "fromPrefetchCache": false, "encodedDataLength": a.Encoded,
 		"responseTime": float64(a.At.UnixMilli()), "protocol": a.Protocol, "securityState": safe,
 	}
+	if d := securityDetails(a.TLS, a.Protocol); d != nil {
+		m["securityDetails"] = d
+	}
+	timing(a.Timing, m)
+	return m
+}
+
+// memoryCached is for what Blink has a cache of its own for (MemoryCache); the rest
+// comes from that of the network, which the protocol calls the disk.
+func memoryCached(resource string) bool {
+	switch resource {
+	case "Stylesheet", "Script", "Image", "Font":
+		return true
+	}
+	return false
 }
 
 // step is told by the fetcher (fetch.Watch).
@@ -315,6 +330,11 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
+	if a.Kept == "memory" && !memoryCached(resourceType(r.sent.Kind)) {
+		b := *a
+		b.Kept = "disk"
+		a = &b
+	}
 	r.head = a
 	if a.Kept == "memory" {
 		n.s.Event("Network.requestServedFromCache", map[string]any{"requestId": r.id})

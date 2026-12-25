@@ -369,8 +369,8 @@ func (a *toolsApp) Frame(gtx layout.Context) {
 }
 
 func (dk *desktop) openTools(w *gomiumgio.ToolsWindow) error {
-	width, height := w.Size()
-	return dk.openGioSized(w.Title(), image.Pt(int(width), int(height)), func(_ *material.Theme, close func()) GioApp { return &toolsApp{w, close} })
+	at := w.Place()
+	return dk.openGioSized(w.Title(), image.Pt(int(at.Width), int(at.Height)), func(_ *material.Theme, close func()) GioApp { return &toolsApp{w, close} })
 }
 
 func (a *gomiumApp) place() (gomiumgio.Place, bool) {

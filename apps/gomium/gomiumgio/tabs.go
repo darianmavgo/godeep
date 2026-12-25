@@ -62,8 +62,9 @@ type Window struct {
 	searchBtn widget.Clickable // lists the open tabs
 	frameBtns frameButtons
 	menu      menuState
-	started   bool       // the first frame is done
-	frames    sync.Mutex // one window draws at a time: this one, or that of a tab's developer tools
+	started   bool                       // the first frame is done
+	toolsAt   atomic.Pointer[ToolsPlace] // where a window of developer tools opens; nil: it isn't read yet
+	frames    sync.Mutex                 // one window draws at a time: this one, or that of a tab's developer tools
 	kept      tabKeeper
 	marks     markBar
 	card      tabCard
