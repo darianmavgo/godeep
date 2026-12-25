@@ -128,16 +128,16 @@
   const X = _int.__event;
   class ToggleEvent extends g.Event {
     #old; #now;
-    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this[X].source = init.source ?? null; }
+    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this[X].from = init.source ?? null; }
     get oldState() { return this.#old; }
     get newState() { return this.#now; }
-    get source() { return _int.__sourceOf(this, this[X].source); }
+    get source() { return _int.__sourceOf(this, this[X].from); }
   }
   class CommandEvent extends g.Event {
     #command;
-    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this[X].source = init.source ?? null; }
+    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this[X].from = init.source ?? null; }
     get command() { return this.#command; }
-    get source() { return _int.__sourceOf(this, this[X].source); }
+    get source() { return _int.__sourceOf(this, this[X].from); }
   }
   for (const C of [ToggleEvent, CommandEvent]) {
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });

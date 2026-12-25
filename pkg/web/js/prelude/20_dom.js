@@ -874,8 +874,8 @@
     if (def.attribute && def.observed.size) {
       const a = rawD("attrs", el[ID]);
       for (let i = 0; i < a.length; i += 2) {
-        const at = el.getAttributeNode(a[i]), local = at ? at.localName : a[i];
-        if (def.observed.has(local)) q.push(() => _int.__guard(def.attribute, el, [local, null, a[i + 1], at ? at.namespaceURI : null]));
+        const at = attrNode(el, a[i]), local = at.localName;
+        if (def.observed.has(local)) q.push(() => _int.__guard(def.attribute, el, [local, null, a[i + 1], at.namespaceURI]));
       }
     }
     if (def.connected && rawD("isConnected", el[ID])) q.push(() => _int.__guard(def.connected, el, []));
@@ -986,9 +986,10 @@
   const nearElement = (n) => (n[NT] === 1 ? n : n[NT] === 9 ? n.documentElement : n[NT] === 10 || n[NT] === 11 ? null : n.parentElement);
   let anyXML = false; // whether a document was made from XML
   let prefixes = null; // of the elements of HTML, SVG and MathML that a script gave one
+  const prefixed = (el, p) => { (prefixes ??= new WeakMap()).set(el, p); rawD("setPrefix", el[ID], p); };
   const prefixesOf = (n, c, deep) => {
     const p = prefixes.get(n);
-    if (p) prefixes.set(c, p);
+    if (p) prefixed(c, p);
     if (deep) for (n = n.firstChild, c = c.firstChild; n && c; n = n.nextSibling, c = c.nextSibling) prefixesOf(n, c, true);
   };
   const asciiUpper = (s) => s.replace(/[a-z]+/g, (c) => c.toUpperCase());
@@ -1885,23 +1886,24 @@
   // the element that it is on.
   let attrKey = false;
   class Attr extends Node {
-    #on; #name; #value; #ns;
+    #on; #name; #value; #ns; #key; // what the element keeps it under
     constructor(key, el, name, value, ns) {
       if (key !== attrKey || !key) throw new TypeError("Illegal constructor");
       super();
-      this.#on = el; this.#name = name; this.#value = value;
+      this.#on = el; this.#key = name; this.#name = shown(name); this.#value = value;
       this.#ns = ns !== undefined ? ns : el ? rawD("attrSpace", el[ID], name) : null;
     }
     // _on puts it on an element, or takes it off that with the value it had.
-    _on(el, value) { this.#on = el; if (!el) this.#value = value; }
+    _on(el, value, key = this.#name) { this.#on = el; this.#key = key; if (!el) this.#value = value; }
+    _key() { return this.#key; }
     get ownerElement() { return this.#on; }
     get name() { return this.#name; }
     get localName() { return this.#ns === null ? this.#name : this.#name.slice(this.#name.indexOf(":") + 1); }
     get prefix() { const i = this.#ns === null ? 0 : this.#name.indexOf(":"); return i > 0 ? this.#name.slice(0, i) : null; }
     get namespaceURI() { return this.#ns; }
     get specified() { return true; }
-    get value() { return this.#on ? attrOf(this.#on, this.#name) ?? "" : this.#value; }
-    set value(v) { if (this.#on) setAttr(this.#on, this.#name, String(v)); else this.#value = String(v); }
+    get value() { return this.#on ? attrOf(this.#on, this.#key) ?? "" : this.#value; }
+    set value(v) { if (this.#on) putAttr(this.#on, this.#key, String(v), this.#ns); else this.#value = String(v); }
     get nodeName() { return this.#name; }
     get nodeType() { return 2; }
     get nodeValue() { return this.value; }
@@ -1932,7 +1934,7 @@
     replaceChild() { throw noChild("replaceChild"); }
     removeChild() { throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError"); }
   }
-  Object.defineProperty(Attr.prototype, "_on", { enumerable: false });
+  for (const k of ["_on", "_key"]) Object.defineProperty(Attr.prototype, k, { enumerable: false });
   define(g, "Attr", Attr);
   const newAttr = (el, name, value, ns) => { attrKey = true; try { return new Attr(true, el, name, value, ns); } finally { attrKey = false; } };
   // attrNode is the node for an attribute of el, the same one each time.
@@ -1946,11 +1948,11 @@
   // attrName is the name under which el has what a script calls n, or null.
   const attrName = (el, n) => {
     n = String(n);
-    if (el[NS] === "") n = n.toLowerCase();
+    if (el[NS] === "") n = asciiLower(n);
     return rawD("hasAttr", el[ID], n) ? n : null;
   };
   const attrNamed = (el, n) => { checkNode(el); n = attrName(el, n); return n === null ? null : attrNode(el, n); };
-  const attrNamedNS = (el, ns, n) => attrNamed(el, rawD("attrNS", checkNode(el), ns === null ? "" : String(ns), String(n)));
+  const attrNamedNS = (el, ns, n) => { const k = keyNS(el, ns, n); return k === "" ? null : attrNode(el, k); };
   const attrGone = (el, name, old) => {
     const e = extra.get(el), a = e && e.attrs && e.attrs.get(name);
     if (a) { e.attrs.delete(name); a._on(null, old); }
@@ -1961,24 +1963,67 @@
     if (el[NS] === "" && !rawD("hasAttr", el[ID], name)) return;
     rawD("setAttrSpace", el[ID], name, ns ?? "");
   };
+  // Go keeps an attribute under its name, or if that can't be, under its name, a
+  // NUL and its namespace (AttrName in pkg/web/dom). What a page sees is shown.
+  let odd = false; // whether there has been one of those
+  const shown = (key) => { const i = odd ? key.indexOf("\0") : -1; return i < 0 ? key : key.slice(0, i); };
+  const keyNS = (el, ns, n) => rawD("attrNS", checkNode(el), ns == null ? "" : String(ns), String(n));
+  const newKey = (el, ns, name) => {
+    const id = checkNode(el);
+    if (!(el[NS] === "" && /[A-Z]/.test(name)) && !rawD("hasAttr", id, name) && /^[^\t\n\f\r />=\x00]+$/.test(name)) return name;
+    odd = true;
+    return name + "\0" + (ns ?? "");
+  };
+  // putAttr sets the attribute under key, which is of the namespace ns, and
+  // dropAttr takes it away. One with an odd key means nothing to HTML.
+  const putAttr = (el, key, v, ns) => {
+    const was = nsNow;
+    nsNow = ns;
+    try {
+      if (!key.includes("\0")) { setAttr(el, key, v); spaced(el, key, ns); return; }
+      v = String(v);
+      const old = attrOf(el, key);
+      D("setAttr", checkNode(el), key, v, false);
+      attrTold(el, key, old, v, ns);
+    } finally { nsNow = was; }
+  };
+  const dropAttr = (el, key, ns) => {
+    const was = nsNow;
+    nsNow = ns;
+    try {
+      if (!key.includes("\0")) { removeAttr(el, key); return; }
+      const old = attrOf(el, key);
+      if (old === null) return;
+      D("removeAttr", checkNode(el), key);
+      if (attrNodes) attrGone(el, key, old);
+      attrTold(el, key, old, null, ns);
+    } finally { nsNow = was; }
+  };
+  const attrTold = (el, key, old, v, ns) => {
+    const name = localNow(shown(key)), def = el[DEF];
+    if (watched(el, "attributes")) record("attributes", el, { attributeName: name, attributeNamespace: ns, oldValue: old });
+    if (def !== undefined && def.observed.has(name)) react(el, def.attribute, [name, old, v, ns]);
+  };
+  // rekey is for when an attribute has gone whose name the next one gets.
+  const rekey = (el) => {
+    const all = extra.get(el)?.attrs;
+    if (all) for (const [key, a] of [...all]) if (key.includes("\0") && !rawD("hasAttr", el[ID], key)) { all.delete(key); all.set(a.name, a); a._on(el, undefined, a.name); }
+  };
   // attrPut puts the attribute node a on el and gives back the one it replaces.
   function attrPut(el, a, op) {
     checkNode(el);
     if (!(a instanceof Attr)) throw new TypeError("Failed to execute '" + op + "': parameter 1 is not of type 'Attr'.");
     if (a.ownerElement === el) return a;
     if (a.ownerElement) throw new DOMException("Failed to execute '" + op + "': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
-    const old = attrNamed(el, a.name), v = a.value;
-    if (old) attrGone(el, old.name, old.value);
-    const was = nsNow;
-    nsNow = a.namespaceURI;
-    try { setAttr(el, a.name, v); } finally { nsNow = was; }
-    const name = attrName(el, a.name);
-    if (name !== null) spaced(el, name, a.namespaceURI);
-    if (name !== null) {
+    const old = attrNamedNS(el, a.namespaceURI, a.localName), v = a.value;
+    const key = old ? old._key() : newKey(el, a.namespaceURI, a.name);
+    if (old) attrGone(el, key, old.value);
+    putAttr(el, key, v, a.namespaceURI);
+    if (rawD("hasAttr", el[ID], key)) {
       const e = ex(el);
       attrNodes = true;
-      (e.attrs || (e.attrs = new Map())).set(name, a);
-      a._on(el);
+      (e.attrs || (e.attrs = new Map())).set(key, a);
+      a._on(el, undefined, key);
     }
     return old;
   }
@@ -1993,13 +2038,13 @@
     removeNamedItem(n) {
       const a = attrNamed(this._el, n);
       if (!a) throw new DOMException("Failed to execute 'removeNamedItem' on 'NamedNodeMap': No item with name '" + n + "' was found.", "NotFoundError");
-      removeAttr(this._el, a.name);
+      dropAttr(this._el, a._key(), a.namespaceURI);
       return a;
     }
     removeNamedItemNS(ns, n) {
       const a = attrNamedNS(this._el, ns, n);
       if (!a) throw new DOMException("Failed to execute 'removeNamedItemNS' on 'NamedNodeMap': No item with name '" + ns + "::" + n + "' was found.", "NotFoundError");
-      removeAttr(this._el, a.name);
+      dropAttr(this._el, a._key(), a.namespaceURI);
       return a;
     }
     *[Symbol.iterator]() { for (let i = 0; i < this.length; i++) yield this.item(i); }
@@ -2018,9 +2063,9 @@
     get(t, k) { const a = attrSeen(t, k); return a ? a[0] : Reflect.get(t, k, t); },
     has(t, k) { return attrSeen(t, k) !== null || Reflect.has(t, k); },
     ownKeys(t) {
-      const names = attrNamesOf(t._el), low = t._el[NS] === "";
+      const names = attrNamesOf(t._el), low = t._el[NS] === "" && t._el.ownerDocument?.[NS] !== "xml";
       const keys = names.map((_, i) => String(i));
-      for (const n of names) if (!(n in t) && !isPlace(n) && !(low && /[A-Z]/.test(n))) keys.push(n);
+      for (const n of names.map(shown)) if (!keys.includes(n) && !(n in t) && !isPlace(n) && !(low && /[A-Z]/.test(n))) keys.push(n);
       for (const k of Reflect.ownKeys(t)) if (k !== "_el" && !keys.includes(k)) keys.push(k);
       return keys;
     },
@@ -2109,9 +2154,9 @@
     get customElementRegistry() { checkNode(this); return g.customElements || null; }
     get activeViewTransition() { checkNode(this); return null; }
     getAttribute(n) { return rawD("getAttr", checkNode(this), String(n)); }
-    getAttributeNS(ns, n) { return rawD("getAttr", checkNode(this), rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
+    getAttributeNS(ns, n) { const k = keyNS(this, ns, n); return k === "" ? null : rawD("getAttr", this[ID], k); }
     hasAttribute(n) { return rawD("hasAttr", checkNode(this), String(n)); }
-    hasAttributeNS(ns, n) { return rawD("hasAttr", checkNode(this), rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
+    hasAttributeNS(ns, n) { return keyNS(this, ns, n) !== ""; }
     hasAttributes() { return rawD("attrs", checkNode(this)).length > 0; }
     setAttribute(n, v) {
       n = String(n);
@@ -2120,7 +2165,7 @@
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
       v = String(v);
-      const low = this[NS] === "" ? n.toLowerCase() : n, tag = this[LN], def = this[DEF];
+      const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
       const who = watched(this, "attributes");
       const mine = def !== undefined && def.observed.has(localNow(low));
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
@@ -2133,6 +2178,7 @@
       const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110; // "on"
       if (handles) _int.__attrHandler(this, low, false);
       D("setAttr", checkNode(this), n, v, own);
+      if (nsNow !== null) spaced(this, low, nsNow); // before anybody hears of it
       if (handles) _int.__attrHandler(this, low, true);
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (opens) _int.__opened(this, true);
@@ -2148,19 +2194,13 @@
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
-      const was = nsNow;
-      ns = nsNow = ns == null || ns === "" ? null : String(ns);
+      ns = ns == null || ns === "" ? null : String(ns);
       n = String(n);
-      try {
-        const local = ns === null ? n : n.slice(n.indexOf(":") + 1), has = rawD("attrNS", checkNode(this), ns ?? "", local);
-        if (has) { setAttr(this, has, v); return; }
-        setAttr(this, n, v);
-        spaced(this, n, ns);
-      } finally { nsNow = was; }
+      putAttr(this, keyNS(this, ns, ns === null ? n : n.slice(n.indexOf(":") + 1)) || newKey(this, ns, n), v, ns);
     }
     removeAttribute(n) {
       n = String(n);
-      const low = this[NS] === "" ? n.toLowerCase() : n, def = this[DEF];
+      const low = this[NS] === "" ? asciiLower(n) : n, def = this[DEF];
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
@@ -2180,11 +2220,11 @@
       if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+      if (odd) rekey(this);
     }
     removeAttributeNS(ns, n) {
-      const was = nsNow;
-      nsNow = ns == null || ns === "" ? null : String(ns);
-      try { removeAttr(this, rawD("attrNS", checkNode(this), nsNow ?? "", String(n))); } finally { nsNow = was; }
+      const k = keyNS(this, ns, n);
+      if (k !== "") dropAttr(this, k, ns == null || ns === "" ? null : String(ns));
     }
     toggleAttribute(n, force) {
       n = String(n);
@@ -2201,7 +2241,7 @@
       setAttr(this, n, "");
       return true;
     }
-    getAttributeNames() { const a = rawD("attrs", checkNode(this)); const out = []; for (let i = 0; i < a.length; i += 2) out.push(a[i]); return out; }
+    getAttributeNames() { const a = rawD("attrs", checkNode(this)); const out = []; for (let i = 0; i < a.length; i += 2) out.push(shown(a[i])); return out; }
     get attributes() { const e = ex(this); return e.attributes || (e.attributes = attrMap(this)); }
     getAttributeNode(n) { return attrNamed(this, n); }
     getAttributeNodeNS(ns, n) { return attrNamedNS(this, ns, n); }
@@ -2210,7 +2250,7 @@
     removeAttributeNode(a) {
       if (!(a instanceof Attr)) throw new TypeError("Failed to execute 'removeAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
       if (a.ownerElement !== this) throw new DOMException("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.", "NotFoundError");
-      removeAttr(this, a.name);
+      dropAttr(this, a._key(), a.namespaceURI);
       return a;
     }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
@@ -4935,7 +4975,7 @@
       if (opts !== undefined && !/^(?:[A-Za-z][^\t\n\f\r />\x00]*|[:_\x80-\uffff][-.:\w\x80-\uffff]*)$/.test(qname)) throw badName("createElementNS", "The tag name provided ('" + qname + "') is not a valid name.");
       const plain = ns === HTML_NS && this[NS] !== "xml" && local === asciiLower(local);
       const el = plain ? this.createElement(local, opts) : wrap(rawD("createNS", ns ?? "", short ? local : qname, this[ID]));
-      if (short && prefix !== null) (prefixes ??= new WeakMap()).set(el, prefix);
+      if (short && prefix !== null) prefixed(el, prefix);
       return el;
     }
     createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }

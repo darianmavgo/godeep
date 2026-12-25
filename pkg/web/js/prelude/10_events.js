@@ -678,7 +678,7 @@
     // target would, but not at the target itself.
     let rel = x.relatedTarget ?? null;
     if (rel === null) {
-      rel = x.source ?? x.submitter ?? null;
+      rel = x.from ?? x.submitter ?? (x.type === "interest" || x.type === "loseinterest" ? x.source : null) ?? null;
       if (rel !== null && (rel.nodeType !== 1 || rel.ownerDocument !== target.ownerDocument)) rel = null;
       if (rel !== null && _int.__retarget(rel, target) === target) rel = target;
     }

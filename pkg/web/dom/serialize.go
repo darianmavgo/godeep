@@ -73,7 +73,7 @@ func (n *Node) write(b *strings.Builder) {
 					k = "xlink" + k[i:]
 				}
 			}
-			b.WriteString(" " + k + `="` + attrEscaper.Replace(v) + `"`)
+			b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
 		}
 		b.WriteString(">")
 		if n.NS == "" && isVoid(n.Tag) {
