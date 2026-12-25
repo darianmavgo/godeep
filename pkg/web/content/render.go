@@ -310,6 +310,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
+	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
@@ -366,6 +367,7 @@ type Page struct {
 	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
+	imageAt [2]int             // where in it the picture that sends a form was clicked
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
@@ -834,6 +836,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.checkAttrs(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base

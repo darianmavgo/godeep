@@ -100,6 +100,7 @@ func (p *Page) dragCorner(docX, docY float64) {
 		style = withDecl(style, "height", strconv.Itoa(max(0, int(math.Round(h))))+"px")
 	}
 	if style != n.Get("style") {
+		p.AttrGiven(n, "style", style, true)
 		n.SetAttr("style", style)
 		p.Changed()
 	}

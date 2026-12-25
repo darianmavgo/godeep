@@ -1202,7 +1202,7 @@ func (p *Page) swAsk(h *swHub, id int, a []any) error {
 		rt.Begin()
 		once := sync.OnceFunc(func() { p.post(rt.Done) })
 		address, scope, module, cache := str(1), str(2), str(3) == "module", str(4)
-		if u, err := url.Parse(address); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}) != nil {
+		if u, err := url.Parse(address); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}, p.askedAt(nil)) != nil {
 			reply(nil, &swError{"SecurityError", "Failed to register a ServiceWorker: the script ('" + address + "') violates the page's Content-Security-Policy."})
 			once()
 			return nil
