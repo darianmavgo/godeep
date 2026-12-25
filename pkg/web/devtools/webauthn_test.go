@@ -17,7 +17,7 @@ import (
 )
 
 // wait evaluates js, a promise, in c's page.
-func (c *client) wait(b interface{ tick() }, js string) string {
+func (c *talker) wait(b interface{ tick() }, js string) string {
 	c.eval(`var got = "waits"; Promise.resolve(` + js + `).then((v) => { got = typeof v === "string" ? v : JSON.stringify(v); }, (e) => { got = e.name + ": " + e.message; }); ""`)
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if b.tick(); c.eval("got") != "waits" {
@@ -34,7 +34,7 @@ const make = (o) => navigator.credentials.create({ publicKey: { challenge, rp: {
 const ask = (o) => navigator.credentials.get({ publicKey: { challenge, ...o } });
 </script>`}), "127.0.0.1", "localhost", 1)
 	b := newTab(t, at+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	const none = "NotAllowedError: The operation either timed out"
 	if got := c.ask("WebAuthn.addVirtualAuthenticator", `{"options":{"protocol":"ctap2","transport":"usb"}}`); !strings.Contains(got, "has not been enabled") {
 		t.Error(got)

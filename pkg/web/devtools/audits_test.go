@@ -12,7 +12,7 @@ import (
 )
 
 // issues are the codes and details of the issues that c was told of.
-func (c *client) issues() (l []string) {
+func (c *talker) issues() (l []string) {
 	for _, e := range c.events {
 		var m struct {
 			Method string
@@ -68,7 +68,7 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 	}))
 	defer at.Close()
 	b := newTab(t, at.URL+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if b.tick(); c.eval("document.title") == "done" {
 			break
