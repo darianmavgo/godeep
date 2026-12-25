@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1145 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1146 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1757,6 +1757,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | fair shares and a memory limit for each tab | 2026-12-24 16:59 | n/a |  | Scripts of tabs behind rest when they would fill more than three quarters of the processors: beside 64 endless workers the shown tab counts about 50 times a second, before about 10. Scripts may hold half of the memory, at most 4 GB, as in Chromium (limits.script_memory_megabytes); then their tab shows Out of Memory. Decoded pictures and layout are not in that count. Not tried natively. |
+| workers of a tab behind start in turns | 2026-12-25 03:48 |  |  | At most a third of the spare processors start script engines for tabs behind, all spare ones for the shown tab. 64 workers starting behind: slow frames (over 50 ms) of the shown tab's window filled 0 to 13% of the time, down from 28 to 68% (busy Windows PC). The two tests that failed on busy computers judge by breaks and by the share of slow frames. Not run on Parallels, natively or with the race detector. |
 
 ## `pkg/web/tls`
 

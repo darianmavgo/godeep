@@ -11,9 +11,11 @@ import (
 )
 
 // besides shows a page that counts, and opens bad in a tab behind it. It returns
-// how often a second the page counted before that and with it, and the longest
-// that a frame of the window took then.
-func besides(t *testing.T, bad string) (alone, with float64, worst time.Duration) {
+// how often a second the page counted before that and with it, and the part of
+// the time that went into slow frames of the window then, from the start of its
+// loading on. A single one
+// says little: other programs on this computer cause them too.
+func besides(t *testing.T, bad string) (alone, with, held float64) {
 	t.Helper()
 	waitLikeTheWindow(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,20 +35,26 @@ func besides(t *testing.T, bad string) (alone, with float64, worst time.Duration
 	run := func(d time.Duration) float64 {
 		n := func() int { n, _ := strconv.Atoi(win.tab().title()); return n }
 		from, begun := n(), time.Now()
-		for worst = 0; time.Since(begun) < d; time.Sleep(4 * time.Millisecond) {
+		var slow, worst time.Duration
+		for ; time.Since(begun) < d; time.Sleep(4 * time.Millisecond) {
 			at := time.Now()
 			r.frame(16*time.Millisecond, win.Frame)
-			worst = max(worst, time.Since(at))
+			if took := time.Since(at); took > 50*time.Millisecond {
+				slow, worst = slow+took, max(worst, took)
+			}
 		}
+		held = max(held, slow.Seconds()/time.Since(begun).Seconds())
+		t.Logf("%.0f%% of the time in slow frames, the longest %v", held*100, worst)
 		return float64(n()-from) / time.Since(begun).Seconds()
 	}
 	run(500 * time.Millisecond)
 	alone = run(time.Second)
+	held = 0
 	win.openTab(srv.URL+"/bad", false)
 	run(time.Second) // it loads
 	with = run(3 * time.Second)
-	t.Logf("%.0f times a second alone, %.0f with the other; the longest frame %v", alone, with, worst)
-	return alone, with, worst
+	t.Logf("%.0f times a second alone, %.0f with the other", alone, with)
+	return alone, with, held
 }
 
 // A tab that is busy with its layout doesn't hold up the page in another.
