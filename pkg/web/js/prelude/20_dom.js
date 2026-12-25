@@ -88,7 +88,7 @@
   _int.__scriptText = (id) => scriptText(wrap(id));
   // T.parsed says that the scripts in n are as the parser made them.
   T.parsed = (n) => { if (isScriptEl(n)) scriptTexts.delete(n); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.delete(s); };
-  const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  const D = (op, id, a, b, c, d) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c, d));
   // A selectedcontent shows a copy of the chosen option of the select around it
   // (shown.go): at once after most changes, and by a microtask after others.
   let shows = false, choicesDue = null;
@@ -123,7 +123,7 @@
   // first question, for the iterators of 23_xpath.js.
   _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
-  const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
+  const call = (op, id, a, b, c, d) => { try { return D(op, id, a, b, c, d); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
@@ -2287,45 +2287,62 @@
   const scrollArgs = (x, y, name) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null, scrollHow(x, name, "Element")] : [x, y, "auto"]);
   // scrollBox scrolls what is in el. null leaves it as it is that way. It returns
   // how far there is yet to go, and the id, if that is smooth.
-  const scrollBox = (el, x, y, how = "auto") => {
+  const scrollBox = (el, x, y, how = "auto", by) => {
     const id = checkNode(el);
+    const ways = by || (x === null ? "" : "x") + (y === null ? "" : "y"); // for scroll snapping
     if (x === null || y === null) {
       const at = scrollAt(el);
       x ??= at[0]; y ??= at[1];
     }
-    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how)];
-    if (!still(el)) return call("scrollElement", id, num(x), num(y), how);
+    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how, ways)];
+    if (!still(el)) return call("scrollElement", id, num(x), num(y), how, ways);
   };
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
   const intoView = (el, block, inline, ifNeeded, focus, how) => {
-    const by = (how, a, b, lo, hi, across) => {
-      if (ifNeeded && a >= lo && b <= hi) return 0;
-      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
+    // a, b: with scroll-margin, which counts only for what can be seen in full.
+    const by = (how, a, b, before, after, lo, hi, across) => {
+      const all = a >= lo && b <= hi || a <= lo && b >= hi;
+      if (ifNeeded && all) return 0;
+      if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
-      if (a >= lo && b <= hi || a < lo && b > hi) return 0;
+      if (all) return 0;
       return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
     };
     const root = g.document.documentElement, view = g.document.scrollingElement;
     const ids = [];
     let ax = 0, ay = 0; // what the boxes that scroll smoothly will have moved it by
-    const rect = () => { const r = el.getBoundingClientRect(); return { left: r.left - ax, right: r.right - ax, top: r.top - ay, bottom: r.bottom - ay }; };
+    const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
+    const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
+    const rect = () => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
+    };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
-      if (!dx && !dy) continue;
-      const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
-      if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      const pad = call("scrollRoom", p[ID], true) || none;
+      const dx = by(inline, r.left, r.right, margin[3], margin[1], x + pad[3], x + p.clientWidth - pad[1], true);
+      const dy = by(block, r.top, r.bottom, margin[0], margin[2], y + pad[0], y + p.clientHeight - pad[2]);
+      if (dx || dy || call("snaps", p[ID])) {
+        const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
+        if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      }
+      const n = rect(), a = n.left + margin[3], b = n.right - margin[1], c = n.top + margin[0], d = n.bottom - margin[2], w = x + p.clientWidth, h = y + p.clientHeight;
+      if (b > x && a < w && d > y && c < h) {
+        cut[0] += Math.max(0, y - c); cut[1] += Math.max(0, b - w);
+        cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
+      }
     }
     const r = rect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
-    if (dx || dy) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how));
+    const pad = root && call("scrollRoom", root[ID], true) || none;
+    const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
 
@@ -2543,7 +2560,7 @@
     scrollBy(x, y) {
       if (!arguments.length) return scrollOver();
       const [l, t] = scrollAt(this), [dx, dy, how] = scrollArgs(x, y, "scrollBy");
-      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how)?.[2]);
+      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how, "by")?.[2]);
     }
     scrollIntoView(how) {
       const o = how !== null && typeof how === "object" ? how : { block: how === false ? "end" : "start" };
@@ -5773,6 +5790,10 @@
     const el = wrap(id);
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
+  };
+  _int.__snapEvent = (id, typ, block, inline, bubbles) => {
+    const el = wrap(id), of = (n) => { n = n ? wrap(n) : null; while (n && n.getRootNode() !== el.getRootNode() && n.getRootNode().host) n = n.getRootNode().host; return n; };
+    if (el) _int.__dispatchTo(el, _int.__newSnapEvent(typ, { bubbles, snapTargetBlock: of(block), snapTargetInline: of(inline) }));
   };
   // __motionOf is the event of a transition or an animation.
   _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {

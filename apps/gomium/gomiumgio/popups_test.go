@@ -1,12 +1,15 @@
 package gomiumgio
 
 import (
+	"errors"
 	"image"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // tabs waits until the window has n of them.
@@ -257,5 +260,61 @@ func TestPageBehindKnows(t *testing.T) {
 	at := b.win.cur + 1
 	if !b.wait(5*time.Second, func() bool { return read(at, "String(window.log && log[0])") == "hidden" }) {
 		t.Errorf("a tab opened behind has %s", read(at, "log.join()"))
+	}
+}
+
+// An isolated tab shares memory with a window of its own site that is isolated
+// too, and knows nothing of others. What a sandboxed frame opens can't be a page
+// that isolates itself.
+func TestIsolatedPopups(t *testing.T) {
+	s := newWebSite(t)
+	at := func(where, coop, markup string) {
+		s.at(where, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cross-Origin-Opener-Policy", coop)
+			w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
+			w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(markup))
+		})
+	}
+	at("app.test/", "same-origin", wide+`<title>App</title><button id=own>1</button><button id=plain>2</button><script>
+		const v = self.crossOriginIsolated ? new Int32Array(new SharedArrayBuffer(8)) : null;
+		own.onclick = () => { window.open("/own", "a"); }; onmessage = (e) => { if (e.data === "ready") e.source.postMessage(v, "*"); else document.title = "said " + e.data + " " + v[0]; };
+		plain.onclick = () => { const w = window.open("https://app.test/plain", "b"); setTimeout(() => { document.title = "closed " + w.closed; }, 1500); };</script>`)
+	at("app.test/own", "same-origin", `<!doctype html><title>Own</title><script>
+		onmessage = (e) => { Atomics.store(e.data, 0, 5); opener.postMessage(self.crossOriginIsolated, "*"); }; opener.postMessage("ready", "*");</script>`)
+	s.page("app.test/plain", `<!doctype html><script>document.title = "Plain " + window.opener + " " + self.crossOriginIsolated + " " + typeof SharedArrayBuffer</script>`)
+	b := s.open(t, s.profile(), "https://app.test/")
+	b.title("App")
+	b.click("own")
+	b.wait(12*time.Second, func() bool { return strings.HasPrefix(b.win.tabs[0].title(), "said ") })
+	if got := b.win.tabs[0].title(); got != "said true 5" {
+		t.Errorf("the window of the same site: %q", got)
+	}
+	b.win.closeTab(1)
+	b.click("plain")
+	b.title("Plain null false undefined")
+	if b.wait(12*time.Second, func() bool { return b.win.tabs[0].title() == "closed true" }); b.win.tabs[0].title() != "closed true" {
+		t.Errorf("the page that opened it sees %q", b.win.tabs[0].title())
+	}
+	b.win.closeTab(1)
+
+	const opens = `<!doctype html><style>button{width:290px;height:25px}</style><body style="margin:0"><button onclick='window.open("https://app.test/own")'>go</button>`
+	s.page("bank.test/frame", opens)
+	s.page("app.test/frames", wide+`<title>Frames</title>
+		<iframe id=bound src="https://bank.test/frame" style="border:0" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
+		<iframe id=free src="https://bank.test/frame" style="border:0" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>`)
+	b.win.tab().navigate("https://app.test/frames", true)
+	b.title("Frames")
+	b.click("free")
+	b.title("Own")
+	b.win.closeTab(1)
+	b.title("Frames")
+	b.click("bound")
+	b.tabs(2)
+	w := b.win.tabs[1]
+	b.wait(12*time.Second, func() bool { return w.err != nil })
+	if blocked := (*fetch.BlockedError)(nil); !errors.As(w.err, &blocked) || blocked.Reason != fetch.SandboxedOpener {
+		t.Errorf("the window that a sandboxed frame opened shows %q with %v", w.title(), w.err)
 	}
 }

@@ -9,7 +9,7 @@
   const SharedBuffer = g.SharedArrayBuffer;
   const isShared = (x) => x instanceof SharedBuffer || ArrayBuffer.isView(x) && x.buffer instanceof SharedBuffer;
   define(g.__internal, "__isShared", isShared);
-  delete g.SharedArrayBuffer;
+  if (g.__isolated !== true) delete g.SharedArrayBuffer;
 
   class TextEncoder {
     get encoding() { return "utf-8"; }
