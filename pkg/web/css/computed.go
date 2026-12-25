@@ -253,6 +253,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return st.WhiteSpace
 	case "overflow-wrap", "word-wrap":
 		return or(st.OverflowWrap, "normal")
+	case "line-break":
+		return or(st.LineBreak, "auto")
 	case "word-break":
 		return or(st.WordBreak, "normal")
 	case "letter-spacing":

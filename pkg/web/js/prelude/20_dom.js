@@ -1357,12 +1357,12 @@
   // A side of a box by its place on the page and by the direction of the text are
   // two properties for one thing: what is set last must stand last.
   const sides = new Map();
-  const sideOf = (p) => {
+  const styleSide = (p) => {
     let s = sides.get(p);
-    if (s === undefined) { s = findSide(p); if (sides.size < 2000) sides.set(p, s); }
+    if (s === undefined) { s = findStyleSide(p); if (sides.size < 2000) sides.set(p, s); }
     return s;
   };
-  const findSide = (p) => {
+  const findStyleSide = (p) => {
     const m = /^(margin|padding|border|scroll-margin|scroll-padding|inset)-(top|right|bottom|left|(?:block|inline)-(?:start|end))(-\w+)?$/.exec(p);
     if (m) return m[1] + (m[3] || "");
     if (/^(top|right|bottom|left)$/.test(p)) return "inset";
@@ -1449,8 +1449,8 @@
     _put(d, e) {
       const i = d.findIndex((x) => x[0] === e[0]);
       if (i < 0) { d.push(e); return; }
-      const side = i + 1 < d.length && sideOf(e[0]);
-      if (side) for (let k = i + 1; k < d.length; k++) if (byText.test(d[k][0]) !== byText.test(e[0]) && sideOf(d[k][0]) === side) { d.splice(i, 1); d.push(e); return; }
+      const side = i + 1 < d.length && styleSide(e[0]);
+      if (side) for (let k = i + 1; k < d.length; k++) if (byText.test(d[k][0]) !== byText.test(e[0]) && styleSide(d[k][0]) === side) { d.splice(i, 1); d.push(e); return; }
       d[i] = e;
     }
     removeProperty(n) {

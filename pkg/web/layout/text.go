@@ -468,7 +468,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			break // there is a line more than are shown
 		}
 		a.at(cur.width)
-		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
+		breakAll := a.kind == atomWord && a.wrap && (a.st.WordBreak == "break-all" || a.st.LineBreak == "anywhere")
 		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i)+tail-closing(atoms, i, tail) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
 			if a.shy && a.brk {
 				s, long := hyphen(a.face)
@@ -818,7 +818,7 @@ func fitting(face *skia.Face, s string, w float64) int {
 	return n
 }
 
-func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
+func (e *engine) appendText(n *dom.Node, text string, st *css.Style, out *[]atom) {
 	if text == "" {
 		return
 	}
@@ -924,7 +924,11 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		for j < len(text) && !isSpace(text[j]) {
 			j++
 		}
-		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk, shy bool) {
+		by := lineRules{keepAll: st.WordBreak == "keep-all", how: st.LineBreak}
+		if !by.keepAll && strings.ContainsAny(text[i:j], "“”"+looseStartsCJ+loosePrefixesCJ) {
+			by.lang = eastAsian(n)
+		}
+		splitWord(text[i:j], by, func(w string, brk, shy bool) {
 			e.capitals(w, st, face, func(w string, face *skia.Face) {
 				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk, shy: shy})
 				brk = false
@@ -1009,10 +1013,9 @@ func isSpace(c byte) bool {
 }
 
 // splitWord calls add for each part of a word, with whether a line can break
-// before it: after a hyphen, and between Chinese, Japanese and Korean
-// characters (a small part of UAX #14). shy says that there is a soft hyphen,
-// which shows if the line does.
-func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
+// before it: between ASCII characters as Blink has it, and by lineBreaks around
+// others. shy says that there is a soft hyphen, which shows if the line does.
+func splitWord(s string, by lineRules, add func(part string, brk, shy bool)) {
 	plain := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 || i > 0 && strings.IndexByte("([{<", s[i]) >= 0 || i < len(s)-1 && (s[i] == '?' || s[i] == '-') {
@@ -1026,7 +1029,8 @@ func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
 	}
 	const zeroWidthSpace, softHyphen = '\u200b', '\u00ad'
 	start, brk, shy := 0, false, false
-	var prev, prev2 rune
+	var prev rune
+	var ends map[int]bool
 	cut := func(at int, next bool) {
 		if at > start {
 			add(s[start:at], brk, shy)
@@ -1037,37 +1041,31 @@ func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
 		if r == zeroWidthSpace || r == softHyphen {
 			cut(i, true)
 			brk, shy = true, r == softHyphen && (start < i || shy)
-			start, prev, prev2 = i+utf8.RuneLen(r), r, prev
+			start, prev = i+utf8.RuneLen(r), r
 			continue
 		}
 		if i > start {
 			ok := false
 			switch {
-			case prev < 0x80 && r < 0x80 && prev != '-':
+			case prev < 0x80 && r < 0x80 && (prev != '-' || !unicode.IsDigit(r)):
 				ok = parts(prev, r)
-			case prev == '-' && r < 0x80 && !unicode.IsDigit(r):
-				ok = parts(prev, r)
-			case prev == '-' || prev == '\u2010' || prev == '–' || prev == '—':
-				// Between digits too (330-331), but not after a minus sign.
-				ok = i > 1 && unicode.IsLetter(r) || unicode.IsDigit(r) && (unicode.IsLetter(prev2) || unicode.IsDigit(prev2))
-			case !keepAll && (isWide(prev) || isWide(r)):
-				ok = !strings.ContainsRune(notAtStart, r) && !strings.ContainsRune(notAtEnd, prev) && !unicode.Is(unicode.M, r)
+			case prev == '-' && r < 0x80: // between digits too (330-331), but not after a minus sign
+				ok = i > 1 && (s[i-2] >= '0' && s[i-2] <= '9' || s[i-2]|0x20 >= 'a' && s[i-2]|0x20 <= 'z')
+			default:
+				if ends == nil {
+					ends = lineBreaks(s, by)
+				}
+				ok = ends[i] && !(by.keepAll && keptTogether(prev, r))
 			}
 			if ok {
 				cut(i, true)
 				start = i
 			}
 		}
-		prev, prev2 = r, prev
+		prev = r
 	}
 	cut(len(s), false)
 }
-
-// Characters that don't start a line, and that don't end one, between wide ones.
-const (
-	notAtStart = "、。，．！？：；）」』】〕〉》〗〙〛”’…‥ー々ゝゞヽヾ・゛゜ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ)]}!?,.:;%\u00a0\u2060"
-	notAtEnd   = "（「『【〔〈《〖〘〚“‘([{$¥￥\u00a0\u2060"
-)
 
 // isWide reports whether lines can break around r, as in Chinese, Japanese
 // and Korean text.

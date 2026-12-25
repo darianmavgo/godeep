@@ -265,8 +265,9 @@ const (
 	propOldFlex
 	propOldOrder
 	propSpaces // white-space-collapse
-	propWraps  // text-wrap-mode
-	propCount  // must remain <= 256 for [4]uint64 bitmask
+	propLineBreak
+	propWraps // text-wrap-mode
+	propCount // must remain <= 256 for [4]uint64 bitmask
 )
 
 var _ [256 - int(propCount)]struct{}
@@ -451,6 +452,7 @@ var propByName = map[string]propID{
 	"-webkit-box-ordinal-group":  propOldOrder,
 	"overflow-wrap":              propOverflowWrap,
 	"word-break":                 propWordBreak,
+	"line-break":                 propLineBreak,
 	"letter-spacing":             propLetterSpacing,
 	"text-transform":             propTextTransform,
 	"list-style-type":            propListStyleType,

@@ -22,3 +22,21 @@ func TestGridLineAndSpaces(t *testing.T) {
 		t.Errorf("fromSides = %q, want %q", a, b)
 	}
 }
+
+// Where text runs to the left, the start of a line is on the right, and a
+// declaration for a side by its name only competes with the one that is there.
+func TestStartInRightToLeft(t *testing.T) {
+	for _, c := range [][3]string{ // the declarations, then padding-left and padding-right
+		{"padding-inline-start: 40px; padding-left: 5px", "5px", "40px"},
+		{"padding-left: 5px; padding-inline-start: 40px", "5px", "40px"},
+		{"padding-left: 5px; padding-right: 6px; padding-inline-start: 40px", "5px", "40px"},
+		{"padding-inline-start: 40px; padding-right: 6px", "0px", "6px"},
+		{"padding-inline: 1px 2px", "2px", "1px"},
+		{"padding-left: 1px; padding-inline-start: 2px; padding-left: 3px; padding-inline-end: 4px", "4px", "2px"},
+	} {
+		st := styleOf(t, "direction: rtl; "+c[0])
+		if l, r := st.Computed("padding-left", nil), st.Computed("padding-right", nil); l != c[1] || r != c[2] {
+			t.Errorf("%s: %s on the left and %s on the right, want %s and %s", c[0], l, r, c[1], c[2])
+		}
+	}
+}
