@@ -118,6 +118,7 @@ type Style struct {
 	ObjectFit            string      // fill, cover, contain, none, scale-down
 	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
+	Restyled             bool        // the page has given it a background or border, so a form field isn't drawn as the browser's
 	FieldByText          bool        // a form field is as large as what is in it
 	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
 	Caret                color.NRGBA // if HasCaret, else it has the text's color
@@ -321,6 +322,12 @@ func cascadeKey(rank int, spec [3]int) uint64 {
 func (w *winner) beatenBy(key uint64, near uint16, order int) bool {
 	return key > w.key || key == w.key && (near > w.near || near == w.near && order > w.order)
 }
+
+// styling is what makes a form field one that the page draws.
+var styling = [...]propID{propBackgroundColor, propBackgroundImage, propBGSize, propBGRepeat, propBGX, propBGY, propBGOrigin, propBGClip, propBGFixed,
+	propBorderTopWidth, propBorderRightWidth, propBorderBottomWidth, propBorderLeftWidth, propBorderTopStyle, propBorderRightStyle, propBorderBottomStyle, propBorderLeftStyle,
+	propBorderColor, propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor, propRadiusTL, propRadiusTR, propRadiusBR, propRadiusBL,
+	propBorderImageSource, propBorderImageSlice, propBorderImageWidth, propBorderImageOutset, propBorderImageRepeat}
 
 // Compute returns the computed style of element n.
 func Compute(n *dom.Node, parent *Style, rules []Rule) *Style {
@@ -1767,6 +1774,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propAppearance) {
 		st.Appearance = strings.ToLower(strings.TrimSpace(strVal(propAppearance)))
+	}
+	for _, id := range styling { // as Chromium's HasAuthorBackground and HasAuthorBorder
+		if rank := wins[id].key >> 60; has(id) && rank != 1 && rank != 5 {
+			st.Restyled = true
+			break
+		}
 	}
 	if has(propObjectFit) {
 		w := wins[propObjectFit]

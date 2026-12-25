@@ -724,7 +724,8 @@ func (p *Page) mediaType(t string) string {
 		return ""
 	}
 	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" || mime == "audio/flac" {
-		switch c := codecsParam(rest); {
+		_, said, _ := strings.Cut(t, ";")
+		switch c := codecsParam(said); {
 		case c == "", mime == "audio/mpeg" && isMP3Name(c):
 			return "probably"
 		}
@@ -827,8 +828,9 @@ func codecsParam(rest string) string {
 	return ""
 }
 
-// isMP3Name is whether a type means MP3 by codec c.
-func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
+// isMP3Name is whether a type means MP3 by codec c. Other names than these, such as
+// mp4a.6b, Chromium 162 doesn't know.
+func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6B" }
 
 // isVideoName is whether c names VP9 or AV1 by profile, level and depth. All of
 // them play.

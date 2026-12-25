@@ -42,6 +42,7 @@ const usage = `usage: macround COMMAND
   exec COMMAND                   a command that only reads
   wasmstop                       try it on the Mac; if it fails, turn it off
   shot NAME                      a picture to bin/deploy/look/NAME.jpg
+  checks                         the list of checks for after an install
   watch PART...                  wait for a new page whose address has a PART
   save FOLDER [-m MESSAGE] [-shot] [FILE...]
                                  Gomium's debug log, dmesg and FILEs to
@@ -92,6 +93,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	m := &mac{addr: env("MACROUND_ADDR", "192.168.4.200:5640")}
 	switch name {
+	case "checks":
+		fmt.Print(checkList)
+		return nil
 	case "status":
 		return m.status(ctx)
 	case "idle":
