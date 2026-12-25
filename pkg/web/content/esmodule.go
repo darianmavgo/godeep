@@ -195,7 +195,7 @@ func (w *moduleWalk) file(address, kind, by, policy string) *moduleFile {
 		defer close(f.done)
 		start := time.Now()
 		from := w.from
-		from.integrity, from.policy = w.names.integrityOf(address), policy
+		from.integrity, from.policy, from.kind = w.names.integrityOf(address), policy, kind
 		if u, err := url.Parse(by); err == nil && u.Scheme != "" { // else an inline script
 			from.doc.url = u
 		} else {

@@ -155,15 +155,7 @@ func (p *Page) ScrollMenu(x, y, dy float64) (took bool) {
 // choose makes opt the option of sel, and tells the page if it wasn't.
 func (p *Page) choose(sel, opt *dom.Node, res *ClickResult) {
 	was := layout.Chosen(sel)
-	if !layout.IsMenu(sel) && was != nil && !was.HasAttr("selected") {
-		was = nil // a list may have none
-	}
-	for _, o := range layout.Options(sel) {
-		if o != opt {
-			o.SetLive("selected", "", false)
-		}
-	}
-	opt.SetLive("selected", "", true)
+	sel.Choose(opt)
 	p.Changed()
 	res.Changed = true
 	if opt == was {

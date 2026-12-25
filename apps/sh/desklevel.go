@@ -9,6 +9,7 @@ import (
 	"godeep/drivers/apple/dcp/iomfb"
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/wm"
+	"godeep/pkg/web/content"
 )
 
 // The answer to the volume, mute and brightness keys: what they have set shows
@@ -101,4 +102,21 @@ func brightnessLevel(nits int) wm.Level {
 	n := float64(min(max(nits, iomfb.MinNits), iomfb.MaxNits))
 	p := 100 * math.Log(n/iomfb.MinNits) / math.Log(float64(iomfb.MaxNits)/iomfb.MinNits)
 	return wm.Level{Icon: wm.LevelBrightness, Percent: int(math.Round(p))}
+}
+
+// pageMediaKey gives a play, back or forward key to the page in Gomium that is
+// or was heard last. false: it is the Player's, because there is no such page,
+// or the page's sound is paused while the Player plays.
+func pageMediaKey(keys *content.MediaKeys, kind string, arg int, player playSnap) bool {
+	action := map[string]string{"media-toggle": "toggle", "media": "nexttrack"}[kind]
+	if action == "" {
+		return false
+	}
+	if kind == "media" && arg <= 0 {
+		action = "previoustrack"
+	}
+	if plays, ok := keys.Plays(); !ok || !plays && player.Playing {
+		return false
+	}
+	return keys.Press(action)
 }

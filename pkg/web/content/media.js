@@ -379,13 +379,20 @@
 
   const urls = new Map(), revoked = new Set(); // addresses of MediaSources, and those taken back
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  const ownOrigin = Object.getOwnPropertyDescriptor(globalThis, "origin").get; // the page may put its own there
+  // ownBlob is a copy of o if that is a Blob of another frame.
+  const ownBlob = (o) => {
+    if (o === null || typeof o !== "object" || o instanceof Blob || !/^\[object (Blob|File)\]$/.test(Object.prototype.toString.call(o)) || !o._bytes) return o;
+    return new Blob([Uint8Array.from(o._bytes)], { type: o.type });
+  };
   URL.createObjectURL = function createObjectURL(o) {
     if (!(o instanceof MediaSource)) {
+      if (arguments.length) o = ownBlob(o);
       const u = create.call(URL, o);
       if (o instanceof Blob) media("blob", 0, u, o.type, o._bytes);
       return u;
     }
-    const u = "blob:" + location.origin + "/" + uuid();
+    const u = "blob:" + ownOrigin() + "/" + uuid();
     urls.set(u, o);
     return u;
   };
@@ -1005,6 +1012,7 @@
       return JSON.stringify({ src: e.src, loop: el.loop, error: !!e.error, live, pipe: !!e.far || urls.has(e.src) || revoked.has(e.src), net: e.net, pictures: el instanceof HTMLVideoElement && el.videoWidth > 0 });
     }
     if (type === "use") { use(el, msg); return; }
+    if (type === "session") { if (msg === "pause") el.pause(); else if (el.paused) el.play().catch(() => {}); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {

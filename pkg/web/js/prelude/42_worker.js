@@ -531,15 +531,16 @@
     if (!["omit", "same-origin", "include"].includes(credentials)) throw new TypeError(what + "Failed to read the 'credentials' property from 'WorkerOptions': The provided value '" + credentials + "' is not a valid enum value of type RequestCredentials.");
     let u;
     try { u = new URL(url, g.document ? g.document.baseURI : g.location.href); } catch (_) { throw new DOMException(what + "'" + url + "' is not a valid URL.", "SyntaxError"); }
-    if (u.protocol !== "data:" && u.protocol !== "blob:" && u.origin !== g.location.origin || u.protocol === "blob:" && u.origin !== g.location.origin && u.origin !== "null") {
-      throw new DOMException(what + "Script at '" + u.href + "' cannot be accessed from origin '" + g.location.origin + "'.", "SecurityError");
+    const own = _int.__ownOrigin();
+    if (u.protocol !== "data:" && u.origin !== own) {
+      throw new DOMException(what + "Script at '" + u.href + "' cannot be accessed from origin '" + own + "'.", "SecurityError");
     }
-    let source = "", have = false;
+    let source = "", have = false, mime = "";
     if (u.protocol === "blob:") {
       const b = objectURLs.get(u.href.split("#")[0]);
-      if (b instanceof Blob) { source = new TextDecoder().decode(b._bytes); have = true; }
+      if (b instanceof Blob) { source = new TextDecoder().decode(b._bytes); have = true; mime = b.type; }
     }
-    return host("worker", "start", kind, u.href, source, have, type, name, credentials);
+    return host("worker", "start", kind, u.href, source, have, type, name, credentials, mime);
   };
   class Worker extends EventTarget {
     #id;

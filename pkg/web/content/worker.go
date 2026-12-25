@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -62,7 +61,8 @@ type worker struct {
 // workerSource is what a page asks for.
 type workerSource struct {
 	kind, url, source string
-	have              bool // source is the script, else it is to be fetched
+	have              bool   // source is the script, else it is to be fetched
+	mime              string // the type of source
 	module            bool
 	name, credentials string
 }
@@ -120,6 +120,9 @@ func (p *Page) startWorker(s workerSource) int {
 		sub.csp = p.csp
 	}
 	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}, Begun: time.Now()}
+	if strings.HasPrefix(s.url, "blob:") && !p.fetcher.HasBlob(s.url) {
+		req.Begun = time.Time{} // revoked before this, be it in the same tick of the clock
+	}
 	if w.shared {
 		req.Dest = "sharedworker"
 	}
@@ -149,16 +152,18 @@ func (p *Page) startWorker(s workerSource) int {
 		defer loaded()
 		defer w.end()
 		src := s.source
+		var err error
 		if !s.have {
-			var err error
-			if src, err = w.fetch(host, req); err != nil {
-				if w.ctx.Err() == nil {
-					host.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
-					host.logWorker("not loaded", s.url, err.Error())
-				}
-				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
-				return
+			src, err = w.fetch(host, req)
+		} else if s.module {
+			err = moduleType("", s.mime)
+		}
+		if err != nil {
+			if w.ctx.Err() == nil {
+				host.logWorker("not loaded", s.url, err.Error())
 			}
+			w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
+			return
 		}
 		if err := w.run(sub, src, loaded); err != nil && w.ctx.Err() == nil {
 			host.AddConsole("error", "worker: "+err.Error())
@@ -186,6 +191,11 @@ func (p *Page) workerPage(w *worker) *Page {
 // fetch gets the script of w.
 func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if strings.HasPrefix(req.URL, "data:") {
+		if w.module {
+			if err := moduleType("", dataType(req.URL)); err != nil {
+				return "", err
+			}
+		}
 		b, err := decodeData(req.URL)
 		return string(b), err
 	}
@@ -196,7 +206,7 @@ func (w *worker) fetch(p *Page, req fetch.Request) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !strings.HasPrefix(req.URL, "blob:") && !isScriptType(res.Header) {
+	if (w.module || !strings.HasPrefix(req.URL, "blob:")) && !isScriptType(res.Header) {
 		return "", fmt.Errorf("its type is %q", fetch.ContentType(res.Header))
 	}
 	if res.URL != "" {
@@ -215,17 +225,6 @@ func withFragmentOf(to, from string) string {
 		return to + "#" + f
 	}
 	return to
-}
-
-// isScriptType reports whether an answer may be a script of a worker.
-func isScriptType(h http.Header) bool {
-	t, _, _ := mime.ParseMediaType(fetch.ContentType(h))
-	switch t {
-	case "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript", "application/x-ecmascript",
-		"text/x-javascript", "text/x-ecmascript", "text/jscript", "text/livescript":
-		return true
-	}
-	return strings.HasPrefix(t, "text/javascript1.")
 }
 
 // run runs w until it ends. loaded is called once its script has run.
@@ -453,7 +452,7 @@ func (p *Page) workerHost(a []any) (any, error) {
 	}
 	switch str(0) {
 	case "start":
-		return p.startWorker(workerSource{kind: str(1), url: str(2), source: str(3), have: len(a) > 4 && a[4] == true, module: str(5) == "module", name: str(6), credentials: str(7)}), nil
+		return p.startWorker(workerSource{kind: str(1), url: str(2), source: str(3), have: len(a) > 4 && a[4] == true, module: str(5) == "module", name: str(6), credentials: str(7), mime: str(8)}), nil
 	case "post":
 		if w := p.workers[num(1)]; w != nil {
 			m, rt := str(2), p.Runtime

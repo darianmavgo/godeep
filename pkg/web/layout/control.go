@@ -35,45 +35,18 @@ func attrInt(n *dom.Node, name string, or int) int {
 }
 
 // Options are the options of a <select>, in order.
-func Options(sel *dom.Node) (opts []*dom.Node) {
-	for _, c := range sel.Children {
-		switch {
-		case c.Type != dom.TypeElement:
-		case c.Tag == "option":
-			opts = append(opts, c)
-		default: // an optgroup
-			opts = append(opts, Options(c)...)
-		}
-	}
-	return opts
-}
+func Options(sel *dom.Node) []*dom.Node { return sel.Options() }
 
 // OptionLabel is the text an option or a group of them is shown with.
 func OptionLabel(n *dom.Node) string {
 	if v := n.Get("label"); v != "" || n.Tag != "option" {
 		return v
 	}
-	return strings.Join(strings.Fields(n.TextContent()), " ")
+	return dom.OptionText(n)
 }
 
 // Chosen is the option that a drop-down shows, or nil.
-func Chosen(sel *dom.Node) (chosen *dom.Node) {
-	opts := Options(sel)
-	for _, o := range opts {
-		if o.HasAttr("selected") {
-			chosen = o
-		}
-	}
-	if chosen != nil {
-		return chosen
-	}
-	for _, o := range opts {
-		if !o.HasAttr("disabled") {
-			return o
-		}
-	}
-	return nil
-}
+func Chosen(sel *dom.Node) *dom.Node { return sel.ChosenOption() }
 
 func isField(n *dom.Node) bool {
 	return n.Tag == "input" || n.Tag == "textarea" || n.Tag == "select"

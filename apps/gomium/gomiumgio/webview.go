@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -116,14 +117,15 @@ type webState struct {
 	turns       []wheelTurn                        // of the wheel, that the page is to hear of
 	other       pointer.Buttons                    // the middle or the right one, if it is down
 	row         wheelRow
-	unstopped   []wheelTurn    // that no script has kept from scrolling
-	freeKeys    []event.Filter // of what it hears of when nothing has the focus
-	filters     []event.Filter // of what the page hears of
-	shortcuts   []key.Event    // the same, of those held with others
-	copied      string         // for the clipboard
-	typedKey    key.Event      // whose text is to come
-	scrollKeys  []key.Event    // that the page has left to the window
-	frameN      uint64         // webView frames
+	unstopped   []wheelTurn            // that no script has kept from scrolling
+	freeKeys    []event.Filter         // of what it hears of when nothing has the focus
+	filters     []event.Filter         // of what the page hears of
+	shortcuts   []key.Event            // the same, of those held with others
+	copied      string                 // for the clipboard
+	puts        atomic.Pointer[string] // the same, of a script
+	typedKey    key.Event              // whose text is to come
+	scrollKeys  []key.Event            // that the page has left to the window
+	frameN      uint64                 // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -192,6 +194,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
+		MediaKeys:      w.opt.MediaKeys,
 		ChooseFiles:    w.opt.ChooseFiles,
 		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
@@ -205,6 +208,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
+		OnCopy:         w.toClipboard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
