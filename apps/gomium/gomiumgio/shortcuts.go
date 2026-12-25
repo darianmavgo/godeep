@@ -234,7 +234,7 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		gtx.Execute(key.FocusCmd{Tag: &w.bar})
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case cmdBookmark:
-		w.ToggleBookmark()
+		w.star()
 	case cmdBookmarks:
 		w.navigate(BookmarksURL, true)
 	case cmdBookmarkBar:

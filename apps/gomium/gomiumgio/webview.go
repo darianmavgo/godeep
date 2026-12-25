@@ -197,7 +197,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Media:          w.opt.Media,
-		Sound:          w.opt.Sound,
+		Sound:          w.sound(),
 		SoundDelay:     w.opt.SoundDelay,
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,

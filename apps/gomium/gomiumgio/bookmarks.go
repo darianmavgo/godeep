@@ -111,8 +111,8 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 	now := time.Now().Unix()
 	if w.opt.Store != nil {
 		_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
-			bar := root.Children[0]
-			bar.Children = append(bar.Children, &settings.WebBookmarkNode{URL: u, Title: title})
+			in := newMarksFolder(root)
+			in.Children = append(in.Children, &settings.WebBookmarkNode{URL: u, Title: title})
 			return nil
 		})
 		w.syncMarks()

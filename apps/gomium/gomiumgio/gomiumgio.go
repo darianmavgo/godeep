@@ -195,21 +195,22 @@ type Tab struct {
 	keeps               bool              // and the page it leaves can be kept
 	kept                map[int]*keptPage // by index in history
 
-	web           webState
-	signIn        signInWatch
-	find          findState
-	devtools      devToolsState
-	ac            autocompleteState
-	sug           suggesting
-	asked         questions
-	dialogs       pageDialogs
-	info          siteInfo // what its site may use
-	downloadToast downloadToastState
-	downloads     downloadLimits
-	popups        popupBar
-	behind        atomic.Bool // another tab is shown
-	shownAt       time.Time   // when it was last the one shown
-	unseenAt      time.Time   // when its scripts last ran behind another tab
+	web       webState
+	signIn    signInWatch
+	find      findState
+	devtools  devToolsState
+	ac        autocompleteState
+	sug       suggesting
+	asked     questions
+	dialogs   pageDialogs
+	info      siteInfo // what its site may use
+	downloads downloadLimits
+	popups    popupBar
+	behind    atomic.Bool // another tab is shown
+	heardOf   tabSound
+	pinned    bool
+	shownAt   time.Time // when it was last the one shown
+	unseenAt  time.Time // when its scripts last ran behind another tab
 
 	err error
 
@@ -501,7 +502,7 @@ func (w *Tab) showPage(l loaded) {
 	}
 	if l.download != nil {
 		w.stay(l)
-		w.showDownloadToast(l.download)
+		w.downloaded(l.download)
 		w.onlyDownloaded()
 		return
 	}
@@ -588,12 +589,15 @@ func (w *Tab) frame(gtx layout.Context) {
 		above(w.bookmarkBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
-		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
 	w.infoOverlay(gtx)
+	if !bare {
+		w.loadsOverlay(gtx)
+		w.starOverlay(gtx)
+	}
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -660,6 +664,11 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.info.open = false
 				continue
 			}
+			if w.win.starred.tab == w {
+				w.win.shutStar(true)
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+				continue
+			}
 			if w.web.away != nil { // only the page knows if it takes the key
 				w.takeBack(50 * time.Millisecond)
 			}
@@ -681,8 +690,8 @@ func (w *Tab) keys(gtx layout.Context) {
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			} else if w.loading {
 				w.stopLoad()
-			} else if w.downloadToast.visible {
-				w.DismissDownloadToast()
+			} else if w.win.loads.open {
+				w.win.loads.shut()
 			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
 				w.holdEvent(gtx, e, w.web.scrollY)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
@@ -745,14 +754,16 @@ func (w *Tab) buttons(gtx layout.Context) {
 		}
 	}
 	if w.starBtn.Clicked(gtx) {
-		w.ToggleBookmark()
+		if w.win.starred.tab == w {
+			w.win.shutStar(true)
+		} else {
+			w.star()
+		}
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
 	}
-	if w.downloadToast.visible && w.downloadToast.closeBtn.Clicked(gtx) {
-		w.DismissDownloadToast()
-	}
+	w.loadsEvents(gtx)
 }
 
 func (w *Tab) reload() {

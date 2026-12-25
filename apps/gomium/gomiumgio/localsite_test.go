@@ -300,7 +300,7 @@ func (b *browser) has(id string) (x, y float32) {
 		v := b.win.view.Load()
 		under := 0 // the bar for pop-ups
 		if w.popups.text() != "" {
-			under = int(downloadToastH)
+			under = int(popupsH)
 		}
 		x, y = float32(bx+bw/2), float32(by+bh/2)+float32(b.r.size.Y-under)-float32(v.h)
 		return true

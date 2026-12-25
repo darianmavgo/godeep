@@ -63,6 +63,9 @@ type Window struct {
 	started   bool // the first frame is done
 	kept      tabKeeper
 	marks     markBar
+	card      tabCard
+	loads     loadList
+	starred   starBubble
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
@@ -205,7 +208,7 @@ func (w *Window) openTabFrom(from content.Referral, target string, show bool) {
 func (w *Window) place(t *Tab, show bool) {
 	// Chromium's order: tabs opened from a page go after it in the order
 	// they were opened, until another tab is shown.
-	at := min(w.cur+1+w.opened, len(w.tabs))
+	at := max(min(w.cur+1+w.opened, len(w.tabs)), w.pinned())
 	t.behind.Store(!show)
 	w.tabs = append(w.tabs[:at], append([]*Tab{t}, w.tabs[at:]...)...)
 	if show {
@@ -287,6 +290,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for i, t := range w.tabs {
 		t.behind.Store(i != w.cur)
+		t.heardOf.at(t.currentURL())
 		t.do(t.receive) // tabs in the back load too
 	}
 	w.syncMarks()
@@ -330,6 +334,7 @@ func (w *Window) Frame(gtx layout.Context) {
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		}),
 	)
+	w.layoutCard(gtx)
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
 }
@@ -349,6 +354,7 @@ func (w *Window) keys(gtx layout.Context) {
 		if !ok || e.State != key.Press {
 			continue
 		}
+		w.card.close()
 		n := len(w.tabs)
 		do := commandIn(shortcuts(), e)
 		switch {
@@ -387,10 +393,12 @@ func (w *Window) clicks(gtx layout.Context) {
 	for i := len(w.tabs) - 1; i >= 0; i-- {
 		t := w.tabs[i]
 		if c := w.closes[t]; c != nil && c.Clicked(gtx) {
+			w.card.close()
 			w.closeTab(i)
 			continue
 		}
 		if c := w.picks[t]; c != nil && c.Clicked(gtx) {
+			w.card.close()
 			w.selectTab(i)
 		}
 		w.otherOnTab(gtx, t)

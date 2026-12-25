@@ -403,9 +403,9 @@ preference.webkit.webprefs.fonts.standard.Zyyy@macos	Times
 preference.webkit.webprefs.fonts.standard.Zyyy@linux	Times New Roman
 key	preference.intl.charset_default	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	English only; the header is request.accept_language
 preference.intl.charset_default	windows-1252
-key	preference.browser.hovercard.image_previews_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	tabs show no card
+key	preference.browser.hovercard.image_previews_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the card of a tab has no picture of the page
 preference.browser.hovercard.image_previews_enabled	true
-key	preference.browser.hovercard.memory_usage_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	tabs show no card
+key	preference.browser.hovercard.memory_usage_enabled	not used yet	chrome/browser/ui/browser_ui_prefs.cc	-	the card of a tab does not say how much memory it uses
 preference.browser.hovercard.memory_usage_enabled	true
 key	preference.session.restore_on_startup	used	chrome/browser/prefs/session_startup_pref.cc	-	5: the new tab page, 1: the tabs open last, 4: preference.session.startup_urls
 preference.session.restore_on_startup	5
@@ -741,7 +741,7 @@ key	site_permission.background-sync	not used yet	components/content_settings/cor
 site_permission.background-sync	allow
 key	site_permission.autoplay	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::AUTOPLAY	pkg/web/content/autoplay.go has Chromium's rules; it can't be chosen by site
 site_permission.autoplay	allow
-key	site_permission.sound	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SOUND	Gomium has no permission by site yet, and no question to ask
+key	site_permission.sound	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::SOUND	allow: a site is muted with "Mute site" in the menu of a tab, kept by site in web_site_settings
 site_permission.sound	allow
 key	site_permission.subresource-filter	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ADS	Gomium has no permission by site yet, and no question to ask
 site_permission.subresource-filter	block

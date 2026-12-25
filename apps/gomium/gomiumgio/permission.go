@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/io/event"
@@ -48,6 +49,7 @@ var permissionKinds = map[string]struct {
 	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
 	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
+	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
 	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 
@@ -65,8 +67,9 @@ type question struct {
 // toldSites is what sites were told since the first window of a profile opened,
 // before what godeep.db has.
 type toldSites struct {
-	mu  sync.Mutex
-	own map[siteKind]settings.WebSiteSetting
+	mu      sync.Mutex
+	own     map[siteKind]settings.WebSiteSetting
+	changes atomic.Int64
 }
 
 // siteAnswers are the window's.
@@ -172,6 +175,7 @@ func (w *Window) tell(site string, kinds []string, answer string) {
 		}
 		told.own[k] = s
 		told.mu.Unlock()
+		told.changes.Add(1)
 		if st := w.opt.Store; st != nil {
 			w.keep("gomium-permission", func(ctx context.Context) { _ = st.WebSiteSettingPut(ctx, s) })
 		}
@@ -373,8 +377,13 @@ func (w *Tab) tonal() (bg, ink color.NRGBA) {
 // bubble draws a box under the address with what draw puts in it, which returns
 // its height and notes its buttons in at. Clicks in it aren't the page's.
 func (w *Tab) bubble(gtx layout.Context, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
+	return w.bubbleAt(gtx, w.ac.anchorX, at, wide, draw)
+}
+
+// bubbleAt is bubble with its left side at x, if there is room.
+func (w *Tab) bubbleAt(gtx layout.Context, x int, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
 	width := min(gtx.Dp(wide), gtx.Constraints.Max.X-gtx.Dp(8))
-	x, top := min(max(gtx.Dp(4), w.ac.anchorX), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
+	x, top := min(max(gtx.Dp(4), x), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
 	bg := w.pal.page
 	if !w.pal.light {
 		bg = w.pal.strip

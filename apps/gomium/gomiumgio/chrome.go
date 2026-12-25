@@ -141,23 +141,38 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 
 	left, gap := start+gtx.Dp(40), gtx.Dp(6)
 	room := max(0, end-left-gap-btn-spare)
-	n := len(w.tabs)
-	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), room/n))
+	pins, small := w.pinned(), gtx.Dp(pinnedW)
+	pins = min(pins, room/small)
+	room -= pins * small
+	n := len(w.tabs) - pins
+	tw := min(gtx.Dp(tabMaxW), max(gtx.Dp(tabMinW), room/max(1, n)))
 	// The tabs that fit, always with the shown one: + never goes off the
 	// right edge or under a tab.
-	first, last := visibleTabs(n, w.cur, max(1, room/tw))
+	first, last := visibleTabs(n, max(0, w.cur-pins), max(1, room/tw))
 	x := left
-	for i := first; i < last; i++ {
+	var over *Tab
+	overAt, overW := 0, 0
+	for i := range w.tabs {
+		tw := tw
+		if i < pins {
+			tw = small
+		} else if i < pins+first || i >= pins+last {
+			continue
+		}
 		// A line between two tabs neither of which is shown.
-		if i > first && i != w.cur && i-1 != w.cur {
+		if x > left && i != w.cur && i-1 != w.cur {
 			fillAt(gtx, w.pal.ruleStrong, image.Rect(x, gtx.Dp(12), x+max(1, gtx.Dp(1)), gtx.Dp(28)))
 		}
 		st := op.Offset(image.Pt(x, top)).Push(gtx.Ops)
 		w.tabButton(gtx, w.tabs[i], i == w.cur, image.Pt(tw, h-top))
 		st.Pop()
 		w.tabs[i].other.layout(gtx, image.Rect(x, top, x+tw, h))
+		if c, d := w.picks[w.tabs[i]], w.closes[w.tabs[i]]; c != nil && c.Hovered() || d != nil && d.Hovered() {
+			over, overAt, overW = w.tabs[i], x, tw
+		}
 		x += tw
 	}
+	w.card.see(gtx, over, overAt, overW)
 	at := image.Pt(min(x+gap, max(0, end-btn-spare)), top)
 	w.plusRect = image.Rect(0, 0, btn, btn).Add(at)
 	w.iconButton(gtx, &w.newBtn, w.plusRect, "add", 16, btn/2, color.NRGBA{}, w.pal.icon, true)
@@ -210,6 +225,11 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 	area.Pop()
 	mid := gtx.Dp(14) // the strip's row is centered on y 20
 	x := gtx.Dp(12)
+	sound := t.soundIcon(gtx)
+	if t.pinned && sound != "" { // there is room for one of them
+		drawIcon(gtx, sound, image.Pt(sz.X/2, mid), gtx.Dp(16), w.pal.icon)
+		return
+	}
 	if isHomeURL(t.currentURL()) {
 		drawIcon(gtx, "product", image.Pt(gtx.Dp(16), mid), gtx.Dp(16), w.pal.dim)
 		x = gtx.Dp(32)
@@ -235,7 +255,15 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 		rrect(gtx, image.Pt(gtx.Dp(6), gtx.Dp(6)), gtx.Dp(3), w.pal.accent)
 		dot.Pop()
 	}
-	w.labelMid(gtx, title, 12, col, image.Rect(x, 0, max(x, cl.Min.X-gtx.Dp(6)), 2*mid))
+	if t.pinned {
+		return
+	}
+	end := cl.Min.X
+	if sound != "" {
+		end -= gtx.Dp(6) + box
+		drawIcon(gtx, sound, image.Pt(end+box/2, mid), box, w.pal.icon)
+	}
+	w.labelMid(gtx, title, 12, col, image.Rect(x, 0, max(x, end-gtx.Dp(6)), 2*mid))
 	w.iconButton(gtx, closeC, cl, "close", 16, box/2, color.NRGBA{}, w.pal.icon, true)
 }
 
@@ -279,9 +307,18 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	}
 	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
+	end := gtx.Dp(fieldRight)
+	if l := &w.win.loads; l.buttonShown(gtx) {
+		cx := width - gtx.Dp(23+2*toolPitch)
+		end += gtx.Dp(toolPitch)
+		button(&l.btn, cx, "menudownload", true)
+		if l.active(gtx) { // PinnedActionToolbarButton's line under the icon
+			fillAt(gtx, w.pal.accent, image.Rect(cx-gtx.Dp(8), mid+gtx.Dp(14), cx+gtx.Dp(8), mid+gtx.Dp(16)))
+		}
+	}
 	x := gtx.Dp(next + fieldLeft - 23 - 2*toolPitch)
 	origin := image.Pt(x, mid-gtx.Dp(fieldH)/2)
-	sz := image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH))
+	sz := image.Pt(max(gtx.Dp(80), width-x-end), gtx.Dp(fieldH))
 	w.omni.rect = image.Rectangle{Min: origin, Max: origin.Add(sz)}
 	st := op.Offset(origin).Push(gtx.Ops)
 	w.field(gtx, sz)
