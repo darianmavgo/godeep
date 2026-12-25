@@ -146,6 +146,7 @@ type Tab struct {
 	other tabOther
 
 	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
+	clips         clipReads
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
@@ -789,6 +790,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
 	}
+	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
 }

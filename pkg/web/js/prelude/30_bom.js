@@ -1439,7 +1439,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }

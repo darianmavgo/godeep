@@ -49,6 +49,7 @@ var permissionKinds = map[string]struct {
 	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
 	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
+	content.ClipboardRead:   {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
 	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
 	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
@@ -194,7 +195,8 @@ func (w *Tab) permissions() content.Permissions {
 			defer cancel()
 			return w.win.state(ctx, site, kind)
 		},
-		Using: w.using,
+		Using:     w.using,
+		Clipboard: w.readClipboard,
 	}
 }
 

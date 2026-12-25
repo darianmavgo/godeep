@@ -270,7 +270,6 @@ site_permission.protocol-handler	none	no permission by site, and no question to 
 site_permission.mixed-script	none	no permission by site, and no question to ask
 site_permission.bluetooth-guard	none	no permission by site, and no question to ask
 site_permission.sensors	none	no permission by site, and no question to ask
-site_permission.clipboard	none	no permission by site, and no question to ask
 site_permission.payment-handler	none	no permission by site, and no question to ask
 site_permission.usb-guard	none	no permission by site, and no question to ask
 site_permission.serial-guard	none	no permission by site, and no question to ask

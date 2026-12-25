@@ -3133,6 +3133,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
 		}
 		return nil, nil
+	case "clipboardRead":
+		if len(a) > 1 {
+			p.readClipboard(toIntAny(a[1]))
+		}
+		return nil, nil
 	case "mediaTrackStop":
 		if len(a) > 1 {
 			p.stopTrack(fmt.Sprint(a[1]))
