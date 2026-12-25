@@ -372,9 +372,8 @@ func small(img *image.NRGBA, size int) *image.YCbCr {
 	return out
 }
 
-// counters are those of the Memory graph.
-func (p *Page) counters() trace.Args {
-	documents, nodes := 0, 0
+// Counters are how many documents and nodes there are, with those of the frames.
+func (p *Page) Counters() (documents, nodes int) {
 	var count func(p *Page)
 	count = func(p *Page) {
 		documents++
@@ -388,6 +387,12 @@ func (p *Page) counters() trace.Args {
 		}
 	}
 	count(p)
+	return documents, nodes
+}
+
+// counters are those of the Memory graph.
+func (p *Page) counters() trace.Args {
+	documents, nodes := p.Counters()
 	a := trace.Args{"documents": documents, "nodes": nodes}
 	if p.Runtime != nil {
 		a["jsHeapSizeUsed"] = p.Runtime.Size()

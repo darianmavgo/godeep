@@ -508,7 +508,6 @@ func (iso *Isolate) installCollections() {
 		return this, err
 	})
 
-	type weakRef struct{ to value.Weak }
 	wrp := iso.newObj(iso.objProto)
 	iso.ctor("WeakRef", 1, wrp, nil, func(ctx Ctx, nt V, a []V) (V, error) {
 		if !value.CanBeWeak(arg(a, 0)) {
@@ -583,3 +582,9 @@ func (iso *Isolate) installCollections() {
 	})
 	iso.tag(frp, "FinalizationRegistry")
 }
+
+// weakRef is the state of a WeakRef.
+type weakRef struct{ to value.Weak }
+
+// Weakly is for the Memory panel.
+func (r *weakRef) Weakly() V { return r.to.Value() }
