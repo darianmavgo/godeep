@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -331,6 +332,11 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Float, "none")
 	case "clear":
 		return or(st.Clear, "none")
+	case "translate", "rotate", "scale":
+		if v, ok := st.valueOf(prop, st.ownMove(slices.Index(moveNames[:], prop))); ok {
+			return v
+		}
+		return "none"
 	case "z-index":
 		if st.HasZIndex {
 			return strconv.Itoa(st.ZIndex)
@@ -428,10 +434,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if used != nil {
 			w, h = used.W, used.H
 		}
-		only := *st
-		if st.moves <= len(st.Transform) {
-			only.Transform = st.Transform[st.moves:]
-		}
+		only := st.unmoved()
 		if m, ok := only.Transform4(w, h); ok && !m.Flat() {
 			return m.String()
 		}
@@ -554,12 +557,12 @@ func (st *Style) Computed(prop string, used *Used) string {
 		if !st.HasRowGap {
 			return "normal"
 		}
-		return cssPx(st.RowGap)
+		return st.RowGap.text()
 	case "column-gap":
 		if !st.HasColGap {
 			return "normal"
 		}
-		return cssPx(st.ColGap)
+		return st.ColGap.text()
 	case "gap":
 		row, col := st.Computed("row-gap", nil), st.Computed("column-gap", nil)
 		if row == col {

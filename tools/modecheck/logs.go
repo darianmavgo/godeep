@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync"
@@ -117,6 +118,13 @@ func comparePage(o logOptions, want, page string, w io.Writer) ([]difference, er
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
+	late := time.AfterFunc(2*time.Minute+20*time.Second, func() { // something doesn't end with ctx
+		if f, err := os.Create(filepath.Join(dir, "stuck.txt")); err == nil {
+			_ = pprof.Lookup("goroutine").WriteTo(f, 2)
+			_ = f.Close()
+		}
+	})
+	defer late.Stop()
 	first := make(chan struct{}) // with whole sites Chrome's second run waits for the first
 	if !saved {
 		close(first)

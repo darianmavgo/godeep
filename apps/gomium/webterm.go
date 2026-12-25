@@ -62,7 +62,7 @@ type WebTermOptions struct {
 	REPL        bool
 	AsyncImages bool   // load pictures beside the scripts, as the window does
 	Dark        bool   // the system has dark colors, as the window says
-	Motion      bool   // animations move, as in a window
+	Motion      bool   // show transitions and animations as they move, as the window does
 	Mode        string // of the browser; "": the one chosen
 	NoFreeSound bool   // pages play sound only after a click, as in a new window; for comparisons
 	Help        bool
@@ -434,6 +434,7 @@ func (s *WebSession) open(ctx context.Context, target string, push bool, cache s
 		AsyncImages:    s.opt.AsyncImages,
 		DarkMode:       s.opt.Dark,
 		Engaged:        s.engaged(),
+		Motion:         s.opt.Motion,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {
@@ -461,6 +462,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		AsyncImages:    s.opt.AsyncImages,
 		DarkMode:       s.opt.Dark,
 		Engaged:        s.engaged(),
+		Motion:         s.opt.Motion,
 		Spawn:          s.env.Spawn,
 	})
 	if err != nil {

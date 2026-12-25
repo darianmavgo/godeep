@@ -1,6 +1,9 @@
 package keybind
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // BuiltinProfiles returns the shipped keybinding profiles seeded into godeep.db.
 func BuiltinProfiles() []Profile {
@@ -183,6 +186,8 @@ func macosProfile() Profile {
 		},
 	}
 
+	rules = append(rules, laterMacKeys()...)
+
 	// Super+1..9: switch browser tab 1..9 when in Chrome, else switch workspace 1..9.
 	for i := 1; i <= 9; i++ {
 		rules = append(rules, Rule{
@@ -227,7 +232,63 @@ func macosProfile() Profile {
 			"SUPER + SHIFT + B",
 		},
 		Bindings: rules,
+		Since:    macVersion,
 	}
+}
+
+// macVersion counts what laterMacKeys has given to the macos profile.
+const macVersion = 1
+
+// laterMacKeys is the rest of what Chromium has on a Mac (shortcuts.go of
+// gomiumgio). Other windows keep what the desktop does with these.
+func laterMacKeys() (rules []Rule) {
+	for _, k := range [][3]string{
+		{"SUPER + SHIFT + W", "CTRL + SHIFT + W", "Close window (browser)"},
+		{"SUPER + SHIFT + J", "CTRL + J", "Downloads (browser)"},
+		{"SUPER + ALT + L", "CTRL + J", "Downloads (browser)"},
+		{"SUPER + Y", "CTRL + H", "History (browser)"},
+		{"SUPER + G", "CTRL + G", "Find next (browser)"},
+		{"SUPER + SHIFT + G", "CTRL + SHIFT + G", "Find previous (browser)"},
+		{"SUPER + ALT + B", "CTRL + SHIFT + O", "Bookmarks (browser)"},
+		{"SUPER + ALT + U", "CTRL + U", "Page source (browser)"},
+		{"SUPER + ALT + J", "CTRL + SHIFT + J", "Console (browser)"},
+		{"SUPER + ALT + C", "CTRL + SHIFT + C", "Inspect an element (browser)"},
+		{"SUPER + SHIFT + C", "CTRL + SHIFT + C", "Inspect an element (browser)"},
+		{"SUPER + COMMA", "CTRL + COMMA", "Settings (browser)"},
+		{"SUPER + PERIOD", "ESCAPE", "Stop loading (browser)"},
+		{"SUPER + SHIFT + H", "ALT + HOME", "Home page (browser)"},
+		{"SUPER + SHIFT + EQUAL", "CTRL + EQUAL", "Zoom in (browser)"},
+		{"SUPER + SHIFT + BACKSPACE", "CTRL + SHIFT + DELETE", "Clear browsing data (browser)"},
+		{"SUPER + SHIFT + BRACKETRIGHT", "CTRL + PAGEDOWN", "Next tab (browser)"},
+		{"SUPER + ALT + RIGHT", "CTRL + PAGEDOWN", "Next tab (browser)"},
+		{"SUPER + SHIFT + BRACKETLEFT", "CTRL + PAGEUP", "Previous tab (browser)"},
+		{"SUPER + ALT + LEFT", "CTRL + PAGEUP", "Previous tab (browser)"},
+	} {
+		rules = append(rules, Rule{Combo: k[0], Send: k[1], Description: k[2], When: "browser"})
+	}
+	return rules
+}
+
+// upgraded is a saved profile with the built-in keys that came after it was
+// saved. What it says about a key itself stays.
+func upgraded(p Profile) Profile {
+	if p.Name != "macos" || p.Since >= macVersion {
+		return p
+	}
+	has := map[string]bool{}
+	for _, r := range p.Bindings {
+		if c, err := NormalizeCombo(r.Combo); err == nil {
+			has[c] = true
+		}
+	}
+	p.Bindings = slices.Clone(p.Bindings)
+	for _, r := range laterMacKeys() {
+		if c, err := NormalizeCombo(r.Combo); err == nil && !has[c] {
+			p.Bindings = append(p.Bindings, r)
+		}
+	}
+	p.Since = macVersion
+	return p
 }
 
 // omarchyProfile keeps stock Omarchy defaults (no macOS browser overrides).
