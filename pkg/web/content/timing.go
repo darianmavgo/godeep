@@ -228,7 +228,7 @@ func (p *Page) tellArrival(h http.Header) {
 	}
 	if a := p.came; a != nil {
 		v["asked"] = a.worker
-		if !a.crossed {
+		if !a.crossed && a.redirects > 0 { // 0 also if nobody counted
 			v["redirectCount"] = a.redirects
 		}
 		if a.status != 0 {

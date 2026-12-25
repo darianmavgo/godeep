@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1029 capabilities of 166 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1030 capabilities of 166 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1188,6 +1188,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Scripts across iframes, and document.write | 2026-12-23 20:52 |  | 2026-12-23 21:29 | Mac, d7d2374c: a page changes and reads a srcdoc frame, and document.write into a new frame shows text and runs its script (webterm, page from http). Left: from a page opened as a local file the same script does nothing. |
 | Sound of videos in pages | 2026-12-23 18:18 |  | 2026-12-23 18:28 | selftest TestPageSound on the Mac: four beeps of a page video heard 59 ms after their pictures. Closed, replaced and muted videos let go of the speakers, which they held with silence so that the next video had none; failures are shown in the page's console; pictures wait for the speakers' 128 ms. Left: YouTube itself by ear on the Mac |
 | Sound without a click | 2026-12-24 08:17 | n/a |  | A page may play sound by itself only as in Chromium: after a click or a key in it or in the page of the same site that led to it, in a frame with allow=autoplay, or on a site where the user, or by Chromium's own list people, often play media (pkg/web/engagement, scores in godeep.db). www.youtube.com is on that list, CNN isn't. Else play() is refused with NotAllowedError, videos without sound play while they can be seen, and an AudioContext starts suspended. Same as Chrome on four test pages. The Permissions-Policy header isn't read, and a frame that is scrolled out of view counts as seen. Not on the Mac yet |
+| Speculation-Rules header | 2026-12-24 20:54 |  |  | The header Speculation-Rules loads the rule files that it names, as Chromium 162 (request, priority, order, warnings), and prefetches what they say. Compared on local servers: 2,515 of 2,516 facts the same; the other is a cookie's timing. The number of redirects before a page is told again where the terminal browser loads it. |
 | Streamed WebM (MediaSource) | 2026-12-23 20:42 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles streams a VP9 and Opus WebM, plays it and seeks. Not tried on YouTube. |
 | Styles by how a video plays | 2026-12-24 08:43 | n/a |  | The selectors :playing, :paused, :seeking, :buffering and :muted ask what a video or sound does, at once for a script and in the styles; :stalled and :volume-locked are known and never match. Also: load() takes back the error of a source without an address, a MediaStream in srcObject empties currentSrc, and played covers the whole of a video that loops. web-platform-tests media-elements: 760 of 786, 753 before. Not on the Mac yet |
 | Tab through frames | 2026-12-24 03:30 | n/a |  | Tab goes into a frame, through it and out again in both directions, as in Chrome on a test page; it never came out before. Not tried on the Mac. Left: focus() called inside a frame that hasn't the focus |
