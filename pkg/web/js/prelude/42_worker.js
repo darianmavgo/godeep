@@ -96,6 +96,7 @@
         return ["W", cloner.name, bytes(p[0]), ...p.slice(1)];
       }
       if (streamKind(x)) throw new DOMException(what + "A " + streamKind(x) + " could not be cloned because it was not transferred.", "DataCloneError");
+      if (_int.__oldFile(x)) throw new DOMException(what + _int.__oldFile(x) + " could not be cloned.", "DataCloneError");
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
       if (Array.isArray(x)) {
@@ -625,8 +626,32 @@
   // What is only in dedicated ones.
   const onlyDedicated = new Set(["MediaSource", "MediaSourceHandle", "SourceBuffer", "SourceBufferList"]);
   const inNavigator = ["appCodeName", "appName", "appVersion", "platform", "product", "userAgent", "userAgentData", "language", "languages", "onLine", "hardwareConcurrency", "deviceMemory", "locks", "storage", "mediaCapabilities", "permissions", "connection", "gpu"];
+  // What an AudioWorklet has besides the language.
+  const inWorklets = new Set("ByteLengthQueuingStrategy CountQueuingStrategy Event EventTarget MessageEvent MessagePort QuotaExceededError ReadableByteStreamController ReadableStream ReadableStreamBYOBReader ReadableStreamBYOBRequest ReadableStreamDefaultController ReadableStreamDefaultReader TransformStream TransformStreamDefaultController UserActivation WebAssembly WritableStream WritableStreamDefaultController WritableStreamDefaultWriter console".split(" "));
+  const illegalClass = (n, parent) => {
+    const C = { [n]: function () { throw new TypeError(`Failed to construct '${n}': Illegal constructor`); } }[n];
+    if (parent) { Object.setPrototypeOf(C, parent); Object.setPrototypeOf(C.prototype, parent.prototype); }
+    Object.defineProperty(C.prototype, Symbol.toStringTag, { value: n, configurable: true });
+    if (_int.__markNative) _int.__markNative(C, n);
+    return C;
+  };
+  define(_int, "__portLeave", leave);
   _int.__becomeWorker = (kind, name, href, type) => {
     delete _int.__becomeWorker;
+    if (kind === "worklet") { // name is an object to give the tools of audioworklet.js to
+      for (const k of Object.getOwnPropertyNames(g)) {
+        if ((!engineGlobals.has(k) || k === "self" || k === "queueMicrotask") && !inWorklets.has(k) && !Reflect.deleteProperty(g, k)) console.warn("left in a worklet: " + k);
+      }
+      Reflect.deleteProperty(g, Symbol.toStringTag);
+      _int.__dispatchError = (info) => {
+        const [message, filename, line] = info || ["Script error.", "", 0];
+        host("worker", "gripe", message, filename, line);
+        return true;
+      };
+      const native = (f, n) => { if (_int.__markNative) _int.__markNative(f, n); return f; };
+      Object.assign(name, { g, define, native, illegal: illegalClass, arrive, unpack: (m) => got(m)[0], DOMException, report: (e) => { Promise.reject(e); } });
+      return;
+    }
     const shared = kind !== "dedicated", service = kind === "service", Kind = service ? "ServiceWorkerGlobalScope" : shared ? "SharedWorkerGlobalScope" : "DedicatedWorkerGlobalScope";
     const { setTimeout, clearTimeout } = g;
     const nav = g.navigator, navProto = g.Navigator && g.Navigator.prototype;
@@ -701,6 +726,7 @@
       return;
     }
     if (!shared && _int.__syncFiles) _int.__syncFiles();
+    _int.__oldFiles();
     // FileReaderSync is only here.
     class FileReaderSync {
       #of(b) { if (!(b instanceof Blob)) throw new TypeError("parameter 1 is not of type 'Blob'."); return b._bytes; }

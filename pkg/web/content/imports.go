@@ -154,7 +154,7 @@ func (p *Page) takeImport(sh *sheet, i *importedSheet, c *sheetFetch) {
 		return
 	}
 	p.sheets.gen++
-	i.sheet = &sheet{up: sh, rule: i, text: p.cssOf(c), opaque: !c.readable || c.warn != "", gen: p.sheets.gen}
+	i.sheet = &sheet{up: sh, rule: i, text: p.cssOf(c), opaque: !c.readable || c.warn != "", gen: p.sheets.gen, quirks: sh.quirks}
 	i.sheet.readHead()
 	p.takeImports(i.sheet, c)
 }
@@ -375,6 +375,4 @@ func usableStyle(h http.Header, quirks, own bool) (ok, refused bool) {
 }
 
 // quirky reports whether the document has no doctype.
-func quirky(doc *dom.Node) bool {
-	return doc != nil && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype })
-}
+func quirky(doc *dom.Node) bool { return doc != nil && doc.Quirks() }

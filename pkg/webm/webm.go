@@ -44,6 +44,7 @@ const (
 	idDefaultDuration   uint32 = 0x23E383
 	idCodecID           uint32 = 0x86
 	idCodecPrivate      uint32 = 0x63A2
+	idCodecDelay        uint32 = 0x56AA
 	idVideo             uint32 = 0xE0
 	idPixelWidth        uint32 = 0xB0
 	idPixelHeight       uint32 = 0xBA
@@ -59,6 +60,7 @@ const (
 	idBlock          uint32 = 0xA1
 	idBlockDuration  uint32 = 0x9B
 	idReferenceBlock uint32 = 0xFB
+	idDiscardPadding uint32 = 0x75A2
 )
 
 const (
@@ -375,6 +377,7 @@ type rawSample struct {
 	size          int
 	ticks         int64
 	blockDurTicks uint64
+	discard       time.Duration // from its end, once decoded
 	laceIndex     int
 	laceCount     int
 	key           bool
@@ -499,6 +502,7 @@ func (p *parser) parseTrackEntry(b []byte) error {
 		num        uint64
 		trackType  uint64
 		defaultDur uint64
+		delay      time.Duration
 		codecID    string
 		codecPriv  []byte
 		width      int
@@ -527,6 +531,12 @@ func (p *parser) parseTrackEntry(b []byte) error {
 				return err
 			}
 			defaultDur = v
+		case idCodecDelay:
+			v, err := readUint(body)
+			if err != nil {
+				return err
+			}
+			delay = time.Duration(min(v, uint64(time.Hour)))
 		case idCodecID:
 			codecID = readString(body)
 		case idCodecPrivate:
@@ -608,6 +618,7 @@ func (p *parser) parseTrackEntry(b []byte) error {
 		tb.track.Channels = channels
 	}
 	tb.track.Codec = mapCodecID(codecID)
+	tb.track.Delay = delay
 	tb.track.Config = codecPriv
 	if tb.track.Codec == "pcm" {
 		tb.track.Config = waveFormat(codecID, rate, channels, depth)
@@ -740,6 +751,7 @@ func (p *parser) parseBlockGroup(br *bufReader, start, end int64, clusterTS uint
 		sampleCount int
 		hasRef      bool
 		blockDur    uint64
+		discard     time.Duration
 	)
 	at := start
 	for at < end {
@@ -771,6 +783,23 @@ func (p *parser) parseBlockGroup(br *bufReader, start, end int64, clusterTS uint
 			if err != nil {
 				return err
 			}
+		case idDiscardPadding: // nanoseconds, with a sign
+			if elemUnknown || dataEnd-dataStart > 8 {
+				return errors.New("webm: invalid DiscardPadding")
+			}
+			b, err := br.readBytes(dataStart, dataEnd-dataStart)
+			if err != nil {
+				return err
+			}
+			var n int64
+			for i, v := range b {
+				if i == 0 {
+					n = int64(int8(v))
+				} else {
+					n = n<<8 | int64(v)
+				}
+			}
+			discard = max(0, time.Duration(n))
 		case idReferenceBlock:
 			hasRef = true
 		default:
@@ -786,6 +815,9 @@ func (p *parser) parseBlockGroup(br *bufReader, start, end int64, clusterTS uint
 			s := &tb.samples[firstSample+i]
 			s.key = key
 			s.blockDurTicks = blockDur
+			if i == sampleCount-1 {
+				s.discard = discard
+			}
 		}
 	}
 	return nil
@@ -1008,11 +1040,12 @@ func (tb *trackBuilder) sample(rs rawSample, scale uint64) (mp4.Sample, time.Dur
 		end = pts + time.Duration(tb.defaultDuration)
 	}
 	return mp4.Sample{
-		Offset: rs.offset,
-		Size:   rs.size,
-		Decode: pts,
-		Show:   pts,
-		Key:    rs.key && (rs.laceIndex == 0 || tb.track.Kind == "soun"),
+		Offset:  rs.offset,
+		Size:    rs.size,
+		Decode:  pts,
+		Show:    pts,
+		Discard: rs.discard,
+		Key:     rs.key && (rs.laceIndex == 0 || tb.track.Kind == "soun"),
 	}, end
 }
 

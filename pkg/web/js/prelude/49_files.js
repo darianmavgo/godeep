@@ -80,6 +80,7 @@
   const types = { txt: "text/plain", html: "text/html", htm: "text/html", css: "text/css", js: "text/javascript", json: "application/json", xml: "text/xml", csv: "text/csv", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", pdf: "application/pdf", mp3: "audio/mpeg", mp4: "video/mp4", webm: "video/webm", zip: "application/zip", wasm: "application/wasm" };
   const typeOf = (name) => { const m = /\.([^.]+)$/.exec(name), t = m && m[1].toLowerCase(); return t && Object.hasOwn(types, t) ? types[t] : ""; };
 
+  _int.__oldFileTools = { ask, typeOf, b64ToBytes, bytesToB64 }; // for 49_filesystem.js
   const steps = Object.create(Object.getPrototypeOf(Object.getPrototypeOf((async function* () {})())).constructor === Object ? Object.prototype : Object.getPrototypeOf(Object.getPrototypeOf(Object.getPrototypeOf((async function* () {})()))));
   Object.defineProperty(steps, Symbol.toStringTag, { value: "FileSystemDirectoryHandle AsyncIterator", configurable: true });
   const walks = new WeakMap();
