@@ -20,6 +20,9 @@ import (
 // for each decoder, and a goroutine that works it, and the sound. The pictures
 // are in webvideo.go.
 
+//go:embed webcapable.js
+var webcapableJS string
+
 //go:embed webcodecs.js
 var webcodecsJS string
 
@@ -142,6 +145,11 @@ func (p *Page) startCodecs() error {
 	}
 	_, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, page})
 	if err == nil {
+		if setup, err = iso.EvalInternal(ctx, webcapableJS, "webcapable.js"); err == nil {
+			_, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, p.mediaEls.handler})
+		}
+	}
+	if err == nil {
 		err = p.startAudio(ctx, h.handler, page)
 	}
 	if err == nil {
@@ -185,6 +193,8 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 	switch what := args[0].Str(); what {
 	case "file type": // [type] -> whether pictures of it can be read
 		return value.FromBool(len(args) > 2 && pictureKind(args[2].Str()) != "")
+	case "plays": // [type] -> whether it does for sure
+		return value.FromBool(len(args) > 2 && p.mediaType(args[2].Str()) == "probably")
 	case "sound": // [codec] -> 0 if that names nothing, 1 for what isn't decoded, or 2
 		if len(args) < 3 {
 			return none

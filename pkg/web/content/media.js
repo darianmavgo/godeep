@@ -943,19 +943,6 @@
   };
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
-  if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
-    let access = null, sealed = c.type !== "webrtc" && c.keySystemConfiguration !== undefined && c.keySystemConfiguration !== null;
-    if (sealed) {
-      const w = "Failed to execute 'decodingInfo' on 'MediaCapabilities': ";
-      try { access = locks.access(c.keySystemConfiguration, c.video, c.audio); } catch (e) {
-        return Promise.reject(new TypeError(w + (e instanceof locks.RootError ? "" : "Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': ") + e.message));
-      }
-    }
-    const good = ok && (!sealed || access !== null);
-    return Promise.resolve({ supported: good, smooth: good, powerEfficient: good && !sealed, keySystemAccess: good ? access : null, configuration: c });
-  };
-
 
   // meet has an element of the page's own text begin.
   const meet = (el) => {
@@ -1150,5 +1137,5 @@
       if (!el.paused) settle(e); // what the event had asked for
     }
     if (type === "playing" || type === "pause" || type === "ended") heeds();
-  }, { handles, trust: (f, first) => { send = f; sentTo = first; } });
+  }, { handles, locks, trust: (f, first) => { send = f; sentTo = first; } });
 })
