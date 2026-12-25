@@ -281,6 +281,9 @@ func mixText(a, b string, k, em float64, whole, noLess bool) (string, bool) {
 	}
 	if ca, cur, ok := ParseColor(a); ok && !cur {
 		if cb, cur, ok := ParseColor(b); ok && !cur {
+			if x, y := readColor(a), readColor(b); x != nil && y != nil {
+				return mixShades(x.used(false, shade{}), y.used(false, shade{}), k).text(), true
+			}
 			return cssColor(mixColor(ca, cb, k)), true
 		}
 	}

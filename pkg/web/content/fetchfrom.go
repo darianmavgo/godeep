@@ -33,13 +33,14 @@ type fetchFrom struct {
 	policy      string // the referrer policy
 	csp         fetch.CSPs
 	nonce       string
-	dynamic     bool      // a script made it, not the parser
-	charset     string    // the attribute of that name
-	priority    string    // fetch.Request.Priority
-	begun       time.Time // but for pictures, which start a moment later
-	turn        *turn     // among the files of the document, or nil
-	blocking    bool      // nothing is painted before it is there
-	at          place     // who asked, for reports of its policy
+	dynamic     bool                         // a script made it, not the parser
+	charset     string                       // the attribute of that name
+	priority    string                       // fetch.Request.Priority
+	begun       time.Time                    // but for pictures, which start a moment later
+	turn        *turn                        // among the files of the document, or nil
+	blocking    bool                         // nothing is painted before it is there
+	answered    func(*fetch.Response, error) // gets the answer as it came, if set
+	at          place                        // who asked, for reports of its policy
 }
 
 // docInfo is what a request says of the document it comes from.

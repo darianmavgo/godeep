@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,7 +17,11 @@ import (
 type linkFetch struct {
 	href, dest, accept string
 	cors, sheet        bool
+	module             bool // a module script
 }
+
+// preloads are the values of as that a preload may have.
+var preloads = []string{"image", "script", "style", "track", "font", "fetch"}
 
 // fetchOf reports what the link n downloads, if anything.
 func fetchOf(n *dom.Node) (linkFetch, bool) {
@@ -32,6 +37,14 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 			return l, false
 		}
 		l.dest = strings.ToLower(strings.TrimSpace(n.Get("as")))
+		if l.dest == "fetch" {
+			l.dest = "empty"
+		}
+	case hasWord(rel, "modulepreload"):
+		switch strings.ToLower(n.Get("as")) {
+		case "", "script":
+			l.dest, l.module = "script", true
+		}
 	case hasWord(rel, "prefetch"):
 		l.dest, l.accept = "prefetch", "" // fetch has it
 		return l, true
@@ -39,7 +52,7 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 	switch l.dest {
 	case "style":
 		l.accept = "text/css,*/*;q=0.1"
-	case "script":
+	case "script", "track", "empty":
 	case "font":
 		l.cors = true
 	case "image":
@@ -56,10 +69,15 @@ func (p *Page) loadLink(n *dom.Node) {
 		p.noticePreload(n)
 	}
 	l, ok := fetchOf(n)
+	if ok && !l.sheet && l.dest != "prefetch" && !p.matches(n) || hasWord(n.Get("rel"), "preload") && !p.usable(n) {
+		return
+	}
 	if !ok || p.fetcher == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
 	ctx, from, rt := p.loading(), p.from(n), p.Runtime
+	from.module = l.module
+	p.ready(l, &from)
 	if l.dest == "prefetch" {
 		from.turn = p.nextAhead()
 	}
@@ -89,7 +107,7 @@ func (p *Page) loadLink(n *dom.Node) {
 				defer p.holdLoad(-1)
 			}
 			if strings.HasPrefix(meta.URL, "http://") || strings.HasPrefix(meta.URL, "https://") {
-				kind := l.dest
+				kind := strings.Replace(l.dest, "empty", "fetch", 1)
 				if kind == "style" {
 					kind = "stylesheet"
 				}
@@ -122,6 +140,33 @@ func (p *Page) loadLink(n *dom.Node) {
 			p.linkDone(n, ok)
 		})
 	})
+}
+
+// matches reports whether the attribute media of the link n fits the screen.
+func (p *Page) matches(n *dom.Node) bool {
+	media := strings.TrimSpace(n.Get("media"))
+	return media == "" || !isNonScreenMedia(media) && p.screen().Matches(media)
+}
+
+// usable reports whether the link n preloads a file of a type that can be of use.
+func (p *Page) usable(n *dom.Node) bool {
+	t := strings.ToLower(strings.TrimSpace(n.Get("type")))
+	if t == "" {
+		return true
+	}
+	switch strings.ToLower(n.Get("as")) {
+	case "image":
+		return imageTypes[t]
+	case "script":
+		return javaScript(t)
+	case "style":
+		return t == "text/css"
+	case "font":
+		return slices.Contains([]string{"font/woff", "font/woff2", "font/otf", "font/ttf", "font/sfnt"}, t)
+	case "track":
+		return t == "text/vtt"
+	}
+	return true
 }
 
 // linkDone tells scripts that what the link n names, or the style n, has loaded or failed.

@@ -45,6 +45,7 @@ type atom struct {
 	tab   float64 // of a tab: how far apart the places are that it goes to
 	brk   bool    // a line can break before it, inside a word
 	shy   bool    // and it ends with a hyphen then
+	shuts bool    // of a gap: it's where an element ends
 	clone int8    // of a gap: 1 if it comes again after every break until one with -1
 	tail  float64 // and how wide that one is
 	level uint8   // odd: it runs to the left (UAX #9)
@@ -370,6 +371,23 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 	least = 24
 	penY = ny
 
+	// An element with a box or a picture in it makes its line as high as its own text would.
+	var within *dom.Node
+	reach := func(n *dom.Node) {
+		if e.quirks || n == nil || parent(n) == within {
+			return
+		}
+		within = parent(n)
+		for p := within; p != nil && p != b.Node && p.Type == dom.TypeElement; p = parent(p) {
+			if e.style(p).Display == "contents" {
+				continue
+			}
+			if !e.isInline(p) {
+				break
+			}
+			cur.reach(&Run{upright: e.standing(p)})
+		}
+	}
 	var waiting []*atom // floats that go below the line
 	float := func(a *atom) {
 		fy := penY
@@ -426,7 +444,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		}
 		lines = append(lines, placedLine{built: cur, x: lineX, y: penY, maxW: limit})
 		penY += cur.height + below
-		cur = newLine()
+		cur, within = newLine(), nil
 		empty, space = true, false
 		lineX, limit, penY = lineBoxBounds(penY)
 	}
@@ -461,6 +479,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			}
 		}
 	}
+	shut := 0 // the first atom after the ends of elements that are on the line already
 	for i := range atoms {
 		note(i)
 		a := &atoms[i]
@@ -468,7 +487,7 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			break // there is a line more than are shown
 		}
 		a.at(cur.width)
-		breakAll := a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all"
+		breakAll := a.kind == atomWord && a.wrap && (a.st.WordBreak == "break-all" || a.st.LineBreak == "anywhere")
 		if !empty && !breakAll && canBreak(atoms, i) && (cur.width+clusterWidth(atoms, i)+tail-closing(atoms, i, tail) > min(limit, wrapAt)+slack || slices.Contains(starts, i)) {
 			if a.shy && a.brk {
 				s, long := hyphen(a.face)
@@ -499,10 +518,17 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 		if a.kind == atomWord && normalLine(a.st) {
 			run.grow()
 		}
+		if i < shut {
+			continue
+		}
 		switch a.kind {
 		case atomBreak:
 			cur.trimSpace()
 			cur.add(Run{Face: a.face, Color: a.st.Ink(), Node: a.node, upright: a.upright})
+			for shut = i + 1; shut < len(atoms) && atoms[shut].kind == atomGap && atoms[shut].shuts && atoms[shut].clone == 0; shut++ { // what ends here ends on this line
+				g := &atoms[shut]
+				cur.add(Run{W: g.advance, Face: g.face, Color: g.st.Ink(), Node: g.node, upright: g.upright, level: g.level})
+			}
 			flush(true)
 			if side := a.st.Clear; side == "left" || side == "right" || side == "both" {
 				if y := e.nextFloatClearY(penY, side); y > penY {
@@ -579,9 +605,11 @@ func (e *engine) wrapLines(b *Box, nodes []*dom.Node, block *css.Style, x, y, ma
 			run = pictureRun(a.img, a.w-a.margin[3]-a.margin[1], a.h, a.margin, a.node, a.st)
 			run.upright, run.level = a.upright, a.level
 			cur.add(run)
+			reach(a.node)
 			empty, space = false, false
 		case atomBox:
 			cur.add(Run{Box: a.box, W: a.w, Node: a.node, Style: a.st, upright: a.upright, level: a.level})
+			reach(a.node)
 			empty, space = false, false
 		}
 	}
@@ -818,7 +846,7 @@ func fitting(face *skia.Face, s string, w float64) int {
 	return n
 }
 
-func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
+func (e *engine) appendText(n *dom.Node, text string, st *css.Style, out *[]atom) {
 	if text == "" {
 		return
 	}
@@ -924,7 +952,11 @@ func (e *engine) appendText(text string, st *css.Style, out *[]atom) {
 		for j < len(text) && !isSpace(text[j]) {
 			j++
 		}
-		splitWord(text[i:j], st.WordBreak == "keep-all", func(w string, brk, shy bool) {
+		by := lineRules{keepAll: st.WordBreak == "keep-all", how: st.LineBreak}
+		if !by.keepAll && strings.ContainsAny(text[i:j], "“”"+looseStartsCJ+loosePrefixesCJ) {
+			by.lang = eastAsian(n)
+		}
+		splitWord(text[i:j], by, func(w string, brk, shy bool) {
 			e.capitals(w, st, face, func(w string, face *skia.Face) {
 				*out = append(*out, atom{kind: atomWord, text: w, st: st, face: face, advance: face.Measure(w), wrap: wrap, brk: brk, shy: shy})
 				brk = false
@@ -1009,10 +1041,9 @@ func isSpace(c byte) bool {
 }
 
 // splitWord calls add for each part of a word, with whether a line can break
-// before it: after a hyphen, and between Chinese, Japanese and Korean
-// characters (a small part of UAX #14). shy says that there is a soft hyphen,
-// which shows if the line does.
-func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
+// before it: between ASCII characters as Blink has it, and by lineBreaks around
+// others. shy says that there is a soft hyphen, which shows if the line does.
+func splitWord(s string, by lineRules, add func(part string, brk, shy bool)) {
 	plain := true
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 || i > 0 && strings.IndexByte("([{<", s[i]) >= 0 || i < len(s)-1 && (s[i] == '?' || s[i] == '-') {
@@ -1026,7 +1057,8 @@ func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
 	}
 	const zeroWidthSpace, softHyphen = '\u200b', '\u00ad'
 	start, brk, shy := 0, false, false
-	var prev, prev2 rune
+	var prev rune
+	var ends map[int]bool
 	cut := func(at int, next bool) {
 		if at > start {
 			add(s[start:at], brk, shy)
@@ -1037,37 +1069,31 @@ func splitWord(s string, keepAll bool, add func(part string, brk, shy bool)) {
 		if r == zeroWidthSpace || r == softHyphen {
 			cut(i, true)
 			brk, shy = true, r == softHyphen && (start < i || shy)
-			start, prev, prev2 = i+utf8.RuneLen(r), r, prev
+			start, prev = i+utf8.RuneLen(r), r
 			continue
 		}
 		if i > start {
 			ok := false
 			switch {
-			case prev < 0x80 && r < 0x80 && prev != '-':
+			case prev < 0x80 && r < 0x80 && (prev != '-' || !unicode.IsDigit(r)):
 				ok = parts(prev, r)
-			case prev == '-' && r < 0x80 && !unicode.IsDigit(r):
-				ok = parts(prev, r)
-			case prev == '-' || prev == '\u2010' || prev == '–' || prev == '—':
-				// Between digits too (330-331), but not after a minus sign.
-				ok = i > 1 && unicode.IsLetter(r) || unicode.IsDigit(r) && (unicode.IsLetter(prev2) || unicode.IsDigit(prev2))
-			case !keepAll && (isWide(prev) || isWide(r)):
-				ok = !strings.ContainsRune(notAtStart, r) && !strings.ContainsRune(notAtEnd, prev) && !unicode.Is(unicode.M, r)
+			case prev == '-' && r < 0x80: // between digits too (330-331), but not after a minus sign
+				ok = i > 1 && (s[i-2] >= '0' && s[i-2] <= '9' || s[i-2]|0x20 >= 'a' && s[i-2]|0x20 <= 'z')
+			default:
+				if ends == nil {
+					ends = lineBreaks(s, by)
+				}
+				ok = ends[i] && !(by.keepAll && keptTogether(prev, r))
 			}
 			if ok {
 				cut(i, true)
 				start = i
 			}
 		}
-		prev, prev2 = r, prev
+		prev = r
 	}
 	cut(len(s), false)
 }
-
-// Characters that don't start a line, and that don't end one, between wide ones.
-const (
-	notAtStart = "、。，．！？：；）」』】〕〉》〗〙〛”’…‥ー々ゝゞヽヾ・゛゜ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ)]}!?,.:;%\u00a0\u2060"
-	notAtEnd   = "（「『【〔〈《〖〘〚“‘([{$¥￥\u00a0\u2060"
-)
 
 // isWide reports whether lines can break around r, as in Chinese, Japanese
 // and Korean text.

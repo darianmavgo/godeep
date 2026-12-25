@@ -483,7 +483,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 
 	repl, isRepl := e.replacedElem(n)
 	if isRepl {
-		contentW, specH = replacedSize(n, repl, contentW, specH, widthSet, heightSet)
+		contentW, specH = replacedSize(n, st, repl, contentW, specH, widthSet, heightSet)
 		if !widthSet && !heightSet && e.fluid(n, st) {
 			w := max(0, cbW-ml-mr-bw[3]-bw[1]-pad[3]-pad[1])
 			contentW, specH = w, specH*w/contentW
@@ -544,7 +544,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if tbl != nil && st.TableLayout != "fixed" {
+	if tbl != nil {
 		contentW = max(contentW, tbl.least)
 	}
 	if isRepl && st.MaxHeight.Unit != css.UnitAuto {
@@ -569,6 +569,11 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			if mw > contentW {
 				contentW = mw
 				widthSet = true
+				if r := 0.0; isRepl && st.Height.Unit == css.UnitAuto {
+					if r = styledRatio(n, st, repl); r > 0 {
+						specH = contentW / r
+					}
+				}
 			}
 		}
 	}
@@ -1100,7 +1105,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 				sh, hs = v, true
 			}
 		}
-		iw, ih := replacedSize(n, repl, 0, sh, false, hs)
+		iw, ih := replacedSize(n, st, repl, 0, sh, false, hs)
 		if st.MaxHeight.Unit != css.UnitAuto && (!st.MaxHeight.OfRoom() || around >= 0) {
 			mh, mok := css.Resolve(st.MaxHeight, st.FontSize, around)
 			if st.BoxSizing == "border-box" {
@@ -1643,7 +1648,37 @@ func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
 	return e.replaced[n], true
 }
 
-func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet bool) (float64, float64) {
+// styledRatio is the shape that aspect-ratio gives n, 0 if n goes by its own.
+func styledRatio(n *dom.Node, st *css.Style, img image.Image) float64 {
+	if st.AspectAuto && n.Tag != "iframe" {
+		w, h := intrinsic(n, img)
+		if n.Tag == "img" && img != nil {
+			if skia.NaturalOf(img, float64(n.Density)).Ratio > 0 {
+				return 0
+			}
+		} else if w > 0 && h > 0 {
+			return 0
+		}
+	}
+	return st.AspectRatio
+}
+
+func replacedSize(n *dom.Node, st *css.Style, img image.Image, specW, specH float64, wSet, hSet bool) (float64, float64) {
+	if z := st.Zoomed(); z != 1 {
+		plain := css.Style{AspectRatio: st.AspectRatio, AspectAuto: st.AspectAuto}
+		w, h := replacedSize(n, &plain, img, specW/z, specH/z, wSet, hSet)
+		return w * z, h * z
+	}
+	if r := styledRatio(n, st, img); r > 0 && !(wSet && hSet) {
+		if hSet {
+			return specH * r, specH
+		}
+		if !wSet {
+			plain := css.Style{}
+			specW, _ = replacedSize(n, &plain, img, 0, 0, false, false)
+		}
+		return specW, specW / r
+	}
 	if n.Tag == "iframe" { // its size says nothing about its shape
 		if !wSet {
 			specW = 300
@@ -1811,6 +1846,27 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 	return pn
 }
 
+// folded gives the children of the details element n that have a place: its first
+// summary and, if it is open, the rest. That is in one box, its
+// ::details-content, which shows if n sets out its children as items.
+func (e *engine) folded(n *dom.Node, kids []*dom.Node) []*dom.Node {
+	var out, rest []*dom.Node
+	for _, c := range kids {
+		if len(out) == 0 && c.Type == dom.TypeElement && c.Tag == "summary" {
+			out = append(out, c)
+		} else {
+			rest = append(rest, c)
+		}
+	}
+	if !n.HasAttr("open") || len(rest) == 0 {
+		return out
+	}
+	if d := e.style(n).Display; strings.HasSuffix(d, "flex") || strings.HasSuffix(d, "grid") {
+		return append(out, e.anonymous(n, rest, "block"))
+	}
+	return append(out, rest...)
+}
+
 func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	if n == nil {
 		return nil
@@ -1822,6 +1878,8 @@ func (e *engine) composedChildren(n *dom.Node) []*dom.Node {
 	kids = e.flat(n)
 	if n.Tag == "ruby" {
 		kids = e.ruby(n, kids)
+	} else if n.Tag == "details" && n.NS == "" {
+		kids = e.folded(n, kids)
 	}
 	kids = e.withBackdrops(kids)
 	if n.Type == dom.TypeElement {
@@ -2052,20 +2110,20 @@ func (e *engine) isBlock(n *dom.Node) bool {
 		return true
 	}
 	switch st.Display {
-	case "block", "flex", "grid", "table", "list-item", "table-caption":
+	case "block", "flex", "grid", "table", "list-item":
 		return true
 	}
-	return replacedTag(n.Tag) && tablePart(st.Display) && !e.isTablePart(n)
+	return replacedTag(n.Tag) && (tablePart(st.Display) || st.Display == "table-caption") && !e.isTablePart(n)
 }
 
-// isTablePart reports whether n is a row, a cell or a group of rows, which has
+// isTablePart reports whether n is a row, a cell, a group of rows or a caption, which has
 // to be in a table.
 func (e *engine) isTablePart(n *dom.Node) bool {
 	if n == nil || n.Type != dom.TypeElement || n.Tag == "br" {
 		return false
 	}
 	d := e.style(n).Display
-	return tablePart(d) && (d == "table-cell" || !replacedTag(n.Tag)) // a picture isn't a row
+	return (tablePart(d) || d == "table-caption") && (d == "table-cell" || !replacedTag(n.Tag)) // a picture isn't a row
 }
 
 func resolveSides(sides [4]css.Length, font, cbW float64) [4]float64 {
@@ -2240,7 +2298,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			cbH = e.highAround(n)
 		}
 		img := e.replaced[n]
-		w, h := replacedSize(n, img, 0, 0, false, false)
+		w, h := replacedSize(n, st, img, 0, 0, false, false)
 		fluid := e.fluid(n, st)
 		// While the room is being worked out, there is nothing to take a part of.
 		given := func(l css.Length) bool {
@@ -2260,7 +2318,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 				}
 			}
 			fluid = fluid && !ws && !hs
-			w, h = replacedSize(n, img, sw, sh, ws, hs)
+			w, h = replacedSize(n, st, img, sw, sh, ws, hs)
 		}
 		if fluid && forMeasure {
 			w = 0
@@ -2269,7 +2327,13 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			room := max(0, cbW-m[1]-m[3])
 			w, h = room, h*room/w
 		}
+		was := w
 		w, h = pictureLimits(st, w, h, cbW, cbH, given)
+		if w > was && st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 {
+			if r := styledRatio(n, st, img); r > 0 {
+				h = w / r
+			}
+		}
 		m := resolveSides(st.Margin, st.FontSize, side)
 		framedPicture = framed(st) || HasControls(n) || n.Tag == "video" || n.State&dom.Broken != 0
 		if !framedPicture {
@@ -2368,6 +2432,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
+	ends := len(*out)
 	gap(padR+frame[1], n, -clone)
 	if st.Display != "contents" && before == margin && !forMeasure && hollow((*out)[before:]) { // it has a place, though there is nothing in it
 		a := atom{kind: atomGap, st: st, face: e.styleFace(st), node: n}
@@ -2377,6 +2442,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		*out = append(*out, a)
 	}
 	gap(marR, parent(n), 0)
+	for i := ends; ends > before && i < len(*out); i++ {
+		(*out)[i].shuts = true
+	}
 	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
 		for i := first; i < len(*out); i++ {
 			a := &(*out)[i]

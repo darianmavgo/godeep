@@ -193,7 +193,7 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 
 	if resp.StatusCode != http.StatusSwitchingProtocols {
 		_ = raw.Close()
-		return nil, fmt.Errorf("ws: handshake status %d", resp.StatusCode)
+		return nil, fmt.Errorf("Error during WebSocket handshake: Unexpected response code: %d", resp.StatusCode)
 	}
 	if !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") {
 		_ = raw.Close()

@@ -60,7 +60,7 @@ var systemColors = map[string]uint32{
 	"scrollbar": 0xffffff, "threeddarkshadow": 0x000000, "threedface": 0xf0f0f0, "threedhighlight": 0x000000,
 	"threedlightshadow": 0x000000, "threedshadow": 0x000000, "window": 0xffffff, "windowframe": 0x000000,
 	"selecteditem": 0x1967d2, "selecteditemtext": 0xffffff, "accentcolor": 0x0075ff, "accentcolortext": 0xffffff,
-	"windowtext": 0x000000, "canvas": 0xffffff, "canvastext": 0x000000, "linktext": 0x0066cc, "visitedtext": 0x551a8b,
+	"activetext": 0xff0000, "windowtext": 0x000000, "canvas": 0xffffff, "canvastext": 0x000000, "linktext": 0x0066cc, "visitedtext": 0x551a8b,
 	"buttonborder": 0x000000, "field": 0xffffff, "fieldtext": 0x000000, "mark": 0xffff00, "marktext": 0x000000,
 }
 
@@ -128,8 +128,11 @@ func parsePlainColor(s string, dark bool, on color.NRGBA) (c color.NRGBA, curren
 		}
 	}
 	if strings.HasSuffix(s, ")") && strings.Contains(s, "(") {
-		t, ok := parseTint(s, dark, on)
-		return t.color(), false, ok
+		t := readColor(s)
+		if t == nil {
+			return color.NRGBA{}, false, false
+		}
+		return t.resolve(dark, shadeOf(on)).color(), false, true
 	}
 	if rgb, found := namedColors[low]; found {
 		return fromRGB(rgb), false, true

@@ -518,6 +518,15 @@ func (o *Object) CopyHidden(from *Object) {
 	}
 }
 
+// AddHidden gives o the hidden properties of from that it doesn't have.
+func (o *Object) AddHidden(from *Object) {
+	for i := range from.Shape.entries {
+		if e := &from.Shape.entries[i]; e.flags&deletedProp == 0 && strings.HasPrefix(e.key, HiddenPrefix) && !o.HasOwn(e.key) {
+			o.Define(e.key, from.Slots[i], e.flags)
+		}
+	}
+}
+
 // DefineProperty is Define taking a descriptor. An accessor keeps the half of
 // an existing pair that desc does not give.
 func (o *Object) DefineProperty(key string, desc PropDesc) {
