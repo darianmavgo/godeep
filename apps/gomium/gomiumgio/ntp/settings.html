@@ -1,28 +1,66 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Settings{{if .Sub}} - {{.Title}}{{end}}</title><style>
 {{with .C}}body{margin:0;min-height:100vh;background:{{.Page}};color:{{.Text}};font:13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
-#side{position:fixed;left:0;top:0;width:266px}
-#side h1{height:56px;margin:0 0 8px;padding-left:67px;font-size:22px;font-weight:500;line-height:58px}
+#header{position:fixed;left:0;right:0;top:0;z-index:1;display:flex;align-items:center;height:56px;background:{{.Page}}}
+#header.over{box-shadow:0 2px 6px #0006}
+#header svg{width:24px;height:24px;margin:0 22px 0 21px;fill:{{.Text}}}
+#header h1{margin:0;font-size:22px;font-weight:500;line-height:24px}
+#all{display:flex;padding-top:56px}
+#left,#right{flex:1 1 0}
+#left{min-width:266px}
+#side{position:fixed;left:0;top:56px;width:266px;padding-top:8px}
 #side a{display:flex;align-items:center;box-sizing:border-box;height:40px;width:264px;padding-left:24px;gap:20px;border-radius:0 20px 20px 0;color:{{.Text}};font-weight:500;font-size:14px;text-decoration:none}
 #side a svg{width:20px;height:20px;fill:currentColor}
 #side a:hover{background:{{.Hover}}}
 #side a.on{background:{{.On}};color:{{.Accent}}}
-main{width:680px;margin:0 auto;padding:85px 0 40px 114px}
+main{flex:1 1 708px;min-width:0}
+main>div{width:96%;max-width:680px;margin:0 auto;padding:29px 0 40px}
 main h2{margin:0 0 16px;font-size:14px;font-weight:400}
+main>.sub{padding:0}
+.sub .card{box-sizing:border-box;min-height:calc(100vh - 56px);padding-bottom:60px;border-radius:0}
+.sub h2{display:flex;align-items:center;min-height:40px;margin:0;padding:8px 20px 24px 10px;font-weight:500}
+.sub h2 a{padding:10px;margin-right:4px;border-radius:20px}
+.sub h2 a:hover{background:{{.Hover}}}
+.sub h2 svg{display:block;width:20px;height:20px;fill:{{.Dim}}}
 .card{background:{{.Card}};border-radius:8px;box-shadow:0 1px 2px #0003,0 1px 3px 1px #0002}
 .row{display:flex;align-items:center;box-sizing:border-box;min-height:48px;padding:0 20px;border-top:1px solid {{.Rule}}}
-.row:first-child,.in,[role=radio]{border-top:0}
+.row:first-child,h2+.row,.in,[role=radio]{border-top:0}
 .in{padding-left:60px}
+.sign{flex:none;width:20px;height:20px;margin-right:16px;fill:{{.Dim}}}
+img.sign{width:16px;height:16px;margin-right:20px}
+.opt{display:flex;align-items:center;box-sizing:border-box;flex:1;min-height:48px;border-top:1px solid {{.Rule}}}
+.opt .sign{margin-right:6px}
+.what{border-top:0}
 .row>span{flex:1}
 .row small{display:block;font-size:13px;color:{{.Dim}}}
 .two{min-height:64px}
 a.row,.row a.site{color:inherit;text-decoration:none}
-.head{padding:20px 20px 8px;border-top:0;font-weight:500}
+.head{padding:17px 20px 7px;border-top:0;font-weight:500}
 .head+*{border-top:0}
 .head small,.note{color:{{.Dim}};font-weight:400}
-.list{min-height:40px;border-top:0;color:{{.Dim}}}
-.back{display:inline-flex;vertical-align:middle;margin-right:12px;border-radius:12px}
-.back svg{width:24px;height:24px;fill:{{.Text}}}
+.list{margin-top:6px;border-top:0;color:{{.Dim}}}
+.list+*,.note+*{border-top:0}
+.row+.list{margin-top:20px}
+.head+.list{margin-top:10px}
+.list+.note{min-height:44px}
+.head.tall{padding:12px 20px 10px}
+.what{padding-left:60px}
+#usage{min-height:22px;padding-top:0;padding-bottom:0}
+#usage+*{min-height:46px}
+.head.last{min-height:61px;padding:26px 20px 3px}
+.list button{position:relative;top:-5px}
+.last>span{position:relative;top:-5px}
+#about{min-height:20px}
+.ask{position:fixed;inset:0;z-index:2;display:none;align-items:center;justify-content:center;background:#0009}
+.ask.open{display:flex}
+.ask form{display:block;flex:none;box-sizing:border-box;width:512px;padding:18px 20px 15px;border-radius:8px;background:{{.Card}};box-shadow:0 0 16px #0002,0 16px 16px #0004}
+.ask h3{margin:0 0 15px;font-size:15px;font-weight:400;line-height:20px}
+.ask label{display:block;font-size:11px;font-weight:500;line-height:15px}
+.ask input{display:block;width:100%;height:36px;margin:7px 0 35px;border-bottom:2px solid transparent;font-size:13px;font-weight:400}
+.ask input:focus{background:{{.Off}};border-bottom-color:{{.Accent}};outline:0}
+.ask p{display:flex;justify-content:flex-end;gap:8px;margin:0}
+.ask .do{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}}}
+.ask .do:disabled{border-color:transparent;background:{{.Field}};color:{{.OffKnob}}}
 .go{width:20px;height:20px;fill:{{.Dim}}}
 .knob{position:relative;width:26px;height:16px;border-radius:8px;background:{{.Off}}}
 .knob:after{content:"";position:absolute;left:4px;top:4px;width:8px;height:8px;border-radius:4px;background:{{.OffKnob}}}
@@ -30,29 +68,43 @@ a.row,.row a.site{color:inherit;text-decoration:none}
 .knob.on:after{left:12px;top:2px;width:12px;height:12px;border-radius:6px;background:{{.OnKnob}}}
 .dot{box-sizing:border-box;width:16px;height:16px;margin-right:20px;border:2px solid {{.Dim}};border-radius:8px}
 .dot.on{border-color:{{.Accent}};background:radial-gradient({{.Accent}} 4px,transparent 4.5px)}
-select{box-sizing:border-box;width:200px;height:36px;padding:0 8px;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit}
+select{box-sizing:border-box;width:200px;height:36px;padding:0 24px 0 10px;appearance:none;border:1px solid {{.Edge}};border-radius:8px;background:{{.Card}};color:{{.Text}};font:inherit;font-size:12px}
+.pick{position:relative}
+.pick svg{position:absolute;right:10px;top:16px;width:8px;height:4px;fill:{{.Dim}};pointer-events:none}
 form{display:flex;flex:1;gap:8px;margin:0}
 input{box-sizing:border-box;flex:1;height:32px;padding:0 8px;border:0;border-radius:8px;background:{{.Field}};color:{{.Text}};font:inherit}
-button,.button{box-sizing:border-box;height:32px;padding:5px 16px;border:1px solid {{.Edge}};border-radius:16px;background:transparent;color:{{.Accent}};font:500 13px/20px Roboto,"Segoe UI",system-ui,sans-serif;text-decoration:none}
+button,.button{box-sizing:border-box;height:36px;min-width:66px;padding:7px 16px;text-align:center;border:1px solid {{.Line}};border-radius:16px;background:transparent;color:{{.Accent}};font:500 13px/20px Roboto,"Segoe UI",system-ui,sans-serif;text-decoration:none}
 {{end}}</style></head><body>
-<nav id="side"><h1>Settings</h1>
+<div id="header"><svg viewBox="0 0 24 24"><path d="M5.225 10.265A6.996 6.996 0 0 1 12 5h9.733a11.976 11.976 0 0 0-19.512.061l3.004 5.204zM22.898 7h-6.003a6.979 6.979 0 0 1 1.162 8.498l.008.004-4.872 8.438A11.98 11.98 0 0 0 22.898 7zm-9.009 11.735A6.964 6.964 0 0 1 5.944 15.5l-.004.002-4.87-8.435a11.98 11.98 0 0 0 9.812 16.877l3.007-5.21z"/><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"/></svg><h1>Settings</h1></div>
+<div id="all"><div id="left"></div><nav id="side">
 {{range .Menu}}<a href="{{.To}}"{{if .On}} class="on"{{end}}><svg viewBox="0 -960 960 960"><path d="{{.Icon}}"/></svg>{{.Name}}</a>
 {{end}}</nav>
-<main><h2>{{with .Back}}<a class="back" id="back" aria-label="Back" href="{{.}}"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></a>{{end}}{{.Title}}</h2><div class="card">
+<main><div{{if .Back}} class="sub"><div class="card"{{end}}>{{with .Back}}<h2><a id="back" aria-label="Back" href="{{.}}"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></a>{{else}}<h2>{{end}}{{.Title}}</h2>{{if not .Back}}<div class="card">{{end}}
 {{range .Rows}}{{if eq .Kind "toggle"}}<a class="row{{if .Sub}} two{{end}}" id="{{.ID}}" role="switch" aria-checked="{{.On}}" href="{{.To}}"><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span><i class="knob{{if .On}} on{{end}}"></i></a>
-{{else if eq .Kind "radio"}}<a class="row{{if .In}} in{{end}}" id="{{.ID}}" role="radio" aria-checked="{{.On}}" href="{{.To}}"><i class="dot{{if .On}} on{{end}}"></i><span>{{.Name}}{{with .Sub}} <small>{{.}}</small>{{end}}</span></a>
-{{else if eq .Kind "select"}}<div class="row"><span>{{.Name}}</span><select id="{{.ID}}" aria-label="{{.Name}}">{{range .Options}}<option value="{{.To}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
-{{else if eq .Kind "text"}}<div class="row in"><form action="{{.To}}">{{if .Answer}}<input type="hidden" name="kind" value="{{.Key}}"><input type="hidden" name="answer" value="{{.Answer}}"><input id="{{.ID}}" name="site"{{else}}<input type="hidden" name="key" value="{{.Key}}"><input id="{{.ID}}" name="value" value="{{.Value}}"{{end}} placeholder="{{.Name}}" aria-label="{{.Name}}"><button>{{.Do}}</button></form></div>
+{{else if eq .Kind "radio"}}<a class="row{{if .In}} in{{end}}" id="{{.ID}}" role="radio" aria-checked="{{.On}}" href="{{.To}}"><i class="dot{{if .On}} on{{end}}"></i>{{if .Icon}}<div class="opt{{if .Sub}} two{{end}}">{{template "sign" .}}{{end}}<span>{{.Name}}{{with .Sub}} <small>{{.}}</small>{{end}}</span>{{if .Icon}}</div>{{end}}</a>
+{{else if eq .Kind "select"}}<div class="row{{if .Icon}} what{{end}}">{{template "sign" .}}<span>{{.Name}}</span><div class="pick"><select id="{{.ID}}" aria-label="{{.Name}}">{{range .Options}}<option value="{{.To}}"{{if .On}} selected{{end}}>{{.Name}}</option>{{end}}</select><svg viewBox="0 0 8 4"><path d="M0 0h8L4 4z"/></svg></div></div>
+{{else if eq .Kind "text"}}<div class="row in"><form action="{{.To}}"><input type="hidden" name="key" value="{{.Key}}"><input id="{{.ID}}" name="value" value="{{.Value}}" placeholder="{{.Name}}" aria-label="{{.Name}}"><button>{{.Do}}</button></form></div>
 {{else if eq .Kind "page"}}<div class="row in"><span>{{.Name}}</span><a class="button" href="{{.To}}">Remove</a></div>
 {{else if eq .Kind "link"}}<div class="row in"><a class="button" id="{{.ID}}" href="{{.To}}">{{.Name}}</a></div>
-{{else if eq .Kind "open"}}<a class="row two" id="{{.ID}}" href="{{.To}}"><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span><svg class="go" viewBox="0 0 20 20"><path d="M7.5 5v10l5-5z"/></svg></a>
-{{else if eq .Kind "head"}}<div class="row head"><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span></div>
-{{else if eq .Kind "list"}}<div class="row list">{{.Name}}</div>
-{{else if eq .Kind "note"}}<div class="row note"><span>{{.Name}}</span></div>
-{{else if eq .Kind "site"}}<div class="row"><span><a class="site" href="{{.To}}">{{.Name}}</a></span><a class="button" href="{{.Remove}}">Remove</a></div>
-{{else if eq .Kind "sure"}}<div class="row">{{with .Value}}<span>{{.}}</span>{{end}}<a class="button sure" id="{{.ID}}" href="{{.To}}" data-ask="{{.Sub}}">{{.Name}}</a></div>
+{{else if eq .Kind "open"}}<a class="row{{if .Sub}} two{{end}}"{{with .ID}} id="{{.}}"{{end}} href="{{.To}}">{{template "sign" .}}<span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span><svg class="go" viewBox="0 0 24 24"><path d="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg></a>
+{{else if eq .Kind "head"}}<div class="row head{{if .Sub}} tall{{end}}"{{with .ID}} id="{{.}}"{{end}}><span>{{.Name}}{{with .Sub}}<small>{{.}}</small>{{end}}</span></div>
+{{else if eq .Kind "list"}}<div class="row list"><span>{{.Name}}</span>{{if .On}}<button class="add">Add</button><div class="ask"><form action="{{.To}}" role="dialog" aria-label="Add a site"><h3>Add a site</h3><input type="hidden" name="kind" value="{{.Key}}"><input type="hidden" name="answer" value="{{.Answer}}"><label>Site<input id="{{.ID}}" name="site" placeholder="example.com" spellcheck="false" autocomplete="off"></label><p><button type="button" class="cancel">Cancel</button><button class="do" disabled>Add</button></p></form></div>{{end}}</div>
+{{else if eq .Kind "note"}}<div class="row note{{if .In}} in{{end}}"{{with .ID}} id="{{.}}"{{end}}><span>{{.Name}}</span></div>
+{{else if eq .Kind "site"}}<div class="row">{{template "sign" .}}<span><a class="site" href="{{.To}}">{{.Name}}</a></span><a class="button" href="{{.Remove}}">Remove</a></div>
+{{else if eq .Kind "sure"}}<div class="row{{if .Head}} head last{{else}} in{{end}}">{{with .Head}}<span>{{.}}</span>{{end}}{{with .Value}}<span>{{.}}</span>{{end}}<a class="button sure" id="{{.ID}}" href="{{.To}}" data-ask="{{.Sub}}">{{.Name}}</a></div>
 {{else}}<div class="row two"><span>{{.Name}}<small>{{.Sub}}</small></span></div>
-{{end}}{{end}}</div></main>{{.Dialog}}
+{{end}}{{end}}</div></div></main><div id="right"></div></div>{{.Dialog}}
+{{define "sign"}}{{if .Icon}}<svg class="sign" viewBox="{{.Box}}"><path d="{{.Icon}}"/></svg>{{else if .Image}}<img class="sign" src="{{.Image}}" alt="">{{end}}{{end}}
 <script>for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => { location.href = s.value; });
-for (const a of document.querySelectorAll(".sure")) a.addEventListener("click", (e) => { if (!confirm(a.dataset.ask)) e.preventDefault(); });</script>
+for (const a of document.querySelectorAll(".sure")) a.addEventListener("click", (e) => { if (!confirm(a.dataset.ask)) e.preventDefault(); });
+const bar = document.getElementById("header"), over = () => bar.classList.toggle("over", scrollY > 0 || !!document.querySelector(".sub"));
+addEventListener("scroll", over);
+over();
+for (const b of document.querySelectorAll(".add")) {
+	const ask = b.nextElementSibling, site = ask.querySelector("[name=site]"), shut = () => { ask.classList.remove("open"); b.focus(); };
+	b.addEventListener("click", () => { ask.classList.add("open"); site.focus(); });
+	site.addEventListener("input", () => { ask.querySelector(".do").disabled = !site.value.trim(); });
+	ask.querySelector(".cancel").addEventListener("click", shut);
+	ask.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
+}</script>
 </body></html>

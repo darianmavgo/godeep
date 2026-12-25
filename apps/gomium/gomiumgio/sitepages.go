@@ -121,6 +121,22 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 	at, query, _ := strings.Cut(at, "?")
 	switch at {
 	case sitesURL:
+		add(settingsRow{Kind: "head", Name: "Recent activity"})
+		recent := slices.Clone(told)
+		slices.SortStableFunc(recent, func(a, b settings.WebSiteSetting) int { return b.Changed.Compare(a.Changed) })
+		var shown []string
+		for _, s := range recent {
+			if slices.Contains(shown, s.Site) || !isSiteKind(s.Kind) {
+				continue
+			}
+			if shown = append(shown, s.Site); len(shown) > recentSites {
+				break
+			}
+			add(settingsRow{Kind: "open", Site: s.Site, Name: siteShown(s.Site), Sub: recentOf(told, s.Site), To: siteTo(s.Site)})
+		}
+		if len(shown) == 0 {
+			add(settingsRow{Kind: "note", In: true, Name: "No recently changed permissions"})
+		}
 		add(settingsRow{Kind: "open", ID: "all-sites", Name: "View permissions and data stored across sites", To: allSitesURL})
 		for _, in := range []bool{false, true} {
 			name := "Permissions"
@@ -136,7 +152,7 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 				if m.Get(permissionKinds[p.kind].setting) == "block" {
 					sub = p.shut
 				}
-				add(settingsRow{Kind: "open", ID: p.path, Name: permissionKinds[p.kind].name, Sub: sub, To: template.URL(sitesURL + "/" + p.path)})
+				add(settingsRow{Kind: "open", ID: p.path, Sign: p.path, Name: permissionKinds[p.kind].name, Sub: sub, To: template.URL(sitesURL + "/" + p.path)})
 			}
 		}
 		return "Site settings", privacyURL, rows
@@ -152,7 +168,7 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 		}
 		slices.Sort(sites)
 		for _, site := range slices.Compact(sites) {
-			add(settingsRow{Kind: "open", Name: siteShown(site), To: siteTo(site)})
+			add(settingsRow{Kind: "open", Site: site, Name: siteShown(site), To: siteTo(site)})
 		}
 		if len(rows) == 0 {
 			add(settingsRow{Kind: "note", Name: "No sites added"})
@@ -165,7 +181,7 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 			add(settingsRow{Kind: "note", Name: "Not a valid web address"})
 			return "Site settings", sitesURL, rows
 		}
-		add(settingsRow{Kind: "head", Name: "Usage"})
+		add(settingsRow{Kind: "head", ID: "usage", Name: "Usage"})
 		var has []string
 		if slices.ContainsFunc(kept, func(o string) bool { return settings.WebWorkerSiteOf(o).Origin == site }) {
 			has = append(has, "Stored data")
@@ -176,27 +192,26 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 			has = append(has, strconv.Itoa(n)+" cookies")
 		}
 		if len(has) == 0 {
-			add(settingsRow{Kind: "note", Name: "No usage data"})
+			add(settingsRow{Kind: "note", In: true, Name: "No usage data"})
 		} else {
 			add(settingsRow{Kind: "sure", ID: "delete-data", Name: "Delete data", Value: strings.Join(has, " · "),
 				To:  template.URL(siteClearURL + "?" + url.Values{"site": {site}}.Encode()),
 				Sub: "Delete site data?\n\nAll data and cookies stored by " + siteShown(site) + " will be deleted.\n\nYou’ll be signed out of this site, including in open tabs\nAny offline data will be deleted"})
 		}
-		add(settingsRow{Kind: "head", Name: "Permissions"})
+		add(settingsRow{Kind: "sure", ID: "reset", Name: "Reset permissions", Head: "Permissions", To: siteAnswerTo(site, "", "reset"),
+			Sub: "Reset permissions?\n\nThe next time you visit, " + siteShown(site) + " will use default permissions"})
 		for _, p := range sitePages {
 			normal := map[string]string{"allow": "Allow (default)", "block": "Block (default)"}[m.Get(permissionKinds[p.kind].setting)]
 			if normal == "" {
 				normal = "Ask (default)"
 			}
 			i := slices.IndexFunc(told, func(s settings.WebSiteSetting) bool { return s.Site == site && s.Kind == p.kind })
-			r := settingsRow{Kind: "select", ID: p.path, Name: permissionKinds[p.kind].name}
+			r := settingsRow{Kind: "select", ID: p.path, Sign: p.path, Name: permissionKinds[p.kind].name}
 			for _, o := range [][2]string{{normal, "reset"}, {"Allow", "allow"}, {"Block", "block"}} {
 				r.Options = append(r.Options, settingsRow{Name: o[0], To: siteAnswerTo(site, p.kind, o[1]), On: i < 0 && o[1] == "reset" || i >= 0 && told[i].Answer == o[1]})
 			}
 			add(r)
 		}
-		add(settingsRow{Kind: "sure", ID: "reset", Name: "Reset permissions", To: siteAnswerTo(site, "", "reset"),
-			Sub: "Reset permissions?\n\nThe next time you visit, " + siteShown(site) + " will use default permissions"})
 		return siteShown(site), allSitesURL, rows
 	}
 	for _, p := range sitePages {
@@ -204,32 +219,63 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 			continue
 		}
 		k := permissionKinds[p.kind]
-		add(settingsRow{Kind: "note", Name: p.about})
+		add(settingsRow{Kind: "note", ID: "about", Name: p.about})
 		add(settingsRow{Kind: "head", Name: "Default behavior", Sub: "Sites automatically follow this setting when you visit them"})
 		open, shut := "ask", m.Get(k.setting) == "block"
 		if p.content {
 			open = "allow"
 		}
-		add(settingsRow{Kind: "radio", ID: "default-open", Name: p.open, On: !shut, To: setTo(k.setting, open)})
-		add(settingsRow{Kind: "radio", ID: "default-block", Name: p.shut, Sub: p.shutSub, On: shut, To: setTo(k.setting, "block")})
+		add(settingsRow{Kind: "radio", ID: "default-open", Sign: p.path, Name: p.open, On: !shut, To: setTo(k.setting, open)})
+		add(settingsRow{Kind: "radio", ID: "default-block", Sign: p.path + "-off", Name: p.shut, Sub: p.shutSub, On: shut, To: setTo(k.setting, "block")})
 		add(settingsRow{Kind: "head", Name: "Customized behaviors", Sub: "Sites listed below follow a custom setting instead of the default"})
 		for _, l := range [][2]string{{p.refused, "block"}, {p.allowed, "allow"}} {
-			add(settingsRow{Kind: "list", Name: l[0]})
+			add(settingsRow{Kind: "list", ID: "add-" + l[1], Name: l[0], To: siteSetURL, Key: p.kind, Answer: l[1],
+				On: p.kind != content.Camera && p.kind != content.Microphone})
 			none := true
 			for _, s := range told {
 				if s.Kind == p.kind && s.Answer == l[1] {
 					none = false
-					add(settingsRow{Kind: "site", Name: siteShown(s.Site), To: siteTo(s.Site), Remove: siteAnswerTo(s.Site, s.Kind, "reset")})
+					add(settingsRow{Kind: "site", Site: s.Site, Name: siteShown(s.Site), To: siteTo(s.Site), Remove: siteAnswerTo(s.Site, s.Kind, "reset")})
 				}
 			}
 			if none {
-				add(settingsRow{Kind: "note", Name: "No sites added"})
+				add(settingsRow{Kind: "note", In: true, Name: "No sites added"})
 			}
-			add(settingsRow{Kind: "text", ID: "add-" + l[1], Name: "Site", To: siteSetURL, Key: p.kind, Value: "", Answer: l[1], Do: "Add"})
 		}
 		return k.name, sitesURL, rows
 	}
 	return "Site settings", sitesURL, rows
+}
+
+const recentSites = 3
+
+func isSiteKind(kind string) bool {
+	return slices.ContainsFunc(sitePages, func(p sitePage) bool { return p.kind == kind })
+}
+
+// recentOf says what the person has told a site
+// (recent_site_permissions.ts, getPermissionsText_).
+func recentOf(told []settings.WebSiteSetting, site string) string {
+	var says []string
+	for _, l := range [][2]string{{"Allowed", "allow"}, {"Blocked", "block"}} {
+		var names []string
+		for _, p := range sitePages {
+			if slices.ContainsFunc(told, func(s settings.WebSiteSetting) bool {
+				return s.Site == site && s.Kind == p.kind && s.Answer == l[1]
+			}) {
+				names = append(names, strings.ToLower(permissionKinds[p.kind].name))
+			}
+		}
+		if n := len(names); n > 2 {
+			says = append(says, l[0]+" "+names[0]+" and "+strconv.Itoa(n-1)+" more")
+		} else if n > 0 {
+			says = append(says, l[0]+" "+strings.Join(names, ", "))
+		}
+	}
+	if len(says) > 1 {
+		return strings.Join(says, ". ") + "."
+	}
+	return strings.Join(says, "")
 }
 
 // setSite does what a control of these pages asks for. An empty kind is all.

@@ -35,31 +35,42 @@ func TestSitePages(t *testing.T) {
 	const a, b = "https://a.test", "http://b.test:8080"
 	text("Site settings", "Permissions", "Sites can ask to use your camera", "Content", "Sites can play sound")
 
+	text("Recent activity", "No recently changed permissions")
+
 	// The default of one kind.
 	r.do(`camera.click()`)
 	text("Default behavior", "No sites added", "Features that need a camera won't work")
 	r.do(`document.getElementById("default-block").click()`)
 	state(a, content.Camera, "denied")
 	state(a, content.Microphone, "prompt")
+	r.do(`document.getElementById("default-open").click()`)
+	if r.eval(`document.querySelectorAll(".add").length`) != "0" { // Chromium has none here either
+		t.Error("sites can be added to the camera")
+	}
 
 	// Sites with their own answer.
+	tab.navigate(sitesURL+"/clipboard", true)
+	r.run()
+	r.do(`document.querySelector(".add").click()`)
+	if got := r.eval(`document.activeElement.id + document.querySelector(".ask.open .do").disabled`); got != "add-blocktrue" {
+		t.Errorf("Add opens %s", got)
+	}
 	r.do(`document.getElementById("add-allow").value = "a.test/some/page"; document.getElementById("add-allow").form.requestSubmit()`)
 	r.do(`document.getElementById("add-block").value = "http://b.test:8080"; document.getElementById("add-block").form.requestSubmit()`)
 	r.do(`document.getElementById("add-allow").value = "no site"; document.getElementById("add-allow").form.requestSubmit()`)
-	state(a, content.Camera, "granted")
-	state(b, content.Camera, "denied")
+	state(a, content.ClipboardRead, "granted")
+	state(b, content.ClipboardRead, "denied")
 	if got := r.eval(`[...document.querySelectorAll(".site")].map((e) => e.text).join(" ")`); got != "http://b.test:8080 a.test" {
 		t.Errorf("the sites are %s", got)
 	}
-	r.do(`document.getElementById("default-open").click()`)
 	r.do(`document.querySelector(".site").closest(".row").querySelector(".button").click()`) // Remove
-	state(b, content.Camera, "prompt")
+	state(b, content.ClipboardRead, "prompt")
 
 	// The page of a site.
 	r.do(`document.querySelector(".site").click()`)
 	text("a.test", "Reset permissions")
 	const chosen = `[...document.querySelectorAll("select")].map((e) => e.id + ":" + e.selectedOptions[0].text).join(" ")`
-	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Allow microphone:Ask (default)") || !strings.HasSuffix(got, "sound:Allow (default)") {
+	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Ask (default) ") || !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Allow (default)") {
 		t.Errorf("a.test has %s", got)
 	}
 	r.do(`sound.value = [...sound.options].find((o) => o.text === "Block").value; sound.dispatchEvent(new Event("change"))`)
@@ -69,16 +80,19 @@ func TestSitePages(t *testing.T) {
 	tab.navigate(allSitesURL, true)
 	r.run()
 	text("All sites", "a.test")
+	tab.navigate(sitesURL, true)
+	r.run()
+	text("a.test", "Allowed clipboard. Blocked sound.")
 	r.win.awaitHistory(t.Context())
 	r.win.Closed()
 	r = openWith(t, st, string(siteTo(a)))
 	defer r.win.Closed()
 	tab = r.win.tab()
-	if got := r.eval(chosen); !strings.HasPrefix(got, "camera:Allow ") || !strings.HasSuffix(got, "sound:Block") {
+	if got := r.eval(chosen); !strings.Contains(got, " clipboard:Allow ") || !strings.HasSuffix(got, "sound:Block") {
 		t.Errorf("in the next window a.test has %s", got)
 	}
 	tab.setSite(a, "", "reset")
-	state(a, content.Camera, "prompt")
+	state(a, content.ClipboardRead, "prompt")
 	state(a, siteSound, "granted")
 
 	// No other page of the settings, and no page of the web, changes a site.

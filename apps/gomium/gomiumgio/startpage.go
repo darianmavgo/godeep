@@ -354,7 +354,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), searchPrefs{}, light, "", told, kept, f.Cookies)
+		markup = settingsPageHTML(pageURL, f.Mode(), searchPrefs{}, light, "", told, kept, f.Cookies, func(page string) string {
+			return content.NewIcons(st).DataOf(ctx, page)
+		})
 	}
 	switch pageURL {
 	case BookmarksURL:
@@ -395,7 +397,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog, nil, nil, nil)
+		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog, nil, nil, nil, nil)
 	default:
 		if markup == "" {
 			return nil, 0, errNoPage

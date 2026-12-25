@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -35,8 +36,9 @@ var blockedKinds = []struct {
 }
 
 const (
-	blockedSaid = 2 * time.Second // how long says stands there
-	blockedMost = 20              // pop-ups
+	blockedSaid  = 1800 * time.Millisecond // how long says stands there
+	blockedSlide = 600 * time.Millisecond  // it comes and goes as long
+	blockedMost  = 20                      // pop-ups
 )
 
 // blockedSigns are a tab's.
@@ -84,9 +86,15 @@ func (w *Tab) blockedIcons(gtx layout.Context, right, high int) int {
 			if b.since.IsZero() {
 				b.since = gtx.Now
 			}
-			if end := b.since.Add(blockedSaid); gtx.Now.Before(end) {
-				gtx.Execute(op.InvalidateCmd{At: end})
-				r.Min.X -= w.win.labelWidth(gtx, k.says, 12) + gtx.Dp(8)
+			at := gtx.Now.Sub(b.since)
+			part := min(at, blockedSaid+2*blockedSlide-at, blockedSlide)
+			if part >= 0 {
+				next := gtx.Now
+				if part == blockedSlide {
+					next = b.since.Add(blockedSlide + blockedSaid)
+				}
+				gtx.Execute(op.InvalidateCmd{At: next})
+				r.Min.X -= int(int64(w.win.weighedWidth(gtx, k.says, 13, font.Medium)+gtx.Dp(8)) * int64(part) / int64(blockedSlide))
 			}
 		}
 		func() {
@@ -96,9 +104,10 @@ func (w *Tab) blockedIcons(gtx layout.Context, right, high int) int {
 				if b.icons[i].Hovered() || b.open == i+1 {
 					rrect(gtx, r.Size(), d/2, withAlpha(w.pal.ink, 0x18))
 				}
-				drawIcon(gtx, k.icon, image.Pt(d/2, d/2), gtx.Dp(16), w.pal.icon)
+				drawIcon(gtx, k.icon, image.Pt(d/2, d/2), gtx.Dp(20), w.pal.icon)
 				if r.Dx() > d {
-					w.win.labelMid(gtx, k.says, 12, w.pal.ink, image.Rect(d, 0, r.Dx(), d))
+					defer clip.Rect{Max: r.Size()}.Push(gtx.Ops).Pop()
+					w.win.labelMidIn(gtx, medium, k.says, 13, w.pal.ink, image.Rect(d, 0, d+w.win.weighedWidth(gtx, k.says, 13, font.Medium)+1, d))
 				}
 				pointer.CursorPointer.Add(gtx.Ops)
 				return layout.Dimensions{Size: r.Size()}
