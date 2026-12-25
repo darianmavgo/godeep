@@ -125,6 +125,7 @@ func (dk *desktop) startHouse(ctx context.Context) {
 	dk.parent.Go(func(context.Context) { dk.house.voice.run(ctx) })
 	dk.parent.Go(func(context.Context) { dk.indexer(ctx) })
 	dk.parent.Go(func(context.Context) { dk.wifi.run(ctx) })
+	dk.parent.Go(func(context.Context) { dk.levels.run(ctx) })
 }
 
 func newHousekeeper(dk *desktop, tray *trayState) *housekeeper {

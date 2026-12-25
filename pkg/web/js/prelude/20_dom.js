@@ -35,7 +35,7 @@
       cacheGen = domGen;
     }
   }
-  // The ranges that scripts and the selection have, as WeakRefs. follow moves
+  // The ranges that scripts and the selection have, as weak references. follow moves
   // their ends before op changes the tree; the selection is shown after that.
   const rangeEnds = new Map(); // by the id of the node that an end is in
   let repick = false;
@@ -58,7 +58,7 @@
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
-  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
+  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
   // the mouse events; the element that has captured the pointer.
   let down = false, quiet = false, catcher = null;
@@ -573,6 +573,45 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // The changes after which a picture chooses its file again, and loads it (HTML,
+  // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
+  // here already is there at once, and any other when the script has ended, so that
+  // several changes are one.
+  let rechosen = null; // those that wait for that, and the address each showed
+  function repicture(el, showed) {
+    if (otherDocuments && el.ownerDocument.defaultView === null) return;
+    rechosen ??= new Map();
+    const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
+    const there = __host("pictureNow", el[ID]);
+    if (there === "") now.was = ""; // it shows nothing from now on
+    if (there === true) {
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, true);
+      return;
+    }
+    rechosen.set(el, now);
+    g.queueMicrotask(() => {
+      if (rechosen.get(el) !== now) return;
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, false);
+      if (otherDocuments && el.ownerDocument.defaultView === null) __host("pictureGone", el[ID]);
+      else __host("resource", el[ID]);
+    });
+  }
+  const repictureIn = (pic) => { for (const k of kidsOf(pic)) if (k[LN] === "img") repicture(k); };
+  const corsState = (v) => v === null ? 0 : v.toLowerCase() === "use-credentials" ? 2 : 1;
+  const policies = new Set(["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]);
+  const oldPolicies = { __proto__: null, never: "no-referrer", default: "strict-origin-when-cross-origin", always: "unsafe-url", "origin-when-crossorigin": "origin-when-cross-origin" };
+  const policyState = (v) => { v = (v || "").toLowerCase(); return oldPolicies[v] || (policies.has(v) ? v : ""); };
+  function rechoose(el, tag, low, was, v) {
+    if (tag === "source") {
+      if (low !== "srcset" && low !== "sizes" && low !== "media" && low !== "type") return;
+      const p = el.parentNode;
+      if (p && p[LN] === "picture") repictureIn(p);
+    } else if (low === "src" || low === "srcset" || low === "sizes" || low === "crossorigin" && corsState(was) !== corsState(v) || low === "referrerpolicy" && policyState(was) !== policyState(v)) repicture(el, low === "src" || low === "srcset" ? was : null);
+  }
+  // inPicture is for c, which has come to or gone from pic.
+  const inPicture = (pic, c) => { if (c[LN] === "img") repicture(c); else if (c[LN] === "source" || c[NT] === 11) repictureIn(pic); };
   // frameGoes loads what an iframe in the page shows from now on, when its src
   // or srcdoc has changed. was is the src before.
   function frameGoes(el, attr, was) {
@@ -798,7 +837,10 @@
       }
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
+      const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
+      if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
+      if (this[LN] === "picture") inPicture(this, c);
       const flags = typeof res === "number" ? res : res[0];
       const begun = flags === 3 && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
@@ -822,6 +864,7 @@
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
       change("remove", c[ID]);
+      if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
@@ -842,6 +885,7 @@
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", checkNode(this), n[ID], old[ID]);
+      if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
@@ -1097,7 +1141,14 @@
     streamPrependHTML(options) { checkNode(this); return _int.__markupStream("streamPrependHTML", this, "afterbegin", options, true); }
     streamPrependHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamPrependHTMLUnsafe", this, "afterbegin", options, false); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
-    get activeElement() { return null; }
+    get activeElement() {
+      for (let e = focused?.isConnected ? focused : null; e;) {
+        const root = e.getRootNode();
+        if (root === this) return e;
+        e = root.host;
+      }
+      return null;
+    }
     get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
@@ -1635,9 +1686,12 @@
     if (isWindow(el)) g.scrollTo(num(x), num(y)); else call("scrollElement", id, num(x), num(y));
   };
   // intoView scrolls all that el is in until it can be seen.
-  const intoView = (el, block, inline, ifNeeded) => {
-    const by = (how, a, b, lo, hi) => {
+  // focus: what can be seen in part goes to the nearest edge, and only up or
+  // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
+  const intoView = (el, block, inline, ifNeeded, focus) => {
+    const by = (how, a, b, lo, hi, across) => {
       if (ifNeeded && a >= lo && b <= hi) return 0;
+      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
@@ -1650,11 +1704,11 @@
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
+      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
       if (dx || dy) p.scrollBy(dx, dy);
     }
     const r = el.getBoundingClientRect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0]), dy = by(block, r.top, r.bottom, 0, v[1]);
+    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
     if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
   };
 
@@ -1696,6 +1750,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1704,7 +1759,8 @@
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
-      if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
+      if (relink) __host("resource", this[ID]);
+      else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     }
@@ -1718,10 +1774,13 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
+      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if ((this[LN] === "img" && (low === "src" || low === "srcset"))) repicture(this, showed);
+      else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -1963,7 +2022,8 @@
   };
   const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
-  const off = (el) => el.hasAttribute("disabled") && /^(button|input|select|textarea|optgroup|option|fieldset)$/.test(el.localName);
+  const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
+    /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
   const clicking = new Set();
@@ -1978,6 +2038,105 @@
     const ev = _int.__userEvent("pointer", "click", init);
     clicking.add(el);
     try { return trusted ? _int.__sendTimed(el, ev, !!from) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
+  };
+  // hasBox reports whether el is part of what is laid out, with an area or not.
+  const hasBox = (el) => {
+    if (el.getClientRects().length) return true;
+    if (getComputedStyle(el).display === "contents") return false;
+    for (let e = el, from = null; e && e.nodeType !== 9; from = e, e = e.assignedSlot || e.parentNode || e.host) {
+      if (e.nodeType !== 1) continue;
+      if (getComputedStyle(e).display === "none") return false;
+      if (from && e.localName === "details" && !e.open && from !== e.querySelector(":scope > summary")) return false;
+    }
+    return true;
+  };
+  const isInert = (el) => {
+    const modal = _int.__topModal();
+    for (let e = el; e; e = e.parentNode || e.host) {
+      if (e.nodeType === 1 && e.hasAttribute("inert")) return true;
+      if (e === modal) return false; // what is around it doesn't matter
+    }
+    return !!modal;
+  };
+  const integer = /^[ \t\n\f\r]*[+-]?\d/;
+  // __focusedOrBody is the element with the focus, also in a shadow tree, or the body.
+  _int.__focusedOrBody = () => (focused?.isConnected ? focused : g.document.body);
+  // supportsFocus is Element::SupportsFocus of Chromium 162, with what the
+  // classes make of it.
+  const supportsFocus = (el) => {
+    const n = el.localName, html = el[NS] === "";
+    if (html) {
+      if (off(el)) return false;
+      if (/^(button|input|select|textarea)$/.test(n)) return n !== "input" || el.type !== "hidden";
+      if ((n === "a" || n === "area") && el.hasAttribute("href") || n === "iframe" || n === "object") return true;
+      if (n === "embed" && el.hasAttribute("src") || (n === "video" || n === "audio") && el.controls) return true;
+      if (n === "dialog" && el.hasAttribute("open")) return true;
+      if (n === "summary" && el.parentNode?.localName === "details" && el.parentNode.querySelector(":scope > summary") === el) return true;
+    } else if (n === "a" && (el.hasAttribute("href") || el.hasAttribute("xlink:href"))) return true;
+    if (integer.test(el.getAttribute("tabindex") ?? "") || _int.__hostOf?.(el) === el) return true;
+    if (el === g.document.body || el === g.document.documentElement) return false;
+    const s = getComputedStyle(el), rolls = /auto|scroll/;
+    return rolls.test(s.overflowY) && el.scrollHeight > el.clientHeight || rolls.test(s.overflowX) && el.scrollWidth > el.clientWidth;
+  };
+  const rootOf = (el) => ex(el).shadow || declared(el);
+  const delegates = (el) => !!rootOf(el)?._delegates;
+  // takesFocus reports whether el can have the focus.
+  const takesFocus = _int.__takesFocus = (el) => {
+    if (!el.isConnected || delegates(el) || !supportsFocus(el)) return false;
+    if (el.localName === "area" && el[NS] === "") {
+      const map = el.closest("map")?.name, img = map && [...g.document.images].find((i) => i.useMap === "#" + map);
+      return !!img && hasBox(img) && !isInert(el);
+    }
+    return hasBox(el) && getComputedStyle(el).visibility === "visible" && !isInert(el);
+  };
+  // focusArea is the element that gets the focus when a script gives it to el,
+  // or null.
+  const focusArea = (el) => {
+    if (!delegates(el)) return takesFocus(el) ? el : null;
+    if (!el.isConnected) return null;
+    for (let e = focused; e; e = e.getRootNode().host) if (e === el) return focused;
+    const all = [...rootOf(el).querySelectorAll("*")];
+    for (const e of [...all.filter((e) => e.hasAttribute("autofocus")), ...all]) {
+      const to = focusArea(e);
+      if (to) return to;
+    }
+    return null;
+  };
+  const focusOn = (el, options) => {
+    if (focused === el) return;
+    if (!byUser) {
+      if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
+      const still = !!options?.preventScroll, to = focusArea(el);
+      if (!to || to === focused) return;
+      moveFocus(to);
+      if (focused === to && !still && !isFrame(to)) intoView(to, "center", "center", true, true);
+      return;
+    }
+    moveFocus(el);
+  };
+  const moveFocus = (el) => {
+    const was = isFrame(focused), into = isFrame(el), old = inside ? null : focused, to = into && byUser ? null : el;
+    if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
+    if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+    if (focused) return; // a listener gave it to another
+    setFocused(el);
+    _int.__focusedArea(el);
+    if (into) {
+      if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
+      if (inside) return;
+      __host("frameFocus", idOf(el), true);
+    }
+    _int.__dispatchTo(el, focusEvent("focus", { relatedTarget: old }));
+    _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
+  };
+  const blurIt = (el) => {
+    if (focused !== el) return;
+    const quiet = inside;
+    setFocused(null);
+    if (isFrame(el)) leaveFrame(el, false);
+    if (quiet) return;
+    _int.__dispatchTo(el, focusEvent("blur"));
+    _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -2016,23 +2175,8 @@
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
-    focus() {
-      if (focused === this) return;
-      const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
-      if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
-      if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
-      if (focused) return; // a listener gave it to another
-      setFocused(this);
-      _int.__focusedArea(this);
-      if (into) {
-        if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
-        if (inside) return;
-        __host("frameFocus", idOf(this), true);
-      }
-      _int.__dispatchTo(this, focusEvent("focus", { relatedTarget: old }));
-      _int.__dispatchTo(this, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
-    }
-    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, focusEvent("blur")); _int.__dispatchTo(this, focusEvent("focusout", { bubbles: true })); } }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
     click() { const there = _int.__movedTo(this); if (there) there.click(); else simulate(this, null, false); }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
@@ -2183,20 +2327,51 @@
   g.HTMLSlotElement.prototype.assignedElements = function assignedElements(opt) { return this.assignedNodes(opt).filter((n) => n[NT] === 1); };
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
+  // sideOf is the width or height of a picture: that of its box, or else what
+  // its attribute or its file says.
+  const sideOf = (el, name, i) => {
+    const box = rawD("inner", checkNode(el));
+    if (box) return box[i];
+    const said = /^[ \t\n\f\r]*(?:\+?(\d+)|-0+(?!\d))/.exec(el.getAttribute(name) ?? "");
+    return said ? +(said[1] ?? 0) : (__host("imageSize", el[ID], true) || [0, 0])[i];
+  };
   defProps(Img.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[2]) || this.naturalWidth : v; }, set(v) { setAttr(this, "width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[3]) || this.naturalHeight : v; }, set(v) { setAttr(this, "height", v); } },
+    width: { get() { return sideOf(this, "width", 0); }, set(v) { setAttr(this, "width", v); } },
+    height: { get() { return sideOf(this, "height", 1); }, set(v) { setAttr(this, "height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
-  Img.prototype.decode = function () {
+  // decode: each promise waits for the microtask that looks at the picture, then
+  // for the picture. Another address ends those that wait for the one before
+  // (ImageLoader::RejectPendingDecodes).
+  let decodes = null; // by element: [{yes, no, waits}]
+  const soon = g.setTimeout, next = g.queueMicrotask;
+  const settle = (r, good) => soon(() => { if (good) r.yes(); else r.no(new DOMException("The source image cannot be decoded.", "EncodingError")); }, 0);
+  const undecoded = (el, all) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    decodes.set(el, l.filter((r) => !r.waits && !all));
+    for (const r of l) if (r.waits || all) { r.over = true; settle(r, false); }
+  };
+  _int.__undecoded = undecoded;
+  _int.__decoded = (el) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    const size = __host("imageSize", el[ID]), none = !__host("imageSrc", el[ID]);
+    if (!size && !none) return;
+    decodes.set(el, l.filter((r) => !r.waits));
+    for (const r of l) if (r.waits) settle(r, size && __host("imageGood", el[ID]));
+  };
+  Img.prototype.decode = function decode() {
+    checkNode(this);
     return new Promise((yes, no) => {
-      const end = () => { if (__host("imageSize", this[ID])?.[0]) yes(); else no(new DOMException("The source image cannot be decoded.", "EncodingError")); };
-      if (this.complete) { end(); return; }
-      this.addEventListener("load", end, { once: true });
-      this.addEventListener("error", end, { once: true });
+      const r = { yes, no, waits: false };
+      decodes ??= new WeakMap();
+      if (!decodes.has(this)) decodes.set(this, []);
+      decodes.get(this).push(r);
+      next(() => { if (r.over) return; r.waits = true; if (this.ownerDocument.defaultView === null) undecoded(this); else _int.__decoded(this); });
     });
   };
   const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
@@ -2208,7 +2383,7 @@
     if (h !== undefined) img.height = h;
     return img;
   });
-  g.Image.prototype = Img.prototype;
+  Object.defineProperty(g.Image, "prototype", { value: Img.prototype, writable: false });
 
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
@@ -3060,8 +3235,15 @@
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
-    } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
+      return true;
+    }
+    const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
+    if (!user && (ev?.shiftKey || ev?.ctrlKey) && !el.hasAttribute("download")) { // for a window or a tab of its own
+      g.open(to, "_blank", "noopener");
+      return true;
+    }
+    if (to.includes("#") && to.split("#")[0] === g.location.href.split("#")[0] && (!el.target || el.target === "_self") && !el.hasAttribute("download")) _int.__goToHash(to.slice(to.indexOf("#")), idOf(el), user);
+    else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, true);
     return true;
   };
 
@@ -3149,8 +3331,10 @@
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
 
-    focus() {} blur() {}
-    get tabIndex() { return -1; }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
+    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v; }
+    set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
   define(g, "SVGElement", SVGElement);
@@ -3484,7 +3668,7 @@
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
     // the start of the document, which nothing moves.
-    _live() { this.#ref = new WeakRef(this); }
+    _live() { this.#ref = weak(this); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
@@ -3523,7 +3707,7 @@
   const sweepEnds = () => {
     const live = new Set();
     for (const [id, at] of rangeEnds) {
-      for (const ref of at) if (ref.deref()) live.add(ref); else at.delete(ref);
+      for (const ref of at) if (there(ref)) live.add(ref); else at.delete(ref);
       if (!at.size) rangeEnds.delete(id);
     }
     ends = live.size;
@@ -3533,7 +3717,10 @@
   // makes of them. It leaves out those to which it returns undefined.
   const shift = (ids, to) => {
     const some = new Set();
-    for (const id of ids) for (const ref of rangeEnds.get(id) || []) { const r = ref.deref(); if (r) some.add(r); }
+    for (const id of ids) {
+      const at = rangeEnds.get(id);
+      if (at) for (const ref of at) { const r = there(ref); if (r) some.add(r); else at.delete(ref); }
+    }
     for (const r of some) {
       const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
       if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
@@ -3994,9 +4181,14 @@
       const e = ex(this);
       return "all" in e ? e.all : (e.all = allOf(this)); // it passes for undefined
     }
-    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
+    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
-    get activeElement() { return focused && focused.isConnected ? focused : this.body; }
+    get activeElement() {
+      if (this !== g.document) return this.body;
+      let e = _int.__focusedOrBody();
+      for (let host; e && (host = e.getRootNode().host);) e = host;
+      return e;
+    }
     hasFocus() { return this === g.document && !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
@@ -4291,6 +4483,7 @@
   };
   _int.__loadDone = () => {
     _int.__readyState = "complete";
+    _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
@@ -4298,6 +4491,7 @@
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
     _int.__pageTurns("pageshow", false);
+    _int.__loadFires = false;
   };
   _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
   // __askLeave tells the page that it is about to be left, and reports whether it
@@ -4305,17 +4499,20 @@
   _int.__askLeave = () => {
     if (!g.document.body) return false;
     const ev = _int.__beforeUnload("beforeunload");
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = true;
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
     return ev.defaultPrevented || ev.returnValue !== "";
   };
   // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
   _int.__pageTurns = (type, persisted) => {
     const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = type === "pagehide";
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
+    if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
   // __motion tells the page of a transition or an animation.
@@ -4333,6 +4530,7 @@
     else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
   };
   _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
+  _int.__wrap = wrap;
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   // __clickLabelled passes the last click, on a label, on to its control. It
   // reports whether a script has cancelled that.

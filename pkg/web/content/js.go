@@ -742,6 +742,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
+	p.lookAround()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
@@ -1348,7 +1349,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	_ = p.Runtime.Settle(ctx, settle, wait)
+	if p.wallClock {
+		p.settleAlone(ctx, settle, wait)
+	} else {
+		_ = p.Runtime.Settle(ctx, settle, wait)
+	}
 	p.scriptsSettled()
 	return nil
 }
@@ -1581,7 +1586,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
-			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+			if (p.turn != nil || p.onLive != nil || p.wallClock) && time.Since(begun) > budget {
 				return now // the page may have more to do than its scripts
 			}
 		}
@@ -1997,6 +2002,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 // ---- js.Host implementation -------------------------------------------------
 
 func (p *Page) ensureBox() *layout.Box {
+	p.lookAround()
 	p.ApplyAsyncImages()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -2232,6 +2238,7 @@ func (p *Page) view() layout.View {
 // settleStyles brings the styles up to date for a script that asks for one of
 // what is in n, or any if n is nil, which takes a layout if they depend on it.
 func (p *Page) settleStyles(n *dom.Node) {
+	p.lookAround()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2287,6 +2294,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
+	p.lookAround()
 	w, h = p.viewportW, p.viewportH
 	if w <= 0 {
 		w = DefaultViewport
@@ -2371,8 +2379,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.URL, nil
 	case "pixelRatio":
 		return p.PixelRatio(), nil
+	case "screen":
+		return p.displayForScripts(), nil
 	case "matchMedia":
 		if len(a) > 1 {
+			p.lookAround()
+			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
@@ -2680,6 +2692,23 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return "", nil
+	case "pictureNow":
+		n := p.JSDOM.Node(toIntAny(a[1]))
+		if n == nil {
+			return nil, nil
+		}
+		there := p.pictureNow(n)
+		if p.imageSrc(n) == "" {
+			return "", nil
+		}
+		return there, nil
+	case "pictureGone":
+		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+			p.clearPicture(n)
+		}
+		return nil, nil
+	case "imageGood":
+		return len(a) > 1 && p.picture(p.JSDOM.Node(toIntAny(a[1]))) != nil, nil
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
@@ -2687,11 +2716,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return nil, nil
 			}
 			if img := p.picture(n); img != nil {
-				b := img.Bounds()
-				if d := float64(n.Density); d > 0 && n.Tag == "img" {
-					return []any{int(math.Round(float64(b.Dx()) / d)), int(math.Round(float64(b.Dy()) / d))}, nil
+				d := float64(n.Density)
+				if len(a) > 2 { // of the file
+					d = 1
 				}
-				return []any{b.Dx(), b.Dy()}, nil
+				w, h := skia.NaturalOf(img, d).Size()
+				if _, ok := img.(*skia.SVG); ok {
+					return []any{int(math.Round(w)), int(math.Round(h))}, nil
+				}
+				return []any{int(float32(w)), int(float32(h))}, nil
 			}
 			if src, ok := p.broken[weak.Make(n)]; ok && src == p.imageSrc(n) {
 				return []any{0, 0}, nil
@@ -2785,7 +2818,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "iframe":
 					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
-						p.closeFrame(n)
+						p.leaveBlank(n)
 						return true, nil // the empty page is there at once
 					}
 					p.handleIframeResource(n)
@@ -3261,6 +3294,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
+				p.pendingNavPush = len(a) > 2
 			}
 		}
 		return nil, nil
@@ -3329,9 +3363,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
 				p.ScrollWindow(p.scrollX, y)
+				return true, nil
 			}
 		}
-		return nil, nil
+		return false, nil
 	case "fontFace":
 		if len(a) < 2 {
 			return nil, nil
@@ -3349,11 +3384,49 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "historyNow":
 		return p.historyNow(), nil
 	case "historyGo":
+		if own := toIntAny(a[1]); len(a) == 2 && p.iframeDepth == 0 {
+			if own = p.joint.leads(own); own == 0 {
+				return true, nil // a frame has gone instead
+			}
+			if a = []any{a[0], own}; p.history == nil {
+				return own, nil
+			}
+		}
 		if p.history == nil || len(a) < 2 {
 			return false, nil
 		}
-		p.steps = append(p.steps, HistoryStep{Go: toIntAny(a[1])})
+		s := HistoryStep{Do: HistoryGo, Go: toIntAny(a[1])}
+		if len(a) > 2 {
+			s.Key = fmt.Sprint(a[2])
+		}
+		p.step(s)
 		return true, nil
+	case "historyAt":
+		if len(a) > 2 {
+			p.moveTo(fmt.Sprint(a[1]))
+			if p.history != nil {
+				p.step(HistoryStep{Do: HistoryAt, HistoryEntry: HistoryEntry{URL: p.URL, NavEntry: NavEntry{Key: fmt.Sprint(a[2])}}})
+			}
+		}
+		return nil, nil
+	case "historyHold": // true: a script takes the step; false: it is to be scrolled now
+		p.holdScroll = len(a) > 1 && a[1] == true
+		if !p.holdScroll && p.history != nil {
+			p.step(HistoryStep{Do: HistoryRestore})
+			return true, nil
+		}
+		return false, nil
+	case "navState":
+		if len(a) > 1 && p.history != nil {
+			p.step(HistoryStep{Do: HistoryNav, HistoryEntry: HistoryEntry{NavEntry: NavEntry{Nav: fmt.Sprint(a[1])}}})
+		}
+		return nil, nil
+	case "historyLength":
+		return p.historyLength(toIntAny(a[1])), nil
+	case "microtasks":
+		return nil, p.Runtime.DrainMicrotasks(nil)
+	case "uuid":
+		return NewID(), nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
@@ -3362,11 +3435,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			p.moveTo(next)
 			if p.history != nil && next != "" {
-				state := ""
-				if len(a) > 2 {
-					state = fmt.Sprint(a[2])
+				e := HistoryEntry{URL: next}
+				for i, to := range []*string{&e.State, &e.Key, &e.ID, &e.Nav} {
+					if len(a) > i+2 {
+						*to = fmt.Sprint(a[i+2])
+					}
 				}
-				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: next, State: state}, Push: op == "pushState", Y: p.scrollY})
+				if op == "pushState" && p.iframeDepth == 0 {
+					p.joint.push(jointStep{})
+				}
+				p.step(HistoryStep{HistoryEntry: e, Push: op == "pushState", Y: p.scrollY})
 			}
 		}
 		return nil, nil
@@ -3425,16 +3503,22 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
-		p.Runtime.Begin()
-		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
-			defer rt.Done()
-			fireLoad()
-		})
+		p.showSrcdoc(n, fireLoad)
 		return
 	}
 	src := strings.TrimSpace(n.Get("src"))
 	p.fetchFrame(n, src, p.Referral(src, n), nil, fireLoad)
+}
+
+// showSrcdoc shows what the attribute srcdoc of the iframe n has, and calls
+// fireLoad then.
+func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
+	rt := p.Runtime
+	rt.Begin()
+	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
+		defer rt.Done()
+		fireLoad()
+	})
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3447,7 +3531,7 @@ func noFrameScripts(n *dom.Node) bool {
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
-		p.closeFrame(n)
+		p.leaveBlank(n)
 		p.Runtime.Post(fireLoad)
 		return
 	}

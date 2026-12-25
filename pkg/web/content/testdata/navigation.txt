@@ -1,0 +1,272 @@
+navigation.html/0/true/undefined ["replace","navigation.html/0/true/undefined",null] null
+== nav #a
+navigate push navigation.html#a same true di -1 dk  st {"x":1} can true canc true user false hash true info i dl null form null src null trusted true
+change push navigation.html/0/true/undefined -> navigation.html#a/1/true/{"x":1}
+popstate null navigation.html#a
+success Event false navigation.html#a/1/true/{"x":1} false
+nav #a committed navigation.html#a/1/true/{"x":1}
+nav #a finished navigation.html#a/1/true/{"x":1}
+hashchange navigation.html navigation.html#a
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1"] true false null
+== hash b
+navigate push navigation.html#b same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change push navigation.html#a/1/true/{"x":1} -> navigation.html#b/2/true/{"x":1}
+popstate null navigation.html#b
+success Event false navigation.html#b/2/true/{"x":1} false
+hashchange navigation.html#a navigation.html#b
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2"] true false null
+== push
+navigate push navigation.html#p same true di -1 dk  st  can true canc true user false hash false info  dl null form null src null trusted true
+change push navigation.html#b/2/true/{"x":1} -> navigation.html#p/3/true/undefined
+success Event false navigation.html#p/3/true/undefined false
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#p/3/true/undefinedk3"] true false {"p":1}
+== replace
+navigate replace navigation.html#q same true di -1 dk  st  can true canc true user false hash false info  dl null form null src null trusted true
+change replace navigation.html#p/-1/true/undefined -> navigation.html#q/3/true/undefined
+success Event false navigation.html#q/3/true/undefined false
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/undefinedk3"] true false {"p":2}
+== update
+change null navigation.html#q/3/true/5 -> navigation.html#q/3/true/5
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true false {"p":2}
+== back
+navigate traverse navigation.html#b same true di 2 dk k2 st {"x":1} can true canc true user false hash true info 3 dl null form null src null trusted true
+change traverse navigation.html#q/3/true/5 -> navigation.html#b/2/true/{"x":1}
+back committed navigation.html#b/2/true/{"x":1}
+success Event false navigation.html#b/2/true/{"x":1} false
+back finished navigation.html#b/2/true/{"x":1}
+popstate null navigation.html#b
+hashchange navigation.html#q navigation.html#b
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== history.back
+navigate traverse navigation.html#a same true di 1 dk k1 st {"x":1} can true canc true user false hash true info  dl null form null src null trusted true
+change traverse navigation.html#b/2/true/{"x":1} -> navigation.html#a/1/true/{"x":1}
+success Event false navigation.html#a/1/true/{"x":1} false
+popstate null navigation.html#a
+hashchange navigation.html#b navigation.html#a
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== traverse twice
+false
+navigate traverse navigation.html same true di 0 dk k0 st  can true canc true user false hash true info  dl null form null src null trusted true
+change traverse navigation.html#a/1/true/{"x":1} -> navigation.html/0/true/undefined
+traverse twice committed navigation.html/0/true/undefined
+success Event false navigation.html/0/true/undefined false
+traverse twice finished navigation.html/0/true/undefined
+popstate null navigation.html
+hashchange navigation.html#a navigation.html
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] false true null
+== bad key
+bad key committed bad InvalidStateError: Invalid key
+bad key finished bad InvalidStateError: Invalid key
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] false true null
+== no back
+no back committed bad InvalidStateError: Cannot go back
+no back finished bad InvalidStateError: Cannot go back
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] false true null
+== fwd
+navigate traverse navigation.html#a same true di 1 dk k1 st {"x":1} can true canc true user false hash true info  dl null form null src null trusted true
+change traverse navigation.html/0/true/undefined -> navigation.html#a/1/true/{"x":1}
+fwd committed navigation.html#a/1/true/{"x":1}
+success Event false navigation.html#a/1/true/{"x":1} false
+fwd finished navigation.html#a/1/true/{"x":1}
+popstate null navigation.html#a
+hashchange navigation.html navigation.html#a
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== prevent
+navigate push navigation.html#no same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+prevent committed bad AbortError: Navigation was aborted
+prevent finished bad AbortError: Navigation was aborted
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== prevent hash
+navigate push navigation.html#no2 same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== prevent push
+navigate push navigation.html#no3 same true di -1 dk  st  can true canc true user false hash false info  dl null form null src null trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== prevent back
+navigate traverse navigation.html same true di 0 dk k0 st  can true canc true user false hash true info  dl null form null src null trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html#a
+prevent back committed bad AbortError: Navigation was aborted
+prevent back finished bad AbortError: Navigation was aborted
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html#b/2/true/{\"x\":1}k2","navigation.html#q/3/true/5k3"] true true null
+== intercept
+navigate push navigation.html?doc same false di -1 dk  st 7 can true canc true user false hash false info  dl null form null src null trusted true
+InvalidStateError: Failed to execute 'scroll' on 'NavigateEvent': scroll() may not be called before commit.
+change push navigation.html#a/1/true/{"x":1} -> navigation.html?doc/2/true/7
+handler navigation.html?doc navigation.html#a/1/true/{"x":1} push
+intercept committed navigation.html?doc/2/true/7
+handled
+success Event false navigation.html?doc/2/true/7 true
+intercept finished navigation.html?doc/2/true/7
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4"] true false null
+== intercept link
+navigate push other.html?z same false di -1 dk  st  can true canc true user false hash false info  dl null form null src l2 trusted true
+change push navigation.html?doc/2/true/7 -> other.html?z/3/true/undefined
+h other.html?z
+success Event false other.html?z/3/true/undefined true
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5"] true false null
+== intercept throw
+navigate push other.html?z#thr same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change push other.html?z/3/true/undefined -> other.html?z#thr/4/true/undefined
+error ErrorEvent TypeError: oops Uncaught TypeError: oops navigation.html
+intercept throw committed other.html?z#thr/4/true/undefined
+intercept throw finished bad TypeError: oops
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6"] true false null
+== intercept two
+navigate push other.html?z#one same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change push other.html?z#thr/4/true/undefined -> other.html?z#one/5/true/undefined
+abort AbortError: Navigation was aborted
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+navigate push other.html?z#two same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change push other.html?z#one/5/true/undefined -> other.html?z#two/6/true/undefined
+popstate null other.html?z#two
+first committed other.html?z#one/5/true/undefined
+first finished bad AbortError: Navigation was aborted
+success Event false other.html?z#two/6/true/undefined false
+intercept two committed other.html?z#two/6/true/undefined
+intercept two finished other.html?z#two/6/true/undefined
+hashchange other.html?z#one other.html?z#two
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#two/6/true/undefinedk8"] true false null
+== precommit
+navigate push other.html?z#pre same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+pre other.html?z#two
+other.html?z#red
+change replace other.html?z#two/-1/true/undefined -> other.html?z#red/6/true/r
+then other.html?z#red
+added replace
+precommit committed other.html?z#red/6/true/r
+success Event false other.html?z#red/6/true/r true
+precommit finished other.html?z#red/6/true/r
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8"] true false null
+== precommit bad
+navigate push other.html?z#prebad same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+error ErrorEvent Error: no Uncaught Error: no navigation.html
+precommit bad committed bad Error: no
+precommit bad finished bad Error: no
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8"] true false null
+== link
+navigate push other.html?z#link same true di -1 dk  st  can true canc true user false hash true info  dl null form null src l trusted true
+change push other.html?z#red/6/true/r -> other.html?z#link/7/true/r
+popstate null other.html?z#link
+success Event false other.html?z#link/7/true/r false
+hashchange other.html?z#red other.html?z#link
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== same link
+navigate replace other.html?z#link same true di -1 dk  st  can true canc true user false hash false info  dl null form null src l trusted true
+change replace other.html?z#link/-1/true/r -> other.html?z#link/7/true/r
+popstate null other.html?z#link
+success Event false other.html?z#link/7/true/r false
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== form
+navigate push form.html same false di -1 dk  st  can true canc true user false hash false info  dl null form [["a","1"],["c","d"]] src b trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  other.html?z#link
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== cross
+navigate push  same false di -1 dk  st  can false canc true user false hash false info  dl null form null src null trusted true
+SecurityError: Failed to execute 'intercept' on 'NavigateEvent': A navigation with URL 'https://other.test/' cannot be intercepted by in a window with origin 'http://127.0.0.1:8137' and URL 'http://127.0.0.1:8137/other.html?z#link'.
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+cross committed bad AbortError: Navigation was aborted
+cross finished bad AbortError: Navigation was aborted
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== reload
+navigate reload other.html?z#link same false di -1 dk  st r can true canc true user false hash false info 1 dl null form null src null trusted true
+change reload other.html?z#link/7/true/r -> other.html?z#link/7/true/r
+again
+success Event false other.html?z#link/7/true/r true
+reload committed other.html?z#link/7/true/r
+reload finished other.html?z#link/7/true/r
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== reload2
+navigate reload other.html?z#link same false di -1 dk  st r can true canc true user false hash false info  dl null form null src null trusted true
+error ErrorEvent AbortError: Navigation was aborted Uncaught  navigation.html
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== bad url
+bad url committed bad SyntaxError: Invalid URL 'http://[/'.
+bad url finished bad SyntaxError: Invalid URL 'http://[/'.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== js
+js committed bad NotSupportedError: The javascript: protocol is not supported
+js finished bad NotSupportedError: The javascript: protocol is not supported
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== clone
+clone committed bad DataCloneError: Failed to execute 'navigate' on 'Navigation': ()=>1 could not be cloned.
+clone finished bad DataCloneError: Failed to execute 'navigate' on 'Navigation': ()=>1 could not be cloned.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== clone2
+clone2 committed bad DataCloneError: Failed to execute 'reload' on 'Navigation': Symbol() could not be cloned.
+clone2 finished bad DataCloneError: Failed to execute 'reload' on 'Navigation': Symbol() could not be cloned.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== how
+TypeError: Failed to execute 'navigate' on 'Navigation': Failed to read the 'history' property from 'NavigationNavigateOptions': The provided value 'nope' is not a valid enum value of type NavigationHistoryBehavior.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#link/7/true/rk9"] true false null
+== rep
+navigate replace other.html?z#r same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change replace other.html?z#link/-1/true/r -> other.html?z#r/7/true/undefined
+popstate null other.html?z#r
+success Event false other.html?z#r/7/true/undefined false
+rep committed other.html?z#r/7/true/undefined
+rep finished other.html?z#r/7/true/undefined
+hashchange other.html?z#link other.html?z#r
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9"] true false null
+== samepush
+navigate push other.html?z#r same true di -1 dk  st  can true canc true user false hash false info  dl null form null src null trusted true
+change push other.html?z#r/7/true/undefined -> other.html?z#r/8/true/undefined
+popstate null other.html?z#r
+success Event false other.html?z#r/8/true/undefined false
+samepush committed other.html?z#r/8/true/undefined
+samepush finished other.html?z#r/8/true/undefined
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9","other.html?z#r/8/true/undefinedk10"] true false null
+== same
+navigate replace other.html?z#r same true di -1 dk  st  can true canc true user false hash false info  dl null form null src null trusted true
+change replace other.html?z#r/-1/true/undefined -> other.html?z#r/8/true/undefined
+popstate null other.html?z#r
+success Event false other.html?z#r/8/true/undefined false
+same committed other.html?z#r/8/true/undefined
+same finished other.html?z#r/8/true/undefined
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9","other.html?z#r/8/true/undefinedk10"] true false null
+== upd
+TypeError: Failed to execute 'updateCurrentEntry' on 'Navigation': 1 argument required, but only 0 present.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9","other.html?z#r/8/true/undefinedk10"] true false null
+== upd2
+TypeError: Failed to execute 'updateCurrentEntry' on 'Navigation': Failed to read the 'state' property from 'NavigationUpdateCurrentEntryOptions': Required member is undefined.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9","other.html?z#r/8/true/undefinedk10"] true false null
+== dispose
+navigate traverse navigation.html same true di 0 dk k0 st  can true canc true user false hash false info  dl null form null src null trusted true
+change traverse other.html?z#r/8/true/undefined -> navigation.html/0/true/undefined
+dispose committed navigation.html/0/true/undefined
+success Event false navigation.html/0/true/undefined false
+dispose finished navigation.html/0/true/undefined
+popstate null navigation.html
+entries ["navigation.html/0/true/undefinedk0","navigation.html#a/1/true/{\"x\":1}k1","navigation.html?doc/2/true/7k4","other.html?z/3/true/undefinedk5","other.html?z#thr/4/true/undefinedk6","other.html?z#one/5/true/undefinedk7","other.html?z#red/6/true/rk8","other.html?z#r/7/true/undefinedk9","other.html?z#r/8/true/undefinedk10"] false true null
+== cut
+navigate push navigation.html#cut same true di -1 dk  st  can true canc true user false hash true info  dl null form null src null trusted true
+change push navigation.html/0/true/undefined -> navigation.html#cut/1/true/undefined
+disposed Event other.html?z#r/-1/true/undefined
+popstate null navigation.html#cut
+success Event false navigation.html#cut/1/true/undefined false
+hashchange navigation.html navigation.html#cut
+entries ["navigation.html/0/true/undefinedk0","navigation.html#cut/1/true/undefinedk11"] true false null
+== ctor
+TypeError: Failed to construct 'NavigateEvent': 2 arguments required, but only 1 present.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#cut/1/true/undefinedk11"] true false null
+== ctor2
+TypeError: Failed to construct 'NavigateEvent': Failed to read the 'destination' property from 'NavigateEventInit': Failed to convert value to 'NavigationDestination'.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#cut/1/true/undefinedk11"] true false null
+== ctor3
+TypeError: Failed to construct 'NavigationHistoryEntry': Illegal constructor
+entries ["navigation.html/0/true/undefinedk0","navigation.html#cut/1/true/undefinedk11"] true false null
+== ctor4
+TypeError: Failed to construct 'NavigationCurrentEntryChangeEvent': Failed to read the 'from' property from 'NavigationCurrentEntryChangeEventInit': Required member is undefined.
+entries ["navigation.html/0/true/undefinedk0","navigation.html#cut/1/true/undefinedk11"] true false null
+Navigation 0 ["activation","back","canGoBack","canGoForward","constructor","currentEntry","entries","forward","navigate","oncurrententrychange","onnavigate","onnavigateerror","onnavigatesuccess","reload","transition","traverseTo","updateCurrentEntry"]
+NavigateEvent 2 ["canIntercept","constructor","destination","downloadRequest","formData","hasUAVisualTransition","hashChange","info","intercept","navigationType","scroll","signal","sourceElement","userInitiated"]
+NavigationHistoryEntry 0 ["constructor","getState","id","index","key","ondispose","sameDocument","url"]
+NavigationDestination 0 ["constructor","getState","id","index","key","sameDocument","url"]
+NavigationTransition 0 ["committed","constructor","finished","from","navigationType","to"]
+NavigationActivation 0 ["constructor","entry","from","navigationType"]
+NavigationPrecommitController 0 ["addHandler","constructor","redirect"]
+NavigationCurrentEntryChangeEvent 2 ["constructor","from","navigationType"]
+["get","set","enumerable","configurable"] false
+end

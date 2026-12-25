@@ -1,0 +1,98 @@
+p false body
+ti true ti
+tm true tm
+tb false body
+a1 false body
+a2 true a2
+i1 true i1
+i2 false body
+i3 false body
+b1 true b1
+b2 false body
+i4 false body
+s1 true s1
+t1 true t1
+if1 true if1
+d1 false body
+su1 true su1
+ind false body
+su2 false body
+ce true ce
+ceb false body
+v1 false body
+v2 true v2
+au true au
+ob true ob
+em false body
+im false body
+ca false body
+la false body
+ar false body
+hid false body
+vis false body
+scr true scr
+scr2 true scr2
+inert false body
+ib false body
+sv false body
+sva true sva
+sg true sg
+di false body
+do true do
+op false body
+pr false body
+pop false body
+f1 false body
+l1 false body
+i5 true i5
+i6 false body
+b3 false body
+f2 false body
+s2 false body
+og false body
+o1 false body
+o2 false body
+dc false body
+emp true emp
+ar2 true ar2
+ar3 false body
+dop false body
+su3 true su3
+su4 false body
+ino true ino
+roll false body
+tab2 true tab2
+f3 true f3
+host false body
+host2 true host2
+ed true ed
+no 0
+again false
+far true true
+still true
+edge true false
+box true 0 true
+disabled i2,b2,,i4,f1,i6,b3,f2,s2,og,o1,o2,f3
+enabled i1,i3,b1,s1,t1,ind,,ib,op,i5,ino,inmod,far,inbox
+on none i2,b2,,i4,og,o1,f3
+off dotted false
+clicked i5
+host host
+host again host
+host2 host2
+modal inmod
+under inmod
+under body
+in inmod
+closed b1
+opt  true
+opt  true
+opt [object Object] true
+opt 1 TypeError Failed to execute 'focus' on 'HTMLElement': The provided value is not of type 'FocusOptions'.
+opt x TypeError Failed to execute 'focus' on 'HTMLElement': The provided value is not of type 'FocusOptions'.
+Failed to execute 'focus' on 'SVGElement': The provided value is not of type 'FocusOptions'.
+out 
+tabIndex 0,0,-1,0,-1,0,0,-1
+4
+i1focus,i1focusin i1
+end

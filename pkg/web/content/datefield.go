@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
@@ -50,7 +51,7 @@ func partLimits(kind byte) (lo, hi, digits int) {
 
 // keyDate handles a key for the date or time field n.
 func (p *Page) keyDate(n *dom.Node, ev KeyInputEvent, res *ClickResult) {
-	if disabledField(n) || ev.Paste {
+	if css.Disabled(n) || ev.Paste {
 		return
 	}
 	d := p.dateEdit(n)
@@ -178,7 +179,7 @@ func (p *Page) pressDate(n *dom.Node, docX float64) {
 // tabDate has Tab go on to the next part of n, or back to the one before, and
 // reports whether there is one.
 func (p *Page) tabDate(n *dom.Node, back bool) bool {
-	if n == nil || !layout.IsDate(n) || disabledField(n) {
+	if n == nil || !layout.IsDate(n) || css.Disabled(n) {
 		return false
 	}
 	if back {
@@ -189,7 +190,7 @@ func (p *Page) tabDate(n *dom.Node, back bool) bool {
 
 // stepNumber is an arrow key in the number field n.
 func (p *Page) stepNumber(n *dom.Node, up bool) bool {
-	if disabledField(n) || n.HasAttr("readonly") {
+	if css.Disabled(n) || n.HasAttr("readonly") {
 		return false
 	}
 	v, ok := forms.Step(n, up)

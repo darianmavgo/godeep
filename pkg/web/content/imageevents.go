@@ -25,6 +25,35 @@ type imageEvents struct {
 	end    func()      // ends the wait without a word, nil if there is none
 
 	changing map[weak.Pointer[dom.Node]]string // the src that scripts gave, while it loads; for the page's goroutine only
+	// turn is the number of the last time that scripts had a picture loaded, whose
+	// events count, and last the last such number.
+	turn map[weak.Pointer[dom.Node]]int
+	last int
+}
+
+// loading notes that src is what n is going to show.
+func (e *imageEvents) loading(n *dom.Node, src string) {
+	if e.changing == nil {
+		e.changing = map[weak.Pointer[dom.Node]]string{}
+	}
+	e.changing[weak.Make(n)] = src
+}
+
+// begin is for a picture that loads. over tells once whether that still counts.
+func (e *imageEvents) begin(n *dom.Node) (over func() bool) {
+	if e.turn == nil {
+		e.turn = map[weak.Pointer[dom.Node]]int{}
+	}
+	e.last++
+	key, now := weak.Make(n), e.last
+	e.turn[key] = now
+	return func() bool {
+		if e.turn[key] != now {
+			return false
+		}
+		delete(e.turn, key)
+		return true
+	}
 }
 
 // imageDone notes that j has loaded or failed. Any goroutine may call it.

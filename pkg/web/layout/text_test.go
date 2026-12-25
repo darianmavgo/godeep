@@ -52,6 +52,8 @@ func TestWrapText(t *testing.T) {
 		{"chinese full stop", wide, "一二三四五六七八九十。丙", "一二三四五六七八九|十。丙"},
 		{"chinese keep-all", "word-break:keep-all;" + wide, "一二三四五六七八九十甲", "一二三四五六七八九十甲"},
 		{"ellipsis", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one two three", "one two t…"},
+		{"ellipsis after a space", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one two three four", "one two t…"},
+		{"ellipsis keeps a space", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one twos three", "one twos …"},
 		{"ellipsis not needed", "white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "one two", "one two"},
 		{"ellipsis without overflow", "white-space:nowrap;text-overflow:ellipsis", "one two three", "one two three"},
 		{"clamp", clamp, "one two three four five six", "one two|three fou…"},
@@ -64,6 +66,18 @@ func TestWrapText(t *testing.T) {
 		b := Layout(doc, styles, nil, skia.NewFonts(), 400).ByID("t")
 		if got := strings.Join(lineTexts(b), "|"); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The dots have the font and the color of the block, not of what they come after.
+func TestDotsLookLikeTheBlock(t *testing.T) {
+	for _, how := range []string{"white-space:nowrap;text-overflow:ellipsis", "display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1"} {
+		doc, styles := styled(t, `<!doctype html><div id="t" style="width:100px;overflow:hidden;font:10px Go Mono;color:#00f;`+how+`"><b style="font-size:20px;color:red">one two three</b></div>`)
+		b := Layout(doc, styles, nil, skia.NewFonts(), 400).ByID("t")
+		runs := b.TextLines()[0].Runs
+		if r := runs[len(runs)-1]; r.Text != "…" || r.Face.Size != 10 || r.Color.B != 255 || r.Color.R != 0 {
+			t.Errorf("%s: %q, %v px, %v", how, r.Text, r.Face.Size, r.Color)
 		}
 	}
 }

@@ -48,7 +48,7 @@ func twoTabs(t *testing.T, bad string, change func(*Options)) (win *Window, run 
 	}
 	win.openTab(srv.URL+"/bad", false)
 	run(700 * time.Millisecond)
-	if !win.tabs[1].web.has() {
+	if w := win.tabs[1]; !w.web.has() && w.err == nil { // it may have crashed already
 		t.Fatal("the other tab has no page")
 	}
 	return win, run, func(w *Tab) int { n, _ := strconv.Atoi(w.title()); return n }
