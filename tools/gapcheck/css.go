@@ -40,6 +40,10 @@ func cssPages(src string, u usage) ([]page, error) {
 			add(p.name, v)
 		}
 	}
+	return declarationPages("css", all)
+}
+
+func declarationPages(suite string, all [][2]string) ([]page, error) {
 	var out []page
 	for i := 0; i < len(all); i += 400 {
 		b, err := json.Marshal(all[i:min(len(all), i+400)])
@@ -47,9 +51,36 @@ func cssPages(src string, u usage) ([]page, error) {
 			return nil, err
 		}
 		list := strings.ReplaceAll(string(b), "</", `<\/`)
-		out = append(out, page{ID: fmt.Sprintf("css-%03d", i/400), HTML: strings.Replace(cssPage, "LIST", list, 1), Limit: 40 * time.Second})
+		out = append(out, page{ID: fmt.Sprintf("%s-%03d", suite, i/400), HTML: strings.Replace(cssPage, "LIST", list, 1), Limit: 40 * time.Second})
 	}
 	return out, nil
+}
+
+// testValue is a call in a web platform test that says what a property takes or refuses.
+var testValue = regexp.MustCompile("test_(?:in)?valid_value\\(\\s*(?:\"([a-z-]+)\"|'([a-z-]+)')\\s*,\\s*(?:\"([^\"\\\\\n]*)\"|'([^'\\\\\n]*)')")
+
+// valuePages ask the same of the values in the web platform tests of the parser: those that
+// their authors thought of, valid and not.
+func valuePages(dir string) ([]page, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*", "parsing", "*.html"))
+	if err != nil {
+		return nil, err
+	}
+	var all [][2]string
+	seen := map[[2]string]bool{}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range testValue.FindAllStringSubmatch(string(b), -1) {
+			if d := [2]string{m[1] + m[2], m[3] + m[4]}; d[1] != "" && !seen[d] {
+				seen[d] = true
+				all = append(all, d)
+			}
+		}
+	}
+	return declarationPages("values", all)
 }
 
 var someValues = []string{"inherit", "initial", "unset", "0", "10px", "-5px", "1.5", "2", "50%", "auto", "none", "normal", "red", "#12345680", "currentcolor",

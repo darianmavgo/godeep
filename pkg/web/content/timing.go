@@ -22,11 +22,18 @@ type download struct {
 	url        string
 	begun, end time.Time
 	facts      map[string]any
+	steps      hop
+}
+
+// toldOf is what is kept of a download that the scripts were told of.
+type toldOf struct {
+	open bool // its times may be told
+	size int  // in bytes, as sent
 }
 
 // timed notes a download for the page's scripts. by is what asked for it, res
 // the answer, nil if there is none. It runs on any goroutine.
-func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response) {
+func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response, s *steps) {
 	if !strings.HasPrefix(address, "http://") && !strings.HasPrefix(address, "https://") || p.opaque {
 		return
 	}
@@ -34,6 +41,10 @@ func (p *Page) timed(address, by string, begun time.Time, res *fetch.Response) {
 	if res != nil {
 		d.facts = p.timingOf(address, res)
 		d.facts["by"] = by
+		d.steps = s.of(d.facts["redirected"] == true)
+	}
+	if s != nil && s.blocking {
+		d.facts["blocking"] = true
 	}
 	p.timingMu.Lock()
 	p.downloads = append(p.downloads, d)
@@ -117,23 +128,30 @@ func (p *Page) tellDownloads() {
 		return
 	}
 	now, wall := p.pageTime(), time.Now()
-	at := func(t time.Time) float64 { return max(0, now-float64(wall.Sub(t))/float64(time.Millisecond)) }
+	at := func(t time.Time) float64 {
+		if ms, ok := p.Runtime.At(t); ok {
+			return ms
+		}
+		return max(0, now-float64(wall.Sub(t))/float64(time.Millisecond))
+	}
 	for _, d := range l {
-		if _, told := p.openTimes[d.url]; told && d.facts["cached"] == true {
+		if _, told := p.told[d.url]; told && d.facts["cached"] == true {
 			continue // the page has it already
 		}
-		if p.openTimes == nil {
-			p.openTimes = map[string]bool{}
+		if p.told == nil {
+			p.told = map[string]toldOf{}
 		}
-		p.openTimes[d.url] = d.facts["open"] == true
+		size, _ := d.facts["wire"].(int)
+		p.told[d.url] = toldOf{d.facts["open"] == true, size}
 		d.facts["start"], d.facts["end"] = at(d.begun), at(d.end)
+		d.steps.tell(d.facts, at)
 		_, _ = p.Runtime.Call("__resource", d.url, jsonOf(d.facts))
 	}
 }
 
 // pageTime is performance.now().
 func (p *Page) pageTime() float64 {
-	return float64(p.Runtime.Now()) / float64(time.Millisecond)
+	return p.Runtime.NowMS()
 }
 
 // tellArrival tells the scripts how the document came.
@@ -161,6 +179,7 @@ func (p *Page) tellArrival(h http.Header) {
 		if a.status != 0 {
 			v["responseStatus"] = a.status
 		}
+		p.tellRequest(a, v)
 	}
 	b, _ := json.Marshal(v)
 	_, _ = p.Runtime.Call("__navTiming", string(b))
@@ -214,7 +233,7 @@ func (p *Page) tellPainted() {
 	}
 	var best *part
 	for i := range v.parts {
-		if q := &v.parts[i]; !s.closed && q.area > s.largest && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
+		if q := &v.parts[i]; !s.closed && !q.plain && q.area > s.largest && (best == nil || q.area > best.area) && !(q.picture && q.area >= v.w*v.h) {
 			best = q
 		}
 		if q := &v.parts[i]; q.marked != nil {
@@ -252,6 +271,7 @@ type part struct {
 	x, y, w, h float64
 	area       float64
 	natural    [2]int
+	plain      bool // a picture that says too little to be the largest
 }
 
 // view collects them.
@@ -262,20 +282,35 @@ type view struct {
 	parts []part
 }
 
+// leastEntropy is how many bits a point of the largest picture has at least
+// (largest_contentful_paint_calculator.cc).
+const leastEntropy = 0.05
+
 func (v *view) add(q part) {
+	whole := q.w * q.h
 	x0, y0, x1, y1 := max(q.x, 0), max(q.y, 0), min(q.x+q.w, v.w), min(q.y+q.h, v.h)
 	if x1 <= x0 || y1 <= y0 {
 		return
 	}
 	q.x, q.y, q.w, q.h = x0, y0, x1-x0, y1-y0
 	q.area = q.w * q.h
+	if q.picture {
+		// One that is stretched counts as the pixels it has, and one that is
+		// hardly more than a color not at all.
+		if has := float64(q.natural[0] * q.natural[1]); has > 0 && whole > has {
+			q.area *= has / whole
+		}
+		if size := v.p.told[q.url].size; size > 0 && float64(size)*8 < leastEntropy*q.area {
+			q.plain = true
+		}
+	}
 	if q.marked == nil && q.n != nil && q.n.HasAttr("elementtiming") {
 		q.marked = q.n
 	}
 	if q.picture {
 		q.open = true
 		if u, err := url.Parse(q.url); err == nil && q.url != "" && strings.HasPrefix(u.Scheme, "http") {
-			q.open = v.p.openTimes[q.url] || v.p.sameOrigin(u)
+			q.open = v.p.told[q.url].open || v.p.sameOrigin(u)
 		}
 	}
 	v.parts = append(v.parts, q)

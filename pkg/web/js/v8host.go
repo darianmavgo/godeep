@@ -56,6 +56,13 @@ func (s V8Summary) Format() string {
 // AllowEval says whether scripts may make code of strings.
 func (r *Runtime) AllowEval(on bool) { r.v8iso.SetDisallowCodegenFromStrings(!on) }
 
+// OnEvalRefused has told called whenever a script couldn't.
+func (r *Runtime) OnEvalRefused(told func()) { r.v8iso.CodegenRefused = told }
+
+// Where is the place in the page's scripts that runs now, from 1. ok is false if
+// none does. Only the page's goroutine may ask.
+func (r *Runtime) Where() (file string, line, col int, ok bool) { return r.v8iso.ScriptPlace() }
+
 func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)

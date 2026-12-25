@@ -373,7 +373,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		if v := svgLength(n, prop); v != "" {
 			try(&Decl{Value: v}, OriginAuthor, [3]int{}, -1, 0, 0)
 		}
-		if inline := n.Get("style"); inline != "" {
+		if inline := s.on.inline(n); inline != "" {
 			order := 0
 			decls, rest := parseRule(inline, &order)
 			for _, list := range [2][]Decl{decls, rest} {
