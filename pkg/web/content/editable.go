@@ -542,6 +542,10 @@ func (p *Page) revealCaret(res *ClickResult) {
 
 // FieldCommand does a command of document.execCommand in the field n.
 func (p *Page) FieldCommand(n *dom.Node, kind, text string) bool {
+	if kind == "commit" { // a script takes the focus from it
+		p.commitField(n)
+		return true
+	}
 	if !isEditableNode(n) || n.HasAttr("readonly") {
 		return false
 	}
@@ -551,6 +555,11 @@ func (p *Page) FieldCommand(n *dom.Node, kind, text string) bool {
 		ev = KeyInputEvent{Key: "Backspace"}
 	case "forwardDelete":
 		ev = KeyInputEvent{Key: "Delete"}
+	case "insertParagraph", "insertLineBreak":
+		if n.Tag != "textarea" {
+			return false
+		}
+		ev = KeyInputEvent{Key: "Enter"}
 	case "selectAll":
 		p.selectField(n)
 		return true
@@ -567,6 +576,9 @@ func (p *Page) FieldCommand(n *dom.Node, kind, text string) bool {
 	}
 	if c.kind == "insertFromPaste" {
 		c.kind = "insertText"
+	}
+	if kind == "insertParagraph" {
+		c.kind = kind
 	}
 	p.apply(n, c)
 	p.dispatchInputEvent(n, "input", c.kind, c.data)

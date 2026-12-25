@@ -643,7 +643,6 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		if cb == nil {
 			return 0
 		}
-		shiftBox(cb, 0, cb.Margin[0])
 		b.Children = append(b.Children, cb)
 		return cb.Margin[0] + cb.H + cb.Margin[2]
 	}
@@ -793,6 +792,14 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		} else if h := bare[g.from]; h > 0 {
 			box := part(g.node, g.st, g.from, g.from)
 			box.Y, box.H, box.ContentH = bareY[g.from], h, h
+		} else { // it has a place, too
+			box := part(g.node, g.st, g.from, g.from)
+			box.Y, box.H, box.ContentH = contentY+t.gapY, 0, 0
+			if g.from < nr {
+				box.Y = rowY[g.from]
+			} else if nr > 0 {
+				box.Y = rowY[nr-1] + rowH[nr-1] + t.gapY
+			}
 		}
 	}
 	rowBoxes := make([]*Box, nr)

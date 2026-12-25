@@ -1,12 +1,12 @@
 package dom
 
-// What a form control holds now is in its attributes (value, checked, selected)
-// and in the text of a textarea. Once that is not what the markup says any
-// more, because the person or a script has changed it, the node also keeps the
-// attribute as it is in the markup: a reset goes back to it, and scripts read
-// and change it as the attribute.
+import "strings"
 
-const textOfArea = "#text"
+// What a form control holds now is in its attributes (value, checked, selected)
+// (for a textarea too, whose text says what it holds before that). Once that is
+// not what the markup says any more, because the person or a script has changed
+// it, the node also keeps the attribute as it is in the markup: a reset goes
+// back to it, and scripts read and change it as the attribute.
 
 // SetLive changes what a control holds: name is value, checked or selected,
 // and on says whether it has the attribute.
@@ -23,10 +23,6 @@ func (n *Node) SetLive(name, v string, on bool) {
 			n.marked[name] = &old
 		} else {
 			n.marked[name] = nil
-		}
-		if name == "value" && n.Tag == "textarea" {
-			text := n.TextContent()
-			n.marked[textOfArea] = &text
 		}
 	}
 	if on {
@@ -82,14 +78,24 @@ func (n *Node) MarkedNames() []string {
 
 // MarkedText is the text that a textarea has in the markup.
 func (n *Node) MarkedText() string {
-	if t := n.marked[textOfArea]; t != nil {
-		return *t
+	text := ""
+	for _, c := range n.Children {
+		if c.Type == TypeText {
+			text += c.Text
+		}
 	}
-	return n.TextContent()
+	return text
 }
 
-// SetMarkedText changes that, as SetMarked does.
-func (n *Node) SetMarkedText(v string) bool { return n.SetMarked(textOfArea, v, true) }
+var oneBreak = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// AreaText is the text that a textarea holds.
+func (n *Node) AreaText() string {
+	if n.HasAttr("value") && n.Holds("value") {
+		return n.Get("value")
+	}
+	return oneBreak.Replace(n.MarkedText())
+}
 
 // ResetLive makes the control hold what the markup says.
 func (n *Node) ResetLive() {
@@ -99,11 +105,6 @@ func (n *Node) ResetLive() {
 	n.marked = nil
 	for name, m := range was {
 		switch {
-		case name == textOfArea:
-			n.ReplaceChildren(nil)
-			if *m != "" {
-				_ = n.InsertBefore(&Node{Type: TypeText, Text: *m, Owner: n.Document()}, nil)
-			}
 		case m == nil:
 			n.RemoveAttr(name)
 		default:

@@ -874,7 +874,7 @@
     if (e && selection.rangeCount && !selection.focusNode.isConnected) _int.__focusedArea(e);
     return selection.rangeCount ? hostOf(selection.focusNode) : null;
   };
-  const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo" };
+  const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo", inserthtml: "insertHTML", insertparagraph: "insertParagraph", insertlinebreak: "insertLineBreak" };
   const P = g.Document.prototype;
   const method = (name, f) => Object.defineProperty(P, name, { value: f, writable: true, enumerable: true, configurable: true });
   // __userClip tells of what the user copies, cuts or pastes. It gives "own " and
@@ -903,6 +903,7 @@
       return true;
     }
     const e = field();
+    if (e && name === "inserthtml") { const t = doc.createElement("template"); t.innerHTML = value; value = t.content.textContent; }
     if (e && name in fields) return rawD("fieldCommand", idOf(e), fields[name], value) === true;
     const h = target();
     if (h && styling.test(name) && plain(h)) return false;

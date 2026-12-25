@@ -118,11 +118,11 @@ func (p *Page) commitField(n *dom.Node) {
 	if n == nil || p.entered.n != n {
 		return
 	}
-	was := p.entered.text
-	p.entered.n = nil
+	was, same := p.entered.text, p.entered.same
+	p.entered.n, p.entered.same = nil, false
 	n.State |= dom.Touched
 	n.MarkStyle(dom.StyleAttr)
-	if nodeValue(n) != was {
+	if !same && nodeValue(n) != was {
 		p.dispatchSimpleEvent(n, "change", true)
 	}
 }
