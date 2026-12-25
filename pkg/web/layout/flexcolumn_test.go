@@ -40,3 +40,24 @@ func TestSqueezedItems(t *testing.T) {
 		}
 	}
 }
+
+// A column whose content is higher than itself, here since it is to be laid out as if it
+// were empty, shares out its height anew once the row around it has made it higher, and
+// doesn't add to what its items have. The numbers are Chromium's.
+func TestStretchedContainedColumn(t *testing.T) {
+	const col = "display:flex;flex-direction:column;flex:auto;"
+	for _, c := range []struct{ css, want string }{
+		{"contain:size", "0+27 27+73"},
+		{"contain:layout size style", "0+27 27+73"},
+		{"", "0+27 27+73"},
+	} {
+		doc, styles := styled(t, `<!DOCTYPE html><style>body{margin:0}</style><div style="display:flex;height:100px"><div style="`+col+c.css+`"><div id=a style="`+col+`overflow:hidden"><div style="flex:none;height:27px"></div><div style="flex:auto"></div></div></div></div>`)
+		var got []string
+		for _, b := range findBoxByID(Layout(doc, styles, nil, nil, 400), "a").Children {
+			got = append(got, fmt.Sprintf("%g+%g", b.Y, b.H))
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%q: %s, want %s", c.css, s, c.want)
+		}
+	}
+}
