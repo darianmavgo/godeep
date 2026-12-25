@@ -142,7 +142,7 @@ func parseLen(s string) (Length, bool) {
 		if err != nil {
 			return Length{}, false
 		}
-		return Length{Unit: UnitPx, Value: v}, true
+		return Length{Unit: UnitPx, Value: max(-widest, min(widest, v))}, true
 	case strings.HasSuffix(s, "rem"):
 		v, err := strconv.ParseFloat(strings.TrimSuffix(s, "rem"), 64)
 		if err != nil {
@@ -263,8 +263,16 @@ func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, b
 			how, args = args[0], args[1:]
 		}
 	}
+	free := false
+	if fn == "progress" && len(args) == 3 {
+		args[0], free = strings.CutPrefix(args[0], "no-clamp ")
+	}
 	vals := make([]float64, 0, len(args))
-	for _, a := range args {
+	for i, a := range args {
+		if fn == "clamp" && i != 1 && a == "none" {
+			vals = append(vals, math.Inf(i-1))
+			continue
+		}
 		v, ok := evalCalcExprVP(a, fontSize, percentBase, vw, vh)
 		if !ok {
 			return 0, false
@@ -277,6 +285,11 @@ func evalMathFuncVP(s string, fontSize, percentBase, vw, vh float64) (float64, b
 			return 0, false
 		}
 		return math.Max(vals[0], math.Min(vals[1], vals[2])), true
+	case "progress":
+		if len(vals) != 3 {
+			return 0, false
+		}
+		return progress(vals[0], vals[1], vals[2], free), true
 	case "min":
 		if len(vals) == 0 {
 			return 0, false
@@ -386,6 +399,9 @@ func mathOf(fn string, v float64) (float64, bool) {
 	return 0, false
 }
 
+// widest is the longest length that a style can have in Blink.
+const widest = 1<<25 - 4
+
 // mostPx is what lengths without an end come out as in Blink.
 const mostPx = 1<<25 - 1
 
@@ -468,8 +484,8 @@ func EvalCalcNumber(s string) (float64, bool) {
 		return v, true
 	}
 	low := strings.ToLower(s)
-	if strings.HasPrefix(low, "calc(") && strings.HasSuffix(s, ")") {
-		return evalCalcExpr(s[5:len(s)-1], RootFontSize, 0)
+	if open := strings.IndexByte(low, '('); open > 0 && mathNames[low[:open]] {
+		return evalMathFuncVP(low, RootFontSize, 0, DefaultViewportW, DefaultViewportH)
 	}
 	return 0, false
 }

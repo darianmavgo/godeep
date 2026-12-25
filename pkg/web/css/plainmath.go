@@ -138,7 +138,7 @@ func (s sum) text(prop string) string {
 
 var mathNames = map[string]bool{
 	"calc": true, "-webkit-calc": true, "min": true, "max": true, "clamp": true, "round": true, "mod": true, "rem": true, "abs": true, "sign": true, "hypot": true,
-	"sin": true, "cos": true, "tan": true, "asin": true, "acos": true, "atan": true, "atan2": true, "pow": true, "sqrt": true, "log": true, "exp": true,
+	"sin": true, "cos": true, "tan": true, "asin": true, "acos": true, "atan": true, "atan2": true, "pow": true, "sqrt": true, "log": true, "exp": true, "progress": true,
 }
 
 // sumParser reads a calculation and works it out with its units.
@@ -313,6 +313,37 @@ func numberLen(s string) int {
 	return i
 }
 
+// word reads w, if it is next.
+func (p *sumParser) word(w string) bool {
+	p.space()
+	if rest := p.s[p.i:]; len(rest) <= len(w) || !strings.EqualFold(rest[:len(w)], w) || nameByte(rest[len(w)]) {
+		return false
+	}
+	p.i += len(w)
+	return true
+}
+
+// progress is how far v is on the way from a to b. It stays between 0 and 1
+// unless free is set.
+func progress(v, a, b float64, free bool) float64 {
+	if a == b { // as Blink has it: v is before or after both
+		switch {
+		case v < a:
+			v = math.Inf(-1)
+		case v > a:
+			v = math.Inf(1)
+		default:
+			return 0
+		}
+	} else {
+		v = (v - a) / (b - a)
+	}
+	if free {
+		return v
+	}
+	return max(0, min(1, v))
+}
+
 // call reads the arguments of a function and what comes after them.
 func (p *sumParser) call(name string) (sum, bool) {
 	how := ""
@@ -330,9 +361,21 @@ func (p *sumParser) call(name string) (sum, bool) {
 			}
 		}
 	}
+	free := name == "progress" && p.word("no-clamp")
 	var args []sum
+	none := -1 // the limit that clamp leaves open
 	for {
-		a, ok := p.sum()
+		var a sum
+		var ok bool
+		if name == "clamp" && len(args) != 1 && p.word("none") {
+			if ok = true; len(args) == 0 {
+				none, a.v = 0, math.Inf(-1)
+			} else {
+				a = sum{math.Inf(1), args[1].kind}
+			}
+		} else {
+			a, ok = p.sum()
+		}
 		if !ok {
 			return a, false
 		}
@@ -345,6 +388,9 @@ func (p *sumParser) call(name string) (sum, bool) {
 			return a, false
 		}
 		break
+	}
+	if none == 0 && len(args) > 1 {
+		args[0].kind = args[1].kind
 	}
 	a, same := args[0], true
 	for _, b := range args {
@@ -372,6 +418,11 @@ func (p *sumParser) call(name string) (sum, bool) {
 		}
 		a.v = max(a.v, min(args[1].v, args[2].v))
 		return a, true
+	case "progress":
+		if n != 3 {
+			return a, false
+		}
+		return sum{progress(a.v, args[1].v, args[2].v, free), sumNumber}, true
 	case "round":
 		if n == 1 && a.kind == sumNumber {
 			args, n = append(args, sum{1, sumNumber}), 2
