@@ -72,7 +72,7 @@ func TestVideoDecoder(t *testing.T) {
 	for name, samples := range codecVideos(t) {
 		sum, pictures := sha256.New(), 0
 		d := openTestVideo(name, func(im *yuv.Image) error {
-			b, err := i420(im)
+			b, err := i420(im, im.Width, im.Height)
 			sum.Write(b)
 			pictures++
 			return err
@@ -176,7 +176,7 @@ func FuzzRawVideo(f *testing.F) {
 		name := names[int(kind)%len(names)]
 		n, _ := parseVideoName(name)
 		show := func(im *yuv.Image) error {
-			b, err := i420(im)
+			b, err := i420(im, im.Width, im.Height)
 			if w, h := im.Width, im.Height; err == nil && len(b) != w*h+2*((w+1)/2)*((h+1)/2) {
 				t.Fatalf("%d bytes for %d x %d", len(b), w, h)
 			}

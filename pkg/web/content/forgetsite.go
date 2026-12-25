@@ -122,7 +122,9 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.locks = nil
-		_ = s.remove("", true)
+		for _, root := range []string{"", "/temporary", "/persistent"} {
+			_ = s.remove(root, true)
+		}
 		return
 	}
 	if st == nil {

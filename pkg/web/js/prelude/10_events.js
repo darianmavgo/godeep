@@ -669,14 +669,13 @@
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = prefixed[name] ?? name.slice(2);
-      Object.defineProperty(proto, name, {
-        configurable: true, enumerable: true,
-        get() {
+      const d = {
+        get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
           return (this[H] && this[H][type]) || null;
         },
-        set(fn) {
+        set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) { // the attribute's text no longer counts
             const src = this.getAttribute(name);
@@ -706,7 +705,8 @@
             });
           }
         },
-      });
+      };
+      Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));
     }
   });
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a

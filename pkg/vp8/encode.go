@@ -12,6 +12,9 @@ import (
 // one vector for each macroblock, and no segments.
 type Encoder struct {
 	Bitrate int // bits per second
+	// Aside is whether the next picture is one that those after it don't build
+	// on, so that it can be left out. A key picture never is.
+	Aside bool
 
 	d       Decoder // refs, workspace and probabilities
 	src     image.YCbCr
@@ -87,6 +90,7 @@ func (e *Encoder) Encode(m *image.YCbCr, key bool, gap time.Duration) (b []byte,
 		e.qi = min(max(int(50-24*math.Log2(max(perPixel, 0.001))), 8), 110)
 		e.debt = 0
 	}
+	aside := e.Aside && !key
 	old := d.probs
 	for try := 0; ; try++ {
 		b = e.write()
@@ -103,7 +107,10 @@ func (e *Encoder) Encode(m *image.YCbCr, key bool, gap time.Duration) (b []byte,
 		d.probs = old
 		e.next(int(16 * math.Log2(over)))
 	}
-	d.refreshLast, d.refreshGolden, d.refreshAlt = true, key, key
+	if aside {
+		d.probs = old
+	}
+	d.refreshLast, d.refreshGolden, d.refreshAlt = !aside, key, key
 	d.copyToGolden, d.copyToAlt = 0, 0
 	d.updateRefs()
 	e.started = true
@@ -192,9 +199,10 @@ func (e *Encoder) write() []byte {
 		w.uint(0, 4)
 		w.uint(0, 2)
 	}
-	bit(true) // the next one goes on with these probabilities
+	next := d.key || !e.Aside
+	bit(next) // the next one goes on with these probabilities
 	if !d.key {
-		bit(true)
+		bit(next) // and with this picture
 	}
 	for i := range d.probs.token {
 		for j := range d.probs.token[i] {

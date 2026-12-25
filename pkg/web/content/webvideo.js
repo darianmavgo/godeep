@@ -365,20 +365,20 @@
       if (kindOf(c)) return "";
       if (c.description?.length && /^avc/.test(c.codec)) return "H.264 decoding is not supported.";
       if (c.description?.length && /^h[ve][cv]1/.test(c.codec)) return "HEVC decoding is not supported.";
-      return "Unsupported configuration. Check isConfigSupported() prior to calling configure().";
+      return sound.tools.cannot;
     },
     configure: (id, c) => codec("configure", id, "video", c.codec, c.description),
     keyed: (c, data) => codec("key", 0, c.codec, data),
     // One decoded picture: its time in microseconds, I420 samples, size, and
     // colours as in ISO/IEC 23091-2.
-    output: (c, chunk, [at, data, w, h, ...colors]) => {
+    output: (c, chunk, [at, data, codedW, codedH, w, h, ...colors]) => {
       let size = [w, h];
       if (c.displayAspectWidth) { // VideoAspectRatio::GetNaturalSize: only ever larger
         const by = (c.displayAspectWidth * h) / (c.displayAspectHeight * w);
         size = by > 1 ? [Math.round(w * by), h] : [w, Math.round(h / by)];
       }
-      const { planes } = layoutOf(TypeError, "I420", w, h);
-      return new VideoFrame(secret, { format: "I420", w, h, seen: [0, 0, w, h], size, turn: quarter(c.rotation), flip: c.flip, colors: colorsFor(c, colors), bytes: new Uint8Array(data), planes, duration: chunk?.duration ?? null, picture: null }, at);
+      const { planes } = layoutOf(TypeError, "I420", codedW, codedH);
+      return new VideoFrame(secret, { format: "I420", w: codedW, h: codedH, seen: [0, 0, w, h], size, turn: quarter(c.rotation), flip: c.flip, colors: colorsFor(c, colors), bytes: new Uint8Array(data), planes, duration: chunk?.duration ?? null, picture: null }, at);
     },
     support: (c) => {
       const config = { codec: c.codec };
@@ -389,6 +389,9 @@
     },
   });
 
+  // For VideoEncoder: a frame's samples and time, null if it is closed, undefined
+  // for anything else.
+  page.framesOf = (x) => { if (!pictures.is(x)) return undefined; const { d, at } = pictures.of(x); return d && { d, at, args: colorArgs(d) }; };
   // frame makes one of a picture that came from the host (webimage.js).
   page.frame = (format, w, h, bytes, colors, turn, flip, at, duration) => new VideoFrame(secret, {
     format, w, h, seen: [0, 0, w, h], size: [w, h], turn, flip, colors, bytes: new Uint8Array(bytes), planes: layoutOf(TypeError, format, w, h).planes, duration, picture: null,

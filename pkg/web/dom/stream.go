@@ -13,6 +13,8 @@ type Stream struct {
 	in  *html.Stream
 	doc *Node
 	out []Piece
+
+	mode html.Mode
 }
 
 // Piece is what the parser does next to the document. The pieces are in the order
@@ -26,6 +28,8 @@ type Piece struct {
 	Text  string      // more for the text Parent
 	Attrs [][2]string // more for the element Parent, if it hasn't got them
 
+	Mode html.Mode // of the document Parent
+
 	Shadow bool // there are templates of shadow trees in Kids
 }
 
@@ -34,6 +38,17 @@ func NewStream(scripting bool) *Stream {
 	return &Stream{in: html.NewStream(scripting), doc: &Node{Type: TypeDocument}}
 }
 
+// NewWriter returns the parser of what scripts write to doc, which is empty. Its
+// Write stops behind each script, and Rest is what it has left then.
+func NewWriter(doc *Node) *Stream {
+	s := &Stream{in: html.NewStream(true), doc: doc}
+	s.in.Scripts = true
+	return s
+}
+
+// Rest takes what Write has left because it stopped behind a script.
+func (s *Stream) Rest() string { return s.in.Rest() }
+
 // Doc is the document.
 func (s *Stream) Doc() *Node { return s.doc }
 
@@ -41,6 +56,10 @@ func (s *Stream) Doc() *Node { return s.doc }
 func (s *Stream) Write(text string, last bool) ([]Piece, error) {
 	err := s.in.Write(text, last)
 	s.out = nil
+	if m := s.in.Doc().Mode; m != s.mode {
+		s.mode = m
+		s.out = append(s.out, Piece{Parent: s.doc, Mode: m})
+	}
 	s.grown(s.in.Doc(), s.doc)
 	return s.out, err
 }
@@ -163,6 +182,8 @@ func (s *Stream) copy(c, from *html.Node, to *Node, inside *[]*html.Node) *Node 
 // Add does p to the document.
 func (p Piece) Add() {
 	switch {
+	case p.Mode != 0:
+		p.Parent.Mode = p.Mode
 	case p.Text != "":
 		p.Parent.Text += p.Text
 	case p.Attrs != nil:

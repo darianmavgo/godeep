@@ -192,3 +192,29 @@ func BenchmarkEncode(b *testing.B) {
 		})
 	}
 }
+
+// Pictures aside can be left out: the others decode to the same without them.
+func TestEncodeAside(t *testing.T) {
+	e, all, some := Encoder{Bitrate: 3e5}, Decoder{}, Decoder{}
+	for i := range 24 {
+		e.Aside = i%4 != 0
+		b, key, err := e.Encode(drawn(161, 90, i), i == 13, time.Second/30)
+		if err != nil || key != (i == 0 || i == 13) {
+			t.Fatal(i, key, err)
+		}
+		got, err := all.Decode(b)
+		if err != nil || !bytes.Equal(got.Y, e.d.img.Y) || !bytes.Equal(got.Cr, e.d.img.Cr) {
+			t.Fatal(i, "not what the encoder has", err)
+		}
+		if l := loudness(drawn(161, 90, i), got); l < 25 {
+			t.Errorf("picture %d: %.1f dB", i, l)
+		}
+		if e.Aside && !key {
+			continue
+		}
+		less, err := some.Decode(b)
+		if err != nil || !bytes.Equal(got.Y, less.Y) || !bytes.Equal(got.Cb, less.Cb) {
+			t.Fatal(i, "differs without those aside", err)
+		}
+	}
+}
