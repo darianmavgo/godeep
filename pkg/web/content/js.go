@@ -3244,6 +3244,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "dialog":
+		if len(a) < 4 {
+			return nil, nil
+		}
+		kind := fmt.Sprint(a[1])
+		said := p.dialog(kind, fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		if kind == "prompt" {
+			if said.OK {
+				return said.Text, nil
+			}
+			return nil, nil
+		}
+		return said.OK, nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {
 			p.leaveHeard.Store(true)

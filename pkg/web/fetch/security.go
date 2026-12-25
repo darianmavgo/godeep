@@ -292,3 +292,9 @@ func isLoopbackHost(host string) bool {
 	}
 	return h == "localhost" || strings.HasSuffix(h, ".localhost")
 }
+
+// OnlyHTTPS reports whether host has said that it is only for https.
+func (f *Fetcher) OnlyHTTPS(host string) bool {
+	_, up := f.hsts().Upgrade(&url.URL{Scheme: "http", Host: host}, time.Now())
+	return up
+}
