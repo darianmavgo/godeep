@@ -72,6 +72,8 @@ type Node struct {
 	EditContext bool
 	// Date is what the person has typed into the parts of a date or time field.
 	Date *DateEdit
+	// Chosen is what a file field says that it holds, "" for nothing.
+	Chosen string
 	// Script is what package js keeps about the node.
 	Script any
 

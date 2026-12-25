@@ -61,6 +61,7 @@ type Options struct {
 	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
+	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -238,6 +239,8 @@ type Page struct {
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
+	filePicker          ChooseFilesFunc
+	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
@@ -784,6 +787,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		soundClock:          opt.SoundClock,
 		videoDecoder:        opt.VideoDecoder,
+		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
 		fullUp:              opt.onFull,
