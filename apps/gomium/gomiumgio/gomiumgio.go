@@ -159,6 +159,8 @@ type Tab struct {
 	icon  tabIcon
 	other tabOther
 
+	requests fetch.Tab // what its pages ask for has this in common
+
 	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
 	clips         clipReads
 

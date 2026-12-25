@@ -858,6 +858,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	ctx = isolation.embedding(ctx, cmp.Or(origin, "null"))
 	ask := opt.siteAsks(u, secure)
 	ctx = ask.withAsk(ctx)
+	if fetch.TabOf(ctx) == nil {
+		ctx = fetch.WithTab(ctx, new(fetch.Tab))
+	}
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {

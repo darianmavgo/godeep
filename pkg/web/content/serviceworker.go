@@ -419,7 +419,7 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	}
 	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
 	_ = w.isolate(p.secure) // a service worker has its own
-	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
+	w.ctx, w.cancel = context.WithCancel(fetch.WithTab(fetch.WithWorker(p.ctxOrBG()), nil))
 	v.w = w
 	sub := p.workerPage(w)
 	sub.origin, sub.crossSiteFrame = of.Origin, of.Top != ""

@@ -256,13 +256,13 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 			if (mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached") && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
 				f.logKept(u, "on disk")
-				return old.answer()
+				return f.useKept(ctx, old, r, method, u)
 			}
 			if mode != "no-cache" && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
 				f.logKept(u, "on disk, old")
-				f.refresh(ctx, c, old, r, method, u)
-				return old.answer()
+				f.refresh(WithTab(ctx, nil), c, old, r, method, u)
+				return f.useKept(ctx, old, r, method, u)
 			}
 		}
 	}
@@ -276,7 +276,7 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 // network asks the server, with what old says of its version if it can.
 func (f *Fetcher) network(ctx context.Context, c *lruCache, key string, old *cacheEntry, r Request, method string, u *url.URL) (*Response, error) {
 	if old != nil && old.res.StatusCode == http.StatusOK && !strings.EqualFold(r.Cache, "reload") {
-		r.asks = validators(old.res.Header)
+		r.asks, r.old = validators(old.res.Header), old
 		if r.asks != nil && !f.fits(ctx, old, r, u) { // its date says nothing of the one for these headers
 			if r.asks.Del("If-Modified-Since"); len(r.asks) == 0 {
 				r.asks = nil
@@ -300,20 +300,26 @@ func (f *Fetcher) network(ctx context.Context, c *lruCache, key string, old *cac
 // stillNewest is old's answer with the headers of the 304 that it got.
 func (f *Fetcher) stillNewest(ctx context.Context, c *lruCache, old *cacheEntry, h http.Header, r Request, u *url.URL, cookie string) *Response {
 	res := *old.res // its body is shared: neither copy changes it
-	res.Header = old.res.Header.Clone()
-	for k, v := range h {
-		switch k {
-		case "Content-Length", "Content-Encoding", "Content-Type", "Content-Range", "Transfer-Encoding", "Connection", "Set-Cookie":
-		default:
-			res.Header[k] = slices.Clone(v)
-		}
-	}
+	res.Header = newerHeader(old.res.Header, h)
 	now := f.now()
 	e := newEntry(old.key, &res, now, pageOf(ctx))
 	e.varies = f.varies(ctx, r, u, res.Header, cookie)
 	c.put(e)
 	f.write(e, u, false)
 	return cloneResponse(&res, true)
+}
+
+// newerHeader is the header old after a 304 with the header h.
+func newerHeader(old, h http.Header) http.Header {
+	out := old.Clone()
+	for k, v := range h {
+		switch k {
+		case "Content-Length", "Content-Encoding", "Content-Type", "Content-Range", "Transfer-Encoding", "Connection", "Set-Cookie":
+		default:
+			out[k] = slices.Clone(v)
+		}
+	}
+	return out
 }
 
 func (f *Fetcher) fromKeeper(ctx context.Context, key string) *cacheEntry {
@@ -328,7 +334,7 @@ func (f *Fetcher) fromKeeper(ctx context.Context, key string) *cacheEntry {
 
 func (f *Fetcher) store(ctx context.Context, c *lruCache, key string, res *Response, err error, r Request, u *url.URL, cookie string) {
 	var status *StatusError
-	if err != nil && !errors.As(err, &status) || res == nil || res.partial || !keepable(addressIn(key), res) {
+	if err != nil && !errors.As(err, &status) || res == nil || res.partial || res.altered || !keepable(addressIn(key), res) {
 		return
 	}
 	now := f.now()

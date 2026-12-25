@@ -91,6 +91,8 @@ type Request struct {
 	keep   int64       // for the cache
 	hops   *hops       // for the cache too
 	asks   http.Header // whether what is kept is still the newest
+	old    *cacheEntry // what is kept, for a request that is held (held.go)
+	enough bool        // and is good without asking
 	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
 	// "force-cache" or "only-if-cached"; "" or "default" for others.
 	Cache string
@@ -146,6 +148,7 @@ type reqMeta struct {
 	allow      func(*url.URL) error
 	passed     bool
 	hops       *hops
+	held       *chain // nil: nobody holds it
 }
 
 // Response is a fetched resource.
@@ -157,6 +160,8 @@ type Response struct {
 	Body       []byte
 	FromCache  bool
 	partial    bool                 // Body isn't all
+	altered    bool                 // not a server's (held.go)
+	kept       bool                 // what the cache had, though it was held
 	local      string               // the address space it came from, if not the public one
 	Protocol   string               // "h3", "h2", "http/1.1"
 	WireBytes  int                  // compressed wire size when known, else len(Body)
@@ -377,10 +382,10 @@ func (f *Fetcher) buildClient() *http.Client {
 
 func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 	return func(r *http.Request) (*http.Response, error) {
-		if err := SafePort(r.URL); err != nil {
+		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
+		if err := SafePort(r.URL); err != nil && meta.held == nil { // else it is seen to when it is sent
 			return nil, err
 		}
-		meta, _ := r.Context().Value(reqMetaKey{}).(reqMeta)
 		r2 := r.Clone(r.Context())
 		m := f.Mode()
 
@@ -499,7 +504,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if err := meta.crossing.asks(r2); err != nil {
 				return nil, err
 			}
-			if err := f.preflight(r2.Context(), meta.crossing, r2, rt); err != nil {
+			if err := f.preflight(r2.Context(), meta.crossing, r2, meta.held.preflights(rt, int64(f.MaxBody()))); err != nil {
 				return nil, err
 			}
 			meta.omitCredentials = !meta.crossing.sends()
@@ -510,23 +515,27 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		jar := f.Cookies
 		f.clientMu.Unlock()
 		partition := ""
-		if jar != nil && !meta.omitCredentials {
-			partition = meta.partition(r2.Context(), r2.URL, initU)
-			isTopNav, sameSite := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe", initU == nil || SameSite(initU, r2.URL)
+		cookiesOf := func(u *url.URL) string {
+			if jar == nil || meta.omitCredentials {
+				return ""
+			}
+			partition = meta.partition(r2.Context(), u, initU)
+			isTopNav, sameSite := (meta.isTopLevelNav || mode == "" || mode == "navigate") && meta.dest != "iframe", initU == nil || SameSite(initU, u)
 			if _, cross, ok := TopLevel(r2.Context()); ok && cross {
 				sameSite = false // another site is around the frame
 			}
-			if cs := jar.CookiesInPartition(r2.URL, partition, sameSite, isTopNav, r2.Method); len(cs) > 0 {
-				parts := make([]string, len(cs))
-				for i, c := range cs {
-					parts[i] = cookies.Pair(c)
-				}
-				if existing := r2.Header.Get("Cookie"); existing != "" {
-					r2.Header.Set("Cookie", existing+"; "+strings.Join(parts, "; "))
-				} else {
-					r2.Header.Set("Cookie", strings.Join(parts, "; "))
-				}
+			cs := jar.CookiesInPartition(u, partition, sameSite, isTopNav, r2.Method)
+			parts := make([]string, len(cs))
+			for i, c := range cs {
+				parts[i] = cookies.Pair(c)
 			}
+			return strings.Join(parts, "; ")
+		}
+		if line := cookiesOf(r2.URL); line != "" {
+			if existing := r2.Header.Get("Cookie"); existing != "" {
+				line = existing + "; " + line
+			}
+			r2.Header.Set("Cookie", line)
 		}
 
 		// Client hints follow the User-Agent actually sent on this hop, plus any
@@ -541,8 +550,45 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		if resp := f.keptMove(meta.hops, r2); resp != nil {
-			if err := meta.answered(r2.Context(), resp); err != nil {
+		var unsafe error
+		if meta.held != nil {
+			meta.held.begin(r2, meta, urgency(cmp.Or(meta.priority, meta.dest), m))
+			sent, resp, err := meta.held.ask(r2, cookiesOf, initU)
+			if err != nil {
+				return nil, err
+			}
+			if resp != nil {
+				if jar != nil && !meta.omitCredentials && !meta.own {
+					if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
+						jar.SetCookiesInPartition(r2.URL, partition, cs)
+					}
+				}
+				resp.Request = r
+				if err := meta.answered(r2.Context(), resp); err != nil {
+					return nil, err
+				}
+				return resp, nil
+			}
+			if up, upgraded := f.hsts().Upgrade(sent.URL, f.now()); upgraded {
+				sent.URL = up
+			}
+			r2, unsafe = sent, SafePort(sent.URL)
+			secure = strings.EqualFold(r2.URL.Scheme, "https")
+		}
+
+		resp := f.keptMove(meta.hops, r2)
+		if resp == nil {
+			resp = meta.held.kept(r2)
+		}
+		if resp != nil {
+			var err error
+			if meta.held != nil {
+				resp, err = meta.held.answered(r, r2, resp, headerOf(resp), nil, int64(f.MaxBody()))
+			}
+			if err == nil {
+				err = meta.answered(r2.Context(), resp)
+			}
+			if err != nil {
 				return nil, err
 			}
 			return resp, nil
@@ -553,10 +599,12 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 		f.logRequest(r2)
 
-		var resp *http.Response
 		var err error
 		usedH3 := false
 		r2, resp, err = f.signingIn(r2, meta, initU, func(r *http.Request) (resp *http.Response, err error) {
+			if unsafe != nil {
+				return nil, unsafe
+			}
 			if usedH3 = false; secure && f.shouldTryH3(r) {
 				resp, usedH3, err = f.sendRacing(rt, r)
 				return resp, err
@@ -611,6 +659,10 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		if f.Observe != nil {
 			f.Observe(r2, resp, err)
 		}
+		var raw http.Header
+		if meta.held != nil {
+			raw = headerOf(resp)
+		}
 		if err == nil && resp != nil {
 			f.keepMove(meta.hops, r2, resp, cookie)
 			if autoDecompress {
@@ -625,6 +677,11 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 				f.clearSite(r2.Context(), jar, r2.URL, partition, resp.Header)
 			}
+		}
+		if meta.held != nil {
+			resp, err = meta.held.answered(r, r2, resp, raw, err, int64(f.MaxBody()))
+		}
+		if err == nil && resp != nil {
 			if !(meta.asks && resp.StatusCode == http.StatusNotModified) {
 				if err := meta.answered(r2.Context(), resp); err != nil {
 					_ = resp.Body.Close()
@@ -894,6 +951,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		allow:             r.Allow,
 		passed:            r.Passed,
 		hops:              r.hops,
+		held:              newChain(ctx, r),
 	}
 	if meta.crossing != nil {
 		meta.omitCredentials = false // it says so for each hop
