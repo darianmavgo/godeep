@@ -49,6 +49,7 @@ func TestModules(t *testing.T) {
 		"import d from 'data' with { type: 'json' }; out = d.k":                                                                          "1,2",
 		"import { 'a b' as y } from 'str'; out = [y]":                                                                                    "1",
 		"import{r,i}from'min';i();out=[r()]":                                                                                             "2",
+		"import { w } from 'useTla'; const a = await import('useTla'), b = await import('tla'); out = [w, a.w, b.v]":                     "16,16,8",
 		"const ns = await import('live'); out = [ns.n, (await import('live')) === ns]":                                                   "1,true",
 		"try { await import('throws') } catch (e) { out = [e.message] }":                                                                 "boom",
 		"try { await import('none') } catch (e) { out = [e.name] }":                                                                      "TypeError",

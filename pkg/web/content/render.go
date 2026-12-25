@@ -123,9 +123,12 @@ type Options struct {
 	maker               *url.URL                 // see clientURL
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
-	frameCount          *atomic.Int32            // frames in the tab; nil for its page
-	joint               *joint                   // as frameCount
-	onStep              func(*Page)              // see Page.step
+	// Prepare, if set, runs in the page's empty script engine before its own scripts
+	// do: a page of the browser itself gets its functions there. Frames don't have it.
+	Prepare    func(*Page) error
+	frameCount *atomic.Int32 // frames in the tab; nil for its page
+	joint      *joint        // as frameCount
+	onStep     func(*Page)   // see Page.step
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -495,6 +498,7 @@ type Page struct {
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
+	prepare                               func(*Page) error        // see Options.Prepare
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
@@ -923,6 +927,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
+		prepare:             opt.Prepare,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

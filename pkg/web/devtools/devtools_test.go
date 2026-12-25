@@ -1,0 +1,231 @@
+package devtools
+
+import (
+	"context"
+	"image"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
+)
+
+// tab is a tab without a window: its page, and what is to be done with it.
+type tab struct {
+	t       *testing.T
+	fetcher *fetch.Fetcher
+	page    *content.Page
+	mu      sync.Mutex
+	queue   []func(*content.Page)
+	shown   func()
+	ctx     context.Context
+}
+
+func (t *tab) Do(fn func(*content.Page)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queue = append(t.queue, fn)
+}
+
+func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
+
+func (t *tab) Navigate(address string) {
+	was := t.page
+	p, err := content.LoadWithOptions(t.ctx, address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, WallClock: true})
+	if err != nil {
+		t.t.Error(err)
+		return
+	}
+	if t.page = p; was != nil {
+		_ = was.Close()
+	}
+	if t.shown != nil {
+		t.shown()
+	}
+}
+
+func (t *tab) tick() {
+	for {
+		t.mu.Lock()
+		l := t.queue
+		t.queue = nil
+		t.mu.Unlock()
+		if len(l) == 0 {
+			break
+		}
+		for _, fn := range l {
+			fn(t.page)
+		}
+	}
+	t.page.Tick()
+}
+
+func newTab(t *testing.T, address string) *tab {
+	m, err := mode.Builtin().Mode("chromium162", mode.Platform())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fetch.Fetcher{}
+	f.SetMode(m)
+	b := &tab{t: t, fetcher: f, ctx: t.Context()}
+	b.Navigate(address)
+	if b.page == nil {
+		t.FailNow()
+	}
+	t.Cleanup(func() { _ = b.page.Close() })
+	return b
+}
+
+// site is a server with the pages by their paths.
+func site(t *testing.T, pages map[string]string) string {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		text, ok := pages[r.URL.Path]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", types[filepath.Ext(r.URL.Path)])
+		if filepath.Ext(r.URL.Path) == "" {
+			w.Header().Set("Content-Type", "text/html")
+		}
+		_, _ = io.WriteString(w, text)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+// deepText is the text that the frontend shows, that in shadow trees too.
+const deepText = `(() => { const l = []; const walk = (n) => {
+  if (n.nodeType === 3) { const t = n.data.trim(); if (t) l.push(t); return; }
+  if (n.tagName === "STYLE" || n.tagName === "SCRIPT") return;
+  if (n.shadowRoot) for (const c of n.shadowRoot.childNodes) walk(c);
+  for (const c of n.childNodes) walk(c);
+}; walk(document.body); return l.join("\n"); })()`
+
+// shot saves what p looks like, if DEVTOOLS_SHOTS names a folder.
+func shot(t *testing.T, p *content.Page, name string) {
+	dir := os.Getenv("DEVTOOLS_SHOTS")
+	if dir == "" {
+		return
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, 1200, 700))
+	p.RenderViewport(img, 1, nil)
+	f, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFrontend opens Chromium's page for a page of a local server and goes to another.
+func TestFrontend(t *testing.T) {
+	at := site(t, map[string]string{"/": "<title>One</title><h1>One</h1>", "/two": "<title>Two</title><h1>Two</h1>"})
+	b := newTab(t, at+"/")
+	loaded, address := false, ""
+	var sent []string
+	f, err := Open(t.Context(), content.Options{ViewportWidth: 1200, ViewportHeight: 700, Fetcher: b.fetcher, OnCopy: func(string) {}}, b,
+		Window{Loaded: func() { loaded = true }, SetDocked: func(bool) {}, Inspects: func(at string) { address = at }}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b.shown = f.Session.Shows
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(20 * time.Second); !ok(); {
+			if time.Now().After(end) {
+				t.Errorf("no %s", what)
+				return
+			}
+			b.tick()
+			f.Page.Tick()
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	text := func() string {
+		s, _, err := f.Page.Runtime.EvalText(deepText, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	until("panels", func() bool {
+		if !loaded {
+			return false
+		}
+		s := text()
+		for _, name := range []string{"Elements", "Console", "Sources", "Network", "Styles"} {
+			if !strings.Contains(s, name) {
+				return false
+			}
+		}
+		return true
+	})
+	end := time.Now().Add(2 * time.Second)
+	until("time", func() bool { return time.Now().After(end) })
+	shot(t, f.Page, "frontend")
+	for _, c := range f.Page.ConsoleSnapshot() {
+		sent = append(sent, c.Level+": "+c.Text)
+	}
+	t.Logf("console:\n%s", strings.Join(sent, "\n"))
+	b.Navigate(at + "/two")
+	until("second page", func() bool { return strings.HasSuffix(address, "/two") })
+}
+
+func TestProtocol(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<title>One</title>"})+"/")
+	var got []string
+	s := NewSession(b, func(m []byte) { got = append(got, string(m)) })
+	for _, c := range []struct{ send, want string }{
+		{`{"id":1,"method":"Page.enable"}`, `{"id":1,"result":{}}`},
+		{`{"id":2,"method":"Page.nothing"}`, `{"error":{"code":-32601,"message":"'Page.nothing' wasn't found"},"id":2}`},
+		{`{"id":3,"method":"Nothing.enable"}`, `{"error":{"code":-32601,"message":"'Nothing.enable' wasn't found"},"id":3}`},
+		{`{"id":4}`, `{"error":{"code":-32600,"message":"Message must have string 'method' property"},"id":4}`},
+		{`{"method":"Page.enable"}`, `{"error":{"code":-32600,"message":"Message must have integer 'id' property"}}`},
+		{`{"id":5,"method":"Page.navigate","params":{"url":"x"}}`, `{"error":{"code":-32000,"message":"Cannot navigate to invalid URL"},"id":5}`},
+	} {
+		got = nil
+		s.Receive([]byte(c.send))
+		b.tick()
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s\n got %s\nwant %s", c.send, got, c.want)
+		}
+	}
+	got = nil
+	s.Close()
+	s.Receive([]byte(`{"id":6,"method":"Page.enable"}`))
+	b.tick()
+	if len(got) != 0 {
+		t.Errorf("a closed session answers: %s", got)
+	}
+}
+
+// All files are there and unpack, and the page of the browser's own opens for nobody else.
+func TestFiles(t *testing.T) {
+	for name := range files() {
+		if _, ok := File(strings.TrimSuffix(name, ".br")); !ok {
+			t.Errorf("%s doesn't unpack", name)
+		}
+	}
+	text, _ := File("LICENSES.txt")
+	for _, part := range []string{"devtools-frontend", "lit", "lighthouse", "axe-core", "codemirror.next", "acorn"} {
+		if !strings.Contains(string(text), "==== "+part+" ====") {
+			t.Errorf("no license of %s", part)
+		}
+	}
+	if _, err := (&fetch.Fetcher{}).Get(t.Context(), app); err == nil {
+		t.Error("a site's fetcher has devtools: addresses")
+	}
+}

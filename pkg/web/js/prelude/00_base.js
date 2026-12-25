@@ -104,6 +104,15 @@
     time: (l = "default") => timesStart.set(l, __now()),
     timeEnd: (l = "default") => { __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"); timesStart.delete(l); },
     timeLog: (l = "default") => __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"),
+    dirxml: (...a) => say("log", a),
+    // These are for recordings of the developer tools; without one they do nothing.
+    timeStamp() {},
+    profile() {},
+    profileEnd() {},
+    createTask(name) {
+      if (name === undefined || String(name) === "") throw new TypeError("First argument must be a non-empty string.");
+      return { run(f) { if (typeof f !== "function") throw new TypeError("First argument must be a function."); return f(); } };
+    },
   });
 
   // Uncaught errors go to "error" listeners, then to the console. info is

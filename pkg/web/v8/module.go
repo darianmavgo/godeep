@@ -516,7 +516,7 @@ func (m *module) evaluate(ctx Ctx) V {
 			x.status, x.err, x.cycleRoot = modEvaluated, err, x
 		}
 		m.settle(ctx, err)
-	} else if m.order == 0 {
+	} else if m.order == 0 || m.status == modEvaluated { // the latter: as a part of an earlier graph
 		m.settle(ctx, m.err)
 	}
 	return value.FromObject(m.promise)

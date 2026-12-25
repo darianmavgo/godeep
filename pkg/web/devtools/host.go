@@ -1,0 +1,338 @@
+package devtools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+
+	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
+)
+
+// Bounds is where the frontend has left room for the page, in CSS pixels.
+type Bounds struct{ X, Y, Width, Height float64 }
+
+// Window is what the browser's window does for the frontend. Its functions are
+// called on the goroutine that has the frontend's page. Nil ones do nothing.
+type Window struct {
+	SetDocked    func(docked bool)
+	SetBounds    func(Bounds) // of the inspected page, when docked
+	Close        func()
+	BringToFront func()
+	Open         func(address string) // in a new tab
+	Copy         func(text string)
+	Inspects     func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded       func()                                   // the frontend can be shown
+	Save         func(name string, data []byte, ask bool) // keeps a file
+}
+
+// Frontend is the page of the developer tools, connected to a tab.
+type Frontend struct {
+	Page    *content.Page
+	Session *Session
+
+	win   Window
+	store *settings.Store // nil: preferences last as long as the frontend
+
+	mu     sync.Mutex
+	queue  []told
+	posted bool
+	prefs  map[string]string
+}
+
+// told is a call to the frontend: a method of its DevToolsAPI and the arguments, as JSON.
+type told struct{ method, args string }
+
+// hostScript is what Chromium's embedder has in the page before devtools_compatibility.js.
+const hostScript = `(() => {
+  const host = globalThis.__devtoolsHost;
+  delete globalThis.__devtoolsHost;
+  globalThis.DevToolsHost = {
+    sendMessageToEmbedder: (m) => { host("message", String(m)); },
+    platform: () => %q,
+    zoomFactor: () => 1,
+    copyText: (t) => { host("copy", String(t)); },
+    isHostedMode: () => false,
+    isolatedFileSystem: () => null,
+    upgradeDraggedFileSystemPermissions() {},
+    showContextMenuAtPoint() {},
+  };
+  globalThis.__devtoolsTell = (method, args) => { DevToolsAPI[method](...JSON.parse(args)); };
+})()`
+
+// platform is the system as Chromium names it to the frontend.
+func platform() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "mac"
+	case "windows":
+		return "windows"
+	}
+	return "linux"
+}
+
+// Open loads the frontend for t. opt is for its page; its Fetcher may be nil and is
+// not used: the frontend has one of its own, which knows only the frontend's files.
+// panel, such as "network", is the one to show; "": the last one.
+func Open(ctx context.Context, opt content.Options, t Target, win Window, panel string) (*Frontend, error) {
+	f := &Frontend{win: win, store: opt.Store, prefs: map[string]string{}}
+	if f.store != nil {
+		m, err := f.kept().Map(ctx)
+		if err != nil {
+			return nil, err
+		}
+		f.prefs = m
+	}
+	own := &fetch.Fetcher{Bundle: bundle, DisableCache: true}
+	if opt.Fetcher != nil {
+		own.SetMode(opt.Fetcher.Mode())
+	}
+	opt.Fetcher = own
+	opt.WallClock = true
+	opt.Prepare = f.prepare
+	f.Session = NewSession(t, func(m []byte) { f.protocol(m) })
+	q := url.Values{"can_dock": {fmt.Sprint(win.SetDocked != nil)}}
+	if panel != "" {
+		q.Set("panel", panel)
+	}
+	p, err := content.LoadWithOptions(ctx, app+"?"+q.Encode(), opt)
+	if err != nil {
+		f.Session.Close()
+		return nil, err
+	}
+	f.Page = p
+	return f, nil
+}
+
+// Close ends the session and the page. Call it where the page may be used.
+func (f *Frontend) Close() error {
+	f.Session.Close()
+	return f.Page.Close()
+}
+
+func (f *Frontend) kept() settings.Table[string] {
+	return settings.ForPackage[string](f.store, "godeep/pkg/web/devtools")
+}
+
+func (f *Frontend) prepare(p *content.Page) error {
+	f.mu.Lock()
+	f.Page = p
+	f.mu.Unlock()
+	if err := p.Runtime.Register("__devtoolsHost", f.called); err != nil {
+		return err
+	}
+	if err := p.Runtime.Eval(fmt.Sprintf(hostScript, platform()), "devtools-host"); err != nil {
+		return err
+	}
+	src, ok := File("devtools_compatibility.js")
+	if !ok {
+		return fmt.Errorf("devtools: the frontend lacks devtools_compatibility.js")
+	}
+	return p.Runtime.Eval(string(src), Address+"devtools_compatibility.js")
+}
+
+// tell calls a method of the frontend's DevToolsAPI later, in order, from any goroutine.
+func (f *Frontend) tell(method string, args ...any) {
+	b, err := json.Marshal(args)
+	if err != nil {
+		log.Printf("devtools: %s: %v", method, err)
+		return
+	}
+	f.push(told{method, string(b)})
+}
+
+// protocol hands a message of the session to the frontend: it is an object already.
+func (f *Frontend) protocol(m []byte) { f.push(told{"dispatchMessage", "[" + string(m) + "]"}) }
+
+func (f *Frontend) push(t told) {
+	f.mu.Lock()
+	f.queue = append(f.queue, t)
+	p, first := f.Page, !f.posted
+	if p == nil {
+		first = false
+	}
+	f.posted = f.posted || first
+	f.mu.Unlock()
+	if first {
+		// Post waits when the page is behind, and this may be its own goroutine.
+		p.Runtime.Post(f.drain)
+	}
+}
+
+func (f *Frontend) drain() {
+	f.mu.Lock()
+	l := f.queue
+	f.queue, f.posted = nil, false
+	p := f.Page
+	f.mu.Unlock()
+	for _, t := range l {
+		if p.Runtime == nil {
+			return
+		}
+		if _, err := p.Runtime.Call("__devtoolsTell", t.method, t.args); err != nil {
+			log.Printf("devtools: %s: %v", t.method, err)
+		}
+	}
+}
+
+// called is what the frontend's DevToolsHost calls.
+func (f *Frontend) called(a []any) (any, error) {
+	if len(a) < 2 {
+		return nil, nil
+	}
+	text, _ := a[1].(string)
+	switch a[0] {
+	case "copy":
+		if f.win.Copy != nil {
+			f.win.Copy(text)
+		}
+	case "message":
+		var m struct {
+			ID     int64             `json:"id"`
+			Method string            `json:"method"`
+			Params []json.RawMessage `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(text), &m); err != nil {
+			return nil, err
+		}
+		if answer, ok := f.message(m.Method, m.Params); ok {
+			f.tell("embedderMessageAck", m.ID, answer)
+		} else {
+			f.tell("embedderMessageAck", m.ID)
+		}
+	}
+	return nil, nil
+}
+
+// message does what the frontend asks of the browser (DevToolsUIBindings, and
+// DevToolsEmbedderMessageDispatcher for the names). What isn't here has no answer.
+func (f *Frontend) message(method string, params []json.RawMessage) (answer any, ok bool) {
+	str := func(i int) (s string) {
+		if i < len(params) {
+			_ = json.Unmarshal(params[i], &s)
+		}
+		return s
+	}
+	yes := func(i int) (b bool) {
+		if i < len(params) {
+			_ = json.Unmarshal(params[i], &b)
+		}
+		return b
+	}
+	call := func(fn func()) {
+		if fn != nil {
+			fn()
+		}
+	}
+	switch method {
+	case "dispatchProtocolMessage":
+		f.Session.Receive([]byte(str(0)))
+	case "loadCompleted":
+		call(f.win.Loaded)
+	case "bringToFront":
+		call(f.win.BringToFront)
+	case "closeWindow":
+		call(f.win.Close)
+	case "setIsDocked":
+		if f.win.SetDocked != nil {
+			f.win.SetDocked(yes(0))
+		}
+		return nil, true
+	case "setInspectedPageBounds":
+		var b Bounds
+		if len(params) > 0 && json.Unmarshal(params[0], &b) == nil && f.win.SetBounds != nil {
+			f.win.SetBounds(b)
+		}
+	case "inspectedURLChanged":
+		if f.win.Inspects != nil {
+			f.win.Inspects(str(0))
+		}
+	case "openInNewTab":
+		if u, err := url.Parse(str(0)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && f.win.Open != nil {
+			f.win.Open(u.String())
+		}
+	case "getPreferences":
+		return f.prefs, true
+	case "getPreference":
+		return f.prefs[str(0)], true
+	case "setPreference":
+		f.prefer(str(0), str(1), false)
+	case "removePreference":
+		f.prefer(str(0), "", true)
+	case "clearPreferences":
+		for name := range f.prefs {
+			f.prefer(name, "", true)
+		}
+	case "getSyncInformation":
+		return map[string]any{"isSyncActive": false, "arePreferencesSynced": false}, true
+	case "getHostConfig":
+		return map[string]any{"channel": "stable"}, true
+	case "requestFileSystems":
+		f.tell("fileSystemsLoaded", []any{})
+	case "loadNetworkResource":
+		return f.resource(str(0)), true
+	case "save":
+		name := str(0)
+		f.save(name, str(1), yes(2), yes(3))
+	case "canShowSurvey":
+		return map[string]any{"canShowSurvey": false}, true
+	}
+	return nil, false
+}
+
+// resource is loadNetworkResource, for the frontend's own files. Source maps of
+// sites come through the page (Network.loadNetworkResource).
+func (f *Frontend) resource(address string) any {
+	if u, err := url.Parse(address); err == nil {
+		if res := bundle(u); res != nil {
+			return map[string]any{"statusCode": res.StatusCode}
+		}
+	}
+	return map[string]any{"statusCode": 404, "netError": -300, "netErrorName": "net::ERR_INVALID_URL", "urlValid": false}
+}
+
+func (f *Frontend) save(address, text string, ask, coded bool) {
+	if f.win.Save == nil {
+		f.tell("canceledSaveURL", address)
+		return
+	}
+	data := []byte(text)
+	if coded {
+		var b []byte
+		if err := json.Unmarshal([]byte(`"`+text+`"`), &b); err != nil {
+			f.tell("canceledSaveURL", address)
+			return
+		}
+		data = b
+	}
+	name := address[strings.LastIndexAny(address, `/\`)+1:]
+	f.win.Save(name, data, ask)
+	f.tell("savedURL", address, name)
+}
+
+func (f *Frontend) prefer(name, value string, gone bool) {
+	was, had := f.prefs[name]
+	if gone {
+		delete(f.prefs, name)
+	} else {
+		f.prefs[name] = value
+	}
+	if f.store == nil || had == !gone && was == value {
+		return
+	}
+	var err error
+	if ctx := context.Background(); gone {
+		err = f.kept().Delete(ctx, name)
+	} else {
+		err = f.kept().Put(ctx, name, value)
+	}
+	if err != nil {
+		log.Printf("devtools: preference %s: %v", name, err)
+	}
+}

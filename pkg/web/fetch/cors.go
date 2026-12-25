@@ -29,6 +29,9 @@ func Origin(u *url.URL) string {
 		}
 		return "null"
 	}
+	if u != nil && u.Scheme == "devtools" { // the page of the developer tools
+		return "devtools://" + strings.ToLower(u.Host)
+	}
 	if u == nil || u.Host == "" || !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
 		return "null"
 	}

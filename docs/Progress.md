@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1188 capabilities of 172 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1189 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1480,6 +1480,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | debug log of the browser | 2026-12-24 10:40 |  |  | gomium --debug-log=FILE logs requests, cookies, caching, storage, scripts, loading and the console; off by default and without private values unless --debug-log-secrets. Seen working on Windows 11, not run in godeep on Parallels or the Mac yet. |
 | uncaught errors, messages and workers | 2026-12-24 16:11 |  |  | The log has each uncaught error with place, type, name, message, stack and keys, each message between windows with its fate, and the start of workers; the console shows errors of frames. Members that a page asks for and Gomium lacks aren't logged. Host tests only. |
+
+## `pkg/web/devtools`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 
 ## `pkg/web/dom`
 

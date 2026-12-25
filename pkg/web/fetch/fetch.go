@@ -198,6 +198,8 @@ type Fetcher struct {
 	// log and other roots.
 	TLS       *tls.Config
 	ReadLocal func(ctx context.Context, path string) ([]byte, error)
+	// Bundle, if set, answers requests for pages of the browser itself; nil: not one of them.
+	Bundle func(u *url.URL) *Response
 	// OpenLocal opens a file: URL's file; nil: the host's os.Open.
 	OpenLocal func(ctx context.Context, path string) (fs.File, error)
 	// Keeper, if set, keeps what the cache in memory does for the next run.
@@ -803,6 +805,11 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 			Header:     http.Header{"Content-Type": []string{http.DetectContentType(b)}},
 			Body:       b,
 		}, nil
+	}
+	if f.Bundle != nil {
+		if res := f.Bundle(u); res != nil {
+			return res, nil
+		}
 	}
 	if u.Scheme == "blob" {
 		return f.blob(ctx, r, method, u)

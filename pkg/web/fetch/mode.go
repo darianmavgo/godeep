@@ -81,7 +81,7 @@ func SecureContext(address string) bool {
 		return false
 	}
 	switch strings.ToLower(u.Scheme) {
-	case "file", "chrome", "wss":
+	case "file", "chrome", "devtools", "wss":
 		return true
 	}
 	return Trustworthy(u)

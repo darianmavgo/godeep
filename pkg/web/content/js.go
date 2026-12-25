@@ -576,6 +576,13 @@ func (p *Page) EnsureJS() error {
 	if p.motions.missed {
 		p.stylesDirty = true // to begin them, after the scripts that listen for it
 	}
+	if p.prepare != nil {
+		if err := p.prepare(p); err != nil {
+			rt.Close()
+			p.Runtime = nil
+			return err
+		}
+	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
