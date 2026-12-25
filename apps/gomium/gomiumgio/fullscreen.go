@@ -26,6 +26,8 @@ type fullState struct {
 	// These stay when the page gives it back.
 	on     bool      // the window is to have the full screen
 	turned time.Time // when the page or the size last changed
+	person bool      // the person asked for it with F11 or in the menu
+	told   time.Time // since when it says how to leave that
 }
 
 // fullSteady is how long the window's size must stay before a page is told
@@ -72,7 +74,7 @@ func (w *Window) fullscreen(gtx layout.Context) bool {
 	}
 	switch {
 	case want && f.tab == nil:
-		*f = fullState{tab: t, since: gtx.Now, on: true, turned: gtx.Now}
+		*f = fullState{tab: t, since: gtx.Now, on: true, turned: gtx.Now, person: f.person, told: f.told}
 		if screen != nil {
 			if f.was = screen.On(); !f.was {
 				screen.Set(true)
@@ -84,7 +86,14 @@ func (w *Window) fullscreen(gtx layout.Context) bool {
 		if screen != nil && !f.was && screen.On() {
 			screen.Set(false)
 		}
-		*f = fullState{on: f.was, turned: gtx.Now}
+		*f = fullState{on: f.was, turned: gtx.Now, person: f.person, told: f.told}
+	}
+	if f.person && screen.On() {
+		if f.told.IsZero() {
+			f.told = gtx.Now
+		}
+	} else if !f.told.IsZero() { // it was there, and is no longer
+		f.person, f.told = false, time.Time{}
 	}
 	if want && !f.grown && screen != nil && screen.On() {
 		f.grown = true
@@ -97,18 +106,43 @@ func (w *Window) fullscreen(gtx layout.Context) bool {
 			gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(fullSteady - steady)})
 		}
 	}
-	return want
+	return want || !f.told.IsZero()
+}
+
+// toggleFull is F11: the page has the whole screen until F11 is pressed again.
+func (w *Window) toggleFull() {
+	screen := w.opt.Fullscreen
+	if screen == nil {
+		return
+	}
+	f := &w.full
+	if f.tab != nil && !f.person { // a page has it: that ends
+		f.tab.leaveFull()
+		return
+	}
+	f.person = !screen.On()
+	f.on = f.person
+	if f.tab != nil {
+		f.tab.leaveFull()
+	}
+	screen.Set(f.person)
 }
 
 // fullHint says for a while how to get back, over the page.
 func (w *Window) fullHint(gtx layout.Context) {
-	left := fullTold - gtx.Now.Sub(w.full.since)
+	since, say := w.full.since, "Press Esc to exit full screen"
+	if w.full.tab == nil {
+		if since, say = w.full.told, "Press F11 to exit full screen"; onMac {
+			say = "Press " + keysFor(cmdFullScreen) + " to exit full screen"
+		}
+	}
+	left := fullTold - gtx.Now.Sub(since)
 	if left <= 0 {
 		return
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
 	m := op.Record(gtx.Ops)
-	d := w.label(gtx, "Press Esc to exit full screen", unit.Sp(16), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	d := w.label(gtx, say, unit.Sp(16), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
 	text := m.Stop()
 	padX, padY := gtx.Dp(20), gtx.Dp(12)
 	box := image.Pt(d.Size.X+2*padX, d.Size.Y+2*padY)

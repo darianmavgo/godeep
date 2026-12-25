@@ -160,7 +160,7 @@ says when: always, only on the new tab page and if there are bookmarks (Chromium
 never; Appearance has the control, Ctrl+Shift+B switches between always and never. The page of
 all bookmarks has Chromium's Ctrl+Shift+O, the history Ctrl+H (Cmd+Y on a Mac). Not the same:
 
-- No "All Bookmarks" button; a folder within a folder opens in the place of its menu, not beside it.
+- No "All Bookmarks" button.
 - Nothing can be dragged in the bar (chrome://bookmarks can). The menu of a bookmark has no Edit, Cut and Paste;
   the bar itself has no menu.
 - No tab groups and no Apps button, which Chromium hides by default as well.

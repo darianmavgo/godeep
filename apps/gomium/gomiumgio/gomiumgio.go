@@ -569,14 +569,20 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.content(gtx)
 		return
 	}
+	bare := !w.win.full.told.IsZero() // F11 hides the bars
 	above := func(bar layout.Widget) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if bare {
+				return layout.Dimensions{}
+			}
 			d := bar(gtx)
 			w.viewY += d.Size.Y
 			return d
 		})
 	}
-	w.viewY = gtx.Dp(stripH)
+	if !bare {
+		w.viewY = gtx.Dp(stripH)
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		above(w.topBar),
 		above(w.bookmarkBar),

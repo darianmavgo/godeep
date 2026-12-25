@@ -17,8 +17,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gioui.org/layout"
-
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
@@ -154,19 +152,9 @@ func (w *Window) barNodes() []*settings.WebBookmarkNode {
 	return out
 }
 
-// marksMenu shows nodes; a folder in it opens in its place.
+// marksMenu shows nodes.
 func (w *Tab) marksMenu(nodes []*settings.WebBookmarkNode, at image.Point) {
-	var items []menuItem
-	for _, m := range nodes {
-		it := menuItem{label: strings.ReplaceAll(shortened(m.Title, 40), "&", "&&"), own: true}
-		if m.URL == "" {
-			it.label += "  ›"
-			it.act = func(layout.Context) { w.marksMenu(m.Children, at) }
-		} else {
-			it.act = func(layout.Context) { w.navigate(m.URL, true) }
-		}
-		items = append(items, it)
-	}
+	items := w.markItems(nodes)
 	if len(items) == 0 {
 		items = []menuItem{{label: "(empty)", off: true}}
 	}
