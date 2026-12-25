@@ -774,7 +774,14 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 			return V{}, err
 		}
 		var parts []string
+		trusted := 0 // how many are trusted texts
 		for _, x := range a {
+			if iso.FilterCode && x.Kind() == value.KindObject { // a trusted text has no say in what it is
+				if text, err := iso.codeOf(ctx, x); err == nil && text.Kind() == value.KindString {
+					x = text
+					trusted++
+				}
+			}
 			s, err := ignition.ToStr(ctx, iso, x)
 			if err != nil {
 				return V{}, err
@@ -784,6 +791,18 @@ func (iso *Isolate) createFunction(async, gen bool, def *value.Object) value.Nat
 		body := ""
 		if n := len(parts); n > 0 {
 			body, parts = parts[n-1], parts[:n-1]
+		}
+		if iso.FilterCode && trusted < len(a) {
+			kind := "function"
+			if async {
+				kind = "async function"
+			}
+			if gen {
+				kind += "*"
+			}
+			if _, err := iso.codeOf(ctx, value.FromString("("+kind+" anonymous("+strings.Join(parts, ",")+"\n) {\n"+body+"\n})")); err != nil {
+				return V{}, err
+			}
 		}
 		if err := iso.codegenAllowed(); err != nil {
 			return V{}, err

@@ -568,7 +568,7 @@
       if (!arguments.length) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
       super();
       const o = options ?? {};
-      this.#id = start("dedicated", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      this.#id = start("dedicated", this, _int.__tt.text("TrustedScriptURL", url, "Failed to construct 'Worker': ", "Worker constructor"), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
       workers.set(this.#id, this);
     }
     postMessage(message, transfer) {
@@ -585,7 +585,7 @@
       if (!arguments.length) throw new TypeError("Failed to construct 'SharedWorker': 1 argument required, but only 0 present.");
       super();
       const o = options === null || options === undefined ? {} : typeof options === "object" ? options : { name: String(options) };
-      const id = start("shared", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      const id = start("shared", this, _int.__tt.text("TrustedScriptURL", url, "Failed to construct 'SharedWorker': ", "SharedWorker constructor"), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
       const { port1, port2 } = new MessageChannel();
       this.#port = port1;
       workers.set(id, this);
@@ -656,7 +656,12 @@
     return C;
   };
   define(_int, "__portLeave", leave);
+  const Violation = g.SecurityPolicyViolationEvent;
   _int.__becomeWorker = (kind, name, href, type) => {
+    _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber, sample) => {
+      _int.__dispatchTo(g, new Violation("securitypolicyviolation", { bubbles: true, composed: true, documentURI: href,
+        violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber, sample }));
+    };
     delete _int.__becomeWorker;
     if (kind === "worklet") { // name is an object to give the tools of audioworklet.js to
       for (const k of Object.getOwnPropertyNames(g)) {
@@ -720,10 +725,12 @@
       const [message, filename, line, col] = info || ["Script error.", "", 0, 0];
       return host("worker", "error", message, filename, line, col) === true;
     };
+    const T = _int.__tt;
     const methods = {
       importScripts(...urls) {
         const what = "Failed to execute 'importScripts' on 'WorkerGlobalScope': ";
         if (type === "module") throw new TypeError(what + "Module scripts don't support importScripts().");
+        urls = urls.map((u) => T.text("TrustedScriptURL", u, what, "WorkerGlobalScope importScripts"));
         const list = urls.map((u) => { try { return new URL(String(u), at.href); } catch (_) { throw new DOMException(what + "The URL '" + u + "' is invalid.", "SyntaxError"); } });
         for (const u of list) {
           const src = host("worker", "import", u.href);

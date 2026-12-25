@@ -70,6 +70,12 @@ type Isolate struct {
 	privateOnNonExtensible bool
 	disallowCodegen        bool
 	CodegenRefused         func() // if set, is told when that has made something throw
+	// CodeFilter, if it is a function, says what eval runs of a value that is no
+	// string: a text, or undefined to give the value back. With FilterCode it is
+	// asked for strings and for what the Function constructors make too, and null
+	// refuses one.
+	CodeFilter V
+	FilterCode bool
 	unsafeFunctionCtor     bool
 	experimentalRegexp     bool
 	hiddenFns              map[*value.Function]bool
@@ -89,6 +95,7 @@ type Isolate struct {
 	realms                 []jsRealm
 	realmOf                map[*value.Object]realmMark
 	nextToken              int
+	visits                 int  // the calls from other pages' scripts that run now
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
@@ -248,9 +255,26 @@ func (iso *Isolate) codegenAllowed() error {
 		if iso.CodegenRefused != nil {
 			iso.CodegenRefused()
 		}
-		return iso.throw("EvalError", "Code generation from strings disallowed for this context")
+		return iso.throw("EvalError", noCodegen)
 	}
 	return nil
+}
+
+const noCodegen = "Code generation from strings disallowed for this context"
+
+// codeOf is the string to run for src, undefined if src is to be given back.
+func (iso *Isolate) codeOf(ctx Ctx, src V) (V, error) {
+	if src.Kind() == value.KindString && !iso.FilterCode {
+		return src, nil
+	}
+	if src.Kind() != value.KindString && src.Kind() != value.KindObject || iso.CodeFilter.Kind() != value.KindFunction {
+		return V{}, nil
+	}
+	v, err := iso.Call(ctx, iso.CodeFilter, V{}, []V{src})
+	if err == nil && v.Kind() == value.KindNull {
+		return V{}, iso.throw("EvalError", noCodegen)
+	}
+	return v, err
 }
 
 // RegisterHostFunc binds a Go host function directly onto the Isolate's global object,
@@ -548,9 +572,14 @@ var evalThis = &value.ScopeInfo{Names: []string{".this"}, Consts: []uint8{1}, Ho
 
 // DirectEval implements eval with access to the variables in env.
 func (iso *Isolate) DirectEval(ctx Ctx, src V, env *value.Env, opts ast.Options) (V, error) {
-	if src.Kind() != value.KindString {
+	code, err := iso.codeOf(ctx, src)
+	if err != nil {
+		return V{}, err
+	}
+	if code.Kind() != value.KindString {
 		return src, nil
 	}
+	src = code
 	if err := iso.codegenAllowed(); err != nil {
 		return V{}, err
 	}
@@ -608,6 +637,29 @@ func (iso *Isolate) callOuter(ctx Ctx, callee, this V, args []V) (v V, err error
 // Running reports whether a script is running: whether the host has been
 // called by one.
 func (iso *Isolate) Running() bool { return iso.depth > 0 }
+
+// PageRuns reports whether a function of the page, or of another page that has
+// called this one, is running now, and not only the host's own.
+func (iso *Isolate) PageRuns() bool {
+	if iso.visits > 0 {
+		return true
+	}
+	for c := iso.top; c != nil; c = c.Up {
+		if b, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); ok && !b.Internal() {
+			return true
+		}
+	}
+	return false
+}
+
+// Checkpoint runs the queued jobs if a function that the host has called has
+// just returned: no function of the page is running.
+func (iso *Isolate) Checkpoint(ctx context.Context) error {
+	if len(iso.microtasks) == 0 || iso.draining || iso.PageRuns() {
+		return nil
+	}
+	return iso.DrainMicrotasks(ctx)
+}
 
 // use makes ctx the context of what runs from now on. The function it returns
 // ends that. A script that is running, and has called the host, then goes on

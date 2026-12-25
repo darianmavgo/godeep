@@ -82,6 +82,10 @@ func render1(w writer, n *Node) error {
 	case ElementNode:
 		// No-op.
 	case CommentNode:
+		if len(n.Attr) > 0 {
+			_, err := w.WriteString("<?" + n.Attr[0].Key + " " + n.Data + "?>")
+			return err
+		}
 		if _, err := w.WriteString("<!--"); err != nil {
 			return err
 		}

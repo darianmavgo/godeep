@@ -40,6 +40,11 @@ ONLY IN VERSIONS WITH d1414ae3 (site settings; build its Mac kernel first)
       icon for about 3 s; a click opens the bubble
   [ ] an address typed, then Enter: the chip before it is the page's, no magnifier
 
+ONLY IN VERSIONS WITH 01ad48a8 (events) AND 45913fd2 (bookmarks)
+  [ ] checks.html: Click: order says "1 m1 2 m2 (ok)"; Click: link says it followed
+  [ ] chrome://bookmarks: a double click on a folder opens it, also after a made-up
+      bookmark was cut
+
 KEYS (quietly, and only while nobody listens to something)
   [ ] mute, quieter, louder, held; also over a full-screen window; the tap is heard
   [ ] brightness shows its bar

@@ -77,3 +77,8 @@ run one after another; about 30 seconds each.
 number of files and how long Chromium's main thread and all threads of Gomium were busy. Gomium is its window, which isn't
 shown: only the last step, the graphics processor's, is missing. `-profile` writes what Gomium's time goes to, `SITE.pprof`
 in the folder of `-out`. Measure while nothing else runs.
+
+Not in these times: WebAssembly on GoDeep. wazero makes no machine code for `GOOS=godeep` and interprets it there
+(`third_party/wazero/README.godeep.md`). On a Windows PC the interpreter took about 100 times as long as machine code for a
+loop of two instructions, and about 30 times for a tree of calls (`wasmstop test`, 2026-12-24). Machine code there would need
+memory from the kernel that can be executed, as the scripts' own machine code (`pkg/web/v8/native`) has.

@@ -8,7 +8,7 @@
   const __raf = g.__raf;
   const __now = g.__now;
   const { __console, __host } = g;
-  const { __caught, __preview, __plain, __evalScript, __farReport } = g;
+  const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
@@ -24,6 +24,8 @@
   _int.__inModule = g.__inModule;
   _int.__fixProto = g.__fixProto;
   _int.__caught = __caught;
+  _int.__checkpoint = __checkpoint;
+  _int.__farCall = g.__farCall;
   _int.__farNode = g.__farNode;
   _int.__farID = g.__farID;
   _int.__take = g.__take;
@@ -140,7 +142,7 @@
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); }
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { __checkpoint(); }
   };
   _int.__guard = guard;
 
@@ -151,7 +153,10 @@
     if (typeof ms === "bigint") throw new TypeError("Failed to execute '" + (repeat ? "setInterval" : "setTimeout") + "' on 'Window': Cannot convert a BigInt value to a number");
     if (_int.__gone) return 0; // the frame of this page is gone
     let src;
-    if (typeof fn !== "function") src = String(fn);
+    if (typeof fn !== "function") {
+      const op = repeat ? "setInterval" : "setTimeout", on = g.document ? "Window" : "WorkerGlobalScope";
+      src = _int.__tt.text("TrustedScript", fn, "Failed to execute '" + op + "' on '" + on + "': ", on + " " + op);
+    }
     ms = Math.max(ms | 0, 0);
     if (src !== undefined) {
       if (__host && __host("timerText") === false || !src) return 0;
@@ -221,7 +226,7 @@
     get code() { return DOMException._codes[this.name] || 0; }
   }
   DOMException._codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
-    NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12,
+    NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InUseAttributeError: 10, InvalidStateError: 11, SyntaxError: 12,
     InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18,
     NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25 };
   define(g, "DOMException", DOMException);

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"godeep/pkg/web/share"
 	"maps"
 	"net/http"
 	"net/url"
@@ -250,7 +251,10 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		from = h.controlOf(sub.boss)
 	}
 	sub.enterSW(w.kind(), from)
-	if err := sub.EnsureJS(); err != nil {
+	started := share.Begin(sub.ctxOrBG())
+	err = sub.EnsureJS()
+	started()
+	if err != nil {
 		return err
 	}
 	rt := sub.Runtime

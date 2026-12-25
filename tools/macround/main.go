@@ -31,6 +31,8 @@ const usage = `usage: macround COMMAND
   build COMMIT [HAS...]          export COMMIT, build the Mac image and godeep.exe
   test COMMIT BASE [-run TESTS] [PACKAGE...]
                                  nofakes, vet, and the tests of what differs from BASE
+  version BASE [PACKAGE...]      build and test of main as it is when a place is free;
+                                 it must contain BASE
   check [-run TESTS] PACKAGE...   tests of the working tree
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
   install COMMIT -backup NAME    back up, start COMMIT once, look at it
@@ -120,6 +122,27 @@ func run(ctx context.Context, args []string) error {
 		}
 		defer leave()
 		return test(ctx, rest[0], rest[1], *only, rest[2:])
+	case "version": // main as it is when a place is free
+		if err := need(1); err != nil {
+			return err
+		}
+		leave, err := place(ctx, *forPlace)
+		if err != nil {
+			return err
+		}
+		defer leave()
+		if _, err := git(ctx, "fetch", "origin", "main"); err != nil {
+			return err
+		}
+		commit, err := git(ctx, "rev-parse", "origin/main")
+		if err != nil {
+			return err
+		}
+		commit = strings.TrimSpace(commit)
+		if err := build(ctx, commit, []string{rest[0]}); err != nil {
+			return err
+		}
+		return test(ctx, commit, rest[0], *only, rest[1:])
 	case "check":
 		if err := need(1); err != nil {
 			return err

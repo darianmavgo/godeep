@@ -360,7 +360,9 @@ type Page struct {
 	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
-	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
+	cspAt               map[*dom.Node]int    // how many of csp there were when the parser came to it, if not all
+	metaRead            map[*dom.Node]bool   // the metas of scripts whose policies are in csp
+	trustedCode         map[*dom.Node]string // what the scripts run, where that was decided already (scriptCode)
 	evalAllowed         bool
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
@@ -435,6 +437,7 @@ type Page struct {
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
+		same bool // the person has put it back
 	}
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile

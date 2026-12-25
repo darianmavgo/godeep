@@ -1,7 +1,6 @@
 package content
 
 import (
-	"encoding/json"
 	"net/url"
 	"strings"
 
@@ -27,6 +26,13 @@ func (p *Page) RunAddress(address string, byUser bool) {
 	if strings.TrimSpace(code) == "" || !byUser && !p.inlineAllowed(nil, "script-src-elem", code, false) || p.EnsureJS() != nil {
 		return
 	}
+	if !byUser && p.csp.TrustedTypes() {
+		trusted, err := p.Runtime.Call("__trustAddress", code)
+		var ok bool
+		if code, ok = trusted.(string); err != nil || !ok {
+			return
+		}
+	}
 	was := p.atAddress
 	p.atAddress = true
 	defer func() { p.atAddress = was }()
@@ -35,9 +41,7 @@ func (p *Page) RunAddress(address string, byUser bool) {
 		p.JSErrors = append(p.JSErrors, err)
 	}
 	if ok {
-		if markup, err := json.Marshal(text); err == nil {
-			_ = p.Runtime.Eval("document.open(); document.write("+string(markup)+"); document.close();", p.URL)
-		}
+		_, _ = p.Runtime.Call("__writeAll", text)
 	}
 	p.FlushCanvases()
 	if p.stylesDirty {
