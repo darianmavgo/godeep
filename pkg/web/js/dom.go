@@ -32,6 +32,8 @@ type Host interface {
 	TextRects(n *dom.Node, from, to int) []float64
 	// ComputedStyle returns a computed property value of n.
 	ComputedStyle(n *dom.Node, prop string) string
+	// ComputedValue is the value before layout, as computedStyleMap() has it.
+	ComputedValue(n *dom.Node, prop string) string
 	// ComputedPart is that of its pseudo-element ::before or ::after.
 	ComputedPart(n *dom.Node, pseudo, prop string) string
 	// Viewport is the layout viewport size in CSS pixels and the scroll offset.
@@ -80,7 +82,8 @@ type DOM struct {
 	idxSize  int // elements in the last index
 	walked   int // elements visited without it since the last change
 	byID     map[string][]*dom.Node
-	byClass  map[string][]*dom.Node
+	byClass  map[string][]*dom.Node // in quirks mode by the names in small letters, like quirkID
+	quirkID  map[string][]*dom.Node // nil in other modes
 	byTag    map[string][]*dom.Node
 
 	// names has every id and name attribute that was ever in the document or
@@ -284,6 +287,11 @@ func (d *DOM) ensureIdx() {
 		clear(d.byClass)
 		clear(d.byTag)
 	}
+	d.quirkID = nil
+	quirks := d.doc.Quirks()
+	if quirks {
+		d.quirkID = map[string][]*dom.Node{}
+	}
 	walkElements(d.doc, func(e *dom.Node) bool {
 		d.idxSize++
 		if e.Tag != "" {
@@ -298,8 +306,12 @@ func (d *DOM) ensureIdx() {
 		}
 		if id := e.Get("id"); id != "" {
 			d.byID[id] = append(d.byID[id], e)
+			if quirks {
+				id = dom.SmallName(id)
+				d.quirkID[id] = append(d.quirkID[id], e)
+			}
 		}
-		if cls := e.Get("class"); cls != "" {
+		if cls := e.ClassNames(); cls != "" {
 			i := 0
 			for i < len(cls) {
 				for i < len(cls) && (cls[i] == ' ' || cls[i] == '\t' || cls[i] == '\n' || cls[i] == '\r' || cls[i] == '\f') {
@@ -347,12 +359,15 @@ func (d *DOM) selectorCandidates(sel css.Selector) ([]*dom.Node, bool) {
 	}
 	last := sel.Parts[len(sel.Parts)-1]
 	if last.ID != "" {
+		if d.quirkID != nil {
+			return d.quirkID[dom.SmallName(last.ID)], true
+		}
 		return d.byID[last.ID], true
 	}
 	if len(last.Classes) > 0 {
-		best := d.byClass[last.Classes[0]]
+		best := d.byClass[d.doc.FoldName(last.Classes[0])]
 		for _, cl := range last.Classes[1:] {
-			if cand := d.byClass[cl]; len(cand) < len(best) {
+			if cand := d.byClass[d.doc.FoldName(cl)]; len(cand) < len(best) {
 				best = cand
 			}
 		}
@@ -598,10 +613,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		n.SetSelected(arg(1) == true)
 		d.attrChanged(n, "selected")
 		return nil, nil
+	case "areaText":
+		return n.AreaText(), nil
 	case "markedText":
 		return n.MarkedText(), nil
-	case "setMarkedText":
-		return n.SetMarkedText(toStr(arg(1))), nil
 	case "setTop":
 		order := toInt(arg(1))
 		kind := toInt(arg(2))
@@ -1373,7 +1388,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		})
 		return d.idList(out), nil
 	case "byClass":
-		want := classWords(toStr(arg(1)))
+		want := classWords(n.FoldName(toStr(arg(1))))
 		if len(want) == 0 {
 			return []any{}, nil
 		}
@@ -1578,8 +1593,37 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.attrChanged(n, "class")
 		}
 		return nil, nil
+	case "registerProperty":
+		if h, ok := d.host.(interface {
+			RegisterProperty(name, syntax string, inherits bool, initial *string) *css.PropertyError
+		}); ok {
+			var initial *string
+			if v, ok := arg(4).(string); ok {
+				initial = &v
+			}
+			inherits, _ := arg(3).(bool)
+			if err := h.RegisterProperty(toStr(arg(1)), toStr(arg(2)), inherits, initial); err != nil {
+				return []any{err.Name, err.Message}, nil
+			}
+		}
+		return nil, nil
 	case "computed":
-		if pseudo := toStr(arg(2)); pseudo != "" {
+		if pseudo := toStr(arg(2)); pseudo == "#" { // the type of a registered property, and its values
+			if h, ok := d.host.(interface {
+				RegisteredValue(n *dom.Node, name string) []string
+			}); ok {
+				var out []any
+				for _, v := range h.RegisteredValue(n, toStr(arg(1))) {
+					out = append(out, v)
+				}
+				if out != nil {
+					return out, nil
+				}
+			}
+			return nil, nil
+		} else if pseudo == "=" { // for computedStyleMap()
+			return d.host.ComputedValue(n, toStr(arg(1))), nil
+		} else if pseudo != "" {
 			return d.host.ComputedPart(n, pseudo, toStr(arg(1))), nil
 		}
 		return d.host.ComputedStyle(n, toStr(arg(1))), nil
@@ -1846,7 +1890,7 @@ func attrKey(n *dom.Node, k string) string {
 }
 
 func hasClasses(e *dom.Node, want []string) bool {
-	cls := e.Get("class")
+	cls := e.ClassNames()
 	if cls == "" {
 		return false
 	}

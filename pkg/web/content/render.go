@@ -50,6 +50,7 @@ type Options struct {
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
+	blank          bool                                                              // it is the empty page of an iframe without an address
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -144,6 +145,8 @@ type Options struct {
 	// waits for its end, and reports false if the page is gone. Nil: the owner
 	// doesn't want it any more, and it is the loader's to close.
 	OnLive func(*Page) func(do func()) bool
+	// onLoad is told when the page of a frame has had its load event.
+	onLoad func()
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
@@ -248,6 +251,8 @@ type Page struct {
 	// false if the frame has been taken away before.
 	turn   func(func()) bool
 	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
+	onLoad func()                        // Options.onLoad
+	turned bool                          // a frame has just had its turn
 	liveTo atomic.Bool                   // it was
 
 	devtoolsMu          sync.Mutex
@@ -289,6 +294,7 @@ type Page struct {
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
 	metMedia            byNode[bool]                   // video and audio elements told to media.js
 	newMedia            bool                           // some were not told yet
+	registered          map[string]css.Property        // by CSS.registerProperty
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex
@@ -325,6 +331,7 @@ type Page struct {
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
 	srcdoc              bool
+	blank               bool // see Options
 	broadcast           *BroadcastBus
 	win                 *Window
 	coop                string       // its Cross-Origin-Opener-Policy, for win
@@ -403,9 +410,11 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool                 // a sandbox whose origin is no other's
-	secure              bool                 // a secure context (isSecureContext)
-	noJS                bool                 // a sandbox without scripts
+	opaque              bool // a sandbox whose origin is no other's
+	secure              bool // a secure context (isSecureContext)
+	noJS                bool // a sandbox without scripts
+	scriptsForbidden    bool // by the person (sitekinds.go)
+	scriptsRefused      bool
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
@@ -424,6 +433,7 @@ type Page struct {
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
+		same bool // the person has put it back
 	}
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile
@@ -480,6 +490,7 @@ type Page struct {
 	load                                  context.Context            // see loading
 	shown                                 bool                       // the load has returned
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
+	parserScripts                         map[*dom.Node]bool         // those of the document that wait for their turn; runScripts
 	scriptImports                         map[*dom.Node]*moduleWalk  // of modules, as above
 	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
@@ -765,6 +776,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
+	forbidden := opt.siteAsks(u, false).told(JavaScript) == "denied"
+	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
@@ -806,14 +819,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ask := opt.asks
 	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
-	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions, safe: secure}
-		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
-			ask.site = fetch.Origin(u)
-		}
-	}
+	ask := opt.siteAsks(u, secure)
 	ctx = ask.withAsk(ctx)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
@@ -896,8 +903,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
-	out.srcdoc = opt.srcdoc
-	out.asks = ask
+	out.srcdoc, out.blank = opt.srcdoc, opt.blank
+	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
@@ -945,6 +952,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
 	out.moving.live, out.moving.stale = opt.OnLive != nil, true
+	out.onLoad = opt.onLoad
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()
@@ -1147,6 +1155,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Overlap external <script src> prefetching with stylesheet fetching so
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if forbidden && hasExecutableScripts(doc) {
+		out.refuseScript()
+	}
 	if !hasJS {
 		out.prefetchAlone(out.atHead)
 		out.prefetchAlone(doc)
@@ -1312,7 +1323,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
+	// Frames need the engine too, also those of a page that may have no scripts,
+	// which then runs none (p.noJS).
+	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
@@ -1370,7 +1383,7 @@ func (p *Page) Resolve(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	abs := p.Base.ResolveReference(u)
+	abs := fetch.Resolve(p.Base, u)
 	if abs.Scheme == "file" && p.origin != "" {
 		return "", fmt.Errorf("blocked file URL from %s", p.origin)
 	}
@@ -1396,7 +1409,7 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 	if err != nil {
 		return nil, err
 	}
-	abs := base.ResolveReference(u)
+	abs := fetch.Resolve(base, u)
 	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
 		return nil, fmt.Errorf("blocked file URL from %s", base.Scheme)
 	}
@@ -1462,7 +1475,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if err != nil {
 		return nil, subresourceMeta{}, err
 	}
-	abs := base.ResolveReference(u)
+	abs := fetch.Resolve(base, u)
 	if from.csp.Upgrades() {
 		abs = fetch.Upgraded(abs)
 	}

@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 func at(t *testing.T, s string) *url.URL {
@@ -138,5 +139,24 @@ func TestWatch(t *testing.T) {
 	j.SetCookies(u, FromHeader(http.Header{"Set-Cookie": {"late=1"}}))
 	if s := strings.Join(got, " "); s != "a=1 a=2 a=2 -a" {
 		t.Errorf("told of %q", s)
+	}
+}
+
+// A cookie's end is by the server's clock.
+func TestServerClock(t *testing.T) {
+	at := time.Now().Add(-48 * time.Hour).UTC()
+	line := "a=1; Expires=" + at.Add(time.Hour).Format(http.TimeFormat)
+	c := FromHeader(http.Header{"Date": {at.Format(http.TimeFormat)}, "Set-Cookie": {line, "b=2", "c=3; Max-Age=60"}})
+	if len(c) != 3 {
+		t.Fatal(c)
+	}
+	if left := time.Until(c[0].Expires); left < 59*time.Minute || left > 61*time.Minute {
+		t.Errorf("a has %v left, not an hour", left)
+	}
+	if !c[1].Expires.IsZero() || c[2].MaxAge != 60 {
+		t.Errorf("%v, %v", c[1], c[2])
+	}
+	if c := FromHeader(http.Header{"Set-Cookie": {line}}); time.Until(c[0].Expires) > 0 {
+		t.Errorf("without a Date a has %v left", time.Until(c[0].Expires))
 	}
 }

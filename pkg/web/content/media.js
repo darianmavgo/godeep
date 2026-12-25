@@ -16,7 +16,8 @@
   const says = (f, where) => {
     const to = { [f.name](...args) {
       try { return f.apply(this, args); } catch (e) {
-        throw e instanceof DOMException && !e.message.startsWith("Failed to ") ? err(e.name, where + e.message) : e;
+        if (!(e instanceof DOMException) || e.message.startsWith("Failed to ")) throw e;
+        throw e instanceof QuotaExceededError ? new QuotaExceededError(where + e.message) : err(e.name, where + e.message);
       }
     } }[f.name];
     return Object.defineProperty(to, "length", { value: f.length, configurable: true });

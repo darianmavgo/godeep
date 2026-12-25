@@ -226,6 +226,9 @@ func (p *Page) holdMore() (stops []*dom.Node) {
 // stopsIn are the scripts and style sheets in k.
 func (p *Page) stopsIn(k *dom.Node) (stops []*dom.Node) {
 	k.Walk(func(n *dom.Node) {
+		if p.scriptsForbidden && isExecutableScript(n) {
+			p.refuseScript()
+		}
 		if isExecutableScript(n) && !p.noJS || isSheetLink(n) || p.importsStyle(n) {
 			stops = append(stops, n)
 		}
@@ -329,14 +332,14 @@ func (p *Page) cameIn(k *dom.Node) {
 }
 
 // needsScripts reports whether something in what has come, but isn't in the
-// document yet, needs the scripts' engine.
-func (p *Page) needsScripts() (yes bool) {
+// document yet, needs the scripts' engine; noJS says that it may have none.
+func (p *Page) needsScripts(noJS bool) (yes bool) {
 	for _, pc := range p.arriving.queue {
 		if pc.Moved {
 			continue
 		}
 		for _, k := range pc.Kids {
-			yes = yes || hasExecutableScripts(k) || autofocuses(k) || autoplays(k)
+			yes = yes || !noJS && (hasExecutableScripts(k) || autofocuses(k) || autoplays(k))
 			k.Walk(func(n *dom.Node) { yes = yes || isFrame(n) })
 		}
 	}
@@ -368,7 +371,7 @@ func (p *Page) arriveQuietly(noJS bool) (needs, ok bool) {
 					continue
 				}
 				p.lookAhead()
-				if needs = !noJS && p.needsScripts(); needs {
+				if needs = p.needsScripts(noJS); needs {
 					return
 				}
 				if a.stops, wait = p.nextPart(); len(a.stops) == 0 {
@@ -418,6 +421,11 @@ func (p *Page) settleAlone(ctx context.Context, limit, wait time.Duration) {
 	}
 }
 
+// goesOn reports whether a script has sent the page on to another. Its window does that.
+func (p *Page) goesOn() bool {
+	return p.PendingNav != "" || p.PendingPost != nil || p.PendingReload
+}
+
 // await waits for what the parser waits for. Meanwhile the page goes to its
 // owner, and what else comes of the document starts its downloads. blank is when a
 // page without a body is shown too.
@@ -429,11 +437,16 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 			p.arriving.in.rest()
 		}
 	}
-	var idle *js.Settling // of a page that no window has: nothing else runs its tasks
-	if p.onLive == nil && p.turn == nil && p.wallClock && p.Runtime != nil {
+	var idle *js.Settling // of a page that no window has yet, or none at all: nothing else runs its tasks
+	if p.turn == nil && p.wallClock && p.Runtime != nil {
 		idle = p.Runtime.Settling(math.MaxInt64/2, 0)
 	}
 	for {
+		left := time.Until(blank)
+		if p.onLive != nil && (left <= 0 || p.goesOn() || p.Doc.First("body") != nil) {
+			p.goLive()
+			idle = nil
+		}
 		var show <-chan time.Time
 		var posted <-chan func()
 		if idle != nil {
@@ -441,11 +454,15 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 			if err != nil {
 				return
 			}
+			if p.onLive != nil {
+				if p.goesOn() {
+					continue
+				}
+				sleep = min(sleep, left)
+			}
 			show, posted = time.After(sleep), p.Runtime.Posted()
-		} else if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
+		} else if p.onLive != nil {
 			show = time.After(left)
-		} else {
-			p.goLive()
 		}
 		select {
 		case <-wait:

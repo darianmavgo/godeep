@@ -130,7 +130,7 @@ func (w *Tab) showKept(k *keptPage, i int) {
 	w.cancel, w.stopLoad = k.cancel, func() {}
 	w.seq++
 	k.timer.Stop()
-	w.popups.asks = nil
+	w.blocked.clear()
 	w.ac.dismiss()
 	w.showPage(loaded{seq: w.seq, target: w.history[i], webPage: k.page, rawSize: k.rawBytes, kept: k})
 	w.poke()

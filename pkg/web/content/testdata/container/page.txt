@@ -1,0 +1,70 @@
+style(--theme: light) => yes+ style(--theme: light) ||style(--theme: light)|1
+style(--theme:dark) => no- style(--theme: dark) ||style(--theme: dark)|1
+style(--theme) => yes+ style(--theme) ||style(--theme)|1
+style(--none) => no- style(--none) ||style(--none)|1
+style(--empty) => yes+ style(--empty) ||style(--empty)|1
+style(--empty: ) => yes+ style(--empty: ) ||style(--empty: )|1
+style(--empty:) => yes+ style(--empty: ) ||style(--empty: )|1
+style(--none:) => no- style(--none: ) ||style(--none: )|1
+style(--two: a b) => no- style(--two: a b) ||style(--two: a b)|1
+style(--two: a  b) => yes+ style(--two: a  b) ||style(--two: a  b)|1
+style(--n > 4) => yes+ style(--n > 4) ||style(--n > 4)|1
+style(4 < --n <= 5) => yes+ style(4 < --n <= 5) ||style(4 < --n <= 5)|1
+style(--n = 5) => yes+ style(--n = 5) ||style(--n = 5)|1
+style(--l > 1em) => yes+ style(--l > 1em) ||style(--l > 1em)|1
+style(--l = 40px) => yes+ style(--l = 40px) ||style(--l = 40px)|1
+style(--len: 60px) => yes+ style(--len: 60px) ||style(--len: 60px)|1
+style(--len: 3em) => yes+ style(--len: 3em) ||style(--len: 3em)|1
+style(--len = 60px) => yes+ style(--len = 60px) ||style(--len = 60px)|1
+style(--t < 1s) => yes+ style(--t < 1s) ||style(--t < 1s)|1
+style(--t = 0.2s) => yes+ style(--t = 0.2s) ||style(--t = 0.2s)|1
+style(--n > 1px) => no- style(--n > 1px) ||style(--n > 1px)|1
+style(--l > 0) => yes+ style(--l > 0) ||style(--l > 0)|1
+style(--t > 0) => no- style(--t > 0) ||style(--t > 0)|1
+style((--n: 5) and (not (--theme: dark))) => yes+ style((--n: 5) and (not (--theme: dark))) ||style((--n: 5) and (not (--theme: dark)))|1
+style(--n: 5) and (width > 300px) => yes+ style(--n: 5) and (width > 300px) ||style(--n: 5) and (width > 300px)|1
+(width > 300px) => yes+ (width > 300px) ||(width > 300px)|1
+(width > 90vw) => no- (width > 90vw) ||(width > 90vw)|1
+(width = 20em) => yes+ (width = 20em) ||(width = 20em)|1
+(width > calc(10em + 1px)) => yes+ (width > calc(10em + 1px)) ||(width > calc(10em + 1px))|1
+(width >= 100cqw) => no- (width >= 100cqw) ||(width >= 100cqw)|1
+mid style(--inner: 1) => yes+ mid style(--inner: 1) |mid|style(--inner: 1)|1
+mid => yes+ mid |mid||1
+none => no- dropped
+other style(--inner:1) => no- other style(--inner: 1) |other|style(--inner: 1)|1
+not style(--none: 1) => yes+ not style(--none: 1) ||not style(--none: 1)|1
+not style(foo: 1) => no- not style(foo: 1) ||not style(foo: 1)|1
+style(color: red) => no- style(color: red) ||style(color: red)|1
+foo(bar) => no- foo(bar) ||foo(bar)|1
+not foo(bar) => no- not foo(bar) ||not foo(bar)|1
+foo(bar) or style(--n:5) => no- foo(bar) or style(--n: 5) ||foo(bar) or style(--n: 5)|1
+style(--theme: dark), style(--inner) => yes+ style(--theme: dark), style(--inner) |||2
+(width),  => no- dropped
+style(--n: 5 !important) => yes+ style(--n: 5) ||style(--n: 5)|1
+style(--n: var(--n)) => yes+ style(--n: var(--n)) ||style(--n: var(--n))|1
+style(--n: var(--nope)) => no- style(--n: var(--nope)) ||style(--n: var(--nope))|1
+style(--nope: var(--nope)) => yes+ style(--nope: var(--nope)) ||style(--nope: var(--nope))|1
+style(--n: inherit) => yes+ style(--n: inherit) ||style(--n: inherit)|1
+style(--theme: inherit) => no+ style(--theme: inherit) ||style(--theme: inherit)|1
+style(--inner: initial) => no- style(--inner: initial) ||style(--inner: initial)|1
+style(--n: revert) => no- style(--n: revert) ||style(--n: revert)|1
+STYLE(--n:5) => yes+ style(--n: 5) ||style(--n: 5)|1
+style( --n : 5 ) => yes+ style(--n: 5) ||style(--n: 5)|1
+style(--\n:5) => yes+ style(--n: 5) ||style(--n: 5)|1
+style(--n > 4 > 3) => yes+ style(--n > 4 > 3) ||style(--n > 4 > 3)|1
+style(1 < --n > 3) => no- style(1 < --n > 3) ||style(1 < --n > 3)|1
+style(--n >= --n) => yes+ style(--n >= --n) ||style(--n >= --n)|1
+style(5 = 5) => yes+ style(5 = 5) ||style(5 = 5)|1
+before => no
+set => yes
+away => no
+inherited => yes
+name => no
+back => yes
+small => no
+font => yes
+size => no
+narrow => no
+wide => yes
+narrow again => no
+slot rgb(2, 2, 2)

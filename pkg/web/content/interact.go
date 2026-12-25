@@ -832,7 +832,19 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 			}
 			more = time.Since(start) > tickBudget
 		default:
-			goto drained
+			if !p.turned {
+				goto drained
+			}
+			// A frame that loads has more to do in a moment. It loads in many small
+			// steps, and this page may be busy for long before its next turn.
+			p.turned = false
+			select {
+			case fn := <-p.Runtime.Posted():
+				p.Runtime.RunPosted(fn)
+				more = time.Since(start) > tickBudget
+			case <-time.After(2 * time.Millisecond):
+				goto drained
+			}
 		}
 	}
 drained:
@@ -1553,13 +1565,10 @@ func nodeValue(n *dom.Node) string {
 	if n == nil {
 		return ""
 	}
-	if v := n.Get("value"); v != "" || n.HasAttr("value") {
-		return v
-	}
 	if n.Tag == "textarea" {
-		return n.TextContent()
+		return n.AreaText()
 	}
-	return ""
+	return n.Get("value")
 }
 
 func setNodeValue(n *dom.Node, v string) {
@@ -1567,10 +1576,4 @@ func setNodeValue(n *dom.Node, v string) {
 		return
 	}
 	n.SetLive("value", v, true)
-	if n.Tag == "textarea" {
-		n.ReplaceChildren(nil)
-		if v != "" {
-			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
-		}
-	}
 }

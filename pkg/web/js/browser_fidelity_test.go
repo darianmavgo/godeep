@@ -86,7 +86,7 @@ func TestScriptForceAsyncAndInOrderFlag(t *testing.T) {
 	evalString(t, rt, `(() => {
 		const mk = (src, async, type) => {
 			const s = document.createElement("script");
-			if (src) s.src = src;
+			if (src) s.src = src; else s.text = "0";
 			if (async !== undefined) s.async = async;
 			if (type) s.type = type;
 			document.head.appendChild(s);

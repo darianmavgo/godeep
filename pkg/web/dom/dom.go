@@ -278,6 +278,35 @@ func (n *Node) MarkStyle(m StyleMark) {
 // Quirks reports whether the document that n is in is in quirks mode.
 func (n *Node) Quirks() bool { return n.mode() == html.ModeQuirks }
 
+// IDName and ClassNames are the attributes id and class as selectors compare them: in
+// quirks mode, small and capital letters are the same.
+func (n *Node) IDName() string     { return n.FoldName(n.Get("id")) }
+func (n *Node) ClassNames() string { return n.FoldName(n.Get("class")) }
+
+// FoldName is the id or the classes s as a selector for the document of n has them.
+func (n *Node) FoldName(s string) string {
+	if d := n.Owner; s == "" || d != nil && d.Mode == html.ModeNoQuirks || !n.Quirks() {
+		return s
+	}
+	return SmallName(s)
+}
+
+// SmallName is s with small letters for A to Z, and only for them.
+func SmallName(s string) string {
+	for i := range len(s) {
+		if s[i] >= 'A' && s[i] <= 'Z' {
+			b := []byte(s)
+			for ; i < len(b); i++ {
+				if b[i] >= 'A' && b[i] <= 'Z' {
+					b[i] += 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
+}
+
 // LineQuirks reports whether the lines of the document that n is in are only as
 // high as what is in them: so it is in the limited quirks mode too.
 func (n *Node) LineQuirks() bool { return n.mode() >= html.ModeLimited }

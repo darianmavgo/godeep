@@ -39,6 +39,7 @@ func init() {
 		computedNames = append(computedNames, f[0])
 		computedProps[f[0]] = computedProp{f[2], f[1] == "i"}
 	}
+	computedProps["page"] = computedProp{"auto", false} // answered, but not listed
 }
 
 // ComputedNames are the properties that getComputedStyle lists, in order.
@@ -59,7 +60,11 @@ var written = map[string]bool{
 }
 
 // vague are the values of properties for which a Style says the same as for
-// others, those in words, that are looked for in the declaration then.
+// others ("*" for all of them): the declaration counts if one of the words is
+// in it.
+// ofFont are the properties whose percentages a Style has in pixels.
+var ofFont = map[string]bool{"letter-spacing": true, "word-spacing": true}
+
 var vague = map[string]struct{ said, words string }{
 	"white-space":           {"pre-wrap", "break-spaces"},
 	"float":                 {"left right", "inline-start inline-end"},
@@ -69,9 +74,23 @@ var vague = map[string]struct{ said, words string }{
 	"max-height":            {"none", "min-content max-content fit-content stretch"},
 	"word-break":            {"normal", "auto-phrase"},
 	"flex-basis":            {"max-content", "content"},
-	"background-repeat":     {"repeat", "round space"},
-	"mask-repeat":           {"repeat", "round space"},
+	"background-repeat":     {"*", "round space ,"},
+	"mask-repeat":           {"*", "round space ,"},
+	"background-clip":       {"*", "border-area text"},
+	"mask-clip":             {"*", "no-clip"},
+	"font-style":            {"italic normal", "oblique"},
+	"list-style-type":       {"disc", "symbols("},
+	"filter":                {"none", "url("},
+	"backdrop-filter":       {"none", "url("},
+	"text-overflow":         {"clip", "\" '"},
 	"background-attachment": {"scroll", "local"},
+	"clear":                 {"left right", "inline-start inline-end"},
+	"container-type":        {"normal", "scroll-state anchored"},
+	"font-variant-caps":     {"normal", "all-petite-caps petite-caps titling-caps unicase"},
+	"text-decoration-line":  {"*", "blink grammar-error spelling-error"},
+	"display":               {"inline block list-item", "ruby list-item"},
+	"text-transform":        {"none", "math-auto"},
+	"flex-wrap":             {"wrap", "balance"},
 }
 
 func hasWord(words, w string) bool { return w != "" && slices.Contains(strings.Fields(words), w) }
@@ -323,7 +342,7 @@ func (rs *RuleSet) declIndex() map[string][]declared {
 		}
 		for j := range r.Decls {
 			d := &r.Decls[j]
-			if id, ok := propByName[d.Prop]; ok && (written[d.Prop] || unanswered()[id]) {
+			if id, ok := propByName[d.Prop]; ok && (written[d.Prop] || ofFont[d.Prop] || vague[d.Prop].said != "" || unanswered()[id]) {
 				m[d.Prop] = append(m[d.Prop], declared{r, d})
 			}
 		}
@@ -392,7 +411,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) {
 				continue
 			}
 			near, ok := r.matches(n, nil)
@@ -512,8 +531,16 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 			if prop == "text-decoration-color" && !st.Decoration.HasColor {
 				return s.wrote(n, part, st, prop, computedProps[prop])
 			}
-			if of := vague[prop]; hasWord(of.said, v) {
-				if w := s.wrote(n, part, st, prop, computedProps[prop]); hasWord(of.words, w) {
+			if of := vague[prop]; of.said == "*" || hasWord(of.said, v) {
+				w := s.wrote(n, part, st, prop, computedProps[prop])
+				for word := range strings.FieldsSeq(of.words) {
+					if strings.Contains(w, word) {
+						return w
+					}
+				}
+			}
+			if ofFont[prop] {
+				if w := s.wrote(n, part, st, prop, computedProps[prop]); strings.Contains(w, "%") {
 					return w
 				}
 			}
@@ -590,6 +617,9 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 		}
 		switch {
 		case found && wide == notWide:
+			if hasFontUnit(v) {
+				v = s.units.toPx(v, st, st, false)
+			}
 			if v, ok := st.valueOf(prop, v); ok {
 				return v
 			}
@@ -690,12 +720,96 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			}
 		}
 		val = strings.Join(times, ", ")
+	case "stroke-width", "stroke-dashoffset", "x", "y", "cx", "cy", "r", "rx", "ry":
+		val = unitless(val)
+	case "fill-opacity", "stroke-opacity", "stop-opacity", "flood-opacity":
+		if f, ok := numberOrPercent(val); ok {
+			val = cssNumber(max(0, min(1, f)))
+		}
+	case "scale":
+		each := strings.Fields(val)
+		for i, w := range each {
+			if f, ok := numberOrPercent(w); ok {
+				each[i] = cssNumber(f)
+			}
+		}
+		if len(each) == 3 && each[2] == "1" {
+			each = each[:2]
+		}
+		if len(each) == 2 && each[0] == each[1] {
+			each = each[:1]
+		}
+		val = strings.Join(each, " ")
+	case "display": // in one word where there is one, and inline before flow-root
+		f := strings.Fields(val)
+		if len(f) > 1 && slices.Contains(f, "list-item") {
+			val = "list-item"
+			for _, w := range [2]string{"flow-root", "inline"} {
+				if slices.Contains(f, w) {
+					val = w + " " + val
+				}
+			}
+		}
+	case "background-repeat", "mask-repeat":
+		layers := splitTopCommas(val)
+		for i, layer := range layers {
+			layers[i] = strings.TrimSpace(layer)
+			if a, b, _ := strings.Cut(layers[i], " "); a == b {
+				layers[i] = a
+			}
+		}
+		val = strings.Join(layers, ", ")
+	case "quotes":
+		if len(tokenize(val)) == 1 {
+			val = strings.ToLower(val)
+		}
+	case "offset-anchor":
+		if val != "auto" {
+			val = positionWords(val)
+		}
+	case "paint-order":
+		val = paintOrder(val)
+	case "resize":
+		if val == "auto" {
+			val = "both"
+		}
+	case "-webkit-box-orient":
+		if val == "block-axis" {
+			val = "vertical"
+		} else if val == "inline-axis" {
+			val = "horizontal"
+		}
+	case "text-orientation":
+		if val == "sideways-right" {
+			val = "sideways"
+		}
 	case "stroke-dasharray":
 		val = strings.Join(strings.FieldsFunc(val, func(r rune) bool { return r == ' ' || r == ',' }), ", ")
+		each := strings.Split(val, ", ")
+		for i, w := range each {
+			each[i] = unitless(w)
+		}
+		val = strings.Join(each, ", ")
 	case "align-items", "justify-items", "align-self", "justify-self", "align-content", "justify-content":
-		val = strings.Replace(strings.TrimPrefix(val, "unsafe "), "flex-", "flow-", 1)
+		val = strings.Replace(val, "flex-", "flow-", 1)
 		if val == "first baseline" {
 			val = "baseline"
+		} else if rest, ok := strings.CutSuffix(val, " legacy"); ok {
+			val = "legacy " + rest
+		} else if val == "legacy" {
+			val = "normal"
+		}
+	case "color-scheme":
+		if rest, ok := strings.CutPrefix(val, "only "); ok {
+			val = rest + " only"
+		}
+	case "scroll-snap-align":
+		if a, b, _ := strings.Cut(val, " "); a == b {
+			val = a
+		}
+	case "scrollbar-gutter":
+		if val == "both-edges stable" {
+			val = "stable both-edges"
 		}
 	case "clip":
 		if in, ok := strings.CutPrefix(val, "rect("); ok {
@@ -726,12 +840,17 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			val = "100%"
 		}
 	case "animation-timing-function", "transition-timing-function":
-		val = strings.ReplaceAll(strings.ReplaceAll(val, "step-end", "steps(1)"), "step-start", "steps(1, start)")
+		val = stepWords.Replace(val)
 	case "font-family":
 		val = familyText(val)
 	case "word-break", "min-width", "min-height", "max-width", "max-height":
 		if val = strings.TrimPrefix(val, "-webkit-"); val == "fill-available" {
 			val = "stretch"
+		}
+	}
+	if strings.HasPrefix(prop, "mask-") && prop != "mask-type" { // as many as there are pictures
+		if layers := splitTopCommas(val); len(layers) > max(1, len(st.Masks)) {
+			val = strings.Join(layers[:max(1, len(st.Masks))], ", ")
 		}
 	}
 	if prop == "clip-path" || prop == "shape-outside" {
@@ -741,6 +860,45 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		val = withUnits(val)
 	}
 	return val, true
+}
+
+// stepWords has steps in other words.
+var stepWords = strings.NewReplacer("step-end", "steps(1)", "step-start", "steps(1, start)", ", end)", ")", ", jump-end)", ")")
+
+// paintOrder leaves out what comes last by itself.
+func paintOrder(val string) string {
+	usual := [3]string{"fill", "stroke", "markers"}
+	f := strings.Fields(val)
+	for len(f) > 1 {
+		rest := usual[:0:0]
+		for _, w := range usual {
+			if !slices.Contains(f[:len(f)-1], w) {
+				rest = append(rest, w)
+			}
+		}
+		if len(rest) == 0 || rest[0] != f[len(f)-1] {
+			break
+		}
+		f = f[:len(f)-1]
+	}
+	return strings.Join(f, " ")
+}
+
+// unitless is a length that may be written as a number.
+func unitless(val string) string {
+	if val != "" && numberLen(val) == len(val) {
+		return val + "px"
+	}
+	return val
+}
+
+func numberOrPercent(val string) (float64, bool) {
+	v, hundredths := strings.CutSuffix(val, "%")
+	f, err := strconv.ParseFloat(v, 64)
+	if hundredths {
+		f /= 100
+	}
+	return f, err == nil
 }
 
 // zeroLengths are properties whose numbers are all lengths, so that 0 is 0px.
@@ -810,7 +968,19 @@ func (st *Style) wordsOf(val string, names bool) string {
 			if end < len(val) && val[end] == '(' {
 				fn := strings.ToLower(w)
 				close := matching(val, end)
-				if fn == "url" || fn == "path" || fn == "calc" || fn == "min" || fn == "max" || fn == "clamp" {
+				if fn == "url" || fn == "path" {
+					out.WriteString(fn + val[end:close])
+					end = close
+				} else if l, ok := parseLen(val[i:close]); ok && l.Unit == UnitCalc && !l.OfRoom() {
+					px, _ := st.px(l, 0)
+					out.WriteString(cssPx(px))
+					end = close
+				} else if isMathFunc(fn + "(") {
+					if fn == "calc" {
+						out.WriteString("calc(" + percentFirst(st.wordsOf(val[end+1:close-1], false)) + ")")
+						i = close
+						continue
+					}
 					out.WriteString(fn + val[end:close])
 					end = close
 				} else if c, ok := st.colorOf(val[i:close]); ok {

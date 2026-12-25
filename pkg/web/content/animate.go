@@ -70,6 +70,8 @@ func (p *Page) animateHost(op string, a []any) any {
 	word := func(i int) string { s, _ := arg(i).(string); return s }
 	flag := func(i int) bool { b, _ := arg(i).(bool); return b }
 	switch op {
+	case "timelineNow":
+		return p.Runtime.TaskMS()
 	case "animations":
 		return p.animations(toIntAny(arg(0)), flag(1))
 	case "animateDrop":

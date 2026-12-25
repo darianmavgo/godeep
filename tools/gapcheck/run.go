@@ -21,6 +21,9 @@ import (
 
 const viewW, viewH = 800, 600
 
+// extra is added to the time that each page gets in Gomium.
+var extra time.Duration
+
 // page is one page with many questions. A script in it leaves the answers, by
 // the names of the questions, as JSON in the global __done.
 type page struct {
@@ -157,7 +160,7 @@ func inGomium(s *server, pages []page, n int) map[string]outcome {
 				w.stop()
 				w = newChild()
 			}
-			o, ok := w.run(job{s.base + p.ID, p.Limit})
+			o, ok := w.run(job{s.base + p.ID, p.Limit + extra})
 			if !ok {
 				w = nil
 			}
