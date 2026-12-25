@@ -661,6 +661,15 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // A script element that had nothing to run when it came into the page runs when
+  // it gets an address or a text (HTML, "prepare the script element"). The parser's
+  // own wait for their turn.
+  const hasScript = (e) => rawD("hasAttr", e[ID], "src") || rawD("text", e[ID]) !== "";
+  function startLate(e) {
+    if (started.has(e) || typeof __host !== "function" || !rawD("connected", e[ID]) || !hasScript(e)) return;
+    if (otherDocuments && e.ownerDocument.defaultView === null) return;
+    if (__host("mayStart", e[ID]) === true) connected(e);
+  }
   // The changes after which a picture chooses its file again, and loads it (HTML,
   // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
   // here already is there at once, and any other when the script has ended, so that
@@ -775,11 +784,11 @@
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
       if (t === "script" && !extended) {
-        if (!started.has(e)) {
+        if (!started.has(e) && hasScript(e)) {
           started.add(e);
           const mine = turn;
           turn = null;
-          try { __host("script", id, inOrderScript(e), _int.__isWritten(e)); } finally { turn = mine; }
+          try { if (__host("script", id, inOrderScript(e), _int.__isWritten(e)) === false) started.delete(e); } finally { turn = mine; }
           moved = true;
         }
         continue;
@@ -1051,6 +1060,7 @@
         const added = kidsOf(this);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
+      if (t === 1 && this[LN] === "script") startLate(this);
     }
     appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
@@ -1091,7 +1101,7 @@
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
         if (typeof res !== "number") arrived(res, 1);
-        if (this[LN] === "script" && !started.has(this)) connected(this);
+        if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
       if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
       finish(begun);
@@ -1516,6 +1526,7 @@
     if (inPage) for (const c of kidsOf(n)) connected(c);
     else upgradeCopy(n);
     if (formClasses) settleIn(n, false);
+    if (n[LN] === "script") startLate(n);
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -2091,6 +2102,7 @@
       if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
       if (relink) __host("resource", this[ID]);
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
+      else if (tag === "script" && low === "src" && v !== "") startLate(this);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
@@ -2566,7 +2578,7 @@
       if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
       let shown = options?.focusVisible;
       if (shown !== undefined) shown = !!shown;
-      const still = !!options?.preventScroll, to = focusArea(el);
+      const still = !!options?.preventScroll, to = focusArea(el) || (el.localName === "label" && el.control && focusArea(el.control));
       if (!to || to === focused) return;
       stays = true;
       moveFocus(to, shown);
@@ -2576,9 +2588,13 @@
     stays = takesFocus(el);
     moveFocus(el);
   };
+  // commit has scripts hear of what the person has changed in a field that loses the focus.
+  const commit = (el) => { if (/^(input|textarea)$/.test(el.localName)) rawD("fieldCommand", idOf(el), "commit", ""); };
   const moveFocus = (el, shown) => {
     const was = isFrame(focused), into = isFrame(el), old = inside ? null : focused, to = into && byUser ? null : el;
     if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
+    if (old && !byUser) commit(old);
+    if (focused) return;
     if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
     if (focused) return; // a listener gave it to another
     if (setFocused(el, shown) && outside !== false) {
@@ -2604,6 +2620,8 @@
     setFocused(null);
     if (isFrame(el)) leaveFrame(el, false);
     if (quiet) return;
+    commit(el);
+    if (focused) return;
     _int.__dispatchTo(el, focusEvent("blur"));
     _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
   };
@@ -3322,7 +3340,7 @@
     } finally { e.asking = false; }
   };
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
+    value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return rawD("areaText", this[ID]); return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
         const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
@@ -3341,12 +3359,11 @@
           if (fits !== v) setLive(this, "value", v = fits);
         }
         const moves = was !== v;
-        if (area && this.textContent !== v) D("setText", checkNode(this), v);
         if (moves) rawD("setFieldSelection", checkNode(this), v.length, v.length, false); // the caret goes to the end
         _int.__changed && _int.__changed();
       }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
-      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) setText(this, v); }, configurable: true },
+      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else setText(this, v); }, configurable: true },
   });
   // A click changes a checkbox or radio button before its listeners run (HTML
   // "legacy-pre-activation behavior"), and not through the property, which a
@@ -3774,7 +3791,7 @@
     for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
-      busy ||= /^(details|iframe|embed)$/.test(el.localName) || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+      busy ||= /^(details|iframe|embed)$/.test(el.localName) && el[NS] === "" || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
     }
   });
   // activate reports whether el takes the click, so that nothing around does.
@@ -4752,7 +4769,11 @@
       return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    toString() { return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : ""; }
+    toString() {
+      const f = _int.__inField && focused;
+      if (f && /^(input|textarea)$/.test(f.localName) && f.type !== "password") { const [a, b] = rawD("fieldSelection", idOf(f)); return f.value.slice(a, b); }
+      return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : "";
+    }
   }
   for (const k of ["_must", "_place"]) Object.defineProperty(Selection.prototype, k, { enumerable: false });
   Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });

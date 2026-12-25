@@ -98,12 +98,19 @@ func blinkPages(root string, count int) ([]page, error) {
 				id = strings.TrimSuffix(id, ".js") + ".html"
 			}
 			// It isn't served from here, but Chromium's answers hold as long as this is the same.
-			out = append(out, page{ID: id, HTML: blinkReport + blinkJSTest + string(b), Limit: 8 * time.Second, File: true})
+			limit := 8 * time.Second
+			if longTest.Match(b) { // Chromium's own runner gives these six times as long, too
+				limit *= 6
+			}
+			out = append(out, page{ID: id, HTML: blinkReport + blinkJSTest + string(b), Limit: limit, File: true})
 			left--
 		}
 	}
 	return out, nil
 }
+
+// longTest is what a file says that needs more time.
+var longTest = regexp.MustCompile(`(?i)<meta\s+name=["']?timeout["']?\s+content=["']?long|(?m)^// META: timeout=long`)
 
 var metaLine = regexp.MustCompile(`(?m)^// META: (\w+)=(.*?)\r?$`)
 

@@ -139,7 +139,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" {
 		if d := p.docSeen(); d.base != nil {
 			if u, err := url.Parse(e.URL); err == nil {
-				e.Referer = d.referrerFor(d.base.ResolveReference(u))
+				e.Referer = d.referrerFor(fetch.Resolve(d.base, u))
 			}
 		}
 	}
@@ -1342,7 +1342,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 	}
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
-		if isExecutableScript(n) {
+		if isExecutableScript(n) && !p.noJS {
 			scripts = append(scripts, n)
 		}
 	})
@@ -1354,6 +1354,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	defer p.take(func() { p.parserScripts = nil })
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
@@ -1470,6 +1471,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				early = append(early, item{n: s})
 				continue
 			}
+			p.parserScripts[s] = true
 			it := item{s, fmt.Sprintf("script#%d", count)}
 			count++
 			if afterParsing(s) {
@@ -1479,7 +1481,12 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 		}
 	}
-	add(scripts)
+	if !p.take(func() {
+		p.parserScripts = map[*dom.Node]bool{}
+		add(scripts)
+	}) {
+		return false
+	}
 	var frames []*dom.Node
 	if len(staticIframes) > 0 {
 		frames = staticIframes[0]
@@ -1488,7 +1495,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	var links []*dom.Node
 	if !p.take(func() {
 		load = p.loading()
-		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		_, _ = p.Runtime.Call("__setReadyState", "loading", p.noJS)
 		if p.atHead != nil {
 			p.startLinks(p.atHead)
 		}
@@ -1716,7 +1723,7 @@ func isModule(n *dom.Node) bool {
 // scriptURL is the address of the script that src names.
 func (p *Page) scriptURL(src string) string {
 	if u, err := url.Parse(src); err == nil && p.Base != nil {
-		return p.Base.ResolveReference(u).String()
+		return fetch.Resolve(p.Base, u).String()
 	}
 	return src
 }
@@ -1789,7 +1796,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 		resolved := srcAttr
 		if base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				resolved = base.ResolveReference(u).String()
+				resolved = fetch.Resolve(base, u).String()
 			}
 		}
 		if module != nil && err == nil {
@@ -1890,6 +1897,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
 	}
+	delete(p.parserScripts, s)
+	if !s.HasAttr("src") && s.TextContent() == "" {
+		return // it runs once a script gives it an address or a text
+	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
 		p.addImportMap(s, fallbackName == madeByScript)
@@ -1920,7 +1931,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		var scriptOrigin, scriptReferer string
 		if p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				abs := p.Base.ResolveReference(u)
+				abs := fetch.Resolve(p.Base, u)
 				resolved = abs.String()
 				scriptReferer = p.referrerFor(abs)
 				sameOrig := p.sameOrigin(abs)
@@ -1981,7 +1992,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		modURL := name
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				modURL = p.Base.ResolveReference(u).String()
+				modURL = fetch.Resolve(p.Base, u).String()
 			}
 		}
 		if err := p.executeESModule(code, modURL); err != nil {
@@ -2780,9 +2791,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "mayStart": // whether the script element is not for the parser to run
+		return len(a) > 1 && !p.parserScripts[p.JSDOM.Node(toIntAny(a[1]))], nil
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
+			if !isExecutableScript(n) {
+				return false, nil // it may be one later
+			}
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
@@ -2970,7 +2986,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return true, nil
 		}
 		if p.Base != nil {
-			u = p.Base.ResolveReference(u)
+			u = fetch.Resolve(p.Base, u)
 		}
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
@@ -2984,11 +3000,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		at := p.askedAt(nil)
 		if err := p.connectAllowed(csp, u, nil, at); err != nil {
+			tell := p.sayViolations()
+			if len(a) < 15 || a[14] != "xmlhttprequest" && a[14] != "beacon" {
+				p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
+			}
 			p.Runtime.Post(func() {
-				if len(a) < 15 || a[14] != "xmlhttprequest" {
-					p.tellViolations()
-					p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
-				}
+				tell()
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
@@ -3163,7 +3180,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "idna":
 		if s, ok := a[1].(string); ok {
-			if name, err := hostNames.ToASCII(s); err == nil && name != "" {
+			if name, err := fetch.HostName(s); err == nil && name != "" {
 				return name, nil
 			}
 		}
@@ -3654,7 +3671,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		return
 	}
 	if p.Base != nil {
-		u = p.Base.ResolveReference(u)
+		u = fetch.Resolve(p.Base, u)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
 		p.Runtime.Post(fireLoad)

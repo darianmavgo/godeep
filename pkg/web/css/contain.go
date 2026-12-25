@@ -74,7 +74,7 @@ func (c Containment) list() string {
 // parseIntrinsic reads contain-intrinsic-width and -height: none or a length,
 // maybe after auto. What auto means, the size it last had, is not kept.
 func parseIntrinsic(val string) (l Length, auto, ok bool) {
-	f := strings.Fields(strings.ToLower(val))
+	f := tokenize(strings.ToLower(val))
 	if len(f) == 2 && f[0] == "auto" {
 		auto, f = true, f[1:]
 	}
@@ -85,7 +85,7 @@ func parseIntrinsic(val string) (l Length, auto, ok bool) {
 		return Length{}, auto, true
 	}
 	l, ok = parseLen(f[0])
-	return l, auto, ok && l.Unit != UnitAuto && l.Unit != UnitPercent && l.Value >= 0
+	return l, auto, ok && l.Unit != UnitAuto && !l.OfRoom() && l.Value >= 0
 }
 
 // Contains reports whether the element has one of the kinds of containment

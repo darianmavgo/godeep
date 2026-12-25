@@ -474,7 +474,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,
-		NoJS:           src.noScripts,
+		NoJS:           src.noScripts || p.noJS,
 		WallClock:      p.wallClock,
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
