@@ -3,6 +3,7 @@ package content
 import (
 	"image"
 	"math"
+	"slices"
 	"time"
 
 	"godeep/pkg/web/dom"
@@ -16,6 +17,12 @@ type scrolling struct {
 	tell  []*dom.Node // those whose "scroll" event is due
 	count int         // of times that one of them was scrolled
 	asked *float64    // where a script wants the window
+	jumps []*dom.Node // what scripts have scrolled since the last "scroll" events
+	ends  []scrollEnd // the "scrollend" events that are to come
+	glide []*glide    // what scripts scroll smoothly
+
+	glides int      // of times that a script asked for it
+	over   [][2]any // the arguments of the __glided that are to come
 
 	// What the wheel moves, until it has been still for a moment. nil is the
 	// window.
@@ -24,6 +31,16 @@ type scrolling struct {
 	goal    [2]float64 // where wheel is going
 	going   bool
 }
+
+// scrollEnd is when the scrolling of a box, or of the document, is over unless
+// it goes on.
+type scrollEnd struct {
+	of *dom.Node
+	at time.Time
+}
+
+// scrollRest is how long what the user scrolls must be still before it has ended.
+const scrollRest = 150 * time.Millisecond
 
 // wheelRest is how long the wheel must be still before it can move something
 // else than what it moved last.
@@ -71,7 +88,9 @@ func (p *Page) scrollBox(n *dom.Node, x, y float64) bool {
 // ScrollElement scrolls what is in n so that x, y of it is at its top left.
 func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 	p.scroll.going = p.scroll.going && p.scroll.wheel != n
+	p.StopGlide(n)
 	if p.scrollBox(n, x, y) {
+		p.scroll.jumps = append(p.scroll.jumps, n)
 		p.frameDirty = true
 	}
 }
@@ -90,7 +109,9 @@ func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
 
 // ScrollWindow is ScrollTo for a script: the window follows.
 func (p *Page) ScrollWindow(x, y float64) {
+	p.StopGlide(nil)
 	p.ScrollTo(x, y)
+	p.scroll.jumps = append(p.scroll.jumps, p.Doc)
 	y = p.scrollY
 	p.scroll.asked = &y
 }
@@ -104,17 +125,47 @@ func (p *Page) ScrollAsked() (y float64, ok bool) {
 	return y, true
 }
 
-// tellScrolled sends the "scroll" events that are due.
-func (p *Page) tellScrolled() {
-	tell := p.scroll.tell
-	if len(tell) == 0 {
-		return
+// tellScrolled sends the "scroll" events that are due, and the "scrollend"
+// events of what is still. It returns how long until the next of those, 0 for
+// none.
+func (p *Page) tellScrolled(now time.Time) time.Duration {
+	wait := p.stepGlides(now)
+	s := &p.scroll
+	tell, jumps := s.tell, s.jumps
+	s.tell, s.jumps = nil, nil
+	if at := [2]float64{p.scrollX, p.scrollY}; at != p.tickScrolled {
+		p.tickScrolled = at
+		p.seen.closed = true
+		tell = append([]*dom.Node{p.Doc}, tell...)
 	}
-	p.scroll.tell = nil
 	for _, n := range tell {
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "scroll", false)
+		end := scrollEnd{of: n, at: now}
+		if p.glideOf(n) != nil {
+			end.at = now.Add(time.Hour) // when it is there
+		} else if !slices.Contains(jumps, n) {
+			end.at = now.Add(scrollRest)
+		}
+		s.ends = append(slices.DeleteFunc(s.ends, func(e scrollEnd) bool { return e.of == n }), end)
 	}
-	_, _ = p.Runtime.Call("__scheduleObserverCheck")
+	for _, n := range tell {
+		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "scroll", n == p.Doc)
+	}
+	if len(tell) > 0 {
+		_, _ = p.Runtime.Call("__scheduleObserverCheck")
+	}
+	var over []scrollEnd
+	s.ends = slices.DeleteFunc(s.ends, func(e scrollEnd) bool {
+		if left := e.at.Sub(now); left > 0 {
+			wait = minWait(wait, left)
+			return false
+		}
+		over = append(over, e)
+		return true
+	})
+	for _, e := range over {
+		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(e.of), "scrollend", e.of == p.Doc)
+	}
+	return wait
 }
 
 // ScrollerAt is the element that a wheel over a point of the document scrolls
@@ -171,6 +222,7 @@ func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (pa
 // push scrolls what the wheel moves on by dx, dy.
 func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
 	s := &p.scroll
+	p.StopGlide(s.wheel)
 	b := p.boxIndex().Box(s.wheel)
 	_, byX, byY := b.Scrollable()
 	if !s.going {

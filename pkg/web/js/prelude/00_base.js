@@ -241,14 +241,18 @@
 
   // base64
   const toB64 = g.__btoa, fromB64 = g.__atob;
-  define(g, "btoa", (s) => {
-    const r = toB64(String(s));
-    if (r === null) throw new DOMException("The string to be encoded contains characters outside of the Latin1 range.", "InvalidCharacterError");
+  const inBase64 = (op) => "Failed to execute '" + op + "' on '" + (g.document ? "Window" : "WorkerGlobalScope") + "': ";
+  const oneText = (op, a) => { if (a.length === 0) throw new TypeError(inBase64(op) + "1 argument required, but only 0 present."); return String(a[0]); };
+  define(g, "btoa", (...a) => {
+    const s = oneText("btoa", a);
+    const r = toB64(s);
+    if (r === null) throw new DOMException(inBase64("btoa") + "The string to be encoded contains characters outside of the Latin1 range.", "InvalidCharacterError");
     return r;
   });
-  define(g, "atob", (s) => {
-    const r = fromB64(String(s));
-    if (r === null) throw new DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
+  define(g, "atob", (...a) => {
+    const s = oneText("atob", a);
+    const r = fromB64(s);
+    if (r === null) throw new DOMException(inBase64("atob") + "The string to be decoded is not correctly encoded.", "InvalidCharacterError");
     return r;
   });
 

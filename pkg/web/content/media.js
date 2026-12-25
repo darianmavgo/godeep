@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, uuid, task) {
+(function (media, tracks, encrypted, uuid, task) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -39,6 +39,8 @@
     def(C.name, C);
   };
   const finite = (v, what, of = "HTMLMediaElement") => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set the '${what}' property on '${of}': The provided double value is non-finite.`); return v; };
+  // sealing is what Chromium says of an append that failed for how its samples are encrypted.
+  const sealing = (e) => (/doesn't fit its encryption/.test(e.message) ? "Incorrect CENC subsample size." : /encrypted isn't said/.test(e.message) ? "Sample encryption info is not available." : "");
   const plays = (rate) => rate === 0 || rate >= 0.0625 && rate <= 16;
   const want = (args, n, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
@@ -119,10 +121,13 @@
     task(() => {
       if (p.run !== run) return;
       p.updating = "";
-      const failed = end && end();
+      const failed = end && end(), s = failed && priv.get(p.ms), open = failed && s.state === "open";
+      if (open) s.state = "ended"; // before anybody hears of it
       fire(b, failed ? "error" : "update");
       fire(b, "updateend");
-      if (failed) failed();
+      if (!failed) return;
+      if (open && s.state === "ended") s.state = "open"; // which it is until failed is through
+      failed();
     });
   };
   const stop = (b, p) => {
@@ -191,7 +196,7 @@
           fill(p.ms.activeSourceBuffers, list(p.ms.sourceBuffers).filter((b) => priv.get(b).active));
           queue(p.ms.activeSourceBuffers, "addsourcebuffer");
         }
-        return e && (() => ended(p.ms, s, "decode", `PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=${this.appendWindowStart} append_window_end=${this.appendWindowEnd === Infinity ? "inf" : this.appendWindowEnd}`));
+        return e && (() => ended(p.ms, s, "decode", "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: " + (sealing(e) || `RunSegmentParserLoop: stream parsing failed. append_window_start=${this.appendWindowStart} append_window_end=${this.appendWindowEnd === Infinity ? "inf" : this.appendWindowEnd}`)));
       });
     }
     abort() {
@@ -911,18 +916,14 @@
     return { creationTime: performance.now(), droppedVideoFrames: s[DROPPED], totalVideoFrames: s[SHOWN] + s[DROPPED], corruptedVideoFrames: 0 };
   };
   const frames = new Map();
-  getters(M, { mediaKeys: function () { of(this); return null; } });
-  M.setMediaKeys = function setMediaKeys(keys) {
-    if (keys === null || keys === undefined) return Promise.resolve();
-    return Promise.reject(new TypeError("Failed to execute 'setMediaKeys' on 'HTMLMediaElement': parameter 1 is not of type 'MediaKeys'."));
-  };
+  const locks = encrypted({ priv, handlers, idl, task, send: (t, ev) => send(t, ev), err, want, media, idOf, playing: (el) => { const e = els.get(el); return !!e && (e.live || e.far || !!e.ms); } });
   let frameID = 0;
   V.requestVideoFrameCallback = function (fn) {
     const id = ++frameID, from = state(this)[SHOWN];
     const look = (now) => {
       if (!frames.has(id)) return;
       const s = state(this);
-      if (s[SHOWN] === from) { frames.set(id, requestAnimationFrame(look)); return; }
+      if (s[SHOWN] === from || this.readyState < 2) { frames.set(id, requestAnimationFrame(look)); return; }
       frames.delete(id);
       fn(now, { presentationTime: now, expectedDisplayTime: now, width: s[W], height: s[H], mediaTime: s[TIME], presentedFrames: s[SHOWN] });
     };
@@ -932,10 +933,18 @@
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
   if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const keys = c.type !== "webrtc" && c.keySystemConfiguration; // nothing protected plays
-    const ok = !keys && ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
-    return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, keySystemAccess: null, configuration: c });
+    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
+    let access = null, sealed = c.type !== "webrtc" && c.keySystemConfiguration !== undefined && c.keySystemConfiguration !== null;
+    if (sealed) {
+      const w = "Failed to execute 'decodingInfo' on 'MediaCapabilities': ";
+      try { access = locks.access(c.keySystemConfiguration, c.video, c.audio); } catch (e) {
+        return Promise.reject(new TypeError(w + (e instanceof locks.RootError ? "" : "Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': ") + e.message));
+      }
+    }
+    const good = ok && (!sealed || access !== null);
+    return Promise.resolve({ supported: good, smooth: good, powerEfficient: good && !sealed, keySystemAccess: good ? access : null, configuration: c });
   };
+
 
   // meet has an element of the page's own text begin.
   const meet = (el) => {
@@ -1071,6 +1080,7 @@
     }
     if (type === "use") { use(el, msg); return; }
     if (type === "session") { if (msg === "pause") el.pause(); else if (el.paused) el.play().catch(() => {}); return; }
+    if (type === "encrypted") { locks.encrypted(el, msg, seen(el, of(el), "x") !== "x"); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {

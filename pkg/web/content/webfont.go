@@ -54,6 +54,13 @@ func (p *Page) declareWebFonts(sheet string) {
 // loadWebFonts downloads the web fonts that the last layout needed. The page
 // is laid out again as they come.
 func (p *Page) loadWebFonts() {
+	if !p.unshownFrame {
+		p.loadWanted()
+	}
+}
+
+// loadWanted does that also for a frame that isn't shown.
+func (p *Page) loadWanted() {
 	if p.fonts == nil || len(p.webFonts) == 0 {
 		return
 	}

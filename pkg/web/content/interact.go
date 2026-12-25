@@ -508,7 +508,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			if strings.HasPrefix(rawHref, "#") {
 				if y, ok := p.goToFragment(rawHref[1:], cur); ok {
-					res.ScrollTo = &y
+					res.ScrollTo = p.showAt(y)
 					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
 				return res
@@ -528,7 +528,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
 					if y, ok := p.goToFragment(frag, cur); ok {
-						res.ScrollTo = &y
+						res.ScrollTo = p.showAt(y)
 						p.focusFragment(frag, currentFocus, &res)
 					}
 					return res
@@ -807,13 +807,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
-	if p.scrollY != p.tickScrollY {
-		p.seen.closed = true
-		p.tickScrollY = p.scrollY
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
-		_, _ = p.Runtime.Call("__scheduleObserverCheck")
-	}
-	p.tellScrolled()
+	left = minWait(left, p.tellScrolled(time.Now()))
 	p.follow()
 	p.readMail()
 	p.tellViolations()

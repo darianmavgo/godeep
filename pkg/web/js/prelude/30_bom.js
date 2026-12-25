@@ -29,6 +29,7 @@
   // The elements with an id, and some of those with a name, are properties of
   // the window (HTML, "Named access on the Window object").
   const named = Object.create(EventTarget.prototype);
+  const lists = new Map(); // the last of a name: it is the same one each time
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
@@ -43,7 +44,11 @@
       for (const el of list) {
         if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
       }
-      return list.length > 1 ? list : list[0];
+      if (list.length < 2) return list[0];
+      const was = lists.get(key);
+      if (was && was.length === list.length && was[0] === list[0] && was[was.length - 1] === list[list.length - 1]) return was;
+      lists.set(key, list);
+      return list;
     });
   }
   Object.setPrototypeOf(Window.prototype, named);
@@ -672,12 +677,14 @@
   const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
   // Each has a key and an id for window.navigation (26_navigation.js), and nav,
   // the state that this knows of it.
-  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav, rest: "auto" });
+  const histEntry = ([url, packed, key, id, nav, rest]) => ({ url, packed, key, id, nav, rest });
   const ids = () => ({ key: host("uuid"), id: host("uuid") });
   const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
   if (histStack[histIdx]) histStack[histIdx].url = initialURL;
   _int.__entryAt = () => histIdx;
+  // leave notes at the entry where the page is scrolled to.
+  const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
   const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
@@ -685,6 +692,7 @@
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
       if (type === "push") {
+        leave();
         histStack.splice(histIdx + 1);
         histStack.push(e);
         histIdx = histStack.length - 1;
@@ -937,7 +945,7 @@
     enumerable: true, configurable: true,
   });
 
-  let scrollRestorationMode = "auto"; // that of the entry the page is at
+  let scrollRestorationMode = histStack[histIdx]?.rest || "auto"; // that of the entry the page is at
   const restoration = (v) => { if (v !== scrollRestorationMode) host("scrollRestoration", scrollRestorationMode = v); };
   // mayBe is whether the page may say that it is at u.
   const mayBe = (u) => {
@@ -1001,16 +1009,20 @@
       i = histStack.indexOf(entry);
       if (i < 0) return;
       const oldURL = g.location.href;
+      leave();
       histIdx = i;
-      restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
+      restoration(entry.rest || "auto");
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
       const hashed = a[0] === b[0] && a[1] !== b[1];
       if (hashed && popstate !== "taken") _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })));
       _int.__navigation.landed("traverse", entry);
       if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
-      if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
+      if (popstate === "taken") return;
+      const back = entry.scrolled, itself = scrollRestorationMode === "manual";
+      if (hashed) host("hash", new URL(entry.url).hash, itself || !!back);
+      if (back && !itself && histStack[histIdx] === entry) g.scrollTo({ left: back[0], top: back[1], behavior: "instant" });
     };
     const verdict = _int.__navigation.begin({ type: "traverse", url: entry.url, kind: "fragment", key: entry.key, user, commit() { host("historyHold", true); arrive("taken"); } });
     if (verdict === "go") arrive(true);
@@ -1127,16 +1139,22 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
+  const scrollWindow = (x, y, how) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    return id;
+  };
+  _int.__scrollWindow = scrollWindow;
+  for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, name, "Window"); const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
+    return _int.__scrollOver(scrollWindow(x, y, how));
   });
-  define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
@@ -3363,7 +3381,7 @@
     }
     if (isA(v, "HTMLImageElement") && v.complete && v.getAttribute("src") && !v.naturalWidth) throw new DOMException("Failed to execute '" + name + "': The HTMLImageElement provided is in the 'broken' state.", "InvalidStateError");
     if (isA(v, "HTMLImageElement") || isA(v, "HTMLVideoElement")) return ["node", _int.__idOf(v)];
-    if (isA(v, "SVGImageElement")) return null;
+    if (isA(v, "SVGImageElement")) return host("imageGood", _int.__idOf(v)) ? ["node", _int.__idOf(v)] : null;
     throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
   }
   // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says
@@ -5208,8 +5226,8 @@
       registerProtocolHandler() {},
       unregisterProtocolHandler() {},
       requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
-      // As a Chromium without a module for protected video, and here also for
-      // org.w3.clearkey: nothing is decrypted.
+      // As a Chromium without a module for protected video. For org.w3.clearkey
+      // this gives way to content/encrypted.js.
       requestMediaKeySystemAccess(name, configs) {
         const no = (m) => Promise.reject(new TypeError("Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': " + m));
         if (arguments.length < 2) return no("2 arguments required, but only " + arguments.length + " present.");

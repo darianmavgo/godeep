@@ -21,7 +21,7 @@ var svgAttrs = [...]string{"fill", "stroke", "stroke-width", "fill-opacity", "st
 
 // svgText are more attributes of svg elements that are properties, of any
 // element.
-var svgText = [...]string{"color", "font-size", "font-family", "font-weight", "font-style", "letter-spacing", "visibility", "display", "opacity", "pointer-events"}
+var svgText = [...]string{"color", "font-size", "font-family", "font-weight", "font-style", "letter-spacing", "visibility", "display", "opacity", "filter", "pointer-events"}
 
 // SVGAttr reports whether SVGStyle has the property an attribute sets.
 func SVGAttr(name string) bool {
