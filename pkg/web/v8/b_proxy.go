@@ -75,7 +75,7 @@ func (iso *Isolate) installProxy() {
 		if err != nil {
 			return V{}, err
 		}
-		return iso.Call(ctx, a[0], a[1], l)
+		return iso.callOn(ctx, a[0], a[1], l)
 	})
 	iso.method(r, "construct", 2, func(ctx Ctx, _ V, a []V) (V, error) {
 		f := arg(a, 0)
@@ -109,7 +109,7 @@ func (iso *Isolate) installProxy() {
 		if err != nil || d == nil {
 			return V{}, err
 		}
-		return ignition.FromDesc(iso, d), nil
+		return ignition.FromDesc(iso, iso.asShown(o, k, d)), nil
 	})
 	def("getPrototypeOf", 1, func(ctx Ctx, o V, _ []V) (V, error) { return ignition.GetProto(ctx, iso, o) })
 	keyed("has", 2, func(ctx Ctx, o V, k string, _ []V) (V, error) {

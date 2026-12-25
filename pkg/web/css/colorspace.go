@@ -20,12 +20,12 @@ type tint struct {
 
 // space is a way to write colors as three numbers.
 type space struct {
-	names  string // of the numbers, as "from" has them
-	to     func([3]float64) [3]float64
-	from   func([3]float64) [3]float64
-	full   [3]float64 // what 100% is
-	hue    int        // which of them is an angle, -1 if none is
-	chroma int        // which of them is 0 in a gray, whose hue says nothing
+	names string // of the numbers, as "from" has them
+	to    func([3]float64) [3]float64
+	from  func([3]float64) [3]float64
+	full  [3]float64 // what 100% is
+	hue   int        // which of them is an angle, -1 if none is
+	flat  *space     // the one that this one goes around in, if it does
 }
 
 type matrix [3][3]float64
@@ -104,7 +104,7 @@ func same(x float64) float64 { return x }
 // rgbSpace is one with red, green and blue, whose numbers are bent by a curve.
 func rgbSpace(m *matrix, d50 bool, linear, bent func(float64) float64) *space {
 	back := m.inverse()
-	return &space{names: "r g b", full: [3]float64{1, 1, 1}, hue: -1, chroma: -1,
+	return &space{names: "r g b", full: [3]float64{1, 1, 1}, hue: -1,
 		to: func(v [3]float64) [3]float64 {
 			v = m.mul(each(v, linear))
 			if d50 {
@@ -123,7 +123,7 @@ func rgbSpace(m *matrix, d50 bool, linear, bent func(float64) float64) *space {
 
 // round is s with its second and third number as an angle and how far out.
 func round(s *space, names string, full [3]float64) *space {
-	return &space{names: names, full: full, hue: 2, chroma: 1,
+	return &space{names: names, full: full, hue: 2, flat: s,
 		to: func(v [3]float64) [3]float64 {
 			sin, cos := math.Sincos(v[2] * math.Pi / 180)
 			return s.to([3]float64{v[0], v[1] * cos, v[1] * sin})
@@ -141,7 +141,7 @@ func turn(deg float64) float64 {
 	return deg
 }
 
-var labSpace = &space{names: "l a b", full: [3]float64{100, 125, 125}, hue: -1, chroma: -1,
+var labSpace = &space{names: "l a b", full: [3]float64{100, 125, 125}, hue: -1,
 	to: func(v [3]float64) [3]float64 {
 		const e, k = 216. / 24389, 24389. / 27
 		y := (v[0] + 16) / 116
@@ -169,7 +169,7 @@ var labSpace = &space{names: "l a b", full: [3]float64{100, 125, 125}, hue: -1, 
 
 const whiteX, whiteZ = 0.3457 / 0.3585, (1 - 0.3457 - 0.3585) / 0.3585 // D50
 
-var oklabSpace = &space{names: "l a b", full: [3]float64{1, 0.4, 0.4}, hue: -1, chroma: -1,
+var oklabSpace = &space{names: "l a b", full: [3]float64{1, 0.4, 0.4}, hue: -1,
 	to: func(v [3]float64) [3]float64 {
 		return lmsSRGB.mul(each(oklabLMS.mul(v), func(x float64) float64 { return x * x * x }))
 	},
@@ -200,20 +200,22 @@ func hslRGB(h, s, l float64) (out [3]float64) {
 	return out
 }
 
-var hslSpace = &space{names: "h s l", full: [3]float64{360, 100, 100}, hue: 0, chroma: 1,
+var hslSpace = &space{names: "h s l", full: [3]float64{360, 100, 100}, hue: 0,
 	to: func(v [3]float64) [3]float64 {
-		return each(hslRGB(v[0], max(v[1], 0)/100, v[2]/100), srgbLinear)
+		return each(hslRGB(v[0], v[1]/100, v[2]/100), srgbLinear)
 	},
 	from: func(v [3]float64) [3]float64 {
 		h, lo, hi := sector(each(v, srgbBent))
 		l, s := (lo+hi)/2, 0.0
-		if hi-lo > 1e-9 && l > 0 && l < 1 {
-			s = (hi - l) / min(l, 1-l)
+		if hi-lo > 1e-9 && l != 0 && l != 1 {
+			if s = (hi - l) / min(l, 1-l); s < 0 { // far out of sRGB
+				h, s = turn(h+180), -s
+			}
 		}
 		return [3]float64{h, s * 100, l * 100}
 	}}
 
-var hwbSpace = &space{names: "h w b", full: [3]float64{360, 100, 100}, hue: 0, chroma: -1,
+var hwbSpace = &space{names: "h w b", full: [3]float64{360, 100, 100}, hue: 0,
 	to: func(v [3]float64) [3]float64 {
 		w, b := v[1]/100, v[2]/100
 		if w+b >= 1 {
@@ -228,7 +230,7 @@ var hwbSpace = &space{names: "h w b", full: [3]float64{360, 100, 100}, hue: 0, c
 	}}
 
 // rgb() has numbers up to 255.
-var rgb255 = &space{names: "r g b", full: [3]float64{255, 255, 255}, hue: -1, chroma: -1,
+var rgb255 = &space{names: "r g b", full: [3]float64{255, 255, 255}, hue: -1,
 	to:   func(v [3]float64) [3]float64 { return each(v, func(x float64) float64 { return srgbLinear(x / 255) }) },
 	from: func(v [3]float64) [3]float64 { return each(v, func(x float64) float64 { return srgbBent(x) * 255 }) }}
 
@@ -248,7 +250,7 @@ var (
 		"lab": labSpace, "lch": lchSpace, "oklab": oklabSpace, "oklch": oklchSpace}
 	rgbSpaces = map[string]*space{
 		"srgb": rgbSpace(&srgbXYZ, false, srgbLinear, srgbBent), "srgb-linear": rgbSpace(&srgbXYZ, false, same, same),
-		"display-p3": rgbSpace(&p3XYZ, false, srgbLinear, srgbBent), "a98-rgb": rgbSpace(&a98XYZ, false, power(563./256), power(256./563)),
+		"display-p3": rgbSpace(&p3XYZ, false, srgbLinear, srgbBent), "display-p3-linear": rgbSpace(&p3XYZ, false, same, same), "a98-rgb": rgbSpace(&a98XYZ, false, power(563./256), power(256./563)),
 		"prophoto-rgb": rgbSpace(&prophotoD50, true, both(func(x float64) float64 {
 			if x <= 16./512 {
 				return x / 16
@@ -260,143 +262,17 @@ var (
 			}
 			return math.Pow(x, 1/1.8)
 		})),
-		"rec2020": rgbSpace(&rec2020XYZ, false, both(func(x float64) float64 {
-			if x < 4.5*0.018053968510807 {
-				return x / 4.5
-			}
-			return math.Pow((x+0.09929682680944)/1.09929682680944, 1/0.45)
-		}), both(func(x float64) float64 {
-			if x < 0.018053968510807 {
-				return x * 4.5
-			}
-			return 1.09929682680944*math.Pow(x, 0.45) - 0.09929682680944
-		})),
-		"xyz": xyzSpace(false), "xyz-d65": xyzSpace(false), "xyz-d50": xyzSpace(true),
+		"rec2020": rgbSpace(&rec2020XYZ, false, power(2.4), power(1/2.4)),
+		"xyz-d65": xyzSpace(false), "xyz-d50": xyzSpace(true),
 	}
 )
 
-func tintOf(c color.NRGBA) tint {
-	return tint{rgb255.to([3]float64{float64(c.R), float64(c.G), float64(c.B)}), float64(c.A) / 255}
-}
+func init() { rgbSpaces["xyz"] = rgbSpaces["xyz-d65"] }
 
 func (t tint) color() color.NRGBA {
 	const half = 1e-6 // what is half way goes up, though the way here has made it a little less
 	v := rgb255.from(t.c)
 	return color.NRGBA{R: clampByte(v[0] + half), G: clampByte(v[1] + half), B: clampByte(v[2] + half), A: clampByte(t.a*255 + half)}
-}
-
-// parseTint parses a color of any kind. current is what currentcolor is.
-func parseTint(s string, dark bool, current color.NRGBA) (tint, bool) {
-	s = strings.TrimSpace(s)
-	name, rest, call := strings.Cut(s, "(")
-	name = strings.ToLower(name)
-	if !call || !strings.HasSuffix(rest, ")") || name == "light-dark" {
-		c, cur, ok := parsePlainColor(s, dark, current)
-		if cur {
-			c = current
-		}
-		return tintOf(c), ok
-	}
-	rest = rest[:len(rest)-1]
-	if name == "color-mix" {
-		return parseMix(rest, dark, current)
-	}
-	sp := colorFuncs[name]
-	if sp == nil && name != "color" {
-		return tint{}, false
-	}
-	if strings.Contains(rest, ",") && sp != nil && len(splitTopCommas(rest)) > 1 { // as it was once written
-		if sp != rgb255 && sp != hslSpace {
-			return tint{}, false
-		}
-		parts := splitTopCommas(rest)
-		rest = strings.Join(parts[:min(3, len(parts))], " ")
-		if len(parts) == 4 {
-			rest += " / " + parts[3]
-		} else if len(parts) != 3 {
-			return tint{}, false
-		}
-	}
-	halves := splitTop(rest, '/')
-	words := tokenize(halves[0])
-	alpha := 1.0
-	var known map[string]float64 // the numbers of the color it is made from
-	var base tint
-	from := len(words) > 1 && strings.EqualFold(words[0], "from")
-	if from {
-		var ok bool
-		if base, ok = parseTint(words[1], dark, current); !ok {
-			return tint{}, false
-		}
-		words, alpha = words[2:], base.a
-	}
-	if name == "color" {
-		if len(words) == 0 {
-			return tint{}, false
-		}
-		if sp = rgbSpaces[strings.ToLower(words[0])]; sp == nil {
-			return tint{}, false
-		}
-		words = words[1:]
-	}
-	if len(words) != 3 || len(halves) > 2 {
-		return tint{}, false
-	}
-	if from {
-		known = map[string]float64{"alpha": base.a}
-		v := sp.from(base.c)
-		for i, n := range strings.Fields(sp.names) {
-			known[n] = v[i]
-		}
-	}
-	var v [3]float64
-	for i, w := range words {
-		var ok bool
-		if v[i], ok = colorNumber(w, sp.full[i], i == sp.hue, known); !ok {
-			return tint{}, false
-		}
-	}
-	switch sp {
-	case labSpace, lchSpace, oklabSpace, oklchSpace:
-		v[0] = min(max(v[0], 0), sp.full[0])
-	}
-	if sp.chroma >= 0 {
-		v[sp.chroma] = max(v[sp.chroma], 0)
-	}
-	if len(halves) == 2 {
-		var ok bool
-		if alpha, ok = colorNumber(halves[1], 1, false, known); !ok {
-			return tint{}, false
-		}
-	}
-	return tint{sp.to(v), min(max(alpha, 0), 1)}, true
-}
-
-// colorNumber is one number of a color: 100% of it is full.
-func colorNumber(w string, full float64, angle bool, known map[string]float64) (float64, bool) {
-	w = strings.ToLower(strings.TrimSpace(w))
-	if v, ok := known[w]; ok {
-		return v, true
-	}
-	if w == "none" {
-		return 0, true
-	}
-	if strings.HasSuffix(w, ")") {
-		w = replaceWords(w, known)
-		if strings.Contains(w, "%") { // of what it is part of
-			w = percents(w, full)
-		}
-		return EvalCalcNumber(w)
-	}
-	if angle {
-		if g, ok := strings.CutSuffix(w, "grad"); ok {
-			v, err := strconv.ParseFloat(g, 64)
-			return v * 0.9, err == nil
-		}
-		return parseAngleDeg(w)
-	}
-	v, ok := parsePctOrNum(w, full)
-	return v, ok && !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
 func wordByte(c byte) bool {
@@ -425,74 +301,6 @@ func replaceWords(w string, known map[string]float64) string {
 	return b.String()
 }
 
-func percents(w string, full float64) string {
-	words := map[string]float64{}
-	for _, f := range strings.FieldsFunc(w, func(r rune) bool { return r > 127 || !wordByte(byte(r)) }) {
-		if n, ok := strings.CutSuffix(f, "%"); ok {
-			if v, err := strconv.ParseFloat(n, 64); err == nil {
-				words[f] = v / 100 * full
-			}
-		}
-	}
-	return replaceWords(w, words)
-}
-
-// parseMix parses what is in color-mix().
-func parseMix(s string, dark bool, current color.NRGBA) (tint, bool) {
-	parts := splitTopCommas(s)
-	sp, way := oklabSpace, ""
-	if len(parts) > 0 {
-		if f := strings.Fields(strings.ToLower(parts[0])); len(f) > 1 && f[0] == "in" {
-			parts = parts[1:]
-			var n int
-			if sp, way, n = mixSpace(f[1:]); n != len(f)-1 {
-				return tint{}, false
-			}
-		}
-	}
-	if sp == nil || len(parts) != 2 {
-		return tint{}, false
-	}
-	var t [2]tint
-	share := [2]float64{-1, -1}
-	for i, p := range parts {
-		words := tokenize(strings.TrimSpace(p))
-		for j, w := range words {
-			if len(words) == 2 && (strings.HasSuffix(w, "%") || strings.HasPrefix(strings.ToLower(w), "calc(")) && share[i] < 0 {
-				v, ok := colorNumber(w, 1, false, nil)
-				if !ok || v < 0 || v > 1 {
-					return tint{}, false
-				}
-				share[i] = v
-				words = []string{words[1-j]}
-				break
-			}
-		}
-		if len(words) != 1 {
-			return tint{}, false
-		}
-		var ok bool
-		if t[i], ok = parseTint(words[0], dark, current); !ok {
-			return tint{}, false
-		}
-	}
-	switch {
-	case share[0] < 0 && share[1] < 0:
-		share = [2]float64{0.5, 0.5}
-	case share[0] < 0:
-		share[0] = 1 - share[1]
-	case share[1] < 0:
-		share[1] = 1 - share[0]
-	}
-	all := share[0] + share[1]
-	if all <= 0 {
-		return tint{}, false
-	}
-	out := sp.mix(way, t[0], t[1], share[1]/all)
-	out.a *= min(all, 1)
-	return out, true
-}
-
 // mixSpace is the space that f, what follows "in", names, which way around the
 // hues go, and how many words say so. That is 0 if there is no such space.
 func mixSpace(f []string) (sp *space, way string, n int) {
@@ -509,55 +317,4 @@ func mixSpace(f []string) (sp *space, way string, n int) {
 		return sp, f[1], 3
 	}
 	return sp, "", 1
-}
-
-// mix is the color p of the way from one to another.
-func (sp *space) mix(way string, from, to tint, p float64) tint {
-	t := [2]tint{from, to}
-	a, b := sp.from(from.c), sp.from(to.c)
-	// What is clear or gray has no hue of its own, or no color at all.
-	switch {
-	case t[0].a == 0:
-		a = b
-	case t[1].a == 0:
-		b = a
-	}
-	if h := sp.hue; h >= 0 {
-		gray := func(v [3]float64) bool {
-			if sp.chroma < 0 {
-				return v[1]+v[2] >= 99.999
-			}
-			return v[sp.chroma] < sp.full[sp.chroma]*1e-4
-		}
-		if gray(a) {
-			a[h] = b[h]
-		} else if gray(b) {
-			b[h] = a[h]
-		}
-		d := b[h] - a[h]
-		switch {
-		case way == "increasing" && d < 0:
-			d += 360
-		case way == "decreasing" && d > 0:
-			d -= 360
-		case way == "" || way == "shorter":
-			d -= 360 * math.Round(d/360)
-		case way == "longer" && d > 0 && d < 180:
-			d -= 360
-		case way == "longer" && d > -180 && d <= 0:
-			d += 360
-		}
-		b[h] = a[h] + d
-	}
-	out := tint{a: t[0].a*(1-p) + t[1].a*p}
-	var v [3]float64
-	for i := range v {
-		if i == sp.hue || out.a == 0 {
-			v[i] = a[i]*(1-p) + b[i]*p
-		} else {
-			v[i] = (a[i]*t[0].a*(1-p) + b[i]*t[1].a*p) / out.a
-		}
-	}
-	out.c = sp.to(v)
-	return out
 }

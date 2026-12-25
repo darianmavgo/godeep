@@ -33,17 +33,17 @@
       if (v != null && !(v instanceof (name === "caption" ? g.HTMLTableCaptionElement : g.HTMLTableSectionElement))) throw new TypeError("Failed to set the '" + key + "' property on 'HTMLTableElement': the value is of another type.");
       if (v != null && !isHTML(v, name)) throw error("HierarchyRequestError", "the set of '" + key + "' on 'HTMLTableElement': Not a " + name + " element.");
       const old = child(this, name);
-      if (old && old !== v) old.remove();
-      if (v != null) this.insertBefore(v, before(this));
+      if (old && old !== v) _int.__drop(old);
+      if (v != null) _int.__putIn(this, v, before(this));
     },
     create: function () {
       const old = child(this, name);
       if (old) return old;
       const e = make(this, name);
-      this.insertBefore(e, before(this));
+      _int.__putIn(this, e, before(this));
       return e;
     },
-    remove: function () { const old = child(this, name); if (old) old.remove(); },
+    remove: function () { const old = child(this, name); if (old) _int.__drop(old); },
   });
   const caption = part("caption", "caption", (t) => t.firstChild);
   const head = part("tHead", "thead", (t) => { for (const c of t.children) if (!isHTML(c, "caption", "colgroup")) return c; return null; });
@@ -66,7 +66,7 @@
     createTBody() {
       const e = make(this, "tbody"), all = this.tBodies;
       const last = all[all.length - 1];
-      this.insertBefore(e, last ? last.nextSibling : null);
+      _int.__putIn(this, e, last ? last.nextSibling : null);
       return e;
     },
     insertRow(index = -1) {
@@ -74,27 +74,27 @@
       const i = place(index, n, false, "'insertRow' on 'HTMLTableElement'"), tr = make(this, "tr");
       if (n === 0) {
         const all = this.tBodies;
-        const body = all[all.length - 1] || this.appendChild(make(this, "tbody"));
-        body.appendChild(tr);
-      } else if (i === -1 || i === n) rows[n - 1].parentNode.appendChild(tr);
-      else rows[i].parentNode.insertBefore(tr, rows[i]);
+        const body = all[all.length - 1] || _int.__putIn(this, make(this, "tbody"), null);
+        _int.__putIn(body, tr, null);
+      } else if (i === -1 || i === n) _int.__putIn(rows[n - 1].parentNode, tr, null);
+      else _int.__putIn(rows[i].parentNode, tr, rows[i]);
       return tr;
     },
     deleteRow(index) {
       const rows = this.rows, n = rows.length, i = place(index, n, true, "'deleteRow' on 'HTMLTableElement'");
       const tr = rows[i === -1 ? n - 1 : i];
-      if (tr) tr.remove();
+      if (tr) _int.__drop(tr);
     },
   });
 
   const insert = (parent, all, index, name, what) => {
     const i = place(index, all.length, false, what), e = make(parent, name);
-    parent.insertBefore(e, i === -1 ? null : all[i] || null);
+    _int.__putIn(parent, e, i === -1 ? null : all[i] || null);
     return e;
   };
   const remove = (all, index, what) => {
     const i = place(index, all.length, true, what), e = all[i === -1 ? all.length - 1 : i];
-    if (e) e.remove();
+    if (e) _int.__drop(e);
   };
   mix("HTMLTableSectionElement", {
     get rows() { return liveList(this, "sectionRows"); },

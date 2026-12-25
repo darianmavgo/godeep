@@ -13,6 +13,7 @@ var keywords = [propCount]string{
 	propOverflowY:         " auto visible hidden scroll clip overlay ",
 	propFloat:             " none left right inline-start inline-end ",
 	propClear:             " none left right inline-start inline-end both ",
+	propLineBreak:         " auto loose normal strict anywhere after-white-space ",
 	propWordBreak:         " normal break-all keep-all break-word auto-phrase ",
 	propOverflowWrap:      " normal break-word anywhere ",
 	propBoxSizing:         " border-box content-box ",

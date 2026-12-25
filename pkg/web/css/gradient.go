@@ -370,7 +370,9 @@ func (g *Gradient) Colors(long, font float64, current color.NRGBA) []ColorAt {
 	}
 	mix := mixColor
 	if g.in != nil {
-		mix = func(a, b color.NRGBA, k float64) color.NRGBA { return g.in.mix(g.way, tintOf(a), tintOf(b), k).color() }
+		mix = func(a, b color.NRGBA, k float64) color.NRGBA {
+			return g.in.mix(g.way, shadeOf(a), shadeOf(b), k).color()
+		}
 	}
 	var out []ColorAt
 	for i := range n {

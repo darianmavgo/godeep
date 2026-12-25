@@ -16,6 +16,7 @@
   let encoded = null;
   const charset = () => (encoded ??= typeof __host === "function" && __host("charset") || "UTF-8");
   const inQuery = (url) => (charset() === "UTF-8" || !/\?[^#]*[^\0-\x7f]/.test(url) ? url : __host("encodeQuery", url));
+  _int.__inQuery = (url) => inQuery(url);
   let unseen = false;
   let domGen = 1;
   let cacheGen = 0;
@@ -715,7 +716,7 @@
         if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
       } catch {}
     }
-    if (__host("resource", el[ID]) === true) g.setTimeout(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); }, 0);
+    if (__host("resource", el[ID]) === true) _int.__task(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); });
   }
   // arrived does what elements that got into the page have to do. els has
   // the id, tag and namespace of each, from index i on.
@@ -723,7 +724,44 @@
     const begun = begin();
     try { arrivedAll(els, i); } finally { finish(begun); }
   }
+  // ---- form-associated custom elements: which form each has, and whether it is
+  // disabled, as they were last told.
+  let formClasses = 0; // definitions with formAssociated
+  const fields = new Set(); // those in the page, in a form or disabled
+  // settle tells el of its form and of being disabled, if that is new. within
+  // is what el was taken out with.
+  function settleField(el, within) {
+    const e = ex(el), def = el[DEF], [id, off] = rawD("field", el[ID], within ? within[ID] : 0), form = id ? wrap(id) : null;
+    if (form !== (e.form ?? null)) { e.form = form; if (def.formAssociatedCallback) react(el, def.formAssociatedCallback, [form]); }
+    if (off !== !!e.off) { e.off = off; if (def.formDisabledCallback) react(el, def.formDisabledCallback, [off]); }
+    if (form || off || rawD("isConnected", el[ID])) fields.add(el); else fields.delete(el);
+  }
+  // settleIn settles what is in node, which has moved, and the others that
+  // this may matter to. within: it was taken out.
+  function settleIn(node, within) {
+    if (node[NT] !== 1 && node[NT] !== 11) return;
+    const begun = begin(), l = rawD("customs", node[ID]);
+    for (let i = 0; i < l.length; i += 3) {
+      const e = wrapKnown(l[i], 1, tagOf(l[i + 1]), l[i + 2]);
+      if (e[DEF]?.form) settleField(e, within ? node : null);
+    }
+    settleOthers(/^(legend|fieldset)$/.test(node[LN]) || node[NT] === 11);
+    finish(begun);
+  }
+  // fieldAttr settles what an attribute of el matters to.
+  function fieldAttr(el, name) {
+    if (name === "id") settleOthers(false);
+    else if (el[DEF]?.form) settleField(el, null);
+    else if (name === "disabled" && el[LN] === "fieldset") settleIn(el, false);
+  }
+  function settleOthers(all) {
+    if (!fields.size) return;
+    const begun = begin();
+    for (const e of [...fields]) if (all || rawD("hasAttr", e[ID], "form")) settleField(e, null);
+    finish(begun);
+  }
   function arrivedAll(els, i) {
+    const first = i;
     let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
@@ -750,8 +788,10 @@
       if (!def) tryUpgrade(e);
       else if (movesNow && def.moved) react(e, def.moved, []);
       else if (def.connected) react(e, def.connected, []);
+      if (def?.form) settleField(e, null);
       if (!turn) moved = true;
     }
+    if (formClasses && first < els.length) settleOthers(false);
   }
   function leaving(els) {
     const begun = begin();
@@ -769,7 +809,10 @@
   function disconnected(node) {
     losesFocus(node);
     if (!node || node[NT] !== 1 || !registry.size) return;
+    const begun = begin();
     leaving(rawD("customs", node[ID]));
+    if (formClasses) settleIn(node, true);
+    finish(begun);
   }
   // The registry of custom elements. DEF of an element is its definition once
   // it has been constructed.
@@ -803,6 +846,7 @@
   const interfaces = new Set(); // the classes of HTML elements
   // The elements whose constructor failed, or runs. What they are stays so.
   const failed = new WeakSet();
+  let building = null; // the element whose constructor runs in an upgrade
   const reservedNames = new Set(["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"]);
   const isCustomName = (s) => /^[a-z][^\t\n\f\r \/>\0A-Z]*$/.test(s) && s.includes("-") && !reservedNames.has(s);
   // An element that extends a built-in one (is="my-button") comes with "=" in
@@ -838,18 +882,21 @@
     if (def.connected && rawD("isConnected", el[ID])) q.push(() => _int.__guard(def.connected, el, []));
     def.stack.push(el);
     let ok = false;
+    const around = building;
+    building = el;
     try {
       if (def.noShadow && (ex(el).shadow || declared(el))) throw new DOMException("The element already has a ShadowRoot though it is disabled by disabledFeatures static field.", "NotSupportedError");
       if (Reflect.construct(def.C, []) !== el) throw new TypeError("custom element constructors must call super() first and must not return a different object");
       ok = true;
-    } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); building = around; }
     if (!ok) { q.length = 0; return; }
     become(el, def);
+    if (def.form) settleField(el, null);
   }
   function become(el, def) {
     failed.delete(el);
     el[DEF] = def;
-    rawD("defined", el[ID]);
+    if (def.form) change("defined", el[ID], true); else rawD("defined", el[ID]);
   }
   // construct is what createElement does for the name of a custom element.
   function construct(def) {
@@ -1005,7 +1052,7 @@
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
     }
-    appendChild(c) { return this.insertBefore(c, null); }
+    appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
@@ -1036,7 +1083,7 @@
       if (this[LN] === "picture") inPicture(this, c);
       let flags = typeof res === "number" ? res : res[0];
       if (flags & 4) { flags &= 3; _int.__asksFocus(c, added); }
-      const begun = (flags === 3 || m !== null) && begin();
+      const begun = (flags === 3 || m !== null || formClasses > 0) && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
       if (m) hasMoved(m, flags & 1);
@@ -1046,6 +1093,7 @@
         if (typeof res !== "number") arrived(res, 1);
         if (this[LN] === "script" && !started.has(this)) connected(this);
       } else if (m) joinedThere(m.els);
+      if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
       finish(begun);
       return c;
     }
@@ -1063,6 +1111,7 @@
       change("remove", c[ID]);
       if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
+      else if (formClasses) settleIn(c, true);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
     }
@@ -1099,6 +1148,7 @@
       if (rawD("connected", checkNode(this))) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
+      if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleIn(frag ? this : n, false); }
       finish(begun);
       return old;
     }
@@ -1121,7 +1171,7 @@
         if (c.parentNode !== this) continue; // it is in the text before it now
         if (c.nodeType === 1) c.normalize();
         else if (c.nodeType === 3) {
-          if (c.data === "") { this.removeChild(c); continue; }
+          if (c.data === "") { takeOut(this, c); continue; }
           let n = c.nextSibling;
           while (n && n.nodeType === 3) {
             const at = c.length, x = n.nextSibling;
@@ -1129,7 +1179,7 @@
               c.appendData(n.data);
               if (rangeEnds.size) joined(n, c, at);
             }
-            this.removeChild(n);
+            takeOut(this, n);
             n = x;
           }
         }
@@ -1166,13 +1216,25 @@
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
   define(g, "Node", Node);
+  // What a method does with others goes past what a page may have put in their
+  // place, which may be made of that very method.
+  const { insertBefore: ownInsert, removeChild: ownTake, replaceChild: ownReplace } = Node.prototype;
+  const putIn = _int.__putIn = (p, n, ref) => ownInsert.call(p, n, ref);
+  const takeOut = _int.__takeOut = (p, n) => ownTake.call(p, n);
+  const putFor = (p, n, old) => ownReplace.call(p, n, old);
+  function newText(s) { return ownText.call(this || g.document, s); }
+  const newFragment = () => ownFragment.call(g.document);
+  const { set: ownSetText } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+  const setText = (n, v) => ownSetText.call(n, v);
+  const drop = _int.__drop = (n) => { const p = n && n.parentNode; if (p) takeOut(p, n); };
+  let ownText, ownFragment, ownWrite; // of Document
 
-  const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : g.document.createTextNode(String(a))));
+  const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : newText(String(a))));
   const oneNode = (args) => {
     const ns = toNodes(args);
     if (ns.length === 1) return ns[0];
-    const f = g.document.createDocumentFragment();
-    for (const n of ns) f.appendChild(n);
+    const f = newFragment();
+    for (const n of ns) putIn(f, n, null);
     return f;
   };
 
@@ -1186,9 +1248,9 @@
     get childElementCount() { return rawD("elements", checkNode(this)).length; },
     get firstElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[0] || 0); },
     get lastElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[e.length - 1] || 0); },
-    append: together({ append(...a) { this.appendChild(oneNode(a)); } }.append),
-    prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
-    replaceChildren: together({ replaceChildren(...a) { gather(this, () => { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); }); } }.replaceChildren),
+    append: together({ append(...a) { putIn(this, oneNode(a), null); } }.append),
+    prepend: together({ prepend(...a) { putIn(this, oneNode(a), this.firstChild); } }.prepend),
+    replaceChildren: together({ replaceChildren(...a) { gather(this, () => { while (this.firstChild) takeOut(this, this.firstChild); if (a.length) putIn(this, oneNode(a), null); }); } }.replaceChildren),
     querySelector(s) {
       if (!arguments.length) throw new TypeError("Failed to execute 'querySelector': 1 argument required, but only 0 present.");
       const sel = String(s), key = this[ID] + "\0" + sel;
@@ -1215,10 +1277,10 @@
   const childNode = {
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
-    remove() { checkNode(this); const p = this.parentNode; if (p) p.removeChild(this); },
-    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (at && a.includes(at)) at = at.previousSibling; const n = oneNode(a); p.insertBefore(n, at ? at.nextSibling : p.firstChild); } }.before),
-    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; p.insertBefore(oneNode(a), at); } }.after),
-    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; const n = oneNode(a); if (this.parentNode === p) p.replaceChild(n, this); else p.insertBefore(n, at); } }.replaceWith),
+    remove() { checkNode(this); const p = this.parentNode; if (p) takeOut(p, this); },
+    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (at && a.includes(at)) at = at.previousSibling; const n = oneNode(a); putIn(p, n, at ? at.nextSibling : p.firstChild); } }.before),
+    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; putIn(p, oneNode(a), at); } }.after),
+    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; const n = oneNode(a); if (this.parentNode === p) putFor(p, n, this); else putIn(p, n, at); } }.replaceWith),
   };
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
@@ -1261,7 +1323,7 @@
     return n;
   };
   class Text extends CharacterData {
-    constructor(data = "") { return made(g.document.createTextNode(String(data)), new.target); }
+    constructor(data = "") { return made(newText(String(data)), new.target); }
     get wholeText() {
       let s = this.data;
       for (let n = this.previousSibling; n && n[NT] === 3; n = n.previousSibling) s = n.data + s;
@@ -1271,9 +1333,9 @@
     splitText(o) {
       const d = this.data;
       o = dataPlace("splitText", d, o);
-      const t = this.ownerDocument.createTextNode(d.slice(o)), p = this.parentNode;
+      const t = newText.call(this.ownerDocument, d.slice(o)), p = this.parentNode;
       if (p) {
-        p.insertBefore(t, this.nextSibling);
+        putIn(p, t, this.nextSibling);
         if (rangeEnds.size) splitAt(this, t, o, p);
       }
       setData(this, d.slice(0, o), o, d.length - o, 0);
@@ -1290,7 +1352,7 @@
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
-    constructor() { return made(g.document.createDocumentFragment(), new.target); }
+    constructor() { return made(newFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
       if (sid === "") return null;
@@ -1307,10 +1369,10 @@
   // beside puts el at a place around or in at.
   const beside = (at, pos, el) => {
     switch (String(pos).toLowerCase()) {
-      case "beforebegin": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at); break;
-      case "afterbegin": at.insertBefore(el, at.firstChild); break;
-      case "beforeend": at.appendChild(el); break;
-      case "afterend": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at.nextSibling); break;
+      case "beforebegin": if (!at.parentNode) return null; putIn(at.parentNode, el, at); break;
+      case "afterbegin": putIn(at, el, at.firstChild); break;
+      case "beforeend": putIn(at, el, null); break;
+      case "afterend": if (!at.parentNode) return null; putIn(at.parentNode, el, at.nextSibling); break;
       default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
     }
     return el;
@@ -1452,6 +1514,8 @@
       if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
     }
     if (inPage) for (const c of kidsOf(n)) connected(c);
+    else upgradeCopy(n);
+    if (formClasses) settleIn(n, false);
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -1461,6 +1525,7 @@
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (e !== n && def && def.disconnected && !rawD("isConnected", e[ID])) react(e, def.disconnected, []);
+      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settle(e, null);
     }
     finish(begun);
   }
@@ -1491,8 +1556,8 @@
     get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
     set value(v) { setAttr(this._el, this._attr, v); }
-    item(i) { return this._get()[i] ?? null; }
-    contains(t) { return this._get().includes(String(t)); }
+    item(i) { return this._get()[i >>> 0] ?? null; }
+    contains(t) { return this._attr === "class" ? D("classOp", this._el[ID], "contains", String(t)) : this._get().includes(String(t)); }
     add(...ts) {
       ts = ts.map(String);
       this._check(ts);
@@ -1550,18 +1615,13 @@
   // Chromium's serialization live in Go (__cssom, pkg/web/js/cssom.go); the
   // declarations live in the style attribute, so layout sees every change.
   const styleCamel = __cssom("props");
-  // The longhands, and the shorthands between, that a shorthand sets.
-  const shorthands = {
-    __proto__: null, margin: /^margin-(top|right|bottom|left)$/, padding: /^padding-(top|right|bottom|left)$/, inset: /^(top|right|bottom|left)$/,
-    font: /^(font-(style|variant.*|weight|stretch|size|size-adjust|family|kerning|feature-settings|variation-settings|optical-sizing)|line-height)$/,
-    border: /^border-((top|right|bottom|left)(-(width|style|color))?|width|style|color|image.*)$/, "border-width": /^border-\w+-width$/, "border-style": /^border-\w+-style$/, "border-color": /^border-\w+-color$/,
-    "border-top": /^border-top-(width|style|color)$/, "border-right": /^border-right-(width|style|color)$/, "border-bottom": /^border-bottom-(width|style|color)$/, "border-left": /^border-left-(width|style|color)$/,
-    "border-radius": /^border-\w+-\w+-radius$/, "border-image": /^border-image-/, background: /^background-(color|image|repeat|attachment|position.*|size|origin|clip)$/,
-    flex: /^flex-(grow|shrink|basis)$/, "flex-flow": /^flex-(direction|wrap)$/, overflow: /^overflow-[xy]$/, gap: /^(row|column)-gap$/, columns: /^column-(count|width)$/,
-    "list-style": /^list-style-/, animation: /^animation-/, transition: /^transition-/, outline: /^outline-(width|style|color)$/, "text-decoration": /^text-decoration-(line|style|color|thickness)$/,
-    "grid-area": /^grid-(row|column)(-start|-end)?$/, "grid-row": /^grid-row-(start|end)$/, "grid-column": /^grid-column-(start|end)$/, "grid-template": /^grid-template-/,
-  };
-  const covers = (short, name) => !!shorthands[short] && shorthands[short].test(name);
+  // The parts of each shorthand, and for each part how many has each shorthand that it is of.
+  const shorthands = new Map(), partOf = new Map();
+  for (let l = __cssom("shorthands"), i = 0; i < l.length; i += 2) {
+    const parts = l[i + 1].split(" ");
+    shorthands.set(l[i], parts);
+    if (parts.length > 1) for (const p of parts) { if (!partOf.has(p)) partOf.set(p, []); partOf.get(p).push(l[i], parts.length); }
+  }
   const styleNames = new Map(); // IDL attribute name -> dashed property
   for (const c of styleCamel) {
     const d = c.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase()).replace(/^webkit-/, "-webkit-");
@@ -1578,25 +1638,58 @@
     if (typeof n === "string" && p && canons.size < 2000) canons.set(n, p);
     return p;
   };
-  const declText = (d) => {
+  // declText is the text of declarations; attribute says that it is for the attribute.
+  const declText = (d, attribute) => {
+    const had = new Map();
+    let whole = false; // whether a shorthand may say some of it
+    for (let i = 0; i < d.length && !whole; i++) {
+      if (d[i][3]) whole = true;
+      const of = partOf.get(d[i][0]);
+      if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
+    }
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
   };
+  // A side of a box by its place on the page and by the direction of the text are
+  // two properties for one thing: what is set last must stand last.
+  const sides = new Map();
+  const styleSide = (p) => {
+    let s = sides.get(p);
+    if (s === undefined) { s = findStyleSide(p); if (sides.size < 2000) sides.set(p, s); }
+    return s;
+  };
+  const findStyleSide = (p) => {
+    const m = /^(margin|padding|border|scroll-margin|scroll-padding|inset)-(top|right|bottom|left|(?:block|inline)-(?:start|end))(-\w+)?$/.exec(p);
+    if (m) return m[1] + (m[3] || "");
+    if (/^(top|right|bottom|left)$/.test(p)) return "inset";
+    return /^(min-|max-)?(width|height|inline-size|block-size)$/.test(p) ? p.replace(/(width|height|inline-size|block-size)$/, "size") : "";
+  };
+  const byText = /block|inline/;
   // ownStyle sets the attribute to what element.style is now, which no policy is
   // against.
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
-    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
+    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
+    // _quirks reports whether the element is in a document without <!DOCTYPE html>,
+    // where 100 is 100px and ff0000 is a color.
+    _quirks() {
+      if (this._old === null) {
+        const doc = this._el && this._el.ownerDocument;
+        this._old = !!(doc && doc[ID] && rawD("mode", doc[ID]) === 3);
+      }
+      return this._old;
+    }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
     // _decls are the declarations, for reading only: a change is made in a copy
     // of the list and with new declarations.
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s) : [];
+      const decls = s ? __cssom("parse", s, this._quirks()) : [];
       this._cache = { src: s, decls };
       return decls;
     }
@@ -1606,13 +1699,13 @@
       return -1;
     }
     _write(d) {
-      const s = declText(d);
+      const s = declText(d, true);
       if (this._el) ownStyle(this._el, s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v));
+      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
@@ -1623,9 +1716,24 @@
       const p = styleProp(n);
       if (!p) return "";
       const i = this._at(p);
-      return i >= 0 ? this._decls()[i][1] : longhandFromShorthand(this, p);
+      if (i >= 0) return this._decls()[i][1];
+      const all = shorthands.has(p) && this._parts(p);
+      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
     }
-    getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
+    // _parts are the declarations of what a shorthand sets, if there are all.
+    _parts(p) {
+      const l = this._decls(), out = [];
+      if (l.length) for (const n of shorthands.get(p)) { const e = l.find((x) => x[0] === n); if (!e) return null; out.push(e); }
+      return out.length ? out : null;
+    }
+    getPropertyPriority(n) {
+      const p = styleProp(n);
+      if (!p) return "";
+      const i = this._at(p);
+      if (i >= 0) return this._decls()[i][2];
+      const all = shorthands.has(p) && this._parts(p);
+      return all && all.every((e) => e[2]) ? "important" : "";
+    }
     setProperty(n, v, prio = "") {
       const p = styleProp(n);
       if (!p) return;
@@ -1633,58 +1741,37 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
-      const val = __cssom("value", p, v);
+      const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const i = this._at(p), e = [p, val, prio];
-      let d = this._decls().slice();
-      if (i >= 0 && !d.some((x, k) => k > i && covers(x[0], p))) d[i] = e;
-      else { // the last one wins
-        if (i >= 0) d.splice(i, 1);
-        d.push(e);
+      const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
+      if (parts && parts.length) for (let i = 0, none = !d.length, first = d.findIndex((x) => x[0] === parts[0]), last = first >= 0 && first + parts.length / 4 === d.length; i < parts.length; i += 4) {
+        const e = [parts[i], parts[i + 1], prio, parts[i + 2], parts[i + 3]];
+        const at = first < 0 ? -1 : first + i / 4;
+        if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      if (shorthands[p]) d = d.filter((x) => !covers(p, x[0]));
+      else this._put(d, [p, val, prio, "", ""]);
       this._write(d);
+    }
+    // _put sets one in d, in its place if nothing after it is about the same.
+    _put(d, e) {
+      const i = d.findIndex((x) => x[0] === e[0]);
+      if (i < 0) { d.push(e); return; }
+      const side = i + 1 < d.length && styleSide(e[0]);
+      if (side) for (let k = i + 1; k < d.length; k++) if (byText.test(d[k][0]) !== byText.test(e[0]) && styleSide(d[k][0]) === side) { d.splice(i, 1); d.push(e); return; }
+      d[i] = e;
     }
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const i = this._at(p), all = this._decls();
-      const d = all.filter((x, k) => k !== i && !covers(p, x[0]));
-      if (d.length === all.length) return "";
-      this._write(d);
-      return i < 0 ? "" : all[i][1];
+      const all = this._decls(), parts = shorthands.get(p), was = this.getPropertyValue(p);
+      const d = all.filter((x) => x[0] !== p && !(parts && parts.includes(x[0])));
+      if (d.length !== all.length) this._write(d);
+      return was;
     }
     get cssFloat() { return this.getPropertyValue("float"); }
     set cssFloat(v) { this.setProperty("float", v); }
     [Symbol.iterator]() { return this._decls().map((d) => d[0])[Symbol.iterator](); }
   }
-  // Longhands read through a set box shorthand (margin: 1px 2px gives
-  // marginLeft 2px), as Chromium's CSSOM does.
-  const boxSides = { top: 0, right: 1, bottom: 2, left: 3 };
-  const longhandFromShorthand = (st, p) => {
-    let m = /^(margin|padding|inset|border)-(top|right|bottom|left)(-width|-style|-color)?$/.exec(p);
-    let short, idx;
-    if (m) {
-      if (m[1] === "border" && !m[3]) return "";
-      if (m[1] !== "border" && m[3]) return "";
-      short = m[1] === "border" ? "border" + m[3] : m[1];
-      idx = boxSides[m[2]];
-    } else if (p === "top" || p === "right" || p === "bottom" || p === "left") {
-      short = "inset"; idx = boxSides[p];
-    } else if ((m = /^(overflow)-(x|y)$|^(row|column)-gap$/.exec(p))) {
-      short = m[1] ? "overflow" : "gap";
-      idx = m[1] ? (m[2] === "x" ? 0 : 1) : (m[3] === "row" ? 0 : 1);
-      const d = st._decls().find((x) => x[0] === short);
-      if (!d) return "";
-      const w = d[1].split(/ (?![^(]*\))/);
-      return w[Math.min(idx, w.length - 1)];
-    } else return "";
-    const d = st._decls().find((x) => x[0] === short);
-    if (!d) return "";
-    const w = d[1].split(/ (?![^(]*\))/);
-    const pick = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 1], [0, 1, 2, 3]][w.length - 1];
-    return pick ? w[pick[idx]] : "";
-  };
   // CSS properties as IDL attributes (camelCase, webkitCase, WebkitCase and
   // dashed names) via a Proxy on the prototype chain: 'boxShadow' in style
   // is true exactly for the properties Chromium exposes.
@@ -1783,6 +1870,7 @@
     isEqualNode(o) { return o instanceof Attr && o.name === this.name && o.namespaceURI === this.namespaceURI && o.value === this.value; }
     cloneNode() { return newAttr(null, this.#name, this.value, this.#ns); }
     normalize() {}
+    appendChild() { throw noChild("appendChild"); }
     lookupNamespaceURI(p) { return this.#on ? this.#on.lookupNamespaceURI(p) : null; }
     lookupPrefix(ns) { return this.#on ? this.#on.lookupPrefix(ns) : null; }
     isDefaultNamespace(ns) { return this.lookupNamespaceURI(null) === (ns == null || ns === "" ? null : String(ns)); }
@@ -2002,6 +2090,7 @@
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
+      if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
@@ -2036,6 +2125,7 @@
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
+      if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
     }
     removeAttributeNS(ns, n) {
       const was = nsNow;
@@ -2080,7 +2170,7 @@
       if (!p) return;
       const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
       if (hasDetails.test(v)) _int.__openedByMarkup(f);
-      p.replaceChild(f, this);
+      putFor(p, f, this);
     }
     insertAdjacentHTML(pos, html) {
       const out = /^(beforebegin|afterend)$/i.test(pos);
@@ -2090,10 +2180,12 @@
       if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
       const f = wrap(call("parseFragment", ctx[ID], String(html), true));
       if (hasDetails.test(html)) _int.__openedByMarkup(f);
+      const those = this.isConnected ? null : kidsOf(f);
       beside(this, pos, f);
+      if (those) for (const n of those) upgradeCopy(n);
     }
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
-    insertAdjacentText(pos, t) { beside(this, pos, g.document.createTextNode(t)); }
+    insertAdjacentText(pos, t) { beside(this, pos, newText(t)); }
     matches(s) { return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
@@ -2192,7 +2284,7 @@
     moveBefore(node, child) {
       const was = movesNow;
       movesNow = !!node && node.isConnected && this.isConnected;
-      try { return this.insertBefore(node, child || null); } finally { movesNow = was; }
+      try { return putIn(this, node, child || null); } finally { movesNow = was; }
     }
     requestPointerLock() {}
     setPointerCapture(id) {
@@ -2316,6 +2408,8 @@
   // What a page puts in the place of these two is for the page's own calls.
   const ownSet = Element.prototype.setAttribute, ownRemove = Element.prototype.removeAttribute;
   define(g, "Element", Element);
+  const { insertAdjacentHTML: ownPutHTML } = Element.prototype;
+  _int.__putHTML = (e, at, html) => ownPutHTML.call(e, at, html);
 
   class DOMRectReadOnly {
     constructor(x = 0, y = 0, w = 0, h = 0) { this._x = +x; this._y = +y; this._w = +w; this._h = +h; }
@@ -2382,7 +2476,7 @@
   _int.__hasFocus = () => focused !== null;
   _int.__fixFocus = () => { if (stays && !inside && focused?.isConnected && !takesFocus(focused)) blurIt(focused); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
-  const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
+  const off = (el) => (/^(button|input|select|textarea)$/.test(el.localName) || el[DEF]?.form) && el.matches(":disabled") ||
     /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
@@ -2470,7 +2564,6 @@
       let shown = options?.focusVisible;
       if (shown !== undefined) shown = !!shown;
       const still = !!options?.preventScroll, to = focusArea(el);
-      if (to && to === focused) setFocused(to, shown);
       if (!to || to === focused) return;
       stays = true;
       moveFocus(to, shown);
@@ -2546,14 +2639,14 @@
     get innerText() { return rawD("innerText", checkNode(this)); }
     set innerText(v) {
       v = v === null ? "" : String(v);
-      if (!/[\r\n]/.test(v)) { this.textContent = v; return; }
-      const f = g.document.createDocumentFragment();
-      v.split(/\r\n|\r|\n/).forEach((s, i) => { if (i) f.append(g.document.createElement("br")); if (s) f.append(s); });
-      this.replaceChildren(f);
+      if (!/[\r\n]/.test(v)) { setText(this, v); return; }
+      const f = newFragment();
+      v.split(/\r\n|\r|\n/).forEach((s, i) => { if (i) putIn(f, g.document.createElement("br"), null); if (s) putIn(f, newText(s), null); });
+      while (this.firstChild) takeOut(this, this.firstChild); putIn(this, f, null);
     }
     get outerText() { return this.innerText; }
-    get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
-    get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
+    get offsetWidth() { return Math.round(rawD("size", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(rawD("size", checkNode(this))[3]); }
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
@@ -2574,7 +2667,16 @@
     set spellcheck(v) { setAttr(this, "spellcheck", String(!!v)); }
     get inert() { return this.hasAttribute("inert"); }
     set inert(v) { this.toggleAttribute("inert", !!v); }
-    attachInternals() { return _int.__as("ElementInternals", { shadowRoot: ex(this).shadow || declared(this), setFormValue() {}, setValidity() {}, states: new Set(), form: null }); }
+    attachInternals() {
+      const id = checkNode(this), no = (why) => new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': " + why, "NotSupportedError");
+      if (registry.size && rawD("isValue", id) !== "") throw no("Unable to attach ElementInternals to a customized built-in element.");
+      const def = registry.get(this[LN]), e = ex(this);
+      if (!def || def.extends) throw no("Unable to attach ElementInternals to non-custom elements.");
+      if (def.noInternals) throw no("ElementInternals is disabled by disabledFeature static field.");
+      if (e.internals) throw no("ElementInternals for the specified element was already attached.");
+      if (!this[DEF] && building !== this) throw no("The attachInternals() function cannot be called prior to the execution of the custom element constructor.");
+      return e.internals = _int.__makeInternals(this);
+    }
   }
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
@@ -2654,7 +2756,7 @@
   defProps(Anchor.prototype, urlParts);
   defProp(Anchor.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
   Anchor.prototype.toString = function () { return this.href; };
-  defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   const Area = html("HTMLAreaElement", ["area"], [["href", "url"], ["target"], ["alt"], ["coords"], ["shape"], ["rel"]]);
   defProps(Area.prototype, urlParts);
 
@@ -2717,7 +2819,7 @@
   } };
   _int.__windowHandlers(g.HTMLBodyElement);
   html("HTMLTitleElement", ["title"]);
-  defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
   html("HTMLBaseElement", ["base"], [["href", "url"], ["target"]]);
   const Link = html("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"], ["as"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["hreflang"], ["sizes"], ["disabled", "bool"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
@@ -2730,7 +2832,7 @@
     set(v) { const s = this.sheet; if (s) s.disabled = v; }, enumerable: true, configurable: true,
   });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
+  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); }, configurable: true });
   defProp(Script.prototype, "async", {
     get() { return forceAsync.has(this) || this.hasAttribute("async"); },
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
@@ -3041,7 +3143,7 @@
       ["append", "prepend", "replaceChildren", "adoptNode"].map((k) => Document.prototype[k])).filter((f) => f);
   _int.__leave = (n) => {
     if (!n || !n[ID] || n[NT] === 9) return null;
-    if (n.parentNode) n.remove();
+    drop(n);
     return n[ID];
   };
   // __stale: a script of the page around this one has changed the node id.
@@ -3123,12 +3225,12 @@
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
-  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea";
+  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea" + (formClasses ? "," + [...registry.values()].filter((d) => d.form).map((d) => g.CSS.escape(d.name)).join() : "");
     if (f == null) return this.querySelector(can);
     const el = f && this.isConnected ? this.getRootNode().getElementById(f) : null;
     return el && el.matches(can) ? el : null;
   } });
-  defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? c.form : null; } });
+  defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? (c[DEF]?.form ? formOf(c) : c.form) : null; } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
   html("HTMLLegendElement", ["legend"], [["align"]]);
   defProp(g.HTMLLegendElement.prototype, "form", { get() { checkNode(this); const p = this.parentNode; return p && p[LN] === "fieldset" && p[NS] === "" ? formOf(p) : null; } });
@@ -3188,6 +3290,11 @@
       const l = [];
       for (const [name, v] of __host("formEntries", form[ID], idOf(submitter)) || []) {
         if (typeof v === "string") { l.push([name, v]); continue; }
+        if (v < 0) { // a custom element
+          const has = ex(wrap(-v)).value;
+          if (has instanceof g.FormData) l.push(...has._entries); else if (has != null && name) l.push([name, has]);
+          continue;
+        }
         const files = Array.from(wrap(v).files);
         for (const f of files.length ? files : [new g.File([], "", { type: "application/octet-stream" })]) l.push([name, f]);
       }
@@ -3236,7 +3343,7 @@
         _int.__changed && _int.__changed();
       }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
-      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) this.textContent = v; }, configurable: true },
+      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) setText(this, v); }, configurable: true },
   });
   // A click changes a checkbox or radio button before its listeners run (HTML
   // "legacy-pre-activation behavior"), and not through the property, which a
@@ -3328,11 +3435,13 @@
   // that no script has handled.
   const report = (wrong) => {
     if (!wrong.length) return true;
-    const el = wrong.length > 1 || unhandled ? wrong.find((e) => e.isConnected && e.getClientRects().length) : null;
+    let el = wrong.length > 1 || unhandled ? wrong.find((e) => e.isConnected && e.getClientRects().length) : null;
     if (el) {
+      const said = flawText(el);
+      el = ex(el).anchor || el;
       el.scrollIntoView({ block: "nearest" });
       el.focus();
-      const [text, sub] = flawText(el);
+      const [text, sub] = said;
       if (text) __host("bubble", el[ID], text, sub);
     }
     return false;
@@ -3349,6 +3458,9 @@
     return ok;
   };
   _int.__validate = (id) => reportForm(wrap(id));
+  // What 49_internals.js needs of this file.
+  _int.__fieldTools = { ex, rawD, idOf, wrap, checkField, report: (el) => report(checkField(el) ? [] : [el]), labelsOf, shadowOf: (el) => ex(el).shadow || declared(el), ValidityState,
+    isField: (el) => !!el[DEF]?.form || building === el && !!registry.get(el[LN])?.form };
   const step = (el, name, by) => {
     checkNode(el);
     const fail = (why) => { throw new DOMException("Failed to execute '" + name + "' on 'HTMLInputElement': " + why, "InvalidStateError"); };
@@ -3376,8 +3488,8 @@
     };
     const news = (el, select) => {
       const e = ex(el);
-      if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }, 0); }
-      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; _int.__dispatchTo(el, new g.Event("selectionchange", { bubbles: true })); }, 0); }
+      if (select && !e.selectNews) { e.selectNews = true; _int.__task(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }); }
+      if (!e.caretNews) { e.caretNews = true; _int.__task(() => { e.caretNews = false; _int.__dispatchTo(el.getRootNode().host ? g.document : el, new g.Event("selectionchange", { bubbles: true })); }); }
     };
     const set = "Failed to set the '";
     defProps(C.prototype, {
@@ -3497,8 +3609,8 @@
   defProps(Output.prototype, {
     type: { get() { checkNode(this); return "output"; } },
     htmlFor: { get() { checkNode(this); const e = ex(this); return e.htmlFor || (e.htmlFor = new DOMTokenList(this, "for")); }, set(v) { setAttr(this, "for", v); } },
-    value: { get() { return this.textContent; }, set(v) { const e = ex(this); e.usual = this.defaultValue; this.textContent = v; } },
-    defaultValue: { get() { return ex(this).usual ?? this.textContent; }, set(v) { const e = ex(this); if (e.usual == null) this.textContent = v; else e.usual = String(v); } },
+    value: { get() { return this.textContent; }, set(v) { const e = ex(this); e.usual = this.defaultValue; setText(this, v); } },
+    defaultValue: { get() { return ex(this).usual ?? this.textContent; }, set(v) { const e = ex(this); if (e.usual == null) setText(this, v); else e.usual = String(v); } },
   });
   // Which option is chosen follows from rules (dom/choice.go).
   const chosen = (s) => wrapList(rawD("chosen", checkNode(s)));
@@ -3518,7 +3630,7 @@
     get selectedIndex() { return selectOf.get(this).selectedIndex; }
     set selectedIndex(i) { selectOf.get(this).selectedIndex = i; }
     add(o, before) { selectOf.get(this).add(o, before); }
-    remove(i) { this[i >> 0]?.remove(); }
+    remove(i) { drop(this[i >> 0]); }
   }
   define(g, "HTMLOptionsCollection", HTMLOptionsCollection);
   const selectOf = new WeakMap();
@@ -3536,19 +3648,19 @@
   };
   const cutOptions = (s, n) => {
     const all = Array.from(optionsOf(s));
-    for (const o of all.slice(n)) o.remove();
+    for (const o of all.slice(n)) drop(o);
     if (n > 100000) g.console.warn("Unable to expand the option list to length " + n + ". The maximum allowed list length is 100000.");
-    else for (let i = all.length; i < n; i++) s.appendChild(g.document.createElement("option"));
+    else for (let i = all.length; i < n; i++) putIn(s, g.document.createElement("option"), null);
   };
   const setOption = (s, i, v) => {
     const all = optionsOf(s);
-    if (v == null) { all[i]?.remove(); return; }
+    if (v == null) { drop(all[i]); return; }
     if (v[LN] !== "option") throw new TypeError("Failed to set an indexed property [" + i + "] on '" + (s ? "HTMLSelectElement" : "") + "': parameter 2 is not of type 'HTMLOptionElement'.");
     const old = all[i];
     if (i >= 100000) { g.console.warn("Unable to expand the option list and set an option at index=" + i + ". The maximum allowed list length is 100000."); return; }
-    if (old) { old.parentNode.replaceChild(v, old); return; }
+    if (old) { putFor(old.parentNode, v, old); return; }
     if (i > all.length) cutOptions(s, i);
-    s.appendChild(v);
+    putIn(s, v, null);
   };
   legacy.select = _int.__legacy("HTMLSelectElement", (s) => optionsOf(s).length, (s, i) => optionsOf(s)[i], setOption, undefined);
   const insertInto = Node.prototype.insertBefore;
@@ -3567,14 +3679,14 @@
   Object.assign(Select.prototype, {
     item(i) { return optionsOf(this)[i >>> 0] || null; },
     namedItem(name) { return namedIn(optionsOf(this), String(name)); },
-    remove(i) { checkNode(this); if (arguments.length) optionsOf(this)[i | 0]?.remove(); else Element.prototype.remove.call(this); },
+    remove(i) { checkNode(this); if (arguments.length) drop(optionsOf(this)[i | 0]); else Element.prototype.remove.call(this); },
   });
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"]]);
   const optionText = (o) => rawD("optionText", o[ID]);
   const optionValue = (o) => attrOf(o, "value") ?? optionText(o);
   defProps(Option.prototype, {
     value: { get() { checkNode(this); return optionValue(this); }, set(v) { setAttr(this, "value", v); } },
-    text: { get() { return optionText(checkNode(this) && this); }, set(v) { this.textContent = v; } },
+    text: { get() { return optionText(checkNode(this) && this); }, set(v) { setText(this, v); } },
     label: { get() { return attrOf(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
     form: { get() { const s = wrap(rawD("selectOf", checkNode(this))); return s && formOf(s); } },
     selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) { D("setSelected", checkNode(this), !!v); allStale(deepLists); } },
@@ -3619,7 +3731,9 @@
     if (!(b[LN] === "button" && b.type === "submit" || b[LN] === "input" && /^(submit|image)$/.test(b.type))) throw new TypeError("Failed to " + what + ": The specified element is not a submit button.");
     if (formOf(b) !== form) throw new DOMException("Failed to " + what + ": The specified element is not owned by this form element.", "NotFoundError");
   };
-  const resetForm = (form) => {
+  // later: no method of a script's asks for it, so that reactions wait for the
+  // script to end.
+  const resetForm = (form, later) => {
     checkNode(form);
     if (ex(form).resets) return;
     ex(form).resets = true;
@@ -3629,6 +3743,9 @@
     for (const e of Array.from(controlsOf(form))) if (e[LN] === "output" && ex(e).usual != null) { e.textContent = ex(e).usual; ex(e).usual = null; }
     for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName !== "select") { if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
+    if (!formClasses) return;
+    const those = Array.from(controlsOf(form)).filter((e) => e[DEF]?.formResetCallback), tell = () => { const begun = begin(); for (const e of those) react(e, e[DEF].formResetCallback, []); finish(begun); };
+    if (later) g.queueMicrotask(tell); else tell();
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
   Object.assign(Form.prototype, {
@@ -3670,7 +3787,7 @@
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.reset === "function") f.reset();
+        if (f && f[LN] === "form") resetForm(f, true);
       } else if (t === "file") __host("chooseFiles", idOf(el));
       return true; // __clicked did it for a checkbox
     }
@@ -3683,7 +3800,7 @@
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.reset === "function") f.reset();
+        if (f && f[LN] === "form") resetForm(f, true);
       }
       return true;
     }
@@ -3785,7 +3902,7 @@
         for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         blob = new g.Blob([u8], { type: r[0] });
       }
-      setTimeout(() => cb(blob), 0);
+      _int.__task(() => cb(blob));
     },
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });
@@ -3892,6 +4009,7 @@
       } finally { defining = false; }
       registry.set(name, def);
       definitions.set(C, def);
+      if (def.form) formClasses++;
       const begun = begin();
       if (ext === null) for (const id of rawD("named", name)) tryUpgrade(wrap(id));
       else for (const id of rawD("named", ext)) if (rawD("isValue", id) === name) tryUpgrade(wrap(id));
@@ -4134,7 +4252,9 @@
     return null;
   }
   const rangeError = (name, msg) => new DOMException(msg, name);
-  let selected = null, backward = false; // see Selection
+  // The selection is a range, and for one with its ends in different trees (one in
+  // a shadow tree) also where they are, each as a range without a length.
+  let selected = null, backward = false, directed = false, across = null; // see Selection
   class AbstractRange {
     #sc; #so; #ec; #eo; #ref = null; #kept = false;
     constructor(sc, so, ec, eo) {
@@ -4152,7 +4272,7 @@
       }
       this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
     }
-    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) pick(this, backward); }
+    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) { if (inPage(sc)) pick(this, backward); else pick(null, false); } }
     // _move is _put for a tree that is about to change.
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
@@ -4297,7 +4417,48 @@
       shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
-  const showPicked = () => { if (selected) pick(selected, backward); };
+  const showPicked = () => { if (selected) pick(selected, backward, false, across); };
+  const inPage = (n) => n.isConnected && (n.ownerDocument || n) === g.document;
+  // outward is the place of a point in the trees around its own, that first. What
+  // is in a shadow tree comes before what its host holds.
+  const outward = (n, o) => {
+    const out = [[n, o]];
+    for (let h = n.getRootNode().host; h; h = h.getRootNode().host) out.push([h, -1]);
+    return out;
+  };
+  const compareAcross = (a, ao, b, bo) => {
+    const other = outward(b, bo);
+    for (const [n, o] of outward(a, ao)) {
+      const root = n.getRootNode(), at = other.find(([m]) => m.getRootNode() === root);
+      if (at) return comparePoints(n, o, at[0], at[1]);
+    }
+    return 0;
+  };
+  const spot = (n, o) => { const r = new Range(); r._put(n, o, n, o); return r; };
+  // pickEnds selects from a to f, in whatever trees of the page they are.
+  const pickEnds = (a, ao, f, fo) => {
+    const r = new Range(), back = compareAcross(a, ao, f, fo) > 0, to = back ? a : f, at = back ? ao : fo;
+    const same = a.getRootNode() === f.getRootNode();
+    if (!same) r._put(to, at, to, at);
+    else if (back) r._put(f, fo, a, ao);
+    else r._put(a, ao, f, fo);
+    directed = true;
+    pick(r, back, false, same ? null : { anchor: spot(a, ao), focus: spot(f, fo) });
+  };
+  // strays is for the range of the selection, one end of which a script has put in
+  // another tree: the selection keeps its other end.
+  const strays = (r, start, n, o) => {
+    if (r !== selected || !inPage(n)) return false;
+    const was = across ? (backward === start ? across.focus : across.anchor) : null;
+    const m = was ? was.startContainer : start ? r.endContainer : r.startContainer, k = was ? was.startOffset : start ? r.endOffset : r.startOffset;
+    if (m.getRootNode() === n.getRootNode()) return false;
+    const [a, ao, f, fo] = start ? [n, o, m, k] : [m, k, n, o];
+    if (compareAcross(a, ao, f, fo) > 0) return false;
+    selected = null;
+    r._put(n, o, n, o);
+    pick(r, false, false, { anchor: spot(a, ao), focus: spot(f, fo) });
+    return true;
+  };
   class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
@@ -4322,11 +4483,13 @@
     }
     setStart(n, o) {
       o = this._check("setStart", n, o);
+      if (strays(this, true, n, o)) return;
       if (n.getRootNode() !== this.endContainer.getRootNode() || comparePoints(n, o, this.endContainer, this.endOffset) > 0) this._put(n, o, n, o);
       else this._put(n, o, this.endContainer, this.endOffset);
     }
     setEnd(n, o) {
       o = this._check("setEnd", n, o);
+      if (strays(this, false, n, o)) return;
       if (n.getRootNode() !== this.startContainer.getRootNode() || comparePoints(n, o, this.startContainer, this.startOffset) < 0) this._put(n, o, n, o);
       else this._put(this.startContainer, this.startOffset, n, o);
     }
@@ -4385,11 +4548,11 @@
     }
     // _take is deleteContents (del), cloneContents (copy) or extractContents.
     _take(del, copy) {
-      const frag = copy ? g.document.createDocumentFragment() : null;
+      const frag = copy ? newFragment() : null;
       if (this.collapsed) return frag;
       const sc = this.startContainer, so = this.startOffset, ec = this.endContainer, eo = this.endOffset;
       const cut = (n, from, to, into) => {
-        if (into) { const c = n.cloneNode(false); c.data = n.data.slice(from, to); into.appendChild(c); }
+        if (into) { const c = n.cloneNode(false); c.data = n.data.slice(from, to); putIn(into, c, null); }
         if (del) n.replaceData(from, to - from, "");
       };
       if (sc === ec && typeof sc.data === "string") {
@@ -4414,12 +4577,12 @@
         const r = new Range(), c = copy ? n.cloneNode(false) : null;
         r._put(a, ao, b, bo);
         const f = r._take(del, copy);
-        if (copy) { c.appendChild(f); frag.appendChild(c); }
+        if (copy) { putIn(c, f, null); putIn(frag, c, null); }
       };
       if (first) partial(first, sc, so, first, nodeLength(first));
       for (const n of inner) {
-        if (copy) frag.appendChild(del ? n : n.cloneNode(true));
-        else n.remove();
+        if (copy) putIn(frag, del ? n : n.cloneNode(true), null);
+        else drop(n);
       }
       if (last) partial(last, last, 0, ec, eo);
       if (del) this._put(node, at, node, at);
@@ -4440,10 +4603,10 @@
         ref = sc.splitText(so);
       }
       if (n === ref) ref = ref.nextSibling;
-      if (n.parentNode) n.parentNode.removeChild(n);
+      if (n.parentNode) takeOut(n.parentNode, n);
       let at = ref ? nodeIndexInParent(ref) : nodeLength(parent);
       const count = n.nodeType === 11 ? nodeLength(n) : 1;
-      parent.insertBefore(n, ref);
+      putIn(parent, n, ref);
       if (this.collapsed) this._put(this.startContainer, this.startOffset, parent, at + count);
     }
     surroundContents(parent) {
@@ -4451,9 +4614,9 @@
       if (part(this.startContainer) !== part(this.endContainer)) throw rangeError("InvalidStateError", "Failed to execute 'surroundContents' on 'Range': The Range has partially selected a non-Text node.");
       if ([9, 10, 11].includes(parent.nodeType)) throw rangeError("InvalidNodeTypeError", "Failed to execute 'surroundContents' on 'Range': The node provided is of type '" + parent.nodeName + "'.");
       const f = this.extractContents();
-      while (parent.firstChild) parent.removeChild(parent.firstChild);
+      while (parent.firstChild) takeOut(parent, parent.firstChild);
       this.insertNode(parent);
-      parent.appendChild(f);
+      putIn(parent, f, null);
       this.selectNode(parent);
     }
     createContextualFragment(html) {
@@ -4498,64 +4661,109 @@
     constructor() { throw new TypeError("Illegal constructor"); }
     get rangeCount() { return selected ? 1 : 0; }
     get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed ? "Caret" : "Range"; }
-    get direction() { return !selected || selected.collapsed ? "none" : backward ? "backward" : "forward"; }
+    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
     get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
     get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
     get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
     get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get baseNode() { return this.anchorNode; }
+    get baseOffset() { return this.anchorOffset; }
+    get extentNode() { return this.focusNode; }
+    get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
       if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
       return selected;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (!selected && r.startContainer.getRootNode() === g.document) pick(r, false);
+      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
+      directed = false;
+      pick(r, false);
     }
     removeRange(r) {
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': The given range isn't in document.");
+      if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
+      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
+    }
+    getComposedRanges(options = {}) {
+      if (!selected) return [];
+      const roots = [...options?.shadowRoots ?? []];
+      for (const r of roots) if (!(r instanceof ShadowRoot)) throw new TypeError("Failed to execute 'getComposedRanges' on 'Selection': Failed to read the 'shadowRoots' property from 'GetComposedRangesOptions': Failed to convert value to 'ShadowRoot'.");
+      const seen = (root) => roots.some((r) => { for (; r; r = r.host?.getRootNode()) if (r === root) return true; return false; });
+      const out = (n, o, end) => {
+        for (let root; (root = n.getRootNode()).host && !seen(root);) { n = root.host.parentNode; o = nodeIndexInParent(root.host) + end; }
+        return [n, o];
+      };
+      const [a, f] = across ? (backward ? [across.focus, across.anchor] : [across.anchor, across.focus]) : [selected, selected];
+      const [sc, so] = out(a.startContainer, a.startOffset, 0), [ec, eo] = out(f.endContainer, f.endOffset, 1);
+      return [new StaticRange({ startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo })];
     }
     removeAllRanges() { if (selected) pick(null, false); }
     empty() { this.removeAllRanges(); }
     collapse(n, o = 0) {
-      if (!n) { this.removeAllRanges(); return; }
-      const r = new Range();
-      r.setStart(n, o);
-      r.collapse(true);
-      if (n.getRootNode() === g.document) pick(r, false);
+      if (n === null || n === undefined) { this.removeAllRanges(); return; }
+      o = this._place("collapse", n, o);
+      if (inPage(n)) pick(spot(n, o), false);
     }
     setPosition(n, o) { this.collapse(n, o); }
-    collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
-    collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
-    extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
-    setBaseAndExtent(a, ao, f, fo) {
-      if (!a || !f) { this.removeAllRanges(); return; }
-      const r = new Range(), back = comparePoints(f, fo, a, ao) < 0;
-      if (back) { r.setStart(f, fo); r.setEnd(a, ao); } else { r.setStart(a, ao); r.setEnd(f, fo); }
-      if (a.getRootNode() === g.document && f.getRootNode() === g.document) pick(r, back);
+    collapseToStart() { this._must("collapseToStart", "there is no selection."); this.collapse(selected.startContainer, selected.startOffset); }
+    collapseToEnd() { this._must("collapseToEnd", "there is no selection."); this.collapse(selected.endContainer, selected.endOffset); }
+    _must(op, why) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': " + why); }
+    // _place is o as an offset in n, if there is such a place.
+    _place(op, n, o, i = 1) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute '" + op + "' on 'Selection': parameter " + i + " is not of type 'Node'.");
+      if (n.nodeType === 10) throw rangeError("InvalidNodeTypeError", "Failed to execute '" + op + "' on 'Selection': The node provided is of type '" + n.nodeName + "'.");
+      o >>>= 0;
+      if (o > nodeLength(n)) throw rangeError("IndexSizeError", "Failed to execute '" + op + "' on 'Selection': " + (typeof n.data === "string" ? "The offset " + o + " is larger than the node's length (" + nodeLength(n) + ")." : "There is no child at offset " + o + "."));
+      return o;
     }
-    selectAllChildren(n) { this.setBaseAndExtent(n, 0, n, n.childNodes.length); }
+    extend(n, o = 0) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'extend' on 'Selection': parameter 1 is not of type 'Node'.");
+      if (!inPage(n)) return;
+      this._must("extend", "This Selection object doesn't have any Ranges.");
+      o = this._place("extend", n, o);
+      const at = across?.anchor, a = at ? at.startContainer : this.anchorNode, ao = at ? at.startOffset : this.anchorOffset;
+      directed = true;
+      if (a.getRootNode() === n.getRootNode()) pickEnds(a, ao, n, o); else pick(spot(n, o), false);
+    }
+    setBaseAndExtent(a, ao, f, fo) {
+      if (a === null || a === undefined) { this.removeAllRanges(); return; }
+      ao = this._place("setBaseAndExtent", a, ao);
+      if (f === null || f === undefined) { f = a; fo = ao; } else fo = this._place("setBaseAndExtent", f, fo, 3);
+      if (inPage(a) && inPage(f)) pickEnds(a, ao, f, fo);
+    }
+    selectAllChildren(n) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'selectAllChildren' on 'Selection': parameter 1 is not of type 'Node'.");
+      this.setBaseAndExtent(n, 0, n, n.childNodes.length);
+    }
     containsNode(n, partly) {
-      if (!selected || n.getRootNode() !== g.document) return false;
-      return partly ? selected.intersectsNode(n) : n.parentNode !== null && selected.comparePoint(n.parentNode, nodeIndexInParent(n)) === 0 && selected.comparePoint(n.parentNode, nodeIndexInParent(n) + 1) === 0;
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
+      const p = n.parentNode;
+      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
+      return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
+    toString() { return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : ""; }
   }
-  Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
+  for (const k of ["_must", "_place"]) Object.defineProperty(Selection.prototype, k, { enumerable: false });
   Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
   define(g, "Selection", Selection);
-  let selectionNews = false;
-  function pick(r, back, told) {
+  let selectionNews = false, lastPicked = "";
+  function pick(r, back, told, ends = null) {
     selected = r;
     backward = back;
-    if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
+    across = ends;
+    const at = !r ? [0, 0, 0, 0] : ends ? [idOf(ends.anchor.startContainer), ends.anchor.startOffset, idOf(ends.focus.startContainer), ends.focus.startOffset] :
+      [idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset];
+    if (told !== true) rawD("select", ...at);
     if (r) _int.__picked(told);
-    if (selectionNews) return;
+    if (lastPicked === (lastPicked = at.join()) || selectionNews) return;
     selectionNews = true;
-    g.setTimeout(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); }, 0);
+    _int.__task(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); });
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);
@@ -4564,6 +4772,7 @@
     if (!a || !f) { pick(null, false, true); return; }
     const back = comparePoints(f, fo, a, ao) < 0, r = new Range();
     back ? r._put(f, fo, a, ao) : r._put(a, ao, f, fo);
+    directed = true;
     pick(r, back, true);
   };
   // A press on n begins a selection, if scripts don't keep it.
@@ -4607,7 +4816,7 @@
   const checkImpl = (o) => { if (!o || !o[IMPL]) throw new TypeError("Illegal invocation"); return o[IMPL][ID]; };
   class DOMImplementation {
     constructor() { throw new TypeError("Illegal constructor"); }
-    createHTMLDocument(title) { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head></head><body></body></html>")); ex(d).blank = true; if (title !== undefined) d.head.appendChild(d.createElement("title")).appendChild(d.createTextNode(title)); return d; }
+    createHTMLDocument(title) { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head></head><body></body></html>")); ex(d).blank = true; if (title !== undefined) putIn(d.head, d.createElement("title"), null).appendChild(d.createTextNode(title)); return d; }
     createDocument(ns, name, type) {
       anyXML = true;
       const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
@@ -4615,9 +4824,9 @@
       const root = name === null || name === "" ? null : d.createElementNS(ns, name);
       if (type != null) {
         if (!(take(type) instanceof DocumentType)) throw new TypeError("Failed to execute 'createDocument' on 'DOMImplementation': parameter 3 is not of type 'DocumentType'.");
-        d.appendChild(type);
+        putIn(d, type, null);
       }
-      if (root) d.appendChild(root);
+      if (root) putIn(d, root, null);
       return d;
     }
     createDocumentType(name, pub, sys) {
@@ -4638,10 +4847,10 @@
     get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
     get body() { const h = this.documentElement; if (!h) return null; for (const id of rawD("elements", h[ID])) { const c = wrap(id), n = c.localName; if (n === "body" || n === "frameset") return c; } return null; }
-    set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
+    set body(b) { const h = this.documentElement; const old = this.body; if (old) putFor(h, b, old); else putIn(h, b, null); }
     get doctype() { for (const c of this.childNodes) if (c.nodeType === 10) return c; return null; }
     get title() { const t = titleOf(this); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
-    set title(v) { let t = titleOf(this); if (!t) { t = this.createElement("title"); const h = this.head; if (h) h.appendChild(t); else return; } t.textContent = v; }
+    set title(v) { let t = titleOf(this); if (!t) { t = this.createElement("title"); const h = this.head; if (h) putIn(h, t, null); else return; } setText(t, v); }
     createElement(tag, opts) {
       tag = String(tag);
       let low = validTagNames.get(tag);
@@ -4732,7 +4941,7 @@
     adoptNode(n) {
       need(take(n), "adoptNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.", "NotSupportedError");
-      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) n.parentNode.removeChild(n);
+      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) takeOut(n.parentNode, n);
       const m = moving(n), begun = m !== null && begin();
       D("adopt", n[ID], this[ID]);
       if (m) hasMoved(m, true);
@@ -4803,7 +5012,7 @@
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
-    getSelection() { return g.getSelection(); }
+    getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}
     open(...a) {
@@ -4817,7 +5026,7 @@
       for (const x of s) text += x;
       _int.__documentWrite(this, text);
     }
-    writeln(...s) { this.write(...s, "\n"); }
+    writeln(...s) { ownWrite.call(this, ...s, "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -4843,7 +5052,7 @@
     moveBefore(node, child) {
       const was = movesNow;
       movesNow = !!node && node.isConnected && this.isConnected;
-      try { return this.insertBefore(node, child || null); } finally { movesNow = was; }
+      try { return putIn(this, node, child || null); } finally { movesNow = was; }
     }
     queryCommandIndeterm() { return false; }
     webkitCancelFullScreen() { this.webkitExitFullscreen(); }
@@ -4882,6 +5091,7 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "Document", Document);
+  ({ createTextNode: ownText, createDocumentFragment: ownFragment, write: ownWrite } = Document.prototype);
   define(g, "HTMLDocument", HTMLDocument);
   define(g, "XMLDocument", XMLDocument);
   define(g, "DocumentFragment", DocumentFragment);

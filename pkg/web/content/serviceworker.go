@@ -1023,7 +1023,9 @@ func (p *Page) do(ctx context.Context, req fetch.Request) (*fetch.Response, erro
 			}
 		}
 	}
-	return p.fetcher.Do(p.withTop(ctx), req)
+	res, err := p.fetcher.Do(p.withTop(ctx), req)
+	p.takeHints(res)
+	return res, err
 }
 
 // swImport is importScripts in a service worker: a script that it has got before,

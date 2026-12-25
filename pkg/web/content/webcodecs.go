@@ -104,7 +104,7 @@ func (p *Page) startCodecs() error {
 	host := value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		return p.codecCall(h, args), nil
 	})
-	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host})
+	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, p.Runtime.Task()})
 	if err != nil {
 		return err
 	}

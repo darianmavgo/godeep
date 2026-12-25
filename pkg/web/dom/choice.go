@@ -362,7 +362,7 @@ func (n *Node) Listed() bool {
 	case "button", "fieldset", "input", "object", "output", "select", "textarea":
 		return true
 	}
-	return false
+	return n.IsField()
 }
 
 // Form is the form that n belongs to, or nil: the one its attribute form names,
@@ -529,7 +529,7 @@ func labelable(n *Node) bool {
 	case "input":
 		return !strings.EqualFold(n.Get("type"), "hidden")
 	}
-	return false
+	return n.IsField()
 }
 
 // Labels are the labels of n, in their order.

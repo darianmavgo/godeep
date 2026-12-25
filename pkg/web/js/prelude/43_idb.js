@@ -9,7 +9,7 @@
   const handlers = _int.__defineHandlers;
   const __host = g.__host;
   const { setTimeout, Event, EventTarget, DOMException, Blob, File } = g;
-  const task = (fn) => setTimeout(fn, 0);
+  const task = (fn) => _int.__task(fn);
   const S = _int.__secret("idb");
   const fail = (name, message) => new DOMException(message, name);
   // op asks Go. Its errors begin with the name of a DOMException.

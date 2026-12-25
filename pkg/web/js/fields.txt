@@ -20,7 +20,6 @@ DelayNode delayTime
 DevicePosture onchange= type
 DocumentPictureInPicture window
 DynamicsCompressorNode attack knee ratio reduction release threshold
-ElementInternals form setFormValue()1 setValidity()1 shadowRoot states
 FontFaceSet onloading= onloadingdone= onloadingerror= ready size status
 GainNode gain
 Highlight priority= type=

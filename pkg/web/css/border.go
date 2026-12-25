@@ -74,7 +74,9 @@ func (st *Style) computeBorders(has func(propID) bool, strVal func(propID) strin
 		if st.BorderStyles[i] <= LineHidden {
 			continue
 		}
-		st.BorderWidth[i] = 3
+		if st.BorderWidth[i] = 3; st.zoomed != 0 {
+			st.BorderWidth[i] = st.on.wholeWidth(3 * st.Zoomed())
+		}
 		if has(widthID) {
 			if w := &wins[widthID]; !w.parsed.hasVar && w.parsed.numOK {
 				st.BorderWidth[i] = st.on.wholeWidth(w.parsed.numVal)

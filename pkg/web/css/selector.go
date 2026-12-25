@@ -56,9 +56,15 @@ func (s Selector) Spec() [3]int {
 		for _, p := range c.Pseudos {
 			switch p.Name {
 			case "where":
-			case "not", "is", "has":
+			case "not", "is", "has", "nth-child", "nth-last-child":
+				if p.Name[0] == 'n' && p.Name != "not" {
+					spec[1]++
+				}
 				var most [3]int
 				for _, a := range p.Args {
+					if p.Name == "has" { // without the element itself, which starts it
+						a.Parts = a.Parts[1:]
+					}
 					if sp := a.Spec(); lessSpec(most, sp) {
 						most = sp
 					}
@@ -732,10 +738,35 @@ func (p *selParser) pseudo() (Pseudo, error) {
 			}
 			p.i++
 		}
+	case "state":
+		p.space()
+		word := p.ident()
+		if word == "" {
+			return ps, errSel
+		}
+		ps.Words = []string{word}
+		p.space()
 	case "nth-child", "nth-last-child", "nth-of-type", "nth-last-of-type":
 		end := strings.IndexByte(p.s[p.i:], ')')
 		if end < 0 {
 			end = len(p.s) - p.i
+		}
+		if of := ofAt(p.s[p.i : p.i+end]); of >= 0 && strings.HasSuffix(ps.Name, "-child") {
+			var ok bool
+			if ps.A, ps.B, ok = parseNth(p.s[p.i : p.i+of]); !ok {
+				return ps, errSel
+			}
+			if p.depth++; p.depth > 32 {
+				return ps, errSel
+			}
+			p.i += of + len("of")
+			args, err := p.list(true)
+			p.depth--
+			if err != nil || p.peek() != ')' && (p.i < len(p.s) || !p.open) {
+				return ps, errSel
+			}
+			ps.Args = args
+			break
 		}
 		var ok bool
 		if ps.A, ps.B, ok = parseNth(p.s[p.i : p.i+end]); !ok {
@@ -749,6 +780,19 @@ func (p *selParser) pseudo() (Pseudo, error) {
 		return ps, errSel
 	}
 	return ps, nil
+}
+
+// ofAt is where the word "of" is in what :nth-child() has, or -1.
+func ofAt(s string) int {
+	for i := 1; i+2 < len(s); i++ {
+		if strings.EqualFold(s[i:i+2], "of") && !isNameByte(s[i+2]) {
+			if isSpace(s[i-1]) {
+				return i
+			}
+			return -1
+		}
+	}
+	return -1
 }
 
 // parseNth parses the an+b microsyntax.

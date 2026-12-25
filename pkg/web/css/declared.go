@@ -166,22 +166,64 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 				part[name] = val
 			}
 		} else {
-			for _, w := range tokenize(val) {
-				low := strings.ToLower(w)
-				_, turn := parseAngle(low)
-				_, long := parseLen(low)
-				switch {
-				case low == "auto" || low == "reverse" || turn && low != "0":
-					part["offset-rotate"] = low
-				case long:
-					part["offset-distance"] = low
-				case strings.HasSuffix(w, ")"):
-					part["offset-path"] = w
-				}
-			}
+			offsetParts(val, part)
 		}
 		for name, v := range part {
 			add(name, v)
+		}
+		return
+	}
+	whole := parseWide(val) != notWide || strings.Contains(val, "var(")
+	switch prop {
+	case "list-style":
+		v := "none"
+		for _, w := range tokenize(val) {
+			if strings.HasSuffix(w, ")") && !strings.HasPrefix(strings.ToLower(w), "symbols(") {
+				v = w
+			}
+		}
+		if whole {
+			v = val
+		}
+		add("list-style-image", v)
+		return
+	case "position-try":
+		first, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(val)), " ")
+		if !strings.HasPrefix(first, "most-") {
+			first = "normal"
+		}
+		if whole {
+			first = val
+		}
+		add("position-try-order", first)
+		return
+	case "columns":
+		_, height, _ := strings.Cut(val, "/")
+		if height = or(strings.TrimSpace(height), "auto"); whole {
+			height = val
+		}
+		add("column-height", height)
+		return
+	case "font-variant":
+		part := map[string]string{"alternates": "", "east-asian": "", "position": "", "emoji": ""}
+		for _, w := range tokenize(val) {
+			switch low := strings.ToLower(w); {
+			case whole:
+			case low == "sub" || low == "super":
+				part["position"] = low
+			case low == "text" || low == "emoji" || low == "unicode":
+				part["emoji"] = low
+			case strings.HasSuffix(low, ")") || low == "historical-forms":
+				part["alternates"] = said(part["alternates"], w)
+			case strings.HasPrefix(low, "jis") || low == "simplified" || low == "traditional" || low == "full-width" || low == "proportional-width" || low == "ruby":
+				part["east-asian"] = said(part["east-asian"], low)
+			}
+		}
+		for name, v := range part {
+			if v = or(v, "normal"); whole {
+				v = val
+			}
+			add("font-variant-"+name, v)
 		}
 		return
 	}
@@ -578,7 +620,7 @@ func above(at *dom.Node, part string) *dom.Node {
 
 func (st *Style) initialOf(p computedProp) string {
 	if p.initial == "currentcolor" {
-		return cssColor(st.Color)
+		return st.ink()
 	}
 	return p.initial
 }
@@ -612,10 +654,10 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	}
 	if strings.HasSuffix(prop, "color") && prop != "scrollbar-color" {
 		if strings.EqualFold(val, "currentcolor") {
-			return cssColor(st.Color), true
+			return st.ink(), true
 		}
-		if c, _, ok := ParseColor(val); ok {
-			return cssColor(c), true
+		if c, ok := st.colorOf(val); ok {
+			return c, true
 		}
 		return strings.ToLower(val), true
 	}
@@ -636,6 +678,18 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	switch prop {
 	case "cursor":
 		val = strings.TrimPrefix(val, "-webkit-")
+	case "column-rule-width", "row-rule-width":
+		if px := map[string]string{"thin": "1px", "medium": "3px", "thick": "5px"}[val]; px != "" {
+			val = px
+		}
+	case "animation-duration":
+		times := splitTopCommas(val)
+		for i, t := range times {
+			if times[i] = strings.TrimSpace(t); strings.EqualFold(times[i], "auto") {
+				times[i] = "0s"
+			}
+		}
+		val = strings.Join(times, ", ")
 	case "stroke-dasharray":
 		val = strings.Join(strings.FieldsFunc(val, func(r rune) bool { return r == ' ' || r == ',' }), ", ")
 	case "align-items", "justify-items", "align-self", "justify-self", "align-content", "justify-content":
@@ -759,8 +813,8 @@ func (st *Style) wordsOf(val string, names bool) string {
 				if fn == "url" || fn == "path" || fn == "calc" || fn == "min" || fn == "max" || fn == "clamp" {
 					out.WriteString(fn + val[end:close])
 					end = close
-				} else if c, _, ok := ParseColor(val[i:close]); ok {
-					out.WriteString(cssColor(c))
+				} else if c, ok := st.colorOf(val[i:close]); ok {
+					out.WriteString(c)
 					end = close
 				} else {
 					out.WriteString(fn)
@@ -787,6 +841,9 @@ func (st *Style) word(w string, names bool) string {
 		}
 		if l, ok := parseLen(w); ok && l.Unit != UnitPercent && l.Unit != UnitAuto && l.Unit != UnitNumber {
 			if px, ok := st.px(l, 0); ok {
+				if z := st.Zoomed(); l.Unit == UnitEm { // of a font that is zoomed
+					px /= z
+				}
 				return cssPx(px)
 			}
 		}
@@ -797,7 +854,7 @@ func (st *Style) word(w string, names bool) string {
 	}
 	low := strings.ToLower(w)
 	if low == "currentcolor" {
-		return cssColor(st.Color)
+		return st.ink()
 	}
 	if low != "transparent" && low != "none" {
 		if c, _, ok := ParseColor(low); ok {
@@ -974,4 +1031,40 @@ func PhysicalName(prop string, rtl bool) string {
 		return one
 	}
 	return prop
+}
+
+// offsetParts takes the shorthand offset apart: a position, then a path with a
+// distance and a turn, and after a slash the anchor.
+func offsetParts(val string, part map[string]string) {
+	before, anchor, _ := strings.Cut(strings.ReplaceAll(val, "\n", " "), " /")
+	if a := strings.TrimSpace(anchor); a != "" {
+		part["offset-anchor"] = a
+	}
+	at, turn, path := "", "", ""
+	for _, w := range tokenize(before) {
+		low := strings.ToLower(w)
+		_, angle := parseAngle(low)
+		_, long := parseLen(low)
+		switch {
+		case path == "" && (low == "none" || strings.HasSuffix(low, "-box") || strings.HasSuffix(low, ")") && !isMathFunc(low)):
+			path = w
+		case path == "":
+			at = said(at, low)
+		case low == "auto" || low == "reverse" || angle && low != "0":
+			turn = said(turn, low)
+		case long || isMathFunc(low):
+			part["offset-distance"] = low
+		default:
+			path += " " + w
+		}
+	}
+	if at != "" {
+		part["offset-position"] = at
+	}
+	if path != "" {
+		part["offset-path"] = path
+	}
+	if turn != "" {
+		part["offset-rotate"] = turn
+	}
 }
