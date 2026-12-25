@@ -986,6 +986,7 @@ func (p *Page) mouseMove(docX, docY float64) (changed bool) {
 	p.dragCorner(docX, docY)
 	if target != p.pointer.hover {
 		p.setHover(target)
+		p.pointedAt(target)
 	}
 	if p.press.player != nil {
 		p.dragPlayer(docX)

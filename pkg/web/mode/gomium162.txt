@@ -317,6 +317,7 @@ site_permission.inline-cue-menu	none	no permission by site, and no question to a
 site_permission.publickey-credentials-remote-client-data-json	none	no permission by site, and no question to ask
 site_permission.gpu	none	no permission by site, and no question to ask
 
+speculation.rules	=	prerender rules: the page is asked for, not built ahead
 limits.frames	=	no more than fit in a quarter of the memory, at 10 MB each
 window.chrome.runtime	-	Gomium has no extensions
 permission_answer.background-fetch	prompt	Gomium loads nothing in the background yet

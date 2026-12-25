@@ -3,6 +3,7 @@ package content
 import (
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -147,6 +148,8 @@ func (p *Page) subresourceAllowed(from fetchFrom, dest string, u, first *url.URL
 	}
 	directive := "connect-src"
 	switch dest {
+	case "prefetch":
+		return p.hintAllowed(from, u, first)
 	case "script":
 		directive = "script-src-elem"
 	case "style":
@@ -165,6 +168,28 @@ func (p *Page) subresourceAllowed(from fetchFrom, dest string, u, first *url.URL
 	return p.allowed(from.csp, fetch.CSPUse{Directive: directive, URL: u, Redirected: first != nil, First: first,
 		Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic})
 }
+
+// hintAllowed is subresourceAllowed for what is loaded in case it is wanted: one
+// directive that takes it is enough (AllowResourceHintRequestForPolicy).
+func (p *Page) hintAllowed(from fetchFrom, u, first *url.URL) error {
+	for _, one := range from.csp {
+		use := fetch.CSPUse{URL: u, Redirected: first != nil, First: first, Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic}
+		if one.ReportOnly || !slices.ContainsFunc(hintDirectives, func(d string) bool {
+			use.Directive = d
+			blocked, _ := fetch.CSPs{one}.Allow(use)
+			return blocked == nil
+		}) {
+			use.Directive = "default-src"
+			if err := p.allowed(fetch.CSPs{one}, use); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+var hintDirectives = []string{"child-src", "connect-src", "font-src", "frame-src", "img-src", "manifest-src", "media-src", "object-src",
+	"script-src", "script-src-elem", "style-src", "style-src-elem", "worker-src"}
 
 // connectAllowed is the same for what a script asks for.
 func (p *Page) connectAllowed(policies fetch.CSPs, u, first *url.URL) error {

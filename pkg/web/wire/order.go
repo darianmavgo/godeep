@@ -31,12 +31,18 @@ type field struct{ name, value string }
 // takes it out: the hints of a page's request come later then.
 const Redirected = "Gomium-Redirected"
 
+// Ahead marks one for a page that a speculation rule names, likewise.
+const Ahead = "Gomium-Ahead"
+
 // arrange puts the headers of one request in Chromium's order. Headers of the
 // same name stay as they are among each other.
 func (o orders) arrange(hs []field) []field {
 	n := len(hs)
 	hs = slices.DeleteFunc(hs, func(h field) bool { return strings.EqualFold(h.name, Redirected) })
 	led := len(hs) < n
+	n = len(hs)
+	hs = slices.DeleteFunc(hs, func(h field) bool { return strings.EqualFold(h.name, Ahead) })
+	ahead := len(hs) < n
 	has := func(name string) (string, bool) {
 		for _, h := range hs {
 			if strings.EqualFold(h.name, name) {
@@ -52,10 +58,17 @@ func (o orders) arrange(hs []field) []field {
 	_, asks := has("Access-Control-Request-Method")
 	_, page := has("Upgrade-Insecure-Requests")
 	_, hints := has("Sec-Ch-Ua")
+	purpose, _ := has("Sec-Purpose")
+	site, _ := has("Sec-Fetch-Site")
 	at := "in_page"
 	switch {
 	case asks:
 		at = "preflight"
+	case ahead:
+		at = "page_ahead"
+		if site == "cross-site" {
+			at = "page_ahead_cross"
+		}
 	case page:
 		at = "page"
 		if _, there := o["page_redirected"]; led && there {
@@ -63,7 +76,7 @@ func (o orders) arrange(hs []field) []field {
 		}
 	case !hints && (strings.HasSuffix(dest, "worker") || dest == "empty" && accept == ""): // or the browser itself asks
 		at = "worker"
-	case origin && dest != "" && dest != "empty":
+	case origin && dest != "" && (dest != "empty" || purpose == "prefetch"):
 		at = "cors"
 		if asked {
 			at = "cors_hints"
@@ -112,7 +125,8 @@ func fromBlink(order map[string]int, h field, dest string, has func(string) (str
 	name := strings.ToLower(h.name)
 	switch name {
 	case "accept": // a script's own
-		return (dest == "" || dest == "empty") && h.value != "*/*"
+		purpose, _ := has("Sec-Purpose")
+		return purpose == "" && (dest == "" || dest == "empty") && h.value != "*/*"
 	case "cache-control": // the network's are for the cache modes "no-store" and "no-cache"
 		_, both := has("Pragma")
 		return !both && h.value != "max-age=0"
@@ -126,7 +140,7 @@ func fromBlink(order map[string]int, h field, dest string, has func(string) (str
 var ofBlink = places(`device-memory sec-ch-device-memory rtt downlink ect sec-ch-ua sec-ch-ua-mobile sec-ch-ua-arch sec-ch-ua-platform
 	sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-full-version sec-ch-ua-full-version-list sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-form-factors
 	save-data sec-ch-prefers-reduced-transparency sec-ch-prefers-reduced-motion dpr sec-ch-dpr viewport-width sec-ch-viewport-width
-	sec-ch-viewport-height sec-ch-prefers-color-scheme user-agent`)
+	sec-ch-viewport-height sec-ch-prefers-color-scheme sec-purpose user-agent`)
 
 // putFirst compares names by when they come into Blink's table. A script's are
 // in the order of the alphabet (FetchHeaderList).

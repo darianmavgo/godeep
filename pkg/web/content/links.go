@@ -5,13 +5,14 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"godeep/pkg/web/dom"
 )
 
-// linkFetch is what a link element downloads: a stylesheet, or a file it
-// preloads.
+// linkFetch is what a link element downloads: a stylesheet, a file it
+// preloads, or one that another page may want.
 type linkFetch struct {
 	href, dest, accept string
 	cors, sheet        bool
@@ -31,6 +32,9 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 			return l, false
 		}
 		l.dest = strings.ToLower(strings.TrimSpace(n.Get("as")))
+	case hasWord(rel, "prefetch"):
+		l.dest, l.accept = "prefetch", "" // fetch has it
+		return l, true
 	}
 	switch l.dest {
 	case "style":
@@ -53,6 +57,9 @@ func (p *Page) loadLink(n *dom.Node) {
 		return
 	}
 	ctx, from, rt := p.loading(), p.from(n), p.Runtime
+	if l.dest == "prefetch" {
+		from.turn = p.nextAhead()
+	}
 	s := &sheetFetch{href: l.href, from: from}
 	rt.Begin()
 	if l.sheet {
@@ -102,7 +109,7 @@ func (p *Page) loadLink(n *dom.Node) {
 			if !ok || now != l {
 				return // it names something else by now
 			}
-			ok = err == nil
+			ok = err == nil || l.dest == "prefetch" && meta.Status != 0 // whatever the server says
 			if ok && l.sheet && isConnected(n) {
 				sh := p.setSheet(n, p.cssOf(s))
 				sh.opaque = !s.readable
@@ -137,6 +144,12 @@ func (p *Page) startLinks(in *dom.Node) []*dom.Node {
 			}
 			return
 		}
+		if isPrefetch(n) {
+			if !p.prefetched[n] {
+				p.loadLink(n)
+			}
+			return
+		}
 		if n.Type != dom.TypeElement || n.Tag != "link" || !hasWord(n.Get("rel"), "stylesheet") || strings.TrimSpace(n.Get("href")) == "" {
 			return
 		}
@@ -147,4 +160,38 @@ func (p *Page) startLinks(in *dom.Node) []*dom.Node {
 		done = append(done, n)
 	})
 	return done
+}
+func isPrefetch(n *dom.Node) bool {
+	return n.Type == dom.TypeElement && n.Tag == "link" && hasWord(n.Get("rel"), "prefetch")
+}
+
+// nextAhead is the place of a link that prefetches: they are sent in their order.
+func (p *Page) nextAhead() *turn {
+	t := &turn{before: p.aheadTurn, sent: make(chan struct{}), unused: make(chan struct{})}
+	t.gone = sync.OnceFunc(func() { close(t.sent) })
+	p.aheadTurn = t
+	return t
+}
+
+// prefetchAlone starts the prefetch links in a node of a document that has no
+// scripts' engine, or not yet.
+func (p *Page) prefetchAlone(in *dom.Node) {
+	in.Walk(func(n *dom.Node) {
+		if !isPrefetch(n) || p.prefetched[n] || p.fetcher == nil {
+			return
+		}
+		l, ok := fetchOf(n)
+		if !ok || l.dest != "prefetch" {
+			return
+		}
+		if p.prefetched == nil {
+			p.prefetched = map[*dom.Node]bool{}
+		}
+		p.prefetched[n] = true
+		ctx, from := p.loading(), p.from(n)
+		from.turn = p.nextAhead()
+		p.spawn(func(context.Context) {
+			_, _, _ = p.fetchSubresourceWithMeta(ctx, l.href, l.dest, from, l.accept, "", "", l.cors)
+		})
+	})
 }

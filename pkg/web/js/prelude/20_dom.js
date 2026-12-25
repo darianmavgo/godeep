@@ -2153,7 +2153,7 @@
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
     configurable: true, enumerable: true,
   });
-  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap";
+  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap" || t === "speculationrules";
   html("HTMLTemplateElement", ["template"]);
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);

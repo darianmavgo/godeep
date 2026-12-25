@@ -31,9 +31,14 @@ func (t apart) RoundTrip(r *http.Request) (*http.Response, error) {
 		sent = httptrace.WithClientTrace(ctx, trace)
 	}
 	out := r.WithContext(sent)
-	if t.wired && r.Response != nil { // which led here
+	if meta, _ := page.Value(reqMetaKey{}).(reqMeta); t.wired && (r.Response != nil || meta.forRule()) {
 		out.Header = r.Header.Clone()
-		out.Header.Set(wire.Redirected, "1")
+		if r.Response != nil { // which led here
+			out.Header.Set(wire.Redirected, "1")
+		}
+		if meta.forRule() {
+			out.Header.Set(wire.Ahead, "1")
+		}
 	}
 	resp, err := t.RoundTripper.RoundTrip(out)
 	if err != nil {

@@ -373,7 +373,7 @@ func isExecutableScript(n *dom.Node) bool {
 			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
 		}
 		return true
-	case "module", "importmap":
+	case "module", "importmap", "speculationrules":
 		return true
 	}
 	return false
@@ -1540,7 +1540,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				*list = (*list)[1:]
 				continue
 			}
-			if it.n.HasAttr("async") && !isImportMap(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
+			if it.n.HasAttr("async") && !isData(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
 				p.loadScript(it.n, p.scriptPrefetch[it.n], false, nil)
@@ -1627,7 +1627,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 // it is downloaded, with what it imports. nil: it can run now.
 func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-chan struct{} {
 	src := strings.TrimSpace(n.Get("src"))
-	if isImportMap(n) || src != "" && p.skipExternalScripts {
+	if isData(n) || src != "" && p.skipExternalScripts {
 		return nil
 	}
 	come := func(c <-chan struct{}) bool {
@@ -1694,7 +1694,7 @@ func (p *Page) scriptURL(src string) string {
 // afterParsing reports whether a script of the document runs only once all of
 // the document is there: one with defer, and a module.
 func afterParsing(s *dom.Node) bool {
-	if s.HasAttr("async") || isImportMap(s) {
+	if s.HasAttr("async") || isData(s) {
 		return false
 	}
 	if isModule(s) {
@@ -1856,6 +1856,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
 		p.addImportMap(s, fallbackName == madeByScript)
+		return
+	}
+	if isRules(s) {
+		p.addRules(s, fallbackName == madeByScript)
 		return
 	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
@@ -2684,7 +2688,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
-				if isImportMap(n) && !written {
+				if isData(n) && !written {
 					p.executeScriptNode(n, "")
 				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
 					p.written = append(p.written, n)
@@ -3058,6 +3062,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.eventsHost(a[1:]), nil
 	case "lock":
 		return p.lockHost(a[1:]), nil
+	case "speculate":
+		p.speculate("now", nil)
+		return nil, nil
 	case "files":
 		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":

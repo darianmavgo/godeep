@@ -140,6 +140,7 @@ type reqMeta struct {
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
 	turn       func(*url.URL, string) bool
+	allow      func(*url.URL) error
 	passed     bool
 	hops       *hops
 }
@@ -345,7 +346,13 @@ func (f *Fetcher) buildClient() *http.Client {
 			} else {
 				req.Header.Del("Referer")
 			}
-			if meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta); meta.turn != nil && meta.turn(req.URL, req.Method) {
+			meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta)
+			if meta.allow != nil && meta.crossing == nil { // else the crossing asks
+				if err := meta.allow(req.URL); err != nil {
+					return err
+				}
+			}
+			if meta.turn != nil && meta.turn(req.URL, req.Method) {
 				return http.ErrUseLastResponse
 			}
 			return nil
@@ -400,6 +407,9 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				site = fetchSiteValue(initU, r2.URL)
 			}
+			if meta.forRule() {
+				setDefault(r2.Header, "Accept", m.Get("request.accept.speculation"))
+			}
 			applyNavigationHeaders(r2.Header, meta.dest, site, !meta.unasked, r2.URL, m)
 			if meta.priority != "" {
 				r2.Header.Del("Priority")
@@ -420,7 +430,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Header.Del("Upgrade-Insecure-Requests")
 			}
 			dest := strings.TrimSpace(meta.dest)
-			if dest == "" || dest == "eventsource" {
+			if dest == "" || dest == "eventsource" || dest == "prefetch" {
 				dest = "empty"
 			}
 			r2.Header.Set("Sec-Fetch-Dest", dest)
@@ -429,7 +439,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			} else {
 				r2.Header.Set("Sec-Fetch-Site", "none")
 			}
-			if !meta.hasExplicitAccept && !meta.own {
+			if meta.dest == "prefetch" {
+				r2.Header.Set("Sec-Purpose", "prefetch")
+				r2.Header.Set("Accept", m.Get("request.accept.prefetch"))
+				if mode == "cors" {
+					r2.Header.Set("Accept", m.Get("request.accept.prefetch_cors"))
+				}
+				dest = "prefetch"
+			} else if !meta.hasExplicitAccept && !meta.own {
 				r2.Header.Set("Accept", "*/*")
 			}
 			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
@@ -509,6 +526,11 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
 		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
+		if meta.forRule() {
+			for _, n := range tastes {
+				r2.Header.Del(n)
+			}
+		}
 
 		if resp := f.keptMove(meta.hops, r2); resp != nil {
 			if meta.crossing != nil {
@@ -835,6 +857,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,
 		turn:              r.Turn,
+		allow:             r.Allow,
 		passed:            r.Passed,
 		hops:              r.hops,
 	}

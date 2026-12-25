@@ -102,7 +102,7 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 		what = "media"
 	case "worker", "sharedworker", "serviceworker":
 		what = "worker"
-	case "low", "beacon", "preflight":
+	case "low", "beacon", "preflight", "prefetch":
 		what = dest
 	default:
 		if strings.Contains(dest, "_") {

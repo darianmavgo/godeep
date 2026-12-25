@@ -399,8 +399,11 @@ type Page struct {
 	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
-	self                                  *worker // that this page is the inside of
-	boss                                  *Page   // that hears of what happens in it, for a worker
+	self                                  *worker            // that this page is the inside of
+	boss                                  *Page              // that hears of what happens in it, for a worker
+	spec                                  *speculation       // nil without speculation rules
+	prefetched                            map[*dom.Node]bool // links that prefetchAlone started
+	aheadTurn                             *turn              // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
@@ -1045,6 +1048,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Overlap external <script src> prefetching with stylesheet fetching so
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if !hasJS {
+		out.prefetchAlone(doc)
+	}
 	if hasJS && !opt.SkipExternalScripts {
 		out.prefetchExternalScripts()
 		defer func() {
