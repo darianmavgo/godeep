@@ -74,11 +74,69 @@ func Register(domain string, of func(*Session) Part) {
 	parts[domain] = of
 }
 
+var added = map[string][]func(*Session) Part{}
+
+// Extend adds a part to a domain, whether that is registered or not. Of a command
+// that both have, such as enable, both functions run, and the answer is that of the
+// registered part. Call it from init.
+func Extend(domain string, of func(*Session) Part) { added[domain] = append(added[domain], of) }
+
+// partOf makes the part of a domain for s, with all that was added to it.
+func partOf(s *Session, domain string) Part {
+	var all []Part
+	if of := parts[domain]; of != nil {
+		all = append(all, of(s))
+	}
+	for _, of := range added[domain] {
+		all = append(all, of(s))
+	}
+	if len(all) == 1 {
+		return all[0]
+	}
+	whole := Part{Commands: Commands{}}
+	for _, p := range all {
+		for name, do := range p.Commands {
+			first := whole.Commands[name]
+			if first == nil {
+				whole.Commands[name] = do
+				continue
+			}
+			whole.Commands[name] = func(c *Call) (any, error) {
+				result, err := first(c)
+				if _, other := do(c); err == nil {
+					err = other
+				}
+				return result, err
+			}
+		}
+	}
+	whole.Page = func(shown *content.Page) {
+		for _, p := range all {
+			if p.Page != nil {
+				p.Page(shown)
+			}
+		}
+	}
+	whole.Close = func() {
+		for _, p := range all {
+			if p.Close != nil {
+				p.Close()
+			}
+		}
+	}
+	return whole
+}
+
 // Domains are the names of those there are.
 func Domains() []string {
 	var l []string
 	for name := range parts {
 		l = append(l, name)
+	}
+	for name := range added {
+		if parts[name] == nil {
+			l = append(l, name)
+		}
 	}
 	sort.Strings(l)
 	return l
@@ -150,8 +208,8 @@ func NewSession(t Target, send func(message []byte)) *Session {
 	s := &Session{target: t, send: send, parts: map[string]Part{}}
 	t.Do(func(p *content.Page) {
 		s.page = p
-		for name, of := range parts {
-			s.parts[name] = of(s)
+		for _, name := range Domains() {
+			s.parts[name] = partOf(s, name)
 		}
 	})
 	return s
