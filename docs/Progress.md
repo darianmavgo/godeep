@@ -1179,7 +1179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
-| VP9 encoder | 2026-12-25 06:08 |  |  | Writes profiles 0 to 3 for VideoEncoder (layers, fixed quantizers) and MediaRecorder. 102 streams of 17x9 to 1280x720 decode in Chromium 162 to exactly the encoder's pictures. One reference and square blocks only, and file sizes were not compared with libvpx's; about 80 ms for 1280x720 on one core of the PC. Not run on the Mac |
+| VP9 encoder | 2026-12-25 06:09 |  |  | Writes profiles 0 to 3 for VideoEncoder (layers, fixed quantizers) and MediaRecorder. 102 streams of 17x9 to 1280x720 decode in Chromium 162 to exactly the encoder's pictures. One reference and square blocks only, and file sizes were not compared with libvpx's; about 80 ms for 1280x720 on one core of the PC. Not run on the Mac |
 | profiles 1 and 3 | 2026-12-24 22:33 |  |  | 4:2:2, 4:4:4, 4:4:0 and RGB with 8, 10 and 12 bits, in software. 16 test streams of Chromium decode to the same pictures as in Chromium 162, but 4:4:0 was not compared. Tested with damaged input |
 
 ## `pkg/vp9/soft`
