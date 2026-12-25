@@ -28,6 +28,10 @@ type Window struct {
 	OffRecord    bool                 // it is an incognito window
 	Open         func(address string) // in a new tab
 	Copy         func(text string)
+	// Zoom makes the tools larger (1), smaller (-1) or as they were (0), and
+	// ZoomFactor is how large they are; nil: 1. The page's goroutine asks.
+	Zoom       func(step int)
+	ZoomFactor func() float64
 	// Menu opens a menu at a point of the frontend's page, and answers with
 	// Frontend.MenuChose and then MenuShut, or only the latter.
 	Menu     func(x, y float64, items []MenuItem)
@@ -70,7 +74,7 @@ const hostScript = `(() => {
   globalThis.DevToolsHost = {
     sendMessageToEmbedder: (m) => { host("message", String(m)); },
     platform: () => %q,
-    zoomFactor: () => 1,
+    zoomFactor: () => host("zoomFactor", ""),
     copyText: (t) => { host("copy", String(t)); },
     isHostedMode: () => false,
     isolatedFileSystem: () => null,
@@ -222,6 +226,11 @@ func (f *Frontend) called(a []any) (any, error) {
 		if f.win.Copy != nil {
 			f.win.Copy(text)
 		}
+	case "zoomFactor":
+		if f.win.ZoomFactor == nil {
+			return 1.0, nil
+		}
+		return f.win.ZoomFactor(), nil
 	case "menu":
 		var m struct {
 			X, Y  float64
@@ -295,6 +304,10 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "inspectedURLChanged":
 		if f.win.Inspects != nil {
 			f.win.Inspects(str(0))
+		}
+	case "zoomIn", "zoomOut", "resetZoom":
+		if f.win.Zoom != nil {
+			f.win.Zoom(map[string]int{"zoomIn": 1, "zoomOut": -1}[method])
 		}
 	case "openInNewTab":
 		if u, err := url.Parse(str(0)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && f.win.Open != nil {

@@ -336,6 +336,23 @@ func TestToolsMenu(t *testing.T) {
 	if got := tools(`document.documentElement.className`); !strings.Contains(got, "baseline-default") {
 		t.Errorf("the tools don't have the colors of Chromium's default theme: %q", got)
 	}
+	// Their own zoom is another than the page's, and leaves the page its room.
+	room := tab.viewSize
+	if r.press("+", key.ModCtrl); tab.tools.tab.ZoomPercent() != 100 || tab.ZoomPercent() != 110 {
+		t.Errorf("the page's zoom: %d%%, the tools': %d%%", tab.ZoomPercent(), tab.tools.tab.ZoomPercent())
+	}
+	tab.ResetZoom()
+	tools(`InspectorFrontendHost.zoomIn(); ""`)
+	settled()
+	if tab.tools.tab.ZoomPercent() != 110 || tab.ZoomPercent() != 100 || tools(`String(InspectorFrontendHost.zoomFactor().toFixed(2))`) != "1.10" {
+		t.Errorf("the page's zoom: %d%%, the tools': %d%%, they say %s", tab.ZoomPercent(), tab.tools.tab.ZoomPercent(), tools(`String(InspectorFrontendHost.zoomFactor())`))
+	}
+	shot(t, r.win, "tools-zoomed", image.Pt(1264, 892))
+	if d := tab.viewSize.Sub(room); d.X < -2 || d.X > 2 || d.Y != 0 {
+		t.Errorf("with larger tools the page has %v, before it was %v", tab.viewSize, room)
+	}
+	tools(`InspectorFrontendHost.resetZoom(); ""`)
+	settled()
 	// It notes what the frontend is told, before the frontend itself hears it.
 	tools(`globalThis.told = []; for (const n of ["contextMenuItemSelected", "contextMenuCleared"]) {
 		const was = DevToolsAPI[n]; DevToolsAPI[n] = function(...a) { told.push(n + a.join()); return was.apply(this, a); }; } ""`)
