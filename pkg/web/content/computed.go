@@ -81,7 +81,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 			}
 			out := make([]string, len(sizes))
 			for i, s := range sizes {
-				out[i] = pxText(s)
+				out[i] = pxText(s / st.Zoomed())
 			}
 			return strings.Join(out, " ")
 		}
@@ -139,6 +139,9 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 	return v
 }
 
+// Zoomed is how much larger the lengths of n are than its style says.
+func (p *Page) Zoomed(n *dom.Node) float64 { return p.Styles[n].Zoomed() }
+
 // wholeURLs writes each url("...") in v with its whole address.
 func (p *Page) wholeURLs(v string) string {
 	var out strings.Builder
@@ -185,6 +188,7 @@ func (p *Page) insetText(n *dom.Node, st *css.Style, side, v string) string {
 	if b == nil {
 		return v
 	}
+	z := st.Zoomed()
 	x, y := 0.0, 0.0
 	w, h, _, _ := p.Viewport()
 	if st.Position == "relative" {
@@ -227,7 +231,7 @@ func (p *Page) insetText(n *dom.Node, st *css.Style, side, v string) string {
 		} else if tok {
 			to, _ = css.Resolve(far, st.FontSize, room)
 		}
-		return pxText(to)
+		return pxText(to / z)
 	}
 	if !ok {
 		if from = place; tok {
@@ -235,12 +239,12 @@ func (p *Page) insetText(n *dom.Node, st *css.Style, side, v string) string {
 		}
 	}
 	if first {
-		return pxText(from)
+		return pxText(from / z)
 	}
 	if !tok {
 		to = room - from - size
 	}
-	return pxText(to)
+	return pxText(to / z)
 }
 
 func pxText(v float64) string {

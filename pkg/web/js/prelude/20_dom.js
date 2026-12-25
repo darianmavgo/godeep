@@ -1614,18 +1614,13 @@
   // Chromium's serialization live in Go (__cssom, pkg/web/js/cssom.go); the
   // declarations live in the style attribute, so layout sees every change.
   const styleCamel = __cssom("props");
-  // The longhands, and the shorthands between, that a shorthand sets.
-  const shorthands = {
-    __proto__: null, margin: /^margin-(top|right|bottom|left)$/, padding: /^padding-(top|right|bottom|left)$/, inset: /^(top|right|bottom|left)$/,
-    font: /^(font-(style|variant.*|weight|stretch|size|size-adjust|family|kerning|feature-settings|variation-settings|optical-sizing)|line-height)$/,
-    border: /^border-((top|right|bottom|left)(-(width|style|color))?|width|style|color|image.*)$/, "border-width": /^border-\w+-width$/, "border-style": /^border-\w+-style$/, "border-color": /^border-\w+-color$/,
-    "border-top": /^border-top-(width|style|color)$/, "border-right": /^border-right-(width|style|color)$/, "border-bottom": /^border-bottom-(width|style|color)$/, "border-left": /^border-left-(width|style|color)$/,
-    "border-radius": /^border-\w+-\w+-radius$/, "border-image": /^border-image-/, background: /^background-(color|image|repeat|attachment|position.*|size|origin|clip)$/,
-    flex: /^flex-(grow|shrink|basis)$/, "flex-flow": /^flex-(direction|wrap)$/, overflow: /^overflow-[xy]$/, gap: /^(row|column)-gap$/, columns: /^column-(count|width)$/,
-    "list-style": /^list-style-/, animation: /^animation-/, transition: /^transition-/, outline: /^outline-(width|style|color)$/, "text-decoration": /^text-decoration-(line|style|color|thickness)$/,
-    "grid-area": /^grid-(row|column)(-start|-end)?$/, "grid-row": /^grid-row-(start|end)$/, "grid-column": /^grid-column-(start|end)$/, "grid-template": /^grid-template-/,
-  };
-  const covers = (short, name) => !!shorthands[short] && shorthands[short].test(name);
+  // The parts of each shorthand, and for each part how many has each shorthand that it is of.
+  const shorthands = new Map(), partOf = new Map();
+  for (let l = __cssom("shorthands"), i = 0; i < l.length; i += 2) {
+    const parts = l[i + 1].split(" ");
+    shorthands.set(l[i], parts);
+    if (parts.length > 1) for (const p of parts) { if (!partOf.has(p)) partOf.set(p, []); partOf.get(p).push(l[i], parts.length); }
+  }
   const styleNames = new Map(); // IDL attribute name -> dashed property
   for (const c of styleCamel) {
     const d = c.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase()).replace(/^webkit-/, "-webkit-");
@@ -1642,25 +1637,58 @@
     if (typeof n === "string" && p && canons.size < 2000) canons.set(n, p);
     return p;
   };
-  const declText = (d) => {
+  // declText is the text of declarations; attribute says that it is for the attribute.
+  const declText = (d, attribute) => {
+    const had = new Map();
+    let whole = false; // whether a shorthand may say some of it
+    for (let i = 0; i < d.length && !whole; i++) {
+      if (d[i][3]) whole = true;
+      const of = partOf.get(d[i][0]);
+      if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
+    }
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
   };
+  // A side of a box by its place on the page and by the direction of the text are
+  // two properties for one thing: what is set last must stand last.
+  const sides = new Map();
+  const styleSide = (p) => {
+    let s = sides.get(p);
+    if (s === undefined) { s = findStyleSide(p); if (sides.size < 2000) sides.set(p, s); }
+    return s;
+  };
+  const findStyleSide = (p) => {
+    const m = /^(margin|padding|border|scroll-margin|scroll-padding|inset)-(top|right|bottom|left|(?:block|inline)-(?:start|end))(-\w+)?$/.exec(p);
+    if (m) return m[1] + (m[3] || "");
+    if (/^(top|right|bottom|left)$/.test(p)) return "inset";
+    return /^(min-|max-)?(width|height|inline-size|block-size)$/.test(p) ? p.replace(/(width|height|inline-size|block-size)$/, "size") : "";
+  };
+  const byText = /block|inline/;
   // ownStyle sets the attribute to what element.style is now, which no policy is
   // against.
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
-    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
+    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
+    // _quirks reports whether the element is in a document without <!DOCTYPE html>,
+    // where 100 is 100px and ff0000 is a color.
+    _quirks() {
+      if (this._old === null) {
+        const doc = this._el && this._el.ownerDocument;
+        this._old = !!(doc && doc[ID] && rawD("mode", doc[ID]) === 3);
+      }
+      return this._old;
+    }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
     // _decls are the declarations, for reading only: a change is made in a copy
     // of the list and with new declarations.
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s) : [];
+      const decls = s ? __cssom("parse", s, this._quirks()) : [];
       this._cache = { src: s, decls };
       return decls;
     }
@@ -1670,13 +1698,13 @@
       return -1;
     }
     _write(d) {
-      const s = declText(d);
+      const s = declText(d, true);
       if (this._el) ownStyle(this._el, s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v));
+      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
@@ -1687,9 +1715,24 @@
       const p = styleProp(n);
       if (!p) return "";
       const i = this._at(p);
-      return i >= 0 ? this._decls()[i][1] : longhandFromShorthand(this, p);
+      if (i >= 0) return this._decls()[i][1];
+      const all = shorthands.has(p) && this._parts(p);
+      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
     }
-    getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
+    // _parts are the declarations of what a shorthand sets, if there are all.
+    _parts(p) {
+      const l = this._decls(), out = [];
+      if (l.length) for (const n of shorthands.get(p)) { const e = l.find((x) => x[0] === n); if (!e) return null; out.push(e); }
+      return out.length ? out : null;
+    }
+    getPropertyPriority(n) {
+      const p = styleProp(n);
+      if (!p) return "";
+      const i = this._at(p);
+      if (i >= 0) return this._decls()[i][2];
+      const all = shorthands.has(p) && this._parts(p);
+      return all && all.every((e) => e[2]) ? "important" : "";
+    }
     setProperty(n, v, prio = "") {
       const p = styleProp(n);
       if (!p) return;
@@ -1697,58 +1740,37 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
-      const val = __cssom("value", p, v);
+      const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const i = this._at(p), e = [p, val, prio];
-      let d = this._decls().slice();
-      if (i >= 0 && !d.some((x, k) => k > i && covers(x[0], p))) d[i] = e;
-      else { // the last one wins
-        if (i >= 0) d.splice(i, 1);
-        d.push(e);
+      const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
+      if (parts && parts.length) for (let i = 0, none = !d.length, first = d.findIndex((x) => x[0] === parts[0]), last = first >= 0 && first + parts.length / 4 === d.length; i < parts.length; i += 4) {
+        const e = [parts[i], parts[i + 1], prio, parts[i + 2], parts[i + 3]];
+        const at = first < 0 ? -1 : first + i / 4;
+        if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      if (shorthands[p]) d = d.filter((x) => !covers(p, x[0]));
+      else this._put(d, [p, val, prio, "", ""]);
       this._write(d);
+    }
+    // _put sets one in d, in its place if nothing after it is about the same.
+    _put(d, e) {
+      const i = d.findIndex((x) => x[0] === e[0]);
+      if (i < 0) { d.push(e); return; }
+      const side = i + 1 < d.length && styleSide(e[0]);
+      if (side) for (let k = i + 1; k < d.length; k++) if (byText.test(d[k][0]) !== byText.test(e[0]) && styleSide(d[k][0]) === side) { d.splice(i, 1); d.push(e); return; }
+      d[i] = e;
     }
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const i = this._at(p), all = this._decls();
-      const d = all.filter((x, k) => k !== i && !covers(p, x[0]));
-      if (d.length === all.length) return "";
-      this._write(d);
-      return i < 0 ? "" : all[i][1];
+      const all = this._decls(), parts = shorthands.get(p), was = this.getPropertyValue(p);
+      const d = all.filter((x) => x[0] !== p && !(parts && parts.includes(x[0])));
+      if (d.length !== all.length) this._write(d);
+      return was;
     }
     get cssFloat() { return this.getPropertyValue("float"); }
     set cssFloat(v) { this.setProperty("float", v); }
     [Symbol.iterator]() { return this._decls().map((d) => d[0])[Symbol.iterator](); }
   }
-  // Longhands read through a set box shorthand (margin: 1px 2px gives
-  // marginLeft 2px), as Chromium's CSSOM does.
-  const boxSides = { top: 0, right: 1, bottom: 2, left: 3 };
-  const longhandFromShorthand = (st, p) => {
-    let m = /^(margin|padding|inset|border)-(top|right|bottom|left)(-width|-style|-color)?$/.exec(p);
-    let short, idx;
-    if (m) {
-      if (m[1] === "border" && !m[3]) return "";
-      if (m[1] !== "border" && m[3]) return "";
-      short = m[1] === "border" ? "border" + m[3] : m[1];
-      idx = boxSides[m[2]];
-    } else if (p === "top" || p === "right" || p === "bottom" || p === "left") {
-      short = "inset"; idx = boxSides[p];
-    } else if ((m = /^(overflow)-(x|y)$|^(row|column)-gap$/.exec(p))) {
-      short = m[1] ? "overflow" : "gap";
-      idx = m[1] ? (m[2] === "x" ? 0 : 1) : (m[3] === "row" ? 0 : 1);
-      const d = st._decls().find((x) => x[0] === short);
-      if (!d) return "";
-      const w = d[1].split(/ (?![^(]*\))/);
-      return w[Math.min(idx, w.length - 1)];
-    } else return "";
-    const d = st._decls().find((x) => x[0] === short);
-    if (!d) return "";
-    const w = d[1].split(/ (?![^(]*\))/);
-    const pick = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 1], [0, 1, 2, 3]][w.length - 1];
-    return pick ? w[pick[idx]] : "";
-  };
   // CSS properties as IDL attributes (camelCase, webkitCase, WebkitCase and
   // dashed names) via a Proxy on the prototype chain: 'boxShadow' in style
   // is true exactly for the properties Chromium exposes.
@@ -2623,8 +2645,8 @@
       while (this.firstChild) takeOut(this, this.firstChild); putIn(this, f, null);
     }
     get outerText() { return this.innerText; }
-    get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
-    get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
+    get offsetWidth() { return Math.round(rawD("size", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(rawD("size", checkNode(this))[3]); }
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
