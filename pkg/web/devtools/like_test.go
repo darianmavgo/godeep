@@ -277,11 +277,12 @@ func newOwn(t *testing.T, address string) *own {
 	return o
 }
 
-// settle waits that long, and then until all frames have loaded what they are to show.
+// settle waits that long and for some turns of the page, which a busy machine may not
+// have given by then, and then until all frames have loaded what they are to show.
 func (o *own) settle(least time.Duration) {
-	for begun := time.Now(); ; time.Sleep(2 * time.Millisecond) {
+	for begun, turns := time.Now(), 1; ; time.Sleep(2 * time.Millisecond) {
 		o.b.tick()
-		if time.Since(begun) < least {
+		if turns++; turns <= 5 || time.Since(begun) < least {
 			continue
 		}
 		if o.b.page != nil && o.b.page.EnsureJS() == nil {
