@@ -719,7 +719,7 @@ func (a *Style) bakedEqual(b *Style) bool {
 		return false // the text on the lines has it
 	}
 	return a.Color == b.Color && slices.Equal(a.TextShadows, b.TextShadows) && a.Decoration == b.Decoration && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough && a.SVG.equal(b.SVG) && a.Ink() == b.Ink() &&
-		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder) && a.Behind.bakedEqual(b.Behind)
+		a.Before.bakedEqual(b.Before) && a.After.bakedEqual(b.After) && a.Marker.bakedEqual(b.Marker) && a.Placeholder.bakedEqual(b.Placeholder) && a.Behind.bakedEqual(b.Behind) && a.FieldParts.equal(b.FieldParts, (*Style).bakedEqual)
 }
 
 // inheritEqual reports whether children inherit the same from a and b.
@@ -847,6 +847,11 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if s.rs.selection.count > 0 {
 		s.match(&s.rs.selection, n, nil)
 	}
+	selection := len(s.hits)
+	partFrom, partTo := partsIn(n.Tag, strings.ToLower(n.Get("type")))
+	if partFrom < partTo {
+		s.match(&s.rs.parts, n, nil)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -947,14 +952,27 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 			st.Behind.Display = "block"
 		}
 	}
-	if len(s.hits) > backdrop {
-		st.Selected = computeStyle(n, st, take(backdrop, len(s.hits)), "selection", s.on, root, s.remCache, s.units)
+	if selection > backdrop {
+		st.Selected = computeStyle(n, st, take(backdrop, selection), "selection", s.on, root, s.remCache, s.units)
 	}
 	if marker > placeholder && st.Display == "list-item" {
 		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.on, root, s.remCache, s.units)
 	}
 	if placeholder > after {
 		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.on, root, s.remCache, s.units)
+	}
+	if partFrom < partTo && (st.Appearance == "none" || slices.ContainsFunc(s.hits[selection:], func(c *crule) bool { return c.r.Origin != OriginUA })) {
+		st.FieldParts = &Parts{}
+		for i := partFrom; i < partTo; i++ {
+			s.rules = s.rules[:0]
+			for _, c := range s.hits[selection:] {
+				if c.r.Sel.PseudoElem == partNames[i] {
+					s.rules = append(s.rules, c.r)
+				}
+			}
+			st.FieldParts[i] = computeStyle(n, st, s.rules, partNames[i], s.on, root, s.remCache, s.units)
+			st.ByFont = st.ByFont || st.FieldParts[i].ByFont
+		}
 	}
 	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
 		st.ByFont = st.ByFont || p != nil && p.ByFont

@@ -468,7 +468,7 @@ o.textContent=R.join('\n')</script>`, `=> 0,0,400,48 0,0,80,40 0,40,20,8
 => 0,0,400,120 0,0,80,40 80,0,20,8
 => 0,0,400,120 0,0,30,40 30,0,20,8
 => 0,0,400,120 0,0,80,40 80,0,20,8
-=> 0,0,400,120 0,0,10,9 10,0,20,8`, map[int]bool{16: true, 17: true, 18: true, 19: true, 20: true, 21: true, 22: true, 23: true, 24: true, 25: true, 28: true, 29: true, 30: true, 64: true, 79: true, 146: true, 186: true, 195: true, 244: true, 259: true, 331: true, 332: true, 333: true, 334: true, 335: true, 336: true, 337: true, 338: true, 339: true, 340: true, 341: true, 343: true, 344: true, 345: true, 376: true, 377: true, 378: true, 379: true, 380: true, 381: true, 382: true, 383: true, 384: true, 385: true, 388: true, 389: true, 390: true, 424: true, 439: true}},
+=> 0,0,400,120 0,0,10,9 10,0,20,8`, map[int]bool{64: true, 79: true, 146: true, 186: true, 195: true, 244: true, 259: true, 341: true, 424: true, 439: true}},
 		{`<!doctype html><style>body{margin:0}.w{width:200px;display:flex;flex-direction:column;margin-bottom:5px}p{margin:0;width:30px;height:9px}</style><div id=h></div><pre id=o></pre><script>
 const F=['align-items:center','align-items:flex-end','align-items:flex-start','align-items:stretch','align-items:center;height:60px','align-items:flex-end;height:60px','align-items:safe center;width:40px','align-items:center;width:40px','align-items:flex-end;width:40px'];
 const I=['margin-right:10px','margin-left:20px','margin:0 5px 0 15px','margin-left:auto;margin-right:10px','margin:0 auto;padding-left:6px','margin-right:-10px','width:50px;margin-right:10px','width:50%;margin-left:10%','margin-right:auto;margin-left:4px'];

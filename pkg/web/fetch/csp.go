@@ -120,16 +120,23 @@ func (c *CSP) sources(directive string) (list []string, name string, ok bool) {
 type CSPUse struct {
 	Directive  string
 	URL        *url.URL
-	Redirected bool   // URL is where a redirect led
-	Nonce      string // of the element
-	Integrity  string // likewise
-	Dynamic    bool   // a script made the element, not the parser
+	Redirected bool     // URL is where a redirect led
+	First      *url.URL // then: where it was asked for, if that is known
+	Nonce      string   // of the element
+	Integrity  string   // likewise
+	Dynamic    bool     // a script made the element, not the parser
 }
 
 // Allow asks the policies for the use of an address. blocked is nil if it may
 // be used; seen is what the policies that only report have against it.
 func (cs CSPs) Allow(u CSPUse) (blocked *Violation, seen []*Violation) {
-	blocked, seen = cs.ask(u.Directive, violationAddress(u), func(c *CSP, list []string) bool { return c.allows(u, list) })
+	what := violationAddress(u)
+	if u.URL != nil && len(cs) > 0 && (u.Directive == "frame-src" || u.Directive == "object-src") {
+		if to, err := url.Parse(what); err == nil && to.Host != "" && Origin(to) != Origin(cs[0].self) {
+			what = Origin(to)
+		}
+	}
+	blocked, seen = cs.ask(u.Directive, what, func(c *CSP, list []string) bool { return c.allows(u, list) })
 	if blocked != nil || seen != nil {
 		for _, v := range append(seen[:len(seen):len(seen)], blocked) {
 			if v != nil && u.URL != nil {
@@ -165,7 +172,9 @@ func violationAddress(u CSPUse) string {
 	if s := u.URL.Scheme; s != "http" && s != "https" && s != "ws" && s != "wss" {
 		return u.URL.Scheme
 	}
-	if u.Redirected {
+	if u.Redirected && u.First != nil { // as Chromium reports it
+		u.URL = u.First
+	} else if u.Redirected {
 		return Origin(u.URL)
 	}
 	v := *u.URL

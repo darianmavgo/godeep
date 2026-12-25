@@ -512,6 +512,28 @@ func (m *ruleMatch) isType(r *valueRule, t *valuePart) bool {
 		return t.kind == 'd' && cssomLengthUnits[t.unit] && in() || t.kind == 'n' && t.num == 0 || math("l")
 	case "length-percentage":
 		return t.kind == 'd' && cssomLengthUnits[t.unit] && in() || t.kind == 'n' && t.num == 0 || t.kind == '%' && in() || math("l%m")
+	case "length-unit": // not 0, and nothing calculated
+		return t.kind == 'd' && cssomLengthUnits[t.unit] && in()
+	case "length-percentage-unit":
+		return t.kind == 'd' && cssomLengthUnits[t.unit] && in() || t.kind == '%' && in() || math("l%m")
+	case "angle-percentage":
+		return t.kind == 'd' && cssomAngleUnits[t.unit] || t.kind == '%' || t.kind == 'n' && t.num == 0 || math("a%g")
+	case "language-tag":
+		if t.kind != 's' || t.text == "" || len(t.text) > 4 {
+			return false
+		}
+		for _, c := range []byte(t.text) {
+			if c < ' ' || c > '~' {
+				return false
+			}
+		}
+		return true
+	case "area-string":
+		return t.kind == 's' && strings.TrimSpace(t.text) != ""
+	case "path-string":
+		return t.kind == 's' && isPathData(t.text)
+	case "scheme":
+		return t.kind == 'i' && !cssomWide[strings.ToLower(t.text)] && !strings.EqualFold(t.text, "normal") && !strings.EqualFold(t.text, "only") && !strings.EqualFold(t.text, "default")
 	case "angle":
 		return t.kind == 'd' && cssomAngleUnits[t.unit] || math("a")
 	case "angle-or-zero":
@@ -537,6 +559,9 @@ func (m *ruleMatch) isType(r *valueRule, t *valuePart) bool {
 	case "color":
 		if t.kind == 'n' || t.kind == 's' || t.kind == 'd' {
 			return false
+		}
+		if t.kind == 'f' {
+			return m.whole(m.g.types["color-function"], []valuePart{*t})
 		}
 		_, ok := cssomColor(m.text[t.from:t.to])
 		return ok
@@ -577,7 +602,7 @@ func isMathName(name string) bool {
 }
 
 // mathKind is what a component of a math function comes to: n(umber) l(ength) % m(ix of
-// both) a(ngle) t(ime) r(esolution) f(lex), or 0 if it is none of them.
+// both) a(ngle) g (an angle and a percentage) t(ime) r(esolution) f(lex), or 0 if it is none of them.
 func mathKind(t valuePart) byte {
 	switch t.kind {
 	case 'n':
@@ -714,8 +739,61 @@ func addKinds(a, b byte) byte {
 		return b
 	case strings.IndexByte("l%m", a) >= 0 && strings.IndexByte("l%m", b) >= 0:
 		return 'm'
+	case strings.IndexByte("a%g", a) >= 0 && strings.IndexByte("a%g", b) >= 0:
+		return 'g'
 	}
 	return 0
+}
+
+// isPathData reports whether s is the data of an SVG path, whole and not empty.
+func isPathData(s string) bool {
+	skip := func() { s = strings.TrimLeft(s, " \t\n\r\f") }
+	sep := func() {
+		skip()
+		if strings.HasPrefix(s, ",") {
+			s = s[1:]
+			skip()
+		}
+	}
+	if skip(); s == "" || s[0] != 'M' && s[0] != 'm' {
+		return false
+	}
+	counts := map[byte]int{'m': 2, 'l': 2, 'h': 1, 'v': 1, 'c': 6, 's': 4, 'q': 4, 't': 2, 'a': 7}
+	for skip(); s != ""; skip() {
+		c := s[0] | 0x20
+		if s = s[1:]; c == 'z' {
+			continue
+		}
+		n := counts[c]
+		if n == 0 {
+			return false
+		}
+		for first := true; ; first = false {
+			if first {
+				skip()
+			} else if sep(); s == "" || s[0]|0x20 >= 'a' && s[0]|0x20 <= 'z' {
+				break
+			}
+			for i := range n {
+				if i > 0 {
+					sep()
+				}
+				if c == 'a' && (i == 3 || i == 4) {
+					if s == "" || s[0] != '0' && s[0] != '1' {
+						return false
+					}
+					s = s[1:]
+					continue
+				}
+				l := cssomNumLen(s, 0)
+				if l == 0 {
+					return false
+				}
+				s = s[l:]
+			}
+		}
+	}
+	return true
 }
 
 // sumKind is mathKind for a sum of products. + and - need space on both sides.

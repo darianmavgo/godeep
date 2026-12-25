@@ -133,6 +133,15 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 		return said(get("text-emphasis-style"), get("text-emphasis-color")), true
 	case "-webkit-text-stroke":
 		return said(get("-webkit-text-stroke-width"), get("-webkit-text-stroke-color")), true
+	case "text-box":
+		trim, edge := get("text-box-trim"), get("text-box-edge")
+		if trim == "none" && edge == "auto" {
+			return "normal", true
+		}
+		if trim == "trim-both" && edge != "auto" {
+			return edge, true
+		}
+		return said(trim, notUsual(edge, "auto")), true
 	case "font-synthesis":
 		var out []string
 		for _, w := range [...]string{"weight", "style", "small-caps"} {

@@ -43,7 +43,7 @@
     }),
   };
   // These know more than what the files before have.
-  const precise = ["long", "ulong", "between", "word", "named"];
+  const precise = ["legacy", "long", "ulong", "between", "word", "named"];
   const add = (name, props) => {
     const C = g[name];
     if (typeof C !== "function") return;
@@ -58,13 +58,15 @@
   const texts = (s) => s.split(" ").map((p) => [p]);
   const color = (s) => s.split(" ").map((p) => [p, "legacy"]);
   const priority = ["fetchPriority", "word", "fetchpriority", ["high", "low", "auto"], "auto"];
-  const lazy = ["loading", "word", "loading", ["lazy", "eager"], "eager"];
+  const lazy = ["loading", "word", "loading", ["lazy", "eager", "auto"], "auto"];
   add("HTMLElement", [["enterKeyHint", "word", "enterkeyhint", ["enter", "done", "go", "next", "previous", "search", "send"]], ["inputMode", "word", "inputmode", ["none", "text", "tel", "url", "email", "numeric", "decimal", "search"]],
     ["popover", "named", "popover", { auto: "auto", "": "auto", hint: "hint", manual: "manual" }, null, "manual"],
     ["autocapitalize", "named", "autocapitalize", { "": "", off: "none", none: "none", on: "sentences", sentences: "sentences", words: "words", characters: "characters" }, "", "sentences"]]);
   add("HTMLMediaElement", [["preload", "named", "preload", { none: "none", metadata: "metadata", auto: "auto", "": "auto" }, "metadata", "metadata"]]);
   const sent = ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"];
-  add("HTMLFormElement", [["enctype", "word", "enctype", sent, sent[0]], ["encoding", "word", "enctype", sent, sent[0]]]);
+  add("HTMLFormElement", [["enctype", "word", "enctype", sent, sent[0]], ["encoding", "word", "enctype", sent, sent[0]], ["method", "word", "method", ["get", "post", "dialog"], "get"]]);
+  const cors = ["crossOrigin", "named", "crossorigin", { "": "anonymous", anonymous: "anonymous", "use-credentials": "use-credentials" }, null, "anonymous"];
+  for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement"]) add(n, [cors]);
   add("HTMLAnchorElement", texts("charset coords name rev shape hrefTranslate"));
   add("HTMLAreaElement", [...texts("alt coords shape target download ping rel"), ["noHref", "bool"]]);
   add("HTMLBRElement", [["clear"]]);

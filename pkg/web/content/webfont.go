@@ -85,7 +85,7 @@ func (p *Page) getFont(src webFontSrc, n int) {
 			if p.fetcher == nil {
 				break
 			}
-			if data, err = p.fetchFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
+			if data, err = p.sharedFont(ctx, u, from, sheets[i]); err == nil && len(data) > 0 {
 				break
 			}
 		}
@@ -194,6 +194,44 @@ func (p *Page) fontMetrics(family string, size float64, weight int, italic bool)
 		Cap:  float64(m.CapHeight) / 64,
 		Line: f.Ascent + f.Descent + f.LineGap,
 	}
+}
+
+// fontFile is a font on its way, or here.
+type fontFile struct {
+	done chan struct{}
+	data []byte
+	err  error
+}
+
+// sharedFont is fetchFont for a file that several rules may name, one for each
+// weight: it is asked for once, unless that failed before.
+func (p *Page) sharedFont(ctx context.Context, ref string, from fetchFrom, sr cssReferrer) ([]byte, error) {
+	p.fontMu.Lock()
+	f := p.fontFiles[ref]
+	first := f == nil
+	if first {
+		f = &fontFile{done: make(chan struct{})}
+		if p.fontFiles == nil {
+			p.fontFiles = map[string]*fontFile{}
+		}
+		p.fontFiles[ref] = f
+	}
+	p.fontMu.Unlock()
+	if !first {
+		select {
+		case <-f.done:
+			return f.data, f.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	defer close(f.done)
+	if f.data, f.err = p.fetchFont(ctx, ref, from, sr); f.err != nil {
+		p.fontMu.Lock()
+		delete(p.fontFiles, ref)
+		p.fontMu.Unlock()
+	}
+	return f.data, f.err
 }
 
 func (p *Page) fetchFont(ctx context.Context, ref string, from fetchFrom, sr cssReferrer) ([]byte, error) {

@@ -17,6 +17,10 @@ bin/gapcheck.exe -suite boxes -seed 7 -n 5000
 | `values` | the same of the 7,700 values that the web platform tests in Chromium's source give a property as valid or not | `values.txt` |
 | `members` | every member of 700 interfaces: is it there, what does it give, what after 12 odd values were set, what for 14 lists of odd arguments | `members.txt` |
 | `boxes` | small random pages of the declarations that sites use most, in the font Ahem: where is every box. What differs by more than 0.6 px is cut down to the smallest page that still differs | `boxes.txt` |
+| `blink` | Chromium's own tests (web_tests and the Web Platform Tests in it), read from its source and never copied: of those Chromium passes when opened like any page, how many does Gomium pass. `-files` says how many files, 0 is all | `blink.txt` |
+
+Each full run of a suite is kept as a row in this computer's godeep.db, with the date and the commit (+: with changes
+since). `bin/gapcheck.exe -history` prints them, and a run says how many more are right than the last time.
 
 A list has the worst kind of difference first, then what the most saved sites have. "sites 30, 45" is: 30 sites
 have just this declaration, 45 the property. For members the numbers count scripts that say `.name`, which may

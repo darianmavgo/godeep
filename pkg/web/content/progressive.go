@@ -237,7 +237,7 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		return nil, fmt.Errorf("image: nil job")
 	}
 	if strings.HasPrefix(j.ref, "data:") {
-		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, false); err != nil {
+		if err := p.subresourceAllowed(j.from, "image", &url.URL{Scheme: "data"}, nil); err != nil {
 			return nil, err
 		}
 		b, err := decodeData(j.ref)
@@ -254,6 +254,9 @@ func (p *Page) fetchImageJob(ctx context.Context, j *imageJob) (image.Image, err
 		img = p.ofPage(img)
 		p.setReadable(img)
 		return img, nil
+	}
+	if j.gone {
+		return nil, fmt.Errorf("image %s: no such blob", j.ref)
 	}
 	cacheKey, own, cors := p.imageKey(j)
 	if img, err := p.cachedImage(j); img != nil || err != nil {
@@ -334,7 +337,7 @@ func (p *Page) cachedImage(j *imageJob) (image.Image, error) {
 	}
 	if u, err := url.Parse(resolveImageCacheKey(j.from.doc.base, j.ref)); err == nil {
 		u, _ = p.secured(u, "image")
-		if err := p.subresourceAllowed(j.from, "image", u, false); err != nil {
+		if err := p.subresourceAllowed(j.from, "image", u, nil); err != nil {
 			return nil, err
 		}
 	}
@@ -370,6 +373,7 @@ type imageJob struct {
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
 	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
+	gone           bool   // its blob: address stood for nothing when it was asked for
 	holds          bool   // the load event of the window waits for it
 	referrer       string // originating stylesheet URL for CSS url(...)
 	referrerPolicy string // originating stylesheet's Referrer-Policy header
@@ -522,7 +526,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 		}
 		if strings.HasPrefix(ref, "data:") {
 			var img image.Image
-			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, false)
+			err := p.subresourceAllowed(p.from(nil), "image", &url.URL{Scheme: "data"}, nil)
 			if err == nil {
 				img, err = fetchImage(context.Background(), p.Base, ref, nil)
 			}
@@ -702,12 +706,37 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 
 // downloadImage fetches and decodes j in the background and calls done on the
 // page's goroutine, with nil if it failed.
+//
+// What a blob: address stands for counts when the script that asks for it has
+// ended (ImageLoader::EnqueueImageLoadingMicroTask): a script that revokes it at
+// once has no picture, and one that does so later has.
 func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 	if p.imageSlots == nil {
 		p.imageSlots = make(chan struct{}, imageWorkers)
 	}
 	rt, slots, ctx := p.Runtime, p.imageSlots, p.ctxOrBG()
 	rt.Begin()
+	if strings.HasPrefix(j.ref, "blob:") {
+		start := func() {
+			if p.fetcher.HasBlob(j.ref) {
+				j.from.begun = time.Now()
+			} else {
+				j.gone = true
+			}
+			p.download(ctx, slots, j, done)
+		}
+		if iso := rt.V8(); iso != nil && iso.Running() {
+			iso.EnqueueMicrotask(func(context.Context) { start() })
+		} else {
+			start()
+		}
+		return
+	}
+	p.download(ctx, slots, j, done)
+}
+
+func (p *Page) download(ctx context.Context, slots chan struct{}, j *imageJob, done func(image.Image)) {
+	rt := p.Runtime
 	p.spawn(func(context.Context) {
 		var img image.Image
 		var err error

@@ -267,12 +267,32 @@
     constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
     get length() { return this._n; }
     item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
-    forEach(fn, t) { for (let i = 0; i < this._n; i++) fn.call(t, this[i], i, this); }
-    *[Symbol.iterator]() { for (let i = 0; i < this._n; i++) yield this[i]; }
-    *entries() { for (let i = 0; i < this._n; i++) yield [i, this[i]]; }
-    *keys() { for (let i = 0; i < this._n; i++) yield i; }
-    *values() { yield* this; }
   }
+  // Lists by number walk as arrays do.
+  for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(NodeList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
+  // __walks makes the function that starts a walk of its own kind; listOf gives an
+  // object's entries, which may change as the walk goes on.
+  _int.__walks = (kind, listOf) => {
+    const steps = new WeakMap();
+    const P = Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())), {
+      next: { value: { next() { const step = steps.get(this); if (!step) throw new TypeError("Illegal invocation"); return step(); } }.next, writable: true, enumerable: true, configurable: true },
+      [Symbol.toStringTag]: { value: kind, configurable: true },
+    });
+    return (from, of) => {
+      let at = 0;
+      const o = Object.create(P);
+      steps.set(o, () => { const l = listOf(from); return at < l.length ? { done: false, value: of(l[at++]) } : { done: true, value: undefined }; });
+      return o;
+    };
+  };
+  class DOMRectList {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    get length() { if (this._n === undefined) throw new TypeError("Illegal invocation"); return this._n; }
+    item(i) { i >>>= 0; return i < this._n ? this[i] : null; }
+  }
+  Object.defineProperty(DOMRectList.prototype, Symbol.iterator, { value: Array.prototype[Symbol.iterator], writable: true, configurable: true });
+  define(g, "DOMRectList", DOMRectList);
+  const rectList = (l) => { const o = Object.create(DOMRectList.prototype); define(o, "_n", l.length); for (let i = 0; i < l.length; i++) o[i] = l[i]; return o; };
   class HTMLCollection {
     constructor(items) { items.forEach((n, i) => { this[i] = n; }); define(this, "_n", items.length); }
     get length() { return this._n; }
@@ -1056,7 +1076,7 @@
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
-      setHTML(this, v == null ? "" : String(v));
+      setHTML(this, v === null ? "" : String(v));
     }
     setHTML(html) { checkNode(this); setHTML(this, String(html)); }
     setHTMLUnsafe(html) { unsafeHTML(this, html); }
@@ -1224,13 +1244,9 @@
     }
     replace(a, b) { const l = this._get(); const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this._set([...new Set(l)]); return true; }
     supports() { return true; }
-    forEach(fn, t) { this._get().forEach((v, i) => fn.call(t, v, i, this)); }
-    [Symbol.iterator]() { return this._get()[Symbol.iterator](); }
-    entries() { return this._get().entries(); }
-    keys() { return this._get().keys(); }
-    values() { return this._get().values(); }
     toString() { return this.value; }
   }
+  for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(DOMTokenList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
   define(g, "DOMTokenList", DOMTokenList);
 
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -1710,7 +1726,7 @@
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       checkNode(this);
-      setHTML(this, v == null ? "" : String(v));
+      setHTML(this, v === null ? "" : String(v));
     }
     get outerHTML() { return rawD("outerHTML", checkNode(this)); }
     set outerHTML(v) {
@@ -1740,7 +1756,7 @@
     getClientRects() {
       const r = rawD("pieces", checkNode(this)), out = [];
       for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
-      return out;
+      return rectList(out);
     }
     get clientWidth() { return Math.round(rawD("client", checkNode(this))[2]); }
     get clientHeight() { return Math.round(rawD("client", checkNode(this))[3]); }
@@ -2483,6 +2499,11 @@
   } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
   html("HTMLLegendElement", ["legend"]);
+  html("HTMLMarqueeElement", ["marquee"]);
+  html("HTMLParamElement", ["param"]);
+  html("HTMLFrameElement", ["frame"]);
+  html("HTMLFrameSetElement", ["frameset"]);
+  html("HTMLDirectoryElement", ["dir"]);
   html("HTMLDetailsElement", ["details"], [["open", "bool"]]);
   html("HTMLDialogElement", ["dialog"], [["open", "bool"]]);
   define(_int, "__wrapID", (id) => wrap(id));
@@ -2512,10 +2533,15 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const valueProp = (C) => defProps(C.prototype, {
-    value: { get() { checkNode(this); const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
+    value: { get() { checkNode(this); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
         const area = this.localName === "textarea";
         v = v === null ? "" : String(v);
+        if (!area && this.type === "file") {
+          if (v !== "") throw new DOMException("Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError");
+          ex(this).files = _int.__fileList([]);
+          return;
+        }
         if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
         if (area) v = v.replace(/\r\n?/g, "\n");
         else if (oneLine.has(this.type)) v = v.replace(/[\r\n]/g, "");
@@ -2709,11 +2735,16 @@
   valueProp(Input);
   mix(Input, control);
   defProps(Input.prototype, {
-    type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return t; }, set(v) { setAttr(this, "type", v); } },
+    type: { get() { const t = (this.getAttribute("type") || "text").toLowerCase(); return inputTypes.has(t) ? t : "text"; }, set(v) { setAttr(this, "type", v); } },
     checked: { get() { checkNode(this); return isLive(this, "checked"); }, set(v) { checkNode(this); if (v && this.type === "radio") uncheckGroup(this); setFlag(this, "checked", !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
     indeterminate: { get() { return !!ex(this).indeterminate; }, set(v) { setMixed(this, !!v); } },
-    files: { get() { checkNode(this); return []; } },
+    files: { get() { checkNode(this); if (this.type !== "file") return null; const e = ex(this); return e.files || (e.files = _int.__fileList([])); }, set(v) {
+      checkNode(this);
+      if (v === null || v === undefined) return;
+      if (!(v instanceof g.FileList)) throw new TypeError("Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.");
+      if (this.type === "file") ex(this).files = v;
+    } },
     webkitEntries: { get() { checkNode(this); return []; } },
     valueAsDate: { get() { checkNode(this); return null; }, set() { checkNode(this); } },
     valueAsNumber: { get() { return parseFloat(this.value); }, set(v) { this.value = String(v); } },
@@ -2747,7 +2778,7 @@
   };
   defProps(Select.prototype, {
     options: { get() { return optionsOf(this); } },
-    selectedOptions: { get() { return chosen(this); } },
+    selectedOptions: { get() { const l = chosen(this), was = ex(this).chosen; return was && was._n === l.length && l.every((o, i) => o === was[i]) ? was : (ex(this).chosen = new HTMLCollection(l)); } },
     selectedIndex: { get() { return Array.from(this.options).indexOf(chosen(this)[0]); }, set(i) { i |= 0; choose(this, (o, j) => j === i); } },
     value: { get() { const o = chosen(this)[0]; return o ? o.value : ""; }, set(v) { v = String(v); choose(this, (o) => o.value === v); } },
     length: { get() { return optionsOf(this).length; }, set(n) { cutOptions(this, n >>> 0); } },
@@ -3127,7 +3158,7 @@
         return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
       case 8: return Comment.prototype;
-      case 9: return ns === "xml" ? XMLDocument.prototype : g.Document.prototype;
+      case 9: return ns === "xml" ? XMLDocument.prototype : HTMLDocument.prototype;
       case 10: return DocumentType.prototype;
       case 11: return DocumentFragment.prototype;
     }
@@ -3655,7 +3686,7 @@
     }
     getClientRects() {
       const out = [];
-      if (!this.startContainer.isConnected) return out;
+      if (!this.startContainer.isConnected) return rectList(out);
       const whole = new Set();
       for (const n of this._nodes()) {
         if (isText(n)) {
@@ -3663,13 +3694,13 @@
           for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
         } else if (n.nodeType === 1 && this._contains(n)) {
           whole.add(n);
-          if (!whole.has(n.parentNode)) out.push(...n.getClientRects());
+          if (!whole.has(n.parentNode)) out.push(...Array.from(n.getClientRects()));
         }
       }
-      return out;
+      return rectList(out);
     }
     getBoundingClientRect() {
-      const all = this.getClientRects(), some = all.filter((r) => r.width && r.height);
+      const all = Array.from(this.getClientRects()), some = all.filter((r) => r.width && r.height);
       if (!some.length) return all[0] || new DOMRect();
       const x = Math.min(...some.map((r) => r.left)), y = Math.min(...some.map((r) => r.top));
       return new DOMRect(x, y, Math.max(...some.map((r) => r.right)) - x, Math.max(...some.map((r) => r.bottom)) - y);
@@ -3854,10 +3885,10 @@
     adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() { return focused && focused.isConnected ? focused : this.body; }
-    hasFocus() { return !unseen && !(outside ?? g.parent !== g); }
+    hasFocus() { return this === g.document && !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
-    get visibilityState() { return unseen ? "hidden" : "visible"; }
-    get hidden() { return unseen; }
+    get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
+    get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
     get characterSet() { return charset(); }
@@ -3868,11 +3899,11 @@
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
     set location(v) { g.location.href = v; }
-    get URL() { return g.location.href; }
-    get documentURI() { return g.location.href; }
+    get URL() { return ex(this).blank ? "about:blank" : g.location.href; }
+    get documentURI() { return this.URL; }
     get baseURI() {
-      let at = g.location.href;
-      if (at.startsWith("about:")) try { at = __host("baseURL") || at; } catch {} // that of the page that made this one
+      let at = this.URL;
+      if (this === g.document && at.startsWith("about:")) try { at = __host("baseURL") || at; } catch {} // that of the page that made this one
       const b = this.querySelector("base[href]");
       if (b) try {
         const to = new URL(b.getAttribute("href"), at).href;
@@ -3883,8 +3914,8 @@
     get domain() { return g.location.hostname; }
     set domain(v) {}
     get referrer() { return __host("referrer") || ""; }
-    get cookie() { boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
-    set cookie(v) { boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
+    get cookie() { if (this !== g.document) return ""; boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
+    set cookie(v) { v = String(v); if (this !== g.document) return; boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
     get lastModified() {
       const d = new Date(), two = (n) => String(n).padStart(2, "0");
       return two(d.getMonth() + 1) + "/" + two(d.getDate()) + "/" + d.getFullYear() + " " + [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(":");
@@ -3908,10 +3939,11 @@
     get implementation() {
       if (this[IMPL]) return this[IMPL];
       const made = {
-        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); if (title !== undefined) d.title = title; return d; },
+        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); ex(d).blank = true; if (title !== undefined) d.title = title; return d; },
         createDocument: (ns, name, type) => {
           anyXML = true;
           const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
+          ex(d).blank = true;
           if (type && type[ID]) d.appendChild(type);
           if (name !== null && name !== undefined && name !== "") d.appendChild(d.createElementNS(ns, name));
           return d;

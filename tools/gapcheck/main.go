@@ -9,6 +9,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,7 +28,7 @@ import (
 
 func main() {
 	home, _ := os.UserHomeDir()
-	suites := flag.String("suite", "css,values,members,boxes", "which suites to run")
+	suites := flag.String("suite", "css,values,members,boxes,blink", "which suites to run")
 	src := flag.String("src", filepath.Join(home, "Documents", "chromium_project", "chromium", "src"), "Chromium's source")
 	program := flag.String("chrome", "", "the Chromium to compare with (default: the one of version "+webref.ChromiumVersion+")")
 	sites := flag.String("sites", "", "folder of saved sites, to weigh the gaps by; needed once, the counts are kept")
@@ -36,13 +37,30 @@ func main() {
 	only := flag.String("only", "", "only the pages whose names match")
 	port := flag.Int("port", 8471, "of the server for the pages; the same each time, since answers name it")
 	seed := flag.Uint64("seed", 1, "of the small pages that the suite boxes makes up")
-	count := flag.Int("n", 2000, "how many of them")
+	n := flag.Int("n", 2000, "how many of them")
 	shrink := flag.Int("shrink", 60, "how many that differ are cut down")
+	files := flag.Int("files", 1000, "about how many files of Chromium's own tests, 0 for all")
 	work := flag.Bool("worker", false, "internal: open the pages on the input in Gomium")
+	past := flag.Bool("history", false, "print the counts of all runs and stop")
 	flag.Parse()
 	if *work {
 		worker()
 		return
+	}
+	ctx := context.Background()
+	if *past {
+		t, err := counts()
+		check(err)
+		all, err := history(ctx, t)
+		check(err)
+		fmt.Print(historyText(all))
+		return
+	}
+	own := *program != ""
+	keep := func(suite, what string, same, asked, broken int) {
+		if *only == "" && !own {
+			check(record(ctx, count{Suite: suite, What: what, Same: same, Asked: asked, Broken: broken}))
+		}
 	}
 	var err error
 	if *program == "" {
@@ -74,9 +92,25 @@ func main() {
 			r.weigh = func(g string) int { return u["prop "+g] }
 			r.kind = cssKind
 		case "boxes":
-			r, small := c.boxes(u, *seed, *count, *shrink)
+			r, small := c.boxes(u, *seed, *n, *shrink)
 			fmt.Printf("boxes: %d of %d small pages are Chromium's (%.2f%%), %d pages broken, in %v\n", r.same, r.asked, 100*float64(r.same)/float64(r.asked), len(r.broken), time.Since(begun).Round(time.Second))
 			check(os.WriteFile(filepath.Join(*out, "boxes.txt"), []byte(writeBoxes(r, small, u)), 0o644))
+			keep(name, fmt.Sprintf("%d pages, seed %d", *n, *seed), r.same, r.asked, len(r.broken))
+			continue
+		case "blink":
+			pages, err := blinkPages(s.blink, *files)
+			check(err)
+			all := c.blink(pages)
+			same, passed, broken := 0, 0, 0
+			for _, t := range all {
+				same, passed = same+t.same, passed+t.passed
+				if t.broken != "" {
+					broken++
+				}
+			}
+			fmt.Printf("blink: %d of %d tests that Chromium passes (%.2f%%), %d of %d files broken, in %v\n", same, passed, 100*float64(same)/float64(max(1, passed)), broken, len(all), time.Since(begun).Round(time.Second))
+			check(os.WriteFile(filepath.Join(*out, "blink.txt"), []byte(writeBlink(all)), 0o644))
+			keep(name, fmt.Sprintf("%d files", *files), same, passed, broken)
 			continue
 		case "members":
 			r = c.compare(c.memberPages())
@@ -106,6 +140,7 @@ func main() {
 		}
 		fmt.Printf("%s: %d of %d answers are Chromium's (%.2f%%), %d pages broken, in %v\n", name, r.same, r.asked, 100*float64(r.same)/float64(max(1, r.asked)), len(r.broken), time.Since(begun).Round(time.Second))
 		check(r.write(filepath.Join(*out, name+".txt")))
+		keep(name, "all", r.same, r.asked, len(r.broken))
 	}
 }
 
@@ -156,7 +191,7 @@ func (c *checker) chromium(pages []page) map[string]outcome {
 		for _, p := range part {
 			o := a[p.ID]
 			maps.DeleteFunc(o.Answers, func(q, v string) bool { return b[p.ID].Answers[q] != v })
-			if o.Broken == "" {
+			if o.Broken == "" || p.File { // some tests never end by themselves
 				c.had.put(p, o)
 			}
 			out[p.ID] = o
