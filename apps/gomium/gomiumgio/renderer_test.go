@@ -5,7 +5,9 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -206,11 +208,64 @@ func TestClosedTabLeavesNothing(t *testing.T) {
 
 // Many endless workers behind leave the shown tab its time.
 func TestWorkersBesideAnotherTab(t *testing.T) {
-	alone, with, held := besides(t, `<!doctype html><title>bad</title><script>
-		for (let i = 0; i < 64; i++) new Worker(URL.createObjectURL(new Blob(["for (;;) ;"])))</script>`)
-	if with < alone/2 || held > 0.25 {
-		t.Errorf("the page counted %.0f times a second, and %.0f beside the workers; %.0f%% of the time went into slow frames", alone, with, held*100)
+	var said []string
+	for tries := 0; len(said) < 3; tries++ { // other programs may take the processors away once, but workers that hold up the window do it each time
+		if share := processors(); share < 0.5 {
+			if tries == 10 {
+				t.Skipf("other programs leave %.0f%% of the processors, so slow frames say nothing: %s", share*100, strings.Join(said, "; "))
+			}
+			time.Sleep(time.Second)
+			continue
+		}
+		good := false
+		t.Run("", func(t *testing.T) {
+			alone, with, held := besides(t, `<!doctype html><title>bad</title><script>
+				for (let i = 0; i < 64; i++) new Worker(URL.createObjectURL(new Blob(["for (;;) ;"])))</script>`)
+			good = with >= alone/2 && held <= 0.25
+			if share := processors(); !good && share < 0.5 {
+				t.Logf("not counted: other programs leave %.0f%% of the processors", share*100)
+			} else {
+				said = append(said, fmt.Sprintf("the page counted %.0f times a second, and %.0f beside the workers; %.0f%% more of the time went into slow frames", alone, with, held*100))
+			}
+		})
+		if good || t.Failed() {
+			return
+		}
 	}
+	t.Errorf("each time: %s", strings.Join(said, "\n"))
+}
+
+// processors is the part of the computer's processors that this program gets when
+// it wants all of them. Two threads of one core count as less than two.
+func processors() float64 {
+	n := runtime.GOMAXPROCS(0)
+	work := func(d time.Duration) (turns float64) {
+		x := 1.0
+		for begun := time.Now(); time.Since(begun) < d; turns++ {
+			for range 10000 {
+				x = x*1.0000001 + 1e-9
+			}
+		}
+		if x == 0 {
+			return 0
+		}
+		return turns / d.Seconds()
+	}
+	alone := 0.0
+	for range 10 {
+		alone = max(alone, work(5*time.Millisecond))
+	}
+	each := make([]float64, n)
+	var wg sync.WaitGroup
+	for i := range each {
+		wg.Go(func() { each[i] = work(300 * time.Millisecond) })
+	}
+	wg.Wait()
+	all := 0.0
+	for _, x := range each {
+		all += x
+	}
+	return all / alone / float64(n)
 }
 
 // A tab that fills the memory loses its page, at limits.script_memory_megabytes
