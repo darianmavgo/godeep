@@ -2325,6 +2325,11 @@ func ParseFragment(r io.Reader, context *Node) ([]*Node, error) {
 	return ParseFragmentWithOptions(r, context)
 }
 
+// ParseOptionQuirks has a fragment parsed as in a document in quirks mode.
+func ParseOptionQuirks(quirks bool) ParseOption {
+	return func(p *parser) { p.quirks = quirks }
+}
+
 // ParseOption configures a parser.
 type ParseOption func(p *parser)
 
@@ -2391,6 +2396,9 @@ func ParseFragmentWithOptions(r io.Reader, context *Node, opts ...ParseOption) (
 
 	for _, f := range opts {
 		f(p)
+	}
+	if !p.scripting && contextTag == "noscript" {
+		p.tokenizer = NewTokenizer(r)
 	}
 
 	root := &Node{

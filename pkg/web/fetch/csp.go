@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf16"
 )
 
 // Content Security Policy, level 3: what a document says of the scripts, styles
@@ -389,7 +390,10 @@ func (cs CSPs) AllowInline(directive, nonce, text string, dynamic bool) (blocked
 
 // AllowEval asks for making code of strings.
 func (cs CSPs) AllowEval() (blocked *Violation, seen []*Violation) {
-	return cs.ask("script-src", "eval", func(_ *CSP, list []string) bool { return hasSource(list, "'unsafe-eval'") })
+	trusted := slices.ContainsFunc(cs, func(c *CSP) bool { return !c.ReportOnly && c.trustedTypes() })
+	return cs.ask("script-src", "eval", func(_ *CSP, list []string) bool {
+		return hasSource(list, "'unsafe-eval'") || trusted && hasSource(list, "'trusted-types-eval'")
+	})
 }
 
 // Upgrades reports whether http addresses in the document mean https.
@@ -459,4 +463,47 @@ func (cs CSPs) AllowUntrusted(why, sample string) (blocked *Violation, seen []*V
 		}
 	}
 	return blocked, seen
+}
+
+// Sample is the beginning of a text that a violation shows: 40 units of UTF-16.
+func Sample(text string) string {
+	n := 0
+	for i, r := range text {
+		if n += max(utf16.RuneLen(r), 1); n > 40 {
+			return text[:i]
+		}
+	}
+	return text
+}
+
+// AllowPolicy asks for a Trusted Types policy called name; again: there is one
+// of that name.
+func (cs CSPs) AllowPolicy(name string, again bool) (blocked *Violation, seen []*Violation) {
+	for _, c := range cs {
+		list, ok := c.directives["trusted-types"]
+		if !ok {
+			continue
+		}
+		rule := `"trusted-types ` + strings.Join(list, " ") + `".`
+		why := "Creating a TrustedTypePolicy named '" + name + "' violates the following Content Security policy directive: " + rule
+		if again && (name == "default" || !hasSource(list, "'allow-duplicates'")) {
+			why = "Creating a TrustedTypePolicy named '" + name + "' violates the following Content Security Policy directive because a TrustedTypePolicy with that name already exists and the directive does not contain'allow-duplicates': " + rule
+		} else if policyName(name) && (slices.Contains(list, "*") || slices.Contains(list, name)) {
+			continue
+		}
+		v := &Violation{Directive: "trusted-types", Effective: "trusted-types", Blocked: "trusted-types-policy", Policy: c.text, ReportOnly: c.ReportOnly, Sample: Sample(name), why: why, Quiet: !c.ReportOnly}
+		if c.ReportOnly {
+			seen = append(seen, v)
+		} else if blocked == nil {
+			blocked = v
+		}
+	}
+	return blocked, seen
+}
+
+// policyName reports whether a policy may have this name.
+func policyName(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool {
+		return r > 'z' || !(r >= 'a' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-#=_/@.%", r))
+	})
 }

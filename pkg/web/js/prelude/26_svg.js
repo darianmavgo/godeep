@@ -87,7 +87,7 @@
     #p; #get; #set;
     constructor(k, p, get = (v) => v, set = (p, v) => { p.v = v; }) { guard(k); this.#p = p; this.#get = get; this.#set = set; }
     get baseVal() { return this.#get(now(this.#p)); }
-    set baseVal(v) { v = take(v); if (check) check(v, this.#p); now(this.#p); this.#set(this.#p, v); commit(this.#p); }
+    set baseVal(v) { v = take(v, this.#p); if (check) check(v, this.#p); now(this.#p); this.#set(this.#p, v); commit(this.#p); }
     get animVal() { return this.#get(now(this.#p)); }
   } }[name]);
   const animated = (name) => iface({ [name]: class {
@@ -97,7 +97,7 @@
     get animVal() { return this.#make.show(this.#anim ??= this.#make(true)); }
   } }[name]);
   const show = (make, f = (v) => v) => { make.show = f; return make; };
-  const AString = plain("SVGAnimatedString", String), ANumber = plain("SVGAnimatedNumber", (v) => num(v, what("set", "baseVal", "SVGAnimatedNumber"))), AInteger = plain("SVGAnimatedInteger", (v) => v | 0), ABoolean = plain("SVGAnimatedBoolean", Boolean),
+  const AString = plain("SVGAnimatedString", (v, p) => (p.script ? _int.__tt.text("TrustedScriptURL", v, "Failed to set the 'baseVal' property on 'SVGAnimatedString': ", "SVGScriptElement href") : String(v))), ANumber = plain("SVGAnimatedNumber", (v) => num(v, what("set", "baseVal", "SVGAnimatedNumber"))), AInteger = plain("SVGAnimatedInteger", (v) => v | 0), ABoolean = plain("SVGAnimatedBoolean", Boolean),
     AEnum = plain("SVGAnimatedEnumeration", (v) => v & 0xffff, (v, p) => {
       const why = what("set", "baseVal", "SVGAnimatedEnumeration"), most = p.kind.most;
       if (!v) throw new TypeError(why + "The enumeration value provided is 0, which is not settable.");
@@ -656,9 +656,9 @@
   const XLINK = "http://www.w3.org/1999/xlink";
   add("A Use Image Pattern Gradient Script TextPath FEImage MPath Filter", "href", (el) => {
     const old = () => (el.getAttribute("href") === null ? el.getAttributeNS(XLINK, "href") ?? el.getAttribute("xlink:href") : null);
-    return new AString(K, { el: {
+    return new AString(K, { script: el.localName === "script", el: {
       getAttribute: () => old() ?? el.getAttribute("href"),
-      setAttribute: (_, v) => { if (old() !== null && el.hasAttributeNS(XLINK, "href")) el.setAttributeNS(XLINK, "xlink:href", v); else el.setAttribute("href", v); },
+      setAttribute: (_, v) => { _int.__setAttr(el, old() !== null && el.hasAttributeNS(XLINK, "href") ? "xlink:href" : "href", v); },
       removeAttribute() {},
     }, name: "href", kind: words, seen: null, v: undefined });
   });

@@ -20,6 +20,8 @@
   _int.__aim = g.__aim;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
+  _int.__packFar = g.__packFar;
+  _int.__inModule = g.__inModule;
   _int.__caught = __caught;
   _int.__checkpoint = __checkpoint;
   _int.__farCall = g.__farCall;
@@ -150,7 +152,10 @@
     if (typeof ms === "bigint") throw new TypeError("Failed to execute '" + (repeat ? "setInterval" : "setTimeout") + "' on 'Window': Cannot convert a BigInt value to a number");
     if (_int.__gone) return 0; // the frame of this page is gone
     let src;
-    if (typeof fn !== "function") src = String(fn);
+    if (typeof fn !== "function") {
+      const op = repeat ? "setInterval" : "setTimeout", on = g.document ? "Window" : "WorkerGlobalScope";
+      src = _int.__tt.text("TrustedScript", fn, "Failed to execute '" + op + "' on '" + on + "': ", on + " " + op);
+    }
     ms = Math.max(ms | 0, 0);
     if (src !== undefined) {
       if (__host && __host("timerText") === false || !src) return 0;
