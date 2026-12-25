@@ -66,6 +66,7 @@ type Options struct {
 	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
+	MediaKeys      *MediaKeys                                                        // optional: gives the page the media keys
 	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
@@ -158,6 +159,9 @@ type Options struct {
 	// OnHeard is called, on the page's goroutine, when a film or a sound has been
 	// heard for long enough to count for that.
 	OnHeard func()
+	// OnCopy is called, on the page's goroutine, with what a script puts on the
+	// clipboard. If nil, no script can.
+	OnCopy func(text string)
 	// Icons, if set, has the page load its site's icon (Page.Icon), as Chromium
 	// does for a page in a tab. The pages of a browser share it.
 	Icons *Icons
@@ -276,7 +280,9 @@ type Page struct {
 	fullUp              func(on bool) bool // Options.onFull
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
-	failedNotes         int // failed requests told to it
+	mediaKeys           *MediaKeys
+	mediaKeyed          mediaKeyed // what mediaKeys was told
+	failedNotes         int        // failed requests told to it
 	mediaEls            *mediaHost
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
 	metMedia            byNode[bool]                   // video and audio elements told to media.js
@@ -328,6 +334,7 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
+	onCopy              func(string)
 	onSpend             func() // tells the page around it that a click is spent
 	noPopups            bool   // its sandbox forbids them
 	dialogs             dialogs
@@ -847,6 +854,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		noFloat:             opt.noFloat,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
+		mediaKeys:           opt.MediaKeys,
 		media:               opt.Media,
 		origin:              origin,
 		respRefPolicy:       fetch.ParseReferrerPolicy(cmp.Or(opt.ReferrerPolicy, opt.Header.Get("Referrer-Policy"))),

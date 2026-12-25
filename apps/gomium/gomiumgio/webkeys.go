@@ -106,10 +106,25 @@ func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 	if modifierNames[e.Name] == "" {
 		ws.used = true
 	}
+	typ, link := "", w.hover
+	if e.Modifiers.Contain(key.ModShortcut) {
+		typ = map[key.Name]string{"C": "copy", "X": "cut"}[e.Name]
+	}
+	var copied content.ClickResult
 	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
-		return p.Shortcut(focused, ev)
+		res := p.Shortcut(focused, ev)
+		if res.Default && typ != "" { // at once: another window may want it before the next frame
+			copied = w.copyFrom(p, focused, typ, link)
+			res.Changed = res.Changed || copied.Changed
+		}
+		return res
 	}, func(res content.ClickResult) {
 		w.applyWebResult(res, 0)
+		if res.Default && typ != "" {
+			w.applyWebResult(copied, 0)
+			w.poke()
+			return
+		}
 		if res.Default && modifierNames[e.Name] == "" {
 			ws.shortcuts = append(ws.shortcuts, e)
 			w.poke()
@@ -121,6 +136,9 @@ func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 // runShortcuts does what the page has left to the window.
 func (w *Tab) runShortcuts(gtx layout.Context) {
 	ws := &w.web
+	if s := ws.puts.Swap(nil); s != nil {
+		ws.copied = *s
+	}
 	if ws.copied != "" {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ws.copied))})
 		ws.copied = ""
@@ -176,33 +194,50 @@ func isReserved(e key.Event) bool {
 
 func isFunctionKey(n key.Name) bool { return len(n) > 1 && n[0] == 'F' && n[1] >= '1' && n[1] <= '9' }
 
+// toClipboard puts text on the clipboard; "" leaves it as it is. Any goroutine may
+// call it. Without Options.WriteClipboard the next frame does it.
+func (w *Tab) toClipboard(text string) {
+	switch {
+	case text == "":
+	case w.opt.WriteClipboard != nil:
+		w.opt.WriteClipboard(text)
+	default:
+		w.web.puts.Store(&text)
+		w.poke()
+	}
+}
+
 // copyOut puts on the clipboard what is selected, or what a script says.
 func (w *Tab) copyOut(gtx layout.Context, typ string) {
-	ws := &w.web
 	link := w.hover
 	w.script(func(p *content.Page, focused *dom.Node) content.ClickResult {
-		put, stopped, res := p.Clip(focused, typ, "")
-		if stopped {
-			ws.copied = put
-			return res
-		}
-		ws.copied = p.SelectedText()
-		inText := p.Typing(focused)
-		if ws.copied == "" && !inText {
-			ws.copied = link
-		}
-		if ws.copied != "" && inText && typ == "cut" {
-			res = p.KeyInput(focused, content.KeyInputEvent{Key: "Cut", Told: true})
-			res.Changed = true
-		}
-		return res
+		return w.copyFrom(p, focused, typ, link)
 	}, func(res content.ClickResult) {
 		w.applyWebResult(res, 0)
 		w.poke()
 	})
-	if ws.page != nil {
+	if w.web.page != nil {
 		w.runShortcuts(gtx)
 	}
+}
+
+// copyFrom does it, on the page's goroutine. Without a selection it is link.
+func (w *Tab) copyFrom(p *content.Page, focused *dom.Node, typ, link string) content.ClickResult {
+	put, stopped, res := p.Clip(focused, typ, "")
+	if stopped {
+		w.toClipboard(put)
+		return res
+	}
+	text, inText := p.SelectedText(), p.Typing(focused)
+	if text == "" && !inText {
+		text = link
+	}
+	w.toClipboard(text)
+	if text != "" && inText && typ == "cut" {
+		res = p.KeyInput(focused, content.KeyInputEvent{Key: "Cut", Told: true})
+		res.Changed = true
+	}
+	return res
 }
 
 // pasteIn gives the page what is on the clipboard.

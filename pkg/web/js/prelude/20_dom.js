@@ -2944,7 +2944,12 @@
       selectionDirection: { get() { checkNode(this); return has(this) ? way[+read(this)[2]] : null; }, set(v) { need(this, set + "selectionDirection' property on '" + name + "'"); const s = read(this); write(this, s[0], s[1], v); } },
     });
     Object.assign(C.prototype, {
-      select() { checkNode(this); if (has(this) || typeOf(this) === "number" || typeOf(this) === "email") write(this, 0, this.value.length); },
+      select() {
+        checkNode(this);
+        if (!has(this) && typeOf(this) !== "number" && typeOf(this) !== "email") return;
+        if (this.isConnected) this.focus({ preventScroll: true });
+        write(this, 0, this.value.length);
+      },
       setSelectionRange(from, to, dir) { need(this, "Failed to execute 'setSelectionRange' on '" + name + "'"); write(this, from >>> 0, to >>> 0, dir); },
       setRangeText(text, from, to, mode = "preserve") {
         const what = "Failed to execute 'setRangeText' on '" + name + "'";
