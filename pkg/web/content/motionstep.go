@@ -123,6 +123,7 @@ func (p *Page) stepMotions() {
 		return
 	}
 	m.last = now
+	_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	for _, who := range movers {
 		p.styler.Tick(who.n)
 	}

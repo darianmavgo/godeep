@@ -293,6 +293,7 @@ func (p *Page) cameIn(k *dom.Node) {
 	a := p.arriving
 	meta := false
 	p.checkAttrs(k)
+	p.noticeParsed(k)
 	k.Walk(func(n *dom.Node) {
 		switch n.Tag {
 		case "style":

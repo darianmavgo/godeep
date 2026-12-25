@@ -60,6 +60,7 @@ type WebTermOptions struct {
 	NoDB        bool
 	REPL        bool
 	AsyncImages bool   // load pictures beside the scripts, as the window does
+	Motion      bool   // animations move, as in a window
 	Mode        string // of the browser; "": the one chosen
 	Help        bool
 }
@@ -496,6 +497,9 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 	deadline := time.Now().Add(dur)
 	for {
+		if s.opt.Motion {
+			s.page.ShowMotion()
+		}
 		dirty, nextWait, wantsFrame := s.page.Tick()
 		if dirty {
 			changes++
