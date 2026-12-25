@@ -106,6 +106,7 @@ func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
 		}
 	}
 	rs := NewRuleSet(rules)
+	rs.register(s.registered)
 	if s.rs != nil {
 		rs.darkMode, rs.darkModeSet = s.rs.darkMode, s.rs.darkModeSet
 	}
@@ -127,6 +128,14 @@ func (s *Styler) swap(doc *dom.Node, rules, changed []Rule, more *features) bool
 	}
 	rs := indexRules(rules)
 	rs.placeOn(s.on)
+	if len(rs.registers) > 0 {
+		on := make([]bool, len(rs.media))
+		for i, m := range rs.media {
+			on[i] = s.on.Matches(m)
+		}
+		rs.pickProps(on)
+	}
+	rs.register(s.registered)
 	if !slices.Equal(rs.layers, s.rs.layers) || !maps.Equal(rs.props, s.rs.props) || !maps.Equal(rs.counts, s.rs.counts) || rs.foreign.count() != 0 || s.rs.foreign.count() != 0 {
 		return false
 	}

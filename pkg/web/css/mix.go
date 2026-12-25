@@ -676,6 +676,13 @@ func mixMatrix(a, b *Style, k float64) string {
 		m = [4]float64{x[0]*cos - x[1]*sin, x[0]*sin + x[1]*cos, y[0]*cos - y[1]*sin, y[0]*sin + y[1]*cos}
 		return [2]float64{t.E, t.F}, scale, angle, m, true
 	}
+	if m, _ := a.Transform4(0, 0); true {
+		if n, _ := b.Transform4(0, 0); m.deep() || n.deep() {
+			if v, ok := mixMatrix4(m, n, k); ok {
+				return v.String()
+			}
+		}
+	}
 	m0, s0, r0, t0, ok := take(a)
 	m1, s1, r1, t1, fine := take(b)
 	if !ok || !fine {

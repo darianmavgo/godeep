@@ -112,7 +112,11 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
-		rs = NewRuleSet(append(ua[:len(ua):len(ua)], Parse(css, OriginAuthor, &order)...))
+		own := Parse(css, OriginAuthor, &order)
+		if n.Quirks() {
+			foldNames(own)
+		}
+		rs = NewRuleSet(append(ua[:len(ua):len(ua)], own...))
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
 		}
@@ -211,7 +215,7 @@ func (s *Styler) slotted(n *dom.Node, st *Style, all, inherited, moved bool) {
 		if rec := s.rec(c); rec != nil && rec.from != parent {
 			again = again || rec.from == nil || !rec.from.inheritEqual(parent)
 		}
-		s.element(c, parent, all, again)
+		s.element(c, parent, all || moved && s.asksAgain(slot, n), again)
 		if rec := s.rec(c); rec != nil {
 			rec.from = parent
 		}

@@ -41,6 +41,7 @@ const (
 	chromeRuns = 2 // what they don't agree on is chance
 	quietFor   = 1500 * time.Millisecond
 	longest    = 15 * time.Second
+	atWork     = 45 * time.Second // more for a page that computes
 )
 
 // compareLogs has both browsers open the same pages and log what they do, and
@@ -584,13 +585,19 @@ func (l *logSite) close() {
 }
 
 // quiet waits until the browser has asked for nothing for a while. wait lets the
-// time pass.
+// time pass; where it takes long, the page is at work, which isn't quiet and
+// doesn't count against the longest wait: a busy computer mustn't cut it off.
 func (l *logSite) quiet(ctx context.Context, wait func(time.Duration)) {
 	begun := time.Now()
-	for ctx.Err() == nil && time.Since(begun) < longest {
+	worked, work := begun, time.Duration(0)
+	for ctx.Err() == nil && time.Since(begun) < longest+min(work, atWork) {
+		at := time.Now()
 		wait(50 * time.Millisecond)
+		if took := time.Since(at); took > 300*time.Millisecond {
+			worked, work = time.Now(), work+took
+		}
 		l.mu.Lock()
-		still, asks := min(time.Since(l.last), time.Since(begun)), l.asks
+		still, asks := min(time.Since(l.last), time.Since(worked)), l.asks
 		l.mu.Unlock()
 		if l.s == nil && l.saved == nil && time.Since(begun) > 4*time.Second || asks > 0 && still > quietFor {
 			return

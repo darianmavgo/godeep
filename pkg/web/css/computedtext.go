@@ -41,7 +41,29 @@ func (st *Style) sumText(expr string) string {
 	if !ok || !strings.HasSuffix(in, ")") {
 		return expr
 	}
-	return name + "(" + st.wordsOf(in[:len(in)-1], false) + ")"
+	in = st.wordsOf(in[:len(in)-1], false)
+	if name == "calc" {
+		in = percentFirst(in)
+	}
+	return name + "(" + in + ")"
+}
+
+// percentFirst is a sum of a length and a percentage in Chromium's order.
+func percentFirst(sum string) string {
+	f := strings.Fields(sum)
+	if len(f) != 3 || strings.ContainsAny(sum, "()*/") || strings.HasSuffix(f[0], "%") || !strings.HasSuffix(f[2], "%") {
+		return sum
+	}
+	switch f[1] {
+	case "+":
+		return f[2] + " + " + f[0]
+	case "-":
+		if rest, ok := strings.CutPrefix(f[2], "-"); ok {
+			return rest + " + " + f[0]
+		}
+		return "-" + f[2] + " + " + f[0]
+	}
+	return sum
 }
 
 // tracks is the size of rows or columns as it was declared.

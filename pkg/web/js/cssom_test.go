@@ -107,7 +107,7 @@ func TestCSSOMParseDeclarations(t *testing.T) {
 		}
 	}
 	got = cssomParse(`background:url("a;b.png") no-repeat; --x: {a}`)
-	if len(got) != 9 || got[0].value != `url("a;b.png")` || got[4].value != "no-repeat" {
+	if len(got) != 10 || got[9].value != "{a}" || got[0].value != `url("a;b.png")` || got[4].value != "no-repeat" {
 		t.Fatalf("quoted semicolon parse = %+v", got)
 	}
 }

@@ -89,6 +89,7 @@ type Isolate struct {
 	realms                 []jsRealm
 	realmOf                map[*value.Object]realmMark
 	nextToken              int
+	visits                 int  // the calls from other pages' scripts that run now
 	internal               bool // the script that is being compiled is the host's
 	regs                   []V
 	regTop                 int
@@ -608,6 +609,29 @@ func (iso *Isolate) callOuter(ctx Ctx, callee, this V, args []V) (v V, err error
 // Running reports whether a script is running: whether the host has been
 // called by one.
 func (iso *Isolate) Running() bool { return iso.depth > 0 }
+
+// PageRuns reports whether a function of the page, or of another page that has
+// called this one, is running now, and not only the host's own.
+func (iso *Isolate) PageRuns() bool {
+	if iso.visits > 0 {
+		return true
+	}
+	for c := iso.top; c != nil; c = c.Up {
+		if b, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); ok && !b.Internal() {
+			return true
+		}
+	}
+	return false
+}
+
+// Checkpoint runs the queued jobs if a function that the host has called has
+// just returned: no function of the page is running.
+func (iso *Isolate) Checkpoint(ctx context.Context) error {
+	if len(iso.microtasks) == 0 || iso.draining || iso.PageRuns() {
+		return nil
+	}
+	return iso.DrainMicrotasks(ctx)
+}
 
 // use makes ctx the context of what runs from now on. The function it returns
 // ends that. A script that is running, and has called the host, then goes on

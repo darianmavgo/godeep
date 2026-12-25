@@ -28,6 +28,15 @@ func (n *Node) AssignedSlot() *Node {
 	return n.Parent.ShadowRoot.slotNamed(name)
 }
 
+// Above is the element that n is shown in: the slot it is in, the host of its
+// shadow tree or its parent.
+func (n *Node) Above() *Node {
+	if slot := n.AssignedSlot(); slot != nil {
+		return slot
+	}
+	return n.Up()
+}
+
 // Manual is what slot.assign has done: the slot that a node was given to, and
 // the nodes that a slot was given.
 type Manual struct {
@@ -120,6 +129,9 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		}
 		if mode != "open" && mode != "closed" || n.Type != TypeElement || n.ShadowRoot != nil {
 			any = c.AttachShadowRoots() || any
+			if c.Content != nil { // the hosts in a template have theirs too
+				any = c.Content.AttachShadowRoots() || any
+			}
 			continue
 		}
 		root := &Node{Type: TypeFragment, Owner: n.Owner, ShadowHost: n, Attr: map[string]string{"mode": mode}}

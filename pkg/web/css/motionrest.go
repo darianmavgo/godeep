@@ -70,7 +70,7 @@ func (st Step) RestTransitions() (out []RestTransition) {
 		}
 		out = append(out, RestTransition{t, from, to})
 	}
-	return out
+	return append(out, st.customTransitions()...)
 }
 
 // staysFor reports whether an element that display: none hides stays until
@@ -102,6 +102,12 @@ func (st Step) MixRest(prop, from, to string, k float64) string {
 // mixRest is what prop, not one of the animatables, is between two values that
 // have a way between them.
 func (st Step) mixRest(prop, a, b string, k float64, whole bool) (string, bool) {
+	if strings.HasPrefix(prop, "--") {
+		if p := st.New.Vars.registered(prop); p.typed() {
+			return st.mixTyped(p, a, b, k)
+		}
+		return "", false
+	}
 	if prop == "display" || byWord(prop) {
 		return "", false
 	}

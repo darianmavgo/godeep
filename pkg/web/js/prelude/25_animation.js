@@ -9,7 +9,7 @@
   const define = _int.__define;
   const __host = g.__host;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
-  const now = () => g.performance.now();
+  const now = () => host("timelineNow");
   const fail = (name, msg) => { throw new DOMException(msg, name); };
   const known = new Map(); // the animations that the host has, by id
   let ids = 0;
@@ -26,27 +26,9 @@
   }
   const timeline = new DocumentTimeline();
 
-  // ---- values with a unit, as the times of what follows scrolling are
-  class CSSStyleValue { constructor() { if (new.target === CSSStyleValue) throw new TypeError("Illegal constructor"); } }
-  class CSSNumericValue extends CSSStyleValue { constructor() { super(); if (new.target === CSSNumericValue) throw new TypeError("Illegal constructor"); } }
+  // Values with a unit, as the times of what follows scrolling are (24_typed.js).
+  const { CSSNumericValue, CSSUnitValue } = g;
   const finite = (v, what) => { v = +v; if (!Number.isFinite(v)) throw new TypeError("Failed to " + what + ": The provided double value is non-finite."); return v; };
-  const units = { "%": "percent", "": "number" };
-  class CSSUnitValue extends CSSNumericValue {
-    #value; #unit;
-    constructor(value, unit) {
-      if (arguments.length < 2) throw new TypeError("Failed to construct 'CSSUnitValue': 2 arguments required, but only " + arguments.length + " present.");
-      super();
-      this.#value = finite(value, "construct 'CSSUnitValue'");
-      unit = String(unit).toLowerCase();
-      unit = units[unit] || unit;
-      if (!/^(number|percent|em|ex|cap|ch|ic|lh|rlh|rem|rex|rcap|rch|ric|[sld]?v(w|h|i|b|min|max)|cq(w|h|i|b|min|max)|cm|mm|q|in|pt|pc|px|deg|grad|rad|turn|s|ms|hz|khz|dpi|dpcm|dppx|x|fr)$/.test(unit)) throw new TypeError("Failed to construct 'CSSUnitValue': Invalid unit: " + unit);
-      this.#unit = unit;
-    }
-    get value() { return this.#value; }
-    set value(v) { this.#value = finite(v, "set the 'value' property on 'CSSUnitValue'"); }
-    get unit() { return this.#unit; }
-    toString() { return this.#value + (this.#unit === "percent" ? "%" : this.#unit === "number" ? "" : this.#unit); }
-  }
   const percent = (v) => new CSSUnitValue(v, "percent"), px = (v) => new CSSUnitValue(v, "px");
 
   // ---- the timelines of scrolling (pkg/web/content/scriptline.go)
@@ -110,10 +92,10 @@
     get startOffset() { const r = lineAt(this); return r && px(r[4]); }
     get endOffset() { const r = lineAt(this); return r && px(r[5]); }
   }
-  for (const [C, names] of [[AnimationTimeline, ["currentTime", "duration"]], [CSSUnitValue, ["value", "unit"]], [ScrollTimeline, ["source", "axis"]], [ViewTimeline, ["subject", "startOffset", "endOffset"]]]) {
+  for (const [C, names] of [[AnimationTimeline, ["currentTime", "duration"]], [ScrollTimeline, ["source", "axis"]], [ViewTimeline, ["subject", "startOffset", "endOffset"]]]) {
     for (const n of names) Object.defineProperty(C.prototype, n, { enumerable: true });
   }
-  for (const C of [CSSStyleValue, CSSNumericValue, CSSUnitValue, ScrollTimeline, ViewTimeline]) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
+  for (const C of [ScrollTimeline, ViewTimeline]) Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
   // An end of a range: "entry 10%", "normal", or {rangeName, offset}.
   const rangeEnd = (v, name, last) => {
     if (v === undefined || v === null) return "normal";
@@ -568,5 +550,5 @@
     getAnimations: { writable: true, enumerable: true, configurable: true, value: function getAnimations() { return list(null, true); } },
     timeline: { get() { return timeline; }, enumerable: true, configurable: true },
   });
-  for (const [name, C] of Object.entries({ CSSStyleValue, CSSNumericValue, CSSUnitValue, AnimationTimeline, DocumentTimeline, ScrollTimeline, ViewTimeline, AnimationEffect, KeyframeEffect, Animation, CSSAnimation, CSSTransition })) define(g, name, C);
+  for (const [name, C] of Object.entries({ AnimationTimeline, DocumentTimeline, ScrollTimeline, ViewTimeline, AnimationEffect, KeyframeEffect, Animation, CSSAnimation, CSSTransition })) define(g, name, C);
 })();

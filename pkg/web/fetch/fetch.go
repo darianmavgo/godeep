@@ -756,6 +756,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch: %w", err)
 	}
+	u = Canonical(u)
 	u.RawQuery = escapeQuery(u.RawQuery)
 	now := time.Now()
 	if f.Now != nil {

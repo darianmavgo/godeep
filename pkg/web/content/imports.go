@@ -69,7 +69,7 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 	if err != nil || base == nil || base.Opaque != "" && !u.IsAbs() {
 		return nil
 	}
-	abs := base.ResolveReference(u)
+	abs := fetch.Resolve(base, u)
 	bare := func(u *url.URL) string {
 		v := *u
 		v.Fragment, v.RawFragment = "", ""
