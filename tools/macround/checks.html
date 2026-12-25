@@ -1,0 +1,27 @@
+<!doctype html><meta charset=utf-8><title>Checks</title>
+<style>body{font:18px/1.5 Arial;margin:20px}li.bad{color:#b00}button,input,textarea{font:inherit}</style>
+<h1 id=sum>Checks run</h1><ol id=out></ol>
+<p id=words>alpha beta gamma, to copy into the terminal</p>
+<p><textarea id=area rows=2 cols=50 placeholder="paste from the terminal here"></textarea>
+<p><input id=old value="copied by the old way" size=30> <button id=cp>Copy the old way</button> <span id=cps></span>
+<p><input type=file id=file> <span id=files></span>
+<script>
+let n = 0, bad = 0;
+const say = (name, ok, more) => { const li = document.createElement("li"); li.textContent = (ok ? "ok: " : "NOT ok: ") + name + (more === undefined ? "" : " (" + more + ")"); if (!ok) { li.className = "bad"; bad++; } n++; out.append(li); sum.textContent = `${n - bad} of ${n} checks are ok`; };
+const check = async (name, f) => { try { const [ok, more] = [].concat(await f()); say(name, ok, more); } catch (e) { say(name, false, e); } };
+cp.onclick = () => { old.select(); cps.textContent = "copied: " + document.execCommand("copy"); };
+file.onchange = () => { files.textContent = [...file.files].map((f) => f.name + ", " + f.size + " bytes").join("; "); };
+(async () => {
+  await check("DOMParser with a template and a script", () => new DOMParser().parseFromString("<template><b>1</b></template><script>x<\/script>", "text/html").querySelector("template").content.textContent === "1");
+  await check("classList can be looped over", () => { const d = document.createElement("i"); d.className = "a b"; const s = [...d.classList].join() + "/" + [...d.classList.values()].join(); return [s === "a,b/a,b", s]; });
+  await check("a closed shadow root stays hidden from events", () => {
+    const d = document.createElement("div"); document.body.append(d); let s = "no event";
+    const b = d.attachShadow({ mode: "closed" }).appendChild(document.createElement("b"));
+    d.onclick = (e) => { s = (e.target === d) + " " + e.composedPath().includes(b); }; b.click(); d.remove(); return [s === "true false", s]; });
+  await check("setHTML drops scripts", () => { const d = document.createElement("div"); d.setHTML("<b>x</b><script>1<\/script>"); return [d.innerHTML === "<b>x</b>", d.innerHTML]; });
+  await check("plain http is not a secure context", () => location.protocol !== "http:" || location.hostname === "localhost" || (!isSecureContext && !navigator.mediaDevices));
+  await check("sizes of screen and window", () => [screen.width >= innerWidth && screen.height >= innerHeight && outerWidth >= innerWidth, `screen ${screen.width}x${screen.height}, window ${outerWidth}x${outerHeight} at ${screenX},${screenY}, page ${innerWidth}x${innerHeight}`]);
+  await check("media queries match the page's width", () => matchMedia(`(width >= ${innerWidth - 1}px) and (width <= ${innerWidth + 1}px)`).matches);
+  document.title = sum.textContent;
+})();
+</script>
