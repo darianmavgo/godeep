@@ -206,6 +206,7 @@ type Session struct {
 	send   func(message []byte)
 	page   *content.Page
 	parts  map[string]Part
+	nodes  *Nodes
 	over   bool
 	direct atomic.Pointer[Commands] // of all parts, by their whole names
 
