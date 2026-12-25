@@ -1,0 +1,31 @@
+<!doctype html><style>table{border-spacing:0;height:300px;font:10px/10px monospace}td,th{padding:0}.s{border-spacing:0 5px}.n{height:auto}</style><body><script>
+const row = (h, td = "", n = 1) => `<tr style="${h && "height:" + h}">` + `<td style="${td && "height:" + td}">x</td>`.repeat(n) + "</tr>";
+const empty = (h) => `<tr style="${h && "height:" + h}"></tr>`;
+const cases = {
+  grid: `<table><thead>${row("21px")}</thead><tbody>${empty("0px")}${row("20px")}${row("20px")}${empty("")}</tbody></table>`,
+  filler: `<table><tbody>${row("20px")}${empty("0px")}${empty("")}${empty("")}</tbody></table>`,
+  cells: `<table><tbody>${row("", "20px")}${row("")}${row("", "30px")}</tbody></table>`,
+  fixed: `<table><tbody>${row("20px")}${row("40px")}</tbody></table>`,
+  percent: `<table><tbody>${row("50%")}${row("")}${row("10%")}${row("30px")}</tbody></table>`,
+  over: `<table><tbody>${row("80%")}${row("60%")}${row("")}</tbody></table>`,
+  heads: `<table><thead>${row("")}</thead><tfoot>${row("")}</tfoot></table>`,
+  bodies: `<table><thead>${row("")}</thead><tbody>${row("")}${row("")}</tbody><tbody>${row("")}</tbody><tfoot>${row("")}</tfoot></table>`,
+  given: `<table><tbody style="height:60px">${row("")}</tbody><tbody>${row("")}</tbody></table>`,
+  givens: `<table><tbody style="height:60px">${row("")}</tbody><tbody style="height:30px">${row("10px")}${empty("")}</tbody></table>`,
+  shares: `<table><thead style="height:20%">${row("")}</thead><tbody style="height:30%">${row("")}</tbody></table>`,
+  spaced: `<table class=s><thead>${row("")}</thead><tbody>${row("20px")}${row("")}</tbody></table>`,
+  span: `<table class=n><tbody><tr><td rowspan=3 style="height:90px">x</td><td>x</td></tr>${row("20px")}${row("")}</tbody></table>`,
+  spans: `<table class=n><tbody><tr><td rowspan=3 style="height:90px">x</td><td>x</td></tr><tr><td rowspan=2>x</td></tr>${row("")}</tbody></table>`,
+  spanempty: `<table class=n><tbody><tr><td rowspan=3 style="height:90px">x</td></tr>${empty("")}${empty("")}</tbody></table>`,
+  none: `<table><tbody>${empty("")}${empty("")}</tbody></table>`,
+  low: `<table style="height:10px"><tbody>${row("20px")}${row("")}</tbody></table>`,
+};
+const out = [];
+for (const k in cases) {
+  const d = document.body.appendChild(document.createElement("div"));
+  d.innerHTML = cases[k];
+  out.push(k + ": " + [...d.querySelectorAll("tr")].map((r) => +r.getBoundingClientRect().height.toFixed(1)).join(" "));
+}
+const o = document.body.appendChild(document.createElement("pre"));
+o.id = "o"; o.textContent = out.join("\n");
+</script>

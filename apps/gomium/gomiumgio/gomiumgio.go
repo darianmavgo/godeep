@@ -156,6 +156,7 @@ var (
 
 // Tab is one tab's state: its page, history and loads.
 type Tab struct {
+	watch    fetch.Watch               // the requests of its pages, for the developer tools
 	clearing bool                      // clearData runs
 	cleared  atomic.Pointer[clearDone] // it has ended
 

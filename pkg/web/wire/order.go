@@ -158,9 +158,9 @@ func putFirst(a, b string) int {
 	return strings.Compare(a, b)
 }
 
-// spelled is how Chromium writes a header's name over HTTP/1: hints in small
+// Spelled is how Chromium writes a header's name over HTTP/1: hints in small
 // letters, the others as Go does.
-func spelled(name string) string {
+func Spelled(name string) string {
 	low := strings.ToLower(name)
 	if strings.HasPrefix(low, "sec-ch-") {
 		return low
