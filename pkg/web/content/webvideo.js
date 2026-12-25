@@ -152,7 +152,7 @@
     if (init.duration !== undefined) o.duration = init.duration;
     return o;
   };
-  const colorArgs = (d) => [d.format, d.bytes, d.colors.matrix ?? "", d.colors.fullRange === true, ...d.seen, ...d.planes.flat()];
+  const colorArgs = (d) => [d.format, d.bytes, d.colors.gbr ? "rgb" : d.colors.matrix ?? "", d.colors.fullRange === true, ...d.seen, ...d.planes.flat()];
   // pictureOf is the id of the bitmap that shows d (pkg/web/js/canvas2d.go).
   const pictureOf = (d) => {
     if (d.picture) return d.picture;
@@ -352,7 +352,8 @@
     const [, ...named] = codec("video", 0, c.codec) || [], [p, t, m, full] = named.length ? named : stream;
     return {
       fullRange: !!full,
-      matrix: { 0: "rgb", 1: "bt709", 5: "bt470bg", 6: "smpte170m", 9: "bt2020-ncl" }[m] ?? null,
+      gbr: m === 0, // for which Chromium's frames say null
+      matrix: { 1: "bt709", 5: "bt470bg", 6: "smpte170m", 9: "bt2020-ncl" }[m] ?? null,
       primaries: { 1: "bt709", 5: "bt470bg", 6: "smpte170m", 9: "bt2020", 12: "smpte432" }[p] ?? null,
       transfer: { 1: "bt709", 6: "smpte170m", 8: "linear", 13: "iec61966-2-1", 16: "pq", 18: "hlg" }[t] ?? null,
     };
@@ -369,16 +370,16 @@
     },
     configure: (id, c) => codec("configure", id, "video", c.codec, c.description),
     keyed: (c, data) => codec("key", 0, c.codec, data),
-    // One decoded picture: its time in microseconds, I420 samples, size, and
+    // One decoded picture: its time in microseconds, format, samples, size, and
     // colours as in ISO/IEC 23091-2.
-    output: (c, chunk, [at, data, codedW, codedH, w, h, ...colors]) => {
+    output: (c, chunk, [at, format, data, codedW, codedH, w, h, ...colors]) => {
       let size = [w, h];
       if (c.displayAspectWidth) { // VideoAspectRatio::GetNaturalSize: only ever larger
         const by = (c.displayAspectWidth * h) / (c.displayAspectHeight * w);
         size = by > 1 ? [Math.round(w * by), h] : [w, Math.round(h / by)];
       }
-      const { planes } = layoutOf(TypeError, "I420", codedW, codedH);
-      return new VideoFrame(secret, { format: "I420", w: codedW, h: codedH, seen: [0, 0, w, h], size, turn: quarter(c.rotation), flip: c.flip, colors: colorsFor(c, colors), bytes: new Uint8Array(data), planes, duration: chunk?.duration ?? null, picture: null }, at);
+      const { planes } = layoutOf(TypeError, format, codedW, codedH);
+      return new VideoFrame(secret, { format, w: codedW, h: codedH, seen: [0, 0, w, h], size, turn: quarter(c.rotation), flip: c.flip, colors: colorsFor(c, colors), bytes: new Uint8Array(data), planes, duration: chunk?.duration ?? null, picture: null }, at);
     },
     support: (c) => {
       const config = { codec: c.codec };
