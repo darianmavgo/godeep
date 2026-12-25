@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1191 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1194 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1231,6 +1231,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | :focus-visible | 2026-12-25 01:03 |  |  | the focus shows by Chromium 162's rule: a script's focus, after a key, never after the mouse outside fields, and as focus({focusVisible}) asks; 29 cases and pictures of ten focused controls agree. Left: the rule in frames is each document's own |
 | CSS animations in a newly opened window | 2026-12-23 22:18 | n/a | 2026-12-23 23:36 | Animations of a page with scripts begin in a window that was there while it loaded: the first picture was styled before the scripts had a runtime, and those animations were lost until a resize (seen on the Mac, 1 frame a second). They begin after the page's own scripts, which hear animationstart, once. Transitions had no such gap. Window test that draws from the start, as the Mac does. Mac, 6e2afb83: the animation moved at once in a new window that was not resized. |
 | CSS stylesheet Referer, mask-image CORS & HTML preload scanner | 2026-12-22 14:14 |  |  | Tracked external stylesheet source URLs so CSS url(...) assets send stylesheet Referer under stylesheet Referrer-Policy (Wikipedia 0 Referer/Origin mismatches, 39/44 hops matched; HN 6/7 matched, 0 matched-hop diffs); added HTML preload scanner + URL-matched webref netdiff; verified by go test and nofakes |
+| CSS.highlights | 2026-12-25 09:37 | n/a |  | CSS.highlights keeps the ranges that scripts name; every tree of the developer tools needs it. Texts of errors compared with Chromium 162 on Windows. ::highlight() isn't drawn yet, and highlightsFromPoint finds nothing. |
 | Canvas and captured streams in a video element | 2026-12-25 05:57 |  |  | A video shows the pictures of a canvas stream, which it never got before, is ready with the first one that is drawn, and can be drawn on a canvas that stays readable; VideoDecoder and ImageDecoder members say Illegal invocation as in Chromium 162, and HEVC names are read by its rules. Compared on three pages on Windows, not run on the Mac |
 | Changed text repaints only its part | 2026-12-24 03:56 |  |  | A script that writes other text into an element, such as a video player's time four times a second, has only what is around it laid out and painted again, if the rest of the page keeps its place. Before, the whole page was laid out and painted, 11-16 ms each time on the M1 Pro with a video open. 400 random pages give the same layout and picture as a full one. Seen on the PC only; not measured on the Mac. |
 | Clear Key (Encrypted Media Extensions) | 2026-12-25 05:57 |  |  | Encrypted WebM and MP4 (cenc, cbcs) play once a page gives the keys: VP8, VP9, AV1, Opus, Vorbis and FLAC files of Chromium's tests on Windows, sound not heard. About 230 calls of scripts answer as in Chromium 162. H.264 decrypts and was not decoded; not run on the Mac |
@@ -1486,8 +1487,10 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
 | DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Tree, live changes, box model, content quads, hit test, editing with undo and redo, and search give the messages of Chromium 162 in the compared steps (testdata, asked of a local Chromium build). Left: event listeners and breakpoints, user-agent shadow trees, setFileInputFiles, top layer. Full content and js suites not run with it yet; no -race here. |
+| Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
 
 ## `pkg/web/dom`
 
