@@ -64,3 +64,19 @@ try { eval("1"); var refused = "no"; } catch (e) { var refused = e.name; }
 		t.Errorf("reports: %s", s)
 	}
 }
+
+// TestEditUnderPolicy has the browser's own edits count where a policy is against
+// attributes style, with the text that Chromium writes.
+func TestEditUnderPolicy(t *testing.T) {
+	p, err := LoadHTMLWithOptions(t.Context(), "https://a.test/", `<!DOCTYPE html><div id=h contenteditable>x</div><script nonce=n>
+h.focus(); getSelection().selectAllChildren(h); document.execCommand("indent");
+var q = h.querySelector("blockquote"), got = q.getAttribute("style") + "|" + getComputedStyle(q).marginLeft;
+</script>`, Options{Header: http.Header{"Content-Security-Policy": {"script-src 'nonce-n'; style-src 'self'"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if v, err := p.EvalV8(t.Context(), "got"); err != nil || v != "margin: 0 0 0 40px; border: none; padding: 0px;|40px" {
+		t.Errorf("indent: %v %v", v, err)
+	}
+}
