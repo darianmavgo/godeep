@@ -776,18 +776,29 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	part := func(n *dom.Node, st *css.Style, from, to int) *Box {
 		box := &Box{Node: n, Style: st, X: contentX + t.gapX, Y: rowY[from], W: max(0, contentW-2*t.gapX), H: max(0, rowY[to]-t.gapY-rowY[from])}
 		box.ContentW, box.ContentH = box.W, box.H
-		b.Children = append(b.Children, box)
 		return box
+	}
+	// What makes a layer of its own has what is in it, that it's drawn with it.
+	holds := func(box *Box) bool { layer, _, _ := box.stacking(false); return layer }
+	in := make([]*Box, nr)
+	for i := range in {
+		in[i] = b
 	}
 	for _, g := range t.groups {
 		if g.to > g.from {
-			part(g.node, g.st, g.from, g.to)
+			box := part(g.node, g.st, g.from, g.to)
+			b.Children = append(b.Children, box)
+			for r := g.from; r < g.to && holds(box); r++ {
+				in[r] = box
+			}
 		} else if h := bare[g.from]; h > 0 {
 			box := part(g.node, g.st, g.from, g.from)
 			box.Y, box.H, box.ContentH = bareY[g.from], h, h
+			b.Children = append(b.Children, box)
 		} else { // it has a place, too
 			box := part(g.node, g.st, g.from, g.from)
 			box.Y, box.H, box.ContentH = contentY+t.gapY, 0, 0
+			b.Children = append(b.Children, box)
 			if g.from < nr {
 				box.Y = rowY[g.from]
 			} else if nr > 0 {
@@ -798,6 +809,10 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	rowBoxes := make([]*Box, nr)
 	for r, row := range t.rows {
 		rowBoxes[r] = part(row.node, row.st, r, r+1)
+		in[r].Children = append(in[r].Children, rowBoxes[r])
+		if holds(rowBoxes[r]) {
+			in[r] = rowBoxes[r]
+		}
 	}
 	for _, c := range t.cells {
 		if c.box == nil {
@@ -821,7 +836,7 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			c.box.H = h
 			e.placeAgain(c.box)
 		}
-		b.Children = append(b.Children, c.box)
+		in[c.row].Children = append(in[c.row].Children, c.box)
 	}
 	for r := nr - 1; r >= 0; r-- { // what is out of the flow in a positioned row
 		if holdsAbsolute(t.rows[r].st) && r+1 <= nr {
