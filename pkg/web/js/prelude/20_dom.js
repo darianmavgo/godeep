@@ -3377,7 +3377,7 @@
     const news = (el, select) => {
       const e = ex(el);
       if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }, 0); }
-      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; _int.__dispatchTo(el, new g.Event("selectionchange", { bubbles: true })); }, 0); }
+      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; _int.__dispatchTo(el.getRootNode().host ? g.document : el, new g.Event("selectionchange", { bubbles: true })); }, 0); }
     };
     const set = "Failed to set the '";
     defProps(C.prototype, {
@@ -4134,7 +4134,9 @@
     return null;
   }
   const rangeError = (name, msg) => new DOMException(msg, name);
-  let selected = null, backward = false; // see Selection
+  // The selection is a range, and for one with its ends in different trees (one in
+  // a shadow tree) also where they are, each as a range without a length.
+  let selected = null, backward = false, directed = false, across = null; // see Selection
   class AbstractRange {
     #sc; #so; #ec; #eo; #ref = null; #kept = false;
     constructor(sc, so, ec, eo) {
@@ -4152,7 +4154,7 @@
       }
       this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
     }
-    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) pick(this, backward); }
+    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) { if (inPage(sc)) pick(this, backward); else pick(null, false); } }
     // _move is _put for a tree that is about to change.
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
@@ -4297,7 +4299,48 @@
       shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
-  const showPicked = () => { if (selected) pick(selected, backward); };
+  const showPicked = () => { if (selected) pick(selected, backward, false, across); };
+  const inPage = (n) => n.isConnected && (n.ownerDocument || n) === g.document;
+  // outward is the place of a point in the trees around its own, that first. What
+  // is in a shadow tree comes before what its host holds.
+  const outward = (n, o) => {
+    const out = [[n, o]];
+    for (let h = n.getRootNode().host; h; h = h.getRootNode().host) out.push([h, -1]);
+    return out;
+  };
+  const compareAcross = (a, ao, b, bo) => {
+    const other = outward(b, bo);
+    for (const [n, o] of outward(a, ao)) {
+      const root = n.getRootNode(), at = other.find(([m]) => m.getRootNode() === root);
+      if (at) return comparePoints(n, o, at[0], at[1]);
+    }
+    return 0;
+  };
+  const spot = (n, o) => { const r = new Range(); r._put(n, o, n, o); return r; };
+  // pickEnds selects from a to f, in whatever trees of the page they are.
+  const pickEnds = (a, ao, f, fo) => {
+    const r = new Range(), back = compareAcross(a, ao, f, fo) > 0, to = back ? a : f, at = back ? ao : fo;
+    const same = a.getRootNode() === f.getRootNode();
+    if (!same) r._put(to, at, to, at);
+    else if (back) r._put(f, fo, a, ao);
+    else r._put(a, ao, f, fo);
+    directed = true;
+    pick(r, back, false, same ? null : { anchor: spot(a, ao), focus: spot(f, fo) });
+  };
+  // strays is for the range of the selection, one end of which a script has put in
+  // another tree: the selection keeps its other end.
+  const strays = (r, start, n, o) => {
+    if (r !== selected || !inPage(n)) return false;
+    const was = across ? (backward === start ? across.focus : across.anchor) : null;
+    const m = was ? was.startContainer : start ? r.endContainer : r.startContainer, k = was ? was.startOffset : start ? r.endOffset : r.startOffset;
+    if (m.getRootNode() === n.getRootNode()) return false;
+    const [a, ao, f, fo] = start ? [n, o, m, k] : [m, k, n, o];
+    if (compareAcross(a, ao, f, fo) > 0) return false;
+    selected = null;
+    r._put(n, o, n, o);
+    pick(r, false, false, { anchor: spot(a, ao), focus: spot(f, fo) });
+    return true;
+  };
   class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
@@ -4322,11 +4365,13 @@
     }
     setStart(n, o) {
       o = this._check("setStart", n, o);
+      if (strays(this, true, n, o)) return;
       if (n.getRootNode() !== this.endContainer.getRootNode() || comparePoints(n, o, this.endContainer, this.endOffset) > 0) this._put(n, o, n, o);
       else this._put(n, o, this.endContainer, this.endOffset);
     }
     setEnd(n, o) {
       o = this._check("setEnd", n, o);
+      if (strays(this, false, n, o)) return;
       if (n.getRootNode() !== this.startContainer.getRootNode() || comparePoints(n, o, this.startContainer, this.startOffset) < 0) this._put(n, o, n, o);
       else this._put(this.startContainer, this.startOffset, n, o);
     }
@@ -4498,62 +4543,107 @@
     constructor() { throw new TypeError("Illegal constructor"); }
     get rangeCount() { return selected ? 1 : 0; }
     get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed ? "Caret" : "Range"; }
-    get direction() { return !selected || selected.collapsed ? "none" : backward ? "backward" : "forward"; }
+    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
     get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
     get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
     get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
     get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get baseNode() { return this.anchorNode; }
+    get baseOffset() { return this.anchorOffset; }
+    get extentNode() { return this.focusNode; }
+    get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
       if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
       return selected;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (!selected && r.startContainer.getRootNode() === g.document) pick(r, false);
+      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
+      directed = false;
+      pick(r, false);
     }
     removeRange(r) {
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': The given range isn't in document.");
+      if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
+      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
+    }
+    getComposedRanges(options = {}) {
+      if (!selected) return [];
+      const roots = [...options?.shadowRoots ?? []];
+      for (const r of roots) if (!(r instanceof ShadowRoot)) throw new TypeError("Failed to execute 'getComposedRanges' on 'Selection': Failed to read the 'shadowRoots' property from 'GetComposedRangesOptions': Failed to convert value to 'ShadowRoot'.");
+      const seen = (root) => roots.some((r) => { for (; r; r = r.host?.getRootNode()) if (r === root) return true; return false; });
+      const out = (n, o, end) => {
+        for (let root; (root = n.getRootNode()).host && !seen(root);) { n = root.host.parentNode; o = nodeIndexInParent(root.host) + end; }
+        return [n, o];
+      };
+      const [a, f] = across ? (backward ? [across.focus, across.anchor] : [across.anchor, across.focus]) : [selected, selected];
+      const [sc, so] = out(a.startContainer, a.startOffset, 0), [ec, eo] = out(f.endContainer, f.endOffset, 1);
+      return [new StaticRange({ startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo })];
     }
     removeAllRanges() { if (selected) pick(null, false); }
     empty() { this.removeAllRanges(); }
     collapse(n, o = 0) {
-      if (!n) { this.removeAllRanges(); return; }
-      const r = new Range();
-      r.setStart(n, o);
-      r.collapse(true);
-      if (n.getRootNode() === g.document) pick(r, false);
+      if (n === null || n === undefined) { this.removeAllRanges(); return; }
+      o = this._place("collapse", n, o);
+      if (inPage(n)) pick(spot(n, o), false);
     }
     setPosition(n, o) { this.collapse(n, o); }
-    collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
-    collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
-    extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
-    setBaseAndExtent(a, ao, f, fo) {
-      if (!a || !f) { this.removeAllRanges(); return; }
-      const r = new Range(), back = comparePoints(f, fo, a, ao) < 0;
-      if (back) { r.setStart(f, fo); r.setEnd(a, ao); } else { r.setStart(a, ao); r.setEnd(f, fo); }
-      if (a.getRootNode() === g.document && f.getRootNode() === g.document) pick(r, back);
+    collapseToStart() { this._must("collapseToStart", "there is no selection."); this.collapse(selected.startContainer, selected.startOffset); }
+    collapseToEnd() { this._must("collapseToEnd", "there is no selection."); this.collapse(selected.endContainer, selected.endOffset); }
+    _must(op, why) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': " + why); }
+    // _place is o as an offset in n, if there is such a place.
+    _place(op, n, o, i = 1) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute '" + op + "' on 'Selection': parameter " + i + " is not of type 'Node'.");
+      if (n.nodeType === 10) throw rangeError("InvalidNodeTypeError", "Failed to execute '" + op + "' on 'Selection': The node provided is of type '" + n.nodeName + "'.");
+      o >>>= 0;
+      if (o > nodeLength(n)) throw rangeError("IndexSizeError", "Failed to execute '" + op + "' on 'Selection': " + (typeof n.data === "string" ? "The offset " + o + " is larger than the node's length (" + nodeLength(n) + ")." : "There is no child at offset " + o + "."));
+      return o;
     }
-    selectAllChildren(n) { this.setBaseAndExtent(n, 0, n, n.childNodes.length); }
+    extend(n, o = 0) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'extend' on 'Selection': parameter 1 is not of type 'Node'.");
+      if (!inPage(n)) return;
+      this._must("extend", "This Selection object doesn't have any Ranges.");
+      o = this._place("extend", n, o);
+      const at = across?.anchor, a = at ? at.startContainer : this.anchorNode, ao = at ? at.startOffset : this.anchorOffset;
+      directed = true;
+      if (a.getRootNode() === n.getRootNode()) pickEnds(a, ao, n, o); else pick(spot(n, o), false);
+    }
+    setBaseAndExtent(a, ao, f, fo) {
+      if (a === null || a === undefined) { this.removeAllRanges(); return; }
+      ao = this._place("setBaseAndExtent", a, ao);
+      if (f === null || f === undefined) { f = a; fo = ao; } else fo = this._place("setBaseAndExtent", f, fo, 3);
+      if (inPage(a) && inPage(f)) pickEnds(a, ao, f, fo);
+    }
+    selectAllChildren(n) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'selectAllChildren' on 'Selection': parameter 1 is not of type 'Node'.");
+      this.setBaseAndExtent(n, 0, n, n.childNodes.length);
+    }
     containsNode(n, partly) {
-      if (!selected || n.getRootNode() !== g.document) return false;
-      return partly ? selected.intersectsNode(n) : n.parentNode !== null && selected.comparePoint(n.parentNode, nodeIndexInParent(n)) === 0 && selected.comparePoint(n.parentNode, nodeIndexInParent(n) + 1) === 0;
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
+      const p = n.parentNode;
+      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
+      return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
+    toString() { return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : ""; }
   }
-  Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
+  for (const k of ["_must", "_place"]) Object.defineProperty(Selection.prototype, k, { enumerable: false });
   Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
   define(g, "Selection", Selection);
-  let selectionNews = false;
-  function pick(r, back, told) {
+  let selectionNews = false, lastPicked = "";
+  function pick(r, back, told, ends = null) {
     selected = r;
     backward = back;
-    if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
+    across = ends;
+    const at = !r ? [0, 0, 0, 0] : ends ? [idOf(ends.anchor.startContainer), ends.anchor.startOffset, idOf(ends.focus.startContainer), ends.focus.startOffset] :
+      [idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset];
+    if (told !== true) rawD("select", ...at);
     if (r) _int.__picked(told);
-    if (selectionNews) return;
+    if (lastPicked === (lastPicked = at.join()) || selectionNews) return;
     selectionNews = true;
     g.setTimeout(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); }, 0);
   }
@@ -4564,6 +4654,7 @@
     if (!a || !f) { pick(null, false, true); return; }
     const back = comparePoints(f, fo, a, ao) < 0, r = new Range();
     back ? r._put(f, fo, a, ao) : r._put(a, ao, f, fo);
+    directed = true;
     pick(r, back, true);
   };
   // A press on n begins a selection, if scripts don't keep it.
@@ -4803,7 +4894,7 @@
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
-    getSelection() { return g.getSelection(); }
+    getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}
     open(...a) {
