@@ -3,8 +3,10 @@ package content
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"image"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -86,14 +88,47 @@ func (ic *Icons) keep(ctx context.Context, address string, b []byte, k siteIcon)
 
 // Of is the icon that is kept for page, or nil. It asks no site.
 func (ic *Icons) Of(ctx context.Context, page string) image.Image {
+	k, _ := ic.best(ctx, page)
+	return k.img
+}
+
+func (ic *Icons) best(ctx context.Context, page string) (best siteIcon, address string) {
 	at, _ := ic.store.WebIcons(ctx, page) // without them the page has none
-	var best siteIcon
-	for _, address := range at {
-		if k, _ := ic.find(ctx, address, time.Now()); k.img != nil && k.score > best.score {
-			best = k
+	for _, a := range at {
+		if k, _ := ic.find(ctx, a, time.Now()); k.img != nil && k.score > best.score {
+			best, address = k, a
 		}
 	}
-	return best.img
+	return best, address
+}
+
+// DataOf is the icon that is kept for page, or for another page of its host, as
+// a data: address, or "". Like chrome://favicon2 it asks no site.
+func (ic *Icons) DataOf(ctx context.Context, page string) string {
+	k, address := ic.best(ctx, page)
+	if u, err := url.Parse(page); k.img == nil && err == nil && u.Host != "" {
+		others, _ := ic.store.WebIconsOfHost(ctx, u.Host)
+		for _, a := range others {
+			if o, _ := ic.find(ctx, a, time.Now()); o.img != nil && o.score > k.score {
+				k, address = o, a
+			}
+		}
+	}
+	if k.img == nil {
+		return ""
+	}
+	e, ok, err := ic.cache().Get(ctx, address)
+	if err != nil || !ok {
+		return ""
+	}
+	kind := http.DetectContentType(e.Value)
+	if !strings.HasPrefix(kind, "image/") {
+		kind = "image/svg+xml"
+		if skia.ICOSizes(e.Value) != nil {
+			kind = "image/x-icon"
+		}
+	}
+	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(e.Value)
 }
 
 // note has the store know that page has the icon at address, for as long as the

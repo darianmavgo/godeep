@@ -4,7 +4,7 @@
 (function () {
   const g = globalThis;
   const _int = g.__internal;
-  const __host = g.__host;
+  const { __host, __console } = g;
   const define = _int.__define;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bufToBytes, bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
@@ -613,8 +613,8 @@
   // received is the response to a request of this page.
   const received = (body, r) => {
     const resp = new Response();
-    const headers = headersFrom(Object.entries(r.headers).filter(([k]) => k !== "set-cookie" && k !== "set-cookie2"), "immutable");
-    Object.assign(resp._r, { type: "basic" }, r, { headers });
+    const headers = headersFrom(Object.entries(r.headers).filter(([k]) => k !== "set-cookie" && k !== "set-cookie2" && k !== ":exposed"), "immutable");
+    Object.assign(resp._r, { type: "basic" }, r, { headers, exposed: (r.headers[":exposed"] || "").split(",") });
     resp._body = body;
     return resp;
   };
@@ -787,6 +787,8 @@
   const isToken = (s) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(s);
   // xmlOf is the document in a response, or null if it has an error.
   const xmlOf = (r) => { const d = new DOMParser().parseFromString(r.text, r.xml); return d.querySelector("parsererror") ? null : d; };
+  // readable are the headers that every answer lets a script read.
+  const readable = new Set(["cache-control", "content-language", "content-length", "content-type", "expires", "last-modified", "pragma"]);
   class XMLHttpRequest extends XMLHttpRequestEventTarget {
     constructor() {
       super();
@@ -795,13 +797,14 @@
       define(this, "_run", null); // the AbortController of the request that is under way
       define(this, "_res", null); // {text} or {value}
       define(this, "_respHeaders", new Headers());
+      define(this, "_exposed", null); // the headers that a script may read, if not all
       define(this, "_mime", "");
       define(this, "_sync", false);
       define(this, "_up", -1); // how long the body is that is on its way
       define(this, "_clock", null);
     }
     _state(n) { this._v.readyState = n; _int.__dispatchTo(this, new Event("readystatechange")); }
-    _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); }
+    _reset() { this._v.status = 0; this._v.statusText = ""; this._v.responseURL = ""; this._res = null; this._respHeaders = new Headers(); this._exposed = null; }
     _end(type, p) {
       const run = this._run;
       if (type === "load" && p.loaded) {
@@ -860,7 +863,13 @@
       if (this._v.readyState >= 3) throw new DOMException("Failed to execute 'overrideMimeType' on 'XMLHttpRequest': MimeType cannot be overridden when the state is LOADING or DONE.", "InvalidStateError");
       this._mime = String(m);
     }
-    getResponseHeader(k) { return this._respHeaders.get(k); }
+    getResponseHeader(k) {
+      k = String(k);
+      const v = this._respHeaders.get(k), low = k.toLowerCase();
+      if (v === null && (this._exposed || this._v.status) && (low === "set-cookie" || low === "set-cookie2" || this._exposed && !readable.has(low) && !this._exposed.includes(low) && this._exposed[0] !== "*"))
+        __console("error", 'Refused to get unsafe header "' + k + '"');
+      return v;
+    }
     getAllResponseHeaders() { return Array.from(this._respHeaders, ([k, v]) => k + ": " + v + "\r\n").join(""); }
     get responseText() {
       if (this._v.responseType !== "" && this._v.responseType !== "text") throw new DOMException("The value is only accessible if the object's 'responseType' is '' or 'text'.", "InvalidStateError");
@@ -907,7 +916,7 @@
     }
     _head(resp) {
       this._v.status = resp.status; this._v.statusText = resp.statusText;
-      this._v.responseURL = resp.url.split("#")[0]; this._respHeaders = resp.headers;
+      this._v.responseURL = resp.url.split("#")[0]; this._respHeaders = resp.headers; this._exposed = resp.type === "cors" ? resp._r.exposed || [] : null;
     }
     // _wait is send for a request that is synchronous.
     _wait(init) {

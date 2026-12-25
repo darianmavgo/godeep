@@ -243,11 +243,11 @@ func TestAutocompleteFilteringAndOverlay(t *testing.T) {
 	}
 	runFrame()
 
-	// Down arrow highlights index 0.
+	// Down arrow goes from the search for what is typed to the next row.
 	router.Queue(key.Event{Name: key.NameDownArrow, State: key.Press})
 	runFrame()
-	if tab.ac.selected != 0 {
-		t.Fatalf("after DownArrow, ac.selected = %d, want 0", tab.ac.selected)
+	if tab.ac.selected != 1 {
+		t.Fatalf("after DownArrow, ac.selected = %d, want 1", tab.ac.selected)
 	}
 
 	// Escape dismisses dropdown.

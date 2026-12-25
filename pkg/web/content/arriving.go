@@ -292,9 +292,8 @@ func (p *Page) putPiece(pc dom.Piece) {
 func (p *Page) cameIn(k *dom.Node) {
 	a := p.arriving
 	meta := false
-	if p.JSDOM == nil {
-		p.prefetchAlone(k)
-	}
+	p.checkAttrs(k)
+	p.noticeParsed(k)
 	k.Walk(func(n *dom.Node) {
 		switch n.Tag {
 		case "style":
@@ -322,6 +321,7 @@ func (p *Page) cameIn(k *dom.Node) {
 	}
 	p.docNow()
 	if p.JSDOM == nil {
+		p.prefetchAlone(k)
 		p.Changed()
 	}
 }

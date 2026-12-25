@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +49,8 @@ type answer struct {
 	begun bool // the page has the head; deliver's own
 }
 
-// headOf is what a page may read of the head of res.
+// headOf is what a page may read of the head of res. The one with the name :exposed
+// is for the browser: which others the answer of another site lets a page read.
 func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[string]string) {
 	hdrs = map[string]string{}
 	if res.Type == "opaqueredirect" { // for the browser: see leads in 40_streams.js
@@ -62,6 +64,15 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 			hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
 		}
 	}
+	if res.Type == "cors" {
+		names := fetch.Exposed(res.Header)
+		all := slices.Contains(names, "*")
+		names = slices.DeleteFunc(names, func(s string) bool { return s == "*" })
+		if all && !creds {
+			names = []string{"*"}
+		}
+		hdrs[":exposed"] = strings.Join(names, ",")
+	}
 	return res.StatusCode, res.URL, hdrs
 }
 
@@ -71,7 +82,8 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 func (p *Page) fetchNow(req fetch.Request) any {
 	begun := time.Now()
 	// The page stands still meanwhile, and the window may: nobody could answer.
-	res, err := p.do(fetch.WithAsk(p.ctxOrBG(), nil), req)
+	steps := &steps{}
+	res, err := p.do(steps.watch(fetch.WithAsk(p.ctxOrBG(), nil)), req)
 	e := NetworkEntry{Kind: "fetch", Method: req.Method, URL: req.URL, ReqBody: previewText(string(req.Body), 16384), DurationMS: time.Since(begun).Milliseconds()}
 	if res != nil {
 		e.Status, e.Bytes, e.ResBody = res.StatusCode, len(res.Body), previewText(string(res.Body), 4096)
@@ -92,7 +104,7 @@ func (p *Page) fetchNow(req fetch.Request) any {
 		return nil
 	}
 	status, url, hdrs := headOf(res, req.Credentials == "include")
-	out := map[string]any{"status": status, "url": url, "headers": hdrs, "type": res.Type, "statusText": res.StatusText, "timing": p.timingOf(req.URL, res)}
+	out := map[string]any{"status": status, "url": url, "headers": hdrs, "type": res.Type, "statusText": res.StatusText, "timing": p.stepsOf(steps, p.timingOf(req.URL, res))}
 	if asText(res.Body) == len(res.Body) {
 		out["text"] = string(res.Body)
 	} else {

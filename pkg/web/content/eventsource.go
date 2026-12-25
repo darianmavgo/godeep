@@ -128,12 +128,13 @@ func (p *Page) eventsHost(a []any) any {
 	if csp.Upgrades() {
 		u = fetch.Upgraded(u)
 	}
-	if p.connectAllowed(csp, u, nil) != nil {
+	at := p.askedAt(nil)
+	if p.connectAllowed(csp, u, nil, at) != nil {
 		p.post(func() { _, _ = p.Runtime.Call("__esError", id, true) })
 		return nil
 	}
 	req := fetch.Request{Method: http.MethodGet, URL: u.String(), Mode: "cors", Credentials: "same-origin", Dest: "eventsource", InitiatorOrigin: p.initiator(),
-		Allow: func(to *url.URL) error { return p.connectAllowed(csp, to, u) }}
+		Allow: func(to *url.URL) error { return p.connectAllowed(csp, to, u, at) }}
 	if a[3] == true {
 		req.Credentials = "include"
 	}

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,23 @@ type Clock interface {
 type wallClock struct{ start time.Time }
 
 func (c wallClock) Now() time.Duration { return time.Since(c.start) }
+
+// tick is how fine the clock is that a page sees, of a page that isn't alone in
+// its process (time_clamper.h).
+const tick = 100 * time.Microsecond
+
+// uptime is what the clock of the machine shows when a page starts. As in
+// Chromium a page's times are differences of two such, in milliseconds, which
+// aren't round; the pages only see that, so any uptime of a few days does.
+var uptime = float64(24*3600*1000 + rand.IntN(5*24*3600*1000))
+
+// shownMS is d as performance.now() gives it.
+func (c wallClock) shownMS(d time.Duration) float64 {
+	if d <= 0 {
+		return 0
+	}
+	return (uptime + float64(d/tick)/10) - uptime
+}
 
 // VirtualClock advances only when Settle skips ahead to the next timer.
 type VirtualClock struct{ t time.Duration }
@@ -100,8 +118,8 @@ type Runtime struct {
 
 	modLoader    func(url, kind string) (string, error)
 	modNormalize func(baseName, moduleName string) (string, error)
-	// OnLong is told of the tasks that take 50 ms or more, by the page's clock.
-	OnLong func(begun, took time.Duration)
+	// OnLong is told of the tasks that take 50 ms or more, in performance.now()'s ms.
+	OnLong func(begun, took float64)
 	tasks  int // that task is in
 	// DocumentURL is the address of the page or worker.
 	DocumentURL string
@@ -124,6 +142,7 @@ type Options struct {
 	// the owner has a task to run.
 	OnPost   func()
 	Virtual  bool         // virtual time (headless); wall clock otherwise
+	Start    time.Time    // when the page was asked for, by the wall clock; zero: now
 	Console  Console      // nil: discard
 	Engine   *v8.Settings // nil: the engine's defaults
 	Insecure bool         // not a secure context, which lacks much
@@ -151,7 +170,10 @@ func New(opt Options) (*Runtime, error) {
 		r.virtual = &VirtualClock{}
 		r.clock = r.virtual
 	} else {
-		r.clock = wallClock{time.Now()}
+		if opt.Start.IsZero() {
+			opt.Start = time.Now()
+		}
+		r.clock = wallClock{opt.Start}
 	}
 	if r.console == nil {
 		r.console = func(string, string, string) {}
@@ -255,6 +277,26 @@ func (r *Runtime) EvalAny(src string) (any, error) {
 
 // Now is the page clock.
 func (r *Runtime) Now() time.Duration { return r.clock.Now() }
+
+// NowMS is performance.now().
+func (r *Runtime) NowMS() float64 { return r.ms(r.clock.Now()) }
+
+func (r *Runtime) ms(d time.Duration) float64 {
+	if c, ok := r.clock.(wallClock); ok {
+		return c.shownMS(d)
+	}
+	return float64(d) / float64(time.Millisecond)
+}
+
+// At is what performance.now() was at t, for any goroutine. ok is false if the
+// page has no clock of the wall.
+func (r *Runtime) At(t time.Time) (ms float64, ok bool) {
+	c, ok := r.clock.(wallClock)
+	if !ok {
+		return 0, false
+	}
+	return c.shownMS(t.Sub(c.start)), true
+}
 
 // Errors are the uncaught exceptions so far.
 func (r *Runtime) Errors() []error { return r.errs }
@@ -602,7 +644,7 @@ func (r *Runtime) registerCore() {
 		return nil, nil
 	})
 	r.Register("__now", func(a []any) (any, error) {
-		return float64(r.clock.Now()) / float64(time.Millisecond), nil
+		return r.NowMS(), nil
 	})
 	r.Register("__console", func(a []any) (any, error) {
 		level, msg, log := "log", "", ""
@@ -662,7 +704,7 @@ func (r *Runtime) Frame() bool {
 		return false
 	}
 	r.rafs = nil
-	r.task(func() { r.Call("__fireFrames", float64(r.clock.Now())/float64(time.Millisecond)) })
+	r.task(func() { r.Call("__fireFrames", r.NowMS()) })
 	return true
 }
 
@@ -796,7 +838,7 @@ func (r *Runtime) task(fn func()) {
 		fn()
 	}()
 	if d := r.clock.Now() - begun; r.tasks == 0 && d >= longTask && r.OnLong != nil {
-		r.OnLong(begun, d)
+		r.OnLong(r.ms(begun), r.ms(begun+d)-r.ms(begun))
 	}
 }
 

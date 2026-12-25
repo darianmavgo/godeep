@@ -516,7 +516,7 @@ func TestPerformanceUserTiming(t *testing.T) {
 	check("both", "TypeError")
 	check("reserved", "SyntaxError")
 	check("negative", "TypeError")
-	check("json", "name,entryType,startTime,duration,detail")
+	check("json", "name,entryType,startTime,duration,navigationId")
 	check("afterClearOne", []string{"early", "e"})
 	check("afterClearMeasures", 0)
 	check("afterClearAll", 2)

@@ -45,7 +45,14 @@ func (m *mac) with(ctx context.Context, limit time.Duration, f func(context.Cont
 		return fmt.Errorf("%s: %w", m.addr, err)
 	}
 	defer cl.Close()
-	return f(ctx, cl)
+	done := make(chan error, 1)
+	go func() { done <- f(ctx, cl) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done(): // a command that hangs on the Mac holds its stream open
+		return ctx.Err()
+	}
 }
 
 func (m *mac) execFor(ctx context.Context, limit time.Duration, cmd string) (out []byte, err error) {
@@ -230,19 +237,7 @@ func checkDB(file string) (string, error) {
 	return found, nil
 }
 
-// free waits until the Mac may be restarted.
-func (m *mac) free(ctx context.Context, unused time.Duration, now string) error {
-	if now != "" {
-		say("at once, because the owner said: %q", now)
-		return nil
-	}
-	if unused < 15*time.Minute {
-		return errors.New("a restart needs 15 unused minutes, or -now with the owner's own words")
-	}
-	return m.idle(ctx, unused)
-}
-
-func (m *mac) install(ctx context.Context, commit, name string, unused time.Duration, now string) error {
+func (m *mac) install(ctx context.Context, commit, name string) error {
 	if name == "" {
 		return errors.New("install: -backup NAME is missing")
 	}
@@ -266,16 +261,8 @@ func (m *mac) install(ctx context.Context, commit, name string, unused time.Dura
 	if err := w.Close(); err != nil {
 		return err
 	}
-	if err := m.free(ctx, unused, now); err != nil {
-		return err
-	}
 	if err := m.backup(ctx, name); err != nil {
 		return err
-	}
-	if now == "" { // someone may have come back meanwhile
-		if err := m.idle(ctx, 20*time.Second); err != nil {
-			return err
-		}
 	}
 	put := func(path string, b []byte) error {
 		return m.with(ctx, 5*time.Minute, func(ctx context.Context, cl *gooutside.Client) error {
@@ -314,10 +301,7 @@ func (m *mac) install(ctx context.Context, commit, name string, unused time.Dura
 	return m.shot(ctx, filepath.Join("bin", "deploy", "look", short+"-desktop.jpg"))
 }
 
-func (m *mac) restart(ctx context.Context, unused time.Duration, now string) error {
-	if err := m.free(ctx, unused, now); err != nil {
-		return err
-	}
+func (m *mac) restart(ctx context.Context) error {
 	if err := m.reboot(ctx); err != nil {
 		return err
 	}
@@ -363,14 +347,14 @@ func (m *mac) reboot(ctx context.Context) error {
 
 // gomium opens a window from a terminal of the desktop, as a person would.
 // Gomium tells pages for a minute that a program did it.
-func (m *mac) gomium(ctx context.Context, mode, url string, quiet time.Duration) error {
+func (m *mac) gomium(ctx context.Context, mode, url string) error {
 	if !regexp.MustCompile(`^[a-z0-9]+$`).MatchString(mode) {
 		return fmt.Errorf("mode %q", mode)
 	}
 	if strings.ContainsAny(url, " \"'`$;|&<>\\") {
 		return fmt.Errorf("address %q has characters that a shell reads", url)
 	}
-	if err := m.turn(ctx, quiet); err != nil {
+	if err := m.turn(ctx, nil); err != nil {
 		return err
 	}
 	state, err := m.exec(ctx, "look state")
@@ -400,9 +384,11 @@ func (m *mac) gomium(ctx context.Context, mode, url string, quiet time.Duration)
 }
 
 // do gives the desktop input, if nobody uses the Mac.
-func (m *mac) do(ctx context.Context, steps []string, quiet time.Duration) error {
-	if err := m.turn(ctx, quiet); err != nil {
-		return err
+func (m *mac) do(ctx context.Context, steps []string, theirs bool) error {
+	if !theirs {
+		if err := m.turn(ctx, steps); err != nil {
+			return err
+		}
 	}
 	for _, s := range steps {
 		if err := m.step(ctx, s); err != nil {

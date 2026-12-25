@@ -155,8 +155,14 @@ func parseHintPolicy(headers []string) map[string]hintOrigins {
 // PolicyAllows reports whether Permissions-Policy headers name feature and allow
 // it to a page of origin.
 func PolicyAllows(headers []string, feature, origin string) bool {
+	allowed, _ := PolicySays(headers, feature, origin)
+	return allowed
+}
+
+// PolicySays is PolicyAllows, and whether the headers name feature.
+func PolicySays(headers []string, feature, origin string) (allowed, named bool) {
 	l, ok := parsePolicy(headers, func(name string) bool { return name == feature })[feature]
-	return ok && (l.all || l.self || slices.Contains(l.origins, origin))
+	return ok && (l.all || l.self || slices.Contains(l.origins, origin)), ok
 }
 
 func parsePolicy(headers []string, wanted func(string) bool) map[string]hintOrigins {

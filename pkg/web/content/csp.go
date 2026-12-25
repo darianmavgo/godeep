@@ -28,6 +28,7 @@ func (opt *Options) documentPolicies(u *url.URL) fetch.CSPs {
 		opt.Opaque = opt.Opaque || !hasWord(flags, "allow-same-origin")
 		opt.NoJS = opt.NoJS || !hasWord(flags, "allow-scripts")
 		opt.noPopups = opt.noPopups || !hasWord(flags, "allow-popups")
+		opt.dialogs.forbidden = opt.dialogs.forbidden || !hasWord(flags, "allow-modals")
 		opt.noDownloads = opt.noDownloads || !hasWord(flags, "allow-downloads")
 		opt.lead = max(opt.lead, leadOf(flags))
 	}
@@ -79,7 +80,7 @@ func (p *Page) readBase(from *url.URL) {
 	}
 	if href := strings.TrimSpace(b.Get("href")); href != "" {
 		if u, err := url.Parse(href); err == nil {
-			if u = from.ResolveReference(u); p.allowed(p.policiesFor(b), fetch.CSPUse{Directive: "base-uri", URL: u}) == nil {
+			if u = from.ResolveReference(u); p.allowed(p.policiesFor(b), fetch.CSPUse{Directive: "base-uri", URL: u}, p.askedAt(b)) == nil {
 				p.Base = u
 			}
 		}
@@ -96,15 +97,22 @@ func (p *Page) policiesFor(el *dom.Node) fetch.CSPs {
 
 // allowed asks the policies for the use of an address. It runs on any
 // goroutine.
-func (p *Page) allowed(policies fetch.CSPs, use fetch.CSPUse) error {
+func (p *Page) allowed(policies fetch.CSPs, use fetch.CSPUse, at place) error {
 	if len(policies) == 0 || use.URL == nil {
 		return nil
 	}
-	return p.violated(policies.Allow(use))
+	return p.violated(at)(policies.Allow(use))
 }
 
-// violated notes what the policies have against something, for tellViolations.
-func (p *Page) violated(blocked *fetch.Violation, seen []*fetch.Violation) error {
+// violated notes what the policies have against something that was asked for at
+// at, for tellViolations.
+func (p *Page) violated(at place) func(blocked *fetch.Violation, seen []*fetch.Violation) error {
+	return func(blocked *fetch.Violation, seen []*fetch.Violation) error {
+		return p.noteViolated(at, blocked, seen)
+	}
+}
+
+func (p *Page) noteViolated(at place, blocked *fetch.Violation, seen []*fetch.Violation) error {
 	if blocked == nil && len(seen) == 0 {
 		return nil
 	}
@@ -112,6 +120,9 @@ func (p *Page) violated(blocked *fetch.Violation, seen []*fetch.Violation) error
 	defer p.devtoolsMu.Unlock()
 	if blocked != nil {
 		seen = append(seen, blocked)
+	}
+	for _, v := range seen {
+		v.File, v.Line, v.Col = at.file, at.line, at.col
 	}
 	if len(p.violations) < 200 {
 		p.violations = append(p.violations, seen...)
@@ -134,8 +145,10 @@ func (p *Page) tellViolations() {
 		if v.ReportOnly {
 			level = "info"
 		}
-		p.AddConsole(level, v.Message())
-		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly)
+		if !v.Quiet {
+			p.AddConsole(level, v.Message())
+		}
+		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly, v.File, v.Line, v.Col)
 	}
 }
 
@@ -166,7 +179,7 @@ func (p *Page) subresourceAllowed(from fetchFrom, dest string, u, first *url.URL
 		directive = "object-src"
 	}
 	return p.allowed(from.csp, fetch.CSPUse{Directive: directive, URL: u, Redirected: first != nil, First: first,
-		Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic})
+		Nonce: from.nonce, Integrity: from.integrity, Dynamic: from.dynamic}, from.at)
 }
 
 // hintAllowed is subresourceAllowed for what is loaded in case it is wanted: one
@@ -192,8 +205,8 @@ var hintDirectives = []string{"child-src", "connect-src", "font-src", "frame-src
 	"script-src", "script-src-elem", "style-src", "style-src-elem", "worker-src"}
 
 // connectAllowed is the same for what a script asks for.
-func (p *Page) connectAllowed(policies fetch.CSPs, u, first *url.URL) error {
-	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: first != nil, First: first})
+func (p *Page) connectAllowed(policies fetch.CSPs, u, first *url.URL, at place) error {
+	return p.allowed(policies, fetch.CSPUse{Directive: "connect-src", URL: u, Redirected: first != nil, First: first}, at)
 }
 
 // madeByScript is the name of the scripts in elements that a script made.
@@ -211,7 +224,7 @@ func (p *Page) inlineAllowed(el *dom.Node, directive, text string, dynamic bool)
 	if el != nil {
 		nonce = strings.TrimSpace(el.Get("nonce"))
 	}
-	return p.violated(policies.AllowInline(directive, nonce, text, dynamic)) == nil
+	return p.violated(p.askedAt(el))(policies.AllowInline(directive, nonce, text, dynamic)) == nil
 }
 
 // mayRun is inlineAllowed for the text of a script, without noting a violation.
@@ -241,7 +254,21 @@ func (p *Page) styleText(n *dom.Node) string {
 }
 
 // restrictEval makes eval throw if the policies say so.
-func (p *Page) restrictEval() { p.Runtime.AllowEval(p.evalAllowed) }
+func (p *Page) restrictEval() {
+	p.Runtime.AllowEval(p.evalAllowed)
+	p.Runtime.OnEvalRefused(func() { p.evalMay(true) })
+}
+
+// evalMay reports whether a script may run a text, and notes what the policies have
+// against it. quiet: the script gets an exception.
+func (p *Page) evalMay(quiet bool) bool {
+	blocked, seen := p.csp.AllowEval()
+	if blocked == nil {
+		return true
+	}
+	blocked.Quiet = quiet
+	return p.violated(p.askedAt(nil))(blocked, seen) == nil
+}
 
 // fromModule is what the modules that a script imports are asked for with:
 // they are as trusted as the script, which has nonce.

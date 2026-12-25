@@ -1,7 +1,6 @@
 package content
 
 import (
-	"strings"
 	"time"
 
 	"godeep/pkg/web/dom"
@@ -25,14 +24,17 @@ func (p *Page) AskLeave() (ask bool) {
 		return false
 	}
 	if p.Runtime != nil {
-		if v, err := p.Runtime.Call("__askLeave"); err == nil && v == true {
+		over := p.dialogs.during("beforeunload")
+		v, err := p.Runtime.Call("__askLeave")
+		over()
+		if err == nil && v == true {
 			if ask = p.everUsed.Load(); !ask {
 				p.AddConsole("error", "Blocked attempt to show a 'beforeunload' confirmation panel for a frame that never had a user gesture since its load. https://www.chromestatus.com/feature/5082396709879808")
 			}
 		}
 	}
 	p.eachFrame(func(n *dom.Node, f *Page) {
-		if f.AskLeave() && (!n.HasAttr("sandbox") || hasWord(strings.ToLower(n.Get("sandbox")), "allow-modals")) {
+		if f.AskLeave() && !modalsForbidden(n) {
 			ask = true
 		}
 	})
@@ -47,13 +49,17 @@ func (p *Page) Leave(kept bool) {
 	}
 	p.left = true
 	if p.Runtime != nil {
+		over := p.dialogs.during("pagehide")
 		_, _ = p.Runtime.Call("__pageTurns", "pagehide", kept)
+		over()
 	}
 	if !p.hidden {
 		p.hidden = true
 		p.unseen.Store(true)
 		if p.Runtime != nil {
+			over := p.dialogs.during("visibilitychange")
 			_, _ = p.Runtime.Call("__setHidden", true, true)
+			over()
 		}
 	}
 	p.eachFrame(func(_ *dom.Node, f *Page) { f.Leave(kept) })
