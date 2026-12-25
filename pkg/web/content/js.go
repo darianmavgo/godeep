@@ -1469,6 +1469,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
 		links = p.startLinks(p.Doc)
+		p.loadRules()
 		p.parsing = true
 	}) {
 		return false

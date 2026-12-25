@@ -140,6 +140,8 @@ key	request.priority.speculation_moderate	used	content/browser/preloading/prefet
 request.priority.speculation_moderate	u=2, i
 key	request.priority.speculation_conservative	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	a page that a speculation rule of this eagerness names (net::MEDIUM)
 request.priority.speculation_conservative	u=1, i
+key	request.priority.rules_file	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	TypeToPriority	a file that the header Speculation-Rules names (kVeryLow)
+request.priority.rules_file	u=4, i
 key	request.priority.prefetch	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	<link rel=prefetch>
 request.priority.prefetch	u=4, i
 key	request.priority.suggest_typed	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for what is typed, as measured

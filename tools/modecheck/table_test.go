@@ -49,6 +49,7 @@ var effects = map[string]effect{
 	"request.accept.prefetch":                {"text/row", inReq + "/ahead.html accept", "text/row"},
 	"request.accept.prefetch_cors":           {"cors/row", inReq + "/ahead-cors.js accept", "cors/row"},
 	"request.accept.speculation":             {"rule/row", inReq + "/rule.html accept", "rule/row"},
+	"request.priority.rules_file":            {"u=4, x-rules", inReq + "/rules.json priority", "x-rules"},
 	"request.priority.speculation_immediate": {"u=4, x-rule", inReq + "/rule.html priority", "x-rule"},
 	"speculation.rules":                      {"", "", "pkg/web/content: TestSpeculation"},
 	"request.priority.prefetch":              {"u=4, x-prefetch", inReq + "/ahead.html priority", "x-prefetch"},
@@ -143,6 +144,7 @@ var effects = map[string]effect{
 	"preference.search.suggest_enabled":                  {"", "", "apps/gomium/gomiumgio: TestSuggestions"},
 	"suggestions.delay_ms":                               {"", "", "apps/gomium/gomiumgio: TestSuggestions"},
 	"search.warmup":                                      {"", "", "apps/gomium/gomiumgio: TestSuggestions"},
+	"preference.credentials_enable_service":              {"", "", "apps/gomium/gomiumgio: TestPasswordsAreSaved"},
 	"search.ahead":                                       {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},
 	"search.ahead_keep_ms":                               {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},
 	"search.ahead_most":                                  {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},
@@ -249,7 +251,7 @@ func TestEveryRow(t *testing.T) {
 		html := Header{"Content-Type", "text/html"}
 		switch q.Path {
 		case "/index.html":
-			return Answer{200, []Header{html, {"Accept-CH", "Device-Memory"}}, strings.NewReplacer("</head>", moreTags, "<script src=/probe.js>", moreBody, "{other}", otherSite(q)).Replace(index)}, true
+			return Answer{200, []Header{html, {"Accept-CH", "Device-Memory"}, {"Speculation-Rules", `"/rules.json"`}}, strings.NewReplacer("</head>", moreTags, "<script src=/probe.js>", moreBody, "{other}", otherSite(q)).Replace(index)}, true
 		case "/probe.js":
 			return Answer{200, []Header{{"Content-Type", "text/javascript"}}, strings.ReplaceAll(strings.Replace(probeJS, `await fetch("/report"`, probe, 1), "{other}", otherSite(q))}, true
 		case "/more/hop3", "/more/hop2", "/more/hop1":
@@ -295,7 +297,7 @@ func TestEveryRow(t *testing.T) {
 	// The mode of what Gomium does today is what it does in the default one, but for the name and the formats.
 	now := run(mode.Today, nil, false)
 	for _, k := range slices.Sorted(maps.Keys(before)) {
-		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") && !(strings.HasSuffix(k, " cookie") && (k == inReq+"/icon.png cookie" || strings.HasPrefix(k, inReq+"/more/"))) { // the order is by chance over HTTP/2, and how many cookies the script has set by then
+		if a, b := before[k], now[k]; a != b && !strings.Contains(k, "(order)") && !byChance(k) { // the order is by chance over HTTP/2, and how many cookies the script has set by then
 			t.Errorf("%s: %q, and in %s %q", k, a, mode.Today, b)
 		}
 	}
@@ -306,7 +308,7 @@ func TestEveryRow(t *testing.T) {
 		desk = run(mode.Default, nil, true)
 	}
 	for _, k := range slices.Sorted(maps.Keys(before)) {
-		if a, b := before[k], desk[k]; a != b && !strings.HasPrefix(k, inReq+"/icon.png") { // it has the cookies of its moment
+		if a, b := before[k], desk[k]; a != b && !byChance(k) && !strings.HasPrefix(k, inReq+"/icon.png") { // it has the cookies of its moment
 			t.Errorf("%s: %q, and on GoDeep's desktop %q", k, a, b)
 		}
 	}
@@ -326,6 +328,13 @@ func TestEveryRow(t *testing.T) {
 			}
 		}
 	}
+}
+
+// byChance reports whether k is about the cookies of a request that comes before or
+// after the script sets some, or the order of its headers, in which each cookie counts.
+func byChance(k string) bool {
+	path, what, _ := strings.Cut(strings.TrimPrefix(k, inReq), " ")
+	return (what == "cookie" || what == "(order):" || what == "(order)") && (path == "/icon.png" || path == "/rules.json" || strings.HasPrefix(path, "/more/") || strings.HasPrefix(path, "/rule-") || path == "/rule.html")
 }
 
 // otherSite is where the other site is for who asked q.

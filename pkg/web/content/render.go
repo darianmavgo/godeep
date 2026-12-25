@@ -1232,7 +1232,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool
