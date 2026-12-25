@@ -309,7 +309,7 @@
     if (said.easing !== undefined) said.easing = easingOf(said.easing);
     return Object.assign({}, old, said);
   };
-  const near = (a, b) => a === b || Math.abs(a - b) < 1e-6;
+  const near = (a, b, lined) => a === b || Math.abs(a - b) < (lined ? 1e-6 : 1e-3); // a microsecond
   const ms = (v) => (typeof v === "number" ? v : 0);
   const share = (v) => (typeof v === "number" ? 0 : v.value / 100);
 
@@ -352,8 +352,9 @@
       const t = this._t, a = this._all(), out = { phase: "none", progress: null, iteration: null };
       if (local === null) return out;
       const from = Math.max(0, Math.min(a.delay, a.end)), to = Math.max(0, Math.min(a.delay + a.active, a.end));
-      if (near(local, from)) local = from;
-      if (near(local, to) && local !== from) local = to;
+      const lined = a.whole !== null;
+      if (near(local, from, lined)) local = from;
+      if (near(local, to, lined) && local !== from) local = to;
       const edge = !inclusive && !(a.whole !== null && this._of && this._of._ends());
       const phase = local < from || (local === from && back && edge) ? "before" : local > to || (local === to && !back && edge) ? "after" : "active";
       out.phase = phase;
@@ -370,7 +371,7 @@
       const times = (a.each === 0 ? (phase === "before" ? 0 : t.iterations) : at / a.each) + t.iterationStart;
       let far = times === Infinity ? t.iterationStart % 1 : times % 1;
       if (Math.abs(1 - far) < 1e-9) far = 0;
-      if (Math.abs(far) < 1e-9 && phase !== "before" && near(at, a.active) && t.iterations !== 0) far = 1;
+      if (Math.abs(far) < 1e-9 && phase !== "before" && near(at, a.active, lined) && t.iterations !== 0) far = 1;
       const n = phase === "after" && t.iterations === Infinity ? Infinity : far === 1 ? Math.max(0, Math.floor(times + 1e-9) - 1) : Math.floor(times + 1e-9);
       const even = n === Infinity || n % 2 === 0;
       const on = t.direction === "normal" || (t.direction !== "reverse" && (t.direction === "alternate") === even);
@@ -382,7 +383,7 @@
     getComputedTiming() {
       if (this._of) this._of._sync(true);
       const a = this._all(), local = this._of ? this._of._now() : null, w = this._where(local, !!this._of && this._of.playbackRate < 0);
-      const say = (v) => (v === null || a.whole === null ? v : percent(a.whole === 0 ? 0 : v / a.whole * 100));
+      const say = (v) => (v === null || a.whole === null ? v : percent(v));
       return Object.assign({}, this._t, { duration: say(a.each), fill: this._t.fill === "auto" ? "none" : this._t.fill,
         activeDuration: say(a.active), endTime: say(a.end), localTime: say(local), progress: w.progress, currentIteration: w.iteration });
     }
@@ -612,7 +613,7 @@
     #coming() { return this.#next === null ? this.#rate : this.#next; }
     #arrive() { if (this.#next !== null) { this.#rate = this.#next; this.#next = null; } }
     #end() { return this.#effect ? this.#effect._end() : 0; }
-    #limited(t) { const r = this.#coming(); return t !== null && ((r < 0 && t <= 0) || (r > 0 && (t >= this.#end() || near(t, this.#end())))); }
+    #limited(t) { const r = this.#coming(); return t !== null && ((r < 0 && t <= 0) || (r > 0 && (t >= this.#end() || near(t, this.#end(), this._lined())))); }
     #state() {
       const t = this._now();
       if (t === null && this.#start === null && !this.#wait) return "idle";
@@ -637,7 +638,7 @@
       if (!Number.isFinite(v)) throw new TypeError(what + "The provided double value is non-finite.");
       return v;
     }
-    get startTime() { this._sync(false); return this.#say(this.#begun()); }
+    get startTime() { this._sync(false); return this.#say(this.#align && this._lined() && this.#clock() === null ? 0 : this.#begun()); }
     set startTime(v) {
       v = this.#read(v, "startTime");
       const stood = this.#state() === "paused";
@@ -832,7 +833,7 @@
       const t = sought ? (this.#hold !== null ? this.#hold : this.#free()) : this.#free();
       if (t !== null && this.#start !== null && !this.#wait) {
         const rate = this.#coming(), end = this.#end(), was = this.#before;
-        if (rate > 0 && (t >= end || near(t, end))) this.#hold = sought ? t : was !== null && was > end ? was : end;
+        if (rate > 0 && (t >= end || near(t, end, this._lined()))) this.#hold = sought ? t : was !== null && was > end ? was : end;
         else if (rate < 0 && t <= 0) this.#hold = (sought ? t : was !== null && was <= 0 ? was : 0) || 0;
         else if (rate !== 0) {
           if (sought && this.#hold !== null) this.#start = this.#clock() - this.#hold / this.#rate;
