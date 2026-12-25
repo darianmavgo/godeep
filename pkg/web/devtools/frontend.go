@@ -21,6 +21,11 @@ import (
 // 162.0.8227.0): TypeScript that Chromium's build has made JavaScript of. tools/devtoolsfrontend
 // packs it, unchanged, with its licenses (LICENSES.txt in it).
 //
+// Keep it unchanged: third_party/lighthouse/lighthouse-dt-bundle.js has axe-core in
+// it, which is under the MPL-2.0. Whoever ships a changed axe-core has to publish
+// the source of the change, and tools/devtoolsfrontend/more-licenses.txt says where
+// the unchanged one is.
+//
 //go:embed frontend.zip
 var packed []byte
 
