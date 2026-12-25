@@ -26,6 +26,7 @@ const (
 type Processors struct {
 	scripts atomic.Int32 // of tabs behind that run now
 	groups  atomic.Int32 // tabs behind that have any
+	starts  atomic.Int32 // engines that Begin lets start now
 	n       func() int
 }
 
@@ -133,6 +134,31 @@ func (g *Group) part() float64 {
 		return 1
 	}
 	return min(1, spare/groups/own)
+}
+
+// Begin waits until a script engine of the context's group may start, and done
+// is to be called when it has. A start is long work without breaks, and a page
+// may ask for any number of workers at once. Their starts leave processors to
+// what is shown: those of a tab behind take a third of the spare ones.
+func Begin(ctx context.Context) (done func()) {
+	g := From(ctx)
+	if g == nil {
+		return func() {}
+	}
+	c := g.cpus
+	for ctx.Err() == nil {
+		most := c.spare()
+		if g.behind.Load() {
+			most /= 3
+		}
+		now := c.starts.Load()
+		if now >= max(1, int32(most)) {
+			time.Sleep(nap / 5)
+		} else if c.starts.CompareAndSwap(now, now+1) {
+			return func() { c.starts.Add(-1) }
+		}
+	}
+	return func() {}
 }
 
 type key struct{}
