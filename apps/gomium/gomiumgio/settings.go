@@ -92,7 +92,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -120,7 +120,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 
 		Dialog template.HTML
 	}{C: settingsPalette(light), Sub: true, Dialog: dialog}
-	for _, it := range [][3]string{{"Privacy and security", privacyURL, iconShield}, {"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
+	for _, it := range [][3]string{{"Autofill and passwords", autofillURL, iconKey}, {"Privacy and security", privacyURL, iconShield}, {"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
 		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == at})
 		if it[1] == at {
 			d.Title = it[0]
@@ -160,6 +160,8 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		choice(barShown, "bar", "Bookmarks bar", [2]string{"Always show", barAlways}, [2]string{"Only show on New Tab page", barNewTab}, [2]string{"Always hide", barNever})
 		toggle(ctrlTabMRU, "mru", "Switch between two most recently used tabs with Ctrl+Tab", "")
 		choice(textSize, "size", "Font size", [2]string{"Very small", "9"}, [2]string{"Small", "12"}, [2]string{"Medium (Recommended)", "16"}, [2]string{"Large", "20"}, [2]string{"Very large", "24"})
+	case autofillURL:
+		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
 		add(settingsRow{Kind: "open", ID: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")

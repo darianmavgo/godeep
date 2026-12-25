@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"godeep/apps/gomium"
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
 	"godeep/tools/webref"
@@ -281,6 +282,9 @@ func signInBoth(t *testing.T, s signIn, dir string, route map[string]string, roo
 		for i, tr := range seen {
 			var got []string
 			for _, e := range tr.Exchanges {
+				if strings.Contains(e.URL, "passwordsleakcheck") {
+					t.Errorf("browser %d looked the password up: %s", i, e.URL)
+				}
 				if strings.HasPrefix(e.URL, "https://localhost/") && !strings.HasSuffix(e.URL, "/favicon.ico") {
 					got = append(got, fmt.Sprintf("%s %s %d", e.Method, e.URL, e.Status))
 				}
@@ -381,7 +385,10 @@ func signInWith(ctx context.Context, t *testing.T, b driver, name string, s sign
 	return errors.Join(b.picture(ctx, filepath.Join(dir, "3-again.png")), inside("on the next page"))
 }
 
-type inGomium struct{ s *gomium.WebSession }
+type inGomium struct {
+	s      *gomium.WebSession
+	chosen chan string // takes the path of a file once the page asks for one
+}
 
 func withGomium(ctx context.Context, tap *wiretap.Tap, roots *x509.CertPool, dir string, run func(driver) error) ([]byte, error) {
 	keys, err := os.Create(filepath.Join(dir, "keys.log"))
@@ -393,13 +400,19 @@ func withGomium(ctx context.Context, tap *wiretap.Tap, roots *x509.CertPool, dir
 		return nil, err
 	}
 	defer log.Close()
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: "chromium162", NoDB: true},
+	chosen := make(chan string)
+	choose := func(context.Context, content.FileAsk) ([]content.ChosenFile, error) {
+		path := <-chosen
+		data, err := os.ReadFile(path)
+		return []content.ChosenFile{{Name: filepath.Base(path), Modified: time.Now().UnixMilli(), Data: data}}, err
+	}
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: "chromium162", NoDB: true, ChooseFiles: choose},
 		gomium.WebTermEnv{Dial: tap.Dial, TLS: &tls.Config{KeyLogWriter: keys, RootCAs: roots}})
 	if err != nil {
 		return nil, err
 	}
 	s.Debug(debuglog.New(log, "Gomium as chromium162"))
-	err = run(inGomium{s})
+	err = run(inGomium{s, chosen})
 	s.Close()
 	if cerr := keys.Close(); err == nil {
 		err = cerr
@@ -443,6 +456,10 @@ func withChromium(ctx context.Context, as *mode.Mode, tap *wiretap.Tap, ownSite,
 		return nil, err
 	}
 	defer removeSoon(profile)
+	// No password is looked up at Google, not even a made-up one. The feature's switch alone doesn't stop that.
+	if err := errors.Join(os.Mkdir(filepath.Join(profile, "Default"), 0o755), os.WriteFile(filepath.Join(profile, "Default", "Preferences"), []byte(`{"profile":{"password_manager_leak_detection":false},"credentials_enable_service":false}`), 0o644)); err != nil {
+		return nil, err
+	}
 	at, stop, err := tap.Listen()
 	if err != nil {
 		return nil, err
@@ -450,7 +467,7 @@ func withChromium(ctx context.Context, as *mode.Mode, tap *wiretap.Tap, ownSite,
 	defer stop()
 	file := func(name string) string { return filepath.Join(dir, name) }
 	args := []string{"--mute-audio", "--user-data-dir=" + profile, "--no-first-run", "--no-default-browser-check", "--window-size=1280,800",
-		"--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-quic", "--disable-features=PasswordLeakDetection", // not even a made-up password is looked up at Google
+		"--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-quic", "--disable-features=PasswordLeakDetection",
 		"--remote-debugging-port=0",
 		"--host-resolver-rules=MAP * " + at, "--ssl-key-log-file=" + file("keys.log"),
 		"--log-net-log=" + file("net.json"), "--net-log-capture-mode=Everything"}

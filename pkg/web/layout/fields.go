@@ -5,10 +5,10 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -38,58 +38,27 @@ type datePart struct {
 	field bool
 }
 
-// dateParts is how a date or time field shows its value, and the letters and
-// parts there is room for.
-func dateParts(typ, val string) (parts []datePart, letters, fields int) {
-	val = strings.TrimSpace(val)
-	at := func(layouts ...string) (time.Time, bool) {
-		for _, l := range layouts {
-			if t, err := time.Parse(l, val); err == nil {
-				return t, true
-			}
-		}
-		return time.Time{}, false
+// dateParts is how a date or time field shows its parts, all empty for nil,
+// and the letters and parts there is room for.
+func dateParts(typ string, vals []int) (parts []datePart, letters, fields int) {
+	after := map[string][]string{
+		"date": {"-", "-", ""}, "time": {":", " ", ""}, "datetime-local": {"-", "-", " ", ":", " ", ""}, "month": {" ", ""}, "week": {", ", ""},
+	}[typ]
+	if typ == "week" {
+		parts = append(parts, datePart{text: "Week "})
 	}
-	var t time.Time
-	set := false
-	put := func(format, empty, after string) {
-		s := empty
-		if set {
-			s = t.Format(format)
+	for i, k := range forms.DateKinds(typ) {
+		v := -1
+		if i < len(vals) {
+			v = vals[i]
 		}
-		parts = append(parts, datePart{s, true})
-		if after != "" {
-			parts = append(parts, datePart{text: after})
+		parts = append(parts, datePart{showPart(k, v, typ), true})
+		if after[i] != "" {
+			parts = append(parts, datePart{text: after[i]})
 		}
 	}
-	day := func() { put("2006", "yyyy", "-"); put("01", "mm", "-"); put("02", "dd", "") }
-	clock := func() { put("03", "--", ":"); put("04", "--", " "); put("PM", "--", "") }
-	switch typ {
-	case "date":
-		t, set = at("2006-01-02")
-		day()
-		return parts, 10, 3
-	case "time":
-		t, set = at("15:04", "15:04:05", "15:04:05.999")
-		clock()
-		return parts, 8, 3
-	case "datetime-local":
-		t, set = at("2006-01-02T15:04", "2006-01-02 15:04", "2006-01-02T15:04:05")
-		day()
-		parts = append(parts, datePart{text: " "})
-		clock()
-		return parts, 19, 6
-	case "month":
-		t, set = at("2006-01")
-		put("January", "---------", " ")
-		put("2006", "----", "")
-		return parts, 14, 2
-	}
-	year, week, ok := strings.Cut(strings.ToUpper(val), "-W")
-	if w, err := strconv.Atoi(week); !ok || err != nil || w < 1 || w > 53 || len(year) != 4 {
-		year, week = "----", "--"
-	}
-	return []datePart{{"Week ", false}, {week, true}, {", ", false}, {year, true}}, 13, 2
+	letters = map[string]int{"date": 10, "time": 8, "datetime-local": 19, "month": 14, "week": 13}[typ]
+	return parts, letters, len(after)
 }
 
 // The room of the icon at the end of a date or time field, in letters' sizes
@@ -109,13 +78,25 @@ func (e *engine) layoutDate(b *Box, n *dom.Node, st *css.Style, x, y, h float64)
 	strutH, strutA, _ := e.strut(st)
 	y += math.Ceil((h - strutH) / 2)
 	b.base = y + strutA
-	parts, _, _ := dateParts(FieldType(n), n.Get("value"))
+	parts, _, _ := dateParts(FieldType(n), valuesOf(n))
+	at := -1 // the part that keys go to
+	if n.State&dom.Focus != 0 && !n.HasAttr("disabled") {
+		if at = 0; n.Date != nil {
+			at = n.Date.At
+		}
+	}
 	ln := Line{Y: y, H: strutH, Baseline: b.base}
 	for _, p := range parts {
 		if p.field {
 			x++
 		}
 		run := Run{Text: p.text, X: x, W: face.Measure(p.text), Face: face, Color: st.Ink(), Node: n}
+		if p.field {
+			if at == 0 {
+				run.Marked = &Mark{Ink: color.NRGBA{255, 255, 255, 255}, Back: color.NRGBA{0x19, 0x67, 0xd2, 255}, To: len(p.text)}
+			}
+			at--
+		}
 		ln.Runs = append(ln.Runs, run)
 		if x += run.W; p.field {
 			x++
@@ -152,7 +133,7 @@ func (e *engine) layoutFile(b *Box, n *dom.Node, st *css.Style, x, y, w float64)
 		button.Color = color.NRGBA{16, 16, 16, 77}
 	}
 	b.Button = button.W + fileSides
-	none := cutMiddle(face, "No file chosen", w-b.Button-fileGap)
+	none := cutMiddle(face, fileChosen(n), w-b.Button-fileGap)
 	name := Run{Text: none, X: x + b.Button + fileGap, W: face.Measure(none), Face: face, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: y + 3, H: h, Baseline: b.base, Runs: []Run{button, name}}}
 }
@@ -172,9 +153,16 @@ func (e *engine) layoutFileButton(b *Box, n *dom.Node, st, bs *css.Style, x, y, 
 	b.base = text + up
 	b.Button, b.ButtonIn = wide, [2]float64{text - y - m[0], high}
 	at := x + m[3] + wide + m[1]
-	none := cutMiddle(own, "No file chosen", x+w-at)
+	none := cutMiddle(own, fileChosen(n), x+w-at)
 	name := Run{Text: none, X: at, W: own.Measure(none), Face: own, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: text, H: lineH, Baseline: b.base, Runs: []Run{button, name}}}
+}
+
+func fileChosen(n *dom.Node) string {
+	if n.Chosen != "" {
+		return n.Chosen
+	}
+	return "No file chosen"
 }
 
 // fileSays is what the button st of a file field shows.

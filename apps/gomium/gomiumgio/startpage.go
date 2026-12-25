@@ -214,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -242,6 +242,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		w.historyDoes(what, q["url"])
 		return "", true
 	}
+	if what, ok := strings.CutPrefix(where, passwordsDo); ok {
+		if !isPasswords(w.currentURL()) {
+			return HomeURL, false
+		}
+		return w.passwordsDo(what, q)
+	}
 	switch where {
 	case goURL:
 		s := strings.TrimSpace(q.Get("q"))
@@ -253,7 +259,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		w.chooseEngine(q.Get("engine"))
 		return SearchEnginesURL, false
 	case setURL:
-		if !isSettings(w.currentURL()) {
+		if !isSettings(w.currentURL()) && !isPasswords(w.currentURL()) {
 			return HomeURL, false
 		}
 		w.setSetting(q.Get("key"), q.Get("value"))
@@ -299,6 +305,22 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	case isBookmarks(pageURL):
 		pageURL = BookmarksURL
 	}
+	if isPasswords(pageURL) {
+		var (
+			all   []settings.WebLogin
+			never []string
+			err   error
+		)
+		if st != nil {
+			if all, err = st.WebLoginList(ctx); err == nil {
+				never, err = st.WebLoginNevers(ctx)
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		markup = passwordsPageHTML(pageURL, all, never, f.Mode(), light)
+	}
 	switch pageURL {
 	case BookmarksURL:
 		var err error
@@ -327,7 +349,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err
@@ -340,7 +362,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
 	default:
-		return nil, 0, errNoPage
+		if markup == "" {
+			return nil, 0, errNoPage
+		}
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,

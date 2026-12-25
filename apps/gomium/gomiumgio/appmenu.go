@@ -24,7 +24,10 @@ func (w *Window) appMenu() []menuItem {
 	return []menuItem{
 		{label: "New &tab", icon: "newtab", keys: keysFor(cmdNewTab), off: len(w.tabs) >= maxTabs, act: w.newTab},
 		{label: "&New window", icon: "newwindow", keys: keysFor(cmdNewWindow), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newWindow() }},
-		{label: "&History", icon: "menuhistory", line: true, sub: w.historyMenu},
+		{label: "Passwords and &autofill", icon: "password", line: true, sub: func() []menuItem {
+			return []menuItem{{label: "&Passwords", icon: "password", act: func(layout.Context) { w.showOwn(PasswordsURL) }}}
+		}},
+		{label: "&History", icon: "menuhistory", sub: w.historyMenu},
 		{label: "&Downloads", icon: "menudownload", keys: keysFor(cmdDownloads), act: do(cmdDownloads)},
 		{label: "&Bookmarks and lists", icon: "star", sub: t.bookmarksMenu},
 		{label: "&Delete browsing data...", icon: "delete", keys: keysFor(cmdClearData), act: do(cmdClearData)},

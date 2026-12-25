@@ -49,6 +49,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyDown(f.focus, ev), &res)
 		return res
 	}
+	p.usedHere()
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res
@@ -79,6 +80,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		}
 	case ev.Text == " " && spaceWorks(focused):
 		p.keyPressed = focused // the click comes when the key is up again
+	case p.keyRadio(focused, ev, &res):
 	case p.playView(focused, ev):
 	case p.keyPlayer(focused, ev, &res):
 	default:
@@ -270,6 +272,9 @@ func (p *Page) clickByKey(n *dom.Node, res *ClickResult) {
 	}
 	x, y, w, h, _ := p.Rect(n)
 	docX, docY := x+w/2+p.scrollX, y+h/2+p.scrollY
+	if n.Tag == "input" && inputType(n) == "image" {
+		docX, docY = x+p.scrollX, y+p.scrollY // no place in it was clicked
+	}
 	stopped := false
 	if p.Runtime != nil && p.JSDOM != nil {
 		v, _ := p.Runtime.Call("__clickByKey", p.JSDOM.ID(n), p.key.held.Shift, p.key.held.Ctrl)

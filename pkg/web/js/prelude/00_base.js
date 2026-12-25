@@ -7,7 +7,7 @@
   const __timer = g.__timer;
   const __raf = g.__raf;
   const __now = g.__now;
-  const __console = g.__console;
+  const { __console, __host } = g;
   const __caught = g.__caught;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
@@ -96,7 +96,7 @@
     table: (...a) => say("log", a),
     group: (...a) => say("log", a, "console.group"),
     groupCollapsed: (...a) => say("log", a, "console.groupCollapsed"),
-    groupEnd: () => __console("log", null, "console.groupEnd"),
+    groupEnd: (...a) => __console("log", null, a.length ? logged(a) : "console.groupEnd"),
     clear() {},
     assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert"); },
     count: (l = "default") => { const n = (counts.get(l) || 0) + 1; counts.set(l, n); __console("log", l + ": " + n); },
@@ -149,7 +149,7 @@
   function setTimer(fn, ms, args, repeat) {
     if (_int.__gone) return 0; // the frame of this page is gone
     const id = nextTimer++;
-    if (typeof fn !== "function") { const src = String(fn); fn = () => (0, eval)(src); }
+    if (typeof fn !== "function") { const src = String(fn); if (__host && __host("timerText") === false) return 0; fn = () => (0, eval)(src); }
     timers.set(id, { fn, args, repeat });
     __timer(id, Number(ms) || 0, repeat);
     return id;

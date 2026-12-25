@@ -17,7 +17,7 @@ const (
 	TypeDocument Type = iota
 	TypeElement
 	TypeText
-	TypeComment
+	TypeComment // with a Tag it is a processing instruction
 	TypeDoctype
 	TypeFragment
 )
@@ -55,8 +55,9 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
-	// Line and Col are where the text of a script begins in its document, from
-	// 0. A script that did not come with the document has 0 too.
+	// Line and Col are where the start tag of a script, or of another element that a
+	// policy may be against, ends in its document, from 0. One that did not come
+	// with the document has 0 too.
 	Line, Col int32
 	// Opener is what showed the popover, and Scrolled how far down the page of
 	// a document is: both matter for what is placed by an anchor.
@@ -69,11 +70,26 @@ type Node struct {
 	Spent bool
 	// EditContext is that a script has given it one: what is typed goes there.
 	EditContext bool
+	// Suggested is what a field shows filled in although it isn't yet: neither
+	// scripts nor what the form sends have it (content/logins.go).
+	Suggested string
+	// Date is what the person has typed into the parts of a date or time field.
+	Date *DateEdit
+	// Chosen is what a file field says that it holds, "" for nothing.
+	Chosen string
 	// Script is what package js keeps about the node.
 	Script any
 
 	attrOrder []string
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
+}
+
+// DateEdit is the parts of a date or time field, -1 for those left empty, and
+// which of them the keys go to.
+type DateEdit struct {
+	Parts []int
+	At    int
+	Typed string // what was typed into that part since it was reached
 }
 
 // Media is what the controls of a video or sound show. A new one is made for
@@ -116,23 +132,24 @@ const (
 	Focus
 	FocusVisible
 	FocusWithin
-	Mixed   // a check box that is neither on nor off
-	Broken  // an img whose picture could not be had
-	Modal   // a dialog over the page, the rest of which it blocks
-	Popped  // a popover that shows
-	Defined // a custom element that has its class
-	Target  // what the fragment of the page's address means
-	Valid   // a field that has what its page asks for, or a form of such; package forms sets this and the next
-	Invalid // one that hasn't
-	Custom  // a field that a script calls wrong
-	Typed   // a field whose text the person has changed last
-	Touched // a field that the person has been done with once
-	Full    // what a page shows on the full screen
-	Plays   // a video or sound that isn't paused
-	Seeks   // one that goes to another place
-	Buffers // one that waits for more of its file
-	Mutes   // one that a script muted, whatever its muted attribute says
-	Loud    // one that a script made heard, in the same way
+	Mixed      // a check box that is neither on nor off
+	Broken     // an img whose picture could not be had
+	Modal      // a dialog over the page, the rest of which it blocks
+	Popped     // a popover that shows
+	Defined    // a custom element that has its class
+	Target     // what the fragment of the page's address means
+	Valid      // a field that has what its page asks for, or a form of such; package forms sets this and the next
+	Invalid    // one that hasn't
+	Custom     // a field that a script calls wrong
+	Typed      // a field whose text the person has changed last
+	Touched    // a field that the person has been done with once
+	Full       // what a page shows on the full screen
+	Plays      // a video or sound that isn't paused
+	Seeks      // one that goes to another place
+	Buffers    // one that waits for more of its file
+	Mutes      // one that a script muted, whatever its muted attribute says
+	Loud       // one that a script made heard, in the same way
+	Autofilled // a field that a saved password has filled in, or shows so
 
 	WithControls // a video whose controls the person wants to see
 	NoControls   // one whose controls the person wants hidden

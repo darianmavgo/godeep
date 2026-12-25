@@ -49,6 +49,8 @@ type Options struct {
 	// Content-Disposition: attachment or binary MIME type) and returns the
 	// saved path.
 	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
+	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
+	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
 	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
 	Fetcher *fetch.Fetcher
@@ -202,6 +204,8 @@ type Tab struct {
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions
+	signs     signIns
+	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
 	info      siteInfo // what its site may use
 	downloads downloadLimits
@@ -593,6 +597,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	)
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
+	w.saveOverlay(gtx)
 	w.infoOverlay(gtx)
 	if !bare {
 		w.loadsOverlay(gtx)

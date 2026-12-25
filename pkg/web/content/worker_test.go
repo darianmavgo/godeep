@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 var workerCases = []scriptCase{
@@ -66,4 +67,36 @@ func TestWorkers(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	runCases(t, srv.URL, workerCases)
+}
+
+// TestWorkerRelativeAddresses has a worker, which has no document, take addresses
+// relative to its script.
+func TestWorkerRelativeAddresses(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/in/w.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = w.Write([]byte(`const say = (f) => { try { return f(); } catch (e) { return String(e); } };
+postMessage([say(() => new Request("a.js?x=1", { cache: "reload" }).url), say(() => new WebSocket("s").url), say(() => { const x = new XMLHttpRequest(); x.open("GET", "b"); return "open"; })].join("|"));`))
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<!doctype html><script>var got = ""; new Worker("in/w.js").onmessage = (e) => { got = e.data.replaceAll(location.host, "H"); };</script>`))
+		}
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const want = "http://H/in/a.js?x=1|ws://H/in/s|open"
+	var v any
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if v, err = p.EvalV8(t.Context(), "got"); err != nil || v != "" {
+			break
+		}
+	}
+	if err != nil || v != want {
+		t.Errorf("got %v %v, want %s", v, err, want)
+	}
 }

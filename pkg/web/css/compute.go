@@ -645,7 +645,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if inline := strings.TrimSpace(n.Get("style")); inline != "" {
+		if inline := strings.TrimSpace(on.inline(n)); inline != "" {
 			place = unlayered
 			ord := 0
 			decls := parseDecls(inline, &ord)

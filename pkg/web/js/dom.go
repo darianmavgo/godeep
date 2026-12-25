@@ -13,6 +13,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/xpath"
 )
 
 // Host is what the document binding needs from the page around it.
@@ -39,6 +40,26 @@ type Host interface {
 	Changed()
 }
 
+// givenAttrs is a host whose policies may be against attributes.
+type givenAttrs interface {
+	// AttrGiven is told of what a script sets the attribute k, style, that of an
+	// event or a frame's allow, of n to, just before it is; own if through element.style. It reports
+	// whether that matters even if the text is the same.
+	AttrGiven(n *dom.Node, k, v string, own bool) bool
+	// AttrsParsed is told that a script had text parsed into k.
+	AttrsParsed(k *dom.Node)
+	// StylesCopied is told that c is a copy of n.
+	StylesCopied(n, c *dom.Node)
+	InlineStyle(n *dom.Node) string
+}
+
+func (d *DOM) inlineStyle(n *dom.Node) string {
+	if g, ok := d.host.(givenAttrs); ok {
+		return g.InlineStyle(n)
+	}
+	return n.Get("style")
+}
+
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
@@ -48,6 +69,7 @@ type DOM struct {
 	bridges  []*Bridge // to the frames that scripts use the documents of
 	nodes    nodeTable
 	selCache map[string][]css.Selector
+	xpaths   map[string]*xpath.Expr
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -416,7 +438,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n == nil {
 			return nil, errors.New("no such node")
 		}
-		return []any{nodeTypes[n.Type], n.Tag, n.NS}, nil
+		kind := nodeTypes[n.Type]
+		switch {
+		case n.Tag != "" && n.Type == dom.TypeText:
+			kind = 4
+		case n.Tag != "" && n.Type == dom.TypeComment:
+			kind = 7
+		}
+		return []any{kind, n.Tag, n.NS}, nil
 	case "parent":
 		return d.ID(n.Parent), nil
 	case "children":
@@ -565,6 +594,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 		}
 		return nil, nil
+	case "fieldValue": // of an input, without what doesn't fit its type
+		if host, ok := d.host.(interface{ FieldValue(*dom.Node) string }); ok && n != nil {
+			return host.FieldValue(n), nil
+		}
+		return n.Get("value"), nil
 	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
 		host, ok := d.host.(interface {
 			FieldSelection(*dom.Node) (from, to int, back bool)
@@ -591,6 +625,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return host.SelectedText(), nil
 		}
 		return n.TextContent(), nil
+	case "setChosen": // what a file field says that it holds
+		n.Chosen, _ = arg(1).(string)
+		n.MarkStyle(dom.StyleAttr)
+		return nil, nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {
@@ -602,6 +640,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.attrChanged(n, "checked")
 		}
 		return nil, nil
+	case "inlineStyle": // the attribute style as far as it counts
+		return d.inlineStyle(n), nil
 	case "hasAttr":
 		_, ok := n.Marked(attrKey(n, toStr(arg(1))))
 		return ok, nil
@@ -611,10 +651,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n.SetMarked(k, v, true) {
 			return nil, nil
 		}
-		if old, ok := n.Attr[k]; ok && old == v {
+		again := false // the same text counts now, or no longer
+		if g, ok := d.host.(givenAttrs); ok && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
+			again = g.AttrGiven(n, k, v, arg(3) == true)
+		}
+		if old, ok := n.Attr[k]; ok && old == v && !again {
 			return nil, nil
 		}
 		n.SetAttr(k, v)
+		if again {
+			n.MarkStyle(dom.StyleAttr)
+		}
 		if k == "value" {
 			n.State &^= dom.Typed
 		}
@@ -634,6 +681,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		n.RemoveAttr(k)
+		if k == "style" {
+			d.inlineStyle(n) // what was refused before is forgotten
+		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
@@ -717,9 +767,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		el.NS = dom.ShortNS(toStr(arg(0)))
 		return d.ID(el), nil
 	case "createText":
-		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
-		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+		return d.ID(&dom.Node{Type: dom.TypeComment, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
 	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
@@ -831,6 +881,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "clone":
 		c := n.Clone(arg(1) == true)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.StylesCopied(n, c)
+		}
 		if !d.shadows {
 			c.Walk(func(e *dom.Node) { d.shadows = d.shadows || e.ShadowRoot != nil })
 		}
@@ -877,6 +930,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		frag.SpendScripts(toStr(arg(1)))
 		d.learn(frag)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.AttrsParsed(frag)
+		}
 		target := n
 		if n.Content != nil {
 			target = n.Content
@@ -894,6 +950,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			frag.SpendScripts(toStr(arg(1)))
 		}
 		d.learn(frag)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.AttrsParsed(frag)
+		}
 		return d.ID(frag), nil
 	case "parseDocument": // html, whether its scripts are spent
 		doc, err := dom.ParseString(toStr(arg(0)))
@@ -943,6 +1002,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return n != nil && n.Contains(node(1)), nil
 	case "compare":
 		return compareDocumentPosition(n, node(1)), nil
+	case "xpathRead": // an expression: whether it is one, and the prefixes in it
+		e, err := d.readXPath(toStr(arg(1)))
+		names := make([]any, len(e.Prefixes))
+		for i, p := range e.Prefixes {
+			names[i] = p
+		}
+		return []any{err == nil, names}, nil
+	case "xpath": // what it finds from n, or from the attribute arg(4) of that
+		list, _ := arg(2).([]any)
+		spaces := make([]string, len(list))
+		for i := range list {
+			spaces[i] = toStr(list[i])
+		}
+		return d.evalXPath(xpath.Item{Node: n, Attr: toStr(arg(4)), Value: toStr(arg(5))}, toStr(arg(1)), spaces, toInt(arg(3)))
 	case "matches", "closest", "qs", "qsa":
 		selStr := toStr(arg(1))
 		if strings.Contains(selStr, ":valid") || strings.Contains(selStr, ":invalid") || strings.Contains(selStr, ":user-") {
@@ -1127,6 +1200,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 			out = append(out, x, y, w, h)
 		}
 		return out, nil
+	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
+		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
+		if host, ok := d.host.(interface {
+			SVGTurn(*dom.Node) ([6]float64, bool)
+		}); ok {
+			if m, ok := host.SVGTurn(n); ok {
+				return []any{m[0], m[1], m[2], m[3], m[4], m[5]}, nil
+			}
+		}
+		return nil, nil
+	case "sizes":
+		return d.sizes(n), nil
+	case "depth": // how many elements n is in, itself too
+		deep := 0
+		for ; n != nil; n = n.Up() {
+			if n.Type == dom.TypeElement {
+				deep++
+			}
+		}
+		return deep, nil
 	case "rect":
 		x, y, w, h, ok := d.rect(n)
 		if !ok {
