@@ -20,6 +20,7 @@ type State struct {
 	Monitor   image.Rectangle // the second monitor's part of the scene (empty: none)
 	OtherWS   int             // the workspace on the screen that isn't active (0: one screen)
 	Toasts    []string        // titles of the notices shown
+	Level     string          `json:",omitempty"` // the volume or brightness shown, as "volume 60"
 	Overview  bool
 	Picking   bool
 	Warmth    int
@@ -66,6 +67,9 @@ func (m *Manager) Inspect(ctx context.Context) (State, error) {
 		}
 		for i := range m.toasts.boxes {
 			s.Toasts = append(s.Toasts, m.toasts.list[i].Title)
+		}
+		if l := m.level; l.on {
+			s.Level = l.now.String()
 		}
 		if m.ptrOn {
 			p := m.ptr
