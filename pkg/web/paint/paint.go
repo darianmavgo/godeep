@@ -570,7 +570,7 @@ func (p painter) between(b *layout.Box) {
 }
 
 func hasBorder(b *layout.Box) bool {
-	return b.BorderW[0] > 0 || b.BorderW[1] > 0 || b.BorderW[2] > 0 || b.BorderW[3] > 0
+	return b.Line() != [4]float64{}
 }
 
 func (p painter) border(b *layout.Box, rad skia.Radii) {
@@ -581,7 +581,8 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 		p.borderImage(b, f)
 		return
 	}
-	bt, br, bb, bl := b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3]
+	bw := b.Line()
+	bt, br, bb, bl := bw[0], bw[1], bw[2], bw[3]
 	cols := b.Style.BorderColors
 	// Fallback to legacy BorderColor if BorderColors was not populated (e.g. synthetic test Style).
 	if cols[0].A == 0 && cols[1].A == 0 && cols[2].A == 0 && cols[3].A == 0 && b.Style.BorderColor.A > 0 {

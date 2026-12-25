@@ -93,7 +93,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		if st.OverflowY == "hidden" || st.OverflowY == "clip" {
 			bar = 0
 		}
-		return face.Ceil(letter*float64(attrInt(n, "cols", 20)) + bar), strutH * float64(attrInt(n, "rows", 2)), true
+		return max(0, face.Ceil(letter*float64(attrInt(n, "cols", 20))+bar)-st.BarRoom[1]-st.BarRoom[3]), strutH * float64(attrInt(n, "rows", 2)), true
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":

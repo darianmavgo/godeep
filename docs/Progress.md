@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1147 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1148 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -179,6 +179,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | saved passwords | 2026-12-24 21:02 |  |  | chrome://password-manager edits, adds, imports and exports passwords and keeps notes; pages can ask with navigator.credentials and get the login at once if automatic sign-in is on. Tested with made-up accounts against local servers on Windows, not on the Mac. Left: passkeys, the checkup, the system's password before showing one, icons of sites |
 | scripts without a time limit | 2026-12-24 11:22 |  |  | a page's script in a window runs as long as it needs, as in Chromium (20 seconds before); leaving the page, closing the tab or Gomium and shutting down end it at once, also in optimized code; Page Unresponsive with Wait and Exit page after 15 seconds; a loop in WebAssembly and a product of giant BigInts can't be ended; tested on Windows, not yet run on GoDeep |
 | scroll anchoring | 2026-12-23 21:24 |  |  | late banners and pictures above the window no longer push what is in it, same offsets as Chrome in 7 steps; meant for Wikipedia #Concurrency on the Mac, which I could not reproduce on Windows; hosted only so far |
+| scroll bars styled by pages take room | 2026-12-25 05:00 | n/a |  | ::-webkit-scrollbar width and height take room in boxes and in the window as in Chromium 162 (visible window and headless), with scrollbar-gutter, scrollbar-width and scrollbar-color; test with Chromium's numbers. Left: how styled bars are drawn (thumb, track, buttons), bars of a page's own on the left for RTL pages |
 | search engines as Chromium 162's | 2026-12-24 11:09 | n/a |  | pkg/web/search: Chromium's 67 engines and the lists of 253 countries, its address templates; Google at first, another one is chosen at chrome://settings/search and kept in godeep.db. The address bar shows the results' address after a search from the new tab page. Tested against a local server; no search sent to Google. Suggestions from the engine are still missing. |
 | search results ahead of Enter | 2026-12-24 19:43 | n/a |  | In chromium162 the results of a search are asked for before Enter, by Chromium's SearchPrefetchService rules: when the engine marks what is typed as likely, or when the mouse is held down or an arrow key leads to a suggestion. Rows search.ahead* and request.priority.search_*; off in gomium162. Tested with a local search engine (TestSearchAhead), not against a real one. Left: building the page before Enter (prerender), and X-Geo. |
 | selecting text on a page | 2026-12-23 20:13 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: drag, double-click a word, triple-click a paragraph and Cmd+A select the right text, and getSelection agrees. Not tried there: Shift+click, and pasting copied page text. |

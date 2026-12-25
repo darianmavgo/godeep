@@ -45,7 +45,7 @@ func (p painter) background(b *layout.Box, rad skia.Radii) {
 func edges(b *layout.Box, name string) (e [4]float64) {
 	switch name {
 	case "padding-box":
-		return b.BorderW
+		return b.Line()
 	case "content-box":
 		for i := range e {
 			e[i] = b.BorderW[i] + b.Pad[i]
@@ -159,7 +159,7 @@ func (p painter) pictureIn(b *layout.Box, l *css.BGLayer, in [4]float64, origin 
 
 // covered reports whether the border hides what is under it.
 func covered(b *layout.Box) bool {
-	for i, w := range b.BorderW {
+	for i, w := range b.Line() {
 		if w > 0 && (b.Style.BorderColors[i].A < 255 || b.Style.BorderStyles[i] != css.LineNone && b.Style.BorderStyles[i] != css.LineSolid) {
 			return false
 		}

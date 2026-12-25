@@ -964,6 +964,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if partFrom < partTo {
 		s.match(&s.rs.parts, n, nil)
 	}
+	partsEnd := len(s.hits)
+	if s.rs.bars.count > 0 {
+		s.match(&s.rs.bars, n, nil)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -1073,11 +1077,11 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if placeholder > after {
 		st.Placeholder = computeStyle(n, st, take(after, placeholder), "placeholder", s.on, root, s.remCache, s.units)
 	}
-	if partFrom < partTo && (st.Appearance == "none" || slices.ContainsFunc(s.hits[selection:], func(c *crule) bool { return c.r.Origin != OriginUA })) {
+	if partFrom < partTo && (st.Appearance == "none" || slices.ContainsFunc(s.hits[selection:partsEnd], func(c *crule) bool { return c.r.Origin != OriginUA })) {
 		st.FieldParts = &Parts{}
 		for i := partFrom; i < partTo; i++ {
 			s.rules = s.rules[:0]
-			for _, c := range s.hits[selection:] {
+			for _, c := range s.hits[selection:partsEnd] {
 				if c.r.Sel.PseudoElem == partNames[i] {
 					s.rules = append(s.rules, c.r)
 				}
@@ -1089,6 +1093,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
 		st.ByFont = st.ByFont || p != nil && p.ByFont
 	}
+	st.Bars = s.barsOf(n, st, s.hits[partsEnd:], root)
 	if share {
 		if len(s.shared) > 1<<14 {
 			s.shared = map[shareKey]*Style{}

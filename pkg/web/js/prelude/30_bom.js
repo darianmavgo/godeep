@@ -1113,14 +1113,15 @@
 
   // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
   // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  const hostDom = typeof __dom === "function" ? __dom : undefined, seen = () => hostDom && hostDom("viewport", 1) || vp(); // without scroll bars
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get offsetLeft() { return 0; }
     get offsetTop() { return 0; }
     get pageLeft() { return vp()[2]; }
     get pageTop() { return vp()[3]; }
-    get width() { return vp()[0]; }
-    get height() { return vp()[1]; }
+    get width() { return seen()[0]; }
+    get height() { return seen()[1]; }
     get scale() { return 1; }
   }
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
