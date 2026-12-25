@@ -24,7 +24,6 @@ import (
 
 const (
 	volume = "/Volumes/GODEEPDATA/godeep"
-	logOn  = "/ram/gomium-log.txt" // Gomium's debug log on the Mac
 	// A shot is 1280 pixels wide, the Mac's screen 3456.
 	shotScale = 2.7
 )
@@ -367,6 +366,7 @@ func (m *mac) gomium(ctx context.Context, mode, url string) error {
 		}
 		time.Sleep(2 * time.Second)
 	}
+	logOn := "/ram/gomium-log-" + time.Now().Format("150405") + ".txt" // a file of its own: a start empties it
 	if err := m.step(ctx, "type:"+strings.TrimSpace("gomium --mode="+mode+" --debug-log="+logOn+" "+url)+`\n`); err != nil {
 		return err
 	}
@@ -375,6 +375,7 @@ func (m *mac) gomium(ctx context.Context, mode, url string) error {
 	if err != nil {
 		return err
 	}
+	say("debug log: %s", logOn)
 	say("%.120s", strings.SplitN(string(out), "\n", 2)[0])
 	say("pages are told until %s that a program drives Gomium", time.Now().Add(time.Minute).Format("15:04:05"))
 	if err := m.mine(ctx); err != nil {

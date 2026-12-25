@@ -39,8 +39,11 @@ func TestState(t *testing.T) {
 	if usedState(a) != usedState(b) {
 		t.Error("the bar's clock and the dimmed screen count as use")
 	}
-	if usedState(a) == usedState("{\"Pointer\": {\n  \"X\": 2\n }}") {
-		t.Error("the pointer doesn't count")
+	if usedState("{\"Pointer\": {\n  \"X\": 2,\n  \"Y\": 3\n }}") != usedState("{\"Pointer\": {\n  \"X\": 4,\n  \"Y\": 3\n }}") {
+		t.Error("a pointer that moves counts as use")
+	}
+	if got := gomiumLog.FindAllString("bootlog.txt gomium-log.txt\ngomium-log-205146.txt tmp/", -1); len(got) != 2 {
+		t.Error("debug logs:", got)
 	}
 	if !inTerminal(a) || inTerminal(`"Title": "term1 · sh", "Title": "Gomium"`) || inTerminal("{}") {
 		t.Error("inTerminal")
