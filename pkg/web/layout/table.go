@@ -719,23 +719,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		}
 		return h
 	}
-	grow := func(rows []float64, by float64) {
-		sum := 0.0
-		for _, h := range rows {
-			sum += h
-		}
-		for i := range rows {
-			if sum > 0 {
-				rows[i] += by * rows[i] / sum
-			} else {
-				rows[i] += by / float64(len(rows))
-			}
-		}
-	}
+	asks := t.rowAsks()
 	for _, c := range t.cells {
 		if c.rowSpan > 1 && c.box != nil {
 			if lack := c.needs - tall(c.row, c.rowSpan); lack > 0 {
-				grow(rowH[c.row:c.row+c.rowSpan], lack)
+				growRows(rowH[c.row:c.row+c.rowSpan], asks[c.row:c.row+c.rowSpan], lack, -1, true)
 			}
 		}
 	}
@@ -755,14 +743,19 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			bare[g.from] += h
 			bares += h
 		} else if lack := h - tall(g.from, g.to-g.from); lack > 0 {
-			grow(rowH[g.from:g.to], lack)
+			growRows(rowH[g.from:g.to], asks[g.from:g.to], lack, h, false)
 		}
 	}
 	gridH := bares
 	if nr > 0 {
 		gridH += tall(0, nr) + 2*t.gapY
 		if heightSet && specH > gridH {
-			grow(rowH, specH-gridH)
+			t.growGroups(rowH, asks, specH-gridH, specH-float64(len(t.groups)+1)*t.gapY, func(i int) float64 {
+				if g := t.groups[i]; g.to > g.from {
+					return tall(g.from, g.to-g.from)
+				}
+				return bare[t.groups[i].from]
+			}, func(i int, by float64) { bare[t.groups[i].from] += by })
 			gridH = specH
 		}
 	} else if heightSet {

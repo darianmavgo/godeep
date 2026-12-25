@@ -2,6 +2,7 @@ package content
 
 import (
 	"bytes"
+	"cmp"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -310,4 +311,14 @@ func encodeQuery(name, ref string) string {
 		b.WriteString("#" + hash)
 	}
 	return b.String()
+}
+
+// Decoded is body as text, by the encoding that it or its Content-Type names, for
+// the developer tools.
+func Decoded(contentType string, body []byte) string {
+	name := cmp.Or(marked(body), charsetOf(contentType))
+	if name == "" && strings.Contains(strings.ToLower(contentType), "html") {
+		name = metaCharset(body)
+	}
+	return decodeAs(name, body)
 }

@@ -173,11 +173,14 @@ func (s *sheet) css() []*css.Block {
 }
 
 func (s *sheet) block(text string) *css.Block {
-	if !s.quirks {
-		return s.blockOf(text)
+	if s.quirks {
+		text = css.Quirky(text, false)
 	}
-	b := s.blockOf(css.Quirky(text, false))
-	b.FoldNames()
+	b := s.blockOf(text)
+	if s.quirks {
+		b.FoldNames()
+	}
+	b.In(s.root().owner)
 	return b
 }
 
@@ -234,6 +237,14 @@ func (p *Page) loadSheets() {
 		s.fonts = map[*css.Block]bool{}
 		p.styler = css.NewStyler(css.NewRuleSet(nil))
 		p.styler.Shadow = p.shadowCSS
+		p.styler.Owner = func(gen int) *dom.Node {
+			for n, sh := range p.sheets.of {
+				if sh.gen == gen {
+					return n
+				}
+			}
+			return nil
+		}
 		p.styler.Animate, p.styler.Moving = p.animated, p.hasMotion
 		p.styler.Measure(p.fontMetrics)
 		p.styler.Register(p.registered)
@@ -293,7 +304,11 @@ func (p *Page) shadowCSS(root *dom.Node) string {
 	var b strings.Builder
 	add := func(sh *sheet) {
 		for _, bl := range sh.css() {
-			b.WriteString(bl.Text)
+			if sh.owner != nil && sh.owner.Parent != root && css.ScopesHere(bl.Text) {
+				b.WriteString(css.SheetMark(sh.gen, bl.Text))
+			} else {
+				b.WriteString(bl.Text)
+			}
 			b.WriteByte('\n')
 		}
 	}
