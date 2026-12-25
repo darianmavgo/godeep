@@ -34,8 +34,9 @@ type ownView struct {
 func (o *Options) ShowAnswer(h http.Header, docURL string, body []byte) (markup string) {
 	ct := fetch.ContentType(h)
 	markup, o.Charset = DocumentMarkup(ct, docURL, body)
-	o.Header, o.view = h, nil
+	o.Header, o.view, o.mime = h, nil, ""
 	if _, own := Markup(ct, docURL, body); own {
+		o.mime = documentType(ct, body)
 		o.Header = nil // its rules aren't for Gomium's own way to show a file
 		switch mt := documentType(ct, body); {
 		case strings.HasPrefix(mt, "image/"):

@@ -540,7 +540,7 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 	case "", "_self":
 		return false
 	case "_top", "_parent":
-		if n.Tag != "form" || p.win == nil || p.win.tab == nil {
+		if n.Tag != "form" || isJavaScript(to) || p.win == nil || p.win.tab == nil {
 			return false
 		}
 		p.openWindow(to, target, false, p.Referral(to, n), post)
@@ -568,7 +568,7 @@ func (p *Page) elsewhere(n *dom.Node, target, to string, post *FormSubmission) b
 		}
 		return true
 	}
-	if p.win == nil {
+	if p.win == nil || isJavaScript(to) {
 		return false
 	}
 	rel := strings.ToLower(n.Get("rel"))

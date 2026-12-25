@@ -51,6 +51,7 @@ type Options struct {
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
+	mime           string                                                            // of a file that isn't a page, for scripts
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -241,6 +242,7 @@ type Page struct {
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
+	atAddress         bool        // a javascript address is at work: the page opens its document itself
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
@@ -379,13 +381,13 @@ type Page struct {
 	boxesOf             *layout.Box
 	boxesMoved          bool          // since boxes was made, by a transform
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY         float64
-	menu                *openMenu   // the drop-down that is open
-	player              *playerMenu // the menu of a video or sound that is open
-	playerShut          *dom.Node   // whose menu the last press closed
-	playerFocus         playerPart  // of the controls of the element that has the focus
-	playerHot           *dom.Node   // whose controls the mouse is over
-	playerPanel         bool        // it is at the height of the buttons
+	tickScrolled        [2]float64    // where the page knows the window to be
+	menu                *openMenu     // the drop-down that is open
+	player              *playerMenu   // the menu of a video or sound that is open
+	playerShut          *dom.Node     // whose menu the last press closed
+	playerFocus         playerPart    // of the controls of the element that has the focus
+	playerHot           *dom.Node     // whose controls the mouse is over
+	playerPanel         bool          // it is at the height of the buttons
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
@@ -785,7 +787,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
 		opt.Charset = opt.Incoming.charset
-	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
+	} else if t := XMLType(opt.Header, u); IsPage(t, markup) || t != "" && opt.IframeDepth > 0 {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
@@ -797,6 +799,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
 		doc.Mode = html.ModeNoQuirks
+	}
+	if opt.mime != "" {
+		doc.Tag = opt.mime
 	}
 	doc.AttachShadowRoots()
 	base := u
@@ -1053,6 +1058,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if out.loadsLater(n, src) {
 					break
 				}
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
+			}
+		case "image":
+			if src := svgPictureSrc(n); src != "" && isSVGPicture(n) {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 				line = append(line, queued{n: n})
 			}

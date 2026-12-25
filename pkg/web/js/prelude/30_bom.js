@@ -29,6 +29,7 @@
   // The elements with an id, and some of those with a name, are properties of
   // the window (HTML, "Named access on the Window object").
   const named = Object.create(EventTarget.prototype);
+  const lists = new Map(); // the last of a name: it is the same one each time
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
@@ -43,7 +44,11 @@
       for (const el of list) {
         if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
       }
-      return list.length > 1 ? list : list[0];
+      if (list.length < 2) return list[0];
+      const was = lists.get(key);
+      if (was && was.length === list.length && was[0] === list[0] && was[was.length - 1] === list[list.length - 1]) return was;
+      lists.set(key, list);
+      return list;
     });
   }
   Object.setPrototypeOf(Window.prototype, named);
@@ -674,6 +679,8 @@
   let histIdx = tabHistory ? tabHistory.at : 0;
   if (histStack[histIdx]) histStack[histIdx].url = initialURL;
   _int.__entryAt = () => histIdx;
+  // leave notes at the entry where the page is scrolled to.
+  const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
   const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
@@ -681,6 +688,7 @@
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
       if (type === "push") {
+        leave();
         histStack.splice(histIdx + 1);
         histStack.push(e);
         histIdx = histStack.length - 1;
@@ -784,6 +792,7 @@
     // lead goes to next. how is "push", "replace", or "auto" for what a page's
     // own address and its loading make of it.
     const lead = _int.__lead = (next, how) => {
+      if (!mayLead()) return;
       sync();
       if (next.protocol === "javascript:") { host("navigate", next.href); return; }
       const type = how !== "auto" ? how : next.href === cur.href || loading() ? "replace" : "push";
@@ -831,7 +840,7 @@
           const s = String(v), next = new URL(curHref());
           next.hash = s;
           const nextHash = next.hash;
-          if (cur.hash === nextHash) return;
+          if (cur.hash === nextHash || !mayLead()) return;
           toFragment(loading() ? "replace" : "push", next.href + (nextHash ? "" : "#")); // emptied, it stays
         },
         enumerable: true,
@@ -896,6 +905,20 @@
     });
   };
   // again loads the page once more.
+  // mayLead counts how often scripts lead the page somewhere, as Chromium's
+  // NavigationRateLimiter does: 200 times in ten seconds.
+  const now = Date.now;
+  let leads = 0, leadsSince = now(), leadsTold = false;
+  function mayLead() {
+    if (++leads <= 200) return true;
+    const t = now();
+    if (t - leadsSince > 10000) { leadsSince = t; leads = 1; leadsTold = false; return true; }
+    if (!leadsTold) {
+      leadsTold = true;
+      g.console.warn("Throttling navigation to prevent the browser from hanging. See https://crbug.com/1038223. Command line switch --disable-ipc-flooding-protection can be used to bypass the protection");
+    }
+    return false;
+  }
   const again = (nav) => {
     if (!leaves("reload", g.location.href)) return;
     if (nav) host("navState", nav);
@@ -926,7 +949,8 @@
   const historyURL = (url, name) => {
     const at = g.location;
     if (url == null || (url = String(url)) === "") return at.href;
-    const u = new URL(url, g.document.baseURI);
+    const u = URL.parse(url, g.document.baseURI);
+    if (!u) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + url + (/^\w+:\/\/[^\/]+$/.test(url) ? "/" : "") + "' cannot be created in a document with origin '" + g.origin + "' and URL '" + at.href + "'.", "SecurityError");
     if (!mayBe(u)) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + g.origin + "' and URL '" + at.href + "'.", "SecurityError");
     return u.href;
   };
@@ -937,15 +961,18 @@
     push(state, url) {
       const next = historyURL(url, "pushState");
       const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state, undefined, true);
+      if (!mayLead()) return;
       historyStep("push", next, _int.__unpackValue(packed), packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
       const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state, undefined, true);
+      if (!mayLead()) return;
       historyStep("replace", next, _int.__unpackValue(packed), packed);
     },
     go(delta) {
       delta = Math.trunc(delta) || 0;
+      if (!mayLead()) return;
       if (delta === 0) { again(""); return; }
       const went = host("historyGo", delta);
       if (went === true) return;
@@ -964,6 +991,7 @@
       i = histStack.indexOf(entry);
       if (i < 0) return;
       const oldURL = g.location.href;
+      leave();
       histIdx = i;
       restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
@@ -973,7 +1001,10 @@
       if (hashed && popstate !== "taken") _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })));
       _int.__navigation.landed("traverse", entry);
       if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
-      if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
+      if (popstate === "taken") return;
+      const back = entry.scrolled, itself = scrollRestorationMode === "manual";
+      if (hashed) host("hash", new URL(entry.url).hash, itself || !!back);
+      if (back && !itself && histStack[histIdx] === entry) g.scrollTo({ left: back[0], top: back[1], behavior: "instant" });
     };
     const verdict = _int.__navigation.begin({ type: "traverse", url: entry.url, kind: "fragment", key: entry.key, user, commit() { host("historyHold", true); arrive("taken"); } });
     if (verdict === "go") arrive(true);
@@ -3307,7 +3338,7 @@
     }
     if (isA(v, "HTMLImageElement") && v.complete && v.getAttribute("src") && !v.naturalWidth) throw new DOMException("Failed to execute '" + name + "': The HTMLImageElement provided is in the 'broken' state.", "InvalidStateError");
     if (isA(v, "HTMLImageElement") || isA(v, "HTMLVideoElement")) return ["node", _int.__idOf(v)];
-    if (isA(v, "SVGImageElement")) return null;
+    if (isA(v, "SVGImageElement")) return host("imageGood", _int.__idOf(v)) ? ["node", _int.__idOf(v)] : null;
     throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
   }
   // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says

@@ -5,7 +5,7 @@
   const g = globalThis, _int = g.__internal;
   if (!g.document) return;
   const { Element, URL } = g;
-  const get = Element.prototype.getAttribute, set = function (n, v) { _int.__setAttr(this, n, v); }, remove = Element.prototype.removeAttribute, has = Element.prototype.hasAttribute;
+  const get = function (a) { return _int.__attrOf(this, a); }, set = function (n, v) { _int.__setAttr(this, n, v); }, remove = Element.prototype.removeAttribute, has = function (a) { return _int.__attrOf(this, a) !== null; };
   // whole reads an integer as HTML does, or gives null.
   const whole = (s) => {
     const m = s === null ? null : /^[\t\n\f\r ]*([+-]?\d+)/.exec(s);
@@ -66,7 +66,7 @@
   const sent = ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"];
   add("HTMLFormElement", [["enctype", "word", "enctype", sent, sent[0]], ["encoding", "word", "enctype", sent, sent[0]], ["method", "word", "method", ["get", "post", "dialog"], "get"]]);
   const cors = ["crossOrigin", "named", "crossorigin", { "": "anonymous", anonymous: "anonymous", "use-credentials": "use-credentials" }, null, "anonymous"];
-  for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement"]) add(n, [cors]);
+  for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement", "SVGImageElement"]) add(n, [cors]);
   add("HTMLAnchorElement", texts("charset coords name rev shape hrefTranslate"));
   add("HTMLAreaElement", [...texts("alt coords shape target download ping rel"), ["noHref", "bool"]]);
   add("HTMLBRElement", [["clear"]]);
