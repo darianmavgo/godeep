@@ -127,6 +127,7 @@ type Options struct {
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
 	onStep     func(*Page)   // see Page.step
@@ -508,6 +509,7 @@ type Page struct {
 	onNote                                func(source, level, text, url string) // is told of each of the browser's own
 	prepare                               func(*Page) error                     // see Options.Prepare
 	manifest                              string                                // the web app manifest that was asked for, as its link has it
+	request                               string                                // see Request
 	frameCount                            *atomic.Int32
 	joint                                 *joint
 	onStep                                func(*Page)
@@ -937,6 +939,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onConsole:           opt.onConsole,
 		onNote:              opt.onNote,
 		prepare:             opt.Prepare,
+		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

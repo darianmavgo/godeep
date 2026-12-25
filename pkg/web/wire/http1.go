@@ -109,7 +109,7 @@ func (c *conn1) request(head []byte) []byte {
 		case "transfer-encoding":
 			c.chunk = &chunks{}
 		}
-		hs = append(hs, field{spelled(name), value})
+		hs = append(hs, field{Spelled(name), value})
 	}
 	if !connection {
 		name := "Connection"
