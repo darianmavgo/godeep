@@ -50,6 +50,7 @@ type Options struct {
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
+	blank          bool                                                              // it is the empty page of an iframe without an address
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -325,6 +326,7 @@ type Page struct {
 	localStorage        map[string]string
 	sessionStorage      map[string]map[string]string
 	srcdoc              bool
+	blank               bool // see Options
 	broadcast           *BroadcastBus
 	win                 *Window
 	coop                string       // its Cross-Origin-Opener-Policy, for win
@@ -896,7 +898,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
-	out.srcdoc = opt.srcdoc
+	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks = ask
 	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
@@ -1370,7 +1372,7 @@ func (p *Page) Resolve(ref string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	abs := p.Base.ResolveReference(u)
+	abs := fetch.Resolve(p.Base, u)
 	if abs.Scheme == "file" && p.origin != "" {
 		return "", fmt.Errorf("blocked file URL from %s", p.origin)
 	}
@@ -1396,7 +1398,7 @@ func readRef(ctx context.Context, base *url.URL, ref string, f *fetch.Fetcher) (
 	if err != nil {
 		return nil, err
 	}
-	abs := base.ResolveReference(u)
+	abs := fetch.Resolve(base, u)
 	if abs.Scheme == "file" && (base.Scheme == "http" || base.Scheme == "https") {
 		return nil, fmt.Errorf("blocked file URL from %s", base.Scheme)
 	}
@@ -1462,7 +1464,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if err != nil {
 		return nil, subresourceMeta{}, err
 	}
-	abs := base.ResolveReference(u)
+	abs := fetch.Resolve(base, u)
 	if from.csp.Upgrades() {
 		abs = fetch.Upgraded(abs)
 	}
