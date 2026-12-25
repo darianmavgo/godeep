@@ -419,21 +419,21 @@ key	preference.gdata.disabled	not used yet	chrome/browser/ash/drive/drive_integr
 preference.gdata.disabled	false
 key	preference.download_bubble.partial_view_enabled	not used yet	chrome/browser/download/download_prefs.cc	-	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
 preference.download_bubble.partial_view_enabled	true
-key	preference.credentials_enable_service	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.credentials_enable_service	used	components/password_manager/core/browser/password_manager.cc	-	what is saved is filled in without it too
 preference.credentials_enable_service	true
-key	preference.credentials_enable_autosignin	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.credentials_enable_autosignin	not used yet	components/password_manager/core/browser/password_manager.cc	-	no automatic sign-in: navigator.credentials isn't there
 preference.credentials_enable_autosignin	true
-key	preference.credentials_enable_automatic_passkey_upgrades	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.credentials_enable_automatic_passkey_upgrades	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no passkeys
 preference.credentials_enable_automatic_passkey_upgrades	true
-key	preference.automated_password_change_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.automated_password_change_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	no password is changed by itself
 preference.automated_password_change_enabled	true
-key	preference.password_manager.password_sharing_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.password_manager.password_sharing_enabled	not used yet	components/password_manager/core/browser/password_manager.cc	-	needs Google's servers or an account
 preference.password_manager.password_sharing_enabled	true
-key	preference.profile.password_manager_leak_detection	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.profile.password_manager_leak_detection	not used yet	components/password_manager/core/browser/password_manager.cc	-	needs Google's servers or an account
 preference.profile.password_manager_leak_detection	true
-key	preference.profile.password_dismiss_compromised_alert	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.profile.password_dismiss_compromised_alert	not used yet	components/password_manager/core/browser/password_manager.cc	-	needs Google's servers or an account
 preference.profile.password_dismiss_compromised_alert	true
-key	preference.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no password manager
+key	preference.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	nothing asks the system who sits there
 preference.password_manager.biometric_authentication_filling	false
 key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	Gomium plays no protected media
 preference.webkit.webprefs.encrypted_media_enabled	true
@@ -561,7 +561,7 @@ key	preference.browser.clear_data.cache	used	components/browsing_data/core/pref_
 preference.browser.clear_data.cache	true
 key	preference.browser.clear_data.cookies	used	components/browsing_data/core/pref_names.cc	-	
 preference.browser.clear_data.cookies	true
-key	preference.browser.clear_data.passwords	not used yet	components/browsing_data/core/pref_names.cc	-	Gomium has no password manager
+key	preference.browser.clear_data.passwords	not used yet	components/browsing_data/core/pref_names.cc	-	no row of the dialog in Chromium 162 either: chrome://password-manager deletes them
 preference.browser.clear_data.passwords	false
 key	preference.browser.clear_data.form_data	not used yet	components/browsing_data/core/pref_names.cc	-	there is no page to clear data with
 preference.browser.clear_data.form_data	false

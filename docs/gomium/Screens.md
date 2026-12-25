@@ -22,7 +22,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 12 | Dialogs | `prompt` asks | the same | done |
 | 13 | App menu | an icon before each entry | the same; not compared with a picture of Chromium | done |
 | 14 | App menu | New Incognito window | none | source |
-| 15 | App menu | the profile and passwords and autofill | none | source |
+| 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
 | 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
 | 17 | App menu | tab groups | none | source |
 | 18 | App menu | Extensions | none | source |

@@ -12,6 +12,7 @@ const textOfArea = "#text"
 // and on says whether it has the attribute.
 func (n *Node) SetLive(name, v string, on bool) {
 	if name == "value" {
+		n.unfill()
 		n.Date = nil
 	}
 	if _, ok := n.marked[name]; !ok {
@@ -92,6 +93,7 @@ func (n *Node) SetMarkedText(v string) bool { return n.SetMarked(textOfArea, v, 
 
 // ResetLive makes the control hold what the markup says.
 func (n *Node) ResetLive() {
+	n.unfill()
 	n.Date = nil
 	was := n.marked
 	n.marked = nil
@@ -110,6 +112,15 @@ func (n *Node) ResetLive() {
 	}
 	if n.State&(Typed|Mixed) != 0 {
 		n.State &^= Typed | Mixed
+		n.MarkStyle(StyleAttr)
+	}
+}
+
+// unfill ends that n is filled in by a saved password.
+func (n *Node) unfill() {
+	n.Suggested = ""
+	if n.State&Autofilled != 0 {
+		n.State &^= Autofilled
 		n.MarkStyle(StyleAttr)
 	}
 }

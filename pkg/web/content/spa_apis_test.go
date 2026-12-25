@@ -632,7 +632,7 @@ func TestScriptAndTypingShareFieldState(t *testing.T) {
 }
 
 // An observer reports a target when it crosses a threshold, and never one
-// without a box. Searches see changes made since the index was built.
+// without a box; the ratio is a float, as in Chromium. Searches see changes made since the index was built.
 func TestIntersectionThresholdsAndScopedSearch(t *testing.T) {
 	p, err := LoadHTMLWithOptions(context.Background(), "https://spa.test/", `<!doctype html><body style="margin:0">
 		<div id="a" style="height:100px"></div><div id="none" style="display:none"></div>
@@ -657,7 +657,7 @@ func TestIntersectionThresholdsAndScopedSearch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
-	for src, want := range map[string]string{`log.join()`: "atrue1,nonefalse0,lowtrue0.4", `String(found.every((n) => n === 4))`: "true"} {
+	for src, want := range map[string]string{`log.join()`: "atrue1,nonefalse0,lowtrue0.4000000059604645", `String(found.every((n) => n === 4))`: "true"} {
 		if got, err := p.EvalV8(context.Background(), src); err != nil || got != want {
 			t.Errorf("%s = %q, %v; want %q", src, got, err, want)
 		}

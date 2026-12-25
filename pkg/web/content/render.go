@@ -43,6 +43,7 @@ type Options struct {
 	Fetcher        *fetch.Fetcher
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
+	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
@@ -61,6 +62,7 @@ type Options struct {
 	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
+	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -85,15 +87,17 @@ type Options struct {
 	dialogs             dialogs // of the page around it
 	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
-	policies            fetch.CSPs  // of the document that this one is a part of
-	came                *arrived    // see Page.came
-	Visit               string      // "reload", or "back_forward" for a page of the tab's history
-	Dialog              DialogFunc  // shows alert, confirm and prompt; nil: they are answered with no
-	NoWorkerPages       bool        // FetchPage doesn't ask service workers
-	control             *swVersion  // the service worker of the page it inherits from
-	Hidden              bool        // the page opens in a tab behind another
-	quiet, away         bool        // see quietAway and frameAway
-	name                *frameName  // nil: not in a frame
+	policies            fetch.CSPs // of the document that this one is a part of
+	came                *arrived   // see Page.came
+	Visit               string     // "reload", or "back_forward" for a page of the tab's history
+	Dialog              DialogFunc // shows alert, confirm and prompt; nil: they are answered with no
+	NoWorkerPages       bool       // FetchPage doesn't ask service workers
+	control             *swVersion // the service worker of the page it inherits from
+	Hidden              bool       // the page opens in a tab behind another
+	quiet, away         bool       // see quietAway and frameAway
+	name                *frameName // nil: not in a frame
+	signed              *SignIn    // for a frame: what was sent from the page that was there
+	onSigned            func(SignIn)
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
@@ -243,6 +247,8 @@ type Page struct {
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
+	filePicker          ChooseFilesFunc
+	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
@@ -277,6 +283,9 @@ type Page struct {
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
+	passwords           Passwords
+	logins              logins
+	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
@@ -770,6 +779,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fonts:               skia.NewFonts(),
 		fetcher:             f,
 		store:               opt.Store,
+		passwords:           opt.Passwords,
+		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
@@ -790,6 +801,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		soundClock:          opt.SoundClock,
 		videoDecoder:        opt.VideoDecoder,
+		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
 		fullUp:              opt.onFull,
