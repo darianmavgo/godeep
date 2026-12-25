@@ -3,6 +3,7 @@ package content
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -494,6 +495,7 @@ func (p *Page) EnsureJS() error {
 		OnPost:   p.onUpdate,
 		Console:  p.addConsole,
 		Insecure: !p.secure,
+		Shares:   p.isolation.shares(p.origin),
 	})
 	if err != nil {
 		return err
@@ -1595,6 +1597,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		in := frames
 		frames = nil
 		for _, n := range in {
+			if f := p.frames[n]; p.bound[n] > 0 || f != nil && f.led {
+				continue // a script has sent it somewhere already
+			}
 			if ctx.Err() == nil {
 				p.handleIframeResource(n)
 			}
@@ -2130,8 +2135,8 @@ func (p *Page) layoutPage(w float64) {
 	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	p.logWork(debuglog.Layout, 1)
-	p.laidOut()
 	p.lastWidth = w
+	p.laidOut()
 	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
 		p.roomTry++
 		defer func() { p.roomTry-- }()
@@ -2151,6 +2156,8 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.showFirst()
+	p.findSnapping()
 	p.loadWebFonts()
 }
 
@@ -3030,10 +3037,22 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sheet":
 		return p.handleSheet(a[1:]), nil
-	case "frameState", "frameBlank":
+	case "leads": // the empty page that a frame begins with
+		if p.holder != nil {
+			p.holder.dontSend(nil, p.heldIn)
+			if f := p.holder.frames[p.heldIn]; f != nil {
+				f.led = true
+			}
+			p.holder.notLazy(p.heldIn)
+		}
+		return nil, nil
+	case "frameState", "frameBlank", "frameEmpty":
 		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
-			if op == "frameBlank" {
+			switch op {
+			case "frameBlank":
 				return p.blankFrame(n), nil
+			case "frameEmpty":
+				return p.waitingFrame(n), nil
 			}
 			return p.frameState(n), nil
 		}
@@ -3070,6 +3089,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "integrity": // of what fetch has brought
+		if len(a) < 4 {
+			return false, nil
+		}
+		b, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2]))
+		if err == nil {
+			err = fetch.VerifySRI(fmt.Sprint(a[1]), b)
+		}
+		if err != nil {
+			sum := sha256.Sum256(b)
+			p.AddConsole("error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
+		}
+		return err == nil, nil
 	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil
@@ -3741,13 +3773,16 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	if p == nil || n == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
+	if f := p.frames[n]; f != nil && f.first && f.page != nil {
+		f.page.leadsAnew() // this comes after what scripts have asked for there
+	}
 	if n.Get("srcdoc") == "" && p.loadsLater(n, strings.TrimSpace(n.Get("src"))) {
 		return
 	}
 	// Nothing else may keep n until it has loaded: its id alone would not. One
 	// that has been taken out of the page has no document that could load.
 	fireLoad := func() {
-		if n.ShadowRootNode().Type == dom.TypeDocument {
+		if n.ShadowRootNode().Type == dom.TypeDocument && !p.dropped {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
 	}
@@ -3771,9 +3806,20 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 // showSrcdoc shows what the attribute srcdoc of the iframe n has, and calls
 // fireLoad then.
 func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
+	p.sent(n)
 	rt := p.Runtime
 	rt.Begin()
 	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
+}
+
+// sent notes that the iframe n goes somewhere, which ends what it is waiting
+// for, and returns that turn's number.
+func (p *Page) sent(n *dom.Node) int {
+	if p.bound == nil {
+		p.bound = map[*dom.Node]int{}
+	}
+	p.bound[n]++
+	return p.bound[n]
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3811,6 +3857,27 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
 		p.Runtime.Post(fireLoad)
 		return
+	}
+	if p.inItself(u.String()) { // it goes nowhere, and what else is on its way comes
+		p.Runtime.Post(fireLoad)
+		return
+	}
+	turn := p.sent(n)
+	p.notLazy(n)
+	if post == nil {
+		p.dontSend(nil, n)
+	}
+	// outdated reports whether n is on its way to somewhere else by now, and lets
+	// go of what waits for this load, which has no event then.
+	outdated := func() bool {
+		f := p.frames[n]
+		if p.bound[n] == turn && (f == nil || !f.first || f.page == nil || f.page.PendingNav == "") {
+			return false
+		}
+		p.dropped = true
+		fireLoad()
+		p.dropped = false
+		return true
 	}
 	csp := p.policiesFor(n)
 	if csp.Upgrades() {
@@ -3898,6 +3965,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 					DurationMS: dur.Milliseconds(),
 					Error:      errMsg,
 				})
+				if outdated() {
+					return
+				}
 				p.closeFrame(n)
 				p.shutFrame(n)
 				fireLoad()
@@ -3946,7 +4016,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}
@@ -3955,6 +4025,11 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			in.Stop()
 		}
 		rt.Post(func() {
+			if outdated() {
+				in.Stop()
+				rt.Done()
+				return
+			}
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
 				if refused {

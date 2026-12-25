@@ -84,6 +84,7 @@ var netErrors = map[string]netError{
 	"ERR_CONTENT_LENGTH_MISMATCH":                {notWorking, "HOST unexpectedly closed the connection.", 0, true},
 	"ERR_SSL_VERSION_OR_CIPHER_MISMATCH":         {notSecure, noCipher, tryCipher, false},
 	"ERR_BAD_SSL_CLIENT_AUTH_CERT":               {"Access to HOST was denied", "HOST didn’t accept your login certificate, or one may not have been provided.", tryAdmin, false},
+	"ERR_BLOCKED_BY_RESPONSE":                    {isBlocked, "HOST refused to connect.", 0, false},
 	"ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS": {isBlocked, "The connection is blocked because it was initiated by a public page to connect to devices or servers on your local network.", 0, false},
 
 	"HTTP ERROR 403": {"Access to HOST was denied", "You don't have authorization to view this page.", 0, true},
@@ -144,10 +145,13 @@ func netErrorCode(err error) string {
 		dns     *net.DNSError
 		errno   syscall.Errno
 		timeout interface{ Timeout() bool }
+		blocked *fetch.BlockedError
 	)
 	switch {
 	case errors.As(err, &status):
 		return fmt.Sprintf("HTTP ERROR %d", status.Status)
+	case errors.As(err, &blocked):
+		return "ERR_BLOCKED_BY_RESPONSE" // ErrorToShortString: the page doesn't say why
 	case errors.Is(err, fetch.ErrUnsafePort):
 		return "ERR_UNSAFE_PORT"
 	case errors.Is(err, fetch.ErrRedirects):

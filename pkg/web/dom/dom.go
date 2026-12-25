@@ -387,12 +387,12 @@ func ParseFragment(context *Node, s string) (*Node, error) {
 // ParseFragmentFor is ParseFragment with the mode of the document that it is for and
 // whether scripts run there.
 func ParseFragmentFor(context *Node, s string, quirks, scripting bool) (*Node, error) {
-	tag := "body"
-	if context != nil && context.Type == TypeElement && context.NS == "" {
-		tag = context.Tag
+	tag, ns := "body", ""
+	if context != nil && context.Type == TypeElement && (context.NS == "" || context.NS == "svg" || context.NS == "math") {
+		tag, ns = context.Tag, context.NS
 	}
 	nodes, err := html.ParseFragmentWithOptions(strings.NewReader(s), &html.Node{
-		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)),
+		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)), Namespace: ns,
 	}, html.ParseOptionQuirks(quirks), html.ParseOptionEnableScripting(scripting))
 	if err != nil {
 		return nil, err

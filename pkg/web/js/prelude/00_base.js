@@ -18,6 +18,8 @@
   _int.__define = define;
   _int.__front = g.__front;
   _int.__aim = g.__aim;
+  _int.__rest = g.__rest;
+  _int.__resting = g.__resting;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
   _int.__packFar = g.__packFar;

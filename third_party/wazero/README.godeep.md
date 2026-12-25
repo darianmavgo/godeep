@@ -17,6 +17,7 @@ of a loop go through Go, and starts a goroutine for each call. godeep's way:
 | `internal/wasm` `Code.Calls` | Which functions call others |
 | `call_engine.go` | Go then asks the context itself (`ctx.Err()`), on the goroutine of the call. A module that was stopped stays open, as in V8 |
 | `wazevoapi/offsetdata.go`, `module_engine.go` | The place of that number and its first value |
+| `experimental/memory.go` `WithSharedMemory`, `Waits`, `SharedMemory`; `internal/wasm/memory.go`, `store.go` | Workers of a page have a runtime each and share one memory. Scripts change its bytes and wait at its addresses too (`pkg/web/v8/wasmshare.go`), and a wait ends with its call's context |
 | `internal/platform/time.go`, `crypto.go`, `internal/sys/sys.go` | Programs that are given no clock or source of random numbers have the real ones, not made-up values |
 
 Cost in eight WebAssembly programs of JetStream 3: between 4% less and 6% more time on an Intel or AMD

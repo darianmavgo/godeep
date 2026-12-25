@@ -36,13 +36,13 @@
       if (!doc || /[\0-\x1f]/.test(key)) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
-        if (el) return el.contentWindow;
+        if (el) return _int.__windowIn(el);
       }
       const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
       const list = doc.querySelectorAll("[id" + q + ",embed[name" + q + ",form[name" + q + ",iframe[name" + q + ",img[name" + q + ",object[name" + q);
       if (!list.length) return undefined;
       for (const el of list) {
-        if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
+        if (el.localName === "iframe" && el.getAttribute("name") === key) return _int.__windowIn(el);
       }
       if (list.length < 2) return list[0];
       const was = lists.get(key);
@@ -67,7 +67,7 @@
   ]));
   define(g, "Window", Window);
   define(g, "isSecureContext", true);
-  define(g, "crossOriginIsolated", false);
+  define(g, "crossOriginIsolated", g.__isolated === true);
 
   // ---- URLSearchParams & URL ----------------------------------------------
   // As Chromium's core/url/url_search_params.cc has them.
@@ -796,6 +796,7 @@
     // lead goes to next. how is "push", "replace", or "auto" for what a page's
     // own address and its loading make of it.
     const lead = _int.__lead = (next, how) => {
+      if (_int.__firstPage) __host("leads");
       if (!mayLead()) return;
       sync();
       if (next.protocol === "javascript:") { host("navigate", next.href); return; }
@@ -846,7 +847,9 @@
           const s = String(v), next = new URL(curHref());
           next.hash = s;
           const nextHash = next.hash;
-          if (cur.hash === nextHash || !mayLead()) return;
+          if (cur.hash === nextHash) return;
+          if (_int.__firstPage) __host("leads");
+          if (!mayLead()) return;
           toFragment(loading() ? "replace" : "push", next.href + (nextHash ? "" : "#")); // emptied, it stays
         },
         enumerable: true,
@@ -1030,6 +1033,25 @@
   _int.__traverseAway = (key, url, user) => { _int.__navigation.begin({ type: "traverse", url, kind: "document", key, user, commit() {} }); };
   const packedEntry = (e) => histEntry(e);
   const left = () => _int.__gone === true; // the frame shows another page, or is no longer in its own
+  // The first page that a frame loads takes over the window of the empty page
+  // before it, if the two are of one origin (Chromium's ShouldReuseDOMWindow):
+  // what scripts have put there stays. __windowBegins is called in an empty page,
+  // __windowKept when it goes, and __keepWindow in the page after it.
+  let begun = null;
+  const handlers = () => Object.getOwnPropertyNames(g).filter((k) => k.startsWith("on"));
+  _int.__windowBegins = () => { _int.__firstPage = true; begun = new Set(Object.getOwnPropertyNames(g)); };
+  _int.__windowKept = () => {
+    if (!begun) return null;
+    const own = Object.getOwnPropertyNames(g).filter((k) => !begun.has(k)).map((k) => [k, g[k]]);
+    const on = handlers().filter((k) => typeof g[k] === "function").map((k) => [k, g[k]]);
+    const heard = _int.__listenersOf(g).filter(([type, cb]) => !on.some((o) => o[0] === "on" + type));
+    return own.length + on.length + heard.length ? [own, on, heard] : null;
+  };
+  _int.__keepWindow = ([own, on, heard]) => {
+    for (const [k, v] of own) if (!Object.hasOwn(g, k)) g[k] = v;
+    for (const [k, v] of on) g[k] = v;
+    for (const [type, cb, capture, once, passive] of heard) g.addEventListener(type, cb, { capture, once, passive });
+  };
   _int.__takenOut = () => { _int.__gone = true; _int.__navigation.detach(); };
   _int.__navigation.open({
     left,
@@ -1117,22 +1139,27 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  const scrollWindow = (x, y, how) => {
-    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how) : 0;
+  const scrollWindow = (x, y, how, ways) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how, ways) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return id;
   };
   _int.__scrollWindow = scrollWindow;
   for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
-    let how = "auto";
-    if (x && typeof x === "object") { how = _int.__scrollHow(x, name, "Window"); const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    return _int.__scrollOver(scrollWindow(x, y, how));
+    let how = "auto", ways = "xy";
+    if (x && typeof x === "object") {
+      how = _int.__scrollHow(x, name, "Window");
+      const v = vp();
+      ways = (x.left == null ? "" : "x") + (x.top == null ? "" : "y"); // for scroll snapping
+      y = x.top ?? v[3]; x = x.left ?? v[2];
+    }
+    return _int.__scrollOver(scrollWindow(x, y, how, ways));
   });
   define(g, "scrollBy", (x, y) => {
     let how = "auto";
     if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how, "by"));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.

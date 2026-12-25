@@ -88,7 +88,7 @@
   _int.__scriptText = (id) => scriptText(wrap(id));
   // T.parsed says that the scripts in n are as the parser made them.
   T.parsed = (n) => { if (isScriptEl(n)) scriptTexts.delete(n); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.delete(s); };
-  const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  const D = (op, id, a, b, c, d) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c, d));
   // A selectedcontent shows a copy of the chosen option of the select around it
   // (shown.go): at once after most changes, and by a microtask after others.
   let shows = false, choicesDue = null;
@@ -123,7 +123,7 @@
   // first question, for the iterators of 23_xpath.js.
   _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
-  const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
+  const call = (op, id, a, b, c, d) => { try { return D(op, id, a, b, c, d); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
@@ -800,7 +800,7 @@
         a.hash = "";
         const rest = b.hash;
         b.hash = "";
-        if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
+        if (rest && a.href === b.href && /^http/.test(b.protocol)) { _int.__windowIn(el).location.href = b.href + rest; return; } // a place in the same document
       } catch {}
     }
     if (__host("resource", el[ID]) === true) _int.__task(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); });
@@ -2287,45 +2287,62 @@
   const scrollArgs = (x, y, name) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null, scrollHow(x, name, "Element")] : [x, y, "auto"]);
   // scrollBox scrolls what is in el. null leaves it as it is that way. It returns
   // how far there is yet to go, and the id, if that is smooth.
-  const scrollBox = (el, x, y, how = "auto") => {
+  const scrollBox = (el, x, y, how = "auto", by) => {
     const id = checkNode(el);
+    const ways = by || (x === null ? "" : "x") + (y === null ? "" : "y"); // for scroll snapping
     if (x === null || y === null) {
       const at = scrollAt(el);
       x ??= at[0]; y ??= at[1];
     }
-    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how)];
-    if (!still(el)) return call("scrollElement", id, num(x), num(y), how);
+    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how, ways)];
+    if (!still(el)) return call("scrollElement", id, num(x), num(y), how, ways);
   };
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
   const intoView = (el, block, inline, ifNeeded, focus, how) => {
-    const by = (how, a, b, lo, hi, across) => {
-      if (ifNeeded && a >= lo && b <= hi) return 0;
-      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
+    // a, b: with scroll-margin, which counts only for what can be seen in full.
+    const by = (how, a, b, before, after, lo, hi, across) => {
+      const all = a >= lo && b <= hi || a <= lo && b >= hi;
+      if (ifNeeded && all) return 0;
+      if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
-      if (a >= lo && b <= hi || a < lo && b > hi) return 0;
+      if (all) return 0;
       return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
     };
     const root = g.document.documentElement, view = g.document.scrollingElement;
     const ids = [];
     let ax = 0, ay = 0; // what the boxes that scroll smoothly will have moved it by
-    const rect = () => { const r = el.getBoundingClientRect(); return { left: r.left - ax, right: r.right - ax, top: r.top - ay, bottom: r.bottom - ay }; };
+    const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
+    const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
+    const rect = () => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
+    };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
-      if (!dx && !dy) continue;
-      const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
-      if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      const pad = call("scrollRoom", p[ID], true) || none;
+      const dx = by(inline, r.left, r.right, margin[3], margin[1], x + pad[3], x + p.clientWidth - pad[1], true);
+      const dy = by(block, r.top, r.bottom, margin[0], margin[2], y + pad[0], y + p.clientHeight - pad[2]);
+      if (dx || dy || call("snaps", p[ID])) {
+        const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
+        if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      }
+      const n = rect(), a = n.left + margin[3], b = n.right - margin[1], c = n.top + margin[0], d = n.bottom - margin[2], w = x + p.clientWidth, h = y + p.clientHeight;
+      if (b > x && a < w && d > y && c < h) {
+        cut[0] += Math.max(0, y - c); cut[1] += Math.max(0, b - w);
+        cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
+      }
     }
     const r = rect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
-    if (dx || dy) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how));
+    const pad = root && call("scrollRoom", root[ID], true) || none;
+    const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
 
@@ -2543,7 +2560,7 @@
     scrollBy(x, y) {
       if (!arguments.length) return scrollOver();
       const [l, t] = scrollAt(this), [dx, dy, how] = scrollArgs(x, y, "scrollBy");
-      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how)?.[2]);
+      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how, "by")?.[2]);
     }
     scrollIntoView(how) {
       const o = how !== null && typeof how === "object" ? how : { block: how === false ? "end" : "start" };
@@ -3281,6 +3298,7 @@
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
   const iframeETs = new WeakMap();
+  const iframeBlanks = new WeakMap(); // what blankWin made
   function iframeDocOpen() { return this; }
   function iframeDocWrite(htmlStr) { const b = this.body; htmlStr = T.text("TrustedHTML", htmlStr, "Failed to execute 'write' on 'Document': ", "Document write"); if (b) if (b[ID]) setHTML(b, b.innerHTML + htmlStr); else b.innerHTML += htmlStr; }
   function iframeDocClose() {}
@@ -3293,6 +3311,8 @@
     if (typeof __host === "function" && el) {
       if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
+    targetWin = iframeBlanks.get(el) || targetWin;
+    if (_int.__resting(targetWin)) return; // nothing in that empty page can listen
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
@@ -3316,7 +3336,7 @@
     const state = __host("frameState", idOf(el));
     if (state === "own") return ensureIframeWin(el).document;
     if (state === "other") throw new g.DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-    if (__host("frameBlank", idOf(el)) === true) return ensureIframeWin(el).document;
+    if (__host("frameBlank", idOf(el)) === true || __host("frameEmpty", idOf(el)) === true) return ensureIframeWin(el).document;
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
@@ -3468,13 +3488,28 @@
     let w = iframeWins.get(el);
     if (!w) {
       const away = !ours && __host("frameState", idOf(el)) === "other";
-      const blank = away ? null : blankWin(el);
-      const post = _int.__nativeAs({ postMessage(message) { postTo(blank, el, arguments); } }.postMessage, "postMessage");
+      const blank = away ? null : {};
+      const post = _int.__nativeAs({ postMessage(message) { postTo(w, el, arguments); } }.postMessage, "postMessage");
       w = _int.__front(blank || farFrameWin(el), { __proto__: null, postMessage: post }, __host("farChild", idOf(el)));
       iframeWins.set(el, w);
+      if (!away && !ours) rest(el, w);
     }
     return w;
   }
+  // rest has the window w of the iframe el wait for a script that wants more of
+  // it than what any window has: the empty page that is in el while its own is on
+  // the way costs as much as another page.
+  function rest(el, w) {
+    const few = { get closed() { return !el.isConnected; }, length: 0, get parent() { return el.isConnected ? g : null; }, get top() { return el.isConnected ? g.top : null; } };
+    for (const k of ["window", "self", "frames"]) few[k] = w;
+    _int.__rest(w, few, () => {
+      const id = idOf(el), state = __host("frameState", id);
+      if (state === "own") return;
+      if (state === "other") _int.__aim(w, farFrameWin(el));
+      else if (__host("frameBlank", id) !== true && __host("frameEmpty", id) !== true) _int.__aim(w, blankWin(el));
+    });
+  }
+  _int.__restFrame = (id) => { const el = wrap(id), w = iframeWins.get(el); iframeDocs.delete(el); if (w) rest(el, w); };
   // farFrameWin is the window of a frame that shows another site.
   function farFrameWin(el) {
     return _int.__farWindow({
@@ -3494,7 +3529,8 @@
     // Scripts may have kept the window of a frame that was taken away. If it is
     // put back it gets another.
     if (!el.isConnected) { iframeWins.delete(el); return; }
-    _int.__aim(iframeWins.get(el), lostWin(el));
+    const w = iframeWins.get(el);
+    if (w) rest(el, w);
   };
   // What puts a node somewhere, and the node that goes to a frame.
   _int.__puts = () => ["appendChild", "insertBefore", "replaceChild"].map((k) => Node.prototype[k])
@@ -3507,21 +3543,6 @@
   };
   // __stale: a script of the page around this one has changed the node id.
   _int.__stale = (id) => { domGen++; ownStale(id); ownStale(rawD("parentNode", id)); allStale(deepLists); allStale(classLists); };
-  // lostWin is the window of a frame whose page is gone: a blank one once it
-  // is asked for again.
-  function lostWin(el) {
-    const blank = () => {
-      const w = blankWin(el);
-      _int.__aim(iframeWins.get(el), w);
-      return w;
-    };
-    const w = { closed: true, parent: null, top: null, opener: null, frameElement: el, length: 0 };
-    for (const k of ["document", "location", "addEventListener", "removeEventListener", "dispatchEvent"]) {
-      Object.defineProperty(w, k, { get: () => blank()[k], configurable: true });
-    }
-    for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
-    return w;
-  }
   // frameLocation is the address of a frame whose document scripts can't use,
   // or don't have yet. They can send it somewhere else all the same.
   const frameLocations = new WeakMap();
@@ -3550,6 +3571,7 @@
       const et = new EventTarget();
       w = Object.create(g);
       iframeETs.set(w, et);
+      iframeBlanks.set(el, w);
       w.parent = g;
       define(w, "top", g);
       define(w, "frameElement", el);
@@ -3573,13 +3595,17 @@
       const id = checkNode(this);
       return !this.isConnected || __host("frameState", id) === "other" ? null : ensureIframeDoc(this);
     }, configurable: true });
+  // What a script puts in place of contentWindow is only for scripts: it may ask
+  // the original for the window, and be asked for it again without end.
+  const windowIn = (el) => {
+    const id = checkNode(el);
+    if (!rawD("isConnected", id)) return null;
+    if (!__host("frameState", id)) __host("frameBlank", id);
+    return ensureIframeWin(el);
+  };
+  _int.__windowIn = (el) => (el[LN] === "iframe" ? windowIn(el) : undefined);
   defProp(Iframe.prototype, "contentWindow", {
-    get() {
-      const id = checkNode(this);
-      if (!this.isConnected) return null;
-      if (!__host("frameState", id)) __host("frameBlank", id);
-      return ensureIframeWin(this);
-    }, configurable: true });
+    get() { return windowIn(this); }, configurable: true });
   wants(html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]), "src", "TrustedScriptURL");
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
@@ -5553,7 +5579,7 @@
       namedLists.set(key, list);
       return list;
     }
-    return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
+    return l.length && l[0].localName === "iframe" ? _int.__windowIn(l[0]) : l[0];
   };
   _int.__detached = () => {
     _int.__gone = true;
@@ -5769,6 +5795,10 @@
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
+  _int.__snapEvent = (id, typ, block, inline, bubbles) => {
+    const el = wrap(id), of = (n) => { n = n ? wrap(n) : null; while (n && n.getRootNode() !== el.getRootNode() && n.getRootNode().host) n = n.getRootNode().host; return n; };
+    if (el) _int.__dispatchTo(el, _int.__newSnapEvent(typ, { bubbles, snapTargetBlock: of(block), snapTargetInline: of(inline) }));
+  };
   // __motionOf is the event of a transition or an animation.
   _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {
     const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
@@ -5805,7 +5835,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);

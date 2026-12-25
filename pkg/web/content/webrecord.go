@@ -12,7 +12,9 @@ import (
 
 	"github.com/pion/opus"
 
+	"godeep/pkg/av1"
 	"godeep/pkg/h26x"
+	"godeep/pkg/mp4"
 	"godeep/pkg/vp8"
 	"godeep/pkg/vp9/soft"
 	"godeep/pkg/web/dom"
@@ -284,13 +286,14 @@ func (c *capture) giveSound(samples []float32, channels, rate int) {
 type recording struct {
 	video, sound   bool
 	pcm, constant  bool
+	mp4            bool
 	videoBits      int
 	soundBits      int
 	slice          time.Duration // -1: all at the end
 	keyCount       int
 	keyGap         time.Duration
 	say            func(...any)
-	w              *webm.Writer
+	w              recordWriter
 	early          []recorded // before all tracks are known
 	tracks         [2]webm.WriteTrack
 	known          [2]bool
@@ -299,6 +302,7 @@ type recording struct {
 	paused         time.Duration // in all
 	vp8            vp8.Encoder
 	vp9            *soft.Encoder // instead of it
+	av1            *av1.Encoder  // instead of both
 	picture        *image.YCbCr
 	lastPicture    time.Duration
 	lastKey        time.Duration
@@ -312,6 +316,13 @@ type recording struct {
 	pictures, hear int
 }
 
+// recordWriter is a webm.Writer or an mp4.Live.
+type recordWriter interface {
+	Add(track int, at time.Duration, key bool, data []byte)
+	Take() []byte
+	End() []byte
+}
+
 type recorded struct {
 	track int
 	at    time.Duration
@@ -320,7 +331,7 @@ type recorded struct {
 }
 
 // record starts a recorder: [id, picture source, sound source, pcm, constant,
-// bits of the picture, of the sound, slice, key count, key gap, vp9]
+// bits of the picture, of the sound, slice, key count, key gap, kind of video, mp4]
 func (p *Page) record(h *codecHost, id int, args []value.Value) {
 	num := func(i int) float64 {
 		if i < len(args) {
@@ -328,18 +339,21 @@ func (p *Page) record(h *codecHost, id int, args []value.Value) {
 		}
 		return 0
 	}
-	if len(args) < 9 || h.open[id] != nil {
+	if len(args) < 11 || h.open[id] != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
 	q := &codecQueue{wake: make(chan struct{}, 1), cancel: cancel}
 	h.open[id] = q
-	r := &recording{pcm: num(2) != 0, constant: num(3) != 0, videoBits: int(num(4)), soundBits: int(num(5)), slice: -1,
+	r := &recording{pcm: num(2) != 0, mp4: num(10) != 0, constant: num(3) != 0, videoBits: int(num(4)), soundBits: int(num(5)), slice: -1,
 		keyCount: int(num(7)), keyGap: time.Duration(max(0, min(num(8), 1e9)) * float64(time.Millisecond)), say: p.codecSay(ctx, h, id, q)}
 	var helpers *drawers
-	if num(9) != 0 {
-		helpers = startDrawers(p.spawn)
-		r.vp9 = &soft.Encoder{Run: helpers.strips}
+	if kind := args[9].Str(); kind != "vp8" {
+		if helpers = startDrawers(p.spawn); kind == "av01" {
+			r.av1 = &av1.Encoder{Run: helpers.strips}
+		} else {
+			r.vp9 = &soft.Encoder{Run: helpers.strips}
+		}
 	}
 	if n := num(6); n >= 0 {
 		r.slice = time.Duration(n) * time.Millisecond
@@ -473,12 +487,30 @@ func (r *recording) begin() {
 	if r.pcm && r.sound {
 		doc = "matroska"
 	}
-	r.w, r.sliced = webm.NewWriter(doc, r.slice >= 0, tracks...), time.Now()
+	if r.sliced = time.Now(); r.mp4 {
+		r.w = mp4.NewLive(r.slice >= 0, mp4Tracks(tracks)...)
+	} else {
+		r.w = webm.NewWriter(doc, r.slice >= 0, tracks...)
+	}
 	for _, b := range r.early {
 		r.write(b)
 	}
 	r.early = nil
 	r.say("begin")
+}
+
+// mp4Tracks are VP9, AV1 and Opus tracks as an MP4 file has them.
+func mp4Tracks(tracks []webm.WriteTrack) (out []mp4.LiveTrack) {
+	for _, t := range tracks {
+		if t.Codec == "V_AV1" {
+			out = append(out, mp4.LiveTrack{Codec: "av01", Config: mp4.AV1Config(t.Private), Width: t.Width, Height: t.Height})
+		} else if t.Width > 0 {
+			out = append(out, mp4.LiveTrack{Codec: "vp09", Config: mp4.VP9Config(t.Width, t.Height), Width: t.Width, Height: t.Height})
+		} else {
+			out = append(out, mp4.LiveTrack{Codec: "Opus", Config: mp4.OpusConfig(t.Rate, t.Channels), Rate: t.Rate, Channels: t.Channels})
+		}
+	}
+	return out
 }
 
 func (r *recording) write(b recorded) {
@@ -532,20 +564,28 @@ func (r *recording) addPicture(pic *image.NRGBA, at time.Duration) {
 	var b []byte
 	var isKey bool
 	var err error
-	if r.vp9 != nil {
+	m := r.picture
+	source := &soft.Source[uint8]{Width: m.Rect.Dx(), Height: m.Rect.Dy(), Depth: 8, SubX: 1, SubY: 1, Color: h26x.Color{Matrix: 6},
+		Planes: [3][]uint8{m.Y, m.Cb, m.Cr}, Stride: [3]int{m.YStride, m.CStride, m.CStride}}
+	var config []byte
+	switch {
+	case r.av1 != nil:
+		name, r.av1.Bitrate = "V_AV1", r.vp8.Bitrate
+		if b, isKey, err = r.av1.Encode(source, key, gap); err == nil {
+			b, config = b[2:], r.av1.Config() // files leave out what says that a picture begins
+		}
+	case r.vp9 != nil:
 		name, r.vp9.Bitrate = "V_VP9", r.vp8.Bitrate
-		m := r.picture
-		b, isKey, err = r.vp9.Encode(&soft.Source[uint8]{Width: m.Rect.Dx(), Height: m.Rect.Dy(), Depth: 8, SubX: 1, SubY: 1, Color: h26x.Color{Matrix: 6},
-			Planes: [3][]uint8{m.Y, m.Cb, m.Cr}, Stride: [3]int{m.YStride, m.CStride, m.CStride}}, key, gap)
-	} else {
-		b, isKey, err = r.vp8.Encode(r.picture, key, gap)
+		b, isKey, err = r.vp9.Encode(source, key, gap)
+	default:
+		b, isKey, err = r.vp8.Encode(m, key, gap)
 	}
 	if err != nil {
 		return
 	}
 	if !r.known[0] {
 		r.known[0] = true
-		r.tracks[0] = webm.WriteTrack{Codec: name, Width: pic.Rect.Dx(), Height: pic.Rect.Dy()}
+		r.tracks[0] = webm.WriteTrack{Codec: name, Private: config, Width: pic.Rect.Dx(), Height: pic.Rect.Dy()}
 	}
 	r.pictures++
 	r.sinceKey++
