@@ -160,8 +160,8 @@ func (f *Frontend) push(t told) {
 	f.posted = f.posted || first
 	f.mu.Unlock()
 	if first {
-		// Post waits when the page is behind, and this may be its own goroutine.
-		p.Runtime.Post(f.drain)
+		// PostAll never waits: the frontend may be stuck, and this may be the tab's goroutine.
+		p.Runtime.PostAll(f.drain)
 	}
 }
 

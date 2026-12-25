@@ -120,6 +120,7 @@ const (
 	notFound       = -32601
 	invalidParams  = -32602
 	serverError    = -32000
+	noSession      = -32001
 )
 
 // Error is an answer that says why there is none. Other errors get the code of a
@@ -140,21 +141,62 @@ type Session struct {
 	parts  map[string]Part
 	over   bool
 
+	// One connection has the sessions of several targets (see target.go). The first
+	// is root of all; the messages of the others name theirs.
+	root   *Session
+	id     string
+	resume func(*Session) // lets a target go on that waits for the client; may be nil
+
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
+	others map[string]*Session // of the root: by id
 }
 
 // NewSession connects a client to t. send is given the messages for it, one at a
 // time and from any goroutine; it must not wait for the client.
 func NewSession(t Target, send func(message []byte)) *Session {
 	s := &Session{target: t, send: send, parts: map[string]Part{}}
-	t.Do(func(p *content.Page) {
+	s.root = s
+	s.begin()
+	return s
+}
+
+// attach begins a session with t on the connection of s. It is nil if that is closed.
+func (s *Session) attach(t Target, id string, resume func(*Session)) *Session {
+	r := s.root
+	c := &Session{target: t, parts: map[string]Part{}, root: r, id: id, resume: resume}
+	r.mu.Lock()
+	if r.closed {
+		r.mu.Unlock()
+		return nil
+	}
+	if r.others == nil {
+		r.others = map[string]*Session{}
+	}
+	r.others[id] = c
+	r.mu.Unlock()
+	return c
+}
+
+func (s *Session) begin() {
+	s.target.Do(func(p *content.Page) {
 		s.page = p
 		for name, of := range parts {
 			s.parts[name] = of(s)
 		}
 	})
-	return s
+}
+
+// Resume lets the target go on, if it was held for the client.
+func (s *Session) Resume() {
+	r := s.root
+	r.mu.Lock()
+	resume := s.resume
+	s.resume = nil
+	r.mu.Unlock()
+	if resume != nil {
+		resume(s)
+	}
 }
 
 // Target is the tab of s.
@@ -180,9 +222,21 @@ func (s *Session) Shows() {
 
 // Close ends s.
 func (s *Session) Close() {
-	s.mu.Lock()
+	r := s.root
+	r.mu.Lock()
 	s.closed = true
-	s.mu.Unlock()
+	var others []*Session
+	if s == r {
+		for _, c := range r.others {
+			others = append(others, c)
+		}
+	}
+	delete(r.others, s.id)
+	r.mu.Unlock()
+	for _, c := range others {
+		c.Close()
+	}
+	s.Resume()
 	s.target.Do(func(*content.Page) {
 		if s.over {
 			return
@@ -213,6 +267,7 @@ func (s *Session) Receive(message []byte) {
 		ID     *int64          `json:"id"`
 		Method string          `json:"method"`
 		Params json.RawMessage `json:"params"`
+		To     string          `json:"sessionId"`
 	}
 	if err := json.Unmarshal(message, &m); err != nil {
 		s.write(map[string]any{"error": &Error{Code: parseError, Message: "JSON: " + err.Error()}})
@@ -223,6 +278,17 @@ func (s *Session) Receive(message []byte) {
 		return
 	}
 	id := *m.ID
+	if m.To != "" && m.To != s.id {
+		s.mu.Lock()
+		to := s.others[m.To]
+		s.mu.Unlock()
+		if to == nil {
+			s.answer(id, nil, &Error{Code: noSession, Message: "Session with given id not found."})
+			return
+		}
+		to.Receive(message)
+		return
+	}
 	if m.Method == "" {
 		s.answer(id, nil, &Error{Code: invalidRequest, Message: "Message must have string 'method' property"})
 		return
@@ -274,17 +340,22 @@ func (s *Session) Event(method string, params any) {
 }
 
 func (s *Session) write(m map[string]any) {
+	if s.id != "" {
+		m["sessionId"] = s.id
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		log.Printf("devtools: %v: %v", m["method"], err)
 		if m["id"] == nil {
 			return
 		}
-		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: -32603, Message: "Internal error"}})
+		s.answer(m["id"].(int64), nil, &Error{Code: -32603, Message: "Internal error"})
+		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.closed {
-		s.send(b)
+	r := s.root
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !s.closed && !r.closed {
+		r.send(b)
 	}
 }

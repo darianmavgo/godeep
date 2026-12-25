@@ -126,6 +126,9 @@ type Options struct {
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	targets    *targets      // of the page around a frame of its site, which shares them
+	outermost  *targets      // of the tab's page, for a frame of another site
+	inspected  *Inspected    // that frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
 	onStep     func(*Page)   // see Page.step
@@ -500,6 +503,8 @@ type Page struct {
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
 	prepare                               func(*Page) error        // see Options.Prepare
+	targets                               *targets                 // see inspect.go; nil in a page that is never shown
+	inspected                             *Inspected               // the frame it is in, if that is of another site
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
@@ -929,6 +934,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		prepare:             opt.Prepare,
+		targets:             opt.targets,
+		inspected:           opt.inspected,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,
@@ -937,6 +944,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if out.targets == nil {
+		out.targets = &targets{top: opt.outermost}
+	}
+	out.targets.visits(origin)
 	if out.joint.page == nil {
 		out.joint.page = out
 	}

@@ -45,6 +45,8 @@ type worker struct {
 
 	audio *audioWorklet // of an AudioWorklet only
 
+	target *Inspected // for developer tools, while it runs
+
 	// Of a service worker only.
 	sw        *swVersion
 	swHub     *swHub
@@ -184,7 +186,7 @@ func (p *Page) workerPage(w *worker) *Page {
 		opened: time.Now(), URL: w.url, fonts: skia.NewFonts(), fetcher: p.fetcher, store: p.store,
 		broadcast: p.broadcast, origin: p.origin, opaque: p.opaque, secure: p.secure, viewportW: p.viewportW, viewportH: p.viewportH, ratio: p.ratio,
 		wallClock: true, darkMode: p.darkMode, darkModeSet: p.darkModeSet, spawn: p.spawn, ctx: w.ctx,
-		top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
+		targets: new(targets), top: p.top, crossSiteFrame: p.crossSiteFrame, respRefPolicy: p.respRefPolicy, ports: w.hub, boss: p, self: w,
 		videoDecoder: p.videoDecoder, noVP9: p.noVP9, mediaLog: p.mediaLog,
 	}
 	if strings.HasPrefix(w.url, "data:") {
@@ -299,6 +301,17 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		return err
 	}
 	rt.HideSecure()
+	if t := w.inspected(sub); t != nil {
+		defer t.leaves(true)
+		w.mu.Lock()
+		w.target = t
+		w.mu.Unlock()
+		t.begins(w.ctx, sub)
+		t.runs(func() { sub.post(t.drain) })
+		if w.ctx.Err() != nil {
+			return nil
+		}
+	}
 	sub.logWorker("runs", w.url, "")
 	sub.ensureModuleLoader()
 	src = strings.TrimPrefix(src, "\uFEFF")

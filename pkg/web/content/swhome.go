@@ -135,6 +135,11 @@ func (w *worker) goesOn() (left time.Duration, ok bool) {
 	}
 	var late []func(swAnswer)
 	w.mu.Lock()
+	if w.target != nil && w.target.used() { // developer tools keep it awake, as in Chromium
+		w.rested = time.Now()
+		w.mu.Unlock()
+		return w.swHub.home.idle, true
+	}
 	left = w.swHub.home.idle - time.Since(w.rested)
 	for id, begun := range w.busy {
 		if of := swLongest - time.Since(begun); of > 0 {

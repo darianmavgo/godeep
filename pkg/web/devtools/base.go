@@ -19,7 +19,12 @@ func init() {
 }
 
 // FrameID names the main frame of a tab. It stays the same from page to page.
-func (s *Session) FrameID() string { return fmt.Sprintf("%p", s.target) }
+func (s *Session) FrameID() string {
+	if t, ok := s.target.(interface{ ID() string }); ok {
+		return t.ID()
+	}
+	return fmt.Sprintf("%p", s.target)
+}
 
 // LoaderID names the page shown: another document has another one. Requests of a
 // page have it in Network's events, and the document's own request has it as its id.
@@ -130,7 +135,7 @@ func newRuntime(s *Session) Part {
 		Commands: Commands{
 			"enable":                  r.enable,
 			"disable":                 func(*Call) (any, error) { r.on = false; return nil, nil },
-			"runIfWaitingForDebugger": func(*Call) (any, error) { return nil, nil },
+			"runIfWaitingForDebugger": func(*Call) (any, error) { s.Resume(); return nil, nil },
 		},
 		Page: r.page,
 	}

@@ -30,6 +30,7 @@ type swHub struct {
 	// all in one order. No page's goroutine takes it.
 	telling sync.Mutex
 
+	targets *targets   // the workers that run, for developer tools
 	home    *swHome    // where the workers run, or nil: with their pages
 	mu      sync.Mutex // for all below, and in swReg and swVersion
 	last    int
@@ -94,7 +95,7 @@ func (b *BroadcastBus) serviceWorkers() *swHub {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.sw == nil {
-		b.sw = &swHub{home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
+		b.sw = &swHub{targets: new(targets), home: b.home, jobs: map[string]*sync.Mutex{}, clients: map[*Page]*swClient{}}
 	}
 	return b.sw
 }
