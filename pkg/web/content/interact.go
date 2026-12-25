@@ -307,13 +307,16 @@ func (p *Page) RenderViewport(dst *image.NRGBA, scale float64, focused *dom.Node
 	}
 	vw := float64(dst.Bounds().Dx()) / scale
 	vh := float64(dst.Bounds().Dy()) / scale
+	painted := p.traceFrame()
 	p.SetPixelRatio(scale)
 	p.SetViewport(vw, vh)
-	box := p.LayoutBox(vw, focused)
+	box, start := p.LayoutBox(vw, focused), time.Now()
 	if box == nil {
+		painted(nil, scale, start)
 		return 0, 0
 	}
 	paint.PaintScaled(dst, box, scale)
+	painted(dst, scale, start)
 	return box.Extent()
 }
 
@@ -329,7 +332,9 @@ func (p *Page) ScrollViewport(dst *image.NRGBA, in *paint.Sliding, scale float64
 	if box == nil || box != was {
 		return p.RenderViewport(dst, scale, focused)
 	}
+	painted, start := p.traceFrame(), time.Now()
 	paint.Scroll(dst, in, box, scale, from)
+	painted(dst, scale, start)
 	return box.Extent()
 }
 
@@ -356,7 +361,7 @@ func (p *Page) HitTest(docX, docY float64) *dom.Node {
 	if _, in := p.menuAt(docX, docY); in {
 		return p.menu.sel
 	}
-	return box.HitTest(docX, docY, p.view())
+	return p.traceHit(docX, docY, func() *dom.Node { return box.HitTest(docX, docY, p.view()) })
 }
 
 // HoverInfo returns the resolved link URL (if hovering an <a>) and the pointer

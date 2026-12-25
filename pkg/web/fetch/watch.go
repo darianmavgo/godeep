@@ -9,11 +9,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"godeep/pkg/web/trace"
 )
 
 // Watch tells the developer tools of a tab what its pages request, as it is sent
 // and answered. The requests made with a context of WithWatch belong to it.
 type Watch struct {
+	Trace trace.Slot // the recording of the Performance panel
+
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
@@ -109,7 +113,7 @@ type (
 
 // WithWatch has the requests made with ctx told to w.
 func WithWatch(ctx context.Context, w *Watch) context.Context {
-	return context.WithValue(ctx, watchKey{}, w)
+	return trace.With(context.WithValue(ctx, watchKey{}, w), &w.Trace)
 }
 
 // WithDocument says for which page the requests made with ctx are: the one that

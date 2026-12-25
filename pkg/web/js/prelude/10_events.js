@@ -665,7 +665,15 @@
   // nothing about it, and one of another page is that page's. A page may have an
   // event of its own.
   let now;
+  let rec = null; // of the Performance panel, see trace.go
+  _int.__recorder((f) => { rec = f; });
   const call = (cb, target, ev) => {
+    if (rec !== null) {
+      rec("call", typeof cb === "function" ? cb[F]?.v ?? cb : cb.handleEvent);
+      try { heard(cb, target, ev); } finally { rec?.("end"); }
+    } else heard(cb, target, ev);
+  };
+  const heard = (cb, target, ev) => {
     if (typeof cb === "function") { cb.call(target, ev); return; }
     const f = cb.handleEvent;
     if (typeof f === "function") f.call(cb, ev); // Chromium says nothing about another
@@ -760,6 +768,7 @@
   // __across); the host is a target too, also of an event that doesn't bubble.
   function dispatch(target, ev) {
     const x = ev[X];
+    if (rec !== null) rec("event", x.type);
     x.dispatching = true;
     x.target = x.first = target;
     const path = [target];
@@ -777,6 +786,7 @@
     x.across = across;
     if (across?.none) { // it comes from inside of target
       x.dispatching = false; x.path = x.across = null;
+      if (rec !== null) rec("end");
       return !x.canceled;
     }
     const done = x.type === "click" ? _int.__clicked(path, ev) : null;
@@ -812,6 +822,7 @@
       x.handled = old[X].canceled;
       if (done && !x.handled) done(false);
     }
+    if (rec !== null) rec("end");
     return !x.canceled;
   }
   define(_int, "__dispatch", dispatch);

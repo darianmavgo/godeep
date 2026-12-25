@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/trace"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
@@ -509,6 +510,9 @@ type Page struct {
 	request                               string                   // see Request
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
+	trace                                 *trace.Page // what the Performance panel records; nil: nothing
+	drawn                                 framesDrawn
+	largests                              int // candidates that a recording was told of
 	joint                                 *joint
 	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
@@ -809,6 +813,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	forbidden := opt.siteAsks(u, false).told(JavaScript) == "denied"
 	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
+	parsed := time.Now()
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
@@ -951,6 +956,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if out.joint.page == nil {
 		out.joint.page = out
 	}
+	out.traceStart(ctx, parsed)
 	out.startsAs(opt.Emulation)
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
 	out.asks, out.noJS, out.scriptsForbidden = ask, opt.NoJS, forbidden

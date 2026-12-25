@@ -349,7 +349,9 @@ func (p *Page) PaintPart(dst *image.NRGBA, scale float64, part image.Rectangle) 
 	if !painted.Empty() && p.oldIndex().Backdrops {
 		painted = paint.Blurred(p.lastBox, scale, dst.Rect, painted)
 	}
+	end, start := p.traceFrame(), time.Now()
 	paint.PaintPart(dst, p.lastBox, scale, painted)
+	end(dst, scale, start)
 	return painted
 }
 

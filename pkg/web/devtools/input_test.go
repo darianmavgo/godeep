@@ -3,7 +3,9 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -15,11 +17,21 @@ type client struct {
 	id     int
 	answer string
 	events []string
+	mu     sync.Mutex // events may come at any time
+}
+
+// said are the events until now.
+func (c *client) said() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.events)
 }
 
 func newClient(t *testing.T, b *tab) *client {
 	c := &client{t: t, b: b}
 	c.s = NewSession(b, func(m []byte) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		if strings.HasPrefix(string(m), `{"method"`) {
 			c.events = append(c.events, string(m))
 		} else {

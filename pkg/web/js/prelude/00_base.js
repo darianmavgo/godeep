@@ -106,7 +106,7 @@
     timeLog: (l = "default") => __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"),
     dirxml: (...a) => say("log", a),
     // These are for recordings of the developer tools; without one they do nothing.
-    timeStamp() {},
+    timeStamp(...a) { if (rec !== null && a.length) rec("stamp", ...a); },
     profile() {},
     profileEnd() {},
     createTask(name) {
@@ -152,9 +152,14 @@
     if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ");
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
+  let rec = null; // see trace.go
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { __checkpoint(); }
+    if (rec !== null) rec("call", fn);
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { if (rec !== null) rec("end"); __checkpoint(); }
   };
+  const { __trace } = g, recorders = [(f) => { rec = f; }];
+  _int.__recorder = (f) => { recorders.push(f); };
+  _int.__record = (on) => { for (const f of recorders) f(on ? __trace : null); };
   _int.__guard = guard;
 
   // timers

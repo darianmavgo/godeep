@@ -496,6 +496,7 @@ func (p *Page) EnsureJS() error {
 		Console:  p.addConsole,
 		Insecure: !p.secure,
 		Shares:   p.isolation.shares(p.origin),
+		Trace:    p.trace,
 	})
 	if err != nil {
 		return err
@@ -768,6 +769,8 @@ func (p *Page) refreshStyles() {
 		p.loadSheets()
 	}
 	p.useScreen()
+	styled, elements := p.traceStyles(), 0
+	defer func() { styled(elements) }()
 	p.styler.SetDarkMode(p.DarkMode())
 	if p.styler.Uses(dom.Valid | dom.Invalid) {
 		forms.Mark(p.Doc)
@@ -794,6 +797,10 @@ func (p *Page) refreshStyles() {
 	}
 	if len(res.Moves) > 0 {
 		p.beginMotions()
+	}
+	if elements = res.Elements; p.trace.On() != nil { // the layout that may follow isn't a part of it
+		styled(elements)
+		styled = func(int) {}
 	}
 	restyled := res.Elements > 0
 	p.addTexts(&res)
@@ -2149,7 +2156,9 @@ func (p *Page) layoutPage(w float64) {
 	p.sortPictures()
 	p.showFrames()
 	p.useScreen()
+	done := p.traceLayout()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
+	done(nil)
 	p.logWork(debuglog.Layout, 1)
 	p.lastWidth = w
 	p.laidOut()
@@ -2190,11 +2199,13 @@ func (p *Page) layoutAround(res *css.Result, around *surroundings) bool {
 	}
 	p.useScreen()
 	at := p.lastBox.Anchor(layout.View{Top: p.scrollY, H: p.viewportH})
+	done := p.traceLayout()
 	parts, ok := layout.Again(p.lastBox, p.Styles, p.Replaced, p.fonts, p.lastFocused, res.Resized, func(b *layout.Box) { around.add(p, b.Node) })
 	p.boxes = nil
 	if !ok || p.boxDirty {
 		return false
 	}
+	done(parts)
 	res.Turned = slices.DeleteFunc(res.Turned, func(mv css.Move) bool {
 		return slices.ContainsFunc(parts, func(b *layout.Box) bool {
 			for n := mv.Node; n != nil; n = n.Up() {
@@ -2478,6 +2489,14 @@ func (p *Page) ScrollTo(x, y float64) {
 
 // Changed marks style and layout stale after a DOM mutation.
 func (p *Page) Changed() {
+	if p.trace.On() != nil {
+		if !p.stylesDirty {
+			p.traceStale("ScheduleStyleRecalculation", nil)
+		}
+		if !p.boxDirty {
+			p.traceStale("InvalidateLayout", nil)
+		}
+	}
 	p.stylesDirty = true
 	p.boxDirty = true
 	p.frameDirty = true
@@ -2498,6 +2517,9 @@ func (p *Page) TextChanged(n *dom.Node) {
 			p.Changed()
 			return
 		}
+	}
+	if p.trace.On() != nil {
+		p.traceStale("InvalidateLayout", n)
 	}
 	p.stylesDirty = true
 	switch {
@@ -2523,10 +2545,18 @@ func readsText(n *dom.Node) bool {
 
 // StyleChanged marks only styles stale (e.g. class/id/style attribute change);
 // RefreshStyles will skip relayout if only paint-only properties changed.
-func (p *Page) StyleChanged() { p.stylesDirty = true }
+func (p *Page) StyleChanged() {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", nil)
+	}
+	p.stylesDirty = true
+}
 
 // StyleChangedNode marks a single element's subtree for incremental style recalc.
 func (p *Page) StyleChangedNode(n *dom.Node) {
+	if !p.stylesDirty {
+		p.traceStale("ScheduleStyleRecalculation", n)
+	}
 	p.stylesDirty = true
 	p.frameDirty = true
 }
