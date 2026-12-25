@@ -33,6 +33,11 @@ func (e *engine) markerStyle(n *dom.Node, st *css.Style) *css.Style {
 	return &cp
 }
 
+// HasMarker reports whether an element with the style st is a list item with a marker.
+func HasMarker(st *css.Style) bool {
+	return st.Display == "list-item" && (st.ListType != "none" || len(st.ListPic) > 0 || st.Marker != nil && st.Marker.HasContent)
+}
+
 // listPic is the picture that stands for the bullet of a list item, nil if it has
 // none or it can't be had.
 func listPic(st *css.Style) *css.BGLayer {

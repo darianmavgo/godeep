@@ -1,0 +1,100 @@
+package devtools
+
+import "testing"
+
+func TestBoxes(t *testing.T) {
+	like(t, "boxes", map[string]string{"/": `<!DOCTYPE html><style>
+body { margin: 0; font: 16px/20px Arial }
+#a { margin: 1px 2px 3px 4px; border: 5px solid; border-left-width: 7px; padding: 6px 8px 10px 12px; width: 100px; height: 50px }
+#b { width: 80px; height: 40px; transform: rotate(90deg); margin: 10px }
+#c { width: 60px; height: 30px; transform: translate(10px, 5px) scale(2); transform-origin: 0 0; padding: 3px }
+#s { width: 100px; height: 60px; overflow: scroll; border: 2px solid }
+#s div { height: 300px; width: 20px }
+#i { border: 1px solid; padding: 2px 3px; margin: 5px 6px }
+#none { display: none } #cont { display: contents }
+#sized::before { content: ""; display: block; width: 30px; height: 7px; margin: 2px }
+#box { box-sizing: border-box; width: 90.5px; height: 20.25px; padding: 5px }
+iframe { border: 3px solid; padding: 4px; width: 200px; height: 100px; display: block }
+#far { margin-top: 900px; height: 20px }
+</style><div id=a></div><div id=b></div><div id=c></div><div id=s><div id=in></div></div>
+<p id=p style="margin:0">one <span id=i>two</span></p><p style="margin:0"><b id=cont>three</b></p><div id=none></div><div id=sized></div><div id=box></div>
+<img id=img width=40 height=30 style="padding:1px"><iframe srcdoc="<style>body{margin:0}</style><div id=q style='margin:10px;width:30px;height:20px'></div>"></iframe><div id=far tabindex=0></div>`},
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.querySelector {"nodeId": 1, "selector": "#a"}`,
+		`DOM.getBoxModel {"nodeId": 1}`,
+		`DOM.getContentQuads {"nodeId": 1}`,
+		`BOX #a`, `BOX #b`, `BOX #c`, `BOX #s`, `BOX #in`, `BOX #i`, `BOX #none`, `BOX #cont`, `BOX #sized`, `BOX #sized::before`, `BOX #box`, `BOX #img`, `BOX iframe`, `BOX html`, `BOX body`, `BOX head`, `BOX #far`,
+		`DOM.getNodeForLocation {"x": 20, "y": 20}`,
+		`DOM.getNodeForLocation {"x": 5, "y": 100}`,
+		`run scrollTo(0, 50)`,
+		`BOX #a`,
+		`DOM.getNodeForLocation {"x": 20, "y": 20}`,
+		`DOM.scrollIntoViewIfNeeded NODE #far`,
+		`BOX #far`,
+		`DOM.focus NODE #far`,
+		`DOM.focus NODE #a`,
+		`DOM.scrollIntoViewIfNeeded NODE #none`,
+		`DOM.getBoxModel {"nodeId": 9999}`,
+		`DOM.getBoxModel {}`,
+	)
+}
+
+func TestEdits(t *testing.T) {
+	like(t, "edits", map[string]string{"/": `<!DOCTYPE html><title>t</title><body><div id=a class="x y" title=t>one<b>two</b></div><p id=p>text<i>i</i></p><ul id=u><li>1</li><li>2</li><li>3</li></ul><svg id=v viewBox="0 0 1 1"></svg><div id=h></div><!--c--><script>h.attachShadow({mode:'open'}).innerHTML='<em>e</em>'</script>`},
+		`DOM.setAttributeValue {"nodeId": 3, "name": "a", "value": "b"}`,
+		`DOM.undo`,
+		`DOM.markUndoableState`,
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.setAttributeValue NODE #a {"name": "lang", "value": "en"}`,
+		`DOM.setAttributeValue NODE #a {"name": "1bad ", "value": "en"}`,
+		`DOM.setAttributesAsText NODE #a {"text": "class=\"z\" data-q=1", "name": "class"}`,
+		`DOM.setAttributesAsText NODE #a {"text": "data-r=2", "name": "data-q"}`,
+		`DOM.setAttributesAsText NODE #a {"text": "", "name": "data-r"}`,
+		`DOM.setAttributesAsText NODE #a {"text": "a b=c"}`,
+		`DOM.setAttributesAsText NODE #v {"text": "viewBox=\"0 0 2 2\" preserveAspectRatio=none", "name": "viewBox"}`,
+		`DOM.removeAttribute NODE #a {"name": "title"}`,
+		`DOM.getAttributes NODE #a`,
+		`DOM.markUndoableState`,
+		`DOM.setNodeName NODE #a {"name": "section"}`,
+		`DOM.setNodeName NODE #a {"name": "no good"}`,
+		`DOM.setNodeValue NODE #a {"value": "v"}`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.undo`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.redo`,
+		`DOM.undo`,
+		`DOM.undo`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.markUndoableState`,
+		`DOM.setOuterHTML NODE #p {"outerHTML": "<p id=p class=n>text<i>j</i><u>k</u></p>"}`,
+		`DOM.setOuterHTML NODE #u {"outerHTML": "<ul id=u><li>0</li><li>1</li><li>3</li></ul><hr>"}`,
+		`DOM.setOuterHTML NODE #u {"outerHTML": "<ol><ul id=u><li>0</li><li>1</li><li>3</li></ul></ol>"}`,
+		`DOM.setOuterHTML NODE hr {"outerHTML": ""}`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.undo`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.copyTo NODE #p {"targetNodeId": "#a"}`,
+		`DOM.moveTo NODE #p {"targetNodeId": "#a", "insertBeforeNodeId": "b"}`,
+		`DOM.moveTo NODE #a {"targetNodeId": "b"}`,
+		`DOM.moveTo NODE #a {"targetNodeId": "body", "insertBeforeNodeId": "b"}`,
+		`DOM.removeNode NODE #u`,
+		`DOM.removeNode {"nodeId": 1}`,
+		`DOM.removeNode {"nodeId": 999}`,
+		`DOM.getOuterHTML NODE body`,
+		`DOM.setOuterHTML NODE html {"outerHTML": "<html lang=en><head><title>t</title></head><body class=k><div id=a>x</div></body></html>"}`,
+		`run document.body.offsetWidth`,
+		`DOM.getOuterHTML NODE html`,
+		`DOM.undo`,
+		`DOM.getOuterHTML NODE html`,
+	)
+}
+
+func TestSearch(t *testing.T) {
+	page := `<!DOCTYPE html><body><div class="find me" title="Some Find">find it</div><finder></finder><p id=p>x<!--FIND--></p><a href="/find">y</a><div id=h></div><iframe srcdoc="<p id=q>find</p>"></iframe><script>h.attachShadow({mode:'open'}).innerHTML='<p class=find>s</p>'</script>`
+	like(t, "search", map[string]string{"/": page},
+		`DOM.performSearch {"query": "p"}`,
+		`DOM.getDocument {}`,
+		`FIND find`, `FIND  p `, `FIND .find`, `FIND <p`, `FIND <p>`, `FIND nder>`, `FIND "find"`, `FIND "find me"`, `FIND //p`, `FIND //@title`, `FIND //p[@id]/..`, `FIND //text()`, `FIND nothing at all`, `FIND p, a`, `FIND div#h`, `FIND `, `FIND count(//p)`,
+		`DOM.getSearchResults {"searchId": "none", "fromIndex": 0, "toIndex": 1}`,
+	)
+}
