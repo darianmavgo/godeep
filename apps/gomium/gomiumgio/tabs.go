@@ -71,6 +71,7 @@ type Window struct {
 	searchAt  image.Rectangle // the button's place
 	loads     loadList
 	starred   starBubble
+	zoomed    zoomBubble
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]

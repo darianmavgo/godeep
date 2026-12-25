@@ -62,7 +62,8 @@ type webState struct {
 	layoutW           float64
 	viewW             float64
 	viewH             float64
-	zoomURL, zoomHost string // see Zoom
+	zoomURL, zoomHost string  // see Zoom
+	zoomRest          float64 // part of a notch, see wheelZoom
 	scrollY           float64
 	scrollMx          float64
 	goal              scrollGoal
@@ -1282,7 +1283,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					return
 				}
 			}
-			t := turnOf(e, scale, scrollY)
+			t := turnOf(gtx, e, scale, scrollY)
 			t.row = w.rowOf(gtx.Now, e)
 			switch ws.page.HearsWheel(t.x, t.y) {
 			case content.WheelAsked:

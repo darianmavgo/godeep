@@ -65,7 +65,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 51d | Right-click menu of a picture | "Copy image", for a video "Copy video frame" | on Windows; GoDeep needs a clipboard for pictures first | source |
 | 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |
 | 53 | Printing | print preview | none | source |
-| 54 | Zoom | a bubble with percent and Reset | a button in the address bar | source |
+| 54 | Zoom | a bubble with percent, smaller, larger and Reset, for 1.5 s after a key or Ctrl and the wheel, or by a click on the lens in the address bar | the same, on a Mac the wheel scrolls with Ctrl too | done |
 | 55 | Shortcuts | 80 rows in `accelerator_table.cc`, some for the same thing | a part of them; the sign-in thread keeps the tables | source |
 | 56 | Leaving a page | "Leave site?" | another thread's work | source |
 | 57 | HTTP passwords | a dialog for name and password | none | source |

@@ -284,11 +284,11 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdForward:
 		w.goBack(1)
 	case cmdZoomIn:
-		w.ZoomIn()
+		w.zoomBy(w.ZoomIn)
 	case cmdZoomOut:
-		w.ZoomOut()
+		w.zoomBy(w.ZoomOut)
 	case cmdZoomReset:
-		w.ResetZoom()
+		w.zoomBy(w.ResetZoom)
 	case cmdHome:
 		w.navigate(w.win.home(), true)
 	case cmdDownloads:

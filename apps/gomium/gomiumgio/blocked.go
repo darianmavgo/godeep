@@ -115,7 +115,7 @@ func (w *Tab) blockedIcons(gtx layout.Context, right, high int) int {
 		}()
 		w.win.hint(&b.icons[i], k.tip)
 		b.at[i] = r.Add(w.omni.rect.Min)
-		right = r.Min.X - gtx.Dp(4)
+		right = r.Min.X - gtx.Dp(8)
 	}
 	return right
 }

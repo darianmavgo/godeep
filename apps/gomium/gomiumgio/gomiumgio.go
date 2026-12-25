@@ -634,6 +634,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.blockedOverlay(gtx)
 		w.loadsOverlay(gtx)
 		w.starOverlay(gtx)
+		w.zoomOverlay(gtx)
 		w.accountOverlay(gtx)
 	}
 	w.dialogOverlay(gtx)
@@ -708,6 +709,11 @@ func (w *Tab) keys(gtx layout.Context) {
 			}
 			if w.info.open {
 				w.info.open = false
+				continue
+			}
+			if w.win.zoomed.tab == w && !w.win.zoomed.auto {
+				w.win.shutZoom()
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 				continue
 			}
 			if w.win.starred.tab == w {
@@ -803,7 +809,11 @@ func (w *Tab) buttons(gtx layout.Context) {
 		}
 	}
 	if w.zoomBtn.Clicked(gtx) {
-		w.ResetZoom()
+		if w.win.zoomed.tab == w {
+			w.win.shutZoom()
+		} else {
+			w.showZoom(false)
+		}
 	}
 	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
@@ -826,17 +836,6 @@ func gap(dp unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: image.Pt(gtx.Dp(dp), 0)}
 	}
-}
-
-func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {
-	m := op.Record(gtx.Ops)
-	d := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.text(gtx, s, mono, 11, col, font.Normal)
-	})
-	call := m.Stop()
-	w.rounded(gtx, d.Size, w.pal.head)
-	call.Add(gtx.Ops)
-	return d
 }
 
 // ---- the content

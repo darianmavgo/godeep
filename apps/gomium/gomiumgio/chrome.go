@@ -1,7 +1,6 @@
 package gomiumgio
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 
@@ -409,29 +408,10 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 		b := gtx.Dp(24)
 		w.win.iconButton(gtx, &w.starBtn, image.Rect(0, 0, b, b).Add(image.Pt(right-b, (sz.Y-b)/2)), name, 20, b/2, fillc, col, true)
 		w.win.hint(&w.starBtn, says)
-		right -= b + gtx.Dp(4)
+		right -= b + gtx.Dp(8)
 	}
+	right = w.zoomIcon(gtx, right, sz.Y)
 	right = w.blockedIcons(gtx, right, sz.Y)
-	pill := func(s string, col color.NRGBA, btn *widget.Clickable) {
-		m := op.Record(gtx.Ops)
-		pgtx := gtx
-		pgtx.Constraints = layout.Constraints{Max: sz}
-		var d layout.Dimensions
-		if btn != nil {
-			d = btn.Layout(pgtx, func(gtx layout.Context) layout.Dimensions { return w.pill(gtx, s, col) })
-		} else {
-			d = w.pill(pgtx, s, col)
-		}
-		call := m.Stop()
-		st := op.Offset(image.Pt(right-d.Size.X, (sz.Y-d.Size.Y)/2)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		st.Pop()
-		right -= d.Size.X + gtx.Dp(6)
-	}
-	if pct := w.ZoomPercent(); pct != 100 {
-		pill(fmt.Sprintf("%d%%", pct), w.pal.accent, &w.zoomBtn)
-		w.win.hint(&w.zoomBtn, fmt.Sprintf("Zoom: %d%%", pct))
-	}
 
 	host, rest := w.shownAddress(focused)
 	w.omni.right = right
