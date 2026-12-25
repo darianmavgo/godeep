@@ -5408,7 +5408,7 @@
     "GeolocationPosition GeolocationPositionError GravitySensor Gyroscope HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLCameraElement " +
     "HTMLDirectoryElement HTMLFormControlsCollection HTMLFrameElement HTMLFrameSetElement HTMLGeolocationElement HTMLInstallElement HTMLMarqueeElement " +
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +
-    "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
+    "HTMLOptionsCollection HTMLParamElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
     "IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
     "ImageCapture ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +

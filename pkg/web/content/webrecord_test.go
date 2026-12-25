@@ -2,6 +2,7 @@ package content
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"image"
 	"math"
@@ -10,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"godeep/pkg/mp4"
 	"godeep/pkg/vp8"
 	"godeep/pkg/webm"
+	"godeep/pkg/yuv"
 )
 
 const recordTools = `
@@ -44,9 +47,19 @@ func TestMediaRecorder(t *testing.T) {
 	if err != nil || len(f.Tracks) != 2 {
 		t.Fatal(err, len(b))
 	}
-	var d vp8.Decoder
-	for _, s := range f.Tracks[0].Samples {
-		m, err := d.Decode(b[s.Offset:][:s.Size])
+	checkRed(t, f.Tracks[0], b, new(vp8.Decoder).Decode)
+	if n := len(f.Tracks[1].Samples); n < 10 || f.Duration < 300*time.Millisecond {
+		t.Errorf("%d pictures, %d packets, %v", len(f.Tracks[0].Samples), n, f.Duration)
+	}
+}
+
+func checkRed(t *testing.T, track *mp4.Track, b []byte, decode func([]byte) (*image.YCbCr, error)) {
+	t.Helper()
+	if len(track.Samples) == 0 {
+		t.Fatal("no pictures")
+	}
+	for _, s := range track.Samples {
+		m, err := decode(b[s.Offset:][:s.Size])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,9 +70,44 @@ func TestMediaRecorder(t *testing.T) {
 			t.Fatal("not red:", r>>8, g>>8, b>>8)
 		}
 	}
-	if n := len(f.Tracks[1].Samples); n < 10 || f.Duration < 300*time.Millisecond {
-		t.Errorf("%d pictures, %d packets, %v", len(f.Tracks[0].Samples), n, f.Duration)
+}
+
+// VP9 is written where a page asks for it.
+func TestMediaRecorderVP9(t *testing.T) {
+	got := codecPage(t, recordTools+`
+		const said = [], parts = [], r = new MediaRecorder(c.captureStream(), { mimeType: "video/webm; codecs=vp9.0" }), done = watch(r, said, parts);
+		r.start(); await wait(300); r.stop(); await done;
+		clearInterval(drawing);
+		out = MediaRecorder.isTypeSupported('video/x-matroska;codecs="vp9,opus"') + " " + r.mimeType + " " + new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64();`, Options{})
+	file, ok := strings.CutPrefix(got, "true video/webm;codecs=vp9 ")
+	if !ok {
+		t.Fatalf("%.300s", got)
 	}
+	b, err := base64.StdEncoding.DecodeString(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := webm.Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil || len(f.Tracks) != 1 {
+		t.Fatal(err, len(b))
+	}
+	var im *yuv.Image
+	d := newVP9Decoder(nil, func(m *yuv.Image) error { im = m; return nil })
+	checkRed(t, f.Tracks[0], b, func(b []byte) (*image.YCbCr, error) {
+		if err := d.DecodeAt(context.Background(), b, 0); err != nil {
+			return nil, err
+		}
+		m := image.NewYCbCr(image.Rect(0, 0, im.Width, im.Height), image.YCbCrSubsampleRatio420)
+		for y := range im.Height {
+			copy(m.Y[y*m.YStride:], im.Y[y*im.Stride:][:im.Width])
+		}
+		for y := range im.Height / 2 {
+			for x := range im.Width / 2 {
+				m.Cb[y*m.CStride+x], m.Cr[y*m.CStride+x] = im.CbCr[y*im.ChromaStride()+2*x], im.CbCr[y*im.ChromaStride()+2*x+1]
+			}
+		}
+		return m, nil
+	})
 }
 
 // What a playing video shows and sounds like is recorded too.
@@ -87,7 +135,7 @@ func TestMediaRecorderErrors(t *testing.T) {
 	got := codecPage(t, recordTools+`
 		clearInterval(drawing);
 		const s = c.captureStream(), log = [], r = new MediaRecorder(s);
-		for (const o of [{ mimeType: "video/webm;codecs=vp9" }, { mimeType: "x" }, { audioBitrateMode: 1 }, { videoKeyFrameIntervalCount: 1, videoKeyFrameIntervalDuration: 1 }]) log.push(failure(() => new MediaRecorder(s, o)));
+		for (const o of [{ mimeType: "video/webm;codecs=theora" }, { mimeType: "x" }, { audioBitrateMode: 1 }, { videoKeyFrameIntervalCount: 1, videoKeyFrameIntervalDuration: 1 }]) log.push(failure(() => new MediaRecorder(s, o)));
 		log.push(failure(() => r.pause()), failure(() => new MediaRecorder(new MediaStream()).start()), failure(() => new MediaRecorder(s, { mimeType: "audio/webm" }).start()));
 		log.push(failure(() => c.captureStream(-1)), failure(() => c.captureStream(NaN)), failure(() => new BlobEvent("x")), failure(() => new BlobEvent("x", { data: 1 })), failure(() => new CanvasCaptureMediaStreamTrack()));
 		// Odd sizes, sizes that change, and stopping in every state.
@@ -101,7 +149,7 @@ func TestMediaRecorderErrors(t *testing.T) {
 		q.start(); s2.getTracks()[0].requestFrame(); await wait(50); s2.removeTrack(s2.getTracks()[0]); await done;
 		log.push(said.join());
 		out = log.join("\n");`, Options{})
-	want := `NotSupportedError: Failed to construct 'MediaRecorder': Failed to initialize native MediaRecorder the type provided (video/webm;codecs=vp9) is not supported.
+	want := `NotSupportedError: Failed to construct 'MediaRecorder': Failed to initialize native MediaRecorder the type provided (video/webm;codecs=theora) is not supported.
 NotSupportedError: Failed to construct 'MediaRecorder': Failed to initialize native MediaRecorder the type provided (x) is not supported.
 TypeError: Failed to construct 'MediaRecorder': Failed to read the 'audioBitrateMode' property from 'MediaRecorderOptions': The provided value '1' is not a valid enum value of type BitrateMode.
 NotSupportedError: Failed to construct 'MediaRecorder': Both videoKeyFrameIntervalDuration and videoKeyFrameIntervalCount can't be specified.

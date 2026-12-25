@@ -13,12 +13,14 @@ import (
 
 	"github.com/pion/opus"
 
+	"godeep/pkg/h26x"
 	"godeep/pkg/vp8"
+	"godeep/pkg/vp9/soft"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/webaudio"
 )
 
-// VideoEncoder and AudioEncoder of WebCodecs: VP8 and Opus. webencode.js is what
+// VideoEncoder and AudioEncoder of WebCodecs: VP8, VP9 and Opus. webencode.js is what
 // scripts see, and has the queue as in Chromium. Here is what works for it.
 
 //go:embed webencode.js
@@ -32,6 +34,7 @@ type encodeJob struct {
 	to    string // the matrix for pictures made of colours
 	full  bool
 	key   bool
+	fixed int // the quantizer of VP9, 0 to 255; -1: by the bitrate
 	data  soundSamples
 }
 
@@ -42,6 +45,9 @@ type videoAsk struct {
 	bitrate       int
 	rate          float64 // pictures a second
 	layers        int
+	vp9           bool
+	chroma        bool // of VP9: all of it, 4:4:4
+	depth         int
 }
 
 type soundAsk struct {
@@ -72,20 +78,20 @@ func (p *Page) encodeCall(h *codecHost, what string, id int, args []value.Value)
 	}
 	j := codecJob{what: what, enc: &encodeJob{}}
 	switch what {
-	case "encode video": // [fresh, width, height, bitrate, pictures a second, layers]
-		if len(args) < 6 {
+	case "encode video": // [fresh, width, height, bitrate, pictures a second, layers, vp9, all chroma, depth]
+		if len(args) < 9 {
 			return
 		}
-		j.enc.video = videoAsk{num(0) == 1, num(1), num(2), num(3), args[4].ToNumber(), num(5)}
+		j.enc.video = videoAsk{num(0) == 1, num(1), num(2), num(3), args[4].ToNumber(), num(5), num(6) == 1, num(7) == 1, num(8)}
 	case "encode sound": // [rate, channels, bitrate, constant, parts, complexity, loss, application, quiet]
 		j.enc.sound = soundAsk{num(0), num(1), num(2), num(3) == 1, num(4), num(5), num(6), text(7), num(8) == 1}
-	case "encode picture": // [key, matrix, full range, samples]
-		if len(args) < 3 {
+	case "encode picture": // [key, matrix, full range, quantizer, samples]
+		if len(args) < 4 {
 			return
 		}
-		s, _ := samplesFrom(args[3:])
+		s, _ := samplesFrom(args[4:])
 		s.b = slices.Clone(s.b)
-		j.enc.key, j.enc.to, j.enc.full, j.enc.frame = num(0) == 1, text(1), num(2) == 1, s
+		j.enc.key, j.enc.to, j.enc.full, j.enc.fixed, j.enc.frame = num(0) == 1, text(1), num(2) == 1, num(3), s
 	case "encode samples": // [bytes, format, frames, channels, microseconds]
 		if len(args) < 5 {
 			return
@@ -114,6 +120,12 @@ func (p *Page) workEncoder(ctx context.Context, h *codecHost, id int, q *codecQu
 	say := p.codecSay(ctx, h, id, q)
 	var v *videoEncoder
 	var s *soundEncoder
+	var helpers *drawers
+	defer func() {
+		if helpers != nil {
+			helpers.stop()
+		}
+	}()
 	for {
 		j, ok := q.next(ctx)
 		if !ok {
@@ -124,6 +136,12 @@ func (p *Page) workEncoder(ctx context.Context, h *codecHost, id int, q *codecQu
 		case "encode video":
 			if v == nil || j.enc.video.fresh {
 				v = &videoEncoder{}
+			}
+			if j.enc.video.vp9 {
+				if helpers == nil {
+					helpers = startDrawers(p.spawn)
+				}
+				v.vp9.Run = helpers.strips
 			}
 			v.set(j.enc.video)
 		case "encode sound":
@@ -154,10 +172,11 @@ func (p *Page) workEncoder(ctx context.Context, h *codecHost, id int, q *codecQu
 	}
 }
 
-// ---- VP8 ----------------------------------------------------------------------
+// ---- VP8 and VP9 --------------------------------------------------------------
 
 type videoEncoder struct {
 	enc vp8.Encoder
+	vp9 soft.Encoder
 	ask videoAsk
 	n   int // pictures since the last key picture, for the layers
 }
@@ -166,14 +185,10 @@ func (v *videoEncoder) set(a videoAsk) {
 	if a.layers != v.ask.layers {
 		v.n = 0
 	}
-	v.ask, v.enc.Bitrate = a, a.bitrate
+	v.ask, v.enc.Bitrate, v.vp9.Bitrate, v.vp9.Layered = a, a.bitrate, a.bitrate, a.layers > 1
 }
 
 func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
-	m := j.frame.i420(v.ask.width, v.ask.height, j.to, j.full)
-	if m == nil {
-		return errors.New("no samples")
-	}
 	if j.key {
 		v.n = 0
 	}
@@ -182,12 +197,39 @@ func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
 		l := order[v.ask.layers-1]
 		layer = l[v.n%len(l)]
 	}
-	v.enc.Aside = layer > 0
+	v.enc.Aside, v.vp9.Aside = layer > 0, layer > 0
 	gap := time.Second / 30
 	if v.ask.rate > 0 {
 		gap = time.Duration(min(float64(time.Second)/v.ask.rate, float64(time.Second)))
 	}
-	b, key, err := v.enc.Encode(m, j.key, gap)
+	var b []byte
+	var key bool
+	var err error
+	missing := errors.New("no samples")
+	// As Chromium: from 2 to 58 of the 64 that libvpx has.
+	if v.vp9.Quantizer = 0; j.fixed >= 0 {
+		v.vp9.Quantizer = min(max((j.fixed+3)&^3, 8), 232)
+	}
+	switch a := v.ask; {
+	case !a.vp9:
+		m := j.frame.i420(a.width, a.height, j.to, j.full)
+		if m == nil {
+			return missing
+		}
+		b, key, err = v.enc.Encode(m, j.key, gap)
+	case a.depth > 8:
+		m := sourceOf[uint16](j.frame, a.width, a.height, j.to, j.full, a.chroma, a.depth)
+		if m == nil {
+			return missing
+		}
+		b, key, err = v.vp9.EncodeDeep(m, j.key, gap)
+	default:
+		m := sourceOf[uint8](j.frame, a.width, a.height, j.to, j.full, a.chroma, 8)
+		if m == nil {
+			return missing
+		}
+		b, key, err = v.vp9.Encode(m, j.key, gap)
+	}
 	if err != nil {
 		return err
 	}
@@ -203,13 +245,24 @@ func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
 	return nil
 }
 
-// i420 is s as 4:2:0 of 8 bits in the size w, h. Of colours it makes the samples
-// for the matrix to. It is nil if samples are missing.
+// i420 is s as 4:2:0 of 8 bits in the size w, h. It is nil if samples are
+// missing.
 func (s frameSamples) i420(w, h int, to string, full bool) *image.YCbCr {
+	m := sourceOf[uint8](s, w, h, to, full, false, 8)
+	if m == nil {
+		return nil
+	}
+	return &image.YCbCr{Y: m.Planes[0], Cb: m.Planes[1], Cr: m.Planes[2], YStride: m.Stride[0], CStride: m.Stride[1],
+		SubsampleRatio: image.YCbCrSubsampleRatio420, Rect: image.Rect(0, 0, w, h)}
+}
+
+// sourceOf is s in the size w, h, as 4:4:4 or 4:2:0 of 8 or more bits. Of colours
+// it makes the samples for the matrix to. It is nil if samples are missing.
+func sourceOf[T uint8 | uint16](s frameSamples, w, h int, to string, full, chroma bool, depth int) *soft.Source[T] {
 	if w <= 0 || h <= 0 || w > 1<<15 || h > 1<<15 {
 		return nil
 	}
-	var from [3]plane
+	var from [3]plane[T]
 	sw, sh := s.r.Dx(), s.r.Dy()
 	if len(s.format) == 4 && strings.ContainsAny(s.format[:1], "RB") {
 		pic := s.picture(false)
@@ -217,29 +270,58 @@ func (s frameSamples) i420(w, h int, to string, full bool) *image.YCbCr {
 			return nil
 		}
 		all := make([]byte, 3*sw*sh)
+		var split [3]plane[uint8]
 		for i := range from {
-			from[i] = plane{all[i*sw*sh:][:sw*sh], sw, sw, sh}
+			b := all[i*sw*sh:][:sw*sh]
+			split[i] = plane[uint8]{b, sw, sw, sh}
+			if t, ok := any(b).([]T); ok {
+				from[i] = plane[T]{t, sw, sw, sh}
+			}
 		}
-		splitColors(from, pic, to, full)
-	} else if from = s.planes8(); from[0].b == nil {
+		splitColors(split, pic, to, full)
+		if depth > 8 {
+			for i := range from {
+				from[i] = plane[T]{make([]T, sw*sh), sw, sw, sh}
+				for k, v := range split[i].b {
+					from[i].b[k] = T(int(v) << (depth - 8))
+				}
+			}
+		}
+	} else if from = planesOf[T](s, depth); from[0].b == nil {
 		return nil
 	}
-	m := image.NewYCbCr(image.Rect(0, 0, w, h), image.YCbCrSubsampleRatio420)
-	cw, ch := (w+1)/2, (h+1)/2
-	from[0].scale(plane{m.Y, m.YStride, w, h})
-	from[1].scale(plane{m.Cb, m.CStride, cw, ch})
-	from[2].scale(plane{m.Cr, m.CStride, cw, ch})
+	m := &soft.Source[T]{Width: w, Height: h, Depth: depth, Color: h26x.Color{Full: full}}
+	switch to {
+	case "bt709":
+		m.Color.Matrix = 1
+	case "smpte170m", "bt470bg":
+		m.Color.Matrix = 6
+	case "bt2020-ncl":
+		m.Color.Matrix = 9
+	}
+	cw, ch := w, h
+	if !chroma {
+		m.SubX, m.SubY = 1, 1
+		cw, ch = (w+1)/2, (h+1)/2
+	}
+	for i := range from {
+		if i > 0 {
+			w, h = cw, ch
+		}
+		m.Planes[i], m.Stride[i] = make([]T, w*h), w
+		from[i].scale(plane[T]{m.Planes[i], w, w, h}, 1<<depth-1)
+	}
 	return m
 }
 
 // plane is one kind of samples.
-type plane struct {
-	b            []byte
+type plane[T uint8 | uint16] struct {
+	b            []T
 	stride, w, h int
 }
 
 // splitColors fills three planes of the size of pic.
-func splitColors(to [3]plane, pic *image.RGBA, matrix string, full bool) {
+func splitColors(to [3]plane[uint8], pic *image.RGBA, matrix string, full bool) {
 	kr, kb := 0.2126, 0.0722
 	switch matrix {
 	case "smpte170m", "bt470bg":
@@ -272,8 +354,8 @@ func splitColors(to [3]plane, pic *image.RGBA, matrix string, full bool) {
 	}
 }
 
-// planes8 are the samples of s in 8 bits, without alpha.
-func (s frameSamples) planes8() (out [3]plane) {
+// planesOf are the samples of s with so many bits, without alpha.
+func planesOf[T uint8 | uint16](s frameSamples, bits int) (out [3]plane[T]) {
 	base, depth := s.format, 8
 	if i := strings.IndexByte(base, 'P'); i > 0 {
 		depth = 10
@@ -309,7 +391,7 @@ func (s frameSamples) planes8() (out [3]plane) {
 			step *= 2
 		}
 		if at >= len(s.planes) {
-			return [3]plane{}
+			return [3]plane[T]{}
 		}
 		first, stride := s.planes[at][0]+x*step, s.planes[at][1]
 		first += y * stride
@@ -317,31 +399,32 @@ func (s frameSamples) planes8() (out [3]plane) {
 			first++
 		}
 		if first < 0 || stride < 0 || stride > 1<<28 || first+(h-1)*stride+(w-1)*step+(depth+7)/8 > len(s.b) {
-			return [3]plane{}
+			return [3]plane[T]{}
 		}
-		if step == 1 {
-			out[i] = plane{s.b[first:], stride, w, h}
+		if same, ok := any(s.b[first:]).([]T); ok && step == 1 {
+			out[i] = plane[T]{same, stride, w, h}
 			continue
 		}
-		b := make([]byte, w*h)
+		b := make([]T, w*h)
 		for row := range h {
 			in, to := s.b[first+row*stride:], b[row*w:][:w]
 			for k := range to {
 				if depth == 8 {
-					to[k] = in[2*k]
+					to[k] = T(int(in[step*k]) << (bits - 8))
 				} else {
-					to[k] = byte(min(binary.LittleEndian.Uint16(in[2*k:])>>(depth-8), 255))
+					v := min(int(binary.LittleEndian.Uint16(in[step*k:])), 1<<depth-1)
+					to[k] = T(v << max(bits-depth, 0) >> max(depth-bits, 0))
 				}
 			}
 		}
-		out[i] = plane{b, w, w, h}
+		out[i] = plane[T]{b, w, w, h}
 	}
 	return out
 }
 
 // scale fills to with p: each sample is the mean of those it covers, or between
-// the nearest if p is smaller.
-func (p plane) scale(to plane) {
+// the nearest if p is smaller. top is the largest there is.
+func (p plane[T]) scale(to plane[T], top uint32) {
 	if p.w == to.w && p.h == to.h {
 		for y := range to.h {
 			copy(to.b[y*to.stride:][:to.w], p.b[y*p.stride:][:p.w])
@@ -368,7 +451,7 @@ func (p plane) scale(to plane) {
 		}
 		out := to.b[y*to.stride:][:to.w]
 		for x, v := range row {
-			out[x] = uint8(min((v+1<<19)>>20, 255))
+			out[x] = T(min((v+1<<19)>>20, top))
 		}
 	}
 }

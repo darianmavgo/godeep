@@ -156,6 +156,7 @@ func (p *Page) ScrollMenu(x, y, dy float64) (took bool) {
 func (p *Page) choose(sel, opt *dom.Node, res *ClickResult) {
 	was := layout.Chosen(sel)
 	sel.Choose(opt)
+	p.showChosen(sel)
 	p.Changed()
 	res.Changed = true
 	if opt == was {
