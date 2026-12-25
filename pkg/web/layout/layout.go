@@ -554,7 +554,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if tbl != nil && st.TableLayout != "fixed" {
+	if tbl != nil {
 		contentW = max(contentW, tbl.least)
 	}
 	if isRepl && st.MaxHeight.Unit != css.UnitAuto {

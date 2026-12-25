@@ -2,6 +2,7 @@ package layout
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,6 +18,8 @@ type table struct {
 	rows     []tableRow
 	cells    []*tableCell
 	cols     []tableCol
+	given    []colWidth // by the <col>s
+	fixed    []fixedCol // the columns, if the first row says how wide they are
 	captions []*dom.Node
 	abs      []*dom.Node // out of the flow
 	at       map[[2]int]*tableCell
@@ -61,6 +64,12 @@ type tableCol struct {
 	share    float64 // of the table's width, from 0 to 1
 	fixed    bool    // max is a width it was given
 	cells    bool    // a cell begins in it
+}
+
+// colWidth is the width of a <col>.
+type colWidth struct {
+	width css.Length
+	font  float64
 }
 
 // tableEdge is a border that cells share.
@@ -322,6 +331,9 @@ func (t *table) collect(e *engine, n *dom.Node, cbW float64) {
 		ncols = max(ncols, len(widths))
 	}
 	t.cols = make([]tableCol, ncols)
+	for i := range widths {
+		t.given = append(t.given, colWidth{widths[i], fonts[i]})
+	}
 	for i := range min(ncols, len(widths)) {
 		t.cols[i].ask(widths[i], fonts[i], 0)
 	}
@@ -403,6 +415,17 @@ func (t *table) mergeBorders() {
 
 // measure works out what the columns ask for.
 func (t *table) measure(e *engine, cbW float64) {
+	if t.isFixed() && len(t.cols) > 0 {
+		t.fixed = t.fixedCols(e, cbW)
+		t.least, t.most = fixedAsk(t.fixed)
+		gaps := t.gapX * float64(len(t.cols)+1)
+		t.least, t.most = t.least+gaps, t.most+gaps
+		if t.st.Width.Unit == css.UnitPercent {
+			t.most = endless
+		}
+		t.withCaptions(e, cbW)
+		return
+	}
 	bySpan := slices.Clone(t.cells)
 	slices.SortStableFunc(bySpan, func(a, b *tableCell) int { return a.colSpan - b.colSpan })
 	for _, c := range bySpan {
@@ -505,6 +528,11 @@ func (t *table) measure(e *engine, cbW float64) {
 		whole = max(whole, rest/max(1-shares, 0.0001))
 	}
 	t.least, t.most = sumMin+gaps, max(sumMax, whole)+gaps
+	t.withCaptions(e, cbW)
+}
+
+// withCaptions has the table be as wide as its captions need.
+func (t *table) withCaptions(e *engine, cbW float64) {
 	for _, c := range t.captions {
 		st := e.style(c)
 		ml, _ := marginUsed(st.Margin[3], st.FontSize, cbW)
@@ -527,7 +555,7 @@ func (t *table) widths(e *engine, room float64) []float64 {
 		return out
 	}
 	room = max(0, room-t.gapX*float64(n+1))
-	if t.st.TableLayout == "fixed" && t.st.Width.Unit != css.UnitAuto {
+	if t.fixed != nil {
 		return t.fixedWidths(room)
 	}
 	// Four guesses, each at least as wide as the one before. The table is
@@ -598,59 +626,10 @@ func (t *table) widths(e *engine, room float64) []float64 {
 	return out
 }
 
-// fixedWidths goes by <col> and the first row only.
-func (t *table) fixedWidths(room float64) []float64 {
-	n := len(t.cols)
-	out := make([]float64, n)
-	for i := range out {
-		out[i] = -1
-	}
-	for _, c := range t.cells {
-		if c.row > 0 || c.st.Width.Unit == css.UnitAuto {
-			continue
-		}
-		w, ok := css.Resolve(c.st.Width, c.st.FontSize, room)
-		if !ok {
-			continue
-		}
-		if c.st.Width.Unit != css.UnitPercent && c.st.BoxSizing != "border-box" {
-			pad := resolveSides(c.st.Padding, c.st.FontSize, room)
-			bw := c.st.BorderWidth
-			if t.collapse {
-				bw = c.border
-			}
-			w += pad[1] + pad[3] + bw[1] + bw[3]
-		}
-		for x := c.col; x < c.col+c.colSpan; x++ {
-			out[x] = max(0, w-t.gapX*float64(c.colSpan-1)) / float64(c.colSpan)
-		}
-	}
-	used, open := 0.0, 0
-	for _, w := range out {
-		if w < 0 {
-			open++
-		} else {
-			used += w
-		}
-	}
-	for i, w := range out {
-		switch {
-		case w < 0:
-			out[i] = max(0, room-used) / float64(open)
-		case open == 0 && used > 0:
-			out[i] = w * max(1, room/used)
-		}
-	}
-	return out
-}
-
 // tableWidth is how wide the content of a table is. Of its own accord it is
 // as wide as its columns ask, if there is room.
 func (t *table) tableWidth(room float64, set bool) float64 {
 	if set {
-		if t.st.TableLayout == "fixed" && t.st.Width.Unit != css.UnitAuto {
-			return room
-		}
 		return max(room, t.least)
 	}
 	return max(t.least, min(t.most, room))
@@ -707,6 +686,7 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	marks := make([]int, nr+1)
 	next := 0
 	above, below := make([]float64, nr), make([]float64, nr) // the baseline, in rows
+	stands := make([]bool, nr)                               // they have a cell with text on it
 	for r := range t.rows {
 		marks[r] = len(e.pending)
 		for ; next < len(t.cells) && t.cells[next].row == r; next++ {
@@ -719,12 +699,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			if va := c.st.VerticalAlign; va != "top" && va != "middle" && va != "bottom" {
 				if y, ok := lineBaseline(c.box, false); ok {
 					c.base = y - c.box.Y
-				} else {
-					c.base = c.box.H - c.box.BorderW[2] - c.box.Pad[2]
-				}
-				above[r] = max(above[r], c.base)
-				if c.rowSpan == 1 {
-					below[r] = max(below[r], c.box.H-c.base)
+					above[r] = max(above[r], c.base)
+					stands[r] = true
+					if c.rowSpan == 1 {
+						below[r] = max(below[r], c.box.H-c.base)
+					}
 				}
 			}
 			if c.rowSpan == 1 {
@@ -833,6 +812,19 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	}
 	if t.collapse {
 		t.rules(b, colX, rowY)
+	}
+	if nr > 0 { // the table stands on a line by its first row
+		at := above[0]
+		if !stands[0] {
+			under := math.Inf(1)
+			for _, c := range t.cells {
+				if c.row == 0 && c.box != nil {
+					under = min(under, c.box.Pad[2]+c.box.BorderW[2])
+				}
+			}
+			at = max(0, rowH[0]-under)
+		}
+		b.base = rowY[0] + at
 	}
 	bottom := 0.0
 	for _, c := range t.captions {
