@@ -578,7 +578,9 @@
   // here already is there at once, and any other when the script has ended, so that
   // several changes are one.
   let rechosen = null; // those that wait for that, and the address each showed
+  const imageNow = (el) => (typeof __host === "function" ? __host("imageSrc", el[ID]) : null); // null: scripts without a page
   function repicture(el, showed) {
+    if (typeof __host !== "function") return; // scripts without a page
     if (otherDocuments && el.ownerDocument.defaultView === null) return;
     rechosen ??= new Map();
     const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
@@ -1750,7 +1752,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
-      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1774,7 +1776,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
+      const showed = this[LN] === "img" ? imageNow(this) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
@@ -2341,7 +2343,7 @@
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : imageNow(this); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
   // decode: each promise waits for the microtask that looks at the picture, then
   // for the picture. Another address ends those that wait for the one before
