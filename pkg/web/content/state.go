@@ -23,7 +23,16 @@ func (p *Page) setFocusState(n *dom.Node) {
 			shown = one
 		}
 	}
-	p.focusOn = p.setState(dom.Focus, p.focusOn, one)
+	// So do the hosts of the shadow trees that it is in.
+	on := one
+	for up := n; up != nil && one != nil; {
+		if up.Parent == nil && up.ShadowHost != nil {
+			on, up = append(on, up.ShadowHost), up.ShadowHost
+		} else {
+			up = up.Parent
+		}
+	}
+	p.focusOn = p.setState(dom.Focus, p.focusOn, on)
 	p.focusShown = p.setState(dom.FocusVisible, p.focusShown, shown)
 	p.focusIn = p.setState(dom.FocusWithin, p.focusIn, chain(n))
 }

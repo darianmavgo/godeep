@@ -2174,17 +2174,14 @@ func (p *Page) ElementAt(x, y float64) *dom.Node {
 	}
 	n := box.HitTest(x+p.scrollX, y+p.scrollY, p.view())
 	for n != nil && n.Type != dom.TypeElement {
-		n = n.Parent
+		if n.Parent == nil {
+			n = n.ShadowHost
+		} else {
+			n = n.Parent
+		}
 	}
 	if n == nil {
 		return p.Doc.First("html")
-	}
-	// The page doesn't see into shadow trees.
-	for up := n; up != nil; up = up.Parent {
-		if up.ShadowHost != nil {
-			n = up.ShadowHost
-			up = n
-		}
 	}
 	return n
 }

@@ -444,16 +444,25 @@
       for (let i = n; i < this.has_; i++) delete t[i];
       this.has_ = n;
       this.ids = this.hold = null;
-      this.get = this.has = this.ownKeys = undefined;
+      this.get = this.has = undefined; // the names can change without the list
+
     }
     getOwnPropertyDescriptor(t, p) {
       this.settle();
-      const d = Reflect.getOwnPropertyDescriptor(t, p);
+      const d = Reflect.getOwnPropertyDescriptor(t, p), n = d ? null : this.named(p);
+      if (n) return { value: n, writable: false, enumerable: false, configurable: true };
       if (d && typeof p === "string" && isPlace(p)) d.writable = false;
       return d;
     }
-    defineProperty(t, p, d) { return typeof p === "string" && isPlace(p) ? false : Reflect.defineProperty(t, p, d); }
-    deleteProperty(t, p) { this.settle(); return typeof p === "string" && isPlace(p) ? !(p in t) : Reflect.deleteProperty(t, p); }
+    defineProperty(t, p, d) { return typeof p === "string" && isPlace(p) || !Object.hasOwn(t, p) && this.named(p) ? false : Reflect.defineProperty(t, p, d); }
+    deleteProperty(t, p) { this.settle(); return typeof p === "string" && isPlace(p) ? !(p in t) : Object.hasOwn(t, p) ? Reflect.deleteProperty(t, p) : !this.named(p); }
+    // named is the element that p names, which counts as the list's own property.
+    named(p) {
+      const t = this.target;
+      if (typeof p !== "string" || !(t instanceof HTMLCollection) || p in t) return null;
+      this.settle();
+      return byName(t, p);
+    }
     settle() { if (this.old) this.look(); if (this.ids) this.fill(); }
   }
   const trapGet = function (t, p, r) {
@@ -470,7 +479,18 @@
     return Reflect.get(t, p, r);
   };
   const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
-  const trapKeys = function (t) { this.settle(); return Reflect.ownKeys(t); };
+  const trapKeys = function (t) {
+    this.settle();
+    const keys = Reflect.ownKeys(t);
+    if (!(t instanceof HTMLCollection)) return keys;
+    const names = new Set();
+    for (let i = 0; i < t._n; i++) for (const k of ["id", "name"]) {
+      const v = k === "id" || t[i][NS] === "" ? attrOf(t[i], k) : null;
+      if (v && !names.has(v) && !Object.hasOwn(t, v) && this.named(v)) names.add(v);
+    }
+    if (!names.size) return keys;
+    return [...keys.slice(0, t._n), ...names, ...keys.slice(t._n)];
+  };
   const byProxy = new WeakMap();
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
@@ -3738,9 +3758,13 @@
     if (w.busy) throw new DOMException("Filter function can't be recursive", "InvalidStateError");
     if (!((1 << (n.nodeType - 1)) & what)) return 3;
     if (!filter) return 1;
-    if (typeof filter !== "function" && typeof filter.acceptNode !== "function") throw new TypeError("Failed to execute 'acceptNode' on 'NodeFilter': The provided callback is not callable.");
     w.busy = true;
-    try { return +(typeof filter === "function" ? filter(n) : filter.acceptNode(n)); } finally { w.busy = false; }
+    try {
+      if (typeof filter === "function") return +filter(n);
+      const f = filter.acceptNode;
+      if (typeof f !== "function") throw new TypeError("Failed to execute 'acceptNode' on 'NodeFilter': The provided callback is not callable.");
+      return +Reflect.apply(f, filter, [n]);
+    } finally { w.busy = false; }
   };
   const isNode = (n, where) => { if (!idOf(n)) throw new TypeError("Failed to execute '" + where + "' on 'Document': parameter 1 is not of type 'Node'."); return n; };
   let making = false;
@@ -3839,7 +3863,8 @@
   const lastIn = (n) => { while (n.lastChild) n = n.lastChild; return n; };
   let iterates;
   class NodeIterator {
-    #root; #what; #filter; #at; #before = true; #w = { busy: false };
+    // #next and #nextBefore are the place that the filter is asked about.
+    #root; #what; #filter; #at; #before = true; #next = null; #nextBefore = false; #w = { busy: false };
     constructor(root, what, filter) {
       if (!making) throw new TypeError("Illegal constructor");
       this.#root = this.#at = root; this.#what = what; this.#filter = filter;
@@ -3848,13 +3873,17 @@
     }
     static {
       iterates = (it, n) => { // n is to leave the tree
-        if (n === it.#root || !n.contains(it.#at) || !it.#root.contains(n)) return;
-        if (it.#before) {
-          const next = nextNode(n, true);
-          if (next && it.#root.contains(next)) { it.#at = next; return; }
-          it.#before = false;
-        }
-        it.#at = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+        if (n === it.#root || !it.#root.contains(n)) return;
+        const move = (at, before) => {
+          if (!at || !n.contains(at)) return [at, before];
+          if (before) {
+            const next = nextNode(n, true);
+            if (next && it.#root.contains(next)) return [next, true];
+          }
+          return [n.previousSibling ? lastIn(n.previousSibling) : n.parentNode, false];
+        };
+        [it.#at, it.#before] = move(it.#at, it.#before);
+        [it.#next, it.#nextBefore] = move(it.#next, it.#nextBefore);
       };
     }
     get root() { return this.#root; }
@@ -3862,31 +3891,28 @@
     get pointerBeforeReferenceNode() { return this.#before; }
     get whatToShow() { return this.#what; }
     get filter() { return this.#filter; }
-    nextNode() {
-      let n = this.#at, before = this.#before;
-      for (;;) {
-        if (before) before = false;
-        else {
-          let s = n.firstChild;
-          for (let up = n; !s && up; up = up.parentNode) { if (up === this.#root) return null; s = up.nextSibling; }
-          if (!s) return null;
-          n = s;
-        }
-        if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = n; this.#before = false; return n; }
-      }
-    }
-    previousNode() {
-      let n = this.#at, before = this.#before;
-      for (;;) {
-        if (!before) before = true;
-        else {
-          if (n === this.#root) return null;
-          n = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+    #walk(back) {
+      this.#next = this.#at; this.#nextBefore = this.#before;
+      try {
+        for (;;) {
+          let n = this.#next;
+          if (this.#nextBefore !== back) this.#nextBefore = back;
+          else if (back) {
+            if (n === this.#root) return null;
+            n = n.previousSibling ? lastIn(n.previousSibling) : n.parentNode;
+          } else {
+            let s = n.firstChild;
+            for (let up = n; !s && up; up = up.parentNode) { if (up === this.#root) return null; s = up.nextSibling; }
+            n = s;
+          }
           if (!n) return null;
+          this.#next = n;
+          if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = this.#next; this.#before = this.#nextBefore; return n; }
         }
-        if (accept(this.#w, n, this.#filter, this.#what) === 1) { this.#at = n; this.#before = true; return n; }
-      }
+      } finally { this.#next = null; }
     }
+    nextNode() { return this.#walk(false); }
+    previousNode() { return this.#walk(true); }
     detach() {}
   }
   define(g, "NodeIterator", NodeIterator);
