@@ -9,9 +9,10 @@ import (
 
 // Filter is one function of filter or backdrop-filter.
 type Filter struct {
-	Op     string    // blur, drop-shadow, brightness, contrast, grayscale, hue-rotate, invert, opacity, saturate or sepia
+	Op     string    // blur, drop-shadow, brightness, contrast, grayscale, hue-rotate, invert, opacity, saturate or sepia, or url
 	V      float64   // pixels for blur, degrees for hue-rotate, or how much of it
 	Shadow BoxShadow // of drop-shadow
+	URL    string    // of url: where its <filter> is
 }
 
 // Outline is the line around a box that takes no room.
@@ -56,6 +57,11 @@ func parseFilters(s string, st *Style) []Filter {
 					return nil
 				}
 			}
+		case "url":
+			if arg = parseBackgroundURL("url(" + arg + ")"); arg == "" {
+				return nil
+			}
+			f.URL, f.V = arg, 0
 		case "drop-shadow":
 			sh := st.shadows(parseBoxShadows(arg, st.FontSize))
 			if len(sh) != 1 || sh[0].Inset {
@@ -209,7 +215,8 @@ func (st *Style) setOverflow() {
 	}
 }
 
-func filterText(fs []Filter) string {
+// FilterText is the value of filter that says fs.
+func FilterText(fs []Filter) string {
 	var out []string
 	for _, f := range fs {
 		v := cssNumber(f.V)
@@ -218,6 +225,8 @@ func filterText(fs []Filter) string {
 			v = cssPx(f.V)
 		case "hue-rotate":
 			v += "deg"
+		case "url":
+			v = `"` + f.URL + `"`
 		case "drop-shadow":
 			v = shadowText([]BoxShadow{f.Shadow})
 		}
@@ -273,4 +282,18 @@ func listType(val string) string {
 		return ""
 	}
 	return kind
+}
+
+// ParseFilters is the value of filter of an element whose text is 16px high.
+func ParseFilters(s string) []Filter { return parseFilters(s, &Style{FontSize: 16}) }
+
+// Reach is how far the filter carries paint, but for an url.
+func (f Filter) Reach() float64 {
+	switch f.Op {
+	case "blur":
+		return 3 * f.V
+	case "drop-shadow":
+		return 3*f.Shadow.Blur + max(math.Abs(f.Shadow.OffsetX), math.Abs(f.Shadow.OffsetY))
+	}
+	return 0
 }

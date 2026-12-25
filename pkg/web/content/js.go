@@ -785,7 +785,7 @@ func (p *Page) refreshStyles() {
 	around := p.look(&res)
 	p.svgsDirty = p.svgsDirty || restyled
 	p.attachStyleImages(res.Changed)
-	p.loadStyleImages(res.Changed)
+	p.loadStyleImages(res.Nodes)
 	if !p.boxDirty && p.lastBox != nil && (!res.Layout || p.layoutAround(&res, around)) {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
@@ -888,6 +888,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		b.WriteString(strings.ReplaceAll(value, `"`, "&quot;"))
 		b.WriteByte('"')
 	}
+	var filters []css.Filter
 	// look writes what st, the style of cur, sets apart from what it inherits.
 	look := func(cur *dom.Node, st, above *css.Style) {
 		var from *css.SVGStyle
@@ -906,6 +907,10 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		})
 		if cur != n && st.Opacity != 1 {
 			attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+		}
+		if cur != n && st.Filters != nil {
+			attr("filter", strings.ReplaceAll(css.FilterText(st.Filters), `"`, "'"))
+			filters = append(filters, st.Filters...)
 		}
 	}
 	// user is the <use> that shows an <svg> or a <symbol>, which goes by its size.
@@ -1034,6 +1039,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
+				if k == "filter" && st != nil && cur != n {
+					continue // written below
+				}
 				if user != nil && tag == "svg" && (k == "width" || k == "height") {
 					continue // written above
 				}
@@ -1076,7 +1084,27 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		}
 	}
 	write(n, 0, nil, nil)
-	return b.String()
+	// Filters can stand in another drawing.
+	root := n
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	out, had := b.String(), map[string]bool{}
+	for _, f := range filters {
+		id, ok := strings.CutPrefix(f.URL, "#")
+		if !ok || had[id] || n.ByID(id) != nil {
+			continue
+		}
+		had[id] = true
+		if by := root.ByID(id); by != nil && by.Tag == "filter" {
+			b.Reset()
+			write(by, 0, nil, nil)
+			if end := strings.LastIndex(out, "</"); end >= 0 {
+				out = out[:end] + "<defs>" + b.String() + "</defs>" + out[end:]
+			}
+		}
+	}
+	return out
 }
 
 // svgState is what the picture made of an inline <svg> depends on.
@@ -1111,6 +1139,9 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, picture func(n *dom.N
 		c := st.Color
 		hash = hash*31 + uint64(c.R)<<24 + uint64(c.G)<<16 + uint64(c.B)<<8 + uint64(c.A)
 		hash = hash*31 + math.Float64bits(st.Opacity)
+		if st.Filters != nil {
+			hash = hash*31 + maphash.String(svgSeed, css.FilterText(st.Filters))
+		}
 		if svgTag(n.Tag) == "text" {
 			hash = hash*31 + math.Float64bits(st.FontSize) + uint64(st.FontWeight)
 			hash = hash*31 + maphash.String(svgSeed, st.FontFamily)*3 + maphash.String(svgSeed, st.FontStyle)
@@ -1782,7 +1813,7 @@ func (p *Page) holdLoad(n int) {
 		p.endPictureWait()
 		p.tellDownloads()
 		p.logLoad("load")
-		_, _ = p.Runtime.Call("__loadDone")
+		_, _ = p.Runtime.Call("__loadDone", p.halted)
 		if p.onLoad != nil {
 			p.onLoad()
 		}
@@ -2348,7 +2379,7 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
-	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
+	say := func(one string) string { return p.wholeURLs(p.styler.Computed(n, pseudo, st, one, used)) }
 	prop = strings.ToLower(prop)
 	if v, ok := css.OldComputed(prop, say); ok {
 		return v
@@ -2878,12 +2909,25 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
-		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil {
+		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
 			return to, nil
 		}
 		return nil, nil
+	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
+		if p.holder != nil {
+			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.load != nil {
+				if f.page == nil { // what hears of it may use the page at once
+					p.liveTo.Store(true)
+					p.onLive = nil
+					p.holder.showFrame(p.heldIn, f, p)
+				}
+				f.tellLoad()
+				return true, nil
+			}
+		}
+		return false, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil
@@ -2949,7 +2993,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.readBase(p.baseFrom)
 					}
 				case "iframe":
-					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
+					if at := blankOf(n); at != "" && n.Get("srcdoc") == "" {
+						f := p.frames[n]
+						if strings.HasPrefix(at, aboutBlank+"#") && (f == nil || f.page != nil && f.page.URL == aboutBlank) {
+							if f != nil {
+								f.page.moveTo(at)
+							}
+							return nil, nil // a place in the page that is there already
+						}
 						p.leaveBlank(n)
 						return true, nil // the empty page is there at once
 					}
@@ -3533,8 +3584,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "hash": // a script has gone to a fragment
 		if len(a) > 1 {
+			if len(a) > 2 && a[2] == true { // and sees to the scrolling itself
+				n, _ := p.target(strings.TrimPrefix(fmt.Sprint(a[1]), "#"))
+				p.setTarget(n)
+				return true, nil
+			}
 			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
-				p.ScrollWindow(p.scrollX, y)
+				if y := p.showAt(y); y != nil {
+					p.ScrollWindow(p.scrollX, *y)
+				}
 				return true, nil
 			}
 		}
@@ -3552,9 +3610,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
+		if p.history != nil {
+			p.step(HistoryStep{Do: HistoryManual, HistoryEntry: HistoryEntry{NavEntry: NavEntry{Manual: p.ScrollFree}}})
+		}
 		return nil, nil
 	case "historyNow":
 		return p.historyNow(), nil
+	case "stop": // window.stop
+		p.stop()
+		return nil, nil
 	case "historyGo":
 		if own := toIntAny(a[1]); len(a) == 2 && p.iframeDepth == 0 {
 			if own = p.joint.leads(own); own == 0 {
@@ -3615,6 +3679,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						*to = fmt.Sprint(a[i+2])
 					}
 				}
+				e.Manual = p.ScrollFree
 				if op == "pushState" && p.iframeDepth == 0 {
 					p.joint.push(jointStep{})
 				}
@@ -3700,6 +3765,10 @@ func noFrameScripts(n *dom.Node) bool {
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
+	if isJavaScript(strings.TrimSpace(src)) {
+		p.runInFrame(n, src, fireLoad)
+		return
+	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.leadsAnew() // this comes after what its scripts have asked for
 	}
@@ -3835,7 +3904,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
 		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
-		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
+		xml := XMLType(res.Header, nil) != "" // of any kind: only a tab shows the source of one
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
 			if whole {
@@ -3855,7 +3924,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			if _, own := Markup(ct, finalURL, res.Body); own {
 				var o Options
 				source.markup = o.ShowAnswer(res.Header, finalURL, res.Body)
-				source.charset, source.view = o.Charset, o.view
+				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)

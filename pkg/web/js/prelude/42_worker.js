@@ -53,7 +53,10 @@
     else name = "#<" + ((x.constructor && x.constructor.name) || "Object") + ">";
     return new DOMException(what + name + " could not be cloned.", "DataCloneError");
   };
-  const take = (value, moved, side, what, stored) => {
+  // An object of another page is packed by that one, unless it is a plain one
+  // or an array: only is for that, and has take give nothing for those.
+  const { __isFar: isFar, __packFar: packFar } = _int;
+  const take = (value, moved, side, what, stored, only) => {
     const seen = new Map();
     const names = (x, keys) => {
       const out = [];
@@ -70,6 +73,14 @@
       }
       if (x === null) return null;
       if (seen.has(x)) return ["r", seen.get(x)];
+      if (isFar?.(x)) {
+        const packed = packFar(x, what, !!stored);
+        if (packed) {
+          if (packed[0] === "!") throw new DOMException(packed.slice(1), "DataCloneError");
+          seen.set(x, seen.size);
+          return ["Z", packed.slice(1)];
+        }
+      }
       if (_int.__isShared(x) || x instanceof WebAssembly.Memory && _int.__isShared(x.buffer)) throw new DOMException(what + "SharedArrayBuffer transfer requires self.crossOriginIsolated.", "DataCloneError");
       if (isBuffer(x)) {
         seen.set(x, seen.size);
@@ -100,6 +111,7 @@
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
       if (Array.isArray(x)) {
+        if (only && seen.size === 1) return undefined;
         const keys = Object.keys(x);
         if (keys.length !== x.length) return ["a", x.length, names(x, keys)];
         const out = new Array(x.length);
@@ -140,6 +152,7 @@
         throw cannot(what, x);
       }
       if (x instanceof WeakMap || x instanceof WeakSet || x instanceof Promise || x.nodeType && x instanceof EventTarget) throw cannot(what, x);
+      if (only && seen.size === 1) return undefined;
       return ["O", names(x, Object.keys(x))];
     };
     const bytes = (b) => {
@@ -194,6 +207,7 @@
           return out;
         }
         case "S": out = new Set(); seen.push(out); for (const v of t[1]) out.add(walk(v)); return out;
+        case "Z": out = got(t[1])[0]; break;
         case "D": out = new Date(walk(t[1])); break;
         case "R": out = new RegExp(t[1], t[2]); break;
         case "w": out = Object(walk(t[1])); break;
@@ -372,6 +386,12 @@
     }
   };
   define(_int, "__pack", (what, value, transfer, stored) => sent(what, value, transfer, true, undefined, stored));
+  define(_int, "__packOwn", (x, what, stored) => {
+    try {
+      const tree = take(x, new Map(), null, what, stored, true);
+      return tree && "=\u0001" + JSON.stringify([tree, [], 0]);
+    } catch (e) { return "!" + (e instanceof DOMException ? e.message : what + String(e)); }
+  });
   define(_int, "__unpack", (m, more) => eventOf(m, more));
   define(_int, "__unpackValue", (m) => got(m)[0]);
 
@@ -680,6 +700,7 @@
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);
     Object.setPrototypeOf(g, Scope.prototype);
+    for (let o = g; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) _int.__fixProto(o);
     const native = (f, n) => { if (_int.__markNative) _int.__markNative(f, n); return f; };
     const reader = (o, k, get) => {
       Object.defineProperty(get, "name", { value: "get " + k, configurable: true });

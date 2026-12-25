@@ -227,13 +227,14 @@
     }
     return w;
   }
-  const isXML = (d) => { if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'open' on 'Document': Only HTML documents support open().", "InvalidStateError"); };
+  const isXML = (d) => { if (/[/+]xml$/.test(d.contentType)) throw new g.DOMException("Failed to execute 'open' on 'Document': Only HTML documents support open().", "InvalidStateError"); };
   // canWrite reports whether the script that runs now is one that the parser
   // waits for.
   const waitsFor = (s) => written.has(s) || !s.src || _int.__readyState === "loading" && !s.async && !s.defer;
 
   // __writeAll has text take the place of the page, which a javascript: address gave.
   _int.__writeAll = (text) => { const d = g.document; _int.__documentOpen(d); _int.__documentWrite(d, text); _int.__documentClose(d); };
+  const warnLate = () => g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
   _int.__documentOpen = (d) => {
     isXML(d);
     const w = opened.get(d);
@@ -242,13 +243,17 @@
     open(d);
   };
   _int.__documentWrite = (d, text) => {
-    if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
+    if (/[/+]xml$/.test(d.contentType)) throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
     let w = opened.get(d);
     if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;
+    if (!w && _int.__inModule()) {
+      warnLate();
+      return;
+    }
     if (s && s.isConnected) {
       if (!waitsFor(s)) {
-        g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
+        warnLate();
         return;
       }
       if (written.has(s) || _int.__readyState === "loading") {
@@ -283,6 +288,7 @@
     page = null;
     if (__host("written") === true) _int.__writtenDone(); // else it's called after the scripts
   }
+  _int.__isOpen = () => !!page;
   _int.__writtenDone = () => {
     if (page || _int.__readyState !== "loading") return;
     const d = g.document;
@@ -304,7 +310,8 @@
   };
   let firing = false;
   function loaded() {
-    _int.__documentLoad();
+    // The load event that has the page written anew is still on its way out.
+    if (_int.__loadFires || _int.__documentLoad()) return;
     const frame = _int.__frame; // a script may have a frameElement of its own
     if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;

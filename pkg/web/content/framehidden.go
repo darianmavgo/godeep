@@ -64,6 +64,25 @@ func (p *Page) frameAway(n *dom.Node) bool {
 	return w <= 0 || h <= 0 || st != nil && st.Visibility == "hidden"
 }
 
+// setUnshown tells a frame's page whether its frame has no box. Chromium lays such
+// a page out for no one, so the pictures of its styles and its fonts are loaded once
+// it has one.
+func (p *Page) setUnshown(unshown bool) {
+	if p.unshownFrame == unshown {
+		return
+	}
+	p.unshownFrame = unshown
+	for n, f := range p.frames {
+		if f.page != nil {
+			f.page.setUnshown(p.isUnshown(n))
+		}
+	}
+	if !unshown {
+		p.loadStyleImages(nil)
+		p.loadWebFonts()
+	}
+}
+
 // setAway tells a frame's page whether it can be seen. What plays in it then
 // stops, if it has to.
 func (p *Page) setAway(away bool) {

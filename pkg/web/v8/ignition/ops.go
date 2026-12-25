@@ -112,12 +112,70 @@ func Describe(v V) string {
 		if v.Obj().IsError {
 			return v.ToString()
 		}
-		if v.Obj().RegExpData() != nil {
-			return v.ToString()
-		}
-		return "#<" + CtorName(v.Obj()) + ">"
+		return describeObj(v.Obj())
 	}
 	return v.ToString()
+}
+
+// describeObj is Object::NoSideEffectsToString: "#<Map>" for what has the
+// toString of Object.prototype, and "[object Date]" for what has another.
+func describeObj(o *value.Object) string {
+	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+		d := p.GetOwnDescriptor("toString")
+		if d == nil {
+			continue
+		}
+		if p.Proto == nil && p.ImmutableProto {
+			if n := CtorName(o); n != "Object" || !tagged(o) {
+				return "#<" + n + ">"
+			}
+			break
+		}
+		if n := p.GetOwnDescriptor("name"); n != nil && n.Value.Kind() == value.KindString && n.Value.Str() == "Error" {
+			return "" // as of a DOMException, whose name and message are getters
+		}
+		break
+	}
+	if o.ProxyData() != nil {
+		return "#<Object>"
+	}
+	return "[object " + objectTag(o) + "]"
+}
+
+// tagged is for what has a tag and no function as its constructor, as a generator.
+func tagged(o *value.Object) bool {
+	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+		if d := p.GetOwnDescriptor("constructor"); d != nil {
+			return d.Value.Kind() == value.KindObject
+		}
+	}
+	return false
+}
+
+// objectTag is the Symbol.toStringTag of o if no script has to run for it, and
+// otherwise the class of a built-in.
+func objectTag(o *value.Object) string {
+	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+		if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil {
+			if d.Value.Kind() == value.KindString {
+				return d.Value.Str()
+			}
+			break
+		}
+	}
+	switch {
+	case o.RegExpData() != nil:
+		return "RegExp"
+	case o.TypedArrayData() != nil:
+		return CtorName(o)
+	}
+	switch n := CtorName(o); n { // which have no tag
+	case "Date", "Number", "String", "Boolean":
+		if o.Data != nil {
+			return n
+		}
+	}
+	return "Object"
 }
 
 // CtorName is the class name V8 prints for an object.
@@ -1376,6 +1434,9 @@ func PreventExtensions(ctx Ctx, h Host, v V) (bool, error) {
 		return proxyPreventExtensions(ctx, h, o)
 	}
 	if ta := o.TypedArrayData(); ta != nil && (ta.Track || ta.Buffer.Growable && !ta.Buffer.Shared) {
+		return false, nil
+	}
+	if o.KeepsExt {
 		return false, nil
 	}
 	o.NoExt = true
