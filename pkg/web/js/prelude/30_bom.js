@@ -2752,6 +2752,7 @@
       deliver(obs);
     }
     if (farWatch) host("lookInFrames");
+    _int.__fixFocus();
   }
   function deliver(obs) {
     if (!obs._records.length) return;
@@ -2760,7 +2761,7 @@
     _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch && !_int.__hasFocus()) return;
     if (observerCheckQueued) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time

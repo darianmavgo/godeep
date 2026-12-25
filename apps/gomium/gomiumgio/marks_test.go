@@ -38,6 +38,7 @@ func TestBookmarksPage(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		win.toggleBookmark(srv.URL+"/"+n, n)
 	}
+	marksInBar(t, win)
 	saved, file := "", ""
 	win.opt.SaveDownload = func(_ context.Context, name string, data []byte) (string, error) {
 		saved, file = name, string(data)
@@ -173,4 +174,17 @@ func TestBookmarkBarFolder(t *testing.T) {
 	if len(win.barNodes()) != 0 || win.IsBookmarked(srv.URL+"/c") {
 		t.Errorf("after Delete the bar has %v", win.barNodes())
 	}
+}
+
+// marksInBar moves the other bookmarks to the bar.
+func marksInBar(t *testing.T, w *Window) {
+	t.Helper()
+	if err := w.editMarks(func(root *settings.WebBookmarkNode) error {
+		bar, others := root.Children[0], root.Children[1]
+		bar.Children, others.Children = append(bar.Children, others.Children...), nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.syncMarks()
 }

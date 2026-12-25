@@ -52,6 +52,8 @@ func KnownRule(rule string) bool {
 			i++
 		case '"', '\'':
 			i = skipString(rule, i) - 1
+		case '}': // closes nothing
+			return false
 		case '{':
 			return knownPseudos(rule[:i])
 		}

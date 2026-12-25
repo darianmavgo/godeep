@@ -20,7 +20,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
 | 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
 | 12 | Dialogs | `prompt` asks | the same | done |
-| 13 | App menu | an icon before each entry | the same; not compared with a picture of Chromium | done |
+| 13 | App menu | a search field for commands, bookmarks and closed tabs, two big buttons, cards of rows, "Exit" and "Settings" below | the same, compared in real windows on 2026-12-25; keyboard, mouse and found letters too | done |
 | 14 | App menu | New Incognito window | none | source |
 | 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
 | 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
@@ -31,9 +31,9 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 21 | App menu | Search with Google Lens, Translate | none | source |
 | 22 | App menu | Find and edit with cut, copy, paste | the same, for the page only | done |
 | 23 | App menu | Cast, save and share | save the page, copy its address | source |
-| 24 | App menu | More tools | tab search and developer tools | source |
+| 24 | App menu | Find, edit, and more tools | find, cut, copy, paste, tab search and developer tools; no task manager, no performance panel | partly |
 | 25 | App menu | Help, About | none | source |
-| 26 | App menu | Exit | none | source |
+| 26 | App menu | Exit | the same: closes all windows | done |
 | 27 | Profile button | a card with the picture, the account and the profiles | a card with the picture, a button to sign in to Google and the passwords. Left out is what Gomium has not: more profiles, guests, an account of the browser | done |
 | 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
 | 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | the same without the picture (a Mac has none in Chromium either) and without the memory used | done |
@@ -41,13 +41,13 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |
 | 32 | Tabs | groups with names and colours | none | source |
 | 33 | Tabs | dragging a tab out into a window of its own | none | source |
-| 34 | Tab search | a panel with a search field, icons and recently closed tabs | the same, with the tabs of this window only; whether the closed ones are folded is forgotten with the window | done |
+| 34 | Tab search | a tall panel at the left with a search field, open and recently closed tabs | the same, compared in real windows; the tabs of this window only, it does not slide in | done |
 | 35 | Address bar | an icon for the site's settings, or "Not secure", "File"; a magnifying glass only while one types and on a new tab | the same, and a click on it says how the page came. Pictures over http: on an https: page don't change it yet | done |
 | 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |
 | 37 | Address bar | the address completes itself while typing | only rows below | source |
 | 38 | Address bar | suggestions from the search engine | built, off | source |
 | 39 | Address bar | hints on buttons when the mouse rests on them | the same, also for what a page gives a title. Shapes in an SVG picture have that of the picture; form fields have no hint of their own | done |
-| 40 | Star | a bubble with name and folder after a click | the same; "Choose another folder..." opens a list of them, not Chromium's editor | done |
+| 40 | Star | a bubble with name and folder after a click | the same, compared in real windows; "Choose another folder..." opens a list of them, not Chromium's editor | done |
 | 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
 | 42 | Downloads page | pause, resume, cancel, retry | none | source |
 | 43 | Toolbar | side panel, extensions, pinned buttons | none | source |

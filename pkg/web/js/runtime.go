@@ -93,13 +93,14 @@ type Runtime struct {
 	// where a window would draw. It reports whether it changed anything.
 	Idle func() bool
 
-	timers   timerHeap
-	timerSeq int
-	rafs     []int
-	posted   chan func()
-	over     overflow // of PostAll
-	onPost   func()
-	pending  int // goroutine work in flight (fetches)
+	timers     timerHeap
+	timerDepth int // that of the timer that runs
+	timerSeq   int
+	rafs       []int
+	posted     chan func()
+	over       overflow // of PostAll
+	onPost     func()
+	pending    int // goroutine work in flight (fetches)
 
 	// Script run limit per task, to stop runaway loops where nobody can; 0:
 	// none. The page is not told of it.
@@ -603,6 +604,7 @@ type timer struct {
 	due      time.Duration
 	interval time.Duration
 	repeat   bool
+	depth    int // how many timers led to it, each set by the one before
 	index    int
 	fn       func() // of the browser itself (After), else the script's with id
 }
@@ -646,11 +648,12 @@ func (r *Runtime) registerCore() {
 		}
 		d := time.Duration(ms * float64(time.Millisecond))
 		repeat := len(a) > 2 && a[2] == true
-		if repeat && d < time.Millisecond {
-			d = time.Millisecond // a 0 ms interval must not starve the loop
+		depth := r.timerDepth + 1
+		if depth > deepTimer {
+			d = max(d, deepDelay)
 		}
 		r.timerSeq++
-		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat})
+		heap.Push(&r.timers, &timer{id: id, seq: r.timerSeq, due: r.clock.Now() + d, interval: d, repeat: repeat, depth: depth})
 		return nil, nil
 	})
 	r.Register("__raf", func(a []any) (any, error) {
@@ -677,6 +680,13 @@ func (r *Runtime) registerCore() {
 	})
 }
 
+// Timers that deepTimer others led to wait at least deepDelay, as in Blink
+// (core/scheduler/dom_timer.cc).
+const (
+	deepTimer = 6
+	deepDelay = 4 * time.Millisecond
+)
+
 // timerBudget is how long runDue fires timers before it lets the owner loop
 // draw and take input. One long callback can still take longer.
 const timerBudget = 12 * time.Millisecond
@@ -689,7 +699,11 @@ func (r *Runtime) runDue() bool {
 	start := time.Now()
 	for len(r.timers) > 0 && r.timers[0].due <= now && (!ran || time.Since(start) < timerBudget) {
 		t := heap.Pop(&r.timers).(*timer)
+		depth := t.depth
 		if t.repeat {
+			if t.depth++; t.depth > deepTimer {
+				t.interval = max(t.interval, deepDelay)
+			}
 			r.timerSeq++
 			t.seq = r.timerSeq
 			t.due = now + t.interval
@@ -698,7 +712,9 @@ func (r *Runtime) runDue() bool {
 		if t.fn != nil {
 			t.fn()
 		} else {
+			r.timerDepth = depth
 			r.task(func() { r.Call("__fireTimer", t.id) })
+			r.timerDepth = 0
 		}
 		ran = true
 	}
@@ -717,8 +733,15 @@ func (r *Runtime) Frame() bool {
 	if len(r.rafs) == 0 {
 		return false
 	}
+	ids, now := r.rafs, r.NowMS()
 	r.rafs = nil
-	r.task(func() { r.Call("__fireFrames", r.NowMS()) })
+	r.task(func() {
+		r.call("__startFrames")
+		for _, id := range ids {
+			r.call("__fireFrame", id, now)
+		}
+		r.call("__endFrames")
+	})
 	return true
 }
 
