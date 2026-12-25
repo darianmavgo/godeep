@@ -1,4 +1,4 @@
-// WebCodecs: VideoEncoder and AudioEncoder, which write VP8, VP9 and Opus with
+// WebCodecs: VideoEncoder and AudioEncoder, which write VP8, VP9, AV1 and Opus with
 // webencode.go. Evaluated after webvideo.js as (codec, sound, page). The queue
 // is that of Chromium's encoder_base.cc: what scripts can see of it is the same.
 (function (codec, sound, page) {
@@ -263,41 +263,46 @@
     refused: (c) => {
       const [is, can, profile, depth, chroma] = codec("encoder", 0, c.codec);
       if (c.hardwareAcceleration === "prefer-hardware" || !can && is !== "vp8") return "Encoder creation error.";
-      const only = (what, which) => `Unsupported configuration parameters. (Only ${what} is supported with VP9 profiles ${which}.)`;
+      const not = (why) => `Unsupported configuration parameters. (${why})`, only = (what, which) => not(`Only ${what} is supported with VP9 profiles ${which}.`);
       if (is === "vp9") {
         if (profile % 2 === 0 && chroma !== 420) return only("4:2:0 subsampling", "0 and 2");
         if (profile % 2 && chroma !== 444) return only("4:4:4 subsampling", "1 and 3");
         if (profile < 2 && depth !== 8) return only("8-bit depth", "0 and 1");
         if (profile > 1 && depth !== 10) return only("10-bit depth", "2 and 3");
-      } else if (c.bitrateMode === "quantizer") return "Unsupported configuration parameters. (VP8 doesn't support per-frame quantizer)";
-      if (c.width > 16383 || c.height > 16383 || c.width * c.height > 1 << 27) return "Encoder initialization error.";
+      } else if (is === "av1") {
+        if (depth !== 8) return not("Only 8-bit depth is supported for AV1 encoding.");
+        if (profile === 0 && chroma !== 420) return not("Main profile only supports 4:2:0 subsampling.");
+        if (profile === 1 && chroma !== 444) return not("High profile only supports 4:4:4 subsampling.");
+        if (profile === 2) return "Unsupported codec profile. (Professional profile is unsupported.)";
+      } else if (c.bitrateMode === "quantizer") return not("VP8 doesn't support per-frame quantizer");
+      if (is === "vp8" && (c.width > 16383 || c.height > 16383) || c.width * c.height > 1 << 27) return "Encoder initialization error.";
       return can ? "" : "Encoder creation error.";
     },
     keeps: (a, b) => a.codec === b.codec && a.hardwareAcceleration === b.hardwareAcceleration && (a.scalabilityMode === "manual") === (b.scalabilityMode === "manual"),
     configure: (id, c, fresh) => {
       const [is, , , depth, chroma] = codec("encoder", 0, c.codec);
-      codec("encode video", id, fresh, c.width, c.height, Math.min(c.bitrate ?? usualBits(c), 2147483647), c.framerate ?? 30, layers[c.scalabilityMode] ?? 1, is === "vp9", chroma === 444, depth);
+      codec("encode video", id, fresh, c.width, c.height, Math.min(c.bitrate ?? usualBits(c), 2147483647), c.framerate ?? 30, layers[c.scalabilityMode] ?? 1, is, chroma === 444, depth);
     },
     options: (where, v) => {
       const get = reader(where, v, "VideoEncoderEncodeOptions");
       const none = v === null || v === undefined;
       if (none) return {};
-      get("av1", quantizer("VideoEncoderEncodeOptionsForAv1"));
+      const av1 = get("av1", quantizer("VideoEncoderEncodeOptionsForAv1"));
       get("avc", quantizer("VideoEncoderEncodeOptionsForAvc"));
       get("hevc", quantizer("VideoEncoderEncodeOptionsForHevc"));
       const key = get("keyFrame", bool) ?? false;
-      return { key, vp9: get("vp9", quantizer("VideoEncoderEncodeOptionsForVp9")) };
+      return { key, av1, vp9: get("vp9", quantizer("VideoEncoderEncodeOptionsForVp9")) };
     },
     fits: (where, self, { d }) => {
       const turn = d.turn + (d.flip ? 4 : 0);
       if ((self.turn ??= turn) !== turn) throw err("DataError", `${where}: Encoding frames with different orientations is not allowed. You must either reorient the frames or reconfigure the encoder.`);
     },
-    encode: (id, self, { d, at, args }, { key = false, vp9 }) => {
+    encode: (id, self, { d, at, args }, { key = false, av1, vp9 }) => {
       const colors = colorsFor(d), now = JSON.stringify([colors, d.turn, d.flip]);
       if (self.now !== now) key = true;
       self.now = now;
       self.waits.push({ at, duration: d.duration, colors, turn: d.turn, flip: d.flip });
-      codec("encode picture", id, key, colors.matrix ?? "bt709", colors.fullRange === true, self.config.bitrateMode === "quantizer" ? vp9 ?? 128 : -1, ...args);
+      codec("encode picture", id, key, colors.matrix ?? "bt709", colors.fullRange === true, self.config.bitrateMode === "quantizer" ? (self.config.codec.startsWith("av01") ? av1 ?? 120 : vp9 ?? 128) : -1, ...args);
     },
     output: (self, [data, key, layer]) => {
       const { at, duration, colors, turn, flip } = self.waits.shift(), c = self.config, meta = {};

@@ -119,6 +119,10 @@ func parseVideoName(c string) (n videoName, ok bool) {
 				return n, false
 			}
 		}
+		n.depth, n.chroma = nums[3], [3]int{420, 444, 422}[n.profile]
+		if len(f) > 4 && nums[4] == 1 {
+			n.chroma = 400
+		}
 		return n, colorsAt(6)
 	case "avc1", "avc3":
 		if len(f) != 2 || len(f[1]) != 6 {
@@ -572,12 +576,12 @@ func (p *Page) videoCall(what string, args []value.Value) value.Value {
 			out = append(out, value.FromNumber(float64(v)))
 		}
 		return array(out...)
-	case "encoder": // [name] -> the kind of video that means, "" if not one, whether it can be written, and VP9's profile, depth and chroma
+	case "encoder": // [name] -> the kind of video that means, "" if not one, whether it can be written, and its profile, depth and chroma
 		_, n, known := p.videoCodec(args[0].Str())
 		if !known {
 			n.codec = ""
 		}
-		return array(value.FromString(n.codec), value.FromBool((n.codec == "vp8" || n.codec == "vp9") && !p.barred(args[0].Str())),
+		return array(value.FromString(n.codec), value.FromBool((n.codec == "vp8" || n.codec == "vp9" || n.codec == "av1") && !p.barred(args[0].Str())),
 			value.FromNumber(float64(n.profile)), value.FromNumber(float64(n.depth)), value.FromNumber(float64(n.chroma)))
 	case "key": // [name, bytes]
 		if len(args) > 1 {
