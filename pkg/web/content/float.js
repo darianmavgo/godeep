@@ -2,9 +2,8 @@
 // which float.go has. Evaluated after webaudio.js as (float, sound, page).
 (function (float, sound, page) {
   "use strict";
-  const { err, idl, want } = sound.tools;
+  const { err, idl, want, task } = sound.tools;
   const g = globalThis, secret = {};
-  const task = (f) => setTimeout(f, 0);
 
   class PictureInPictureWindow extends EventTarget {
     #w; #h;

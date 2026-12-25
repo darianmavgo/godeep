@@ -3,7 +3,7 @@
 // is that of Chromium's encoder_base.cc: what scripts can see of it is the same.
 (function (codec, sound, page) {
   "use strict";
-  const { err, idl, reader, u32, u64, whole, text, oneOf, want, open, newID, chunks, audioOf } = Object.assign({ open: sound.open }, sound.tools);
+  const { err, idl, reader, u32, u64, whole, text, oneOf, want, open, newID, chunks, audioOf, task } = Object.assign({ open: sound.open }, sound.tools);
   const { framesOf } = page;
   const bool = Boolean, u16 = whole(0, 65535, "unsigned short");
   const mostActive = 5;
@@ -128,12 +128,12 @@
     #failSoon(why) {
       const round = this.#round;
       this.#failing = true;
-      setTimeout(() => { if (this.#round === round) this.#fail(why); }, 0);
+      task(() => { if (this.#round === round) this.#fail(why); });
     }
     #tell() {
       if (this.#told) return;
       this.#told = true;
-      setTimeout(() => { this.#told = false; sound.tools.send(this, new Event("dequeue")); }, 0);
+      task(() => { this.#told = false; sound.tools.send(this, new Event("dequeue")); });
     }
     #add(r) { this.#requests.push(r); this.#go(); }
     #go() {

@@ -232,7 +232,7 @@ type Tab struct {
 	dialogs   pageDialogs
 	info      siteInfo // what its site may use
 	downloads downloadLimits
-	popups    popupBar
+	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
 	heardOf   tabSound
 	pinned    bool
@@ -409,7 +409,7 @@ func (w *Tab) navigate(target string, push bool) {
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
-	w.popups.asks = nil // before the next page asks
+	w.blocked.clear() // before the next page asks
 	w.sug.end()
 	w.sug.rows, w.sug.before = nil, false
 	w.ac.dismiss()
@@ -619,7 +619,6 @@ func (w *Tab) frame(gtx layout.Context) {
 		above(w.bookmarkBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
-		layout.Rigid(w.popupsBar),
 	)
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
@@ -627,6 +626,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.autoOverlay(gtx)
 	w.infoOverlay(gtx)
 	if !bare {
+		w.blockedOverlay(gtx)
 		w.loadsOverlay(gtx)
 		w.starOverlay(gtx)
 		w.accountOverlay(gtx)
@@ -807,6 +807,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
+	w.blockedEvents(gtx)
 }
 
 func (w *Tab) reload() {

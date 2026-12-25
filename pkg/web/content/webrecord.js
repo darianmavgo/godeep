@@ -3,10 +3,9 @@
 // webrecord.go. Evaluated after webimage.js as (codec, sound, page).
 (function (codec, sound, page) {
   "use strict";
-  const { err, idl, reader, text, oneOf, want, newID } = sound.tools;
+  const { err, idl, reader, text, oneOf, want, newID, task } = sound.tools;
   const { watchers, defineHandlers } = page;
   const g = globalThis, secret = {};
-  const task = (f) => setTimeout(f, 0);
   sound.tools.send = page.dispatchTo;
 
   class BlobEvent extends Event {

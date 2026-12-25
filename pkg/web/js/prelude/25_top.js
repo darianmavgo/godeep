@@ -13,7 +13,7 @@
   const Element = g.HTMLElement, Dialog = g.HTMLDialogElement;
   const top = []; // {el, kind: "dialog", "auto", "hint" or "manual", back, invoker}
   let order = 0;
-  const later = (f) => g.setTimeout(f, 0);
+  const later = (f) => _int.__task(f);
   const at = (el) => top.findIndex((t) => t.el === el);
   const leave = (el) => { const i = at(el); if (i < 0) return null; setTop(el, 0, 0); unwatch(el); return top.splice(i, 1)[0]; };
   const enter = (el, kind, invoker) => {

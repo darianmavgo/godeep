@@ -1,7 +1,7 @@
 // WebCodecs: what both halves share, and the sound. The decoders are in
 // webcodecs.go; AudioData has its samples here. Evaluated after the prelude as
 // (codec) => handler; codec is the host function. webvideo.js is the pictures.
-(function (codec) {
+(function (codec, task) {
   "use strict";
   const g = globalThis;
   const err = (name, msg) => new DOMException(msg, name);
@@ -332,7 +332,7 @@
         if (this.#begun) codec("flush", this.#id, -1); // what came before is done first
         else {
           const id = this.#id;
-          setTimeout(() => { if (this.#id === id) this.#shut(refusal(why)); }, 0);
+          task(() => { if (this.#id === id) this.#shut(refusal(why)); });
         }
         return;
       }
@@ -390,7 +390,7 @@
     #tell() {
       if (this.#told) return;
       this.#told = true;
-      setTimeout(() => { this.#told = false; tools.send(this, new Event("dequeue")); }, 0);
+      task(() => { this.#told = false; tools.send(this, new Event("dequeue")); });
     }
     #hear(what, a, ...more) {
       switch (what) {
@@ -415,7 +415,7 @@
           if (a < 0) return this.#shut(refusal(this.#bad));
           {
             const done = () => { this.#flushes.get(a)?.resolve(); this.#flushes.delete(a); };
-            if (this.#told) setTimeout(done, 0); // after its event
+            if (this.#told) task(done); // after its event
             else done();
           }
           return;
@@ -442,6 +442,6 @@
     },
   });
 
-  const tools = { cannot, chunks, audioOf: sound.of, whole, err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID };
+  const tools = { cannot, chunks, audioOf: sound.of, whole, err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID, task };
   return Object.assign((id, ...m) => open.get(id)?.(...m), { clones: all, open, tools });
 })
