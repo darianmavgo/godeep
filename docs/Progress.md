@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1093 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1094 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1469,6 +1469,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | A frame's nodes in the page around it | 2026-12-24 03:38 | n/a |  | Scripts can put nodes made in a same-origin frame into the outer page and back; they stay the same objects and keep their listeners, as in Chrome on test pages. Not tried on the Mac. Left: nodes of a frame that was removed before they were taken out of it, and such a node is an instance of the page's HTMLElement, in Chrome of the frame's |
 | BluetoothUUID | 2026-12-24 21:11 |  |  | Names of Bluetooth's services, characteristics and descriptors as UUIDs, from Chromium 162's own tables. Asked all of its names and 22 odd values each, Gomium and the Chromium 162 build on the PC give the same answers and errors. Pages still find no Bluetooth device. Not run on Parallels or the Mac. |
+| CSS, JSON and text modules | 2026-12-25 00:53 |  |  | import with type css gives a CSSStyleSheet, addresses count from its file; modules are read as UTF-8; failed imports have Chromium 162's text, with the reason in the console. Chromium's own tests: all but the file name of a JSON error. Left: the request says script and not style |
 | Calls on what isn't a node | 2026-12-24 03:30 | n/a |  | They throw a TypeError as in Chrome instead of a nil pointer error from Go; new Document() works, and Node's mutators work on a frame's nodes. Reddit logs that error from a Lit element's updated(); whether this was its case isn't known, as Reddit isn't loaded by machine. Left: putting a frame's node into the page around it |
 | Canvas 2D pixel buffer & W3C BOM standards | 2026-12-21 20:50 |  |  | Real Go RGBA pixel-backed Canvas 2D (fillRect/strokeRect/paths/fillText/getImageData/putImageData/toDataURL PNG+JPEG/measureText), W3C performance User Timing, Screen/VisualViewport, Navigator.prototype, MediaQueryList, detached img.src fetch; verified by go test -count=3 |
 | Canvas2D bitmap sync, SVG Path2D, Porter-Duff composite ops, and FontFaceSet.load | 2026-12-22 11:04 |  |  | Fixed Facebook QR code rendering: synced __canvas2d/WebGL bitmaps to Page.Replaced (canvasSync), parsed SVG path strings in new Path2D(d), implemented Porter-Duff globalCompositeOperation (source-in/destination-in/destination-over/destination-out/source-atop/copy), and made document.fonts.load resolve with a loaded FontFace; verified live on facebook.com and 20x with TestCanvas2DPath2DSVGAndCompositeOps |
