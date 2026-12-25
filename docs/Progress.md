@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1195 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1197 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1487,10 +1487,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Application panel: cookies and storage | 2026-12-25 09:44 | n/a |  | Cookies (Network and Storage domains) and local and session storage (DOMStorage domain) can be read, edited and deleted in the developer tools, with live changes. Seen in Chromium 162's own panel in Gomium on Windows with a local page. Left: usage and Clear site data, IndexedDB, CacheStorage, service workers, manifest, frames; tables are unstyled until @scope without a root works. |
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
+| Emulation (device toolbar) | 2026-12-25 09:40 |  |  | The requests of a tab can carry the name, languages and client hints of an emulated device (fetch.Identity); without one they are byte for byte as before (test against the code before). The protocol's Emulation domain and the page's side are next |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
-| Network domain: WebSockets | 2026-12-25 09:42 | n/a | n/a | WebSocket events of the Network panel: opening, messages, failures and closing are told as Chromium 162 told them for the same local page, and Chromium's texts say why a socket failed. What goes over the wire is the same with and without the tools. Left: the stack has only its first place; compression isn't asked for, and the handshake's headers and their order aren't Chromium's yet. |
+| Network domain: WebSockets | 2026-12-25 09:51 | n/a | n/a | WebSocket events of the Network panel: opening, messages, failures and closing are told as Chromium 162 told them for the same local page, and Chromium's texts say why a socket failed. What goes over the wire is the same with and without the tools. Left: the stack has only its first place; compression isn't asked for, and the handshake's headers and their order aren't Chromium's yet. |
 | Security domain | 2026-12-25 09:51 | n/a | n/a | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 
 ## `pkg/web/dom`

@@ -10,7 +10,7 @@ import (
 
 // The web sockets of Network, as Chromium's InspectorNetworkAgent reports them.
 
-func init() { Extend("Network", newSockets) }
+func init() { Join("Network", newSockets) }
 
 type sockets struct {
 	s    *Session

@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -65,6 +66,12 @@ type Part struct {
 }
 
 var parts = map[string]func(*Session) Part{}
+var more []extension
+
+type extension struct {
+	domain string
+	of     func(*Session) Commands
+}
 
 // Register makes a domain known. Call it from init.
 func Register(domain string, of func(*Session) Part) {
@@ -76,10 +83,10 @@ func Register(domain string, of func(*Session) Part) {
 
 var added = map[string][]func(*Session) Part{}
 
-// Extend adds a part to a domain, whether that is registered or not. Of a command
+// Join adds a part to a domain, whether that is registered or not. Of a command
 // that both have, such as enable, both functions run, and the answer is that of the
 // registered part. Call it from init.
-func Extend(domain string, of func(*Session) Part) { added[domain] = append(added[domain], of) }
+func Join(domain string, of func(*Session) Part) { added[domain] = append(added[domain], of) }
 
 // partOf makes the part of a domain for s, with all that was added to it.
 func partOf(s *Session, domain string) Part {
@@ -126,6 +133,10 @@ func partOf(s *Session, domain string) Part {
 	}
 	return whole
 }
+
+// Extend adds commands to a domain that is a part of its own, such as those for cookies
+// to Network. Call it from init.
+func Extend(domain string, of func(*Session) Commands) { more = append(more, extension{domain, of}) }
 
 // Domains are the names of those there are.
 func Domains() []string {
@@ -210,6 +221,14 @@ func NewSession(t Target, send func(message []byte)) *Session {
 		s.page = p
 		for _, name := range Domains() {
 			s.parts[name] = partOf(s, name)
+		}
+		for _, e := range more {
+			p := s.parts[e.domain]
+			if p.Commands == nil {
+				p.Commands = Commands{}
+			}
+			maps.Copy(p.Commands, e.of(s))
+			s.parts[e.domain] = p
 		}
 	})
 	return s
