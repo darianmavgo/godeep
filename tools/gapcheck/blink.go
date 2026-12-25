@@ -372,7 +372,7 @@ func writeBlink(all []tested, u usage) string {
 	for _, t := range all {
 		if t.same < t.passed {
 			fmt.Fprintf(&b, "%d of %d  %s  %s\n", t.same, t.passed, t.name, t.broken)
-			for _, g := range t.failed[:min(3, len(t.failed))] {
+			for _, g := range t.failed[:min(eachFile, len(t.failed))] {
 				fmt.Fprintf(&b, "    %s: %s\n", g.Q, strings.ReplaceAll(g.Got, "\n", " "))
 			}
 		}
