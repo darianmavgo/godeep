@@ -2878,12 +2878,25 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
-		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil {
+		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
 			return to, nil
 		}
 		return nil, nil
+	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
+		if p.holder != nil {
+			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.load != nil {
+				if f.page == nil { // what hears of it may use the page at once
+					p.liveTo.Store(true)
+					p.onLive = nil
+					p.holder.showFrame(p.heldIn, f, p)
+				}
+				f.tellLoad()
+				return true, nil
+			}
+		}
+		return false, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil
@@ -3705,6 +3718,10 @@ func noFrameScripts(n *dom.Node) bool {
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
+	if isJavaScript(strings.TrimSpace(src)) {
+		p.runInFrame(n, src, fireLoad)
+		return
+	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.leadsAnew() // this comes after what its scripts have asked for
 	}

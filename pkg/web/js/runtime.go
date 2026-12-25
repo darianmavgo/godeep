@@ -116,6 +116,7 @@ type Runtime struct {
 
 	internalVal value.Value
 	hasInternal bool
+	modules     int // how many module scripts are at work
 	closed      bool
 
 	modLoader    func(url, kind string) (string, error)
