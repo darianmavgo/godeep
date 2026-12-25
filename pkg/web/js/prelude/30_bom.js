@@ -913,7 +913,7 @@
     if (u.protocol !== at.protocol || u.host !== at.host || u.username || u.password) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + at.origin + "' and URL '" + at.href + "'.", "SecurityError");
     return u.href;
   };
-  const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  const goTo = _int.__goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
   const ownHistory = {
     length: () => { const own = tabHistory ? tabHistory.before + histStack.length + tabHistory.after : histStack.length; return host("historyLength", own) || Math.min(50, own); },
     state: historyState,

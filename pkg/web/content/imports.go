@@ -375,6 +375,4 @@ func usableStyle(h http.Header, quirks, own bool) (ok, refused bool) {
 }
 
 // quirky reports whether the document has no doctype.
-func quirky(doc *dom.Node) bool {
-	return doc != nil && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype })
-}
+func quirky(doc *dom.Node) bool { return doc != nil && doc.Quirks() }

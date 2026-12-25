@@ -543,10 +543,17 @@ func initialIM(p *parser) bool {
 		n, quirks := parseDoctype(p.tok.Data)
 		p.doc.AppendChild(n)
 		p.quirks = quirks
+		p.doc.Mode = ModeNoQuirks
+		if quirks {
+			p.doc.Mode = ModeQuirks
+		} else if limited(n) {
+			p.doc.Mode = ModeLimited
+		}
 		p.im = beforeHTMLIM
 		return true
 	}
 	p.quirks = true
+	p.doc.Mode = ModeQuirks
 	p.im = beforeHTMLIM
 	return false
 }

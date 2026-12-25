@@ -104,7 +104,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	if p.Runtime == nil || p.frameRoom() <= 0 || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
 		return false
 	}
-	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: name}
+	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: name}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
 	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)

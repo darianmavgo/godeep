@@ -95,6 +95,21 @@ func parseDoctype(s string) (n *Node, quirks bool) {
 	return n, quirks
 }
 
+// limited reports whether the doctype n, which doesn't ask for quirks mode, asks
+// for the limited one.
+func limited(n *Node) bool {
+	if len(n.Attr) == 0 || n.Attr[0].Key != "public" {
+		return false
+	}
+	public := strings.ToLower(n.Attr[0].Val)
+	for _, id := range []string{"-//w3c//dtd xhtml 1.0 frameset//", "-//w3c//dtd xhtml 1.0 transitional//", "-//w3c//dtd html 4.01 frameset//", "-//w3c//dtd html 4.01 transitional//"} {
+		if strings.HasPrefix(public, id) {
+			return true
+		}
+	}
+	return false
+}
+
 // quirkyIDs is a list of public doctype identifiers that cause a document
 // to be interpreted in quirks mode. The identifiers should be in lower case.
 var quirkyIDs = []string{

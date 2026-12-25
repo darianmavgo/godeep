@@ -221,7 +221,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		stands:    map[*dom.Node]upright{},
 		tops:      map[*dom.Node]knownTop{},
 		posCB:     [4]float64{0, 0, viewport, vh},
-		quirks:    isQuirksDoc(doc),
+		quirks:    doc != nil && doc.LineQuirks(),
 		doc:       doc,
 		laid:      map[*dom.Node]*call{},
 		spare:     new(rooms),
@@ -291,18 +291,6 @@ type engine struct {
 	spare        *rooms
 	unstyled     *css.Style
 	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
-}
-
-func isQuirksDoc(doc *dom.Node) bool {
-	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
-		return false
-	}
-	for _, c := range doc.Children {
-		if c.Type == dom.TypeDoctype {
-			return false
-		}
-	}
-	return true
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {

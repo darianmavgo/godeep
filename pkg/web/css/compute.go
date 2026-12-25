@@ -502,10 +502,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	place, near = 0, 0 // what attributes say is weaker than any layer
 	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
 	// form has margin-block-end: 1em (margin-bottom: 1em).
-	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
+	if pseudoElem == "" && n.Tag == "form" && n.Quirks() {
 		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
 	}
-	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && isQuirksMode(n) {
+	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && n.Quirks() {
 		consider(&Decl{Prop: "text-align", Value: "start"}, OriginUA, [3]int{0, 0, 0}, -3)
 	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
@@ -2511,32 +2511,6 @@ func resolveUsedDarkScheme(scheme string, prefersDark bool) bool {
 		return prefersDark
 	}
 	return false
-}
-
-// isQuirksMode reports whether node n belongs to a document in HTML quirks mode
-// (a Document node with no <!DOCTYPE> child).
-func isQuirksMode(n *dom.Node) bool {
-	if n == nil {
-		return false
-	}
-	doc := n.Owner
-	if doc == nil {
-		for cur := n; cur != nil; cur = cur.Parent {
-			if cur.Type == dom.TypeDocument {
-				doc = cur
-				break
-			}
-		}
-	}
-	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
-		return false
-	}
-	for _, c := range doc.Children {
-		if c.Type == dom.TypeDoctype {
-			return false
-		}
-	}
-	return true
 }
 
 // textBox reads the text-box property: "normal", or which sides are trimmed
