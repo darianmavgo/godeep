@@ -1056,6 +1056,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 				line = append(line, queued{n: n})
 			}
+		case "image":
+			if src := svgPictureSrc(n); src != "" && isSVGPicture(n) {
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
+			}
 		case "video":
 			if poster := strings.TrimSpace(n.Get("poster")); poster != "" {
 				out.scanned.scan(n, true)
