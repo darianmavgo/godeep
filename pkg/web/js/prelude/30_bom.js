@@ -523,6 +523,10 @@
     if (u.protocol === "chrome-native:" || u.protocol === "chrome-error:") return "null";
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
+  // ownOrigin is the origin of the page, which for a frame without an address is
+  // that of the page around it, and for a sandboxed one none.
+  const ownOrigin = () => (!g.location ? "null" : g.location.protocol !== "file:" && host("origin") || g.location.origin);
+  _int.__ownOrigin = ownOrigin;
   const recordFor = (what, raw, base) => {
     raw = String(raw);
     if (base !== undefined) base = String(base);
@@ -638,7 +642,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
+      const id = "blob:" + ownOrigin() + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -902,7 +906,11 @@
     enumerable: true, configurable: host("worker", "inside") === true,
   });
   _int.__navTiming({ name: g.location.href.split("#")[0] });
-  define(g, "origin", g.location.origin);
+  Object.defineProperty(g, "origin", {
+    get: function origin() { return ownOrigin(); },
+    set: function origin(v) { Object.defineProperty(g, "origin", { value: v, writable: true, enumerable: true, configurable: true }); },
+    enumerable: true, configurable: true,
+  });
 
   let scrollRestorationMode = "auto";
   // historyURL is where a script may say that the page is: at its own site.
@@ -1247,7 +1255,7 @@
   const watchers = new Set();
   const changed = (what, how) => { for (const f of [...watchers]) f(what, how); };
   const defineHandlers = _int.__defineHandlers;
-  define(_int, "__recording", (page) => { Object.assign(page, { watchers, defineHandlers }); });
+  define(_int, "__recording", (page) => { Object.assign(page, { watchers, defineHandlers, dispatchTo: _int.__dispatchTo, host, leave: (port) => _int.__portLeave(port), pack: (what, v) => _int.__pack(what, v) }); });
 
   // Captured tracks (content/capture.go), by the id of the device's stream.
   const captured = new Map(), asking = new Map();
@@ -1262,7 +1270,7 @@
   define(_int, "__trackEnded", (id) => {
     const all = captured.get(id);
     captured.delete(id);
-    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); t.dispatchEvent(new Event("ended")); }
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); _int.__dispatchTo(t, new Event("ended")); }
   });
 
   const mediaDevices = Object.assign(new EventTarget(), {
@@ -5003,458 +5011,6 @@
   define(g, "RTCRtpReceiver", RTCRtpReceiver);
   define(g, "RTCRtpTransceiver", RTCRtpTransceiver);
 
-  class AudioBuffer {
-    constructor(opts = {}) {
-      this.numberOfChannels = Math.max(1, Number(opts.numberOfChannels) || 1);
-      this.length = Math.max(1, Number(opts.length) || 1);
-      this.sampleRate = Number(opts.sampleRate) || 48000;
-      this.duration = this.length / this.sampleRate;
-      this._channels = [];
-      for (let i = 0; i < this.numberOfChannels; i++) this._channels.push(new Float32Array(this.length));
-    }
-    getChannelData(ch = 0) { return this._channels[ch] || new Float32Array(this.length); }
-    copyFromChannel(dst, ch = 0, off = 0) { dst.set(this.getChannelData(ch).subarray(off, off + dst.length)); }
-    copyToChannel(src, ch = 0, off = 0) { this.getChannelData(ch).set(src, off); }
-  }
-  define(g, "AudioBuffer", AudioBuffer);
-
-  class AudioParam {
-    constructor(defaultVal = 0, minVal = -3.4028234663852886e+38, maxVal = 3.4028234663852886e+38) {
-      this.value = defaultVal;
-      this.defaultValue = defaultVal;
-      this.minValue = minVal;
-      this.maxValue = maxVal;
-      this.automationRate = "a-rate";
-      this._events = [];
-    }
-    setValueAtTime(v, t) { this.value = Number(v); this._events.push({ type: "set", v: Number(v), t: Number(t) || 0 }); return this; }
-    linearRampToValueAtTime(v, t) { this._events.push({ type: "linear", v: Number(v), t: Number(t) || 0 }); return this; }
-    exponentialRampToValueAtTime(v, t) { this._events.push({ type: "exp", v: Number(v), t: Number(t) || 0 }); return this; }
-    setTargetAtTime(v, t, tc) { this._events.push({ type: "target", v: Number(v), t: Number(t) || 0, tc: Number(tc) || 0.01 }); return this; }
-    setValueCurveAtTime(values, t, d) { this._events.push({ type: "curve", values: Array.from(values || []), t: Number(t) || 0, d: Number(d) || 0 }); return this; }
-    cancelScheduledValues(t) { this._events = this._events.filter((e) => e.t < Number(t)); return this; }
-    cancelAndHoldAtTime(t) { return this.cancelScheduledValues(t); }
-    _valueAt(t) {
-      let v = this.value;
-      for (const e of this._events) {
-        if (e.t <= t) v = e.v;
-      }
-      return v;
-    }
-  }
-  define(g, "AudioParam", AudioParam);
-
-  class AudioNode extends EventTarget {
-    constructor(ctx, kind, inputs = 1, outputs = 1) {
-      super();
-      this.context = ctx;
-      this._kind = kind;
-      this.numberOfInputs = inputs;
-      this.numberOfOutputs = outputs;
-      this.channelCount = 2;
-      this.channelCountMode = "max";
-      this.channelInterpretation = "speakers";
-      this._dests = [];
-      this._sources = [];
-    }
-    connect(dest) {
-      if (dest && !this._dests.includes(dest)) {
-        this._dests.push(dest);
-        if (Array.isArray(dest._sources) && !dest._sources.includes(this)) dest._sources.push(this);
-      }
-      return dest;
-    }
-    disconnect(dest) {
-      if (!dest) {
-        for (const d of this._dests) {
-          if (Array.isArray(d._sources)) d._sources = d._sources.filter((s) => s !== this);
-        }
-        this._dests = [];
-        return;
-      }
-      this._dests = this._dests.filter((d) => d !== dest);
-      if (Array.isArray(dest._sources)) dest._sources = dest._sources.filter((s) => s !== this);
-    }
-  }
-  define(g, "AudioNode", AudioNode);
-
-  class AudioDestinationNode extends AudioNode {
-    constructor(ctx, ch = 2) {
-      super(ctx, "destination", 1, 0);
-      this.maxChannelCount = ch;
-    }
-  }
-  define(g, "AudioDestinationNode", AudioDestinationNode);
-
-  class AudioScheduledSourceNode extends AudioNode {
-    constructor(ctx, kind) {
-      super(ctx, kind, 0, 1);
-      this._startTime = null;
-      this._stopTime = Infinity;
-      this.onended = null;
-    }
-    start(when = 0) {
-      this._startTime = Math.max(0, Number(when) || 0);
-      const c = this.context;
-      if (c instanceof AudioContext) sourceStarts(c);
-    }
-    stop(when = 0) { this._stopTime = Math.max(0, Number(when) || 0); }
-  }
-  define(g, "AudioScheduledSourceNode", AudioScheduledSourceNode);
-
-  class OscillatorNode extends AudioScheduledSourceNode {
-    constructor(ctx) {
-      super(ctx, "oscillator");
-      this.type = "sine";
-      this.frequency = new AudioParam(440, -ctx.sampleRate / 2, ctx.sampleRate / 2);
-      this.detune = new AudioParam(0);
-    }
-    setPeriodicWave() {}
-  }
-  define(g, "OscillatorNode", OscillatorNode);
-
-  class ConstantSourceNode extends AudioScheduledSourceNode {
-    constructor(ctx) {
-      super(ctx, "constant");
-      this.offset = new AudioParam(1);
-    }
-  }
-  define(g, "ConstantSourceNode", ConstantSourceNode);
-
-  class AudioBufferSourceNode extends AudioScheduledSourceNode {
-    constructor(ctx) {
-      super(ctx, "bufferSource");
-      this.buffer = null;
-      this.loop = false;
-      this.loopStart = 0;
-      this.loopEnd = 0;
-      this.playbackRate = new AudioParam(1);
-      this.detune = new AudioParam(0);
-    }
-  }
-  define(g, "AudioBufferSourceNode", AudioBufferSourceNode);
-
-  class GainNode extends AudioNode {
-    constructor(ctx) {
-      super(ctx, "gain", 1, 1);
-      this.gain = new AudioParam(1);
-    }
-  }
-  define(g, "GainNode", GainNode);
-
-  class BiquadFilterNode extends AudioNode {
-    constructor(ctx) {
-      super(ctx, "biquad", 1, 1);
-      this.type = "lowpass";
-      this.frequency = new AudioParam(350, 10, ctx.sampleRate / 2);
-      this.detune = new AudioParam(0);
-      this.Q = new AudioParam(1, 0.0001, 1000);
-      this.gain = new AudioParam(0, -40, 40);
-    }
-    getFrequencyResponse(freqHz, magOut, phaseOut) {
-      if (!freqHz || !magOut || !phaseOut) return;
-      for (let i = 0; i < freqHz.length; i++) { magOut[i] = 1; phaseOut[i] = 0; }
-    }
-  }
-  define(g, "BiquadFilterNode", BiquadFilterNode);
-
-  class DynamicsCompressorNode extends AudioNode {
-    constructor(ctx) {
-      super(ctx, "compressor", 1, 1);
-      this.threshold = new AudioParam(-24, -100, 0);
-      this.knee = new AudioParam(30, 0, 40);
-      this.ratio = new AudioParam(12, 1, 20);
-      this.attack = new AudioParam(0.003, 0, 1);
-      this.release = new AudioParam(0.25, 0, 1);
-      this.reduction = 0;
-    }
-  }
-  define(g, "DynamicsCompressorNode", DynamicsCompressorNode);
-
-  class AnalyserNode extends AudioNode {
-    constructor(ctx) {
-      super(ctx, "analyser", 1, 1);
-      this.fftSize = 2048;
-      this.minDecibels = -100;
-      this.maxDecibels = -30;
-      this.smoothingTimeConstant = 0.8;
-    }
-    get frequencyBinCount() { return this.fftSize >>> 1; }
-    getByteFrequencyData(a) { if (a) a.fill(0); }
-    getFloatFrequencyData(a) { if (a) a.fill(-100); }
-    getByteTimeDomainData(a) { if (a) a.fill(128); }
-    getFloatTimeDomainData(a) { if (a) a.fill(0); }
-  }
-  define(g, "AnalyserNode", AnalyserNode);
-
-  class BaseAudioContext extends EventTarget {
-    constructor(sampleRate = 48000, channels = 2) {
-      super();
-      this._state = "running";
-      this._sampleRate = Number(sampleRate) || 48000;
-      this._startMs = performance.now();
-      this._destination = new AudioDestinationNode(this, channels);
-      this._listener = _int.__as("AudioListener", {
-        positionX: new AudioParam(0), positionY: new AudioParam(0), positionZ: new AudioParam(0),
-        forwardX: new AudioParam(0), forwardY: new AudioParam(0), forwardZ: new AudioParam(-1),
-        upX: new AudioParam(0), upY: new AudioParam(1), upZ: new AudioParam(0),
-        setPosition() {}, setOrientation() {},
-      });
-      this._audioWorklet = _int.__as("AudioWorklet", { addModule() { return Promise.resolve(); } });
-    }
-    get state() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._state; }
-    get sampleRate() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._sampleRate; }
-    get destination() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._destination; }
-    get listener() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._listener; }
-    get audioWorklet() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return this._audioWorklet; }
-    get renderQuantumSize() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return 128; }
-    get currentTime() { if (!(this instanceof BaseAudioContext) || Object.prototype.hasOwnProperty.call(this, "constructor")) throw new TypeError("Illegal invocation"); return Math.max(0, (performance.now() - this._startMs) / 1000); }
-    createBuffer(channels, length, sampleRate) {
-      return new AudioBuffer({ numberOfChannels: channels, length, sampleRate: sampleRate || this.sampleRate });
-    }
-    createBufferSource() { return new AudioBufferSourceNode(this); }
-    createOscillator() { return new OscillatorNode(this); }
-    createConstantSource() { return new ConstantSourceNode(this); }
-    createGain() { return new GainNode(this); }
-    createBiquadFilter() { return new BiquadFilterNode(this); }
-    createDynamicsCompressor() { return new DynamicsCompressorNode(this); }
-    createAnalyser() { return new AnalyserNode(this); }
-    createDelay(maxDelayTime = 1) {
-      const n = _int.__as("DelayNode", new AudioNode(this, "delay", 1, 1));
-      n.delayTime = new AudioParam(0, 0, maxDelayTime);
-      return n;
-    }
-    createChannelSplitter(numOutputs = 6) { return _int.__as("ChannelSplitterNode", new AudioNode(this, "splitter", 1, numOutputs)); }
-    createChannelMerger(numInputs = 6) { return _int.__as("ChannelMergerNode", new AudioNode(this, "merger", numInputs, 1)); }
-    createStereoPanner() { const n = _int.__as("StereoPannerNode", new AudioNode(this, "stereoPanner", 1, 1)); n.pan = new AudioParam(0, -1, 1); return n; }
-    createWaveShaper() { const n = _int.__as("WaveShaperNode", new AudioNode(this, "waveShaper", 1, 1)); n.curve = null; n.oversample = "none"; return n; }
-    createConvolver() { const n = _int.__as("ConvolverNode", new AudioNode(this, "convolver", 1, 1)); n.buffer = null; n.normalize = true; return n; }
-    createPanner() {
-      const n = _int.__as("PannerNode", new AudioNode(this, "panner", 1, 1));
-      n.panningModel = "equalpower"; n.distanceModel = "inverse";
-      n.positionX = new AudioParam(0); n.positionY = new AudioParam(0); n.positionZ = new AudioParam(0);
-      n.orientationX = new AudioParam(1); n.orientationY = new AudioParam(0); n.orientationZ = new AudioParam(0);
-      return n;
-    }
-    createPeriodicWave(real, imag) { return { _real: real, _imag: imag }; }
-    createIIRFilter(feedforward, feedback) {
-      const n = _int.__as("IIRFilterNode", new AudioNode(this, "iir", 1, 1));
-      n._ff = feedforward; n._fb = feedback;
-      n.getFrequencyResponse = (f, m, p) => { if (m) m.fill(1); if (p) p.fill(0); };
-      return _int.__as("IIRFilterNode", n);
-    }
-    createScriptProcessor(bufSize = 1024, inCh = 1, outCh = 1) {
-      const n = _int.__as("ScriptProcessorNode", new AudioNode(this, "scriptProcessor", inCh, outCh));
-      n.bufferSize = bufSize; n.onaudioprocess = null;
-      return n;
-    }
-    decodeAudioData(buf, ok, err) {
-      const res = this.createBuffer(1, Math.max(1, Math.floor(this.sampleRate / 10)), this.sampleRate);
-      if (typeof ok === "function") queueMicrotask(() => ok(res));
-      return Promise.resolve(res);
-    }
-  }
-  define(g, "BaseAudioContext", BaseAudioContext);
-  _int.__defineHandlers(BaseAudioContext.prototype, ["onstatechange", "onerror"]);
-
-  // An AudioContext runs from the start if the page may play
-  // sound by itself (pkg/web/content/autoplay.go). If not it is suspended until resume(),
-  // or the start of a source, after the user has used the page: blink's
-  // audio_context.cc.
-  const maySound = () => { const a = host("windowActive"); return !!a && a.sound !== 0; };
-  const barred = (c) => { if (c._held && maySound()) c._held = false; return c._held; };
-  const warnBarred = () => console.warn("The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio");
-  const audioTask = (fn) => setTimeout(fn, 0);
-  const audioState = (c, state) => {
-    if (c._state === state || c._state === "closed") return;
-    if (state === "running") c._startMs = performance.now(); else if (c._state === "running") c._played += performance.now() - c._startMs;
-    c._state = state;
-    audioTask(() => _int.__dispatchTo(c, new Event("statechange")));
-  };
-  const audioRuns = (c) => {
-    audioState(c, "running");
-    const waits = c._waits;
-    c._waits = [];
-    for (const [ok] of waits) ok();
-  };
-  const sourceStarts = (c) => {
-    if (c._state === "closed" || !c._held) return;
-    const no = barred(c);
-    if (c._state !== "suspended" || c._byUser) return;
-    if (no) warnBarred(); else audioRuns(c);
-  };
-  const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
-  class AudioContext extends BaseAudioContext {
-    constructor(opts = {}) {
-      super(Number(opts.sampleRate) || host("soundRate") || 48000, 2);
-      this._state = "suspended";
-      this._played = 0;
-      this._waits = [];
-      this._held = true;
-      this._byUser = false;
-      if (!barred(this)) audioRuns(this);
-      this._baseLatency = 0.01; // the 10 ms that the system takes at a time
-      this._outputLatency = 0.01;
-      this._sinkId = "";
-      this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
-    }
-    get currentTime() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return Math.max(0, this._played + (this._state === "running" ? performance.now() - this._startMs : 0)) / 1000; }
-    get baseLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._baseLatency; }
-    get outputLatency() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._outputLatency; }
-    get sinkId() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._sinkId; }
-    get playbackStats() { if (!(this instanceof AudioContext)) throw new TypeError("Illegal invocation"); return this._playbackStats; }
-    createMediaElementSource(el) { const n = new AudioNode(this, "mediaElement", 0, 1); n.mediaElement = el; return n; }
-    createMediaStreamSource(stream) { const n = new AudioNode(this, "mediaStream", 0, 1); n.mediaStream = stream; return n; }
-    createMediaStreamDestination() { const n = new AudioNode(this, "mediaStreamDest", 1, 0); n.stream = new MediaStream([new MediaStreamTrack("audio", "MediaStreamAudioDestinationNode", { settings: { sampleRate: this.sampleRate, channelCount: 2 } })]); return n; } // its track is silent: the graph has no live output
-    getOutputTimestamp() { return { contextTime: this.currentTime, performanceTime: performance.now() }; }
-    setSinkId(id) { this._sinkId = String(id || ""); return Promise.resolve(); }
-    resume() {
-      if (this._state === "closed") return audioClosed("resume");
-      this._byUser = false;
-      return new Promise((ok, no) => {
-        this._waits.push([ok, no]);
-        if (barred(this)) warnBarred(); else audioTask(() => { if (!this._byUser) audioRuns(this); });
-      });
-    }
-    suspend() {
-      if (this._state === "closed") return audioClosed("suspend");
-      this._byUser = true;
-      audioState(this, "suspended");
-      return Promise.resolve();
-    }
-    close() {
-      if (this._state === "closed") return audioClosed("close");
-      return new Promise((ok) => audioTask(() => {
-        audioState(this, "closed");
-        const waits = this._waits;
-        this._waits = [];
-        for (const [, no] of waits) no(new DOMException("Cannot resume a closed AudioContext.", "InvalidStateError"));
-        ok();
-      }));
-    }
-  }
-  _int.__defineHandlers(AudioContext.prototype, ["onsinkchange"]);
-  define(g, "AudioContext", AudioContext);
-  define(g, "webkitAudioContext", AudioContext);
-
-  // OfflineAudioContext: pure-JS Web Audio DSP renderer for oscillators, gain,
-  // dynamics compression, and buffer sources into a real Float32Array AudioBuffer.
-  class OfflineAudioContext extends BaseAudioContext {
-    constructor(channelsOrOpts, length, sampleRate) {
-      let ch = 1, len = 0, sr = 44100;
-      if (channelsOrOpts && typeof channelsOrOpts === "object") {
-        ch = Number(channelsOrOpts.numberOfChannels) || 1;
-        len = Number(channelsOrOpts.length) || 0;
-        sr = Number(channelsOrOpts.sampleRate) || 44100;
-      } else {
-        ch = Number(channelsOrOpts) || 1;
-        len = Number(length) || 0;
-        sr = Number(sampleRate) || 44100;
-      }
-      super(sr, ch);
-      this._state = "suspended";
-      this._length = Math.max(0, Math.floor(len));
-      this._channels = Math.max(1, Math.floor(ch));
-    }
-    get length() { if (!(this instanceof OfflineAudioContext)) throw new TypeError("Illegal invocation"); return this._length; }
-    get currentTime() { if (!(this instanceof OfflineAudioContext)) throw new TypeError("Illegal invocation"); return this._renderedTime || 0; }
-    _renderNode(node, len, sr) {
-      const out = new Float32Array(len);
-      if (!node) return out;
-      if (node._kind === "oscillator") {
-        const startS = node._startTime == null ? len : Math.floor(node._startTime * sr);
-        const stopS = isFinite(node._stopTime) ? Math.min(len, Math.floor(node._stopTime * sr)) : len;
-        let phase = 0;
-        for (let i = startS; i < stopS; i++) {
-          const t = i / sr;
-          const freq = node.frequency._valueAt(t);
-          const p = phase - Math.floor(phase);
-          if (node.type === "triangle") {
-            out[i] = p < 0.25 ? 4 * p : (p < 0.75 ? 2 - 4 * p : 4 * p - 4);
-          } else if (node.type === "sawtooth") {
-            out[i] = 2 * p - 1;
-          } else if (node.type === "square") {
-            out[i] = p < 0.5 ? 1 : -1;
-          } else {
-            out[i] = Math.sin(2 * Math.PI * p);
-          }
-          phase += freq / sr;
-        }
-        return out;
-      }
-      if (node._kind === "constant") {
-        const startS = node._startTime == null ? len : Math.floor(node._startTime * sr);
-        const stopS = isFinite(node._stopTime) ? Math.min(len, Math.floor(node._stopTime * sr)) : len;
-        for (let i = startS; i < stopS; i++) out[i] = node.offset._valueAt(i / sr);
-        return out;
-      }
-      if (node._kind === "bufferSource" && node.buffer) {
-        const src = node.buffer.getChannelData(0);
-        const startS = node._startTime == null ? len : Math.floor(node._startTime * sr);
-        const stopS = isFinite(node._stopTime) ? Math.min(len, Math.floor(node._stopTime * sr)) : len;
-        for (let i = startS; i < stopS; i++) {
-          const idx = i - startS;
-          if (idx < src.length) out[i] = src[idx];
-        }
-        return out;
-      }
-      // Sum upstream source buffers.
-      for (const s of (node._sources || [])) {
-        const sb = this._renderNode(s, len, sr);
-        for (let i = 0; i < len; i++) out[i] += sb[i];
-      }
-      if (node._kind === "gain") {
-        for (let i = 0; i < len; i++) out[i] *= node.gain._valueAt(i / sr);
-      } else if (node._kind === "compressor") {
-        const threshDb = node.threshold.value;
-        const kneeDb = Math.max(0.001, node.knee.value);
-        const ratio = Math.max(1, node.ratio.value);
-        const atk = Math.exp(-1 / Math.max(1, node.attack.value * sr));
-        const rel = Math.exp(-1 / Math.max(1, node.release.value * sr));
-        let env = 0;
-        for (let i = 0; i < len; i++) {
-          const x = out[i];
-          const ax = Math.abs(x);
-          env = ax > env ? atk * env + (1 - atk) * ax : rel * env + (1 - rel) * ax;
-          const db = env > 1e-6 ? 20 * Math.log10(env) : -120;
-          let gainDb = 0;
-          if (db > threshDb + kneeDb / 2) {
-            gainDb = threshDb + (db - threshDb) / ratio - db;
-          } else if (db > threshDb - kneeDb / 2) {
-            const d = db - threshDb + kneeDb / 2;
-            gainDb = ((1 / ratio - 1) * d * d) / (2 * kneeDb);
-          }
-          out[i] = x * Math.pow(10, gainDb / 20);
-        }
-      }
-      return out;
-    }
-    startRendering() {
-      const len = Math.min(this.length, 480000); // cap at 10s @ 48kHz for safety
-      const buf = this.createBuffer(this._channels, this.length, this.sampleRate);
-      const rendered = this._renderNode(this.destination, len, this.sampleRate);
-      for (let ch = 0; ch < this._channels; ch++) {
-        buf.getChannelData(ch).set(rendered);
-      }
-      this._renderedTime = this.length / this.sampleRate;
-      this._state = "closed";
-      return new Promise((resolve) => {
-        queueMicrotask(() => {
-          const ev = new Event("complete");
-          ev.renderedBuffer = buf;
-          _int.__dispatchTo(this, ev);
-          resolve(buf);
-        });
-      });
-    }
-    suspend() { return Promise.resolve(); }
-    resume() { return Promise.resolve(); }
-    close() { this._state = "closed"; return Promise.resolve(); }
-  }
-  _int.__defineHandlers(OfflineAudioContext.prototype, ["oncomplete"]);
-  define(g, "OfflineAudioContext", OfflineAudioContext);
-  define(g, "webkitOfflineAudioContext", OfflineAudioContext);
-
   // ---- Misc window methods & Chrome globals -------------------------------
   // The script stands still until they are answered.
   define(g, "alert", (...m) => { host("dialog", "alert", m.length > 0 ? String(m[0]) : "", ""); });
@@ -5693,7 +5249,7 @@
   // typeof C === "function", C.prototype[Symbol.toStringTag] === name, new C() throws TypeError).
   const webidlIfaces = (
     "AbsoluteOrientationSensor AbstractRange Accelerometer Animation AnimationEffect AnimationPlaybackEvent AnimationTimeline AnimationTrigger AsyncDisposableStack " +
-    "AudioListener AudioParamMap AudioPlaybackStats AudioProcessingEvent AudioSinkInfo AudioWorklet " +
+    "AudioParamMap " +
     "AuthenticatorAssertionResponse AuthenticatorAttestationResponse AuthenticatorResponse BackgroundFetchManager BackgroundFetchRecord BackgroundFetchRegistration " +
     "BatteryManager BeforeInstallPromptEvent Bluetooth BluetoothCharacteristicProperties BluetoothDevice " +
     "BluetoothRemoteGATTCharacteristic BluetoothRemoteGATTDescriptor BluetoothRemoteGATTServer BluetoothRemoteGATTService BluetoothUUID " +
@@ -5704,9 +5260,9 @@
     "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
-    "ChannelMergerNode ChannelSplitterNode ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
-    "ContentVisibilityAutoStateChangeEvent ConvolverNode CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
-    "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList DelayNode " +
+    "ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +
+    "ContentVisibilityAutoStateChangeEvent CookieChangeEvent CookieStore CookieStoreManager CrashReportContext CreateMonitor CropTarget " +
+    "CustomElementRegistry CustomStateSet DOMError DOMImplementation DOMRectList DOMStringList DataTransferItem DataTransferItemList " +
     "DelegatedInkTrailPresenter DeviceMotionEvent DeviceMotionEventAcceleration DeviceMotionEventRotationRate DeviceOrientationEvent DevicePosture " +
     "DigitalCredential DisposableStack DocumentPictureInPicture DocumentPictureInPictureEvent DocumentTimeline ElementGeometryUpdateEvent " +
     "ElementImage ElementInternals EncodedAudioChunk EncodedVideoChunk EventCounts External EyeDropper FeaturePolicy FederatedCredential FetchLaterResult " +
@@ -5721,22 +5277,22 @@
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +
     "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
-    "IIRFilterNode IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
+    "IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
     "ImageCapture ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +
     "InterestEvent Keyboard KeyboardLayoutMap KeyframeEffect LanguageDetector LanguageModel LargestContentfulPaint " +
     "LaunchParams LaunchQueue LayoutShift LayoutShiftAttribution LinearAccelerationSensor Lock MIDIAccess MIDIConnectionEvent MIDIInput MIDIInputMap " +
-    "MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaCapabilities MediaDeviceInfo MediaDevices MediaElementAudioSourceNode MediaEncryptedEvent " +
+    "MIDIMessageEvent MIDIOutput MIDIOutputMap MIDIPort MediaCapabilities MediaDeviceInfo MediaDevices MediaEncryptedEvent " +
     "MediaError MediaKeyMessageEvent MediaKeySession MediaKeyStatusMap MediaKeySystemAccess MediaKeys MediaList MediaMetadata MediaSession " +
-    "MediaSource MediaSourceHandle MediaStreamAudioDestinationNode MediaStreamAudioSourceNode MediaStreamEvent MediaStreamTrackAudioStats " +
+    "MediaSource MediaSourceHandle MediaStreamEvent MediaStreamTrackAudioStats " +
     "MediaStreamTrackEvent MediaStreamTrackGenerator MediaStreamTrackProcessor MediaStreamTrackVideoStats NamedNodeMap NavigateEvent Navigation " +
     "NavigationActivation NavigationCurrentEntryChangeEvent NavigationDestination NavigationHistoryEntry NavigationPrecommitController " +
     "NavigationPreloadManager NavigationTransition NavigatorLogin NavigatorManagedData NodeFilter NodeIterator NodeRange NotRestoredReasonDetails " +
-    "NotRestoredReasons OTPCredential OfflineAudioCompletionEvent OpaqueRange " +
-    "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PannerNode PasswordCredential PaymentAddress PaymentManager " +
+    "NotRestoredReasons OTPCredential OpaqueRange " +
+    "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PasswordCredential PaymentAddress PaymentManager " +
     "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
     "PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming " +
-    "PerformanceServerTiming PeriodicSyncManager PeriodicWave PermissionsPolicy PictureInPictureEvent " +
-    "PictureInPictureWindow Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent " +
+    "PerformanceServerTiming PeriodicSyncManager PermissionsPolicy " +
+    "Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent " +
     "PresentationConnectionCloseEvent PresentationConnectionList PresentationReceiver PresentationRequest PressureObserver PressureRecord Profiler " +
     "PushSubscription PushSubscriptionOptions QuotaExceededError RTCCertificate RTCDTMFSender RTCDTMFToneChangeEvent RTCDataChannelEvent RTCDtlsTransport " +
     "RTCEncodedAudioFrame RTCEncodedVideoFrame RTCError RTCErrorEvent RTCIceTransport RTCPeerConnectionIceErrorEvent RTCPeerConnectionIceEvent " +
@@ -5753,10 +5309,10 @@
     "SVGLength SVGLengthList SVGLinearGradientElement SVGMPathElement SVGMarkerElement SVGMaskElement SVGMatrix SVGMetadataElement SVGNumber SVGNumberList " +
     "SVGPatternElement SVGPoint SVGPointList SVGPreserveAspectRatio SVGRadialGradientElement SVGRect SVGScriptElement SVGSetElement SVGStopElement " +
     "SVGStringList SVGStyleElement SVGSwitchElement SVGTextContentElement SVGTextPathElement SVGTextPositioningElement SVGTitleElement SVGTransform " +
-    "SVGTransformList SVGUnitTypes SVGViewElement Scheduler Scheduling ScreenDetailed ScreenDetails ScriptProcessorNode Selection " +
+    "SVGTransformList SVGUnitTypes SVGViewElement Scheduler Scheduling ScreenDetailed ScreenDetails Selection " +
     "Sensor SensorErrorEvent Serial SerialPort SnapEvent SourceBuffer SourceBufferList SpeechGrammar " +
     "SpeechGrammarList SpeechRecognitionErrorEvent SpeechRecognitionEvent SpeechRecognitionPhrase SpeechSynthesis " +
-    "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StereoPannerNode StorageBucket StorageBucketManager StylePropertyMap " +
+    "SpeechSynthesisErrorEvent SpeechSynthesisEvent SpeechSynthesisVoice StorageBucket StorageBucketManager StylePropertyMap " +
     "StylePropertyMapReadOnly StyleSheetList Summarizer SuppressedError SyncManager TaskAttributionTiming TaskController " +
     "TaskPriorityChangeEvent TaskSignal TextEvent TextFormat TextFormatUpdateEvent TextTrack TextTrackCue TextTrackCueList TextTrackList TextUpdateEvent " +
     "TimeRanges TimelineTrigger TimelineTriggerRange TimelineTriggerRangeList ToggleEvent Touch TouchList TrackEvent TransformStreamDefaultController " +
@@ -5764,7 +5320,7 @@
     "USBDevice USBEndpoint USBInTransferResult USBInterface USBIsochronousInTransferPacket USBIsochronousInTransferResult USBIsochronousOutTransferPacket " +
     "USBIsochronousOutTransferResult USBOutTransferResult UserActivation VTTCue ValidityState VideoColorSpace " +
     "VideoPlaybackQuality ViewTransition ViewTransitionTypeSet Viewport VirtualKeyboard VirtualKeyboardGeometryChangeEvent " +
-    "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
+    "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WebSocketError WebSocketStream WebTransport " +
     "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
     "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
     "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XRAnchor XRAnchorSet XRBoundedReferenceSpace " +

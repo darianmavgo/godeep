@@ -35,6 +35,9 @@ type Profile struct {
 	run              func(name string, fn func())
 	own              bool // the fetcher was made here
 
+	floatMu sync.Mutex
+	float   *content.Float // the last picture in picture
+
 	closedMu sync.Mutex
 	closed   []closedEntry // tabs and windows, the last one closed at the end
 }

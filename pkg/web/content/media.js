@@ -5,18 +5,33 @@
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
   const task = (fn) => setTimeout(fn, 0);
-  const fire = (t, type) => t.dispatchEvent(new Event(type));
+  let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
+  const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));
   const queue = (t, type) => task(() => fire(t, type));
   const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
   const called = (fn, name) => fn && Object.defineProperty(fn, "name", { value: name, configurable: true });
   const getters = (proto, o) => { for (const k in o) Object.defineProperty(proto, k, { configurable: true, enumerable: true, get: called(o[k][0] || o[k], "get " + k), set: called(o[k][1], "set " + k) }); };
   const err = (name, msg) => new DOMException(msg || name, name);
+  // says has the errors of f begin with where they came up, as Chromium's do.
+  const says = (f, where) => {
+    const to = { [f.name](...args) {
+      try { return f.apply(this, args); } catch (e) {
+        throw e instanceof DOMException && !e.message.startsWith("Failed to ") ? err(e.name, where + e.message) : e;
+      }
+    } }[f.name];
+    return Object.defineProperty(to, "length", { value: f.length, configurable: true });
+  };
   // idl makes what a class has look as the standard's: enumerable, and with a
   // name of its own.
   const idl = (C, ...statics) => {
     for (const o of [C.prototype, C]) for (const k of Object.getOwnPropertyNames(o)) {
       if (o === C ? !statics.includes(k) : k === "constructor") continue;
       const d = Object.getOwnPropertyDescriptor(o, k);
+      if (o !== C && typeof k === "string") {
+        if (d.get) d.get = says(d.get, `Failed to read the '${k}' property from '${C.name}': `);
+        if (d.set) d.set = says(d.set, `Failed to set the '${k}' property on '${C.name}': `);
+        if (typeof d.value === "function") d.value = says(d.value, `Failed to execute '${k}' on '${C.name}': `);
+      }
       if (d.configurable) { d.enumerable = true; Object.defineProperty(o, k, d); }
     }
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
@@ -145,7 +160,7 @@
     set appendWindowStart(v) {
       v = finite(v, "appendWindowStart", "SourceBuffer");
       const p = still(this);
-      if (v < 0 || v >= p.to) throw new TypeError(`Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (${v}) is outside the range [0, ${p.to}).`);
+      if (v < 0 || v >= p.to) throw new TypeError(`Failed to set the 'appendWindowStart' property on 'SourceBuffer': The value provided (${v}) is outside the range (0, ${p.to}].`);
       media("window", p.id, p.from = v, p.to);
     }
     get appendWindowEnd() { return priv.get(this).to; }
@@ -200,7 +215,7 @@
       want(arguments, 2, "remove' on 'SourceBuffer");
       start = finite(start, "start"); end = +end;
       const p = still(this), long = p.ms.duration;
-      if (!(start >= 0 && start <= long)) throw new TypeError(`Failed to execute 'remove' on 'SourceBuffer': The start provided (${start}) is outside the range (0, ${long}).`);
+      if (!(start >= 0 && start <= long)) throw new TypeError(`Failed to execute 'remove' on 'SourceBuffer': The start provided (${start}) is outside the range (0, ${long || 0}).`);
       if (!(end > start)) throw new TypeError(`Failed to execute 'remove' on 'SourceBuffer': The end value provided (${end}) must be greater than the start value provided (${start}).`);
       reopen(p.ms);
       begin(this, p, "remove", () => { media("remove", p.id, start, end); });
@@ -245,7 +260,7 @@
     }
     set duration(v) {
       if (!priv.has(this)) throw new TypeError("Illegal invocation");
-      if (!((v = +v) >= 0)) throw new TypeError(`Failed to set the 'duration' property on 'MediaSource': The value provided (${v}) is less than the minimum bound (0).`);
+      if (!((v = +v) >= 0)) throw new TypeError(`Failed to set the 'duration' property on 'MediaSource': The duration provided (${v}) is less than the minimum bound (0).`);
       const p = usable(this);
       if (v === this.duration) return;
       const [shown] = media("latest", p.id, []);
@@ -285,7 +300,7 @@
       start = finite(start, "start"); end = finite(end, "end");
       const p = priv.get(this);
       if (p.state !== "open") throw err("InvalidStateError", "The MediaSource's readyState is not 'open'.");
-      if (start < 0 || start > end) throw new TypeError("Failed to execute 'setLiveSeekableRange' on 'MediaSource': The start value provided is negative or greater than the end value.");
+      if (start < 0 || start > end) throw new TypeError(`Failed to execute 'setLiveSeekableRange' on 'MediaSource': The start value provided (${start}) is outside the range [0, ${end}].`);
       media("live", p.id, start, end);
     }
     clearLiveSeekableRange() {
@@ -364,13 +379,20 @@
 
   const urls = new Map(), revoked = new Set(); // addresses of MediaSources, and those taken back
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  const ownOrigin = Object.getOwnPropertyDescriptor(globalThis, "origin").get; // the page may put its own there
+  // ownBlob is a copy of o if that is a Blob of another frame.
+  const ownBlob = (o) => {
+    if (o === null || typeof o !== "object" || o instanceof Blob || !/^\[object (Blob|File)\]$/.test(Object.prototype.toString.call(o)) || !o._bytes) return o;
+    return new Blob([Uint8Array.from(o._bytes)], { type: o.type });
+  };
   URL.createObjectURL = function createObjectURL(o) {
     if (!(o instanceof MediaSource)) {
+      if (arguments.length) o = ownBlob(o);
       const u = create.call(URL, o);
       if (o instanceof Blob) media("blob", 0, u, o.type, o._bytes);
       return u;
     }
-    const u = "blob:" + location.origin + "/" + uuid();
+    const u = "blob:" + ownOrigin() + "/" + uuid();
     urls.set(u, o);
     return u;
   };
@@ -431,7 +453,7 @@
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
   const drawn = new Set(); // whose subtitles are about to be drawn anew
-  const texts = tracks({ priv, inner, handlers, idl, task, fire, err, want, finite,
+  const texts = tracks({ priv, inner, handlers, idl, task, fire, send: (t, ev) => send(t, ev), err, want, finite,
     redraw: (el) => {
       if (!(el instanceof HTMLVideoElement) || drawn.has(el)) return;
       drawn.add(el);
@@ -738,7 +760,7 @@
     going = true;
     queueMicrotask(() => {
       going = false;
-      for (const el of playing) if (el.paused) playing.delete(el); else if (!el.isConnected && of(el).home) el.pause();
+      for (const el of playing) if (el.paused) playing.delete(el); else if (!el.isConnected && of(el).home && !media("float", idOf(el), "is", el)) el.pause();
     });
   };
   getters(M, {
@@ -926,12 +948,14 @@
     if (all.length) items.push({ label: "Captions", sub: shown.length ? name(shown[0]) : "", icon: "captions", value: "captions" });
     const live = g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
     if (!live && !el.controlsList.contains("noplaybackrate")) items.push({ label: "Playback speed", icon: "speed", value: "speed" });
+    if (media("float", idOf(el), "may", el)) items.push({ label: media("float", idOf(el), "is", el) ? "Exit picture-in-picture" : "Picture in picture", icon: "float", value: "float" });
     put(items);
   };
   // took does what was taken in the menu.
   const took = (el, value) => {
     const [what, n] = value.split(" ");
     if (what === "back") return menu(el);
+    if (what === "float") return media("float", idOf(el), "toggle", el);
     if (n === undefined) return menu(el, what);
     if (what === "speed") { el.defaultPlaybackRate = +n; el.playbackRate = +n; return; }
     const all = [...el.textTracks].filter((t) => /^(captions|subtitles)$/.test(t.kind));
@@ -1045,5 +1069,5 @@
       if (!el.paused) settle(e); // what the event had asked for
     }
     if (type === "playing" || type === "pause" || type === "ended") heeds();
-  }, { handles });
+  }, { handles, trust: (f) => { send = f; } });
 })

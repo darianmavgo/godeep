@@ -153,6 +153,7 @@ const (
 	Mutes      // one that a script muted, whatever its muted attribute says
 	Loud       // one that a script made heard, in the same way
 	Autofilled // a field that a saved password has filled in, or shows so
+	Floats     // a video that is in a small window of its own
 
 	WithControls // a video whose controls the person wants to see
 	NoControls   // one whose controls the person wants hidden

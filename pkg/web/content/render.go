@@ -32,6 +32,7 @@ import (
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
 
@@ -67,6 +68,8 @@ type Options struct {
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
+	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
+	noFloat        bool                                                              // the page around it doesn't let it have one
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -256,6 +259,11 @@ type Page struct {
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
+	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
+	openFloat           func(*Float) bool          // Options.Float
+	noFloat             bool
+	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
+	floatJS             value.Value
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
@@ -836,6 +844,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
+		openFloat:           opt.Float,
+		noFloat:             opt.noFloat,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,

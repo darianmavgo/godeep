@@ -758,7 +758,7 @@
     }
     return true;
   };
-  _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
+  _int.__onMedia = (fn) => { onMedia = fn; fn.trust?.(_int.__dispatchTo); _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
   // nearElement is where the search for the namespaces of n begins.
@@ -4250,7 +4250,6 @@
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
     get pointerLockElement() { return null; }
-    get pictureInPictureElement() { return null; }
     get scrollingElement() { return this.documentElement; }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
@@ -4306,7 +4305,6 @@
     createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
     evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
-    exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
@@ -4317,7 +4315,6 @@
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
     ariaNotify() {}
     get activeViewTransition() { return null; }
-    get pictureInPictureEnabled() { return false; }
     get prerendering() { return false; }
     get rootElement() { return null; }
     get wasDiscarded() { return false; }

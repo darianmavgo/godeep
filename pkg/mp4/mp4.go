@@ -32,6 +32,10 @@ type Track struct {
 	// AudioSpecificConfig.
 	Config []byte
 
+	// Delay is how much of the decoded sound's beginning isn't to be heard, if
+	// the container says so itself.
+	Delay time.Duration
+
 	Samples []Sample
 
 	timescale uint32
@@ -43,11 +47,12 @@ type Track struct {
 
 // Sample is one picture or piece of sound.
 type Sample struct {
-	Offset int64
-	Size   int
-	Decode time.Duration // when to decode it
-	Show   time.Duration // when to present it
-	Key    bool          // decoding may begin here
+	Offset  int64
+	Size    int
+	Decode  time.Duration // when to decode it
+	Show    time.Duration // when to present it
+	Key     bool          // decoding may begin here
+	Discard time.Duration // how much of the decoded sound's end isn't to be heard, if the file says
 }
 
 const maxSamples = 10_000_000
@@ -472,6 +477,11 @@ func (t *Track) entry(b []byte) error {
 			t.Config = body
 		case "wave":
 			return each(body, find)
+		case "dOps": // as in the other containers, which have the numbers the other way round
+			if len(body) >= 11 {
+				t.Config = append([]byte("OpusHead\x01"), body[1], body[3], body[2], body[7], body[6], body[5], body[4], body[9], body[8])
+				t.Config = append(t.Config, body[10:]...)
+			}
 		case "dfLa": // its rate has 20 bits, and the entry's place for it 16
 			if t.Config = body; len(body) >= 42 {
 				t.Rate = int(body[18])<<12 | int(body[19])<<4 | int(body[20])>>4
