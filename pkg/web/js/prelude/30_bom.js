@@ -754,7 +754,9 @@
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
 
-  const loading = () => _int.__readyState !== "complete" && !g.navigator.userActivation?.isActive;
+  // loading is whether the load event is still to end: a page that a script goes
+  // to takes this one's place then, unless the user has just done something.
+  const loading = () => (_int.__readyState !== "complete" || _int.__loadFires === true) && !g.navigator.userActivation?.isActive;
 
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");

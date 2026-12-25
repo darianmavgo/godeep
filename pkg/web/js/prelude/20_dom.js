@@ -4289,6 +4289,7 @@
   };
   _int.__loadDone = () => {
     _int.__readyState = "complete";
+    _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
@@ -4296,6 +4297,7 @@
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
     _int.__pageTurns("pageshow", false);
+    _int.__loadFires = false;
   };
   _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
   // __askLeave tells the page that it is about to be left, and reports whether it
