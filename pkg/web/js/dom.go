@@ -736,6 +736,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
+		if k == "is" {
+			n.FixIs()
+		}
 		if together(n, k) {
 			d.give(n, k, v, true)
 			return nil, nil
@@ -747,8 +750,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if g, ok := d.host.(givenAttrs); ok && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
 			again = g.AttrGiven(n, k, v, arg(3) == true)
 		}
-		if old, ok := n.Attr[k]; ok && old == v && !again {
+		old, had := n.Attr[k]
+		if had && old == v && !again {
 			return nil, nil
+		}
+		if !had && (strings.IndexByte(k, ':') > 0 || k == "xmlns") {
+			defer n.SetAttrSpace(k, "") // setAttributeNS says otherwise after it
 		}
 		renamed := d.renames(n, k)
 		n.SetAttr(k, v)
@@ -774,6 +781,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
+		if k == "is" {
+			n.FixIs()
+		}
 		if together(n, k) {
 			d.give(n, k, "", false)
 			return nil, nil
@@ -878,6 +888,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if s := n.AssignedSlot(); s != nil {
 			return d.ID(s), nil
 		}
+		return nil, nil
+	case "isValue": // the custom element that n, a built-in one, is meant to be
+		return n.IsValue(), nil
+	case "setIs":
+		is := toStr(arg(1))
+		n.Is = &is
 		return nil, nil
 	case "defined": // n has been made a custom element
 		if n != nil && n.State&dom.Defined == 0 {
@@ -1159,16 +1175,26 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return uri, nil
 		}
 		return nil, nil
-	case "attrNS": // the full name of n's attribute with a namespace and local name
+	case "attrNS": // the full name of n's attribute with a namespace and local name, or ""
 		uri, local := toStr(arg(1)), toStr(arg(2))
-		for _, k := range n.AttrNames() {
-			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
-				if at, ok := attrSpace(n, k[:i]); at == uri || !ok && uri != "" {
-					return k, nil
-				}
+		for _, k := range n.MarkedNames() {
+			name := k
+			if uri != "" {
+				name = k[strings.IndexByte(k, ':')+1:]
+			}
+			if name == local && n.AttrSpace(k) == uri {
+				return k, nil
 			}
 		}
-		return attrKey(n, local), nil
+		return "", nil
+	case "attrSpace": // the namespace of an attribute of n, or null
+		if uri := n.AttrSpace(toStr(arg(1))); uri != "" {
+			return uri, nil
+		}
+		return nil, nil
+	case "setAttrSpace":
+		n.SetAttrSpace(toStr(arg(1)), toStr(arg(2)))
+		return nil, nil
 	case "watch": // id, kinds of changes to n itself and to what is in it
 		r := d.ref(n)
 		r.own, r.below = uint8(toInt(arg(1))), uint8(toInt(arg(2)))
@@ -1555,11 +1581,18 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 	if n.Tag == "body" || n.Tag == "html" || pos == "fixed" {
 		return x + sx, y + sy, nil
 	}
+	home := map[*dom.Node]bool{} // the trees that n may know of
+	for r := n.Root(); r != nil; r = r.ShadowHost.Root() {
+		home[r] = true
+		if r.ShadowHost == nil {
+			break
+		}
+	}
 	for p := n; ; {
-		if p.Parent == nil {
-			p = p.ShadowHost
+		if s := p.AssignedSlot(); s != nil {
+			p = s
 		} else {
-			p = p.Parent
+			p = p.Up()
 		}
 		if p != nil && p.Type == dom.TypeElement { // where it is doesn't depend on that
 			dx, dy := d.scrolled(p)
@@ -1569,6 +1602,12 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 			return x + sx, y + sy, nil
 		}
 		if p.Type != dom.TypeElement {
+			continue
+		}
+		if !home[p.Root()] {
+			if d.host.ComputedStyle(p, "position") == "fixed" && !d.holdsFixed(p) {
+				return x + sx, y + sy, nil
+			}
 			continue
 		}
 		if p.Tag == "body" {
@@ -1582,6 +1621,25 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 		if holds || pos == "static" && (p.Tag == "td" || p.Tag == "th" || p.Tag == "table") {
 			px, py, _, _, _ := d.flat(p)
 			return x - px - d.px(p, "border-left-width"), y - py - d.px(p, "border-top-width"), p
+		}
+	}
+}
+
+// holdsFixed reports whether a transform around n holds what is fixed in it.
+func (d *DOM) holdsFixed(n *dom.Node) bool {
+	for {
+		if s := n.AssignedSlot(); s != nil {
+			n = s
+		} else {
+			n = n.Up()
+		}
+		if n == nil {
+			return false
+		}
+		if n.Type == dom.TypeElement {
+			if t := d.host.ComputedStyle(n, "transform"); t != "" && t != "none" {
+				return true
+			}
 		}
 	}
 }

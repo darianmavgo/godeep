@@ -145,14 +145,24 @@
   });
   // Where the event is in its target, and in the layer that is in.
   const isPointer = (e) => e instanceof PointerEvent;
+  const inLine = new Set(["img", "canvas", "video", "audio", "iframe", "embed", "object", "input", "select", "textarea", "button", "svg", "meter", "progress"]);
   const within = (e, k) => {
     checkEvent(e);
     const s = e[X], x = k === "X";
     if (s["offset" + k] !== undefined) return s["offset" + k];
     let v = s["exact" + k] ?? s["page" + k];
     if (s.target && s.target.nodeType === 1 && s.target.isConnected) {
-      const r = s.target.getBoundingClientRect();
-      v = s["client" + k] - (x ? r.left + s.target.clientLeft : r.top + s.target.clientTop);
+      // What is in a line of text counts from the block that it is in.
+      let el = s.target, look = g.getComputedStyle(el);
+      const edge = parseFloat(look[x ? "borderLeftWidth" : "borderTopWidth"]) || 0;
+      while (look.display === "inline" && !inLine.has(el.localName)) {
+        const up = el.assignedSlot || el.parentElement || el.getRootNode().host;
+        if (!up) break;
+        el = up; look = g.getComputedStyle(el);
+        while (look.display === "contents" && (el.parentElement || el.getRootNode().host)) { el = el.parentElement || el.getRootNode().host; look = g.getComputedStyle(el); }
+      }
+      const r = el.getBoundingClientRect();
+      v = s["client" + k] - (x ? r.left : r.top) - edge;
     }
     return isPointer(e) && !wholeClicks[s.type] ? v : Math.round(v) || 0;
   };
