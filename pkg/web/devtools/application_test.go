@@ -230,6 +230,10 @@ func TestApplicationPanel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	open("Storage", "Enter")
+	until("storage quota")
+	until("Clear selected")
+	shot(t, f.Page, "application-storage")
 	open("Cookies", "ArrowRight")
 	open(s.URL, "Enter")
 	until("biscuit")

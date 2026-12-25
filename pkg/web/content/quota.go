@@ -23,7 +23,29 @@ func siteQuota(total int64) int64 { return total / 10 * 8 / 4 * 3 }
 type diskRoom struct {
 	mu          sync.Mutex
 	at          time.Time
-	total, left int64 // total is 0 where it isn't known
+	total, left int64            // total is 0 where it isn't known
+	set         map[string]int64 // by the developer tools, for a storage key
+}
+
+func (d *diskRoom) override(key string) (n int64, set bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n, set = d.set[key]
+	return n, set
+}
+
+// setOverride makes n the quota of a storage key, or with less than 0 the disk's again.
+func (d *diskRoom) setOverride(key string, n int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if n < 0 {
+		delete(d.set, key)
+		return
+	}
+	if d.set == nil {
+		d.set = map[string]int64{}
+	}
+	d.set[key] = n
 }
 
 func (d *diskRoom) look(ctx context.Context, st *settings.Store) {
@@ -39,11 +61,14 @@ func (d *diskRoom) look(ctx context.Context, st *settings.Store) {
 	}
 }
 
-// quota is what a site may keep: value, a number of MB, if it is one and less
-// than the disk allows. Where the disk isn't known it is unknown.
-func (d *diskRoom) quota(ctx context.Context, st *settings.Store, value string, unknown int64) int64 {
+// quota is what the site of a storage key may keep: value, a number of MB, if it is one and
+// less than the disk allows. Where the disk isn't known it is unknown.
+func (d *diskRoom) quota(ctx context.Context, st *settings.Store, key, value string, unknown int64) int64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if n, ok := d.set[key]; ok {
+		return n
+	}
 	d.look(ctx, st)
 	most := unknown
 	if d.total > 0 {

@@ -2589,6 +2589,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return strings.Join(parts, "; "), nil
 	case "storageUsage":
 		return p.storageUsage(), nil
+	case "storageQuota": // that the developer tools have set, if any
+		if n, set := p.swHub().files.disk.override(p.storageKey()); set {
+			return float64(n), nil
+		}
+		return nil, nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {

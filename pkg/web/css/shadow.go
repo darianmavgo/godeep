@@ -57,15 +57,6 @@ func asksHost(c *Compound) bool {
 	return false
 }
 
-// asksScope reports whether c can match the root of a @scope that is the host.
-func asksScope(c *Compound) bool {
-	return slices.ContainsFunc(c.Pseudos, func(p Pseudo) bool {
-		return p.Name == "scope" || (p.Name == "is" || p.Name == "where") && slices.ContainsFunc(p.Args, func(s Selector) bool {
-			return asksScope(&s.Parts[len(s.Parts)-1])
-		})
-	})
-}
-
 // add files c if it is for elements of another tree.
 func (f *foreign) add(c *crule) bool {
 	sel := &c.r.Sel
@@ -78,7 +69,6 @@ func (f *foreign) add(c *crule) bool {
 		f.context = f.context || anyPseudo(sel.Parts[i], func(p *Pseudo) bool { return p.Name == "host-context" })
 	}
 	var idx *[3]ruleIndex
-	both := false
 	origin := OriginInner
 	switch {
 	case last > 0 && sel.Combs[last-1] == combSlotted:
@@ -89,17 +79,11 @@ func (f *foreign) add(c *crule) bool {
 		idx, origin = &f.part, OriginOuter
 	case asksHost(&sel.Parts[last]):
 		idx = &f.host
-	case asksScope(&sel.Parts[last]) && slices.ContainsFunc(c.r.scopes, func(sc *scoping) bool { return sc.here }):
-		idx, both = &f.host, true // the host or an element of the tree is the root
 	default:
 		return false
 	}
 	if at < 0 {
-		return !both // nothing that is drawn
-	}
-	if both {
-		of := *c
-		c = &of
+		return true // nothing that is drawn
 	}
 	r := *c.r
 	if r.Origin == OriginAuthor {
@@ -108,13 +92,19 @@ func (f *foreign) add(c *crule) bool {
 	c.r, c.nanc = &r, 0 // the ancestors are those of another tree
 	idx[at].add(c)
 	c.simple = false
-	return !both
+	return true
 }
 
 // inner returns the Styler of the shadow tree of n, and whether it is new.
 func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
-	css := s.shadowCSS(n.ShadowRoot)
-	if rec.shadow != nil && rec.shadowRoot == n.ShadowRoot && rec.shadowCSS == css {
+	blocks := s.shadowSheets(n.ShadowRoot)
+	same := rec.shadow != nil && rec.shadowRoot == n.ShadowRoot
+	if same && slices.Equal(rec.shadowSheets, blocks) {
+		return rec.shadow, false
+	}
+	css := alike(blocks)
+	if same && rec.shadowCSS == css {
+		rec.shadowSheets = blocks
 		return rec.shadow, false
 	}
 	if rec.shadow != nil {
@@ -128,16 +118,7 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	rs := s.ruleSets[css]
 	if rs == nil {
 		ua, order := uaRules()
-		own := Parse(css, OriginAuthor, &order)
-		eachHere(own, func(sc *scoping) {
-			if sc.sheet != 0 && s.Owner != nil {
-				sc.owner = s.Owner(sc.sheet)
-			}
-		})
-		if n.Quirks() {
-			foldNames(own)
-		}
-		rs = NewRuleSet(append(ua[:len(ua):len(ua)], own...))
+		rs = NewRuleSet(append(ua[:len(ua):len(ua)], joined(blocks, order)...))
 		if len(s.ruleSets) > 256 {
 			clear(s.ruleSets)
 		}
@@ -148,13 +129,12 @@ func (s *Styler) inner(n *dom.Node, rec *record) (sub *Styler, fresh bool) {
 	}
 	sub = NewStyler(rs)
 	sub.ruleSets, sub.Shadow, sub.outer, sub.host = s.ruleSets, s.Shadow, s, n
-	sub.Owner = s.Owner
 	sub.rootFont, sub.remCache = s.rootFont, map[*declParsed]*remDecl{}
 	sub.units, sub.on = s.units, s.on
 	sub.evalMedia()
 	s.inShadow |= rs.feat.stateUsed
 	s.context = s.context || rs.foreign.context
-	rec.shadow, rec.shadowRoot, rec.shadowCSS = sub, n.ShadowRoot, css
+	rec.shadow, rec.shadowRoot, rec.shadowSheets, rec.shadowCSS = sub, n.ShadowRoot, blocks, css
 	return sub, true
 }
 

@@ -674,11 +674,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	// Cells one row high make the rows, then those that take in several.
 	rowH := make([]float64, nr)
 	for r, row := range t.rows {
-		for _, l := range []css.Length{row.st.Height, row.st.MinHeight} {
-			if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
-				if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
-					rowH[r] = max(rowH[r], h)
-				}
+		// A min-height does nothing here, as in Chromium.
+		l := row.st.Height
+		if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
+			if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
+				rowH[r] = max(rowH[r], h)
 			}
 		}
 	}

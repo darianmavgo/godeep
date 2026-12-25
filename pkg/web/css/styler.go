@@ -1,6 +1,7 @@
 package css
 
 import (
+	"fmt"
 	"hash/maphash"
 	"math"
 	"slices"
@@ -27,7 +28,6 @@ type Styler struct {
 	Moving func(*dom.Node) bool
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
-	Owner  func(sheet int) *dom.Node // the element with a sheet of SheetMark
 
 	blocks     []*Block   // of the last SetSheets
 	roots      scopeRoots // of the element that is matched
@@ -154,7 +154,8 @@ type record struct {
 	placed, placedBelow uint64
 	placedAt            uint32
 	shadow              *Styler
-	shadowCSS           string
+	shadowSheets        []*Block
+	shadowCSS           string // alike(shadowSheets)
 	shadowRoot          *dom.Node
 	foreign             uint64 // foreignNames
 	from                *Style // what it inherits from, if it is in a slot
@@ -672,17 +673,33 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 	}
 }
 
-func (s *Styler) shadowCSS(root *dom.Node) string {
+func (s *Styler) shadowSheets(root *dom.Node) []*Block {
 	if s.Shadow != nil {
 		return s.Shadow(root)
 	}
-	var b strings.Builder
-	root.Walk(func(sn *dom.Node) {
-		if sn.Type == dom.TypeElement && sn.Tag == "style" {
-			b.WriteString(sn.TextContent())
-			b.WriteByte('\n')
+	var l []*Block
+	root.Walk(func(n *dom.Node) {
+		if n.Type == dom.TypeElement && n.Tag == "style" {
+			b := NewBlock(n.TextContent(), OriginAuthor).OwnedBy(n)
+			if n.Quirks() {
+				b.FoldNames()
+			}
+			l = append(l, b)
 		}
 	})
+	return l
+}
+
+// alike is the same for lists of blocks whose rules do the same.
+func alike(l []*Block) string {
+	var b strings.Builder
+	for _, bl := range l {
+		if bl.owner != nil && bl.owner.Parent != nil && bl.owner.Parent.ShadowHost == nil && bl.Implicit() {
+			fmt.Fprintf(&b, "%p", bl.owner.Parent)
+		}
+		b.WriteString(bl.Text)
+		b.WriteByte(0)
+	}
 	return b.String()
 }
 
