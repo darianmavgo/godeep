@@ -63,7 +63,8 @@ type motion struct {
 	// Of a transition:
 	from, to *css.Style
 	ease     css.Ease
-	part     float64 // of the way that a turned back one goes, of the first one's
+	part     float64    // of the way that a turned back one goes, of the first one's
+	text     *[2]string // instead of from and to, of a css.RestTransition
 }
 
 // ShowMotion makes the page show its transitions and animations as they move.
@@ -136,17 +137,17 @@ func (p *Page) animated(st css.Step) *css.Style {
 	if p.Runtime == nil || p.JSDOM == nil {
 		return st.New
 	}
-	now, who := p.Runtime.Now(), mover{st.Node, st.Pseudo}
+	now, who := p.Runtime.TaskNow(), mover{st.Node, st.Pseudo}
 	if st.Old != nil && st.Old != st.New && !st.Hidden {
 		for _, t := range st.New.Transitions(st.Old) {
 			k := motionKey{mover: who, name: t.Prop}
 			was := m.run[k]
 			p.stopMotion(k)
 			from, part := st.Shown, 1.0
-			if css.Same(t.Prop, from, st.New) {
+			if css.Same(t.Prop, from, st.New, t.Discrete) {
 				continue
 			}
-			if was != nil && css.Same(t.Prop, was.from, st.New) { // back to where it came from
+			if was != nil && css.Same(t.Prop, was.from, st.New, t.Discrete) { // back to where it came from
 				part = math.Abs(was.far(now)*was.part + 1 - was.part)
 				t.Duration = time.Duration(float64(t.Duration) * part).Round(time.Microsecond)
 				if t.Delay < 0 {
@@ -154,6 +155,19 @@ func (p *Page) animated(st css.Step) *css.Style {
 				}
 			}
 			p.startMotion(&motion{key: k, delay: t.Delay, takes: t.Duration, from: from, to: st.New, ease: t.Ease, part: part})
+		}
+		for _, t := range st.RestTransitions() {
+			k := motionKey{mover: who, name: t.Prop}
+			was, part := m.run[k], 1.0
+			p.stopMotion(k)
+			if was != nil && was.text != nil && was.text[0] == t.To {
+				part = math.Abs(was.far(now)*was.part + 1 - was.part)
+				t.Duration = time.Duration(float64(t.Duration) * part).Round(time.Microsecond)
+				if t.Delay < 0 {
+					t.Delay = time.Duration(float64(t.Delay) * part)
+				}
+			}
+			p.startMotion(&motion{key: k, delay: t.Delay, takes: t.Duration, text: &[2]string{t.From, t.To}, ease: t.Ease, part: part})
 		}
 	}
 	var layers []layer
@@ -195,11 +209,17 @@ func (p *Page) animated(st css.Step) *css.Style {
 			}
 		}
 	}
-	base := st.With(otherDecls(st, layers))
+	var on []*motion // transitions of values that are text
+	for _, a := range m.of[who] {
+		if a.text != nil && m.shown && a.at(now) < a.takes {
+			on = append(on, a)
+		}
+	}
+	base := st.With(otherDecls(st, layers, on, now))
 	out := *base
 	mixes := false
 	for _, a := range m.of[who] {
-		if !a.key.animation && m.shown && a.at(now) < a.takes {
+		if !a.key.animation && a.text == nil && m.shown && a.at(now) < a.takes {
 			out.Mix(a.key.name, a.from, st.New, a.far(now))
 			mixes = true
 		}
@@ -226,10 +246,15 @@ type layer struct {
 	adds   bool
 }
 
-// otherDecls are the declarations that the layers give the Rest of their frames.
-func otherDecls(st css.Step, layers []layer) string {
+// otherDecls are the declarations that the transitions on their way at now, and
+// then the layers with the Rest of their frames, give.
+func otherDecls(st css.Step, layers []layer, on []*motion, now time.Duration) string {
 	var names []string
 	vals := map[string]string{}
+	for _, a := range on {
+		names = append(names, a.key.name)
+		vals[a.key.name] = st.MixRest(a.key.name, a.text[0], a.text[1], a.far(now))
+	}
 	for _, l := range layers {
 		var done []string
 		for i := range l.frames {
@@ -461,7 +486,7 @@ func (p *Page) pause(m *motion, on bool) {
 	if on == m.paused {
 		return
 	}
-	now := p.Runtime.Now()
+	now := p.Runtime.TaskNow()
 	if m.paused = on; on {
 		m.held = now
 		return
@@ -475,7 +500,7 @@ func (p *Page) pause(m *motion, on bool) {
 func (p *Page) startMotion(run *motion) {
 	m := &p.motions
 	k := run.key
-	run.start = p.Runtime.Now()
+	run.start = p.Runtime.TaskNow()
 	p.putMotion(run)
 	if m.heard {
 		at := func(d time.Duration, typ string) {
@@ -532,7 +557,7 @@ func (p *Page) iterate(run *motion) {
 	if run.each <= 0 || run.takes <= run.each || run.paused || !m.heard && !handles(run.key.n, "onanimationiteration") {
 		return
 	}
-	at := run.at(p.Runtime.Now())
+	at := run.at(p.Runtime.TaskNow())
 	next := (max(0, at)/run.each + 1) * run.each
 	if at < 0 {
 		next = run.each
@@ -545,7 +570,7 @@ func (p *Page) iterate(run *motion) {
 		wait = max(wait, motionFrame)
 	}
 	p.Runtime.After(wait, func() {
-		at := run.at(p.Runtime.Now())
+		at := run.at(p.Runtime.TaskNow())
 		if m.run[run.key] != run || run.paused || at < next || at >= run.takes {
 			return // if it was held for a while, that has asked again
 		}
@@ -567,11 +592,11 @@ func (p *Page) endMotion(run *motion) {
 	if run.takes == math.MaxInt64 {
 		return
 	}
-	p.Runtime.After(max(0, run.takes-run.at(p.Runtime.Now())), func() {
+	p.Runtime.After(max(0, run.takes-run.at(p.Runtime.TaskNow())), func() {
 		if m.run[k] != run || run.paused || run.ended {
 			return
 		}
-		if run.at(p.Runtime.Now()) < run.takes {
+		if run.at(p.Runtime.TaskNow()) < run.takes {
 			return // it was held for a while, and ends later
 		}
 		if !p.stillMoves(k) {
@@ -606,9 +631,9 @@ func (p *Page) endScripted(run *motion) {
 	}
 	left := func() time.Duration { // of real time
 		if s.rate < 0 {
-			return time.Duration(float64(run.at(p.Runtime.Now())+run.delay) / -s.rate)
+			return time.Duration(float64(run.at(p.Runtime.TaskNow())+run.delay) / -s.rate)
 		}
-		return time.Duration(float64(run.takes+s.after-run.at(p.Runtime.Now())) / s.rate)
+		return time.Duration(float64(run.takes+s.after-run.at(p.Runtime.TaskNow())) / s.rate)
 	}
 	p.Runtime.After(max(0, left()), func() {
 		if m.run[run.key] == run {
@@ -639,7 +664,7 @@ func (p *Page) stopMotion(k motionKey) {
 	if run.id < 0 && !run.ended {
 		p.Runtime.After(0, func() { _, _ = p.Runtime.Call("__animated", run.id, "cancel") })
 	}
-	if !m.heard || !isConnected(k.n) || k.animation && run.at(p.Runtime.Now()) >= run.takes {
+	if !m.heard || !isConnected(k.n) || k.animation && run.at(p.Runtime.TaskNow()) >= run.takes {
 		return
 	}
 	typ := "transitioncancel"

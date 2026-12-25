@@ -15,6 +15,8 @@ type ClipShape struct {
 	// Ref the id of the <clipPath> that is.
 	Path, Ref string
 	EvenOdd   bool // which part of lines that cross is inside
+
+	written string // of clip-path
 }
 
 // parseClip reads clip, which counts from the top left corner.
@@ -38,7 +40,7 @@ func parseClip(val string) *ClipShape {
 
 // parseClipPath reads the basic shapes of clip-path, nil for others.
 func parseClipPath(val string) *ClipShape {
-	written := strings.TrimSpace(val)
+	written := strings.TrimSpace(ShapeText("clip-path", val, true))
 	val = strings.ToLower(written)
 	open := strings.IndexByte(val, '(')
 	if open < 0 {
@@ -48,7 +50,7 @@ func parseClipPath(val string) *ClipShape {
 	if end < 0 {
 		return nil
 	}
-	c := &ClipShape{kind: val[:open]}
+	c := &ClipShape{kind: val[:open], written: written}
 	lengths := func(s string, to []Length) bool {
 		for i, p := range tokenize(s) {
 			if i >= len(to) {
