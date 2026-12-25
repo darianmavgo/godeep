@@ -2338,6 +2338,23 @@ func (p *Page) TextRects(n *dom.Node, from, to int) []float64 {
 	return out
 }
 
+// BarRoom is the room that the scroll bars of n take on each side.
+func (p *Page) BarRoom(n *dom.Node) (room [4]float64) {
+	if b := p.boxIndex().Box(n); b != nil {
+		room = b.Bar
+	}
+	return room
+}
+
+// WindowBars is the room that scroll bars take of the window.
+func (p *Page) WindowBars() (w, h float64) {
+	p.boxIndex()
+	if p.lastBox != nil {
+		w, h = p.lastBox.WindowBars[0], p.lastBox.WindowBars[1]
+	}
+	return w, h
+}
+
 // ScrollSize is the size of what is in n, shown or not.
 func (p *Page) ScrollSize(n *dom.Node) (w, h float64, ok bool) { return p.boxIndex().ScrollSize(n) }
 
@@ -3497,7 +3514,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations", "easing", "eased", "motion", "motionTold", "motionFrames", "motionDrawn", "motionCommit", "motionReplaced", "motionFrame":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {

@@ -29,6 +29,8 @@ type Box struct {
 	ContentH    float64
 	Pad         [4]float64 // top right bottom left
 	BorderW     [4]float64
+	Bar         [4]float64 // what scroll bars take of BorderW
+	WindowBars  [2]float64 // of the page: what they take of the width and the height of the window
 	Margin      [4]float64
 	Focused     bool
 	Pinned      bool        // it stays in place when the page scrolls
@@ -172,24 +174,51 @@ func LayoutWithFocus(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced ma
 			}
 		}
 	}
-	e := newEngine(doc, styles, replaced, fonts, viewport, focused)
-	vh := e.windowH
+	for times := 0; ; times++ {
+		b, e, w, h := layoutOnce(doc, el, styles, replaced, fonts, viewport, focused)
+		if b == nil {
+			return nil
+		}
+		boxes, window := b.barsChange(times == 0), e.windowChange(b, w, h, times == 0)
+		if times > 4 || !boxes && !window {
+			b.finish()
+			return b
+		}
+	}
+}
+
+// layoutOnce lays the page out with the scroll bars that it is known to need. w
+// and h are what they leave of the window.
+func layoutOnce(doc, el *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom.Node]image.Image, fonts *skia.Fonts, viewport float64, focused *dom.Node) (b *Box, e *engine, w, h float64) {
+	e = newEngine(doc, styles, replaced, fonts, viewport, focused)
+	barW, barH := e.windowRoom(el)
+	viewport = max(1, viewport-barW)
+	vh := e.windowH - barH
+	e.leave(barW, barH)
 	icbH := vh
 	if icbH <= 0 {
 		icbH = -1
 	}
 	e.spare = spareRooms.Get().(*rooms)
-	b := e.layoutBlock(el, 0, 0, viewport, icbH)
+	b = e.layoutBlock(el, 0, 0, viewport, icbH)
 	e.placeRest(b, viewport, vh)
 	if b != nil {
-		b.settled()
-		findSticky(b)
-		Stack(b)
-		b.known = e.remember(doc, viewport)
+		b.known = e.remember(doc, viewport+barW)
+		b.WindowBars = [2]float64{barW, barH}
 	}
 	spareRooms.Put(e.spare)
 	e.spare = new(rooms)
-	return b
+	return b, e, viewport, vh
+}
+
+// finish is what is left to do once nothing in b goes anywhere else.
+func (b *Box) finish() {
+	if b != nil {
+		b.settled()
+		b.unbar()
+		findSticky(b)
+		Stack(b)
+	}
 }
 
 // windowOf is the size of the window that the styles of doc were computed for.
@@ -403,7 +432,10 @@ func (e *engine) style(n *dom.Node) *css.Style {
 	if n != nil {
 		if s, ok := e.styles[n]; ok && s != nil {
 			if s.Display == "inline" && (isField(n) || n.Tag == "button") {
-				return e.whole(s)
+				s = e.whole(s)
+			}
+			if s.Bars.On {
+				return e.barred(n, s)
 			}
 			return s
 		}
@@ -605,7 +637,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 				specH = 0
 			}
 		} else {
-			specH = contentW / st.AspectRatio
+			specH = max(0, (contentW+st.BarRoom[1]+st.BarRoom[3])/st.AspectRatio-st.BarRoom[2])
 		}
 		heightSet = true
 	}

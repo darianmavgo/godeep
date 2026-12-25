@@ -473,7 +473,7 @@ func scrollExtent(root *weblayout.Box) (w, h float64) {
 	if r := root.X + root.W + root.Margin[1]; r > w {
 		w = r
 	}
-	return w, h
+	return w + root.WindowBars[0], h + root.WindowBars[1]
 }
 
 // EnsureWebLayout guarantees the Blink layout tree is up to date for the given

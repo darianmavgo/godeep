@@ -5716,14 +5716,12 @@
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
-  // __motion tells the page of a transition or an animation.
-  _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
-    const el = wrap(id);
-    if (!el) return;
+  // __motionOf is the event of a transition or an animation.
+  _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {
     const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
-    _int.__dispatchTo(el, type.startsWith("transition")
+    return type.startsWith("transition")
       ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
-      : new AnimationEvent(type, Object.assign(init, { animationName: name })));
+      : new AnimationEvent(type, Object.assign(init, { animationName: name }));
   };
   _int.__motionHeard = () => __host("motionHeard");
   _int.__wheelHeard = (o) => {

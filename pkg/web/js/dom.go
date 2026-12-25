@@ -1551,6 +1551,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		w -= d.px(n, "border-left-width") + d.px(n, "border-right-width") + d.px(n, "padding-left") + d.px(n, "padding-right")
 		h -= d.px(n, "border-top-width") + d.px(n, "border-bottom-width") + d.px(n, "padding-top") + d.px(n, "padding-bottom")
+		bar := d.barRoom(n)
+		w, h = w-bar[1]-bar[3], h-bar[0]-bar[2]
 		z := d.zoom(n)
 		return []any{math.Round(max(0, w/z)), math.Round(max(0, h/z))}, nil
 	case "client":
@@ -1648,11 +1650,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return []any{1280.0, 720.0, 0.0, 0.0}, nil
 		}
 		w, h, sx, sy := d.host.Viewport()
+		if len(a) > 1 { // without its scroll bars
+			w, h = d.window()
+		}
 		return []any{w, h, sx, sy}, nil
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			cw, ch, _, _ := d.host.Viewport()
+			cw, ch := d.window()
 			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
 		}
@@ -1813,7 +1818,7 @@ func (d *DOM) holdsFixed(n *dom.Node) bool {
 // window.
 func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == firstBody(n.Document())) {
-		w, h, _, _ = d.host.Viewport()
+		w, h = d.window()
 		return 0, 0, w, h
 	}
 	_, _, w, h, ok := d.flat(n)
@@ -1821,7 +1826,27 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 		return 0, 0, 0, 0
 	}
 	x, y = d.px(n, "border-left-width"), d.px(n, "border-top-width")
-	return x, y, max(0, w-x-d.px(n, "border-right-width")), max(0, h-y-d.px(n, "border-bottom-width"))
+	bar := d.barRoom(n)
+	x, y = x+bar[3], y+bar[0]
+	return x, y, max(0, w-x-bar[1]-d.px(n, "border-right-width")), max(0, h-y-bar[2]-d.px(n, "border-bottom-width"))
+}
+
+// window is the size of the window without its scroll bars.
+func (d *DOM) window() (w, h float64) {
+	w, h, _, _ = d.host.Viewport()
+	if b, ok := d.host.(interface{ WindowBars() (w, h float64) }); ok {
+		bw, bh := b.WindowBars()
+		w, h = max(0, w-bw), max(0, h-bh)
+	}
+	return w, h
+}
+
+// barRoom is the room that the scroll bars of n take on each side.
+func (d *DOM) barRoom(n *dom.Node) (room [4]float64) {
+	if b, ok := d.host.(interface{ BarRoom(*dom.Node) [4]float64 }); ok {
+		room = b.BarRoom(n)
+	}
+	return room
 }
 
 // boxed reports whether n has a box of its own also in a line of text.
@@ -1851,7 +1876,7 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 // contents is the size of the page, whose root element is root: at least that of
 // the window.
 func (d *DOM) contents(root *dom.Node) (w, h float64) {
-	w, h, _, _ = d.host.Viewport()
+	w, h = d.window()
 	_, _, rw, rh, _ := d.flat(root)
 	w, h = max(w, rw), max(h, rh)
 	if s, ok := d.host.(interface {
