@@ -3533,6 +3533,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "hash": // a script has gone to a fragment
 		if len(a) > 1 {
+			if len(a) > 2 && a[2] == true { // and sees to the scrolling itself
+				n, _ := p.target(strings.TrimPrefix(fmt.Sprint(a[1]), "#"))
+				p.setTarget(n)
+				return true, nil
+			}
 			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
 				p.ScrollWindow(p.scrollX, y)
 				return true, nil

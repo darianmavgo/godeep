@@ -674,6 +674,8 @@
   let histIdx = tabHistory ? tabHistory.at : 0;
   if (histStack[histIdx]) histStack[histIdx].url = initialURL;
   _int.__entryAt = () => histIdx;
+  // leave notes at the entry where the page is scrolled to.
+  const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
   const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
@@ -681,6 +683,7 @@
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
       if (type === "push") {
+        leave();
         histStack.splice(histIdx + 1);
         histStack.push(e);
         histIdx = histStack.length - 1;
@@ -964,6 +967,7 @@
       i = histStack.indexOf(entry);
       if (i < 0) return;
       const oldURL = g.location.href;
+      leave();
       histIdx = i;
       restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
@@ -973,7 +977,10 @@
       if (hashed && popstate !== "taken") _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })));
       _int.__navigation.landed("traverse", entry);
       if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
-      if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
+      if (popstate === "taken") return;
+      const back = entry.scrolled, itself = scrollRestorationMode === "manual";
+      if (hashed) host("hash", new URL(entry.url).hash, itself || !!back);
+      if (back && !itself && histStack[histIdx] === entry) g.scrollTo({ left: back[0], top: back[1], behavior: "instant" });
     };
     const verdict = _int.__navigation.begin({ type: "traverse", url: entry.url, kind: "fragment", key: entry.key, user, commit() { host("historyHold", true); arrive("taken"); } });
     if (verdict === "go") arrive(true);
