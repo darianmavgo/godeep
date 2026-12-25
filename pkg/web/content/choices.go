@@ -3,6 +3,7 @@ package content
 import (
 	"slices"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
@@ -15,7 +16,7 @@ func (p *Page) radioGroup(n *dom.Node) (l []*dom.Node) {
 		return []*dom.Node{n}
 	}
 	p.Doc.Walk(func(o *dom.Node) {
-		if isRadio(o) && o.Get("name") == name && !disabledField(o) && forms.Form(o) == form {
+		if isRadio(o) && o.Get("name") == name && !css.Disabled(o) && forms.Form(o) == form {
 			l = append(l, o)
 		}
 	})

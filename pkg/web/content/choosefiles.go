@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -30,7 +31,7 @@ type ChooseFilesFunc func(ctx context.Context, ask FileAsk) ([]ChosenFile, error
 
 // chooseFiles opens the dialog of the file field n.
 func (p *Page) chooseFiles(n *dom.Node) {
-	if p.filePicker == nil || p.choosing || disabledField(n) || n.HasAttr("webkitdirectory") { // no folders yet
+	if p.filePicker == nil || p.choosing || css.Disabled(n) || n.HasAttr("webkitdirectory") { // no folders yet
 		return
 	}
 	if !p.active() {
