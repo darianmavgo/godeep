@@ -1442,7 +1442,13 @@
   class Clipboard extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     readText() { return Promise.resolve(""); }
-    writeText() { return Promise.resolve(); }
+    writeText(text) {
+      const no = (why) => Promise.reject(new DOMException("Failed to execute 'writeText' on 'Clipboard': " + why, "NotAllowedError"));
+      if (arguments.length === 0) return Promise.reject(new TypeError("Failed to execute 'writeText' on 'Clipboard': 1 argument required, but only 0 present."));
+      text = String(text);
+      if (!g.document.hasFocus()) return no("Document is not focused.");
+      return host("clipboardWrite", text) ? Promise.resolve() : no("The Clipboard API has been blocked because of a permissions policy applied to the current document. See https://crbug.com/414348233 for more details.");
+    }
   }
   const usage = (name) => {
     const d = host("storageUsage");

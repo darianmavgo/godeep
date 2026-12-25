@@ -204,6 +204,8 @@ type mediaPlayer struct {
 	page  *Page  // which has the element
 	leave func() // tells the worker that it no longer plays
 
+	keyed, keyPaused bool // it gets the media keys; it was paused when last looked at (mediasession.go)
+
 	taps  []mediaTap // guarded by mu too (webrecord.go)
 	notes mediaNotes
 }
@@ -1417,6 +1419,7 @@ func (p *Page) tickMedia() (active bool) {
 			p.fireMedia(h, id, kind, err.Error())
 		}
 	}
+	p.keyMedia(h)
 	return active
 }
 
@@ -2090,6 +2093,7 @@ func (p *Page) closeMedia() {
 	for _, pl := range p.mediaEls.players {
 		pl.end()
 	}
+	p.mediaKeys.see(p, false, false, false)
 	p.mediaEls = nil
 }
 

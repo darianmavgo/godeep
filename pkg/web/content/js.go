@@ -2574,6 +2574,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Unlock()
 		}
 		return nil, nil
+	case "clipboardWrite": // text, and whether it is of execCommand
+		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
 		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))

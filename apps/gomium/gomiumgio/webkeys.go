@@ -121,6 +121,9 @@ func (w *Tab) tellKey(gtx layout.Context, e key.Event) {
 // runShortcuts does what the page has left to the window.
 func (w *Tab) runShortcuts(gtx layout.Context) {
 	ws := &w.web
+	if s := ws.puts.Swap(nil); s != nil {
+		ws.copied = *s
+	}
 	if ws.copied != "" {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ws.copied))})
 		ws.copied = ""
@@ -175,6 +178,13 @@ func isReserved(e key.Event) bool {
 }
 
 func isFunctionKey(n key.Name) bool { return len(n) > 1 && n[0] == 'F' && n[1] >= '1' && n[1] <= '9' }
+
+// scriptCopies is what a script of the page puts on the clipboard: the next frame
+// takes it there.
+func (w *Tab) scriptCopies(text string) {
+	w.web.puts.Store(&text)
+	w.poke()
+}
 
 // copyOut puts on the clipboard what is selected, or what a script says.
 func (w *Tab) copyOut(gtx layout.Context, typ string) {

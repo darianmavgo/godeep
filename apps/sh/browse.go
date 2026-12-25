@@ -185,6 +185,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			SoundDelay:   macaudio.Delay,
 			VideoDecoder: pageVideoDecoder(env),
 			NoVP9:        !vp9,
+			MediaKeys:    env.MediaKeys,
 			MediaLog:     mediaLog(env),
 			Media:        pageDevices{env},
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
