@@ -304,6 +304,7 @@ type Page struct {
 	fullUp              func(on bool) bool // Options.onFull
 	onFocus             func()             // in a frame, while it is pressed in: takes the focus
 	mediaLog            func(string)
+	mediaTold           MediaLog // of the tab's page
 	mediaKeys           *MediaKeys
 	mediaKeyed          mediaKeyed // what mediaKeys was told
 	failedNotes         int        // failed requests told to it
