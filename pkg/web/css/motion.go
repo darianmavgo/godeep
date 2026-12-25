@@ -187,7 +187,9 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 		if has(propTransitionProperty) {
 			m.props = []string{}
 			for _, name := range strings.Split(strVal(propTransitionProperty), ",") {
-				name = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "-webkit-")
+				if name = strings.TrimSpace(name); !strings.HasPrefix(name, "--") {
+					name = strings.TrimPrefix(strings.ToLower(name), "-webkit-")
+				}
 				m.props = append(m.props, name)
 			}
 		}
@@ -311,7 +313,7 @@ func covers(name, prop string) bool {
 	case "gap":
 		return prop == "row-gap" || prop == "column-gap"
 	}
-	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform" && name != "fill" && name != "stroke"
+	return len(prop) > len(name) && prop[len(name)] == '-' && !strings.HasPrefix(name, "--") && strings.HasPrefix(prop, name) && name != "transform" && name != "fill" && name != "stroke"
 }
 
 // Transitions are the properties of an element that take time to go from what

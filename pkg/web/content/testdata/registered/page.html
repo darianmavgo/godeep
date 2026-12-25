@@ -1,0 +1,73 @@
+<!doctype html><meta charset=utf-8>
+<style>
+@property --len { syntax: "<length>"; inherits: false; initial-value: 3px }
+@property --kid { syntax: "<length>"; inherits: true; initial-value: 1px }
+@property --list { syntax: "<length>+ | none"; inherits: false; initial-value: none }
+@property --any { syntax: "*"; inherits: false }
+@property --bad { syntax: "<length>"; inherits: false }
+@property --col { syntax: "<color>"; inherits: false; initial-value: red }
+@property --word { syntax: "big | small"; inherits: false; initial-value: big }
+@layer strong, weak;
+@layer weak { @property --lay { syntax: "<integer>"; inherits: false; initial-value: 2 } }
+@layer strong { @property --lay { syntax: "<integer>"; inherits: false; initial-value: 1 } }
+@media (max-width: 1px) { @property --kid { syntax: "<color>"; inherits: false; initial-value: blue } }
+#a { font-size: 20px; color: rgb(1, 2, 3) }
+#b { font-size: 10px }
+</style>
+<div id=a><div id=b></div></div>
+<pre id=o></pre>
+<script>
+const out = [], say = (q, a) => out.push(q + " => " + a);
+const get = (e, n) => { const v = getComputedStyle(e).getPropertyValue(n); return "[" + v + "]"; };
+const set = (n, v) => { a.style.setProperty(n, v); say(n + ": " + v, get(a, n) + " below " + get(b, n)); a.style.removeProperty(n); };
+for (const v of ["2em", "calc(1em + 2px)", "red", "inherit", "initial", "", "var(--no)", "var(--no, 4px)", "1", "0"]) set("--len", v);
+for (const v of ["2em", "red", "unset"]) set("--kid", v);
+for (const v of ["1em 2em", "none", "1px,2px", "calc(1px + 2px) 1in"]) set("--list", v);
+for (const v of [" a  b ", "1em", "initial", "unset"]) set("--any", v);
+for (const v of ["1em"]) set("--bad", v);
+for (const v of ["blue", "#0f0", "currentcolor", "hsl(120 100% 50% / .5)", "color-mix(in srgb, red, blue)", "1px"]) set("--col", v);
+for (const v of ["small", "BIG", "huge"]) set("--word", v);
+for (const v of ["7", "1.5", "calc(3.6)"]) set("--lay", v);
+a.style.cssText = "--len: 2em; font-size: var(--len)"; say("size by itself", get(a, "font-size") + get(a, "--len")); a.style.cssText = "";
+a.style.cssText = "--len: 2em; width: var(--len)"; say("width", get(a, "width")); a.style.cssText = "";
+let n = 0;
+const reg = (d) => {
+  const name = "--r" + ++n;
+  let r = "fine";
+  try { CSS.registerProperty({ name, inherits: false, ...d }); r += " " + get(a, name); } catch (e) { r = e.name; }
+  say("register " + JSON.stringify(d), r);
+};
+for (const [syntax, ...initial] of [["<length>", "1in", "1em", "calc(1px + 1cm)", "5", "", undefined], ["<number>", "1e2", "calc(1 + 2)", "1px"],
+  ["<integer>", "3", "3.5"], ["<percentage>", "5%", "5"], ["<length-percentage>", "calc(5% + 1px)"], ["<angle>", ".5turn", "0"], ["<time>", "20ms"],
+  ["<resolution>", "96dpi", "-1dppx"], ["<transform-list>", "scale(2) rotate(10deg)", "none"], ["<transform-function>", "translateX(2px)", "scale(1) scale(2)"],
+  ["<custom-ident>", "hey", "initial", "a b"], ["<string>", "'x'"], ["<color>+", "red blue"], ["<length>#", "1px, 2px", "1px 2px"], ["a|b", "b", "B"],
+  ["*", "", "a)", "'x", "x;y", "{a:b}", undefined], ["<nope>", "x"], ["", "x"], ["<length> <length>", "1px 1px"]])
+  for (const initialValue of initial) reg({ syntax, initialValue });
+try { CSS.registerProperty({ name: "--r1", syntax: "*", inherits: true }); } catch (e) { say("again", e.name + ": " + e.message); }
+try { CSS.registerProperty({ name: "x", syntax: "*", inherits: true }); } catch (e) { say("bad name", e.name); }
+try { CSS.registerProperty({ name: "--zz" }); } catch (e) { say("too little", e.name); }
+const moves = (syntax, from, to, o = {}) => {
+  const name = "--m" + ++n;
+  CSS.registerProperty({ name, syntax, inherits: false, initialValue: o.initial || from });
+  const m = a.animate({ [name]: [from, to] }, { duration: 100, composite: o.adds ? "add" : "replace" });
+  m.pause(); m.currentTime = o.at || 25;
+  say("move " + syntax + " " + from + " -> " + to + (o.adds ? " adds" : ""), get(a, name)); m.cancel();
+};
+moves("<length>", "0px", "100px"); moves("<length>", "10px", "50px", { adds: 1 }); moves("<length>+", "0px 4px", "4px 8px"); moves("<length>+", "0px", "4px 8px");
+moves("<integer>", "0", "10"); moves("<color>", "rgb(0, 0, 0)", "rgb(200, 100, 0)"); moves("<custom-ident>", "p", "q"); moves("<custom-ident>", "p", "q", { at: 60 });
+moves("<percentage>", "0%", "100%"); moves("<angle>", "0deg", "90deg"); moves("<transform-list>", "translateX(10px)", "translateX(20px) scale(3)");
+moves("<transform-list>", "translateX(10px)", "translateX(20px)", { adds: 1 }); moves("<transform-function>", "translateZ(100px)", "scale(5)");
+moves("<number>", "1", "2", { adds: 1 });
+const turns = (n, to, how) => {
+  a.style.transition = n + " 1s -500ms linear" + (how || ""); a.style.setProperty(n, to);
+  const m = a.getAnimations(); m.forEach((x) => x.pause());
+  say("transition " + n + " to " + to + (how || ""), m.length + " " + get(a, n)); a.style.transition = "none"; get(a, n); a.style.removeProperty(n); get(a, n);
+};
+function last() {
+  out.length = 0;
+  turns("--len", "13px"); turns("--word", "small"); turns("--word", "small", " allow-discrete"); turns("--col", "blue"); turns("--free", "x"); turns("--list", "4px");
+  document.getElementById("o").textContent += "\n" + out.join("\n");
+}
+for (const r of document.styleSheets[0].cssRules) if (r instanceof CSSPropertyRule) say("rule " + r.name, [r.syntax, r.inherits, r.initialValue, r.cssText].join(" | "));
+document.getElementById("o").textContent = out.join("\n");
+</script>

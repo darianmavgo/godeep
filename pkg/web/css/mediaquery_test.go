@@ -55,7 +55,7 @@ func TestContainerQueriesAsChromium(t *testing.T) {
 	}
 	for _, c := range all {
 		q := parseContainerQuery(c[0].(string))
-		if got := q.holds(&room{w: 300, h: 200, known: true}); got != c[1] && c[2] != nil {
+		if got := !q.bad && q.holds(nil, &record{style: &Style{}, room: &room{w: 300, h: 200, known: true}}); got != c[1] && c[2] != nil {
 			t.Errorf("%q holds: %v", c[0], got)
 		}
 	}

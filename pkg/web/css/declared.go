@@ -39,6 +39,7 @@ func init() {
 		computedNames = append(computedNames, f[0])
 		computedProps[f[0]] = computedProp{f[2], f[1] == "i"}
 	}
+	computedProps["page"] = computedProp{"auto", false} // answered, but not listed
 }
 
 // ComputedNames are the properties that getComputedStyle lists, in order.
@@ -392,7 +393,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !contained(r.In, n.Up()) {
+			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) {
 				continue
 			}
 			near, ok := r.matches(n, nil)

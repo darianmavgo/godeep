@@ -1,0 +1,98 @@
+getComputedStyle(e).getPropertyValue('--Foo') => 1
+getComputedStyle(e).getPropertyValue('--foo') => 
+getComputedStyle(e).getPropertyValue('--Baz') => 3
+c.get('--Foo') => CSSUnparsedValue 1
+c.get('--foo') => undefined
+c.get('--Baz') => CSSUnparsedValue 3
+[...c.keys()].filter(k=>k[0]=='-'&&k[1]=='-') => Array --Baz,--Foo,--bar
+r.styleMap.get('transition-duration') => TypeError: Cannot read properties of undefined (reading 'styleMap')
+r.styleMap.append('transition-duration',CSS.s(1)) => TypeError: Cannot read properties of undefined (reading 'styleMap')
+r.style.transitionDuration => TypeError: Cannot read properties of undefined (reading 'style')
+m.set('white-space-collapse','break-spaces'),e.style.cssText => --Baz: 3; white-space-collapse: break-spaces;
+getComputedStyle(e).page => auto
+c.get('page') => CSSKeywordValue auto
+[...c.keys()].length => 483
+[...c.keys()].filter(k=>!c.has(k)).join() => 
+r.styleMap===r.styleMap => TypeError: Cannot read properties of undefined (reading 'styleMap')
+r.styleMap.size => TypeError: Cannot read properties of undefined (reading 'styleMap')
+m===e.attributeStyleMap => true
+c===e.computedStyleMap() => true
+document.createElement('p').computedStyleMap().size => 0
+document.createElement('p').computedStyleMap().get('color') => undefined
+document.createElementNS('http://www.w3.org/2000/svg','g').attributeStyleMap => StylePropertyMap [object StylePropertyMap]
+Object.keys(new CSSUnparsedValue(['a','b'])).join() => 0,1
+Object.getOwnPropertyDescriptor(HTMLElement.prototype,'attributeStyleMap').get.name => get attributeStyleMap
+'attributeStyleMap' in SVGElement.prototype => true
+'attributeStyleMap' in Element.prototype => false
+'styleMap' in CSSStyleRule.prototype => true
+m[Symbol.toStringTag] => StylePropertyMap
+m[Symbol.iterator].name => entries
+m.entries()[Symbol.toStringTag] => StylePropertyMapReadOnly Iterator
+String(m.set) => function set() { [native code] }
+CSSUnitValue.length+','+CSSRotate.length+','+CSSTranslate.length+','+CSSMathSum.length+','+CSSMathClamp.length => 2,1,2,0,3
+m.set.length => 1
+CSS.px.length => 1
+CSS.px() => TypeError: Failed to execute 'px' on 'CSS': 1 argument required, but only 0 present.
+CSS.px('a') => TypeError: Failed to execute 'px' on 'CSS': The provided double value is non-finite.
+CSS.px(Infinity) => TypeError: Failed to execute 'px' on 'CSS': The provided double value is non-finite.
+new CSSUnitValue(1) => TypeError: Failed to construct 'CSSUnitValue': 2 arguments required, but only 1 present.
+new CSSUnparsedValue(1) => TypeError: Failed to construct 'CSSUnparsedValue': The provided value cannot be converted to a sequence.
+new CSSTransformValue([]) => TypeError: Failed to construct 'CSSTransformValue': CSSTransformValue must have at least one component
+new CSSTransformValue([1]) => TypeError: Failed to construct 'CSSTransformValue': Failed to convert value to 'CSSTransformComponent'.
+new CSSTranslate(1,2) => TypeError: Failed to construct 'CSSTranslate': parameter 1 is not of type 'CSSNumericValue'.
+new CSSTranslate(CSS.px(1)) => TypeError: Failed to construct 'CSSTranslate': 2 arguments required, but only 1 present.
+new CSSScale('a',1) => TypeError: Failed to construct 'CSSScale': The provided double value is non-finite.
+new CSSRotate(CSS.px(1)) => TypeError: Failed to construct 'CSSRotate': Must pass an angle to CSSRotate
+new CSSRotate(1,2) => TypeError: Failed to construct 'CSSRotate': Overload resolution failed.
+new CSSSkew(CSS.px(1),CSS.px(1)) => TypeError: Failed to construct 'CSSSkew': CSSSkew does not support non-angles
+new CSSSkewX(1) => TypeError: Failed to construct 'CSSSkewX': parameter 1 is not of type 'CSSNumericValue'.
+new CSSPerspective(1) => TypeError: Failed to construct 'CSSPerspective': Must pass length or none to CSSPerspective
+new CSSPerspective('x') => TypeError: Failed to construct 'CSSPerspective': Must pass length or none to CSSPerspective
+new CSSMatrixComponent(new DOMMatrix([1,2,3,4,5,6])) => CSSMatrixComponent matrix(1, 2, 3, 4, 5, 6)
+new CSSMatrixComponent(1) => TypeError: Failed to construct 'CSSMatrixComponent': parameter 1 is not of type 'DOMMatrixReadOnly'.
+new CSSPositionValue(1,2) => TypeError: Failed to construct 'CSSPositionValue': parameter 1 is not of type 'CSSNumericValue'.
+typeof CSSPositionValue => function
+new CSSVariableReferenceValue('x') => TypeError: Failed to construct 'CSSVariableReferenceValue': Invalid custom property name
+new CSSVariableReferenceValue('--x',1) => TypeError: Failed to construct 'CSSVariableReferenceValue': parameter 2 is not of type 'CSSUnparsedValue'.
+new CSSMathSum() => SyntaxError: Failed to construct 'CSSMathSum': Arguments can't be empty
+new CSSMathSum(CSS.px(1),CSS.s(1)) => TypeError: Failed to construct 'CSSMathSum': Incompatible types
+new CSSMathClamp(1,2,CSS.px(1)) => TypeError: Failed to construct 'CSSMathClamp': Incompatible types
+CSSNumericValue() => TypeError: Illegal constructor
+new CSSNumericValue => TypeError: Failed to construct 'CSSNumericValue': Illegal constructor
+CSSUnitValue.prototype.value => TypeError: Illegal invocation
+CSSUnitValue.prototype.add.call({},1) => TypeError: Illegal invocation
+CSSStyleValue.parse('width') => TypeError: Failed to execute 'parse' on 'CSSStyleValue': 2 arguments required, but only 1 present.
+CSSStyleValue.parse() => TypeError: Failed to execute 'parse' on 'CSSStyleValue': 2 arguments required, but only 0 present.
+CSS.px(1).to('zz') => SyntaxError: Failed to execute 'to' on 'CSSNumericValue': Invalid unit for conversion
+CSS.px(1).to() => TypeError: Failed to execute 'to' on 'CSSNumericValue': 1 argument required, but only 0 present.
+CSS.px(1).toSum('zz') => SyntaxError: Failed to execute 'toSum' on 'CSSNumericValue': Invalid unit for conversion
+CSS.px(1).toSum('s') => TypeError: Failed to execute 'toSum' on 'CSSNumericValue': There were leftover terms that were not converted
+CSS.px(1).mul(CSS.px(1)).toSum() => TypeError: Failed to execute 'toSum' on 'CSSNumericValue': Invalid value for conversion
+CSS.px(1).add('a') => TypeError: Failed to execute 'add' on 'CSSNumericValue': The provided double value is non-finite.
+CSS.px(1).equals(CSS.px(1)) => true
+m.get() => TypeError: Failed to execute 'get' on 'StylePropertyMapReadOnly': 1 argument required, but only 0 present.
+m.get('zz') => TypeError: Failed to execute 'get' on 'StylePropertyMapReadOnly': Invalid propertyName: zz
+m.has('zz') => TypeError: Failed to execute 'has' on 'StylePropertyMapReadOnly': Invalid propertyName: zz
+m.getAll('zz') => TypeError: Failed to execute 'getAll' on 'StylePropertyMapReadOnly': Invalid propertyName: zz
+m.append('--x','1') => TypeError: Failed to execute 'append' on 'StylePropertyMap': Appending to custom properties is not supported
+m.append('transition-duration') => undefined
+m.set('width') => TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+m.set('width','1px','2px') => TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+m.set('width',CSS.s(1)) => TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+m.set('width',CSS.number(1)) => TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+m.set('width',new CSSKeywordValue('zz')) => TypeError: Failed to execute 'set' on 'StylePropertyMap': Invalid type for property
+m.forEach() => TypeError: Failed to execute 'forEach' on 'StylePropertyMapReadOnly': 1 argument required, but only 0 present.
+CSS.number(1e-7) => CSSUnitValue 1e-07
+CSS.px(1e21) => CSSUnitValue 1e+21px
+CSS.px(1234567.891) => CSSUnitValue 1.23457e+06px
+CSS.px(-0) => CSSUnitValue 0px
+new CSSUnparsedValue(['a'])[5] => undefined
+(u=>{u[1]='b';return u.length+' '+u})(new CSSUnparsedValue(['a'])) => 2 a/**/b
+(u=>{u[5]='b';return u.length+' '+u})(new CSSUnparsedValue(['a'])) => RangeError: Failed to set an indexed property [5] on 'CSSUnparsedValue': The index provided (5) is outside the range [0, 1].
+(()=>{const k=new CSSKeywordValue('a');k.value='';})() => TypeError: Failed to set the 'value' property on 'CSSKeywordValue': CSSKeywordValue does not support empty strings
+(()=>{const k=new CSSRotate(CSS.deg(1));k.is2D=false;return k})() => CSSRotate rotate3d(0, 0, 1, 1deg)
+(()=>{const k=new CSSRotate(CSS.deg(1));k.angle=CSS.px(1);return k})() => TypeError: Failed to set the 'angle' property on 'CSSRotate': Must pass an angle to CSSRotate
+(()=>{const k=new CSSTranslate(CSS.px(1),CSS.px(1));k.z=CSS.percent(1);return k})() => TypeError: Failed to set the 'z' property on 'CSSTranslate': Must pass length to Z of CSSTranslate
+new CSSTransformValue([new CSSRotate(CSS.deg(90)),new CSSScale(2,3)]).toMatrix() => DOMMatrix matrix(0, 2, -3, 0, 0, 0)
+new CSSTranslate(CSS.em(1),CSS.px(1)).toMatrix() => TypeError: Failed to execute 'toMatrix' on 'CSSTransformComponent': Cannot create matrix if units are not compatible with px
+new CSSTranslate(CSS.em(1),CSS.px(1),CSS.px(0)).is2D => false

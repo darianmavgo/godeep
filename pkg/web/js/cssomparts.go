@@ -1455,7 +1455,7 @@ next:
 			}
 		}
 		if d.of != "" && keep {
-			if s := (cssomDecl{d.of, d.whole, d.prio, "", ""}); !slices.Contains(late, s) {
+			if s := (cssomDecl{d.of, d.whole, d.prio, "", "", ""}); !slices.Contains(late, s) {
 				late = append(late, s)
 			}
 			continue

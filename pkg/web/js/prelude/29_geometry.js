@@ -255,5 +255,6 @@
   for (const k in short) number(k, short[k]);
   names.forEach(number);
 
+  g.__internal.__define(g.__internal, "__DOMMatrix", DOMMatrix);
   for (const C of [DOMPointReadOnly, DOMPoint, DOMQuad, DOMMatrixReadOnly, DOMMatrix]) define(g, C.name, C);
 })();

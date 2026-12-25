@@ -1,0 +1,540 @@
+-webkit-column-break-after S
+-webkit-column-break-before S
+-webkit-column-break-inside S
+-webkit-mask-box-image S
+-webkit-text-stroke S
+accent-color K auto currentcolor
+alignment-baseline K auto baseline alphabetic ideographic middle central mathematical before-edge text-before-edge after-edge text-after-edge hanging
+anchor-name K none
+anchor-scope K none all
+animation S
+animation-composition K, replace add accumulate
+animation-delay T,
+animation-direction K, normal reverse alternate alternate-reverse
+animation-duration T,
+animation-fill-mode K, none forwards backwards both
+animation-iteration-count KN, infinite
+animation-name K,i none
+animation-navigation-behavior K abrupt continuous
+animation-play-state K, running paused
+animation-range S
+animation-range-end ,
+animation-range-start ,
+animation-timeline K, none auto
+animation-timing-function K, linear ease ease-in ease-out ease-in-out jump-both jump-end jump-none jump-start step-start step-end
+animation-trigger ,
+backdrop-filter K none
+backface-visibility K visible hidden
+background S
+background-attachment K, scroll fixed local
+background-blend-mode K, normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity
+background-clip K, border-box padding-box content-box text border-area
+background-color K currentcolor
+background-image KI, none
+background-origin K, border-box padding-box content-box
+background-position S
+background-size KLP, auto cover contain
+baseline-shift KLP baseline sub super
+baseline-source K auto first last
+block-ellipsis K ellipsis no-ellipsis
+block-size KLP auto
+border S
+border-block S
+border-block-color S
+border-block-end S
+border-block-end-color K currentcolor
+border-block-end-radius S
+border-block-end-style K none hidden inset groove outset ridge dotted dashed solid double
+border-block-end-width KL medium thick thin
+border-block-start S
+border-block-start-color K currentcolor
+border-block-start-radius S
+border-block-start-style K none hidden inset groove outset ridge dotted dashed solid double
+border-block-start-width KL medium thick thin
+border-block-style S
+border-block-width S
+border-bottom S
+border-bottom-color K currentcolor
+border-bottom-left-radius LP
+border-bottom-radius S
+border-bottom-right-radius LP
+border-bottom-style K none hidden inset groove outset ridge dotted dashed solid double
+border-bottom-width KL thin medium thick
+border-collapse K separate collapse
+border-color S
+border-end-end-radius LP
+border-end-start-radius LP
+border-image S
+border-image-outset LN
+border-image-repeat K stretch repeat round space
+border-image-slice PN
+border-image-source KI none
+border-image-width KLPN auto
+border-inline S
+border-inline-color S
+border-inline-end S
+border-inline-end-color K currentcolor
+border-inline-end-radius S
+border-inline-end-style K none hidden inset groove outset ridge dotted dashed solid double
+border-inline-end-width KL medium thick thin
+border-inline-start S
+border-inline-start-color K currentcolor
+border-inline-start-radius S
+border-inline-start-style K none hidden inset groove outset ridge dotted dashed solid double
+border-inline-start-width KL medium thick thin
+border-inline-style S
+border-inline-width S
+border-left S
+border-left-color K currentcolor
+border-left-radius S
+border-left-style K none hidden inset groove outset ridge dotted dashed solid double
+border-left-width KL thin medium thick
+border-radius S
+border-right S
+border-right-color K currentcolor
+border-right-radius S
+border-right-style K none hidden inset groove outset ridge dotted dashed solid double
+border-right-width KL thin medium thick
+border-shape K none
+border-spacing S
+border-start-end-radius LP
+border-start-start-radius LP
+border-style S
+border-top S
+border-top-color K currentcolor
+border-top-left-radius LP
+border-top-radius S
+border-top-right-radius LP
+border-top-style K none hidden inset groove outset ridge dotted dashed solid double
+border-top-width KL thin medium thick
+border-width S
+bottom KLP auto
+box-shadow K none
+box-sizing K content-box border-box
+break-after K auto avoid avoid-column avoid-page column left page recto right verso
+break-before K auto avoid avoid-column avoid-page column left page recto right verso
+break-inside K auto avoid avoid-column avoid-page
+caption-side K top bottom
+caret-animation K auto manual
+caret-color K auto currentcolor
+caret-shape K auto bar block underscore
+clear K none left right both inline-start inline-end
+clip K auto
+clip-path K border-box padding-box content-box margin-box fill-box stroke-box view-box none
+clip-rule K nonzero evenodd
+color K currentcolor
+color-interpolation K auto srgb linearrgb
+color-interpolation-filters K auto srgb linearrgb
+color-rendering K auto optimizespeed optimizequality
+column-count KN auto
+column-fill K balance auto
+column-gap KLP normal
+column-height KL auto
+column-rule S
+column-rule-break K none normal intersection
+column-rule-color K currentcolor
+column-rule-inset S
+column-rule-inset-cap S
+column-rule-inset-cap-end KLP overlap-join
+column-rule-inset-cap-start KLP overlap-join
+column-rule-inset-end S
+column-rule-inset-junction S
+column-rule-inset-junction-end KLP overlap-join
+column-rule-inset-junction-start KLP overlap-join
+column-rule-inset-start S
+column-rule-style K none hidden inset groove outset ridge dotted dashed solid double
+column-rule-visibility-items K all normal around between
+column-rule-width KL thin medium thick
+column-span K none all
+column-width KL auto
+column-wrap K auto nowrap wrap
+columns S
+contain K none strict content size layout style paint inline-size
+contain-intrinsic-block-size KL none
+contain-intrinsic-inline-size KL none
+contain-intrinsic-size S
+container S
+container-name Ki none
+container-type K normal inline-size size scroll-state anchored
+content ,
+content-visibility K visible auto hidden
+continue K normal collapse -webkit-legacy
+corner S
+corner-block-end S
+corner-block-end-shape S
+corner-block-start S
+corner-block-start-shape S
+corner-bottom S
+corner-bottom-left S
+corner-bottom-right S
+corner-bottom-shape S
+corner-end-end S
+corner-end-start S
+corner-inline-end S
+corner-inline-end-shape S
+corner-inline-start S
+corner-inline-start-shape S
+corner-left S
+corner-left-shape S
+corner-right S
+corner-right-shape S
+corner-shape S
+corner-start-end S
+corner-start-start S
+corner-top S
+corner-top-left S
+corner-top-right S
+corner-top-shape S
+counter-increment K none
+counter-reset K none
+counter-set K none
+cursor K auto default none context-menu help pointer progress wait cell crosshair text vertical-text alias copy move no-drop not-allowed e-resize n-resize ne-resize nw-resize s-resize se-resize sw-resize w-resize ew-resize ns-resize nesw-resize nwse-resize col-resize row-resize all-scroll zoom-in zoom-out grab grabbing
+cx LP
+cy LP
+d K none
+direction K ltr rtl
+display K inline block list-item inline-block table inline-table table-row-group table-header-group table-footer-group table-row table-column-group table-column table-cell table-caption -webkit-box -webkit-inline-box flex inline-flex grid inline-grid contents flow-root none flow math ruby ruby-text
+dominant-baseline K auto alphabetic ideographic middle central mathematical hanging use-script no-change reset-size text-after-edge text-before-edge
+dynamic-range-limit K standard no-limit constrained
+empty-cells K show hide
+field-sizing K fixed content
+fill-opacity PN
+fill-rule K nonzero evenodd
+filter K none
+fit-tolerance KLP normal infinite
+flex S
+flex-basis KLP auto fit-content min-content max-content content
+flex-direction K row row-reverse column column-reverse
+flex-flow S
+flex-grow N
+flex-line-count N
+flex-shrink N
+flex-wrap K nowrap wrap wrap-reverse balance
+float K none left right inline-start inline-end
+flood-color K currentcolor
+flood-opacity PN
+font S
+font-feature-settings K normal
+font-kerning K auto normal none
+font-language-override K normal
+font-optical-sizing K auto none
+font-palette K normal light dark
+font-size KLP xx-small x-small small medium large x-large xx-large xxx-large larger smaller -webkit-xxx-large
+font-size-adjust KN none ex-height cap-height ch-width ic-width ic-height from-font
+font-stretch KP normal ultra-condensed extra-condensed condensed semi-condensed semi-expanded expanded extra-expanded ultra-expanded
+font-style K normal italic oblique
+font-synthesis S
+font-synthesis-small-caps K auto none
+font-synthesis-style K auto none
+font-synthesis-weight K auto none
+font-variant S
+font-variant-alternates K normal
+font-variant-caps K normal small-caps all-small-caps petite-caps all-petite-caps unicase titling-caps
+font-variant-east-asian K normal jis78 jis83 jis90 jis04 simplified traditional full-width proportional-width ruby
+font-variant-emoji K normal text emoji unicode
+font-variant-ligatures K normal none common-ligatures no-common-ligatures discretionary-ligatures no-discretionary-ligatures historical-ligatures no-historical-ligatures contextual no-contextual
+font-variant-numeric K normal lining-nums oldstyle-nums proportional-nums tabular-nums diagonal-fractions stacked-fractions ordinal slashed-zero
+font-variant-position K normal sub super
+font-variation-settings K normal
+font-weight KN normal bold bolder lighter
+forced-color-adjust K auto none preserve-parent-color
+frame-sizing K auto content-width content-height content-block-size content-inline-size
+gap S
+grid S
+grid-area S
+grid-auto-columns KLPF, auto min-content max-content
+grid-auto-flow K row column
+grid-auto-rows KLPF, auto min-content max-content
+grid-column S
+grid-column-end K auto
+grid-column-start K auto
+grid-lanes S
+grid-lanes-direction K normal
+grid-lanes-pack K normal dense
+grid-row S
+grid-row-end K auto
+grid-row-start K auto
+grid-template S
+grid-template-areas K none
+grid-template-columns K none
+grid-template-rows K none
+hanging-punctuation K none first last allow-end
+height KLP auto fit-content min-content max-content
+hyphens K none manual auto
+image-animation K normal running paused stopped
+image-rendering K auto -webkit-optimize-contrast pixelated crisp-edges
+inline-size KLP auto
+inset S
+inset-block S
+inset-block-end LP
+inset-block-start LP
+inset-inline S
+inset-inline-end LP
+inset-inline-start LP
+interactivity K auto inert
+interest-delay S
+interpolate-size K numeric-only allow-keywords
+isolation K auto isolate
+left KLP auto
+letter-spacing KLP normal
+lighting-color K currentcolor
+line-break K auto loose normal strict anywhere after-white-space
+line-clamp KN none auto ellipsis no-ellipsis -webkit-legacy
+line-height KLPN normal
+list-style S
+list-style-image KI none
+list-style-position K outside inside
+margin S
+margin-block S
+margin-block-end LP
+margin-block-start LP
+margin-bottom KLP auto
+margin-inline S
+margin-inline-end LP
+margin-inline-start LP
+margin-left KLP auto
+margin-right KLP auto
+margin-top KLP auto
+margin-trim K
+marker S
+marker-end K none
+marker-mid K none
+marker-start K none
+mask S
+mask-position S
+mask-type K luminance alpha
+math-depth N
+math-shift K normal compact
+math-style K normal compact
+max-block-size KLP none
+max-content-sizing K auto shrink-to-fit
+max-height KLP none
+max-inline-size KLP none
+max-lines KN auto
+max-width KLP none
+min-block-size LP
+min-height LP
+min-inline-size LP
+min-width LP
+mix-blend-mode K normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity plus-lighter
+object-fit K fill contain cover none scale-down
+object-position KO
+object-view-box K none
+offset S
+offset-anchor KO auto
+offset-distance LP
+offset-path K none
+offset-position KO auto normal
+offset-rotate KA auto reverse
+opacity KPN
+order N
+orphans N
+outline S
+outline-color K currentcolor
+outline-offset L
+outline-style K none hidden inset groove outset ridge dotted dashed solid double auto
+outline-width KL thin medium thick
+overflow S
+overflow-anchor K visible none auto
+overflow-clip-margin ,
+overflow-wrap K normal break-word anywhere
+overflow-x K visible hidden scroll auto overlay clip
+overflow-y K visible hidden scroll auto overlay clip
+overlay K none auto
+overscroll-behavior S
+overscroll-behavior-x K auto chain contain none
+overscroll-behavior-y K auto chain contain none
+overscroll-container-type K none auto push overlay
+padding S
+padding-block S
+padding-block-end LP
+padding-block-start LP
+padding-bottom KLP
+padding-inline S
+padding-inline-end LP
+padding-inline-start LP
+padding-left KLP
+padding-right KLP
+padding-top KLP
+page Ki auto
+page-break-after S
+page-break-before S
+page-break-inside S
+paint-order K normal fill stroke markers
+path-length KL none
+perspective KL none
+perspective-origin O
+place-content S
+place-items S
+place-self S
+pointer-events K none auto stroke fill painted visible visiblestroke visiblefill visiblepainted bounding-box all
+position K static relative absolute fixed sticky
+position-anchor K auto none normal
+position-area K none
+position-try S
+position-try-fallbacks K none
+position-try-order K normal most-width most-height most-block-size most-inline-size
+position-visibility K always anchor-valid anchor-visible anchors-visible no-overflow
+quotes K auto none
+r LP
+reading-flow K normal flex-visual flex-flow grid-rows grid-columns grid-order source-order
+reading-order N
+resize K none both horizontal vertical block inline
+right KLP auto
+row-gap KLP normal
+row-rule S
+row-rule-break K none normal intersection
+row-rule-color K currentcolor
+row-rule-inset S
+row-rule-inset-cap S
+row-rule-inset-cap-end KLP overlap-join
+row-rule-inset-cap-start KLP overlap-join
+row-rule-inset-end S
+row-rule-inset-junction S
+row-rule-inset-junction-end KLP overlap-join
+row-rule-inset-junction-start KLP overlap-join
+row-rule-inset-start S
+row-rule-style K none hidden inset groove outset ridge dotted dashed solid double
+row-rule-visibility-items K all normal around between
+row-rule-width KL thin medium thick
+rule S
+rule-break S
+rule-color S
+rule-inset S
+rule-inset-cap S
+rule-inset-end S
+rule-inset-junction S
+rule-inset-start S
+rule-overlap K row-over-column column-over-row
+rule-style S
+rule-visibility-items S
+rule-width S
+rx KLP auto
+ry KLP auto
+scroll-axis-lock K auto none
+scroll-behavior K auto smooth
+scroll-margin S
+scroll-margin-block S
+scroll-margin-block-end KL
+scroll-margin-block-start KL
+scroll-margin-bottom KL
+scroll-margin-inline S
+scroll-margin-inline-end KL
+scroll-margin-inline-start KL
+scroll-margin-left KL
+scroll-margin-right KL
+scroll-margin-top KL
+scroll-marker-group K none after before
+scroll-padding S
+scroll-padding-block S
+scroll-padding-block-end KLP auto
+scroll-padding-block-start KLP auto
+scroll-padding-bottom KLP auto
+scroll-padding-inline S
+scroll-padding-inline-end KLP auto
+scroll-padding-inline-start KLP auto
+scroll-padding-left KLP auto
+scroll-padding-right KLP auto
+scroll-padding-top KLP auto
+scroll-snap-align K none start end center
+scroll-snap-stop K normal always
+scroll-snap-type K none x y block inline both mandatory proximity pair
+scroll-target-group K none auto
+scroll-timeline S
+scroll-timeline-axis ,
+scroll-timeline-name ,
+scrollbar-gutter K auto stable both-edges
+scrollbar-width K auto thin none
+shape-image-threshold N
+shape-margin LP
+shape-outside KI none
+shape-rendering K auto optimizespeed crispedges geometricprecision
+stop-color K currentcolor
+stop-opacity PN
+stroke-dasharray K none
+stroke-dashoffset LP
+stroke-linecap K butt round square
+stroke-linejoin K miter bevel round
+stroke-miterlimit N
+stroke-opacity PN
+stroke-width LP
+tab-size LN
+table-layout K auto fixed
+text-align K left right center justify -webkit-left -webkit-right -webkit-center start end
+text-align-last K auto start end left right center justify
+text-anchor K start middle end
+text-autospace K no-autospace normal
+text-box S
+text-box-trim K none trim-start trim-end trim-both
+text-combine-upright K none all
+text-decoration S
+text-decoration-color K currentcolor
+text-decoration-inset KLP auto
+text-decoration-line K none underline overline line-through blink spelling-error grammar-error
+text-decoration-skip-ink K none auto
+text-decoration-skip-spaces K, none start end all
+text-decoration-style K solid double dotted dashed wavy
+text-decoration-thickness KLP auto from-font
+text-emphasis S
+text-emphasis-color K currentcolor
+text-indent LP
+text-justify K auto none inter-word inter-character
+text-orientation K sideways mixed upright sideways-right
+text-overflow K clip ellipsis
+text-rendering K auto optimizespeed optimizelegibility geometricprecision
+text-shadow K none
+text-size-adjust KP none auto
+text-spacing S
+text-spacing-trim K normal space-all space-first trim-start
+text-transform K none capitalize uppercase lowercase full-width full-size-kana math-auto
+text-underline-offset KLP auto
+text-underline-position K auto from-font under left right
+text-wrap S
+text-wrap-mode K wrap nowrap
+text-wrap-style K auto balance pretty stable
+timeline-scope ,
+timeline-trigger S
+timeline-trigger-activation-range S
+timeline-trigger-activation-range-end ,
+timeline-trigger-activation-range-start ,
+timeline-trigger-active-range S
+timeline-trigger-active-range-end ,
+timeline-trigger-active-range-start ,
+timeline-trigger-name ,
+timeline-trigger-source K, none auto
+top KLP auto
+touch-action K auto none pan-x pan-left pan-right pan-y pan-up pan-down pinch-zoom manipulation
+transform KX none
+transform-box K content-box border-box fill-box stroke-box view-box
+transform-style K flat preserve-3d
+transition S
+transition-behavior K, normal allow-discrete
+transition-delay T,
+transition-duration KT,
+transition-property K none
+transition-timing-function K, linear ease ease-in ease-out ease-in-out jump-both jump-end jump-none jump-start step-start step-end
+trigger-scope K none all
+unicode-bidi K normal embed bidi-override isolate plaintext isolate-override
+user-select K auto none text all
+vector-effect K none non-scaling-stroke
+vertical-align KLP baseline sub super text-top text-bottom middle
+view-timeline S
+view-timeline-axis ,
+view-timeline-inset ,
+view-timeline-name ,
+view-transition-class K none
+view-transition-group K normal contain nearest
+view-transition-name K none auto match-element
+view-transition-scope K none all
+visibility K visible hidden collapse
+white-space S
+white-space-collapse K collapse preserve preserve-breaks break-spaces
+widows N
+width KLP auto fit-content min-content max-content
+will-change K auto
+word-break K normal break-all keep-all break-word auto-phrase
+word-spacing KLP normal
+writing-mode K horizontal-tb vertical-rl vertical-lr sideways-rl sideways-lr
+x LP
+y LP
+z-index KN auto

@@ -50,10 +50,11 @@ type motionKey struct {
 // motion is one of them under way, or an animation that has ended.
 type motion struct {
 	key          motionKey
-	start        time.Duration // of its delay, on the page's clock
-	delay, takes time.Duration // takes is math.MaxInt64 if it has no end
-	each         time.Duration // of an animation, how long it takes once
-	paused       bool          // since held
+	start        time.Duration    // of its delay, on the page's clock
+	delay, takes time.Duration    // takes is math.MaxInt64 if it has no end
+	each         time.Duration    // of an animation, how long it takes once
+	said         [3]time.Duration // delay, takes and each as the styles have them
+	paused       bool             // since held
 	held         time.Duration
 	byHand       bool // a script has paused what CSS lets run
 	ended        bool
@@ -139,6 +140,11 @@ func (p *Page) animated(st css.Step) *css.Style {
 	}
 	now, who := p.Runtime.TaskNow(), mover{st.Node, st.Pseudo}
 	if st.Old != nil && st.Old != st.New && !st.Hidden {
+		for _, run := range slices.Clone(m.of[who]) { // transition-property has it no longer
+			if !run.key.animation && run.script == nil && !st.New.Motion.Covers(run.key.name) {
+				p.stopMotion(run.key)
+			}
+		}
 		for _, t := range st.New.Transitions(st.Old) {
 			k := motionKey{mover: who, name: t.Prop}
 			was := m.run[k]
@@ -250,7 +256,19 @@ type layer struct {
 // then the layers with the Rest of their frames, give.
 func otherDecls(st css.Step, layers []layer, on []*motion, now time.Duration) string {
 	var names []string
-	vals := map[string]string{}
+	var vals map[string]string
+	st.Moved = map[string]string{}
+	refers := false // a keyframe has a variable, which may move too
+	for _, l := range layers {
+		for i := range l.frames {
+			refers = refers || slices.ContainsFunc(l.frames[i].Rest, func(d css.Decl) bool {
+				return strings.HasPrefix(d.Prop, "--") && strings.Contains(d.Value, "var(")
+			})
+		}
+	}
+again:
+	names, vals = nil, map[string]string{}
+	st.Below = vals
 	for _, a := range on {
 		names = append(names, a.key.name)
 		vals[a.key.name] = st.MixRest(a.key.name, a.text[0], a.text[1], a.far(now))
@@ -280,6 +298,10 @@ func otherDecls(st css.Step, layers []layer, on []*motion, now time.Duration) st
 	}
 	if len(names) == 0 {
 		return ""
+	}
+	if refers {
+		refers, st.Moved = false, vals
+		goto again
 	}
 	var out strings.Builder
 	for _, name := range names {
@@ -467,12 +489,19 @@ func (p *Page) animate(who mover, was []string) (changed bool) {
 			if run == nil { // a script has cancelled it
 				continue
 			}
+			if said := [3]time.Duration{a.Delay, a.Whole(), a.Duration}; run.script == nil && said != run.said {
+				run.said, run.delay, run.takes, run.each = said, a.Delay, a.Whole(), a.Duration
+				run.ended = run.ended && run.at(p.Runtime.TaskNow()) >= run.takes
+				p.endMotion(run)
+				p.iterate(run)
+				changed = true
+			}
 			if run.byHand = run.byHand && !a.Paused; !run.byHand {
 				p.pause(run, a.Paused)
 			}
 			continue
 		}
-		run := &motion{key: k, delay: a.Delay, takes: a.Whole(), each: a.Duration}
+		run := &motion{key: k, delay: a.Delay, takes: a.Whole(), each: a.Duration, said: [3]time.Duration{a.Delay, a.Whole(), a.Duration}}
 		p.startMotion(run)
 		p.pause(run, a.Paused)
 		changed = true
@@ -506,7 +535,7 @@ func (p *Page) startMotion(run *motion) {
 		at := func(d time.Duration, typ string) {
 			begun := max(0, min(-run.delay, run.takes)).Seconds()
 			p.Runtime.After(d, func() {
-				if m.run[k] == run && !run.paused {
+				if m.run[k] == run && (d <= 0 || !run.paused) { // it had begun before it was held
 					p.motionEvent(k, typ, begun)
 				}
 			})
