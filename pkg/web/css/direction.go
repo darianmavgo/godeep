@@ -37,9 +37,9 @@ func dirOf(n *dom.Node) string {
 	return "ltr"
 }
 
-// directionOf is the direction of n by the dir attribute of it or of what it is
+// DirectionOf is the direction of n by the dir attribute of it or of what it is
 // in, which is what :dir() asks about.
-func directionOf(n *dom.Node) string {
+func DirectionOf(n *dom.Node) string {
 	for ; n != nil; n = n.Up() {
 		if n.Type == dom.TypeElement {
 			if dir := dirOf(n); dir != "" {

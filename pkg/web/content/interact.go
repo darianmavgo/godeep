@@ -1557,7 +1557,7 @@ func inputType(n *dom.Node) string {
 }
 
 func isEditableNode(n *dom.Node) bool {
-	if n == nil || n.Type != dom.TypeElement || n.HasAttr("disabled") {
+	if n == nil || n.Type != dom.TypeElement || forms.Disabled(n) {
 		return false
 	}
 	if n.Tag == "textarea" {

@@ -242,7 +242,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		}
 		return false
 	case "dir":
-		return directionOf(n) == p.Words[0]
+		return DirectionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
 	case "indeterminate":

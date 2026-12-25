@@ -43,7 +43,7 @@ type sheets struct {
 	made     map[int]*sheet         // by the number the script gave it
 	adopted  map[*dom.Node][]*sheet // by document or shadow root
 	ua       *css.Block
-	quirky   bool // ua is for quirks mode
+	quirky   bool                // ua is for quirks mode
 	fonts    map[*css.Block]bool // whose @font-face rules are declared
 	dirty    bool
 	gen      int

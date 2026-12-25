@@ -3950,7 +3950,7 @@
     for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
-      busy ||= /^(details|iframe|embed|button)$/.test(el.localName) && el[NS] === "" || el.localName === "input" && el.type !== "hidden" || el.localName === "img" && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+      busy ||= /^(details|iframe|embed|button|label)$/.test(el.localName) && el[NS] === "" || el.localName === "input" && el.type !== "hidden" || el.localName === "img" && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
     }
   });
   // activate reports whether el takes the click, so that nothing around does.

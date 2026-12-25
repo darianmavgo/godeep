@@ -463,6 +463,8 @@ func Message(n *dom.Node, f Flaw) (text, sub string) {
 		return "Please lengthen this text to " + strings.TrimSpace(n.Get("minlength")) + " characters or more (you are currently using " + strconv.Itoa(length(v)) + s, ""
 	case dated && f&(RangeUnderflow|RangeOverflow) != 0 && turned(n):
 		return "Minimum date (" + show("min") + ") must come before Maximum date (" + show("max") + ").", ""
+	case !dated && f&(RangeUnderflow|RangeOverflow) != 0 && turned(n):
+		return "Minimum value (" + show("min") + ") must be less than the maximum value (" + show("max") + ").", ""
 	case f&(RangeUnderflow|RangeOverflow) != 0 && n.Get("min") != "" && n.Get("min") == n.Get("max"):
 		return "Value must be " + show("min") + ".", ""
 	case f&RangeUnderflow != 0 && dated:
