@@ -140,8 +140,8 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 // placeholder.
 func fieldText(n *dom.Node) string {
 	text := n.Get("value")
-	if n.Tag == "textarea" && !n.HasAttr("value") {
-		text = n.TextContent()
+	if n.Tag == "textarea" {
+		text = n.AreaText()
 	}
 	if text == "" {
 		text = n.Get("placeholder")

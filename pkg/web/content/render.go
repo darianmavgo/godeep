@@ -426,6 +426,7 @@ type Page struct {
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
+		same bool // the person has put it back
 	}
 
 	written                               []*dom.Node // scripts that document.write has made meanwhile

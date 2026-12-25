@@ -596,10 +596,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		n.SetSelected(arg(1) == true)
 		d.attrChanged(n, "selected")
 		return nil, nil
+	case "areaText":
+		return n.AreaText(), nil
 	case "markedText":
 		return n.MarkedText(), nil
-	case "setMarkedText":
-		return n.SetMarkedText(toStr(arg(1))), nil
 	case "setTop":
 		order := toInt(arg(1))
 		kind := toInt(arg(2))
