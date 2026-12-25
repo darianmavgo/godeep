@@ -1,7 +1,6 @@
 // Package vp9 takes apart VP9 streams for a hardware decoder: superframes,
 // headers, the eight reference pictures, and the probabilities, which the
-// software has to adapt after each picture. It decodes no pixels. Profiles
-// 0 and 2 (4:2:0).
+// software has to adapt after each picture. It decodes no pixels.
 package vp9
 
 import (
@@ -15,6 +14,7 @@ var errMissing = errors.New("vp9: a reference picture is missing")
 // Picture is one decoded picture.
 type Picture struct {
 	Width, Height, Depth int
+	SubX, SubY           int // Header's
 	Data                 any // the decoder's own
 
 	slots int // reference slots it is in
@@ -52,6 +52,8 @@ type Frame struct {
 
 // Stream follows one stream.
 type Stream struct {
+	// AllChroma allows profiles 1 and 3 too, whose chroma isn't 4:2:0.
+	AllChroma bool
 	// Decode decodes a picture. Its pixels, and those of its references,
 	// stay wanted while Busy.
 	Decode func(*Frame) error
@@ -128,9 +130,9 @@ func Split(b []byte) ([][]byte, error) {
 func (s *Stream) frame(b []byte) error {
 	prev := s.last
 	if prev == nil {
-		prev = &Header{Depth: 8}
+		prev = &Header{Depth: 8, SubX: 1, SubY: 1}
 	}
-	h, existing, err := parseHeader(b, prev, &s.slots)
+	h, existing, err := parseHeader(b, prev, &s.slots, s.AllChroma)
 	if s.last == nil && (err == errMissing || existing >= 0) {
 		return nil // nothing to begin with
 	}
@@ -147,7 +149,7 @@ func (s *Stream) frame(b []byte) error {
 	if s.last == nil && !h.Key {
 		return nil // nothing to begin with
 	}
-	f := &Frame{Header: h, Data: b, Picture: &Picture{Width: h.Width, Height: h.Height, Depth: h.Depth}}
+	f := &Frame{Header: h, Data: b, Picture: &Picture{Width: h.Width, Height: h.Height, Depth: h.Depth, SubX: h.SubX, SubY: h.SubY}}
 	if !h.Intra() {
 		for i, n := range h.refs {
 			r := s.slots[n]
@@ -157,6 +159,9 @@ func (s *Stream) frame(b []byte) error {
 			if r.Depth != h.Depth || 2*h.Width < r.Width || 2*h.Height < r.Height || h.Width > 16*r.Width || h.Height > 16*r.Height {
 				return fmt.Errorf("vp9: a picture of %dx%d, %d bits, can't refer to one of %dx%d, %d bits",
 					h.Width, h.Height, h.Depth, r.Width, r.Height, r.Depth)
+			}
+			if r.SubX != h.SubX || r.SubY != h.SubY {
+				return errors.New("vp9: a reference picture has other chroma")
 			}
 			f.Refs[i] = r
 		}
