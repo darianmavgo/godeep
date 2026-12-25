@@ -332,14 +332,14 @@ func (p *Page) cameIn(k *dom.Node) {
 }
 
 // needsScripts reports whether something in what has come, but isn't in the
-// document yet, needs the scripts' engine.
-func (p *Page) needsScripts() (yes bool) {
+// document yet, needs the scripts' engine; noJS says that it may have none.
+func (p *Page) needsScripts(noJS bool) (yes bool) {
 	for _, pc := range p.arriving.queue {
 		if pc.Moved {
 			continue
 		}
 		for _, k := range pc.Kids {
-			yes = yes || hasExecutableScripts(k) || autofocuses(k) || autoplays(k)
+			yes = yes || !noJS && (hasExecutableScripts(k) || autofocuses(k) || autoplays(k))
 			k.Walk(func(n *dom.Node) { yes = yes || isFrame(n) })
 		}
 	}
@@ -371,7 +371,7 @@ func (p *Page) arriveQuietly(noJS bool) (needs, ok bool) {
 					continue
 				}
 				p.lookAhead()
-				if needs = !noJS && p.needsScripts(); needs {
+				if needs = p.needsScripts(noJS); needs {
 					return
 				}
 				if a.stops, wait = p.nextPart(); len(a.stops) == 0 {

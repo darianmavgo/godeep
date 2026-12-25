@@ -941,8 +941,8 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	strutH, strutA, _ := e.strut(st)
 	face := e.styleFace(st)
 	val := n.Get("value")
-	if n.Tag == "textarea" && !n.HasAttr("value") {
-		val = n.TextContent()
+	if n.Tag == "textarea" {
+		val = n.AreaText()
 	}
 	if n.Suggested != "" {
 		val = n.Suggested

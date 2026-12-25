@@ -18,10 +18,12 @@ func dirOf(n *dom.Node) string {
 		return ""
 	}
 	text := ""
-	if n.Tag == "input" || n.Tag == "textarea" {
+	if n.Tag == "textarea" {
+		text = n.AreaText()
+	} else if n.Tag == "input" {
 		text = n.Get("value")
 	}
-	if text == "" {
+	if text == "" && n.Tag != "textarea" {
 		text = n.TextContent()
 	}
 	for _, r := range text {

@@ -145,3 +145,17 @@ func TestStoredText(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The time of day in a message is no difference, nor is a message that Chromium
+// keeps out of its log.
+func TestSaid(t *testing.T) {
+	c := ev(1, debuglog.Console, "1:07:54 AM [ERROR] no chunk 5")
+	g := ev(1, debuglog.Console, "1:07:53 AM [ERROR] no chunk 5")
+	ws := ev(2, debuglog.Console, "WebSocket connection to 'wss://x/' failed: y")
+	if got := compare([][]debuglog.Event{{c}}, []debuglog.Event{g, ws}); len(got) != 0 {
+		t.Error(lines(got))
+	}
+	if got := compare([][]debuglog.Event{{c}}, []debuglog.Event{ev(1, debuglog.Console, "1:07:54 AM [ERROR] no chunk 6")}); len(got) == 0 {
+		t.Error("another message is no difference")
+	}
+}

@@ -193,7 +193,7 @@ func resolveImageCacheKey(base *url.URL, ref string) string {
 	}
 	abs := u
 	if base != nil {
-		abs = base.ResolveReference(u)
+		abs = fetch.Resolve(base, u)
 	}
 	if abs.Scheme != "http" && abs.Scheme != "https" {
 		return ""
@@ -401,7 +401,7 @@ func (p *Page) backgroundImageJobs() []*imageJob {
 					j.referrerPolicy = sr.policy
 				} else if p.Base != nil {
 					if u, err := url.Parse(strings.TrimSpace(ref)); err == nil {
-						if sr, ok := p.cssReferrers[p.Base.ResolveReference(u).String()]; ok {
+						if sr, ok := p.cssReferrers[fetch.Resolve(p.Base, u).String()]; ok {
 							j.referrer = sr.url
 							j.referrerPolicy = sr.policy
 						}
