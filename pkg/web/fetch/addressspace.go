@@ -52,6 +52,10 @@ func addressSpace(a netip.Addr) string {
 	return ""
 }
 
+// HostSpace is the address space of host as far as its name says: loopback or local,
+// or "" for public.
+func HostSpace(host string) string { return hostSpace(host) }
+
 // hostSpace is addressSpace for a host that says it by itself: an address, or
 // localhost.
 func hostSpace(host string) string {
