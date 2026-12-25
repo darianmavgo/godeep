@@ -127,16 +127,6 @@ func changed(names []string) []string {
 	return l
 }
 
-// closes says whether a step of do closes a window or a tab.
-func closes(step string) bool {
-	k, ok := strings.CutPrefix(step, "key:")
-	switch strings.ToLower(k) {
-	case "super+q", "super+w", "super+shift+w", "alt+f4":
-		return ok
-	}
-	return false
-}
-
 var pointerAt = regexp.MustCompile(`"Pointer": \{\s*"X": -?\d+,\s*"Y": -?\d+\s*\}`)
 
 // gomiumLog is the name of a debug log in /ram, one for each start of Gomium.

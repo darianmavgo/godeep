@@ -307,8 +307,11 @@ func (m *mac) restart(ctx context.Context) error {
 	return m.status(ctx)
 }
 
-// reboot saves the kernel log, restarts the Mac and waits until it answers.
+// reboot saves the logs of the kernel and of Gomium, restarts the Mac and waits until it answers.
 func (m *mac) reboot(ctx context.Context) error {
+	if err := m.save(ctx, time.Now().Format("2006-01-02")+"-before-restart-"+time.Now().Format("1504"), "", false, nil); err != nil {
+		return fmt.Errorf("the logs aren't saved, so no restart: %w", err)
+	}
 	dir := filepath.Join("bin", "deploy", "look")
 	keep := func(when string) error {
 		out, err := m.exec(ctx, "dmesg")
@@ -341,19 +344,22 @@ func (m *mac) reboot(ctx context.Context) error {
 		time.Sleep(wait)
 	}
 	time.Sleep(8 * time.Second) // the desktop
-	return keep("after")
+	if err := keep("after"); err != nil {
+		return err
+	}
+	return m.mine(ctx) // the desktop is as the restart left it
 }
 
 // gomium opens a window from a terminal of the desktop, as a person would.
 // Gomium tells pages for a minute that a program did it.
-func (m *mac) gomium(ctx context.Context, mode, url string) error {
+func (m *mac) gomium(ctx context.Context, mode, url string, theirs bool) error {
 	if !regexp.MustCompile(`^[a-z0-9]+$`).MatchString(mode) {
 		return fmt.Errorf("mode %q", mode)
 	}
 	if strings.ContainsAny(url, " \"'`$;|&<>\\") {
 		return fmt.Errorf("address %q has characters that a shell reads", url)
 	}
-	if err := m.turn(ctx, nil); err != nil {
+	if err := m.turn(ctx, theirs); err != nil {
 		return err
 	}
 	state, err := m.exec(ctx, "look state")
@@ -386,10 +392,8 @@ func (m *mac) gomium(ctx context.Context, mode, url string) error {
 
 // do gives the desktop input, if nobody uses the Mac.
 func (m *mac) do(ctx context.Context, steps []string, theirs bool) error {
-	if !theirs {
-		if err := m.turn(ctx, steps); err != nil {
-			return err
-		}
+	if err := m.turn(ctx, theirs); err != nil {
+		return err
 	}
 	for _, s := range steps {
 		if err := m.step(ctx, s); err != nil {
