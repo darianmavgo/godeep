@@ -193,6 +193,9 @@ var imageTypes = map[string]bool{
 // choosePicture works out which file img n shows, and remembers it if there was a
 // choice.
 func (p *Page) choosePicture(n *dom.Node) string {
+	if isSVGPicture(n) {
+		return svgPictureSrc(n)
+	}
 	inPicture := n.Parent != nil && n.Parent.Tag == "picture"
 	src, set := strings.TrimSpace(n.Get("src")), n.Get("srcset")
 	key := weak.Make(n)
@@ -256,6 +259,9 @@ func (p *Page) choosePicture(n *dom.Node) string {
 
 // imageSrc is the file that n shows, as it was chosen last.
 func (p *Page) imageSrc(n *dom.Node) string {
+	if isSVGPicture(n) {
+		return svgPictureSrc(n)
+	}
 	if len(p.chosen) > 0 {
 		if src, ok := p.chosen[weak.Make(n)]; ok {
 			return src

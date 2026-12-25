@@ -13,8 +13,8 @@ import (
 // besides shows a page that counts, and opens bad in a tab behind it. It returns
 // how often a second the page counted before that and with it, and the part of
 // the time that went into slow frames of the window then, from the start of its
-// loading on. A single one
-// says little: other programs on this computer cause them too.
+// loading on, beyond that without it. A single one says little: other programs on
+// this computer cause them too.
 func besides(t *testing.T, bad string) (alone, with, held float64) {
 	t.Helper()
 	waitLikeTheWindow(t)
@@ -48,13 +48,15 @@ func besides(t *testing.T, bad string) (alone, with, held float64) {
 		return float64(n()-from) / time.Since(begun).Seconds()
 	}
 	run(500 * time.Millisecond)
+	held = 0
 	alone = run(time.Second)
+	before := held // which other programs on this computer cause
 	held = 0
 	win.openTab(srv.URL+"/bad", false)
 	run(time.Second) // it loads
 	with = run(3 * time.Second)
 	t.Logf("%.0f times a second alone, %.0f with the other", alone, with)
-	return alone, with, held
+	return alone, with, max(0, held-before)
 }
 
 // A tab that is busy with its layout doesn't hold up the page in another.

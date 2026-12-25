@@ -375,13 +375,19 @@ func (n *Node) noScripts() bool {
 
 // ParseFragment parses s as the innerHTML of context and returns a fragment.
 func ParseFragment(context *Node, s string) (*Node, error) {
+	return ParseFragmentFor(context, s, context.Document().Quirks(), !context.noScripts())
+}
+
+// ParseFragmentFor is ParseFragment with the mode of the document that it is for and
+// whether scripts run there.
+func ParseFragmentFor(context *Node, s string, quirks, scripting bool) (*Node, error) {
 	tag := "body"
 	if context != nil && context.Type == TypeElement && context.NS == "" {
 		tag = context.Tag
 	}
 	nodes, err := html.ParseFragmentWithOptions(strings.NewReader(s), &html.Node{
 		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)),
-	}, html.ParseOptionEnableScripting(!context.noScripts()))
+	}, html.ParseOptionQuirks(quirks), html.ParseOptionEnableScripting(scripting))
 	if err != nil {
 		return nil, err
 	}

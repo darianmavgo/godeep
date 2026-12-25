@@ -50,8 +50,12 @@ func (d *DOM) arrivals(out []any, n *dom.Node, load, custom bool) []any {
 			out = append(out, d.ID(e), "="+e.Tag, e.NS)
 		}
 		switch e.Tag {
-		case "script", "link", "img", "iframe", "style", "base":
+		case "script", "link", "img", "iframe", "style", "base", "meta":
 			if !load {
+				return
+			}
+		case "image":
+			if !load || e.NS != "svg" {
 				return
 			}
 		default:
