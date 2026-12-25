@@ -30,6 +30,7 @@ func (f *Fetcher) Debug() *debuglog.Log {
 }
 
 func (f *Fetcher) logRequest(r *http.Request) {
+	watchedOf(r.Context()).goes(r)
 	if f.debug.On() {
 		facts := []string{"for", r.Header.Get("Sec-Fetch-Dest")}
 		for i, s := range debuglog.Sent(r.URL, r.Header) {
@@ -47,6 +48,7 @@ func (f *Fetcher) logRequest(r *http.Request) {
 }
 
 func (f *Fetcher) logResponse(r *http.Request, resp *http.Response, err error) {
+	watchedOf(r.Context()).answered(r, resp, "")
 	if !f.debug.On() {
 		return
 	}
@@ -71,7 +73,8 @@ func (f *Fetcher) logResponse(r *http.Request, resp *http.Response, err error) {
 	f.debug.Add(debuglog.Response, r.Method+" "+debuglog.Address(r.URL), facts...)
 }
 
-func (f *Fetcher) logKept(u *url.URL, where string) {
+func (f *Fetcher) logKept(ctx context.Context, u *url.URL, where string) {
+	watchedOf(ctx).keeps(where)
 	if f.debug.On() {
 		f.debug.Add(debuglog.Cache, debuglog.Address(u), "kept", where)
 	}
@@ -89,4 +92,14 @@ func (f *Fetcher) logDials(dial dialFunc) dialFunc {
 		}
 		return c, err
 	}
+}
+
+// logMoved is logKept for resp, a redirect of r that is kept.
+func (f *Fetcher) logMoved(r *http.Request, resp *http.Response, where string) {
+	if f.debug.On() {
+		f.debug.Add(debuglog.Cache, debuglog.Address(r.URL), "kept", where)
+	}
+	t := watchedOf(r.Context())
+	t.goes(r)
+	t.answered(r, resp, "memory")
 }

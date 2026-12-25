@@ -28,12 +28,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // Target is what is inspected: a tab.
@@ -45,6 +47,9 @@ type Target interface {
 	// what is kept if anew. The functions of parts may call them.
 	Navigate(address string)
 	Reload(anew bool)
+	// Watch is what the tab's requests are told to, those for its documents too: the
+	// contexts of all are made with fetch.WithWatch. It is the same one always.
+	Watch() *fetch.Watch
 }
 
 // Command answers one command. It returns what the protocol calls its result, which
@@ -65,6 +70,12 @@ type Part struct {
 }
 
 var parts = map[string]func(*Session) Part{}
+var more []extension
+
+type extension struct {
+	domain string
+	of     func(*Session) Commands
+}
 
 // Register makes a domain known. Call it from init.
 func Register(domain string, of func(*Session) Part) {
@@ -73,6 +84,10 @@ func Register(domain string, of func(*Session) Part) {
 	}
 	parts[domain] = of
 }
+
+// Extend adds commands to a domain that is a part of its own, such as those for cookies
+// to Network. Call it from init.
+func Extend(domain string, of func(*Session) Commands) { more = append(more, extension{domain, of}) }
 
 // Domains are the names of those there are.
 func Domains() []string {
@@ -153,6 +168,14 @@ func NewSession(t Target, send func(message []byte)) *Session {
 		s.page = p
 		for name, of := range parts {
 			s.parts[name] = of(s)
+		}
+		for _, e := range more {
+			p := s.parts[e.domain]
+			if p.Commands == nil {
+				p.Commands = Commands{}
+			}
+			maps.Copy(p.Commands, e.of(s))
+			s.parts[e.domain] = p
 		}
 	})
 	return s

@@ -94,6 +94,8 @@ type Request struct {
 	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
 	// "force-cache" or "only-if-cached"; "" or "default" for others.
 	Cache string
+	// XHR is for the developer tools: an XMLHttpRequest asks, and not fetch().
+	XHR bool
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
@@ -164,6 +166,7 @@ type Response struct {
 	Crossed    bool   // one of them to another origin
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
 	Leads      string // where an "opaqueredirect" goes, which the page may not read
+	Request    string // the name of the request for the developer tools; "" if it isn't watched
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -383,12 +386,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		r2 := r.Clone(r.Context())
 		m := f.Mode()
 
-		if r2.Header.Get("User-Agent") == "" {
-			r2.Header.Set("User-Agent", f.GetUserAgent())
-		}
-		if r2.Header.Get("Accept-Language") == "" {
-			r2.Header.Set("Accept-Language", m.Get("request.accept_language"))
-		}
+		f.identify(r.Context(), r2.Header, m)
 		autoDecompress := false
 		if r2.Header.Get("Accept-Encoding") == "" && r2.Header.Get("Range") == "" {
 			r2.Header.Set("Accept-Encoding", m.Get("request.accept_encoding"))
@@ -538,7 +536,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		secure := strings.EqualFold(r2.URL.Scheme, "https")
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
-		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
+		applyClientHints(r2.Context(), r2.Header, toldHow && !meta.own, m, wants, screen)
 		if meta.forRule() {
 			for _, n := range tastes {
 				r2.Header.Del(n)
@@ -589,7 +587,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Context().Err() == nil {
 				// Critical-CH requested a high-entropy hint that was absent on
 				// this hop; retry once with the newly recorded hints.
-				if _, ok := hints(r2.Header.Get("User-Agent"), m); ok {
+				if _, ok := hintsOf(r2.Context(), r2.Header.Get("User-Agent"), m); ok {
 					if resp.Body != nil {
 						_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 						_ = resp.Body.Close()
@@ -601,7 +599,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 					}
 					r3 := r2.Clone(r2.Context())
 					wants, screen = f.hintsWith(r3.Context(), r3.URL, meta)
-					applyClientHints(r3.Header, true, m, wants, screen)
+					applyClientHints(r3.Context(), r3.Header, true, m, wants, screen)
 					r2 = r3
 					f.logRequest(r2)
 					resp, err = rt.RoundTrip(r2)
@@ -763,8 +761,8 @@ func escapeQuery(q string) string {
 	return b.String()
 }
 
-// Do executes an HTTP(S) request with custom headers and body.
-func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
+// do is Do, which a Watch isn't told of.
+func (f *Fetcher) do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
 	if method == "" {
 		method = http.MethodGet

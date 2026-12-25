@@ -27,6 +27,7 @@ type Styler struct {
 	Moving func(*dom.Node) bool
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
+	Owner  func(sheet int) *dom.Node // the element with a sheet of SheetMark
 
 	blocks     []*Block   // of the last SetSheets
 	roots      scopeRoots // of the element that is matched
