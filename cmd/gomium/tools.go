@@ -12,8 +12,8 @@ import (
 // window that keeps the program going.
 func (b *browser) tools(w *gomiumgio.ToolsWindow) {
 	win := new(app.Window)
-	width, height := w.Size()
-	win.Option(app.Title("DevTools"), app.Size(width, height))
+	at := w.Place()
+	win.Option(app.Title("DevTools"), app.Size(at.Width, at.Height), app.At(at.At))
 	w.Raise = func() { win.Perform(system.ActionRaise) }
 	done := make(chan struct{})
 	go func() {
@@ -39,7 +39,15 @@ func (b *browser) tools(w *gomiumgio.ToolsWindow) {
 			switch e := win.Event().(type) {
 			case app.DestroyEvent:
 				return
+			case app.ConfigEvent: // it has moved, too
+				if p, ok := win.Place(); ok && (e.Config.Mode == app.Windowed || e.Config.Mode == app.Maximized) {
+					w.Moved(p.Window.Min, e.Config.Mode == app.Maximized)
+				}
 			case app.FrameEvent:
+				if at.Maximized { // now that it has the size that it goes back to
+					at.Maximized = false
+					win.Perform(system.ActionMaximize)
+				}
 				if w.Gone() {
 					win.Perform(system.ActionClose)
 				} else if t := w.Title(); t != title {

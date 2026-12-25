@@ -60,6 +60,10 @@ type DialOptions struct {
 	Secure          func(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) // instead of crypto/tls
 	MaxMessageBytes int64
 	Dial            func(ctx context.Context, network, addr string) (net.Conn, error) // instead of a net.Dialer
+	// Asked and Answered, if set, are told the text of the handshake's request once it
+	// has gone, and of the header of its answer. They change nothing of either.
+	Asked    func(request string)
+	Answered func(status int, header http.Header, text string)
 }
 
 // Conn is an active RFC 6455 WebSocket client connection.
@@ -182,39 +186,31 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		return nil, fmt.Errorf("ws: write handshake: %w", err)
 	}
 
-	br := bufio.NewReader(raw)
+	if opts.Asked != nil {
+		opts.Asked(hb.String())
+	}
+	heard := &listener{Reader: raw, on: opts.Answered != nil}
+	br := bufio.NewReader(heard)
 	req := &http.Request{Method: http.MethodGet, URL: u}
 	resp, err := http.ReadResponse(br, req)
 	if err != nil {
 		_ = raw.Close()
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) && len(heard.text) == 0 {
+			return nil, handshakeError("Connection closed before receiving a handshake response")
+		}
 		return nil, fmt.Errorf("ws: read handshake: %w", err)
 	}
 	_ = resp.Body.Close()
+	heard.on = false
+	if opts.Answered != nil {
+		text, _, _ := strings.Cut(string(heard.text), "\r\n\r\n")
+		opts.Answered(resp.StatusCode, resp.Header, text+"\r\n\r\n")
+	}
 
-	if resp.StatusCode != http.StatusSwitchingProtocols {
+	chosen, err := checkAnswer(resp, key, opts.Protocols)
+	if err != nil {
 		_ = raw.Close()
-		return nil, fmt.Errorf("Error during WebSocket handshake: Unexpected response code: %d", resp.StatusCode)
-	}
-	if !strings.EqualFold(resp.Header.Get("Upgrade"), "websocket") {
-		_ = raw.Close()
-		return nil, fmt.Errorf("ws: invalid Upgrade header %q", resp.Header.Get("Upgrade"))
-	}
-	chosen := strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Protocol"))
-	switch {
-	case chosen == "" && len(opts.Protocols) > 0:
-		_ = raw.Close()
-		return nil, errors.New("ws: sent a non-empty 'Sec-WebSocket-Protocol' header but no response was received")
-	case len(resp.Header.Values("Sec-WebSocket-Protocol")) > 1, chosen != "" && !slices.Contains(opts.Protocols, chosen):
-		_ = raw.Close()
-		return nil, fmt.Errorf("ws: the server chose the protocol %q, which was not asked for", chosen)
-	case resp.Header.Get("Sec-WebSocket-Extensions") != "":
-		_ = raw.Close()
-		return nil, errors.New("ws: the server uses an extension that was not asked for")
-	}
-	wantAccept := ComputeAcceptKey(key)
-	if got := strings.TrimSpace(resp.Header.Get("Sec-WebSocket-Accept")); got != wantAccept {
-		_ = raw.Close()
-		return nil, fmt.Errorf("ws: invalid Sec-WebSocket-Accept")
+		return nil, err
 	}
 
 	// Clear handshake deadline for long-lived streaming.
@@ -231,6 +227,89 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		protocol:   chosen,
 		header:     resp.Header,
 	}, nil
+}
+
+// listener keeps what is read while it is on.
+type listener struct {
+	io.Reader
+	on   bool
+	text []byte
+}
+
+func (l *listener) Read(b []byte) (int, error) {
+	n, err := l.Reader.Read(b)
+	if l.on {
+		l.text = append(l.text, b[:n]...)
+	}
+	return n, err
+}
+
+// handshakeError is what was wrong with the answer to a handshake, in the words of
+// Chromium (net/websockets/websocket_basic_handshake_stream.cc).
+type handshakeError string
+
+func (e handshakeError) Error() string { return string(e) }
+
+// IsHandshakeError reports whether err is about the answer to the handshake, and not
+// about the connection.
+func IsHandshakeError(err error) bool {
+	var e handshakeError
+	return errors.As(err, &e)
+}
+
+// checkAnswer is ValidateUpgradeResponse: it finds the protocol that the server chose.
+func checkAnswer(resp *http.Response, key string, protocols []string) (protocol string, err error) {
+	wrong := func(format string, a ...any) (string, error) {
+		return "", handshakeError("Error during WebSocket handshake: " + fmt.Sprintf(format, a...))
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		return wrong("Unexpected response code: %d", resp.StatusCode)
+	}
+	one := func(name string) (string, error) {
+		switch l := resp.Header.Values(name); len(l) {
+		case 0:
+			return wrong("'%s' header is missing", name)
+		case 1:
+			return strings.TrimSpace(l[0]), nil
+		}
+		return wrong("'%s' header must not appear more than once in a response", name)
+	}
+	if v, err := one("Upgrade"); err != nil {
+		return "", err
+	} else if !strings.EqualFold(v, "websocket") {
+		return wrong("'Upgrade' header value is not 'WebSocket': %s", v)
+	}
+	if v, err := one("Sec-WebSocket-Accept"); err != nil {
+		return "", err
+	} else if v != ComputeAcceptKey(key) {
+		return wrong("Incorrect 'Sec-WebSocket-Accept' header value")
+	}
+	if len(resp.Header.Values("Connection")) == 0 {
+		return wrong("'Connection' header is missing")
+	}
+	if !slices.ContainsFunc(strings.Split(strings.Join(resp.Header.Values("Connection"), ","), ","),
+		func(s string) bool { return strings.EqualFold(strings.TrimSpace(s), "upgrade") }) {
+		return wrong("'Connection' header value must contain 'Upgrade'")
+	}
+	chosen := resp.Header.Values("Sec-WebSocket-Protocol")
+	switch {
+	case len(chosen) == 0 && len(protocols) > 0:
+		return wrong("Sent non-empty 'Sec-WebSocket-Protocol' header but no response was received")
+	case len(chosen) > 0 && len(protocols) == 0:
+		return wrong("Response must not include 'Sec-WebSocket-Protocol' header if not present in request: %s", chosen[0])
+	case len(chosen) > 0 && !slices.Contains(protocols, chosen[0]):
+		return wrong("'Sec-WebSocket-Protocol' header value '%s' in response does not match any of sent values", chosen[0])
+	case len(chosen) > 1:
+		return wrong("'Sec-WebSocket-Protocol' header must not appear more than once in a response")
+	case len(chosen) == 1:
+		protocol = chosen[0]
+	}
+	// Gomium asks for no extension yet.
+	if l := resp.Header.Values("Sec-WebSocket-Extensions"); len(l) > 0 {
+		name, _, _ := strings.Cut(l[0], ";")
+		return wrong("Found an unsupported extension '%s' in 'Sec-WebSocket-Extensions' header", strings.TrimSpace(name))
+	}
+	return protocol, nil
 }
 
 // ComputeAcceptKey computes the RFC 6455 Sec-WebSocket-Accept value for key.
@@ -316,37 +395,40 @@ func (c *Conn) ReadMessage() (Opcode, []byte, error) {
 			code := uint16(1005)
 			reason := ""
 			if len(payload) == 1 {
-				return 0, nil, c.broken("a Close frame with a body of one byte")
+				return 0, nil, c.broken("Received a broken close frame with an invalid size of 1 byte.")
 			}
 			if len(payload) >= 2 {
 				code = binary.BigEndian.Uint16(payload[:2])
 				reason = string(payload[2:])
-				if code < 1000 || code > 4999 || code >= 1004 && code <= 1006 || code >= 1015 && code < 3000 || !utf8.ValidString(reason) {
-					return 0, nil, c.broken("a Close frame with a bad code or reason")
+				if code < 1000 || code > 4999 || code >= 1004 && code <= 1006 || code >= 1015 && code < 3000 {
+					return 0, nil, c.broken("Received a broken close frame containing a reserved status code.")
+				}
+				if !utf8.ValidString(reason) {
+					return 0, nil, c.broken("Received a broken close frame containing invalid UTF-8.")
 				}
 			}
 			_ = c.Close(code, reason)
 			return OpClose, nil, &CloseError{Code: code, Reason: reason}
 		case OpText, OpBinary:
 			if msgOp != 0 {
-				return 0, nil, c.broken("an unexpected data frame mid-fragment")
+				return 0, nil, c.broken("Received start of new message but previous message is unfinished.")
 			}
 			msgOp = op
 			msg = payload
 		case OpContinue:
 			if msgOp == 0 {
-				return 0, nil, c.broken("an unexpected continuation frame")
+				return 0, nil, c.broken("Received unexpected continuation frame.")
 			}
 			if int64(len(msg)+len(payload)) > c.maxMsgSize {
-				return 0, nil, c.broken("a message that is too long")
+				return 0, nil, c.broken("Received a message that is too long.")
 			}
 			msg = append(msg, payload...)
 		default:
-			return 0, nil, c.broken("an unknown opcode")
+			return 0, nil, c.broken(fmt.Sprintf("Unrecognized frame opcode: %d", op))
 		}
 		if fin {
 			if msgOp == OpText && !utf8.Valid(msg) {
-				return 0, nil, c.broken("a text message that is not UTF-8")
+				return 0, nil, c.broken("Could not decode a text frame as UTF-8.")
 			}
 			return msgOp, msg, nil
 		}
@@ -364,11 +446,11 @@ func (c *Conn) readFrame() (fin bool, op Opcode, payload []byte, err error) {
 	length := int64(h[1] & 0x7f)
 	switch {
 	case h[0]&0x70 != 0:
-		return false, 0, nil, c.broken("a frame with reserved bits")
+		return false, 0, nil, c.broken(fmt.Sprintf("One or more reserved bits are on: reserved1 = %d, reserved2 = %d, reserved3 = %d", h[0]>>6&1, h[0]>>5&1, h[0]>>4&1))
 	case masked:
-		return false, 0, nil, c.broken("a masked frame from the server")
+		return false, 0, nil, c.broken("A server must not mask any frames that it sends to the client.")
 	case op >= OpClose && (!fin || length > 125):
-		return false, 0, nil, c.broken("a control frame that is too long or in parts")
+		return false, 0, nil, c.broken("Invalid frame header")
 	}
 	switch length {
 	case 126:
@@ -384,12 +466,12 @@ func (c *Conn) readFrame() (fin bool, op Opcode, payload []byte, err error) {
 		}
 		u64 := binary.BigEndian.Uint64(ext[:])
 		if u64 > uint64(c.maxMsgSize) {
-			return false, 0, nil, c.broken("a frame that is too long")
+			return false, 0, nil, c.broken("Received a message that is too long.")
 		}
 		length = int64(u64)
 	}
 	if length > c.maxMsgSize {
-		return false, 0, nil, c.broken("a frame that is too long")
+		return false, 0, nil, c.broken("Received a message that is too long.")
 	}
 	var mask [4]byte
 	if masked {
@@ -448,9 +530,11 @@ func (c *Conn) SendClose(code uint16, reason string) error {
 	return c.writeFrameLocked(OpClose, payload)
 }
 
+// protocolError is what was wrong with a frame, in the words of Chromium
+// (net/websockets/websocket_channel.cc) where it has some.
 type protocolError string
 
-func (e protocolError) Error() string { return "ws: the server sent " + string(e) }
+func (e protocolError) Error() string { return string(e) }
 
 // IsProtocolError reports whether err is about what the server sent, and not the
 // connection.

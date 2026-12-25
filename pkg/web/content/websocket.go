@@ -5,11 +5,13 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"godeep/pkg/web/cookies"
@@ -25,8 +27,10 @@ const maxSocketMessage = 64 << 20
 // A socket is one WebSocket. What it sends waits in out, so that the messages
 // leave in the order the script sent them.
 type socket struct {
-	cancel context.CancelFunc
-	wake   chan struct{} // has a value while there is something in out
+	number  int64 // see SocketEvent.Socket
+	address string
+	cancel  context.CancelFunc
+	wake    chan struct{} // has a value while there is something in out
 
 	mu  sync.Mutex
 	out []socketOut
@@ -38,6 +42,8 @@ type socketOut struct {
 	code   uint16 // of a close
 	reason string
 }
+
+var lastSocket atomic.Int64
 
 func (s *socket) put(o socketOut) {
 	s.mu.Lock()
@@ -81,14 +87,22 @@ func (p *Page) socketHost(a []any) any {
 	}
 	switch str(0) {
 	case "text":
-		s.put(socketOut{op: ws.OpText, data: []byte(str(2))})
+		o := socketOut{op: ws.OpText, data: []byte(str(2))}
+		p.tellSocket(SocketEvent{Kind: "sent", Socket: s.number, Data: o.data})
+		s.put(o)
 	case "binary":
 		if b, err := base64.StdEncoding.DecodeString(str(2)); err == nil {
+			e := SocketEvent{Kind: "sent", Socket: s.number, Binary: true, Data: b}
+			if len(a) > 3 && a[3] == true {
+				e.Data = nil // Chromium has not read a Blob yet when it tells of it
+			}
+			p.tellSocket(e)
 			s.put(socketOut{op: ws.OpBinary, data: b})
 		}
 	case "close":
 		s.put(socketOut{op: ws.OpClose, code: uint16(toIntAny(a[2])), reason: str(3)})
 	case "stop": // it isn't open yet
+		p.socketFails(s, "warn", "WebSocket is closed before the connection is established.")
 		s.cancel()
 	}
 	return nil
@@ -103,11 +117,14 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		u = fetch.Upgraded(u)
 		address = u.String()
 	}
-	if p.connectAllowed(p.csp, u, nil, p.askedAt(nil)) != nil || fetch.SafePort(u) != nil {
+	if p.connectAllowed(p.csp, u, nil, p.askedAt(nil)) != nil {
 		p.post(func() { _, _ = p.Runtime.Call("__wsClose", id, 1006, "", false, true) })
 		return
 	}
 	u, blocked := p.secured(u, "websocket")
+	if err := fetch.SafePort(u); err != nil {
+		blocked = err
+	}
 	hdr := http.Header{"Cache-Control": {"no-cache"}, "Pragma": {"no-cache"}}
 	if o := p.initiator(); o != "" {
 		hdr.Set("Origin", o)
@@ -140,7 +157,18 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		}
 	}
 	ctx, cancel := context.WithCancel(p.ctxOrBG())
-	s := &socket{cancel: cancel, wake: make(chan struct{}, 1)}
+	s := &socket{number: lastSocket.Add(1), address: address, cancel: cancel, wake: make(chan struct{}, 1)}
+	made := SocketEvent{Kind: "created", Socket: s.number, URL: address}
+	if file, line, col, ok := p.Runtime.Where(); ok {
+		made.Script, made.Line, made.Col = file, line, col
+	}
+	p.tellSocket(made)
+	opts.Asked = func(text string) { p.tellSocket(SocketEvent{Kind: "request", Socket: s.number, Text: text}) }
+	opts.Answered = func(status int, _ http.Header, text string) {
+		if status == http.StatusSwitchingProtocols {
+			p.tellSocket(SocketEvent{Kind: "answer", Socket: s.number, Text: text})
+		}
+	}
 	if p.sockets == nil {
 		p.sockets = map[int]*socket{}
 	}
@@ -157,6 +185,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 	}
 	p.spawn(func(context.Context) {
 		defer cancel()
+		defer p.tellSocket(SocketEvent{Kind: "closed", Socket: s.number})
 		begun := time.Now()
 		dial, done := context.WithTimeout(ctx, 60*time.Second)
 		var conn *ws.Conn
@@ -164,6 +193,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		if err == nil {
 			conn, err = ws.Dial(dial, address, opts)
 		}
+		late := dial.Err() == context.DeadlineExceeded
 		done()
 		e := NetworkEntry{Kind: "websocket", Method: http.MethodGet, URL: address, Status: http.StatusSwitchingProtocols, DurationMS: time.Since(begun).Milliseconds()}
 		if err != nil {
@@ -171,7 +201,9 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		}
 		p.AddNetwork(e)
 		if err != nil {
-			p.AddNote(FromNetwork, "error", fmt.Sprintf("WebSocket connection to '%s' failed: %v", address, err))
+			if ctx.Err() == nil {
+				p.socketFails(s, "error", socketFailure(err, blocked, late))
+			}
 			tell(true, "__wsClose", 1006, "", false, true)
 			return
 		}
@@ -187,17 +219,40 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 				if ce, ok := err.(*ws.CloseError); ok {
 					tell(true, "__wsClose", int(ce.Code), ce.Reason, true, false)
 				} else {
+					if ws.IsProtocolError(err) {
+						p.socketFails(s, "error", err.Error())
+					}
 					tell(true, "__wsClose", 1006, "", false, ws.IsProtocolError(err))
 				}
 				_ = conn.Close(0, "")
 				return
 			case op == ws.OpText:
+				p.tellSocket(SocketEvent{Kind: "received", Socket: s.number, Data: data})
 				tell(false, "__wsMsg", false, string(data))
 			default:
+				p.tellSocket(SocketEvent{Kind: "received", Socket: s.number, Binary: true, Data: data})
 				tell(false, "__wsMsg", true, base64.StdEncoding.EncodeToString(data))
 			}
 		}
 	})
+}
+
+// socketFails says why s doesn't go on, as WebSocketChannelImpl::Fail.
+func (p *Page) socketFails(s *socket, level, reason string) {
+	p.tellSocket(SocketEvent{Kind: "error", Socket: s.number, Text: reason})
+	p.AddNote(FromNetwork, level, fmt.Sprintf("WebSocket connection to '%s' failed: %s", s.address, reason))
+}
+
+// socketFailure is what Chromium says of err, which kept a socket from opening.
+// blocked is the browser's own reason, and late that it took too long.
+func socketFailure(err, blocked error, late bool) string {
+	switch {
+	case ws.IsHandshakeError(err), blocked != nil && !errors.Is(blocked, fetch.ErrUnsafePort):
+		return err.Error()
+	case late:
+		return "WebSocket opening handshake timed out"
+	}
+	return "Error in connection establishment: net::" + strings.TrimPrefix(fetch.ErrorCode(err), "NET::")
 }
 
 // write sends what is in out until ctx ends, and with it the connection.

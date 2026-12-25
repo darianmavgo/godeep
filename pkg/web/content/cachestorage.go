@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -100,6 +101,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 	if op == "may" {
 		return true
 	}
+	p.broadcast.sites.use(p.storageKey())
 	if op == "names" {
 		ids := []int{}
 		for id, c := range h.caches {
@@ -125,6 +127,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 					h.caches = map[int]*swCache{}
 				}
 				h.caches[id] = c
+				defer p.broadcast.sites.changed(SiteChange{What: SiteCacheList, Key: c.origin})
 				of, name := siteOf(c.origin), c.name
 				h.later(func(t *settings.WebWorkerTx) {
 					t.PutCache(of, int64(id), name)
@@ -134,6 +137,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 			c.users[p] = true
 		case op == "drop" && c != nil:
 			c.gone = true
+			defer p.broadcast.sites.changed(SiteChange{What: SiteCacheList, Key: c.origin})
 			if len(c.users) == 0 {
 				h.dropCache(id)
 			} else {
@@ -181,9 +185,13 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		var ids []int
 		_ = json.Unmarshal([]byte(str(3)), &ids)
 		c.remove(h, ids)
+		p.broadcast.sites.changed(SiteChange{What: SiteCacheEntries, Key: c.origin, Cache: c.name})
 	case "put":
 		h.last++
 		e := &cacheEntry{id: h.last, url: str(3), meta: str(4), body: str(5)}
+		if rest, ok := strings.CutPrefix(e.meta, "{"); ok {
+			e.meta = `{"t":` + strconv.FormatInt(time.Now().UnixMilli(), 10) + "," + rest
+		}
 		e.size = len(e.url) + len(e.meta) + base64.StdEncoding.DecodedLen(len(e.body))
 		if !json.Valid([]byte(e.meta)) || !h.room(p, e.size) {
 			return false
@@ -191,6 +199,7 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		h.cached += e.size
 		h.unsaved += e.size
 		c.entries = append(c.entries, e)
+		p.broadcast.sites.changed(SiteChange{What: SiteCacheEntries, Key: c.origin, Cache: c.name})
 		if h.store != nil {
 			id, row, body := int64(num(2)), settings.WebCacheEntry{ID: int64(e.id), URL: e.url, Meta: e.meta, Size: int64(e.size)}, e.body
 			h.bodies = append(h.bodies, e)

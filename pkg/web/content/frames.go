@@ -510,6 +510,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
 		onNote:         p.showNote,
+		onSocket:       p.tellSocket,
 		request:        p.request,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
