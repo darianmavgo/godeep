@@ -62,6 +62,8 @@ func builtInURL(target string) string {
 		host = "newtab"
 	case scheme == "godeep" && (host == "go" || host == "shortcut" || host == "customize"):
 		host = "newtab/" + host
+	case scheme != "godeep" && host == "help": // chrome_url_rewrites, and about:help
+		host, tail = "settings", "/help"
 	}
 	if tail == "/" {
 		tail = ""
@@ -390,7 +392,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL, aboutURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err

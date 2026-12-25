@@ -32,7 +32,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 22 | App menu | Find and edit with cut, copy, paste | the same, for the page only | done |
 | 23 | App menu | Cast, save and share | save the page, copy its address | source |
 | 24 | App menu | Find, edit, and more tools | find, cut, copy, paste, tab search and developer tools; no task manager, no performance panel | partly |
-| 25 | App menu | Help, About | none | source |
+| 25 | App menu | About, a page with the version and a link to the help | the same, without the line about the copyright | done |
 | 26 | App menu | Exit | the same: closes all windows | done |
 | 27 | Profile button | a card with the picture, the account and the profiles | a card with the picture, a button to sign in to Google and the passwords. Left out is what Gomium has not: more profiles, guests, an account of the browser | done |
 | 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |

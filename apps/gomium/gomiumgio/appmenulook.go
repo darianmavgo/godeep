@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"net/url"
@@ -187,7 +188,7 @@ func (w *Window) layoutCards(gtx layout.Context, m *menuState) {
 	}
 	blockH := dp(appBlockH)
 	for _, it := range m.items {
-		if one := (wide - 2*dp(appSide) - (blocks-1)*dp(8)) / max(blocks, 1); it.part == partBlock && len(w.blockLines(gtx, strings.ReplaceAll(it.label, "&", ""), one)) > 1 {
+		if one := (wide - 2*dp(appSide) - (blocks-1)*dp(8)) / max(blocks, 1); it.part == partBlock && len(w.blockLines(gtx, it.blockLabel(), one)) > 1 {
 			blockH = dp(appBlockH + 14)
 		}
 	}
@@ -427,7 +428,7 @@ func (w *Window) appItem(gtx layout.Context, m *menuState, i int, r image.Rectan
 			}
 			in.Pop()
 			drawIcon(gtx, it.icon, image.Pt(size.X/2, dp(17)), dp(20), faint(col.blue))
-			for i, line := range w.blockLines(gtx, label, size.X) {
+			for i, line := range w.blockLines(gtx, it.blockLabel(), size.X) {
 				text, top := w.labelWidth(gtx, line, 11), dp(28)+i*dp(14)
 				w.labelMid(gtx, line, 11, faint(col.blue), image.Rect((size.X-text)/2, top, size.X, top+dp(18)))
 			}
@@ -609,4 +610,9 @@ func shownHost(at string) string {
 		return at
 	}
 	return strings.TrimPrefix(u.Host, "www.")
+}
+
+// blockLabel is the label of a block without the sign of its letter.
+func (it *menuItem) blockLabel() string {
+	return strings.ReplaceAll(cmp.Or(it.short, it.label), "&", "")
 }

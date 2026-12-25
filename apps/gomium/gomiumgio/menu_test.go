@@ -64,7 +64,7 @@ func TestAppMenu(t *testing.T) {
 		}
 	}
 	m := r.appMenu()
-	want("the menu", m.labels(), "New tab|(New window)|(New Incognito window)|Your Gomium|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Save and share|Find, edit, and more tools|Exit|Settings")
+	want("the menu", m.labels(), "New tab|(New window)|(New Incognito window)|Your Gomium|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Save and share|Find, edit, and more tools|Exit|Settings|About Gomium")
 
 	// Keys: into a menu and out again, and no farther.
 	r.press("H", 0)

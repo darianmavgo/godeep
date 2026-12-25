@@ -37,6 +37,7 @@ type menuItem struct {
 	part  menuPart // where it is in the menu under ⋮
 	tall  bool     // the first row there
 	also  string   // other words that find it, with commas
+	short string   // the label of a block in the menu under ⋮, if another
 
 	second string   // what is found has a second line,
 	bold   [][2]int // and parts of the label in bold

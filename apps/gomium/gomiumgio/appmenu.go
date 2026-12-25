@@ -22,14 +22,14 @@ func (w *Window) appMenu() []menuItem {
 	page := func(what string) func(layout.Context) {
 		return func(gtx layout.Context) { t.editPage(gtx, what) }
 	}
-	private, newTab := w.incognito(), "New &tab"
+	private, newTab, short := w.incognito(), "New &tab", "&Incognito"
 	if private {
-		newTab = "New Incognito &tab"
+		newTab, short = "New Incognito &tab", ""
 	}
 	items := []menuItem{
 		{part: partBlock, label: newTab, icon: "newtab", keys: keysFor(cmdNewTab), off: len(w.tabs) >= maxTabs, act: w.newTab},
 		{part: partBlock, label: "&New window", icon: "newwindow", keys: keysFor(cmdNewWindow), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newWindow() }},
-		{part: partBlock, label: "New &Incognito window", icon: "incognito", keys: keysFor(cmdNewIncognito), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newIncognito() },
+		{part: partBlock, label: "New &Incognito window", short: short, icon: "incognito", keys: keysFor(cmdNewIncognito), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newIncognito() },
 			also: "private, anonymous, stealth, secret, safety, tracking protection, cookies, clear, cache, open incognito window"},
 
 		{part: partYours, tall: true, label: "Your Gomium", icon: "account", sub: func() []menuItem {
@@ -84,7 +84,8 @@ func (w *Window) appMenu() []menuItem {
 		items = append(items, menuItem{part: partFoot, label: "E&xit", icon: "leave", act: func(layout.Context) { w.profile.exit() },
 			also: "quit, close, terminate, shutdown, power off, stop, end"})
 	}
-	return append(items, menuItem{part: partFoot, label: "Settin&gs", icon: "settings", act: do(cmdSettings), also: "controls, customization, language, privacy, defaults, advanced"})
+	return append(items, menuItem{part: partFoot, label: "Settin&gs", icon: "settings", act: do(cmdSettings), also: "controls, customization, language, privacy, defaults, advanced"},
+		menuItem{part: partFoot, label: "About &Gomium", icon: "about", act: func(layout.Context) { w.openTab(aboutURL, true) }, also: "version, help, build, update"})
 }
 
 // plainLabel is a page's or a person's text as a label, without a letter to press.
