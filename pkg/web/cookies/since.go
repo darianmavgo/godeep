@@ -2,6 +2,7 @@ package cookies
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"godeep/pkg/settings"
@@ -9,12 +10,34 @@ import (
 
 // ClearSince deletes the cookies made since t, or with the zero time all.
 func (j *CookieJar) ClearSince(ctx context.Context, t time.Time) error {
+	return j.clearThose(ctx, func(c *storedCookie) bool { return !c.Created.Before(t) })
+}
+
+// ClearHost deletes the cookies of host, those for its subdomains too.
+func (j *CookieJar) ClearHost(ctx context.Context, host string) error {
+	return j.clearThose(ctx, func(c *storedCookie) bool { return strings.TrimPrefix(c.Domain, ".") == host })
+}
+
+// CountHost is how many cookies ClearHost would delete that still count.
+func (j *CookieJar) CountHost(host string) (n int) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	now := j.now()
+	for _, c := range j.cookies {
+		if strings.TrimPrefix(c.Domain, ".") == host && (!c.Persistent || c.Expires.After(now)) {
+			n++
+		}
+	}
+	return n
+}
+
+func (j *CookieJar) clearThose(ctx context.Context, goes func(*storedCookie) bool) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	var gone []settings.WebCookie
 	now := j.now()
 	for k, c := range j.cookies {
-		if c.Created.Before(t) {
+		if !goes(c) {
 			continue
 		}
 		delete(j.cookies, k)
