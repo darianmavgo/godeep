@@ -802,6 +802,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	left = minWait(left, p.tellLogins())
 	p.lookForIcon()
 	if p.Runtime == nil { // a page without scripts
+		left = minWait(left, p.tellScrolled(time.Now()))
 		p.moving.stale = p.moving.stale || imgs
 		left = minWait(left, p.stepMoving())
 		return imgs || !p.motions.shown && p.moving.moved, left, false

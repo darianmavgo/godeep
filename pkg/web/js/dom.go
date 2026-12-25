@@ -1686,6 +1686,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if d.host == nil {
 			return []any{1280.0, 720.0, 0.0, 0.0}, nil
 		}
+		if s, ok := d.host.(interface{ SettleWindow() }); ok {
+			s.SettleWindow()
+		}
 		w, h, sx, sy := d.host.Viewport()
 		if len(a) > 1 { // without its scroll bars
 			w, h = d.window()
@@ -1696,8 +1699,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
 			cw, ch := d.window()
 			w, h := d.contents(root)
-			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
+			x, y = min(x, max(0, math.Round(w-cw))), min(y, max(0, math.Round(h-ch)))
 		}
+		x, y = d.rest(d.doc, toStr(arg(3)), x, y)
 		if d.glides(d.doc.First("html"), d.doc, x, y, toStr(arg(2))) {
 			_, _, id := d.host.(glider).GoesTo(d.doc)
 			return id, nil
@@ -1714,12 +1718,25 @@ func (d *DOM) call(a []any) (res any, err error) {
 		x, y := d.scrolled(n)
 		z := d.zoom(n)
 		return []any{x / z, y / z}, nil
+	case "snaps": // whether scrolling in n snaps
+		h, ok := d.host.(interface{ Snaps(n *dom.Node) bool })
+		return ok && h.Snaps(n), nil
+	case "scrollRoom": // the scroll-margin of n, or its scroll-padding
+		if h, ok := d.host.(interface {
+			ScrollRoom(n *dom.Node, in bool) [4]float64
+		}); ok {
+			if r := h.ScrollRoom(n, arg(1) == true); r != [4]float64{} {
+				return []any{r[0], r[1], r[2], r[3]}, nil
+			}
+		}
+		return nil, nil
 	case "scrollElement":
 		if s, ok := d.host.(interface {
 			ScrollElement(n *dom.Node, x, y float64)
 		}); ok && d.shown(n) {
 			z := d.zoom(n)
 			x, y := toFloat(arg(1))*z, toFloat(arg(2))*z
+			x, y = d.rest(n, toStr(arg(4)), x, y)
 			if d.glides(n, n, x, y, toStr(arg(3))) {
 				x, y, id := d.host.(glider).GoesTo(n)
 				was, top := d.scrolled(n)
@@ -1740,6 +1757,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 type glider interface {
 	Glide(n *dom.Node, x, y float64) bool
 	GoesTo(n *dom.Node) (x, y float64, id int)
+}
+
+// rest is where a scroll of n, a box or the document, to x, y ends, by what snaps
+// in it. how is as the host has it.
+func (d *DOM) rest(n *dom.Node, how string, x, y float64) (float64, float64) {
+	if h, ok := d.host.(interface {
+		Snapped(n *dom.Node, how string, x, y float64) (float64, float64)
+	}); ok && how != "" {
+		return h.Snapped(n, how, x, y)
+	}
+	return x, y
 }
 
 // glides scrolls n, a box or the document, smoothly to x, y if how or, for

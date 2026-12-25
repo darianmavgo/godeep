@@ -55,10 +55,10 @@ func (st *Style) zoom(z float64) {
 		*v *= z
 	}
 	for _, l := range [...]*Length{&st.TextIndent, &st.LineHeight, &st.UnderlineOffset, &st.Width, &st.Height, &st.MinWidth, &st.MinHeight, &st.MaxWidth, &st.MaxHeight,
-		&st.Top, &st.Right, &st.Bottom, &st.Left, &st.FlexBasis, &st.BorderRadius, &st.ShapeMargin, &st.ScrollMargin, &st.ScrollPad, &st.Decoration.Thick, &st.TabSize} {
+		&st.Top, &st.Right, &st.Bottom, &st.Left, &st.FlexBasis, &st.BorderRadius, &st.ShapeMargin, &st.Decoration.Thick, &st.TabSize} {
 		*l = l.times(z)
 	}
-	for _, four := range [...]*[4]Length{&st.Margin, &st.Padding, &st.CornerRadius, &st.CornerTall} {
+	for _, four := range [...]*[4]Length{&st.Margin, &st.Padding, &st.ScrollMargin, &st.ScrollPad, &st.CornerRadius, &st.CornerTall} {
 		for i := range four {
 			four[i] = four[i].times(z)
 		}

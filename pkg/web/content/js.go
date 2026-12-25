@@ -2130,8 +2130,8 @@ func (p *Page) layoutPage(w float64) {
 	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	p.logWork(debuglog.Layout, 1)
-	p.laidOut()
 	p.lastWidth = w
+	p.laidOut()
 	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
 		p.roomTry++
 		defer func() { p.roomTry-- }()
@@ -2151,6 +2151,8 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.showFirst()
+	p.findSnapping()
 	p.loadWebFonts()
 }
 
