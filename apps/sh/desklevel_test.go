@@ -7,6 +7,7 @@ import (
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/input"
 	"godeep/kernel/wm"
+	"godeep/pkg/web/content"
 )
 
 func TestLevels(t *testing.T) {
@@ -59,6 +60,15 @@ func TestHeldFunctionKeys(t *testing.T) {
 		goesOn := code == 0x3a || code == 0x3b || code == 0x44 || code == 0x45
 		if !ok || (action != "") != goesOn {
 			t.Errorf("key %#x held: %q %v", code, action, ok)
+		}
+	}
+}
+
+// Without a page that is heard the keys are the Player's.
+func TestPageMediaKey(t *testing.T) {
+	for _, kind := range []string{"media-toggle", "media", "volume", "mute"} {
+		if pageMediaKey(new(content.MediaKeys), kind, 1, playSnap{}) || pageMediaKey(nil, kind, 1, playSnap{}) {
+			t.Errorf("%s went to a page", kind)
 		}
 	}
 }

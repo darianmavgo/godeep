@@ -224,7 +224,15 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 		return directionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
-	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "target", "valid", "invalid":
+	case "indeterminate":
+		if n.NS != "" {
+			return false
+		}
+		if n.Tag == "input" && forms.Type(n) == "radio" {
+			return !n.HasAttr("checked") && n.OnInGroup() == nil
+		}
+		return n.Tag == "input" && forms.Type(n) == "checkbox" && n.State&dom.Mixed != 0 || n.Tag == "progress" && !n.HasAttr("value")
+	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "picture-in-picture", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
 	case "playing", "seeking", "buffering":
 		return n.State&stateOf[p.Name] != 0
@@ -271,9 +279,9 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":
-		return isControl(n.Tag) && matchesDisabled(n)
+		return isControl(n.Tag) && n.NS == "" && isOff(n)
 	case "enabled":
-		return isControl(n.Tag) && !matchesDisabled(n)
+		return isControl(n.Tag) && n.NS == "" && !isOff(n)
 	case "placeholder-shown":
 		if n.Tag == "input" {
 			return n.Get("placeholder") != "" && n.Get("value") == "" && n.Suggested == ""
@@ -291,9 +299,28 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	return false
 }
 
+func isOff(n *dom.Node) bool {
+	switch n.Tag {
+	case "option":
+		sel := dom.SelectOf(n)
+		return dom.OptionOff(n) || sel != nil && forms.Disabled(sel)
+	case "optgroup":
+		if n.HasAttr("disabled") {
+			return true
+		}
+		for up := n.Parent; up != nil; up = up.Parent {
+			if up.Tag == "select" {
+				return forms.Disabled(up)
+			}
+		}
+		return false
+	}
+	return forms.Disabled(n)
+}
+
 func isMedia(n *dom.Node) bool { return (n.Tag == "video" || n.Tag == "audio") && n.NS == "" }
 
-var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "target": dom.Target,
+var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "picture-in-picture": dom.Floats, "target": dom.Target,
 	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched,
 	"playing": dom.Plays, "paused": dom.Plays, "seeking": dom.Seeks, "buffering": dom.Buffers, "muted": dom.Mutes | dom.Loud}
 
@@ -314,47 +341,13 @@ func ranged(n *dom.Node) bool {
 // Disabled reports whether the field n is off: by itself, or by the fieldset or
 // the optgroup that it is in.
 func Disabled(n *dom.Node) bool {
-	if n.HasAttr("disabled") {
-		return true
-	}
 	switch n.Tag {
 	case "optgroup":
-		return false
+		return n.HasAttr("disabled")
 	case "option":
-		return n.Parent != nil && n.Parent.Tag == "optgroup" && n.Parent.HasAttr("disabled")
+		return dom.OptionOff(n)
 	}
-	for in, f := n, n.Parent; f != nil; in, f = f, f.Parent {
-		if f.Tag == "fieldset" && f.HasAttr("disabled") && in != firstLegend(f) {
-			return true
-		}
-	}
-	return false
-}
-
-// matchesDisabled is Disabled, but options are also off with their list.
-func matchesDisabled(n *dom.Node) bool {
-	if Disabled(n) {
-		return true
-	}
-	if n.Tag != "option" && n.Tag != "optgroup" {
-		return false
-	}
-	for p := n.Parent; p != nil; p = p.Parent {
-		if p.Tag == "select" {
-			return Disabled(p)
-		}
-	}
-	return false
-}
-
-// firstLegend is the one whose controls stay on in a fieldset that is off.
-func firstLegend(f *dom.Node) *dom.Node {
-	for _, c := range f.Children {
-		if c.Tag == "legend" {
-			return c
-		}
-	}
-	return nil
+	return forms.Disabled(n)
 }
 
 func isControl(tag string) bool {

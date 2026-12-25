@@ -7,6 +7,7 @@
   const _int = g.__internal;
   const define = _int.__define;
   const wrap = _int.__wrap, idOf = _int.__idOf, rawD = _int.__rawD;
+  const __host = g.__host; // before scripts run
   const doc = g.document, selection = g.getSelection();
   // ownStyle sets the attribute style, also where the policy of the page is against it.
   const ownStyle = _int.__ownStyle;
@@ -749,7 +750,7 @@
       const ev = new g.ClipboardEvent(name, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
       const own = !_int.__dispatchTo(on, ev), put = _int.__transferDone(data), text = own ? put : s;
       if (text === "" && !own) return false;
-      g.navigator.clipboard.writeText(text).catch(() => {});
+      if (typeof __host !== "function" || !__host("clipboardWrite", text, true)) return false;
       if (name === "cut" && !own) { const h = e ? null : target(); if (e) rawD("fieldCommand", idOf(e), "delete", ""); else if (h) erase(h, "left", "deleteByCut", true); }
       return true;
     }

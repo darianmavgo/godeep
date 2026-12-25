@@ -84,6 +84,7 @@ type frameSource struct {
 	answer                      *fetch.Response // that brought it
 	referrer                    string          // what it was asked for with
 	inherits                    bool            // it is markup of the page around it, and so of its origin
+	view                        *ownView        // of a file that Gomium shows
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -418,6 +419,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		came:           src.came,
 		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
+		view:           src.view,
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
@@ -441,6 +443,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
+		MediaKeys:      p.mediaKeys,
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,
@@ -482,6 +485,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			}
 		},
 		Fullscreen: p.canFull && p.mayFull(n, f),
+		Float:      p.openFloat,
+		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown

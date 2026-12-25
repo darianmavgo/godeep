@@ -4,6 +4,7 @@ package dom
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/html"
@@ -77,8 +78,18 @@ type Node struct {
 	Date *DateEdit
 	// Chosen is what a file field says that it holds, "" for nothing.
 	Chosen string
+	// Mode is of a document.
+	Mode html.Mode
 	// Script is what package js keeps about the node.
 	Script any
+
+	// InForm is the form that the parser was in when it met this field, if that
+	// isn't one around it.
+	InForm *Node
+
+	settled     bool // a select whose options are chosen by its rules
+	ruled       bool // an option that is only chosen, or not, by those
+	strayFields bool // a document in which nodes have InForm
 
 	attrOrder []string
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
@@ -150,6 +161,7 @@ const (
 	Mutes      // one that a script muted, whatever its muted attribute says
 	Loud       // one that a script made heard, in the same way
 	Autofilled // a field that a saved password has filled in, or shows so
+	Floats     // a video that is in a small window of its own
 
 	WithControls // a video whose controls the person wants to see
 	NoControls   // one whose controls the person wants hidden
@@ -181,6 +193,31 @@ func (n *Node) MarkStyle(m StyleMark) {
 	}
 }
 
+// Quirks reports whether the document that n is in is in quirks mode.
+func (n *Node) Quirks() bool { return n.mode() == html.ModeQuirks }
+
+// LineQuirks reports whether the lines of the document that n is in are only as
+// high as what is in them: so it is in the limited quirks mode too.
+func (n *Node) LineQuirks() bool { return n.mode() >= html.ModeLimited }
+
+func (n *Node) mode() html.Mode {
+	doc := n.Document()
+	for up := n; doc == nil && up != nil; up = up.Parent {
+		if up.Type == TypeDocument {
+			doc = up
+		}
+	}
+	switch {
+	case doc == nil || doc.Type != TypeDocument || doc.IsXML():
+		return html.ModeNoQuirks
+	case doc.Mode != 0:
+		return doc.Mode
+	case slices.ContainsFunc(doc.Children, func(c *Node) bool { return c.Type == TypeDoctype }):
+		return html.ModeNoQuirks
+	}
+	return html.ModeQuirks
+}
+
 // Parse reads an HTML document as a scripting-enabled browser would:
 // <noscript> contents stay unparsed.
 func Parse(r io.Reader) (*Node, error) {
@@ -190,6 +227,7 @@ func Parse(r io.Reader) (*Node, error) {
 // ParseString parses an HTML document from s.
 func ParseString(s string) (*Node, error) {
 	if doc, ok := fastParseHTML(s); ok {
+		came(doc.Children)
 		return doc, nil
 	}
 	return Parse(strings.NewReader(s))
@@ -205,8 +243,9 @@ func parse(r io.Reader, scripting bool) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := &Node{Type: TypeDocument}
+	doc := &Node{Type: TypeDocument, Mode: root.Mode}
 	convertChildren(doc, doc, root)
+	came(doc.Children)
 	return doc, nil
 }
 
@@ -229,6 +268,7 @@ func ParseFragment(context *Node, s string) (*Node, error) {
 			frag.Children = append(frag.Children, c)
 		}
 	}
+	came(frag.Children)
 	return frag, nil
 }
 
@@ -250,6 +290,9 @@ func convert(doc, parent *Node, n *html.Node) *Node {
 		to, doc = el.Content, el.Content.Owner
 	}
 	convertChildren(doc, to, n)
+	if to != el {
+		came(to.Children)
+	}
 	return el
 }
 
@@ -272,16 +315,32 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 			}
 			el.SetAttr(key, a.Val)
 		}
+		n.Made = el
+		if n.Form != nil {
+			if f, ok := n.Form.Made.(*Node); ok && !within(el, f) {
+				el.InForm, doc.strayFields = f, true
+			}
+		}
 		return el
 	case html.TextNode:
 		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
 	case html.CommentNode:
 		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
 	case html.DoctypeNode:
-		return &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		d := &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		for _, a := range n.Attr {
+			d.SetAttr(a.Key, a.Val)
+		}
+		return d
 	default:
 		return nil
 	}
+}
+
+func within(n, around *Node) bool {
+	for ; n != nil && n != around; n = n.Parent {
+	}
+	return n != nil
 }
 
 // Get returns an attribute. Missing attributes are empty. In SVG, whose names

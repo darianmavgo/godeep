@@ -46,7 +46,7 @@
     set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
     get cancelBubble() { checkEvent(this); return this[X].stop; }
     set cancelBubble(v) { checkEvent(this); if (v) this[X].stop = true; }
-    composedPath() { return this[X].path ? this[X].path.slice() : []; }
+    composedPath() { return this[X].current ? this[X].path.slice() : []; }
     preventDefault() { if (this[X].cancelable && !this[X].passive) this[X].canceled = true; }
     stopPropagation() { this[X].stop = true; }
     stopImmediatePropagation() { this[X].stop = true; this[X].stopNow = true; }
@@ -59,13 +59,14 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
-  const sub = (name, Base, fields, post) => {
+  const sub = (name, Base, fields, post, check) => {
     const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
-        super(type, init);
-        const s = this[X];
         init ??= {};
+        super(type, init);
+        if (check) check(init, "Failed to construct '" + name + "': ", arguments.length);
+        const s = this[X];
         for (let i = 0; i < names.length; i++) {
           const k = names[i], d = fields[k], v = init[k];
           s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
@@ -354,7 +355,13 @@
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
-  sub("SubmitEvent", Event, { submitter: null });
+  sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
+    if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
+    if (!(init.formData instanceof g.FormData)) throw new TypeError(what + "Failed to read the 'formData' property from 'FormDataEventInit': " + (init.formData === undefined ? "Required member is undefined." : "Failed to convert value to 'FormData'."));
+  });
+  sub("SubmitEvent", Event, { submitter: null }, null, (init, what) => {
+    if (init.submitter != null && !(init.submitter instanceof g.HTMLElement)) throw new TypeError(what + "Failed to read the 'submitter' property from 'SubmitEventInit': Failed to convert value to 'HTMLElement'.");
+  });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
   sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "", documentURI: "", referrer: "", effectiveDirective: "", originalPolicy: "", sourceFile: "", sample: "", disposition: "enforce", statusCode: 0, lineNumber: 0, columnNumber: 0 });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
@@ -576,6 +583,7 @@
     return ok;
   };
   define(_int, "__scripted", scripted);
+  define(_int, "__pathOf", (ev) => ev[X].path);
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
@@ -635,14 +643,13 @@
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = name.slice(2);
-      Object.defineProperty(proto, name, {
-        configurable: true, enumerable: true,
-        get() {
+      const d = {
+        get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
           return (this[H] && this[H][type]) || null;
         },
-        set(fn) {
+        set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) { // the attribute's text no longer counts
             const src = this.getAttribute(name);
@@ -672,7 +679,8 @@
             });
           }
         },
-      });
+      };
+      Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));
     }
   });
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a

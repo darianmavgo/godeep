@@ -2503,6 +2503,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "origin":
+		return p.initiator(), nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -2601,6 +2603,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Unlock()
 		}
 		return nil, nil
+	case "clipboardWrite": // text, and whether it is of execCommand
+		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
 		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
@@ -2779,7 +2783,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.opensBody()
 		}
 		return nil, nil
-	case "written": // the end of what document.write has written
+	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		if p.URL == aboutBlank && p.holder != nil {
+			to, _, _ := strings.Cut(p.holder.URL, "#")
+			p.URL = to
+			return to, nil
+		}
+		return nil, nil
+	case "written": // the end of what document.write has written → whether no script is to come
+		if p.Runtime.InOrderPending() == 0 {
+			return true, nil
+		}
 		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
 		return nil, nil
 	case "bubble":
@@ -3359,6 +3373,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "formEntries": // what the controls of a form send: [name, value] or [name, the file field]
+		if len(a) > 2 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				l, fields := p.controlValues(form, p.JSDOM.Node(toIntAny(a[2])))
+				out := make([]any, len(l))
+				for i, e := range l {
+					out[i] = []any{e.name, e.value}
+					if n := fields[i]; n != nil {
+						out[i] = []any{e.name, p.JSDOM.ID(n)}
+					}
+				}
+				return out, nil
+			}
+		}
+		return nil, nil
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {
 			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
@@ -3367,6 +3396,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if sid := toIntAny(a[2]); sid > 0 {
 						submitter = p.JSDOM.Node(sid)
 					}
+				}
+				if len(a) > 3 && a[3] == true { // asked for, which takes the place of what it is about to send
+					p.dontSend(form, nil)
 				}
 				p.queueFormSubmit(form, submitter)
 			}
@@ -3688,6 +3720,12 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.incoming = in
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
+		} else if whole && len(res.Body) > 0 { // a text, a picture or a film
+			if _, own := Markup(ct, finalURL, res.Body); own {
+				var o Options
+				source.markup = o.ShowAnswer(res.Header, finalURL, res.Body)
+				source.charset, source.view = o.Charset, o.view
+			}
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {

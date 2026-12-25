@@ -53,7 +53,7 @@ func (e *engine[T]) mark(row, col, w, h int, b *info, chroma int) {
 	}
 	whole := b.skip && inter
 	m.add(0, x, y, w, h, int(b.tx), whole, false, false)
-	if (row|col)&1 == 0 {
+	if e.subX[1]&e.subY[1] == 1 && (row|col)&1 == 0 {
 		m.add(1, x>>1, y>>1, (w+1)>>1, (h+1)>>1, chroma, whole, col+w == e.miCols && e.miCols&1 != 0, row+h == e.miRows && e.miRows&1 != 0)
 	}
 }
@@ -100,12 +100,22 @@ func (m *marks) add(plane, x, y, w, h, tx int, whole, lastX, lastY bool) {
 // smooth filters the 64x64 block at (row, col), in 8x8 blocks.
 func (e *engine[T]) smooth(row, col int) {
 	m := &e.marks[row>>3*e.superCols+col>>3]
+	var other marks
+	if e.subX[1] != e.subY[1] {
+		e.chromaMarks(&other, row, col)
+	}
 	for plane := range e.pic.p {
-		sub := min(plane, 1)
+		m, sx, sy, sub := m, e.subX[plane], e.subY[plane], 0
+		switch {
+		case sx&sy == 1:
+			sub = 1
+		case sx != sy:
+			m = &other
+		}
 		stride := e.pic.stride[plane]
 		p := e.pic.p[plane]
-		at := (row*stride + col) * 8 >> sub
-		rows := (min(e.miRows-row, 8) + sub) >> sub
+		at := row*8>>sy*stride + col*8>>sx
+		rows := (min(e.miRows-row, 8) + sy) >> sy
 		for y := 0; y < rows; y++ {
 			four, eight, wide, inner := m.left[sub][0][y], m.left[sub][1][y], m.left[sub][2][y], m.inner[sub][y]
 			if col == 0 {
@@ -115,7 +125,7 @@ func (e *engine[T]) smooth(row, col int) {
 				if bits&1 == 0 {
 					continue
 				}
-				l := &e.limits[m.level[y<<sub&7][x<<sub&7]&63]
+				l := &e.limits[m.level[y<<sy&7][x<<sx&7]&63]
 				at := at + y*8*stride + x*8
 				switch b := uint8(1) << x; {
 				case wide&b != 0:
@@ -135,14 +145,14 @@ func (e *engine[T]) smooth(row, col int) {
 			if row+y == 0 {
 				four, eight, wide = 0, 0, 0
 			}
-			if sub == 1 && row+2*y == e.miRows-1 {
+			if sy == 1 && row+2*y == e.miRows-1 {
 				inner = 0
 			}
 			for x, bits := 0, four|eight|wide|inner; bits != 0; x, bits = x+1, bits>>1 {
 				if bits&1 == 0 {
 					continue
 				}
-				l := &e.limits[m.level[y<<sub&7][x<<sub&7]&63]
+				l := &e.limits[m.level[y<<sy&7][x<<sx&7]&63]
 				at := at + y*8*stride + x*8
 				switch b := uint8(1) << x; {
 				case wide&b != 0:
@@ -155,6 +165,51 @@ func (e *engine[T]) smooth(row, col int) {
 				if inner>>x&1 != 0 {
 					edge4(p, at+4*stride, stride, 1, l, e.shift)
 				}
+			}
+		}
+	}
+}
+
+// chromaMarks makes the luma marks of m those of chroma that is halved one way
+// only, at (row, col). They depend on the blocks at every other place, as
+// libvpx has it (vp9_filter_block_plane_non420).
+func (e *engine[T]) chromaMarks(m *marks, row, col int) {
+	sx, sy := e.subX[1], e.subY[1]
+	from := &e.marks[row>>3*e.superCols+col>>3]
+	m.level = from.level
+	for r := 0; r < 8 && row+r < e.miRows; r += 1 << sy {
+		for c := 0; c < 8 && col+c < e.miCols; c += 1 << sx {
+			if from.level[r][c] == 0 {
+				continue
+			}
+			b := &e.infos[(row+r)*e.miCols+col+c]
+			w, h := int(b.size&3), int(b.size>>2)
+			tx := 0
+			if !b.small {
+				tx = min(int(b.tx), w+1-sx, h+1-sy)
+			}
+			whole := b.skip && b.ref[0] > 0
+			x, y := c>>sx, r>>sy
+			bit := uint8(1) << x
+			lastX, lastY := sx == 1 && col+c == e.miCols-1, sy == 1 && row+r == e.miRows-1
+			// kind is the filter for an edge at place i, or -1.
+			kind := func(i int, last bool) int {
+				switch {
+				case i&(1<<tx>>1-b2i(tx > 0)) != 0:
+					return -1
+				case tx >= 2 && last || tx == 0 && i&3 == 0:
+					return 1
+				}
+				return min(tx, 2)
+			}
+			if k := kind(x, lastX); k >= 0 && (!whole || c&(1<<w-1) == 0) {
+				m.left[0][k][y] |= bit
+			}
+			if k := kind(y, lastY); k >= 0 && (!whole || r&(1<<h-1) == 0) {
+				m.above[0][k][y] |= bit
+			}
+			if !whole && tx == 0 && !lastX {
+				m.inner[0][y] |= bit
 			}
 		}
 	}

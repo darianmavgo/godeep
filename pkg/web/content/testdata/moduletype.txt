@@ -1,0 +1,337 @@
+js blob text/javascript	1
+json blob text/javascript	TypeError
+text blob text/javascript	plain
+static blob text/javascript	1
+element blob text/javascript	load
+classic blob text/javascript	load
+worker blob text/javascript	runs
+worklet blob text/javascript	added
+js data text/javascript	1
+json data text/javascript	TypeError
+text data text/javascript	plain
+static data text/javascript	1
+element data text/javascript	load
+classic data text/javascript	load
+worker data text/javascript	runs
+worklet data text/javascript	added
+js blob TEXT/JavaScript; charset=utf-8	1
+json blob TEXT/JavaScript; charset=utf-8	TypeError
+text blob TEXT/JavaScript; charset=utf-8	plain
+static blob TEXT/JavaScript; charset=utf-8	1
+element blob TEXT/JavaScript; charset=utf-8	load
+classic blob TEXT/JavaScript; charset=utf-8	load
+worker blob TEXT/JavaScript; charset=utf-8	runs
+worklet blob TEXT/JavaScript; charset=utf-8	added
+js data TEXT/JavaScript; charset=utf-8	1
+json data TEXT/JavaScript; charset=utf-8	TypeError
+text data TEXT/JavaScript; charset=utf-8	plain
+static data TEXT/JavaScript; charset=utf-8	1
+element data TEXT/JavaScript; charset=utf-8	load
+classic data TEXT/JavaScript; charset=utf-8	load
+worker data TEXT/JavaScript; charset=utf-8	runs
+worklet data TEXT/JavaScript; charset=utf-8	added
+js blob application/javascript	1
+json blob application/javascript	TypeError
+text blob application/javascript	plain
+static blob application/javascript	1
+element blob application/javascript	load
+classic blob application/javascript	load
+worker blob application/javascript	runs
+worklet blob application/javascript	added
+js data application/javascript	1
+json data application/javascript	TypeError
+text data application/javascript	plain
+static data application/javascript	1
+element data application/javascript	load
+classic data application/javascript	load
+worker data application/javascript	runs
+worklet data application/javascript	added
+js blob application/x-javascript	1
+json blob application/x-javascript	TypeError
+text blob application/x-javascript	plain
+static blob application/x-javascript	1
+element blob application/x-javascript	load
+classic blob application/x-javascript	load
+worker blob application/x-javascript	runs
+worklet blob application/x-javascript	added
+js data application/x-javascript	1
+json data application/x-javascript	TypeError
+text data application/x-javascript	plain
+static data application/x-javascript	1
+element data application/x-javascript	load
+classic data application/x-javascript	load
+worker data application/x-javascript	runs
+worklet data application/x-javascript	added
+js blob text/x-javascript	1
+json blob text/x-javascript	TypeError
+text blob text/x-javascript	plain
+static blob text/x-javascript	1
+element blob text/x-javascript	load
+classic blob text/x-javascript	load
+worker blob text/x-javascript	runs
+worklet blob text/x-javascript	added
+js data text/x-javascript	1
+json data text/x-javascript	TypeError
+text data text/x-javascript	plain
+static data text/x-javascript	1
+element data text/x-javascript	load
+classic data text/x-javascript	load
+worker data text/x-javascript	runs
+worklet data text/x-javascript	added
+js blob text/ecmascript	1
+json blob text/ecmascript	TypeError
+text blob text/ecmascript	plain
+static blob text/ecmascript	1
+element blob text/ecmascript	load
+classic blob text/ecmascript	load
+worker blob text/ecmascript	runs
+worklet blob text/ecmascript	added
+js data text/ecmascript	1
+json data text/ecmascript	TypeError
+text data text/ecmascript	plain
+static data text/ecmascript	1
+element data text/ecmascript	load
+classic data text/ecmascript	load
+worker data text/ecmascript	runs
+worklet data text/ecmascript	added
+js blob text/jscript	1
+json blob text/jscript	TypeError
+text blob text/jscript	plain
+static blob text/jscript	1
+element blob text/jscript	load
+classic blob text/jscript	load
+worker blob text/jscript	runs
+worklet blob text/jscript	added
+js data text/jscript	1
+json data text/jscript	TypeError
+text data text/jscript	plain
+static data text/jscript	1
+element data text/jscript	load
+classic data text/jscript	load
+worker data text/jscript	runs
+worklet data text/jscript	added
+js blob text/livescript	1
+json blob text/livescript	TypeError
+text blob text/livescript	plain
+static blob text/livescript	1
+element blob text/livescript	load
+classic blob text/livescript	load
+worker blob text/livescript	runs
+worklet blob text/livescript	added
+js data text/livescript	1
+json data text/livescript	TypeError
+text data text/livescript	plain
+static data text/livescript	1
+element data text/livescript	load
+classic data text/livescript	load
+worker data text/livescript	runs
+worklet data text/livescript	added
+js blob text/javascript1.5	1
+json blob text/javascript1.5	TypeError
+text blob text/javascript1.5	plain
+static blob text/javascript1.5	1
+element blob text/javascript1.5	load
+classic blob text/javascript1.5	load
+worker blob text/javascript1.5	runs
+worklet blob text/javascript1.5	added
+js data text/javascript1.5	1
+json data text/javascript1.5	TypeError
+text data text/javascript1.5	plain
+static data text/javascript1.5	1
+element data text/javascript1.5	load
+classic data text/javascript1.5	load
+worker data text/javascript1.5	runs
+worklet data text/javascript1.5	added
+js blob text/javascript1.6	TypeError
+json blob text/javascript1.6	TypeError
+text blob text/javascript1.6	plain
+static blob text/javascript1.6	TypeError
+element blob text/javascript1.6	error
+classic blob text/javascript1.6	load
+worker blob text/javascript1.6	error
+worklet blob text/javascript1.6	AbortError
+js data text/javascript1.6	TypeError
+json data text/javascript1.6	TypeError
+text data text/javascript1.6	plain
+static data text/javascript1.6	TypeError
+element data text/javascript1.6	error
+classic data text/javascript1.6	load
+worker data text/javascript1.6	error
+worklet data text/javascript1.6	AbortError
+js blob text/plain	TypeError
+json blob text/plain	TypeError
+text blob text/plain	plain
+static blob text/plain	TypeError
+element blob text/plain	error
+classic blob text/plain	load
+worker blob text/plain	error
+worklet blob text/plain	AbortError
+js data text/plain	TypeError
+json data text/plain	TypeError
+text data text/plain	plain
+static data text/plain	TypeError
+element data text/plain	error
+classic data text/plain	load
+worker data text/plain	error
+worklet data text/plain	AbortError
+js blob text/html	TypeError
+json blob text/html	TypeError
+text blob text/html	plain
+static blob text/html	TypeError
+element blob text/html	error
+classic blob text/html	load
+worker blob text/html	error
+worklet blob text/html	AbortError
+js data text/html	TypeError
+json data text/html	TypeError
+text data text/html	plain
+static data text/html	TypeError
+element data text/html	error
+classic data text/html	load
+worker data text/html	error
+worklet data text/html	AbortError
+js blob application/json	TypeError
+json blob application/json	{"a":1}
+text blob application/json	plain
+static blob application/json	TypeError
+element blob application/json	error
+classic blob application/json	load
+worker blob application/json	error
+worklet blob application/json	AbortError
+js data application/json	TypeError
+json data application/json	{"a":1}
+text data application/json	plain
+static data application/json	TypeError
+element data application/json	error
+classic data application/json	load
+worker data application/json	error
+worklet data application/json	AbortError
+js blob text/json	TypeError
+json blob text/json	{"a":1}
+text blob text/json	plain
+static blob text/json	TypeError
+element blob text/json	error
+classic blob text/json	load
+worker blob text/json	error
+worklet blob text/json	AbortError
+js data text/json	TypeError
+json data text/json	{"a":1}
+text data text/json	plain
+static data text/json	TypeError
+element data text/json	error
+classic data text/json	load
+worker data text/json	error
+worklet data text/json	AbortError
+js blob application/x+json	TypeError
+json blob application/x+json	{"a":1}
+text blob application/x+json	plain
+static blob application/x+json	TypeError
+element blob application/x+json	error
+classic blob application/x+json	load
+worker blob application/x+json	error
+worklet blob application/x+json	AbortError
+js data application/x+json	TypeError
+json data application/x+json	{"a":1}
+text data application/x+json	plain
+static data application/x+json	TypeError
+element data application/x+json	error
+classic data application/x+json	load
+worker data application/x+json	error
+worklet data application/x+json	AbortError
+js blob text/x+json	TypeError
+json blob text/x+json	{"a":1}
+text blob text/x+json	plain
+static blob text/x+json	TypeError
+element blob text/x+json	error
+classic blob text/x+json	load
+worker blob text/x+json	error
+worklet blob text/x+json	AbortError
+js data text/x+json	TypeError
+json data text/x+json	{"a":1}
+text data text/x+json	plain
+static data text/x+json	TypeError
+element data text/x+json	error
+classic data text/x+json	load
+worker data text/x+json	error
+worklet data text/x+json	AbortError
+js blob application/jsonx	TypeError
+json blob application/jsonx	TypeError
+text blob application/jsonx	plain
+static blob application/jsonx	TypeError
+element blob application/jsonx	error
+classic blob application/jsonx	load
+worker blob application/jsonx	error
+worklet blob application/jsonx	AbortError
+js data application/jsonx	TypeError
+json data application/jsonx	TypeError
+text data application/jsonx	plain
+static data application/jsonx	TypeError
+element data application/jsonx	error
+classic data application/jsonx	load
+worker data application/jsonx	error
+worklet data application/jsonx	AbortError
+js blob text/css	TypeError
+json blob text/css	TypeError
+text blob text/css	plain
+static blob text/css	TypeError
+element blob text/css	error
+classic blob text/css	load
+worker blob text/css	error
+worklet blob text/css	AbortError
+js data text/css	TypeError
+json data text/css	TypeError
+text data text/css	plain
+static data text/css	TypeError
+element data text/css	error
+classic data text/css	load
+worker data text/css	error
+worklet data text/css	AbortError
+js blob application/octet-stream	TypeError
+json blob application/octet-stream	TypeError
+text blob application/octet-stream	plain
+static blob application/octet-stream	TypeError
+element blob application/octet-stream	error
+classic blob application/octet-stream	load
+worker blob application/octet-stream	error
+worklet blob application/octet-stream	AbortError
+js data application/octet-stream	TypeError
+json data application/octet-stream	TypeError
+text data application/octet-stream	plain
+static data application/octet-stream	TypeError
+element data application/octet-stream	error
+classic data application/octet-stream	load
+worker data application/octet-stream	error
+worklet data application/octet-stream	AbortError
+js blob image/png	TypeError
+json blob image/png	TypeError
+text blob image/png	plain
+static blob image/png	TypeError
+element blob image/png	error
+classic blob image/png	load
+worker blob image/png	error
+worklet blob image/png	AbortError
+js data image/png	TypeError
+json data image/png	TypeError
+text data image/png	plain
+static data image/png	TypeError
+element data image/png	error
+classic data image/png	load
+worker data image/png	error
+worklet data image/png	AbortError
+js blob 	TypeError
+json blob 	TypeError
+text blob 	plain
+static blob 	TypeError
+element blob 	error
+classic blob 	load
+worker blob 	error
+worklet blob 	AbortError
+js data 	TypeError
+json data 	TypeError
+text data 	plain
+static data 	TypeError
+element data 	error
+classic data 	load
+worker data 	error
+worklet data 	AbortError
+DONE

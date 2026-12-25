@@ -118,8 +118,8 @@ AudioEncoder EventTarget
  .sp1 isConfigSupported OAudioEncoderConfig
  =1 ondequeue F?
 AudioListener
- .3 setPosition D D D
- .6 setOrientation D D D D D D
+ .3 setPosition R R R
+ .6 setOrientation R R R R R R
 AudioNode EventTarget
  .1 connect - N
  .0 disconnect
@@ -127,14 +127,14 @@ AudioNode EventTarget
  =1 channelCountMode EChannelCountMode
  =1 channelInterpretation EChannelInterpretation
 AudioParam
- .2 setValueAtTime D D
- .2 linearRampToValueAtTime D D
- .2 exponentialRampToValueAtTime D D
- .3 setTargetAtTime D D D
+ .2 setValueAtTime R D
+ .2 linearRampToValueAtTime R D
+ .2 exponentialRampToValueAtTime R D
+ .3 setTargetAtTime R D D
  .3 setValueCurveAtTime Q D D
  .1 cancelScheduledValues D
  .1 cancelAndHoldAtTime D
- =1 value D
+ =1 value R
  =1 automationRate EAutomationRate
 AudioParamMap
 AudioPlaybackStats
@@ -194,7 +194,7 @@ BarcodeDetector
 BaseAudioContext EventTarget
  .0 createAnalyser
  .0 createBiquadFilter
- .3 createBuffer N N D
+ .3 createBuffer N N R
  .0 createBufferSource
  .0 createChannelMerger N
  .0 createChannelSplitter N
@@ -1051,7 +1051,7 @@ DevToolsHost
  .0 zoomFactor
  .1 copyText T
  .0 platform
- .3 showContextMenuAtPoint D D Q IDocument
+ .3 showContextMenuAtPoint R R Q IDocument
  .1 sendMessageToEmbedder T
  .0 isHostedMode
  .2 isolatedFileSystem T T
@@ -1133,7 +1133,7 @@ Document Node
  .0 releaseEvents
  .0 exitPointerLock
  .0 caretRangeFromPoint N N
- .2 caretPositionFromPoint D D OCaretPositionFromPointOptions
+ .2 caretPositionFromPoint R R OCaretPositionFromPointOptions
  .p1 hasPrivateToken T
  .p1 hasRedemptionRecord T
  .1 ariaNotify T OAriaNotificationOptions
@@ -1923,7 +1923,7 @@ GPURenderBundleEncoder
  .2 drawIndexedIndirect IGPUBuffer N
  =1 label T
 GPURenderPassEncoder
- .6 setViewport D D D D D D
+ .6 setViewport R R R R R R
  .4 setScissorRect N N N N
  .1 setBlendConstant
  .1 setStencilReference N
@@ -2962,7 +2962,7 @@ Highlight
  =1 priority N
  =1 type EHighlightType
 HighlightRegistry
- .2 highlightsFromPoint D D OHighlightsFromPointOptions
+ .2 highlightsFromPoint R R OHighlightsFromPointOptions
 History
  .0 go N
  .0 back
@@ -4057,8 +4057,8 @@ PaintWorkletGlobalScope WorkletGlobalScope
  .2 registerPaint T F
 PannerNode AudioNode
  c1 constructor IBaseAudioContext OPannerOptions
- .3 setPosition D D D
- .3 setOrientation D D D
+ .3 setPosition R R R
+ .3 setOrientation R R R
  =1 panningModel EPanningModelType
  =1 distanceModel EDistanceModelType
  =1 refDistance D
@@ -4603,10 +4603,10 @@ SVGAElement SVGGraphicsElement
  =1 type T
  =1 interestForElement IElement?
 SVGAngle
- .2 newValueSpecifiedUnits N D
+ .2 newValueSpecifiedUnits N R
  .1 convertToSpecifiedUnits N
- =1 value D
- =1 valueInSpecifiedUnits D
+ =1 value R
+ =1 valueInSpecifiedUnits R
  =1 valueAsString T
 SVGAnimateElement SVGAnimationElement
 SVGAnimateMotionElement SVGAnimationElement
@@ -4620,7 +4620,7 @@ SVGAnimatedInteger
 SVGAnimatedLength
 SVGAnimatedLengthList
 SVGAnimatedNumber
- =1 baseVal D
+ =1 baseVal R
 SVGAnimatedNumberList
 SVGAnimatedPreserveAspectRatio
 SVGAnimatedRect
@@ -4632,9 +4632,9 @@ SVGAnimationElement SVGElement
  .0 getCurrentTime
  .0 getSimpleDuration
  .0 beginElement
- .1 beginElementAt D
+ .1 beginElementAt R
  .0 endElement
- .1 endElementAt D
+ .1 endElementAt R
  =1 onbegin F?
  =1 onend F?
  =1 onrepeat F?
@@ -4771,14 +4771,14 @@ SVGFEDiffuseLightingElement SVGElement
 SVGFEDisplacementMapElement SVGElement
 SVGFEDistantLightElement SVGElement
 SVGFEDropShadowElement SVGElement
- .2 setStdDeviation D D
+ .2 setStdDeviation R R
 SVGFEFloodElement SVGElement
 SVGFEFuncAElement SVGComponentTransferFunctionElement
 SVGFEFuncBElement SVGComponentTransferFunctionElement
 SVGFEFuncGElement SVGComponentTransferFunctionElement
 SVGFEFuncRElement SVGComponentTransferFunctionElement
 SVGFEGaussianBlurElement SVGElement
- .2 setStdDeviation D D
+ .2 setStdDeviation R R
 SVGFEImageElement SVGElement
 SVGFEMergeElement SVGElement
 SVGFEMergeNodeElement SVGElement
@@ -4796,7 +4796,7 @@ SVGGeometryElement SVGGraphicsElement
  .0 isPointInFill ODOMPointInit
  .0 isPointInStroke ODOMPointInit
  .0 getTotalLength
- .1 getPointAtLength D
+ .1 getPointAtLength R
 SVGGradientElement SVGElement
 SVGGraphicsElement SVGElement
  .0 getBBox
@@ -4807,10 +4807,10 @@ SVGImageElement SVGGraphicsElement
  =1 decoding T
  =1 crossOrigin T?
 SVGLength
- .2 newValueSpecifiedUnits N D
+ .2 newValueSpecifiedUnits N R
  .1 convertToSpecifiedUnits N
- =1 value D
- =1 valueInSpecifiedUnits D
+ =1 value R
+ =1 valueInSpecifiedUnits R
  =1 valueAsString T
 SVGLengthList
  .0 clear
@@ -4830,15 +4830,15 @@ SVGMaskElement SVGElement
 SVGMatrix
  .1 multiply ISVGMatrix
  .0 inverse
- .2 translate D D
- .1 scale D
- .2 scaleNonUniform D D
- .1 rotate D
- .2 rotateFromVector D D
+ .2 translate R R
+ .1 scale R
+ .2 scaleNonUniform R R
+ .1 rotate R
+ .2 rotateFromVector R R
  .0 flipX
  .0 flipY
- .1 skewX D
- .1 skewY D
+ .1 skewX R
+ .1 skewY R
  =1 a D
  =1 b D
  =1 c D
@@ -4847,7 +4847,7 @@ SVGMatrix
  =1 f D
 SVGMetadataElement SVGElement
 SVGNumber
- =1 value D
+ =1 value R
 SVGNumberList
  .0 clear
  .1 initialize ISVGNumber
@@ -4859,12 +4859,12 @@ SVGNumberList
 SVGPathElement SVGGeometryElement
  .0 getPathData OSVGPathDataSettings
  .1 setPathData Q
- .1 getPathSegmentAtLength D
+ .1 getPathSegmentAtLength R
 SVGPatternElement SVGElement
 SVGPoint
  .1 matrixTransform ISVGMatrix
- =1 x D
- =1 y D
+ =1 x R
+ =1 y R
 SVGPointList
  .0 clear
  .1 initialize ISVGPoint
@@ -4880,10 +4880,10 @@ SVGPreserveAspectRatio
  =1 meetOrSlice N
 SVGRadialGradientElement SVGGradientElement
 SVGRect
- =1 x D
- =1 y D
- =1 width D
- =1 height D
+ =1 x R
+ =1 y R
+ =1 width R
+ =1 height R
 SVGRectElement SVGGeometryElement
 SVGSVGElement SVGGraphicsElement
  .2 getIntersectionList ISVGRect ISVGElement?
@@ -4908,8 +4908,8 @@ SVGSVGElement SVGGraphicsElement
  .0 unpauseAnimations
  .0 animationsPaused
  .0 getCurrentTime
- .1 setCurrentTime D
- =1 currentScale D
+ .1 setCurrentTime R
+ =1 currentScale R
  =1 zoomAndPan N
 SVGScriptElement SVGElement
  =1 type T
@@ -4946,11 +4946,11 @@ SVGTextPositioningElement SVGTextContentElement
 SVGTitleElement SVGElement
 SVGTransform
  .1 setMatrix ISVGMatrix
- .2 setTranslate D D
- .2 setScale D D
- .3 setRotate D D D
- .1 setSkewX D
- .1 setSkewY D
+ .2 setTranslate R R
+ .2 setScale R R
+ .3 setRotate R R R
+ .1 setSkewX R
+ .1 setSkewY R
 SVGTransformList
  .0 clear
  .1 initialize ISVGTransform
@@ -5186,12 +5186,12 @@ SourceBufferList EventTarget
 SpeechGrammar
  c0 constructor
  =1 src T
- =1 weight D
+ =1 weight R
 SpeechGrammarList
  c0 constructor
  .1 item N
- .1 addFromUri T D
- .1 addFromString T D
+ .1 addFromUri T R
+ .1 addFromString T R
 SpeechRecognition EventTarget
  c0 constructor
  .0 start
@@ -5220,7 +5220,7 @@ SpeechRecognitionErrorEvent Event
 SpeechRecognitionEvent Event
  c1 constructor T OSpeechRecognitionEventInit
 SpeechRecognitionPhrase
- c1 constructor T D
+ c1 constructor T R
 SpeechRecognitionResult
  .1 item N
 SpeechRecognitionResultList
@@ -5241,9 +5241,9 @@ SpeechSynthesisUtterance EventTarget
  =1 text T
  =1 lang T
  =1 voice ISpeechSynthesisVoice?
- =1 volume D
- =1 rate D
- =1 pitch D
+ =1 volume R
+ =1 rate R
+ =1 pitch R
  =1 onstart F?
  =1 onend F?
  =1 onerror F?
@@ -6861,11 +6861,11 @@ XRAnchor
 XRAnchorSet
 XRBoundedReferenceSpace XRReferenceSpace
 XRCPUDepthInformation XRDepthInformation
- .2 getDepthInMeters D D
+ .2 getDepthInMeters R R
 XRCamera
 XRCompositionLayer XRLayer
  .0 destroy
- =1 opacity D
+ =1 opacity R
 XRCubeLayer XRCompositionLayer
  =1 space IXRSpace
  =1 orientation IDOMPointReadOnly
@@ -6873,19 +6873,19 @@ XRCubeLayer XRCompositionLayer
 XRCylinderLayer XRCompositionLayer
  =1 space IXRSpace
  =1 transform IXRRigidTransform
- =1 radius D
- =1 centralAngle D
- =1 aspectRatio D
+ =1 radius R
+ =1 centralAngle R
+ =1 aspectRatio R
  =1 onredraw F?
 XRDOMOverlayState
 XRDepthInformation
 XREquirectLayer XRCompositionLayer
  =1 space IXRSpace
  =1 transform IXRRigidTransform
- =1 radius D
- =1 centralHorizontalAngle D
- =1 upperVerticalAngle D
- =1 lowerVerticalAngle D
+ =1 radius R
+ =1 centralHorizontalAngle R
+ =1 upperVerticalAngle R
+ =1 lowerVerticalAngle R
  =1 onredraw F?
 XRFrame
  .p2 createAnchor IXRRigidTransform IXRSpace
@@ -6939,13 +6939,13 @@ XRPlane
 XRPlaneSet
 XRPose
 XRProjectionLayer XRCompositionLayer
- =1 fixedFoveation D?
+ =1 fixedFoveation R?
  =1 deltaPose IXRRigidTransform?
 XRQuadLayer XRCompositionLayer
  =1 space IXRSpace
  =1 transform IXRRigidTransform
- =1 width D
- =1 height D
+ =1 width R
+ =1 height R
  =1 onredraw F?
 XRRay
  c0 constructor
@@ -6959,7 +6959,7 @@ XRRigidTransform
  c0 constructor ODOMPointInit ODOMPointInit
 XRSession EventTarget
  .0 updateRenderState OXRRenderStateInit
- .p1 updateTargetFrameRate D
+ .p1 updateTargetFrameRate R
  .p1 requestReferenceSpace EXRReferenceSpaceType
  .1 requestAnimationFrame F
  .1 cancelAnimationFrame N
