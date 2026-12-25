@@ -48,8 +48,8 @@ var saysOf = []struct{ says, code string }{
 	{"i/o timeout", "ERR_CONNECTION_TIMED_OUT"},
 }
 
-// NetErrorCode is Chromium's name of err, without net::.
-func NetErrorCode(err error) string {
+// ErrorCode is Chromium's name of err, without net::. Those of certificates begin with NET::.
+func ErrorCode(err error) string {
 	var (
 		status  *StatusError
 		dns     *net.DNSError

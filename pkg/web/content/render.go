@@ -128,6 +128,7 @@ type Options struct {
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
 	onStep     func(*Page)   // see Page.step
@@ -505,6 +506,7 @@ type Page struct {
 	socketWatch                           socketWatch
 	Failure                               error             // see Options.Failure
 	prepare                               func(*Page) error // see Options.Prepare
+	request                               string            // see Request
 	manifest                              string            // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
@@ -858,9 +860,6 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	ctx = isolation.embedding(ctx, cmp.Or(origin, "null"))
 	ask := opt.siteAsks(u, secure)
 	ctx = ask.withAsk(ctx)
-	if fetch.TabOf(ctx) == nil {
-		ctx = fetch.WithTab(ctx, new(fetch.Tab))
-	}
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
 	if opt.Broadcast == nil {
@@ -939,6 +938,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

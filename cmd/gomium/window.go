@@ -196,6 +196,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		Close:     func() { win.Perform(system.ActionClose) },
 		Raise:     func() { win.Perform(system.ActionRaise) },
 		OpenFloat: b.float,
+		OpenTools: b.tools,
 
 		Frame: frame.strip,
 		Place: func() (gomiumgio.Place, bool) {

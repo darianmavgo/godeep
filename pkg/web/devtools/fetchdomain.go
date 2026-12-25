@@ -12,7 +12,6 @@ import (
 
 	"golang.org/x/net/http/httpguts"
 
-	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
 )
 
@@ -31,7 +30,6 @@ type holds struct {
 	s *Session
 
 	mu       sync.Mutex
-	tab      *fetch.Tab // of the page shown; nil: none is
 	on       bool
 	auth     bool
 	patterns []pattern
@@ -63,7 +61,6 @@ type heldAnswer struct {
 
 func newHolds(s *Session) Part {
 	h := &holds{s: s, waiting: map[string]*waiting{}}
-	h.shows(s.Page())
 	return Part{
 		Direct: Commands{
 			"enable":           h.enable,
@@ -75,26 +72,7 @@ func newHolds(s *Session) Part {
 			"failRequest":      h.fail,
 			"getResponseBody":  h.body,
 		},
-		Page:  h.shows,
 		Close: h.stop,
-	}
-}
-
-func (h *holds) shows(p *content.Page) {
-	var tab *fetch.Tab
-	if p != nil {
-		tab = p.Tab()
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if tab == h.tab {
-		return
-	}
-	if h.on && h.tab != nil {
-		h.tab.Hold(nil)
-	}
-	if h.tab = tab; h.on && tab != nil {
-		tab.Hold(h)
 	}
 }
 
@@ -143,12 +121,10 @@ func (h *holds) enable(c *Call) (any, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.on, h.auth, h.patterns = true, in.Auth, list
-	if h.tab != nil {
-		if len(list) == 0 {
-			h.tab.Hold(nil)
-		} else {
-			h.tab.Hold(h)
-		}
+	if len(list) == 0 {
+		h.s.target.Watch().Hold(nil)
+	} else {
+		h.s.target.Watch().Hold(h)
 	}
 	return nil, nil
 }
@@ -157,8 +133,8 @@ func (h *holds) enable(c *Call) (any, error) {
 func (h *holds) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.on && h.tab != nil {
-		h.tab.Hold(nil)
+	if h.on {
+		h.s.target.Watch().Hold(nil)
 	}
 	h.on, h.patterns = false, nil
 	for id, w := range h.waiting {
@@ -497,7 +473,7 @@ var reasons = map[string]string{
 }
 
 func reasonOf(err error) string {
-	code := fetch.NetErrorCode(err)
+	code := fetch.ErrorCode(err)
 	for reason, c := range reasons {
 		if c == code {
 			return reason
@@ -587,7 +563,11 @@ func (h *holds) told(r *fetch.Held) map[string]any {
 			request["postData"] = string(r.Body)
 		}
 	}
-	return map[string]any{"requestId": r.ID, "request": request, "frameId": h.s.FrameID(), "resourceType": typeOf(r)}
+	told := map[string]any{"requestId": r.ID, "request": request, "frameId": h.s.FrameID(), "resourceType": typeOf(r)}
+	if r.Name != "" {
+		told["networkId"] = r.Name
+	}
+	return told
 }
 
 func addressOf(u *url.URL) string {

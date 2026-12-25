@@ -252,7 +252,7 @@ func socketFailure(err, blocked error, late bool) string {
 	case late:
 		return "WebSocket opening handshake timed out"
 	}
-	return "Error in connection establishment: net::" + strings.TrimPrefix(fetch.NetErrorCode(err), "NET::")
+	return "Error in connection establishment: net::" + strings.TrimPrefix(fetch.ErrorCode(err), "NET::")
 }
 
 // write sends what is in out until ctx ends, and with it the connection.

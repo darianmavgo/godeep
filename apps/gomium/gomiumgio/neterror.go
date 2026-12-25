@@ -231,7 +231,7 @@ func errorPageHTML(target string, err error, strict, posted, light bool, now tim
 		}
 		title = host
 	}
-	code := fetch.NetErrorCode(err)
+	code := fetch.ErrorCode(err)
 	d := struct {
 		Title, Host, Code, Side string
 		Icon                    template.Srcset

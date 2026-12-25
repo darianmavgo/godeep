@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"godeep/pkg/web/cookies"
-	"godeep/pkg/web/fetch"
 )
 
 const holdPage = `<!doctype html><title>x</title><link rel=stylesheet href="/a.css"><script src="/a.js"></script><img src="/a.png"><script>
@@ -386,8 +385,6 @@ func TestHeldSendsTheSame(t *testing.T) {
 func TestHeldPage(t *testing.T) {
 	at := site(t, map[string]string{"/": "<title>first</title>", "/two": `<title>two</title><script src="/x.js"></script>`, "/x.js": "document.title = 'server'"})
 	b := newHoldTab(t, at+"/")
-	b.ctx = fetch.WithTab(b.ctx, new(fetch.Tab))
-	b.Navigate(at + "/")
 	h := hold(t, b, func(e heldEvent) []string {
 		if strings.HasSuffix(e.Params.Request.URL, "/x.js") {
 			return []string{`"method":"Fetch.fulfillRequest","params":{"requestId":"` + e.Params.RequestID + `","responseCode":200,"responseHeaders":[{"name":"Content-Type","value":"text/javascript"}],"body":"ZG9jdW1lbnQudGl0bGUgPSAnbWluZSc="}`}

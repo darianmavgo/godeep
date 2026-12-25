@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync/atomic"
 )
 
 // Requests can be held on their way, for the developer tools to change, answer or
@@ -21,31 +20,13 @@ import (
 // for each redirect. While nobody holds a tab's requests nothing of this runs, and
 // one that goes on unchanged is sent just as if it hadn't been held.
 
-// Tab is what the requests of a tab's pages, frames and workers have in common, from
-// one page to the next.
-type Tab struct {
-	holder atomic.Pointer[Holder]
-	count  atomic.Int64
-}
-
-// Hold gives the requests that begin from now on to h; nil: to nobody.
-func (t *Tab) Hold(h Holder) {
+// Hold gives the requests of w that begin from now on to h; nil: to nobody.
+func (w *Watch) Hold(h Holder) {
 	if h == nil {
-		t.holder.Store(nil)
+		w.holder.Store(nil)
 		return
 	}
-	t.holder.Store(&h)
-}
-
-type tabKey struct{}
-
-// WithTab is the context for what t asks for; nil: for what is no tab's.
-func WithTab(ctx context.Context, t *Tab) context.Context { return context.WithValue(ctx, tabKey{}, t) }
-
-// TabOf is the tab of a context, or nil.
-func TabOf(ctx context.Context) *Tab {
-	t, _ := ctx.Value(tabKey{}).(*Tab)
-	return t
+	w.holder.Store(&h)
 }
 
 // Holder decides about requests. Its methods are called on the goroutines of the
@@ -67,6 +48,7 @@ type Field struct{ Name, Value string }
 // Held is a request that waits.
 type Held struct {
 	ID, Before string // Before: of the request that led here, or ""
+	Name       string // of the request in what a Watch is told; "" if nobody listens
 	URL        *url.URL
 	Dest, Mode string // as in Request
 	Document   bool   // of a tab or a frame
@@ -115,7 +97,8 @@ type Answer struct {
 
 // chain is a request with all it is redirected to. A nil one isn't held.
 type chain struct {
-	tab     *Tab
+	w       *Watch
+	name    string // for the developer tools, if they watch
 	h       Holder
 	n       int64
 	hop     int
@@ -132,8 +115,8 @@ type chain struct {
 }
 
 func holderOf(ctx context.Context) Holder {
-	if t := TabOf(ctx); t != nil {
-		if h := t.holder.Load(); h != nil {
+	if w, _ := ctx.Value(watchKey{}).(*Watch); w != nil {
+		if h := w.holder.Load(); h != nil {
 			return *h
 		}
 	}
@@ -146,7 +129,10 @@ func newChain(ctx context.Context, r Request) *chain {
 	if h == nil || r.Own {
 		return nil
 	}
-	c := &chain{tab: TabOf(ctx), h: h, asks: r.asks, old: r.old, enough: r.enough}
+	c := &chain{w: ctx.Value(watchKey{}).(*Watch), h: h, asks: r.asks, old: r.old, enough: r.enough}
+	if t := watchedOf(ctx); t.on() {
+		c.name = t.id
+	}
 	if strings.EqualFold(r.Dest, "eventsource") {
 		c.cache = "no-store" // it says so itself
 	} else if r.Header.Get("Cache-Control")+r.Header.Get("Pragma") == "" {
@@ -176,13 +162,13 @@ func (c *chain) id(hop int) string { return fmt.Sprintf("interception-job-%d.%d"
 // begin starts the next hop, r.
 func (c *chain) begin(r *http.Request, meta reqMeta, urgency int) {
 	if c.n == 0 {
-		c.n = c.tab.count.Add(1)
+		c.n = c.w.holds.Add(1)
 	} else {
 		c.hop++
 	}
 	c.want, c.noName = nil, isWorker(meta.dest)
 	c.now = Held{
-		ID: c.id(c.hop), URL: r.URL, Method: r.Method, Dest: meta.dest, Mode: meta.mode, Urgency: urgency,
+		ID: c.id(c.hop), Name: c.name, URL: r.URL, Method: r.Method, Dest: meta.dest, Mode: meta.mode, Urgency: urgency,
 		Frame:    inFrame(meta.dest),
 		Ping:     meta.priority == "beacon",
 		Document: meta.isTopLevelNav || inFrame(meta.dest) && meta.mode == "navigate",
@@ -446,7 +432,10 @@ func (c *chain) preflights(rt http.RoundTripper, most int64) http.RoundTripper {
 }
 
 func (p heldPreflight) RoundTrip(asked *http.Request) (*http.Response, error) {
-	c := &chain{tab: p.c.tab, h: p.c.h}
+	c := &chain{w: p.c.w, h: p.c.h}
+	if c.name = p.c.name; c.name != "" {
+		c.name += ".preflight"
+	}
 	c.begin(asked, reqMeta{mode: "cors"}, 1)
 	for k := range c.now.Header {
 		if k == "Sec-Fetch-Site" || k == "Sec-Fetch-Dest" {

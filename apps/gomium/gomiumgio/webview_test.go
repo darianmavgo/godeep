@@ -414,7 +414,7 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 
 	// Its key toggles the DevTools drawer.
-	router.Queue(press(chordOf(cmdDevTools)))
+	router.Queue(press(chordOf(cmdConsole)))
 	runFrame()
 	if !win.tab().devtools.open {
 		t.Fatalf("expected its key to open DevTools drawer")
