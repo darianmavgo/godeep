@@ -117,6 +117,9 @@ func (p *Page) startWorker(s workerSource) int {
 		sub.csp = p.csp
 	}
 	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}, Begun: time.Now()}
+	if strings.HasPrefix(s.url, "blob:") && !p.fetcher.HasBlob(s.url) {
+		req.Begun = time.Time{} // revoked before this, be it in the same tick of the clock
+	}
 	if w.shared {
 		req.Dest = "sharedworker"
 	}
@@ -150,7 +153,6 @@ func (p *Page) startWorker(s workerSource) int {
 			var err error
 			if src, err = w.fetch(host, req); err != nil {
 				if w.ctx.Err() == nil {
-					host.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
 					host.logWorker("not loaded", s.url, err.Error())
 				}
 				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })

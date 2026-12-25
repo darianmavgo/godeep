@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1024 capabilities of 165 drivers and subsystems: 270 confirmed native, 10 seen on Parallels.
+1025 capabilities of 165 drivers and subsystems: 270 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1256,6 +1256,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | moving pictures | 2026-12-24 15:06 | n/a |  | GIF, WebP, PNG and AVIF pictures move in <img> and CSS backgrounds and masks. Timing, loop counts, one clock per picture and page, and a new start with a new src as in Chromium 162; still when out of sight, in a hidden tab and in canvas. Only their place is painted again. Seen in the window's code on Windows; not seen on the Mac yet. AVIF sequences over 48 MB stand still; files that are still loading show nothing yet |
 | one download for a font file named by several rules | 2026-12-24 17:21 | n/a |  | A font file that rules for several weights or families name is asked for once, as in Chromium 162. |
 | order of a page's requests | 2026-12-24 17:21 | n/a |  | Files are asked for in the order of the document, those with a low priority after the rest, as in Chromium 162 (side by side on a local page); pictures no longer wait for the style sheets. Left: Chromium's limit of two unimportant requests at a time while the head loads. |
+| origin of frames without an address | 2026-12-24 20:56 | n/a |  | window.origin, blob: addresses and workers of an about:blank frame have the origin of the page around it, as in Chromium 162, so that workers started through such a frame run; a revoked blob: address starts none. Left: a Blob of another frame counts only in createObjectURL, not in Blob, Response or FormData; a worker whose frame was removed first still runs |
 | page timing values as Chromium 162 | 2026-12-24 18:04 | n/a |  | performance's clock starts with the request for the page; navigation and resource entries have real connection, request and answer times, sizes and protocol; navigationId, confidence, blocking status, 4 ms paint times, largest text over flat pictures; long-animation-frame entries, whose scripts are left empty. Compared on a local page with Chromium 162 |
 | pages that refuse to be framed | 2026-12-24 04:46 |  |  | X-Frame-Options is read after the HTML standard (several values, quotes, empty ones), and like frame-ancestors counts for every page around the frame, not only the nearest. Host tests, and the shared web tests' sample; not run on Parallels or the Mac. |
 | performance entries | 2026-12-24 05:40 |  |  | PerformanceObserver tells pages of their downloads, load steps, first and largest paint, element timing, long tasks and visibility. Host tests, and the shared web tests' sample. Left: layout shifts, event timing, redirects of the navigation, media files, long tasks of frames; not run on Parallels or the Mac. |

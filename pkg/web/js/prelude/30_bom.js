@@ -523,6 +523,10 @@
     if (u.protocol === "chrome-native:" || u.protocol === "chrome-error:") return "null";
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
+  // ownOrigin is the origin of the page, which for a frame without an address is
+  // that of the page around it, and for a sandboxed one none.
+  const ownOrigin = () => (!g.location ? "null" : g.location.protocol !== "file:" && host("origin") || g.location.origin);
+  _int.__ownOrigin = ownOrigin;
   const recordFor = (what, raw, base) => {
     raw = String(raw);
     if (base !== undefined) base = String(base);
@@ -638,7 +642,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
+      const id = "blob:" + ownOrigin() + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -841,7 +845,11 @@
     enumerable: true, configurable: host("worker", "inside") === true,
   });
   _int.__navTiming({ name: g.location.href.split("#")[0] });
-  define(g, "origin", g.location.origin);
+  Object.defineProperty(g, "origin", {
+    get: function origin() { return ownOrigin(); },
+    set: function origin(v) { Object.defineProperty(g, "origin", { value: v, writable: true, enumerable: true, configurable: true }); },
+    enumerable: true, configurable: true,
+  });
 
   let scrollRestorationMode = "auto";
   // historyURL is where a script may say that the page is: at its own site.
