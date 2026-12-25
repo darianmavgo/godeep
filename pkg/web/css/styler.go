@@ -505,14 +505,14 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 		}
 		switch k {
 		case "class":
-			eachClass(v, func(c string) {
+			eachClass(n.FoldName(v), func(c string) {
 				if u := f.class[c]; u != 0 {
 					put(u, maphash.String(nameSeed, c)*17)
 				}
 			})
 		case "id":
-			if u := f.id[v]; u != 0 {
-				put(u, maphash.String(nameSeed, v)*13)
+			if v = n.FoldName(v); f.id[v] != 0 {
+				put(f.id[v], maphash.String(nameSeed, v)*13)
 			}
 		}
 	}
@@ -772,12 +772,12 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 		}
 	}
 	if len(idx.byID) > 0 {
-		if id := n.Get("id"); id != "" {
+		if id := n.IDName(); id != "" {
 			try(idx.byID[id])
 		}
 	}
 	if len(idx.byClass) > 0 {
-		if cl := n.Get("class"); cl != "" {
+		if cl := n.ClassNames(); cl != "" {
 			eachClass(cl, func(c string) { try(idx.byClass[c]) })
 		}
 	}

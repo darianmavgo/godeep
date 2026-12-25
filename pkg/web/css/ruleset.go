@@ -266,10 +266,10 @@ func (f *ancestorFilter) add(n *dom.Node, by uint16) {
 		f[h>>12&4095] += by
 	}
 	put(nameHash('<', n.Tag))
-	if id := n.Get("id"); id != "" {
+	if id := n.IDName(); id != "" {
 		put(nameHash('#', id))
 	}
-	if cl := n.Get("class"); cl != "" {
+	if cl := n.ClassNames(); cl != "" {
 		eachClass(cl, func(c string) { put(nameHash('.', c)) })
 	}
 }
@@ -419,10 +419,10 @@ func (cs *compoundSet) each(n *dom.Node, do func([]looseCompound)) {
 	do(cs.any)
 	if len(cs.byKey) > 0 {
 		do(cs.byKey[n.Tag])
-		if id := n.Get("id"); id != "" {
+		if id := n.IDName(); id != "" {
 			do(cs.byKey["#"+id])
 		}
-		if cl := n.Get("class"); cl != "" {
+		if cl := n.ClassNames(); cl != "" {
 			eachClass(cl, func(c string) { do(cs.byKey["."+c]) })
 		}
 	}
@@ -690,10 +690,10 @@ func (f *features) eachState(n *dom.Node, of dom.State, fn func(*stateCompound))
 	}
 	try(f.state[""])
 	try(f.state[n.Tag])
-	if id := n.Get("id"); id != "" {
+	if id := n.IDName(); id != "" {
 		try(f.state["#"+id])
 	}
-	eachClass(n.Get("class"), func(c string) { try(f.state["."+c]) })
+	eachClass(n.ClassNames(), func(c string) { try(f.state["."+c]) })
 }
 
 func isEmpty(p *Pseudo) bool { return p.Name == "empty" }

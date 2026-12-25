@@ -124,16 +124,19 @@ func matchCompound(c *Compound, n, scope *dom.Node) bool {
 	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag && (n.NS == "" || !strings.EqualFold(c.Tag, dom.Local(n.Tag))) {
 		return false
 	}
-	if c.ID != "" && n.Get("id") != c.ID {
+	if c.ID != "" && n.Get("id") != c.ID && n.IDName() != n.FoldName(c.ID) {
 		return false
 	}
 	if len(c.Classes) > 0 {
-		clsAttr := n.Get("class")
+		clsAttr := n.ClassNames()
 		if clsAttr == "" {
 			return false
 		}
 		for _, cl := range c.Classes {
-			if !dom.HasClassWord(clsAttr, cl) {
+			if dom.HasClassWord(clsAttr, cl) {
+				continue
+			}
+			if low := n.FoldName(cl); low == cl || !dom.HasClassWord(clsAttr, low) {
 				return false
 			}
 		}

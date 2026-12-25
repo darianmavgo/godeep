@@ -120,9 +120,9 @@ func (s *Styler) remember(n *dom.Node, w *was) {
 	w.class, w.state, w.attrs = "", n.State, nil
 	for k, v := range n.Attr {
 		if k == "class" {
-			w.class = v
+			w.class = n.FoldName(v)
 		}
-		if f.attr[k]&useBelow != 0 || k == "id" && f.id[v]&useBelow != 0 {
+		if f.attr[k]&useBelow != 0 || k == "id" && f.id[n.FoldName(v)]&useBelow != 0 {
 			w.attrs = append(w.attrs, nameValue{k, v})
 		}
 	}
@@ -157,7 +157,7 @@ func (s *Styler) renamed(n *dom.Node, w *was) bool {
 			}
 		})
 	}
-	now := n.Get("class")
+	now := n.ClassNames()
 	classes(w.class, now)
 	classes(now, w.class)
 
@@ -169,8 +169,8 @@ func (s *Styler) renamed(n *dom.Node, w *was) bool {
 			}
 			add("[" + name)
 		}
-		if name == "id" && f.id[value]&useBelow != 0 {
-			add("#" + value)
+		if id := n.FoldName(value); name == "id" && f.id[id]&useBelow != 0 {
+			add("#" + id)
 		}
 	}
 	for _, a := range w.attrs {

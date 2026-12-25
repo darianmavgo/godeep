@@ -77,7 +77,8 @@ type DOM struct {
 	idxSize  int // elements in the last index
 	walked   int // elements visited without it since the last change
 	byID     map[string][]*dom.Node
-	byClass  map[string][]*dom.Node
+	byClass  map[string][]*dom.Node // in quirks mode by the names in small letters, like quirkID
+	quirkID  map[string][]*dom.Node // nil in other modes
 	byTag    map[string][]*dom.Node
 
 	// names has every id and name attribute that was ever in the document or
@@ -279,6 +280,11 @@ func (d *DOM) ensureIdx() {
 		clear(d.byClass)
 		clear(d.byTag)
 	}
+	d.quirkID = nil
+	quirks := d.doc.Quirks()
+	if quirks {
+		d.quirkID = map[string][]*dom.Node{}
+	}
 	walkElements(d.doc, func(e *dom.Node) bool {
 		d.idxSize++
 		if e.Tag != "" {
@@ -293,8 +299,12 @@ func (d *DOM) ensureIdx() {
 		}
 		if id := e.Get("id"); id != "" {
 			d.byID[id] = append(d.byID[id], e)
+			if quirks {
+				id = dom.SmallName(id)
+				d.quirkID[id] = append(d.quirkID[id], e)
+			}
 		}
-		if cls := e.Get("class"); cls != "" {
+		if cls := e.ClassNames(); cls != "" {
 			i := 0
 			for i < len(cls) {
 				for i < len(cls) && (cls[i] == ' ' || cls[i] == '\t' || cls[i] == '\n' || cls[i] == '\r' || cls[i] == '\f') {
@@ -342,12 +352,15 @@ func (d *DOM) selectorCandidates(sel css.Selector) ([]*dom.Node, bool) {
 	}
 	last := sel.Parts[len(sel.Parts)-1]
 	if last.ID != "" {
+		if d.quirkID != nil {
+			return d.quirkID[dom.SmallName(last.ID)], true
+		}
 		return d.byID[last.ID], true
 	}
 	if len(last.Classes) > 0 {
-		best := d.byClass[last.Classes[0]]
+		best := d.byClass[d.doc.FoldName(last.Classes[0])]
 		for _, cl := range last.Classes[1:] {
-			if cand := d.byClass[cl]; len(cand) < len(best) {
+			if cand := d.byClass[d.doc.FoldName(cl)]; len(cand) < len(best) {
 				best = cand
 			}
 		}
@@ -1157,7 +1170,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		})
 		return d.idList(out), nil
 	case "byClass":
-		want := strings.Fields(toStr(arg(1)))
+		want := strings.Fields(n.FoldName(toStr(arg(1))))
 		if len(want) == 0 {
 			return []any{}, nil
 		}
@@ -1452,7 +1465,7 @@ func attrKey(n *dom.Node, k string) string {
 }
 
 func hasClasses(e *dom.Node, want []string) bool {
-	cls := e.Get("class")
+	cls := e.ClassNames()
 	if cls == "" {
 		return false
 	}

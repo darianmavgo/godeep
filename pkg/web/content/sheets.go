@@ -172,9 +172,15 @@ func (s *sheet) css() []*css.Block {
 }
 
 func (s *sheet) block(text string) *css.Block {
-	if s.quirks {
-		text = css.Quirky(text, false)
+	if !s.quirks {
+		return s.blockOf(text)
 	}
+	b := s.blockOf(css.Quirky(text, false))
+	b.FoldNames()
+	return b
+}
+
+func (s *sheet) blockOf(text string) *css.Block {
 	if s.up != nil {
 		return css.NewBlockIn(text, css.OriginAuthor, s.around())
 	}
