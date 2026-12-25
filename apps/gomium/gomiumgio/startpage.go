@@ -214,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != siteClearURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -264,6 +264,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.setSetting(q.Get("key"), q.Get("value"))
 		return builtInURL(w.currentURL()), false
+	case siteClearURL:
+		if !isSitePage(builtInURL(w.currentURL())) {
+			return HomeURL, false
+		}
+		w.clearSite(q.Get("site"))
+		return "", true
 	case siteSetURL:
 		if !isSitePage(builtInURL(w.currentURL())) {
 			return HomeURL, false
@@ -333,12 +339,12 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			return nil, 0, err
 		}
 		var kept []string
-		if st != nil && pageURL == allSitesURL {
+		if at, _, _ := strings.Cut(pageURL, "?"); st != nil && (at == allSitesURL || at == siteURL) {
 			if kept, err = st.WebOrigins(ctx, time.Time{}); err != nil {
 				return nil, 0, err
 			}
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), searchPrefs{}, light, "", told, kept)
+		markup = settingsPageHTML(pageURL, f.Mode(), searchPrefs{}, light, "", told, kept, f.Cookies)
 	}
 	switch pageURL {
 	case BookmarksURL:
@@ -379,7 +385,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog, nil, nil)
+		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog, nil, nil, nil)
 	default:
 		if markup == "" {
 			return nil, 0, errNoPage

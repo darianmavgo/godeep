@@ -14,6 +14,7 @@ import (
 	"godeep/apps/gomium"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/mode"
 	"godeep/pkg/web/search"
@@ -106,7 +107,7 @@ func settingsPalette(light bool) settingsColors {
 
 const suggestOn = "preference.search.suggest_enabled"
 
-func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML, told []settings.WebSiteSetting, kept []string) string {
+func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML, told []settings.WebSiteSetting, kept []string, jar *cookies.CookieJar) string {
 	of := at
 	if isSitePage(at) {
 		of = privacyURL
@@ -138,7 +139,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "toggle", ID: id, Name: name, Sub: sub, On: m.Bool(key), To: setTo(key, strconv.FormatBool(!m.Bool(key)))})
 	}
 	if isSitePage(at) {
-		d.Title, d.Back, d.Rows = siteRows(at, m, told, kept)
+		d.Title, d.Back, d.Rows = siteRows(at, m, told, kept, jar)
 	}
 	switch at {
 	case appearanceURL:

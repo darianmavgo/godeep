@@ -50,7 +50,7 @@ button,.button{box-sizing:border-box;height:32px;padding:5px 16px;border:1px sol
 {{else if eq .Kind "list"}}<div class="row list">{{.Name}}</div>
 {{else if eq .Kind "note"}}<div class="row note"><span>{{.Name}}</span></div>
 {{else if eq .Kind "site"}}<div class="row"><span><a class="site" href="{{.To}}">{{.Name}}</a></span><a class="button" href="{{.Remove}}">Remove</a></div>
-{{else if eq .Kind "sure"}}<div class="row"><a class="button sure" id="{{.ID}}" href="{{.To}}" data-ask="{{.Sub}}">{{.Name}}</a></div>
+{{else if eq .Kind "sure"}}<div class="row">{{with .Value}}<span>{{.}}</span>{{end}}<a class="button sure" id="{{.ID}}" href="{{.To}}" data-ask="{{.Sub}}">{{.Name}}</a></div>
 {{else}}<div class="row two"><span>{{.Name}}<small>{{.Sub}}</small></span></div>
 {{end}}{{end}}</div></main>{{.Dialog}}
 <script>for (const s of document.querySelectorAll("select")) s.addEventListener("change", () => { location.href = s.value; });

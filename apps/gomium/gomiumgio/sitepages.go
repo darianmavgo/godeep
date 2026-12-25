@@ -2,14 +2,17 @@ package gomiumgio
 
 import (
 	"context"
+	"errors"
 	"html/template"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/mode"
 )
 
@@ -17,10 +20,11 @@ import (
 // for each site (chrome/browser/resources/settings/site_settings). Only kinds
 // that do something in Gomium are there.
 const (
-	sitesURL    = SettingsURL + "/content"
-	allSitesURL = sitesURL + "/all"
-	siteURL     = sitesURL + "/siteDetails" // site
-	siteSetURL  = SettingsURL + "/setSite"  // site, kind, answer
+	sitesURL     = SettingsURL + "/content"
+	allSitesURL  = sitesURL + "/all"
+	siteURL      = sitesURL + "/siteDetails"  // site
+	siteClearURL = SettingsURL + "/clearSite" // site
+	siteSetURL   = SettingsURL + "/setSite"   // site, kind, answer
 )
 
 // sitePage is a kind with Chromium's words.
@@ -112,7 +116,7 @@ func siteAnswerTo(site, kind, answer string) template.URL {
 
 // siteRows are the title and the rows of the page at. kept are the sites that
 // keep data.
-func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []string) (title string, back template.URL, rows []settingsRow) {
+func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []string, jar *cookies.CookieJar) (title string, back template.URL, rows []settingsRow) {
 	add := func(r settingsRow) { rows = append(rows, r) }
 	at, query, _ := strings.Cut(at, "?")
 	switch at {
@@ -160,6 +164,23 @@ func siteRows(at string, m *mode.Mode, told []settings.WebSiteSetting, kept []st
 		if site == "" {
 			add(settingsRow{Kind: "note", Name: "Not a valid web address"})
 			return "Site settings", sitesURL, rows
+		}
+		add(settingsRow{Kind: "head", Name: "Usage"})
+		var has []string
+		if slices.ContainsFunc(kept, func(o string) bool { return settings.WebWorkerSiteOf(o).Origin == site }) {
+			has = append(has, "Stored data")
+		}
+		if n := cookiesOf(jar, site); n == 1 {
+			has = append(has, "1 cookie")
+		} else if n > 1 {
+			has = append(has, strconv.Itoa(n)+" cookies")
+		}
+		if len(has) == 0 {
+			add(settingsRow{Kind: "note", Name: "No usage data"})
+		} else {
+			add(settingsRow{Kind: "sure", ID: "delete-data", Name: "Delete data", Value: strings.Join(has, " · "),
+				To:  template.URL(siteClearURL + "?" + url.Values{"site": {site}}.Encode()),
+				Sub: "Delete site data?\n\nAll data and cookies stored by " + siteShown(site) + " will be deleted.\n\nYou’ll be signed out of this site, including in open tabs\nAny offline data will be deleted"})
 		}
 		add(settingsRow{Kind: "head", Name: "Permissions"})
 		for _, p := range sitePages {
@@ -235,4 +256,36 @@ func (w *Tab) setSite(typed, kind, answer string) {
 		return
 	}
 	w.win.tell(site, kinds, answer)
+}
+
+func cookiesOf(jar *cookies.CookieJar, site string) int {
+	u, err := url.Parse(site)
+	if jar == nil || err != nil {
+		return 0
+	}
+	return jar.CountHost(u.Hostname())
+}
+
+// clearSite deletes what a site keeps, and its cookies.
+func (w *Tab) clearSite(site string) {
+	u, err := url.Parse(siteOf(site))
+	if err != nil || u.Host == "" || w.clearing {
+		return
+	}
+	w.clearing = true
+	p, at := w.win.profile, w.currentURL()
+	w.win.keep("gomium-clear", func(context.Context) {
+		ctx, cancel := context.WithTimeout(context.Background(), clearWait)
+		defer cancel()
+		err := p.shared.ForgetSite(ctx, p.store, siteOf(site))
+		if jar := p.fetcher.Cookies; jar != nil {
+			err = errors.Join(err, jar.ClearHost(ctx, u.Hostname()))
+		}
+		done := &clearDone{text: "Deleted", again: at}
+		if err != nil {
+			done.text = "Couldn't delete everything: " + strings.ReplaceAll(err.Error(), "\n", "; ")
+		}
+		w.cleared.Store(done)
+		w.poke()
+	})
 }

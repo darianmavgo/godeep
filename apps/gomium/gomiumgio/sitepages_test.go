@@ -138,3 +138,35 @@ func TestSitesScriptsAndPopups(t *testing.T) {
 	b.win.tab().navigate("https://top.test/", true)
 	b.title("ran") // it isn't the site in the address bar
 }
+
+// "Delete data" of a site leaves the others alone.
+func TestSiteDataDeleted(t *testing.T) {
+	s := newWebSite(t)
+	const page = `<!doctype html><title></title><script>if (!localStorage.a) { localStorage.a = 1; document.cookie = "c=1"; document.title = "new " + location.host; } else document.title = location.host + " knows " + document.cookie;</script>`
+	s.page("one.test/", page)
+	s.page("two.test/", page)
+	b := s.open(t, s.profile(), "https://one.test/")
+	b.title("new one.test")
+	go_ := func(at, title string) {
+		t.Helper()
+		b.win.tab().navigate(at, true)
+		b.title(title)
+	}
+	go_("https://two.test/", "new two.test")
+	b.win.awaitHistory(t.Context())
+	of := string(siteTo("https://one.test"))
+	go_(of, "Settings - one.test")
+	main := func() string { return b.win.tab().web.page.Doc.TextContent() }
+	if got := main(); !strings.Contains(got, "Stored data · 1 cookie") {
+		t.Errorf("the page of the site has %q", got)
+	}
+	b.win.tab().clearSite("https://one.test")
+	if !b.wait(10*time.Second, func() bool {
+		w := b.win.tab()
+		return !w.clearing && !w.loading && w.web.page != nil && strings.Contains(main(), "No usage data")
+	}) {
+		t.Fatal("it still has data")
+	}
+	go_("https://two.test/", "two.test knows c=1")
+	go_("https://one.test/", "new one.test")
+}
