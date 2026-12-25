@@ -294,6 +294,16 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			if all, err = st.WebLoginList(ctx); err == nil {
 				never, err = st.WebLoginNevers(ctx)
 			}
+			if err == nil && strings.HasPrefix(pageURL, passwordsOf) && !(f.Automated != nil && f.Automated(time.Now())) {
+				// Their notes show; their passwords don't leave this function.
+				var open []settings.WebLogin
+				open, err = st.WebLoginsAll(ctx)
+				for i := range all {
+					if j := slices.IndexFunc(open, func(l settings.WebLogin) bool { return l.ID == all[i].ID }); j >= 0 {
+						all[i].Note = open[j].Note
+					}
+				}
+			}
 			if err != nil {
 				return nil, 0, err
 			}

@@ -421,7 +421,7 @@ key	preference.download_bubble.partial_view_enabled	not used yet	chrome/browser/
 preference.download_bubble.partial_view_enabled	true
 key	preference.credentials_enable_service	used	components/password_manager/core/browser/password_manager.cc	-	what is saved is filled in without it too
 preference.credentials_enable_service	true
-key	preference.credentials_enable_autosignin	not used yet	components/password_manager/core/browser/password_manager.cc	-	no automatic sign-in: navigator.credentials isn't there
+key	preference.credentials_enable_autosignin	used	components/password_manager/core/browser/password_manager.cc	-	navigator.credentials gives a site's scripts the password without asking (apps/gomium/gomiumgio/autosignin.go)
 preference.credentials_enable_autosignin	true
 key	preference.credentials_enable_automatic_passkey_upgrades	not used yet	components/password_manager/core/browser/password_manager.cc	-	Gomium has no passkeys
 preference.credentials_enable_automatic_passkey_upgrades	true

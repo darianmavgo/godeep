@@ -191,7 +191,7 @@ func TestPasswordsPage(t *testing.T) {
 		t.Fatal("it opened", got)
 	}
 	secret := func() string {
-		return r.eval(`[document.documentElement.outerHTML.includes("made-up"), ...[...document.querySelectorAll("input[id]")].map((e) => e.type)].join()`)
+		return r.eval(`[document.documentElement.outerHTML.includes("made-up"), ...[...document.querySelectorAll(".login input[id]")].map((e) => e.type)].join()`)
 	}
 	if got := secret(); got != "false,password,password" {
 		t.Error("before anybody asks:", got)

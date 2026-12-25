@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
@@ -28,6 +29,17 @@ import (
 )
 
 // window is Gomium's window without godeep's desktop around it.
+// saveAs saves in the Downloads folder.
+func saveAs(mode fs.FileMode) func(context.Context, string, []byte) (string, error) {
+	return func(_ context.Context, name string, data []byte) (string, error) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return saveIn(filepath.Join(home, "Downloads"), name, data, mode)
+	}
+}
+
 func window(opts *gomium.CLIOptions) {
 	go func() {
 		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
@@ -138,18 +150,12 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
 	gopt := gomiumgio.Options{
-		ReadFile: func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
-		SaveDownload: func(_ context.Context, name string, data []byte) (string, error) {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return "", err
-			}
-			return saveIn(filepath.Join(home, "Downloads"), name, data)
-		},
+		ReadFile:     func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
+		SaveDownload: saveAs(0o644),
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},
-		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile},
+		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile, Delete: os.Remove, SaveOwn: saveAs(0o600)},
 		NewWindow: b.open,
 		Profile:   profile,
 		Store:     b.st,

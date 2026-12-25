@@ -21,6 +21,7 @@ type ChosenFile struct {
 	Name     string // without its folder
 	Modified int64  // in ms since 1970
 	Data     []byte
+	Path     string // for the browser itself, not for pages; "": it isn't known
 }
 
 // ChooseFilesFunc has the person choose files. It waits for them, or for the

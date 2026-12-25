@@ -243,6 +243,9 @@ func (p *Profile) clear(ctx context.Context, kinds map[string]bool, from time.Ti
 			errs = append(errs, jar.ClearSince(ctx, from))
 		}
 		errs = append(errs, p.shared.Forget(ctx, st, from))
+		if st != nil { // nobody is signed in again by itself
+			errs = append(errs, st.WebLoginsAsk(ctx, ""))
+		}
 	}
 	if kinds["cache"] {
 		errs = append(errs, p.fetcher.ForgetCache(ctx, from))

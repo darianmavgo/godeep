@@ -3080,6 +3080,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.lockHost(a[1:]), nil
 	case "files":
 		return p.filesHost(a[1:]), nil
+	case "credential":
+		return p.credentialHost(a[1:]), nil
 	case "mediaEnumerate":
 		b, _ := json.Marshal(p.devices())
 		return string(b), nil
