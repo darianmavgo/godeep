@@ -215,6 +215,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
+		Dialog:         w.showDialog,
 	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
@@ -1046,8 +1047,10 @@ func (w *Tab) drainPageSignals() {
 	w.noteTitle()
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
-		from := ws.page.Referral(ws.page.URL, nil)
-		w.from = &from
+		if w.err == nil { // else it is the button of an error page: the user's
+			from := ws.page.Referral(ws.page.URL, nil)
+			w.from = &from
+		}
 		w.reload()
 		w.from = nil
 		return
@@ -2231,11 +2234,14 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), sub.From, view, seq, true)
 		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
 			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
+		if page == nil && dl == nil {
+			l.webPage = w.errorPage(ctx, load, view, finalURL, err, true)
+		}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil && !page.Live() { // or the window has it
-				_ = page.Close()
+			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				_ = l.webPage.Close()
 			}
 			return
 		}

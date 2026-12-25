@@ -268,6 +268,9 @@ func (w *Tab) takeSteps() {
 			return // the page is being left
 		}
 		switch {
+		case s.Go != 0 && w.err != nil && w.at+s.Go < 0: // Back to safety, from the first page
+			w.navigate(HomeURL, true)
+			return
 		case s.Go != 0:
 			w.traverse(w.at + s.Go)
 			return

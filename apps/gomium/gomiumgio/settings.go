@@ -102,6 +102,8 @@ func settingsPalette(light bool) settingsColors {
 	return settingsColors{"#191b1f", "#e3e3e3", "#c7c7c7", "#22242a", "#383a3f", "#6b6d73", "#22242a", "#22242a", "#a8c7fa", "#062e6f", "#4a4d55", "#8e9099", "#2f3239"}
 }
 
+const suggestOn = "preference.search.suggest_enabled"
+
 func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML) string {
 	switch at {
 	case SettingsURL:
@@ -162,6 +164,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
 		add(settingsRow{Kind: "open", ID: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
+		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
 		for _, key := range []string{now.Key, "duckduckgo"} {

@@ -6,7 +6,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
-	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -281,7 +280,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 }
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
-// page itself needs no network; its tiles' icons come after it is shown.
+// page needs no network: its tiles have the icons that visits have left.
 func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
@@ -330,7 +329,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	case HomeURL:
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
-		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
+		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
+			return content.NewIcons(st).DataOf(ctx, page)
+		})
 	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
@@ -345,7 +346,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
 	default:
 		if markup == "" {
-			return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
+			return nil, 0, errNoPage
 		}
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
@@ -398,7 +399,8 @@ type startTile struct {
 	Icon   template.URL
 }
 
-func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
+// startPageHTML is the start page; icon has a site's icon, if there is one.
+func startPageHTML(tiles []shortcut, canAdd, light bool, hint string, icon func(page string) string) string {
 	d := struct {
 		C       startColors
 		Logo    template.HTML
@@ -423,7 +425,7 @@ func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
 		if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
 			host := strings.TrimPrefix(u.Host, "www.")
 			t.Letter = strings.ToUpper(string([]rune(host)[:1]))
-			t.Icon = template.URL(u.Scheme + "://" + u.Host + "/favicon.ico")
+			t.Icon = template.URL(icon(s.URL))
 		}
 		if s.URL == webStoreURL {
 			t.Letter, t.Icon = "", template.URL("data:image/png;base64,"+base64.StdEncoding.EncodeToString(webStorePNG))
