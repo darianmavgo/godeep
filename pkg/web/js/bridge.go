@@ -37,6 +37,19 @@ func (r *Runtime) initBridge() {
 		}
 		return value.Undefined(), nil
 	})
+	// __rest(front, at, wake) has it stand for at until a script wants what at
+	// doesn't have: then wake is called, which aims it. __resting(front) reports
+	// whether that is yet to come.
+	r.v8iso.RegisterHostFunc("__rest", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if f := v8.FrontOf(arg(a, 0)); f != nil && arg(a, 1).Kind() == value.KindObject {
+			f.Rest(arg(a, 1), arg(a, 2))
+		}
+		return value.Undefined(), nil
+	})
+	r.v8iso.RegisterHostFunc("__resting", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		f := v8.FrontOf(arg(a, 0))
+		return value.FromBool(f != nil && f.Rests()), nil
+	})
 	// __near(id) is the window with that number in the tab, if its scripts and
 	// those of this page can use each other; see Runtime.Near.
 	r.v8iso.RegisterHostFunc("__near", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
@@ -320,6 +333,25 @@ func (b *Bridge) Close() {
 	_, _ = b.inner.r.internal(ctx, "__detached")
 	b.inner.host = nowhere{}
 	_, _ = b.outer.r.internal(ctx, "__loseWindow", value.FromInt64(int64(b.outer.ID(b.el))))
+}
+
+// Kept is what scripts have put on the window of the empty page that a frame
+// begins with, for Keep of the bridge to the page after it.
+func (b *Bridge) Kept() value.Value {
+	ctx, cancel := b.outer.r.taskCtx()
+	defer cancel()
+	v, err := b.inner.r.internal(ctx, "__windowKept")
+	if err != nil || !v.IsObject() {
+		return value.Undefined()
+	}
+	return b.Into(0, v)
+}
+
+// Keep gives the window of the frame's page that.
+func (b *Bridge) Keep(kept value.Value) {
+	ctx, cancel := b.outer.r.taskCtx()
+	defer cancel()
+	_, _ = b.inner.r.internal(ctx, "__keepWindow", b.Into(1, kept))
 }
 
 // adopt gives a node of the outer page that a script puts into the frame to

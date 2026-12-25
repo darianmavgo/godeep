@@ -231,6 +231,7 @@ func (p *Page) frameGo(n *dom.Node, f *frame, page *Page, i int) {
 // leaveBlank closes what the iframe n shows, for an empty page: at once if it
 // has a history, and otherwise when a script needs it (blankFrame).
 func (p *Page) leaveBlank(n *dom.Node) {
+	p.sent(n)
 	f := p.frames[n]
 	if f == nil {
 		return
@@ -287,6 +288,9 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 	}
 	if page.PendingReload && f.page == page {
 		page.PendingReload = false
+		if f.first { // its own page is on the way, or waits
+			return
+		}
 		t.next = frameTurn{how: "reload"}
 		if f.src.inherits && n.Get("srcdoc") != "" {
 			p.showSrcdoc(n, p.frameLoaded(n))

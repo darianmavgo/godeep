@@ -104,7 +104,7 @@
     if (id === up) return g.parent;
     if (id === top) return g.top;
     const el = host("farElement", id);
-    if (el) return _int.__wrap(el).contentWindow;
+    if (el) return _int.__windowIn(_int.__wrap(el));
     let w = others.get(id);
     if (!w) {
       const post = (m, message) => host("farPost", id, _int.__pack(m.what, message, m.transfer), m.to);
