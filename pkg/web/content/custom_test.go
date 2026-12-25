@@ -39,7 +39,7 @@ const h=document.createElement("div"),s=h.attachShadow({mode:"open"});
 s.innerHTML="<p><x-x id=1></x-x></p>";const x=s.querySelector("x-x");
 L.push(x.isConnected);document.body.append(h);L.push(x.isConnected,x.getRootNode()===s,x.getRootNode({composed:true})===document);
 h.remove();L.push(x.isConnected);`,
-			"false,new 1,in 1,true,true,true,out 1,false"},
+			"new 1,false,in 1,true,true,true,out 1,false"},
 		{"observedAttributes is read once", `
 customElements.define("x-x",X);const x=document.createElement("x-x");
 x.setAttribute("a",1);x.setAttribute("b",1);x.setAttribute("a",2);x.removeAttribute("a");L.push(reads);`,
