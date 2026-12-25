@@ -7,7 +7,8 @@
 (function () {
   const g = globalThis;
   const PKC = g.PublicKeyCredential, C = g.CredentialsContainer;
-  const { toB64, fromB64 } = g.__internal.__crypto;
+  const _int = g.__internal;
+  const { toB64, fromB64 } = _int.__crypto;
   const refused = "The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.";
   const isBytes = (x) => x instanceof ArrayBuffer || ArrayBuffer.isView(x);
   const wrong = (how, path, what) => new TypeError("Failed to execute '" + how + "' on 'CredentialsContainer': " + path + what);
@@ -106,14 +107,13 @@
   });
 
   // ---- document.featurePolicy ----------------------------------------------
-  // What a page may use of what Gomium has; frames get none yet.
-  const features = ["autoplay", "camera", "clipboard-read", "clipboard-write", "cross-origin-isolated", "encrypted-media", "fullscreen", "gamepad", "geolocation", "microphone", "picture-in-picture", "publickey-credentials-create", "publickey-credentials-get", "screen-wake-lock", "storage-access", "sync-xhr"];
-  const inFrame = () => g.self !== g.top;
+  // rights says what there is, and what this page may use.
+  const rights = () => _int.__featurePolicy || { features: [], allowed: [], everywhere: [] };
   class FeaturePolicy {
-    features() { return features.slice(); }
-    allowedFeatures() { return inFrame() ? [] : features.slice(); }
-    allowsFeature(name, origin) { return !inFrame() && features.includes(String(name)) && (origin === undefined || new URL(origin, g.location.href).origin === g.location.origin); }
-    getAllowlistForFeature(name) { return this.allowsFeature(name) ? [g.location.origin] : []; }
+    features() { return rights().features.slice(); }
+    allowedFeatures() { return rights().allowed.slice(); }
+    allowsFeature(name, origin) { const { allowed, everywhere } = rights(); return allowed.includes(String(name)) && (origin === undefined || everywhere.includes(String(name)) || new URL(origin, g.location.href).origin === g.location.origin); }
+    getAllowlistForFeature(name) { return !this.allowsFeature(name) ? [] : rights().everywhere.includes(String(name)) ? ["*"] : [g.location.origin]; }
   }
   Object.defineProperty(FeaturePolicy.prototype, Symbol.toStringTag, { value: "FeaturePolicy", configurable: true });
   const policy = new FeaturePolicy();

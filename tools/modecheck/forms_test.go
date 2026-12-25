@@ -136,6 +136,14 @@ document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/send',{method:'POST',b
 	{name: "events-kinds", html: `<form novalidate method=post action=/send><input type=date name=d><input type=number name=n><input type=radio name=r value=1 checked><input type=radio name=r value=2><select name=s multiple><option>1<option>2</select><input type=hidden name=log id=log><button>Go</button></form><script>
 const l=[];for(const t of ['beforeinput','input','change'])document.addEventListener(t,e=>{l.push(t+':'+e.target.name+'='+e.target.value+(e.inputType?'/'+e.inputType+'/'+e.data:''));log.value=l.join(' ')},true)</script>`,
 		fill: []act{{do: "click", what: "[name=d]", at: 0.1}, typed("2026"), press("ArrowRight"), typed("1224"), press("Backspace"), click("[name=n]"), typed("1x"), press("ArrowUp"), press("Tab"), press("ArrowDown"), click("option"), {do: "ctrl-click", what: "option:nth-child(2)"}}, send: []act{click("button")}},
+	{name: "file-events", html: `<form method=post action=/send enctype=multipart/form-data><input type=file name=file multiple accept=".txt"><input type=hidden name=log id=log><button>Go</button></form><script>
+const l=[];for(const t of ['input','change','cancel'])document.addEventListener(t,e=>{l.push([e.constructor.name,t,e.isTrusted,e.bubbles,e.cancelable,e.composed,e.target.value,e.target.files.length,e.target.files[0]?.size,e.target.files[0]?.type,e.target.files[0]?.lastModified>1e12].join());log.value=l.join(' ')},true)</script>`,
+		fill: []act{{do: "file", what: "[name=file]"}}, send: []act{click("button")}},
+	{name: "file-formdata", html: `<form><input type=file name=file><button>Go</button></form><script>
+document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/send',{method:'POST',body:new FormData(e.target)})}</script>`,
+		fill: []act{{do: "file", what: "[name=file]"}}, send: []act{click("button")}},
+	{name: "file-reset", html: `<form method=post action=/send enctype=multipart/form-data><input type=file name=file><button type=reset>Clear</button><button>Go</button></form>`,
+		fill: []act{{do: "file", what: "[name=file]"}, click("[type=reset]")}, send: []act{click("button:not([type])")}},
 	{name: "events", html: `<form method=post action=/send><input name=a><input type=checkbox name=c><input type=hidden name=log id=log><button>Go</button></form><script>
 const l=[];for(const t of ['focus','blur','keydown','keypress','beforeinput','input','keyup','change','click','submit','formdata'])document.addEventListener(t,e=>{l.push(t+':'+(e.target.name||e.target.localName)+(e.key?'='+e.key:'')+(e.data?'='+e.data:''));log.value=l.join(' ')},true)</script>`,
 		fill: append(in("[name=a]", "ab"), press("Backspace"), click("[name=c]")), send: []act{click("button")}},
@@ -147,8 +155,20 @@ func (g inGomium) mouse(ctx context.Context, x, y float64, ctrl bool) error {
 func (g inGomium) key(ctx context.Context, name, text string) error {
 	return g.s.Key(ctx, content.KeyInputEvent{Key: name, Text: text})
 }
-func (g inGomium) file(context.Context, string, string) error {
-	return errors.New("Gomium has no way to choose a file")
+func (g inGomium) file(ctx context.Context, selector, path string) error {
+	if notes, err := perform(ctx, g, []act{{do: "click", what: selector, at: 0.1}}, ""); err != nil || notes != nil {
+		return errors.Join(err, errors.New("the file field takes no click"))
+	}
+	for range 100 { // the file is read beside the page
+		select {
+		case g.chosen <- path:
+			g.wait(200 * time.Millisecond)
+			return nil
+		default:
+			g.wait(20 * time.Millisecond)
+		}
+	}
+	return errors.New("Gomium asked for no file")
 }
 
 func (c *inChromium) mouse(ctx context.Context, x, y float64, ctrl bool) error {

@@ -2497,108 +2497,141 @@
   // ---- Observers ----------------------------------------------------------
   const activeResizeObservers = new _int.__Observers();
   const activeIntersectionObservers = new _int.__Observers();
-  let observerCheckQueued = false;
+  let observerCheckQueued = false, farWatch = false; // it watches what is in frames
 
-  function parseRootMargin(marginStr) {
-    const parts = String(marginStr || "0px").trim().split(/\s+/).map((p) => ({ n: parseFloat(p) || 0, pct: p.endsWith("%") }));
-    const [t, r = t, b = t, l = r] = parts;
-    return [t, r, b, l];
+  // parseMargin reads a margin as Chromium does: whole pixels or percent, each
+  // followed by whether it is the latter.
+  const pixels = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
+  function parseMargin(s, name) {
+    const parts = String(s).trim().split(/\s+/).filter(Boolean).map((p) => {
+      const m = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(%|[a-z]+)$/i.exec(p), unit = m && m[2].toLowerCase();
+      if (unit === "%") return [Number(m[1]), true];
+      if (!m || !(unit in pixels)) throw new DOMException("Failed to construct 'IntersectionObserver': " + name + "Margin must be specified in absolute length units or percent.", "SyntaxError");
+      return [Math.floor(Number(m[1]) * pixels[unit]), false];
+    });
+    if (parts.length > 4) throw new DOMException("Failed to construct 'IntersectionObserver': Extra text found at the end of " + name + "Margin.", "SyntaxError");
+    const [t = [0, false], r = t, b = t, l = r] = parts;
+    return [...t, ...r, ...b, ...l];
   }
-  // rootBounds measures an observer's root with its margin: [left, top,
-  // right, bottom].
-  function rootBounds(obs, roots) {
-    let b = roots.get(obs.root);
-    if (!b) {
-      if (obs.root && typeof obs.root.getBoundingClientRect === "function") {
-        const r = obs.root.getBoundingClientRect();
-        b = [r.left, r.top, r.right, r.bottom];
-      } else {
-        const [vw, vh] = vp();
-        b = [0, 0, vw || 1200, vh || 800];
-      }
-      roots.set(obs.root, b);
-    }
-    const w = b[2] - b[0], h = b[3] - b[1];
-    const px = (m, size) => (m.pct ? m.n * size / 100 : m.n);
-    const [mt, mr, mb, ml] = obs._margin;
-    return [b[0] - px(ml, w), b[1] - px(mt, h), b[2] + px(mr, w), b[3] + px(mb, h)];
-  }
+  const marginText = (m) => [0, 2, 4, 6].map((i) => m[i] + (m[i + 1] ? "%" : "px")).join(" ");
+  const rectOf = (r) => new DOMRectReadOnly(r[0], r[1], r[2], r[3]);
+  const nowhere = [0, 0, 0, 0];
+  // drawing is whether el is a part of a drawing, which has no box.
+  const drawing = (el) => el instanceof SVGElement && _int.__drawn && _int.__drawn(el) !== undefined;
   // checkIntersections queues an entry for each target of obs that crossed
-  // one of its thresholds. A target's state holds its last position.
-  function checkIntersections(obs, targets, roots) {
-    const rects = _int.__rects(targets);
-    const [rl, rt, rr, rb] = rootBounds(obs, roots);
-    const last = obs._bounds;
-    const same = last && last[0] === rl && last[1] === rt && last[2] === rr && last[3] === rb;
-    obs._bounds = [rl, rt, rr, rb];
-    const steps = obs.thresholds;
-    for (let i = 0, k = 0; i < targets.length; i++, k += 4) {
-      let x = rects[k];
-      const y = rects[k + 1], w = rects[k + 2], h = rects[k + 3], box = x === x;
-      if (!box) x = 0;
-      const prev = obs._targets.get(targets[i]);
-      if (same && prev && prev.box === box && prev.x === x && prev.y === y && prev.w === w && prev.h === h) continue;
-      const l = Math.max(x, rl), t = Math.max(y, rt), r = Math.min(x + w, rr), b = Math.min(y + h, rb);
-      const hit = box && r >= l && b >= t;
+  // one of its thresholds, or got covered. A target's state holds which one it
+  // is past.
+  function checkIntersections(obs, targets) {
+    const v = observed(obs), steps = v.thresholds, now = g.performance ? g.performance.now() : 0;
+    const root = v.root === null ? 0 : _int.__idOf(v.root);
+    let wait = 0;
+    for (const target of targets) {
+      if (v.root === null && target.ownerDocument !== g.document) continue; // which is shown nowhere
+      const prev = obs._targets.get(target);
+      if (prev && v.delay > 0 && now - prev.at < v.delay) { wait = Math.max(wait, v.delay - now + prev.at); continue; }
+      const drawn = drawing(target) ? _int.__drawn(target, true) : 0;
+      const [ok, hit, at, part, bounds, clear] = drawn === null || v.root !== null && !root ? [false] : _int.__rawD("meet", _int.__idOf(target), root, drawn, v.margin, v.scroll, v.track);
       let ratio = 0, step = 0;
       if (hit) {
-        ratio = w * h > 0 ? Math.min(1, ((r - l) * (b - t)) / (w * h)) : 1;
+        const area = at[2] * at[3];
+        ratio = area > 0 ? Math.min(1, Math.fround(part[2] * part[3] / area)) : 1;
         while (step < steps.length && steps[step] <= ratio) step++;
       }
-      if (prev) { prev.box = box; prev.x = x; prev.y = y; prev.w = w; prev.h = h; }
-      if (prev && prev.hit === hit && prev.step === step) continue;
-      if (prev) { prev.hit = hit; prev.step = step; } else obs._targets.set(targets[i], { box, x, y, w, h, hit, step });
+      const seen = !!clear && step > 0;
+      if (prev) prev.at = now;
+      if (prev && prev.step === step && prev.seen === seen) continue;
+      if (prev) { prev.step = step; prev.seen = seen; } else obs._targets.set(target, { step, seen, at: now });
       obs._records.push(newIntersection({
-        target: targets[i],
-        isIntersecting: hit,
-        isVisible: false,
+        target,
+        isIntersecting: step > 0,
+        isVisible: seen,
         intersectionRatio: ratio,
-        boundingClientRect: new DOMRectReadOnly(x, y, w, h),
-        intersectionRect: hit ? new DOMRectReadOnly(l, t, r - l, b - t) : new DOMRectReadOnly(0, 0, 0, 0),
-        rootBounds: new DOMRectReadOnly(rl, rt, rr - rl, rb - rt),
-        time: g.performance ? g.performance.now() : 0,
+        boundingClientRect: rectOf(at || nowhere),
+        intersectionRect: rectOf(hit ? part : nowhere),
+        rootBounds: v.root === null && _int.__cutOff && _int.__cutOff() ? null : rectOf(bounds || nowhere),
+        time: now,
       }));
     }
+    if (wait > 0) setTimeout(scheduleObserverCheck, wait);
+  }
+  // sizesOf is [w and h of the content, left and top padding, w and h of the
+  // box] of an element.
+  const sizesOf = (el) => {
+    if (drawing(el)) {
+      const b = _int.__bbox(el);
+      return b ? [b[2] - b[0], b[3] - b[1], 0, 0, b[2] - b[0], b[3] - b[1]] : [0, 0, 0, 0, 0, 0];
+    }
+    return _int.__rawD("sizes", _int.__idOf(el)) || [0, 0, 0, 0, 0, 0];
+  };
+  const dots = (n) => Math.round(n * (g.devicePixelRatio || 1));
+  const watchedSize = (box, s) => (box === "border-box" ? [s[4], s[5]] : box === "content-box" ? [s[0], s[1]] : [dots(s[0]), dots(s[1])]);
+  // tellSizes calls the observers of what is deeper in the page than deeper
+  // and has changed. It returns how deep the outermost of that is, Infinity if
+  // there is none, and whether some was left out.
+  function tellSizes(deeper) {
+    let least = Infinity, left = false;
+    const due = [];
+    for (const obs of activeResizeObservers.list()) {
+      const targets = obs._targets.keys(), changed = [];
+      if (!targets.length) activeResizeObservers.delete(obs);
+      for (const target of targets) {
+        const t = obs._targets.get(target), now = watchedSize(t.box, sizesOf(target));
+        if (t.w === now[0] && t.h === now[1]) continue;
+        const deep = _int.__rawD("depth", _int.__idOf(target));
+        if (deep > deeper) { changed.push(target); least = Math.min(least, deep); } else left = true;
+      }
+      if (changed.length) due.push([obs, changed]);
+    }
+    for (const [obs, changed] of due) {
+      const entries = [];
+      for (const target of changed) {
+        const t = obs._targets.get(target);
+        if (!t) continue;
+        const s = sizesOf(target);
+        [t.w, t.h] = watchedSize(t.box, s);
+        entries.push(newResize({
+          target,
+          contentRect: new DOMRectReadOnly(s[2], s[3], s[0], s[1]),
+          borderBoxSize: Object.freeze([newSize({ inlineSize: s[4], blockSize: s[5] })]),
+          contentBoxSize: Object.freeze([newSize({ inlineSize: s[0], blockSize: s[1] })]),
+          devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: dots(s[0]), blockSize: dots(s[1]) })]),
+        }));
+      }
+      if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
+    }
+    return [least, left];
   }
   // Runs at the end of a frame, after the animation-frame callbacks.
   function flushObservers() {
     if (!observerCheckQueued) return;
     observerCheckQueued = false;
-    for (const obs of activeResizeObservers.list()) {
-      const targets = obs._targets.keys();
-      if (!targets.length) activeResizeObservers.delete(obs);
-      if (typeof obs._cb !== "function" || !targets.length) continue;
-      const entries = [], rects = _int.__rects(targets);
-      for (let i = 0; i < targets.length; i++) {
-        const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
-        if (!prev || prev.width !== width || prev.height !== height) {
-          obs._targets.set(target, { width, height });
-          entries.push(newResize({
-            target,
-            contentRect: new DOMRectReadOnly(0, 0, width, height),
-            borderBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-            contentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-            devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-          }));
-        }
+    for (let deep = 0; activeResizeObservers.size;) {
+      const [least, left] = tellSizes(deep);
+      if (least < Infinity) { deep = least; continue; }
+      if (left) {
+        const message = "ResizeObserver loop completed with undelivered notifications.";
+        _int.__dispatchTo(g, new ErrorEvent("error", { message, filename: g.location.href, cancelable: true }));
+        observerCheckQueued = false;
+        scheduleObserverCheck();
       }
-      if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
+      break;
     }
-    const roots = new Map();
     for (const obs of activeIntersectionObservers.list()) {
       const targets = obs._targets.keys();
       if (!targets.length) activeIntersectionObservers.delete(obs);
-      if (typeof obs._cb !== "function" || !targets.length) continue;
-      checkIntersections(obs, targets, roots);
-      if (obs._records.length) {
-        const recs = obs._records;
-        obs._records = [];
-        _int.__guard(obs._cb, obs, [recs, obs]);
-      }
+      else checkIntersections(obs, targets);
+      deliver(obs);
     }
+    if (farWatch) host("lookInFrames");
+  }
+  function deliver(obs) {
+    if (!obs._records.length) return;
+    const recs = obs._records;
+    obs._records = [];
+    _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch) return;
     if (observerCheckQueued) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time
@@ -2623,45 +2656,91 @@
   const newResize = record("ResizeObserverEntry", ["target", "contentRect", "contentBoxSize", "borderBoxSize", "devicePixelContentBoxSize"]);
   const newIntersection = record("IntersectionObserverEntry", ["time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "isVisible", "intersectionRatio", "target"]);
 
+  // An element in a frame is watched by an observer of the frame's own page,
+  // made by make, which hands on what it finds.
+  const farOnes = new WeakMap(); // observer to a map of the frames' windows
+  const isFar = (el) => !!el && _int.__isFar && _int.__isFar(el);
+  const farOf = (obs, el, make) => {
+    let all = farOnes.get(obs);
+    if (!all) farOnes.set(obs, all = new Map());
+    const win = el.ownerDocument.defaultView;
+    if (!win) return null;
+    if (!all.has(win) && make) all.set(win, make(win));
+    if (make) { farWatch = true; scheduleObserverCheck(); }
+    return all.get(win) || null;
+  };
+  const allFar = (obs) => [...(farOnes.get(obs)?.values() ?? [])];
+  const near = (r) => r && new DOMRectReadOnly(r.x, r.y, r.width, r.height);
   class ResizeObserver {
     constructor(cb) { this._cb = cb; this._targets = new _int.__Targets(this); }
-    observe(target) {
-      if (!target || this._targets.has(target)) return;
-      this._targets.set(target, null);
+    observe(target, options) {
+      const box = options?.box === undefined ? "content-box" : String(options.box);
+      if (isFar(target)) {
+        const list = (l) => Object.freeze([...l].map((s) => newSize({ inlineSize: s.inlineSize, blockSize: s.blockSize })));
+        farOf(this, target, (w) => new w.ResizeObserver((l) => _int.__guard(this._cb, this, [[...l].map((e) => newResize({ target: e.target, contentRect: near(e.contentRect), borderBoxSize: list(e.borderBoxSize), contentBoxSize: list(e.contentBoxSize), devicePixelContentBoxSize: list(e.devicePixelContentBoxSize) })), this])))?.observe(target, { box });
+        return;
+      }
+      if (this._targets.get(target)?.box === box) return;
+      this._targets.delete(target);
+      this._targets.set(target, { box, w: -1, h: -1 });
       activeResizeObservers.add(this);
       scheduleObserverCheck();
     }
     unobserve(target) {
+      if (isFar(target)) { farOf(this, target)?.unobserve(target); return; }
       this._targets.delete(target);
       if (this._targets.size === 0) activeResizeObservers.delete(this);
     }
     disconnect() {
+      for (const o of allFar(this)) o.disconnect();
       this._targets.clear();
       activeResizeObservers.delete(this);
     }
   }
+  let observed;
   class IntersectionObserver {
+    #v;
+    static { observed = (o) => o.#v; }
     constructor(cb, opts = {}) {
+      opts ??= {};
+      const { delay = 0, root = null, rootMargin = "0px", scrollMargin = "0px", threshold = 0, trackVisibility = false } = opts;
+      if (trackVisibility && !(delay >= 100)) throw new DOMException("Failed to construct 'IntersectionObserver': To enable the 'trackVisibility' option, you must also use a 'delay' option with a value of at least 100. Visibility is more expensive to compute than the basic intersection; enabling this option may negatively affect your page's performance. Please make sure you *really* need visibility tracking before enabling the 'trackVisibility' option.", "NotSupportedError");
+      const margin = parseMargin(rootMargin, "root"), scroll = parseMargin(scrollMargin, "scroll");
+      const steps = threshold !== null && typeof threshold === "object" && threshold[Symbol.iterator] ? Array.from(threshold, Number) : [Number(threshold)];
+      if (!steps.length) steps.push(0);
+      const thresholds = Object.freeze(steps.map(Math.fround).sort((a, b) => a - b));
       this._cb = cb;
-      this.root = opts.root || null;
-      { const m = String(opts.rootMargin || "0px").trim().split(/\s+/).map((v) => (/^[-+]?0*\.?0*$/.test(v) ? "0px" : v.replace(/^\+/, ""))); this.rootMargin = [m[0], m[1] ?? m[0], m[2] ?? m[0], m[3] ?? m[1] ?? m[0]].join(" "); }
-      this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
-      define(this, "_margin", parseRootMargin(this.rootMargin));
-      define(this, "_bounds", null);
+      this.#v = { root, margin, scroll, thresholds, delay: Number(delay) || 0, track: !!trackVisibility, far: { rootMargin, scrollMargin, threshold: steps, delay, trackVisibility } };
+      this.delay = this.#v.delay;
+      this.root = root;
+      this.rootMargin = marginText(margin);
+      this.scrollMargin = marginText(scroll);
+      this.thresholds = thresholds;
+      this.trackVisibility = this.#v.track;
       this._targets = new _int.__Targets(this);
       this._records = [];
     }
     observe(target) {
-      if (!target || this._targets.has(target)) return;
+      if (isFar(target)) {
+        const v = this.#v;
+        farOf(this, target, (w) => new w.IntersectionObserver((l) => {
+          for (const e of l) this._records.push(newIntersection({ target: e.target, isIntersecting: e.isIntersecting, isVisible: e.isVisible, intersectionRatio: e.intersectionRatio, boundingClientRect: near(e.boundingClientRect), intersectionRect: near(e.intersectionRect), rootBounds: near(e.rootBounds), time: g.performance.now() }));
+          deliver(this);
+        }, { ...v.far, root: v.root }))?.observe(target);
+        return;
+      }
+      if (this._targets.has(target)) return;
       this._targets.set(target, null);
       activeIntersectionObservers.add(this);
       scheduleObserverCheck();
     }
     unobserve(target) {
+      if (isFar(target)) { farOf(this, target)?.unobserve(target); return; }
       this._targets.delete(target);
       if (this._targets.size === 0) activeIntersectionObservers.delete(this);
     }
     disconnect() {
+      for (const o of allFar(this)) o.disconnect();
       this._targets.clear();
       this._records = [];
       activeIntersectionObservers.delete(this);
@@ -5303,9 +5382,13 @@
   define(g, "webkitOfflineAudioContext", OfflineAudioContext);
 
   // ---- Misc window methods & Chrome globals -------------------------------
-  define(g, "alert", (m) => console.log("[alert]", m));
-  define(g, "confirm", () => false);
-  define(g, "prompt", () => null);
+  // The script stands still until they are answered.
+  define(g, "alert", (...m) => { host("dialog", "alert", m.length > 0 ? String(m[0]) : "", ""); });
+  define(g, "confirm", (...m) => host("dialog", "confirm", m[0] === undefined ? "" : String(m[0]), "") === true);
+  define(g, "prompt", (...m) => {
+    const said = host("dialog", "prompt", m[0] === undefined ? "" : String(m[0]), m[1] === undefined ? "" : String(m[1]));
+    return typeof said === "string" ? said : null;
+  });
   define(g, "closed", false);
   define(g, "open", (url = "", target = "_blank", features = "") => {
     let to = "";
@@ -5526,12 +5609,8 @@
     get rate() { return this.#o.rate; } set rate(v) { this.#o.rate = SpeechSynthesisUtterance.#number(v, "rate", Math.fround(0.1), 10); }
     get pitch() { return this.#o.pitch; } set pitch(v) { this.#o.pitch = SpeechSynthesisUtterance.#number(v, "pitch", 0, 2); }
   }
-  class XPathResult {}
-  Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
-  class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
     SpeechSynthesisUtterance,
-    XPathResult, XPathEvaluator,
   })) {
     if (!(k in g)) define(g, k, C);
   }
@@ -5617,7 +5696,7 @@
     "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
     "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
     "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
-    "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XPathExpression XRAnchor XRAnchorSet XRBoundedReferenceSpace " +
+    "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XRAnchor XRAnchorSet XRBoundedReferenceSpace " +
     "XRCPUDepthInformation XRCamera XRCompositionLayer XRCubeLayer XRCylinderLayer XRDOMOverlayState XRDepthInformation XREquirectLayer XRFrame XRHand " +
     "XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer " +
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +

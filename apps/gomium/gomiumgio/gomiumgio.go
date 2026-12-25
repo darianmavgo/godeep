@@ -49,6 +49,8 @@ type Options struct {
 	// Content-Disposition: attachment or binary MIME type) and returns the
 	// saved path.
 	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
+	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
+	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
 	// for pkg/web/content. When nil, Window creates a default Chrome Fetcher.
 	Fetcher *fetch.Fetcher
@@ -202,6 +204,9 @@ type Tab struct {
 	ac            autocompleteState
 	sug           suggesting
 	asked         questions
+	signs         signIns
+	savedAs       atomic.Pointer[string] // what came of saving a password
+	dialogs       pageDialogs
 	info          siteInfo // what its site may use
 	downloadToast downloadToastState
 	downloads     downloadLimits
@@ -254,6 +259,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.closeDialog(false, "")
 	w.tellGone(false)
 	w.seat.Closed()
 	w.arrives(nil)
@@ -402,11 +408,14 @@ func (w *Tab) navigate(target string, push bool) {
 			stopped:       page == nil && dl == nil && load.Err() != nil,
 			err:           err,
 		}
+		if page == nil && dl == nil {
+			l.webPage = w.errorPage(ctx, load, view, finalTarget, err, false)
+		}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil && !page.Live() { // or the window has it
-				_ = page.Close()
+			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				_ = l.webPage.Close()
 			}
 			return
 		}
@@ -559,6 +568,9 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	w.viewY = 0
+	if w.dialog() != nil {
+		w.web.full = false // the page has left it already
+	}
 	if w.web.full {
 		w.questionShown(gtx) // which ends the full screen
 		w.content(gtx)
@@ -582,7 +594,9 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.popupsBar),
 	)
 	w.questionOverlay(gtx)
+	w.saveOverlay(gtx)
 	w.infoOverlay(gtx)
+	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
 
@@ -591,19 +605,21 @@ func (w *Tab) keys(gtx layout.Context) {
 	inField := gtx.Focused(&w.web.viewTag) && w.web.typing()
 	filters := w.commandFilters(gtx)
 	// Escape in a focused page text field is the field's (it blurs it).
-	if !inField || w.asked.shown != nil || w.info.open {
+	// That of a dialog is the dialog's, like every key but those of the window.
+	dialog := w.dialog() != nil
+	if (!inField || w.asked.shown != nil || w.info.open) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	free := w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
+	free := !dialog && w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
 	if free {
 		if w.web.freeKeys == nil {
 			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})
 		}
 		filters = append(filters, w.web.freeKeys...)
 	}
-	pageFirst := w.web.has() && (free || gtx.Focused(&w.web.viewTag))
+	pageFirst := !dialog && w.web.has() && (free || gtx.Focused(&w.web.viewTag))
 	for {
 		ev, ok := gtx.Event(filters...)
 		if !ok {
@@ -669,6 +685,8 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.stopLoad()
 			} else if w.downloadToast.visible {
 				w.DismissDownloadToast()
+			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
+				w.holdEvent(gtx, e, w.web.scrollY)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
 				w.pageEscape()
 			}
@@ -777,7 +795,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	switch code, ok := lost(w.err); {
 	case ok:
 		w.awSnap(gtx, code)
-	case w.err != nil:
+	case w.err != nil && !w.web.has():
 		w.message(gtx, "Could not open it", w.err.Error())
 	case w.web.has():
 		w.webView(gtx)

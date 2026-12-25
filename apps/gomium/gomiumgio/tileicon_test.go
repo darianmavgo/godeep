@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,18 +23,30 @@ var redIcon = []byte{0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 24, 0, 48, 0, 0, 0, 22,
 // TestTileIcons: a tile shows its site's icon alone, and the site's first
 // letter if there is no icon, never the sign for a picture that failed.
 func TestTileIcons(t *testing.T) {
-	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	var asked atomic.Int32
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/visited" {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte("<title>Visited</title>"))
+			return
+		}
+		asked.Add(1)
 		w.Header().Set("Content-Type", "image/x-icon")
 		_, _ = w.Write(redIcon)
 	}))
 	defer good.Close()
-	bad := httptest.NewServer(http.NotFoundHandler())
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("a site that wasn't visited is asked for its icon")
+		http.Error(w, "", http.StatusNotFound)
+	}))
 	defer bad.Close()
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	if _, err := startTiles(t.Context(), st, nil, 8); err != nil { // opens the store, for which a save has only 2 s
 		t.Fatal(err)
 	}
-	w := openWithStore(t, st, HomeURL)
+	w := openWithStore(t, st, good.URL+"/visited")
+	w.navigate(HomeURL, true)
+	settle(t, w.win)
 	for _, u := range []string{good.URL, bad.URL} {
 		w.navigate(shortcutURL+"?op=save&old=&name=x&url="+url.QueryEscape(u), true)
 		settle(t, w.win)
@@ -77,5 +90,8 @@ func TestTileIcons(t *testing.T) {
 	}
 	if red, tile, other = look(icons[2]); red != 0 || other < 10 || other > 150 {
 		t.Errorf("without an icon: %d red, %d of the tile, %d others, want a letter", red, tile, other)
+	}
+	if n := int(asked.Load()); n != 1 {
+		t.Errorf("the site is asked %d times for its icon, want once, when it was visited", n)
 	}
 }

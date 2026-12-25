@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>{{.Title}}</title><style>
+/* Chromium's interstitial_core.css, interstitial_common.css and neterror.css (BSD-style license, The Chromium Authors), without what no page here uses. */
+{{if .Light}}body{--background-color:#fff;--error-code-color:rgb(95,99,104);--heading-color:rgb(32,33,36);--link-color:rgb(88,88,88);--primary-button-fill-color-active:rgb(25,103,210);--primary-button-fill-color:rgb(26,115,232);--primary-button-text-color:#fff;--secondary-button-border-color:rgb(154,160,166);--secondary-button-fill-color:#fff;--secondary-button-hover-border-color:rgb(128,134,139);--secondary-button-hover-fill-color:rgb(248,249,250);--secondary-button-text-color:rgb(95,99,104);--small-link-color:rgb(95,99,104);--text-color:rgb(95,99,104);--suggestion-link-color:rgb(26,115,232)}
+{{else}}body{--background-color:rgb(32,33,36);--error-code-color:rgb(154,160,166);--heading-color:rgb(154,160,166);--link-color:rgb(138,180,248);--primary-button-fill-color-active:rgb(129,162,208);--primary-button-fill-color:rgb(138,180,248);--primary-button-text-color:rgb(32,33,36);--secondary-button-border-color:rgb(95,99,104);--secondary-button-fill-color:rgb(32,33,36);--secondary-button-hover-border-color:rgb(128,134,139);--secondary-button-hover-fill-color:rgb(48,51,57);--secondary-button-text-color:rgb(138,180,248);--small-link-color:rgb(138,180,248);--text-color:rgb(154,160,166);--suggestion-link-color:rgb(138,180,248)}
+.neterror .icon{filter:invert(1)}
+{{end}}html{font-size:125%}
+body{background:var(--background-color);color:var(--text-color);word-wrap:break-word;font-family:"Segoe UI",Tahoma,sans-serif;font-size:75%}
+a{color:var(--link-color)}
+button{border:0;border-radius:20px;box-sizing:border-box;background:var(--primary-button-fill-color);color:var(--primary-button-text-color);cursor:pointer;float:right;font-size:.875em;margin:0;padding:8px 16px;transition:box-shadow 150ms cubic-bezier(.4,0,.2,1);user-select:none}
+button:active{background:var(--primary-button-fill-color-active);outline:0}
+.secondary-button{background:var(--secondary-button-fill-color);border:1px solid var(--secondary-button-border-color);color:var(--secondary-button-text-color);float:none;font-size:.875em;margin:0;padding:8px 16px}
+.secondary-button:hover{background:var(--secondary-button-hover-fill-color);border-color:var(--secondary-button-hover-border-color);text-decoration:none}
+.small-link{color:var(--small-link-color)}
+.hidden{display:none}
+.interstitial-wrapper{box-sizing:border-box;font-size:1em;line-height:1.6em;margin:14vh auto 0;max-width:600px;width:100%}
+.icon{display:inline-block;height:72px;margin:0 0 40px;width:72px;user-select:none}
+h1{color:var(--heading-color);font-size:1.6em;font-weight:normal;line-height:1.25em;margin-bottom:16px;margin-top:0;word-wrap:break-word}
+h1 span{font-weight:500}
+#main-message>p{display:inline}
+.error-code{color:var(--error-code-color);font-size:.8em;margin-top:12px;text-transform:uppercase}
+.nav-wrapper{margin-top:51px}
+.nav-wrapper::after{clear:both;content:'';display:table;width:100%}
+#details{margin:0 0 50px}
+#details p:not(:first-of-type){margin-top:20px}
+#suggestions-list a{color:var(--suggestion-link-color);text-decoration:none}
+#suggestions-list p{margin-block-end:0}
+#suggestions-list ul{margin-top:0}
+.single-suggestion{list-style-type:none;padding-inline-start:0}
+.suggestions{margin-top:18px}
+.suggestion-header{font-weight:bold;margin-bottom:4px}
+.suggestion-body{color:#777}
+.left #reload-button,.right #details-button{float:left}
+.right #reload-button,.left #details-button{float:right}
+#details-button.singular{float:none}
+.ssl{font-size:100%}
+.ssl .interstitial-wrapper{font-size:.75em}
+.ssl .icon{display:block;margin-top:0}
+.ssl button{font-family:inherit}
+@media (max-width:700px){.interstitial-wrapper{padding:0 10%}}
+@media (max-width:640px),(max-height:640px){.neterror h1{margin:0 0 15px}.suggestions{margin-top:10px}.suggestion-header{margin-bottom:0}}
+@media (max-width:420px){button,.small-link{float:none;font-size:.825em;font-weight:500;margin:0;width:100%}button{padding:16px 24px}#details{margin:20px 0}#details p:not(:first-of-type){margin-top:10px}.secondary-button:not(.hidden){display:block;margin-top:20px;text-align:center;width:100%}.interstitial-wrapper{padding:0 5%}.nav-wrapper{margin-top:30px}}
+</style></head>
+{{if .Private}}<body class="ssl"><div class="interstitial-wrapper">
+<div id="main-content"><img class="icon" alt="" srcset="{{.Icon}}"><div id="main-message"><h1>Your connection is not private</h1>
+<p>Attackers might be trying to steal your information from <strong>{{.Host}}</strong> (for example, passwords, messages, or credit cards). <a href="https://support.google.com/chrome/answer/6098869">Learn more about this warning</a></p></div></div>
+<div class="nav-wrapper"><button id="{{if .Strict}}reload-button">Reload{{else}}back-button">Back to safety{{end}}</button><button id="details-button" class="secondary-button small-link" data-open="Advanced" data-close="Hide advanced">Advanced</button></div>
+<div id="details" class="hidden"><div class="error-code">{{.Code}}</div><p>{{.Why}}</p>{{with .Strict}}<p>{{.}}</p>{{end}}</div>
+</div>
+{{else}}<body class="neterror"><div class="interstitial-wrapper">
+<div id="main-content"><img class="icon" alt="" srcset="{{.Icon}}"><div id="main-message"><h1><span>{{.Heading}}</span></h1>
+{{with .Summary}}<p>{{.}}</p>
+{{end}}{{with .Try}}<div id="suggestions-list"><p>{{if gt (len .) 1}}Try:{{end}}</p><ul{{if eq (len .) 1}} class="single-suggestion"{{end}}>{{range .}}<li>{{.}}</li>{{end}}</ul></div>
+{{end}}<div class="error-code">{{.Code}}</div></div></div>
+<div id="buttons" class="nav-wrapper {{.Side}}">{{if .Reload}}<button id="reload-button">Reload</button>{{end}}{{if .Details}}<button id="details-button" class="secondary-button small-link{{if not .Reload}} singular{{end}}" data-open="Details" data-close="Hide details">Details</button>{{end}}</div>
+{{with .Details}}<div id="details" class="hidden">{{range .}}<div class="suggestions"><div class="suggestion-header">{{.Header}}</div><div class="suggestion-body">{{.Body}}</div></div>{{end}}</div>
+{{end}}</div>
+{{end}}<script>
+const by = (id) => document.getElementById(id), more = by("details-button");
+const toggle = () => { more.textContent = by("details").classList.toggle("hidden") ? more.dataset.open : more.dataset.close; };
+more?.addEventListener("click", toggle);
+for (const a of document.querySelectorAll(".help")) a.addEventListener("click", (e) => { e.preventDefault(); toggle(); });
+by("reload-button")?.addEventListener("click", () => location.reload());
+by("back-button")?.addEventListener("click", () => history.back());
+</script></body></html>

@@ -51,6 +51,7 @@ type departure struct {
 // mayGo reports whether the tab can leave its page now. If the page has a say in
 // it, step runs when that has let it go, and never if the user stays.
 func (w *Tab) mayGo(reload bool, step func()) bool {
+	w.closeDialog(false, "") // so the page can go on, and is asked
 	p := w.web.shown()
 	if w.agreed || w.err != nil || p == nil || !p.HearsLeave() {
 		return true
@@ -168,6 +169,9 @@ func (w *Tab) tellGone(mayKeep bool) {
 func (w *Window) departures(gtx layout.Context) {
 	for _, t := range append([]*Tab(nil), w.tabs...) {
 		d := t.departs
+		t.dialogs.mu.Lock()
+		t.dialogs.other = d != nil && d.asks
+		t.dialogs.mu.Unlock()
 		if d == nil {
 			continue
 		}

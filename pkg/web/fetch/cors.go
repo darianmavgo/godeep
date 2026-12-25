@@ -336,6 +336,16 @@ func (f *Fetcher) preflight(ctx context.Context, c *crossing, r *http.Request, r
 	return nil
 }
 
+// Exposed is what an answer of another site lets a script read of its headers beyond
+// those that every one may, in lower case.
+func Exposed(h http.Header) []string {
+	l := listOf(h, "Access-Control-Expose-Headers")
+	for i := range l {
+		l[i] = strings.ToLower(l[i])
+	}
+	return l
+}
+
 // Readable is the headers that a script may read of an answer of type kind.
 func Readable(kind string, h http.Header, credentials bool) http.Header {
 	out := http.Header{}

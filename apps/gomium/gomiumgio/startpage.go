@@ -6,7 +6,6 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
-	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -215,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -229,6 +228,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		w.downloadsDoes(what, q)
 		return DownloadsURL, what == "open" || what == "show"
 	}
+	if what, ok := strings.CutPrefix(where, passwordsDo); ok {
+		if !isPasswords(w.currentURL()) {
+			return HomeURL, false
+		}
+		return w.passwordsDo(what, q)
+	}
 	switch where {
 	case goURL:
 		s := strings.TrimSpace(q.Get("q"))
@@ -240,7 +245,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		w.chooseEngine(q.Get("engine"))
 		return SearchEnginesURL, false
 	case setURL:
-		if !isSettings(w.currentURL()) {
+		if !isSettings(w.currentURL()) && !isPasswords(w.currentURL()) {
 			return HomeURL, false
 		}
 		w.setSetting(q.Get("key"), q.Get("value"))
@@ -275,10 +280,26 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 }
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
-// page itself needs no network; its tiles' icons come after it is shown.
+// page needs no network: its tiles have the icons that visits have left.
 func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
+	if isPasswords(pageURL) {
+		var (
+			all   []settings.WebLogin
+			never []string
+			err   error
+		)
+		if st != nil {
+			if all, err = st.WebLoginList(ctx); err == nil {
+				never, err = st.WebLoginNevers(ctx)
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+		markup = passwordsPageHTML(pageURL, all, never, f.Mode(), light)
+	}
 	switch pageURL {
 	case BookmarksURL:
 		items := fallbackBM
@@ -308,8 +329,10 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	case HomeURL:
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
-		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)))
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL:
+		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
+			return content.NewIcons(st).DataOf(ctx, page)
+		})
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err
@@ -322,7 +345,9 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
 	default:
-		return nil, 0, fmt.Errorf("%s: there is no such page", pageURL)
+		if markup == "" {
+			return nil, 0, errNoPage
+		}
 	}
 	page, err := content.LoadHTMLWithOptions(ctx, pageURL, markup, content.Options{
 		ViewportWidth:  vw,
@@ -374,7 +399,8 @@ type startTile struct {
 	Icon   template.URL
 }
 
-func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
+// startPageHTML is the start page; icon has a site's icon, if there is one.
+func startPageHTML(tiles []shortcut, canAdd, light bool, hint string, icon func(page string) string) string {
 	d := struct {
 		C       startColors
 		Logo    template.HTML
@@ -399,7 +425,7 @@ func startPageHTML(tiles []shortcut, canAdd, light bool, hint string) string {
 		if u, err := url.Parse(s.URL); err == nil && u.Host != "" {
 			host := strings.TrimPrefix(u.Host, "www.")
 			t.Letter = strings.ToUpper(string([]rune(host)[:1]))
-			t.Icon = template.URL(u.Scheme + "://" + u.Host + "/favicon.ico")
+			t.Icon = template.URL(icon(s.URL))
 		}
 		if s.URL == webStoreURL {
 			t.Letter, t.Icon = "", template.URL("data:image/png;base64,"+base64.StdEncoding.EncodeToString(webStorePNG))

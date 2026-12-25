@@ -7,7 +7,7 @@
   const __timer = g.__timer;
   const __raf = g.__raf;
   const __now = g.__now;
-  const __console = g.__console;
+  const { __console, __host } = g;
   const __caught = g.__caught;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
@@ -150,7 +150,7 @@
   function setTimer(fn, ms, args, repeat) {
     if (_int.__gone) return 0; // the frame of this page is gone
     const id = nextTimer++;
-    if (typeof fn !== "function") { const src = String(fn); fn = () => (0, eval)(src); }
+    if (typeof fn !== "function") { const src = String(fn); if (__host && __host("timerText") === false) return 0; fn = () => (0, eval)(src); }
     timers.set(id, { fn, args, repeat });
     __timer(id, Number(ms) || 0, repeat);
     return id;

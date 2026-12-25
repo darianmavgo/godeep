@@ -6,7 +6,7 @@
   const g = globalThis;
   const _int = g.__internal;
   const define = _int.__define;
-  const { __now, __host, setTimeout, requestAnimationFrame, EventTarget, Event, DOMException } = g;
+  const { __now, __host, __console, setTimeout, requestAnimationFrame, EventTarget, Event, DOMException } = g;
   const origin = Date.now() - __now(), originMS = Math.round(origin); // PerformanceTiming has whole milliseconds
   const inWindow = () => "document" in g;
   const define_ = Object.defineProperty;
@@ -135,6 +135,8 @@
   };
   for (const k in kinds) { kinds[k].list = []; kinds[k].dropped = 0; }
   const byStart = (list) => list.slice().sort((a, b) => facts.get(a).startTime - facts.get(b).startTime);
+  // Only observers are told of entries of these types.
+  const unlisted = new Set(["element", "event", "interaction-contentful-paint", "largest-contentful-paint", "layout-shift", "longtask"]);
   const chosen = (list, name, type) => byStart(list.filter((e) => { const f = facts.get(e); return (name === undefined || f.name === name) && (type === undefined || f.entryType === type); }));
   // The downloads that the browser has yet to tell of come first.
   const pull = () => { if (typeof __host === "function") __host("downloads"); };
@@ -280,6 +282,8 @@
     if (v.serverTiming) v.serverTiming = servers(v.serverTiming);
     if (v.asked) nav.workerStart = Math.max(nav.fetchStart, 0.1);
     delete v.asked;
+    if (v.featurePolicy) _int.__featurePolicy = v.featurePolicy;
+    delete v.featurePolicy;
     if (v.times) {
       const t = v.times;
       delete v.times;
@@ -401,7 +405,7 @@
       return add(PerformanceMeasure, { name, entryType: "measure", startTime: start, duration: end - start, detail: copied(detail) });
     }
     getEntries() { of(this); return byStart(listed()); }
-    getEntriesByType(type) { need(1, arguments, "getEntriesByType"); of(this); return chosen(listed(), undefined, String(type)); }
+    getEntriesByType(type) { need(1, arguments, "getEntriesByType"); of(this); type = String(type); if (unlisted.has(type)) __console("warn", "Deprecated API for given entry type."); return chosen(listed(), undefined, type); }
     getEntriesByName(name, type = undefined) { need(1, arguments, "getEntriesByName"); of(this); return chosen(listed(), String(name), type === undefined ? undefined : String(type)); }
     clearMarks(name = undefined) { of(this); drop("mark", name === undefined ? name : String(name)); }
     clearMeasures(name = undefined) { of(this); drop("measure", name === undefined ? name : String(name)); }

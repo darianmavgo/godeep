@@ -63,7 +63,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 	}
 	switch s := fetch.SchemeOf(norm); s {
 	case "about", "view-source", "javascript", "mailto", "tel":
-		return nil, nil, 0, norm, fmt.Errorf("Gomium doesn't open %s: addresses", s)
+		return nil, nil, 0, norm, errScheme
 	case "http", "https", "data", "blob":
 		ask := fetch.Request{Method: http.MethodGet, URL: norm, Cache: view.cache}
 		if from.Origin != "" {

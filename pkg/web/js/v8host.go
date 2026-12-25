@@ -359,7 +359,7 @@ func goToV8Value(iso *v8.Isolate, v any) value.Value {
 	case float32:
 		return value.FromNumber(float64(x))
 	case float64:
-		if math.Trunc(x) == x && x >= math.MinInt32 && x <= math.MaxInt32 {
+		if math.Trunc(x) == x && (x != 0 || !math.Signbit(x)) && x >= math.MinInt32 && x <= math.MaxInt32 {
 			return value.Smi(int32(x))
 		}
 		return value.FromNumber(x)

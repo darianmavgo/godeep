@@ -87,6 +87,9 @@ func (n *Node) Namespace(prefix string) (string, bool) {
 	return "", prefix == ""
 }
 
+// CData is the Tag of text that stands in a CDATA section.
+const CData = "#cdata-section"
+
 // ParseXML makes a document from XML. If s has an error, the document has what
 // comes before it and a parsererror element that says what is wrong, as in
 // Chrome.
@@ -102,6 +105,7 @@ func ParseXML(s, mime string) *Node {
 	var root *Node
 	for err == nil {
 		var tok xml.Token
+		from := min(len(s), int(dec.InputOffset()))
 		if tok, err = dec.RawToken(); err != nil {
 			break
 		}
@@ -157,7 +161,9 @@ func ParseXML(s, mime string) *Node {
 				}
 				break
 			}
-			if l := len(at.Children); l > 0 && at.Children[l-1].Type == TypeText {
+			if strings.HasPrefix(s[from:], "<![CDATA[") {
+				at.Children = append(at.Children, &Node{Type: TypeText, Tag: CData, Text: string(t), Parent: at, Owner: doc})
+			} else if l := len(at.Children); l > 0 && at.Children[l-1].Type == TypeText && at.Children[l-1].Tag == "" {
 				at.Children[l-1].Text += string(t)
 			} else {
 				at.Children = append(at.Children, &Node{Type: TypeText, Text: string(t), Parent: at, Owner: doc})
@@ -169,7 +175,7 @@ func ParseXML(s, mime string) *Node {
 				doc.Text = string(t.Inst)
 				break
 			}
-			at.Children = append(at.Children, &Node{Type: TypeComment, Text: "?" + t.Target + " " + string(t.Inst) + "?", Parent: at, Owner: doc})
+			at.Children = append(at.Children, &Node{Type: TypeComment, Tag: t.Target, Text: string(t.Inst), Parent: at, Owner: doc})
 		case xml.Directive:
 			if f := strings.Fields(string(t)); len(f) > 1 && f[0] == "DOCTYPE" && at == doc {
 				at.Children = append(at.Children, &Node{Type: TypeDoctype, Tag: f[1], Parent: doc, Owner: doc})
@@ -256,12 +262,16 @@ func (n *Node) InnerXML() string {
 func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 	switch n.Type {
 	case TypeText:
+		if n.Tag == CData {
+			b.WriteString("<![CDATA[" + n.Text + "]]>")
+			return
+		}
 		b.WriteString(xmlTextEscaper.Replace(n.Text))
 	case TypeComment:
-		if t := n.Text; len(t) > 1 && t[0] == '?' && t[len(t)-1] == '?' {
-			b.WriteString("<" + t + ">")
+		if n.Tag != "" {
+			b.WriteString("<?" + n.Tag + " " + n.Text + "?>")
 		} else {
-			b.WriteString("<!--" + t + "-->")
+			b.WriteString("<!--" + n.Text + "-->")
 		}
 	case TypeDoctype:
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")

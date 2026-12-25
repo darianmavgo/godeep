@@ -60,8 +60,10 @@ type WebTermOptions struct {
 	NoDB        bool
 	REPL        bool
 	AsyncImages bool   // load pictures beside the scripts, as the window does
+	Motion      bool   // animations move, as in a window
 	Mode        string // of the browser; "": the one chosen
 	Help        bool
+	ChooseFiles content.ChooseFilesFunc // for the file fields of forms
 }
 
 // WebTermEnv supplies IO, VFS, network, and godeep.db hooks so webterm runs
@@ -423,6 +425,7 @@ func (s *WebSession) open(ctx context.Context, target string, push bool, cache s
 		Broadcast:      s.bus(),
 		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
+		ChooseFiles:    s.opt.ChooseFiles,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
@@ -447,6 +450,7 @@ func (s *WebSession) post(ctx context.Context, sub content.FormSubmission) error
 		Broadcast:      s.bus(),
 		Icons:          s.icons,
 		NoJS:           s.opt.NoJS,
+		ChooseFiles:    s.opt.ChooseFiles,
 		WallClock:      true,
 		Settle:         s.opt.Settle,
 		AsyncImages:    s.opt.AsyncImages,
@@ -496,6 +500,9 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 	deadline := time.Now().Add(dur)
 	for {
+		if s.opt.Motion {
+			s.page.ShowMotion()
+		}
 		dirty, nextWait, wantsFrame := s.page.Tick()
 		if dirty {
 			changes++
