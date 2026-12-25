@@ -1722,6 +1722,7 @@ func (p *Page) holdLoad(n int) {
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
 		p.passwordNotes()
+		p.noticeMeta()
 		p.loadEnded = true
 		p.lookForIcon()
 	}
@@ -2628,6 +2629,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
 		return len(a) > 2 && p.textAllowed(fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
+	case "timerText": // the text that a timer is to run
+		return p.evalMay(false), nil
 	case "codegen": // the browser's own scripts make a function of a string
 		if len(a) > 1 {
 			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)

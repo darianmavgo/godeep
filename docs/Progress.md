@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1012 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1013 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1206,6 +1206,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | compression streams | 2026-12-24 10:59 |  |  | CompressionStream and DecompressionStream give their data chunk by chunk instead of all at the end, and tell data that is cut short from junk after its end, as Chromium 162 does. Tests pass on the PC. Not run on Parallels or the Mac. |
 | computed style without a layout | 2026-12-24 01:58 | n/a |  | On a page with container queries, a script that asks for a style gets a layout only if the element is in a container. Style questions on AP's saved copy take 1.2 s instead of 4.0 s of CPU on the PC. Not measured on the Mac yet. |
 | console notes on password fields | 2026-12-24 17:21 | n/a |  | Password fields outside forms, missing autocomplete attributes and user names are told in Chromium 162's words, at DOMContentLoaded and load. Left: forms that scripts add later. |
+| console notices of headers, links and frames | 2026-12-24 19:45 | n/a |  | What Chromium 162's console says of permissions policy headers, allow attributes, preload links, open sandboxes, document.domain, old app meta tags, entry types that only observers get, response headers that a script may not read and a timer's text is said, the same on a local page; document.featurePolicy has its 79 features. Left: Link headers, icons of manifests, media key and FedCM messages. |
 | console texts of security policies | 2026-12-24 16:38 | n/a |  | What a Content Security Policy blocks is told in the console in Chromium 162's words, and blockedURI after a redirect is the address asked for. Left: the line and column, sourceFile of blocked imports, blocked WebAssembly. |
 | cookieStore | 2026-12-24 06:18 |  |  | Pages and service workers read, set and delete cookies with cookieStore, and are told of changes, also those by document.cookie and answers. Host test and the shared web tests' sample; not run on Parallels or the Mac. |
 | cursor and resize | 2026-12-24 04:30 |  |  | The mouse cursor that a page asks for, resizing a box by its corner, wrong CSS keywords dropped as Chromium 149 does; seen in tests on a PC. GoDeep's own desktop still draws only an arrow |
