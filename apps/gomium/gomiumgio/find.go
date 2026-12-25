@@ -556,13 +556,15 @@ func (w *Tab) findBubble(gtx layout.Context) {
 		btn  *widget.Clickable
 		icon string
 		can  bool
-	}{{&f.prevBtn, "findup", can}, {&f.nextBtn, "finddown", can}, {&f.closeBtn, "closesmall", true}} {
+		says string
+	}{{&f.prevBtn, "findup", can, "Previous"}, {&f.nextBtn, "finddown", can, "Next"}, {&f.closeBtn, "closesmall", true, "Close find bar"}} {
 		at := image.Rect(x, 0, x+button, button).Add(image.Pt(0, (size.Y-button)/2))
 		col := w.pal.icon
 		if !b.can {
 			col = w.pal.off
 		}
 		w.win.iconButton(gtx, b.btn, at, b.icon, 24, button/2, color.NRGBA{}, col, b.can)
+		w.win.hint(b.btn, b.says)
 		x += button + 2*side
 	}
 }

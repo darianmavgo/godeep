@@ -46,7 +46,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |
 | 37 | Address bar | the address completes itself while typing | only rows below | source |
 | 38 | Address bar | suggestions from the search engine | built, off | source |
-| 39 | Address bar | hints on buttons when the mouse rests on them | none | source |
+| 39 | Address bar | hints on buttons when the mouse rests on them | the same, also for what a page gives a title. Shapes in an SVG picture have that of the picture; form fields have no hint of their own | done |
 | 40 | Star | a bubble with name and folder after a click | the same; "Choose another folder..." opens a list of them, not Chromium's editor | done |
 | 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
 | 42 | Downloads page | pause, resume, cancel, retry | none | source |

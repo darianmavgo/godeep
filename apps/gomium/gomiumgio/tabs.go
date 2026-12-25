@@ -64,6 +64,7 @@ type Window struct {
 	kept      tabKeeper
 	marks     markBar
 	card      tabCard
+	tips      tooltips
 	loads     loadList
 	starred   starBubble
 	shows     int // how often a tab was shown, see Tab.shown
@@ -335,6 +336,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		w.tabFrame(gtx)
 		w.fullHint(gtx)
 		w.layoutMenu(gtx)
+		w.layoutTip(gtx)
 		return
 	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -348,6 +350,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.layoutCard(gtx)
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
+	w.layoutTip(gtx)
 }
 
 func (w *Window) keys(gtx layout.Context) {
@@ -366,6 +369,7 @@ func (w *Window) keys(gtx layout.Context) {
 			continue
 		}
 		w.card.close()
+		w.tips.close()
 		n := len(w.tabs)
 		do := commandIn(shortcuts(), e)
 		switch {

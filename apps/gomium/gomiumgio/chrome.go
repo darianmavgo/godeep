@@ -138,6 +138,7 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 		}
 	}
 	w.iconButton(gtx, &w.searchBtn, image.Rect(0, 0, btn, btn).Add(image.Pt(start+gtx.Dp(6), top)), "tabsearch", 18, gtx.Dp(10), w.pal.bar, w.pal.icon, true)
+	w.hint(&w.searchBtn, "Search tabs")
 
 	left, gap := start+gtx.Dp(40), gtx.Dp(6)
 	room := max(0, end-left-gap-btn-spare)
@@ -176,6 +177,7 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 	at := image.Pt(min(x+gap, max(0, end-btn-spare)), top)
 	w.plusRect = image.Rect(0, 0, btn, btn).Add(at)
 	w.iconButton(gtx, &w.newBtn, w.plusRect, "add", 16, btn/2, color.NRGBA{}, w.pal.icon, true)
+	w.hint(&w.newBtn, "New tab")
 	if f != nil && f.Free != nil {
 		f.Free(image.Rect(w.plusRect.Max.X, 0, end, h))
 	}
@@ -269,6 +271,18 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 
 // ---- the toolbar
 
+// toolHints say what the buttons are for, by icon.
+var toolHints = map[string]string{
+	"back":         "Click to go back, hold to see history",
+	"forward":      "Click to go forward, hold to see history",
+	"reload":       "Reload this page",
+	"close":        "Stop loading this page",
+	"home":         "Open the home page",
+	"account":      "Your Gomium",
+	"more":         "Customize and control Gomium",
+	"menudownload": "Downloads",
+}
+
 func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	h, width := gtx.Dp(barH), gtx.Constraints.Max.X
 	gtx.Constraints = layout.Exact(image.Pt(width, h))
@@ -288,6 +302,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 			col = w.pal.off
 		}
 		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
+		w.win.hint(c, toolHints[name])
 	}
 	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
 	m := w.win.ensureFetcher().Mode()
@@ -353,12 +368,13 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	// From the right: the bookmark star and, for a table, its rows.
 	right := sz.X - gtx.Dp(8)
 	if u := w.currentURL(); u != "" && !isBuiltInURL(u) {
-		name, col := "star", w.pal.icon
+		name, col, says := "star", w.pal.icon, "Bookmark this tab"
 		if w.IsBookmarked() {
-			name, col = "starred", w.pal.accent
+			name, col, says = "starred", w.pal.accent, "Edit bookmark for this tab"
 		}
 		b := gtx.Dp(24)
 		w.win.iconButton(gtx, &w.starBtn, image.Rect(0, 0, b, b).Add(image.Pt(right-b, (sz.Y-b)/2)), name, 16, b/2, color.NRGBA{}, col, true)
+		w.win.hint(&w.starBtn, says)
 		right -= b + gtx.Dp(4)
 	}
 	pill := func(s string, col color.NRGBA, btn *widget.Clickable) {
@@ -379,6 +395,7 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	}
 	if pct := w.ZoomPercent(); pct != 100 {
 		pill(fmt.Sprintf("%d%%", pct), w.pal.accent, &w.zoomBtn)
+		w.win.hint(&w.zoomBtn, fmt.Sprintf("Zoom: %d%%", pct))
 	}
 
 	host, rest := w.shownAddress(focused)

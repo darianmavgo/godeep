@@ -98,6 +98,7 @@ func (w *Tab) siteChip(gtx layout.Context, high int) int {
 	}()
 	if c.icon != "search" {
 		w.win.iconButton(gtx, &w.info.btn, r, "", 16, d/2, color.NRGBA{}, icon, true)
+		w.win.hint(&w.info.btn, "View site information")
 	}
 	drawIcon(gtx, c.icon, image.Pt(r.Min.X+left+gtx.Dp(8), high/2), gtx.Dp(16), icon)
 	if c.says != "" {

@@ -49,6 +49,7 @@ type webState struct {
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
 	margin    margin
+	tip       tip               // of what is under the mouse
 	paints    uint64            // how often the page has been painted anew
 	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
 
@@ -1761,6 +1762,7 @@ func (w *Tab) clearWebHover() {
 	w.web.cursor = pointer.CursorDefault
 	w.web.hasHoverRect = false
 	w.hover = ""
+	w.web.tip = tip{}
 }
 
 // mouseAt is where the mouse is in the window, for a page that is told at most
@@ -1843,6 +1845,9 @@ func (w *Tab) showHover(docX, docY float64) {
 	href, cursor := ws.page.HoverInfo(docX, docY)
 	if href != "" {
 		w.hover = strings.TrimSpace(href)
+	}
+	if n, says := ws.page.Tooltip(docX, docY); n != nil {
+		ws.tip = tip{n, says}
 	}
 	ws.cursor = cursors[cursor]
 	switch cursor {
