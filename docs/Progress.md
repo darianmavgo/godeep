@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1200 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1202 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1421,7 +1421,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | :is() and :where() pass over unknown selectors | 2026-12-23 21:53 | n/a |  | One selector Gomium doesn't know in :is() or :where() no longer drops the whole rule, and a :has() inside another is refused, as in Chrome. Left: :nth-child(n of sel), ::first-letter. |
 | :state(), :nth-child(... of ...) and the weight of :has() | 2026-12-25 01:37 |  |  | A rule with :has() counted one class too many, so it could win over a rule that wins in Chromium; :state() and 'of' lists restyle what depends on them |
 | @scope | 2026-12-24 05:52 | n/a |  | Rules in @scope (root) to (limit) apply, also nested ones, and of equally specific rules the one with the closest root wins. Notion and LinkedIn write many of their rules so; the app window on Notion's saved page now looks as in Chrome. Same answers as Chrome in 30 cases and after 8 changes in a test. Missing: @scope without a root in a style element of a part of the page. Not tested on Parallels or the Mac. |
-| @scope without a root | 2026-12-25 09:49 | n/a | n/a | The root of a @scope that names none is the parent of the element with the sheet, or the host of its shadow tree, as in Chromium 162: TestScopeHere has Chromium's answers. The panels of the developer tools are styled this way. |
+| @scope without a root | 2026-12-25 09:49 | n/a | n/a | Rules in @scope without a root apply to what is around the sheet's element, or to the shadow tree of the host, also with to (limit): TestScopeHere and TestScopeImplicit have the answers of Chromium 162. The sheets of shadow trees are separate blocks now, each with its element. Left: a leading & right in such a rule matches in shadow trees, which it doesn't in Chromium; CSSScopeRule for scripts. |
 | CSS Color 5 light-dark() and color-scheme parity | 2026-12-22 07:32 |  |  | Implemented color-scheme (normal/light/dark/light dark), dark Canvas/CanvasText system colors, and light-dark() in pkg/web/css + pkg/web/paint; verified via TestColorSchemeAndLightDark (50x) and webref diff https://example.com (pixdiff dropped 99.95% -> 6.15%). Not yet tested on Parallels or native Mac. |
 | CSS Fonts 4 font shorthand expansion | 2026-12-22 07:50 |  |  | Implemented CSS font shorthand (style/weight/size/line-height/family) in pkg/web/css/parse.go; verified via TestFontShorthand (50x) and webref diff https://example.com (pixdiff 6.15% -> 4.47%, html/body exact match). |
 | CSS logical border/radius properties and live Gomium Facebook test | 2026-12-22 11:18 |  |  | Expanded CSS logical border/radius properties (border-inline-*/border-block-*/border-start-*/border-end-*/border-top-left-radius etc.) and fixed StrokeRoundedRect scroll offset in paint.go; added TestNativeGomiumFacebook live GoOutside test; Facebook login page (QR card, inputs, pill buttons) now matches Chrome |
@@ -1497,6 +1497,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Emulation (device toolbar) | 2026-12-25 09:40 |  |  | The requests of a tab can carry the name, languages and client hints of an emulated device (fetch.Identity); without one they are byte for byte as before (test against the code before). The protocol's Emulation domain and the page's side are next |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
 | Network panel: requests, headers as sent, redirects, bodies | 2026-12-25 09:40 | n/a | n/a | The Network panel of Chromium 162 shows each request of a tab with the request and response headers as they went over the wire. TestNetwork compares them with what a local server got; TestToolsNetwork clicks a request in Gomium's window and reads its headers. Left: timing, blocked cookies, throttling, initiators, and headers of the list that don't show their names. |
+| Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
 
 ## `pkg/web/dom`
 

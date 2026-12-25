@@ -1614,7 +1614,7 @@
       const d = usage("estimate");
       let n = 0;
       for (const k in d) n += d[k];
-      return { quota: (mode.quota || 0) + n, usage: n, usageDetails: d };
+      return { quota: host("storageQuota") ?? (mode.quota || 0) + n, usage: n, usageDetails: d };
     }
     async persisted() { usage("persisted"); return false; }
     async persist() { usage("persist"); return false; }
@@ -1818,6 +1818,7 @@
 
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
+  define(_int, "__localGone", () => { for (const fn of gone) if (fn.kind === "local") fn(); });
   define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
   // __storageDo is a change by the developer tools: the page hears of it, as of one that another page makes.
   const kept = {};
