@@ -41,3 +41,22 @@ func FuzzMediaText(f *testing.F) {
 		}
 	})
 }
+
+// What @container finds in Chromium 162 in a box of 300 by 200: the condition and
+// whether it holds.
+func TestContainerQueriesAsChromium(t *testing.T) {
+	b, err := os.ReadFile("testdata/container_queries.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all [][3]any
+	if err := json.Unmarshal(b, &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range all {
+		q := parseContainerQuery(c[0].(string))
+		if got := q.holds(&room{w: 300, h: 200, known: true}); got != c[1] && c[2] != nil {
+			t.Errorf("%q holds: %v", c[0], got)
+		}
+	}
+}

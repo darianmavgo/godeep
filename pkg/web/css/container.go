@@ -26,8 +26,8 @@ func parseContainerQuery(s string) containerQuery {
 	if name, n := ident(s); n > 0 && !strings.EqualFold(name, "not") && (n == len(s) || s[n] != '(') {
 		q.name, s = name, strings.TrimSpace(s[n:])
 	}
-	q.cond = strings.NewReplacer("inline-size", "width", "block-size", "height").Replace(strings.ToLower(s))
-	q.tall = strings.Contains(q.cond, "height") || strings.Contains(q.cond, "aspect-ratio") || strings.Contains(q.cond, "orientation")
+	q.cond = strings.ToLower(s)
+	q.tall = strings.Contains(q.cond, "height") || strings.Contains(q.cond, "block-size") || strings.Contains(q.cond, "aspect-ratio") || strings.Contains(q.cond, "orientation")
 	return q
 }
 
@@ -45,7 +45,7 @@ type answer struct {
 }
 
 func (q *containerQuery) holds(r *room) bool {
-	return r.known && (q.cond == "" || mediaCondition(q.cond, Screen{W: r.w, H: r.h, Ratio: 1}))
+	return r.known && (q.cond == "" || mediaCondition(q.cond, Screen{W: r.w, H: r.h, Ratio: 1, Within: true}))
 }
 
 // container finds the element that a query, or a unit for q == nil, is about,

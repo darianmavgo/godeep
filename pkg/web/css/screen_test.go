@@ -57,12 +57,12 @@ func TestWholeWidth(t *testing.T) {
 func TestMediaFeaturesOfTheScreen(t *testing.T) {
 	on := Screen{W: 1000, H: 700, Ratio: 1}
 	for q, want := range map[string]bool{
-		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": true,
+		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": false,
 		"(-ms-high-contrast: none), (-ms-high-contrast: active)": false, "(-moz-touch-enabled: 0)": false, "(foo)": false, "(foo: bar)": false,
 		"(color)": true, "(monochrome)": false, "(hover)": true, "(scripting: none)": false, "(scripting: enabled)": true, "(update: slow)": false,
 		"(color-gamut: p3)": false, "(color-gamut: srgb)": true, "(dynamic-range: high)": false, "(display-mode: standalone)": false, "(display-mode: browser)": true,
 		"(prefers-reduced-transparency: reduce)": false, "(prefers-contrast)": false, "(prefers-contrast: more)": false, "(forced-colors: active)": false, "(forced-colors)": false,
-		"(min-color: 8)": true, "(orientation)": true, "screen and (width)": true, "not (inverted-colors)": true, "(-webkit-transform-3d)": true,
+		"(min-color: 8)": true, "(orientation)": true, "screen and (width)": true, "not (inverted-colors)": false, "(-webkit-transform-3d)": true,
 	} {
 		if got := on.Matches(q); got != want {
 			t.Errorf("%s: %v, want %v", q, got, want)

@@ -258,7 +258,7 @@ var mediaWords = map[string]string{
 // mediaNumbers are the features with other values: what kind, and + if they can be
 // compared and have min- and max-.
 var mediaNumbers = map[string]string{
-	"width": "length+", "height": "length+", "device-width": "length+", "device-height": "length+",
+	"width": "length+", "height": "length+", "inline-size": "length+", "block-size": "length+", "device-width": "length+", "device-height": "length+",
 	"aspect-ratio": "ratio+", "device-aspect-ratio": "ratio+", "resolution": "resolution+",
 	"color": "integer+", "color-index": "integer+", "monochrome": "integer+", "grid": "bit",
 	"horizontal-viewport-segments": "integer", "vertical-viewport-segments": "integer",
@@ -382,6 +382,11 @@ func mediaValue(name, v string) (string, bool) {
 		f, ok := number(v)
 		return plain(f), ok && f == math.Trunc(f) && !strings.ContainsAny(v, ".") && (kind != "bit" || f == 0 || f == 1)
 	case "number":
+		if a, b, two := strings.Cut(v, "/"); two { // read, but never true
+			x, ok := number(a)
+			y, good := number(b)
+			return plain(x) + "/" + plain(y), ok && good && kind == "number*"
+		}
 		f, ok := number(v)
 		return plain(f), ok
 	case "ratio":
@@ -552,6 +557,19 @@ func (c *mediaCond) on(on *Screen) truth {
 		}
 		return out
 	}
+	base, _, kind := mediaFeature(c.name)
+	switch {
+	case on.Within: // a container has a size and nothing else
+		switch base {
+		case "width", "height", "inline-size", "block-size", "aspect-ratio", "orientation":
+		default:
+			return unknown
+		}
+	case base == "inverted-colors", base == "inline-size", base == "block-size":
+		return unknown // Chromium reads them, but has them switched off
+	case kind == "number*" && strings.Contains(c.high.val, "/"):
+		return unknown
+	}
 	return truthOf(on.feature(c))
 }
 
@@ -581,9 +599,9 @@ func (on *Screen) feature(c *mediaCond) bool {
 	}
 	var is float64
 	switch base {
-	case "width":
+	case "width", "inline-size":
 		is = on.W
-	case "height":
+	case "height", "block-size":
 		is = on.H
 	case "aspect-ratio":
 		is = on.W / on.H
@@ -665,5 +683,14 @@ func (on *Screen) mediaNumber(kind, v string) float64 {
 func mediaCondition(s string, on Screen) bool {
 	r := &mediaReader{s: trimCSS(s)}
 	c := r.condition(true)
-	return c != nil && r.s == "" && c.on(&on) == yes
+	return c != nil && r.s == "" && !(on.Within && c.strange(&on)) && c.on(&on) == yes
+}
+
+// strange reports whether something in c isn't known. No container is asked such a
+// condition in Chromium, whatever else is in it. Queries for styles aren't answered here.
+func (c *mediaCond) strange(on *Screen) bool {
+	if len(c.kids) == 0 {
+		return c.on(on) == unknown && !strings.HasPrefix(c.text, "style(")
+	}
+	return slices.ContainsFunc(c.kids, func(k *mediaCond) bool { return k.strange(on) })
 }
