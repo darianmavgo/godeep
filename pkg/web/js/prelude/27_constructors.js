@@ -157,4 +157,18 @@
     constructor(...ranges) { super(ranges); this.priority = 0; this.type = "highlight"; }
   }
   put("Highlight", Highlight);
+  let made = false;
+  class HighlightRegistry extends Map {
+    constructor() { if (made) throw new TypeError("Failed to construct 'HighlightRegistry': Illegal constructor"); super(); }
+    set(name, highlight) {
+      if (arguments.length < 2) throw new TypeError("Failed to execute 'set' on 'HighlightRegistry': 2 arguments required, but only " + arguments.length + " present.");
+      if (!(highlight instanceof Highlight)) throw new TypeError("Failed to execute 'set' on 'HighlightRegistry': parameter 2 is not of type 'Highlight'.");
+      return super.set(String(name), highlight);
+    }
+    highlightsFromPoint() { return []; }
+  }
+  put("HighlightRegistry", HighlightRegistry);
+  const highlights = new HighlightRegistry();
+  made = true;
+  Object.defineProperty(_int, "__highlights", { value: highlights });
 })();
