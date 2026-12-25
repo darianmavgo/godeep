@@ -831,6 +831,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.invalidateIdx()
 		d.changedIn(n)
+		d.removed()
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
@@ -841,6 +842,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 			n.Remove()
 			d.invalidateIdx()
+			d.removed()
 		}
 		return nil, nil
 	case "clone":
@@ -1565,4 +1567,11 @@ func attrSpace(n *dom.Node, prefix string) (string, bool) {
 		return "http://www.w3.org/1999/xlink", true
 	}
 	return uri, ok
+}
+
+// removed tells the page that a node was taken out of its place.
+func (d *DOM) removed() {
+	if h, ok := d.host.(interface{ NodeRemoved() }); ok {
+		h.NodeRemoved()
+	}
 }
