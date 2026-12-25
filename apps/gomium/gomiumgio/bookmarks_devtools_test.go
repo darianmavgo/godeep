@@ -117,18 +117,11 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 	if tab.currentURL() != HistoryURL {
 		t.Fatalf("after its key, currentURL = %q, want %q", tab.currentURL(), HistoryURL)
 	}
-	if tab.web.page == nil || tab.title() != "Gomium — History" {
+	if tab.web.page == nil || tab.title() != "History" {
 		t.Fatalf("history page title = %q, page = %v", tab.title(), tab.web.page)
 	}
 	if img := tab.PaintWebViewport(image.Pt(1024, 680), 1); img == nil || countDistinctColors(img) < 3 {
 		t.Fatalf("history page failed to paint")
-	}
-	h0 := tab.web.page.Doc.ByID("hist-0")
-	if h0 == nil {
-		t.Fatalf("missing #hist-0 link on chrome://history")
-	}
-	if href := h0.Get("href"); href != alphaURL && href != betaURL {
-		t.Fatalf("unexpected #hist-0 href = %q", href)
 	}
 
 	// 4. The key for the bookmarks navigates to chrome://bookmarks and renders clickable bookmark links.

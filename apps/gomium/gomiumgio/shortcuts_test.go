@@ -55,6 +55,7 @@ func TestFieldKeysAndCommands(t *testing.T) {
 		{true, cmd, "Y", ""}, {true, cmd | shift, "Z", "Redo"}, {true, cmd, "Z", "Undo"}, {true, cmd | alt, "I", ""}, {true, cmd, "I", "Italic"},
 		{true, cmd | alt, "U", ""}, {true, cmd, key.NameLeftArrow, "Home"}, {true, alt, key.NameLeftArrow, "ArrowLeft"}, {true, cmd | alt, key.NameRightArrow, ""},
 		{false, ctrl, "Y", "Redo"}, {false, ctrl | shift, "I", ""}, {false, alt, key.NameLeftArrow, ""}, {false, ctrl, key.NameLeftArrow, "ArrowLeft"},
+		{false, alt, key.NameHome, ""}, {false, shift, key.NameHome, "Home"}, {false, ctrl | shift, key.NameDeleteForward, ""}, {false, ctrl, key.NameDeleteForward, "Delete"},
 	} {
 		ev, ok := fieldKeyOn(c.mac, key.Event{Name: c.name, Modifiers: c.mods})
 		if !ok {

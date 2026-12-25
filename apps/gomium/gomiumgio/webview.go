@@ -1535,7 +1535,9 @@ func fieldKeyOn(mac bool, e key.Event) (ev content.KeyInputEvent, ok bool) {
 	}
 	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(word)}
 	arrow := e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow
-	if mac && e.Modifiers.Contain(short|key.ModAlt) || !mac && arrow && e.Modifiers.Contain(key.ModAlt) {
+	if mac && e.Modifiers.Contain(short|key.ModAlt) ||
+		!mac && (arrow || e.Name == key.NameHome) && e.Modifiers.Contain(key.ModAlt) ||
+		!mac && e.Name == key.NameDeleteForward && e.Modifiers == key.ModCtrl|key.ModShift {
 		return ev, false // for the window
 	}
 	switch e.Name {

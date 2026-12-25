@@ -214,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -227,6 +227,13 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.downloadsDoes(what, q)
 		return DownloadsURL, what == "open" || what == "show"
+	}
+	if what, ok := strings.CutPrefix(where, historyDo); ok {
+		if _, is := historyQuery(w.currentURL()); !is {
+			return HomeURL, false
+		}
+		w.historyDoes(what, q["url"])
+		return "", true
 	}
 	switch where {
 	case goURL:
@@ -278,6 +285,10 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
+	query, isHistory := historyQuery(pageURL)
+	if isHistory {
+		pageURL = HistoryURL
+	}
 	switch pageURL {
 	case BookmarksURL:
 		items := fallbackBM
@@ -288,13 +299,11 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = bookmarksPageHTML(items)
 	case HistoryURL:
-		items := fallbackHist
-		if st != nil {
-			if hist, err := st.WebHistoryList(ctx, 200); err == nil {
-				items = hist
-			}
+		var err error
+		if markup, err = loadHistoryPage(ctx, st, fallbackHist, fallbackBM, query, light); err != nil {
+			return nil, 0, err
 		}
-		markup = historyPageHTML(items)
+		pageURL = builtInURL(target)
 	case DownloadsURL:
 		var list []settings.WebDownload
 		if st != nil {
