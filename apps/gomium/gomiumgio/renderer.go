@@ -191,13 +191,19 @@ func lost(err error) (code string, ok bool) {
 // tabFrame draws the tab shown. Its page draws too, and may crash half way: so
 // it has operations of its own, which are left out then.
 func (w *Window) tabFrame(gtx layout.Context) {
-	t, out := w.tab(), gtx.Ops
+	t := w.tab()
+	t.drawn(gtx, t.frame)
+}
+
+// drawn has the tab draw something so.
+func (t *Tab) drawn(gtx layout.Context, draw func(layout.Context)) {
+	out := gtx.Ops
 	t.ops.Reset()
 	gtx.Ops = &t.ops
 	m := op.Record(gtx.Ops)
 	whole := false
 	t.do(func() {
-		t.frame(gtx)
+		draw(gtx)
 		whole = true
 	})
 	if !whole {

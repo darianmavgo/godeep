@@ -1,0 +1,397 @@
+package gomiumgio
+
+import (
+	"image"
+	"log"
+	"math"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"gioui.org/io/key"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/devtools"
+	"godeep/pkg/web/dom"
+)
+
+// toolsView is a tab's developer tools (package devtools): their page is that of a
+// tab of its own, which isn't in the strip. As in Chromium that page has all of the
+// room under the bars, and says what part of it is for the page that is inspected.
+type toolsView struct {
+	of     *Tab
+	tab    *Tab
+	front  *devtools.Frontend // nil: it is loading
+	opened chan openedTools
+	then   []func(*devtools.Frontend) // once there is one
+	seen   *content.Page              // of the tab, that the session knows
+	docked bool
+	at     atomic.Value                // the address that they inspect
+	out    atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
+	bounds devtools.Bounds
+	focus  bool       // the tools want the keyboard
+	deaf   bool       // the page doesn't hear the person
+	acts   []toolsAct // that wait for the page
+	acting func()     // is told when the one that goes on is done
+	ended  bool
+	quiet  atomic.Bool // ended, and its session asks nothing more
+
+	mu   sync.Mutex
+	asks []func(*content.Page)  // of Do
+	told []func(layout.Context) // for the window
+}
+
+// toolsAct is an event of the tools' own for the page.
+type toolsAct struct {
+	held content.Held
+	fn   func(*content.Page, *dom.Node) content.ClickResult
+	done func()
+}
+
+type openedTools struct {
+	front *devtools.Frontend
+	err   error
+}
+
+// Do is devtools.Target's.
+func (t *toolsView) Do(fn func(*content.Page)) {
+	t.mu.Lock()
+	t.asks = append(t.asks, fn)
+	t.mu.Unlock()
+	t.of.poke()
+}
+
+// Navigate and Reload are devtools.Target's: they come from the goroutine of the page.
+func (t *toolsView) Navigate(address string) {
+	t.tell(func(layout.Context) { t.of.navigate(address, true) })
+}
+
+func (t *toolsView) Reload(anew bool) {
+	t.tell(func(layout.Context) {
+		t.of.anew = anew
+		t.of.reload()
+		t.of.anew = false
+	})
+}
+
+// Act and IgnoreInput are devtools.Hands's.
+func (t *toolsView) Act(held content.Held, fn func(*content.Page, *dom.Node) content.ClickResult, done func()) {
+	t.tell(func(layout.Context) { t.acts = append(t.acts, toolsAct{held, fn, done}) })
+}
+
+func (t *toolsView) IgnoreInput(ignore bool) { t.tell(func(layout.Context) { t.deaf = ignore }) }
+
+// act gives the page the events that wait for it, one after the other.
+func (t *toolsView) act() {
+	w := t.of
+	if t.acting != nil && w.web.shown() != t.seen { // it went with its page
+		t.acting()
+		t.acting = nil
+	}
+	for len(t.acts) > 0 && t.acting == nil && w.web.away == nil && !t.ended {
+		a := t.acts[0]
+		t.acts = t.acts[1:]
+		if w.web.page == nil {
+			a.done()
+			continue
+		}
+		t.seen = w.web.page
+		t.acting = a.done
+		w.script(a.fn, func(res content.ClickResult) {
+			if t.acting = nil; w.web.page != nil {
+				w.applyWebResult(res, modifiersOf(a.held))
+			}
+			a.done()
+			w.poke()
+		})
+	}
+}
+
+func modifiersOf(h content.Held) (m key.Modifiers) {
+	for _, k := range []struct {
+		on  bool
+		mod key.Modifiers
+	}{{h.Shift, key.ModShift}, {h.Ctrl, key.ModCtrl}, {h.Alt, key.ModAlt}, {h.Meta, key.ModCommand}} {
+		if k.on {
+			m |= k.mod
+		}
+	}
+	return m
+}
+
+// deaf reports whether the developer tools keep the person's input from the page.
+func (w *Tab) deaf() bool { return w.tools != nil && w.tools.deaf }
+
+// tell has the window do fn in its next frame.
+func (t *toolsView) tell(fn func(layout.Context)) {
+	t.mu.Lock()
+	t.told = append(t.told, fn)
+	t.mu.Unlock()
+	t.of.poke()
+}
+
+// answer does what the tools have asked of the tab's page, on its goroutine, and
+// reports whether there was something.
+func (t *toolsView) answer(p *content.Page) (did bool) {
+	for {
+		t.mu.Lock()
+		l := t.asks
+		t.asks = nil
+		t.mu.Unlock()
+		if len(l) == 0 {
+			return did
+		}
+		did = true
+		for _, fn := range l {
+			fn(p)
+		}
+	}
+}
+
+func (t *toolsView) asked() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.asks) > 0
+}
+
+// openTools shows the developer tools with a panel of theirs, "" for the last one,
+// and then does then with them.
+func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
+	if t := w.tools; t != nil {
+		t.focus = true
+		t.raise()
+		if then != nil {
+			t.when(then)
+		}
+		w.poke()
+		return
+	}
+	t := &toolsView{of: w, tab: newTab(w.win, nil), opened: make(chan openedTools, 1), docked: true, focus: true}
+	if then != nil {
+		t.then = append(t.then, then)
+	}
+	w.tools = t
+	tab := t.tab
+	tab.toolsOf, tab.toolsIn = w, t
+	ctx := tab.pageContext()
+	view := viewSize{w: 1200, h: 700, scale: 1}
+	if v := w.win.view.Load(); v != nil {
+		view = viewSize{w: v.w * v.scale / v.dp, h: v.h * v.scale / v.dp, scale: v.dp}
+	}
+	opt := tab.pageOptions(ctx, ctx, view, w.win.ensureFetcher(), nil)
+	opt.Icons, opt.Passwords, opt.Permissions, opt.DarkMode = nil, nil, content.Permissions{}, !w.pal.light
+	win := devtools.Window{
+		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
+		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.bounds = b }) },
+		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
+		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
+		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
+		Copy:         tab.toClipboard,
+		Inspects:     func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
+		Save: func(name string, data []byte, _ bool) {
+			if w.opt.SaveDownload == nil {
+				return
+			}
+			w.opt.Go("gomium-devtools", func() {
+				if _, err := w.opt.SaveDownload(w.ctx, name, data); err != nil {
+					log.Printf("gomium: %s of the developer tools: %v", name, err)
+				}
+			})
+		},
+	}
+	tab.opt.Go("gomium-devtools", func() {
+		f, err := devtools.Open(ctx, opt, t, win, panel)
+		t.opened <- openedTools{f, err}
+		w.poke()
+	})
+	w.poke()
+}
+
+// when does fn with the tools once they are there.
+func (t *toolsView) when(fn func(*devtools.Frontend)) {
+	if t.front == nil {
+		t.then = append(t.then, fn)
+		return
+	}
+	fn(t.front)
+}
+
+// closeTools ends them; focus gives the keyboard back to the page.
+func (w *Tab) closeTools(focus bool) {
+	t := w.tools
+	if t == nil {
+		return
+	}
+	w.tools, t.ended = nil, true
+	t.shutWindow()
+	if focus {
+		w.web.wantKeys = true
+	}
+	w.parting = append(w.parting, t)
+	if t.front != nil {
+		t.front.Session.Close()
+		t.quiet.Store(true)
+		t.tab.close()
+	} else {
+		w.opt.Go("gomium-devtools", func() {
+			o := <-t.opened
+			t.tab.stop()
+			if o.front != nil {
+				_ = o.front.Close()
+			}
+			t.quiet.Store(true)
+			w.poke()
+		})
+	}
+}
+
+// toolsError is how long the window says that the tools don't open.
+const toolsError = 6 * time.Second
+
+// toggleTools is F12.
+func (w *Tab) toggleTools() {
+	if w.tools != nil && w.tools.out.Load() == nil {
+		w.closeTools(true)
+	} else {
+		w.openTools("", nil)
+	}
+}
+
+// serveTools does what the tools have told the window. A frame begins with it.
+func (w *Tab) serveTools(gtx layout.Context) {
+	if !w.web.has() && len(w.parting) > 0 {
+		answerTools(nil, w.parting, nil)
+		w.parting = stillParting(w.parting)
+	}
+	t := w.tools
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	l := t.told
+	t.told = nil
+	t.mu.Unlock()
+	for _, fn := range l {
+		if fn(gtx); t.ended {
+			return
+		}
+	}
+	select {
+	case o := <-t.opened:
+		if o.err != nil {
+			log.Printf("gomium: developer tools: %v", o.err)
+			t.opened <- openedTools{} // for closeTools
+			w.showActionToast("Couldn't open the developer tools: "+o.err.Error(), toolsError)
+			w.closeTools(true)
+			return
+		}
+		t.front = o.front
+		ws := &t.tab.web
+		ws.page = o.front.Page
+		ws.dirtyLayout, ws.dirtyPaint = true, true
+		t.tab.poke()
+		for _, fn := range t.then {
+			fn(t.front)
+		}
+		t.then = nil
+	default:
+	}
+	if err := t.tab.renderer.Load().group.Failed(); err != nil {
+		log.Printf("gomium: the developer tools have crashed: %v", err)
+		t.tab.crashed(err)
+		w.closeTools(true)
+		return
+	}
+	if p := w.web.shown(); t.front != nil && p != t.seen {
+		t.seen = p
+		t.front.Session.Shows()
+	}
+	t.act()
+	if !w.web.has() { // else its page's own goroutine does it
+		t.answer(nil)
+	}
+}
+
+// answerTools does what the developer tools ask of page p, and those that are
+// closed: what they have of the page ends then. It runs where p may be used.
+func answerTools(t *toolsView, parting []*toolsView, p *content.Page) (did bool) {
+	for _, old := range parting {
+		did = old.answer(p) || did
+	}
+	return t != nil && t.answer(p) || did
+}
+
+// stillParting leaves out those that have asked their last.
+func stillParting(l []*toolsView) (out []*toolsView) {
+	for _, t := range l {
+		if !t.quiet.Load() || t.asked() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// toolsHaveKeys reports whether the keyboard is with the developer tools.
+func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
+	return w.tools != nil && gtx.Focused(&w.tools.tab.web.viewTag)
+}
+
+// withTools draws the developer tools, and page in the room that they leave for it.
+func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
+	t, size := w.tools, gtx.Constraints.Max
+	if t == nil || t.front == nil || w.web.full || t.out.Load() != nil {
+		page(gtx)
+		return
+	}
+	top := 0
+	if !t.docked { // and the host has no window for them: the lower half
+		top = size.Y / 2
+	}
+	below := gtx
+	below.Constraints = layout.Exact(image.Pt(size.X, size.Y-top))
+	at := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
+	t.show(below, w.viewY+top)
+	at.Pop()
+	r := t.room(float64(gtx.Metric.PxPerDp), size)
+	if r.Empty() {
+		return
+	}
+	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+	defer clip.Rect{Max: r.Size()}.Push(gtx.Ops).Pop()
+	gtx.Constraints = layout.Exact(r.Size())
+	was := w.viewY
+	w.viewX, w.viewY = r.Min.X, was+r.Min.Y
+	page(gtx)
+}
+
+// room is where the page goes in size: all of it until the tools have said so.
+func (t *toolsView) room(scale float64, size image.Point) image.Rectangle {
+	all := image.Rectangle{Max: size}
+	if !t.docked {
+		return image.Rect(0, 0, size.X, size.Y/2)
+	}
+	if t.bounds == (devtools.Bounds{}) {
+		return all
+	}
+	px := func(v float64) int { return int(math.Round(v * scale)) }
+	b := t.bounds
+	return image.Rect(px(b.X), px(b.Y), px(b.X+b.Width), px(b.Y+b.Height)).Intersect(all)
+}
+
+// unseenTools runs the tools of a tab that isn't shown, and answers them.
+func (w *Tab) unseenTools(gtx layout.Context) {
+	w.serveTools(gtx)
+	t := w.tools
+	if (t != nil && t.asked() || len(w.parting) > 0) && w.web.has() && w.takeBack(0) && w.web.page != nil {
+		w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
+			return tickResult{dirty: p.ConsumeDOMChanged()}, focused
+		}, nil)
+		w.web.away.miss()
+	}
+	if t != nil && !t.ended && t.front != nil && t.out.Load() == nil {
+		t.tab.do(func() { t.tab.runUnseen(gtx) })
+	}
+}
