@@ -3023,7 +3023,7 @@
   const numbered = new Set(["number", "range", "date", "time", "month", "week", "datetime-local"]); // whose value stands for a number
   const Input = html("HTMLInputElement", ["input"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["autocomplete"], ["min"], ["max"], ["step"], ["pattern"], ["accept"], ["multiple", "bool"], ["autofocus", "bool"], ["maxLength", "length"], ["minLength", "length"], ["size", "count", "size", 20], ["dirName", "", "dirname"], ["src", "url"], ["alt"], ["align"], ["useMap", "", "usemap"], ["incremental", "bool"], ["webkitdirectory", "bool"], ["popoverTargetAction", "", "popovertargetaction"], ["formAction", "action"], ["formMethod", "method", "formmethod", ""], ["formEnctype", "enctype", "formenctype", ""], ["formTarget", "", "formtarget"], ["formNoValidate", "bool", "formnovalidate"]]);
   // How wide and high the picture is that a form is sent with; others have none.
-  const sideOf = (k) => ({
+  const sideMember = (k) => ({
     get() {
       const id = checkNode(this);
       if (this.type !== "image") return 0;
@@ -3037,7 +3037,7 @@
   mix(Input, control);
   defProps(Input.prototype, {
     type: { get() { return rawD("inputType", checkNode(this)); }, set(v) { setAttr(this, "type", v); } },
-    width: sideOf("width"), height: sideOf("height"),
+    width: sideMember("width"), height: sideMember("height"),
     checked: { get() { checkNode(this); return isLive(this, "checked"); }, set(v) { D("setChecked", checkNode(this), !!v); } },
     defaultChecked: { get() { return this.hasAttribute("checked"); }, set(v) { this.toggleAttribute("checked", !!v); } },
     indeterminate: { get() { return isMixed(this); }, set(v) { setMixed(this, !!v); } },
