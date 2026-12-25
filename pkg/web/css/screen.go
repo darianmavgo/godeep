@@ -1,18 +1,21 @@
 package css
 
 import (
-	"godeep/pkg/web/dom"
 	"strconv"
 	"strings"
+
+	"godeep/pkg/web/dom"
 )
 
 // Screen is what a page is shown on: its styles and its media queries go by it.
 // Each page has its own, so that pages can be styled beside each other. A W, H or
 // Ratio of 0 is not known.
 type Screen struct {
-	W, H  float64 // of the window, in CSS pixels
-	Ratio float64 // pixels of the screen for a CSS pixel
-	Dark  bool
+	W, H float64 // of the window, in CSS pixels
+	// WholeW and WholeH are the size of the whole screen; 0: the window's.
+	WholeW, WholeH float64
+	Ratio          float64 // pixels of the screen for a CSS pixel
+	Dark           bool
 	// Text and Fixed are how large text is that no style sheet gives a size, and
 	// such monospace text, in px: Chromium's default_font_size and
 	// default_fixed_font_size. 0: 16 and 13.
@@ -45,6 +48,18 @@ func (s *Screen) Size() (w, h float64) {
 	}
 	return w, h
 }
+
+// whole is the size of the whole screen.
+func (s *Screen) whole() (w, h float64) {
+	if s.WholeW > 0 && s.WholeH > 0 {
+		return s.WholeW, s.WholeH
+	}
+	return s.Size()
+}
+
+// NoRoom is the size of a window without any, such as that of an iframe with width:0;
+// 0 is one that isn't known.
+const NoRoom = 1e-9
 
 func (s *Screen) ratio() float64 {
 	if s == nil || s.Ratio <= 0 {

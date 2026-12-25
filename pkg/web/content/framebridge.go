@@ -101,6 +101,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	}
 	sub.URL = "about:blank"
 	f.page = sub
+	sub.holder = holder{p, n}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}

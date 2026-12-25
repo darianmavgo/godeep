@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -314,6 +315,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
+	sub.holder = holder{p, n}
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		if sub.place != nil {
@@ -402,6 +404,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
+		Where:          p.whereFrame(),
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
 		Store:          p.store,
@@ -586,11 +589,14 @@ func (p *Page) fitFrames() {
 				_ = f.page.Close()
 				f.page = nil
 			}
+			if f.page != nil {
+				f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
+			}
 		case f.page == nil && !f.asked:
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
 			f.page.SetPixelRatio(p.PixelRatio())
-			f.page.SetViewport(w, h)
+			f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
 			f.layout()
 		}
 	}

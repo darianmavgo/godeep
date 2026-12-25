@@ -312,6 +312,9 @@ func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
 			imp = true
 			val = strings.TrimSpace(val[:i])
 		}
+		if !mayDeclare(prop, val) {
+			continue
+		}
 		first := len(out)
 		expand(prop, val, imp, order, &out)
 		if rest != nil {

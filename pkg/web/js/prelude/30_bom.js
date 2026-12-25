@@ -929,20 +929,27 @@
   // A window can be any number of device pixels wide, but these are whole
   // numbers (CSSOM View: long). Sites send them to servers that want such.
   const vpWidth = () => Math.round(vp()[0]), vpHeight = () => Math.round(vp()[1]);
+  // The screen and the window's place on it, in this order; a page that isn't in a
+  // window has a screen of its own size.
+  const place = (i) => {
+    const d = typeof __host === "function" ? __host("screen") : null;
+    if (d) return d[i];
+    return [vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), false][i];
+  };
   Object.defineProperties(g, {
     innerWidth: { get: () => vpWidth(), configurable: true },
     innerHeight: { get: () => vpHeight(), configurable: true },
-    outerWidth: { get: () => vpWidth(), configurable: true },
-    outerHeight: { get: () => vpHeight(), configurable: true },
+    outerWidth: { get: () => place(8), configurable: true },
+    outerHeight: { get: () => place(9), configurable: true },
     scrollX: { get: () => vp()[2], configurable: true },
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
     pageYOffset: { get: () => vp()[3], configurable: true },
     devicePixelRatio: { get: () => host("pixelRatio") || 1, configurable: true },
-    screenX: { get: () => 0, configurable: true },
-    screenY: { get: () => 0, configurable: true },
-    screenLeft: { get: () => 0, configurable: true },
-    screenTop: { get: () => 0, configurable: true },
+    screenX: { get: () => place(6), configurable: true },
+    screenY: { get: () => place(7), configurable: true },
+    screenLeft: { get: () => place(6), configurable: true },
+    screenTop: { get: () => place(7), configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
@@ -955,12 +962,11 @@
     const [, , sx, sy] = vp();
     g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
   });
-  // Screen (CSSOM View Â§4.3): the output device is the page's viewport, so
-  // the screen and its available area are the viewport's size. Colour depth
+  // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
   class ScreenOrientation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get type() { const [w, h] = vp(); return w >= h ? "landscape-primary" : "portrait-primary"; }
+    get type() { return place(0) >= place(1) ? "landscape-primary" : "portrait-primary"; }
     get angle() { return 0; }
     lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
     unlock() {}
@@ -968,15 +974,15 @@
   _int.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
   class Screen extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get width() { return vpWidth(); }
-    get height() { return vpHeight(); }
-    get availWidth() { return vpWidth(); }
-    get availHeight() { return vpHeight(); }
-    get availLeft() { return 0; }
-    get availTop() { return 0; }
+    get width() { return place(0); }
+    get height() { return place(1); }
+    get availWidth() { return place(4); }
+    get availHeight() { return place(5); }
+    get availLeft() { return place(2); }
+    get availTop() { return place(3); }
     get colorDepth() { return 24; }
     get pixelDepth() { return 24; }
-    get isExtended() { return false; }
+    get isExtended() { return place(10); }
     get orientation() { return screenOrientation; }
   }
   _int.__defineHandlers(Screen.prototype, ["onchange"]);

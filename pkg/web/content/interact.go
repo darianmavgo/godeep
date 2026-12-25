@@ -181,17 +181,33 @@ func (p *Page) SetViewport(w, h float64) {
 	if p == nil || w <= 0 || h <= 0 {
 		return
 	}
-	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
+	p.setSize(w, h)
+	p.tellResized()
+}
+
+// setSize is SetViewport for a page that is told later (tellResized): a frame's size can
+// change in the middle of a script that asks for it.
+func (p *Page) setSize(w, h float64) {
+	other := p.findDisplay()
+	if other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom) {
 		p.viewportW, p.viewportH = w, h
 		p.excused()
 		p.tellScreen()
 		p.stylesDirty = true
 		p.boxDirty = true
 		p.chooseAgain()
-		if p.Runtime != nil {
-			_, _ = p.Runtime.Call("__notifyResize")
-			p.FlushCanvases()
-		}
+		p.resized = true
+	}
+}
+
+func (p *Page) tellResized() {
+	if !p.resized {
+		return
+	}
+	p.resized = false
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__notifyResize")
+		p.FlushCanvases()
 	}
 }
 
@@ -222,7 +238,7 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
+	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
 		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
 }
 
@@ -763,6 +779,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		left = minWait(left, p.stepMoving())
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
+	p.tellResized()
 	if p.scrollY != p.tickScrollY {
 		p.seen.closed = true
 		p.tickScrollY = p.scrollY
@@ -952,10 +969,11 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 		// Between whole positions: many small moves add up.
 		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
 	}
+	sx, sy := p.onScreen(cx, cy)
 	return map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
-		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
+		"screenX": sx, "screenY": sy, "offsetX": ox, "offsetY": oy,
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
 		"detail": detail, "which": 1,
 		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,

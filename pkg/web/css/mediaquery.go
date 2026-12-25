@@ -581,18 +581,28 @@ func (on *Screen) feature(c *mediaCond) bool {
 	}
 	var is float64
 	switch base {
-	case "width", "device-width":
+	case "width":
 		is = on.W
-	case "height", "device-height":
+	case "height":
 		is = on.H
-	case "aspect-ratio", "device-aspect-ratio":
+	case "aspect-ratio":
 		is = on.W / on.H
+	case "device-width":
+		is, _ = on.whole()
+	case "device-height":
+		_, is = on.whole()
+	case "device-aspect-ratio":
+		w, h := on.whole()
+		is = w / h
 	case "resolution", "-webkit-device-pixel-ratio":
 		is = on.ratio()
 	case "color":
 		is = 8
 	case "-webkit-transform-3d", "horizontal-viewport-segments", "vertical-viewport-segments":
 		is = 1
+	}
+	if is == NoRoom {
+		is = 0
 	}
 	if c.low.op == "" && c.high.op == "" {
 		return is != 0

@@ -738,6 +738,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
+	p.lookAround()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
@@ -1991,6 +1992,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 // ---- js.Host implementation -------------------------------------------------
 
 func (p *Page) ensureBox() *layout.Box {
+	p.lookAround()
 	p.ApplyAsyncImages()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -2226,6 +2228,7 @@ func (p *Page) view() layout.View {
 // settleStyles brings the styles up to date for a script that asks for one of
 // what is in n, or any if n is nil, which takes a layout if they depend on it.
 func (p *Page) settleStyles(n *dom.Node) {
+	p.lookAround()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2281,6 +2284,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
+	p.lookAround()
 	w, h = p.viewportW, p.viewportH
 	if w <= 0 {
 		w = DefaultViewport
@@ -2365,8 +2369,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.URL, nil
 	case "pixelRatio":
 		return p.PixelRatio(), nil
+	case "screen":
+		return p.displayForScripts(), nil
 	case "matchMedia":
 		if len(a) > 1 {
+			p.lookAround()
+			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
