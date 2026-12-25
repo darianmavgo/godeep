@@ -739,7 +739,7 @@
   // it has been constructed.
   const DEF = _int.__secret("definition");
   const registry = new Map(), definitions = new Map(); // by name, by class
-  // moving and moved call what custom elements want to know of a node that
+  // moving and hasMoved call what custom elements want to know of a node that
   // comes from a document other than that of the page, or goes to one: moving
   // looks before the change and gives null if there are none.
   function moving(c) {
@@ -752,7 +752,7 @@
     if (!els.length) return null;
     return { els, from: els[0].ownerDocument, was: rawD("isConnected", c[ID]) };
   }
-  function moved(m, told) { // told: disconnectedCallback has been seen to
+  function hasMoved(m, told) { // told: disconnectedCallback has been seen to
     const to = m.els[0].ownerDocument;
     for (const e of m.els) {
       const def = e[DEF];
@@ -996,7 +996,7 @@
       const begun = (flags === 3 || m !== null) && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
-      if (m) moved(m, flags & 1);
+      if (m) hasMoved(m, flags & 1);
       if (oldWho) record("childList", oldParent, { removedNodes: oldParent === c ? added : [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
@@ -1048,7 +1048,7 @@
       if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
-      if (m) moved(m, true);
+      if (m) hasMoved(m, true);
       if (oldWasConnected) disconnected(old);
       if (oldWho && !frag) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
       if (oldWho && frag) record("childList", n, { removedNodes: fragKids });
@@ -4520,7 +4520,7 @@
       if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) n.parentNode.removeChild(n);
       const m = moving(n), begun = m !== null && begin();
       D("adopt", n[ID], this[ID]);
-      if (m) moved(m, true);
+      if (m) hasMoved(m, true);
       finish(begun);
       if (n[LN] === "img") repicture(n);
       return n;
