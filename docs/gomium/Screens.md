@@ -68,6 +68,6 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 54 | Zoom | a bubble with percent, smaller, larger and Reset, for 1.5 s after a key or Ctrl and the wheel, or by a click on the lens in the address bar | the same, on a Mac the wheel scrolls with Ctrl too | done |
 | 55 | Shortcuts | 80 rows in `accelerator_table.cc`, some for the same thing | a part of them; the sign-in thread keeps the tables | source |
 | 56 | Leaving a page | "Leave site?" | another thread's work | source |
-| 57 | HTTP passwords | a dialog for name and password | none | source |
+| 57 | HTTP passwords | a dialog for name and password (Basic, Digest, NTLM, Negotiate) | the same box, measured on 2026-12-25, for Basic and Digest; the tab keeps the title before until the answer, and the password manager doesn't fill or save it; not for proxies and WebSockets | partly |
 | 58 | Certificates | a warning page with "Advanced", from where one can go on to the site; the button "Turn on enhanced protection" | the page is the same without that button; there is no way on to the site | seen |
 | 59 | A page that crashed | the sad tab, "Aw, Snap!" | the same | done |

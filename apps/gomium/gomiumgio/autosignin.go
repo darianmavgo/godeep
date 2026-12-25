@@ -232,7 +232,7 @@ func (w *Tab) autoOverlay(gtx layout.Context) {
 		s.asSince, w.signedAs = gtx.Now, as
 	}
 	switch {
-	case w.dialog() != nil:
+	case w.modal():
 	case ask != nil:
 		w.chooseAccount(gtx, ask)
 	case tells:

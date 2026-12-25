@@ -236,6 +236,7 @@ type Fetcher struct {
 	blobs       blobs
 	hosts       hosts
 	sessions    webtls.Sessions
+	signIns     signIns
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -552,11 +553,23 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var resp *http.Response
 		var err error
 		usedH3 := false
-		if secure && f.shouldTryH3(r2) {
-			resp, usedH3, err = f.sendRacing(rt, r2)
-		} else {
-			resp, err = sendAgain(rt, r2)
-		}
+		r2, resp, err = f.signingIn(r2, meta, initU, func(r *http.Request) (resp *http.Response, err error) {
+			if usedH3 = false; secure && f.shouldTryH3(r) {
+				resp, usedH3, err = f.sendRacing(rt, r)
+				return resp, err
+			}
+			return sendAgain(rt, r)
+		}, func(r *http.Request, resp *http.Response) {
+			f.logResponse(r, resp, nil)
+			if f.Observe != nil {
+				f.Observe(r, resp, nil)
+			}
+			if jar != nil {
+				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
+					jar.SetCookiesInPartition(r.URL, partition, cs)
+				}
+			}
+		})
 		if secure && !usedH3 && err == nil {
 			f.answeredByTCP(r2.URL, resp.ProtoMajor)
 		}

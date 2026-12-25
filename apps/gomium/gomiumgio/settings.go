@@ -215,7 +215,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		if m.Get(thirdParty) == thirdPartyNever {
 			sub = "Third-party cookies are blocked"
 		}
-		add(settingsRow{Kind: "open", ID: "cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
+		add(settingsRow{Kind: "open", ID: "third-party-cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
 		add(settingsRow{Kind: "open", ID: "sites", Sign: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
 	case cookiesURL:

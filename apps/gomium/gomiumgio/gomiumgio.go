@@ -236,6 +236,7 @@ type Tab struct {
 	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
+	servers   serverAsks
 	info      siteInfo  // what its site may use
 	stale     bool      // its page is to be loaded again if the load ends without one
 	goingAt   time.Time // when chrome://downloads shows again how far files are
@@ -609,7 +610,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	w.viewY = 0
-	if w.dialog() != nil {
+	if w.modal() {
 		w.web.full = false // the page has left it already
 	}
 	if w.web.full {
@@ -649,6 +650,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.zoomOverlay(gtx)
 		w.accountOverlay(gtx)
 	}
+	w.signInOverlay(gtx)
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -659,7 +661,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	filters := w.commandFilters(gtx)
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
-	dialog := w.dialog() != nil
+	dialog := w.modal()
 	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}

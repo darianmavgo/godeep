@@ -35,7 +35,7 @@ type hungPage struct {
 
 // waits notes that the page has been given an event while it is away.
 func (w *Tab) waits(gtx layout.Context) {
-	if a := w.web.away; a != nil && w.dialog() == nil && w.hung.since.IsZero() {
+	if a := w.web.away; a != nil && !w.modal() && w.hung.since.IsZero() {
 		w.hung.since = gtx.Now
 		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(hungAfter)})
 	}

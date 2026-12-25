@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"godeep/pkg/web/fetch"
 	"log"
 	"runtime"
 	"runtime/debug"
@@ -89,7 +90,7 @@ func (w *Tab) starts(start func(string, func())) func(string, func()) {
 
 // pageContext is the context that those of the tab's pages are made of.
 func (w *Tab) pageContext() context.Context {
-	return share.With(w.ctx, w.renderer.Load().group)
+	return fetch.WithSignIn(share.With(w.ctx, w.renderer.Load().group), w.asksSignIn)
 }
 
 // joins puts the tab in the renderer of opener, whose scripts know it.
