@@ -11,9 +11,8 @@ import (
 	"godeep/pkg/web/mode"
 )
 
-// ChromeNavAccept is the Accept header of document navigations in the mode chromium162:
-// Chromium's without image/jxl (shown).
-const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+// ChromeNavAccept is the Accept header of document navigations in the mode chromium162.
+const ChromeNavAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
 
 // ClientHints are the User-Agent Client Hints a Chromium browser sends to a
 // secure origin: the three low-entropy hints on every request, plus the
@@ -320,7 +319,7 @@ func (f *Fetcher) recordAcceptCH(u *url.URL, respHdr http.Header) bool {
 // set them: Accept, Upgrade-Insecure-Requests, Sec-Fetch-* and Priority.
 func applyNavigationHeaders(h http.Header, dest string, initiatorSite string, userActivated bool, u *url.URL, m *mode.Mode) {
 	if h.Get("Accept") == "" {
-		h.Set("Accept", shown(m.Get("request.accept.document")))
+		h.Set("Accept", m.Get("request.accept.document"))
 	}
 	h.Set("Upgrade-Insecure-Requests", "1")
 	if dest == "" {

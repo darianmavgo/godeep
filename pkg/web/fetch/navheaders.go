@@ -17,7 +17,7 @@ func (f *Fetcher) NavigationHeaders(ctx context.Context, r Request, u *url.URL) 
 			h[k] = v
 		}
 	}
-	setDefault(h, "Accept", shown(m.Get("request.accept.document")))
+	setDefault(h, "Accept", m.Get("request.accept.document"))
 	setDefault(h, "Upgrade-Insecure-Requests", "1")
 	h.Set("User-Agent", f.GetUserAgent())
 	if r.Method != "" && r.Method != http.MethodGet && r.Method != http.MethodHead && r.InitiatorOrigin != "" {

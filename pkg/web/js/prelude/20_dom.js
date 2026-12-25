@@ -80,12 +80,12 @@
     return Object.assign({}, init, { offsetX: init.clientX - r.left - el.clientLeft, offsetY: init.clientY - r.top - el.clientTop });
   };
   const place = (init) => (catcher && catcher.isConnected ? from(catcher, init) : init);
-  const hoverTo = (el, init, button) => {
+  const hoverTo = (el, init, button, gone) => {
     diverted = !!catcher;
-    if (told === el) return;
+    if (told === el && !gone) return;
     const was = told;
     told = el;
-    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init);
+    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init, gone);
   };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   // take makes a node of a frame, which is to be put somewhere here, this page's.
@@ -578,7 +578,9 @@
   // here already is there at once, and any other when the script has ended, so that
   // several changes are one.
   let rechosen = null; // those that wait for that, and the address each showed
+  const imageNow = (el) => (typeof __host === "function" ? __host("imageSrc", el[ID]) : null); // null: scripts without a page
   function repicture(el, showed) {
+    if (typeof __host !== "function") return; // scripts without a page
     if (otherDocuments && el.ownerDocument.defaultView === null) return;
     rechosen ??= new Map();
     const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
@@ -756,7 +758,7 @@
     }
     return true;
   };
-  _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
+  _int.__onMedia = (fn) => { onMedia = fn; fn.trust?.(_int.__dispatchTo); _int.__mediaHandles(fn.handles); };
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
   // nearElement is where the search for the namespaces of n begins.
@@ -1074,8 +1076,8 @@
   }
   class DocumentType extends Node {
     get name() { return rawD("info", checkNode(this))[1]; }
-    get publicId() { return ""; }
-    get systemId() { return ""; }
+    get publicId() { return rawD("getAttr", checkNode(this), "public") ?? ""; }
+    get systemId() { return rawD("getAttr", this[ID], "system") ?? ""; }
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
@@ -1128,8 +1130,18 @@
     set innerHTML(v) {
       setHTML(this, v === null ? "" : String(v));
     }
-    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
-    setHTMLUnsafe(html) { unsafeHTML(this, html); }
+    setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
+    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
+    streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
+    streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
+    streamAppendHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAppendHTMLUnsafe", this, "beforeend", options, false); }
+    streamPrependHTML(options) { checkNode(this); return _int.__markupStream("streamPrependHTML", this, "afterbegin", options, true); }
+    streamPrependHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamPrependHTMLUnsafe", this, "afterbegin", options, false); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
     get activeElement() {
       for (let e = focused?.isConnected ? focused : null; e;) {
@@ -1223,6 +1235,8 @@
     setHTML(n, String(html));
     D("attachRoots", checkNode(n));
   }
+  _int.__plainHTML = (n, html) => setHTML(n, html);
+  _int.__attachRoots = (n) => D("attachRoots", checkNode(n));
   const hasDetails = /<details\b/i;
   function setHTML(n, html) {
     const who = watched(n, "childList");
@@ -1256,11 +1270,20 @@
   const classWatched = (e) => (e[DEF] && e[DEF].observed.has("class")) || watched(e, "attributes");
 
   // ---- Element --------------------------------------------------------------
+  // A list of words has them by number too, as they are now. Its length is asked for
+  // before any walk over it, so that is when it gets those properties.
+  const wordAt = [];
+  const wordsByNumber = (list, n) => {
+    const had = list._n;
+    define(list, "_n", n);
+    for (let i = had; i < n; i++) Object.defineProperty(list, i, wordAt[i] ??= { get() { return this._get()[i]; }, enumerable: true, configurable: true });
+    for (let i = n; i < had; i++) delete list[i];
+  };
   class DOMTokenList {
-    constructor(el, attr) { this._el = el; this._attr = attr; }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
+    constructor(el, attr) { define(this, "_el", el); define(this, "_attr", attr); define(this, "_n", 0); }
+    _get() { const v = this._el.getAttribute(this._attr); if (!v) return []; const l = v.split(/[\t\n\f\r ]+/).filter(Boolean); return l.length > 1 ? [...new Set(l)] : l; }
     _set(list) { setAttr(this._el, this._attr, list.join(" ")); }
-    get length() { return this._get().length; }
+    get length() { const n = this._get().length; if (n !== this._n) wordsByNumber(this, n); return n; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
     set value(v) { setAttr(this._el, this._attr, v); }
     item(i) { return this._get()[i] ?? null; }
@@ -1308,6 +1331,9 @@
     toString() { return this.value; }
   }
   for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(DOMTokenList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
+  Object.setPrototypeOf(DOMTokenList.prototype, new Proxy(Object.create(Object.prototype), {
+    get(t, k, list) { return typeof k === "string" && k !== "_n" && isPlace(k) && typeof list._n === "number" ? list._get()[k] : Reflect.get(t, k, list); },
+  }));
   define(g, "DOMTokenList", DOMTokenList);
 
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
@@ -1738,7 +1764,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
-      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1754,7 +1780,7 @@
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
-      if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v);
+      setAttr(this, n, v);
     }
     removeAttribute(n) {
       n = String(n);
@@ -1762,7 +1788,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
+      const showed = this[LN] === "img" ? imageNow(this) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
@@ -1774,7 +1800,7 @@
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
-    removeAttributeNS(ns, n) { removeAttr(this, n); }
+    removeAttributeNS(ns, n) { removeAttr(this, rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
     toggleAttribute(n, force) {
       const has = this.hasAttribute(n);
       if (force !== undefined) {
@@ -1884,30 +1910,30 @@
     webkitRequestFullscreen() { _int.__fullscreen(this, "webkit").catch(() => {}); }
     webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
-    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
-    setHTMLUnsafe(html) { unsafeHTML(this, html); }
-    appendHTML(html) { this.insertAdjacentHTML("beforeend", String(html)); }
-    appendHTMLUnsafe(html) { this.insertAdjacentHTML("beforeend", String(html)); }
-    prependHTML(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
-    prependHTMLUnsafe(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
-    beforeHTML(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
-    beforeHTMLUnsafe(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
-    afterHTML(html) { this.insertAdjacentHTML("afterend", String(html)); }
-    afterHTMLUnsafe(html) { this.insertAdjacentHTML("afterend", String(html)); }
-    replaceWithHTML(html) { this.outerHTML = String(html); }
-    replaceWithHTMLUnsafe(html) { this.outerHTML = String(html); }
-    streamHTML() { return new g.WritableStream(); }
-    streamHTMLUnsafe() { return new g.WritableStream(); }
-    streamAppendHTML() { return new g.WritableStream(); }
-    streamAppendHTMLUnsafe() { return new g.WritableStream(); }
-    streamPrependHTML() { return new g.WritableStream(); }
-    streamPrependHTMLUnsafe() { return new g.WritableStream(); }
-    streamBeforeHTML() { return new g.WritableStream(); }
-    streamBeforeHTMLUnsafe() { return new g.WritableStream(); }
-    streamAfterHTML() { return new g.WritableStream(); }
-    streamAfterHTMLUnsafe() { return new g.WritableStream(); }
-    streamReplaceWithHTML() { return new g.WritableStream(); }
-    streamReplaceWithHTMLUnsafe() { return new g.WritableStream(); }
+    setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
+    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    beforeHTML(html, options) { checkNode(this); _int.__markup("beforeHTML", this, "beforebegin", String(html), options, true); }
+    beforeHTMLUnsafe(html, options) { checkNode(this); _int.__markup("beforeHTMLUnsafe", this, "beforebegin", String(html), options, false); }
+    afterHTML(html, options) { checkNode(this); _int.__markup("afterHTML", this, "afterend", String(html), options, true); }
+    afterHTMLUnsafe(html, options) { checkNode(this); _int.__markup("afterHTMLUnsafe", this, "afterend", String(html), options, false); }
+    replaceWithHTML(html, options) { checkNode(this); _int.__markup("replaceWithHTML", this, "replace", String(html), options, true); }
+    replaceWithHTMLUnsafe(html, options) { checkNode(this); _int.__markup("replaceWithHTMLUnsafe", this, "replace", String(html), options, false); }
+    streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
+    streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
+    streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
+    streamAppendHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAppendHTMLUnsafe", this, "beforeend", options, false); }
+    streamPrependHTML(options) { checkNode(this); return _int.__markupStream("streamPrependHTML", this, "afterbegin", options, true); }
+    streamPrependHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamPrependHTMLUnsafe", this, "afterbegin", options, false); }
+    streamBeforeHTML(options) { checkNode(this); return _int.__markupStream("streamBeforeHTML", this, "beforebegin", options, true); }
+    streamBeforeHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamBeforeHTMLUnsafe", this, "beforebegin", options, false); }
+    streamAfterHTML(options) { checkNode(this); return _int.__markupStream("streamAfterHTML", this, "afterend", options, true); }
+    streamAfterHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAfterHTMLUnsafe", this, "afterend", options, false); }
+    streamReplaceWithHTML(options) { checkNode(this); return _int.__markupStream("streamReplaceWithHTML", this, "replace", options, true); }
+    streamReplaceWithHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamReplaceWithHTMLUnsafe", this, "replace", options, false); }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
@@ -2307,7 +2333,7 @@
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
     configurable: true, enumerable: true,
   });
-  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap";
+  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap" || t === "speculationrules";
   html("HTMLTemplateElement", ["template"]);
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
@@ -2329,7 +2355,7 @@
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : imageNow(this); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
   // decode: each promise waits for the microtask that looks at the picture, then
   // for the picture. Another address ends those that wait for the one before
@@ -2918,7 +2944,12 @@
       selectionDirection: { get() { checkNode(this); return has(this) ? way[+read(this)[2]] : null; }, set(v) { need(this, set + "selectionDirection' property on '" + name + "'"); const s = read(this); write(this, s[0], s[1], v); } },
     });
     Object.assign(C.prototype, {
-      select() { checkNode(this); if (has(this) || typeOf(this) === "number" || typeOf(this) === "email") write(this, 0, this.value.length); },
+      select() {
+        checkNode(this);
+        if (!has(this) && typeOf(this) !== "number" && typeOf(this) !== "email") return;
+        if (this.isConnected) this.focus({ preventScroll: true });
+        write(this, 0, this.value.length);
+      },
       setSelectionRange(from, to, dir) { need(this, "Failed to execute 'setSelectionRange' on '" + name + "'"); write(this, from >>> 0, to >>> 0, dir); },
       setRangeText(text, from, to, mode = "preserve") {
         const what = "Failed to execute 'setRangeText' on '" + name + "'";
@@ -3290,7 +3321,7 @@
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { setAttr(this, "height", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
   });
   // toDataURL/toBlob encode the canvas's real bitmap (pkg/web/js/canvas2d.go):
-  // image/jpeg when asked, image/png for every other type.
+  // image/jpeg and image/webp when asked, image/png for every other type.
   const canvasEncode = (c, type, q) => (_int.__canvasEncode ? _int.__canvasEncode(c, type, q) : null);
   Object.assign(Canvas.prototype, {
     getContext(kind, attrs) { return _int.__canvasContext ? _int.__canvasContext(this, kind, attrs) : null; },
@@ -4182,7 +4213,7 @@
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
-    get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
+    get compatMode() { return rawD("mode", this[ID]) === 3 ? "BackCompat" : "CSS1Compat"; }
     get characterSet() { return this === g.document ? charset() : "UTF-8"; }
     get charset() { return this.characterSet; }
     get inputEncoding() { return this.characterSet; }
@@ -4224,7 +4255,6 @@
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
     get pointerLockElement() { return null; }
-    get pictureInPictureElement() { return null; }
     get scrollingElement() { return this.documentElement; }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
@@ -4257,16 +4287,16 @@
     exitPointerLock() {}
     open(...a) {
       if (a.length > 2) return g.open(...a);
-      if (this === g.document) _int.__documentOpen();
+      _int.__documentOpen(this);
       return this;
     }
-    close() { if (this === g.document) _int.__documentClose(); }
+    close() { _int.__documentClose(this); }
     write(...s) {
-      const text = s.join("");
-      if (this === g.document) _int.__documentWrite(text);
-      else if (this.body) this.body.insertAdjacentHTML("beforeend", text);
+      let text = "";
+      for (const x of s) text += x;
+      _int.__documentWrite(this, text);
     }
-    writeln(...s) { this.write(s.join("") + "\n"); }
+    writeln(...s) { this.write(...s, "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -4280,7 +4310,6 @@
     createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
     evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
-    exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
@@ -4291,7 +4320,6 @@
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
     ariaNotify() {}
     get activeViewTransition() { return null; }
-    get pictureInPictureEnabled() { return false; }
     get prerendering() { return false; }
     get rootElement() { return null; }
     get wasDiscarded() { return false; }
@@ -4469,12 +4497,17 @@
     _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
-  _int.__loadDone = () => {
+  _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
+  _int.__documentComplete = () => {
     _int.__readyState = "complete";
     _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
+    _int.__loadFires = false;
+  };
+  _int.__documentLoad = () => {
+    _int.__loadFires = true;
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
@@ -4545,11 +4578,11 @@
     const el = wrap(id);
     _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
-  _int.__interactHover = (oldId, newId, initJSON) => {
+  _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);
     if (!diverted) told = oldId ? wrap(oldId) : null;
     capture({ ...init, button: -1, which: 0 });
-    hoverTo(caught(newId ? wrap(newId) : null), place(init));
+    hoverTo(caught(newId ? wrap(newId) : null), place(init), undefined, gone && !catcher);
   };
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;

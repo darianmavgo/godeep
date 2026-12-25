@@ -36,3 +36,27 @@ func systemVersion() string {
 	}
 	return fmt.Sprintf("%d.%d.0", v>>16&0xffff, v&0xffff)
 }
+
+var getSysColor = windows.NewLazySystemDLL("user32.dll").NewProc("GetSysColor")
+
+func systemColor(name string) (uint32, bool) {
+	var at uintptr
+	switch name {
+	case "buttonface", "buttonhighlight", "buttonshadow", "threedface":
+		at = 15 // COLOR_BTNFACE
+	case "buttontext":
+		at = 18 // COLOR_BTNTEXT
+	case "graytext":
+		at = 17 // COLOR_GRAYTEXT
+	case "linktext", "visitedtext", "activetext":
+		at = 26 // COLOR_HOTLIGHT
+	case "canvas", "window", "field", "activecaption", "appworkspace", "background", "inactivecaption", "infobackground", "menu", "scrollbar":
+		at = 5 // COLOR_WINDOW
+	case "canvastext", "windowtext", "fieldtext", "captiontext", "infotext", "menutext":
+		at = 8 // COLOR_WINDOWTEXT
+	default:
+		return 0, false
+	}
+	bgr, _, _ := getSysColor.Call(at)
+	return uint32(bgr&0xff<<16 | bgr&0xff00 | bgr>>16&0xff), true
+}

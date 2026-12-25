@@ -1,7 +1,9 @@
 package content
 
 import (
+	"cmp"
 	"encoding/json"
+	"net/url"
 	"strings"
 
 	"godeep/pkg/web/fetch"
@@ -34,9 +36,57 @@ func (p *Page) modeForScripts() string {
 		"quota":    m.Int("storage.quota_bytes"),
 		"local":    m.Int("storage.local_megabytes"),
 		"allowed":  m.Under("permission_answer."),
-		"runtime":  m.Bool("window.chrome.runtime"),
+		"runtime":  matches(m.Get("window.chrome.runtime"), p.URL),
 		"graphics": m.Under("graphics."),
 		"network":  m.Under("network_quality."),
 	})
 	return string(b)
+}
+
+// matches reports whether address is of one of the match patterns of extensions
+// (extensions/common/url_pattern.cc): scheme://host/path, with stars.
+func matches(patterns, address string) bool {
+	u, err := url.Parse(address)
+	if err != nil {
+		return false
+	}
+	for _, p := range strings.Fields(patterns) {
+		scheme, rest, _ := strings.Cut(p, "://")
+		host, path, ok := strings.Cut(rest, "/")
+		if !ok || scheme != u.Scheme && !(scheme == "*" && (u.Scheme == "http" || u.Scheme == "https")) {
+			continue
+		}
+		name := u.Hostname()
+		if over, some := strings.CutPrefix(host, "*."); host != "*" && host != name && !(some && (name == over || strings.HasSuffix(name, "."+over))) {
+			continue
+		}
+		if starred("/"+path, cmp.Or(u.EscapedPath(), "/")+query(u)) {
+			return true
+		}
+	}
+	return false
+}
+
+func query(u *url.URL) string {
+	if u.RawQuery == "" {
+		return ""
+	}
+	return "?" + u.RawQuery
+}
+
+// starred reports whether s is pattern, where each * is any text.
+func starred(pattern, s string) bool {
+	parts := strings.Split(pattern, "*")
+	s, ok := strings.CutPrefix(s, parts[0])
+	if !ok || len(parts) == 1 {
+		return ok && s == ""
+	}
+	last := len(parts) - 1
+	for _, p := range parts[1:last] {
+		_, s, ok = strings.Cut(s, p)
+		if !ok {
+			return false
+		}
+	}
+	return strings.HasSuffix(s, parts[last])
 }

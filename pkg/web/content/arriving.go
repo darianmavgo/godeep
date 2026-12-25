@@ -117,7 +117,7 @@ func (p *Page) startPiece(pc dom.Piece) {
 			case "script":
 				p.scanned.scan(n, false)
 				src := strings.TrimSpace(n.Get("src"))
-				if src == "" || !isExecutableScript(n) || isImportMap(n) || p.noJS || p.skipExternalScripts || p.scriptPrefetch[n] != nil {
+				if src == "" || !isExecutableScript(n) || isData(n) || p.noJS || p.skipExternalScripts || p.scriptPrefetch[n] != nil {
 					break
 				}
 				if p.scriptPrefetch == nil {
@@ -323,6 +323,7 @@ func (p *Page) cameIn(k *dom.Node) {
 	}
 	p.docNow()
 	if p.JSDOM == nil {
+		p.prefetchAlone(k)
 		p.Changed()
 	}
 }

@@ -5,13 +5,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+
+	"godeep/pkg/web/wire"
 )
 
 // apart sends requests with a context of their own, which ends with that of
 // the request. The transports hold on to a context for as long as the
 // connection it opened lives, idle for up to 90 seconds or longer, and the
 // one of a page's request leads to the whole page.
-type apart struct{ http.RoundTripper }
+type apart struct {
+	http.RoundTripper
+	wired bool // package wire sends
+}
 
 func (t apart) RoundTrip(r *http.Request) (*http.Response, error) {
 	page := r.Context()
@@ -25,7 +30,17 @@ func (t apart) RoundTrip(r *http.Request) (*http.Response, error) {
 	if trace := httptrace.ContextClientTrace(page); trace != nil {
 		sent = httptrace.WithClientTrace(ctx, trace)
 	}
-	resp, err := t.RoundTripper.RoundTrip(r.WithContext(sent))
+	out := r.WithContext(sent)
+	if meta, _ := page.Value(reqMetaKey{}).(reqMeta); t.wired && (r.Response != nil || meta.forRule()) {
+		out.Header = r.Header.Clone()
+		if r.Response != nil { // which led here
+			out.Header.Set(wire.Redirected, "1")
+		}
+		if meta.forRule() {
+			out.Header.Set(wire.Ahead, "1")
+		}
+	}
+	resp, err := t.RoundTripper.RoundTrip(out)
 	if err != nil {
 		end()
 		return resp, err

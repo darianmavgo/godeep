@@ -411,8 +411,10 @@ func code(t string) string {
 	switch d, ok := typedefs[t]; {
 	case ok:
 		c = code(d)
-	case t == "double" || t == "float":
+	case t == "double":
 		c = "D"
+	case t == "float":
+		c = "R"
 	case t == "unrestricted double" || t == "unrestricted float" || t == "octet" || t == "byte" || strings.HasSuffix(t, "short") || strings.HasSuffix(t, "long"):
 		c = "N"
 	case strings.HasPrefix(t, "("):

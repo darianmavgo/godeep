@@ -15,14 +15,20 @@ import (
 	"golang.org/x/net/http2/hpack"
 
 	"godeep/pkg/web/mode"
+	"godeep/pkg/web/tls"
 )
 
 // Settings are what a connection says of itself when it starts.
 type Settings struct {
-	list   []http2.Setting // in the order they are sent
-	Window uint32          // of the connection, past the first 65535 bytes
-	order  orders
-	pseudo map[string]int // the order of :method and the others
+	list      []http2.Setting // in the order they are sent
+	Window    uint32          // of the connection, past the first 65535 bytes
+	order     orders
+	pseudo    map[string]int // the order of :method and the others
+	hello     *tls.Hello     // of TLS, nil for that of Go
+	quicHello *tls.Hello     // the same over QUIC
+	early     bool           // and requests may go with it
+	// Sessions, if not nil, has what servers gave for the next connection.
+	Sessions *tls.Sessions
 }
 
 var settingIDs = map[string]http2.SettingID{
@@ -46,6 +52,16 @@ func Of(m *mode.Mode) (Settings, error) {
 	s.order = orders{}
 	for kind, names := range m.Under("request.header_order.") {
 		s.order[kind] = places(names)
+	}
+	if s.hello, err = helloOf(m); err != nil {
+		return Settings{}, err
+	}
+	if s.quicHello, err = quicHelloOf(m, s.hello); err != nil {
+		return Settings{}, err
+	}
+	s.early = m.Bool("http3.early_data")
+	if s.hello != nil && m.Bool("tls.resumption") {
+		s.Sessions = new(tls.Sessions)
 	}
 	return s, nil
 }
@@ -256,7 +272,7 @@ func (c *conn2) headers(out []byte, id uint32) ([]byte, error) {
 			n++
 		}
 		slices.SortStableFunc(fs[:n], func(a, b field) int { return c.settings.pseudo[a.name] - c.settings.pseudo[b.name] })
-		c.settings.order.arrange(fs[n:])
+		fs = fs[:n+len(c.settings.order.arrange(fs[n:]))]
 		for _, f := range fs[n:] {
 			if f.name == "priority" {
 				urgency = urgencyOf(f.value)

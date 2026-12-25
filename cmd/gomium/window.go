@@ -157,6 +157,8 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		MediaLog:  func(s string) { fmt.Fprintln(os.Stderr, "gomium:", s) },
 		Go:        func(_ string, fn func()) { go fn() },
 		Close:     func() { win.Perform(system.ActionClose) },
+		Raise:     func() { win.Perform(system.ActionRaise) },
+		OpenFloat: b.float,
 
 		Frame: frame.strip,
 		Place: func() (gomiumgio.Place, bool) {
@@ -179,7 +181,7 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 			win.Invalidate()
 		}
 	}()
-	var ops op.Ops
+	var ops, unseen op.Ops
 	for {
 		ev := win.Event()
 		if h, ok := handleOf(ev); ok {
@@ -195,6 +197,11 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		case app.ConfigEvent:
 			frame.configured(e.Config)
 		case app.FrameEvent:
+			if e.Unseen {
+				w.Unseen(app.NewContext(&unseen, e))
+				e.Frame(&ops) // as it was: what has the focus keeps it
+				continue
+			}
 			w.Frame(app.NewContext(&ops, e))
 			e.Frame(&ops)
 		}
