@@ -4,6 +4,7 @@ import (
 	"image"
 	"maps"
 	"slices"
+	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -18,8 +19,17 @@ const maxClosed = 25
 // keptTab is a closed tab: its history, with how far down the pages were.
 type keptTab struct {
 	trail
-	docs int
-	seat int // its place in the strip
+	docs  int
+	seat  int // its place in the strip
+	title string
+}
+
+// name is what a menu calls it.
+func (k keptTab) name() string {
+	if k.title != "" {
+		return k.title
+	}
+	return k.history[k.at]
 }
 
 // closedEntry is what one Ctrl+Shift+T opens again: a tab, or a window's tabs.
@@ -27,6 +37,8 @@ type closedEntry struct {
 	tabs   []keptTab
 	cur    int
 	window bool
+	gone   time.Time
+	id     int // for menus, which stay open while others close and reopen tabs
 }
 
 // asClosed is what is needed to open the tab again, or a copy of it. A tab that has
@@ -40,7 +52,7 @@ func (w *Tab) asClosed() (keptTab, bool) {
 	if len(now.history) == 0 || len(now.history) == 1 && isHomeURL(now.history[0]) {
 		return keptTab{}, false
 	}
-	return keptTab{trail: now.clone(), docs: w.docs, seat: w.win.tabOf(w.seat)}, true
+	return keptTab{trail: now.clone(), docs: w.docs, seat: w.win.tabOf(w.seat), title: w.title()}, true
 }
 
 // clone is a copy that shares nothing with t, and shows no page.
@@ -79,10 +91,43 @@ func (w *Window) closingAll() {
 func (p *Profile) close(e closedEntry) {
 	p.closedMu.Lock()
 	defer p.closedMu.Unlock()
+	p.closedID++
+	e.id, e.gone = p.closedID, time.Now()
 	p.closed = append(p.closed, e)
 	if n := len(p.closed) - maxClosed; n > 0 {
 		p.closed = slices.Delete(p.closed, 0, n)
 	}
+}
+
+// recentlyClosed are all of them, the last one at the end.
+func (p *Profile) recentlyClosed() []closedEntry {
+	p.closedMu.Lock()
+	defer p.closedMu.Unlock()
+	return slices.Clone(p.closed)
+}
+
+// takeClosed takes the entry with that id out, or only its k-th tab if k >= 0.
+func (p *Profile) takeClosed(id, k int) (closedEntry, bool) {
+	p.closedMu.Lock()
+	defer p.closedMu.Unlock()
+	i := slices.IndexFunc(p.closed, func(e closedEntry) bool { return e.id == id })
+	if i < 0 || k >= len(p.closed[i].tabs) {
+		return closedEntry{}, false
+	}
+	e := p.closed[i]
+	if k < 0 || len(e.tabs) == 1 {
+		p.closed = slices.Delete(p.closed, i, i+1)
+		return e, true
+	}
+	one := closedEntry{tabs: []keptTab{e.tabs[k]}}
+	one.tabs[0].seat = -1 // at the end: it is another window's place
+	left := e
+	left.tabs = slices.Delete(slices.Clone(e.tabs), k, k+1)
+	if left.cur >= k {
+		left.cur = max(0, left.cur-1)
+	}
+	p.closed[i] = left
+	return one, true
 }
 
 // lastClosed is what was closed last, or false if there is nothing.
@@ -102,12 +147,27 @@ func (p *Profile) lastClosed(take bool) (closedEntry, bool) {
 
 // reopen is Ctrl+Shift+T.
 func (w *Window) reopen() {
-	e, ok := w.profile.lastClosed(false)
-	if !ok || len(w.tabs)+len(e.tabs) > maxTabs && !(e.window && w.opt.NewWindow != nil) {
+	if e, ok := w.profile.lastClosed(false); ok {
+		w.reopenEntry(e.id, -1)
+	}
+}
+
+// reopenEntry opens what was closed with that id, or its k-th tab if k >= 0.
+func (w *Window) reopenEntry(id, k int) {
+	all := w.profile.recentlyClosed()
+	i := slices.IndexFunc(all, func(e closedEntry) bool { return e.id == id })
+	if i < 0 {
+		return // another window was faster
+	}
+	n := 1
+	if e := all[i]; k < 0 && !(e.window && w.opt.NewWindow != nil) {
+		n = len(e.tabs)
+	}
+	if len(w.tabs)+n > maxTabs && (k >= 0 || !all[i].window || w.opt.NewWindow == nil) {
 		return
 	}
-	e, ok = w.profile.lastClosed(true)
-	if !ok { // another window was faster
+	e, ok := w.profile.takeClosed(id, k)
+	if !ok {
 		return
 	}
 	if e.window && w.opt.NewWindow != nil {
@@ -137,6 +197,7 @@ func (w *Window) fill(e closedEntry) {
 func (w *Window) restore(k keptTab, i int) {
 	t := newTab(w, nil)
 	c := k.trail.clone()
+	i = max(i, w.pinned())
 	t.history, t.at, t.places, t.steps, t.froms, t.docs = c.history, c.at, c.places, c.steps, c.froms, k.docs
 	w.tabs = slices.Insert(w.tabs, i, t)
 	if w.cur >= i {
@@ -168,7 +229,7 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 	shutAll := func(which func(i, of int) bool) func(layout.Context) {
 		return on(func(of int) {
 			for _, o := range slices.Clone(w.tabs) {
-				if i := w.tabOf(o.seat); which(i, w.tabOf(t.seat)) {
+				if i := w.tabOf(o.seat); !o.pinned && which(i, w.tabOf(t.seat)) {
 					w.closeTab(i)
 				}
 			}
@@ -186,8 +247,10 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 		}},
 		{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
 		{label: "Duplicate", off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
+		w.pinItem(t),
+		t.muteItem(),
 		{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
-		{label: "Close other tabs", off: len(w.tabs) < 2, act: shutAll(func(i, of int) bool { return i != of })},
+		{label: "Close other tabs", off: !slices.ContainsFunc(w.tabs, func(o *Tab) bool { return o != t && !o.pinned }), act: shutAll(func(i, of int) bool { return i != of })},
 		{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},
 	})
 	w.menu.still = func() bool { return w.tabOf(t.seat) >= 0 }
@@ -227,6 +290,7 @@ func (w *Window) otherOnTab(gtx layout.Context, t *Tab) {
 		}
 		switch {
 		case e.Kind == pointer.Press && e.Buttons == pointer.ButtonSecondary:
+			w.card.close()
 			w.tabMenu(t, e.Position.Round())
 		case e.Kind == pointer.Press:
 			o.down = e.Buttons == pointer.ButtonTertiary

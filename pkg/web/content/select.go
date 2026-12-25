@@ -794,3 +794,11 @@ func (p *Page) displayed(n *dom.Node) bool {
 	}
 	return true
 }
+
+// SelectBetween selects the text between two points of the document, such as a
+// match of the search in the page. It reports whether that changed anything.
+func (p *Page) SelectBetween(x0, y0, x1, y1 float64) bool {
+	a, _, _, ok := p.textUnder(x0+0.01, y0)
+	b, _, _, ok2 := p.textUnder(x1-0.01, y1)
+	return ok && ok2 && p.Select(a.n, a.off, b.n, b.off)
+}

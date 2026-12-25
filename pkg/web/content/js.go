@@ -2237,7 +2237,7 @@ func (p *Page) ScrollSize(n *dom.Node) (w, h float64, ok bool) { return p.boxInd
 // view is what is in the window.
 func (p *Page) view() layout.View {
 	_, h, _, _ := p.Viewport()
-	return layout.View{Top: p.scrollY, H: h}
+	return layout.View{Top: p.scrollY, H: h, Part: p.svgPart}
 }
 
 // settleStyles brings the styles up to date for a script that asks for one of
@@ -3154,6 +3154,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "mediaGetUserMedia":
 		if len(a) > 3 {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
+	case "clipboardRead":
+		if len(a) > 1 {
+			p.readClipboard(toIntAny(a[1]))
 		}
 		return nil, nil
 	case "mediaTrackStop":
