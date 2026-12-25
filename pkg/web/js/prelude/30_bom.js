@@ -1155,7 +1155,7 @@
   define(_int, "__trackEnded", (id) => {
     const all = captured.get(id);
     captured.delete(id);
-    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); t.dispatchEvent(new Event("ended")); }
+    for (const t of all || []) if (t.readyState === "live") { t.readyState = "ended"; changed(t, "ended"); _int.__dispatchTo(t, new Event("ended")); }
   });
 
   const mediaDevices = Object.assign(new EventTarget(), {
@@ -5025,8 +5025,8 @@
     "OrientationSensor Origin OverconstrainedError PageRevealEvent PageSwapEvent PasswordCredential PaymentAddress PaymentManager " +
     "PaymentMethodChangeEvent PaymentRequest PaymentRequestUpdateEvent PaymentResponse PerformanceElementTiming PerformanceEventTiming " +
     "PerformanceLongAnimationFrameTiming PerformanceLongTaskTiming PerformanceObserverEntryList PerformancePaintTiming PerformanceScriptTiming " +
-    "PerformanceServerTiming PerformanceSoftNavigation PerformanceTimingConfidence PeriodicSyncManager PermissionsPolicy PictureInPictureEvent " +
-    "PictureInPictureWindow Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent " +
+    "PerformanceServerTiming PerformanceSoftNavigation PerformanceTimingConfidence PeriodicSyncManager PermissionsPolicy " +
+    "Presentation PresentationAvailability PresentationConnection PresentationConnectionAvailableEvent " +
     "PresentationConnectionCloseEvent PresentationConnectionList PresentationReceiver PresentationRequest PressureObserver PressureRecord Profiler " +
     "PushSubscription PushSubscriptionOptions QuotaExceededError RTCCertificate RTCDTMFSender RTCDTMFToneChangeEvent RTCDataChannelEvent RTCDtlsTransport " +
     "RTCEncodedAudioFrame RTCEncodedVideoFrame RTCError RTCErrorEvent RTCIceTransport RTCPeerConnectionIceErrorEvent RTCPeerConnectionIceEvent " +

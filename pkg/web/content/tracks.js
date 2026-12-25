@@ -1,7 +1,7 @@
 // Text tracks: subtitles, captions and the like, from <track> elements in
 // WebVTT or from scripts. media.js calls this with what the two share.
 (function (kit) {
-  const g = globalThis, { priv, inner, handlers, idl, task, fire, err, want, finite } = kit;
+  const g = globalThis, { priv, inner, handlers, idl, task, fire, send, err, want, finite } = kit;
   const track = (o) => { const p = priv.get(o); if (!p) throw new TypeError("Illegal invocation"); return p; };
 
   // indexed is a list that scripts read by number and can't write to.
@@ -193,7 +193,7 @@
     }
     task(() => {
       if (type === "change") p.changing = false;
-      l.dispatchEvent(t ? new g.TrackEvent(type, { track: t }) : new Event(type));
+      send(l, t ? new g.TrackEvent(type, { track: t }) : new Event(type));
     });
   };
 

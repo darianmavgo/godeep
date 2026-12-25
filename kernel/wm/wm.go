@@ -734,6 +734,9 @@ const (
 func (m *Manager) CycleFocus(ctx context.Context, dir int) error {
 	return m.do(ctx, func() {
 		n := len(m.wins)
+		for n > 0 && m.wins[n-1].over.on {
+			n-- // those stay where they are
+		}
 		if n == 0 {
 			return
 		}
@@ -895,6 +898,7 @@ type Window struct {
 	title       string
 	titleAtomic atomic.Pointer[string]
 	w, h        int
+	over        onTop
 	pix         []byte // the client's
 	shown       []byte // the compositor's copy
 	at          image.Point
@@ -938,6 +942,10 @@ func (m *Manager) NewFloating(ctx context.Context, title string, w, h int) (*Win
 }
 
 func (m *Manager) open(ctx context.Context, title string, w, h, ws int, float bool) (*Window, error) {
+	return m.openAs(ctx, title, w, h, ws, float, onTop{})
+}
+
+func (m *Manager) openAs(ctx context.Context, title string, w, h, ws int, float bool, ov onTop) (*Window, error) {
 	if ws < 0 || ws > 10 {
 		return nil, errors.New("wm: bad workspace")
 	}
@@ -968,7 +976,15 @@ func (m *Manager) open(ctx context.Context, title string, w, h, ws int, float bo
 			win.at.X = max(work.Min.X+m.th.BorderW, min(win.at.X, work.Max.X-w-m.th.BorderW))
 			win.at.Y = max(work.Min.Y+m.th.TitleH+m.th.BorderW, min(win.at.Y, work.Max.Y-h-m.th.BorderW))
 		}
+		if ov.on {
+			win.over, win.own.on, win.sticky = ov, true, true
+			win.at = win.corner(work)
+			m.wins = append(m.wins, win)
+			m.damage = m.damage.Union(win.outer())
+			return
+		}
 		m.wins = append(m.wins, win)
+		m.overLast()
 		if win.ws != m.ws {
 			m.damageBar() // its workspace number shows it has windows
 			return
@@ -1141,7 +1157,7 @@ func (w *Window) outer() image.Rectangle {
 // closeBox is the close button's square, at the right of the title bar or
 // the first of three at its left.
 func (w *Window) closeBox() image.Rectangle {
-	if !w.m.th.CloseButton || w.fullscreen == 2 {
+	if !w.m.th.CloseButton || w.fullscreen == 2 || w.over.on {
 		return image.Rectangle{}
 	}
 	if w.m.th.ButtonsLeft {
@@ -1204,6 +1220,7 @@ func (m *Manager) raise(win *Window) {
 	for i, x := range m.wins {
 		if x == win && i != len(m.wins)-1 {
 			m.wins = append(append(m.wins[:i], m.wins[i+1:]...), win)
+			m.overLast()
 			m.damage = m.damage.Union(win.outer())
 			return
 		}
@@ -1395,7 +1412,7 @@ func (m *Manager) handle(e input.Event) {
 				return
 			}
 			if w.moves(m.ptr) {
-				if m.press.again(w, m.ptr, e.Time, 4*m.th.Scale) {
+				if !w.over.on && m.press.again(w, m.ptr, e.Time, 4*m.th.Scale) {
 					m.toggleFullscreen(w, 1)
 					return
 				}

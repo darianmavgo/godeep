@@ -294,6 +294,11 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	// Not only for media: images, scripts, style sheets and frames load them
 	// too.
 	switch args[0].Str() {
+	case "float": // [what, element]: float.js
+		if len(args) > 3 && (p.float != nil || p.openFloat != nil) {
+			return p.tellFloat(args[2].Str(), args[3]), nil
+		}
+		return value.FromBool(false), nil
 	case "blob":
 		if p.fetcher != nil && len(args) > 4 {
 			if p.blobs == nil {
@@ -1387,6 +1392,7 @@ func (p *Page) tickMedia() (active bool) {
 	if h == nil {
 		return false
 	}
+	p.stepFloat()
 	if p.newMedia {
 		p.newMedia = false
 		p.fireMedia(h, 0, "found", "")
@@ -2082,6 +2088,7 @@ func (p *Page) HasMedia() bool {
 
 // closeMedia stops every player.
 func (p *Page) closeMedia() {
+	p.closeFloat()
 	for u := range p.blobs {
 		p.fetcher.DropBlob(u)
 	}

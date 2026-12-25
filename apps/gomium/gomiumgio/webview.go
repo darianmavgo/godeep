@@ -215,6 +215,9 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
 	}
+	if w.opt.OpenFloat != nil {
+		o.Float = w.float
+	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
 	}

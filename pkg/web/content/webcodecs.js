@@ -378,7 +378,7 @@
     #tell() {
       if (this.#told) return;
       this.#told = true;
-      setTimeout(() => { this.#told = false; this.dispatchEvent(new Event("dequeue")); }, 0);
+      setTimeout(() => { this.#told = false; tools.send(this, new Event("dequeue")); }, 0);
     }
     #hear(what, a, ...more) {
       switch (what) {

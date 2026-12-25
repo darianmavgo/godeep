@@ -1065,7 +1065,7 @@
     if (s.length === null || s.given < s.length) return;
     s.started = false;
     becomes(ctx, "closed");
-    const e = new Event("complete");
+    const e = new Event("complete", {bubbles: true});
     Object.setPrototypeOf(e, OfflineAudioCompletionEvent.prototype);
     eventOf.set(e, { renderedBuffer: b });
     dispatch(ctx, e);

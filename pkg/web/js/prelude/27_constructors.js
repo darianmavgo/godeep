@@ -21,7 +21,7 @@
     IDBVersionChangeEvent: { oldVersion: 0, newVersion: null }, MediaEncryptedEvent: { initDataType: "", initData: null },
     MediaStreamEvent: { stream: null }, MediaStreamTrackEvent: { track: null }, NavigationCurrentEntryChangeEvent: { navigationType: null, from: null },
     PageRevealEvent: { viewTransition: null }, PageSwapEvent: { activation: null, viewTransition: null },
-    PictureInPictureEvent: { pictureInPictureWindow: null }, RTCDataChannelEvent: { channel: null }, RTCDTMFToneChangeEvent: { tone: "" },
+    RTCDataChannelEvent: { channel: null }, RTCDTMFToneChangeEvent: { tone: "" },
     RTCErrorEvent: { error: null }, RTCPeerConnectionIceEvent: { candidate: null },
     RTCPeerConnectionIceErrorEvent: { address: null, port: null, url: "", errorCode: 0, errorText: "" },
     RTCTrackEvent: { receiver: null, track: null, streams: [], transceiver: null },
