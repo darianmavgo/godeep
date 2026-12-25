@@ -98,7 +98,7 @@
     table: (...a) => say("log", a),
     group: (...a) => say("log", a, "console.group"),
     groupCollapsed: (...a) => say("log", a, "console.groupCollapsed"),
-    groupEnd: () => __console("log", null, "console.groupEnd"),
+    groupEnd: (...a) => __console("log", null, a.length ? logged(a) : "console.groupEnd"),
     clear() {},
     assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert"); },
     count: (l = "default") => { const n = (counts.get(l) || 0) + 1; counts.set(l, n); __console("log", l + ": " + n); },

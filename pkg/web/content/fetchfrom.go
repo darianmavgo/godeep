@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,8 @@ type fetchFrom struct {
 	priority    string    // fetch.Request.Priority
 	begun       time.Time // but for pictures, which start a moment later
 	turn        *turn     // among the files of the document, or nil
+	blocking    bool      // nothing is painted before it is there
+	at          place     // who asked, for reports of its policy
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -57,8 +60,12 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	f.tag = el.Tag
+	if len(f.csp) > 0 && (el.Tag != "script" || !p.fromParser(el)) { // those of the document are asked for ahead of the parser
+		f.at = p.askedAt(el)
+	}
 	if f.turn = p.turns[el]; f.turn != nil {
 		delete(p.turns, el)
+		f.blocking = blocksPainting(el)
 	}
 	if el.Tag != "img" {
 		f.begun = time.Now()
@@ -192,4 +199,27 @@ func (p *Page) chosenReferrer(u *url.URL, a []any) string {
 		d.url = at
 	}
 	return d.referrerFor(u)
+}
+
+// blocksPainting reports whether el, which the parser made, is a style sheet or a
+// script in the head that the first painting waits for.
+func blocksPainting(el *dom.Node) bool {
+	switch el.Tag {
+	case "link":
+		if !slices.Contains(strings.Fields(strings.ToLower(el.Get("rel"))), "stylesheet") {
+			return false
+		}
+	case "script":
+		if el.HasAttr("async") || el.HasAttr("defer") || strings.EqualFold(strings.TrimSpace(el.Get("type")), "module") {
+			return false
+		}
+	default:
+		return false
+	}
+	for n := el.Parent; n != nil; n = n.Parent {
+		if n.Tag == "head" {
+			return true
+		}
+	}
+	return false
 }

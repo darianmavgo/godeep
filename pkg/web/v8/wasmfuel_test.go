@@ -33,17 +33,26 @@ func (a *asked) Err() error { a.n.Add(1); return a.Context.Err() }
 // Endless WebAssembly holds up neither the garbage collector, and with that all
 // other tabs, nor the end of its script. Its module can be used again.
 func TestEndlessWasm(t *testing.T) {
-	for name, src := range map[string]string{
-		"loop":  instance + wasmForever + `)).exports.f; f()`,
-		"calls": instance + wasmTree + `)).exports.f; f(60)`,
+	loop, calls := instance+wasmForever+`)).exports.f; f()`, instance+wasmTree+`)).exports.f; f(60)`
+	for _, c := range []struct {
+		name, src   string
+		interpreted bool
+		asks        int64 // in 100 ms, at least
+	}{
+		{"loop", loop, false, 100},
+		{"calls", calls, false, 100},
+		{"loop interpreted", loop, true, 5},
+		{"calls interpreted", calls, true, 5},
 	} {
-		t.Run(name, func(t *testing.T) {
-			iso := NewIsolate(DefaultTierConfig())
+		t.Run(c.name, func(t *testing.T) {
+			cfg := DefaultTierConfig()
+			cfg.WasmInterpreted = c.interpreted
+			iso := NewIsolate(cfg)
 			base, cancel := context.WithCancel(context.Background())
 			ctx := &asked{Context: base}
 			done := make(chan error, 1)
 			go func() {
-				_, err := iso.Eval(ctx, src)
+				_, err := iso.Eval(ctx, c.src)
 				done <- err
 			}()
 			time.Sleep(100 * time.Millisecond)
@@ -52,7 +61,7 @@ func TestEndlessWasm(t *testing.T) {
 			if d := time.Since(at); d > time.Second {
 				t.Errorf("the garbage collection took %v", d)
 			}
-			if n := ctx.n.Load(); n < 100 {
+			if n := ctx.n.Load(); n < c.asks {
 				t.Errorf("the context was asked %d times", n)
 			}
 			cancel()

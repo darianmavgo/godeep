@@ -83,6 +83,9 @@ func (s *sheetFetch) importFetch(im css.Import) *sheetFetch {
 	f := fetchFrom{doc: s.from.doc, csp: s.from.csp, begun: time.Now(), charset: s.from.charset,
 		cors: im.CrossOrigin != "", crossorigin: im.CrossOrigin, integrity: im.Integrity}
 	f.doc.base = base
+	if s.up == nil {
+		f.at = s.from.at
+	}
 	c := &sheetFetch{href: im.URL, up: s, asked: abs, from: f}
 	if s.inline {
 		c.from.policy = s.from.doc.policy
