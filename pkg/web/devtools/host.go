@@ -116,6 +116,12 @@ func (f *Frontend) Close() error {
 	return f.Page.Close()
 }
 
+// Show goes to a panel, such as "console". Any goroutine may call it, as Pick.
+func (f *Frontend) Show(panel string) { f.tell("showPanel", panel) }
+
+// Pick has the person choose an element in the page, or no longer (Ctrl+Shift+C).
+func (f *Frontend) Pick() { f.tell("enterInspectElementMode") }
+
 func (f *Frontend) kept() settings.Table[string] {
 	return settings.ForPackage[string](f.store, "godeep/pkg/web/devtools")
 }
