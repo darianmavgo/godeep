@@ -35,6 +35,8 @@ const clearKeyKit = `<!doctype html><body><script>
 	const file = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 `
 
+func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
 func runClearKey(t *testing.T, script string) string {
 	t.Helper()
 	p, err := LoadHTMLWithOptions(t.Context(), "https://example.com/", clearKeyKit+script+`</script>`, Options{WallClock: true})
@@ -83,7 +85,6 @@ func TestClearKeyPlays(t *testing.T) {
 		}
 		L("done");
 	})().catch((e) => { L(e.stack); L("done"); });`
-	b64 := base64.StdEncoding.EncodeToString
 	got := runClearKey(t, strings.NewReplacer(`"WEBM"`, `"`+b64(sealedWebM)+`"`, `"MP4"`, `"`+b64(sealedMP4)+`"`, `"OPUS"`, `"`+b64(sealedOpus)+`"`).Replace(script))
 	const request = `license-request {"kids":["MDEyMzQ1Njc4OTAxMjM0NQ"],"type":"temporary"}`
 	want := "webm webm 16 1\n" + request + "\nlocked 1\nplays 4 320 240 \nmp4 cenc 102 1\n" + request + "\nlocked 1\nplays 4 320 240 \nopus cenc 102 1\n" + request + "\nlocked 1\nplays 4 0 0 \ndone"

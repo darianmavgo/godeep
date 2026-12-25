@@ -471,9 +471,10 @@
   // failed tells of an error. What failed no longer plays then, as in Chromium.
   const failed = (el, e) => {
     const x = e.error;
+    if (x && x.code !== 4 && !el.paused) pause(el, byCall);
     looks(el, e);
     fire(el, "error");
-    if (x && e.error === x && !el.paused) pause(el, byCall);
+    if (x && x.code === 4 && e.error === x && !el.paused) pause(el, byCall);
   };
   // seen is what of msg a page may know: nothing of another site's file.
   const seen = (el, e, msg) => {
@@ -562,7 +563,7 @@
         open(el, el.srcObject);
         return;
       }
-      const src = el.getAttribute("src");
+      const src = el.getAttributeNS(null, "src");
       if (src === null) {
         const first = nextSource(el.firstChild);
         if (!first) { e.net = 0; free(e); return; }
@@ -588,7 +589,7 @@
     for (;; s = nextSource(s.nextSibling)) {
       if (!s) { e.net = 3; e.waits = true; free(e); return; } // for another source
       e.at = s;
-      const src = s.getAttribute("src"), u = src ? address(src) : null, m = s.getAttribute("media");
+      const src = s.getAttributeNS(null, "src"), u = src ? address(src) : null, m = s.getAttribute("media");
       if (u !== null && (!s.type || el.canPlayType(s.type)) && (!m || matchMedia(m).matches)) {
         e.src = u;
         open(el);
@@ -949,7 +950,7 @@
   // meet has an element of the page's own text begin.
   const meet = (el) => {
     const e = of(el);
-    if (!e.met && !e.live && e.net === 0 && !el.srcObject && el.isConnected && (el.hasAttribute("src") || el.querySelector(":scope > source"))) { e.met = true; select(el); }
+    if (!e.met && !e.live && e.net === 0 && !el.srcObject && el.isConnected && (el.hasAttributeNS(null, "src") || el.querySelector(":scope > source"))) { e.met = true; select(el); }
   };
   // Elements in the page load what they show before playing, or all to
   // autoplay. An element that a script made loads when its src is set.
@@ -1096,7 +1097,7 @@
       case "=autoplay": if (state(el)[READY] === 4) begin1(el, e); return;
       case "=preload": if (e.later && how(el) !== "none") { e.net = 2; e.later(); } return;
       case "+child":
-        if (msg.localName !== "source" || el.hasAttribute("src")) return;
+        if (msg.localName !== "source" || el.hasAttributeNS(null, "src")) return;
         if (e.net === 0) select(el); else if (e.waits) after(el, e);
         return;
       case "-child":
