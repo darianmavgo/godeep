@@ -373,6 +373,7 @@ type imageJob struct {
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
 	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
+	chosen         bool   // the script that asks for it has ended
 	gone           bool   // its blob: address stood for nothing when it was asked for
 	holds          bool   // the load event of the window waits for it
 	referrer       string // originating stylesheet URL for CSS url(...)
@@ -672,7 +673,7 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	}
 	p.imageEvents.loading(n, src)
 	over := p.imageEvents.begin(n)
-	j := &imageJob{ref: src, from: p.from(n)}
+	j := &imageJob{ref: src, from: p.from(n), chosen: !arrived}
 	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
 		delete(p.imageEvents.changing, key)
 		delete(p.broken, key)
@@ -745,7 +746,7 @@ func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 			}
 			p.download(ctx, slots, j, done)
 		}
-		if iso := rt.V8(); iso != nil && iso.Running() {
+		if iso := rt.V8(); iso != nil && iso.Running() && !j.chosen {
 			iso.EnqueueMicrotask(func(context.Context) { start() })
 		} else {
 			start()
