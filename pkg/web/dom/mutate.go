@@ -278,7 +278,7 @@ func (n *Node) checkInsert(child, ref, replacing *Node) error {
 		pos = ref.Index()
 	}
 	for i, c := range n.Children {
-		if c == replacing || c == child {
+		if c == replacing {
 			continue
 		}
 		switch c.Type {

@@ -306,17 +306,8 @@
   });
 
   // Buttons that open and close them.
-  const refers = (attr) => {
-    const set = new WeakMap();
-    return {
-      get() { const e = set.get(this); if (e) return e.isConnected ? e : null; const id = this.getAttribute(attr); return id ? g.document.getElementById(id) : null; },
-      set(e) { if (e === null || e === undefined) { set.delete(this); removeAttr(this, attr); } else { setAttr(this, attr, ""); set.set(this, e); } },
-      enumerable: true, configurable: true,
-    };
-  };
-  const popoverTarget = refers("popovertarget"), commandFor = refers("commandfor");
-  for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) Object.defineProperty(C.prototype, "popoverTargetElement", popoverTarget);
-  Object.defineProperty(g.HTMLButtonElement.prototype, "commandForElement", commandFor);
+  for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) _int.__refers(C, "popoverTargetElement", "popovertarget");
+  _int.__refers(g.HTMLButtonElement, "commandForElement", "commandfor");
   Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { return this.getAttribute("command") || ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
   _int.__invokes = (el) => !el.hasAttribute("disabled") && (el.hasAttribute("popovertarget") || (el.localName === "button" && el.hasAttribute("commandfor"))) && !!target(el);
   _int.__invoke = (el) => {

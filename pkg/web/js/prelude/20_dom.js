@@ -24,6 +24,7 @@
   const byIdCache = new Map();
   const textCache = new Map();
   const validAttrNames = new Set();
+  let explicit = null; // what scripts have set attributes to that name elements: element -> attribute -> an element or a list
   const validTagNames = new Map();
   const MUT_OPS = new Set(["setText", "setData", "setAttr", "removeAttr", "classOp", "insert", "replace", "remove", "setInnerHTML", "adopt", "attachRoots"]);
   function syncCache() {
@@ -473,6 +474,14 @@
   const byProxy = new WeakMap();
   // liveList is the list of n that op gives with a and b, always the same one.
   function liveList(n, proto, op, a, b) {
+    const to = _int.__movedTo(n); // in another document: the changes are told there
+    if (to) switch (op) {
+      case "children": return to.childNodes;
+      case "elements": return to.children;
+      case "byTag": return to.getElementsByTagName(a);
+      case "byTagNS": return to.getElementsByTagNameNS(a, b);
+      case "byClass": return to.getElementsByClassName(a);
+    }
     let all = n[LISTS];
     if (!all) { checkNode(n); define(n, LISTS, all = { children: null, elements: null, deep: null }); listed = true; }
     const own = op === "children" || op === "elements";
@@ -845,6 +854,8 @@
     insertBefore(c, ref) {
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
+      const there = _int.__movedTo(this);
+      if (there) return there.insertBefore(c, ref);
       if (c instanceof Attr) throw noChild("insertBefore");
       if (farThis(c) && c.nodeType === 9) throw new DOMException("Failed to execute 'insertBefore' on 'Node': Nodes of type '#document' may not be inserted inside nodes of type '" + this.nodeName + "'.", "HierarchyRequestError");
       need(take(c), "insertBefore");
@@ -896,6 +907,8 @@
     replaceChild(n, old) {
       if (farThis(this)) return this.replaceChild(n, old);
       checkNode(this);
+      const there = _int.__movedTo(this);
+      if (there) return there.replaceChild(n, old);
       if (n instanceof Attr) throw noChild("replaceChild");
       need(take(n), "replaceChild"); need(old, "replaceChild");
       if (hasData(this[NT]) || this[NT] === 10) throw new DOMException("Failed to execute 'replaceChild' on 'Node': This node type does not support this method.", "HierarchyRequestError");
@@ -1753,6 +1766,7 @@
       const own = owning;
       owning = false;
       D("setAttr", checkNode(this), n, v, own);
+      if (explicit !== null) explicit.get(this)?.delete(low);
       if (opens) _int.__opened(this, true);
       if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -1773,6 +1787,7 @@
       if (old === null) return;
       const who = watched(this, "attributes");
       D("removeAttr", checkNode(this), n);
+      if (explicit !== null) explicit.get(this)?.delete(low);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
@@ -1966,7 +1981,84 @@
     Object.defineProperty(Element.prototype, prop, {
       configurable: true, enumerable: true,
       get() { return this.getAttribute(attr); },
-      set(v) { if (v === null) removeAttr(this, attr); else setAttr(this, attr, String(v)); },
+      set(v) { if (v === null || v === undefined) removeAttr(this, attr); else setAttr(this, attr, String(v)); },
+    });
+  }
+  // Attributes that name other elements by id, or hold elements that a script
+  // has given: Element::GetElementAttribute, GetElementArrayAttribute and what
+  // sets them in Chromium 162. An element out of sight of this one isn't told.
+  const inSight = (el, other) => {
+    const top = other.getRootNode();
+    for (let r = el.getRootNode(); r; r = r._host && r._host.getRootNode()) if (r === top) return true;
+    return false;
+  };
+  const byID = (el, id) => {
+    if (id === "") return null;
+    const top = el.getRootNode();
+    if (el.isConnected) return top.getElementById(id);
+    for (const e of top.querySelectorAll("[id]")) if (e.getAttribute("id") === id) return e;
+    return null;
+  };
+  const isElement = (v) => v !== null && typeof v === "object" && v[NT] === 1;
+  const give = (el, attr, v) => {
+    if (v === null) { explicit?.get(el)?.delete(attr); removeAttr(el, attr); return; }
+    setAttr(el, attr, "");
+    explicit ??= new WeakMap();
+    let m = explicit.get(el);
+    if (!m) explicit.set(el, m = new Map());
+    m.set(attr, v);
+  };
+  _int.__refers = (C, prop, attr) => {
+    const name = C.name;
+    Object.defineProperty(C.prototype, prop, {
+      configurable: true, enumerable: true,
+      get() {
+        checkNode(this);
+        const e = explicit?.get(this)?.get(attr);
+        if (e) return inSight(this, e) ? e : null;
+        const id = this.getAttribute(attr);
+        return id === null ? null : byID(this, id);
+      },
+      set(v) {
+        checkNode(this);
+        v ??= null;
+        if (v !== null && !isElement(v)) throw new TypeError("Failed to set the '" + prop + "' property on '" + name + "': Failed to convert value to 'Element'.");
+        give(this, attr, v);
+      },
+    });
+  };
+  _int.__refers(Element, "ariaActiveDescendantElement", "aria-activedescendant");
+  const givenLists = new WeakMap(); // element -> attribute -> the array that was given out last
+  for (const [prop, attr] of [["ariaActionsElements", "aria-actions"], ["ariaControlsElements", "aria-controls"], ["ariaDescribedByElements", "aria-describedby"],
+    ["ariaDetailsElements", "aria-details"], ["ariaErrorMessageElements", "aria-errormessage"], ["ariaFlowToElements", "aria-flowto"], ["ariaLabelledByElements", "aria-labelledby"]]) {
+    Object.defineProperty(Element.prototype, prop, {
+      configurable: true, enumerable: true,
+      get() {
+        checkNode(this);
+        let list = explicit?.get(this)?.get(attr);
+        if (list && list.length) list = list.filter((e) => inSight(this, e));
+        else {
+          let ids = this.getAttribute(attr);
+          if (ids === null && attr === "aria-labelledby") ids = this.getAttribute("aria-labeledby");
+          list = ids === null ? null : ids.split(/[ \t\n\f\r]+/).map((id) => byID(this, id)).filter((e) => e !== null);
+        }
+        let had = givenLists.get(this);
+        if (list === null) { had?.delete(attr); return null; }
+        const last = had?.get(attr);
+        if (last && last.length === list.length && last.every((e, i) => e === list[i])) return last;
+        if (!had) givenLists.set(this, had = new Map());
+        had.set(attr, Object.freeze(list));
+        return list;
+      },
+      set(v) {
+        checkNode(this);
+        const bad = (why) => { throw new TypeError("Failed to set the '" + prop + "' property on 'Element': " + why); };
+        if (v === null || v === undefined) return give(this, attr, null);
+        if (typeof v !== "object" && typeof v !== "function" || typeof v[Symbol.iterator] !== "function") bad("The provided value cannot be converted to a sequence.");
+        const list = [];
+        for (const e of v) { if (!isElement(e)) bad("Failed to convert value to 'Element'."); list.push(e); }
+        give(this, attr, [...new Set(list)]);
+      },
     });
   }
   _int.__defineHandlers(Element.prototype, ["onbeforecopy", "onbeforecut", "onbeforepaste", "onfullscreenchange", "onfullscreenerror", "onsearch", "onwebkitfullscreenchange", "onwebkitfullscreenerror"]);
@@ -2174,7 +2266,7 @@
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
-    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
+    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v + 0; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
     focus(options = undefined) { checkNode(this); focusOn(this, options); }
     blur() { blurIt(this); }
@@ -2779,6 +2871,7 @@
         if (!ev.bubbles) return null;
         continue;
       }
+      if (ev.isTrusted && off(el)) return null; // what a person does; a script's event works
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
       if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
       if (!box && t !== "radio" || ev.button !== 0) return null;
@@ -3309,7 +3402,7 @@
 
     focus(options = undefined) { checkNode(this); focusOn(this, options); }
     blur() { blurIt(this); }
-    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v; }
+    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v + 0; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
@@ -3343,7 +3436,7 @@
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
-    get tabIndex() { const n = parseInt(this.getAttribute("tabindex"), 10); return Number.isNaN(n) ? (this.localName === "a" && this.hasAttribute("href") ? 0 : -1) : n; }
+    get tabIndex() { const n = parseInt(this.getAttribute("tabindex"), 10); return Number.isNaN(n) ? (this.localName === "a" && this.hasAttribute("href") ? 0 : -1) : n + 0; }
     set tabIndex(v) { this.setAttribute("tabindex", String(v | 0)); }
     get nonce() { return this.getAttribute("nonce") || ""; }
     set nonce(v) { this.setAttribute("nonce", String(v)); }
@@ -3918,7 +4011,6 @@
     insertNode(n) {
       const sc = this.startContainer;
       if (sc.nodeType === 8 || sc.nodeType === 7 || isText(sc) && !sc.parentNode || sc === n) throw rangeError("HierarchyRequestError", "Failed to execute 'insertNode' on 'Range': This node type does not support this method.");
-      const was = this.collapsed;
       let ref = isText(sc) ? sc : sc.childNodes[this.startOffset] || null;
       const parent = ref ? ref.parentNode : sc;
       if (parent instanceof Attr) throw noChild("insertBefore");
@@ -3932,7 +4024,7 @@
       let at = ref ? nodeIndexInParent(ref) : nodeLength(parent);
       const count = n.nodeType === 11 ? nodeLength(n) : 1;
       parent.insertBefore(n, ref);
-      if (was) this._put(this.startContainer, this.startOffset, parent, at + count);
+      if (this.collapsed) this._put(this.startContainer, this.startOffset, parent, at + count);
     }
     surroundContents(parent) {
       const part = (n) => { while (n && isText(n)) n = n.parentNode; return n; };
