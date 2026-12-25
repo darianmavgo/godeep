@@ -63,7 +63,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | the same | done |
 | 51c | Right-click menu of a link | "Open link in split view", "Create QR code for this link" | none | source |
 | 51d | Right-click menu of a picture | "Copy image", for a video "Copy video frame" | on Windows; GoDeep needs a clipboard for pictures first | source |
-| 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |
+| 52 | Address of a link under the mouse | a line in the bottom left corner after 80 ms: a third of the window wide, all of the address after 1.6 s; it moves out of the way of the mouse | the same, but it moves to the right corner where Chromium's goes below the window | done |
 | 53 | Printing | print preview | none | source |
 | 54 | Zoom | a bubble with percent, smaller, larger and Reset, for 1.5 s after a key or Ctrl and the wheel, or by a click on the lens in the address bar | the same, on a Mac the wheel scrolls with Ctrl too | done |
 | 55 | Shortcuts | 80 rows in `accelerator_table.cc`, some for the same thing | a part of them; the sign-in thread keeps the tables | source |

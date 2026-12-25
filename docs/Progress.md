@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1148 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1149 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -53,6 +53,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | 1080p60 video from a media source | 2026-12-24 00:16 |  | 2026-12-24 00:58 | Mac, 61ac9fd8, one run each, pictures a second: H.264 59.0 at page size, 52.4 filling a 1728x993 window at scale 2 (42.7 on c91e87a0), 57.7 with a busy script, 59.5 after a jump; VP9 59.7, 50.8, 56.4 and 59.5 (it stopped near 12 s on c91e87a0). AV1 in mp4 is not supported there. Left: filling the window; most of the time is yuv Table.Draw and copying window contents. e1f5200a: H.264 filling the window 49.3 a second after a start, 19.3 straight after nine page loads and 50.4 minutes later, clocks fast throughout; cause open. The drop to 19 did not come back: straight after nine loads 51.0 on e1f5200a and 50.5 with 6b445ecb; bbfc9390 after a start 54.4. |
 | @supports, :dir() and :lang() | 2026-12-23 20:14 |  |  | Conditions are evaluated: Chrome's answer for 150 of 162 tried. Wikipedia's search icon and radio buttons now as in Chrome. CSS nesting is still missing. |
+| Address of the link under the mouse | 2026-12-25 04:53 | n/a |  | In the bottom left corner as in Chromium 162: written, shortened, widened and faded alike, and on the other side when the mouse is near. Checked by tests and off screen beside Chromium 162's own; not yet in a real window, not run on the Mac |
 | BBC load | 2026-12-23 20:52 |  |  | The load event of a picture no longer reaches the window, which made BBC hang in 1 of 7 loads; 12 of 12 finished after it. Its ad frame stays blank and there is a gap above the first stories |
 | Background tabs | 2026-12-23 21:51 |  | 2026-12-23 23:36 | document.hidden, visibilityState, hasFocus and visibilitychange tell a page and its frames when their tab is behind another; it has no animation frames there and runs its scripts once a second, or once a minute after 5 minutes without media or a pop-up. Mac, 6e2afb83: an animated page got hidden, then visible, and Gomium's share of a core went from 2-12 % to 0 while it was behind. |
 | CSS Typed OM | 2026-12-25 00:49 | n/a |  | attributeStyleMap, computedStyleMap(), CSSStyleRule.styleMap and all value classes, after Chromium 162's source; 11,787 of the 11,838 Typed OM tests in Chromium's own suite that Chromium passes pass here. Left: CSS.registerProperty, white-space-collapse, texts that CSSOM does not shorten yet. Not tested on the Mac. |

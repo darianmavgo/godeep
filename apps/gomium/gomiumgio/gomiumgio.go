@@ -205,6 +205,7 @@ type Tab struct {
 	reloadBtn           widget.Clickable
 	homeBtn             widget.Clickable
 	starBtn, zoomBtn    widget.Clickable
+	status              statusBubble
 	history             []string
 	at                  int // history[at] is shown
 	places              places

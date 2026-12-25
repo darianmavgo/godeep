@@ -755,8 +755,7 @@ func (w *Tab) webView(gtx layout.Context) {
 
 	w.paintInnerBar(gtx, size, scale)
 	w.paintScrollbar(gtx, size, viewCSSH)
-	// Floating bottom-left hover URL preview pill (Chrome/Safari style).
-	w.paintHoverPill(gtx, size)
+	w.statusBubble(gtx, size)
 	// Top-center action toast (e.g. "Opening hardware video player…").
 	w.paintActionToast(gtx, size)
 }
@@ -1491,43 +1490,6 @@ func (w *Tab) advanceSmoothScroll(now time.Time) bool {
 	ws.scrollY += diff * alpha
 	ws.pageScrolled()
 	return true
-}
-
-func (w *Tab) paintHoverPill(gtx layout.Context, size image.Point) {
-	if w.hover == "" {
-		return
-	}
-	margin := gtx.Dp(8)
-	maxW := size.X - 2*margin
-	if maxW < gtx.Dp(80) {
-		return
-	}
-	pgtx := gtx
-	pgtx.Constraints = layout.Constraints{Max: image.Pt(maxW, gtx.Dp(28))}
-	m := op.Record(pgtx.Ops)
-	d := layout.Inset{Left: 9, Right: 9, Top: 4, Bottom: 4}.Layout(pgtx, func(gtx layout.Context) layout.Dimensions {
-		return w.text(gtx, w.hover, mono, 11, w.pal.ink, font.Normal)
-	})
-	call := m.Stop()
-	if d.Size.X <= 0 || d.Size.Y <= 0 {
-		return
-	}
-	pillW := min(d.Size.X, maxW)
-	pillH := d.Size.Y
-	pillSz := image.Pt(pillW, pillH)
-	pos := image.Pt(margin, max(margin, size.Y-pillH-margin))
-	st := op.Offset(pos).Push(gtx.Ops)
-	r := gtx.Dp(6)
-	rrect(gtx, pillSz, r, w.pal.ruleStrong)
-	inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
-	if pillSz.X > 2 && pillSz.Y > 2 {
-		rrect(gtx, pillSz.Sub(image.Pt(2, 2)), max(1, r-1), withAlpha(w.pal.head, 0xf2))
-	}
-	inner.Pop()
-	cl := clip.Rect{Max: pillSz}.Push(gtx.Ops)
-	call.Add(gtx.Ops)
-	cl.Pop()
-	st.Pop()
 }
 
 // moveMods can be held with the keys that move the caret of a field.
