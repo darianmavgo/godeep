@@ -414,7 +414,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		return
 	}
 	switch prop {
-	case "margin", "padding":
+	case "margin", "padding", "scroll-margin", "scroll-padding":
 		sides := varSides(val)
 		if sides == nil {
 			return
@@ -423,7 +423,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		for i, name := range names {
 			emit(name, sides[i], imp, order, out)
 		}
-	case "margin-block", "padding-block":
+	case "margin-block", "padding-block", "scroll-margin-block", "scroll-padding-block":
 		base := strings.TrimSuffix(prop, "-block")
 		parts := tokenize(val)
 		if len(parts) == 1 {
@@ -433,7 +433,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit(base+"-top", parts[0], imp, order, out)
 			emit(base+"-bottom", parts[1], imp, order, out)
 		}
-	case "margin-inline", "padding-inline":
+	case "margin-inline", "padding-inline", "scroll-margin-inline", "scroll-padding-inline":
 		base := strings.TrimSuffix(prop, "-inline")
 		parts := tokenize(val)
 		if len(parts) == 1 {
@@ -501,7 +501,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
 		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "mask-image", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "background-attachment", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
-		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
+		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-initial-target", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
 		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "zoom", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "contain", "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "appearance", "-webkit-appearance", "accent-color", "caret-color", "resize", "content",
@@ -519,6 +519,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		emit(prop, fromSides(val, prop[len(prop)-1] == 'x'), imp, order, out)
 	case "scroll-margin-block-start", "scroll-padding-block-start":
 		emit(strings.Replace(prop, "block-start", "top", 1), val, imp, order, out)
+	case "scroll-margin-block-end", "scroll-padding-block-end":
+		emit(strings.Replace(prop, "block-end", "bottom", 1), val, imp, order, out)
+	case "scroll-margin-inline-start", "scroll-padding-inline-start":
+		emit(strings.Replace(prop, "inline-start", "left", 1), val, imp, order, out)
+	case "scroll-margin-inline-end", "scroll-padding-inline-end":
+		emit(strings.Replace(prop, "inline-end", "right", 1), val, imp, order, out)
 	case "-webkit-transform", "-webkit-transform-origin":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "container":
@@ -1204,6 +1210,15 @@ func (dp *declParsed) wrong(val string) bool {
 		return !isKeyword(dp.id, val)
 	}
 	switch dp.id {
+	case propScrollFirst:
+		snapSeen.Store(true)
+		return !strings.EqualFold(val, "none") && !strings.EqualFold(val, "nearest")
+	case propSnapType:
+		_, ok := ParseSnapType(val)
+		return !ok
+	case propSnapAlign:
+		_, ok := snapAlign(val)
+		return !ok
 	case propCursor:
 		return cursorWord(val) == ""
 	case propPositionArea:

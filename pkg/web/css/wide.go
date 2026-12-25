@@ -102,6 +102,18 @@ func inheritProp(st, from *Style, id propID) {
 		st.KeepScroll = from.KeepScroll
 	case propMaskComposite:
 		st.MaskOp = from.MaskOp
+	case propScrollMarginTop, propScrollMarginRight, propScrollMarginBottom, propScrollMarginLeft:
+		st.ScrollMargin[id-propScrollMarginTop] = from.ScrollMargin[id-propScrollMarginTop]
+	case propScrollPadTop, propScrollPadRight, propScrollPadBottom, propScrollPadLeft:
+		st.ScrollPad[id-propScrollPadTop] = from.ScrollPad[id-propScrollPadTop]
+	case propSnapType:
+		st.SnapType = from.SnapType
+	case propSnapAlign:
+		st.SnapAlign = from.SnapAlign
+	case propScrollFirst:
+		st.ScrollFirst = from.ScrollFirst
+	case propSnapStop:
+		st.SnapStop = from.SnapStop
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:

@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
+	snaps "godeep/pkg/web/snap"
 )
 
 // BoxShadow represents one parsed CSS box-shadow layer.
@@ -38,9 +39,13 @@ type Style struct {
 	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude
 	TextFill                color.NRGBA // what text is painted with, if HasFill
 	HasFill                 bool
-	KeepScroll              bool   // overscroll-behavior: the page doesn't scroll on when it is at its end
-	NoAnchor                bool   // overflow-anchor: none: the window doesn't stay at it when what is above it grows
-	ScrollMargin, ScrollPad Length // the space above the element, and in it, when it is scrolled to
+	KeepScroll              bool      // overscroll-behavior: the page doesn't scroll on when it is at its end
+	NoAnchor                bool      // overflow-anchor: none: the window doesn't stay at it when what is above it grows
+	ScrollMargin, ScrollPad [4]Length // the space around the element, and in it, when it is scrolled to
+	SnapType                SnapType
+	SnapAlign               [2]snaps.Align // block and inline
+	SnapStop                bool           // scroll-snap-stop: always
+	ScrollFirst             bool           // scroll-initial-target: nearest
 	BoxShadows              []BoxShadow
 	TextShadows             []BoxShadow
 	Decoration              Decoration
@@ -234,7 +239,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 	}
 	return a.Display == b.Display &&
 		a.FlowRoot == b.FlowRoot && a.OldBox == b.OldBox && a.BoxSizing == b.BoxSizing &&
-		a.Position == b.Position &&
+		a.Position == b.Position && a.SnapType == b.SnapType && a.SnapAlign == b.SnapAlign && a.SnapStop == b.SnapStop && a.ScrollFirst == b.ScrollFirst && a.ScrollMargin == b.ScrollMargin && a.ScrollPad == b.ScrollPad &&
 		a.Float == b.Float && a.Clear == b.Clear &&
 		a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom && a.Left == b.Left &&
 		a.Width == b.Width && a.Height == b.Height &&
@@ -453,7 +458,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	var wins [propCount]winner
-	var mask [4]uint64
+	var mask [5]uint64
 	var customWins map[string]winner
 	var others otherSides
 
@@ -921,7 +926,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if st.RTL {
 		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
 			{propBorderLeftWidth, propBorderRightWidth}, {propBorderLeftStyle, propBorderRightStyle}, {propBorderLeftColor, propBorderRightColor},
-			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR}} {
+			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR},
+			{propScrollMarginLeft, propScrollMarginRight}, {propScrollPadLeft, propScrollPadRight}} {
 			others.turn(&wins, &mask, side[0], side[1])
 		}
 	}
@@ -1893,15 +1899,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
 		st.KeepScroll = len(f) > 0 && (f[len(f)-1] == "contain" || f[len(f)-1] == "none")
 	}
-	for id, to := range map[propID]*Length{propScrollMargin: &st.ScrollMargin, propScrollPad: &st.ScrollPad} {
-		if has(id) {
-			if f := strings.Fields(strVal(id)); len(f) > 0 { // the first is the top
-				if l, ok := parseLen(f[0]); ok {
-					*to = l
-				}
-			}
-		}
-	}
+	st.setSnap(has, strVal)
 	if has(propTextFill) {
 		if c, current, ok := parsePlainColor(strVal(propTextFill), st.UsedDarkScheme, st.Color); ok {
 			st.TextFill, st.HasFill = c, !current

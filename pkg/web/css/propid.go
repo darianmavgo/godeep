@@ -11,7 +11,7 @@ import (
 // propID uniquely identifies a supported CSS longhand property so cascade
 // resolution uses a stack-allocated fixed array and uint64 bitmask instead of
 // per-element map[string]winner allocations.
-type propID uint8
+type propID uint16
 
 const (
 	propCustom propID = iota // --* custom properties or unknown
@@ -192,8 +192,18 @@ const (
 	propBGFixed
 	propTextFill
 	propOverscroll
-	propScrollMargin
-	propScrollPad
+	propScrollMarginTop
+	propScrollMarginRight
+	propScrollMarginBottom
+	propScrollMarginLeft
+	propScrollPadTop
+	propScrollPadRight
+	propScrollPadBottom
+	propScrollPadLeft
+	propSnapType
+	propSnapAlign
+	propSnapStop
+	propScrollFirst
 	propOverflowAnchor
 	propTextShadow
 	propFilter
@@ -269,10 +279,10 @@ const (
 	propSpaces // white-space-collapse
 	propLineBreak
 	propWraps // text-wrap-mode
-	propCount // must remain <= 256 for [4]uint64 bitmask
+	propCount // must remain <= 320 for [5]uint64 bitmask
 )
 
-var _ [256 - int(propCount)]struct{}
+var _ [320 - int(propCount)]struct{}
 
 var propByName = map[string]propID{
 	"font-size":                  propFontSize,
@@ -301,10 +311,18 @@ var propByName = map[string]propID{
 	"-webkit-text-fill-color":    propTextFill,
 	"overscroll-behavior":        propOverscroll,
 	"overscroll-behavior-y":      propOverscroll,
-	"scroll-margin":              propScrollMargin,
-	"scroll-margin-top":          propScrollMargin,
-	"scroll-padding":             propScrollPad,
-	"scroll-padding-top":         propScrollPad,
+	"scroll-margin-top":          propScrollMarginTop,
+	"scroll-margin-right":        propScrollMarginRight,
+	"scroll-margin-bottom":       propScrollMarginBottom,
+	"scroll-margin-left":         propScrollMarginLeft,
+	"scroll-padding-top":         propScrollPadTop,
+	"scroll-padding-right":       propScrollPadRight,
+	"scroll-padding-bottom":      propScrollPadBottom,
+	"scroll-padding-left":        propScrollPadLeft,
+	"scroll-snap-type":           propSnapType,
+	"scroll-snap-align":          propSnapAlign,
+	"scroll-snap-stop":           propSnapStop,
+	"scroll-initial-target":      propScrollFirst,
 	"overflow-anchor":            propOverflowAnchor,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,
