@@ -24,6 +24,8 @@ import (
 // frame is the document in an <iframe>: a page of its own, which its element
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
+	load    func() // tells of its load event, until it has
+	heard   bool   // its page has had that
 	src     frameSource
 	page    *Page // nil until it can be shown, and if nothing of it can be seen
 	live    *Page // what page was set to
@@ -244,7 +246,7 @@ func sourceAllows(s, origin string) bool {
 
 // openFrame shows src in the iframe n, in place of what it showed. done is
 // called when that has loaded.
-func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
+func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	var before use
 	if f := p.frames[n]; f != nil {
 		before = f.before
@@ -276,13 +278,14 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
 		}
+		load()
 		done()
 		return
 	}
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -297,6 +300,13 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	rt := p.Runtime
 	opt := p.frameOptions(n, f, w, h)
+	opt.onLoad = func() { // it may go on for long after that
+		rt.Post(func() {
+			if f.heard = true; f.page != nil {
+				f.tellLoad()
+			}
+		})
+	}
 	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, rt, n, f, sub, do) }
 	if p.ownFrame(n, src) {
 		opt.turn = turn
@@ -326,6 +336,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				p.showFrame(n, f, sub)
 			}
 			f.early = nil
+			f.tellLoad()
 			done()
 		})
 	})
@@ -356,6 +367,17 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
+	if f.heard {
+		p.Runtime.Post(f.tellLoad)
+	}
+}
+
+// tellLoad fires the load event of the iframe, once.
+func (f *frame) tellLoad() {
+	if load := f.load; load != nil {
+		f.load = nil
+		load()
+	}
 }
 
 // turnOf runs do for the page sub, which is loading in f, on the goroutine of p,
@@ -376,7 +398,7 @@ func (p *Page) turnOf(ctx context.Context, rt *js.Runtime, n *dom.Node, f *frame
 			p.bridgeTo(n, f, sub)
 		}
 		do()
-		ran = true
+		ran, p.turned = true, true
 	})
 	select {
 	case <-done:
@@ -633,7 +655,7 @@ func (p *Page) fitFrames() {
 			}
 		case f.page == nil && !f.asked:
 			f.name.trail.next.how = "stay"
-			p.openFrame(n, f.src, func() {})
+			p.openFrame(n, f.src, func() {}, func() {})
 		case f.page != nil:
 			f.page.SetPixelRatio(p.PixelRatio())
 			f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
@@ -862,7 +884,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	}
 	if f.page == nil && !f.asked { // it was closed, having no size. It is wanted after all
 		f.name.trail.next.how = "stay"
-		p.openFrame(n, f.src, func() {})
+		p.openFrame(n, f.src, func() {}, func() {})
 		if f = p.frames[n]; f == nil {
 			return false
 		}

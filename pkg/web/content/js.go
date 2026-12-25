@@ -1723,6 +1723,9 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		if p.onLoad != nil {
+			p.onLoad()
+		}
 		p.passwordNotes()
 		p.noticeMeta()
 		p.loadEnded = true
@@ -3503,10 +3506,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	rt := p.Runtime
 	rt.Begin()
-	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
-		defer rt.Done()
-		fireLoad()
-	})
+	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3547,7 +3547,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		p.AddConsole("error", unsafe.Error())
 	}
 	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
-		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
+		p.Runtime.Post(func() {
+			p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad, func() {})
+		})
 		return
 	}
 	targetURL := u.String()
@@ -3675,14 +3677,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
-				defer rt.Done()
-				if !whole {
-					tell(in.Ended())
-				}
 				if refused {
 					p.shutFrame(n)
 				}
 				fireLoad()
+			}, func() {
+				defer rt.Done()
+				if !whole {
+					tell(in.Ended())
+				}
 			})
 		})
 	})

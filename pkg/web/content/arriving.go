@@ -417,6 +417,11 @@ func (p *Page) settleAlone(ctx context.Context, limit, wait time.Duration) {
 	}
 }
 
+// goesOn reports whether a script has sent the page on to another. Its window does that.
+func (p *Page) goesOn() bool {
+	return p.PendingNav != "" || p.PendingPost != nil || p.PendingReload
+}
+
 // await waits for what the parser waits for. Meanwhile the page goes to its
 // owner, and what else comes of the document starts its downloads. blank is when a
 // page without a body is shown too.
@@ -428,11 +433,16 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 			p.arriving.in.rest()
 		}
 	}
-	var idle *js.Settling // of a page that no window has: nothing else runs its tasks
-	if p.onLive == nil && p.turn == nil && p.wallClock && p.Runtime != nil {
+	var idle *js.Settling // of a page that no window has yet, or none at all: nothing else runs its tasks
+	if p.turn == nil && p.wallClock && p.Runtime != nil {
 		idle = p.Runtime.Settling(math.MaxInt64/2, 0)
 	}
 	for {
+		left := time.Until(blank)
+		if p.onLive != nil && (left <= 0 || p.goesOn() || p.Doc.First("body") != nil) {
+			p.goLive()
+			idle = nil
+		}
 		var show <-chan time.Time
 		var posted <-chan func()
 		if idle != nil {
@@ -440,11 +450,15 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 			if err != nil {
 				return
 			}
+			if p.onLive != nil {
+				if p.goesOn() {
+					continue
+				}
+				sleep = min(sleep, left)
+			}
 			show, posted = time.After(sleep), p.Runtime.Posted()
-		} else if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
+		} else if p.onLive != nil {
 			show = time.After(left)
-		} else {
-			p.goLive()
 		}
 		select {
 		case <-wait:
