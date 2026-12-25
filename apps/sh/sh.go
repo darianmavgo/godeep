@@ -34,6 +34,7 @@ import (
 	"godeep/kernel/vfs"
 	"godeep/net/tailscale"
 	"godeep/pkg/gooutside"
+	"godeep/pkg/web/content"
 )
 
 // Env is what the shell is given. (Phase 2 replaces this with capabilities.)
@@ -99,6 +100,9 @@ type Env struct {
 	Driven *driven
 	// Browsers has what the windows of Gomium on the desktop share; nil: nothing.
 	Browsers *gomiumgio.Profiles
+	// MediaKeys gives the play, back and forward keys to pages in Gomium; nil: they
+	// are the Player's.
+	MediaKeys *content.MediaKeys
 	// Limits apply to every process this shell starts (restrict narrows
 	// them); with limits set, builtins run as processes too.
 	Limits proc.Limits

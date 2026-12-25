@@ -390,8 +390,9 @@
   // old ancestor the pointer left, pointerover/mouseover on the new target
   // and pointerenter/mouseenter on each new ancestor, outermost first.
   // All pointer events come before the mouse events, and say that no button
-  // changed.
-  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init) => {
+  // changed. With gone, what the pointer was over was taken out of the page:
+  // oldEl, which it was in, hears of no pointerout.
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
     const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
@@ -400,7 +401,7 @@
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
       const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
-        send(oldEl, "out", newEl, true, was);
+        if (!gone) send(oldEl, "out", newEl, true, was);
         for (const n of left) send(n, "leave", newEl, false);
       }
       if (newEl) {
@@ -634,14 +635,13 @@
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = name.slice(2);
-      Object.defineProperty(proto, name, {
-        configurable: true, enumerable: true,
-        get() {
+      const d = {
+        get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
           return (this[H] && this[H][type]) || null;
         },
-        set(fn) {
+        set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) { // the attribute's text no longer counts
             const src = this.getAttribute(name);
@@ -671,7 +671,8 @@
             });
           }
         },
-      });
+      };
+      Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));
     }
   });
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a

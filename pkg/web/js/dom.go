@@ -12,6 +12,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/xpath"
 )
@@ -70,6 +71,7 @@ type DOM struct {
 	nodes    nodeTable
 	selCache map[string][]css.Selector
 	xpaths   map[string]*xpath.Expr
+	writers  map[*dom.Node]*dom.Stream // of the documents that scripts write
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -697,55 +699,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 		tok := toStr(arg(2))
 		cur := n.Get("class")
 		has := dom.HasClassWord(cur, tok)
-		var next string
-		var res bool
-		changed := false
-		switch cop {
-		case "add":
-			res = true
-			if !has {
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
-		case "remove":
-			res = false
-			if has {
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			}
-		case "toggle":
-			if has {
-				res = false
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			} else {
-				res = true
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
+		res := cop == "add" || cop == "toggle" && !has
+		// What is left is written with each word once ("ordered set serializer").
+		var words []string
+		for _, w := range strings.FieldsFunc(cur, func(r rune) bool { return strings.ContainsRune(" \t\n\f\r", r) }) {
+			if (res || w != tok) && !slices.Contains(words, w) {
+				words = append(words, w)
 			}
 		}
+		if res && !has {
+			words = append(words, tok)
+		}
+		next := strings.Join(words, " ")
+		changed := next != cur
 		if changed {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
@@ -867,6 +833,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.invalidateIdx()
 		d.changedIn(n)
+		d.removed()
 		return nil, nil
 	case "remove":
 		if n.Parent != nil {
@@ -877,6 +844,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 			n.Remove()
 			d.invalidateIdx()
+			d.removed()
 		}
 		return nil, nil
 	case "clone":
@@ -964,6 +932,61 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.learn(doc)
 		return d.ID(doc), nil
+	case "mode": // [mode]: 1 for no quirks, 2 for limited, 3 for quirks mode
+		if len(a) > 2 {
+			n.Mode = html.Mode(toInt(arg(1)))
+		}
+		if n.LineQuirks() && !n.Quirks() {
+			return int(html.ModeLimited), nil
+		} else if n.Quirks() {
+			return int(html.ModeQuirks), nil
+		}
+		return int(html.ModeNoQuirks), nil
+	case "writeOpen": // the document starts again, empty, for write
+		if d.writers == nil {
+			d.writers = map[*dom.Node]*dom.Stream{}
+		}
+		n.Mode = html.ModeNoQuirks
+		d.writers[n] = dom.NewWriter(n)
+		return nil, nil
+	case "writePart": // text, whether it is the last → what is left behind a script, and the pieces before
+		w := d.writers[n]
+		if w == nil {
+			return nil, nil
+		}
+		last := arg(2) == true
+		pieces, _ := w.Write(toStr(arg(1)), last)
+		rest := w.Rest()
+		if last && rest == "" {
+			delete(d.writers, n)
+		}
+		out := []any{rest}
+		for _, p := range pieces {
+			switch {
+			case p.Mode != 0:
+				p.Add()
+			case p.Text != "":
+				out = append(out, []any{d.ID(p.Parent), p.Text})
+			case p.Attrs != nil:
+				names := []any{}
+				for _, at := range p.Attrs {
+					names = append(names, at[0], at[1])
+				}
+				out = append(out, []any{d.ID(p.Parent), names})
+			default:
+				kids := []any{}
+				for _, k := range p.Kids {
+					d.learn(k)
+					kids = append(kids, d.ID(k))
+				}
+				before := 0
+				if p.Before != nil {
+					before = d.ID(p.Before)
+				}
+				out = append(out, []any{d.ID(p.Parent), kids, before, p.Shadow})
+			}
+		}
+		return out, nil
 	case "parseXML": // text, media type
 		doc := dom.ParseXML(toStr(arg(0)), toStr(arg(1)))
 		d.learn(doc)
@@ -1601,4 +1624,11 @@ func attrSpace(n *dom.Node, prefix string) (string, bool) {
 		return "http://www.w3.org/1999/xlink", true
 	}
 	return uri, ok
+}
+
+// removed tells the page that a node was taken out of its place.
+func (d *DOM) removed() {
+	if h, ok := d.host.(interface{ NodeRemoved() }); ok {
+		h.NodeRemoved()
+	}
 }

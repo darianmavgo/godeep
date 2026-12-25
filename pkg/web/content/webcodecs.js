@@ -6,6 +6,13 @@
   const g = globalThis;
   const err = (name, msg) => new DOMException(msg, name);
   const idl = (C, ...statics) => {
+    // The order of Chromium's: values, functions, the constructor.
+    const own = Object.getOwnPropertyDescriptors(C.prototype), rank = (k) => (k === "constructor" ? 2 : own[k].get ? 0 : 1);
+    for (const k of Object.keys(own).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
+      if (!own[k].configurable) continue;
+      delete C.prototype[k];
+      Object.defineProperty(C.prototype, k, own[k]);
+    }
     for (const o of [C.prototype, C]) for (const k of Object.getOwnPropertyNames(o)) {
       if (o === C ? !statics.includes(k) : k === "constructor") continue;
       const d = Object.getOwnPropertyDescriptor(o, k);
@@ -77,6 +84,7 @@
     delete c.moves;
     return c;
   };
+  const chunks = {}; // by their kind
   const secret = {}, all = []; // how the objects go into messages (42_worker.js)
   // chunkClass makes the class for a kind of chunk. It returns how to tell one
   // (is) and what it has (of).
@@ -108,6 +116,7 @@
       }
     } }[name];
     idl(C);
+    chunks[kind] = peek;
     all.push({
       name, is: peek.is, make: peek.make, stored: "Encoded chunks cannot be serialized for storage.",
       parts: (x) => { const c = peek.of(x); return [c.data, c.type, c.timestamp, c.duration]; },
@@ -239,10 +248,13 @@
     if (c.description) c.description = bytesOf(c.description).slice();
     return c;
   };
+  // cannot is why nothing decodes what is known otherwise.
+  const cannot = "Unsupported configuration. Check isConfigSupported() and separately verify the description (if required) prior to calling configure().";
+  const refusal = (why) => err(why === cannot ? "OperationError" : "NotSupportedError", why);
   // wrong is why a decoder can't take c, "" if it can.
   const wrong = (c) => {
     if (!codec("sound", 0, c.codec)) return "Unknown or ambiguous codec name.";
-    const d = c.description, own = c.codec === "flac" || c.codec === "vorbis";
+    const d = c.description, own = c.codec === "flac" || c.codec === "fLaC" || c.codec === "vorbis";
     if (own && !d) return "Invalid config; description is required.";
     if (own && !d.length) return "Invalid config; description must not be empty.";
     if (c.codec === "opus") {
@@ -320,7 +332,7 @@
         if (this.#begun) codec("flush", this.#id, -1); // what came before is done first
         else {
           const id = this.#id;
-          setTimeout(() => { if (this.#id === id) this.#shut(err("NotSupportedError", why)); }, 0);
+          setTimeout(() => { if (this.#id === id) this.#shut(refusal(why)); }, 0);
         }
         return;
       }
@@ -378,7 +390,7 @@
     #tell() {
       if (this.#told) return;
       this.#told = true;
-      setTimeout(() => { this.#told = false; this.dispatchEvent(new Event("dequeue")); }, 0);
+      setTimeout(() => { this.#told = false; tools.send(this, new Event("dequeue")); }, 0);
     }
     #hear(what, a, ...more) {
       switch (what) {
@@ -400,14 +412,14 @@
           this.#tell();
           return;
         case "flushed":
-          if (a < 0) return this.#shut(err("NotSupportedError", this.#bad));
+          if (a < 0) return this.#shut(refusal(this.#bad));
           {
             const done = () => { this.#flushes.get(a)?.resolve(); this.#flushes.delete(a); };
             if (this.#told) setTimeout(done, 0); // after its event
             else done();
           }
           return;
-        case "unsupported": return this.#shut(err("NotSupportedError", a));
+        case "unsupported": return this.#shut(refusal(cannot));
         case "failed": return this.#shut(err("EncodingError", "Decoding error."));
       }
     }
@@ -422,16 +434,14 @@
   decoderClass("AudioDecoder", {
     chunks: chunkClass("Audio"), configOf, wrong,
     configure: (id, c) => codec("configure", id, "sound", c.codec, c.description, c.sampleRate, c.numberOfChannels),
-    output: (c, chunk, [a, format, rate, channels, frames]) => new AudioData(secret, chunk.timestamp, { format, rate, frames, channels, bytes: new Uint8Array(a) }),
+    output: (c, chunk, [a, at, format, rate, channels, frames]) => new AudioData(secret, at, { format, rate, frames, channels, bytes: new Uint8Array(a) }),
     support: (c) => {
       const copy = { codec: c.codec };
       if (c.description?.length) copy.description = c.description.buffer;
-      return { config: { ...copy, numberOfChannels: c.numberOfChannels, sampleRate: c.sampleRate }, supported: !!codec("sound", 0, c.codec) };
+      return { config: { ...copy, numberOfChannels: c.numberOfChannels, sampleRate: c.sampleRate }, supported: codec("sound", 0, c.codec) === 2 };
     },
   });
 
-  return Object.assign((id, ...m) => open.get(id)?.(...m), {
-    clones: all,
-    open, tools: { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID },
-  });
+  const tools = { cannot, chunks, audioOf: sound.of, whole, err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID };
+  return Object.assign((id, ...m) => open.get(id)?.(...m), { clones: all, open, tools });
 })

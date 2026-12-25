@@ -441,6 +441,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
+		MediaKeys:      p.mediaKeys,
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,
@@ -482,6 +483,8 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			}
 		},
 		Fullscreen: p.canFull && p.mayFull(n, f),
+		Float:      p.openFloat,
+		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown

@@ -73,7 +73,11 @@ type Options struct {
 	SoundClock func() time.Duration
 	// VideoDecoder decodes H.264 in hardware; nil leaves pages with AV1.
 	VideoDecoder content.VideoDecoderFunc
-	NoVP9        bool // see content.Options
+	NoVP9        bool               // see content.Options
+	MediaKeys    *content.MediaKeys // see content.Options
+	// WriteClipboard has what is copied at once, on any goroutine. If nil, Gio has
+	// it with the next frame.
+	WriteClipboard func(text string)
 	// FreeSound lets every page play sound before a click, for tests: Chromium's
 	// --autoplay-policy=no-user-gesture-required.
 	FreeSound bool
@@ -100,6 +104,11 @@ type Options struct {
 	// NewWindow opens one more window of this browser on target. made, if it is
 	// set, is called with it before its first frame.
 	NewWindow func(target string, made func(*Window))
+	// OpenFloat opens the small window of a video, over all others; nil: pages have
+	// no picture in picture.
+	OpenFloat func(*Floating)
+	// Raise brings this window to the front.
+	Raise func()
 	// Files is for the files that are saved; nil: they are only named.
 	Files *FileManager
 }

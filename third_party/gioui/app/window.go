@@ -106,6 +106,8 @@ type Window struct {
 		size image.Point
 		off  image.Point
 		deco op.CallOp
+		// unseen is FrameEvent.Unseen
+		unseen bool
 	}
 }
 
@@ -229,6 +231,14 @@ func (w *Window) processFrame(frame *op.Ops, ack chan<- struct{}) {
 	ops.AddCall(&wrapper.Internal, &frame.Internal, ops.PC{}, ops.PCFor(&frame.Internal))
 	off.Pop()
 	w.lastFrame.deco.Add(wrapper)
+	if w.lastFrame.unseen {
+		w.queue.Frame(wrapper)
+		if ack != nil {
+			ack <- struct{}{}
+		}
+		w.updateState()
+		return
+	}
 	if err := w.validateAndProcess(w.lastFrame.size, w.lastFrame.sync, wrapper, ack); err != nil {
 		w.destroyGPU()
 		w.gpuErr = err
@@ -643,6 +653,7 @@ func (w *Window) processEvent(e event.Event) bool {
 		w.lastFrame.size = e2.Size
 		w.lastFrame.sync = e2.Sync
 		w.lastFrame.off = offset
+		w.lastFrame.unseen = e2.Unseen
 		e2.Size = e2.Size.Sub(offset)
 		w.coalesced.frame = &e2
 	case DestroyEvent:
@@ -994,6 +1005,15 @@ func SystemButtons(h unit.Dp) Option {
 func TopMost(enabled bool) Option {
 	return func(_ unit.Metric, cnf *Config) {
 		cnf.TopMost = enabled
+	}
+}
+
+// Aside has the window open in the lower right corner of the screen, as far from
+// its edges as a picture in picture of Chromium, and without the focus. It keeps
+// the shape of size while it is resized. Only on Windows so far.
+func Aside(shape image.Point) Option {
+	return func(_ unit.Metric, cnf *Config) {
+		cnf.aside = shape
 	}
 }
 

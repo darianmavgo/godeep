@@ -142,6 +142,8 @@
       if (callback && reads(it.store) && !it.file) { const text = it.text; setTimeout(() => callback(text), 0); }
     },
     getAsFile() { const it = of(this); return reads(it.store) && it.file || null; },
+    webkitGetAsEntry() { of(this); return null; }, // files from other programs have one, and those can't be dropped here yet
+    async getAsFileSystemHandle() { of(this); return null; },
   });
 
   // __transfer makes the data of an event: "readable" for paste, "writable" for

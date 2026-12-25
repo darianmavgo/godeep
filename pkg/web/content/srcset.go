@@ -6,7 +6,6 @@ import (
 	"strings"
 	"weak"
 
-	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -207,7 +206,7 @@ func (p *Page) choosePicture(n *dom.Node) string {
 		if w := p.autoSize(n, sizes); w > 0 {
 			return w
 		}
-		return slotSize(sizes, screen)
+		return screen.Sizes(sizes)
 	}
 	from := func(set, sizes string) candidate {
 		all := parseSrcset(set)
@@ -323,49 +322,4 @@ func (p *Page) clearPicture(n *dom.Node) {
 		p.dropPicture(n)
 		p.boxDirty, p.frameDirty = true, true
 	}
-}
-
-// slotSize is how wide a picture is by a sizes attribute.
-func slotSize(sizes string, on css.Screen) float64 {
-	depth, start := 0, 0
-	for i := 0; i <= len(sizes); i++ {
-		if i < len(sizes) {
-			switch sizes[i] {
-			case '(':
-				depth++
-			case ')':
-				depth--
-			}
-			if sizes[i] != ',' || depth > 0 {
-				continue
-			}
-		}
-		part := strings.TrimSpace(sizes[start:i])
-		start = i + 1
-		// The length is the last word, or the last function.
-		cut, inside := 0, 0
-		for j := range part {
-			switch part[j] {
-			case '(':
-				inside++
-			case ')':
-				inside--
-			case ' ', '\t', '\n', '\r', '\f':
-				if inside == 0 {
-					cut = j + 1
-				}
-			}
-		}
-		length, ok := css.ParseLength(part[cut:])
-		if !ok || length.Unit == css.UnitAuto || length.Unit == css.UnitNumber && length.Value != 0 {
-			continue
-		}
-		if cond := strings.TrimSpace(part[:cut]); cond != "" && !on.Matches(cond) {
-			continue
-		}
-		if v, ok := on.Px(length, on.W); ok && v >= 0 {
-			return v
-		}
-	}
-	return on.W
 }

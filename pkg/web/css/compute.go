@@ -27,6 +27,7 @@ type Style struct {
 	Display                 string
 	Color                   color.NRGBA
 	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
+	bodyColor               *color.NRGBA      // of the body around, in quirks mode, for tables
 	ColorScheme             string            // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
 	UsedDarkScheme          bool              // resolved used color-scheme: true when dark
 	Background              color.NRGBA
@@ -347,6 +348,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Display:         "inline",
 		Color:           parent.Color,
 		Shades:          parent.inkOnly(),
+		bodyColor:       parent.bodyColor,
 		ColorScheme:     parent.ColorScheme,
 		UsedDarkScheme:  parent.UsedDarkScheme,
 		Opacity:         1,
@@ -517,14 +519,6 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	place, near = 0, 0 // what attributes say is weaker than any layer
-	// Blink quirks.css: in quirks mode (document without <!DOCTYPE>),
-	// form has margin-block-end: 1em (margin-bottom: 1em).
-	if pseudoElem == "" && n.Tag == "form" && isQuirksMode(n) {
-		consider(&Decl{Prop: "margin-bottom", Value: "1em"}, OriginUA, [3]int{0, 0, 1}, -3)
-	}
-	if pseudoElem == "" && n.Tag == "table" && parent.TextAlign != "left" && isQuirksMode(n) {
-		consider(&Decl{Prop: "text-align", Value: "start"}, OriginUA, [3]int{0, 0, 0}, -3)
-	}
 	// Legacy HTML presentational attributes (specificity 0,0,0, Author origin).
 	if pseudoElem == "" {
 		if dir := dirOf(n); dir != "" {
@@ -665,6 +659,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if inline := strings.TrimSpace(on.inline(n)); inline != "" {
 			place = unlayered
 			ord := 0
+			if n.Quirks() {
+				inline = Quirky(inline, true)
+			}
 			decls := parseDecls(inline, &ord)
 			for i := range decls {
 				// Inline style beats every selector, however many ids it has.
@@ -902,7 +899,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if delete(st.Shades, propColor); sh != nil {
 				st.Shades = map[propID]*shade{propColor: sh}
 			}
+		} else if parent.bodyColor != nil && strVal(propColor) == "-internal-quirk-inherit" {
+			st.Color = *parent.bodyColor
+			st.Shades = nil
 		}
+	}
+	if n.Tag == "body" && pseudoElem == "" && n.Quirks() {
+		st.bodyColor = &st.Color
 	}
 	if has(propBackgroundColor) {
 		if c, current, ok := colVal(propBackgroundColor); ok {
@@ -2557,32 +2560,6 @@ func resolveUsedDarkScheme(scheme string, prefersDark bool) bool {
 		return prefersDark
 	}
 	return false
-}
-
-// isQuirksMode reports whether node n belongs to a document in HTML quirks mode
-// (a Document node with no <!DOCTYPE> child).
-func isQuirksMode(n *dom.Node) bool {
-	if n == nil {
-		return false
-	}
-	doc := n.Owner
-	if doc == nil {
-		for cur := n; cur != nil; cur = cur.Parent {
-			if cur.Type == dom.TypeDocument {
-				doc = cur
-				break
-			}
-		}
-	}
-	if doc == nil || doc.Type != dom.TypeDocument || doc.IsXML() {
-		return false
-	}
-	for _, c := range doc.Children {
-		if c.Type == dom.TypeDoctype {
-			return false
-		}
-	}
-	return true
 }
 
 // textBox reads the text-box property: "normal", or which sides are trimmed

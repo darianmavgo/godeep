@@ -59,6 +59,9 @@ func (w *Window) titleH() int {
 
 // moves reports whether the window is moved by p: p is on its title bar.
 func (w *Window) moves(p image.Point) bool {
+	if w.over.on {
+		return w.movesOver(p)
+	}
 	if w.fullscreen == 2 || w.m.th.TitleH == 0 {
 		return false
 	}
@@ -70,7 +73,7 @@ func (w *Window) moves(p image.Point) bool {
 
 // drawOwnButtons draws the desktop's buttons over a title bar of the window's.
 func (m *Manager) drawOwnButtons(w *Window, clip image.Rectangle) {
-	if !w.own.on || m.th.TitleH == 0 || w.fullscreen == 2 {
+	if !w.own.on || w.over.on || m.th.TitleH == 0 || w.fullscreen == 2 {
 		return
 	}
 	if clip = clip.Intersect(w.titleBar()); !clip.Empty() {
