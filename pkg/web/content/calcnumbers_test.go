@@ -39,7 +39,6 @@ func TestCalculatedNumbers(t *testing.T) {
 	// What isn't as in Chromium yet, for reasons of its own.
 	open := map[string]string{
 
-		"background-color: oklch(calc(.5) .1 calc(10 * 3))": "colors are kept as sRGB",
 		"stroke-width: calc(1 + 1)":                         "it is written as 2px, not calc(2px)",
 	}
 	for i, want := range wants {
