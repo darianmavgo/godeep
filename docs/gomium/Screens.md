@@ -15,13 +15,13 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 5 | History | side menu, search field, days as headings, one card for each day | the same; left out are "Tabs from other devices" (no sync), "Sort by groups" and the picture beside the title. An address has one row, at its last visit, where Chromium has one for each day | done |
 | 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | the same, also "More from this site" and the star that deletes a bookmark. The colours in light are from Chromium's source, not measured | done |
 | 7 | History | title "History" | the same | done |
-| 8 | Bookmarks | folders at the left, search field, list, menu | the same; left out are what Gomium lacks (Incognito, tab groups, split view), "Help center" and the picture beside the title | done |
+| 8 | Bookmarks | folders at the left, search field, list, menu | the same; left out are what Gomium lacks (tab groups, split view), "Help center" and the picture beside the title | done |
 | 9 | Bookmarks | folders, order by hand (dragging, cut and paste), edit, export and Undo; no import | source |
 | 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
 | 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
 | 12 | Dialogs | `prompt` asks | the same | done |
 | 13 | App menu | a search field for commands, bookmarks and closed tabs, two big buttons, cards of rows, "Exit" and "Settings" below | the same, compared in real windows on 2026-12-25; keyboard, mouse and found letters too | done |
-| 14 | App menu | New Incognito window | none | source |
+| 14 | App menu | New Incognito window: dark window, "You've gone Incognito", the button with its card, bubbles for Ctrl+H and Ctrl+Shift+Del | the same; kept in memory until the last such window closes. The reading list isn't named, for Gomium has none | done |
 | 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
 | 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
 | 17 | App menu | tab groups | none | source |
@@ -60,7 +60,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 50 | Site settings | about 40 permissions, a page for each and for each site, "Recent activity", "Add a site" | the same for the 9 that Gomium has, compared in real windows on 2026-12-25; no search on the pages, no patterns such as [*.]example.com | partly |
 | 51 | Right-click menu of a page | entries for printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
 | 51a | Right-click menu of a link | "Open link in new window", and Shift with a click | the same | done |
-| 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | none; goes with row 14 | source |
+| 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | the same | done |
 | 51c | Right-click menu of a link | "Open link in split view", "Create QR code for this link" | none | source |
 | 51d | Right-click menu of a picture | "Copy image", for a video "Copy video frame" | on Windows; GoDeep needs a clipboard for pictures first | source |
 | 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |

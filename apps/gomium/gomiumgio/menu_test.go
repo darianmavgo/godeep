@@ -64,13 +64,13 @@ func TestAppMenu(t *testing.T) {
 		}
 	}
 	m := r.appMenu()
-	want("the menu", m.labels(), "New tab|(New window)|Your Gomium|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Save and share|Find, edit, and more tools|Exit|Settings")
+	want("the menu", m.labels(), "New tab|(New window)|(New Incognito window)|Your Gomium|Passwords and autofill|History|Downloads|Bookmarks and lists|Delete browsing data...|Zoom|Save and share|Find, edit, and more tools|Exit|Settings")
 
 	// Keys: into a menu and out again, and no farther.
 	r.press("H", 0)
 	want("H", m.last().labels(), "Open history page")
 	r.press(key.NameLeftArrow, 0)
-	if m.child != nil || len(m.items) == 0 || m.hot != 4 {
+	if m.child != nil || len(m.items) == 0 || m.hot != 5 {
 		t.Errorf("after ←: child %v, marked %d", m.child != nil, m.hot)
 	}
 	r.press(key.NameDownArrow, 0)
@@ -90,7 +90,7 @@ func TestAppMenu(t *testing.T) {
 		r.pointer(pointer.Move, float32(p.X), float32(p.Y), 0)
 		r.run()
 	}
-	over(10)
+	over(11)
 	if m.child != nil {
 		t.Error("it opens at once")
 	}
@@ -101,7 +101,7 @@ func TestAppMenu(t *testing.T) {
 	if a, b := m.area, m.child.area; b.Max.X != a.Min.X+3 { // no room at the right
 		t.Errorf("the menus are at %v and %v", a, b)
 	}
-	over(5)
+	over(6)
 	for range 30 {
 		r.frame(16*time.Millisecond, win.Frame)
 	}

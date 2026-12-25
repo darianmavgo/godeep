@@ -76,6 +76,8 @@ func (j *CookieJar) logSent(u *url.URL, partition, method string, out []*http.Co
 		}
 		why := sameSiteWhy(c.SameSite)
 		switch {
+		case c.PartitionKey == "" && j.refusesLocked(partition):
+			why = "USER_PREFERENCES"
 		case c.Secure && !Trusted(u):
 			why = "SECURE_ONLY"
 		case c.PartitionKey != "" && c.PartitionKey != partition:

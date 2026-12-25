@@ -84,6 +84,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		return err
 	}
 	f.SetMode(m)
+	var l *debuglog.Log
 	if opts.DebugLog != "" {
 		file, ferr := os.Create(opts.DebugLog)
 		if ferr != nil {
@@ -91,7 +92,7 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		}
 		out := &logFile{f: file, w: bufio.NewWriterSize(file, 1<<16)}
 		defer func() { err = errors.Join(err, out.close()) }()
-		l := debuglog.New(out, "Gomium as "+m.Name+" "+m.Get("browser_identity.version"))
+		l = debuglog.New(out, "Gomium as "+m.Name+" "+m.Get("browser_identity.version"))
 		if opts.DebugSecrets {
 			l.WithSecrets()
 		}
@@ -102,10 +103,18 @@ func runWindow(ctx context.Context, opts *gomium.CLIOptions, st *settings.Store)
 		target = gomiumgio.HomeURL
 	}
 	var all gomiumgio.Profiles
-	b := &browser{ctx: ctx, opts: opts, st: st, profile: func() *gomiumgio.Profile {
+	b := &browser{ctx: ctx, opts: opts, st: st, profile: func(incognito bool) *gomiumgio.Profile {
+		if incognito {
+			return all.UseIncognito(m.WithoutPreferences(), func() *fetch.Fetcher {
+				own := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
+				own.SetMode(f.Mode())
+				own.SetDebug(l)
+				return own
+			})
+		}
 		return all.Use(m.WithoutPreferences(), func() *fetch.Fetcher { return f })
 	}}
-	b.open(target, nil)
+	b.open(target, opts.Incognito, nil)
 	return b.wait()
 }
 
@@ -115,7 +124,7 @@ type browser struct {
 	ctx     context.Context
 	opts    *gomium.CLIOptions
 	st      *settings.Store
-	profile func() *gomiumgio.Profile
+	profile func(incognito bool) *gomiumgio.Profile
 
 	wg  sync.WaitGroup
 	mu  sync.Mutex
@@ -123,9 +132,9 @@ type browser struct {
 }
 
 // open opens one more window. The one that asks for it is still open.
-func (b *browser) open(target string, made func(*gomiumgio.Window)) {
+func (b *browser) open(target string, incognito bool, made func(*gomiumgio.Window)) {
 	b.wg.Add(1)
-	profile := b.profile() // before the window that asks can close
+	profile := b.profile(incognito) // before the window that asks can close
 	go func() {
 		defer b.wg.Done()
 		if err := b.window(profile, target, made); err != nil {
@@ -144,7 +153,11 @@ func (b *browser) wait() error {
 // window runs a window until it is closed.
 func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*gomiumgio.Window)) error {
 	win := new(app.Window)
-	win.Option(app.Title("Gomium"), app.Size(1400, 900))
+	title := "Gomium"
+	if profile.Incognito() {
+		title = gomiumgio.IncognitoTitle
+	}
+	win.Option(app.Title(title), app.Size(1400, 900))
 	var handle atomic.Uintptr
 	frame := ownFrame(win)
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
@@ -206,6 +219,9 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 			}
 		case app.ConfigEvent:
 			frame.configured(e.Config)
+			if e.Config.Focused {
+				w.Active()
+			}
 		case app.FrameEvent:
 			if e.Unseen {
 				w.Unseen(app.NewContext(&unseen, e))

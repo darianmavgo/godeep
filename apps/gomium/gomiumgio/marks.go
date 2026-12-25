@@ -62,7 +62,7 @@ func (w *Window) syncMarks() {
 }
 
 func (w *Window) readMarks(ctx context.Context) {
-	st := w.opt.Store
+	st := w.saved
 	if st == nil {
 		return
 	}
@@ -84,16 +84,16 @@ func (w *Window) readMarks(ctx context.Context) {
 
 // editMarks changes the bookmarks in all windows.
 func (w *Window) editMarks(edit func(root *settings.WebBookmarkNode) error) error {
-	if w.opt.Store == nil {
+	if w.saved == nil {
 		return errors.New("nothing is kept")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	m := &w.profile.marks
+	m := w.profile.marks
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var before *settings.WebBookmarkNode
-	if _, err := w.opt.Store.WebBookmarkEdit(ctx, func(root *settings.WebBookmarkNode) error {
+	if _, err := w.saved.WebBookmarkEdit(ctx, func(root *settings.WebBookmarkNode) error {
 		before = copyMarks(root, true)
 		return edit(root)
 	}); err != nil {
@@ -108,7 +108,7 @@ func (w *Window) editMarks(edit func(root *settings.WebBookmarkNode) error) erro
 
 // undoMarks takes back the last change.
 func (w *Window) undoMarks() error {
-	m := &w.profile.marks
+	m := w.profile.marks
 	m.mu.Lock()
 	var was *settings.WebBookmarkNode
 	if n := len(m.undo); n > 0 {
@@ -334,8 +334,8 @@ func (w *Tab) openMarks(ids []int64, how string) {
 	if len(at) == 0 {
 		return
 	}
-	if how == "window" && w.opt.NewWindow != nil {
-		w.opt.NewWindow(at[0], func(to *Window) {
+	if (how == "window" || how == "incognito") && w.opt.NewWindow != nil {
+		w.opt.NewWindow(at[0], how == "incognito" || w.win.incognito(), func(to *Window) {
 			for _, u := range at[1:] {
 				to.openTab(u, false)
 			}

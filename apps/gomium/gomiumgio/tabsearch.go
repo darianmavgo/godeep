@@ -83,7 +83,7 @@ func finderParts(st *settings.Store) settings.Table[[2]finderPart] {
 const finderKey = "tab_search"
 
 func (w *Window) keepParts() {
-	if w.opt.Store == nil {
+	if w.opt.Store == nil || w.incognito() {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -302,10 +302,10 @@ func (w *Window) showFinder() {
 		return
 	}
 	*f = tabFinder{open: true, sel: -1, rows: map[any]*foundRow{}, parts: f.parts}
-	if w.opt.Store != nil {
+	if w.saved != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if p, ok, err := finderParts(w.opt.Store).Get(ctx, finderKey); ok && err == nil {
+		if p, ok, err := finderParts(w.saved).Get(ctx, finderKey); ok && err == nil {
 			f.parts = p
 		}
 	}
@@ -666,8 +666,8 @@ func (w *Window) finderRow(gtx layout.Context, it foundItem, at image.Rectangle,
 			w.finderShade(gtx, size, on)
 			pic, mid := gtx.Dp(16), image.Pt(gtx.Dp(8+14), size.Y/2)
 			switch corner := mid.Sub(image.Pt(pic/2, pic/2)); {
-			case ownIcon(it.at) != "":
-				drawIcon(gtx, ownIcon(it.at), mid, pic, w.pal.ink)
+			case w.pageIcon(it.at) != "":
+				drawIcon(gtx, w.pageIcon(it.at), mid, pic, w.pal.ink)
 			case it.tab != nil:
 				w.drawSite(gtx, &r.icon, it.tab.web.icon(), corner, pic)
 			default:

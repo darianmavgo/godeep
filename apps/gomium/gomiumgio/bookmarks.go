@@ -24,21 +24,21 @@ func (w *Window) loadBrowserData() {
 	if w.bookmarkSet == nil {
 		w.bookmarkSet = map[string]bool{}
 	}
-	if w.opt.Store == nil {
+	if w.saved == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	_ = w.opt.Store.Upgrade(ctx) // a disk that can't be written shows the defaults
-	if p, ok, err := pageTable(w.opt.Store).Get(ctx, "pages"); err == nil {
+	_ = w.saved.Upgrade(ctx) // a disk that can't be written shows the defaults
+	if p, ok, err := pageTable(w.saved).Get(ctx, "pages"); err == nil {
 		css.SetReducedMotion(ok && p.ReduceMotion)
 	}
-	if p, _, err := zoomTable(w.opt.Store).Get(ctx, "zoom"); err == nil {
+	if p, _, err := zoomTable(w.saved).Get(ctx, "zoom"); err == nil {
 		w.zooms = p.PerHost
 	}
 	w.marksSeen = w.profile.marks.changes.Load()
 	w.readMarks(ctx)
-	if hist, err := w.opt.Store.WebHistoryList(ctx, 500); err == nil {
+	if hist, err := w.saved.WebHistoryList(ctx, 500); err == nil {
 		w.historyEntries = hist
 	}
 }
@@ -84,7 +84,7 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 		title = u
 	}
 	if w.bookmarkSet[u] {
-		if w.opt.Store != nil {
+		if w.saved != nil {
 			_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
 				for _, m := range root.Marks() {
 					if m.URL == u {
@@ -109,7 +109,7 @@ func (w *Window) toggleBookmark(rawURL, title string) bool {
 	}
 
 	now := time.Now().Unix()
-	if w.opt.Store != nil {
+	if w.saved != nil {
 		_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
 			in := newMarksFolder(root)
 			in.Children = append(in.Children, &settings.WebBookmarkNode{URL: u, Title: title})
@@ -135,6 +135,9 @@ func (w *Window) awaitHistory(ctx context.Context) {
 }
 
 func (w *Window) recordHistory(rawURL, title string) {
+	if w.incognito() {
+		return
+	}
 	u := strings.TrimSpace(rawURL)
 	if s := fetch.SchemeOf(u); u == "" || isBuiltInURL(u) || s == "about" || s == "view-source" || s == "javascript" {
 		return
@@ -175,6 +178,9 @@ func (w *Window) recordHistory(rawURL, title string) {
 // titleHistory gives the latest visit to rawURL its title, which a page may have
 // late or change.
 func (w *Window) titleHistory(rawURL, title string) {
+	if w.incognito() {
+		return
+	}
 	u := strings.TrimSpace(rawURL)
 	i := slices.IndexFunc(w.historyEntries, func(h settings.WebHistoryEntry) bool { return h.URL == u })
 	if i < 0 || w.historyEntries[i].Title == title {

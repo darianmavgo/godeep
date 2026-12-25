@@ -116,6 +116,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		add(menuItem{label: "Open link in new &tab", act: open(m.Link)}, true)
 		if w.opt.NewWindow != nil {
 			add(menuItem{label: "Open link in new &window", icon: "openinnew", act: openWindow(m.Link)}, true)
+			add(menuItem{label: "Open link in inco&gnito window", icon: "incognito", act: func(layout.Context) { w.win.openIncognito(m.Link) }}, !w.win.incognito())
 		}
 		sep()
 		add(menuItem{label: "Save lin&k as...", act: save(m.Link)}, savable(m.Link))

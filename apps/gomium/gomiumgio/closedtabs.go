@@ -89,6 +89,9 @@ func (w *Window) closingAll() {
 }
 
 func (p *Profile) close(e closedEntry) {
+	if p.incognito {
+		return
+	}
 	p.closedMu.Lock()
 	defer p.closedMu.Unlock()
 	p.closedID++
@@ -171,7 +174,7 @@ func (w *Window) reopenEntry(id, k int) {
 		return
 	}
 	if e.window && w.opt.NewWindow != nil {
-		w.opt.NewWindow(HomeURL, func(to *Window) { to.fill(e) })
+		w.opt.NewWindow(HomeURL, false, func(to *Window) { to.fill(e) })
 		return
 	}
 	for _, k := range e.tabs {
@@ -212,7 +215,7 @@ func (w *Window) restore(k keptTab, i int) {
 // newWindow is Ctrl+N.
 func (w *Window) newWindow() {
 	if w.opt.NewWindow != nil {
-		w.opt.NewWindow(HomeURL, nil)
+		w.opt.NewWindow(HomeURL, false, nil)
 	}
 }
 
@@ -327,6 +330,9 @@ func (w *Window) reopenItem() menuItem {
 // showOwn shows one of the browser's own pages as ShowSingletonTab does: in the
 // tab that has it, in the place of a new tab page, or in a tab of its own.
 func (w *Window) showOwn(at string) {
+	if w.elsewhere(at) {
+		return
+	}
 	for i, t := range w.tabs {
 		if t.currentURL() == at {
 			w.setCur(i)

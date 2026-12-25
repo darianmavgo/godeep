@@ -11,7 +11,7 @@ import (
 )
 
 // appMenu is what ⋮ opens: of ActionAppMenuManager's rows what Gomium has, in
-// their order. Missing are Incognito, tabs of other devices, groups of tabs,
+// their order. Missing are tabs of other devices, groups of tabs,
 // extensions, printing, asking Google, searching with a picture, translating and
 // casting. The words after also are those of chrome/app/action_synonym_strings.grdp.
 func (w *Window) appMenu() []menuItem {
@@ -22,9 +22,15 @@ func (w *Window) appMenu() []menuItem {
 	page := func(what string) func(layout.Context) {
 		return func(gtx layout.Context) { t.editPage(gtx, what) }
 	}
+	private, newTab := w.incognito(), "New &tab"
+	if private {
+		newTab = "New Incognito &tab"
+	}
 	items := []menuItem{
-		{part: partBlock, label: "New &tab", icon: "newtab", keys: keysFor(cmdNewTab), off: len(w.tabs) >= maxTabs, act: w.newTab},
+		{part: partBlock, label: newTab, icon: "newtab", keys: keysFor(cmdNewTab), off: len(w.tabs) >= maxTabs, act: w.newTab},
 		{part: partBlock, label: "&New window", icon: "newwindow", keys: keysFor(cmdNewWindow), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newWindow() }},
+		{part: partBlock, label: "New &Incognito window", icon: "incognito", keys: keysFor(cmdNewIncognito), off: w.opt.NewWindow == nil, act: func(layout.Context) { w.newIncognito() },
+			also: "private, anonymous, stealth, secret, safety, tracking protection, cookies, clear, cache, open incognito window"},
 
 		{part: partYours, tall: true, label: "Your Gomium", icon: "account", sub: func() []menuItem {
 			return []menuItem{{label: "Sign in to Google", icon: "account", act: func(layout.Context) { w.openTab(signInURL, true) }}}
@@ -66,8 +72,16 @@ func (w *Window) appMenu() []menuItem {
 				also: "inspect, CSS, HTML, console, coding, debugging, source, code, tools, javascript"})
 		}},
 	}
+	if private {
+		items = slices.DeleteFunc(items, func(it menuItem) bool { return it.icon == "menuhistory" })
+		i := slices.IndexFunc(items, func(it menuItem) bool { return it.tall })
+		items[i].label, items[i].icon = "Incognito", "incognitodisc"
+		items[i].sub = func() []menuItem {
+			return []menuItem{{label: plainLabel(w.closeIncognitoLabel()), icon: "close", act: func(layout.Context) { w.closeIncognito() }}}
+		}
+	}
 	if !onMac && w.opt.Close != nil {
-		items = append(items, menuItem{part: partFoot, label: "E&xit", icon: "leave", act: func(layout.Context) { w.profile.quit() },
+		items = append(items, menuItem{part: partFoot, label: "E&xit", icon: "leave", act: func(layout.Context) { w.profile.exit() },
 			also: "quit, close, terminate, shutdown, power off, stop, end"})
 	}
 	return append(items, menuItem{part: partFoot, label: "Settin&gs", icon: "settings", act: do(cmdSettings), also: "controls, customization, language, privacy, defaults, advanced"})

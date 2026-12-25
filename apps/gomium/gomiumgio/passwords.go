@@ -71,7 +71,7 @@ type savedLogins struct {
 }
 
 func (l savedLogins) Logins(ctx context.Context, origin string) (out []content.Login) {
-	all, err := l.w.opt.Store.WebLoginsOf(ctx, origin)
+	all, err := l.w.win.saved.WebLoginsOf(ctx, origin)
 	if err != nil {
 		return nil
 	}
@@ -91,7 +91,7 @@ func (l savedLogins) Sent(s content.SignIn, done bool) {
 
 // passwords is what pages get, or nil if nothing keeps any.
 func (w *Tab) passwords() content.Passwords {
-	if w.opt.Store == nil {
+	if w.win.saved == nil {
 		return nil
 	}
 	return savedLogins{w, w.win.ensureFetcher()}
@@ -152,6 +152,9 @@ func lessSafe(origin, at string) bool {
 
 // signedIn asks whether to save s, or notes that what is saved was used.
 func (w *Tab) signedIn(s content.SignIn) {
+	if w.win.incognito() {
+		return // nothing is saved, not even that a password was used
+	}
 	st, page := w.opt.Store, w.web.page
 	offer := w.win.ensureFetcher().Mode().Bool(savePasswords) && !w.win.driven() // as Chromium with --enable-automation
 	auto := w.win.ensureFetcher().Mode().Bool(autoSignIn) && !w.win.driven()

@@ -102,9 +102,10 @@ type Options struct {
 	Go func(name string, fn func())
 	// Close closes the window.
 	Close func()
-	// NewWindow opens one more window of this browser on target. made, if it is
-	// set, is called with it before its first frame.
-	NewWindow func(target string, made func(*Window))
+	// NewWindow opens one more window of this browser on target, an incognito one
+	// if it says so (Profiles.UseIncognito). made, if it is set, is called with it
+	// before its first frame.
+	NewWindow func(target string, incognito bool, made func(*Window))
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
@@ -312,6 +313,9 @@ func (w *Tab) title() string {
 	case w.loading && w.addressNow() != "":
 		return w.addressNow()
 	}
+	if w.win.incognito() {
+		return "New Incognito Tab"
+	}
 	return "New Tab"
 }
 
@@ -368,7 +372,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
-	if w.handed(target) {
+	if (!w.byPage || !onlyInNormal(target)) && w.win.elsewhere(target) || w.handed(target) {
 		w.typed = false
 		w.setAddress(w.address)
 		return

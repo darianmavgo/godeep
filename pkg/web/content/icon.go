@@ -26,6 +26,7 @@ import (
 // when it is started again.
 type Icons struct {
 	store *settings.Store // nil: nothing is kept over a restart
+	below *settings.Store // ReadsToo
 
 	mu      sync.Mutex
 	kept    map[string]siteIcon
@@ -52,6 +53,9 @@ func NewIcons(st *settings.Store) *Icons {
 	return &Icons{store: st, kept: map[string]siteIcon{}, missing: map[string]bool{}, noted: map[[2]string]bool{}}
 }
 
+// ReadsToo has ic look in st for what its own store doesn't have.
+func (ic *Icons) ReadsToo(st *settings.Store) { ic.below = st }
+
 func (ic *Icons) cache() settings.Cache { return ic.store.Cache(settings.IconCache) }
 
 // find returns what is kept for address, and whether the site needn't be asked.
@@ -68,7 +72,11 @@ func (ic *Icons) find(ctx context.Context, address string, now time.Time) (siteI
 			}
 		}
 	} else if !ok && ic.store != nil {
-		if e, found, err := ic.cache().Get(ctx, address); err == nil && found {
+		e, found, err := ic.cache().Get(ctx, address)
+		if !found && ic.below != nil {
+			e, found, err = ic.below.Cache(settings.IconCache).Get(ctx, address)
+		}
+		if err == nil && found {
 			if img, score, err := readIcon(e.Value); err == nil {
 				k = siteIcon{img, score, e.Updated}
 				ic.hold(address, k)
@@ -102,6 +110,9 @@ func (ic *Icons) Of(ctx context.Context, page string) image.Image {
 
 func (ic *Icons) best(ctx context.Context, page string) (best siteIcon, address string) {
 	at, _ := ic.store.WebIcons(ctx, page) // without them the page has none
+	if len(at) == 0 {
+		at, _ = ic.below.WebIcons(ctx, page)
+	}
 	for _, a := range at {
 		if k, _ := ic.find(ctx, a, time.Now()); k.img != nil && k.score > best.score {
 			best, address = k, a

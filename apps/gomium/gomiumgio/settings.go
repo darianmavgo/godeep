@@ -44,6 +44,14 @@ const (
 	startupPages = "preference.session.startup_urls"
 )
 
+// thirdParty is CookieControlsMode: whether pages get cookies of other sites.
+const (
+	cookiesURL            = SettingsURL + "/cookies"
+	thirdParty            = "preference.profile.cookie_controls_mode"
+	thirdPartyNever       = "1"
+	thirdPartyInIncognito = "2" // blocked there only
+)
+
 // Values of onStartup: SessionStartupPref's.
 const (
 	startLast   = "1"
@@ -101,7 +109,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || isSitePage(at)
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || at == cookiesURL || isSitePage(at)
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -115,7 +123,7 @@ const suggestOn = "preference.search.suggest_enabled"
 
 func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML, told []settings.WebSiteSetting, kept []string, jar *cookies.CookieJar, icon func(page string) string) string {
 	of := at
-	if isSitePage(at) {
+	if isSitePage(at) || at == cookiesURL {
 		of = privacyURL
 	}
 	switch at {
@@ -191,8 +199,34 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
 		add(settingsRow{Kind: "open", ID: "clear-data", Sign: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
+		sub := "Third-party cookies are allowed"
+		if m.Get(thirdParty) == thirdPartyNever {
+			sub = "Third-party cookies are blocked"
+		}
+		add(settingsRow{Kind: "open", ID: "cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
 		add(settingsRow{Kind: "open", ID: "sites", Sign: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
+	case cookiesURL:
+		d.Title, d.Back = "Third-party cookies", privacyURL
+		add(settingsRow{Kind: "note", Name: "A site you visit can embed content from other sites, for example, images, ads, and text. Cookies set by these other sites are called third-party cookies."})
+		never := m.Get(thirdParty) == thirdPartyNever
+		says := func(rows ...[2]string) {
+			for _, r := range rows {
+				add(settingsRow{Kind: "note", In: true, Sign: r[0], Name: r[1]})
+			}
+		}
+		add(settingsRow{Kind: "radio", ID: "cookies-allow", Name: "Allow third-party cookies", On: !never, To: setTo(thirdParty, thirdPartyInIncognito)})
+		if !never {
+			says([2]string{"cookies", "Sites can use third-party cookies to personalize content and ads, and learn about actions you take on other sites"},
+				[2]string{"site-features", "Site features that rely on third-party cookies should work as expected"},
+				[2]string{"incognito", "When you're in Incognito mode, Gomium blocks sites from using third-party cookies"})
+		}
+		add(settingsRow{Kind: "radio", ID: "cookies-block", Name: "Block third-party cookies", On: never, To: setTo(thirdParty, thirdPartyNever)})
+		if never {
+			says([2]string{"cookies-off", "Sites can't use third-party cookies to personalize content and ads, and learn about actions you take on other sites"},
+				[2]string{"cookies", "Site features that rely on third-party cookies may not work"})
+		}
+		add(settingsRow{Kind: "open", ID: "all-sites", Name: "See all site data and permissions", To: allSitesURL})
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
 		for _, key := range []string{now.Key, "duckduckgo"} {
@@ -280,7 +314,7 @@ func (w *Tab) setSetting(key, value string) {
 func (w *Tab) choose(key, value string) {
 	ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 	defer cancel()
-	if err := gomium.Choose(ctx, w.opt.Store, w.win.ensureFetcher().Mode().Name, key, value); err != nil {
+	if err := gomium.Choose(ctx, w.win.saved, w.win.ensureFetcher().Mode().Name, key, value); err != nil {
 		text := "Couldn't save the setting: " + err.Error()
 		if key == homePage || key == startupPages {
 			text = "Invalid URL"
@@ -367,7 +401,7 @@ func (w *Window) firstTabs() ([]string, int) {
 
 // tabsNow is what to keep, or false if nothing is.
 func (w *Window) tabsNow() (keptTabs, bool) {
-	if w.opt.Store == nil || w.ensureFetcher().Mode().Get(onStartup) != startLast {
+	if w.opt.Store == nil || w.incognito() || w.ensureFetcher().Mode().Get(onStartup) != startLast {
 		return keptTabs{}, false
 	}
 	now := keptTabs{Tabs: w.addresses()}

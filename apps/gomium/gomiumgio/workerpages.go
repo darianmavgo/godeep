@@ -11,9 +11,9 @@ import (
 // page that Gomium can't show: with worker_pages false in the settings of Gomium,
 // a tab gets its pages from the network only.
 func (w *Tab) noWorkerPages(ctx context.Context) bool {
-	if w.opt.Store == nil {
+	if w.win.saved == nil {
 		return false
 	}
-	on, ok, err := settings.ForPackage[bool](w.opt.Store, gomium.ConfigPackage).Get(ctx, "worker_pages")
+	on, ok, err := settings.ForPackage[bool](w.win.saved, gomium.ConfigPackage).Get(ctx, "worker_pages")
 	return err == nil && ok && !on
 }

@@ -52,6 +52,10 @@ func pick(th *material.Theme) palette {
 			ink: rgb(0x1f1f1f), icon: rgb(0x3c4043), dim: rgb(0x5f6368), off: rgb(0xababab), rule: rgb(0xe1e3e1), ruleStrong: rgb(0xc4c7c5),
 			head: rgb(0xedf2fa), accent: rgb(0x0b57d0), link: rgb(0x0b57d0), chosen: rgb(0xd3e3fd), code: house.Bad, body: rgb(0x202124)}
 	}
+	return darkPalette()
+}
+
+func darkPalette() palette {
 	return palette{
 		page: rgb(0x363840), bar: rgb(0x363840), strip: rgb(0x1c1e22), stripIdle: rgb(0x26282e), field: rgb(0x22242a), chip: rgb(0x363840),
 		ink: rgb(0xe8eaed), icon: rgb(0xdadbe5), dim: rgb(0xc2c3cc), off: rgb(0x74757e), rule: rgb(0x44474e), ruleStrong: rgb(0x5d5f68),
@@ -247,7 +251,7 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 		return
 	}
 	if isHomeURL(t.currentURL()) {
-		drawIcon(gtx, "product", image.Pt(gtx.Dp(16), mid), gtx.Dp(16), w.pal.dim)
+		drawIcon(gtx, w.pageIcon(HomeURL), image.Pt(gtx.Dp(16), mid), gtx.Dp(16), w.pal.dim)
 		x = gtx.Dp(32)
 	}
 	col := w.pal.dim
@@ -334,11 +338,16 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		next += toolPitch
 		button(&w.homeBtn, gtx.Dp(next), "home", true)
 	}
-	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
-	end := gtx.Dp(fieldRight)
+	end, wider := gtx.Dp(fieldRight), 0
+	if w.win.incognito() {
+		wider = w.incognitoPill(gtx, width-gtx.Dp(45), mid) - gtx.Dp(28)
+		end += wider
+	} else {
+		button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
+	}
 	if l := &w.win.loads; l.buttonShown(gtx) {
-		cx := width - gtx.Dp(23+2*toolPitch)
+		cx := width - gtx.Dp(23+2*toolPitch) - wider
 		end += gtx.Dp(toolPitch)
 		button(&l.btn, cx, "menudownload", true)
 		if l.active(gtx) { // PinnedActionToolbarButton's line under the icon

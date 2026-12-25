@@ -307,7 +307,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
 // page needs no network: its tiles have the icons that visits have left.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager, sites func(context.Context) ([]settings.WebSiteSetting, error)) (*content.Page, int, error) {
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager, sites func(context.Context) ([]settings.WebSiteSetting, error), incognito bool) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
 	query, isHistory := historyQuery(pageURL)
@@ -381,12 +381,16 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 		}
 		markup = downloadsPageHTML(list, files, time.Now(), light)
 	case HomeURL:
+		if incognito {
+			markup = incognitoPageHTML(f.Cookies != nil && f.Cookies.BlocksThirdParty())
+			break
+		}
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err

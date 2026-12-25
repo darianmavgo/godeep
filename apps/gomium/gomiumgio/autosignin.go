@@ -85,7 +85,7 @@ func (a *accountAsk) says(i int) {
 
 // Login is part of content.SiteLogins. It is called on a goroutine of its own.
 func (l savedLogins) Login(ctx context.Context, origin, mediation string) *content.Login {
-	w, st, s := l.w, l.w.opt.Store, &l.w.autos
+	w, st, s := l.w, l.w.win.saved, &l.w.autos
 	if l.driven() {
 		return nil
 	}
@@ -94,12 +94,15 @@ func (l savedLogins) Login(ctx context.Context, origin, mediation string) *conte
 	if err != nil || len(all) == 0 {
 		return nil
 	}
-	on, told := l.f.Mode().Bool(autoSignIn), toldOfAutoSignIn(ctx, st)
+	private := w.win.incognito()
+	on, told := l.f.Mode().Bool(autoSignIn) && !private, toldOfAutoSignIn(ctx, st)
 	give := func(a settings.WebLogin) *content.Login {
 		if l.driven() {
 			return nil
 		}
-		_ = st.WebLoginUsed(ctx, a.Origin, a.Username)
+		if !private {
+			_ = st.WebLoginUsed(ctx, a.Origin, a.Username)
+		}
 		return &content.Login{Username: a.Username, Password: a.Password}
 	}
 	if len(all) == 1 && on && mediation != "required" {
@@ -172,7 +175,7 @@ func (l savedLogins) driven() bool { return l.f.Automated != nil && l.f.Automate
 // asked.
 func (w *Tab) keptByPage(s content.SignIn) {
 	st, page, m := w.opt.Store, w.web.page, w.win.ensureFetcher().Mode()
-	if st == nil || !m.Bool(savePasswords) || w.win.driven() {
+	if st == nil || w.win.incognito() || !m.Bool(savePasswords) || w.win.driven() {
 		return
 	}
 	w.win.keep("gomium-passwords", func(ctx context.Context) {

@@ -152,6 +152,11 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			return err
 		}
 		debug.Keep(proc.Kthread)
+		if opts.Incognito {
+			profile = (*gomiumgio.Profiles)(nil).UseIncognito("", func() *webfetch.Fetcher { return webFetcher })
+		}
+	} else if opts.Incognito {
+		profile = env.Browsers.UseIncognito(m.WithoutPreferences(), newFetcher)
 	} else {
 		profile = env.Browsers.Use(m.WithoutPreferences(), newFetcher)
 	}
@@ -170,7 +175,11 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		}
 	}
 	built := false
-	err = open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
+	title := "Gomium"
+	if opts.Incognito {
+		title = gomiumgio.IncognitoTitle
+	}
+	err = open(context.Background(), title, func(th *material.Theme, close func()) GioApp {
 		built = true
 		app := &gomiumApp{}
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
@@ -203,9 +212,10 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
-			NewWindow: func(target string, made func(*gomiumgio.Window)) {
+			NewWindow: func(target string, incognito bool, made func(*gomiumgio.Window)) {
 				again := *opts
 				again.DebugLog = "" // that is about this window
+				again.Incognito = incognito
 				proc.Kthread("gomium-window", func() { _ = openGomiumWindow(context.Background(), env, target, &again, open, made) })
 			},
 			OpenFloat: float,
