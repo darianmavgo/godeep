@@ -19,6 +19,18 @@ import (
 // Subresource Integrity (W3C SRI: sha256, sha384, sha512)
 // ---------------------------------------------------------------------------
 
+// plainBase64 is s in the usual letters and without padding, as a checksum may be
+// written in others and without; or "" if s is no base64.
+func plainBase64(s string) string {
+	s = strings.NewReplacer("-", "+", "_", "/").Replace(strings.TrimRight(s, "="))
+	if strings.ContainsFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '+' && r != '/'
+	}) {
+		return ""
+	}
+	return s
+}
+
 // VerifySRI verifies body against an HTML integrity attribute (e.g.
 // "sha256-... sha384-..."). Returns nil if integrity is empty or contains no
 // recognized algorithms, or if at least one hash of the strongest recognized
@@ -36,6 +48,9 @@ func VerifySRI(integrity string, body []byte) error {
 	var toks []tok
 	maxWeight := 0
 	for _, field := range strings.Fields(integrity) {
+		if n, long := strings.CutPrefix(field, "sha-"); long {
+			field = "sha" + n
+		}
 		alg, rest, ok := strings.Cut(field, "-")
 		if !ok {
 			continue
@@ -44,8 +59,12 @@ func VerifySRI(integrity string, body []byte) error {
 		if q := strings.IndexByte(rest, '?'); q >= 0 {
 			rest = rest[:q]
 		}
+		rest = plainBase64(rest)
+		if rest == "" {
+			continue
+		}
 		var w int
-		switch strings.ToLower(alg) {
+		switch alg {
 		case "sha256":
 			w = 256
 		case "sha384":
@@ -58,7 +77,7 @@ func VerifySRI(integrity string, body []byte) error {
 		if w > maxWeight {
 			maxWeight = w
 		}
-		toks = append(toks, tok{alg: strings.ToLower(alg), weight: w, digest: rest})
+		toks = append(toks, tok{alg: alg, weight: w, digest: rest})
 	}
 	if len(toks) == 0 {
 		return nil
@@ -89,7 +108,7 @@ func VerifySRI(integrity string, body []byte) error {
 			}
 			got = sum512
 		}
-		if got == t.digest {
+		if plainBase64(got) == t.digest {
 			return nil
 		}
 	}

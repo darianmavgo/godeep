@@ -1702,7 +1702,7 @@ func (iso *Isolate) installAtomics() {
 		if err := recheck(ta, "Atomics.load"); err != nil {
 			return V{}, err
 		}
-		return ta.GetElement(i), nil
+		return ta.Update(i, func(old V) (V, bool) { return old, false }), nil
 	})
 	iso.method(o, "notify", 3, func(ctx Ctx, _ V, a []V) (V, error) {
 		ta, i, err := check(ctx, a, true, "Atomics.notify")

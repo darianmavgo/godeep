@@ -544,10 +544,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		}
 
 		if resp := f.keptMove(meta.hops, r2); resp != nil {
-			if meta.crossing != nil {
-				if err := meta.crossing.answered(resp); err != nil {
-					return nil, err
-				}
+			if err := meta.answered(r2.Context(), resp); err != nil {
+				return nil, err
 			}
 			return resp, nil
 		}
@@ -629,8 +627,8 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				}
 				f.clearSite(r2.Context(), jar, r2.URL, partition, resp.Header)
 			}
-			if meta.crossing != nil && !(meta.asks && resp.StatusCode == http.StatusNotModified) {
-				if err := meta.crossing.answered(resp); err != nil {
+			if !(meta.asks && resp.StatusCode == http.StatusNotModified) {
+				if err := meta.answered(r2.Context(), resp); err != nil {
 					_ = resp.Body.Close()
 					return nil, err
 				}
@@ -835,7 +833,7 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 			return nil, refusedLocal(res.local)
 		}
 	}
-	if c := newCrossing(r, strings.ToLower(strings.TrimSpace(r.Mode))); c != nil && res != nil && res.FromCache {
+	if c := newCrossing(ctx, r, strings.ToLower(strings.TrimSpace(r.Mode))); c != nil && res != nil && res.FromCache {
 		// What is kept came without a redirect.
 		c.crossed = Origin(u) != c.origin || c.origin == "null"
 		if c.crossed && c.mode == "same-origin" {
@@ -846,7 +844,16 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 				return nil, err
 			}
 		}
+		if c.last = u; c.mode == "no-cors" {
+			if err := CheckResource(res.Header, u, c.origin, c.embedder, false, c.sends()); err != nil {
+				return nil, err
+			}
+		}
 		res.Type = c.kind()
+	} else if e := embedderOf(ctx); e.policy != "" && res != nil && res.FromCache && strings.EqualFold(r.Mode, "navigate") && inFrame(strings.ToLower(r.Dest)) {
+		if err := CheckResource(res.Header, u, e.origin, e.policy, true, true); err != nil {
+			return nil, err
+		}
 	}
 	return res, err
 }
@@ -878,7 +885,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		frameAllow:        r.FrameAllow,
 		priority:          r.Priority,
 		referrer:          r.Referrer,
-		crossing:          newCrossing(r, mode),
+		crossing:          newCrossing(ctx, r, mode),
 		asks:              r.asks != nil,
 		turn:              r.Turn,
 		allow:             r.Allow,

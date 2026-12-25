@@ -3,6 +3,7 @@ package layout
 import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"math"
 )
 
 // Scrolling a box moves the boxes in it: what paints, hits and measures them
@@ -31,8 +32,8 @@ func (b *Box) scrollport() bool {
 // ScrollRange is how far what is in b can be moved.
 func (b *Box) ScrollRange() (x, y float64) {
 	w, h := b.scrollSize()
-	x = max(0, w-(b.W-b.BorderW[1]-b.BorderW[3]))
-	y = max(0, h-(b.H-b.BorderW[0]-b.BorderW[2]))
+	x = max(0, math.Round(w)-math.Round(b.W-b.BorderW[1]-b.BorderW[3]))
+	y = max(0, math.Round(h)-math.Round(b.H-b.BorderW[0]-b.BorderW[2]))
 	if x < 1 {
 		x = 0
 	}

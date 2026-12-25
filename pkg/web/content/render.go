@@ -93,10 +93,12 @@ type Options struct {
 	onSpend             func()
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
+	boundPopups         bool // its sandbox counts for windows that it opens too
 	noDownloads         bool
 	dialogs             dialogs // of the page around it
 	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
+	isolation           isolation  // of the page around it, as isolationIn gives it
 	policies            fetch.CSPs // of the document that this one is a part of
 	came                *arrived   // see Page.came
 	Visit               string     // "reload", or "back_forward" for a page of the tab's history
@@ -244,10 +246,12 @@ type Page struct {
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
-	atAddress         bool        // a javascript address is at work: the page opens its document itself
-	halted            bool        // window.stop was called before the load event
-	ScrollFree        bool        // a script restores the scroll position itself
-	targeted          []*dom.Node // what matches :target
+	atAddress         bool              // a javascript address is at work: the page opens its document itself
+	halted            bool              // window.stop was called before the load event
+	bound             map[*dom.Node]int // how often an iframe was sent somewhere
+	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
+	ScrollFree        bool              // a script restores the scroll position itself
+	targeted          []*dom.Node       // what matches :target
 	DevToolsRev       uint64
 
 	// turn, in a frame whose scripts and those of the page around it may use
@@ -343,6 +347,7 @@ type Page struct {
 	blank               bool // see Options
 	broadcast           *BroadcastBus
 	win                 *Window
+	isolation           isolation
 	coop                string       // its Cross-Origin-Opener-Policy, for win
 	usedAt              atomic.Int64 // the last click or key that no window was opened with; 0: none
 	lastUsed            atomic.Int64 // the last click or key
@@ -356,6 +361,7 @@ type Page struct {
 	onHeard             func()
 	onCopy              func(string)
 	onSpend             func() // tells the page around it that a click is spent
+	boundPopups         bool   // see Options
 	noPopups            bool   // its sandbox forbids them
 	dialogs             dialogs
 	noDownloads         bool       // as well
@@ -835,6 +841,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 	}
 	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
+	isolation, opener := opt.isolate(u, origin, secure)
+	if opt.IframeDepth == 0 && opt.Window != nil && u != nil && u.Scheme != "about" && opener != "" && opt.Window.refuses() {
+		return nil, &fetch.BlockedError{Reason: fetch.SandboxedOpener}
+	}
+	ctx = isolation.embedding(ctx, cmp.Or(origin, "null"))
 	ask := opt.siteAsks(u, secure)
 	ctx = ask.withAsk(ctx)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
@@ -859,6 +870,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
+		isolation:           isolation,
 		history:             opt.History,
 		ScrollFree:          opt.History.manual(),
 		joint:               cmp.Or(opt.joint, new(joint)),
@@ -866,6 +878,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
+		boundPopups:         opt.boundPopups,
 		noDownloads:         opt.noDownloads,
 		lead:                opt.lead,
 		hidden:              opt.Hidden,
@@ -958,7 +971,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		if out.sessionStorage == nil && opt.Window.tab == nil && !out.opaque {
 			out.sessionStorage = opt.Window.session
 		}
-		opt.Window.enter(out, openerPolicy(opt, u))
+		opt.Window.enter(out, opener)
 	}
 	if page, cross, ok := fetch.TopLevel(ctx); ok {
 		out.top, out.crossSiteFrame = page, cross

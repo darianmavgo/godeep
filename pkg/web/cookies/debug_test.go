@@ -17,6 +17,9 @@ func TestDebugLog(t *testing.T) {
 	h := http.Header{"Set-Cookie": {"ok=hunter2; Secure", "n=hunter2; SameSite=None", "__Secure-x=1", "d=1; Domain=b.example", "strict=1; SameSite=Strict", "ok2=1; HttpOnly", "gone=1; Max-Age=0"}}
 	j.SetCookies(u, (&http.Response{Header: h}).Cookies())
 	j.SetDocumentCookie(u, "", "ok2=2")
+	sub, _ := url.Parse("https://www.a.example/")
+	j.SetDocumentCookie(sub, "", "wide=2; Domain=.A.example")
+	j.SetDocumentCookie(sub, "", "own=2")
 	j.CookiesForRequestMethod(u, false, false, "GET")
 	if strings.Contains(b.String(), "hunter2") {
 		t.Error("a value is in the log: ", b.String())
@@ -31,6 +34,8 @@ func TestDebugLog(t *testing.T) {
 	}
 	for _, want := range []string{
 		"cookie ok; a.example kept",
+		"cookie wide; a.example kept",
+		"cookie own; www.a.example kept",
 		"cookie n; a.example refused SAMESITE_NONE_INSECURE",
 		"cookie __Secure-x; a.example refused INVALID_PREFIX",
 		"cookie d; a.example refused INVALID_DOMAIN",

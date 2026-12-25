@@ -173,6 +173,9 @@ func (w *Writer) head() []byte {
 		if t.Width > 0 {
 			e = element(e, 0x83, number(1))
 			e = element(e, 0x86, []byte(t.Codec))
+			if len(t.Private) > 0 {
+				e = element(e, 0x63a2, t.Private)
+			}
 			e = element(e, 0xe0, element(element(nil, 0xb0, number(uint64(t.Width))), 0xba, number(uint64(t.Height))))
 		} else {
 			e = element(e, 0x83, number(2))

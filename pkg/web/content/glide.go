@@ -75,6 +75,7 @@ func (p *Page) Glide(n *dom.Node, x, y float64) bool {
 		return false
 	}
 	to := [2]float64{max(0, min(x, most[0])), max(0, min(y, most[1]))}
+	p.chosenBy(n)
 	p.scroll.glides++
 	if g := p.glideOf(n); g != nil && g.to == to {
 		p.glided(g, true)

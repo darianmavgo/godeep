@@ -193,8 +193,18 @@ const (
 	propBGFixed
 	propTextFill
 	propOverscroll
-	propScrollMargin
-	propScrollPad
+	propScrollMarginTop
+	propScrollMarginRight
+	propScrollMarginBottom
+	propScrollMarginLeft
+	propScrollPadTop
+	propScrollPadRight
+	propScrollPadBottom
+	propScrollPadLeft
+	propSnapType
+	propSnapAlign
+	propSnapStop
+	propScrollFirst
 	propOverflowAnchor
 	propTextShadow
 	propFilter
@@ -305,10 +315,18 @@ var propByName = map[string]propID{
 	"-webkit-text-fill-color":    propTextFill,
 	"overscroll-behavior":        propOverscroll,
 	"overscroll-behavior-y":      propOverscroll,
-	"scroll-margin":              propScrollMargin,
-	"scroll-margin-top":          propScrollMargin,
-	"scroll-padding":             propScrollPad,
-	"scroll-padding-top":         propScrollPad,
+	"scroll-margin-top":          propScrollMarginTop,
+	"scroll-margin-right":        propScrollMarginRight,
+	"scroll-margin-bottom":       propScrollMarginBottom,
+	"scroll-margin-left":         propScrollMarginLeft,
+	"scroll-padding-top":         propScrollPadTop,
+	"scroll-padding-right":       propScrollPadRight,
+	"scroll-padding-bottom":      propScrollPadBottom,
+	"scroll-padding-left":        propScrollPadLeft,
+	"scroll-snap-type":           propSnapType,
+	"scroll-snap-align":          propSnapAlign,
+	"scroll-snap-stop":           propSnapStop,
+	"scroll-initial-target":      propScrollFirst,
 	"overflow-anchor":            propOverflowAnchor,
 	"opacity":                    propOpacity,
 	"display":                    propDisplay,

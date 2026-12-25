@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 )
 
@@ -67,23 +66,18 @@ func (p *Page) ScrollForFragment(frag string) (y float64, ok bool) {
 	if n == nil {
 		return 0, top
 	}
+	up := p.showInside(n)
 	_, y, _, _, ok = p.Rect(n)
 	if !ok {
 		return 0, false
 	}
-	y += p.scrollY
-	space := func(n *dom.Node, of func(*css.Style) css.Length) {
-		if st := p.Styles[n]; st != nil {
-			if d, ok := css.Resolve(of(st), st.FontSize, p.view().H); ok {
-				y -= d
-			}
-		}
-	}
-	space(n, func(st *css.Style) css.Length { return st.ScrollMargin })
+	y += p.scrollY - up
+	y -= p.ScrollRoom(n, false)[0]
 	if root := p.Doc.First("html"); root != nil {
-		space(root, func(st *css.Style) css.Length { return st.ScrollPad })
+		y -= p.ScrollRoom(root, true)[0]
 	}
-	return math.Max(0, y), true
+	_, y = p.Snapped(p.Doc, "xy", p.scrollX, math.Max(0, y))
+	return y, true
 }
 
 // goToFragment makes frag the end of the page's address, as a link to it does.
@@ -127,4 +121,44 @@ func (p *Page) focusFragment(frag string, was *dom.Node, res *ClickResult) {
 		p.dispatchFocus(was, n)
 		res.Focus, res.Blur, res.Changed = n, n == nil, true
 	}
+}
+
+// showInside scrolls the boxes that n is in so that n is at their top. It
+// returns how much further up n will be when those that go smoothly are there.
+func (p *Page) showInside(n *dom.Node) (up float64) {
+	room, left := p.ScrollRoom(n, false), 0.0
+	for in := n.Up(); in != nil; in = in.Up() {
+		ix := p.boxIndex()
+		b := ix.Box(in)
+		if can, _, _ := b.Scrollable(); !can {
+			continue
+		}
+		x, y, w, _, ok := p.Rect(n)
+		bx, by, _, _, okIn := p.Rect(in)
+		if !ok || !okIn {
+			return up
+		}
+		pad, at := p.ScrollRoom(in, true), b.Scrolled
+		lo := bx + b.BorderW[3] + pad[3]
+		hi := bx + b.W - b.BorderW[1] - pad[1]
+		from, to := x-left-room[3], x-left+w+room[1]
+		goal := at
+		if (from < lo || to > hi) && (from > lo || to < hi) {
+			if (from < lo) == (to-from <= hi-lo) {
+				goal[0] += from - lo
+			} else {
+				goal[0] += to - hi
+			}
+		}
+		goal[1] += y - up - room[0] - (by + b.BorderW[0] + pad[0])
+		mx, my := b.ScrollRange()
+		goal = [2]float64{max(0, min(goal[0], mx)), max(0, min(goal[1], my))}
+		goal[0], goal[1] = p.Snapped(in, "xy", goal[0], goal[1])
+		if goal != at && p.ComputedStyle(in, "scroll-behavior") == "smooth" && p.Glide(in, goal[0], goal[1]) {
+			left, up = left+goal[0]-at[0], up+goal[1]-at[1]
+			continue
+		}
+		p.ScrollElement(in, goal[0], goal[1])
+	}
+	return up
 }

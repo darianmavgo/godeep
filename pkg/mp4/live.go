@@ -237,6 +237,11 @@ func VP9Config(width, height int) []byte {
 	return append(atom("vpcC", be32(1<<24), []byte{0, level, 8<<4 | 1<<1, 6, 6, 6, 0, 0}), atom("colr", []byte("nclx"), be16(6, 6, 6), []byte{0})...)
 }
 
+// AV1Config is an av1C box with this content, for the colours of BT.601.
+func AV1Config(content []byte) []byte {
+	return append(atom("av1C", content), atom("colr", []byte("nclx"), be16(6, 6, 6), []byte{0})...)
+}
+
 // OpusConfig is a dOps box.
 func OpusConfig(rate, channels int) []byte {
 	return atom("dOps", []byte{0, byte(channels)}, be16(0), be32(uint32(rate)), be16(0), []byte{0})

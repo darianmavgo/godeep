@@ -417,7 +417,8 @@ func (h *swHub) running(p *Page, v *swVersion) *worker {
 	if q := h.host(p); q != p {
 		p, q.origin, q.crossSiteFrame = q, of.Origin, of.Top != ""
 	}
-	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{})}
+	w := &worker{module: v.module, url: v.url, header: v.header, hub: p.ports, users: map[*Page]int{}, sw: v, swHub: h, boss: p, ran: make(chan struct{}), isolation: p.isolation}
+	_ = w.isolate(p.secure) // a service worker has its own
 	w.ctx, w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	v.w = w
 	sub := p.workerPage(w)

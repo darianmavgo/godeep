@@ -190,9 +190,9 @@ func FuzzSoundEncoder(f *testing.F) {
 	})
 }
 
-// VP9 of each profile, with a fixed quantizer, in layers and after a change of
+// VP9 and AV1 of each profile, with a fixed quantizer, in layers and after a change of
 // size.
-func TestVP9Encoder(t *testing.T) {
+func TestVP9AndAV1Encoder(t *testing.T) {
 	for _, c := range []struct{ config, input, want string }{
 		{`codec: "vp09.00.10.08"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
 		{`codec: "vp09.00.10.08", scalabilityMode: "L1T3"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
@@ -200,6 +200,10 @@ func TestVP9Encoder(t *testing.T) {
 		{`codec: "vp09.01.10.08.03"`, "RGBA", "key delta delta key | I444 I444 I444 I444"},
 		{`codec: "vp09.02.10.10"`, "RGBA", "key delta delta key | I420P10 I420P10 I420P10 I420P10"},
 		{`codec: "vp09.03.10.10.03"`, "RGBA", "key delta delta key | I444P10 I444P10 I444P10 I444P10"},
+		{`codec: "av01.0.04M.08"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "av01.0.04M.08", scalabilityMode: "L1T3"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "av01.0.04M.08", bitrateMode: "quantizer"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "av01.1.04M.08"`, "RGBA", "key delta delta key | I444 I444 I444 I444"},
 	} {
 		got := codecPage(t, `
 			const kinds = [], formats = [], bad = [];
@@ -224,7 +228,7 @@ func TestVP9Encoder(t *testing.T) {
 				for (let i = 0; i < b.length; i += 4) b.set([200, 40, 90, 255], i);
 				const f = new VideoFrame(b, { format: "`+c.input+`", codedWidth: 99, codedHeight: 50, timestamp: n * 1000 });
 				if (n === 3) e.configure({ width: 120, height: 70, `+c.config+` });
-				e.encode(f, { vp9: { quantizer: 40 } });
+				e.encode(f, { vp9: { quantizer: 40 }, av1: { quantizer: 40 } });
 				f.close();
 			}
 			await e.flush();
@@ -237,7 +241,7 @@ func TestVP9Encoder(t *testing.T) {
 	}
 	got := codecPage(t, `
 		const all = [];
-		for (const codec of ["vp09.01.10.08", "vp09.02.10.12", "vp09.02.10.08", "vp09.00.10.10", "vp9"]) await new Promise((r) => {
+		for (const codec of ["vp09.01.10.08", "vp09.02.10.12", "vp09.02.10.08", "vp09.00.10.10", "vp9", "av01.0.04M.10", "av01.2.04M.08", "av01.2.04M.12", "av01.0.04M.08.1.111", "av01"]) await new Promise((r) => {
 			new VideoEncoder({ output() {}, error: (e) => { all.push(e.name + " " + e.message); r(); } }).configure({ codec, width: 9, height: 9 });
 		});
 		out = all.join("\n");`, Options{})
@@ -245,6 +249,11 @@ func TestVP9Encoder(t *testing.T) {
 OperationError Unsupported configuration parameters. (Only 10-bit depth is supported with VP9 profiles 2 and 3.)
 OperationError Unsupported configuration parameters. (Only 10-bit depth is supported with VP9 profiles 2 and 3.)
 OperationError Unsupported configuration parameters. (Only 8-bit depth is supported with VP9 profiles 0 and 1.)
+NotSupportedError Unsupported codec type.
+OperationError Unsupported configuration parameters. (Only 8-bit depth is supported for AV1 encoding.)
+OperationError Unsupported codec profile. (Professional profile is unsupported.)
+OperationError Unsupported configuration parameters. (Only 8-bit depth is supported for AV1 encoding.)
+OperationError Unsupported configuration parameters. (Main profile only supports 4:2:0 subsampling.)
 NotSupportedError Unsupported codec type.`
 	if got != want {
 		t.Errorf("%s\nwant\n%s", got, want)

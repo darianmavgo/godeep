@@ -37,12 +37,15 @@ func (j *CookieJar) logStored(u *url.URL, c *http.Cookie, fromJS bool, why strin
 	if why == "" && (c.MaxAge < 0 || !c.Expires.IsZero() && !c.Expires.After(j.now())) {
 		return // it deletes one
 	}
-	by := "server"
-	if fromJS {
+	by, host := "server", u.Hostname()
+	if fromJS { // as Chromium's log has it, which names the cookie's domain
 		by = "script"
+		if d := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(c.Domain)), "."); d != "" && why == "" {
+			host = d
+		}
 	}
 	facts := []string{"by", by, "result", result(why, "kept", "refused"), "why", why}
-	l.Add(debuglog.Cookie, nameFor(c.Name)+"; "+u.Hostname(), append(facts, l.Secret("cookie", c.String())...)...)
+	l.Add(debuglog.Cookie, nameFor(c.Name)+"; "+host, append(facts, l.Secret("cookie", c.String())...)...)
 }
 
 func result(why, yes, no string) string {

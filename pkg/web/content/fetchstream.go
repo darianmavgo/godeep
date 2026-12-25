@@ -56,7 +56,11 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 	if res.Type == "opaqueredirect" { // for the browser: see leads in 40_streams.js
 		return res.StatusCode, res.Leads, hdrs
 	}
-	if opaque(res) {
+	if opaque(res) { // for the browser: see origins in 40_streams.js
+		hdrs[":from"], hdrs[":corp"] = res.URL, strings.Join(res.Header.Values("Cross-Origin-Resource-Policy"), ", ")
+		if creds {
+			hdrs[":creds"] = "1"
+		}
 		return 0, "", hdrs
 	}
 	for k, vs := range fetch.Readable(res.Type, res.Header, creds) {

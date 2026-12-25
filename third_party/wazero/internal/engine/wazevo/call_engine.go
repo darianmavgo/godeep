@@ -504,7 +504,7 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 			base := uintptr(unsafe.Pointer(&mem.Buffer[0]))
 
 			offset := uint32(addr - base)
-			res := mem.Wait32(offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint32 {
+			res := mem.Wait32(ctx, offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint32 {
 				addr := unsafe.Add(unsafe.Pointer(&mem.Buffer[0]), offset)
 				return atomic.LoadUint32((*uint32)(addr))
 			})
@@ -524,7 +524,7 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 			base := uintptr(unsafe.Pointer(&mem.Buffer[0]))
 
 			offset := uint32(addr - base)
-			res := mem.Wait64(offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint64 {
+			res := mem.Wait64(ctx, offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint64 {
 				addr := unsafe.Add(unsafe.Pointer(&mem.Buffer[0]), offset)
 				return atomic.LoadUint64((*uint64)(addr))
 			})
@@ -539,7 +539,7 @@ func (c *callEngine) callWithStack(ctx context.Context, paramResultStack []uint6
 			s := goCallStackView(c.execCtx.stackPointerBeforeGoCall)
 			count, addr := uint32(s[0]), s[1]
 			offset := uint32(uintptr(addr) - uintptr(unsafe.Pointer(&mem.Buffer[0])))
-			res := mem.Notify(offset, count)
+			res := mem.Notify(ctx, offset, count)
 			s[0] = uint64(res)
 			c.execCtx.exitCode = wazevoapi.ExitCodeOK
 			afterGoFunctionCallEntrypoint(c.execCtx.goCallReturnAddress, c.execCtxPtr,
