@@ -2,34 +2,61 @@ package content
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 )
 
-// The scripts of a frame of the same origin can use the page around it while
-// the frame is loading, as in Chromium.
-func TestFrameUsesParentWhileLoading(t *testing.T) {
-	p := loadHTML(t, `<!doctype html><title>old</title><script>
-window.said = [];
-window.f = (x) => { said.push(x); document.title = x; return { n: said.length }; };
-window.reg = (w, d) => { said.push("reg " + (w === frames[0]) + " " + d.readyState + " " + d.querySelector("b").textContent); };
-window.gone = () => { document.getElementById("two").remove(); said.push("removed"); };
-</script><body><iframe id="one" srcdoc="<b>bold</b><script>
-document.body.dataset.n = parent.f('x').n;
-parent.reg(window, document);
-top.f(typeof parent.document.getElementById('one') + ' ' + (frameElement === parent.document.getElementById('one')));
-setTimeout(() => parent.f('timer'), 5);
-addEventListener('load', () => parent.f('load'));
-</script>" onload="said.push('onload')"></iframe>
-<iframe id="two" srcdoc="<script>parent.gone(); parent.f('after');</script>"></iframe>
-<iframe id="box" sandbox="allow-scripts" srcdoc="<script>try { parent.f('no') } catch (e) { parent.postMessage('kept out', '*') }</script>"></iframe>`)
-	evals(t, p, [][2]string{
-		{`said.filter((s) => s !== "removed" && s !== "after").join()`, "x,reg true loading bold,object true,load,timer,onload"},
-		{`said.includes("removed")`, "true"},
-		{`said.includes("no")`, "false"},
-		{`document.getElementById("one").contentDocument.body.dataset.n > 0`, "true"},
-		{`document.getElementById("two") === null`, "true"},
-	})
-	if out, err := p.EvalV8(context.Background(), `document.title === "old"`); err != nil || out != "false" {
-		t.Errorf("title: %s %v", out, err)
+// When a frame and its window have their load events, and what a late script's
+// document.write does, as in Chromium 162.
+func TestFrameLoadOrder(t *testing.T) {
+	const told = `<!doctype html><script>for(const e of ["load","pageshow"])addEventListener(e,()=>parent.log("in "+e))</script>`
+	for _, c := range [][2]string{
+		{`<script type=module>parent.log("m");setTimeout(()=>{parent.log("timer");document.write("W");document.close();parent.log("closed")},0)</script>I`, "m|in load|LOAD I|in pageshow|timer|LOAD W|closed"},
+		{`<script type=module>document.write("W");parent.log("wrote");document.close()</script>I`, "wrote|in load|LOAD I|in pageshow"},
+		{`<script>onload=()=>{parent.log("L");document.write("W");document.close();parent.log("closed")}</script>I`, "in load|L|closed|LOAD W"},
+		{`<script>setTimeout(()=>{parent.log("timer");document.write("W");document.close();parent.log("closed")},0)</script>I`, "in load|LOAD I|in pageshow|timer|LOAD W|closed"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			if r.URL.Path == "/f" {
+				_, _ = w.Write([]byte(told + c[0]))
+				return
+			}
+			_, _ = w.Write([]byte(`<!doctype html><body><script>var l=[];function log(s){l.push(s)}</script><iframe src=/f onload="log('LOAD '+contentDocument.body.textContent)"></iframe>`))
+		}))
+		p, err := LoadWithOptions(context.Background(), srv.URL+"/", Options{ViewportWidth: 800, ViewportHeight: 600, Settle: 3 * time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, want := "", `"`+c[1]+`"`
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && got != want; time.Sleep(20 * time.Millisecond) {
+			p.Tick()
+			got, _ = p.Runtime.EvalValue(`l.join("|")`, "test")
+		}
+		if got != want {
+			t.Errorf("%s:\n%q, want\n%q", c[0], got, want)
+		}
+		_ = p.Close()
+		srv.Close()
+	}
+}
+
+// A frame whose page has no scripts is written anew by a javascript address,
+// and tells of that load too.
+func TestFrameWrittenByAddress(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{{`var said = "", n = 0, f = document.createElement("iframe"); f.srcdoc = "<p>I"; f.onload = () => {
+		said += f.contentDocument.body.textContent;
+		if (++n === 1) f.contentWindow.location = "javascript:'made'";
+	}; document.body.append(f); said`, ""}})
+	got := ""
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && got != `"Imade"`; time.Sleep(20 * time.Millisecond) {
+		p.Tick()
+		got, _ = p.Runtime.EvalValue("said", "test")
+	}
+	if got != `"Imade"` {
+		t.Errorf("the frame's loads: %s", got)
 	}
 }

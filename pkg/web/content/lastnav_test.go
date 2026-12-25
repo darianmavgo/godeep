@@ -43,3 +43,13 @@ func TestHistoryAddressesAsChromium(t *testing.T) {
 		{`try { h.length } catch (e) { e.message }`, "Failed to read the 'length' property from 'History': May not use a History object associated with a Document that is not fully active"},
 	})
 }
+
+// Scripts may lead the page somewhere 200 times in ten seconds, as in Chromium 162.
+func TestHistoryLimit(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{
+		{`for (let i = 1; i < 300; i++) history.replaceState(i, "", "#" + i); location.hash + history.state`, "#200200"},
+		{`location.hash = "x"; location.hash`, "#200"},
+		{`try { history.pushState(1, "", "http://a.test/") } catch (e) { e.name }`, "SecurityError"},
+	})
+}

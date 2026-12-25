@@ -87,6 +87,7 @@ type frameSource struct {
 	referrer                    string          // what it was asked for with
 	inherits                    bool            // it is markup of the page around it, and so of its origin
 	view                        *ownView        // of a file that Gomium shows
+	loads                       func()          // tells the scripts around it that it has loaded, once
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -333,6 +334,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				p.showFrame(n, f, sub)
 			}
 			f.early = nil
+			f.src.loads = nil // done tells it
 			done()
 		})
 	})

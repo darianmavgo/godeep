@@ -48,6 +48,26 @@ func (r *Runtime) initBridge() {
 	r.v8iso.RegisterHostFunc("__isFar", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		return value.FromBool(v8.IsFar(arg(a, 0))), nil
 	})
+	r.v8iso.RegisterHostFunc("__inModule", func(context.Context, value.Value, []value.Value) (value.Value, error) {
+		return value.FromBool(r.modules > 0), nil
+	})
+	// __packFar(x, what, stored) has the page that x belongs to pack it, as only
+	// that one can read its dates, maps and the like; see __packOwn.
+	r.v8iso.RegisterHostFunc("__packFar", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		home, x := r.v8iso.ForHome(arg(a, 0), arg(a, 0))
+		if home == nil {
+			return value.Undefined(), nil
+		}
+		other, ok := home.Owner.(*Runtime)
+		if !ok {
+			return value.Undefined(), nil
+		}
+		packed, err := other.internal(ctx, "__packOwn", x, arg(a, 1), arg(a, 2))
+		if err != nil || packed.Kind() != value.KindString {
+			return value.Undefined(), nil
+		}
+		return packed, nil
+	})
 }
 
 // initBuiltins gives the prelude __markBuiltin(f, key) and

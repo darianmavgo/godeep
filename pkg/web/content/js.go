@@ -2817,6 +2817,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return to, nil
 		}
 		return nil, nil
+	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
+		if p.holder != nil {
+			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.src.loads != nil {
+				loads := f.src.loads
+				f.src.loads = nil
+				if f.page == nil { // what hears of it may use the page at once
+					p.liveTo.Store(true)
+					p.onLive = nil
+					p.holder.showFrame(p.heldIn, f, p)
+				}
+				loads()
+				return true, nil
+			}
+		}
+		return false, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil
@@ -3615,10 +3630,22 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	rt := p.Runtime
 	rt.Begin()
-	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
+	fireLoad = once(fireLoad)
+	p.openFrame(n, frameSource{loads: fireLoad, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
 		defer rt.Done()
 		fireLoad()
 	})
+}
+
+// once is do for its first call, on the page's goroutine.
+func once(do func()) func() {
+	did := false
+	return func() {
+		if !did {
+			did = true
+			do()
+		}
+	}
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3632,6 +3659,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.leadsAnew() // this comes after what its scripts have asked for
 	}
+	fireLoad = once(fireLoad)
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.leaveBlank(n)
@@ -3761,7 +3789,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{loads: fireLoad, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
@@ -3790,7 +3818,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			refused = true
 		}
 		if refused {
-			source.markup, source.incoming = "", nil
+			source.markup, source.incoming, source.loads = "", nil, nil
 			in.Stop()
 		}
 		rt.Post(func() {

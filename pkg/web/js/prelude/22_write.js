@@ -226,6 +226,7 @@
   // waits for.
   const waitsFor = (s) => written.has(s) || !s.src || _int.__readyState === "loading" && !s.async && !s.defer;
 
+  const warnLate = () => g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
   _int.__documentOpen = (d) => {
     isXML(d);
     const w = opened.get(d);
@@ -238,9 +239,13 @@
     let w = opened.get(d);
     if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;
+    if (!w && _int.__inModule()) {
+      warnLate();
+      return;
+    }
     if (s && s.isConnected) {
       if (!waitsFor(s)) {
-        g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
+        warnLate();
         return;
       }
       if (written.has(s) || _int.__readyState === "loading") {
@@ -296,7 +301,8 @@
   };
   let firing = false;
   function loaded() {
-    _int.__documentLoad();
+    // The load event that has the page written anew is still on its way out.
+    if (_int.__loadFires || _int.__documentLoad()) return;
     const frame = _int.__frame; // a script may have a frameElement of its own
     if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;
