@@ -11,6 +11,8 @@ var probeJS string
 const index = `<!doctype html><html lang=en><head><meta charset=utf-8><title>modecheck</title>
 <link rel=icon href=/icon.png><link rel=stylesheet href=/style.css>
 <script src=/script.js></script><script src=/deferred.js defer></script><script type=module src=/module.js></script>
+<link rel=prefetch href=/ahead.html><link rel=prefetch as=document href=/ahead-page.html><link rel=prefetch as=script href=/ahead.js><link rel=prefetch href="{other}/ahead-cross.html"><link rel=prefetch crossorigin href="{other}/ahead-cors.js">
+<script type=speculationrules>{"prefetch":[{"urls":["/rule.html"]},{"urls":["{other}/rule-cross.html"]},{"urls":["/rule-tag.html"],"tag":"a","referrer_policy":"no-referrer"}]}</script>
 </head><body><p id=text>Text</p><img src=/image.png width=8 height=8><iframe src=/frame.html></iframe>
 <iframe src="{other}/frame-cross.html"></iframe><img src="{other}/image-cross.png" width=8 height=8>
 <form id=f method=post action=/posted><input name=a value="1 2"></form>
@@ -31,18 +33,20 @@ func site(rec *Record, other func(secure bool) string) func(*Seen) Answer {
 				{"Set-Cookie", "plain=1"}, {"Set-Cookie", "strict=1; SameSite=Strict"}, {"Set-Cookie", "lax=1; SameSite=Lax; Path=/"},
 				{"Set-Cookie", "none=1; SameSite=None; Secure"}, {"Set-Cookie", "http=1; HttpOnly"}, {"Set-Cookie", "deep=1; Path=/api"},
 				{"Set-Cookie", "bad=1; SameSite=None"}, {"Set-Cookie", "__Host-h=1; Secure; Path=/"}, {"Set-Cookie", "__Secure-s=1"},
-				{"Set-Cookie", "old=1; Max-Age=0"}, {"Set-Cookie", "far=1; Max-Age=99999999999"},
+				{"Speculation-Rules", "\"/rules.json\", \"/rules-gone.json\""}, {"Set-Cookie", "old=1; Max-Age=0"}, {"Set-Cookie", "far=1; Max-Age=99999999999"},
 			}, strings.ReplaceAll(index, "{other}", other(q.Secure))}
 		case "/style.css":
 			return Answer{200, []Header{{"Content-Type", "text/css"}, {"Cache-Control", "max-age=600"}}, `@font-face{font-family:F;src:url(/font.woff2)}#text{font-family:F;background:url(/background.png)}`}
-		case "/script.js", "/deferred.js", "/module.js":
+		case "/script.js", "/deferred.js", "/module.js", "/ahead.js", "/ahead-cors.js":
 			return Answer{200, []Header{{"Content-Type", "text/javascript"}, {"Cache-Control", "max-age=600"}}, "1"}
 		case "/probe.js":
 			return Answer{200, []Header{{"Content-Type", "text/javascript"}}, strings.ReplaceAll(probeJS, "{other}", other(q.Secure))}
 		case "/worker.js":
 			return Answer{200, []Header{{"Content-Type", "text/javascript"}}, `postMessage(JSON.stringify([navigator.userAgent,navigator.platform,navigator.hardwareConcurrency,navigator.languages,navigator.deviceMemory]))`}
-		case "/frame.html", "/frame-cross.html", "/linked.html":
+		case "/frame.html", "/frame-cross.html", "/linked.html", "/ahead.html", "/ahead-page.html", "/ahead-cross.html", "/rule.html", "/rule-cross.html", "/rule-tag.html", "/rule-file.html":
 			return Answer{200, []Header{html}, "<!doctype html><title>frame</title>x"}
+		case "/rules.json":
+			return Answer{200, []Header{{"Content-Type", "application/speculationrules+json"}, {"Cache-Control", "max-age=600"}}, `{"tag":"file","prefetch":[{"urls":["/rule-file.html"]}]}`}
 		case "/posted":
 			return Answer{200, []Header{html}, "<!doctype html><title>posted</title><script src=/after.js></script>"}
 		case "/after.js":

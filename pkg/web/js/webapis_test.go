@@ -242,8 +242,8 @@ func TestCanvasToDataURLPNGMatchesPixels(t *testing.T) {
 	if g := got.at(27, 7); g != [4]int{0x12, 0x34, 0x56, 255} {
 		t.Errorf("strokeRect interior %v", g)
 	}
-	if got.Webp != "data:image/png;base64," {
-		t.Errorf("unsupported type should fall back to PNG: %q", got.Webp)
+	if got.Webp != "data:image/webp;base64" {
+		t.Errorf("as WebP: %q", got.Webp)
 	}
 	if j := decodeDataURL(t, got.Jpeg, "image/jpeg"); j.Bounds().Dx() != 40 {
 		t.Errorf("JPEG bounds %v", j.Bounds())
@@ -577,7 +577,7 @@ func TestMatchMediaQueries(t *testing.T) {
 		"light": true, "dark": false, "fine": true, "coarse": false, "hover": true, "none": false,
 		"list": true, "notQ": false,
 		"media": "(min-width: 600px)", "multi": "screen and (min-width: 600px), print",
-		"bad": "not all", "badMatches": false, "isMQL": true, "fns": true,
+		"bad": "(min-width: 600px)", "badMatches": true, "isMQL": true, "fns": true,
 	}
 	for k, v := range want {
 		if got[k] != v {

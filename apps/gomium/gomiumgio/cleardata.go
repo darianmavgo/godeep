@@ -204,6 +204,9 @@ func (w *Tab) clearData(q url.Values) {
 	}
 	w.clearing = true
 	from, win := clearFrom(p.span, time.Now()), w.win
+	if kinds["browsing_history"] || kinds["cookies"] || kinds["cache"] {
+		win.early.Clear()
+	}
 	scores := win.scores
 	win.keep("gomium-clear", func(context.Context) { // after the visits that are still being written
 		ctx, cancel := context.WithTimeout(context.Background(), clearWait)

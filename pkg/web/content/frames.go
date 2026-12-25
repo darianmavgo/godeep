@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -77,11 +78,12 @@ type frameSource struct {
 	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	charset                     string    // what markup was decoded from
-	incoming                    *Incoming // where the markup comes from, if it is still coming in
-	came                        *arrived  // see Page.came
-	referrer                    string    // what it was asked for with
-	inherits                    bool      // it is markup of the page around it, and so of its origin
+	charset                     string          // what markup was decoded from
+	incoming                    *Incoming       // where the markup comes from, if it is still coming in
+	came                        *arrived        // see Page.came
+	answer                      *fetch.Response // that brought it
+	referrer                    string          // what it was asked for with
+	inherits                    bool            // it is markup of the page around it, and so of its origin
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -333,6 +335,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
+	sub.shownBy = shownBy{p, n}
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		if sub.place != nil {
@@ -413,6 +416,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	opt := Options{
 		came:           src.came,
+		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),
@@ -421,6 +425,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
+		Where:          p.whereFrame(),
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
 		Passwords:      p.passwords,
@@ -625,12 +630,15 @@ func (p *Page) fitFrames() {
 				_ = f.page.Close()
 				f.page = nil
 			}
+			if f.page != nil {
+				f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
+			}
 		case f.page == nil && !f.asked:
 			f.name.trail.next.how = "stay"
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
 			f.page.SetPixelRatio(p.PixelRatio())
-			f.page.SetViewport(w, h)
+			f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
 			f.layout()
 		}
 	}
@@ -661,6 +669,9 @@ func (p *Page) showFrames() {
 // awayFrame is how often the scripts of a frame run that can't be seen.
 const awayFrame = 500 * time.Millisecond
 
+// hasPosted reports whether a message or something that was fetched waits for the page.
+func (p *Page) hasPosted() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
+
 // tickFrames runs the scripts of the frames.
 func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 	p.shutLeft()
@@ -671,7 +682,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
-		if !seen && now.Sub(f.ticked) < awayFrame {
+		if !seen && now.Sub(f.ticked) < awayFrame && (f.page == nil || !f.page.hasPosted()) {
 			wait = minWait(wait, awayFrame)
 			continue
 		}

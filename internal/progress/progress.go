@@ -10,7 +10,7 @@
 //	godev progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] [--agent NAME]
 //	godev progress ls [DRIVER]
 //	godev progress platforms
-//	godev progress platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT]
+//	godev progress platform set CAPABILITY [--godeep yes|partial|no] [--native YYYY-MM-DD|none] [--notes TEXT]
 //	godev progress message           the commit message the pending changes make
 //	godev progress commit [--trailer LINE]... [--dry-run]
 //	godev progress md [--check]
@@ -66,12 +66,16 @@ DROP VIEW IF EXISTS pending;
 CREATE VIEW pending AS SELECT * FROM events WHERE committed IS NULL ORDER BY id;
 CREATE TABLE IF NOT EXISTS platform_caps (
 	capability TEXT NOT NULL PRIMARY KEY, -- short name: "volume", "calendar"
-	area       TEXT NOT NULL,             -- tray, keys, media, desktop
+	area       TEXT NOT NULL,             -- tray, keys, media, desktop, files, network...
 	macos      TEXT NOT NULL,             -- yes, partial, no
 	linux      TEXT NOT NULL,
 	win11      TEXT NOT NULL,
 	godeep     TEXT NOT NULL,
 	notes      TEXT NOT NULL DEFAULT ''
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS platform_seen (
+	capability TEXT NOT NULL PRIMARY KEY, -- of platform_caps
+	native     TEXT NOT NULL              -- the day it was first seen working on the Mac: YYYY-MM-DD
 ) WITHOUT ROWID;
 DROP VIEW IF EXISTS platform_gaps;
 CREATE VIEW platform_gaps AS
@@ -675,16 +679,21 @@ func (r *Repo) Run(args []string) error {
 			return err
 		}
 		for _, c := range rows {
-			fmt.Fprintf(r.Out, "%-8s %-22s mac %-8s linux %-8s win %-8s godeep %-8s %s\n",
-				c.Area, c.Capability, c.MacOS, c.Linux, c.Win11, c.GoDeep, firstSentence(c.Notes))
+			fmt.Fprintf(r.Out, "%-13s %-42s mac %-8s linux %-8s win %-8s godeep %-8s seen %-10s %s\n",
+				c.Area, c.Capability, c.MacOS, c.Linux, c.Win11, c.GoDeep, dash(c.Native), firstSentence(c.Notes))
+		}
+		areas, all := platformCounts(rows)
+		fmt.Fprintln(r.Out)
+		for _, c := range append(areas, all) {
+			fmt.Fprintf(r.Out, "%-13s %s %3d of %3d seen on the Mac, %3d only in the code, %3d partial\n", c.Area, c.bar(), c.Seen, c.Total, c.Unseen, c.Partial)
 		}
 		return r.writeMD()
 	case "platform":
 		if len(args) < 3 || args[1] != "set" {
-			return errors.New("usage: godev progress platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT]")
+			return errors.New("usage: godev progress platform set CAPABILITY [--godeep yes|partial|no] [--native YYYY-MM-DD|none] [--notes TEXT]")
 		}
 		capability := args[2]
-		var godeep, notes string
+		var godeep, notes, native string
 		for i := 3; i < len(args); i++ {
 			a := args[i]
 			if !strings.HasPrefix(a, "--") {
@@ -701,6 +710,8 @@ func (r *Repo) Run(args []string) error {
 			switch name {
 			case "godeep":
 				godeep = val
+			case "native":
+				native = strings.TrimSpace(val)
 			case "notes":
 				notes = strings.TrimSpace(val)
 			default:
@@ -708,7 +719,7 @@ func (r *Repo) Run(args []string) error {
 			}
 		}
 		if err := Tx(r.Vol, dbPath, true, func(db *sqlite3.Conn) error {
-			return platformSet(db, capability, godeep, notes)
+			return platformSet(db, capability, godeep, notes, native)
 		}); err != nil {
 			return err
 		}

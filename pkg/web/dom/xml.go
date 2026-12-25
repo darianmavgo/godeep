@@ -248,7 +248,7 @@ func (n *Node) XML() string {
 // InnerXML serializes the children of n as XML.
 func (n *Node) InnerXML() string {
 	var b strings.Builder
-	if n.Content != nil {
+	if n.Type == TypeElement && n.Content != nil {
 		n = n.Content
 	}
 	for _, c := range n.Children {

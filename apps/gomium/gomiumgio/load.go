@@ -69,6 +69,12 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked = from.Alone
+			if view.cache == "" && !source {
+				bare, _, _ := strings.Cut(norm, "#")
+				ask.Ahead = from.Ahead.Take(bare)
+			}
+		} else if view.cache == "" && !source {
+			ask.Ahead = w.win.early.Take(engine.Same(norm))
 		}
 		load = fetch.WithScreen(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
 		if source {
@@ -155,6 +161,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	}
 	opt.Referrer = req.Referrer
 	opt.Good = ferr == nil && cmp.Or(req.Method, http.MethodGet) == http.MethodGet && cmp.Or(res.StatusCode, http.StatusOK) == http.StatusOK
+	opt.Answer = res
 	markup, size := "", len(res.Body)
 	if whole {
 		markup = opt.ShowAnswer(res.Header, finalURL, res.Body)

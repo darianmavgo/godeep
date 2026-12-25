@@ -697,55 +697,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 		tok := toStr(arg(2))
 		cur := n.Get("class")
 		has := dom.HasClassWord(cur, tok)
-		var next string
-		var res bool
-		changed := false
-		switch cop {
-		case "add":
-			res = true
-			if !has {
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
-		case "remove":
-			res = false
-			if has {
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			}
-		case "toggle":
-			if has {
-				res = false
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			} else {
-				res = true
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
+		res := cop == "add" || cop == "toggle" && !has
+		// What is left is written with each word once ("ordered set serializer").
+		var words []string
+		for _, w := range strings.FieldsFunc(cur, func(r rune) bool { return strings.ContainsRune(" \t\n\f\r", r) }) {
+			if (res || w != tok) && !slices.Contains(words, w) {
+				words = append(words, w)
 			}
 		}
+		if res && !has {
+			words = append(words, tok)
+		}
+		next := strings.Join(words, " ")
+		changed := next != cur
 		if changed {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
@@ -971,7 +935,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "newXML": // media type
 		return d.ID(dom.NewXML(toStr(arg(0)))), nil
 	case "namespace": // the URI of a prefix at n
-		if uri, _ := n.Namespace(toStr(arg(1))); uri != "" {
+		if uri, _ := attrSpace(n, toStr(arg(1))); uri != "" {
 			return uri, nil
 		}
 		return nil, nil
@@ -979,7 +943,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.AttrNames() {
 			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
-				if at, ok := n.Namespace(k[:i]); at == uri || !ok && uri != "" {
+				if at, ok := attrSpace(n, k[:i]); at == uri || !ok && uri != "" {
 					return k, nil
 				}
 			}
@@ -1248,6 +1212,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "offset":
 		x, y, parent := d.offset(n)
 		return []any{x, y, d.ID(parent)}, nil
+	case "inner": // the size of what is in the box of n, if it has one
+		_, _, w, h, ok := d.flat(n)
+		if !ok {
+			return nil, nil
+		}
+		w -= d.px(n, "border-left-width") + d.px(n, "border-right-width") + d.px(n, "padding-left") + d.px(n, "padding-right")
+		h -= d.px(n, "border-top-width") + d.px(n, "border-bottom-width") + d.px(n, "padding-top") + d.px(n, "padding-bottom")
+		return []any{math.Round(max(0, w)), math.Round(max(0, h))}, nil
 	case "client":
 		x, y, w, h := d.client(n)
 		return []any{x, y, w, h}, nil
@@ -1376,11 +1348,16 @@ func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
 		return 0, 0, w, h
 	}
 	_, _, w, h, ok := d.flat(n)
-	if !ok || d.host.ComputedStyle(n, "display") == "inline" {
+	if !ok || !d.boxed(n) && d.host.ComputedStyle(n, "display") == "inline" {
 		return 0, 0, 0, 0
 	}
 	x, y = d.px(n, "border-left-width"), d.px(n, "border-top-width")
 	return x, y, max(0, w-x-d.px(n, "border-right-width")), max(0, h-y-d.px(n, "border-bottom-width"))
+}
+
+// boxed reports whether n has a box of its own also in a line of text.
+func (d *DOM) boxed(n *dom.Node) bool {
+	return n.NS == "" && replaced(n) || n.NS == "svg" && n.Tag == "svg"
 }
 
 // scrollSize is the size of what is in n, shown or not.
@@ -1578,4 +1555,14 @@ func (d *DOM) changed() {
 	if d.host != nil {
 		d.host.Changed()
 	}
+}
+
+// attrSpace is the namespace of n's attributes with a prefix. The HTML parser
+// knows xlink without a declaration (HTML, "adjust foreign attributes").
+func attrSpace(n *dom.Node, prefix string) (string, bool) {
+	uri, ok := n.Namespace(prefix)
+	if !ok && prefix == "xlink" {
+		return "http://www.w3.org/1999/xlink", true
+	}
+	return uri, ok
 }

@@ -1035,13 +1035,13 @@ func roundedRect(x, y, w, h, rx, ry, k float64) [][2]float64 {
 // denser screen or a zoomed page.
 type SVG struct {
 	*image.NRGBA
-	markup []byte
-	color  color.NRGBA
-	w, h   float64
-	old    bool // NRGBA is what the picture was before
-	sized  bool
-	fonts  *Fonts // of the page
-	dense  atomic.Pointer[denseSVG]
+	markup  []byte
+	color   color.NRGBA
+	w, h    float64
+	old     bool // NRGBA is what the picture was before
+	natural Natural
+	fonts   *Fonts // of the page
+	dense   atomic.Pointer[denseSVG]
 }
 
 // Redrawn is the picture after a change of its markup or color, at the density
@@ -1061,7 +1061,7 @@ func (s *SVG) Redrawn(markup []byte, currentColor color.NRGBA) (*SVG, error) {
 		return nil, errors.New("svg: not drawn")
 	}
 	out := &SVG{NRGBA: s.NRGBA, markup: markup, color: currentColor, w: s.w, h: s.h, old: true, fonts: s.fonts}
-	out.sized = out.saysSize()
+	out.natural = naturalSVG(out.tag())
 	out.dense.Store(&denseSVG{NRGBA: n, zoom: d.zoom})
 	return out, nil
 }
@@ -1088,27 +1088,15 @@ func (fs *Fonts) NewSVG(markup []byte, currentColor color.NRGBA, w, h float64) (
 		return nil, errors.New("svg: not drawn")
 	}
 	s := &SVG{NRGBA: n, markup: markup, color: currentColor, w: w, h: h, fonts: fs}
-	s.sized = s.saysSize()
+	s.natural = naturalSVG(s.tag())
 	return s, nil
 }
 
 // Sized reports whether the picture says how big it is; one that doesn't
 // has only a shape.
-func (s *SVG) Sized() bool { return s.sized }
-
-func (s *SVG) saysSize() bool {
-	tag := s.tag()
-	if tag == "" {
-		return true
-	}
-	for _, name := range []string{"width", "height"} {
-		for _, f := range strings.Fields(strings.ReplaceAll(tag, " =", "=")) {
-			if v, ok := strings.CutPrefix(f, name+"="); ok && !strings.Contains(v, "%") {
-				return true
-			}
-		}
-	}
-	return !strings.Contains(tag, "viewbox")
+func (s *SVG) Sized() bool {
+	n := s.natural
+	return n.HasW || n.HasH || n.Ratio == 0
 }
 
 // tag is the start tag of the svg element, in lower case.
