@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
 	"godeep/fs/memfs"
@@ -101,6 +102,56 @@ func TestToolsDocked(t *testing.T) {
 	if n := len(r.win.tab().parting); n != 0 {
 		t.Errorf("%d are parting", n)
 	}
+}
+
+// The Network panel has the requests of the tab with what was sent and answered,
+// and not those of the tools themselves.
+func TestToolsNetwork(t *testing.T) {
+	sent := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/data.json" {
+			select {
+			case sent <- r.Header.Get("User-Agent"):
+			default:
+			}
+			w.Header().Set("X-Answered", "by the test")
+			_, _ = w.Write([]byte("{}"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>Page</title><p>Text<script>fetch('/data.json', {headers: {'X-Asked': 'by the page'}})</script>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	r.win.tab().openTools("network", nil)
+	r.toolsSay("Currently recording network activity")
+	r.toolsAt(srv.URL + "/one")
+	r.win.tab().navigate(srv.URL+"/two", true)
+	if text := r.toolsSay("two", "data.json", "favicon.ico", "Load: "); strings.Contains(text, "devtools_app") {
+		t.Errorf("the tools show themselves: %s", text)
+	}
+	for range 60 { // it makes the list anew when it hears that the page is another
+		r.frame(16*time.Millisecond, r.win.Frame)
+		time.Sleep(5 * time.Millisecond)
+	}
+	at, err := r.win.tab().tools.tab.web.page.EvalConsole(`(() => { const find = (n) => { for (const c of n.querySelectorAll("*")) {
+		if (c.tagName === "TD" && c.classList.contains("name-column") && c.textContent.includes("data.json")) return c;
+		const d = c.shadowRoot && find(c.shadowRoot); if (d) return d; } };
+		const r = find(document).getBoundingClientRect(); return ` + "`${r.x + 40} ${r.y + r.height / 2}`" + `; })()`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var x, y float32
+	if _, err := fmt.Sscanf(strings.Trim(at, `"`), "%g %g", &x, &y); err != nil {
+		t.Fatal(at, err)
+	}
+	y += float32(r.size.Y - r.win.tab().tools.tab.viewSize.Y) // the tools are at the bottom of the window
+	r.mouse(x, y, pointer.ButtonPrimary)
+	r.toolsSay("Request headers", "Response headers", "x-asked", "by the page", "x-answered", "by the test", <-sent)
+	for range 20 {
+		r.run()
+	}
+	shot(t, r.win, "tools-network", image.Pt(1264, 892))
 }
 
 // Undocked, the tools have a window of their own and the page has all of the tab;

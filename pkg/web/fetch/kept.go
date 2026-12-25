@@ -255,12 +255,12 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 			c.put(old)
 			if (mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached") && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
-				f.logKept(u, "on disk")
+				f.logKept(ctx, u, "on disk")
 				return old.answer()
 			}
 			if mode != "no-cache" && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
-				f.logKept(u, "on disk, old")
+				f.logKept(ctx, u, "on disk, old")
 				f.refresh(ctx, c, old, r, method, u)
 				return old.answer()
 			}

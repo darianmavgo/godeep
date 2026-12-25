@@ -76,7 +76,7 @@ func (f *Fetcher) refresh(ctx context.Context, c *lruCache, e *cacheEntry, r Req
 			f.refreshes.mu.Unlock()
 		}()
 		// It goes on when the request that has the old one is over.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTime)
+		ctx, cancel := context.WithTimeout(context.WithValue(context.WithoutCancel(ctx), watchedKey{}, (*watched)(nil)), refreshTime)
 		defer cancel()
 		defer context.AfterFunc(life, cancel)()
 		_, _ = f.network(ctx, c, e.key, e, r, method, u)

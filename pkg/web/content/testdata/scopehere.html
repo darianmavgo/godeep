@@ -1,0 +1,20 @@
+<!doctype html><body><div class=w id=a><style>
+@scope to (.lim) { p { --in: yes } :scope { --root: yes } :scope > p { --kid: yes } .lim { --lim: yes } }
+@scope { p { --bare: yes } @scope (.inner) { p { --nested: yes } } }
+@scope to (:scope > .deep) { p { --rel: yes } }
+</style><p id=b>1</p><div class=lim id=c><p id=d>2</p></div><div class="deep inner" id=e><p id=f>3</p></div></div><p id=g>4</p>
+<div id=h><p id=i>5</p></div><div id=j><p id=k>6</p></div><pre id=o></pre><script>
+const tpl = `<style>@scope to (.lim) { p { --in: yes } :scope { --root: yes } :scope > p { --kid: yes } :scope p { --far: yes } }</style><p id=b>1</p><div class=lim id=c><p id=d>2</p></div>
+<section id=w><style>@scope to (w-x > *) { p { --in2: yes } :scope { --root2: yes } }</style><p id=e>3</p><w-x id=x><b id=y><p id=z>4</p></b></w-x></section><p id=q>5</p>`;
+const r1 = h.attachShadow({mode: "open"}); r1.innerHTML = tpl;
+const r2 = j.attachShadow({mode: "open"}); r2.innerHTML = tpl.replaceAll("yes", "two");
+const s = new CSSStyleSheet(); s.replaceSync("@scope to (.lim) { p { --made: yes } :scope { --maderoot: yes } }");
+r2.adoptedStyleSheets = [s]; document.adoptedStyleSheets = [s];
+const names = ["in", "root", "kid", "lim", "bare", "nested", "rel", "far", "in2", "root2", "made", "maderoot"];
+const v = (e, k) => e ? getComputedStyle(e).getPropertyValue("--" + k).trim() : "";
+const line = (k) => { const l = []; const go = (at, root) => { for (const e of root.querySelectorAll("[id]")) { const up = e.parentElement || e.getRootNode().host; const x = v(e, k); if (x && x !== v(up, k)) l.push(at + e.id + "=" + x); } };
+  go("", document); go("h.", r1); go("j.", r2); return k + ": " + l.join(" "); };
+let out = names.map(line).join("\n");
+a.append(g); b.after(document.querySelector("#a > style")); c.append(document.querySelector("#a > style")); out += "\nmoved\n" + ["in", "root", "bare"].map(line).join("\n");
+o.textContent = out;
+</script>

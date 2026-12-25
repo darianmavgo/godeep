@@ -90,7 +90,7 @@ func (w *Tab) starts(start func(string, func())) func(string, func()) {
 
 // pageContext is the context that those of the tab's pages are made of.
 func (w *Tab) pageContext() context.Context {
-	return fetch.WithSignIn(share.With(w.ctx, w.renderer.Load().group), w.asksSignIn)
+	return fetch.WithWatch(fetch.WithSignIn(share.With(w.ctx, w.renderer.Load().group), w.asksSignIn), &w.watch)
 }
 
 // joins puts the tab in the renderer of opener, whose scripts know it.

@@ -35,6 +35,7 @@ import (
 	"sync"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // Target is what is inspected: a tab.
@@ -46,6 +47,9 @@ type Target interface {
 	// what is kept if anew. The functions of parts may call them.
 	Navigate(address string)
 	Reload(anew bool)
+	// Watch is what the tab's requests are told to, those for its documents too: the
+	// contexts of all are made with fetch.WithWatch. It is the same one always.
+	Watch() *fetch.Watch
 }
 
 // Command answers one command. It returns what the protocol calls its result, which
