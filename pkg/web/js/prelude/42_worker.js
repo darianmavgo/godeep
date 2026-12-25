@@ -700,6 +700,7 @@
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);
     Object.setPrototypeOf(g, Scope.prototype);
+    for (let o = g; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) _int.__fixProto(o);
     const native = (f, n) => { if (_int.__markNative) _int.__markNative(f, n); return f; };
     const reader = (o, k, get) => {
       Object.defineProperty(get, "name", { value: "get " + k, configurable: true });

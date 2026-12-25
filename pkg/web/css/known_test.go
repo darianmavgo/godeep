@@ -4,7 +4,7 @@ import "testing"
 
 func TestKnownRule(t *testing.T) {
 	for rule, want := range map[string]bool{
-		"a:hover, b::before { }": true, ":before{}": true, "a::hover{}": false, ":cue{}": false, "::cue{}": true,
+		"a:hover, b::before { }": true, ":host-context(.a, .b){}": false, ":host-context(a > b){}": false, ":host-context(*){}": true, ":host(){}": false, "::slotted(a[b='x y']:not(b, c)){}": true, ":before{}": true, "a::hover{}": false, ":cue{}": false, "::cue{}": true,
 		"video::cue(b:hover){}": true, ":selection{}": false, "::SELECTION{}": true, "a:nope{}": false,
 		"a, b:nope{}": false, ":is(a, :nope){}": true, ":not(:nope){}": false, ":not(:hover[x=')']){}": true,
 		"::-webkit-anything{}": true, ":-webkit-anything{}": false, "::-moz-selection{}": false,

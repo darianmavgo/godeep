@@ -13,13 +13,17 @@ type contentKey struct {
 	tag  string
 }
 
-// content is what the pseudo-element tag of host says.
-func (e *engine) content(host *dom.Node, tag string, pst *css.Style) string {
+// content is what the pseudo-element tag of host says: the text before each of its
+// pictures, and that after the last.
+func (e *engine) content(host *dom.Node, tag string, pst *css.Style) []string {
 	if pst.ContentParts == nil {
-		return pst.Content
+		return []string{pst.Content}
+	}
+	if pst.Stands() != nil {
+		return []string{"", ""}
 	}
 	if e.contents == nil {
-		e.contents = map[contentKey]string{}
+		e.contents = map[contentKey][]string{}
 		root := host
 		for root.Parent != nil {
 			root = root.Parent
@@ -117,6 +121,7 @@ func (c *counting) pseudo(host *dom.Node, tag string, st *css.Style) {
 	if st.ContentParts == nil {
 		return
 	}
+	var texts []string
 	var out strings.Builder
 	number := func(v int, kind string) {
 		if kind != "none" {
@@ -134,6 +139,9 @@ func (c *counting) pseudo(host *dom.Node, tag string, st *css.Style) {
 	}
 	for _, p := range st.ContentParts {
 		switch p.Kind {
+		case css.ContentImage:
+			texts = append(texts, out.String())
+			out.Reset()
 		case css.ContentText:
 			out.WriteString(p.Text)
 		case css.ContentAttr:
@@ -173,7 +181,7 @@ func (c *counting) pseudo(host *dom.Node, tag string, st *css.Style) {
 			c.quotes = max(0, c.quotes-1)
 		}
 	}
-	c.e.contents[contentKey{host, tag}] = out.String()
+	c.e.contents[contentKey{host, tag}] = append(texts, out.String())
 }
 
 // listItem is the list item that n is or is in.

@@ -13,7 +13,7 @@ const BrokenIcon = 16
 // showsAlt reports whether the img n is laid out as its text: its picture
 // failed, and it has a text or no size.
 func (e *engine) showsAlt(n *dom.Node) bool {
-	if n.Tag != "img" || n.State&dom.Broken == 0 {
+	if n.Tag != "img" || n.State&dom.Broken == 0 || e.contentPic(n) != nil {
 		return false
 	}
 	st := e.style(n)

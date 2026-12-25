@@ -57,7 +57,9 @@ func (p *Page) runInFrame(n *dom.Node, address string, fireLoad func()) {
 		p.emptyFrame(n, p.nameOf(n))
 	}
 	f := p.frames[n]
+	p.holdLoad(1)
 	p.Runtime.Post(func() {
+		defer p.holdLoad(-1)
 		if f == nil || p.frames[n] != f || f.page == nil || f.bridge == nil {
 			fireLoad()
 			return

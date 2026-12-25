@@ -106,6 +106,16 @@ func (r *Runtime) initBuiltins() {
 		}
 		return value.Undefined(), nil
 	})
+	// __fixProto has the object keep its prototype for good. With true, it stays
+	// extensible too.
+	r.v8iso.RegisterHostFunc("__fixProto", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 && a[0].Kind() == value.KindObject {
+			o := a[0].Obj()
+			o.ImmutableProto = true
+			o.KeepsExt = len(a) > 1 && a[1].Kind() == value.KindBool && a[1].Bool()
+		}
+		return value.Undefined(), nil
+	})
 	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
 			r.v8iso.MarkBuiltin(a[0].Fn(), a[1].Str())
