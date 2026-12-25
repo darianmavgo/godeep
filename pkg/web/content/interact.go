@@ -818,6 +818,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		case fn := <-p.Runtime.Posted():
 			p.tellDownloads() // before the load event of what came
 			p.Runtime.RunPosted(fn)
+			if p.Runtime == nil { // it took this page away
+				return false, 0, false
+			}
 			more = time.Since(start) > tickBudget
 		default:
 			goto drained

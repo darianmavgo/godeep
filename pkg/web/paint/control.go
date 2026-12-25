@@ -34,6 +34,28 @@ func (p painter) theme(b *layout.Box) theme {
 	if accent.A > 0 {
 		t.accent = accent
 	}
+	if b.Node.Tag == "input" {
+		switch over := mouse(b.Node); {
+		case over == 0:
+		case dark:
+			t.edge = either(over, gray(172, 255), gray(110, 255))
+			t.rim = t.edge
+			t.accent = either(over, color.NRGBA{209, 230, 255, 255}, color.NRGBA{97, 169, 255, 255})
+		default:
+			t.edge = either(over, gray(79, 255), gray(141, 255))
+			t.rim = t.edge
+			t.rim.A = 128
+			t.accent = either(over, color.NRGBA{0, 92, 200, 255}, color.NRGBA{55, 147, 255, 255})
+			t.track = either(over, gray(229, 255), gray(245, 255))
+		}
+		if over := mouse(b.Node); over != 0 && accent.A > 0 {
+			if by := 0.11; dark == (over == dom.Active) {
+				t.accent = css.Lighter(accent, -by)
+			} else {
+				t.accent = css.Lighter(accent, by)
+			}
+		}
+	}
 	if b.Node.HasAttr("disabled") {
 		t.edge.A, t.rim.A = 77, 77
 		t.accent, t.track, t.back = gray(203, 255), gray(239, 77), gray(248, 255)
@@ -45,6 +67,35 @@ func (p painter) theme(b *layout.Box) theme {
 		*c = p.applyOpacity(*c)
 	}
 	return t
+}
+
+// mouse is Active for a control that the mouse button is held on, Hover for one
+// that the mouse is over, and else 0. One that is disabled shows neither.
+func mouse(n *dom.Node) dom.State {
+	switch {
+	case n.HasAttr("disabled"):
+		return 0
+	case n.State&dom.Active != 0:
+		return dom.Active
+	}
+	return n.State & dom.Hover
+}
+
+func either(over dom.State, hover, active color.NRGBA) color.NRGBA {
+	if over == dom.Active {
+		return active
+	}
+	return hover
+}
+
+// Shades reports whether n is a control that the browser draws in other colors
+// under the mouse.
+func Shades(n *dom.Node, st *css.Style) bool {
+	switch n.Tag {
+	case "input", "button", "select", "textarea":
+		return st != nil && st.Appearance != "none" && !n.HasAttr("disabled")
+	}
+	return false
 }
 
 func luminance(c color.NRGBA) float64 {
@@ -305,6 +356,8 @@ func (p painter) ownButton(b *layout.Box, x, y, w, h float64) {
 	face, edge := gray(239, 255), gray(118, 255)
 	if b.Node.HasAttr("disabled") {
 		face.A, edge.A = 77, 77
+	} else if over := mouse(b.Node); over != 0 {
+		face, edge = either(over, gray(229, 255), gray(245, 255)), either(over, gray(79, 255), gray(141, 255))
 	}
 	p.roundedRect(x, y, w, h, skia.Round(3), p.applyOpacity(face))
 	x0, y0, x1, y1 := p.onPixels(x, y, w, h)
@@ -407,18 +460,35 @@ func ownField(b *layout.Box) bool {
 // nativeField is b with the colors that Chrome draws a button or a disabled
 // field in, which aren't quite those of its style sheet.
 func nativeField(b *layout.Box) *layout.Box {
-	if b.Style.UsedDarkScheme {
+	dark, off := b.Style.UsedDarkScheme, b.Node.HasAttr("disabled")
+	if dark && off {
 		return b
 	}
 	st := *b.Style
-	switch button := isButton(b) || layout.FieldType(b.Node) == "color"; {
-	case !b.Node.HasAttr("disabled"):
-		if !button {
+	switch {
+	case !off:
+		over := mouse(b.Node)
+		button := isButton(b) || layout.FieldType(b.Node) == "color"
+		if !button && over == 0 {
 			return b
 		}
-		st.Background = gray(239, 255)
+		face, edge := gray(239, 255), gray(118, 255)
+		switch {
+		case dark && over == 0:
+			face, edge = gray(107, 255), gray(107, 255)
+		case dark && button:
+			face = either(over, gray(123, 255), gray(97, 255))
+			edge = face
+		case dark:
+			edge = either(over, gray(172, 255), gray(110, 255))
+		case over != 0:
+			face, edge = either(over, gray(229, 255), gray(245, 255)), either(over, gray(79, 255), gray(141, 255))
+		}
+		if button {
+			st.Background = face
+		}
 		for i := range st.BorderColors {
-			st.BorderColors[i] = gray(118, 255)
+			st.BorderColors[i] = edge
 		}
 	case isButton(b):
 		if st.Background != gray(239, 77) {
@@ -509,4 +579,3 @@ func isButton(b *layout.Box) bool {
 	}
 	return b.Node.Tag == "button"
 }
-
