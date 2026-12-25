@@ -416,6 +416,9 @@ func (p *Page) handleSheet(a []any) any {
 		}
 	} else {
 		if owner = p.JSDOM.Node(id); owner == nil || !isConnected(owner) {
+			if op == "insert" && len(a) > 3 && len(knownRules(fmt.Sprint(a[3]))) != 1 {
+				return "SyntaxError"
+			}
 			return nil
 		}
 		if owner.Tag == "style" {

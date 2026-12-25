@@ -686,6 +686,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 		}
 		return nil, nil
+	case "lights": // the highlights are others than when they were last asked for
+		if host, ok := d.host.(interface{ LightsChanged() }); ok {
+			host.LightsChanged()
+		}
+		return nil, nil
 	case "fieldValue": // of an input, without what doesn't fit its type
 		return forms.Value(n), nil
 	case "inputType":

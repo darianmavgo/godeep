@@ -148,7 +148,8 @@ func (in *Inspector) For(n *dom.Node) (own []Matched, pseudo map[string][]Matche
 				if k.r.Layer != "" {
 					layer = in.place[src.Scope][k.r.Layer]
 				}
-				name, _, _ := strings.Cut(k.r.Sel.PseudoElem, ":")
+				name, _, _ := strings.Cut(k.r.Sel.PseudoElem, "(") // of ::highlight(NAME)
+				name, _, _ = strings.Cut(name, ":")
 				hits[name] = append(hits[name], hit{r, k.of, tree, layer, int(near), k.r.Spec, seq})
 			}
 		})

@@ -411,7 +411,7 @@ func (s *Styler) declaredValue(n *dom.Node, part, prop string) (string, Origin, 
 		index := of.rs.declIndex()
 		for _, at := range slices.Concat(index[prop], index["all"]) {
 			r := at.r
-			if r.Sel.PseudoElem != part || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) {
+			if r.Sel.PseudoElem != part && !(r.Sel.PseudoElem == litAny && strings.HasPrefix(part, litAny)) || len(r.Sel.Parts) == 0 || r.Media != "" && !s.on.Matches(r.Media) || len(r.In) > 0 && !matchContained(&crule{r: r, in: r.In}, n) {
 				continue
 			}
 			near, ok := r.matches(n, nil)
@@ -589,6 +589,22 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 // wrote is the computed value of a property from its declarations.
 func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info computedProp) string {
 	own := st
+	if name, ok := litPart(part); ok {
+		part = name
+	}
+	lit := isLit(part) || part == "selection"
+	if lit && !litApplies(prop) { // it is that of the element
+		if !info.inherited {
+			return st.initialOf(info)
+		}
+		lit, part = false, ""
+	}
+	next := func(at *dom.Node) (*dom.Node, string) {
+		if lit { // it inherits from the highlight of the element around it
+			return above(at, ""), part
+		}
+		return above(at, part), ""
+	}
 	for at := n; at != nil; {
 		var v string
 		var found bool
@@ -606,7 +622,7 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 			v, found = moved, true
 		}
 		if at != n || part != "" {
-			if own := s.Styles[at]; own != nil && part == "" {
+			if own := s.Styles[at]; own != nil && (part == "" || lit) {
 				st = own
 			}
 		}
@@ -632,13 +648,13 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 		case found && wide == wideInitial:
 			return st.initialOf(info)
 		case found && wide == wideInherit:
-			at, part = above(at, part), ""
+			at, part = next(at)
 			continue
 		}
-		if !info.inherited {
+		if !info.inherited && !lit {
 			return st.initialOf(info)
 		}
-		at, part = above(at, part), ""
+		at, part = next(at)
 	}
 	return own.initialOf(info)
 }

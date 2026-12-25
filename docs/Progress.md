@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1205 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1206 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1416,6 +1416,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| ::highlight() drawn | 2026-12-25 11:07 | n/a | n/a | Ranges in CSS.highlights are drawn as ::highlight() says: color, background, lines, shadows, priority, the universal *, inheritance; ::selection, ::target-text, ::search-text and the spelling ones cascade alike. The test page looks as in Chromium 162, 346 of 350 of its own highlight tests pass. Left: names written with escapes aren't tidied, a changed Map.prototype. Not run on the Mac. |
 | ::slotted() through nested slots | 2026-12-24 02:36 | n/a |  | A component's rules for what is in its slot now also reach elements that come through the slot of a component around it. Same answers as Chrome in a test; Microsoft's saved copy has its heading centered and its cards staggered. |
 | :host::part() | 2026-12-24 02:59 | n/a |  | A component's rules for its own named parts (:host::part(x)) apply, and what is in a component is restyled when only rules like :host([open]) p ask for its attributes. Same answers as Chrome in a test; the gap below the tabs is right on Microsoft's saved copy. |
 | :is() and :where() pass over unknown selectors | 2026-12-23 21:53 | n/a |  | One selector Gomium doesn't know in :is() or :where() no longer drops the whole rule, and a :has() inside another is refused, as in Chrome. Left: :nth-child(n of sel), ::first-letter. |

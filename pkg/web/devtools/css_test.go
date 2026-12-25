@@ -402,6 +402,20 @@ window.s = new CSSStyleSheet(); s.replaceSync("i { top: 3px; }\n"); root.adopted
 	)
 }
 
+// Rules for highlights: those of an element, and of the elements around it.
+func TestStylesOfHighlights(t *testing.T) {
+	stylesLike(t, "marks", map[string]string{
+		"/": `<!doctype html>
+<style>::highlight(all) { color: red } #out::highlight(found) { background-color: yellow; color: green } #out::highlight(*) { color: teal }
+#in::highlight(found) { color: blue } #in::selection { color: navy } #out::target-text { color: red } #in::spelling-error { color: lime } #in::grammar-error, #out::search-text { color: gold }
+</style><div id=out><p id=in>some text</p></div>
+<script>const r = new Range(); r.selectNodeContents(document.getElementById("in")); CSS.highlights.set("found", new Highlight(r))</script>`},
+		`CSS.enable`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#in"}`,
+		`CSS.getMatchedStylesForNode {"nodeId":"$#out"}`,
+	)
+}
+
 // Styles of nodes that are in no document, and of the next one.
 func TestStylesAfterChanges(t *testing.T) {
 	at := site(t, map[string]string{"/": `<style>p { top: 1px }</style><p id=p>p</p>`, "/next": `<style>q { top: 2px }</style><q>q</q>`})

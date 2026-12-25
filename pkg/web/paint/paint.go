@@ -104,8 +104,10 @@ type painter struct {
 	base       *layout.Place
 	backed     *layout.Box  // its background is that of the page
 	mark       *layout.Mark // of the selected part of a line that it is for
-	group      *passes      // if it paints apart
-	apart      bool         // for a box whose mix-blend-mode is seen to
+	lits       []lit        // the highlights there, of litRun
+	litRun     *layout.Run
+	group      *passes // if it paints apart
+	apart      bool    // for a box whose mix-blend-mode is seen to
 }
 
 // into is p for what is in b: clipped, if b clips it. The painter is false if
@@ -526,6 +528,10 @@ func (p painter) straight(b *layout.Box) {
 	}
 	if inView && visible {
 		p.control(b)
+	}
+	if inView && visible && b.Lit != nil {
+		x0, y0, x1, y1 := p.onPixels(b.X, b.Y, b.W, b.H)
+		p.lightOver(b.Lit, snapped(x0, y0, x1, y1))
 	}
 	if inView && visible && b.Marked != nil {
 		x0, y0, x1, y1 := p.onPixels(b.X, b.Y, b.W, b.H)

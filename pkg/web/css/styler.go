@@ -767,7 +767,7 @@ func (a *Style) inheritEqual(b *Style) bool {
 		a.zoomed == b.zoomed && a.ownZoom == b.ownZoom && a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.AlignLast == b.AlignLast && a.Cursor == b.Cursor && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.Caret == b.Caret && a.HasCaret == b.HasCaret && a.ListType == b.ListType && a.ListInside == b.ListInside && sameLayers(a.ListPic, b.ListPic) && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
-		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&
+		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) && litEqual(a.Lit, b.Lit) &&
 		a.Vars.equal(b.Vars)
 }
 
@@ -855,6 +855,31 @@ func (s *Styler) PartStyle(n *dom.Node, pseudo string) *Style {
 		return nil
 	}
 	name, at, idx := strings.TrimLeft(pseudo, ":"), -1, &in.rs.parts
+	if part, ok := litPart(name); ok || name == "selection" || slices.Contains(litPlain[:], name) { // what it inherits is of the element around n
+		if st := rec.undrawn[name]; st != nil {
+			return st
+		}
+		of := func(st *Style) *Style {
+			if ok {
+				return st.LitBy(part[len(litAny):])
+			} else if name != "selection" {
+				return st.Lit[name]
+			}
+			return st.Selected
+		}
+		up := of(rec.style)
+		if around := n.Above(); up != nil && (around == nil || s.Styles[around] == nil || of(s.Styles[around]) != up) {
+			return up
+		}
+		st := in.light(n, rec.style, up, nil, in.rootFont)
+		if rec.undrawn == nil {
+			rec.undrawn = map[string]*Style{}
+		}
+		rec.undrawn[name] = st
+		return st
+	} else if strings.HasPrefix(name, "highlight") {
+		return nil
+	}
 	switch name {
 	case "before":
 		at, idx = 1, &in.rs.before
@@ -864,8 +889,6 @@ func (s *Styler) PartStyle(n *dom.Node, pseudo string) *Style {
 		idx = &in.rs.backdrop
 	case "marker":
 		idx = &in.rs.marker
-	case "selection":
-		idx = &in.rs.selection
 	case "placeholder":
 		idx = &in.rs.placeholder
 	case "first-line", "first-letter":
@@ -989,6 +1012,10 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	if s.rs.bars.count > 0 {
 		s.match(&s.rs.bars, n, nil)
 	}
+	barsEnd := len(s.hits)
+	if s.rs.lit.count > 0 {
+		s.match(&s.rs.lit, n, nil)
+	}
 
 	// Elements with the same parent style and rules have the same style,
 	// unless their attributes take part. Those of svg elements do so by value.
@@ -1090,7 +1117,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 		}
 	}
 	if selection > backdrop {
-		st.Selected = computeStyle(n, st, take(backdrop, selection), "selection", s.on, root, s.remCache, s.units)
+		st.Selected = s.light(n, st, st.Selected, take(backdrop, selection), root)
 	}
 	if marker > placeholder && st.Display == "list-item" {
 		st.Marker = computeStyle(n, st, take(placeholder, marker), "marker", s.on, root, s.remCache, s.units)
@@ -1114,7 +1141,13 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 	for _, p := range [...]*Style{st.Before, st.After, st.Behind, st.Marker, st.Placeholder, st.Selected} {
 		st.ByFont = st.ByFont || p != nil && p.ByFont
 	}
-	st.Bars = s.barsOf(n, st, s.hits[partsEnd:], root)
+	st.Bars = s.barsOf(n, st, s.hits[partsEnd:barsEnd], root)
+	if len(s.hits) > barsEnd {
+		st.Lit = s.lights(n, st, s.hits[barsEnd:], root)
+		for _, of := range st.Lit {
+			st.ByFont = st.ByFont || of.ByFont
+		}
+	}
 	if share {
 		if len(s.shared) > 1<<14 {
 			s.shared = map[shareKey]*Style{}

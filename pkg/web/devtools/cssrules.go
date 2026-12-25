@@ -421,15 +421,15 @@ func (a *styles) inspector() *css.Inspector {
 // that selectors have for them.
 var pseudos = [][2]string{
 	{"first-line", "first-line"}, {"first-letter", "first-letter"}, {"checkmark", "checkmark"}, {"before", "before"}, {"after", "after"},
-	{"picker-icon", "picker-icon"}, {"marker", "marker"}, {"backdrop", "backdrop"}, {"column", "column"}, {"selection", "selection"},
-	{"search-text", "search-text"}, {"target-text", "target-text"}, {"spelling-error", "spelling-error"}, {"grammar-error", "grammar-error"},
-	{"highlight", "highlight"}, {"scroll-marker", "scroll-marker"}, {"scroll-marker-group", "scroll-marker-group"}, {"scroll-button", "scroll-button"},
-	{"scrollbar", "-webkit-scrollbar"}, {"scrollbar-thumb", "-webkit-scrollbar-thumb"}, {"scrollbar-button", "-webkit-scrollbar-button"},
+	{"picker-icon", "picker-icon"}, {"marker", "marker"}, {"backdrop", "backdrop"}, {"selection", "selection"}, {"scrollbar", "-webkit-scrollbar"},
+	{"scroll-marker", "scroll-marker"}, {"scroll-marker-group", "scroll-marker-group"}, {"scroll-button", "scroll-button"}, {"column", "column"},
+	{"search-text", "search-text"}, {"target-text", "target-text"}, {"highlight", "highlight"}, {"spelling-error", "spelling-error"}, {"grammar-error", "grammar-error"},
+	{"scrollbar-thumb", "-webkit-scrollbar-thumb"}, {"scrollbar-button", "-webkit-scrollbar-button"},
 	{"scrollbar-track", "-webkit-scrollbar-track"}, {"scrollbar-track-piece", "-webkit-scrollbar-track-piece"}, {"scrollbar-corner", "-webkit-scrollbar-corner"},
 	{"resizer", "-webkit-resizer"}, {"placeholder", "placeholder"}, {"file-selector-button", "file-selector-button"}, {"details-content", "details-content"},
 }
 
-var highlights = []string{"selection", "search-text", "target-text", "spelling-error", "grammar-error", "highlight"}
+var highlights = []string{"selection", "search-text", "target-text", "highlight", "spelling-error", "grammar-error"}
 
 func isAgent(m css.Matched) bool { return m.Rule.Sheet.Origin == css.OriginUA }
 
