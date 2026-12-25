@@ -76,7 +76,8 @@ func (p *Page) MouseLeave() bool {
 		return false
 	}
 	old := p.pointer.hover
-	p.pointer.hover = nil
+	p.pointer.hover, p.pointer.out = nil, true
+	p.leaveFrame(old, nil)
 	p.setHover(nil)
 	p.hoverPlayer(nil, 0, 0)
 	if old != nil && p.Runtime != nil && p.JSDOM != nil {

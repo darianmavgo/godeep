@@ -153,7 +153,7 @@ func TestScrollbarDragAndTrackClick(t *testing.T) {
 	if !w.web.sbDrag || w.web.sbGrab != 10 {
 		t.Fatalf("press on thumb: drag=%v grab=%v, want true 10", w.web.sbDrag, w.web.sbGrab)
 	}
-	if !w.web.clickAt.IsZero() {
+	if w.web.pressed {
 		t.Fatal("pressing the scrollbar clicked the page")
 	}
 	r.pointer(pointer.Move, x, y0+150, pointer.ButtonPrimary) // the router makes it a Drag

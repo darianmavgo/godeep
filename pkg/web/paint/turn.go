@@ -29,7 +29,7 @@ func (p painter) turned(b *layout.Box) {
 		x0, y0 = max(r.x0, x-out), max(r.y0, y-out)
 		x1, y1 = min(r.x1, x+w+out), min(r.y1, y+h+out)
 	}
-	if x0 >= x1 || y0 >= y1 {
+	if x0 >= x1 || y0 >= y1 || p.stretched(b) {
 		return
 	}
 	t := b.Turn

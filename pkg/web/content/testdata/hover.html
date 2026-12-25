@@ -1,0 +1,37 @@
+<!doctype html><style>body{margin:0}#p{position:relative;width:400px;height:300px;background:#222}
+#c{position:absolute;left:0;right:0;bottom:0;height:60px;background:#0008}.b{position:absolute;left:20px;top:10px;width:60px;height:40px;background:#fff}
+.b:hover{background:red}#n{position:absolute;left:0;top:0;width:100px;height:100px;background:#0f0}
+#far{width:50px;height:50px;background:#00f}</style>
+<div id=p><div id=c><div class=b id=b></div></div></div><div id=far></div>
+<script>
+const log=[];let stage='0 start';const name=e=>e?(e.id||e.nodeName||'doc'):'null';
+const types=['pointerover','pointerout','pointerenter','pointerleave','pointermove','mouseover','mouseout','mouseenter','mouseleave','mousemove'];
+const hear=el=>{for(const t of types){const own=/enter|leave/.test(t);if(own?el===document:el!==document)continue;
+ el.addEventListener(t,e=>{if(own&&e.target!==el)return;log.push(stage+'\t'+t+' '+name(e.target)+' from '+name(e.relatedTarget)+' '+e.clientX+','+e.clientY+' m'+e.movementX+','+e.movementY+' b'+e.buttons+' '+e.isTrusted)})}};
+hear(document);document.querySelectorAll('div').forEach(hear);
+const hov=()=>log.push(stage+'\thover '+[...document.querySelectorAll(':hover')].map(name).join());
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+(function f(){requestAnimationFrame(f)})();
+let on=false;document.addEventListener('mousemove',async e=>{if(on||e.clientX!=50||e.clientY!=270)return;on=true;
+ const c=document.getElementById('c'),p=document.getElementById('p');let b=document.getElementById('b');
+ const step=async(s,f)=>{stage=s;f();log.push(s+'\tsync '+b.matches(':hover'));await wait(400);hov()};
+ await wait(300);
+ await step('1 display none',()=>c.style.display='none');
+ await step('2 shown again',()=>c.style.display='');
+ await step('3 moved away',()=>b.style.left='200px');
+ await step('4 moved back',()=>b.style.left='');
+ await step('5 pointer-events none',()=>c.style.pointerEvents='none');
+ await step('6 pointer-events back',()=>c.style.pointerEvents='');
+ await step('7 opacity 0',()=>c.style.opacity='0');
+ await step('9 all back',()=>c.style.cssText="");
+ await step('10 removed',()=>b.remove());
+ await step('11 inserted',()=>c.append(b));
+ await step('12 transform away',()=>b.style.transform='translateX(150px)');
+ await step('13 transform back',()=>b.style.transform='');
+ await step('14 covered',()=>{const n=document.createElement('div');n.id='n';n.style.cssText='left:0;top:240px';p.append(n)});
+ await step('15 uncovered',()=>document.getElementById('n').remove());
+ await step('16 replaced',()=>{const d=b.cloneNode();hear(d);b.replaceWith(d);b=d});
+ await step('17 color only',()=>c.style.background='#0f08');
+ await step('18 animated away',()=>b.animate([{transform:'none'},{transform:'translateX(200px)'}],{duration:200,fill:'forwards'}));
+ log.push('DONE')},true);
+</script>
