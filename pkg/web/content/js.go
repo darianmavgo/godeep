@@ -2808,7 +2808,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
-		if p.URL == aboutBlank && p.holder != nil {
+		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
 			return to, nil
@@ -3520,7 +3520,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
-			if u, err := url.Parse(next); err != nil || p.origin != "" && !p.sameOrigin(u) {
+			here, _, _ := strings.Cut(p.URL, "#")
+			at, _, _ := strings.Cut(next, "#")
+			if u, err := url.Parse(next); err != nil || at != here && p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
 			}
 			p.moveTo(next)
@@ -3619,6 +3621,9 @@ func noFrameScripts(n *dom.Node) bool {
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
+	if f := p.frames[n]; f != nil && f.page != nil {
+		f.page.leadsAnew() // this comes after what its scripts have asked for
+	}
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.leaveBlank(n)

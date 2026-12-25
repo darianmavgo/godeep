@@ -16,6 +16,7 @@
   let encoded = null;
   const charset = () => (encoded ??= typeof __host === "function" && __host("charset") || "UTF-8");
   const inQuery = (url) => (charset() === "UTF-8" || !/\?[^#]*[^\0-\x7f]/.test(url) ? url : __host("encodeQuery", url));
+  _int.__inQuery = (url) => inQuery(url);
   let unseen = false;
   let domGen = 1;
   let cacheGen = 0;

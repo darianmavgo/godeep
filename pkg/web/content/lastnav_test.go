@@ -1,0 +1,45 @@
+package content
+
+import (
+	"strings"
+	"testing"
+
+	"godeep/pkg/web/layout"
+)
+
+// Where a click leads when both a script and what was clicked go somewhere: to
+// the later one, as in Chromium 162.
+func TestClickAndScriptGoSomewhere(t *testing.T) {
+	for _, c := range [][2]string{
+		{`<a id=x href="b.html" onclick="location='c.html'">link</a>`, "b.html"},
+		{`<a id=x href="b.html" onclick="location='c.html';return false">link</a>`, "c.html"},
+		{`<a id=x href="#" onclick="location='c.html'">link</a>`, "c.html"},
+		{`<a id=x href="javascript:void(0)" onclick="location.href='c.html'">link</a>`, "c.html"},
+		{`<a id=x href="#k" onclick="location.assign('c.html')">link</a><p id=k>`, "c.html"},
+		{`<button id=x onclick="location='c.html'">button</button>`, "c.html"},
+		{`<form action="b.html"><button id=x onclick="location='c.html'">button</button></form>`, "b.html?"},
+		{`<form action="b.html"><button id=x type=button onclick="form.submit();location='c.html'">button</button></form>`, "c.html"},
+		{`<form action="b.html"><button id=x type=button onclick="location='c.html';form.submit()">button</button></form>`, "b.html?"},
+		{`<label id=x onclick="location='c.html'"><input type=checkbox>label</label>`, "c.html"},
+	} {
+		p := loadHTML(t, "<!doctype html><body>"+c[0])
+		x, y, w, h, _ := layout.NodeRect(p.LayoutBox(800, nil), p.Doc.ByID("x"))
+		res := p.Click(x+w/2, y+h/2, nil)
+		if got := res.Navigate[strings.LastIndex(res.Navigate, "/")+1:]; got != c[1] {
+			t.Errorf("%s: %q, want %q", c[0], got, c[1])
+		}
+	}
+}
+
+// What history and location say of addresses, states and scrolling.
+func TestHistoryAddressesAsChromium(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{
+		{`history.pushState({d: new Date(5)}, "", "#k"); history.pushState(2, "", ""); location.hash + history.state`, "#k2"},
+		{`history.scrollRestoration = "manual"; history.pushState(3, "", "#m"); history.scrollRestoration`, "manual"},
+		{`history.scrollRestoration = "auto"; var f = document.createElement("iframe"); document.body.append(f); var w = f.contentWindow; w.history.pushState(1, "", "about:blank#z"); w.location.href`, "about:blank#z"},
+		{`try { w.history.pushState(1, "", "about:blank?z") } catch (e) { e.name }`, "SecurityError"},
+		{`var l = w.location, h = w.history; f.remove(); l.assign("http://test:test/"); l.ancestorOrigins.length + "" + l.reload()`, "0undefined"},
+		{`try { h.length } catch (e) { e.message }`, "Failed to read the 'length' property from 'History': May not use a History object associated with a Document that is not fully active"},
+	})
+}

@@ -668,7 +668,7 @@
   const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
   // Each has a key and an id for window.navigation (26_navigation.js), and nav,
   // the state that this knows of it.
-  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav });
+  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav, rest: "auto" });
   const ids = () => ({ key: host("uuid"), id: host("uuid") });
   const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
@@ -679,7 +679,7 @@
   const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
     const oldURL = g.location.href, was = histStack[histIdx];
     if (type === "push" || type === "replace") {
-      const e = { state, url, ...ids(), nav };
+      const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
       if (type === "push") {
         histStack.splice(histIdx + 1);
         histStack.push(e);
@@ -775,11 +775,12 @@
     // that can't be is a SyntaxError.
     const complete = (v, what) => {
       v = String(v);
-      const u = URL.parse(v, g.document ? g.document.baseURI : curHref());
+      const u = URL.parse(_int.__inQuery(v), g.document ? g.document.baseURI : curHref());
       if (!u) throw new DOMException("Failed to " + what + " on 'Location': '" + v + "' is not a valid URL.", "SyntaxError");
       return u;
     };
-    const go = (v, what) => lead(complete(v, what), "auto");
+    // The page of a frame that is gone goes nowhere.
+    const go = (v, what) => { if (!left()) lead(complete(v, what), "auto"); };
     // lead goes to next. how is "push", "replace", or "auto" for what a page's
     // own address and its loading make of it.
     const lead = _int.__lead = (next, how) => {
@@ -830,7 +831,7 @@
           const s = String(v), next = new URL(curHref());
           next.hash = s;
           const nextHash = next.hash;
-          if (cur.hash === nextHash) { host("hash", nextHash); return; }
+          if (cur.hash === nextHash) return;
           toFragment(loading() ? "replace" : "push", next.href + (nextHash ? "" : "#")); // emptied, it stays
         },
         enumerable: true,
@@ -843,19 +844,19 @@
       },
       replace: {
         value: function replace(v) {
-          lead(complete(v, "execute 'replace'"), "replace", "");
+          if (!left()) lead(complete(v, "execute 'replace'"), "replace");
         },
         enumerable: true,
         configurable: false,
       },
-      reload: { value: function reload() { again(""); }, enumerable: true, configurable: false },
+      reload: { value: function reload() { if (!left()) again(""); }, enumerable: true, configurable: false },
       toString: { value: function toString() {
         if (!(this instanceof Location)) throw new TypeError("Illegal invocation");
         return this.href;
       }, enumerable: true, configurable: false },
       valueOf: { value: Object.prototype.valueOf, enumerable: false, configurable: false },
       [Symbol.toPrimitive]: { value: undefined, enumerable: false, configurable: false },
-      ancestorOrigins: { get() { return around ||= stringList(host("ancestors") || []); }, enumerable: true, configurable: false },
+      ancestorOrigins: { get() { return left() ? none ||= stringList([]) : around ||= stringList(host("ancestors") || []); }, enumerable: true, configurable: false },
     });
     return loc;
   }
@@ -867,7 +868,7 @@
   }
   define(DOMStringList.prototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
   define(g, "DOMStringList", DOMStringList);
-  let around = null;
+  let around = null, none = null;
   const stringList = _int.__stringList = (list) => {
     const l = new DOMStringList();
     define(l, "_l", list);
@@ -912,13 +913,20 @@
     enumerable: true, configurable: true,
   });
 
-  let scrollRestorationMode = "auto";
+  let scrollRestorationMode = "auto"; // that of the entry the page is at
+  const restoration = (v) => { if (v !== scrollRestorationMode) host("scrollRestoration", scrollRestorationMode = v); };
+  // mayBe is whether the page may say that it is at u.
+  const mayBe = (u) => {
+    const at = new URL(g.location.href);
+    if (["protocol", "username", "password", "host"].some((k) => u[k] !== at[k])) return false;
+    return /^https?:$/.test(u.protocol) || u.pathname === at.pathname && (u.protocol === "file:" || u.search === at.search);
+  };
   // historyURL is where a script may say that the page is: at its own site.
   const historyURL = (url, name) => {
     const at = g.location;
-    if (url == null) return at.href;
-    const u = new URL(String(url), g.document.baseURI);
-    if (u.protocol !== at.protocol || u.host !== at.host || u.username || u.password) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + at.origin + "' and URL '" + at.href + "'.", "SecurityError");
+    if (url == null || (url = String(url)) === "") return at.href;
+    const u = new URL(url, g.document.baseURI);
+    if (!mayBe(u)) throw new DOMException("Failed to execute '" + name + "' on 'History': A history state object with URL '" + u.href + "' cannot be created in a document with origin '" + g.origin + "' and URL '" + at.href + "'.", "SecurityError");
     return u.href;
   };
   const goTo = _int.__goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
@@ -956,6 +964,7 @@
       if (i < 0) return;
       const oldURL = g.location.href;
       histIdx = i;
+      restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
@@ -981,11 +990,7 @@
     blank: () => initialURL === "about:blank" && !tabHistory,
     href: () => g.location.href,
     origin: () => g.origin,
-    mayBe(u) {
-      const at = new URL(g.location.href);
-      if (["protocol", "username", "password", "host"].some((k) => u[k] !== at[k])) return false;
-      return /^https?:$/.test(u.protocol) || u.pathname === at.pathname && (u.protocol === "file:" || u.search === at.search);
-    },
+    mayBe,
     navigate: (u, how) => _int.__lead(u, how),
     reload: again,
     traverse(key, delta) {
@@ -1008,8 +1013,12 @@
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
   // is of another window then, and hands over its ownHistory.
-  const historyOf = (h) => {
-    if (!_int.__isFar(h)) return ownHistory;
+  const historyOf = (h, what) => {
+    if (!_int.__isFar(h)) {
+      if (h !== g.history && !(h instanceof History)) throw new TypeError("Illegal invocation");
+      if (left()) throw new DOMException("Failed to " + what + " 'History': May not use a History object associated with a Document that is not fully active", "SecurityError");
+      return ownHistory;
+    }
     let its;
     h.scrollRestoration = (v) => { its = v; };
     if (!its) throw new TypeError("Illegal invocation");
@@ -1017,18 +1026,19 @@
   };
   class History {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get length() { return historyOf(this).length(); }
-    get state() { return historyOf(this).state(); }
-    get scrollRestoration() { return scrollRestorationMode; }
+    get length() { return historyOf(this, "read the 'length' property from").length(); }
+    get state() { return historyOf(this, "read the 'state' property from").state(); }
+    get scrollRestoration() { historyOf(this, "read the 'scrollRestoration' property from"); return scrollRestorationMode; }
     set scrollRestoration(v) {
       if (typeof v === "function" && _int.__isFar(v)) v(ownHistory);
-      else if (v === "auto" || v === "manual") { scrollRestorationMode = v; host("scrollRestoration", v); }
+      else if (left()) historyOf(this, "set the 'scrollRestoration' property on");
+      else if (v === "auto" || v === "manual") { restoration(v); histStack[histIdx].rest = v; }
     }
-    pushState(state, _title, url) { historyOf(this).push(state, url); }
-    replaceState(state, _title, url) { historyOf(this).replace(state, url); }
-    back() { historyOf(this).go(-1); }
-    forward() { historyOf(this).go(1); }
-    go(delta = 0) { historyOf(this).go(Number(delta)); }
+    pushState(state, _title, url) { historyOf(this, "execute 'pushState' on").push(state, url); }
+    replaceState(state, _title, url) { historyOf(this, "execute 'replaceState' on").replace(state, url); }
+    back() { historyOf(this, "execute 'back' on").go(-1); }
+    forward() { historyOf(this, "execute 'forward' on").go(1); }
+    go(delta = 0) { historyOf(this, "execute 'go' on").go(Number(delta)); }
   }
   define(g, "History", History);
   define(g, "history", Object.create(History.prototype));
