@@ -277,7 +277,7 @@ func (c *audioContext) processor(k *webaudio.Worklet, js value.Value, name strin
 func (c *audioContext) addWorklet(id float64, address string) {
 	s := c.worklet()
 	if u, err := url.Parse(address); err == nil {
-		if err := c.p.allowed(c.p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: u, Dynamic: true}); err != nil {
+		if err := c.p.allowed(c.p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: u, Dynamic: true}, c.p.askedAt(nil)); err != nil {
 			s.said(id, "AbortError", "Failed to load worklet module script: "+address+notLoaded(err))
 			return
 		}
