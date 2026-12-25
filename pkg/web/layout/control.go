@@ -79,7 +79,8 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		if st.Appearance == "none" {
 			return w, strutH, true
 		}
-		return menuLead + w + menuArrow, face.Ascent + face.Descent + 2, true
+		lead, arrow := menuRoom(st)
+		return lead + w + arrow, face.Ascent + face.Descent + 2*math.Floor(st.Zoomed()), true
 	case "textarea":
 		if st.FieldByText {
 			for line := range strings.SplitSeq(fieldText(n), "\n") {
@@ -140,8 +141,8 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 // placeholder.
 func fieldText(n *dom.Node) string {
 	text := n.Get("value")
-	if n.Tag == "textarea" && !n.HasAttr("value") {
-		text = n.TextContent()
+	if n.Tag == "textarea" {
+		text = n.AreaText()
 	}
 	if text == "" {
 		text = n.Get("placeholder")
@@ -163,21 +164,26 @@ func buttonLabel(n *dom.Node) string {
 	return ""
 }
 
+// menuRoom is what a drop-down has before and after its text. The arrow is as wide as a
+// scroll bar, which zoom leaves alone, and the rest is in whole pixels.
+func menuRoom(st *css.Style) (lead, arrow float64) {
+	z := st.Zoomed()
+	return math.Floor(menuLead * z), menuArrow - 1 + math.Floor(z)
+}
+
 // layoutMenu puts the chosen option in a drop-down.
-func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w, specH float64, heightSet bool) float64 {
+func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w float64) float64 {
 	b.Focused = n == e.focused
 	_, h, _ := e.fieldSize(n, st)
 	face := e.styleFace(st)
 	if st.Appearance != "none" {
+		lead, arrow := menuRoom(st)
 		if st.RTL {
-			x += menuArrow
+			x += arrow
 		} else {
-			x += menuLead
+			x += lead
 		}
-		w -= menuLead + menuArrow
-	}
-	if heightSet {
-		y += (specH - h) / 2
+		w -= lead + arrow
 	}
 	text := face.Ascent + face.Descent
 	b.base = face.Round(y+(h-text)/2) + face.Ascent

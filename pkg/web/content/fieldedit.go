@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"godeep/pkg/web/dom"
@@ -413,7 +414,14 @@ func (p *Page) changeOf(n *dom.Node, ev KeyInputEvent) (c change, ok bool) {
 	if most := attrNumber(n, "maxlength"); most >= 0 {
 		room := max(0, most-len16(e.text)+len16(string(text[c.from:c.to])))
 		if len16(c.text) > room {
-			c.text = cut(c.text, 0, room)
+			short := ""
+			for _, r := range c.text { // no half of a character
+				if room -= utf16.RuneLen(r); room < 0 {
+					break
+				}
+				short += string(r)
+			}
+			c.text = short
 			if c.data != nil {
 				t := c.text
 				c.data = &t
@@ -458,10 +466,11 @@ func (p *Page) apply(n *dom.Node, c change) {
 
 func (p *Page) setField(n *dom.Node, text string) {
 	e := p.editing(n)
-	if p.entered.n != n {
+	if p.entered.n != n || p.entered.same {
 		p.entered.n, p.entered.text = n, nodeValue(n)
 	}
 	setNodeValue(n, text)
+	p.entered.same = nodeValue(n) == p.entered.text
 	n.State |= dom.Typed
 	p.closeBubble()
 	e.text, e.along = nodeValue(n), false

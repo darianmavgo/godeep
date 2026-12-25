@@ -24,7 +24,9 @@ import (
 // frame is the document in an <iframe>: a page of its own, which its element
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
-	anchored *Page // the page that has been scrolled to its fragment
+	load     func() // tells of its load event, until it has
+	heard    bool   // its page has had that
+	anchored *Page  // the page that has been scrolled to its fragment
 	src      frameSource
 	page     *Page   // nil until it can be shown, and if nothing of it can be seen
 	zoom     float64 // of the element it is in, 0 if that is not known yet
@@ -251,7 +253,7 @@ func sourceAllows(s, origin string) bool {
 
 // openFrame shows src in the iframe n, in place of what it showed. done is
 // called when that has loaded.
-func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
+func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	var before use
 	if f := p.frames[n]; f != nil {
 		before = f.before
@@ -283,13 +285,14 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		if !p.ownFrame(n, src) {
 			p.shutFrame(n)
 		}
+		load()
 		done()
 		return
 	}
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -304,9 +307,16 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 	}
 	rt := p.Runtime
 	opt := p.frameOptions(n, f, w, h)
+	heard := func() {
+		if f.heard = true; f.page != nil {
+			f.tellLoad()
+		}
+	}
+	opt.onLoad = func() { rt.Post(heard) } // it may go on for long after that
 	turn := func(sub *Page, do func()) bool { return p.turnOf(ctx, rt, n, f, sub, do) }
 	if p.ownFrame(n, src) {
 		opt.turn = turn
+		opt.onLoad = func() { rt.After(0, heard) } // this is the goroutine that empties Posted
 	}
 	opt.OnLive = func(sub *Page) func(func()) bool { // it shows and takes clicks from now on
 		turn(sub, func() { p.showFrame(n, f, sub) })
@@ -333,6 +343,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 				p.showFrame(n, f, sub)
 			}
 			f.early = nil
+			f.tellLoad()
 			done()
 		})
 	})
@@ -363,6 +374,17 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
+	if f.heard {
+		p.Runtime.After(0, f.tellLoad)
+	}
+}
+
+// tellLoad fires the load event of the iframe, once.
+func (f *frame) tellLoad() {
+	if load := f.load; load != nil {
+		f.load = nil
+		load()
+	}
 }
 
 // turnOf runs do for the page sub, which is loading in f, on the goroutine of p,
@@ -383,7 +405,7 @@ func (p *Page) turnOf(ctx context.Context, rt *js.Runtime, n *dom.Node, f *frame
 			p.bridgeTo(n, f, sub)
 		}
 		do()
-		ran = true
+		ran, p.turned = true, true
 	})
 	select {
 	case <-done:
@@ -452,7 +474,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ReferrerPolicy: src.referrerPolicy,
 		Referrer:       src.referrer,
 		Header:         src.header,
-		NoJS:           src.noScripts,
+		NoJS:           src.noScripts || p.noJS,
 		WallClock:      p.wallClock,
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
@@ -647,7 +669,7 @@ func (p *Page) fitFrames() {
 			}
 		case f.page == nil && !f.asked:
 			f.name.trail.next.how = "stay"
-			p.openFrame(n, f.src, func() {})
+			p.openFrame(n, f.src, func() {}, func() {})
 		case f.page != nil:
 			f.zoom = p.Zoomed(n)
 			f.page.SetPixelRatio(p.PixelRatio() * f.zoom)
@@ -884,7 +906,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 	}
 	if f.page == nil && !f.asked { // it was closed, having no size. It is wanted after all
 		f.name.trail.next.how = "stay"
-		p.openFrame(n, f.src, func() {})
+		p.openFrame(n, f.src, func() {}, func() {})
 		if f = p.frames[n]; f == nil {
 			return false
 		}

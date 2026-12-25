@@ -39,6 +39,10 @@ func restDecls(decls, rest []Decl) []Decl {
 // the way from one keyframe to the next. adds has whether each of the two adds
 // to what is there. It is "" where that stays as it is.
 func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) string {
+	reg, custom := Property{}, strings.HasPrefix(prop, "--")
+	if custom {
+		reg = st.New.Vars.registered(prop)
+	}
 	text := func(f Frame, adds bool) (v string, own bool) {
 		declared := ""
 		for i := range f.Rest {
@@ -46,7 +50,11 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 				declared, own = f.Rest[i].Value, true
 			}
 		}
-		if own {
+		if own && reg.typed() {
+			if v = st.typedValue(prop, reg, declared, f.Style); adds {
+				v = st.addTyped(reg, st.now(prop), v)
+			}
+		} else if own {
 			if v = f.computed(st, prop); v == "" {
 				v = st.said(prop, declared)
 			}
@@ -60,10 +68,6 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 	}
 	a, ownA := text(from, adds[0])
 	b, ownB := text(to, adds[1])
-	reg, custom := Property{}, strings.HasPrefix(prop, "--")
-	if custom {
-		reg = st.New.Vars.registered(prop)
-	}
 	if smooth := custom && reg.Syntax != "" && reg.Syntax != "*" || !custom && !byWord(prop); smooth && k != 0 && k != 1 {
 		if !ownA {
 			a = st.now(prop)
@@ -112,6 +116,9 @@ func byWord(prop string) bool {
 // now is what prop is without the animation.
 func (st Step) now(prop string) string {
 	if strings.HasPrefix(prop, "--") {
+		if v, ok := st.Below[prop]; ok {
+			return v
+		}
 		return st.New.Vars.Get(prop)
 	}
 	return st.s.Computed(st.Node, strings.TrimPrefix(st.Pseudo, "::"), st.New, prop, nil)
@@ -121,7 +128,12 @@ func (st Step) now(prop string) string {
 // stand for other values.
 func (st Step) said(prop, v string) string {
 	if strings.Contains(v, "var(") {
-		v = resolveVars(v, st.New.Vars, 0)
+		v, _ = substVars(v, 0, func(name string, depth int) string {
+			if v, ok := st.Moved[name]; ok && name != prop {
+				return v
+			}
+			return resolveVars(spaced(st.New.Vars.Get(name)), st.New.Vars, depth)
+		})
 	}
 	custom := strings.HasPrefix(prop, "--")
 	info := computedProps[prop]
@@ -203,6 +215,7 @@ func (st *Style) animatedValue(prop string) (v string, ok bool) {
 // textPart is a number with its unit in a value, or what is between two.
 type textPart struct {
 	text   string // the unit of a number; "calc" if it is sum
+	raw    string // text as it is written, of what is no number
 	number bool
 	v      float64
 	sum    lengthSum
@@ -229,8 +242,8 @@ func textParts(s string) []textPart {
 	var out []textPart
 	from := 0
 	between := func(to int) {
-		if t := strings.ToLower(strings.Join(strings.Fields(s[from:to]), " ")); t != "" {
-			out = append(out, textPart{text: t})
+		if t := strings.Join(strings.Fields(s[from:to]), " "); t != "" {
+			out = append(out, textPart{text: strings.ToLower(t), raw: t})
 		}
 	}
 	for i := 0; i < len(s); {
@@ -298,7 +311,7 @@ func mixText(a, b string, k, em float64, whole, noLess bool) (string, bool) {
 			return "", false
 		}
 		if !p.number {
-			out = append(out, p.text)
+			out = append(out, p.raw)
 			continue
 		}
 		if p.text != q.text || p.text == "calc" {

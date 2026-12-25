@@ -13,6 +13,8 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8/ast"
+
+	"godeep/pkg/web/fetch"
 )
 
 // moduleFiles are the modules a page has downloaded, or is downloading. The
@@ -359,7 +361,7 @@ func resolveModuleURL(baseURL, spec string) string {
 	}
 	if baseURL != "" {
 		if bu, err := url.Parse(baseURL); err == nil {
-			return bu.ResolveReference(su).String()
+			return fetch.Resolve(bu, su).String()
 		}
 	}
 	return spec

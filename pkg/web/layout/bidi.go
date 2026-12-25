@@ -20,7 +20,7 @@ import (
 // right.
 func (e *engine) levels(atoms []atom, held []heldAt, block *css.Style) ([]atom, bool) {
 	if !block.RTL && !slices.ContainsFunc(atoms, func(a atom) bool {
-		return a.st != nil && (a.st.RTL || a.st.Bidi != "") || strings.ContainsFunc(a.text, func(r rune) bool { return r >= 0x590 && skia.Turns(r) })
+		return a.st != nil && (a.st.RTL || !plainBidi(a.st)) || strings.ContainsFunc(a.text, func(r rune) bool { return r >= 0x590 && skia.Turns(r) })
 	}) {
 		return atoms, false
 	}
@@ -140,7 +140,7 @@ func (e *engine) turners(a *atom) (out []*dom.Node) {
 			}
 			break
 		}
-		if st.Bidi != "" {
+		if !plainBidi(st) {
 			out = append(out, n)
 		}
 	}
@@ -234,3 +234,6 @@ func (e *engine) fromRight(n *dom.Node, st *css.Style) bool {
 	in := e.style(up)
 	return in != nil && in.RTL && (in.Display == "block" || in.Display == "flow-root" || in.Display == "list-item" || in.Display == "inline-block" || in.Display == "table-cell")
 }
+
+// plainBidi reports whether unicode-bidi is normal.
+func plainBidi(st *css.Style) bool { return st.Bidi == "" || st.Bidi == "normal" }
