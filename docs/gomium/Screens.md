@@ -36,9 +36,9 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 26 | App menu | Exit | none | source |
 | 27 | Profile button | a card with the picture, the account and the profiles | a menu with sign-in, bookmarks and history | seen |
 | 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
-| 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | none | source |
-| 30 | Tabs | a loudspeaker on a tab that plays, and mute | none | source |
-| 31 | Tabs | pinned tabs | none | source |
+| 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | the same without the picture (a Mac has none in Chromium either) and without the memory used | done |
+| 30 | Tabs | a loudspeaker on a tab that plays, and mute | the same; "Mute site" in the menu of the tab is kept for the site | done |
+| 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |
 | 32 | Tabs | groups with names and colours | none | source |
 | 33 | Tabs | dragging a tab out into a window of its own | none | source |
 | 34 | Tab search | a panel with a search field, icons and recently closed tabs | a menu with titles | source |

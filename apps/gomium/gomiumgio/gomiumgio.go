@@ -208,8 +208,10 @@ type Tab struct {
 	downloads     downloadLimits
 	popups        popupBar
 	behind        atomic.Bool // another tab is shown
-	shownAt       time.Time   // when it was last the one shown
-	unseenAt      time.Time   // when its scripts last ran behind another tab
+	heardOf       tabSound
+	pinned        bool
+	shownAt       time.Time // when it was last the one shown
+	unseenAt      time.Time // when its scripts last ran behind another tab
 
 	err error
 

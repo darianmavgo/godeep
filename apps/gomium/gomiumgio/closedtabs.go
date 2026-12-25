@@ -195,6 +195,7 @@ func (w *Window) fill(e closedEntry) {
 func (w *Window) restore(k keptTab, i int) {
 	t := newTab(w, nil)
 	c := k.trail.clone()
+	i = max(i, w.pinned())
 	t.history, t.at, t.places, t.steps, t.froms, t.docs = c.history, c.at, c.places, c.steps, c.froms, k.docs
 	w.tabs = slices.Insert(w.tabs, i, t)
 	if w.cur >= i {
@@ -226,7 +227,7 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 	shutAll := func(which func(i, of int) bool) func(layout.Context) {
 		return on(func(of int) {
 			for _, o := range slices.Clone(w.tabs) {
-				if i := w.tabOf(o.seat); which(i, w.tabOf(t.seat)) {
+				if i := w.tabOf(o.seat); !o.pinned && which(i, w.tabOf(t.seat)) {
 					w.closeTab(i)
 				}
 			}
@@ -244,8 +245,10 @@ func (w *Window) tabMenu(t *Tab, at image.Point) {
 		}},
 		{label: "Reload", keys: "Ctrl+R", line: true, act: on(func(int) { t.reload() })},
 		{label: "Duplicate", off: len(w.tabs) >= maxTabs, act: on(w.duplicate)},
+		w.pinItem(t),
+		t.muteItem(),
 		{label: "Close", keys: keysFor(cmdCloseTab), line: true, act: on(w.closeTab)},
-		{label: "Close other tabs", off: len(w.tabs) < 2, act: shutAll(func(i, of int) bool { return i != of })},
+		{label: "Close other tabs", off: !slices.ContainsFunc(w.tabs, func(o *Tab) bool { return o != t && !o.pinned }), act: shutAll(func(i, of int) bool { return i != of })},
 		{label: "Close tabs to the right", off: i == len(w.tabs)-1, act: shutAll(func(i, of int) bool { return i > of })},
 	})
 	w.menu.still = func() bool { return w.tabOf(t.seat) >= 0 }
@@ -285,6 +288,7 @@ func (w *Window) otherOnTab(gtx layout.Context, t *Tab) {
 		}
 		switch {
 		case e.Kind == pointer.Press && e.Buttons == pointer.ButtonSecondary:
+			w.card.close()
 			w.tabMenu(t, e.Position.Round())
 		case e.Kind == pointer.Press:
 			o.down = e.Buttons == pointer.ButtonTertiary
