@@ -182,10 +182,7 @@ func (t *tile[T]) interBlock(plane int, ref int, x, y, w, h int, m vector, k *[1
 	width, height := from.w[plane], from.h[plane]
 	w, h = min(w, e.wide[plane]-x), min(h, e.high[plane]-y)
 
-	mx, my := int(m.x), int(m.y)
-	if plane == 0 {
-		mx, my = 2*mx, 2*my
-	}
+	mx, my := int(m.x)<<(1-e.subX[plane]), int(m.y)<<(1-e.subY[plane])
 	x0, y0 := x+mx>>4, y+my>>4
 	mx, my = mx&15, my&15
 	base := y0*ss + x0
@@ -214,19 +211,19 @@ func (t *tile[T]) scaledBlock(plane int, ref int, bx, by, bw, bh, x, y, w, h int
 	pic, from := e.pic, e.refs[ref]
 	ds := pic.stride[plane]
 	dst := pic.p[plane][(by+y)*ds+bx+x:]
-	sub := min(plane, 1)
+	sx, sy := e.subX[plane], e.subY[plane]
 
 	// The vector is limited to where all samples are the edge's.
-	mx, my := int(m.x)<<(1-sub), int(m.y)<<(1-sub)
-	right, below := e.miCols*8>>sub-bx-bw, e.miRows*8>>sub-by-bh
+	mx, my := int(m.x)<<(1-sx), int(m.y)<<(1-sy)
+	right, below := e.miCols*8>>sx-bx-bw, e.miRows*8>>sy-by-bh
 	mx = min(max(mx, (-bx-4-bw)*16), (right+4+bw)*16-16)
 	my = min(max(my, (-by-4-bh)*16), (below+4+bh)*16-16)
 
 	times := func(v, by int) int { return v * by >> 14 }
 	x0, y0 := times(bx+x, s.x), times(by+y, s.y)
 	// The fraction is taken of the place in luma samples, whatever the plane.
-	mx = times(mx, s.x) + times((bx<<sub+x)*16, s.x)&15
-	my = times(my, s.y) + times((by<<sub+y)*16, s.y)&15
+	mx = times(mx, s.x) + times((bx<<sx+x)*16, s.x)&15
+	my = times(my, s.y) + times((by<<sy+y)*16, s.y)&15
 	x0, y0 = x0+mx>>4, y0+my>>4
 	mx, my = mx&15, my&15
 

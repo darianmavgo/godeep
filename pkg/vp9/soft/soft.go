@@ -1,4 +1,4 @@
-// Package soft decodes VP9 (profiles 0 and 2) in software. It follows the
+// Package soft decodes VP9 in software. It follows the
 // VP9 bitstream specification; where that and libvpx differ, libvpx.
 //
 // A picture's columns of tiles are independent, and its loop filter can
@@ -6,6 +6,7 @@
 package soft
 
 import (
+	"encoding/binary"
 	"fmt"
 	"sync/atomic"
 
@@ -39,6 +40,8 @@ type Decoder struct {
 type Picture struct {
 	Width, Height, Depth int
 	Color                h26x.Color
+	SubX, SubY           int  // vp9.Header's
+	RGB                  bool // the same
 
 	low  *planes[uint8]
 	high *planes[uint16]
@@ -54,6 +57,7 @@ func (d *Decoder) Decode(b []byte) (err error) {
 			d.Reset()
 		}
 	}()
+	d.stream.AllChroma = true
 	d.stream.Decode = d.picture
 	d.stream.Show = d.show
 	return d.stream.Feed(b)
@@ -92,12 +96,12 @@ func (d *Decoder) picture(f *vp9.Frame) error {
 }
 
 func (d *Decoder) show(p *vp9.Picture) error {
-	out := &Picture{Width: p.Width, Height: p.Height, Depth: p.Depth}
+	out := &Picture{Width: p.Width, Height: p.Height, Depth: p.Depth, SubX: p.SubX, SubY: p.SubY}
 	switch data := p.Data.(type) {
 	case *planes[uint8]:
-		out.low, out.Color = data, data.color
+		out.low, out.Color, out.RGB = data, data.color, data.rgb
 	case *planes[uint16]:
-		out.high, out.Color = data, data.color
+		out.high, out.Color, out.RGB = data, data.color, data.rgb
 	default:
 		return damaged("a picture was never decoded")
 	}
@@ -105,13 +109,14 @@ func (d *Decoder) show(p *vp9.Picture) error {
 }
 
 // Fill makes im of the picture: 8 bits a sample, the chroma interleaved.
-func (p *Picture) Fill(im *yuv.Image) {
-	stride := (p.Width + 1) &^ 1
-	im.Width, im.Height, im.Depth, im.Stride = p.Width, p.Height, 8, stride
-	im.Full, im.Matrix = p.Color.Full, p.Color.Matrix
-	if n := stride * p.Height; len(im.Y) != n {
-		im.Y, im.CbCr = make([]byte, n), make([]byte, stride*((p.Height+1)/2))
-	}
+func (p *Picture) Fill(im *yuv.Image) { p.fill(im, 8) }
+
+// FillAll is Fill with all bits of the samples.
+func (p *Picture) FillAll(im *yuv.Image) { p.fill(im, p.Depth) }
+
+func (p *Picture) fill(im *yuv.Image, depth int) {
+	im.Make(p.Width, p.Height, depth, p.SubX == 0, p.SubY == 0)
+	im.Full, im.Matrix, im.RGB = p.Color.Full, p.Color.Matrix, p.RGB
 	if p.low != nil {
 		fill(im, p.low, 0)
 	} else {
@@ -120,20 +125,31 @@ func (p *Picture) Fill(im *yuv.Image) {
 }
 
 func fill[T sample](im *yuv.Image, p *planes[T], shift int) {
+	put := func(out []byte, x int, v T) { out[x] = uint8(v >> shift) }
+	if im.Depth > 8 {
+		put = func(out []byte, x int, v T) { binary.LittleEndian.PutUint16(out[2*x:], uint16(v)<<(8-shift)) }
+	}
 	for y := range im.Height {
-		in, out := p.p[0][y*p.stride[0]:][:im.Width], im.Y[y*im.Stride:][:im.Width]
+		in, out := p.p[0][y*p.stride[0]:][:im.Width], im.Y[y*im.Stride:][:im.Stride]
 		if b, ok := any(in).([]uint8); ok {
 			copy(out, b)
 			continue
 		}
 		for x, v := range in {
-			out[x] = uint8(v >> shift)
+			put(out, x, v)
 		}
 	}
-	w := im.Stride / 2
-	for y := range (im.Height + 1) / 2 {
+	stride, w := im.ChromaStride(), im.ChromaColumns()
+	for y := range im.ChromaRows() {
 		cb, cr := p.p[1][y*p.stride[1]:][:w], p.p[2][y*p.stride[2]:][:w]
-		out := im.CbCr[y*im.Stride:][:2*w]
+		out := im.CbCr[y*stride:][:stride]
+		if im.Depth > 8 {
+			for x, v := range cb {
+				put(out, 2*x, v)
+				put(out, 2*x+1, cr[x])
+			}
+			continue
+		}
 		for x, v := range cb {
 			out[2*x], out[2*x+1] = uint8(v>>shift), uint8(cr[x]>>shift)
 		}
@@ -146,7 +162,10 @@ type planes[T sample] struct {
 	p      [3][]T
 	stride [3]int
 	w, h   [3]int
+	subX   int
+	subY   int
 	color  h26x.Color
+	rgb    bool
 	of     *vp9.Picture
 }
 
@@ -162,6 +181,7 @@ type engine[T sample] struct {
 	superCols      int // in 64x64 blocks
 	superRows      int
 	wide, high     [3]int // samples of whole 8x8 blocks
+	subX, subY     [3]int // 1 for planes of half the columns, rows
 
 	infos, oldInfos       []info
 	smalls                [][2][2]vector // of blocks below 8x8: the vectors of the second and third 4x4
@@ -187,9 +207,9 @@ type engine[T sample] struct {
 }
 
 func (e *engine[T]) decode(f *vp9.Frame, run func(int, func(int))) error {
-	resized := e.width != f.Width || e.height != f.Height
+	resized := e.width != f.Width || e.height != f.Height || e.subX[1] != f.SubX || e.subY[1] != f.SubY
 	if resized {
-		e.resize(f.Width, f.Height)
+		e.resize(f.Width, f.Height, f.SubX, f.SubY)
 	}
 	if resized || f.Intra() || f.Resilient {
 		clear(e.oldSegments)
@@ -287,12 +307,13 @@ func (e *engine[T]) decode(f *vp9.Frame, run func(int, func(int))) error {
 	return nil
 }
 
-func (e *engine[T]) resize(w, h int) {
+func (e *engine[T]) resize(w, h, subX, subY int) {
+	e.subX, e.subY = [3]int{0, subX, subX}, [3]int{0, subY, subY}
 	e.width, e.height = w, h
 	e.miCols, e.miRows = (w+7)/8, (h+7)/8
 	e.superCols, e.superRows = (w+63)/64, (h+63)/64
-	e.wide = [3]int{e.miCols * 8, e.miCols * 4, e.miCols * 4}
-	e.high = [3]int{e.miRows * 8, e.miRows * 4, e.miRows * 4}
+	e.wide = [3]int{e.miCols * 8, e.miCols * 8 >> subX, e.miCols * 8 >> subX}
+	e.high = [3]int{e.miRows * 8, e.miRows * 8 >> subY, e.miRows * 8 >> subY}
 	n := e.miCols * e.miRows
 	e.infos, e.oldInfos = make([]info, n), make([]info, n)
 	e.smalls = make([][2][2]vector, n)
@@ -313,7 +334,7 @@ func (e *engine[T]) picture(f *vp9.Frame) *planes[T] {
 		switch {
 		case m.of.Busy():
 			kept = append(kept, m)
-		case p == nil && m.w[0] == f.Width && m.h[0] == f.Height:
+		case p == nil && m.w[0] == f.Width && m.h[0] == f.Height && m.subX == f.SubX && m.subY == f.SubY:
 			p = m
 			kept = append(kept, m)
 		}
@@ -321,15 +342,16 @@ func (e *engine[T]) picture(f *vp9.Frame) *planes[T] {
 	clear(e.made[len(kept):])
 	e.made = kept
 	if p == nil {
-		p = &planes[T]{}
-		stride, rows := e.superCols*64, e.superRows*64
-		p.stride = [3]int{stride, stride / 2, stride / 2}
-		p.w = [3]int{f.Width, (f.Width + 1) / 2, (f.Width + 1) / 2}
-		p.h = [3]int{f.Height, (f.Height + 1) / 2, (f.Height + 1) / 2}
-		p.p = [3][]T{make([]T, stride*rows+64), make([]T, stride*rows/4+64), make([]T, stride*rows/4+64)}
+		p = &planes[T]{subX: f.SubX, subY: f.SubY}
+		for i := range p.p {
+			x, y := e.subX[i], e.subY[i]
+			p.stride[i] = e.superCols * 64 >> x
+			p.w[i], p.h[i] = (f.Width+x)>>x, (f.Height+y)>>y
+			p.p[i] = make([]T, p.stride[i]*(e.superRows*64>>y)+64)
+		}
 		e.made = append(e.made, p)
 	}
-	p.of, p.color = f.Picture, f.Color
+	p.of, p.color, p.rgb = f.Picture, f.Color, f.RGB
 	return p
 }
 
