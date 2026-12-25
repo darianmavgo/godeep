@@ -761,7 +761,13 @@
     }
     finish(begun);
   }
+  // What leaves the page loses the focus, also when it goes to another place.
+  const losesFocus = (node) => {
+    if (focused === null || movesNow) return;
+    for (let n = focused; n; n = n.parentNode || n._host || n.host) if (n === node) { setFocused(null); return; }
+  };
   function disconnected(node) {
+    losesFocus(node);
     if (!node || node[NT] !== 1 || !registry.size) return;
     leaving(rawD("customs", node[ID]));
   }
@@ -911,7 +917,13 @@
         if (p.length !== q.length) return false;
         const had = new Map();
         for (let i = 0; i < q.length; i += 2) had.set(q[i], q[i + 1]);
-        for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) return false;
+        for (let i = 0; i < p.length; i += 2) if (had.get(p[i]) !== p[i + 1]) {
+          // Those with a prefix are the same by namespace and local name.
+          const key = (x) => (x.namespaceURI ?? "") + "\0" + x.localName, by = new Map();
+          for (const x of b.attributes) by.set(key(x), x.value);
+          for (const x of a.attributes) if (by.get(key(x)) !== x.value) return false;
+          break;
+        }
       }
       const x = childrenOf(a), y = childrenOf(b);
       if (x.length !== y.length) return false;
@@ -1304,15 +1316,30 @@
   };
   // pointed is the element at a place as root sees it: for what is in a shadow
   // tree in it, the host of that.
-  function pointed(root, x, y) {
-    const at = wrap(rawD("elementAt", 0, +x, +y));
-    for (let n = at; n;) {
+  const pointed = (root, x, y) => knownIn(root, wrap(rawD("elementAt", 0, +x, +y)));
+  // knownIn is what a script in the tree of root may know of n: itself, or
+  // the host of the shadow tree that it is in.
+  const knownIn = (root, n) => {
+    if (!n) return n;
+    for (;;) {
       const r = n.getRootNode();
-      if (r === root) return n;
-      n = r instanceof ShadowRoot ? r._host : null;
+      if (!(r instanceof ShadowRoot)) return n;
+      for (let up = root; up; up = up instanceof ShadowRoot ? up._host.getRootNode() : null) if (up === r) return n;
+      n = r._host;
     }
-    return at;
-  }
+  };
+  // pointedAll is the element at a point and what it is in as it shows, with
+  // those of the shadow trees that root may know of.
+  const pointedAll = (root, x, y) => {
+    const out = [];
+    for (let n = wrap(rawD("elementAt", 0, +x, +y)); n;) {
+      const k = knownIn(root, n);
+      if (k !== out.at(-1) && g.getComputedStyle(n).display !== "contents") out.push(k);
+      const slot = rawD("slotOf", n[ID]), r = slot ? null : n.parentNode;
+      n = slot ? wrap(slot) : r instanceof ShadowRoot ? r._host : n.parentElement;
+    }
+    return out;
+  };
   class ShadowRoot extends DocumentFragment {
     get host() { return this._host; }
     get clonable() { return !!this._clonable; }
@@ -1322,7 +1349,7 @@
     get styleSheets() { return _int.__styleSheets ? _int.__styleSheets(this) : []; }
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
-    elementsFromPoint(x, y) { const out = []; for (let n = pointed(this, x, y); n; n = n.parentElement) out.push(n); return out; }
+    elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
@@ -1703,9 +1730,8 @@
     constructor(key, el, name, value, ns) {
       if (key !== attrKey || !key) throw new TypeError("Illegal constructor");
       super();
-      const i = name.indexOf(":");
       this.#on = el; this.#name = name; this.#value = value;
-      this.#ns = ns !== undefined ? ns : el && (i > 0 || name === "xmlns") ? rawD("namespace", el[ID], i > 0 ? name.slice(0, i) : name) : null;
+      this.#ns = ns !== undefined ? ns : el ? rawD("attrSpace", el[ID], name) : null;
     }
     // _on puts it on an element, or takes it off that with the value it had.
     _on(el, value) { this.#on = el; if (!el) this.#value = value; }
@@ -1770,6 +1796,12 @@
     const e = extra.get(el), a = e && e.attrs && e.attrs.get(name);
     if (a) { e.attrs.delete(name); a._on(null, old); }
   };
+  // spaced tells the element which namespace its new attribute is of.
+  const spaced = (el, name, ns) => {
+    if (ns === null && !name.includes(":") && name !== "xmlns") return;
+    if (el[NS] === "" && !rawD("hasAttr", el[ID], name)) return;
+    rawD("setAttrSpace", el[ID], name, ns ?? "");
+  };
   // attrPut puts the attribute node a on el and gives back the one it replaces.
   function attrPut(el, a, op) {
     checkNode(el);
@@ -1782,6 +1814,7 @@
     nsNow = a.namespaceURI;
     try { setAttr(el, a.name, v); } finally { nsNow = was; }
     const name = attrName(el, a.name);
+    if (name !== null) spaced(el, name, a.namespaceURI);
     if (name !== null) {
       const e = ex(el);
       attrNodes = true;
@@ -1953,8 +1986,14 @@
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
       const was = nsNow;
-      nsNow = ns == null || ns === "" ? null : String(ns);
-      try { setAttr(this, n, v); } finally { nsNow = was; }
+      ns = nsNow = ns == null || ns === "" ? null : String(ns);
+      n = String(n);
+      try {
+        const local = ns === null ? n : n.slice(n.indexOf(":") + 1), has = rawD("attrNS", checkNode(this), ns ?? "", local);
+        if (has) { setAttr(this, has, v); return; }
+        setAttr(this, n, v);
+        spaced(this, n, ns);
+      } finally { nsNow = was; }
     }
     removeAttribute(n) {
       n = String(n);
@@ -2410,7 +2449,10 @@
     _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
   };
   const blurIt = (el) => {
-    if (focused !== el) return;
+    if (focused !== el) { // the host of the shadow tree that has it, too
+      if (!focused || !rootOf(el) || el.getRootNode().activeElement !== el) return;
+      el = focused;
+    }
     const quiet = inside;
     setFocused(null);
     if (isFrame(el)) leaveFrame(el, false);
@@ -4697,7 +4739,7 @@
       return i;
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
-    elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
+    elementsFromPoint(x, y) { return pointedAll(this, x, y); }
     getSelection() { return g.getSelection(); }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}

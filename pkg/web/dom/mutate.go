@@ -137,11 +137,57 @@ func (n *Node) SetAttr(key, val string) {
 	}
 }
 
+// foreignAttrs are the attributes that the HTML parser gives a namespace, in
+// SVG and MathML.
+var foreignAttrs = map[string]string{
+	"xlink:actuate": xlinkNS, "xlink:arcrole": xlinkNS, "xlink:href": xlinkNS, "xlink:role": xlinkNS,
+	"xlink:show": xlinkNS, "xlink:title": xlinkNS, "xlink:type": xlinkNS,
+	"xml:lang": xmlNS, "xml:space": xmlNS, "xmlns": xmlnsURI, "xmlns:xlink": xmlnsURI,
+}
+
+const xlinkNS = "http://www.w3.org/1999/xlink"
+
+// AttrSpace is the URI of the namespace of the attribute key, or "".
+func (n *Node) AttrSpace(key string) string {
+	if uri, ok := n.attrNS[key]; ok {
+		return uri
+	}
+	i := strings.IndexByte(key, ':')
+	switch {
+	case i <= 0 && key != "xmlns":
+		return ""
+	case !n.IsXML():
+		if n.NS == "" {
+			return ""
+		}
+		return foreignAttrs[key]
+	case i <= 0:
+		return xmlnsURI
+	}
+	uri, ok := n.Namespace(key[:i])
+	if !ok && key[:i] == "xlink" {
+		return xlinkNS
+	}
+	return uri
+}
+
+// SetAttrSpace says which namespace the attribute key is of.
+func (n *Node) SetAttrSpace(key, uri string) {
+	if n.AttrSpace(key) == uri {
+		return
+	}
+	if n.attrNS == nil {
+		n.attrNS = map[string]string{}
+	}
+	n.attrNS[key] = uri
+}
+
 // RemoveAttr deletes an attribute.
 func (n *Node) RemoveAttr(key string) {
 	key = n.attrName(key)
 	if _, ok := n.Attr[key]; ok {
 		delete(n.Attr, key)
+		delete(n.attrNS, key)
 		n.MarkStyle(StyleAttr)
 	}
 	for i, k := range n.attrOrder {
@@ -405,6 +451,7 @@ func (n *Node) Clone(deep bool) *Node {
 		}
 	}
 	c.marked = maps.Clone(n.marked)
+	c.attrNS = maps.Clone(n.attrNS)
 	if n.html("option") { // its choice is not copied
 		c.ResetLive()
 		c.ruled = false

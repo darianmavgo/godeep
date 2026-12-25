@@ -2186,6 +2186,20 @@ func (p *Page) ElementAt(x, y float64) *dom.Node {
 	if n == nil {
 		return p.Doc.First("html")
 	}
+	// A text in a slot is of the host, which gave it.
+	for n.Tag == "slot" {
+		in := n.AssignedNodes()
+		i := slices.IndexFunc(in, func(c *dom.Node) bool {
+			return c.Tag == "slot" || c.Type == dom.TypeText && strings.TrimSpace(c.Text) != ""
+		})
+		if i < 0 {
+			break
+		}
+		if n = in[i]; n.Type == dom.TypeText {
+			n = n.Parent
+			break
+		}
+	}
 	return n
 }
 

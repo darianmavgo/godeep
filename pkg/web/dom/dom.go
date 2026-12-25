@@ -102,6 +102,7 @@ type Node struct {
 	strayFields bool // a document in which nodes have InForm
 
 	attrOrder []string
+	attrNS    map[string]string  // namespaces that the names in Attr don't tell
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
 }
 

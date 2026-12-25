@@ -59,3 +59,30 @@ func TestCustomElements(t *testing.T) {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// TestShadowPlaces is about points, the focus and places in shadow trees.
+func TestShadowPlaces(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><style>body{margin:0}</style><body><div id=host style="width:100px;height:50px">text</div><div id=out></div><script>
+		const root = host.attachShadow({ mode: "open" });
+		const n = (x) => !x ? String(x) : x.id || x.localName || "root";
+	</script>`)
+	evals(t, p, [][2]string{
+		{`root.innerHTML = "<p id=p style='margin:0;height:50px'><b id=b>shadow</b></p>"; [document, root].map((r) => n(r.elementFromPoint(3, 5)) + ":" + r.elementsFromPoint(3, 5).map(n)).join(" ")`, "host:host,body,html b:b,p,host,body,html"},
+		{`root.innerHTML = "<div><slot></slot></div>"; [document, root].map((r) => n(r.elementFromPoint(3, 5))).join()`, "host,host"},
+		{`root.innerHTML = "<input id=i>"; i = root.getElementById("i"); i.focus(); host.matches(":focus") + " " + n(document.activeElement) + " " + n(root.activeElement)`, "true host i"},
+		{`out.append(i); host.matches(":focus") + " " + n(document.activeElement)`, "false body"},
+		{`root.append(i); i.focus(); host.blur(); host.matches(":focus") + " " + n(document.activeElement)`, "false body"},
+	})
+}
+
+// TestAttributeNamespaces has that an attribute is its namespace and its local
+// name, and that the HTML parser gives a namespace only to a few of SVG's.
+func TestAttributeNamespaces(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=d><svg xml:space=default xlink:href=#a xmlns:foo=b></svg></div>`)
+	evals(t, p, [][2]string{
+		{`const X = "http://www.w3.org/1999/xlink", all = (e) => [...e.attributes].map((a) => [a.namespaceURI?.slice(-7) ?? "-", a.prefix, a.localName, a.name, a.value].join()).join(" "), svg = d.firstChild; all(svg)`, "mespace,xml,space,xml:space,default 9/xlink,xlink,href,xlink:href,#a -,,xmlns:foo,xmlns:foo,b"},
+		{`const e = document.createElementNS(svg.namespaceURI, "svg"); e.setAttributeNS("http://www.w3.org/XML/1998/namespace", "space", "default"); e.setAttributeNS(X, "href", "#a"); e.setAttribute("xmlns:foo", "b"); all(e) + " " + e.isEqualNode(svg) + e.cloneNode().isEqualNode(svg)`, "mespace,,space,space,default 9/xlink,,href,href,#a -,,xmlns:foo,xmlns:foo,b truetrue"},
+		{`svg.setAttributeNS(X, "y:href", "#c"); all(svg).includes("9/xlink,xlink,href,xlink:href,#c") + " " + svg.getAttributeNS(X, "href") + svg.getAttributeNS(null, "href") + svg.hasAttributeNS(X, "xlink:href")`, "true #cnullfalse"},
+		{`svg.removeAttributeNS(X, "href"); svg.setAttribute("xlink:href", "z"); svg.getAttributeNS(X, "href") + " " + svg.getAttributeNode("xlink:href").namespaceURI`, "null null"},
+	})
+}
