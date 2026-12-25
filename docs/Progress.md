@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1018 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1019 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -968,6 +968,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | DHCP, sshd listening | 2026-11-26 12:05 |  | 2026-12-05 12:37 | 18:34 native boot: sshd saw a TCP connection from 192.168.4.40 (no auth passed yet); no completed remote session yet. |
 | fixed address and DNS per network | 2026-12-17 04:37 |  | 2026-12-17 05:35 | TestWiFi: the lease's address as a fixed one and back to automatic, other name servers and back, the internet reached each time. |
 | loopback (localhost) | 2026-12-24 15:24 |  |  | 127.0.0.0/8, ::1, localhost and *.localhost reach this machine over TCP and UDP, for programs of godeep and for Go's net package, also with no network. gVisor drops what comes from outside for these addresses. Host test (TestLoopback); selftest TestLoopback checks it on the machine and is not run yet, nor was it tried from another computer. Left: IPv6 is for ::1 only, and a program that listens on every address isn't found at ::1. |
+| the port a socket got | 2026-12-24 21:03 | n/a |  | LocalAddr of Go's own net on GoDeep says the address and port that the stack chose; it said port 0, so calls between two pages (WebRTC) could not connect. Built for the Mac, not run there yet; needs rtc.html on the Mac |
 
 ## `net/tailscale`
 
