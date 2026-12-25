@@ -399,6 +399,7 @@ func (iso *Isolate) installObject() {
 		}
 		ok, err := ignition.PreventExtensions(ctx, iso, o)
 		if err == nil && !ok {
+			o := behind(o)
 			err = iso.typeError("Cannot prevent extensions")
 			if o.Kind() == value.KindObject && o.Obj().ProxyData() != nil {
 				err = iso.typeError("'preventExtensions' on proxy: trap returned falsish")
@@ -470,11 +471,16 @@ func (iso *Isolate) installObject() {
 		if err != nil || ok {
 			return err
 		}
+		o = behind(o)
 		if o.Kind() == value.KindObject && o.Obj().ProxyData() != nil {
 			return iso.typeError("'setPrototypeOf' on proxy: trap returned falsish for property 'undefined'")
 		}
 		if o.Kind() == value.KindObject && o.Obj().ImmutableProto {
-			return iso.typeError("Immutable prototype object 'Object.prototype' cannot have their prototype set")
+			what := "Object.prototype"
+			if o.Obj() != iso.objProto {
+				what = ignition.Describe(o)
+			}
+			return iso.typeError("Immutable prototype object '%s' cannot have their prototype set", what)
 		}
 		if ext, _ := ignition.IsExtensible(ctx, iso, o); !ext {
 			return iso.typeError("%s is not extensible", ignition.Describe(o))

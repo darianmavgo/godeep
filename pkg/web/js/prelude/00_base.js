@@ -22,6 +22,7 @@
   _int.__isFar = g.__isFar;
   _int.__packFar = g.__packFar;
   _int.__inModule = g.__inModule;
+  _int.__fixProto = g.__fixProto;
   _int.__caught = __caught;
   _int.__checkpoint = __checkpoint;
   _int.__farCall = g.__farCall;

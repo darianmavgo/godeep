@@ -5590,7 +5590,7 @@
     _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
-  _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
+  _int.__loadDone = (stopped) => { _int.__documentComplete(); if (stopped !== true) _int.__documentLoad(); };
   _int.__documentComplete = () => {
     _int.__readyState = "complete";
     const was = _int.__loadFires;
