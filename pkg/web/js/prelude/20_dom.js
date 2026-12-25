@@ -2262,6 +2262,7 @@
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
   const intoView = (el, block, inline, ifNeeded, focus, how) => {
+    if ((inline === "start" || inline === "end") && g.getComputedStyle(el).direction === "rtl") inline = inline === "start" ? "end" : "start";
     // a, b: with scroll-margin, which counts only for what can be seen in full.
     const by = (how, a, b, before, after, lo, hi, across) => {
       const all = a >= lo && b <= hi || a <= lo && b >= hi;

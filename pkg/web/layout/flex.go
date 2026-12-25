@@ -535,6 +535,9 @@ func columnOfParts(b *Box) bool {
 		if c.Anon || c.Style == nil || outOfFlow(c.Style) {
 			return false
 		}
+		if strings.HasPrefix(b.Style.FlexWrap, "wrap") && c.X != b.Children[0].X { // its lines are others now
+			return true
+		}
 		return c.Style.Height.Unit == css.UnitPercent || c.Style.FlexGrow > 0 && (columnOfParts(c) || blockOfParts(c))
 	})
 }

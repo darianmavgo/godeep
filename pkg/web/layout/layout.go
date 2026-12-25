@@ -1336,6 +1336,7 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	if isCol {
 		cy := contentY
 		var boxes []*Box
+		var nodes []*dom.Node // of each box
 		for idx, it := range items {
 			var child *Box
 			if it.Type == dom.TypeElement {
@@ -1382,29 +1383,8 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			if child == nil {
 				continue
 			}
-			mlAuto := own(child) != nil && own(child).Margin[3].Unit == css.UnitAuto
-			mrAuto := own(child) != nil && own(child).Margin[1].Unit == css.UnitAuto
-			if (mlAuto || mrAuto) && child.W < contentW {
-				switch {
-				case mlAuto && mrAuto:
-					shiftBox(child, (contentW-child.W)/2-(child.X-child.moved[0]-contentX), 0)
-				case mlAuto:
-					shiftBox(child, contentW-child.W-child.Margin[1]-(child.X-child.moved[0]-contentX), 0)
-				}
-			} else {
-				align := st.AlignItems
-				if own(child) != nil && own(child).AlignSelf != "" && own(child).AlignSelf != "auto" {
-					align = own(child).AlignSelf
-				}
-				free := contentW - child.Margin[3] - child.W - child.Margin[1]
-				at := child.Margin[3] - (child.X - child.moved[0] - contentX)
-				switch aligned(align, free) {
-				case "center":
-					shiftBox(child, at+free/2, 0)
-				case "flex-end":
-					shiftBox(child, at+free, 0)
-				}
-			}
+			intoColumn(child, st, contentX, contentW)
+			nodes = append(nodes, it)
 			boxes = append(boxes, child)
 			b.Children = append(b.Children, child)
 			cy += child.Margin[0] + child.H + child.Margin[2]
@@ -1420,48 +1400,24 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			availH = h
 		}
 		availH = max(min(availH, b.most), b.least)
+		if strings.HasPrefix(st.FlexWrap, "wrap") && len(boxes) > 1 && (heightSet || usedH > b.most) {
+			room := -1.0
+			if heightSet {
+				room = specH
+			}
+			if lines, longest := columnLines(boxes, st.FlexDirection == "column-reverse", availH, gap, room); len(lines) > 1 {
+				if !heightSet {
+					availH = max(longest, b.least)
+				}
+				return e.wrapColumn(b, nodes, boxes, lines, contentX, contentY, contentW, availH, gap, room)
+			}
+		}
 		if len(boxes) > 0 && (heightSet || availH != usedH) {
 			room := -1.0
 			if heightSet {
 				room = specH
 			}
-			extra := e.flexColumn(boxes, contentY, availH, gap, room)
-			usedH = availH - extra
-			if extra > 0.01 {
-				autoVert := 0
-				for _, ch := range boxes {
-					if own(ch) != nil {
-						if own(ch).Margin[0].Unit == css.UnitAuto {
-							autoVert++
-						}
-						if own(ch).Margin[2].Unit == css.UnitAuto {
-							autoVert++
-						}
-					}
-				}
-				if autoVert > 0 {
-					each := extra / float64(autoVert)
-					dy := 0.0
-					for _, ch := range boxes {
-						if own(ch) != nil && own(ch).Margin[0].Unit == css.UnitAuto {
-							dy += each
-							ch.Margin[0] += each
-						}
-						if dy != 0 {
-							shiftBox(ch, 0, dy)
-						}
-						if own(ch) != nil && own(ch).Margin[2].Unit == css.UnitAuto {
-							dy += each
-							ch.Margin[2] += each
-						}
-					}
-					usedH = availH
-				} else {
-					justify(boxes, mainJustify(st), 0, extra)
-				}
-			} else if extra < -0.01 {
-				justify(boxes, st.JustifyContent, 0, extra)
-			}
+			usedH = e.alongColumn(boxes, st, contentY, availH, gap, room)
 		}
 		return usedH
 	}

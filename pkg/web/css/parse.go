@@ -785,14 +785,19 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "-webkit-filter", "-webkit-backdrop-filter", "-webkit-user-select":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "flex-flow":
+		dir, wrap := "row", "nowrap"
 		for _, tok := range strings.Fields(strings.ToLower(val)) {
 			switch tok {
 			case "row", "column", "row-reverse", "column-reverse":
-				emit("flex-direction", tok, imp, order, out)
+				dir = tok
 			case "nowrap", "wrap", "wrap-reverse":
-				emit("flex-wrap", tok, imp, order, out)
+				wrap = tok
+			default:
+				return
 			}
 		}
+		emit("flex-direction", dir, imp, order, out)
+		emit("flex-wrap", wrap, imp, order, out)
 	case "inset":
 		sides := varSides(val)
 		if sides != nil {
