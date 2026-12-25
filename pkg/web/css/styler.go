@@ -518,7 +518,13 @@ func (s *Styler) names(n *dom.Node) (self, below, next uint64) {
 		}
 	}
 	if n.State&f.stateUsed != 0 {
-		f.eachState(n, n.State, func(sc *stateCompound) { put(sc.u, sc.hash*uint64(sc.bits&n.State)) })
+		f.eachState(n, n.State, func(sc *stateCompound) {
+			h := sc.hash * uint64(sc.bits&n.State)
+			if sc.bits&n.State&dom.Named != 0 {
+				h += maphash.String(nameSeed, statesOf(n)) * 19
+			}
+			put(sc.u, h)
+		})
 	}
 	return self, below, next
 }

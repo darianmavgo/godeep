@@ -723,7 +723,44 @@
     const begun = begin();
     try { arrivedAll(els, i); } finally { finish(begun); }
   }
+  // ---- form-associated custom elements: which form each has, and whether it is
+  // disabled, as they were last told.
+  let formClasses = 0; // definitions with formAssociated
+  const fields = new Set(); // those in the page, in a form or disabled
+  // settle tells el of its form and of being disabled, if that is new. within
+  // is what el was taken out with.
+  function settleField(el, within) {
+    const e = ex(el), def = el[DEF], [id, off] = rawD("field", el[ID], within ? within[ID] : 0), form = id ? wrap(id) : null;
+    if (form !== (e.form ?? null)) { e.form = form; if (def.formAssociatedCallback) react(el, def.formAssociatedCallback, [form]); }
+    if (off !== !!e.off) { e.off = off; if (def.formDisabledCallback) react(el, def.formDisabledCallback, [off]); }
+    if (form || off || rawD("isConnected", el[ID])) fields.add(el); else fields.delete(el);
+  }
+  // settleIn settles what is in node, which has moved, and the others that
+  // this may matter to. within: it was taken out.
+  function settleIn(node, within) {
+    if (node[NT] !== 1 && node[NT] !== 11) return;
+    const begun = begin(), l = rawD("customs", node[ID]);
+    for (let i = 0; i < l.length; i += 3) {
+      const e = wrapKnown(l[i], 1, tagOf(l[i + 1]), l[i + 2]);
+      if (e[DEF]?.form) settleField(e, within ? node : null);
+    }
+    settleOthers(/^(legend|fieldset)$/.test(node[LN]) || node[NT] === 11);
+    finish(begun);
+  }
+  // fieldAttr settles what an attribute of el matters to.
+  function fieldAttr(el, name) {
+    if (name === "id") settleOthers(false);
+    else if (el[DEF]?.form) settleField(el, null);
+    else if (name === "disabled" && el[LN] === "fieldset") settleIn(el, false);
+  }
+  function settleOthers(all) {
+    if (!fields.size) return;
+    const begun = begin();
+    for (const e of [...fields]) if (all || rawD("hasAttr", e[ID], "form")) settleField(e, null);
+    finish(begun);
+  }
   function arrivedAll(els, i) {
+    const first = i;
     let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
@@ -750,8 +787,10 @@
       if (!def) tryUpgrade(e);
       else if (movesNow && def.moved) react(e, def.moved, []);
       else if (def.connected) react(e, def.connected, []);
+      if (def?.form) settleField(e, null);
       if (!turn) moved = true;
     }
+    if (formClasses && first < els.length) settleOthers(false);
   }
   function leaving(els) {
     const begun = begin();
@@ -769,7 +808,10 @@
   function disconnected(node) {
     losesFocus(node);
     if (!node || node[NT] !== 1 || !registry.size) return;
+    const begun = begin();
     leaving(rawD("customs", node[ID]));
+    if (formClasses) settleIn(node, true);
+    finish(begun);
   }
   // The registry of custom elements. DEF of an element is its definition once
   // it has been constructed.
@@ -803,6 +845,7 @@
   const interfaces = new Set(); // the classes of HTML elements
   // The elements whose constructor failed, or runs. What they are stays so.
   const failed = new WeakSet();
+  let building = null; // the element whose constructor runs in an upgrade
   const reservedNames = new Set(["annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph"]);
   const isCustomName = (s) => /^[a-z][^\t\n\f\r \/>\0A-Z]*$/.test(s) && s.includes("-") && !reservedNames.has(s);
   // An element that extends a built-in one (is="my-button") comes with "=" in
@@ -838,18 +881,21 @@
     if (def.connected && rawD("isConnected", el[ID])) q.push(() => _int.__guard(def.connected, el, []));
     def.stack.push(el);
     let ok = false;
+    const around = building;
+    building = el;
     try {
       if (def.noShadow && (ex(el).shadow || declared(el))) throw new DOMException("The element already has a ShadowRoot though it is disabled by disabledFeatures static field.", "NotSupportedError");
       if (Reflect.construct(def.C, []) !== el) throw new TypeError("custom element constructors must call super() first and must not return a different object");
       ok = true;
-    } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); }
+    } catch (e) { _int.__reportError(e); } finally { def.stack.pop(); building = around; }
     if (!ok) { q.length = 0; return; }
     become(el, def);
+    if (def.form) settleField(el, null);
   }
   function become(el, def) {
     failed.delete(el);
     el[DEF] = def;
-    rawD("defined", el[ID]);
+    if (def.form) change("defined", el[ID], true); else rawD("defined", el[ID]);
   }
   // construct is what createElement does for the name of a custom element.
   function construct(def) {
@@ -1036,7 +1082,7 @@
       if (this[LN] === "picture") inPicture(this, c);
       let flags = typeof res === "number" ? res : res[0];
       if (flags & 4) { flags &= 3; _int.__asksFocus(c, added); }
-      const begun = (flags === 3 || m !== null) && begin();
+      const begun = (flags === 3 || m !== null || formClasses > 0) && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
       if (m) hasMoved(m, flags & 1);
@@ -1046,6 +1092,7 @@
         if (typeof res !== "number") arrived(res, 1);
         if (this[LN] === "script" && !started.has(this)) connected(this);
       } else if (m) joinedThere(m.els);
+      if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
       finish(begun);
       return c;
     }
@@ -1063,6 +1110,7 @@
       change("remove", c[ID]);
       if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
+      else if (formClasses) settleIn(c, true);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
     }
@@ -1099,6 +1147,7 @@
       if (rawD("connected", checkNode(this))) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
+      if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleIn(frag ? this : n, false); }
       finish(begun);
       return old;
     }
@@ -1464,6 +1513,8 @@
       if (removed.length || added.length) record("childList", n, { removedNodes: removed, addedNodes: added });
     }
     if (inPage) for (const c of kidsOf(n)) connected(c);
+    else upgradeCopy(n);
+    if (formClasses) settleIn(n, false);
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -1473,6 +1524,7 @@
     for (let i = 0; i < els.length; i += 3) {
       const e = wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]), def = e[DEF];
       if (e !== n && def && def.disconnected && !rawD("isConnected", e[ID])) react(e, def.disconnected, []);
+      if (e !== n && def?.form && !rawD("contains", n[ID], e[ID])) settle(e, null);
     }
     finish(begun);
   }
@@ -2015,6 +2067,7 @@
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
+      if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
@@ -2049,6 +2102,7 @@
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
+      if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
     }
     removeAttributeNS(ns, n) {
       const was = nsNow;
@@ -2103,7 +2157,9 @@
       if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
       const f = wrap(call("parseFragment", ctx[ID], String(html), true));
       if (hasDetails.test(html)) _int.__openedByMarkup(f);
+      const those = this.isConnected ? null : kidsOf(f);
       beside(this, pos, f);
+      if (those) for (const n of those) upgradeCopy(n);
     }
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
     insertAdjacentText(pos, t) { beside(this, pos, newText(t)); }
@@ -2397,7 +2453,7 @@
   _int.__hasFocus = () => focused !== null;
   _int.__fixFocus = () => { if (stays && !inside && focused?.isConnected && !takesFocus(focused)) blurIt(focused); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
-  const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
+  const off = (el) => (/^(button|input|select|textarea)$/.test(el.localName) || el[DEF]?.form) && el.matches(":disabled") ||
     /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
@@ -2589,7 +2645,16 @@
     set spellcheck(v) { setAttr(this, "spellcheck", String(!!v)); }
     get inert() { return this.hasAttribute("inert"); }
     set inert(v) { this.toggleAttribute("inert", !!v); }
-    attachInternals() { return _int.__as("ElementInternals", { shadowRoot: ex(this).shadow || declared(this), setFormValue() {}, setValidity() {}, states: new Set(), form: null }); }
+    attachInternals() {
+      const id = checkNode(this), no = (why) => new DOMException("Failed to execute 'attachInternals' on 'HTMLElement': " + why, "NotSupportedError");
+      if (registry.size && rawD("isValue", id) !== "") throw no("Unable to attach ElementInternals to a customized built-in element.");
+      const def = registry.get(this[LN]), e = ex(this);
+      if (!def || def.extends) throw no("Unable to attach ElementInternals to non-custom elements.");
+      if (def.noInternals) throw no("ElementInternals is disabled by disabledFeature static field.");
+      if (e.internals) throw no("ElementInternals for the specified element was already attached.");
+      if (!this[DEF] && building !== this) throw no("The attachInternals() function cannot be called prior to the execution of the custom element constructor.");
+      return e.internals = _int.__makeInternals(this);
+    }
   }
   _int.__defineHandlers(HTMLElement.prototype, _int.__handlerNames);
   define(g, "HTMLElement", HTMLElement);
@@ -3138,12 +3203,12 @@
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
-  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea";
+  defProp(g.HTMLLabelElement.prototype, "control", { get() { const f = attrOf(this, "for"), can = "button,input:not([type=hidden i]),meter,output,progress,select,textarea" + (formClasses ? "," + [...registry.values()].filter((d) => d.form).map((d) => g.CSS.escape(d.name)).join() : "");
     if (f == null) return this.querySelector(can);
     const el = f && this.isConnected ? this.getRootNode().getElementById(f) : null;
     return el && el.matches(can) ? el : null;
   } });
-  defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? c.form : null; } });
+  defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? (c[DEF]?.form ? formOf(c) : c.form) : null; } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
   html("HTMLLegendElement", ["legend"], [["align"]]);
   defProp(g.HTMLLegendElement.prototype, "form", { get() { checkNode(this); const p = this.parentNode; return p && p[LN] === "fieldset" && p[NS] === "" ? formOf(p) : null; } });
@@ -3203,6 +3268,11 @@
       const l = [];
       for (const [name, v] of __host("formEntries", form[ID], idOf(submitter)) || []) {
         if (typeof v === "string") { l.push([name, v]); continue; }
+        if (v < 0) { // a custom element
+          const has = ex(wrap(-v)).value;
+          if (has instanceof g.FormData) l.push(...has._entries); else if (has != null && name) l.push([name, has]);
+          continue;
+        }
         const files = Array.from(wrap(v).files);
         for (const f of files.length ? files : [new g.File([], "", { type: "application/octet-stream" })]) l.push([name, f]);
       }
@@ -3343,11 +3413,13 @@
   // that no script has handled.
   const report = (wrong) => {
     if (!wrong.length) return true;
-    const el = wrong.length > 1 || unhandled ? wrong.find((e) => e.isConnected && e.getClientRects().length) : null;
+    let el = wrong.length > 1 || unhandled ? wrong.find((e) => e.isConnected && e.getClientRects().length) : null;
     if (el) {
+      const said = flawText(el);
+      el = ex(el).anchor || el;
       el.scrollIntoView({ block: "nearest" });
       el.focus();
-      const [text, sub] = flawText(el);
+      const [text, sub] = said;
       if (text) __host("bubble", el[ID], text, sub);
     }
     return false;
@@ -3364,6 +3436,9 @@
     return ok;
   };
   _int.__validate = (id) => reportForm(wrap(id));
+  // What 49_internals.js needs of this file.
+  _int.__fieldTools = { ex, rawD, idOf, wrap, checkField, report: (el) => report(checkField(el) ? [] : [el]), labelsOf, shadowOf: (el) => ex(el).shadow || declared(el), ValidityState,
+    isField: (el) => !!el[DEF]?.form || building === el && !!registry.get(el[LN])?.form };
   const step = (el, name, by) => {
     checkNode(el);
     const fail = (why) => { throw new DOMException("Failed to execute '" + name + "' on 'HTMLInputElement': " + why, "InvalidStateError"); };
@@ -3634,7 +3709,9 @@
     if (!(b[LN] === "button" && b.type === "submit" || b[LN] === "input" && /^(submit|image)$/.test(b.type))) throw new TypeError("Failed to " + what + ": The specified element is not a submit button.");
     if (formOf(b) !== form) throw new DOMException("Failed to " + what + ": The specified element is not owned by this form element.", "NotFoundError");
   };
-  const resetForm = (form) => {
+  // later: no method of a script's asks for it, so that reactions wait for the
+  // script to end.
+  const resetForm = (form, later) => {
     checkNode(form);
     if (ex(form).resets) return;
     ex(form).resets = true;
@@ -3644,6 +3721,9 @@
     for (const e of Array.from(controlsOf(form))) if (e[LN] === "output" && ex(e).usual != null) { e.textContent = ex(e).usual; ex(e).usual = null; }
     for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName !== "select") { if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
+    if (!formClasses) return;
+    const those = Array.from(controlsOf(form)).filter((e) => e[DEF]?.formResetCallback), tell = () => { const begun = begin(); for (const e of those) react(e, e[DEF].formResetCallback, []); finish(begun); };
+    if (later) g.queueMicrotask(tell); else tell();
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
   Object.assign(Form.prototype, {
@@ -3685,7 +3765,7 @@
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.reset === "function") f.reset();
+        if (f && f[LN] === "form") resetForm(f, true);
       } else if (t === "file") __host("chooseFiles", idOf(el));
       return true; // __clicked did it for a checkbox
     }
@@ -3698,7 +3778,7 @@
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.reset === "function") f.reset();
+        if (f && f[LN] === "form") resetForm(f, true);
       }
       return true;
     }
@@ -3907,6 +3987,7 @@
       } finally { defining = false; }
       registry.set(name, def);
       definitions.set(C, def);
+      if (def.form) formClasses++;
       const begun = begin();
       if (ext === null) for (const id of rawD("named", name)) tryUpgrade(wrap(id));
       else for (const id of rawD("named", ext)) if (rawD("isValue", id) === name) tryUpgrade(wrap(id));

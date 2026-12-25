@@ -903,6 +903,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "defined": // n has been made a custom element
 		if n != nil && n.State&dom.Defined == 0 {
 			n.State |= dom.Defined
+			if arg(1) == true { // it takes part in forms
+				n.OfOwn().Field = true
+				if at := n.Parent; at != nil {
+					d.changedIn(at)
+				}
+			}
 			n.MarkStyle(dom.StyleAttr)
 			d.changed()
 		}
@@ -1509,6 +1515,40 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
+	case "field": // the form of a custom element, and whether it is disabled, in the tree arg(1) if that isn't 0
+		form, off := n.Form(), forms.Disabled(n)
+		if in := node(1); in != nil {
+			if form != nil && !in.Contains(form) {
+				form = nil
+			}
+			off = forms.DisabledIn(n, in)
+		}
+		return []any{d.ID(form), off}, nil
+	case "said": // what a custom element says the person is told
+		if n.Own == nil || n.Own.Flaws == 0 {
+			return "", nil
+		}
+		return n.Own.Message, nil
+	case "fieldFlaws": // what a custom element says is wrong with it
+		o := n.OfOwn()
+		o.Flaws, o.Message = uint16(toFloat(arg(1))), toStr(arg(2))
+		n.MarkStyle(dom.StyleAttr)
+		d.attrChanged(n, "class")
+		return nil, nil
+	case "states": // of a custom element, for :state()
+		o := n.OfOwn()
+		o.States = nil
+		if l, ok := arg(1).([]any); ok {
+			for _, s := range l {
+				o.States = append(o.States, toStr(s))
+			}
+		}
+		if n.State &^= dom.Named; len(o.States) > 0 {
+			n.State |= dom.Named
+		}
+		n.MarkStyle(dom.StyleAttr)
+		d.attrChanged(n, "class")
+		return nil, nil
 	case "setCustom":
 		if n.State&dom.Custom != 0 != (arg(1) == true) {
 			n.State ^= dom.Custom
