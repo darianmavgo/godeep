@@ -79,6 +79,7 @@ var effects = map[string]effect{
 	"http3.server_streams":     {"", "", "pkg/web/fetch: TestQUICConfig"},
 	"http3.idle_seconds":       {"", "", "pkg/web/fetch: TestQUICConfig"},
 	"http3.max_header_list":    {"", "", "pkg/web/fetch: TestHTTP3GoesOverDial"},
+	"http3.early_data":         {"", "", "pkg/web/fetch: TestHTTP3Early"},
 	"http3.table_bytes":        {"", "", "pkg/web/fetch: TestHTTP3Style"},
 	"http3.table_streams":      {"", "", "pkg/web/fetch: TestHTTP3Style"},
 	"http3.reserved":           {"", "", "pkg/web/fetch: TestHTTP3Style"},

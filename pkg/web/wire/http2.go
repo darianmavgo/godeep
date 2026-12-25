@@ -26,6 +26,7 @@ type Settings struct {
 	pseudo    map[string]int // the order of :method and the others
 	hello     *tls.Hello     // of TLS, nil for that of Go
 	quicHello *tls.Hello     // the same over QUIC
+	early     bool           // and requests may go with it
 	// Sessions, if not nil, has what servers gave for the next connection.
 	Sessions *tls.Sessions
 }
@@ -58,6 +59,7 @@ func Of(m *mode.Mode) (Settings, error) {
 	if s.quicHello, err = quicHelloOf(m, s.hello); err != nil {
 		return Settings{}, err
 	}
+	s.early = m.Bool("http3.early_data")
 	if s.hello != nil && m.Bool("tls.resumption") {
 		s.Sessions = new(tls.Sessions)
 	}

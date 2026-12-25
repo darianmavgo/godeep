@@ -133,6 +133,9 @@ func newClientConn(
 			err = c.rawConn.styled.begin(control, more)
 		}
 		if err != nil {
+			if errors.Is(err, quic.Err0RTTRejected) { // godeep: NextClientConn takes over
+				return
+			}
 			if c.logger != nil {
 				c.logger.Debug("setting up connection failed", "error", err)
 			}
@@ -174,6 +177,11 @@ func (c *ClientConn) openRequestStream(
 		return nil, err
 	}
 
+	if c.rawConn.retired.Load() { // godeep
+		str.CancelRead(quic.StreamErrorCode(ErrCodeRequestCanceled))
+		str.CancelWrite(quic.StreamErrorCode(ErrCodeRequestCanceled))
+		return nil, quic.Err0RTTRejected
+	}
 	// Check again in case GOAWAY raced with OpenStreamSync.
 	if c.goAwayCtx.Err() != nil {
 		str.CancelRead(quic.StreamErrorCode(ErrCodeRequestCanceled))
@@ -288,6 +296,9 @@ func (c *ClientConn) roundTrip(req *http.Request) (*http.Response, error) {
 		req = &reqCopy
 		req.Method = http.MethodHead
 	default:
+		if isEarly(req.Context()) { // godeep
+			break
+		}
 		// wait for the handshake to complete
 		select {
 		case <-c.conn.HandshakeComplete():

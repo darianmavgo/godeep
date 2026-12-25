@@ -35,7 +35,7 @@ func (s Settings) OverQUIC(where string) func(*stdtls.QUICConfig) quic.TLSConn {
 		if s.Sessions != nil && c.VerifyPeerCertificate == nil && !c.InsecureSkipVerify {
 			like.ClientSessionCache = s.Sessions.For("quic " + where)
 		}
-		return &quicTLS{q: tls.QUICClient(&tls.QUICConfig{TLSConfig: like, EnableSessionEvents: true})}
+		return &quicTLS{early: s.early, q: tls.QUICClient(&tls.QUICConfig{TLSConfig: like, EnableSessionEvents: true})}
 	}
 }
 
@@ -43,6 +43,11 @@ func (s Settings) OverQUIC(where string) func(*stdtls.QUICConfig) quic.TLSConn {
 type quicTLS struct {
 	q      *tls.QUICConn
 	failed error
+	early  bool // requests may go with the hello
+
+	// The session of the last event, and what quic-go has of it.
+	session *tls.SessionState
+	shown   *stdtls.SessionState
 }
 
 // alerted has a TLS alert as crypto/tls would.
@@ -74,20 +79,22 @@ func (c *quicTLS) HandleData(level stdtls.QUICEncryptionLevel, data []byte) erro
 	return alerted(c.q.HandleData(tls.QUICEncryptionLevel(level), data))
 }
 
-// NextEvent keeps what is of sessions here: quic-go would only add what early
-// data needs, and none is sent.
+// NextEvent shows quic-go of a session what it adds to it: the server's
+// transport parameters, which early data needs before the server says them.
 func (c *quicTLS) NextEvent() stdtls.QUICEvent {
 	for c.failed == nil {
+		if c.session != nil && c.shown != nil { // quic-go may have refused early data
+			c.session.EarlyData = c.session.EarlyData && c.shown.EarlyData
+			c.session, c.shown = nil, nil
+		}
 		e := c.q.NextEvent()
-		switch e.Kind {
-		case tls.QUICResumeSession:
-			e.SessionState.EarlyData = false
-			continue
-		case tls.QUICStoreSession:
-			if err := c.q.StoreSession(e.SessionState); err != nil {
-				return stdtls.QUICEvent{Kind: stdtls.QUICErrorEvent, Err: alerted(err)}
+		if e.Kind == tls.QUICResumeSession || e.Kind == tls.QUICStoreSession {
+			c.session, c.shown = e.SessionState, &stdtls.SessionState{Extra: e.SessionState.Extra, EarlyData: e.SessionState.EarlyData && c.early}
+			kind := stdtls.QUICResumeSession
+			if e.Kind == tls.QUICStoreSession {
+				kind = stdtls.QUICStoreSession
 			}
-			continue
+			return stdtls.QUICEvent{Kind: kind, SessionState: c.shown}
 		}
 		kind, ok := quicEvents[e.Kind]
 		if !ok {
@@ -109,8 +116,12 @@ func (c *quicTLS) SendSessionTicket(stdtls.QUICSessionTicketOptions) error {
 	return errors.New("wire: a client sends no session tickets")
 }
 
-func (c *quicTLS) StoreSession(*stdtls.SessionState) error {
-	return errors.New("wire: sessions are kept here")
+func (c *quicTLS) StoreSession(s *stdtls.SessionState) error {
+	if c.failed != nil || c.session == nil || s != c.shown {
+		return errors.New("wire: not the session that was shown")
+	}
+	c.session.Extra, c.session.EarlyData = s.Extra, s.EarlyData
+	return alerted(c.q.StoreSession(c.session))
 }
 
 func (c *quicTLS) ConnectionState() stdtls.ConnectionState {

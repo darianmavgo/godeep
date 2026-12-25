@@ -135,9 +135,11 @@ func (s *side) left() int {
 type styled struct {
 	Style
 	conn  *quic.Conn
+	mu    sync.Mutex // of known
 	enc   *table.Encoder
 	dec   *table.Decoder
-	begun chan struct{} // closed when the streams are open
+	begun chan struct{}     // closed when the streams are open
+	known map[uint64]uint64 // settings that hold
 
 	control, encoder, decoder *side
 }
@@ -184,11 +186,21 @@ func (t *styled) ready() bool {
 	}
 }
 
-// allow is for the server's settings.
-func (t *styled) allow(s map[uint64]uint64) {
-	if room, ok := s[settingTableRoom]; ok && t.enc != nil {
-		t.enc.Allow(room, s[settingTableStreams])
+// allow is for the server's settings, first those of an earlier connection if
+// they are known. The table for early requests is only right if they stay.
+func (t *styled) allow(s map[uint64]uint64) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if k := t.known; k != nil {
+		if room := k[settingTableRoom]; room != 0 && room != s[settingTableRoom] || k[settingTableStreams] > s[settingTableStreams] {
+			return errSettingsChanged
+		}
 	}
+	t.known = s
+	if t.enc != nil && s[settingTableRoom] > 0 {
+		t.enc.Allow(s[settingTableRoom], s[settingTableStreams])
+	}
+	return nil
 }
 
 // priority tells of a request's priority what its header says.

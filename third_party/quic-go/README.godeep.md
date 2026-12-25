@@ -12,6 +12,9 @@ Changed places say "godeep".
   them in the random order of a Go map.
 - `http3/trace.go`: upstream's name for a connection of which `httptrace` only gets the
   addresses is another one here; the name is all that changed.
+- `http3/early.go` sends a request that is marked `Early` before the handshake has ended,
+  and `NextClientConn` goes on after the server has refused that. `early_streams.go` mends a
+  mistake of upstream there: giving up a refused stream reset the new one with its number.
 - `MaxPacketBufferSize` is 1472 instead of 1452, and `MaxActiveConnectionIDs` 5
   instead of 4: both are told to the server, and are Chromium 162's.
 

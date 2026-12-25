@@ -114,7 +114,11 @@ type shape struct {
 }
 
 func (h *Hello) shape(rand io.Reader) (*shape, error) {
-	seed := make([]byte, 8+4*(len(h.Extensions)+1))
+	more := []uint16{extensionCookie}
+	if h.QUIC { // early data if there is any
+		more = []uint16{extensionQUICTransportParameters, extensionCookie, extensionEarlyData}
+	}
+	seed := make([]byte, 8+4*(len(h.Extensions)+len(more)))
 	if _, err := io.ReadFull(rand, seed); err != nil {
 		return nil, errors.New("tls: short read from Rand: " + err.Error())
 	}
@@ -123,11 +127,7 @@ func (h *Hello) shape(rand io.Reader) (*shape, error) {
 	if s.first == s.last {
 		s.last ^= 0x1010
 	}
-	s.order = append(slices.Clone(h.Extensions), extensionCookie)
-	if h.QUIC {
-		s.order[len(h.Extensions)] = extensionQUICTransportParameters
-		s.order = append(s.order, extensionCookie)
-	}
+	s.order = append(slices.Clone(h.Extensions), more...)
 	for i := len(s.order) - 1; i > 0; i-- {
 		b := seed[8+4*(i-1):]
 		j := (uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24) % uint32(i+1)

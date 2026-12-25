@@ -47,7 +47,8 @@ type rawConn struct {
 	settings         *Settings
 	receivedSettings chan struct{}
 
-	styled *styled // godeep: nil without a Style
+	styled  *styled     // godeep: nil without a Style
+	retired atomic.Bool // godeep: early data was refused, and another has the connection
 
 	qlogger   qlogwriter.Recorder
 	qloggerWG sync.WaitGroup // tracks goroutines that may produce qlog events
@@ -241,7 +242,10 @@ func (c *rawConn) handleControlStream(str *quic.ReceiveStream) {
 		Other:                 sf.Other,
 	}
 	if c.styled != nil {
-		c.styled.allow(sf.Other)
+		if err := c.styled.allow(sf.Other); err != nil {
+			c.CloseWithError(quic.ApplicationErrorCode(ErrCodeSettingsError), err.Error())
+			return
+		}
 	}
 	close(c.receivedSettings)
 	if sf.Datagram {

@@ -107,3 +107,11 @@ func setupTransport(c net.PacketConn, tlsConf *tls.Config, createdPacketConn boo
 		isSingleUse: true,
 	}, nil
 }
+
+// EarlyDataRefused is godeep's: whether the server didn't take 0-RTT that was
+// offered, so that NextConnection is due. It is known after the handshake.
+func (c *Conn) EarlyDataRefused() bool {
+	c.streamsMap.mutex.Lock()
+	defer c.streamsMap.mutex.Unlock()
+	return c.streamsMap.reset
+}

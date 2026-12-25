@@ -29,10 +29,11 @@ import (
 // quicSession is a connection for HTTP/3 to one server, from the moment when
 // it is begun.
 type quicSession struct {
-	ready context.Context // ends when the handshake has, well or badly
-	conn  *quic.Conn
-	h3    *http3.ClientConn
-	err   error
+	ready     context.Context // ends when requests can go, or never can
+	confirmed context.Context // ends when the handshake has, well or badly
+	conn      *quic.Conn
+	h3        *http3.ClientConn // quicPool.mu, as another follows if early data is refused
+	err       error
 }
 
 // usable reports whether requests can go over s now.
@@ -45,9 +46,10 @@ type quicPool struct {
 	mu       sync.Mutex
 	sessions map[string]*quicSession
 	srtt     map[string]time.Duration
-	http2    map[string]time.Time // when HTTP/2 was last answered there
-	unsure   map[string]bool      // the handshake failed, and nothing has come over TCP since
-	worked   bool                 // on this network
+	settings map[string]*http3.Settings // of servers, for early data
+	http2    map[string]time.Time       // when HTTP/2 was last answered there
+	unsure   map[string]bool            // the handshake failed, and nothing has come over TCP since
+	worked   bool                       // on this network
 	closed   bool
 }
 
@@ -73,28 +75,33 @@ func (f *Fetcher) quicTo(u *url.URL) *quicSession {
 		return nil
 	}
 	ready, done := context.WithCancel(context.Background())
-	s = &quicSession{ready: ready}
+	confirmed, end := context.WithCancel(context.Background())
+	s = &quicSession{ready: ready, confirmed: confirmed}
 	if p.sessions == nil {
 		p.sessions = map[string]*quicSession{}
 	}
 	p.sessions[key] = s
 	host, addr := u.Hostname(), net.JoinHostPort(u.Hostname(), effectivePort(u))
-	at := *u
+	at, early := *u, p.worked && f.Mode().Bool("http3.early_data")
 	go func() {
+		defer end()
 		defer done()
-		conn, err := dialQUIC(t, host, addr)
+		conn, err := dialQUIC(t, host, addr, early)
 		p.mu.Lock()
 		if err == nil && p.closed {
 			_ = conn.CloseWithError(0, "")
 			err = net.ErrClosed
 		}
 		if s.err = err; err == nil {
-			s.conn, s.h3 = conn, t.NewClientConn(conn)
-			go func() { // servers begin no streams for both directions, RFC 9114 6.1
-				if _, err := conn.AcceptStream(context.Background()); err == nil {
-					_ = conn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeStreamCreationError), "")
-				}
-			}()
+			s.conn, s.h3 = conn, t.EarlyClientConn(conn, p.settings[key])
+		}
+		p.mu.Unlock()
+		done()
+		if err == nil {
+			err = f.confirmQUIC(t, key, s)
+		}
+		p.mu.Lock()
+		if err == nil {
 			p.worked = true
 			delete(p.unsure, key)
 		} else {
@@ -112,7 +119,102 @@ func (f *Fetcher) quicTo(u *url.URL) *quicSession {
 	return s
 }
 
-func dialQUIC(t *http3.Transport, host, addr string) (*quic.Conn, error) {
+// confirmQUIC waits until the handshake of s has ended. If the server didn't
+// take early data, s gets another client on the same connection.
+func (f *Fetcher) confirmQUIC(t *http3.Transport, key string, s *quicSession) error {
+	p := &f.quic
+	select {
+	case <-s.conn.HandshakeComplete():
+	case <-s.conn.Context().Done():
+		return context.Cause(s.conn.Context())
+	}
+	c := s.h3
+	if s.conn.EarlyDataRefused() {
+		var err error
+		if c, err = t.NextClientConn(s.conn.Context(), c); err != nil {
+			return err
+		}
+		p.mu.Lock()
+		s.h3 = c
+		p.mu.Unlock()
+	}
+	go func() { // servers begin no streams for both directions, RFC 9114 6.1
+		if _, err := s.conn.AcceptStream(context.Background()); err == nil {
+			_ = s.conn.CloseWithError(quic.ApplicationErrorCode(http3.ErrCodeStreamCreationError), "")
+		}
+	}()
+	go func() {
+		select {
+		case <-c.ReceivedSettings(): // those that hold for early data next time
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			if p.settings == nil || len(p.settings) >= mostAlternatives {
+				p.settings = map[string]*http3.Settings{}
+			}
+			p.settings[key] = c.Settings()
+		case <-s.conn.Context().Done():
+		}
+	}()
+	return nil
+}
+
+// earlyMethod reports whether a request may go before the handshake has ended
+// (HttpUtil::IsMethodSafe): somebody else could send it again.
+func earlyMethod(m string) bool {
+	switch m {
+	case "", http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace:
+		return true
+	}
+	return false
+}
+
+type earlyTripper struct{ *http3.ClientConn }
+
+func (t earlyTripper) RoundTrip(r *http.Request) (*http.Response, error) {
+	return t.ClientConn.RoundTrip(r.WithContext(http3.Early(r.Context())))
+}
+
+// send sends r over s, before the handshake has ended if it may. A server that
+// refuses that gets r again.
+func (s *quicSession) send(p *quicPool, r *http.Request) (*http.Response, error) {
+	client := func() *http3.ClientConn {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return s.h3
+	}
+	if earlyMethod(r.Method) {
+		one, err := again(r)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := apart{RoundTripper: earlyTripper{client()}}.RoundTrip(one)
+		switch {
+		case errors.Is(err, quic.Err0RTTRejected):
+		case err == nil && resp.StatusCode == http.StatusTooEarly && s.conn.ConnectionState().Used0RTT:
+			_ = resp.Body.Close()
+		default:
+			return resp, err
+		}
+	}
+	select {
+	case <-s.confirmed.Done():
+	case <-r.Context().Done():
+		return nil, context.Cause(r.Context())
+	}
+	if err := s.conn.Context().Err(); err != nil {
+		return nil, context.Cause(s.conn.Context())
+	}
+	// It has a body of its own, so that r's is whole if r is sent after it.
+	r, err := again(r)
+	if err != nil {
+		return nil, err
+	}
+	return apart{RoundTripper: client()}.RoundTrip(r)
+}
+
+// dialQUIC opens a connection. If early, it is there as soon as there are keys
+// for requests.
+func dialQUIC(t *http3.Transport, host, addr string, early bool) (*quic.Conn, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*quicHandshake)
 	defer cancel()
 	tc := t.TLSClientConfig.Clone()
@@ -122,8 +224,8 @@ func dialQUIC(t *http3.Transport, host, addr string) (*quic.Conn, error) {
 		return quic.DialAddr(ctx, addr, tc, qc)
 	}
 	conn, err := t.Dial(ctx, addr, tc, qc)
-	if err != nil {
-		return nil, err
+	if err != nil || early {
+		return conn, err
 	}
 	select {
 	case <-conn.HandshakeComplete():
@@ -208,12 +310,7 @@ func (f *Fetcher) sendRacing(rt http.RoundTripper, r *http.Request) (resp *http.
 			return resp, false, err
 		}
 	}
-	// It has a body of its own, so that r's is whole if r is sent after it.
-	r3, err := again(r)
-	if err != nil {
-		return nil, false, err
-	}
-	resp, err = apart{RoundTripper: s.h3}.RoundTrip(r3)
+	resp, err = s.send(&f.quic, r)
 	if err == nil {
 		rtt := s.conn.ConnectionStats().SmoothedRTT
 		p, key := &f.quic, originHost(r.URL)

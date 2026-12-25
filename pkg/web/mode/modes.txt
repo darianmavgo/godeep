@@ -256,6 +256,8 @@ key	http3.idle_seconds	used	net/quic/quic_context.h	kIdleConnectionTimeout	a con
 http3.idle_seconds	30
 key	http3.max_header_list	used	net/quic/quic_chromium_client_session.cc	kQuicMaxHeaderListSize	the largest headers of an answer over HTTP/3, in bytes, which servers are told
 http3.max_header_list	262144
+key	http3.early_data	used	net/quic/quic_context.h	disable_tls_zero_rtt	whether GET, HEAD, OPTIONS and TRACE go together with the handshake at a server that was asked before (0-RTT)
+http3.early_data	true
 key	http3.table_bytes	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultQpackMaxDynamicTableCapacity	how much of the headers before both sides keep, to name them by a number after that (QPACK); 0 is none
 http3.table_bytes	65536
 key	http3.table_streams	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultMaximumBlockedStreams	so many answers may wait for that table

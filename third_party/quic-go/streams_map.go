@@ -47,6 +47,9 @@ func newStreamsMap(
 	maxIncomingUniStreams uint64,
 	perspective protocol.Perspective,
 ) *streamsMap {
+	if perspective == protocol.PerspectiveClient { // godeep
+		sender = &generation{to: sender}
+	}
 	m := &streamsMap{
 		ctx:                    ctx,
 		perspective:            perspective,
@@ -61,10 +64,11 @@ func newStreamsMap(
 }
 
 func (m *streamsMap) initMaps() {
+	sender := m.sender // godeep: that of these streams
 	m.outgoingBidiStreams = newOutgoingStreamsMap(
 		protocol.StreamTypeBidi,
 		func(id protocol.StreamID) *Stream {
-			return newStream(m.ctx, id, m.sender, m.newFlowController(id), m.supportsResetStreamAt)
+			return newStream(m.ctx, id, sender, m.newFlowController(id), m.supportsResetStreamAt)
 		},
 		m.queueControlFrame,
 		m.perspective,
@@ -72,7 +76,7 @@ func (m *streamsMap) initMaps() {
 	m.incomingBidiStreams = newIncomingStreamsMap(
 		protocol.StreamTypeBidi,
 		func(id protocol.StreamID) *Stream {
-			return newStream(m.ctx, id, m.sender, m.newFlowController(id), m.supportsResetStreamAt)
+			return newStream(m.ctx, id, sender, m.newFlowController(id), m.supportsResetStreamAt)
 		},
 		m.maxIncomingBidiStreams,
 		m.queueControlFrame,
@@ -81,7 +85,7 @@ func (m *streamsMap) initMaps() {
 	m.outgoingUniStreams = newOutgoingStreamsMap(
 		protocol.StreamTypeUni,
 		func(id protocol.StreamID) *SendStream {
-			return newSendStream(m.ctx, id, m.sender, m.newFlowController(id), m.supportsResetStreamAt)
+			return newSendStream(m.ctx, id, sender, m.newFlowController(id), m.supportsResetStreamAt)
 		},
 		m.queueControlFrame,
 		m.perspective,
@@ -89,7 +93,7 @@ func (m *streamsMap) initMaps() {
 	m.incomingUniStreams = newIncomingStreamsMap(
 		protocol.StreamTypeUni,
 		func(id protocol.StreamID) *ReceiveStream {
-			return newReceiveStream(id, m.sender, m.newFlowController(id))
+			return newReceiveStream(id, sender, m.newFlowController(id))
 		},
 		m.maxIncomingUniStreams,
 		m.queueControlFrame,
@@ -341,8 +345,15 @@ func (m *streamsMap) CloseWithError(err error) {
 // Afterwards, calls to Open{Uni}Stream{Sync} / Accept{Uni}Stream will continue to return the error,
 // until UseResetMaps() has been called.
 func (m *streamsMap) ResetFor0RTT() {
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
+	if g, ok := m.sender.(*generation); ok { // godeep
+		g.end()
+		defer m.mutex.Unlock()
+		m.mutex.Lock()
+		m.sender = &generation{to: g.to}
+	} else {
+		defer m.mutex.Unlock()
+		m.mutex.Lock()
+	}
 	m.reset = true
 	m.CloseWithError(Err0RTTRejected)
 	m.supportsResetStreamAt = false
