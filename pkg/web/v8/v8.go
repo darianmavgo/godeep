@@ -68,6 +68,7 @@ type Isolate struct {
 	// shipped on: a private member cannot be added to a non-extensible object.
 	privateOnNonExtensible bool
 	disallowCodegen        bool
+	CodegenRefused         func() // if set, is told when that has made something throw
 	unsafeFunctionCtor     bool
 	experimentalRegexp     bool
 	hiddenFns              map[*value.Function]bool
@@ -243,6 +244,9 @@ func (iso *Isolate) SetAllowUnsafeFunctionConstructor(on bool) { iso.unsafeFunct
 
 func (iso *Isolate) codegenAllowed() error {
 	if iso.disallowCodegen {
+		if iso.CodegenRefused != nil {
+			iso.CodegenRefused()
+		}
 		return iso.throw("EvalError", "Code generation from strings disallowed for this context")
 	}
 	return nil
@@ -468,10 +472,21 @@ func (iso *Isolate) Eval(ctx context.Context, src string) (V, error) {
 // EvalInternal runs a script of the host, whose functions are not shown in
 // stack traces.
 func (iso *Isolate) EvalInternal(ctx context.Context, src, name string) (V, error) {
-	iso.internal = true
-	defer func() { iso.internal = false }()
-	return iso.EvalNamed(ctx, src, name)
+	type key struct{ src, name string }
+	c, ok := internalCode.Load(key{src, name})
+	if !ok {
+		s, err := CompileInternal(src, name)
+		if err != nil {
+			return V{}, err
+		}
+		c, _ = internalCode.LoadOrStore(key{src, name}, s)
+	}
+	return iso.RunInternal(ctx, c.(*ignition.Shared))
 }
+
+// internalCode has the scripts of EvalInternal, which are a few of the program's
+// own, compiled: every page and every frame runs them.
+var internalCode sync.Map
 
 // CompileInternal parses a script of the host for RunInternal, which many
 // isolates may do with it at once.

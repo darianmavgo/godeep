@@ -51,6 +51,19 @@ onmessage = (e) => { got.push(e.data); if (e.data === "ask") e.source.postMessag
 	})
 }
 
+// A picture has its blob if the address is revoked when the script has ended.
+func TestBlobRevokedSoon(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><script>const got = [];
+for (const when of ["now", "microtask", "promise", "timer"]) {
+	const u = URL.createObjectURL(new Blob(["<svg xmlns='http://www.w3.org/2000/svg'/>"], { type: "image/svg+xml" })), i = new Image();
+	i.onload = () => got.push(when + " loaded"); i.onerror = () => got.push(when + " failed"); i.src = u;
+	const drop = () => URL.revokeObjectURL(u);
+	({ now: drop, microtask: () => queueMicrotask(drop), promise: () => Promise.resolve().then(drop), timer: () => setTimeout(drop) })[when]();
+}
+</script></body>`)
+	evals(t, p, [][2]string{{`got.sort().join()`, "microtask loaded,now failed,promise loaded,timer loaded"}})
+}
+
 // What began to load from a blob: address gets it, though the script revokes the
 // address at once. A picture asks a moment later, and doesn't.
 func TestBlobRevokedAtOnce(t *testing.T) {

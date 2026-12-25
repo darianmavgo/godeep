@@ -33,6 +33,10 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 		return strings.Join(st.Vars.Names(), " ")
 	}
 	name := strings.ToLower(prop)
+	if v, ok := css.OldComputed(name, func(one string) string { return p.ComputedStyle(n, one) }); ok {
+		return v
+	}
+	name = css.Unaliased(name)
 	if v, ok := css.ComputedShorthand(name, func(one string) string { return p.ComputedStyle(n, one) }); ok {
 		return v
 	}

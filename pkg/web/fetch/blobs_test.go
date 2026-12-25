@@ -39,7 +39,13 @@ func TestBlob(t *testing.T) {
 			t.Errorf("%s %s %q from %q: %q, want %q", c.method, c.url, c.span, c.origin, got, c.want)
 		}
 	}
+	if !f.HasBlob(at+"#part") || f.HasBlob(at+"2") {
+		t.Error("HasBlob")
+	}
 	f.DropBlob(at)
+	if f.HasBlob(at) {
+		t.Error("HasBlob after DropBlob")
+	}
 	if got := do(at, "GET", "", ""); got != "no" {
 		t.Errorf("revoked: %q", got)
 	}
