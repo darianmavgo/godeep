@@ -1684,8 +1684,8 @@ func flattenSVGArc(x1, y1, rx, ry, phiDeg float64, largeArc, sweep bool, x2, y2,
 var svgSize = regexp.MustCompile(`(?i)\s(width|height)\s*=\s*["']\s*([0-9.]+)\s*(?:px)?\s*["']`)
 
 // ownViewBox gives a picture that says its size, but has no viewBox, one of that
-// size: as an image it is scaled as a whole
-// (SVGSVGElement::ShouldSynthesizeViewBox).
+// size: as an image it is scaled as a whole, and stretched to a box of another
+// shape (SVGSVGElement::ShouldSynthesizeViewBox and CurrentPreserveAspectRatio).
 func ownViewBox(b []byte) []byte {
 	i := bytes.Index(bytes.ToLower(b[:min(len(b), 4096)]), []byte("<svg"))
 	if i < 0 {
@@ -1710,6 +1710,9 @@ func ownViewBox(b []byte) []byte {
 	if w == "" || h == "" {
 		return b
 	}
-	box := ` viewBox="0 0 ` + w + ` ` + h + `"`
+	box := ` viewBox="0 0 ` + w + ` ` + h + `" preserveAspectRatio="none"`
+	if at := bytes.Index(bytes.ToLower(tag), []byte("preserveaspectratio")); at >= 0 { // it isn't heeded
+		b = slices.Concat(b[:i+at], []byte("data-"), b[i+at:])
+	}
 	return slices.Concat(b[:i+len("<svg")], []byte(box), b[i+len("<svg"):])
 }

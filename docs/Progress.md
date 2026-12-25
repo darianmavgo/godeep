@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1155 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1156 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1737,6 +1737,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Japanese, Chinese and Korean text | 2026-12-23 02:18 |  |  | Noto Sans CJK Regular (Open Font License, 16.5 MB, from notofonts/noto-cjk) is in the image for systems that bring no such font: bare metal and Linux. It is parsed when a page first needs it (0.7 MB of memory). Drawn right on the PC with the system's fonts taken out; not yet seen on the Mac |
 | SVG colours | 2026-12-23 01:30 |  |  | SVG pictures take every CSS colour (names, rgb(), hsl()), where seven names and hex worked. Windows only so far |
 | SVG filters | 2026-12-25 04:47 | n/a |  | <filter> in drawings and filter: url(#id) in CSS are drawn as in Chromium 162: blur, offset, flood, color matrix, component transfer, composite, blend, merge, drop shadow, morphology, displacement and turbulence, in linear or screen colors. TestSVGFilters checks 33 of Chromium's pixels. Left: feImage, feTile, lights, feConvolveMatrix, filters of other files. Not yet run natively. |
+| SVG pictures without a viewBox | 2026-12-25 05:32 | n/a |  | A picture that says its size and has no viewBox is stretched to a box of another shape, as Chromium 162 does (TestSVGPictureStretched). Not yet run natively. |
 | SVG preserveAspectRatio | 2026-12-23 06:34 |  |  | An SVG drawn into a box of another shape keeps its proportions and is placed by preserveAspectRatio (meet or slice, xMin/xMid/xMax and yMin/yMid/yMax). TestSVGInABoxOfAnotherShape passed 50x on the host; not checked on a live page. |
 | SVG stroke/currentColor and system font fallback | 2026-12-20 16:08 |  |  | Added SVG stroke/stroke-width/stroke-opacity/currentColor rendering across rect/circle/ellipse/line/polyline/polygon/path and comma-separated font-family fallback resolution; 5x host tests, nofakes, and applem1 build pass; not tested on Parallels or native Mac yet |
 | Web fonts (@font-face, WOFF2) | 2026-12-22 21:15 |  | 2026-12-22 21:30 | On the M1 Pro with 93dbe1f4 YouTube draws in Roboto, and w3schools in its own font with its icons. Still wrong there: ecstuning.com's phone, chat, search and cart icons are empty boxes |
