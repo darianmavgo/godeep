@@ -3219,7 +3219,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
-				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
+				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
 		}
 		fetchCtx, fetchCancel := context.WithCancel(p.ctxOrBG())
@@ -3293,6 +3293,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Mode:            fetchMode,
 				Passed:          passed,
 				Dest:            "empty",
+				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },

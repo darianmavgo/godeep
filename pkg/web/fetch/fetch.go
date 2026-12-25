@@ -94,6 +94,8 @@ type Request struct {
 	// Cache is a script's choice, as in fetch(): "no-store", "reload", "no-cache",
 	// "force-cache" or "only-if-cached"; "" or "default" for others.
 	Cache string
+	// XHR is for the developer tools: an XMLHttpRequest asks, and not fetch().
+	XHR bool
 }
 
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
@@ -164,6 +166,7 @@ type Response struct {
 	Crossed    bool   // one of them to another origin
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
 	Leads      string // where an "opaqueredirect" goes, which the page may not read
+	Request    string // the name of the request for the developer tools; "" if it isn't watched
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
@@ -763,8 +766,8 @@ func escapeQuery(q string) string {
 	return b.String()
 }
 
-// Do executes an HTTP(S) request with custom headers and body.
-func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
+// do is Do, which a Watch isn't told of.
+func (f *Fetcher) do(ctx context.Context, r Request) (*Response, error) {
 	method := strings.ToUpper(strings.TrimSpace(r.Method))
 	if method == "" {
 		method = http.MethodGet

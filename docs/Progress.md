@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1190 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1191 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1487,6 +1487,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
+| Network panel: requests, headers as sent, redirects, bodies | 2026-12-25 09:40 | n/a | n/a | The Network panel of Chromium 162 shows each request of a page with the request and response headers as they went over the wire. TestNetwork compares them with what a local server got, TestNetworkPanel opens the Headers pane. Some of the panel's styles don't apply yet (@scope without a start); left: timing, blocked cookies, WebSocket, throttling, and the window that shows it. |
 
 ## `pkg/web/dom`
 

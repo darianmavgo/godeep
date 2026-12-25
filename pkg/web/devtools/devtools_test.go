@@ -27,6 +27,8 @@ type tab struct {
 	mu      sync.Mutex
 	queue   []func(*content.Page)
 	shown   func()
+	watch   fetch.Watch
+	watched bool // the client asked for it
 	ctx     context.Context
 }
 
@@ -36,11 +38,16 @@ func (t *tab) Do(fn func(*content.Page)) {
 	t.queue = append(t.queue, fn)
 }
 
+func (t *tab) Watch() *fetch.Watch {
+	t.watched = true
+	return &t.watch
+}
+
 func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	p, err := content.LoadWithOptions(t.ctx, address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, WallClock: true})
+	p, err := content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, WallClock: true})
 	if err != nil {
 		t.t.Error(err)
 		return
