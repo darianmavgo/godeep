@@ -75,14 +75,14 @@ func linesLike(t *testing.T, name string, coarse bool, pages map[string]string, 
 		t.Fatalf("%s has %d steps, want %d", file, len(want), len(got))
 	}
 	for i := range got {
-		for _, d := range differ(got[i], want[i], alike) {
+		for _, d := range unlike(got[i], want[i], alike) {
 			t.Errorf("%s:\n%s", want[i][0], d)
 		}
 	}
 }
 
 // differ lists where two texts differ, each time up to the next lines they share.
-func differ(got, want []string, alike func(a, b string) bool) (l []string) {
+func unlike(got, want []string, alike func(a, b string) bool) (l []string) {
 	i, j := 0, 0
 	for i < len(got) || j < len(want) {
 		if i < len(got) && j < len(want) && alike(got[i], want[j]) {
