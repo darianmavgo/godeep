@@ -3,12 +3,15 @@
 //
 //	go run ./tools/devtoolsfrontend CHROMIUM/src/out/Default pkg/web/devtools/frontend.zip
 //
-// The files are not changed. Their licenses go in too, as LICENSES.txt.
+// The files are not changed. Their licenses go in too, as LICENSES.txt. That
+// has those of libraries packed inside others as well: what Chromium has a text of,
+// and what more-licenses.txt here says of the rest.
 package main
 
 import (
 	"archive/zip"
 	"bytes"
+	_ "embed"
 	"encoding/xml"
 	"fmt"
 	"io"
@@ -28,6 +31,9 @@ const (
 	source = "../../third_party/devtools-frontend/src"
 	header = 8 // of a .compressed file: a mark of two bytes and the size
 )
+
+//go:embed more-licenses.txt
+var more []byte
 
 func main() {
 	log.SetFlags(0)
@@ -152,6 +158,19 @@ func licenses(src string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("no license of %s: %w", d.Name(), err)
 		}
+		inside, err := filepath.Glob(filepath.Join(third, d.Name(), "third_party", "*", "LICENSE"))
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range inside {
+			if err := add(filepath.Base(filepath.Dir(path))+" (in "+d.Name()+")", path); err != nil {
+				return nil, err
+			}
+		}
 	}
+	if err := add("libraries in lighthouse", filepath.Join(third, "lighthouse", "LIGHTHOUSE_MCP_BUNDLE_THIRD_PARTY_NOTICES")); err != nil {
+		return nil, err
+	}
+	b.Write(more)
 	return b.Bytes(), nil
 }
