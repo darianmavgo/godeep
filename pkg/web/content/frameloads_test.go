@@ -85,3 +85,50 @@ func TestFrameWithScriptAddress(t *testing.T) {
 		t.Errorf("%s, want %s", got, want)
 	}
 }
+
+// A frame has a window of its own while its page is on the way. What scripts put
+// there stays when a page of the same origin comes, and where they send it counts,
+// as in Chromium 162.
+func TestFrameWindowWhileLoading(t *testing.T) {
+	const page = `<!doctype html><body><script>
+		var l = [], done = 0;
+		const f = document.createElement("iframe"), c = document.createElement("iframe"), s = document.createElement("iframe");
+		f.src = "/f"; c.src = "/c"; s.src = "/s"; s.sandbox = "";
+		document.body.append(f, c, s);
+		const w = f.contentWindow;
+		l.push([w.parent === window, w.length, w.closed, w === frames[0]].join());
+		l.push([w.document === f.contentDocument, w.document.URL, w.document.compatMode, w.Array === Array, w.document instanceof w.Document].join());
+		l.push(String(s.contentDocument));
+		w.mine = 5;
+		w.addEventListener("message", (e) => l.push("message " + e.data));
+		w.addEventListener("load", () => l.push("window"));
+		w.postMessage(1, "*");
+		f.onload = () => { l.push(["load", w.location.pathname, w.mine, w === f.contentWindow, w.document === f.contentDocument].join()); done++; };
+		c.contentWindow.location = "/d";
+		var led = [];
+		c.onload = () => { led.push(c.contentWindow.location.pathname); done++; };
+	</script>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/" {
+			_, _ = w.Write([]byte(page))
+			return
+		}
+		_, _ = w.Write([]byte("<!doctype html>" + r.URL.Path))
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(context.Background(), srv.URL+"/", Options{ViewportWidth: 800, ViewportHeight: 600, Settle: 3 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const want = `"true,0,false,true|true,about:blank,BackCompat,false,true|null|message 1|window|load,/f,5,true,true+/d"`
+	got := ""
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && got != want; time.Sleep(20 * time.Millisecond) {
+		p.Tick()
+		got, _ = p.Runtime.EvalValue(`l.join("|") + "+" + led.join()`, "test")
+	}
+	if got != want {
+		t.Errorf("\n%s, want\n%s", got, want)
+	}
+}

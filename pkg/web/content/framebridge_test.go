@@ -163,3 +163,20 @@ func TestFrameHistory(t *testing.T) {
 		p.Tick()
 	}
 }
+
+// A script of a frame can put its own getter in place of the contentWindow of
+// the page around it, as those of advertisements do. It asks the original, and
+// the browser itself never asks the getter.
+func TestContentWindowReplaced(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><iframe id=other name=far sandbox="allow-scripts" srcdoc="<p>other"></iframe><iframe id=near srcdoc="<p>near<script>
+const it = parent.HTMLIFrameElement.prototype, d = parent.Object.getOwnPropertyDescriptor(it, 'contentWindow'), real = d.get;
+parent.asked = 0; const get = function () { parent.asked++; if (parent.asked > 50) throw new Error('without end'); return real.call(this) };
+parent.Object.defineProperty(it, 'contentWindow', { get, configurable: true, enumerable: true });</script>"></iframe></body>`)
+	evals(t, p, [][2]string{
+		{`document.getElementById("other").contentWindow === window[0]`, "true"},
+		{`asked`, "1"},
+		{`document.getElementById("near").contentWindow === window[1] && window.far === window[0]`, "true"},
+		{`asked`, "2"},
+		{`String(document.getElementById("near").contentWindow.parent.frames[0] === window[0]) + asked`, "true3"},
+	})
+}

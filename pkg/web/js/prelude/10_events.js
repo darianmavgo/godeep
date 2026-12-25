@@ -562,6 +562,7 @@
     }
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
+  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).

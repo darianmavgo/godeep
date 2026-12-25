@@ -601,6 +601,7 @@
       Object.assign(c._r, this._r, { headers: headersFrom(this._r.headers, this._r.headers._h.guard) });
       c._body = body;
       if (leads.has(this)) leads.set(c, leads.get(this));
+      if (origins.has(this)) origins.set(c, origins.get(this));
       return c;
     }
   }
@@ -610,6 +611,7 @@
     _int.__copyHidden(Object.defineProperties(C.prototype, all), Body.prototype);
   }
   const leads = new WeakMap(); // where a redirect goes that wasn't followed, which only the browser may know
+  const origins = new WeakMap(); // where an opaque answer is from, and which pages its server lets have it, as little for scripts
   // received is the response to a request of this page.
   const received = (body, r) => {
     const resp = new Response();
@@ -637,6 +639,7 @@
     if (type === "opaque" || type === "opaqueredirect") {
       const r = received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type });
       if (type === "opaqueredirect" && finalURL) leads.set(r, { status, to: finalURL });
+      if (type === "opaque" && headers[":from"]) origins.set(r, { from: headers[":from"], corp: headers[":corp"], creds: !!headers[":creds"] });
       p.resolve(r);
       return;
     }
@@ -684,7 +687,7 @@
     });
     return { id, promise };
   };
-  Object.assign(_int.__bodies, { leads, expected });
+  Object.assign(_int.__bodies, { leads, origins, expected });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
     if (!m) return null;
@@ -722,11 +725,24 @@
     headers["content-type"] = obj.type;
     return received({ bytes, type: obj.type }, { status, statusText, headers, url: req.url.split("#")[0] });
   };
+  // checked is the answer to req if it is what its integrity says. The page gets
+  // it only after all of it has come.
+  const checked = async (req, by) => {
+    const wants = req._r.integrity;
+    req._r.integrity = "";
+    const resp = await doFetch(req, undefined, by);
+    const b = resp._body ? bodyBytes(await take(resp)) : new Uint8Array(0);
+    if (!host("integrity", wants, bytesToB64(b), req.url)) throw new TypeError("Failed to fetch");
+    if (resp._body) resp._body = { bytes: b, type: "" };
+    resp._used = false;
+    return resp;
+  };
   const doFetch = async (input, init, by = "fetch") => {
     const req = new Request(input, init);
     const sig = req._r.signal;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     const url = req.url;
+    if (req._r.integrity) return checked(req, by);
     // A blob of another realm, a page's in its worker, is known to the host.
     if (url.startsWith("blob:") && req._r.blob || url.startsWith("data:")) {
       let b;

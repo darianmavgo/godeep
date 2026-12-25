@@ -24,15 +24,16 @@ import (
 // runtime belongs to a Page that is never shown. prelude/42_worker.js has the
 // two script sides.
 type worker struct {
-	shared bool
-	name   string
-	module bool
-	url    string      // after redirects
-	header http.Header // its script came with
-	hub    *portHub
-	key    string // in hub.shared
-	ctx    context.Context
-	cancel context.CancelFunc
+	shared    bool
+	name      string
+	module    bool
+	url       string      // after redirects
+	header    http.Header // its script came with
+	isolation isolation
+	hub       *portHub
+	key       string // in hub.shared
+	ctx       context.Context
+	cancel    context.CancelFunc
 
 	mu     sync.Mutex
 	rt     *js.Runtime
@@ -88,7 +89,7 @@ func (p *Page) startWorker(s workerSource) int {
 		return id
 	}
 	p.logWorker("asked for", s.url, "")
-	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}}
+	w := &worker{shared: s.kind == "shared", name: s.name, module: s.module, url: s.url, hub: hub, users: map[*Page]int{p: id}, isolation: p.isolation}
 	if w.shared {
 		w.key = p.storageKey() + "\n" + s.url + "\n" + s.name
 		hub.mu.Lock()
@@ -158,6 +159,9 @@ func (p *Page) startWorker(s workerSource) int {
 			src, err = w.fetch(host, req)
 		} else if s.module {
 			err = moduleType("", s.mime)
+		}
+		if err == nil {
+			err = w.isolate(sub.secure)
 		}
 		if err != nil {
 			if w.ctx.Err() == nil {
@@ -239,6 +243,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if sub.csp == nil {
 		sub.csp = fetch.HeaderCSP(w.header, sub.Base)
 	}
+	sub.isolation = w.isolation
 	refused, _ := sub.csp.AllowEval()
 	sub.evalAllowed = refused == nil
 	var err error
