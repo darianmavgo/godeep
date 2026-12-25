@@ -625,6 +625,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return host.SelectedText(), nil
 		}
 		return n.TextContent(), nil
+	case "setChosen": // what a file field says that it holds
+		n.Chosen, _ = arg(1).(string)
+		n.MarkStyle(dom.StyleAttr)
+		return nil, nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {

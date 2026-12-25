@@ -112,14 +112,13 @@ preference.download.default_directory	/Volumes/GODEEPDATA/Downloads	nothing asks
 preference.download.prompt_for_download	=	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save, which comes to the same
 preference.gdata.disabled	=	only on ChromeOS; needs Google's servers or an account, which comes to the same
 preference.download_bubble.partial_view_enabled	none	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-preference.credentials_enable_service	none	Gomium has no password manager
-preference.credentials_enable_autosignin	none	Gomium has no password manager
-preference.credentials_enable_automatic_passkey_upgrades	none	Gomium has no password manager
-preference.automated_password_change_enabled	none	Gomium has no password manager
-preference.password_manager.password_sharing_enabled	none	Gomium has no password manager
-preference.profile.password_manager_leak_detection	none	Gomium has no password manager
-preference.profile.password_dismiss_compromised_alert	none	Gomium has no password manager
-preference.password_manager.biometric_authentication_filling	=	Gomium has no password manager, which comes to the same
+preference.credentials_enable_autosignin	none	no automatic sign-in: navigator.credentials isn't there
+preference.credentials_enable_automatic_passkey_upgrades	none	Gomium has no passkeys
+preference.automated_password_change_enabled	none	no password is changed by itself
+preference.password_manager.password_sharing_enabled	none	needs Google's servers or an account
+preference.profile.password_manager_leak_detection	none	needs Google's servers or an account
+preference.profile.password_dismiss_compromised_alert	none	needs Google's servers or an account
+preference.password_manager.biometric_authentication_filling	=	nothing asks the system who sits there, which comes to the same
 preference.webkit.webprefs.encrypted_media_enabled	none	Gomium plays no protected media
 preference.intl.app_locale	en-US	English only
 preference.signin.allowed_on_next_startup	none	needs Google's servers or an account
@@ -180,7 +179,7 @@ preference.profile.content_settings.enable_quiet_permission_ui.notifications	=	G
 preference.safety_hub.unused_site_permissions_revocation.enabled	none	needs Google's lists and a key; a plain Chromium has none
 preference.compose.proactive_nudge_enabled	none	needs Google's servers and an account; a plain Chromium shows nothing of it
 preference.compose.proactive_nudge_disabled_sites_with_time	none	needs Google's servers and an account; a plain Chromium shows nothing of it
-preference.browser.clear_data.passwords	none	Gomium has no password manager
+preference.browser.clear_data.passwords	none	no row of the dialog in Chromium 162 either: chrome://password-manager deletes them
 preference.browser.clear_data.form_data	none	there is no page to clear data with
 preference.browser.clear_data.hosted_apps_data	none	there is no page to clear data with
 preference.browser.clear_data.skills	none	there is no page to clear data with

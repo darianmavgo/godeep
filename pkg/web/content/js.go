@@ -127,6 +127,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
 		return
 	}
+	if e.Status/100 == 2 && (e.Kind == "fetch" || e.Kind == "xhr") {
+		p.answered.Add(1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return
@@ -2740,6 +2743,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "bubble":
 		if len(a) > 3 {
 			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "chooseFiles":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.chooseFiles(n)
+			}
 		}
 		return nil, nil
 	case "touch":
