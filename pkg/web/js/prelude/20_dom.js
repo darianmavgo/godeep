@@ -769,7 +769,7 @@
         a.hash = "";
         const rest = b.hash;
         b.hash = "";
-        if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
+        if (rest && a.href === b.href && /^http/.test(b.protocol)) { _int.__windowIn(el).location.href = b.href + rest; return; } // a place in the same document
       } catch {}
     }
     if (__host("resource", el[ID]) === true) _int.__task(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); });
@@ -3532,13 +3532,17 @@
       const id = checkNode(this);
       return !this.isConnected || __host("frameState", id) === "other" ? null : ensureIframeDoc(this);
     }, configurable: true });
+  // What a script puts in place of contentWindow is only for scripts: it may ask
+  // the original for the window, and be asked for it again without end.
+  const windowIn = (el) => {
+    const id = checkNode(el);
+    if (!rawD("isConnected", id)) return null;
+    if (!__host("frameState", id)) __host("frameBlank", id);
+    return ensureIframeWin(el);
+  };
+  _int.__windowIn = (el) => (el[LN] === "iframe" ? windowIn(el) : undefined);
   defProp(Iframe.prototype, "contentWindow", {
-    get() {
-      const id = checkNode(this);
-      if (!this.isConnected) return null;
-      if (!__host("frameState", id)) __host("frameBlank", id);
-      return ensureIframeWin(this);
-    }, configurable: true });
+    get() { return windowIn(this); }, configurable: true });
   wants(html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]), "src", "TrustedScriptURL");
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
@@ -5504,7 +5508,7 @@
       namedLists.set(key, list);
       return list;
     }
-    return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
+    return l.length && l[0].localName === "iframe" ? _int.__windowIn(l[0]) : l[0];
   };
   _int.__detached = () => {
     _int.__gone = true;
@@ -5753,7 +5757,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);

@@ -36,13 +36,13 @@
       if (!doc || /[\0-\x1f]/.test(key)) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
-        if (el) return el.contentWindow;
+        if (el) return _int.__windowIn(el);
       }
       const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
       const list = doc.querySelectorAll("[id" + q + ",embed[name" + q + ",form[name" + q + ",iframe[name" + q + ",img[name" + q + ",object[name" + q);
       if (!list.length) return undefined;
       for (const el of list) {
-        if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
+        if (el.localName === "iframe" && el.getAttribute("name") === key) return _int.__windowIn(el);
       }
       if (list.length < 2) return list[0];
       const was = lists.get(key);
