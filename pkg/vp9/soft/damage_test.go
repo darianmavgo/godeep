@@ -3,6 +3,8 @@ package soft
 import (
 	"encoding/binary"
 	"math/rand/v2"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"godeep/pkg/vp9"
@@ -27,6 +29,43 @@ func feed(t testing.TB, packets [][]byte, run func(int, func(int))) (shown, fail
 	return shown, failed
 }
 
+// chromaClips are the packets of streams that aren't 4:2:0 of 8 bits, which
+// Chromium has for its tests. That they come out right is tested where there are
+// names for such pictures (pkg/web/content, TestVideoDecoderChroma).
+func chromaClips(t testing.TB) (all [][][]byte) {
+	t.Helper()
+	names, err := filepath.Glob("testdata/*.ivf")
+	if err != nil || len(names) == 0 {
+		t.Fatal("no clips", err)
+	}
+	for _, name := range names {
+		b, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packets, err := vp9.Packets(b)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		all = append(all, packets)
+	}
+	return all
+}
+
+// TestOtherChroma has every picture of those streams.
+func TestOtherChroma(t *testing.T) {
+	for i, packets := range chromaClips(t) {
+		if shown, failed := feed(t, packets, parallel); shown == 0 || failed != 0 {
+			t.Errorf("clip %d: %d pictures shown, %d packets refused", i, shown, failed)
+		}
+	}
+	// A decoder that doesn't say that it can is told that it can't.
+	var s vp9.Stream
+	if err := s.Feed(chromaClips(t)[1][0]); err == nil {
+		t.Error("4:2:2 was taken without AllChroma")
+	}
+}
+
 // TestDamage flips, cuts, drops and swaps parts of the clips.
 func TestDamage(t *testing.T) {
 	rounds := 12
@@ -35,12 +74,15 @@ func TestDamage(t *testing.T) {
 	}
 	r := rand.New(rand.NewPCG(9, 9))
 	shown, failed := 0, 0
+	all := chromaClips(t)
 	for _, c := range clips.All {
 		packets, err := vp9.Packets(c.Data)
 		if err != nil {
 			t.Fatal(err)
 		}
-		packets = packets[:min(len(packets), 40)]
+		all = append(all, packets[:min(len(packets), 40)])
+	}
+	for _, packets := range all {
 		for round := range rounds {
 			bad := make([][]byte, len(packets))
 			for i, p := range packets {
@@ -102,11 +144,15 @@ func TestTooLarge(t *testing.T) {
 
 // FuzzDecode takes packets, each after its length in 2 bytes.
 func FuzzDecode(f *testing.F) {
+	all := chromaClips(f)
 	for _, c := range clips.All {
 		packets, err := vp9.Packets(c.Data)
 		if err != nil {
 			f.Fatal(err)
 		}
+		all = append(all, packets)
+	}
+	for _, packets := range all {
 		var b []byte
 		for _, p := range packets[:min(len(packets), 3)] {
 			if len(p) < 1<<16 {
