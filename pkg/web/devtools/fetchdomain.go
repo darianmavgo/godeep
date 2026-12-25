@@ -26,7 +26,7 @@ import (
 
 func init() { Register("Fetch", newHolds) }
 
-type holds struct {
+type paused struct {
 	s *Session
 
 	mu       sync.Mutex
@@ -60,7 +60,7 @@ type heldAnswer struct {
 }
 
 func newHolds(s *Session) Part {
-	h := &holds{s: s, waiting: map[string]*waiting{}}
+	h := &paused{s: s, waiting: map[string]*waiting{}}
 	return Part{
 		Direct: Commands{
 			"enable":           h.enable,
@@ -76,7 +76,7 @@ func newHolds(s *Session) Part {
 	}
 }
 
-func (h *holds) enable(c *Call) (any, error) {
+func (h *paused) enable(c *Call) (any, error) {
 	var in struct {
 		Patterns *[]struct {
 			URL   *string `json:"urlPattern"`
@@ -130,7 +130,7 @@ func (h *holds) enable(c *Call) (any, error) {
 }
 
 // stop lets go of all requests.
-func (h *holds) stop() {
+func (h *paused) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.on {
@@ -145,20 +145,20 @@ func (h *holds) stop() {
 }
 
 // Wants, Hold and SignIn are fetch.Holder's.
-func (h *holds) Wants(r *fetch.Held) bool {
+func (h *paused) Wants(r *fetch.Held) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.wants(r, r.Answered)
 }
 
-func (h *holds) wants(r *fetch.Held, answered bool) bool {
+func (h *paused) wants(r *fetch.Held, answered bool) bool {
 	at, kind := addressOf(r.URL), typeOf(r)
 	return h.on && slices.ContainsFunc(h.patterns, func(p pattern) bool {
 		return p.answered == answered && (p.types == nil || slices.Contains(p.types, kind)) && matches(at, p.url)
 	})
 }
 
-func (h *holds) Hold(ctx context.Context, r *fetch.Held) fetch.Change {
+func (h *paused) Hold(ctx context.Context, r *fetch.Held) fetch.Change {
 	params := h.told(r)
 	if r.Err != nil {
 		params["responseErrorReason"] = reasonOf(r.Err)
@@ -176,7 +176,7 @@ func (h *holds) Hold(ctx context.Context, r *fetch.Held) fetch.Change {
 	return h.wait(ctx, "Fetch.requestPaused", params, &waiting{held: r, drop: r.Drop}).change
 }
 
-func (h *holds) SignIn(ctx context.Context, r *fetch.Held, s fetch.SignIn) (user, password string, ok, ask bool) {
+func (h *paused) SignIn(ctx context.Context, r *fetch.Held, s fetch.SignIn) (user, password string, ok, ask bool) {
 	h.mu.Lock()
 	mine := h.on && h.auth
 	h.mu.Unlock()
@@ -190,7 +190,7 @@ func (h *holds) SignIn(ctx context.Context, r *fetch.Held, s fetch.SignIn) (user
 }
 
 // wait tells the client of w and gives what it says.
-func (h *holds) wait(ctx context.Context, event string, params map[string]any, w *waiting) heldAnswer {
+func (h *paused) wait(ctx context.Context, event string, params map[string]any, w *waiting) heldAnswer {
 	w.on, w.read = make(chan heldAnswer, 1), make(chan func([]byte, error), 16)
 	h.mu.Lock()
 	if !h.on {
@@ -252,7 +252,7 @@ var (
 )
 
 // settle has the request id go on as a says. end: nothing more is wanted of its answer.
-func (h *holds) settle(id string, a heldAnswer, signIn, end bool) error {
+func (h *paused) settle(id string, a heldAnswer, signIn, end bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	w := h.waiting[id]
@@ -276,7 +276,7 @@ func (h *holds) settle(id string, a heldAnswer, signIn, end bool) error {
 }
 
 // enabled comes before all else that may be wrong with a command.
-func (h *holds) enabled() error {
+func (h *paused) enabled() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.on {
@@ -324,7 +324,7 @@ func unsafeHeader(name, value string) bool {
 	return strings.HasPrefix(low, "proxy-")
 }
 
-func (h *holds) goOn(c *Call) (any, error) {
+func (h *paused) goOn(c *Call) (any, error) {
 	var in struct {
 		ID      string         `json:"requestId"`
 		URL     *string        `json:"url"`
@@ -369,7 +369,7 @@ type answerParams struct {
 	Body    *[]byte        `json:"body"`
 }
 
-func (h *holds) fulfill(c *Call) (any, error) {
+func (h *paused) fulfill(c *Call) (any, error) {
 	var in answerParams
 	if err := h.enabled(); err != nil {
 		return nil, err
@@ -380,7 +380,7 @@ func (h *holds) fulfill(c *Call) (any, error) {
 	return nil, h.answer(in)
 }
 
-func (h *holds) answer(in answerParams) error {
+func (h *paused) answer(in answerParams) error {
 	code := 0
 	if in.Code != nil {
 		code = *in.Code
@@ -416,7 +416,7 @@ func (h *holds) answer(in answerParams) error {
 	return h.settle(in.ID, heldAnswer{change: fetch.Change{Answer: a}}, false, !a.Own)
 }
 
-func (h *holds) goOnWith(c *Call) (any, error) {
+func (h *paused) goOnWith(c *Call) (any, error) {
 	var in answerParams
 	if err := h.enabled(); err != nil {
 		return nil, err
@@ -435,7 +435,7 @@ func (h *holds) goOnWith(c *Call) (any, error) {
 	return nil, &Error{Code: serverError, Message: "Cannot override only status or headers, both should be provided"}
 }
 
-func (h *holds) signedIn(c *Call) (any, error) {
+func (h *paused) signedIn(c *Call) (any, error) {
 	var in struct {
 		ID     string `json:"requestId"`
 		Answer struct {
@@ -487,7 +487,7 @@ type netError string
 
 func (e netError) Error() string { return "net::" + string(e) }
 
-func (h *holds) fail(c *Call) (any, error) {
+func (h *paused) fail(c *Call) (any, error) {
 	var in struct {
 		ID     string `json:"requestId"`
 		Reason string `json:"errorReason"`
@@ -504,7 +504,7 @@ func (h *holds) fail(c *Call) (any, error) {
 	return nil, h.settle(in.ID, heldAnswer{change: fetch.Change{Err: netError(reasons[in.Reason])}}, false, true)
 }
 
-func (h *holds) body(c *Call) (any, error) {
+func (h *paused) body(c *Call) (any, error) {
 	var in struct {
 		ID string `json:"requestId"`
 	}
@@ -541,7 +541,7 @@ func (h *holds) body(c *Call) (any, error) {
 }
 
 // told is what all events say of r.
-func (h *holds) told(r *fetch.Held) map[string]any {
+func (h *paused) told(r *fetch.Held) map[string]any {
 	header := map[string]string{}
 	for k, v := range r.Header {
 		if strings.HasPrefix(strings.ToLower(k), "sec-ch-ua") {

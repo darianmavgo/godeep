@@ -90,8 +90,8 @@ var added = map[string][]func(*Session) Part{}
 // registered part. Call it from init.
 func Join(domain string, of func(*Session) Part) { added[domain] = append(added[domain], of) }
 
-// partOf makes the part of a domain for s, with all that was added to it.
-func partOf(s *Session, domain string) Part {
+// joinedPart makes the part of a domain for s, with all that was added to it.
+func joinedPart(s *Session, domain string) Part {
 	var all []Part
 	if of := parts[domain]; of != nil {
 		all = append(all, of(s))
@@ -222,7 +222,7 @@ func NewSession(t Target, send func(message []byte)) *Session {
 		s.page = p
 		direct := Commands{}
 		for _, name := range Domains() {
-			s.parts[name] = partOf(s, name)
+			s.parts[name] = joinedPart(s, name)
 			for k, c := range s.parts[name].Direct {
 				direct[name+"."+k] = c
 			}
