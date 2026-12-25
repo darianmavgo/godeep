@@ -660,9 +660,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
-		if k == "is" && n.Is == nil { // it is too late for that
-			was := n.Attr["is"]
-			n.Is = &was
+		if k == "is" {
+			n.FixIs()
 		}
 		if n.SetMarked(k, v, true) {
 			return nil, nil
@@ -697,9 +696,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
-		if k == "is" && n.Is == nil {
-			was := n.Attr["is"]
-			n.Is = &was
+		if k == "is" {
+			n.FixIs()
 		}
 		if n.SetMarked(k, "", false) {
 			return nil, nil

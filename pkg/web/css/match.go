@@ -282,7 +282,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "part":
 		return matchPart(p, n)
 	case "defined":
-		return n.State&dom.Defined != 0 || n.NS != "" || !dom.CustomName(n.Tag) && n.IsValue() == ""
+		return n.State&dom.Defined != 0 || n.NS != "" || !dom.CustomName(n.Tag) && !n.HasIs()
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":

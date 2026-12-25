@@ -375,6 +375,9 @@ func (n *Node) Adopt(doc *Node) {
 		if c.Type == TypeElement && c.Content != nil {
 			c.Content.Adopt(doc.inert())
 		}
+		if c.ShadowRoot != nil {
+			c.ShadowRoot.Adopt(doc)
+		}
 	})
 }
 

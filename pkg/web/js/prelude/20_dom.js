@@ -1747,7 +1747,9 @@
     if (a.ownerElement) throw new DOMException("Failed to execute '" + op + "': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
     const old = attrNamed(el, a.name), v = a.value;
     if (old) attrGone(el, old.name, old.value);
-    setAttr(el, a.name, v);
+    const was = nsNow;
+    nsNow = a.namespaceURI;
+    try { setAttr(el, a.name, v); } finally { nsNow = was; }
     const name = attrName(el, a.name);
     if (name !== null) {
       const e = ex(el);

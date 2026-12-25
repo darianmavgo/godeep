@@ -178,6 +178,29 @@ func (n *Node) IsValue() string {
 	return n.Attr["is"]
 }
 
+// NoIs is the Is of an element that was made without one.
+var NoIs = new(string)
+
+// HasIs reports whether n is meant to be a custom element that extends a
+// built-in one, even one with no name.
+func (n *Node) HasIs() bool {
+	if n.Is == nil {
+		return n.HasAttr("is")
+	}
+	return n.Is != NoIs
+}
+
+// FixIs is called before the is attribute of n changes, which comes too late.
+func (n *Node) FixIs() {
+	if n.Is != nil {
+		return
+	}
+	n.Is = NoIs
+	if v, ok := n.Attr["is"]; ok {
+		n.Is = &v
+	}
+}
+
 // CustomName reports whether an element with this tag may be a custom one.
 func CustomName(tag string) bool {
 	if strings.IndexByte(tag, '-') < 1 || tag[0] < 'a' || tag[0] > 'z' {
