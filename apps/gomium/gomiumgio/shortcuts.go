@@ -43,6 +43,7 @@ const (
 	cmdDownloads
 	cmdClearData
 	cmdSettings
+	cmdTabSearch
 	// Those of the window, of which no page hears (IsReservedCommandOrKey).
 	cmdNewTab
 	cmdCloseTab
@@ -50,6 +51,7 @@ const (
 	cmdPreviousTab
 	cmdNewWindow
 	cmdReopen
+	cmdFullScreen
 	cmdCloseWindow
 )
 
@@ -95,6 +97,8 @@ var macShortcuts = []keyCommand{
 	{cmdDownloads, []chord{{cmd | shift, "J"}, {cmd | alt, "L"}}},
 	{cmdClearData, []chord{{cmd | shift, key.NameDeleteBackward}}},
 	{cmdSettings, []chord{{cmd, ","}}},
+	{cmdTabSearch, []chord{{cmd | shift, "A"}}},
+	{cmdFullScreen, []chord{{cmd | ctrl, "F"}}},
 	{cmdNewWindow, []chord{{cmd, "N"}}},
 	{cmdReopen, []chord{{cmd | shift, "T"}}},
 	{cmdCloseWindow, []chord{{cmd | shift, "W"}}},
@@ -127,6 +131,8 @@ var otherShortcuts = []keyCommand{
 	{cmdHome, []chord{{alt, key.NameHome}}},
 	{cmdDownloads, []chord{{ctrl, "J"}}},
 	{cmdClearData, []chord{{ctrl | shift, key.NameDeleteForward}}},
+	{cmdTabSearch, []chord{{ctrl | shift, "A"}}},
+	{cmdFullScreen, []chord{{0, key.NameF11}}},
 	{cmdNewWindow, []chord{{ctrl, "N"}}},
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
@@ -207,7 +213,7 @@ func (w *Tab) editing(gtx layout.Context) bool {
 
 // commandFilters are the keys that do something in the tab.
 func (w *Tab) commandFilters(gtx layout.Context) []event.Filter {
-	fs := commandKeys(cmdAddress, cmdSettings)
+	fs := commandKeys(cmdAddress, cmdTabSearch)
 	if onMac && w.editing(gtx) {
 		fs = slices.DeleteFunc(fs, func(f event.Filter) bool {
 			n := f.(key.Filter).Name
@@ -282,5 +288,7 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.win.showOwn(clearDataURL)
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
+	case cmdTabSearch:
+		w.win.tabSearch(gtx)
 	}
 }

@@ -20,18 +20,18 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
 | 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
 | 12 | Dialogs | `prompt` asks | the same | done |
-| 13 | App menu | an icon before each entry | none | seen |
+| 13 | App menu | an icon before each entry | the same; not compared with a picture of Chromium | done |
 | 14 | App menu | New Incognito window | none | source |
 | 15 | App menu | the profile and passwords and autofill | none | source |
-| 16 | App menu | History, Bookmarks and lists open submenus | plain entries; Reopen closed tab stands beside them | seen |
+| 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
 | 17 | App menu | tab groups | none | source |
 | 18 | App menu | Extensions | none | source |
-| 19 | App menu | Zoom in one row: minus, percent, plus, full screen | two entries | seen |
+| 19 | App menu | Zoom in one row: minus, percent, plus, full screen | the same, full screen with F11 too; the row can not be reached with the arrow keys | done |
 | 20 | App menu | Print | none | source |
 | 21 | App menu | Search with Google Lens, Translate | none | source |
-| 22 | App menu | Find and edit with cut, copy, paste | Find alone | seen |
-| 23 | App menu | Cast, save and share | none | source |
-| 24 | App menu | More tools | Developer tools alone | seen |
+| 22 | App menu | Find and edit with cut, copy, paste | the same, for the page only | done |
+| 23 | App menu | Cast, save and share | save the page, copy its address | source |
+| 24 | App menu | More tools | tab search and developer tools | source |
 | 25 | App menu | Help, About | none | source |
 | 26 | App menu | Exit | none | source |
 | 27 | Profile button | a card with the picture, the account and the profiles | a menu with sign-in, bookmarks and history | seen |

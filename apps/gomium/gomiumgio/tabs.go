@@ -358,6 +358,8 @@ func (w *Window) keys(gtx layout.Context) {
 			w.newWindow()
 		case do == cmdReopen:
 			w.reopen()
+		case do == cmdFullScreen:
+			w.toggleFull()
 		case do == cmdCloseTab:
 			w.closeTab(w.cur)
 		case do == cmdCloseWindow:

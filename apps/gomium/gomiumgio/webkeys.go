@@ -176,6 +176,17 @@ func isReserved(e key.Event) bool {
 
 func isFunctionKey(n key.Name) bool { return len(n) > 1 && n[0] == 'F' && n[1] >= '1' && n[1] <= '9' }
 
+// editPage is Cut, Copy or Paste of the window's menu, for the page.
+func (w *Tab) editPage(gtx layout.Context, typ string) {
+	gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+	if typ == "paste" {
+		gtx.Execute(clipboard.ReadCmd{Tag: &w.web.viewTag})
+		return
+	}
+	w.hover = "" // that is for a link under the mouse
+	w.copyOut(gtx, typ)
+}
+
 // copyOut puts on the clipboard what is selected, or what a script says.
 func (w *Tab) copyOut(gtx layout.Context, typ string) {
 	ws := &w.web

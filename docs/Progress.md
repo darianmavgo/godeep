@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1023 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1024 capabilities of 165 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -96,6 +96,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | addresses typed, as Chrome reads them | 2026-12-24 08:05 | n/a |  | data: and blob: addresses open in the window, in frames and in webterm; on GoDeep they were taken for files of a volume. An address with spaces no longer goes to the search engine: data:, javascript:, a site's path (en.wikipedia.org/wiki/Jim Beam). Only endings that exist make a site (node.js is searched for), and name:port opens. A data: page may not lead to files or the browser's pages. Tested on Windows with a local site; not yet on the Mac. Not done: javascript: typed doesn't run, mailto: opens no mail app. |
 | addresses without a page | 2026-12-24 09:40 | n/a |  | javascript: runs when typed or linked, with its text replacing the document; pasted text loses it; mailto:, tel: and unknown schemes keep the page and say so in the console. Visits are recorded when a page shows. Not run on the Mac. |
 | answers to forms | 2026-12-24 04:39 |  |  | The answer to a posted form is shown while it arrives and may be a download. What is typed after the site has answered goes to the page that comes, once it has focused a field; autofocus works before the page's slow scripts are there. Tested on Windows; not on the Mac |
+| app menu | 2026-12-24 20:16 | n/a |  | Built to Chromium 162's: icons, submenus for history with closed tabs and windows, bookmarks, find and edit, save, more tools; zoom and full screen in one row; F11 and Ctrl+Shift+A. Menus open beside each other by mouse, arrows and letters. Checked off screen, not in a real window; left: Incognito, profile, printing, translating, casting, About, Exit |
 | blob: addresses | 2026-12-24 00:36 |  |  | Pictures, scripts, modules, style sheets, frames and workers load blob: addresses, also each other's, as in Chrome; fetch and XHR of one know ranges and lengths. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where Amazon's page showed the fault |
 | bookmark folders | 2026-12-24 19:57 | n/a |  | chrome://bookmarks built to Chromium 162's: tree, search, edit, cut, copy and paste, dragging, sorting, Undo, export; folders in the bookmarks bar too. Kept in web_bookmark_nodes beside web_bookmarks, so older builds see all bookmarks and what they change is taken over. Compared with a picture of Chromium off screen; not tried in a real window; left: import, dragging in the bar |
 | bookmarks bar | 2026-12-24 14:39 | n/a |  | Bookmarks bar under the toolbar as in Chromium 162: on the new tab page by default, Appearance and Ctrl+Shift+B change it, the rest is behind its last button. Tests and an off-screen picture; not seen in a real window. Left: folders, dragging, the bar's own menu. |

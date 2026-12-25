@@ -37,6 +37,7 @@ type Profile struct {
 
 	closedMu sync.Mutex
 	closed   []closedEntry // tabs and windows, the last one closed at the end
+	closedID int
 }
 
 // Profiles are those with open windows, by name. The zero value has none.
