@@ -10,7 +10,7 @@
   // __videoFrames is for webvideo.js: page gets what draws here, and VideoFrame
   // becomes a source of pictures.
   define(_int, "__videoFrames", (page) => { Object.assign(frames, page.frames); Object.assign(page, { c2d, c2dFree, imageSource }); });
-  const canvasContext = _int.__canvasContext, encode = _int.__canvasEncode, resized = _int.__canvasResized;
+  const drawContext = _int.__canvasContext, contextOf = _int.__contextOf, encode = _int.__canvasEncode, resized = _int.__canvasResized;
   const tag = (C, name) => Object.defineProperty(C.prototype, Symbol.toStringTag, { value: name, configurable: true });
 
   // ---- ImageBitmap --------------------------------------------------------
@@ -114,6 +114,44 @@
   tag(OffscreenCanvasRenderingContext2D, "OffscreenCanvasRenderingContext2D");
   define(g, "OffscreenCanvasRenderingContext2D", OffscreenCanvasRenderingContext2D);
 
+  // ---- ImageBitmapRenderingContext ----------------------------------------
+  // It shows one picture at a time, for which an ordinary 2D context is behind it.
+  const { clearRect: wipe, drawImage: lay } = CanvasRenderingContext2D.prototype;
+  const shows = new WeakMap(), showing = new WeakMap(); // context -> [canvas, 2D context], canvas -> context
+  const shown = (c) => { const s = shows.get(c); if (!s) throw new TypeError("Illegal invocation"); return s; };
+  class ImageBitmapRenderingContext {
+    constructor(key, canvas, inner) {
+      if (key !== secret) throw new TypeError("Illegal constructor");
+      shows.set(this, [canvas, inner]);
+    }
+    get canvas() { return shown(this)[0]; }
+    transferFromImageBitmap(bitmap) {
+      const [canvas, inner] = shown(this), failed = "Failed to execute 'transferFromImageBitmap' on 'ImageBitmapRenderingContext': ";
+      if (!arguments.length) throw new TypeError(failed + "1 argument required, but only 0 present.");
+      const b = bitmap == null ? null : bitmaps.get(bitmap);
+      if (b === undefined) throw new TypeError(failed + "parameter 1 is not of type 'ImageBitmap'.");
+      if (b && !b.id) throw new DOMException(failed + "The input ImageBitmap has been detached", "InvalidStateError");
+      const { width, height } = canvas;
+      wipe.call(inner, 0, 0, width, height);
+      if (!b) return;
+      if (width && height) lay.call(inner, bitmap, 0, 0, width, height);
+      close.call(bitmap);
+    }
+  }
+  const { close } = ImageBitmap.prototype;
+  tag(ImageBitmapRenderingContext, "ImageBitmapRenderingContext");
+  define(g, "ImageBitmapRenderingContext", ImageBitmapRenderingContext);
+  function canvasContext(canvas, kind, attrs) {
+    const had = showing.get(canvas);
+    if (kind !== "bitmaprenderer") return had ? null : drawContext(canvas, kind, attrs);
+    if (had) return had;
+    if (contextOf(canvas)) return null; // it has another
+    const c = new ImageBitmapRenderingContext(secret, canvas, drawContext(canvas, "2d"));
+    showing.set(canvas, c);
+    return c;
+  }
+  _int.__canvasContext = canvasContext;
+
   const sizes = new WeakMap(); // OffscreenCanvas -> [width, height, context]
   const side = (v) => {
     v = Math.trunc(Number(v));
@@ -132,8 +170,8 @@
     set height(v) { sizes.get(this)[1] = side(v); resized(this); }
     getContext(kind, attrs) {
       kind = String(kind);
-      if (kind !== "2d" && kind !== "webgl" && kind !== "webgl2") {
-        if (kind === "bitmaprenderer" || kind === "webgpu") return null;
+      if (kind !== "2d" && kind !== "webgl" && kind !== "webgl2" && kind !== "bitmaprenderer") {
+        if (kind === "webgpu") return null;
         throw new TypeError("Failed to execute 'getContext' on 'OffscreenCanvas': The provided value '" + kind + "' is not a valid enum value of type OffscreenRenderingContextType.");
       }
       const ctx = canvasContext(this, kind, attrs);

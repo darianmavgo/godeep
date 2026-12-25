@@ -15,7 +15,13 @@ import (
 // borrowed are the interfaces whose methods are lent that way.
 var borrowed = [...]string{"EventTarget", "Node", "Element", "HTMLElement", "Document", "DocumentFragment", "ShadowRoot", "CharacterData", "Window", "History", "Storage", "XMLHttpRequest",
 	"HTMLInputElement", "HTMLTextAreaElement", "HTMLSelectElement", "HTMLIFrameElement", "HTMLImageElement", "HTMLScriptElement", "HTMLAnchorElement", "HTMLFormElement", "HTMLCanvasElement", "HTMLMediaElement",
-	"Event", "NodeList", "CSSStyleDeclaration", "DOMTokenList", "MessagePort", "Response", "Request", "Headers", "Function", "Object", "Array", "Date", "Map", "Set", "WeakMap", "RegExp", "String", "Promise"}
+	"Event", "NodeList", "CSSStyleDeclaration", "DOMTokenList", "MessagePort", "Response", "Request", "Headers", "Date", "Map", "Set", "WeakMap", "RegExp",
+	"Performance", "Navigator", "Screen", "HTMLLinkElement", "HTMLTemplateElement", "HTMLSlotElement", "URL", "URLSearchParams", "FormData", "Blob", "DOMParser", "MutationObserver",
+	"Function", "Object", "Array", "String", "Promise"}
+
+// forAll is the first of borrowed whose functions work on the objects of any
+// page: only a frame's are changed for the page's own.
+var forAll = slices.Index(borrowed[:], "Function")
 
 type firstFunctions struct {
 	global value.Snapshot
@@ -59,6 +65,23 @@ func (b *Bridge) lend(home int, f, this value.Value) (value.Value, bool) {
 	if far && !this.IsCallable() {
 		return f, false
 	}
+	b.compare(home)
+	if far && !slices.Contains(b.passes[home], f) {
+		return f, false
+	}
+	own, ok := b.lent[home][f]
+	return own, ok
+}
+
+// same finds the function of the other one that does there what f does at home.
+func (b *Bridge) same(home int, f value.Value) (value.Value, bool) {
+	b.compare(home)
+	own, ok := b.lent[home][f]
+	return own, ok && !b.general[home][f]
+}
+
+// compare fills in lent[home].
+func (b *Bridge) compare(home int) {
 	if b.lent[home] == nil {
 		theirs, ours := b.inner.r, b.outer.r
 		if home == 0 {
@@ -66,19 +89,17 @@ func (b *Bridge) lend(home int, f, this value.Value) (value.Value, bool) {
 		}
 		names := map[functionName]value.Value{}
 		ours.first.each(func(n functionName, fn value.Value) { names[n] = fn })
-		b.lent[home] = map[value.Value]value.Value{}
+		b.lent[home], b.general[home] = map[value.Value]value.Value{}, map[value.Value]bool{}
 		theirs.first.each(func(n functionName, fn value.Value) {
 			if own, ok := names[n]; ok {
 				b.lent[home][fn] = own
+				if n.of >= forAll {
+					b.general[home][fn] = true
+				}
 				if n.of >= 0 && borrowed[n.of] == "Function" && (n.key == "call" || n.key == "apply" || n.key == "bind") {
 					b.passes[home] = append(b.passes[home], fn)
 				}
 			}
 		})
 	}
-	if far && !slices.Contains(b.passes[home], f) {
-		return f, false
-	}
-	own, ok := b.lent[home][f]
-	return own, ok
 }

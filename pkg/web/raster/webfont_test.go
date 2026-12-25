@@ -103,6 +103,24 @@ func lean(f *Face, s string) float64 {
 }
 
 // Letters of a font without an italic are leant by a quarter, as in Chrome.
+// Text whose own rule has no file goes to the next family, not to the other
+// weights of this one.
+func TestWebFontWithoutFile(t *testing.T) {
+	fs := NewFonts()
+	first := fs.AddWeb(WebFont{Family: "inter", MinWeight: 400, MaxWeight: 400}, WebFont{Family: "inter", MinWeight: 700, MaxWeight: 700})
+	fs.Face("inter, serif", 20, 400, false).Measure("a")
+	if got := fs.Wanted(); len(got) != 1 || got[0] != first {
+		t.Fatalf("wanted %v, want %d", got, first)
+	}
+	_ = fs.LoadWeb(first, nil)
+	if got, want := fs.Face("inter, serif", 20, 400, false).Measure("iiMM"), fs.Face("serif", 20, 400, false).Measure("iiMM"); got != want {
+		t.Errorf("it measures %v, serif %v", got, want)
+	}
+	if got := fs.Wanted(); got != nil {
+		t.Errorf("wanted %v after that", got)
+	}
+}
+
 func TestSlantWithoutItalic(t *testing.T) {
 	data, err := os.ReadFile("../../woff2/testdata/Inter.var.latin.woff2")
 	if err != nil {

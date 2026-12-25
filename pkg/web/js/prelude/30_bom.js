@@ -3952,6 +3952,8 @@
     "WEBGL_lose_context", "WEBGL_multi_draw",
   ];
 
+  // A context of the second kind isn't one of the first for pages.
+  const checkGL = (o) => { if (!(o instanceof WebGLRenderingContext || o instanceof WebGL2RenderingContext)) throw new TypeError("Illegal invocation"); };
   class WebGLRenderingContext {
     constructor(canvas, attrs, version = 1) {
       this._canvas = canvas;
@@ -4497,14 +4499,14 @@
     makeXRCompatible() { return Promise.resolve(); }
     drawingBufferStorage() {}
     texElementSubImage2D() {}
-    get canvas() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._canvas; }
-    get drawingBufferWidth() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return (this._canvas && this._canvas.width) || 300; }
-    get drawingBufferHeight() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return (this._canvas && this._canvas.height) || 150; }
-    get drawingBufferColorSpace() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._drawingBufferColorSpace; }
-    set drawingBufferColorSpace(v) { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); this._drawingBufferColorSpace = String(v); }
-    get unpackColorSpace() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return this._unpackColorSpace; }
-    set unpackColorSpace(v) { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); this._unpackColorSpace = String(v); }
-    get drawingBufferFormat() { if (!(this instanceof WebGLRenderingContext)) throw new TypeError("Illegal invocation"); return 0x8058; }
+    get canvas() { checkGL(this); return this._canvas; }
+    get drawingBufferWidth() { checkGL(this); return (this._canvas && this._canvas.width) || 300; }
+    get drawingBufferHeight() { checkGL(this); return (this._canvas && this._canvas.height) || 150; }
+    get drawingBufferColorSpace() { checkGL(this); return this._drawingBufferColorSpace; }
+    set drawingBufferColorSpace(v) { checkGL(this); this._drawingBufferColorSpace = String(v); }
+    get unpackColorSpace() { checkGL(this); return this._unpackColorSpace; }
+    set unpackColorSpace(v) { checkGL(this); this._unpackColorSpace = String(v); }
+    get drawingBufferFormat() { checkGL(this); return 0x8058; }
   }
   for (const [k, v] of Object.entries(GL_CONSTS)) {
     Object.defineProperty(WebGLRenderingContext, k, { value: v, enumerable: true });
@@ -4546,6 +4548,8 @@
 
   const canvasCtxs = new WeakMap();
   const webglCtxs = new WeakMap();
+  // __contextOf gives the context that canvas has, whatever it is.
+  define(_int, "__contextOf", (canvas) => canvasCtxs.get(canvas) || webglCtxs.get(canvas));
   define(_int, "__canvasContext", (canvas, kind, attrs) => {
     if (kind === "2d") {
       if (webglCtxs.has(canvas)) return null;

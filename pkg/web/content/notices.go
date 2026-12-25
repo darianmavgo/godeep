@@ -55,6 +55,10 @@ func (p *Page) noticeAllow(n *dom.Node, allow string) {
 // noticePreload tells of a link that says to preload nothing that there is
 // (PreloadHelper::PreloadIfNeeded).
 func (p *Page) noticePreload(n *dom.Node) {
+	if hasWord(n.Get("rel"), "modulepreload") {
+		p.noticeModule(n)
+		return
+	}
 	if !hasWord(n.Get("rel"), "preload") {
 		return
 	}
@@ -66,15 +70,38 @@ func (p *Page) noticePreload(n *dom.Node) {
 			return
 		}
 	}
-	if media := strings.TrimSpace(n.Get("media")); media != "" && !p.screen().Matches(media) {
+	if !p.matches(n) {
 		return
 	}
 	switch as {
 	case "image", "script", "style", "track", "font", "fetch":
+		if !p.usable(n) {
+			p.AddConsole("warn", "<link rel=preload> has an unsupported `type` value")
+		} else if n.Get("integrity") != "" && (as == "image" || as == "track" || as == "fetch") {
+			p.AddConsole("warn", "The `integrity` attribute is currently ignored for preload destinations that do not support subresource integrity. See https://crbug.com/981419 for more information")
+		}
 	case "audio", "audioworklet", "document", "embed", "manifest", "object", "paintworklet", "report", "sharedworker", "video", "worker", "xslt":
 		p.AddConsole("warn", "<link rel=preload> uses an unsupported `as` value")
 	default:
 		p.AddConsole("warn", "<link rel=preload> must have a valid `as` value")
+	}
+}
+
+// noticeModule is noticePreload for a module.
+func (p *Page) noticeModule(n *dom.Node) {
+	href := strings.TrimSpace(n.Get("href"))
+	if href == "" {
+		p.AddConsole("warn", "<link rel=modulepreload> has no `href` value")
+		return
+	}
+	switch as := strings.ToLower(n.Get("as")); as {
+	case "", "script", "style", "json":
+	default:
+		p.AddConsole("warn", "<link rel=modulepreload> has an invalid `as` value "+as)
+		return
+	}
+	if _, err := url.Parse(href); err != nil {
+		p.AddConsole("warn", "<link rel=modulepreload> has an invalid `href` value ")
 	}
 }
 

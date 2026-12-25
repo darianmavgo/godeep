@@ -75,8 +75,8 @@
     }
     add(old.childNodes, now.childNodes, made, (n, last) => {
       last = tail(last);
-      if (last && last.parentNode === live) live.insertBefore(n, last.nextSibling);
-      else live.appendChild(n);
+      if (last && last.parentNode === live) _int.__putIn(live, n, last.nextSibling);
+      else _int.__putIn(live, n, null);
     });
   }
   // add puts in what now has and old had not. made tells the node of the page
@@ -137,15 +137,15 @@
       const body = g.document.body;
       if (body && endsHead) {
         this.inBody = true;
-        body.insertBefore(n, body.firstChild);
+        _int.__putIn(body, n, body.firstChild);
         return;
       }
       if (after.parentNode) {
         const next = after.nextSibling;
         if (after.parentNode === this.at.parentNode) ends.set(this.at, n);
-        after.parentNode.insertBefore(n, next);
+        _int.__putIn(after.parentNode, n, next);
       }
-      else if (body) body.appendChild(n);
+      else if (body) _int.__putIn(body, n, null);
     }
   }
 
@@ -189,7 +189,7 @@
       if (own) writing++;
       try {
         for (const id of what) {
-          to.insertBefore(wrap(id), before);
+          _int.__putIn(to, wrap(id), before);
           if (this.over) return;
         }
       } finally { if (own) writing--; }
@@ -213,7 +213,7 @@
   function open(d) {
     const was = opened.get(d);
     if (was) was.over = true;
-    while (d.lastChild) d.removeChild(d.lastChild);
+    while (d.lastChild) _int.__takeOut(d, d.lastChild);
     _int.__dropListeners(d);
     const w = new Written(d);
     opened.set(d, w);
