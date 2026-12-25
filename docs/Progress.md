@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1122 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1125 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1211,6 +1211,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | ES module importer Referer propagation | 2026-12-22 10:08 |  |  | Tracked importing ES module URLs in esmImporter and passed them through fetchSubresourceWithReferrer using document Referrer-Policy so dynamic/static module imports send importer URL Referer. |
 | First picture and length before playing | 2026-12-23 19:21 |  |  | Video and audio elements load their length and first picture when they appear (preload metadata, 4 MB at most), then rest without a decoder; preload=none waits, a poster stays until play, and the next <source> is tried when one fails. Host tests on the PC only; not tested against the Mac's decoder; needs a page with a video there |
 | Frames in frames, and frames closed to scripts | 2026-12-23 20:58 |  |  | top is the outermost window in nested frames. Pages of another origin, after redirects too, and sandboxes are closed to scripts both ways (tests with two real origins). Hidden same-origin frames keep running, as in Chromium. A failed picture with a set size cuts off its text. Not seen on the Mac yet |
+| Full SourceBuffer: the class of its error | 2026-12-25 02:50 |  |  | appendBuffer on a full SourceBuffer throws a QuotaExceededError of that class, as in Chromium 162, and no longer a plain DOMException of that name. Public media-source tests at 3694a92a: 679 of 685 checks the same as Chromium 162, 542 of the 545 it passes |
 | Goroutine-backed Service Workers | 2026-12-22 10:51 |  |  | Service workers run as Chrome's do, each in its own worker: install, wait, activate, skipWaiting, claim, update and unregister, messages with ports, clients, importScripts, and fetches and frames of the pages they control. Pages and workers of an origin share one set of caches (Cache API), and the web's own rules for what matches a request hold. Host tests and the shared web tests, run on Windows; not run on Parallels or the Mac. Left: a page opened in a tab doesn't go through its service worker, registrations and caches last only while the browser is open, navigation preload keeps its settings but sends nothing, no push or background sync. |
 | In-page video and audio (MediaSource) | 2026-12-22 21:06 |  | 2026-12-22 21:10 | On the M1 Pro with dd311d32 a page's play() showed a 320x176 H.264 clip decoded by AVD (251 pictures, 0 resets), with pause and seek; the speaker output ran while it played, but nobody listened to it. Pages are told H.264 yes, AV1 no. Heap about the same before and after |
 | Long WebM, Ogg and MP3 files | 2026-12-23 20:26 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays a 1,198 s MP3 in parts, begun 132 ms after it was opened. Long WebM and Ogg files not tried there. |
