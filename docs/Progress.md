@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1216 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1217 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1697,6 +1697,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | broken pictures | 2026-12-23 18:54 |  |  | A picture that fails to load shows Chromium's icon and its alt text, or a frame when it has a size and no text; a short word now fits beside a float. Colour difference on 16 cases: 1.59 to 0.43 million. Not seen on Parallels or the Mac |
 | caret of an empty field | 2026-12-24 04:38 | n/a |  | It is as high as a line in the font of the field, whatever font the placeholder needs, as in Chrome. Tested on the PC only. |
 | closed details as flex box or grid | 2026-12-25 00:19 | n/a |  | A details element with display flex or grid lays out its summary and one box with the rest, which has no place while it is closed. Vercel's phone menu no longer counts as visible: its saved page asks for 2 files more than Chromium 162 instead of 95. Compared with Chromium 162 on a page of five such elements: same boxes. Left: what is hidden has no rectangle of its own, in Chromium it has. |
+| columns with contain: size in a row | 2026-12-25 10:54 | n/a |  | A column with contain: size that its row makes higher shares out its height anew, where its items got all of the row's height on top of their own. The device toolbar of the developer tools was 67 px off by that. The numbers are those of Chromium 162. Not run on the Mac |
 | contain: size in stretched items | 2026-12-25 10:40 | n/a |  | An item with contain: size that is stretched in a row gives its new height to what is in it, so the panels of the developer tools end where the window does; a table cell can be narrower than its padding (TestStretchedContainedSize, the sizes of Chromium 162). Left: col elements have no box, their offsetWidth is 0. |
 | empty-cells | 2026-12-24 04:52 |  |  | Cells with nothing in them are hidden where the page asks; the same cells as in Chromium. Not run on GoDeep yet |
 | field-sizing | 2026-12-24 05:24 |  |  | Form fields as wide and high as their text; 15 sizes equal to Chromium's. Not run on GoDeep yet |
