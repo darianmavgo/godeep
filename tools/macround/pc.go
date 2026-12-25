@@ -41,7 +41,7 @@ func gitIn(ctx context.Context, dir string, args ...string) (string, error) {
 // goIn runs go in the export and returns what it printed.
 func goIn(ctx context.Context, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, "go", args...)
-	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false")
+	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false -trimpath")
 	quietly(c)
 	out, err := c.CombinedOutput()
 	return string(out), err
@@ -68,7 +68,7 @@ func goInto(ctx context.Context, file string, args ...string) (string, error) {
 	}
 	defer f.Close()
 	c := exec.CommandContext(ctx, "go", args...)
-	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false")
+	c.Dir, c.Env = export, append(os.Environ(), "GOFLAGS=-buildvcs=false -trimpath")
 	c.Stdout, c.Stderr = f, f
 	quietly(c)
 	err = c.Run()

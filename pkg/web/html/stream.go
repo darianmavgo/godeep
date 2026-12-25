@@ -16,6 +16,7 @@ type Stream struct {
 	p    *parser
 	in   streamReader
 	done bool
+	root *Node // of a fragment
 
 	// Scripts is that Write stops behind each script, which may write something
 	// that goes before the rest.
@@ -95,14 +96,24 @@ func (s *Stream) Write(text string, last bool) (err error) {
 	s.in.text, s.in.last = s.in.text+text, last
 	for {
 		n := p.oe.top()
-		z.AllowCDATA(n != nil && n.Namespace != "")
+		in := n
+		if n == s.root && n != nil {
+			in = p.context
+		}
+		z.AllowCDATA(in != nil && in.Namespace != "")
 		rawTag := z.rawTag
 		tt := z.Next()
 		if z.err == errMore {
 			z.err, z.readErr = nil, nil
 			keep := 0
-			if raw := z.Raw(); tt == TextToken && rawTag == "" && !inTableTop(n) && !bytes.HasPrefix(raw, []byte("<!")) { // else CDATA
+			if raw := z.Raw(); tt == TextToken && rawTag == "" && !inTableTop(in) && !bytes.HasPrefix(raw, []byte("<!")) { // else CDATA
 				keep = certain(raw)
+			}
+			if raw := z.Raw(); tt == TextToken && s.root != nil && rawTag != "" && rawTag != "script" && rawTag != "plaintext" {
+				keep = certain(raw)
+				if i := bytes.LastIndexByte(raw[:keep], '<'); i >= 0 && len(raw)-i <= len("</")+len(rawTag) { // may be the end tag
+					keep = i
+				}
 			}
 			z.raw.end = z.raw.start + keep
 			z.data = z.raw
@@ -160,3 +171,30 @@ func inTableTop(n *Node) bool {
 	}
 	return false
 }
+
+// NewFragmentStream returns the parser of markup that goes into context, an
+// element that stands for the one it goes into: its parent, if it has one, is
+// the form around that. Root has what is parsed.
+func NewFragmentStream(context *Node, scripting, quirks bool) *Stream {
+	s := &Stream{}
+	z := NewTokenizer(&s.in)
+	if context.Namespace == "" && (scripting || context.DataAtom != a.Noscript) {
+		z = NewTokenizerFragment(&s.in, context.Data)
+	}
+	s.root = &Node{Type: ElementNode, DataAtom: a.Html, Data: a.Html.String()}
+	s.p = &parser{tokenizer: z, doc: &Node{Type: DocumentNode}, scripting: scripting, quirks: quirks, fragment: true, context: context, oe: nodeStack{s.root}}
+	s.p.doc.AppendChild(s.root)
+	if context.DataAtom == a.Template && context.Namespace == "" {
+		s.p.templateStack = append(s.p.templateStack, inTemplateIM)
+	}
+	s.p.resetInsertionMode()
+	if context.Parent != nil {
+		s.p.form = context.Parent
+	} else if context.DataAtom == a.Form {
+		s.p.form = context
+	}
+	return s
+}
+
+// Root is the element whose children a fragment is.
+func (s *Stream) Root() *Node { return s.root }

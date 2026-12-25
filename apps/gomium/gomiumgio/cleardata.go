@@ -246,12 +246,16 @@ func (p *Profile) clear(ctx context.Context, kinds map[string]bool, from time.Ti
 			errs = append(errs, jar.ClearSince(ctx, from))
 		}
 		errs = append(errs, p.shared.Forget(ctx, st, from))
+		if st != nil { // nobody is signed in again by itself
+			errs = append(errs, st.WebLoginsAsk(ctx, ""))
+		}
 	}
 	if kinds["cache"] {
 		errs = append(errs, p.fetcher.ForgetCache(ctx, from))
 	}
 	if kinds["download_history"] && st != nil {
 		errs = append(errs, st.WebDownloadsForget(ctx, from))
+		p.unlisted.add(func(r *loadRow) bool { return !r.start.Before(from) })
 	}
 	if kinds["site_settings"] {
 		p.sites.mu.Lock()

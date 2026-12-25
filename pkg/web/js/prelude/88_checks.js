@@ -75,12 +75,7 @@
     "Element.animate"(frames) { if (frames !== null && typeof frames !== "object" && typeof frames !== "function") wrong("parameter 1 is not of type 'object'."); },
     "DOMTokenList.replace"(a, b) { tokens([a, b]); },
     "DOMTokenList.supports"() { if (!(this._attr in supports)) wrong("DOMTokenList has no supported tokens."); },
-    "EventTarget.dispatchEvent"(e) { if (e.type === "" && !e._made && _int.__uninitialized?.has(e)) fail("InvalidStateError", "The event provided is uninitialized."); },
-    "MutationObserver.observe"(n, o) {
-      if (!o || !o.childList && !o.attributes && !o.characterData && (o.attributes !== undefined || !o.attributeOldValue && !o.attributeFilter) && (o.characterData !== undefined || !o.characterDataOldValue)) {
-        wrong("The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
-      }
-    },
+    "EventTarget.dispatchEvent"(e) { if (_int.__uninitialized?.has(e)) fail("InvalidStateError", "The event provided is uninitialized."); },
     "ResizeObserver.observe"(t, o) { oneOf(o, "ResizeObserverOptions", "box", "ResizeObserverBoxOptions", ["border-box", "content-box", "device-pixel-content-box"]); },
     "new IntersectionObserver"(cb, o) {
       if (!o) return;

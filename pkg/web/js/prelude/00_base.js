@@ -22,6 +22,7 @@
   _int.__isFar = g.__isFar;
   _int.__caught = __caught;
   _int.__farNode = g.__farNode;
+  _int.__farID = g.__farID;
   _int.__take = g.__take;
   _int.__handler = g.__handler;
   _int.__legacy = g.__legacy;
@@ -208,8 +209,8 @@
   }
   DOMException._codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
     NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12,
-    InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, SecurityError: 18, NetworkError: 19,
-    AbortError: 20, QuotaExceededError: 22, TimeoutError: 23, DataCloneError: 25 };
+    InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18,
+    NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25 };
   define(g, "DOMException", DOMException);
   // Host calls that fail with "DOMException:Name:message" rethrow as DOMException.
   define(_int, "__rethrow", (e) => {

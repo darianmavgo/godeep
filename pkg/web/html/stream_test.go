@@ -4,6 +4,8 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html/atom"
 )
 
 var streamDocs = []string{
@@ -83,4 +85,59 @@ func FuzzStream(f *testing.F) {
 			t.Fatalf("in parts of %d of %q:\n got %q\nwant %q", size, src, b.String(), a.String())
 		}
 	})
+}
+
+// Markup that comes in parts is what it is as a whole, wherever it goes.
+func TestFragmentStreamAsWhole(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	for _, c := range []struct{ in, src string }{
+		{"div", `a &amp; b<b><i><p>1</b>2</i>3</p><a>x<div>y<a>z</div>w<table><b>f<tr>g</table>`},
+		{"table", ` <tr><td>1<div>foster</table>after<td>2`},
+		{"template", `<td>x</td><tr><td>y`},
+		{"select", `<option>a<option>b &lt`},
+		{"style", `p > b { } </styl </style><i>`},
+		{"textarea", "\n a &am;&amp; <b> </textare"},
+		{"title", `a</title>b`},
+		{"form", `<form><input></form><p>x`},
+		{"noscript", `<b>x</b></noscript>`},
+		{"body", `<style>a { } </s</style><script>if (1 < 2) { "<!--<script>" }</script><svg><![CDATA[x < y]]><path/></svg><textarea>` + "\n\nx</textarea>"},
+	} {
+		whole, err := ParseFragment(strings.NewReader(c.src), &Node{Type: ElementNode, Data: c.in, DataAtom: atom.Lookup([]byte(c.in))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		for _, n := range whole {
+			want += rendered(t, n)
+		}
+		for try := range 300 {
+			s := NewFragmentStream(&Node{Type: ElementNode, Data: c.in, DataAtom: atom.Lookup([]byte(c.in))}, true, false)
+			for rest, last := c.src, false; !last; {
+				n := min(1, len(rest))
+				if try > 0 && n > 0 {
+					n = 1 + r.Intn(len(rest))
+				}
+				last = n == 0
+				if err := s.Write(rest[:n], last); err != nil {
+					t.Fatal(err)
+				}
+				rest = rest[n:]
+			}
+			got := ""
+			for n := s.Root().FirstChild; n != nil; n = n.NextSibling {
+				got += rendered(t, n)
+			}
+			if got != want {
+				t.Fatalf("in %s, try %d:\n got %s\nwant %s", c.in, try, got, want)
+			}
+		}
+	}
+}
+
+func rendered(t *testing.T, n *Node) string {
+	var b strings.Builder
+	if err := Render(&b, n); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }

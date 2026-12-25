@@ -227,6 +227,15 @@
         if (next && c.nodeType === 3 && next.nodeType === 3) { c.data += next.data; next.remove(); } else c = next;
       }
     }
+    // fate is what happens to an element: "gone", "open" if only what is in it
+    // stays, or "" and it has the attributes that it may have.
+    fate(e) {
+      const k = nameOf(e.namespaceURI, e.localName);
+      if (this.replaced && this.replaced.has(k)) return "open";
+      if (this.allowed ? !this.allowed.has(k) : this.removed.has(k)) return "gone";
+      this.element(e, k);
+      return "";
+    }
     element(e, k) {
       const yes = this.per.get(k), no = this.badPer.get(k);
       for (const a of [...e.attributes]) {
@@ -322,6 +331,7 @@
     if (safe) r.removeUnsafe();
     return r;
   };
+  _int.__rules = rules;
   let still; // the document in which markup is read
   const isScript = (e) => e.nodeType === 1 && e.localName === "script" && (e.namespaceURI === xhtml || e.namespaceURI === spaces.svg);
   // __markup puts html at where of n ("" is all that is in it) and cleans it
@@ -333,7 +343,7 @@
     const parent = beside ? n.parentNode : n;
     if (!parent) return;
     if (safe && isScript(parent)) return;
-    const context = parent.nodeType === 11 ? parent.host : parent.nodeType === 1 ? parent : null;
+    const context = parent.nodeType === 11 ? parent.host || _int.__templateOf(parent) : parent.nodeType === 1 ? parent : null;
     still = still || document.implementation.createHTMLDocument("");
     const box = context ? still.createElementNS(context.namespaceURI, context.localName) : still.createElement("body");
     _int.__plainHTML(box, html);
@@ -355,12 +365,6 @@
       again.textContent = s.textContent;
       s.replaceWith(again);
     }
-  };
-  // __markupStream takes the markup in parts. It is put in its place when all of
-  // it is there, where Chromium shows each part as it comes.
-  _int.__markupStream = (op, n, where, options, safe) => {
-    let html = "";
-    return new g.WritableStream({ write(part) { html += String(part); }, close() { _int.__markup(op, n, where, html, options, safe); } });
   };
   const parsed = (op, html, options, safe) => {
     let r;

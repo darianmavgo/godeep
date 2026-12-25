@@ -1619,6 +1619,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.bring(nil, came)
 		}
 		p.logLoad("parsed")
+		p.markTarget()
 		_, _ = p.Runtime.Call("__parsed")
 	}) && all(&late, func() {
 		p.parsing = false
@@ -1783,6 +1784,9 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 			defer rt.Done()
 			run := func() {
 				defer p.holdLoad(-1)
+				if n.Spent { // what wrote it was stopped
+					return
+				}
 				if err != nil {
 					p.AddNetwork(NetworkEntry{
 						Kind:       "script",
@@ -2604,6 +2608,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			sessionMu.Unlock()
 		}
 		return nil, nil
+	case "clipboardWrite": // text, and whether it is of execCommand
+		return len(a) > 1 && p.copyOut(fmt.Sprint(a[1]), len(a) > 2), nil
 	case "bcPost":
 		if p.broadcast != nil && p.origin != "" && len(a) >= 3 {
 			p.broadcast.Post(p, p.origin, fmt.Sprint(a[1]), fmt.Sprint(a[2]))
@@ -3146,12 +3152,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "files":
 		return p.filesHost(a[1:]), nil
+	case "credential":
+		return p.credentialHost(a[1:]), nil
+	case "markup":
+		return p.markupHost(a[1:]), nil
 	case "mediaEnumerate":
 		b, _ := json.Marshal(p.devices())
 		return string(b), nil
 	case "mediaGetUserMedia":
 		if len(a) > 3 {
 			p.getUserMedia(toIntAny(a[1]), toBoolAny(a[2]), toBoolAny(a[3]))
+		}
+		return nil, nil
+	case "clipboardRead":
+		if len(a) > 1 {
+			p.readClipboard(toIntAny(a[1]))
 		}
 		return nil, nil
 	case "mediaTrackStop":
@@ -3367,6 +3382,21 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "formEntries": // what the controls of a form send: [name, value] or [name, the file field]
+		if len(a) > 2 && p.JSDOM != nil {
+			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
+				l, fields := p.controlValues(form, p.JSDOM.Node(toIntAny(a[2])))
+				out := make([]any, len(l))
+				for i, e := range l {
+					out[i] = []any{e.name, e.value}
+					if n := fields[i]; n != nil {
+						out[i] = []any{e.name, p.JSDOM.ID(n)}
+					}
+				}
+				return out, nil
+			}
+		}
+		return nil, nil
 	case "submitForm":
 		if len(a) > 1 && p.JSDOM != nil {
 			if form := p.JSDOM.Node(toIntAny(a[1])); form != nil {
@@ -3375,6 +3405,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 					if sid := toIntAny(a[2]); sid > 0 {
 						submitter = p.JSDOM.Node(sid)
 					}
+				}
+				if len(a) > 3 && a[3] == true { // asked for, which takes the place of what it is about to send
+					p.dontSend(form, nil)
 				}
 				p.queueFormSubmit(form, submitter)
 			}
@@ -3696,6 +3729,12 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.incoming = in
 			}
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
+		} else if whole && len(res.Body) > 0 { // a text, a picture or a film
+			if _, own := Markup(ct, finalURL, res.Body); own {
+				var o Options
+				source.markup = o.ShowAnswer(res.Header, finalURL, res.Body)
+				source.charset, source.view = o.Charset, o.view
+			}
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {

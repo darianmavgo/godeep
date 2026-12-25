@@ -260,6 +260,7 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 		return v
 	}
 	outer.bridges = append(outer.bridges, br)
+	inner.above = br
 	return br, nil
 }
 
@@ -318,6 +319,30 @@ func (b *Bridge) went(ctx context.Context, to int, from, there value.Value) {
 	_, _ = was.internal(ctx, "__moved", from, b.StandIn(1-to, there))
 }
 
+// behind is the node of another page that v stands for, or nil.
+func (d *DOM) behind(ctx context.Context, v value.Value) *dom.Node {
+	in := func(o *DOM, w value.Value) *dom.Node {
+		if v8.IsFar(w) {
+			return o.behind(ctx, w)
+		}
+		if id, err := o.r.internal(ctx, "__idOf", w); err == nil && id.IsNumeric() {
+			return o.Node(int(id.ToInt32()))
+		}
+		return nil
+	}
+	for _, b := range d.bridges {
+		if w, ok := b.Real(0, v); ok {
+			return in(b.inner, w)
+		}
+	}
+	if b := d.above; b != nil {
+		if w, ok := b.Real(1, v); ok {
+			return in(b.outer, w)
+		}
+	}
+	return nil
+}
+
 // take makes v, if it stands for a node of a frame, a node of this page: a script
 // puts it here. It is taken out of the frame with all that is in it.
 func (d *DOM) take(ctx context.Context, v value.Value) {
@@ -372,14 +397,11 @@ func (b *Bridge) come(ctx context.Context, n *dom.Node) {
 	}
 }
 
-// moved returns what a node that adopt has given to the frame is there, if the
+// moved returns what a node that adopt has given to the frame, by itself or with
+// the one that it is in, is there, if the
 // outer page hasn't taken it back. It keeps its place, as it may be the one
 // that another is put before.
 func (b *Bridge) moved(ctx context.Context, v value.Value) (value.Value, bool) {
-	there, err := b.outer.r.internal(ctx, "__movedTo", v)
-	if err != nil || !there.IsObject() {
-		return v, false
-	}
 	idv, err := b.outer.r.internal(ctx, "__idOf", v)
 	if err != nil || !idv.IsNumeric() {
 		return v, false

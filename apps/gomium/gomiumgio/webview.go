@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -49,6 +50,7 @@ type webState struct {
 	// Until when this frame waits for scripts that events start.
 	waitUntil time.Time
 	margin    margin
+	tip       tip               // of what is under the mouse
 	paints    uint64            // how often the page has been painted anew
 	moved     []image.Rectangle // what a motion of the page's changed, in CSS px of it
 
@@ -116,14 +118,15 @@ type webState struct {
 	turns       []wheelTurn                        // of the wheel, that the page is to hear of
 	other       pointer.Buttons                    // the middle or the right one, if it is down
 	row         wheelRow
-	unstopped   []wheelTurn    // that no script has kept from scrolling
-	freeKeys    []event.Filter // of what it hears of when nothing has the focus
-	filters     []event.Filter // of what the page hears of
-	shortcuts   []key.Event    // the same, of those held with others
-	copied      string         // for the clipboard
-	typedKey    key.Event      // whose text is to come
-	scrollKeys  []key.Event    // that the page has left to the window
-	frameN      uint64         // webView frames
+	unstopped   []wheelTurn            // that no script has kept from scrolling
+	freeKeys    []event.Filter         // of what it hears of when nothing has the focus
+	filters     []event.Filter         // of what the page hears of
+	shortcuts   []key.Event            // the same, of those held with others
+	copied      string                 // for the clipboard
+	puts        atomic.Pointer[string] // the same, of a script
+	typedKey    key.Event              // whose text is to come
+	scrollKeys  []key.Event            // that the page has left to the window
+	frameN      uint64                 // webView frames
 
 	// Fast resize: blit the cached slice while the size keeps changing.
 	lastSize       image.Point
@@ -187,11 +190,12 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Hidden:         w.behind.Load(),
 		BindWebRTC:     w.opt.BindWebRTC,
 		Media:          w.opt.Media,
-		Sound:          w.opt.Sound,
+		Sound:          w.sound(),
 		SoundDelay:     w.opt.SoundDelay,
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
+		MediaKeys:      w.opt.MediaKeys,
 		ChooseFiles:    w.opt.ChooseFiles,
 		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
@@ -205,6 +209,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
+		OnCopy:         w.toClipboard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
@@ -1119,7 +1124,7 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 	if !ws.wantKeys && !ws.opened {
 		return
 	}
-	busy := gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+	busy := w.editing(gtx)
 	ws.wantKeys, ws.opened = false, false
 	if !busy && !gtx.Focused(&ws.viewTag) {
 		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})
@@ -1299,7 +1304,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 				gtx.Execute(key.FocusCmd{Tag: tag})
 				docX := float64(e.Position.X) / scale
 				docY := float64(e.Position.Y)/scale + scrollY
-				extend, newTab := e.Modifiers.Contain(key.ModShift), e.Modifiers.Contain(key.ModShortcut)
+				extend, newTab := e.Modifiers.Contain(key.ModShift), opensElsewhere(e.Modifiers)
 				w.click(docX, docY, e.Modifiers, nil, func(p *content.Page, x, y float64, focused *dom.Node) content.ClickResult {
 					p.Extend, p.NewTab, p.Held = extend, newTab, held(e.Modifiers)
 					return p.Press(x, y, focused)
@@ -1318,12 +1323,16 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 					p.CancelPress()
 					return content.ClickResult{}
 				}
-				p.NewTab, p.Held = e.Modifiers.Contain(key.ModShortcut), held(e.Modifiers)
+				p.NewTab, p.Held = opensElsewhere(e.Modifiers), held(e.Modifiers)
 				return p.Release(docX, docY, focused)
 			}, func(res content.ClickResult) { w.applyWebResult(res, e.Modifiers) })
 		}
 	}
 }
+
+// opensElsewhere reports whether a click with mods opens a link in a new tab or
+// window.
+func opensElsewhere(mods key.Modifiers) bool { return mods&(key.ModShift|key.ModShortcut) != 0 }
 
 // held is mods for the events of a page.
 func held(mods key.Modifiers) content.Held {
@@ -1533,7 +1542,9 @@ func fieldKeyOn(mac bool, e key.Event) (ev content.KeyInputEvent, ok bool) {
 	}
 	ev = content.KeyInputEvent{Shift: e.Modifiers.Contain(key.ModShift), Word: e.Modifiers.Contain(word)}
 	arrow := e.Name == key.NameLeftArrow || e.Name == key.NameRightArrow
-	if mac && e.Modifiers.Contain(short|key.ModAlt) || !mac && arrow && e.Modifiers.Contain(key.ModAlt) {
+	if mac && e.Modifiers.Contain(short|key.ModAlt) ||
+		!mac && (arrow || e.Name == key.NameHome) && e.Modifiers.Contain(key.ModAlt) ||
+		!mac && e.Name == key.NameDeleteForward && e.Modifiers == key.ModCtrl|key.ModShift {
 		return ev, false // for the window
 	}
 	switch e.Name {
@@ -1749,6 +1760,7 @@ func (w *Tab) clearWebHover() {
 	w.web.hoverText = false
 	w.web.cursor = pointer.CursorDefault
 	w.hover = ""
+	w.web.tip = tip{}
 }
 
 // mouseAt is where the mouse is in the window, for a page that is told at most
@@ -1837,6 +1849,9 @@ func (w *Tab) showHover(docX, docY float64) {
 	href, cursor := ws.page.HoverInfo(docX, docY)
 	if href != "" {
 		w.hover = strings.TrimSpace(href)
+	}
+	if n, says := ws.page.Tooltip(docX, docY); n != nil {
+		ws.tip = tip{n, says}
 	}
 	ws.cursor = cursors[cursor]
 	switch cursor {
@@ -1981,6 +1996,8 @@ func (w *Tab) applyWebResult(res content.ClickResult, mods key.Modifiers) string
 			w.win.openTabFrom(res.From, resolved, true)
 		case mods.Contain(key.ModShortcut):
 			w.win.openTabFrom(res.From, resolved, false)
+		case mods.Contain(key.ModShift):
+			w.win.openWindowFrom(res.From, resolved)
 		default:
 			w.navigateFrom(res.From, resolved, true)
 		}

@@ -27,6 +27,7 @@
   class Event {
     constructor(type, init = {}) {
       if (arguments.length === 0) throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
+      init ??= {};
       this[X] = { type: String(type), bubbles: !!init.bubbles, cancelable: !!init.cancelable, composed: !!init.composed,
         target: null, current: null, phase: 0, canceled: false, stop: false, stopNow: false, passive: false,
         dispatching: false, trusted: false, path: null, timeStamp: typeof __now === "function" ? __now() : 0 };
@@ -46,12 +47,17 @@
     set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
     get cancelBubble() { checkEvent(this); return this[X].stop; }
     set cancelBubble(v) { checkEvent(this); if (v) this[X].stop = true; }
-    composedPath() { return this[X].path ? this[X].path.slice() : []; }
+    composedPath() {
+      checkEvent(this);
+      const { path, current } = this[X];
+      return !path || !current ? [] : this[X].across ? this[X].across.path(this[X].at) : path.slice();
+    }
     preventDefault() { if (this[X].cancelable && !this[X].passive) this[X].canceled = true; }
     stopPropagation() { this[X].stop = true; }
     stopImmediatePropagation() { this[X].stop = true; this[X].stopNow = true; }
     initEvent(type, bubbles, cancelable) {
       if (this[X].dispatching) return;
+      _int.__uninitialized?.delete(this);
       this[X].type = String(type); this[X].bubbles = !!bubbles; this[X].cancelable = !!cancelable;
       this[X].canceled = false; this[X].stop = false; this[X].stopNow = false;
     }
@@ -59,13 +65,14 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
-  const sub = (name, Base, fields, post) => {
+  const sub = (name, Base, fields, post, check) => {
     const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
-        super(type, init);
-        const s = this[X];
         init ??= {};
+        super(type, init);
+        if (check) check(init, "Failed to construct '" + name + "': ", arguments.length);
+        const s = this[X];
         for (let i = 0; i < names.length; i++) {
           const k = names[i], d = fields[k], v = init[k];
           s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
@@ -83,7 +90,7 @@
   };
   define(g, "Event", Event);
   _int.__eventClass = sub;
-  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b, c, d) { this.initEvent(t, b, c); this[X].detail = d; };
+  sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b = false, c = false, d = null) { checkEvent(this); if (this[X].dispatching) return; this.initEvent(t, b, c); this[X].detail = d; };
   // own: the browser itself makes the event, and says more of it than scripts
   // can (pageX, offsetX, which, the key's code).
   let own = false;
@@ -354,7 +361,13 @@
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
-  sub("SubmitEvent", Event, { submitter: null });
+  sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
+    if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
+    if (!(init.formData instanceof g.FormData)) throw new TypeError(what + "Failed to read the 'formData' property from 'FormDataEventInit': " + (init.formData === undefined ? "Required member is undefined." : "Failed to convert value to 'FormData'."));
+  });
+  sub("SubmitEvent", Event, { submitter: null }, null, (init, what) => {
+    if (init.submitter != null && !(init.submitter instanceof g.HTMLElement)) throw new TypeError(what + "Failed to read the 'submitter' property from 'SubmitEventInit': Failed to convert value to 'HTMLElement'.");
+  });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
   sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "", documentURI: "", referrer: "", effectiveDirective: "", originalPolicy: "", sourceFile: "", sample: "", disposition: "enforce", statusCode: 0, lineNumber: 0, columnNumber: 0 });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
@@ -414,12 +427,12 @@
   // The names that transitions and animations had first. A listener for one
   // hears the browser's own event if its target has none for the new name
   // (DOM 2.10).
-  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd", "webkittransitionend"], animationend: ["webkitAnimationEnd", "webkitanimationend"],
-    animationstart: ["webkitAnimationStart", "webkitanimationstart"], animationiteration: ["webkitAnimationIteration", "webkitanimationiteration"] };
+  const oldNames = { __proto__: null, wheel: ["mousewheel"], transitionend: ["webkitTransitionEnd"], animationend: ["webkitAnimationEnd"],
+    animationstart: ["webkitAnimationStart"], animationiteration: ["webkitAnimationIteration"] };
   let motionHeard = false;
   const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
-  const flags = (opts) => (typeof opts === "boolean" ? { capture: opts } : opts || {});
+  const flags = (opts) => (opts !== null && (typeof opts === "object" || typeof opts === "function") ? opts : { capture: !!opts });
 
   // Nodes that are in a frame now, where their listeners are too, as its
   // scripts see them.
@@ -444,12 +457,11 @@
   };
   class EventTarget {
     addEventListener(type, cb, opts) {
-      if (cb == null) return;
       const self = this ?? g;
       const there = moved && moved.get(self);
       if (there) return there.addEventListener(type, cb, opts);
-      const o = flags(opts);
-      if (o.signal && o.signal.aborted) return;
+      const { capture: early, once, passive: calm, signal } = flags(opts), o = { capture: early, once, passive: calm, signal };
+      if (cb == null || signal && signal.aborted) return;
       const map = self[L] || (Object.defineProperty(self, L, { value: new Map() }), self[L]);
       type = String(type);
       if (type === "unload" && noUnload()) return;
@@ -470,6 +482,7 @@
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));
     }
     removeEventListener(type, cb, opts) {
+      const capture = !!flags(opts).capture;
       const self = this ?? g;
       const there = moved && moved.get(self);
       if (there) return there.removeEventListener(type, cb, opts);
@@ -477,7 +490,6 @@
       if (!map) return;
       const list = map.get(String(type));
       if (!list) return;
-      const capture = !!flags(opts).capture;
       const i = list.findIndex((l) => l.cb === cb && l.capture === capture);
       if (i >= 0) { list[i].removed = true; list.splice(i, 1); if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self); }
     }
@@ -516,11 +528,11 @@
   define(g, "EventTarget", EventTarget);
   _int.__listens = (t, type) => !!t[L]?.get(type)?.length;
 
-  function invoke(target, ev, phase) {
+  function invoke(target, ev, phase, capture) {
     const old = ev[X].trusted && oldNames[ev[X].type];
-    if (invokeType(target, ev, phase) || !old) return;
+    if (invokeType(target, ev, phase, capture) || !old) return;
     const type = ev[X].type;
-    for (const name of old) { ev[X].type = name; invokeType(target, ev, phase); }
+    for (const name of old) { ev[X].type = name; invokeType(target, ev, phase, capture); }
     ev[X].type = type;
   }
 
@@ -531,11 +543,15 @@
     get() { return now === null || now[X].current?.nodeType === 1 && _int.__inShadow?.(now[X].current) ? undefined : now; },
     set(v) { Object.defineProperty(g, "event", { value: v, writable: true, configurable: true, enumerable: true }); } });
 
-  // invokeType reports whether target has a listener for the event.
-  function invokeType(target, ev, phase) {
+  // invokeType calls the listeners of target that are for capturing, or those
+  // that are not, and reports whether there is one.
+  function invokeType(target, ev, phase, capture) {
     let found = false;
+    if (_int.__gone) return false; // a frame that is no longer there
+    // The submit and reset of a form in another are nothing to the outer one.
+    if (!capture && target !== ev[X].target && (ev[X].type === "submit" || ev[X].type === "reset") && target.nodeType === 1 && target.localName === "form") { ev[X].stop = true; return true; }
     // A handler is not for the capture phase.
-    if (phase !== 1 && target.nodeType === 1) attrHandler(target, ev[X].type);
+    if (!capture && target.nodeType === 1) attrHandler(target, ev[X].type);
     else if (target === g && _int.__bodyHandlers) _int.__bodyHandlers(ev[X].type);
     const map = target[L];
     const list = map && map.get(ev[X].type);
@@ -545,9 +561,8 @@
       const was = now;
       now = ev;
       for (const l of list.slice()) {
-        if (l.removed) continue;
-        if (phase === 1 && !l.capture) continue;
-        if (phase === 3 && l.capture) continue;
+        if (l.removed || _int.__gone) continue;
+        if (l.capture !== capture) continue;
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
@@ -576,6 +591,7 @@
     return ok;
   };
   define(_int, "__scripted", scripted);
+  define(_int, "__pathOf", (ev) => ev[X].was);
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
@@ -585,16 +601,38 @@
     return dispatch(target, ev);
   };
 
+  // dispatch is Chromium's EventDispatcher: listeners for capturing from the
+  // window down, the others from the target up. In a shadow tree and at its host
+  // the event has the target that those there may know of (across, see
+  // __across); the host is a target too, also of an event that doesn't bubble.
   function dispatch(target, ev) {
-    ev[X].dispatching = true;
-    ev[X].target = target;
+    const x = ev[X];
+    x.dispatching = true;
+    x.target = x.first = target;
     const path = [target];
-    for (let p = _int.__eventParent(target, ev); p; p = _int.__eventParent(p, ev)) path.push(p);
-    ev[X].path = path;
-    const done = ev[X].type === "click" ? _int.__clicked(path, ev) : null;
-    for (let i = path.length - 1; i > 0 && !ev[X].stop; i--) invoke(path[i], ev, 1);
-    if (!ev[X].stop) invoke(target, ev, 2);
-    if (ev[X].bubbles) for (let i = 1; i < path.length && !ev[X].stop; i++) invoke(path[i], ev, 3);
+    for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
+    const across = _int.__across(path, x.relatedTarget ?? null);
+    x.path = x.was = path; // was stays for what comes after the dispatch
+    x.across = across;
+    if (across?.none) { // it comes from inside of target
+      x.dispatching = false; x.path = x.across = null;
+      return !x.canceled;
+    }
+    const done = x.type === "click" ? _int.__clicked(path, ev) : null;
+    const at = (i, capture) => {
+      if (across !== null) { x.target = across.targets[i]; if (x.relatedTarget) x.relatedTarget = across.related[i]; }
+      x.at = i;
+      const phase = i === 0 || across !== null && across.targets[i] === path[i] ? 2 : capture ? 1 : 3;
+      if (phase !== 3 || x.bubbles) invoke(path[i], ev, phase, capture);
+    };
+    for (let i = path.length - 1; i >= 0 && !x.stop; i--) at(i, true);
+    const up = x.bubbles || across !== null ? path.length : 1;
+    for (let i = 0; i < up && !x.stop; i++) at(i, false);
+    if (across !== null) {
+      x.target = across.clear ? null : across.targets[path.length - 1];
+      if (x.relatedTarget) x.relatedTarget = across.clear ? null : across.related[path.length - 1];
+    }
+    x.path = x.across = null;
     ev[X].dispatching = false;
     ev[X].current = null;
     ev[X].phase = 0;
@@ -605,6 +643,8 @@
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
   define(_int, "__clicked", () => null);
+  define(_int, "__across", () => null);
+  define(_int, "__firstTarget", (ev) => ev[X].first);
 
   // on* handler properties: element.onclick = fn adds one listener that
   // calls whatever the property holds.
@@ -616,25 +656,27 @@
   const A = _int.__secret("handler attributes");
   function attrHandler(el, type) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
-    const src = el.getAttribute("on" + type);
+    const src = el.getAttribute(("on" + type).toLowerCase());
     const seen = el[A] ? el[A][type] : undefined;
     if (src === (seen ?? null)) return;
     if (!el[A]) Object.defineProperty(el, A, { value: {} });
     el[A][type] = src;
-    if (!(("on" + type) in el)) return;
+    const on = "on" + (type.startsWith("webkit") ? type.toLowerCase() : type);
+    if (!(on in el)) return;
     let fn = null;
     if (src !== null) {
-      try { fn = _int.__handlerOf(src, "on" + type, el); } catch (e) { _int.__reportError(e); }
+      try { fn = _int.__handlerOf(src, on, el); } catch (e) { _int.__reportError(e); }
     }
     const first = !(el[H] && type in el[H]);
-    el["on" + type] = fn;
+    el[on] = fn;
     const list = first && el[L] && el[L].get(type);
     if (list) list.unshift(list.pop());
   }
+  const prefixed = { __proto__: null, onwebkitanimationstart: "webkitAnimationStart", onwebkitanimationiteration: "webkitAnimationIteration", onwebkitanimationend: "webkitAnimationEnd", onwebkittransitionend: "webkitTransitionEnd" };
   define(_int, "__defineHandlers", (proto, names) => {
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
-      const type = name.slice(2);
+      const type = prefixed[name] ?? name.slice(2);
       const d = {
         get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
