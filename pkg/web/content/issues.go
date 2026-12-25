@@ -13,9 +13,9 @@ import (
 type Issue struct {
 	Violation *fetch.Violation // of a content security policy, by the text of Node or an attribute of it
 	Node      *dom.Node
-	CORS      error            // why another site's answer at URL may not be read
-	Quirks    *dom.Node        // the document of a frame that is shown as old pages were
-	Mixed     string           // what an https page asked for at URL over http, as a destination of Fetch
+	CORS      error     // why another site's answer at URL may not be read
+	Quirks    *dom.Node // the document of a frame that is shown as old pages were
+	Mixed     string    // what an https page asked for at URL over http, as a destination of Fetch
 
 	URL      string
 	Upgraded bool // Mixed is loaded over https instead; else it is blocked
