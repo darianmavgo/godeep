@@ -260,11 +260,12 @@ type engine struct {
 	runs         map[*dom.Node][]*dom.Node // the texts of an item of a flex box or a grid, by the first
 	numbers      map[*dom.Node]int         // of the items of the lists that have been counted
 	counted      map[*dom.Node]bool
-	contents     map[contentKey]string // of counters and quotes, nil until one is asked for
+	contents     map[contentKey][]string // of counters and quotes, nil until one is asked for
 	pseudoBefore map[*dom.Node]*dom.Node
 	slots        map[*dom.Node]map[*dom.Node][]*dom.Node // what is in each slot, by shadow root
 	pseudoAfter  map[*dom.Node]*dom.Node
 	replaced     map[*dom.Node]image.Image
+	drawn        map[*dom.Node]*css.BGLayer // what the nodes of pictures in style sheets show
 	fonts        *skia.Fonts
 	focused      *dom.Node
 	intrCache    map[intrKey]asked
@@ -825,8 +826,8 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 	if st.Display == "list-item" && !st.ListInside {
-		if h := e.marker(b, n, st, contentX, contentY); h > contentH && !heightSet {
-			contentH = h
+		if h, moved := e.marker(b, n, st, contentX, contentY); !heightSet {
+			contentH = max(contentH+moved, h)
 		}
 	}
 	// A button's content is in the middle of it. Flex and grid place their own.
@@ -1638,21 +1639,26 @@ func shiftBox(b *Box, dx, dy float64) {
 }
 
 func replacedTag(tag string) bool {
-	return tag == "img" || tag == "canvas" || tag == "video" || tag == "svg" || tag == "audio" || tag == "iframe"
+	return tag == "img" || tag == pictureTag || tag == "canvas" || tag == "video" || tag == "svg" || tag == "audio" || tag == "iframe"
+}
+
+// isReplaced reports whether n is laid out as a picture and not by what is in it.
+func (e *engine) isReplaced(n *dom.Node) bool {
+	return (replacedTag(n.Tag) || e.contentPic(n) != nil) && !e.showsAlt(n)
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if !replacedTag(n.Tag) || e.showsAlt(n) {
+	if !e.isReplaced(n) {
 		return nil, false
 	}
-	return e.replaced[n], true
+	return e.picture(n), true
 }
 
 // styledRatio is the shape that aspect-ratio gives n, 0 if n goes by its own.
 func styledRatio(n *dom.Node, st *css.Style, img image.Image) float64 {
 	if st.AspectAuto && n.Tag != "iframe" {
 		w, h := intrinsic(n, img)
-		if n.Tag == "img" && img != nil {
+		if Pictured(n) && img != nil {
 			if skia.NaturalOf(img, float64(n.Density)).Ratio > 0 {
 				return 0
 			}
@@ -1688,7 +1694,7 @@ func replacedSize(n *dom.Node, st *css.Style, img image.Image, specW, specH floa
 		}
 		return specW, specH
 	}
-	if n.Tag == "img" && img != nil {
+	if Pictured(n) && img != nil {
 		return pictureSize(skia.NaturalOf(img, float64(n.Density)), specW, specH, wSet, hSet)
 	}
 	iw, ih := intrinsic(n, img)
@@ -1753,7 +1759,7 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	if img != nil {
 		b := img.Bounds()
 		iw, ih = float64(b.Dx()), float64(b.Dy())
-		if n.Tag == "img" {
+		if Pictured(n) {
 			iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 		}
 	}
@@ -1789,7 +1795,7 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 		return iw, ih
 	}
 	switch {
-	case n.Tag == "img" && img != nil && iw > 0 && ih > 0:
+	case Pictured(n) && img != nil && iw > 0 && ih > 0:
 		return iw, ih // the attributes are its width and height in CSS
 	case aok && bok:
 		return aw, ah
@@ -1835,14 +1841,19 @@ func (e *engine) pseudoNode(host *dom.Node, tag string, pst *css.Style, cache *m
 		return pn
 	}
 	pn := &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: host}
-	if text := e.content(host, tag, pst); text != "" {
-		pn.Children = []*dom.Node{{Type: dom.TypeText, Text: text, Parent: pn}}
-	}
 	(*cache)[host] = pn
 	if e.pseudoStyles == nil {
 		e.pseudoStyles = map[*dom.Node]*css.Style{}
 	}
 	e.pseudoStyles[pn] = pst
+	for i, text := range e.content(host, tag, pst) {
+		if i > 0 {
+			pn.Children = append(pn.Children, e.pictureNode(pn, &pst.ContentPics[i-1], css.Anonymous(pst, "inline")))
+		}
+		if text != "" {
+			pn.Children = append(pn.Children, &dom.Node{Type: dom.TypeText, Text: text, Parent: pn})
+		}
+	}
 	return pn
 }
 
@@ -2113,7 +2124,7 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	case "block", "flex", "grid", "table", "list-item":
 		return true
 	}
-	return replacedTag(n.Tag) && (tablePart(st.Display) || st.Display == "table-caption") && !e.isTablePart(n)
+	return e.isReplaced(n) && (tablePart(st.Display) || st.Display == "table-caption") && !e.isTablePart(n)
 }
 
 // isTablePart reports whether n is a row, a cell, a group of rows or a caption, which has
@@ -2123,7 +2134,7 @@ func (e *engine) isTablePart(n *dom.Node) bool {
 		return false
 	}
 	d := e.style(n).Display
-	return (tablePart(d) || d == "table-caption") && (d == "table-cell" || !replacedTag(n.Tag)) // a picture isn't a row
+	return (tablePart(d) || d == "table-caption") && (d == "table-cell" || !e.isReplaced(n)) // a picture isn't a row
 }
 
 func resolveSides(sides [4]css.Length, font, cbW float64) [4]float64 {
@@ -2290,14 +2301,14 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		side = 0
 	}
 	framedPicture := false // it's laid out as a box
-	if replacedTag(n.Tag) && !e.showsAlt(n) {
+	if e.isReplaced(n) {
 		if st.Display == "block" {
 			return
 		}
 		if forMeasure && (st.Height.OfRoom() || st.MaxHeight.OfRoom() || st.MinHeight.OfRoom()) {
 			cbH = e.highAround(n)
 		}
-		img := e.replaced[n]
+		img := e.picture(n)
 		w, h := replacedSize(n, st, img, 0, 0, false, false)
 		fluid := e.fluid(n, st)
 		// While the room is being worked out, there is nothing to take a part of.

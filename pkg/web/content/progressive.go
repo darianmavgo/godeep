@@ -390,7 +390,7 @@ func eachPicture(st *css.Style, do func(l *css.BGLayer, mask bool)) {
 	if st == nil {
 		return
 	}
-	for i, s := range []*css.Style{st, st.Before, st.After} {
+	for i, s := range []*css.Style{st, st.Before, st.After, st.Marker} {
 		if s == nil || i > 0 && s.Display == "none" {
 			continue
 		}
@@ -609,6 +609,7 @@ func (p *Page) attachStyleImages(changed []*css.Style) {
 		if st != nil {
 			attach(st.Before)
 			attach(st.After)
+			attach(st.Marker)
 		}
 	}
 }

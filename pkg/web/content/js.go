@@ -2315,7 +2315,7 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
-	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
+	say := func(one string) string { return p.wholeURLs(p.styler.Computed(n, pseudo, st, one, used)) }
 	prop = strings.ToLower(prop)
 	if v, ok := css.OldComputed(prop, say); ok {
 		return v
