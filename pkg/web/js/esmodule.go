@@ -66,7 +66,9 @@ func (h moduleHost) InitImportMeta(url string, meta *value.Object) {
 // await may still be running when it returns; its error is reported when it
 // comes.
 func (r *Runtime) evalModule(ctx context.Context, src, name string) error {
+	r.modules++ // a module may not write into the document
 	p, err := r.v8iso.EvalModule(ctx, src, name)
+	r.modules--
 	if err != nil {
 		return err
 	}

@@ -566,7 +566,7 @@ func TestFindInPageAndHoverCleanup(t *testing.T) {
 	}
 	lx, ly := boxCenter(lnkBox)
 	hoverWeb(w, lx, ly)
-	if !w.web.hoverPtr || w.hover != "https://example.com" {
+	if !w.web.hoverPtr || w.hover != "https://example.com/" {
 		t.Fatalf("hover #lnk: ptr=%v hover=%q", w.web.hoverPtr, w.hover)
 	}
 	w.clearWebHover()

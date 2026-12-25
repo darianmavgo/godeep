@@ -44,14 +44,14 @@ func TestSelectedContent(t *testing.T) {
 // Small rules of fields and what is around them, as in Chromium 162.
 func TestFieldTrifles(t *testing.T) {
 	p := loadHTML(t, `<!doctype html><fieldset id=g><input id=i></fieldset><form id=f><textarea name=c dir=auto dirname=d></textarea></form><progress id=m max=42></progress>
-<label><button id=b type=button></button><label id=l>x</label></label><div id=o popover>a<b id=in>b</b></div><button id=opener popovertarget=o>c</button>`)
+<label><button id=b type=button></button><label id=l>x</label></label><div id=o popover>a<b id=in>b</b></div><button id=opens popovertarget=o>c</button>`)
 	evalAll(t, p, [][2]string{
 		{`i.focus(); document.execCommand("insertText", false, "a"); g.disabled = true; document.execCommand("insertText", false, "b"); i.value`, "a"},
 		{`f.c.value = "\u0645"; new URLSearchParams(new FormData(f)).get("d")`, "rtl"},
 		{`m.max = 0; m.max = -3; m.max + ""`, "42"},
 		{`let n = 0; b.onclick = () => n++; l.click(); n + ""`, "0"},
 		{`const d = document.createElement("div"); d.innerHTML = "<input list=x><datalist id=x>"; d.firstChild.list.id`, "x"},
-		{`opener.append(o); opener.click(); document.getElementById("in").click(); o.matches(":popover-open") + ""`, "true"},
+		{`opens.append(o); opens.click(); document.getElementById("in").click(); o.matches(":popover-open") + ""`, "true"},
 	})
 }
 

@@ -88,14 +88,14 @@ func (p *Page) frameState(n *dom.Node) string {
 	return "other"
 }
 
-// blankFrame gives the iframe n, which has no address, an empty page that
+// blankFrame gives the iframe n, which has no address or that of a script, an empty page that
 // scripts can fill. It reports whether n has one.
 func (p *Page) blankFrame(n *dom.Node) bool {
 	if f := p.frames[n]; f != nil {
 		return f.bridge != nil
 	}
 	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
-	return (src == "" || src == aboutBlank) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
+	return (src == "" || src == aboutBlank || isJavaScript(src)) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
 }
 
 // emptyFrame shows an empty page in the iframe n, which has nothing yet, as

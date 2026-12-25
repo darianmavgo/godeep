@@ -11,6 +11,7 @@
   const __cssom = g.__cssom;
   const { __now, __console } = g;
   const define = _int.__define;
+  const T = _int.__tt; // the check of 15_trusted.js
   const rawD = __dom;
   // The document's encoding, in which it writes the queries of its addresses.
   let encoded = null;
@@ -48,6 +49,7 @@
     if (versions) { const o = idOf(wrap(rawD("owner", id))) || id; versions.set(o, (versions.get(o) || 0) + 1); }
     if (rangeEnds.size || walks.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
+    if (T.on) scriptsTouched(op, id, a);
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
     if (shadowed) { slotsDue = true; deliverSoon(); }
@@ -55,6 +57,37 @@
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
+  // What is in a script element counts as trusted as long as it is what the
+  // parser put there, or what a script set as a trusted object. scriptTexts has
+  // the text that is trusted of each element that was made or changed since.
+  const scriptTexts = new WeakMap();
+  let writeText; // sets the textContent of a node
+  const isScriptEl = (n) => n[NT] === 1 && (n[NS] === "" || n[NS] === "svg") && n[LN] === "script";
+  const childText = (n) => { let s = ""; for (const c of kidsOf(n)) if (c[NT] === 3 || c[NT] === 4) s += rawD("data", c[ID]); return s; };
+  const touched = (n) => { if (n && isScriptEl(n) && !scriptTexts.has(n)) scriptTexts.set(n, childText(n)); };
+  const scriptsTouched = (op, id, a) => {
+    if (op === "setAttr" || op === "removeAttr" || op === "classOp" || op === "attachRoots") return;
+    const n = wrap(id), kid = (op === "insert" || op === "replace") && wrap(a);
+    if (!n) return;
+    touched(n);
+    touched(wrap(rawD("parentNode", id)));
+    if (kid) touched(wrap(rawD("parentNode", a)));
+  };
+  // untrustedCopies is for new copies of nodes: no script in them is trusted.
+  const untrustedCopies = (n) => { if (isScriptEl(n)) scriptTexts.set(n, ""); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.set(s, ""); };
+  // scriptText is what the script element e runs, null for nothing.
+  const scriptText = (e) => {
+    const text = childText(e), name = e[NS] === "svg" ? "SVGScriptElement" : "HTMLScriptElement";
+    if (!scriptTexts.has(e) || scriptTexts.get(e) === text) return text;
+    const runs = T.script(text, name + " text", "This document requires 'TrustedScript' assignment. This script element was modified without use of TrustedScript assignment");
+    if (runs === null) __console("error", ["This document requires 'TrustedScript' assignment. An HTMLScriptElement was directly modified and will not be executed."]);
+    return runs;
+  };
+  // T.fill gives the script s a text that is trusted.
+  T.fill = (s, text) => { scriptTexts.set(s, text); writeText.call(s, text); };
+  _int.__scriptText = (id) => scriptText(wrap(id));
+  // T.parsed says that the scripts in n are as the parser made them.
+  T.parsed = (n) => { if (isScriptEl(n)) scriptTexts.delete(n); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.delete(s); };
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
   // A selectedcontent shows a copy of the chosen option of the select around it
   // (shown.go): at once after most changes, and by a microtask after others.
@@ -728,6 +761,7 @@
       else __host("resource", el[ID]);
     });
   }
+  const isHref = (el, name) => el[NS] === "svg" && (name === "href" || name === "xlink:href"); // of an <image> in a drawing
   const repictureIn = (pic) => { for (const k of kidsOf(pic)) if (k[LN] === "img") repicture(k); };
   const corsState = (v) => v === null ? 0 : v.toLowerCase() === "use-credentials" ? 2 : 1;
   const policies = new Set(["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]);
@@ -821,10 +855,16 @@
       if (moved && !e.isConnected) continue;
       if (t === "script" && !extended) {
         if (!started.has(e) && hasScript(e)) {
+          let text; // what it runs, if this has decided it
+          if (T.on) {
+            const runs = scriptText(e);
+            if (runs !== null) text = runs;
+            else if (!e.hasAttribute("src")) continue;
+          }
           started.add(e);
           const mine = turn;
           turn = null;
-          try { if (__host("script", id, inOrderScript(e), _int.__isWritten(e)) === false) started.delete(e); } finally { turn = mine; }
+          try { if (__host("script", id, inOrderScript(e), _int.__isWritten(e), text) === false) started.delete(e); } finally { turn = mine; }
           moved = true;
         }
         continue;
@@ -910,6 +950,11 @@
     if (otherDocuments && el.ownerDocument !== g.document) return;
     owe(el, () => upgrade(el, def));
   }
+  // upgradeLater is that for what will have come to the document by then.
+  const upgradeLater = (el) => owe(el, () => {
+    const def = defOf(el);
+    if (def && el[NS] === "" && el.ownerDocument === g.document) upgrade(el, def);
+  });
   // upgrade constructs el, and has the callbacks called for what it has
   // already, in the order of CustomElementDefinition::Upgrade: what the
   // constructor changes calls none, and one that fails has none called.
@@ -1201,7 +1246,7 @@
       finish(begun);
       return old;
     }
-    cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); if (prefixes !== null) prefixesOf(this, c, deep); if (this[NT] === 9 && ex(this).blank) ex(c).blank = true; return c; }
+    cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); if (T.on) untrustedCopies(c); upgradeCopy(c); if (prefixes !== null) prefixesOf(this, c, deep); if (this[NT] === 9 && ex(this).blank) ex(c).blank = true; return c; }
     contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, farThis(o) ? _int.__farID(o) : idOf(o)); }
     compareDocumentPosition(o) {
       if (farThis(o)) {
@@ -1276,7 +1321,7 @@
   const { set: ownSetText } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
   const setText = (n, v) => ownSetText.call(n, v);
   const drop = _int.__drop = (n) => { const p = n && n.parentNode; if (p) takeOut(p, n); };
-  let ownText, ownFragment, ownWrite; // of Document
+  let ownText, ownFragment; // of Document
 
   const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : newText(String(a))));
   const oneNode = (args) => {
@@ -1472,6 +1517,7 @@
     get mode() { return this._mode; }
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
+      if (T.on) { checkNode(this); const [s, o] = T.fragment(this, "innerHTML", v === null ? "" : v, "ShadowRoot"); if (o) { T.markup("innerHTML", this, "", s, o); return; } v = s; }
       setHTML(this, v === null ? "" : String(v));
     }
     setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
@@ -1611,17 +1657,33 @@
   function unsafeHTML(n, html) {
     setHTML(n, String(html));
     D("attachRoots", checkNode(n));
+    upgradeCopy(n);
   }
   _int.__unsafeHTML = unsafeHTML;
-  _int.__plainHTML = (n, html) => setHTML(n, html);
+  _int.__noIs = (e) => rawD("setIs", e[ID], null);
+  _int.__makePI = (doc, target, data) => wrap(rawD("createPI", data, doc[ID], target));
+  _int.__plainHTML = (n, html, like) => setHTML(n, html, like);
+  // __constructing has fn put nodes somewhere, and constructs the custom elements
+  // in them before anything else that fn makes them do.
+  _int.__constructing = (nodes, fn) => {
+    const begun = begin();
+    try {
+      if (registry.size) for (const n of nodes) if (n[NT] === 1) {
+        const els = rawD("customs", n[ID]);
+        for (let i = 0; i < els.length; i += 3) upgradeLater(wrapKnown(els[i], 1, tagOf(els[i + 1]), els[i + 2]));
+      }
+      fn();
+    } finally { finish(begun); }
+  };
   _int.__attachRoots = (n) => D("attachRoots", checkNode(n));
   const hasDetails = /<details\b/i;
-  function setHTML(n, html) {
+  // like is a node of the document whose mode counts, if it isn't that of n.
+  function setHTML(n, html, like = n) {
     const who = watched(n, "childList");
     const removed = who && kidsOf(n);
     const inPage = rawD("connected", n[ID]);
     const gone = inPage && registry.size ? rawD("customs", n[ID]) : null;
-    call("setInnerHTML", n[ID], html);
+    call("setInnerHTML", n[ID], html, like[ID]);
     if (hasDetails.test(html)) _int.__openedByMarkup(n);
     const begun = begin();
     if (gone) left(n, gone);
@@ -1969,7 +2031,15 @@
     get namespaceURI() { return this.#ns; }
     get specified() { return true; }
     get value() { return this.#on ? attrOf(this.#on, this.#key) ?? "" : this.#value; }
-    set value(v) { if (this.#on) putAttr(this.#on, this.#key, String(v), this.#ns); else this.#value = String(v); }
+    set value(v) {
+      const on = this.#on;
+      v = String(v);
+      if (on && T.on) {
+        v = checkedAttrNS(on, this.#ns, this.#name, v, "Failed to set the 'value' property on 'Attr': ");
+        if (this.#on && this.#on !== on) return; // the policy has moved it
+      }
+      if (this.#on) putAttr(this.#on, this.#key, v, this.#ns); else this.#value = v;
+    }
     get nodeName() { return this.#name; }
     get nodeType() { return 2; }
     get nodeValue() { return this.value; }
@@ -2079,10 +2149,12 @@
   // attrPut puts the attribute node a on el and gives back the one it replaces.
   function attrPut(el, a, op) {
     checkNode(el);
+    if (!(a instanceof Attr) && a && a.nodeType === 2 && typeof a.name === "string" && !a.ownerElement) a = newAttr(null, a.name, String(a.value), a.namespaceURI); // one of another frame
     if (!(a instanceof Attr)) throw new TypeError("Failed to execute '" + op + "': parameter 1 is not of type 'Attr'.");
+    const v = T.on ? checkedAttrNS(el, a.namespaceURI, a.name, a.value, "Failed to execute '" + op + "' on '" + (op.startsWith("setNamed") ? "NamedNodeMap" : "Element") + "': ") : a.value;
     if (a.ownerElement === el) return a;
     if (a.ownerElement) throw new DOMException("Failed to execute '" + op + "': The node provided is an attribute node that is already an attribute of another Element; attribute nodes must be explicitly cloned.", "InUseAttributeError");
-    const old = attrNamedNS(el, a.namespaceURI, a.localName), v = a.value;
+    const old = attrNamedNS(el, a.namespaceURI, a.localName);
     const key = old ? old._key() : newKey(el, a.namespaceURI, a.name);
     if (old) attrGone(el, key, old.value);
     putAttr(el, key, v, a.namespaceURI);
@@ -2200,6 +2272,67 @@
     if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
   };
 
+  // checkedAttr is what the attribute that a script calls n of el gets for v.
+  const checkedAttr = (el, op, n, v) => {
+    const name = el[NS] === "" ? asciiLower(n) : n, xlink = name === "xlink:href" && el[NS] === "svg";
+    return T.attribute(el.namespaceURI, el.localName, xlink ? "http://www.w3.org/1999/xlink" : null, xlink ? "href" : name, v, "Failed to execute '" + op + "' on 'Element': ");
+  };
+  // checkedAttrNS is that for the attribute n of a namespace. The browser goes by
+  // the name alone, so that "onclick" is a handler and "src" an address in any
+  // namespace, and so must this.
+  const checkedAttrNS = (el, ns, n, v, why) => {
+    const name = el[NS] === "" ? asciiLower(n) : n;
+    if (name === "xlink:href") return T.attribute(el.namespaceURI, el.localName, "http://www.w3.org/1999/xlink", "href", v, why);
+    return T.attribute(el.namespaceURI, el.localName, name.includes(":") ? ns : null, name.slice(name.indexOf(":") + 1), v, why);
+  };
+  // plainSet sets an attribute without asking whether what it gets is trusted. The
+  // check may have run a script, and so comes before all this.
+  const plainSet = function setAttribute(n, v) {
+    const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
+    const who = watched(this, "attributes");
+    const mine = def !== undefined && def.observed.has(localNow(low));
+    const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
+    const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
+    const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
+    const askedAs = tag === "image" ? isHref(this, low) ? imageNow(this) : null : tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
+    const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
+    const own = owning;
+    owning = false;
+    const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110; // "on"
+    if (handles) _int.__attrHandler(this, low, false);
+    D("setAttr", checkNode(this), n, v, own);
+    if (nsNow !== null) spaced(this, low, nsNow); // before anybody hears of it
+    if (handles) _int.__attrHandler(this, low, true);
+    if (explicit !== null) explicit.get(this)?.delete(low);
+    if (opens) _int.__opened(this, true);
+    if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
+    if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
+    if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
+    if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
+    if (relink || tag === "input" && (low === "src" || low === "type") && this[NS] === "" && this.type === "image") __host("resource", this[ID]);
+    else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
+    else if (tag === "image" && isHref(this, low)) repicture(this, askedAs);
+    else if (tag === "script" && low === "src" && v !== "") startLate(this);
+    if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
+    if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
+    if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+    if (choicesDue !== null) showChoices();
+  };
+  // adjacent is insertAdjacentHTML without the check. options is what a policy says of the parser.
+  const adjacent = function (pos, html, options) {
+    const out = /^(beforebegin|afterend)$/i.test(pos);
+    if (!out && !/^(afterbegin|beforeend)$/i.test(pos)) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
+    let ctx = out ? this.parentNode : this;
+    if (!ctx || ctx.nodeType === 9) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
+    if (options) { T.markup("insertAdjacentHTML", this, String(pos).toLowerCase(), html, options); return; }
+    if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
+    const f = wrap(call("parseFragment", ctx[ID], String(html), true));
+    if (hasDetails.test(html)) _int.__openedByMarkup(f);
+    const those = this.isConnected ? null : kidsOf(f);
+    beside(this, pos, f);
+    if (those) for (const n of those) upgradeCopy(n);
+  };
+  T.adjacent = (el, pos, html) => adjacent.call(el, pos, html, null);
   class Element extends Node {
     get tagName() { return this.nodeName; }
     get localName() { checkNode(this); const n = this[LN], ns = this[NS]; return ns === "" || ns === "none" ? n : n.slice(n.indexOf(":") + 1); }
@@ -2231,40 +2364,14 @@
         if (!/^[^\t\n\f\r />=\x00]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
         if (validAttrNames.size < 512) validAttrNames.add(n);
       }
-      v = String(v);
-      const low = this[NS] === "" ? asciiLower(n) : n, tag = this[LN], def = this[DEF];
-      const who = watched(this, "attributes");
-      const mine = def !== undefined && def.observed.has(localNow(low));
-      const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
-      const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
-      const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
-      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
-      const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
-      const own = owning;
-      owning = false;
-      const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110; // "on"
-      if (handles) _int.__attrHandler(this, low, false);
-      D("setAttr", checkNode(this), n, v, own);
-      if (nsNow !== null) spaced(this, low, nsNow); // before anybody hears of it
-      if (handles) _int.__attrHandler(this, low, true);
-      if (explicit !== null) explicit.get(this)?.delete(low);
-      if (opens) _int.__opened(this, true);
-      if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
-      if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
-      if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
-      if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
-      if (relink || tag === "input" && (low === "src" || low === "type") && this[NS] === "" && this.type === "image") __host("resource", this[ID]);
-      else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
-      else if (tag === "script" && low === "src" && v !== "") startLate(this);
-      if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
-      if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
-      if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
-      if (choicesDue !== null) showChoices();
+      if (T.on) v = checkedAttr(this, "setAttribute", n, v);
+      plainSet.call(this, n, String(v));
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
       ns = ns == null || ns === "" ? null : String(ns);
       n = String(n);
+      if (T.on) v = checkedAttrNS(this, ns, n, v, "Failed to execute 'setAttributeNS' on 'Element': ");
       putAttr(this, keyNS(this, ns, ns === null ? n : n.slice(n.indexOf(":") + 1)) || newKey(this, ns, n), v, ns);
     }
     removeAttribute(n) {
@@ -2273,7 +2380,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      const showed = this[LN] === "img" ? imageNow(this) : null;
+      const showed = this[LN] === "img" || this[LN] === "image" ? imageNow(this) : null;
       const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110;
       if (handles) _int.__attrHandler(this, low, false);
       D("removeAttr", checkNode(this), n);
@@ -2282,7 +2389,7 @@
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base" || low === "src" && this[LN] === "input" && this.type === "image") __host("resource", this[ID]);
-      if ((this[LN] === "img" && (low === "src" || low === "srcset"))) repicture(this, showed);
+      if (this[LN] === "img" && (low === "src" || low === "srcset") || this[LN] === "image" && isHref(this, low)) repicture(this, showed);
       else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
@@ -2326,27 +2433,23 @@
     get innerHTML() { return rawD("innerHTML", checkNode(this)); }
     set innerHTML(v) {
       checkNode(this);
+      if (T.on) { const [s, o] = T.fragment(this, "innerHTML", v === null ? "" : v, "Element"); if (o) { T.markup("innerHTML", this, "", s, o); return; } v = s; }
       setHTML(this, v === null ? "" : String(v));
     }
     get outerHTML() { return rawD("outerHTML", checkNode(this)); }
     set outerHTML(v) {
+      if (T.on) { const [s, o] = T.fragment(this, "outerHTML", v === null ? "" : v, "Element"); if (o) { T.markup("outerHTML", this, "replace", s, o); return; } v = s; }
       const p = this.parentNode;
       if (!p) return;
-      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
+      if (p.nodeType === 9) throw new DOMException("Failed to set the 'outerHTML' property on 'Element': This element's parent is a Document, which may not be modified.", "NoModificationAllowedError");
+      const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], v === null ? "" : String(v), true));
       if (hasDetails.test(v)) _int.__openedByMarkup(f);
       putFor(p, f, this);
     }
     insertAdjacentHTML(pos, html) {
-      const out = /^(beforebegin|afterend)$/i.test(pos);
-      if (!out && !/^(afterbegin|beforeend)$/i.test(pos)) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
-      let ctx = out ? this.parentNode : this;
-      if (!ctx || ctx.nodeType === 9) throw new DOMException("Failed to execute 'insertAdjacentHTML' on 'Element': The element has no parent.", "NoModificationAllowedError");
-      if (ctx.nodeType !== 1 || ctx[LN] === "html" && ctx[NS] === "" && this.ownerDocument[NS] !== "xml") ctx = this.ownerDocument.createElement("body");
-      const f = wrap(call("parseFragment", ctx[ID], String(html), true));
-      if (hasDetails.test(html)) _int.__openedByMarkup(f);
-      const those = this.isConnected ? null : kidsOf(f);
-      beside(this, pos, f);
-      if (those) for (const n of those) upgradeCopy(n);
+      let options = null;
+      if (T.on) [html, options] = T.fragment(this, "insertAdjacentHTML", html, "Element");
+      adjacent.call(this, pos, html, options);
     }
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
     insertAdjacentText(pos, t) { beside(this, pos, newText(t)); }
@@ -2567,13 +2670,16 @@
     });
   }
   _int.__defineHandlers(Element.prototype, ["onbeforecopy", "onbeforecut", "onbeforepaste", "onfullscreenchange", "onfullscreenerror", "onsearch", "onwebkitfullscreenchange", "onwebkitfullscreenerror"]);
+  writeText = Object.getOwnPropertyDescriptor(Node.prototype, "textContent").set;
   mix(Element, parentNode);
   mix(Element, childNode);
   // What a page puts in the place of these two is for the page's own calls.
-  const ownSet = Element.prototype.setAttribute, ownRemove = Element.prototype.removeAttribute;
+  const ownSet = function (n, v) {
+    n = String(n);
+    if (!validAttrNames.has(n) && !/^[^\t\n\f\r />=\x00]+$/.test(n)) throw new DOMException("'" + n + "' is not a valid attribute name.", "InvalidCharacterError");
+    plainSet.call(this, n, String(v));
+  }, ownRemove = Element.prototype.removeAttribute;
   define(g, "Element", Element);
-  const { insertAdjacentHTML: ownPutHTML } = Element.prototype;
-  _int.__putHTML = (e, at, html) => ownPutHTML.call(e, at, html);
 
   class DOMRectReadOnly {
     constructor(x = 0, y = 0, w = 0, h = 0) { this._x = +x; this._y = +y; this._w = +w; this._h = +h; }
@@ -2916,6 +3022,14 @@
     return C;
   };
 
+  // wants has the property k of C ask for a trusted object of a kind.
+  const wants = (C, k, kind, from = C.prototype) => {
+    const { get, set } = Object.getOwnPropertyDescriptor(from, k), name = C.name, why = "Failed to set the '" + k + "' property on '" + name + "': ";
+    defProp(C.prototype, k, { get() { return get.call(this); }, set(v) { checkNode(this); set.call(this, T.text(kind, v === null && k === "innerText" ? "" : v, why, name + " " + k)); } });
+    for (const w of ["get", "set"]) Object.defineProperty(Object.getOwnPropertyDescriptor(C.prototype, k)[w], "name", { value: w + " " + k });
+  };
+  T.wants = wants;
+
   // URL decomposition for <a> and <area>
   const urlParts = {};
   for (const k of ["protocol", "host", "hostname", "port", "pathname", "search", "hash", "origin", "username", "password"]) {
@@ -3002,7 +3116,19 @@
     set(v) { const s = this.sheet; if (s) s.disabled = v; }, enumerable: true, configurable: true,
   });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); }, configurable: true });
+  wants(Script, "src", "TrustedScriptURL");
+  { // what is set here is trusted from then on
+    const { get: read, set: write } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent"), { get: shown, set: show } = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText");
+    const put = (k, get, set) => defProp(Script.prototype, k, { get, set(v) {
+      checkNode(this);
+      v = T.text("TrustedScript", v === null && k !== "text" ? "" : v, "Failed to set the '" + k + "' property on 'HTMLScriptElement': ", "HTMLScriptElement " + k);
+      scriptTexts.set(this, v);
+      set.call(this, v);
+    } });
+    put("text", function () { return childText(this); }, write);
+    put("textContent", function () { return read.call(this); }, write);
+    put("innerText", function () { return shown.call(this); }, show);
+  }
   defProp(Script.prototype, "async", {
     get() { return forceAsync.has(this) || this.hasAttribute("async"); },
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
@@ -3082,6 +3208,7 @@
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
   const Iframe = html("HTMLIFrameElement", ["iframe"], [["src", "url"], ["srcdoc"], ["name"], ["allow"], ["width"], ["height"], ["loading"], ["referrerPolicy", "", "referrerpolicy"], ["allowFullscreen", "bool", "allowfullscreen"], ["allowPaymentRequest", "bool", "allowpaymentrequest"], ["align"], ["frameBorder", "", "frameborder"], ["longDesc", "url", "longdesc"], ["marginHeight", "", "marginheight"], ["marginWidth", "", "marginwidth"], ["scrolling"], ["credentialless", "bool"], ["csp"], ["privateToken", "", "privatetoken"]]);
+  wants(Iframe, "srcdoc", "TrustedHTML");
   defProp(Iframe.prototype, "sandbox", {
     get() { checkNode(this); return new DOMTokenList(this, "sandbox"); },
     set(v) { setAttr(this, "sandbox", String(v)); },
@@ -3093,7 +3220,7 @@
   const iframeWins = new WeakMap();
   const iframeETs = new WeakMap();
   function iframeDocOpen() { return this; }
-  function iframeDocWrite(htmlStr) { if (this.body) this.body.innerHTML += String(htmlStr); }
+  function iframeDocWrite(htmlStr) { const b = this.body; htmlStr = T.text("TrustedHTML", htmlStr, "Failed to execute 'write' on 'Document': ", "Document write"); if (b) if (b[ID]) setHTML(b, b.innerHTML + htmlStr); else b.innerHTML += htmlStr; }
   function iframeDocClose() {}
   function iframeAddEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.addEventListener(type, fn, opts); }
   function iframeRemoveEventListener(type, fn, opts) { const et = iframeETs.get(this); if (et) return et.removeEventListener(type, fn, opts); }
@@ -3131,7 +3258,7 @@
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
-      d = typeof g.DOMParser === "function" ? new g.DOMParser().parseFromString(markup, "text/html") : g.document;
+      d = documentOf(String(markup), "text/html");
       if (d && d !== g.document) {
         if (typeof d.open !== "function") {
           d.open = iframeDocOpen;
@@ -3391,7 +3518,7 @@
       if (!__host("frameState", id)) __host("frameBlank", id);
       return ensureIframeWin(this);
     }, configurable: true });
-  html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]);
+  wants(html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]), "src", "TrustedScriptURL");
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
   html("HTMLLabelElement", ["label"], [["htmlFor", "", "for"]]);
@@ -3996,7 +4123,7 @@
     const rawHref = el.getAttribute("href").trim();
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
-      if (!_int.__noScripts) __host("navigate", rawHref);
+      if (!_int.__noScripts && __host("follow", idOf(el), rawHref) !== true) __host("navigate", rawHref);
       return true;
     }
     const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
@@ -4125,6 +4252,7 @@
     linearGradient: g.SVGLinearGradientElement, radialGradient: g.SVGRadialGradientElement, svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
     polygon: g.SVGPolygonElement, line: g.SVGLineElement, ellipse: g.SVGEllipseElement, polyline: g.SVGPolylineElement, defs: g.SVGDefsElement, image: g.SVGImageElement,
     foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement, textPath: g.SVGTextPathElement };
+  Object.defineProperty(g.SVGImageElement.prototype, "decode", { value: { decode() { return Img.prototype.decode.call(this); } }.decode, writable: true, enumerable: true, configurable: true });
   // Those of filters and animations: feGaussianBlur is an SVGFEGaussianBlurElement.
   for (const [Base, names] of [["SVGElement", "filter primitives: feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence mpath=MPath"],
     ["SVGComponentTransferFunctionElement", "of feComponentTransfer: feFuncR feFuncG feFuncB feFuncA"], ["SVGAnimationElement", "animations: animate animateMotion animateTransform set"]]) {
@@ -4346,7 +4474,15 @@
   define(g, "TreeWalker", TreeWalker);
   // The iterators that scripts have, as WeakRefs: what leaves the tree moves their
   // places.
-  const walks = new Set();
+  const walks = new Map(); // weak references to the iterators, by the id of the root
+  let walking = 0, sweepAt = 64; // how many there are, and when to look for dead ones
+  // iterateAway tells the iterators around n that it is to leave the tree.
+  const iterateAway = (n) => {
+    for (let up = n.parentNode; up; up = up.parentNode) {
+      const all = walks.get(idOf(up));
+      if (all) for (const ref of all) { const it = ref.deref(); if (it) iterates(it, n); }
+    }
+  };
   const lastIn = (n) => { while (n.lastChild) n = n.lastChild; return n; };
   let iterates;
   class NodeIterator {
@@ -4355,8 +4491,18 @@
     constructor(root, what, filter) {
       if (!making) throw new TypeError("Illegal constructor");
       this.#root = this.#at = root; this.#what = what; this.#filter = filter;
-      if (walks.size > 64) for (const ref of walks) if (!ref.deref()) walks.delete(ref);
-      walks.add(new WeakRef(this));
+      if (walking >= sweepAt) {
+        walking = 0;
+        for (const [id, all] of walks) {
+          const left = all.filter((ref) => ref.deref());
+          walking += left.length;
+          if (left.length) walks.set(id, left); else walks.delete(id);
+        }
+        sweepAt = 64 + 2 * walking;
+      }
+      walking++;
+      const all = walks.get(idOf(root)), ref = new WeakRef(this);
+      if (all) all.push(ref); else walks.set(idOf(root), [ref]);
     }
     static {
       iterates = (it, n) => { // n is to leave the tree
@@ -4547,7 +4693,7 @@
   }
   const leaves = (n, p) => {
     if (!p) return;
-    if (walks.size) for (const ref of walks) { const it = ref.deref(); if (it) iterates(it, n); else walks.delete(ref); }
+    if (walks.size) iterateAway(n);
     if (!rangeEnds.size) return;
     const i = nodeIndexInParent(n);
     const inside = endsIn(n);
@@ -4567,7 +4713,7 @@
     if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
     if (op === "setText" || op === "setInnerHTML") {
       if (!hasData(n[NT])) {
-        for (const ref of walks) { const it = ref.deref(); if (it) for (let c = n.firstChild; c; c = c.nextSibling) iterates(it, c); }
+        if (walks.size) for (let c = n.firstChild; c; c = c.nextSibling) iterateAway(c);
         const inside = endsIn(n);
         shift(inside, (c, k) => (inside.has(idOf(c)) && (k || c !== n) ? [n, 0] : undefined));
       }
@@ -4588,7 +4734,7 @@
     leaves(kid, from);
     const early = ref && from === n && nodeIndexInParent(kid) < nodeIndexInParent(ref) ? 1 : 0;
     if (op === "replace") {
-      for (const w of walks) { const it = w.deref(); if (it) iterates(it, ref); }
+      if (walks.size) iterateAway(ref);
       const i = nodeIndexInParent(ref) - early;
       const inside = endsIn(ref);
       shift([id, ...inside], (c, k) => (c === n ? (k > i ? [n, k - 1] : undefined) : inside.has(idOf(c)) ? [n, i] : undefined));
@@ -4599,6 +4745,16 @@
       shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
+  // contextual is createContextualFragment without the check.
+  const contextual = (range, html, o) => {
+    let n = range.startContainer;
+    if (n.nodeType !== 1) n = n.parentElement || g.document.body || g.document.documentElement;
+    const f = wrap(call("parseFragment", n[ID], String(html)));
+    if (o) T.clean(f, o);
+    upgradeCopy(f);
+    return f;
+  };
+  T.contextual = (range, html) => contextual(range, html, null);
   const showPicked = () => { if (selected) pick(selected, backward, false, across); };
   const inPage = (n) => n.isConnected && (n.ownerDocument || n) === g.document;
   // outward is the place of a point in the trees around its own, that first. What
@@ -4802,11 +4958,9 @@
       this.selectNode(parent);
     }
     createContextualFragment(html) {
-      let n = this.startContainer;
-      if (n.nodeType !== 1) n = n.parentElement || g.document.body || g.document.documentElement;
-      const f = wrap(call("parseFragment", n[ID], String(html)));
-      upgradeCopy(f);
-      return f;
+      let o = null;
+      if (T.on) [html, o] = T.fragment(this.startContainer, "createContextualFragment", html, "Range", true);
+      return contextual(this, html, o);
     }
     getClientRects() {
       const out = [];
@@ -5023,6 +5177,16 @@
     hasFeature() { return true; }
   }
   define(g, "DOMImplementation", DOMImplementation);
+  // writes is what a document gets to write for the texts s.
+  const writes = (s, op) => {
+    let text = "", good = T.on;
+    for (const x of s) {
+      const own = T.on ? T.of.TrustedHTML(x) : null;
+      if (own === null) good = false;
+      text += own ?? x;
+    }
+    return T.on && !good ? T.text("TrustedHTML", text, "Failed to execute '" + op + "' on 'Document': ", "Document " + op) : text;
+  };
   class Document extends Node {
     constructor() {
       anyXML = true;
@@ -5050,7 +5214,7 @@
       const def = other || !registry.size ? undefined : registry.get(low);
       if (def !== undefined && def.extends === null) return construct(def);
       const el = wrapKnown(other ? rawD("create", low, this[ID]) : rawD("create", low), 1, low, "");
-      if (low === "script") forceAsync.add(el);
+      if (low === "script") { forceAsync.add(el); scriptTexts.set(el, ""); }
       if (opts && typeof opts === "object" && opts.is !== undefined) {
         rawD("setIs", el[ID], String(opts.is));
         if (!other && registry.size) tryUpgrade(el);
@@ -5064,6 +5228,7 @@
       if (opts !== undefined && !/^(?:[A-Za-z][^\t\n\f\r />\x00]*|[:_\x80-\uffff][-.:\w\x80-\uffff]*)$/.test(qname)) throw badName("createElementNS", "The tag name provided ('" + qname + "') is not a valid name.");
       const plain = ns === HTML_NS && this[NS] !== "xml" && local === asciiLower(local);
       const el = plain ? this.createElement(local, opts) : wrap(rawD("createNS", ns ?? "", short ? local : qname, this[ID]));
+      if (local === "script") scriptTexts.set(el, "");
       if (short && prefix !== null) prefixed(el, prefix);
       return el;
     }
@@ -5118,6 +5283,7 @@
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
       if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a shadow root, which may not be imported.", "NotSupportedError");
       const clone = wrap(rawD("clone", n[ID], !!deep));
+      if (T.on) untrustedCopies(clone);
       if (otherDocuments) D("adopt", clone[ID], this[ID]);
       upgradeCopy(clone);
       return clone;
@@ -5209,12 +5375,8 @@
       return this;
     }
     close() { _int.__documentClose(this); }
-    write(...s) {
-      let text = "";
-      for (const x of s) text += x;
-      _int.__documentWrite(this, text);
-    }
-    writeln(...s) { ownWrite.call(this, ...s, "\n"); }
+    write(...s) { _int.__documentWrite(this, writes(s, "write")); }
+    writeln(...s) { _int.__documentWrite(this, writes(s, "writeln") + "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -5279,18 +5441,22 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "Document", Document);
-  ({ createTextNode: ownText, createDocumentFragment: ownFragment, write: ownWrite } = Document.prototype);
+  ({ createTextNode: ownText, createDocumentFragment: ownFragment } = Document.prototype);
   define(g, "HTMLDocument", HTMLDocument);
   define(g, "XMLDocument", XMLDocument);
   define(g, "DocumentFragment", DocumentFragment);
 
+  // documentOf is parseFromString without the check.
+  const documentOf = T.document = (s, type) => {
+    if (type === "text/html") return otherDocument(call("parseDocument", s, true));
+    if (!/^(text\/xml|application\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
+    anyXML = true;
+    return otherDocument(rawD("parseXML", s, type));
+  };
   define(g, "DOMParser", class DOMParser {
     parseFromString(s, type) {
-      s = String(s); type = String(type);
-      if (type === "text/html") return otherDocument(call("parseDocument", s, true));
-      if (!/^(text\/xml|application\/xml|application\/xhtml\+xml|image\/svg\+xml)$/.test(type)) throw new TypeError("Failed to execute 'parseFromString' on 'DOMParser': The provided value '" + type + "' is not a valid enum value of type SupportedType.");
-      anyXML = true;
-      return otherDocument(rawD("parseXML", s, type));
+      type = String(type);
+      return documentOf(T.text("TrustedHTML", s, "Failed to execute 'parseFromString' on 'DOMParser': ", "DOMParser parseFromString"), type);
     }
   });
   define(g, "XMLSerializer", class XMLSerializer {
@@ -5480,19 +5646,22 @@
   _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
   _int.__documentComplete = () => {
     _int.__readyState = "complete";
+    const was = _int.__loadFires;
     _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
-    _int.__loadFires = false;
+    _int.__loadFires = was;
   };
   _int.__documentLoad = () => {
     _int.__loadFires = true;
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
+    const told = typeof __host === "function" && __host("frameLoad") === true; // the page around it hears of it now
     _int.__pageTurns("pageshow", false);
     _int.__loadFires = false;
+    return told;
   };
   _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
   // __askLeave tells the page that it is about to be left, and reports whether it

@@ -9,8 +9,8 @@
   const wrap = _int.__wrap, idOf = _int.__idOf;
   const { document, Node, Element, CharacterData, DOMException, TypeError, WritableStream, WeakMap, Map, String, Object, Promise, Symbol } = g;
   const upgrade = g.customElements.upgrade.bind(g.customElements);
-  const { insertBefore, removeChild } = Node.prototype, { appendData } = CharacterData.prototype;
-  const { setAttribute, attachShadow, closest, replaceChildren } = Element.prototype;
+  const { insertBefore, removeChild } = Node.prototype, { appendData } = CharacterData.prototype, createPI = _int.__makePI;
+  const { attachShadow, closest, replaceChildren } = Element.prototype;
   const wait = g.setTimeout;
   const xhtml = "http://www.w3.org/1999/xhtml", svg = "http://www.w3.org/2000/svg";
   const short = { [xhtml]: "", [svg]: "svg", "http://www.w3.org/1998/Math/MathML": "math" };
@@ -54,50 +54,36 @@
     const r = read(out);
     return { runScripts: r.runScripts, sanitizer: fixed(r.sanitizer), trusted: true };
   };
-  const { trustedTypes, TrustedHTML } = g, { createPolicy } = trustedTypes;
-  const member = (o, k) => (o === null || o === undefined ? undefined : o[k]);
-  let standard = null; // the rules of the policy "default"
-  trustedTypes.createPolicy = { createPolicy(name, rules = {}) {
-    const p = createPolicy.call(this, name, rules);
-    const make = member(rules, "createParserOptions");
-    if (String(name) === "default") standard = { make, html: member(rules, "createHTML") };
-    const own = { createParserOptions(input = undefined, ...a) {
-      if (typeof make !== "function") throw new TypeError("Failed to execute 'createParserOptions' on 'TrustedTypePolicy': Policy " + name + "'s TrustedTypePolicyOptions did not specify a 'createParserOptions' member.");
-      return new TrustedHTMLParserOptions(templates, transform(make, read(input), a) || { runScripts: false, trusted: true });
-    } };
-    Object.defineProperty(own.createParserOptions, "length", { value: 0, configurable: true });
-    Object.defineProperty(p, "createParserOptions", { value: own.createParserOptions, writable: true, configurable: true });
-    return p;
-  } }.createPolicy;
-  Object.defineProperty(trustedTypes.createPolicy, "length", { value: 1, configurable: true });
-  // untrusted throws unless the policies of the page only report.
-  const untrusted = (why, sink, message, text) => {
-    if (!__host("markup", "untrusted", message, sink, text)) throw new TypeError(why + message);
-  };
+  const T = _int.__tt, { TrustedTypePolicy } = g;
+  const own = { createParserOptions(input = undefined, ...a) {
+    const { rules, lacks } = T.rulesOf(this);
+    if (!rules.createParserOptions) lacks("createParserOptions");
+    return new TrustedHTMLParserOptions(templates, transform(rules.createParserOptions, read(input), a) || { runScripts: false, trusted: true });
+  } };
+  Object.defineProperty(own.createParserOptions, "length", { value: 0, configurable: true });
+  Object.defineProperty(TrustedTypePolicy.prototype, "createParserOptions", { value: own.createParserOptions, writable: true, enumerable: true, configurable: true });
   const says = (s) => s !== undefined && s !== null && (typeof s !== "object" || Object.keys(s instanceof g.Sanitizer ? s.get() : s).length > 0);
   // trust is what the page's Content Security Policy makes of the options of an
   // unsafe method (TrustedTypesCheckForParserOptions).
-  const trust = (o, why, sink, streams) => {
-    if (o.trusted || !__host("markup", "trusted")) return o;
-    if (!standard || typeof standard.make !== "function") {
-      if (streams || o.runScripts || says(o.sanitizer)) untrusted(why, sink, standard ? "The TrustedHTMLParserOptions parser options transform failed and no 'default' policy for 'TrustedHTMLParserOptions' has been defined." : "This document requires 'TrustedHTMLParserOptions' assignment.", "");
+  const trust = (o, why, sink, needs) => {
+    if (o.trusted || !T.on) return o;
+    const rules = T.standard, must = "The TrustedHTMLParserOptions parser options transform failed and ";
+    if (!rules || !rules.createParserOptions) {
+      if (needs) T.refuse(why, rules ? must + "no 'default' policy for 'TrustedHTMLParserOptions' has been defined." : "This document requires 'TrustedHTMLParserOptions' assignment.", sink, "");
       return o;
     }
-    const out = transform(standard.make, o, ["TrustedHTMLParserOptions", sink]);
-    if (!out) untrusted(why, sink, "The TrustedHTMLParserOptions parser options transform failed and the 'default' policy failed to execute.", "");
+    const out = transform(rules.createParserOptions, o, ["TrustedHTMLParserOptions", sink]);
+    if (!out) T.refuse(why, must + "the 'default' policy failed to execute.", sink, "");
     return out || o;
   };
-  const trustText = (html, o, why, sink) => {
-    const text = String(html);
-    if (html instanceof TrustedHTML || o.trusted || !__host("markup", "trusted")) return text;
-    if (!standard || typeof standard.html !== "function") {
-      untrusted(why, sink, "This document requires 'TrustedHTML' assignment" + (standard ? " and no 'default' policy for 'TrustedHTML' has been defined." : "."), text);
-      return text;
-    }
-    const out = standard.html(text, "TrustedHTML", sink);
-    if (out !== undefined && out !== null) return String(out);
-    untrusted(why, sink, "This document requires 'TrustedHTML' assignment and the 'default' policy failed to execute.", text);
-    return text;
+  const trustText = (html, o, why, sink) => (o.trusted ? T.of.TrustedHTML(html) ?? String(html) : T.text("TrustedHTML", html, why, sink));
+  // T.fragment is the check of the methods that parsed markup before there was a
+  // Sanitizer. It gives the text, and the options if a policy says what
+  // the parser has to do.
+  T.fragment = (n, op, html, on, runScripts = false) => {
+    const why = op.endsWith("HTML") && op.length === 9 ? "Failed to set the '" + op + "' property on '" + on + "': " : "Failed to execute '" + op + "' on '" + on + "': ";
+    const doc = n.nodeType === 9 ? n : n.ownerDocument, o = doc.contentType === "text/html" ? trust({ runScripts }, why, on + " " + op, false) : {};
+    return [trustText(html, o, why, on + " " + op), o.trusted && (o.sanitizer !== undefined || o.runScripts !== runScripts) ? o : null];
   };
 
   // ---- Where markup may go
@@ -112,12 +98,18 @@
   };
 
   const markup = _int.__markup;
+  T.markup = (op, n, where, html, o) => markup(op, n, where, html, o, false);
+  T.clean = (f, o) => {
+    const r = o.sanitizer !== undefined && _int.__rules(o, false);
+    if (r) r.clean(f);
+    if (!o.runScripts) for (const s of f.querySelectorAll("script")) __host("markup", "spend", idOf(s));
+  };
   _int.__markup = (op, n, where, html, options, safe) => {
     const why = failed(op, n, where);
     let o = checked(why, () => read(options));
     if (!safe) {
       const sink = on(n, where) + " " + op;
-      o = trust(o, why, sink, false);
+      o = trust(o, why, sink, o.runScripts || says(o.sanitizer));
       html = trustText(html, o, why, sink);
     }
     if (beside(where)) {
@@ -131,6 +123,14 @@
     if (!safe && where === "" && !o.runScripts && o.sanitizer === undefined) { _int.__unsafeHTML(n, html); return; }
     markup(op, n, where, html, o, safe);
   };
+
+  const parseUnsafe = { parseHTMLUnsafe(html, options = undefined) {
+    const why = "Failed to execute 'parseHTMLUnsafe' on 'Document': ", sink = "Document parseHTMLUnsafe";
+    let o = checked(why, () => read(options));
+    o = trust(o, why, sink, says(o.sanitizer));
+    return _int.__parsedHTML("parseHTMLUnsafe", trustText(html, o, why, sink), o, false);
+  } }.parseHTMLUnsafe;
+  Object.defineProperty(g.Document, "parseHTMLUnsafe", { value: parseUnsafe, writable: true, enumerable: true, configurable: true });
 
   // ---- Scripts that the parser waits for
   const waiting = new Map(); // what goes on once a script has run, by its id
@@ -155,7 +155,7 @@
   const make = (doc, ns, tag) => wrap(ns === "" ? rawD("create", tag, idOf(doc)) : rawD("createNS", long[ns], tag, idOf(doc)));
   const give = (e, attrs) => {
     for (let i = 0; i < attrs.length; i += 2) {
-      try { setAttribute.call(e, attrs[i], attrs[i + 1]); } catch { rawD("setAttr", idOf(e), attrs[i], attrs[i + 1]); } // a parser takes any name
+      try { _int.__setAttr(e, attrs[i], attrs[i + 1]); } catch { rawD("setAttr", idOf(e), attrs[i], attrs[i + 1]); } // a parser takes any name
     }
   };
 
@@ -247,6 +247,7 @@
           mark(idOf(e)); // it waits for its end tag
           if (this.spends) __host("markup", "spend", idOf(e));
         }
+        for (let i = 0; i < has.length; i += 2) if (has[i] === "is") rawD("setIs", idOf(e), has[i + 1]);
         give(e, has);
         if (!p.inert && ns === "" && (tag.includes("-") || has.some((v, i) => i % 2 === 0 && v === "is"))) upgrade(e);
         const t = isTemplate(e);
@@ -265,16 +266,10 @@
         const n = wrap(rawD("createText", text, idOf(p.into.ownerDocument)));
         made.set(k, { text: n });
         this.put(p, n);
-      } else if (what === "c") {
-        const [, , to, next, text] = op, p = this.place(to, next);
-        if (!p || r && r.comments !== true) return;
-        const n = wrap(rawD("createComment", text, idOf(p.into.ownerDocument)));
-        made.set(k, { node: n });
-        this.put(p, n);
-      } else if (what === "p") {
-        const [, , to, next, data, target] = op, p = this.place(to, next);
-        if (!p || r && !(r.pis ? r.pis.has(target) : !r.badPIs.has(target))) return;
-        const n = wrap(rawD("createPI", data, idOf(p.into.ownerDocument), target));
+      } else if (what === "c" || what === "p") {
+        const [, , to, next, text, target] = op, p = this.place(to, next);
+        if (!p || r && (target === undefined ? r.comments !== true : !r.mayTarget(target))) return;
+        const n = target === undefined ? wrap(rawD("createComment", text, idOf(p.into.ownerDocument))) : createPI(p.into.ownerDocument, target, text);
         made.set(k, { node: n });
         this.put(p, n);
       } else if (what === "m") {
@@ -287,7 +282,7 @@
         if (typeof has !== "string") give(e, has);
       } else if (what === "/") {
         const m = made.get(k);
-        if (m && m.node) this.script(m.node);
+        if (m && m.node) { if (T.on) T.parsed(m.node); this.script(m.node); }
       }
     }
     // clean returns the attributes that an element keeps, "open" if only what is
