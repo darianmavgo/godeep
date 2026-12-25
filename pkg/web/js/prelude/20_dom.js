@@ -1271,11 +1271,20 @@
   const classWatched = (e) => (e[DEF] && e[DEF].observed.has("class")) || watched(e, "attributes");
 
   // ---- Element --------------------------------------------------------------
+  // A list of words has them by number too, as they are now. Its length is asked for
+  // before any walk over it, so that is when it gets those properties.
+  const wordAt = [];
+  const wordsByNumber = (list, n) => {
+    const had = list._n;
+    define(list, "_n", n);
+    for (let i = had; i < n; i++) Object.defineProperty(list, i, wordAt[i] ??= { get() { return this._get()[i]; }, enumerable: true, configurable: true });
+    for (let i = n; i < had; i++) delete list[i];
+  };
   class DOMTokenList {
-    constructor(el, attr) { this._el = el; this._attr = attr; }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
+    constructor(el, attr) { define(this, "_el", el); define(this, "_attr", attr); define(this, "_n", 0); }
+    _get() { const v = this._el.getAttribute(this._attr); if (!v) return []; const l = v.split(/[\t\n\f\r ]+/).filter(Boolean); return l.length > 1 ? [...new Set(l)] : l; }
     _set(list) { setAttr(this._el, this._attr, list.join(" ")); }
-    get length() { return this._get().length; }
+    get length() { const n = this._get().length; if (n !== this._n) wordsByNumber(this, n); return n; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
     set value(v) { setAttr(this._el, this._attr, v); }
     item(i) { return this._get()[i] ?? null; }
@@ -1323,6 +1332,9 @@
     toString() { return this.value; }
   }
   for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(DOMTokenList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
+  Object.setPrototypeOf(DOMTokenList.prototype, new Proxy(Object.create(Object.prototype), {
+    get(t, k, list) { return typeof k === "string" && k !== "_n" && isPlace(k) && typeof list._n === "number" ? list._get()[k] : Reflect.get(t, k, list); },
+  }));
   define(g, "DOMTokenList", DOMTokenList);
 
   const camelToDash = (k) => k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
