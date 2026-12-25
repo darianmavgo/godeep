@@ -19,7 +19,7 @@ func init() {
 	}
 }
 
-func wasmstopCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) error {
+func wasmstopCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	op := "status"
 	if len(args) > 0 {
 		op = args[0]
@@ -28,7 +28,7 @@ func wasmstopCmd(ctx context.Context, env Env, _ *proc.Proc, args []string) erro
 		return fmt.Errorf(wasmstopUsage)
 	}
 	if op == "test" {
-		if err := nativecheck.EndlessWasm(ctx, env.out()); err != nil {
+		if err := nativecheck.EndlessWasm(ctx, env.out(), func(fn func()) { p.Go(func(context.Context) { fn() }) }); err != nil {
 			return fmt.Errorf("wasmstop: FAIL: %w", err)
 		}
 		fmt.Fprintln(env.out(), "wasmstop: PASS")
