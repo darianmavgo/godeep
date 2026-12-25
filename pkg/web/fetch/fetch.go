@@ -350,6 +350,13 @@ func (f *Fetcher) buildClient() *http.Client {
 			} else {
 				req.Header.Del("Referer")
 			}
+			// net/http keeps it for other ports and for hosts below the first one,
+			// where Chromium drops it for good (services/network/cors/cors_url_loader.cc).
+			for _, r := range append(via[1:len(via):len(via)], req) {
+				if Origin(r.URL) != Origin(via[0].URL) {
+					req.Header.Del("Authorization")
+				}
+			}
 			meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta)
 			if meta.allow != nil && meta.crossing == nil { // else the crossing asks
 				if err := meta.allow(req.URL); err != nil {

@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"net/url"
+
+	"bytes"
+	"godeep/pkg/web/debuglog"
 )
 
 // The examples of RFC 7616 (3.9.1) and RFC 2617 (3.5).
@@ -122,5 +125,46 @@ func TestSignIn(t *testing.T) {
 	}
 	if u, _ := url.Parse(srv.URL + "/a/x"); len(f.Cookies.CookiesInPartition(u, "", true, true, "GET")) != 1 {
 		t.Error("the cookie of the 401 is lost")
+	}
+}
+
+// A redirect to another origin gets no password, neither that of the address, nor
+// one that the person gave, nor a script's Authorization.
+func TestSignInRedirect(t *testing.T) {
+	var got []string
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Header.Get("Authorization")+r.Header.Get("Referer"))
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Headers", "authorization")
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); !ok && r.URL.Path != "/script" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="A"`)
+			w.WriteHeader(401)
+			return
+		}
+		http.Redirect(w, r, other.URL+"/", http.StatusFound)
+	}))
+	defer srv.Close()
+	f := New()
+	var log bytes.Buffer
+	f.SetDebug(debuglog.New(&log, "test"))
+	ctx := WithSignIn(t.Context(), func(context.Context, SignIn) (string, string, bool) { return "ann", "hunter2", true })
+	for _, r := range []Request{
+		{URL: strings.Replace(srv.URL, "//", "//ann:hunter2@", 1) + "/a"},
+		{URL: srv.URL + "/a"},
+		{URL: srv.URL + "/script", Mode: "cors", Credentials: "same-origin", InitiatorOrigin: srv.URL, Referrer: srv.URL + "/", Header: http.Header{"Authorization": {"Basic YW5uOmh1bnRlcjI="}}},
+	} {
+		got = nil
+		if _, err := f.Do(ctx, r); err != nil {
+			t.Error(r.URL, err)
+		}
+		if all := strings.Join(got, " "); all == "" && len(got) == 0 || strings.Contains(all, "Basic") || strings.Contains(all, "hunter2") {
+			t.Errorf("%s: the other origin got %q", r.URL, got)
+		}
+	}
+	if s := log.String(); s == "" || strings.Contains(s, "hunter2") || strings.Contains(s, "YW5uOmh1bnRlcjI") {
+		t.Errorf("the debug log: %s", s)
 	}
 }

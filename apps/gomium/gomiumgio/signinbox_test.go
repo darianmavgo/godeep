@@ -111,3 +111,58 @@ func TestSignInBox(t *testing.T) {
 		t.Error("the box is there after another address")
 	}
 }
+
+// What was signed in with in incognito windows is gone with the last of them, and
+// the normal ones never had it.
+func TestSignInIncognito(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if _, _, ok := r.BasicAuth(); !ok && r.URL.Path == "/in" {
+			w.Header().Set("WWW-Authenticate", `Basic realm="A"`)
+			w.WriteHeader(401)
+		}
+		fmt.Fprint(w, `<!doctype html>page`)
+	}))
+	defer srv.Close()
+	b := &browserRig{t: t, st: settings.Open(memfs.New("GODEEPDATA"))}
+	b.open(srv.URL+"/a", false, nil)
+	normal := b.opened[0]
+	asks := func(r *settingsRig) *serverAsk {
+		t.Helper()
+		tab := r.win.tab()
+		tab.navigate(srv.URL+"/in", true)
+		for end := time.Now().Add(20 * time.Second); tab.loading && tab.serverAsk() == nil; time.Sleep(2 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("still loading")
+			}
+			r.frame(16*time.Millisecond, r.win.Frame)
+		}
+		return tab.serverAsk()
+	}
+	normal.press("N", key.ModShortcut|key.ModShift)
+	r := b.last(2)
+	a := asks(r)
+	if a == nil {
+		t.Fatal("it doesn't ask")
+	}
+	r.win.tab().signsIn(a.SignIn, "ann", "right", true)
+	r.run()
+	if asks(r) != nil {
+		t.Error("it asks again in the same window")
+	}
+	r.run()
+	if a := asks(normal); a == nil {
+		t.Error("the normal window has it")
+	} else {
+		normal.win.tab().signsIn(a.SignIn, "", "", false)
+		normal.run()
+	}
+	r.win.Closed()
+	normal.press("N", key.ModShortcut|key.ModShift)
+	again := b.last(3)
+	if asks(again) == nil {
+		t.Error("a later incognito window has it")
+	}
+	again.win.Closed()
+	normal.win.Closed()
+}
