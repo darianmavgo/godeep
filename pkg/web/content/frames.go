@@ -389,6 +389,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	sub.setUnshown(p.isUnshown(n))
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
+	p.tellWatchers()
 	for _, m := range f.early {
 		if m.from == 0 {
 			sub.DeliverMessage(m.data, m.origin)
@@ -609,6 +610,7 @@ func (p *Page) closeFrame(n *dom.Node) {
 	if f := p.frames[n]; f != nil {
 		f.close()
 		delete(p.frames, n)
+		p.tellWatchers()
 		p.dropPicture(n)
 	}
 }
