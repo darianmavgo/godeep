@@ -194,7 +194,11 @@ func menuCase(label string) string {
 func (w *Window) menuEvents(gtx layout.Context) {
 	t := w.tab()
 	if w.searchBtn.Clicked(gtx) {
-		w.tabSearch(gtx)
+		if w.finder.open {
+			w.finder.open = false
+		} else {
+			w.finder.show()
+		}
 	}
 	if t.accountBtn.Clicked(gtx) {
 		w.menu.show(image.Pt(-gtx.Dp(44), gtx.Dp(stripH+barH-4)), 260, []menuItem{

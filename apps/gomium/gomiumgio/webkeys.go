@@ -137,6 +137,10 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 
 func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 	ws := &w.web
+	if do := commandIn(shortcuts(), e); do != cmdNone { // Ctrl+Shift+A isn't Ctrl+A
+		w.command(gtx, do)
+		return
+	}
 	if e.Modifiers.Contain(key.ModShortcut) {
 		switch e.Name {
 		case "C", "X":
@@ -150,10 +154,6 @@ func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 			ws.dirtyPaint = true
 			return
 		}
-	}
-	if do := commandIn(shortcuts(), e); do != cmdNone {
-		w.command(gtx, do)
-		return
 	}
 	if slices.Contains([]key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown}, e.Name) {
 		ws.scrollKeys = append(ws.scrollKeys, e)

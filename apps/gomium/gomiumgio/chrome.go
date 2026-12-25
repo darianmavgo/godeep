@@ -137,8 +137,9 @@ func (w *Window) strip(gtx layout.Context) layout.Dimensions {
 			w.caption(gtx)
 		}
 	}
-	w.iconButton(gtx, &w.searchBtn, image.Rect(0, 0, btn, btn).Add(image.Pt(start+gtx.Dp(6), top)), "tabsearch", 18, gtx.Dp(10), w.pal.bar, w.pal.icon, true)
-	w.hint(&w.searchBtn, "Search tabs")
+	w.searchAt = image.Rect(0, 0, btn, btn).Add(image.Pt(start+gtx.Dp(6), top))
+	w.iconButton(gtx, &w.searchBtn, w.searchAt, "tabsearch", 18, gtx.Dp(10), w.pal.bar, w.pal.icon, true)
+	w.hint(&w.searchBtn, "Search Tabs")
 
 	left, gap := start+gtx.Dp(40), gtx.Dp(6)
 	room := max(0, end-left-gap-btn-spare)

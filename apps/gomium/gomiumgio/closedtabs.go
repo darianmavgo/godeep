@@ -4,6 +4,7 @@ import (
 	"image"
 	"maps"
 	"slices"
+	"time"
 
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
@@ -36,6 +37,7 @@ type closedEntry struct {
 	tabs   []keptTab
 	cur    int
 	window bool
+	gone   time.Time
 	id     int // for menus, which stay open while others close and reopen tabs
 }
 
@@ -90,7 +92,7 @@ func (p *Profile) close(e closedEntry) {
 	p.closedMu.Lock()
 	defer p.closedMu.Unlock()
 	p.closedID++
-	e.id = p.closedID
+	e.id, e.gone = p.closedID, time.Now()
 	p.closed = append(p.closed, e)
 	if n := len(p.closed) - maxClosed; n > 0 {
 		p.closed = slices.Delete(p.closed, 0, n)

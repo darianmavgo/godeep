@@ -1129,7 +1129,7 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 	if !ws.wantKeys && !ws.opened {
 		return
 	}
-	busy := gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+	busy := w.editing(gtx)
 	ws.wantKeys, ws.opened = false, false
 	if !busy && !gtx.Focused(&ws.viewTag) {
 		gtx.Execute(key.FocusCmd{Tag: &ws.viewTag})

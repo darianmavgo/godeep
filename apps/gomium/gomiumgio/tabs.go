@@ -65,6 +65,8 @@ type Window struct {
 	marks     markBar
 	card      tabCard
 	tips      tooltips
+	finder    tabFinder
+	searchAt  image.Rectangle // the button's place
 	loads     loadList
 	starred   starBubble
 	shows     int // how often a tab was shown, see Tab.shown
@@ -348,6 +350,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		}),
 	)
 	w.layoutCard(gtx)
+	w.layoutFinder(gtx)
 	w.layoutMenu(gtx)
 	w.layoutDeparture(gtx)
 	w.layoutTip(gtx)

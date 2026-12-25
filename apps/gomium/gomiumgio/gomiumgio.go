@@ -626,12 +626,12 @@ func (w *Tab) keys(gtx layout.Context) {
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.dialog() != nil
-	if (!inField || w.asked.shown != nil || w.info.open) && (!dialog || gtx.Focused(&w.bar)) {
+	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	free := !dialog && w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
+	free := !dialog && w.web.has() && !w.web.hasFocus() && !w.editing(gtx)
 	if free {
 		if w.web.freeKeys == nil {
 			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})
@@ -675,6 +675,11 @@ func (w *Tab) keys(gtx layout.Context) {
 				if !w.win.driven() {
 					w.answer("")
 				}
+				continue
+			}
+			if w.win.finder.open {
+				w.win.finder.open = false
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 				continue
 			}
 			if w.info.open {

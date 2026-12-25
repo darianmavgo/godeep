@@ -1,7 +1,6 @@
 package gomiumgio
 
 import (
-	"image"
 	"io"
 	"slices"
 	"strconv"
@@ -56,21 +55,12 @@ func (w *Window) appMenu() []menuItem {
 		}},
 		{label: "More too&ls", icon: "tools", sub: func() []menuItem {
 			return []menuItem{
-				{label: "Tab search", icon: "managesearch", keys: keysFor(cmdTabSearch), act: w.tabSearch},
+				{label: "Tab search", icon: "managesearch", keys: keysFor(cmdTabSearch), act: func(layout.Context) { w.finder.show() }},
 				{label: "&Developer tools", icon: "code", keys: keysFor(cmdDevTools), line: true, act: do(cmdDevTools)},
 			}
 		}},
 		{label: "Settin&gs", icon: "settings", keys: keysFor(cmdSettings), line: true, act: do(cmdSettings)},
 	}
-}
-
-// tabSearch lists the open tabs, in the window's corner.
-func (w *Window) tabSearch(gtx layout.Context) {
-	var items []menuItem
-	for i, tb := range w.tabs {
-		items = append(items, menuItem{label: plainLabel(tb.title()), own: true, act: func(layout.Context) { w.selectTab(i) }})
-	}
-	w.menu.show(image.Pt(gtx.Dp(6), gtx.Dp(38)), 320, items)
 }
 
 // plainLabel is a page's or a person's text as a label, without a letter to press.

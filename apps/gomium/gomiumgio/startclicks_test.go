@@ -206,11 +206,14 @@ func TestStartPageClicks(t *testing.T) {
 	if got := win.tab().currentURL(); got != BookmarksURL {
 		t.Errorf("Bookmarks opened %q", got)
 	}
-	menu("tabsearch", 20, 20)
-	item("New Tab")
-	if win.cur != 0 {
-		t.Errorf("tab search shows tab %d", win.cur)
+	r.click(20, 20)
+	run()
+	if !win.finder.open {
+		t.Error("the tab search did not open")
 	}
+	r.click(20, 20)
+	win.selectTab(0)
+	run()
 
 	// The search box opens what is typed in it.
 	typeIn(id("q"), HistoryURL)

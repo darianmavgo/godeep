@@ -208,7 +208,7 @@ func keysIn(table []keyCommand, do command) string {
 // editing reports whether one of the window's own text fields has the focus,
 // where some keys move the caret.
 func (w *Tab) editing(gtx layout.Context) bool {
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input)
 }
 
 // commandFilters are the keys that do something in the tab.
@@ -289,6 +289,6 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
 	case cmdTabSearch:
-		w.win.tabSearch(gtx)
+		w.win.finder.show()
 	}
 }
