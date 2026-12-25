@@ -1406,7 +1406,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		} else {
 			switch pe := strings.ToLower(strings.TrimSpace(strVal(propPointerEvents))); pe {
-			case "none", "auto", "all":
+			case "none", "auto", "visible", "fill", "all", "stroke", "painted", "visiblepainted", "visiblefill", "visiblestroke", "bounding-box":
 				st.PointerEvents = pe
 			}
 		}
