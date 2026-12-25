@@ -2,6 +2,7 @@ package css
 
 import (
 	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -223,8 +224,346 @@ func (on Screen) Matches(s string) bool {
 	if out, in, ok := strings.Cut(s, mediaWithin); ok {
 		return on.Matches(out) && on.Matches(in)
 	}
-	matches, _ := on.Media(s)
-	return matches
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return true
+	}
+	if on.W <= 0 {
+		on.W = defaultMediaWidth
+	}
+	if on.H <= 0 {
+		on.H = defaultMediaHeight
+	}
+	if on.Ratio <= 0 {
+		on.Ratio = 1
+	}
+	for _, part := range strings.Split(s, ",") {
+		if evalMediaQueryFor(strings.TrimSpace(part), on) {
+			return true
+		}
+	}
+	return false
+}
+
+func evalMediaQueryFor(q string, on Screen) bool {
+	l := strings.ToLower(strings.TrimSpace(q))
+	if l == "" {
+		return true
+	}
+	negate := false
+	if strings.HasPrefix(l, "not ") {
+		negate = true
+		l = strings.TrimSpace(l[4:])
+	} else if strings.HasPrefix(l, "only ") {
+		l = strings.TrimSpace(l[5:])
+	}
+	ok := true
+	// Check leading media type (before any '(' or 'and').
+	if !strings.HasPrefix(l, "(") {
+		first := l
+		rest := ""
+		if idx := strings.IndexAny(first, " \t("); idx >= 0 {
+			rest = strings.TrimSpace(first[idx:])
+			first = first[:idx]
+		}
+		switch first {
+		case "", "all", "screen":
+		case "print", "speech", "aural", "braille", "embossed", "handheld", "projection", "tty", "tv":
+			ok = false
+		}
+		if strings.HasPrefix(rest, "and ") {
+			l = strings.TrimSpace(rest[4:])
+		} else if strings.HasPrefix(rest, "(") {
+			l = rest
+		} else {
+			l = ""
+		}
+	}
+	if ok && l != "" {
+		ok = evalMediaConditionFor(l, on)
+	}
+	if negate {
+		return !ok
+	}
+	return ok
+}
+
+// evalMediaConditionFor evaluates a Media Queries Level 4 condition supporting
+// balanced nested parentheses, "and", "or", and "not (...)".
+func evalMediaConditionFor(cond string, on Screen) bool {
+	cond = stripOuterParens(strings.TrimSpace(cond))
+	if cond == "" {
+		return true
+	}
+	if parts := splitMediaTopLevel(cond, "or"); len(parts) > 1 {
+		for _, p := range parts {
+			if evalMediaConditionFor(p, on) {
+				return true
+			}
+		}
+		return false
+	}
+	if parts := splitMediaTopLevel(cond, "and"); len(parts) > 1 {
+		for _, p := range parts {
+			if !evalMediaConditionFor(p, on) {
+				return false
+			}
+		}
+		return true
+	}
+	if strings.HasPrefix(cond, "not ") {
+		return !evalMediaConditionFor(strings.TrimSpace(cond[4:]), on)
+	}
+	if strings.HasPrefix(cond, "not(") {
+		return !evalMediaConditionFor(strings.TrimSpace(cond[3:]), on)
+	}
+	return evalMediaFeatureFor(cond, on)
+}
+
+func stripOuterParens(s string) string {
+	for len(s) >= 2 && s[0] == '(' && s[len(s)-1] == ')' {
+		depth := 0
+		wrapsAll := true
+		for i := 0; i < len(s); i++ {
+			switch s[i] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+				if depth == 0 && i < len(s)-1 {
+					wrapsAll = false
+				}
+			}
+		}
+		if !wrapsAll || depth != 0 {
+			break
+		}
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
+func splitMediaTopLevel(s, kw string) []string {
+	var parts []string
+	depth := 0
+	start := 0
+	kwLen := len(kw)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		}
+		if depth == 0 && i+kwLen <= len(s) && s[i:i+kwLen] == kw {
+			beforeOK := i == 0 || isSpace(s[i-1]) || s[i-1] == ')'
+			afterIdx := i + kwLen
+			afterOK := afterIdx == len(s) || isSpace(s[afterIdx]) || s[afterIdx] == '('
+			if beforeOK && afterOK {
+				parts = append(parts, strings.TrimSpace(s[start:i]))
+				start = afterIdx
+				i = afterIdx - 1
+			}
+		}
+	}
+	parts = append(parts, strings.TrimSpace(s[start:]))
+	return parts
+}
+
+func evalMediaFeatureFor(expr string, on Screen) bool {
+	vw, vh, dark := on.W, on.H, on.Dark
+	if name, val, hasVal := strings.Cut(expr, ":"); hasVal {
+		name = strings.TrimSpace(name)
+		val = strings.TrimSpace(val)
+		if ok, known := on.ratioFeature(name, val); known {
+			return ok
+		}
+		switch name {
+		case "prefers-reduced-motion":
+			return val == "reduce" == ReducedMotion()
+		case "prefers-color-scheme":
+			if dark {
+				return val == "dark"
+			}
+			return val == "light"
+		case "forced-colors":
+			return val == "none"
+		case "prefers-contrast", "prefers-reduced-transparency", "prefers-reduced-data":
+			return val == "no-preference"
+		case "inverted-colors", "scripting", "update", "color-gamut", "dynamic-range", "video-dynamic-range",
+			"overflow-block", "overflow-inline", "display-mode", "grid":
+			return slices.Contains(strings.Fields(mediaValues[name]), val)
+		case "min-color":
+			v, err := strconv.Atoi(val)
+			return err == nil && v <= 8
+		case "color":
+			return val == "8"
+		case "max-color":
+			v, err := strconv.Atoi(val)
+			return err == nil && v >= 8
+		case "hover", "any-hover":
+			return val == "hover"
+		case "pointer", "any-pointer":
+			return val == "fine"
+		case "orientation":
+			if vh > vw {
+				return val == "portrait"
+			}
+			return val == "landscape"
+		case "max-width", "max-device-width":
+			if px, ok := on.mediaLengthPx(val, vw); ok {
+				return vw <= px
+			}
+			return false
+		case "min-width", "min-device-width":
+			if px, ok := on.mediaLengthPx(val, vw); ok {
+				return vw >= px
+			}
+			return false
+		case "max-height", "max-device-height":
+			if px, ok := on.mediaLengthPx(val, vh); ok {
+				return vh <= px
+			}
+			return false
+		case "min-height", "min-device-height":
+			if px, ok := on.mediaLengthPx(val, vh); ok {
+				return vh >= px
+			}
+			return false
+		}
+		return false // as every browser does with one that it doesn't know
+	}
+	switch expr = strings.TrimSpace(expr); expr {
+	case "prefers-reduced-motion":
+		return ReducedMotion()
+	case "color", "hover", "any-hover", "pointer", "any-pointer", "width", "height", "device-width", "device-height", "aspect-ratio", "device-aspect-ratio", "orientation", "resolution",
+		"-webkit-device-pixel-ratio", "-webkit-transform-3d", "prefers-color-scheme", "scripting", "update", "color-gamut", "display-mode", "overflow-block", "overflow-inline":
+		return true // what it is isn't none or 0
+	}
+	// Media Queries Level 4 range syntax, e.g. (width >= 1012px), (width < 48rem),
+	// (48rem <= width < 64rem), (height <= 600px).
+	if ok, handled := evalMediaRangeFor(expr, on); handled {
+		return ok
+	}
+	return false
+}
+
+// mediaValues are the values that are so of a window on a common screen.
+var mediaValues = map[string]string{"inverted-colors": "none", "scripting": "enabled", "update": "fast", "color-gamut": "srgb", "dynamic-range": "standard",
+	"video-dynamic-range": "standard", "overflow-block": "scroll", "overflow-inline": "scroll", "display-mode": "browser", "grid": "0"}
+
+func evalMediaRangeFor(expr string, on Screen) (bool, bool) {
+	vw, vh := on.W, on.H
+	// Tokenize into alternating operands and comparison operators (<=, >=, <, >, =).
+	var tokens []string
+	var ops []string
+	i := 0
+	start := 0
+	for i < len(expr) {
+		if expr[i] == '<' || expr[i] == '>' || expr[i] == '=' {
+			tokens = append(tokens, strings.TrimSpace(expr[start:i]))
+			op := expr[i : i+1]
+			if i+1 < len(expr) && expr[i+1] == '=' && (expr[i] == '<' || expr[i] == '>') {
+				op = expr[i : i+2]
+				i++
+			}
+			ops = append(ops, op)
+			i++
+			start = i
+			continue
+		}
+		i++
+	}
+	if len(ops) == 0 {
+		return true, false
+	}
+	tokens = append(tokens, strings.TrimSpace(expr[start:]))
+	if len(tokens) != len(ops)+1 {
+		return true, false
+	}
+	resolve := func(tok string) (float64, bool) {
+		switch tok {
+		case "width", "device-width":
+			return vw, true
+		case "height", "device-height":
+			return vh, true
+		case "resolution":
+			return on.ratio(), true
+		default:
+			if r, ok := resolution(tok); ok {
+				return r, true
+			}
+			return on.mediaLengthPx(tok, vw)
+		}
+	}
+	vals := make([]float64, len(tokens))
+	for idx, tok := range tokens {
+		v, ok := resolve(tok)
+		if !ok {
+			return false, true
+		}
+		vals[idx] = v
+	}
+	for idx, op := range ops {
+		a, b := vals[idx], vals[idx+1]
+		switch op {
+		case "<":
+			if !(a < b) {
+				return false, true
+			}
+		case "<=":
+			if !(a <= b) {
+				return false, true
+			}
+		case ">":
+			if !(a > b) {
+				return false, true
+			}
+		case ">=":
+			if !(a >= b) {
+				return false, true
+			}
+		case "=":
+			if a != b {
+				return false, true
+			}
+		}
+	}
+	return true, true
+}
+
+func (on Screen) mediaLengthPx(val string, basis float64) (float64, bool) {
+	val = strings.TrimSpace(val)
+	if val == "0" {
+		return 0, true
+	}
+	if strings.HasPrefix(val, "calc(") || strings.HasPrefix(val, "min(") || strings.HasPrefix(val, "max(") {
+		if l, ok := parseLen(val); ok {
+			return ResolveViewport(l, on.medium(), basis, on.W, on.H)
+		}
+		return 0, false
+	}
+	var mult float64
+	switch {
+	case strings.HasSuffix(val, "px"):
+		mult = 1
+		val = strings.TrimSuffix(val, "px")
+	case strings.HasSuffix(val, "rem"):
+		mult = on.medium()
+		val = strings.TrimSuffix(val, "rem")
+	case strings.HasSuffix(val, "em"):
+		mult = on.medium()
+		val = strings.TrimSuffix(val, "em")
+	default:
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
+	if err != nil {
+		return 0, false
+	}
+	return f * mult, true
 }
 
 func readBlock(s string, open int) (string, int) {

@@ -577,7 +577,7 @@ func TestMatchMediaQueries(t *testing.T) {
 		"light": true, "dark": false, "fine": true, "coarse": false, "hover": true, "none": false,
 		"list": true, "notQ": false,
 		"media": "(min-width: 600px)", "multi": "screen and (min-width: 600px), print",
-		"bad": "(min-width: 600px)", "badMatches": true, "isMQL": true, "fns": true,
+		"bad": "not all", "badMatches": false, "isMQL": true, "fns": true,
 	}
 	for k, v := range want {
 		if got[k] != v {

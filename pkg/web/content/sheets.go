@@ -17,9 +17,8 @@ type sheet struct {
 	text     string    // as it came; stale once split
 	media    string    // of the owner
 	disabled bool
-	said     string // by the attribute media
-	opaque   bool   // it came from another site, which didn't let scripts read it
-	gen      int    // changes when text is replaced
+	opaque   bool // it came from another site, which didn't let scripts read it
+	gen      int  // changes when text is replaced
 
 	off    bool     // the link has the attribute disabled
 	split  bool     // scripts look at its rules one by one
@@ -54,8 +53,7 @@ func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
 		s.of = map[*dom.Node]*sheet{}
 	}
 	s.gen++
-	media := strings.TrimSpace(owner.Get("media"))
-	sh := &sheet{owner: owner, text: text, media: media, said: media, gen: s.gen}
+	sh := &sheet{owner: owner, text: text, media: strings.TrimSpace(owner.Get("media")), gen: s.gen}
 	sh.readHead()
 	s.of[owner] = sh
 	p.sheetsChanged(owner)
@@ -120,8 +118,8 @@ func (p *Page) checkSheets() {
 			s.off = off
 			p.sheetsChanged(n)
 		}
-		if m := strings.TrimSpace(n.Get("media")); m != s.said {
-			s.media, s.said = m, m
+		if m := strings.TrimSpace(n.Get("media")); m != s.media {
+			s.media = m
 			s.forget()
 			p.sheetsChanged(n)
 		}
@@ -443,14 +441,6 @@ func (p *Page) handleSheet(a []any) any {
 		sh.blocks = append(sh.blocks[:at], sh.blocks[at+1:]...)
 		changed()
 		return ""
-	case "media":
-		return sh.media
-	case "setMedia": // [setMedia, sheet, text]
-		if len(a) > 2 && sh.media != fmt.Sprint(a[2]) {
-			sh.media = fmt.Sprint(a[2])
-			sh.forget()
-			changed()
-		}
 	case "disable": // [disable, sheet, on]
 		if on := len(a) > 2 && toBoolAny(a[2]); on != sh.disabled {
 			sh.disabled = on

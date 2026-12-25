@@ -7,7 +7,7 @@ func TestScreenRatio(t *testing.T) {
 	one := Screen{W: 1280, H: 800}
 	for q, want := range map[string][2]bool{ // at 1 and at 2
 		"(-webkit-min-device-pixel-ratio: 1.5)":                         {false, true},
-		"(-webkit-min-device-pixel-ratio: 3/2)":                         {false, false},
+		"(-webkit-min-device-pixel-ratio: 3/2)":                         {false, true},
 		"(-webkit-max-device-pixel-ratio: 1.5)":                         {true, false},
 		"only screen and (min-resolution: 192dpi)":                      {false, true},
 		"(resolution > 1.5dppx)":                                        {false, true},
@@ -57,12 +57,12 @@ func TestWholeWidth(t *testing.T) {
 func TestMediaFeaturesOfTheScreen(t *testing.T) {
 	on := Screen{W: 1000, H: 700, Ratio: 1}
 	for q, want := range map[string]bool{
-		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": false,
+		"(inverted-colors)": false, "(inverted-colors: inverted)": false, "(inverted-colors: none)": true,
 		"(-ms-high-contrast: none), (-ms-high-contrast: active)": false, "(-moz-touch-enabled: 0)": false, "(foo)": false, "(foo: bar)": false,
 		"(color)": true, "(monochrome)": false, "(hover)": true, "(scripting: none)": false, "(scripting: enabled)": true, "(update: slow)": false,
 		"(color-gamut: p3)": false, "(color-gamut: srgb)": true, "(dynamic-range: high)": false, "(display-mode: standalone)": false, "(display-mode: browser)": true,
 		"(prefers-reduced-transparency: reduce)": false, "(prefers-contrast)": false, "(prefers-contrast: more)": false, "(forced-colors: active)": false, "(forced-colors)": false,
-		"(min-color: 8)": true, "(orientation)": true, "screen and (width)": true, "not (inverted-colors)": false, "(-webkit-transform-3d)": true,
+		"(min-color: 8)": true, "(orientation)": true, "screen and (width)": true, "not (inverted-colors)": true, "(-webkit-transform-3d)": true,
 	} {
 		if got := on.Matches(q); got != want {
 			t.Errorf("%s: %v, want %v", q, got, want)

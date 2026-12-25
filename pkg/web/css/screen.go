@@ -2,6 +2,7 @@ package css
 
 import (
 	"godeep/pkg/web/dom"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -149,6 +150,47 @@ func (s *Screen) toPx(v string) string {
 	}
 	b.WriteString(v[at:])
 	return b.String()
+}
+
+// ratioFeature evaluates the media features about pixels. unit is false for
+// -webkit-device-pixel-ratio, which is a bare number.
+func (s Screen) ratioFeature(name, val string) (on, known bool) {
+	unit := true
+	name, webkit := strings.CutPrefix(name, "-webkit-")
+	side := ""
+	for _, m := range []string{"min-", "max-"} {
+		if rest, ok := strings.CutPrefix(name, m); ok {
+			name, side = rest, m
+		}
+	}
+	switch {
+	case webkit && name == "device-pixel-ratio":
+		unit = false
+	case !webkit && name == "resolution":
+	default:
+		return false, false
+	}
+	want, ok := 0.0, false
+	if unit {
+		want, ok = resolution(val)
+	} else if v, err := strconv.ParseFloat(val, 64); err == nil {
+		want, ok = v, true
+	} else if a, b, frac := strings.Cut(val, "/"); frac {
+		x, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
+		y, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
+		want, ok = x/y, err1 == nil && err2 == nil && y > 0
+	}
+	if !ok {
+		return false, true
+	}
+	const near = 1e-4 // 96dpi and 2.54cm are not exact
+	switch side {
+	case "min-":
+		return s.ratio() >= want-near, true
+	case "max-":
+		return s.ratio() <= want+near, true
+	}
+	return math.Abs(s.ratio()-want) <= near, true
 }
 
 // resolution reads a number of pixels in a CSS pixel, such as 2x or 192dpi.
