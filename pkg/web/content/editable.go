@@ -229,6 +229,9 @@ func (s *stops) index(q point) int {
 	}
 	last := -1
 	for i := range s.text {
+		if s.after[i] == q {
+			return i + 1
+		}
 		if s.before[i].n == q.n && s.before[i].off >= q.off {
 			return i
 		}
