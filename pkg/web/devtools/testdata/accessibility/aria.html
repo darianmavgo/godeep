@@ -1,0 +1,19 @@
+<!doctype html><title>ARIA</title>
+<div role=button tabindex=0>Div button</div><div role=button aria-label="Said so">Other</div>
+<div role=checkbox aria-checked=mixed aria-labelledby="l1 l2">x</div><span id=l1>First</span> <span id=l2>second</span>
+<div role=tablist><div role=tab aria-selected=true>One</div><div role=tab>Two</div></div><div role=tabpanel aria-label=Panel>Inside</div>
+<div role=heading aria-level=4>Four</div><div role=heading>Two</div>
+<ul role=presentation><li>Item</ul><div role=none>None</div><div role=list><div role=listitem>Listed</div></div>
+<div role=slider aria-valuenow=5 aria-valuemin=0 aria-valuemax=20 aria-valuetext=Five aria-label=S></div>
+<div role=alert>Alert</div><div role=status aria-busy=true>Status</div><div aria-live=polite>Live <b>region</b></div>
+<div role=dialog aria-modal=true aria-label=D>Dialog</div><div role=grid aria-label=G><div role=row><div role=columnheader>H</div><div role=gridcell>C</div></div></div>
+<div role=tree aria-label=T><div role=treeitem aria-expanded=true>Branch<div role=group><div role=treeitem>Leaf</div></div></div></div>
+<div role=combobox aria-expanded=false aria-label=C>Choice</div><div role=textbox contenteditable aria-label=B>Box</div>
+<div role=img aria-label=I></div><div role=separator></div><div role=region>Unnamed</div><div role=region aria-label=R>Named</div>
+<div role=nonsense>Nothing</div><div role="nonsense link">Second role</div><div aria-roledescription=slide role=group>Slide</div>
+<p aria-label=Wrong>Paragraph</p><p title=Tip>Titled</p><div aria-description="Described">Div</div>
+<table><tr><td>a<td>b</table><table><caption>Data</caption><tr><th>H1<th>H2<tr><td>1<td>2</table>
+<table border=1><tr><th scope=row>R<td>1</table>
+<div role=menu aria-label=M><div role=menuitem aria-keyshortcuts=A>A</div><div role=menuitemcheckbox aria-checked=true>B</div></div>
+<div inert><button>Inert</button></div><iframe title=Frame srcdoc="x"></iframe>
+<a>No link</a><a name=anchor>Anchor</a><a href="/x" aria-disabled=true>Disabled</a><div tabindex=-1>Focusable</div>

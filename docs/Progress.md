@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1195 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1197 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1487,9 +1487,11 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| Accessibility domain | 2026-12-25 10:15 | n/a | n/a | The accessibility tree by Chromium's rules, for the pane beside Styles and the tree in Elements: roles, names with all their sources, descriptions, states and why a node is ignored; the same as Chromium 162's saved answers on four pages and for the commands. Left: loadComplete and nodesUpdated (no live updates), frames, aria-owns, the inner parts of date, color, meter and media controls, table heuristics by color. Not run on the Mac |
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Autofill domain | 2026-12-25 09:48 | n/a | n/a | trigger fills a form with an address or a card, with what the panel shows of it (addressFormFilled), tested on a local page (TestAutofill). Left: offering the test addresses on a field in the window, words other than English, country formats, forms that go on in frames, a comparison with Chromium 162 |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
+| DOM domain (Elements tree) | 2026-12-25 09:39 | n/a | n/a | The page's tree and node ids (getDocument, requestChildNodes, describeNode, selectors, paths, frames, shadow trees, pseudo-elements), shared by session.Nodes() with CSS and Overlay; the answers are the same as those of Chromium 162 in testdata. Left: live changes, box model, editing, search, DOMDebugger, user-agent shadow trees, remote objects (needs Runtime). |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
 | WebAuthn domain (virtual authenticators) | 2026-12-25 09:44 | n/a | n/a | Virtual authenticators for the WebAuthn panel, and passkeys in navigator.credentials while they are on: CTAP 2 and U2F, seven kinds of keys, attestation, prf, largeBlob, credProps, the signal methods; signatures checked on a local page (TestWebAuthn). Left: credBlob, credProtect, minPinLength, cmtgKey, conditional mediation, a session shared by two clients, a look at the panel itself, a comparison with Chromium 162 |
 

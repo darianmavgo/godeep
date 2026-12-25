@@ -32,12 +32,6 @@ type axKey struct {
 	at   int
 }
 
-type axPick struct {
-	NodeID        int
-	BackendNodeID int
-	ObjectID      string
-}
-
 func newAccessibility(s *Session) Part {
 	a := &accessibility{s: s, ids: map[axKey]int{}, next: -1000000000}
 	return Part{Commands: Commands{
@@ -54,34 +48,18 @@ func newAccessibility(s *Session) Part {
 
 func (a *accessibility) id(o *content.AXNode) int {
 	if o.Node != nil {
-		return a.s.nodeID(o.Node)
+		return a.s.Nodes().Backend(o.Node)
 	}
-	key := axKey{a.s.nodeID(o.Host), o.Part, o.At}
+	part := o.Part
+	if part == "line" { // of a node, or of a part
+		part += " " + o.Parent.Part
+	}
+	key := axKey{a.s.Nodes().Backend(o.Host), part, o.At}
 	if a.ids[key] == 0 {
 		a.next--
 		a.ids[key] = a.next
 	}
 	return a.ids[key]
-}
-
-// find is the node that a command is about.
-func (a *accessibility) find(pick axPick) (*dom.Node, error) {
-	var n *dom.Node
-	switch {
-	case pick.NodeID != 0:
-		n = a.s.nodeOf(pick.NodeID)
-		if n == nil {
-			return nil, &Error{Code: serverError, Message: "Could not find node with given id"}
-		}
-	case pick.BackendNodeID != 0:
-		n = a.s.nodeOf(pick.BackendNodeID)
-		if n == nil {
-			return nil, &Error{Code: serverError, Message: "No node found for given backend id"}
-		}
-	default:
-		return nil, &Error{Code: serverError, Message: "Either nodeId, backendNodeId or objectId must be specified"}
-	}
-	return n, nil
 }
 
 func (a *accessibility) enabled() error {
@@ -167,13 +145,13 @@ func (a *accessibility) under(o *content.AXNode) (l []fields) {
 
 func (a *accessibility) partial(c *Call) (any, error) {
 	var in struct {
-		axPick
+		NodeRef
 		FetchRelatives *bool
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.find(in.axPick)
+	n, err := a.s.Nodes().Find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -217,11 +195,11 @@ func (a *accessibility) ancestors(c *Call) (any, error) {
 	if err := a.enabled(); err != nil {
 		return nil, err
 	}
-	var in axPick
+	var in NodeRef
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.find(in)
+	n, err := a.s.Nodes().Find(in)
 	if err != nil {
 		return nil, err
 	}
@@ -278,14 +256,14 @@ func each(o *content.AXNode, f func(*content.AXNode)) {
 
 func (a *accessibility) query(c *Call) (any, error) {
 	var in struct {
-		axPick
+		NodeRef
 		AccessibleName *string
 		Role           *string
 	}
 	if err := c.Bind(&in); err != nil {
 		return nil, err
 	}
-	n, err := a.find(in.axPick)
+	n, err := a.s.Nodes().Find(in.NodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -296,6 +274,9 @@ func (a *accessibility) query(c *Call) (any, error) {
 	l := []fields{}
 	if o := of(n); o != nil {
 		each(o, func(k *content.AXNode) {
+			if k.Part == "line" {
+				return
+			}
 			if role, _, _ := content.AXRole(k.Role); in.Role != nil && *in.Role != role {
 				return
 			}
@@ -326,7 +307,7 @@ func roleOf(role string) (name, number fields) {
 // none says that a node has no object.
 func (a *accessibility) none(n *dom.Node) fields {
 	role, number := roleOf("None")
-	return fields{"nodeId": "0", "ignored": true, "role": role, "chromeRole": number, "backendDOMNodeId": a.s.nodeID(n),
+	return fields{"nodeId": "0", "ignored": true, "role": role, "chromeRole": number, "backendDOMNodeId": a.s.Nodes().Backend(n),
 		"ignoredReasons": []fields{{"name": "notRendered", "value": value("boolean", true)}}}
 }
 
@@ -336,7 +317,7 @@ func (a *accessibility) related(l []content.AXRelated) []fields {
 		if r.Node == nil || r.Node.Node == nil {
 			continue
 		}
-		f := fields{"backendDOMNodeId": a.s.nodeID(r.Node.Node)}
+		f := fields{"backendDOMNodeId": a.s.Nodes().Backend(r.Node.Node)}
 		if id := r.Node.Node.Get("id"); r.Node.Node.Type == dom.TypeElement && id != "" {
 			f["idref"] = id
 		}
@@ -358,7 +339,13 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 	}
 	f["childIds"] = kids
 	if o.Node != nil {
-		f["backendDOMNodeId"] = a.s.nodeID(o.Node)
+		f["backendDOMNodeId"] = a.s.Nodes().Backend(o.Node)
+	} else {
+		for _, n := range a.s.Nodes().pseudos(o.Host) {
+			if n.Tag == o.Part {
+				f["backendDOMNodeId"] = a.s.Nodes().Backend(n)
+			}
+		}
 	}
 	if o.Parent != nil {
 		f["parentId"] = strconv.Itoa(a.id(o.Parent))

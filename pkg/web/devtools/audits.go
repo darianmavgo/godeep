@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"godeep/pkg/web/content"
-	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
 
@@ -69,24 +68,9 @@ func (a *audits) watch() {
 		a.tell(i)
 	}
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
-		a.add("QuirksModeIssue", "quirksModeIssueDetails", fields{"isLimitedQuirksMode": !p.Doc.Quirks(), "documentNodeId": a.s.nodeID(p.Doc),
+		a.add("QuirksModeIssue", "quirksModeIssueDetails", fields{"isLimitedQuirksMode": !p.Doc.Quirks(), "documentNodeId": a.s.Nodes().Backend(p.Doc),
 			"url": p.URL, "frameId": a.s.FrameID(), "loaderId": a.s.LoaderID()})
 	}
-}
-
-// nodeID is n as the protocol's BackendNodeId.
-func (s *Session) nodeID(n *dom.Node) int {
-	if p := s.page; p.EnsureJS() == nil && p.JSDOM != nil {
-		return p.JSDOM.ID(n)
-	}
-	return 0
-}
-
-func (s *Session) nodeOf(id int) *dom.Node {
-	if p := s.page; p.EnsureJS() == nil && p.JSDOM != nil {
-		return p.JSDOM.Node(id)
-	}
-	return nil
 }
 
 // violationType is what a policy was broken with (ContentSecurityPolicyViolationType).
@@ -139,7 +123,7 @@ func (a *audits) tell(i content.Issue) {
 func (a *audits) forms(c *Call) (any, error) {
 	if c.Page != nil && c.Page.Doc != nil && a.on {
 		for _, i := range formIssues(c.Page.Doc) {
-			d := fields{"errorType": i.kind, "frameId": a.s.FrameID(), "violatingNodeId": a.s.nodeID(i.node)}
+			d := fields{"errorType": i.kind, "frameId": a.s.FrameID(), "violatingNodeId": a.s.Nodes().Backend(i.node)}
 			if i.attr != "" {
 				d["violatingNodeAttribute"] = i.attr
 			}

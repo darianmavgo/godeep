@@ -132,7 +132,7 @@ GraphicsObject Term Math DisclosureTriangle DisclosureTriangleGrouped LayoutTabl
 	axInName = axNames(`DescriptionList List Abbr Canvas Caption Code ContentDeletion ContentInsertion Definition Details Emphasis Figcaption Footer
 GenericContainer InlineTextBox LabelText LayoutTable LayoutTableRow Legend ListItem Mark None Paragraph Region Ruby Section SectionWithoutName Strong
 Subscript Superscript SvgRoot Time`)
-	axNameless = axNames(`Caption Code Definition ContentDeletion Emphasis GenericContainer SectionWithoutName ContentInsertion Mark None Paragraph Strong
+	axNameless = axNames(`Caption Code Definition ContentDeletion Emphasis GenericContainer ContentInsertion Mark None Paragraph Strong
 Subscript Suggestion Superscript Term Time`)
 
 	// What the ARIA attributes may be said of, by ARIA role.

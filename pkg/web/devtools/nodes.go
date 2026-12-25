@@ -1,0 +1,614 @@
+package devtools
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"slices"
+	"unicode/utf16"
+	"weak"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+)
+
+// Nodes is what the client knows of the document: the nodes it was told of and
+// their ids. DOM fills it, and other domains name nodes by it, as those of
+// Chromium do with their InspectorDOMAgent. It is for the functions of parts.
+//
+// A node has two ids. Its nodeId is there once the client was sent the node, and
+// is forgotten when the node leaves the document or the client asks for the
+// document again. Its backendNodeId it has for good.
+type Nodes struct {
+	s     *Session
+	on    bool
+	white bool // text of only white space counts
+
+	last  int
+	byID  map[int]*bound
+	doc   map[*dom.Node]*bound
+	loose []map[*dom.Node]*bound      // the trees that are not in the document
+	pages map[*dom.Node]*content.Page // by their documents
+	parts map[partOf]*dom.Node
+
+	lastBackend int
+	backend     map[weak.Pointer[dom.Node]]int
+	byBackend   map[int]weak.Pointer[dom.Node]
+
+	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
+	OfObject func(objectID string) (*dom.Node, error)
+}
+
+// partOf is a pseudo-element, tag (::before), of an element.
+type partOf struct {
+	host *dom.Node
+	tag  string
+}
+
+// bound is a node that the client knows, and what it knows of it.
+type bound struct {
+	id    int
+	n     *dom.Node
+	in    map[*dom.Node]*bound // the tree it is in
+	asked bool                 // it has the children too
+	count int                  // or how many there are
+	kids  []*bound
+	other []*bound // the shadow tree, the document of a frame, the content of a template and pseudo-elements
+}
+
+// Nodes is what the client of s knows of the document.
+func (s *Session) Nodes() *Nodes {
+	if s.nodes == nil {
+		s.nodes = &Nodes{s: s, parts: map[partOf]*dom.Node{}, backend: map[weak.Pointer[dom.Node]]int{}, byBackend: map[int]weak.Pointer[dom.Node]{}}
+		s.nodes.forget()
+	}
+	return s.nodes
+}
+
+// forget drops all that the client knows.
+func (t *Nodes) forget() {
+	t.byID, t.doc, t.loose = map[int]*bound{}, map[*dom.Node]*bound{}, nil
+	t.pages = map[*dom.Node]*content.Page{}
+	maps.DeleteFunc(t.parts, func(k partOf, _ *dom.Node) bool { return t.Page(k.host) == nil })
+	for n, id := range t.backend {
+		if n.Value() == nil {
+			delete(t.backend, n)
+			delete(t.byBackend, id)
+		}
+	}
+}
+
+// Node is the node with a nodeId, or nil.
+func (t *Nodes) Node(id int) *dom.Node {
+	if b := t.byID[id]; b != nil {
+		return b.n
+	}
+	return nil
+}
+
+// Known is the nodeId of n in the document, 0 if the client doesn't know it.
+func (t *Nodes) Known(n *dom.Node) int {
+	if b := t.doc[n]; b != nil {
+		return b.id
+	}
+	return 0
+}
+
+// Backend is the backendNodeId of n.
+func (t *Nodes) Backend(n *dom.Node) int {
+	if n == nil {
+		return 0
+	}
+	w := weak.Make(n)
+	id := t.backend[w]
+	if id == 0 {
+		t.lastBackend++
+		id = t.lastBackend
+		t.backend[w], t.byBackend[id] = id, w
+	}
+	return id
+}
+
+// OfBackend is the node with a backendNodeId, or nil.
+func (t *Nodes) OfBackend(id int) *dom.Node {
+	if w, ok := t.byBackend[id]; ok {
+		return w.Value()
+	}
+	return nil
+}
+
+// NodeRef is how a command names a node. It is to be embedded in the command's parameters.
+type NodeRef struct {
+	NodeID        *int    `json:"nodeId"`
+	BackendNodeID *int    `json:"backendNodeId"`
+	ObjectID      *string `json:"objectId"`
+}
+
+var errNoNode = errors.New("Could not find node with given id")
+
+// Find is the node that r names. The errors are Chromium's.
+func (t *Nodes) Find(r NodeRef) (*dom.Node, error) {
+	switch {
+	case r.NodeID != nil:
+		if n := t.Node(*r.NodeID); n != nil {
+			return n, nil
+		}
+		return nil, errNoNode
+	case r.BackendNodeID != nil:
+		if n := t.OfBackend(*r.BackendNodeID); n != nil {
+			return n, nil
+		}
+		return nil, errors.New("No node found for given backend id")
+	case r.ObjectID != nil:
+		if t.OfObject == nil {
+			return nil, errors.New("Invalid remote object id")
+		}
+		return t.OfObject(*r.ObjectID)
+	}
+	return nil, errors.New("Either nodeId, backendNodeId or objectId must be specified")
+}
+
+// Element is the element with a nodeId.
+func (t *Nodes) Element(id int) (*dom.Node, error) {
+	n := t.Node(id)
+	switch {
+	case n == nil:
+		return nil, errNoNode
+	case n.Type != dom.TypeElement:
+		return nil, errors.New("Node is not an Element")
+	}
+	return n, nil
+}
+
+// Page is the page that n is in the document of: that of the tab or of a frame. It
+// is nil for a node that is in none.
+func (t *Nodes) Page(n *dom.Node) *content.Page {
+	doc := n.Document()
+	if doc == nil || t.s.page == nil {
+		return nil
+	}
+	if p := t.pages[doc]; p != nil && p.Doc == doc {
+		return p
+	}
+	clear(t.pages)
+	var add func(p *content.Page)
+	add = func(p *content.Page) {
+		t.pages[p.Doc] = p
+		p.Frames(func(_ *dom.Node, sub *content.Page) { add(sub) })
+	}
+	add(t.s.page)
+	return t.pages[doc]
+}
+
+// frameDoc is the document that the element n shows, if it is a frame.
+func (t *Nodes) frameDoc(n *dom.Node) *dom.Node {
+	if p := t.Page(n); p != nil {
+		if sub := p.FramePage(n); sub != nil {
+			return sub.Doc
+		}
+	}
+	return nil
+}
+
+// owner is the element that shows the document doc in a frame, or nil.
+func (t *Nodes) owner(doc *dom.Node) (at *dom.Node) {
+	p := t.Page(doc)
+	if p == nil {
+		return nil
+	}
+	for _, out := range t.pages {
+		out.Frames(func(n *dom.Node, sub *content.Page) {
+			if sub == p {
+				at = n
+			}
+		})
+	}
+	return at
+}
+
+// FrameIDOf names the frame that shows the document doc.
+func (t *Nodes) FrameIDOf(doc *dom.Node) string {
+	if at := t.owner(doc); at != nil {
+		return frameName(at)
+	}
+	return t.s.FrameID()
+}
+
+func frameName(at *dom.Node) string { return fmt.Sprintf("%p", at) }
+
+// up is what n is in for the client.
+func (t *Nodes) up(n *dom.Node) *dom.Node {
+	if n.Type == dom.TypeDocument {
+		return t.owner(n)
+	}
+	return n.Up()
+}
+
+// Push is the nodeId of n. If the client doesn't know n, it is sent what is around n
+// first. It is 0 before the client has asked for the document.
+func (t *Nodes) Push(n *dom.Node) int {
+	if t.s.page == nil || n == nil {
+		return 0
+	}
+	if id := t.push(n, t.doc); id != 0 {
+		return id
+	}
+	if t.Known(t.s.page.Doc) == 0 {
+		return 0
+	}
+	top := n
+	for up := t.up(top); up != nil; up = t.up(top) {
+		top = up
+	}
+	for _, m := range t.loose { // it may know that tree already
+		if id := t.push(n, m); id != 0 {
+			return id
+		}
+	}
+	m := map[*dom.Node]*bound{}
+	t.loose = append(t.loose, m)
+	t.s.Event("DOM.setChildNodes", map[string]any{"parentId": 0, "nodes": []*node{t.build(top, 0, false, m, nil)}})
+	return t.push(n, m)
+}
+
+func (t *Nodes) push(n *dom.Node, m map[*dom.Node]*bound) int {
+	var path []*dom.Node
+	for at := n; m[at] == nil; at = t.up(at) {
+		if at == nil {
+			return 0
+		}
+		path = append(path, at)
+	}
+	for i := len(path) - 1; i >= 0; i-- {
+		if b := m[t.up(path[i])]; b != nil {
+			t.children(b, 1, false)
+		}
+	}
+	if b := m[n]; b != nil {
+		return b.id
+	}
+	return 0
+}
+
+// children sends the client those of b, that many levels of them.
+func (t *Nodes) children(b *bound, depth int, pierce bool) {
+	if !holds(b.n) {
+		return
+	}
+	if !b.asked {
+		t.s.Event("DOM.setChildNodes", map[string]any{"parentId": b.id, "nodes": t.kids(b.n, b, depth, pierce, b.in, nil)})
+		return
+	}
+	if depth > 1 {
+		for _, k := range b.kids {
+			t.children(k, depth-1, pierce)
+		}
+	}
+}
+
+// bind gives n an id in the tree m.
+func (t *Nodes) bind(n *dom.Node, m map[*dom.Node]*bound) *bound {
+	b := m[n]
+	if b == nil {
+		t.last++
+		b = &bound{id: t.last, n: n, in: m}
+		m[n], t.byID[b.id] = b, b
+	}
+	return b
+}
+
+// unbind forgets b and all that is in it.
+func (t *Nodes) unbind(b *bound) {
+	delete(t.byID, b.id)
+	if b.in[b.n] == b {
+		delete(b.in, b.n)
+	}
+	for _, k := range b.kids {
+		t.unbind(k)
+	}
+	for _, k := range b.other {
+		t.unbind(k)
+	}
+	b.kids, b.other = nil, nil
+}
+
+// node is DOM.Node.
+type node struct {
+	NodeID        int            `json:"nodeId"`
+	ParentID      *int           `json:"parentId,omitempty"`
+	BackendNodeID int            `json:"backendNodeId"`
+	NodeType      int            `json:"nodeType"`
+	NodeName      string         `json:"nodeName"`
+	LocalName     string         `json:"localName"`
+	NodeValue     string         `json:"nodeValue"`
+	ChildCount    *int           `json:"childNodeCount,omitempty"`
+	Children      *[]*node       `json:"children,omitempty"`
+	Attributes    *[]string      `json:"attributes,omitempty"`
+	DocumentURL   *string        `json:"documentURL,omitempty"`
+	BaseURL       *string        `json:"baseURL,omitempty"`
+	PublicID      *string        `json:"publicId,omitempty"`
+	SystemID      *string        `json:"systemId,omitempty"`
+	XMLVersion    *string        `json:"xmlVersion,omitempty"`
+	PseudoType    string         `json:"pseudoType,omitempty"`
+	ShadowType    string         `json:"shadowRootType,omitempty"`
+	FrameID       string         `json:"frameId,omitempty"`
+	Content       *node          `json:"contentDocument,omitempty"`
+	Shadows       []*node        `json:"shadowRoots,omitempty"`
+	Template      *node          `json:"templateContent,omitempty"`
+	Pseudos       []*node        `json:"pseudoElements,omitempty"`
+	Distributed   *[]backendNode `json:"distributedNodes,omitempty"`
+	SVG           bool           `json:"isSVG,omitempty"`
+	Compat        string         `json:"compatibilityMode,omitempty"`
+	Slot          *backendNode   `json:"assignedSlot,omitempty"`
+	Scrolls       bool           `json:"isScrollable,omitempty"`
+}
+
+// backendNode is DOM.BackendNode.
+type backendNode struct {
+	NodeType      int    `json:"nodeType"`
+	NodeName      string `json:"nodeName"`
+	BackendNodeID int    `json:"backendNodeId"`
+}
+
+func (t *Nodes) short(n *dom.Node) backendNode {
+	return backendNode{nodeType(n), n.NodeName(), t.Backend(n)}
+}
+
+func nodeType(n *dom.Node) int {
+	switch n.Type {
+	case dom.TypeElement:
+		return 1
+	case dom.TypeText:
+		if n.Tag == dom.CDATA {
+			return 4
+		}
+		return 3
+	case dom.TypeComment:
+		if n.Tag != "" {
+			return 7
+		}
+		return 8
+	case dom.TypeDocument:
+		return 9
+	case dom.TypeDoctype:
+		return 10
+	}
+	return 11
+}
+
+// holds reports whether n can have children.
+func holds(n *dom.Node) bool {
+	return n.Type == dom.TypeElement || n.Type == dom.TypeDocument || n.Type == dom.TypeFragment
+}
+
+// blank reports whether n is text that the client isn't told of.
+func (t *Nodes) blank(n *dom.Node) bool {
+	if t.white || n.Type != dom.TypeText {
+		return false
+	}
+	for _, r := range n.Text {
+		switch {
+		case r == ' ' || r >= '\t' && r <= '\r':
+		case r == 0x1680 || r >= 0x2000 && r <= 0x200a || r == 0x2028 || r == 0x205f || r == 0x3000: // WS of Unicode's directions
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// inner are the children of n that the client is told of.
+func (t *Nodes) inner(n *dom.Node) []*dom.Node {
+	l := make([]*dom.Node, 0, len(n.Children))
+	for _, c := range n.Children {
+		if !t.blank(c) {
+			l = append(l, c)
+		}
+	}
+	return l
+}
+
+const mostText = 10000 // UTF-16 units
+
+func shortText(s string) string {
+	if len(s) <= mostText {
+		return s
+	}
+	if u := utf16.Encode([]rune(s)); len(u) > mostText {
+		return string(utf16.Decode(u[:mostText])) + "…"
+	}
+	return s
+}
+
+func attributes(n *dom.Node) []string {
+	l := make([]string, 0, 2*len(n.Attr))
+	for _, k := range n.AttrNames() {
+		l = append(l, k, n.Attr[k])
+	}
+	return l
+}
+
+func shadowType(n *dom.Node) string {
+	if n.Attr["mode"] == "closed" || n.Attr["made"] == "closed" {
+		return "closed"
+	}
+	return "open"
+}
+
+// build describes n and depth levels of what is in it. The nodes are bound to m; if
+// that is nil they get no new ids. If flat isn't nil, children go there.
+func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*bound, flat *[]*node) *node {
+	v := &node{NodeID: t.Known(n), BackendNodeID: t.Backend(n), NodeType: nodeType(n), NodeName: n.NodeName()}
+	var b *bound
+	if m != nil {
+		b = t.bind(n, m)
+		v.NodeID = b.id
+	}
+	inside := 0
+	if pierce {
+		inside = depth
+	}
+	also := func(c *dom.Node, depth int) *node {
+		sub := t.build(c, depth, pierce, m, flat)
+		if b != nil {
+			b.other = append(b.other, m[c])
+		}
+		return sub
+	}
+	push := false // the children come with it
+	switch n.Type {
+	case dom.TypeText, dom.TypeComment:
+		v.NodeValue = shortText(n.Text)
+	case dom.TypeElement:
+		v.LocalName, v.SVG = n.Tag, n.NS == "svg"
+		l := attributes(n)
+		v.Attributes = &l
+		if tag := pseudoType[n.Tag]; tag != "" {
+			v.PseudoType = tag
+			break
+		}
+		if doc := t.frameDoc(n); doc != nil {
+			v.FrameID, v.Content = frameName(n), also(doc, inside)
+		}
+		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && t.Page(n) != nil {
+			v.FrameID = t.FrameIDOf(n.Parent)
+		}
+		if n.ShadowRoot != nil {
+			v.Shadows, push = []*node{also(n.ShadowRoot, inside)}, true
+		}
+		push = push || n.NS == "" && n.Tag == "link"
+		if n.NS == "" && n.Tag == "template" && n.Content != nil {
+			v.Template, push = also(n.Content, 0), true
+		}
+		if n.IsXML() {
+			v.XMLVersion = ptr("1.0")
+		}
+		if slot := n.AssignedSlot(); slot != nil {
+			v.Slot = ptr(t.short(slot))
+		}
+		for _, part := range t.pseudos(n) {
+			v.Pseudos, push = append(v.Pseudos, also(part, 0)), true
+		}
+		if n.NS == "" && n.Tag == "slot" && n.Root().ShadowHost != nil {
+			v.Distributed, push = ptr(t.distributed(n)), true
+		}
+	case dom.TypeDocument:
+		v.DocumentURL, v.BaseURL, v.XMLVersion, v.Compat = ptr(""), ptr(""), ptr(""), "NoQuirksMode"
+		if p := t.Page(n); p != nil {
+			*v.DocumentURL, *v.BaseURL = p.Address(), p.BaseURL()
+		}
+		switch {
+		case n.IsXML():
+			*v.XMLVersion = "1.0"
+		case n.Quirks():
+			v.Compat = "QuirksMode"
+		case n.LineQuirks():
+			v.Compat = "LimitedQuirksMode"
+		}
+	case dom.TypeDoctype:
+		v.PublicID, v.SystemID = ptr(n.Attr["public"]), ptr(n.Attr["system"])
+	case dom.TypeFragment:
+		if n.ShadowHost != nil {
+			v.ShadowType = shadowType(n)
+		}
+	}
+	if holds(n) {
+		count := len(t.inner(n))
+		v.ChildCount = &count
+		if b != nil {
+			b.count = count
+			if push && depth == 0 {
+				depth = 1
+			}
+		}
+		if l := t.kids(n, b, depth, pierce, m, flat); len(l) > 0 || depth > 0 {
+			v.Children = &l
+		}
+		if p := t.Page(n); p != nil {
+			v.Scrolls = p.Scrolls(n)
+		}
+	}
+	return v
+}
+
+func ptr[T any](v T) *T { return &v }
+
+// kids describes the children of n, which is b in the tree m.
+func (t *Nodes) kids(n *dom.Node, b *bound, depth int, pierce bool, m map[*dom.Node]*bound, flat *[]*node) []*node {
+	l := []*node{}
+	in := t.inner(n)
+	if depth == 0 {
+		// The only child comes along if it is text.
+		if b == nil || len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
+			return l
+		}
+		in, depth = n.Children, 1
+	}
+	if b != nil {
+		b.asked, b.kids = true, nil
+	}
+	for _, c := range in {
+		v := t.build(c, depth-1, pierce, m, flat)
+		v.ParentID = new(int)
+		if b != nil {
+			*v.ParentID = b.id
+			b.kids = append(b.kids, m[c])
+		}
+		if flat != nil {
+			*flat = append(*flat, v)
+		} else {
+			l = append(l, v)
+		}
+	}
+	return l
+}
+
+func (t *Nodes) distributed(slot *dom.Node) []backendNode {
+	l := []backendNode{}
+	for _, n := range slot.AssignedNodes() {
+		if !t.blank(n) {
+			l = append(l, t.short(n))
+		}
+	}
+	return l
+}
+
+// pseudoType is the protocol's name of each pseudo-element.
+var pseudoType = map[string]string{"::before": "before", "::after": "after", "::marker": "marker", "::backdrop": "backdrop"}
+
+// pseudos are nodes that stand for the pseudo-elements of n. They are the same as
+// long as the client knows them.
+func (t *Nodes) pseudos(n *dom.Node) []*dom.Node {
+	p := t.Page(n)
+	if p == nil {
+		return nil
+	}
+	var l []*dom.Node
+	tags := p.Parts(n)
+	for tag := range pseudoType {
+		if !slices.Contains(tags, tag) {
+			delete(t.parts, partOf{n, tag})
+		}
+	}
+	for _, tag := range tags {
+		key := partOf{n, tag}
+		if t.parts[key] == nil {
+			t.parts[key] = &dom.Node{Type: dom.TypeElement, Tag: tag, Parent: n, Owner: n.Owner}
+		}
+		l = append(l, t.parts[key])
+	}
+	return l
+}
+
+// PseudoOf is the element whose pseudo-element n stands for, and which one that is,
+// such as "::before"; nil if n is no pseudo-element.
+func PseudoOf(n *dom.Node) (of *dom.Node, tag string) {
+	if n != nil && n.Type == dom.TypeElement && pseudoType[n.Tag] != "" {
+		return n.Parent, n.Tag
+	}
+	return nil, ""
+}
+
+// whole is the depth of an entire tree.
+const whole = math.MaxInt

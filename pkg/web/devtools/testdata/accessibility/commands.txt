@@ -1,0 +1,137 @@
+=== getRootAXNode {}
+-32000 Accessibility has not been enabled.
+=== getAXNodeAndAncestors {}
+-32000 Accessibility has not been enabled.
+=== getChildAXNodes {"id":"1"}
+-32000 Accessibility has not been enabled.
+=== getRootAXNode {}
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getChildAXNodes {"id":"n1"}
+n4 in "n1" none - true [n3] frame false uninteresting
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+=== getChildAXNodes {"id":"99999"}
+-32602 Invalid ID
+=== getRootAXNode {"frameId":"none"}
+-32602 Frame with the given frameId is not found.
+=== getFullAXTree {"depth":1}
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+n1 in "n2" none - true [n4] frame false uninteresting
+n4 in "n1" none - true [n3] frame false uninteresting
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+=== getFullAXTree {"depth":2}
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+n1 in "n2" none - true [n4] frame false uninteresting
+n4 in "n1" none - true [n3] frame false uninteresting
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n5 in "n3" heading computedString "Head bold" false [n9 n10] frame false
+n6 in "n3" generic computedString "" false [n11] frame false
+n7 in "n3" button computedString "Save" false [n12] frame false
+n8 in "n3" paragraph computedString "" false [n13] frame false
+=== getFullAXTree {"frameId":"none"}
+-32602 Frame with the given frameId is not found.
+=== getPartialAXTree {"nodeId":"MAIN"}
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n5 in "n3" heading computedString "Head bold" false [n9 n10] frame false
+n6 in "n3" generic computedString "" false [n11] frame false
+n7 in "n3" button computedString "Save" false [n12] frame false
+n8 in "n3" paragraph computedString "" false [n13] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"MAIN","fetchRelatives":false}
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+=== getAXNodeAndAncestors {"nodeId":"MAIN"}
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"B"}
+n10 in "n5" generic computedString "" false [n14] frame false
+n14 in "n10" StaticText computedString "bold" false [n15] frame false
+n5 in "n3" heading computedString "Head bold" false [n9 n10] frame false
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"B","fetchRelatives":false}
+n10 in "n5" generic computedString "" false [n14] frame false
+=== getAXNodeAndAncestors {"nodeId":"B"}
+n10 in "n5" generic computedString "" false [n14] frame false
+n5 in "n3" heading computedString "Head bold" false [n9 n10] frame false
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"GONE"}
+n16 in "n3" none - true [] frame false notRendered
+n3 in "n4" main computedString "" false [n16 n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"GONE","fetchRelatives":false}
+n16 in "n3" none - true [] frame false notRendered
+=== getAXNodeAndAncestors {"nodeId":"GONE"}
+n16 in "n3" none - true [] frame false notRendered
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"QUIET"}
+n17 in "n3" none - true [] frame false ariaHiddenElement
+n3 in "n4" main computedString "" false [n17 n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"QUIET","fetchRelatives":false}
+n17 in "n3" none - true [] frame false ariaHiddenElement
+=== getAXNodeAndAncestors {"nodeId":"QUIET"}
+n17 in "n3" none - true [] frame false ariaHiddenElement
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"IN"}
+n18 in "n3" none - true [] frame false ariaHiddenSubtree
+n3 in "n4" main computedString "" false [n18 n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"IN","fetchRelatives":false}
+n18 in "n3" none - true [] frame false ariaHiddenSubtree
+=== getAXNodeAndAncestors {"nodeId":"IN"}
+n18 in "n3" none - true [] frame false ariaHiddenSubtree
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"PLAIN"}
+n6 in "n3" generic computedString "" false [n11] frame false
+n11 in "n6" StaticText computedString "plain" false [n19] frame false
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {"nodeId":"PLAIN","fetchRelatives":false}
+n6 in "n3" generic computedString "" false [n11] frame false
+=== getAXNodeAndAncestors {"nodeId":"PLAIN"}
+n6 in "n3" generic computedString "" false [n11] frame false
+n3 in "n4" main computedString "" false [n5 n6 n7 n8] frame false
+n4 in "n1" none - true [n3] frame false uninteresting
+n1 in "n2" none - true [n4] frame false uninteresting
+n2 in "" RootWebArea computedString "Commands" false [n1] frame true
+=== getPartialAXTree {}
+-32000 Either nodeId, backendNodeId or objectId must be specified
+=== getPartialAXTree {"nodeId":12345}
+-32000 Could not find node with given id
+=== queryAXTree {"nodeId":"DOCUMENT","accessibleName":"Save"}
+n7 in "n3" button computedString "Save" false [n12] frame false
+n12 in "n7" StaticText computedString "Save" false [n20] frame false
+n13 in "n8" button computedString "Save" false [n21] frame false
+=== queryAXTree {"nodeId":"DOCUMENT","role":"button"}
+n7 in "n3" button computedString "Save" false [n12] frame false
+n13 in "n8" button computedString "Save" false [n21] frame false
+=== queryAXTree {"nodeId":"MAIN","role":"heading","accessibleName":"Head bold"}
+n5 in "n3" heading computedString "Head bold" false [n9 n10] frame false
+=== queryAXTree {"nodeId":"QUIET","role":"paragraph"}
+=== queryAXTree {"role":"button"}
+-32000 Either nodeId, backendNodeId or objectId must be specified

@@ -548,15 +548,6 @@
   let motionHeard = false;
   const scrolls = { __proto__: null, wheel: true, mousewheel: true, touchstart: true, touchmove: true };
 
-  // What has heard of the mouse's buttons, for the accessibility tree.
-  let mouse = [];
-  const ID = _int.__secret("id");
-  define(_int, "__mouseHeard", () => {
-    const l = new Set(mouse.map((r) => r.deref()).filter((o) => o && o.nodeType === 1 && ["click", "mousedown", "mouseup"].some((t) => o[L]?.get(t)?.length)));
-    mouse = [...l].map((o) => new WeakRef(o));
-    return [...l].map((o) => o[ID] || 0).join(" ");
-  });
-
   const flags = (opts) => (opts !== null && (typeof opts === "object" || typeof opts === "function") ? opts : { capture: !!opts });
 
   // Nodes that are in a frame now, where their listeners are too, as its
@@ -603,7 +594,7 @@
       const entry = { cb, capture, once: !!o.once, passive, removed: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
-      if (type === "click" || type === "mousedown" || type === "mouseup") mouse.push(new WeakRef(self));
+      if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
       if (type === "beforeunload" && self === g) _int.__leaveHeard?.();
       if (type === "slotchange") _int.__wantSlots();
       if (o.signal) o.signal.addEventListener("abort", () => self.removeEventListener(type, cb, { capture }));

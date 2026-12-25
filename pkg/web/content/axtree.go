@@ -44,6 +44,7 @@ type AXNode struct {
 	kids     []*AXNode // all of them, also those that the tree leaves out
 	up       *AXNode
 	included bool
+	gone     bool // Chromium has no object for it
 }
 
 // AXReason is why a node isn't told of, by the protocol's names, and what is to blame.
@@ -53,18 +54,17 @@ type AXReason struct {
 }
 
 type axTree struct {
-	p       *Page
-	of      map[*dom.Node]*AXNode
-	boxes   map[*dom.Node]*layout.Box
-	flows   map[*dom.Node]bool // blocks with lines of their own
-	lines   map[*dom.Node][]axLine
-	parts   map[*dom.Node]map[string]string
-	mouse   map[*dom.Node]bool
-	focus   *dom.Node
-	modal   *dom.Node
-	named   map[*dom.Node]bool // what labels and descriptions are taken from
-	root    *AXNode
-	spaceOf map[*AXNode]bool
+	p     *Page
+	of    map[*dom.Node]*AXNode
+	boxes map[*dom.Node]*layout.Box
+	flows map[*dom.Node]bool // blocks with lines of their own
+	lines map[*dom.Node][]axLine
+	parts map[*dom.Node]map[string]string
+	mouse map[*dom.Node]bool
+	focus *dom.Node
+	modal *dom.Node
+	named map[*dom.Node]bool // what labels and descriptions are taken from
+	root  *AXNode
 }
 
 type axLine struct {
@@ -79,7 +79,7 @@ func (p *Page) Accessibility() (*AXNode, func(*dom.Node) *AXNode) {
 		parts: map[*dom.Node]map[string]string{}, mouse: map[*dom.Node]bool{}, named: map[*dom.Node]bool{}, focus: p.FocusedByScript(), modal: p.modal()}
 	t.place(p.ensureBox(), nil)
 	if p.Runtime != nil && p.JSDOM != nil {
-		if v, err := p.Runtime.Call("__mouseHeard"); err == nil {
+		if v, err := p.Runtime.Call("__ofMouse"); err == nil {
 			for _, id := range strings.Fields(axString(v)) {
 				if i, err := strconv.Atoi(id); err == nil {
 					t.mouse[p.JSDOM.Node(i)] = true
@@ -199,7 +199,38 @@ func (t *axTree) grow(n *dom.Node, up *AXNode) *AXNode {
 		}
 	}
 	t.of[n] = o
-	if n.Type != dom.TypeElement && up != nil || !axHolds(n) {
+	if n.Type != dom.TypeElement && up != nil {
+		return o
+	}
+	made := 0
+	put := func(up *AXNode, part, role, text string) *AXNode {
+		e := &AXNode{Host: n, Part: part, Role: role, tree: t, up: up, st: o.st, text: text, shown: o.shown, boxed: true, hidden: o.hidden, inert: o.inert}
+		e.At = made
+		made++
+		up.kids = append(up.kids, e)
+		return e
+	}
+	if n.Type == dom.TypeElement && n.NS == "" {
+		switch text, field := t.inside(n); {
+		case field:
+			in := o
+			if typ := forms.Type(n); n.Tag == "input" && (typ == "search" || typ == "number" || n.HasAttr("list")) {
+				if in = put(o, "wrap", "None", ""); n.HasAttr("list") {
+					in = put(in, "wrap", "None", "")
+				}
+			}
+			if text == "" && n.Get("placeholder") != "" {
+				put(o, "wrap", "None", "")
+			}
+			e := put(in, "editor", "GenericContainer", "")
+			if text != "" {
+				put(e, "editor text", "StaticText", text)
+			}
+		case text != "":
+			put(o, "label text", "StaticText", text)
+		}
+	}
+	if !axHolds(n) {
 		return o
 	}
 	pseudo := func(tag string) {
@@ -214,8 +245,14 @@ func (t *axTree) grow(n *dom.Node, up *AXNode) *AXNode {
 		}
 		e.text = text
 		if text != "" {
+			if n.Tag == "q" { // quotes are in a box of their own
+				e = put(e, "slot", "None", "")
+			}
 			c := &AXNode{Host: n, Part: tag + " text", tree: t, up: e, st: st, text: text, shown: true, boxed: true, hidden: o.hidden, inert: o.inert}
 			e.kids = []*AXNode{c}
+		}
+		if e.up != o {
+			e = e.up
 		}
 		o.kids = append(o.kids, e)
 	}
@@ -234,15 +271,85 @@ func (t *axTree) grow(n *dom.Node, up *AXNode) *AXNode {
 	if len(n.Children) == 0 && n.Tag == "textarea" {
 		in = nil
 	}
-	for _, c := range in {
-		if k := t.grow(c, o); k != nil {
-			o.kids = append(o.kids, k)
+	// The parts that Chromium has in its own shadow trees.
+	to, rest := o, o
+	if n.NS == "" && (o.shown || n.Tag == "optgroup") {
+		switch n.Tag {
+		case "details":
+			to = put(o, "slot", "None", "")
+			more := slices.ContainsFunc(in, func(c *dom.Node) bool {
+				return c.Tag != "summary" && (c.Type == dom.TypeElement || c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "")
+			})
+			if !more {
+				rest = to
+				break
+			}
+			rest = put(o, "content", "GenericContainer", "")
+			if n.HasAttr("open") {
+				for _, c := range in {
+					if c.Type == dom.TypeText && strings.TrimSpace(c.Text) != "" {
+						rest.Part = "lines"
+					}
+				}
+			}
+		case "select":
+			if to = put(o, "slot", "None", ""); axDrops(n) {
+				to.Role, to.Part = "MenuListPopup", "popup"
+				for a := up; a != nil; a = a.up {
+					if a.Node != nil && t.named[a.Node] {
+						to = put(to, "slot", "None", "")
+						break
+					}
+				}
+			}
+			rest = to
+		case "optgroup":
+			to = put(o, "slot", "None", "")
+			rest = to
 		}
+	}
+	for _, c := range in {
+		if to != rest && c.Tag != "summary" {
+			if k := t.grow(c, rest); k != nil && k.shown {
+				rest.kids = append(rest.kids, k)
+			}
+			continue
+		}
+		if k := t.grow(c, to); k != nil {
+			to.kids = append(to.kids, k)
+		}
+	}
+	if to != rest && !n.HasAttr("open") {
+		rest.Part, rest.kids = "slot", nil
 	}
 	if n.Type == dom.TypeElement {
 		pseudo("::after")
 	}
 	return o
+}
+
+// inside is the text that Chromium has in a control, and whether it can be edited.
+func (t *axTree) inside(n *dom.Node) (text string, field bool) {
+	switch {
+	case n.Tag == "textarea":
+		return nodeValue(n), true
+	case n.Tag != "input":
+		return "", false
+	}
+	typ := forms.Type(n)
+	switch typ {
+	case "submit", "reset", "button":
+		if n.HasAttr("value") {
+			return n.Get("value"), false
+		}
+		return map[string]string{"submit": "Submit", "reset": "Reset"}[typ], false
+	case "password":
+		return strings.Repeat("•", len16(nodeValue(n))), true
+	}
+	if css2TextType(typ) {
+		return nodeValue(n), true
+	}
+	return "", false
 }
 
 // axHolds reports whether objects may be in that of n.
@@ -265,7 +372,7 @@ func axMarker(st *css.Style, text string) string {
 	case "circle":
 		return "◦ "
 	case "square":
-		return "▪ "
+		return "■ "
 	case "disclosure-closed":
 		return "▸ "
 	case "disclosure-open":
@@ -288,7 +395,16 @@ func (t *axTree) gather() {
 	var walk func(*AXNode)
 	walk = func(o *AXNode) {
 		if o.Node == nil {
-			open, last = false, nil
+			switch o.Part {
+			case "slot", "content", "lines", "popup":
+				end()
+				for _, c := range o.kids {
+					walk(c)
+				}
+				end()
+			default:
+				open, last = false, nil
+			}
 			return
 		}
 		if o.Node.Type == dom.TypeText {
@@ -296,7 +412,7 @@ func (t *axTree) gather() {
 				o.text = o.Node.Text
 				return
 			}
-			keep, lines := t.p.keepsSpace(o.up.Node)
+			keep, lines := t.p.keepsSpace(o.up.home())
 			text := o.Node.Text
 			if o.st != nil {
 				switch o.st.TextTransform {
@@ -371,6 +487,75 @@ func (t *axTree) gather() {
 		}
 	}
 	walk(t.root)
+	for _, o := range t.of {
+		if o.isText() && o.shown && o.text == " " && !t.spaces(o) {
+			o.gone = true
+		}
+	}
+}
+
+// home is the element that o is, or is a part of.
+func (o *AXNode) home() *dom.Node {
+	if o.Node != nil {
+		return o.Node
+	}
+	return o.Host
+}
+
+// spaces reports whether a space between two nodes is told of: not if they are read
+// apart from each other anyway (CanIgnoreSpace, which says the opposite of its name).
+func (t *axTree) spaces(o *AXNode) bool {
+	near := func(d int) *AXNode {
+		for n := o.Node; n != nil; n = n.Parent {
+			if s := n.Sibling(d); s != nil {
+				return t.of[s]
+			}
+		}
+		return nil
+	}
+	a, b := near(-1), near(1)
+	return !t.apartFrom(a, -1, 0) && !t.apartFrom(b, 1, 0) &&
+		(!a.isText() || t.block(a) == t.block(o)) && (!b.isText() || t.block(b) == t.block(o))
+}
+
+func (t *axTree) apartFrom(o *AXNode, d, depth int) bool {
+	switch {
+	case o == nil || !o.shown:
+		return true
+	case depth > 3:
+		return false
+	case o.isText():
+		if o.text == "" {
+			return strings.TrimSpace(o.Node.Text) == "" && o.Node.Text != ""
+		}
+		c := o.text[0]
+		if d < 0 {
+			c = o.text[len(o.text)-1]
+		}
+		return axSpace(rune(c))
+	case o.is("br"):
+		return d < 0 || !o.Node.HasAttr("role")
+	case o.is("img"), o.is("input") && forms.Type(o.Node) == "image":
+		return false
+	case o.st.Display != "inline" || !axHolds(o.Node) || o.Node.NS == "" && slices.Contains([]string{"canvas", "select", "button", "meter", "object"}, o.Node.Tag) || o.Node.Tag == "svg" || o.Node.Tag == "math":
+		return true
+	}
+	switch strings.ToLower(o.Node.Get("role")) {
+	case "gridcell", "cell", "columnheader", "rowheader":
+		return true
+	}
+	if len(o.kids) == 0 {
+		s := o.Node.Sibling(d)
+		return s != nil && t.apartFrom(t.of[s], d, depth+1)
+	}
+	k := o.kids[0]
+	if d < 0 {
+		k = o.kids[len(o.kids)-1]
+	}
+	if k.Node == nil {
+		return false
+	}
+	return t.apartFrom(k, d, depth+1)
 }
 
 func (o *AXNode) is(tag string) bool {
@@ -458,6 +643,14 @@ func axAriaNamed(n *dom.Node) bool {
 
 // ---- roles -----------------------------------------------------------------
 
+// details is what o, a summary, is that of, or nil.
+func (o *AXNode) details() *dom.Node {
+	if o.up != nil && o.up.Part == "slot" && o.up.Host.Tag == "details" {
+		return o.up.Host
+	}
+	return nil
+}
+
 func (o *AXNode) askedRole(asked string, plain bool) string {
 	for _, r := range strings.Fields(strings.ToLower(asked)) {
 		l := axAria[r]
@@ -525,10 +718,12 @@ func (o *AXNode) roleByAria() string {
 		if n.Tag == "select" && axDrops(n) {
 			return ""
 		}
-		if !TakesText(n) && len(n.Children) > 0 {
-			var field bool
-			n.Walk(func(c *dom.Node) { field = field || c != n && TakesText(c) })
-			if !field {
+		if !TakesText(n) {
+			var field, any bool
+			n.Walk(func(c *dom.Node) {
+				field, any = field || c != n && TakesText(c), any || c != n && c.Type == dom.TypeElement
+			})
+			if !field && any {
 				return "ComboBoxMenuButton"
 			}
 		}
@@ -564,6 +759,8 @@ func (o *AXNode) above(ok func(*AXNode) bool) *AXNode {
 func (o *AXNode) roleByTag() string {
 	if o.Node == nil {
 		switch {
+		case o.Role != "":
+			return o.Role
 		case o.Part == "::marker":
 			return "ListMarker"
 		case strings.HasSuffix(o.Part, " text"):
@@ -617,11 +814,13 @@ func (o *AXNode) roleByTag() string {
 			return "Link"
 		}
 		return "GenericContainer"
+	case "br":
+		return "LineBreak"
 	case "button":
 		return o.button()
 	case "summary":
-		if o.up.is("details") {
-			if o.up.Node.Get("name") != "" {
+		if d := o.details(); d != nil {
+			if d.Get("name") != "" {
 				return "DisclosureTriangleGrouped"
 			}
 			return "DisclosureTriangle"
@@ -781,7 +980,7 @@ func (t *axTree) judge(o *AXNode) {
 	for _, c := range o.kids {
 		t.judge(c)
 	}
-	o.included = !o.Ignored || o.includedAnyway()
+	o.included = !o.gone && (!o.Ignored || o.includedAnyway())
 }
 
 // settle links what the tree has.
@@ -806,6 +1005,10 @@ func (t *axTree) settle(o, up *AXNode) {
 		}
 	}
 	add(o)
+	if o.is("br") && !o.Ignored {
+		o.text = "\n"
+		t.lineUp(o)
+	}
 	switch o.Role {
 	case "Section":
 		if n := o.element(); axAriaNamed(n) || n.HasAttr("title") {
@@ -837,13 +1040,19 @@ func (t *axTree) settle(o, up *AXNode) {
 
 // lineUp gives text the lines it shows in.
 func (t *axTree) lineUp(o *AXNode) {
-	add := func(s string) {
-		o.Children = append(o.Children, &AXNode{Host: o.Node, Part: "line", At: len(o.Children), Role: "InlineTextBox", tree: t, st: o.st, text: s, Parent: o, up: o, shown: true, boxed: true, included: true})
+	keep, lines := t.p.keepsSpace(o.up.home())
+	var add func(string)
+	add = func(s string) {
+		if n := len(s); lines && n > 1 && s[n-1] == '\n' {
+			add(s[:n-1])
+			s = "\n"
+		}
+		o.Children = append(o.Children, &AXNode{Host: o.home(), Part: "line", At: len(o.Children), Role: "InlineTextBox", tree: t, st: o.st, text: s, Parent: o, up: o, shown: true, boxed: true, included: true})
 	}
-	if o.text == "" {
+	if o.text == "" || o.up.is("canvas") {
 		return
 	}
-	if o.Node == nil || o.up.Node == nil {
+	if o.Node == nil {
 		add(o.text)
 		return
 	}
@@ -861,7 +1070,7 @@ func (t *axTree) lineUp(o *AXNode) {
 	at, from := 0, 0
 	rest := o.text
 	var ln *layout.Line
-	for _, l := range t.lines[o.up.Node] {
+	for _, l := range t.lines[o.up.home()] {
 		if l.ln != ln && ln != nil && at > before && at < before+axSolid(o.text) {
 			i := axAfter(rest, at-before-from)
 			add(rest[:i])
@@ -870,13 +1079,12 @@ func (t *axTree) lineUp(o *AXNode) {
 		ln = l.ln
 		at += axSolid(l.text)
 	}
-	if keep, lines := t.p.keepsSpace(o.up.Node); keep || lines {
-		for {
-			i := strings.IndexByte(rest, '\n')
-			if i < 0 || i == len(rest)-1 {
-				break
+	if keep || lines {
+		for i := strings.IndexByte(rest, '\n'); i >= 0; i = strings.IndexByte(rest, '\n') {
+			if i > 0 {
+				add(rest[:i])
 			}
-			add(rest[:i])
+			add("\n")
 			rest = rest[i+1:]
 		}
 	}
@@ -935,6 +1143,14 @@ func (o *AXNode) ignore() bool {
 		}
 		return o.because("inertSubtree", o.above(func(a *AXNode) bool { return a.element() != nil && a.Node.HasAttr("inert") }))
 	}
+	switch o.Part {
+	case "wrap":
+		return true
+	case "slot", "content":
+		return o.because("uninteresting", nil)
+	case "editor", "editor text", "label text", "lines":
+		return !o.seen()
+	}
 	if s := o.above(func(a *AXNode) bool { return a.is("select") }); s != nil && axDrops(s.Node) && s.shown { // the options have no box until the menu opens
 		return s.Ignored
 	}
@@ -961,9 +1177,9 @@ func (o *AXNode) ignore() bool {
 	if o.Node == nil {
 		switch {
 		case o.Part == "::marker text":
-			return o.because("presentationalRole", nil)
+			return o.up.up.Role != "None" && o.because("presentationalRole", nil)
 		case o.Part == "::marker":
-			if o.up.is("summary") {
+			if o.up.is("summary") || o.up.Role == "None" {
 				return o.because("presentationalRole", nil)
 			}
 			return false
@@ -1046,10 +1262,10 @@ func (o *AXNode) means(n *dom.Node) (show, sure bool) {
 		return true, true
 	case n.Tag == "html":
 		return !o.because("uninteresting", nil), true
-	case n.Tag != "body" && o.focusable(), o.Role == "Link", !o.disabled() && (axClickable[o.native] || o.tree.mouse[n] || n.HasAttr("contenteditable")),
+	case n.Tag != "body" && o.focusable(), o.Role == "Link", !o.disabled() && (axClickable[o.native] || o.tree.mouse[n] || n.HasAttr("onclick") || n.HasAttr("onmousedown") || n.HasAttr("onmouseup") || n.HasAttr("contenteditable")),
 		o.Role == "Heading", n.Tag == "header", n.Tag == "footer", axControl[o.Role], n.Tag == "optgroup", o.askedRole(n.Get("role"), false) != "", EditHost(n) == n:
 		return true, true
-	case n.Tag == "legend" && n.NS == "", axShown[o.Role], n.Tag == "hgroup":
+	case n.NS == "" && (n.Tag == "legend" || n.Tag == "fieldset" || n.Tag == "output"), axShown[o.Role], n.Tag == "hgroup":
 		return true, true
 	}
 	for a := range n.Attr {
@@ -1066,10 +1282,8 @@ func (o *AXNode) means(n *dom.Node) (show, sure bool) {
 		}
 		return true, true
 	}
-	if id := n.Get("id"); n.Tag == "a" && !n.HasAttr("href") && (n.Get("name") != "" || id != "") {
-		return true, true
-	} else if id != "" && o.linkedTo(id) {
-		return true, true
+	if n.NS != "svg" && n.Root().Type == dom.TypeDocument && (n.Tag == "a" && n.Get("name") != "" || n.Get("id") != "" && n.Tag != "label" && n.Tag != "optgroup") {
+		return true, true // a link may lead to it
 	}
 	if n.NS == "" && o.boxed && n.Tag != "br" && strings.HasPrefix(o.st.Display, "inline-") && n.Parent != nil { // an atom on the line, among others
 		elements := 0
@@ -1094,22 +1308,6 @@ func (o *AXNode) means(n *dom.Node) (show, sure bool) {
 		return !o.because("presentationalRole", nil), true
 	}
 	return false, false
-}
-
-// linkedTo reports whether a link of the page leads to #id.
-func (o *AXNode) linkedTo(id string) (found bool) {
-	t := o.tree
-	if t.spaceOf == nil {
-		t.spaceOf = map[*AXNode]bool{}
-		t.p.Doc.Walk(func(n *dom.Node) {
-			if n.Tag == "a" && strings.HasPrefix(n.Get("href"), "#") && len(n.Get("href")) > 1 {
-				if to := t.of[n.Root().ByID(n.Get("href")[1:])]; to != nil {
-					t.spaceOf[to] = true
-				}
-			}
-		})
-	}
-	return t.spaceOf[o]
 }
 
 // axRedundant is the check box or radio button that a label says no more than the name
@@ -1151,7 +1349,7 @@ func fieldOfLabel(label *dom.Node) *dom.Node {
 // includedAnyway reports whether the tree has o though it is ignored: others need it.
 func (o *AXNode) includedAnyway() bool {
 	if o.Node == nil {
-		return true
+		return o.hidden == nil && !o.inert
 	}
 	n := o.Node
 	if n.NS == "" && n.Tag == "label" {
@@ -1165,8 +1363,14 @@ func (o *AXNode) includedAnyway() bool {
 	if n.Parent == nil || o.up.Node != n.Parent { // it is in a slot, or right in a shadow tree
 		return true
 	}
-	if n.Type != dom.TypeElement {
-		return o.usedAsName() && (o.shown && (!o.seen() || o.hidden != nil) || !o.shown)
+	if n.Type != dom.TypeElement || o.hidden != nil || o.inert {
+		return o.usedAsName() && (!o.seen() || o.hidden != nil)
+	}
+	if o.Role == "None" && o.native == "GenericContainer" {
+		return false
+	}
+	if o.native == "None" { // an item of a list that is none
+		return false
 	}
 	for _, c := range o.kids {
 		if c.Node == nil {
@@ -1195,6 +1399,9 @@ func (o *AXNode) includedAnyway() bool {
 // breaks reports whether a new line begins with o.
 func (o *AXNode) breaks() bool {
 	d := o.st.Display
+	if up := o.up; up.st != nil && (strings.HasSuffix(up.st.Display, "flex") || strings.HasSuffix(up.st.Display, "grid")) && d != "contents" {
+		return true
+	}
 	return !(strings.HasPrefix(d, "inline") || d == "contents" || strings.HasPrefix(d, "ruby") || d == "table-cell")
 }
 

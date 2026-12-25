@@ -1,0 +1,68 @@
+package devtools
+
+import "testing"
+
+const plainPage = `<!DOCTYPE html><html lang="en"><head><title>One</title><link rel="x" href="y"></head>
+<body class="a b"> <!-- note --> <h1 id="top" CLASS="b c">Head <b>bold</b></h1>
+<ul><li>1</li><li><a href="#x">2</a></li><li> </li></ul>
+<svg viewBox="0 0 1 1"><a xlink:href="#q"></a><linearGradient></linearGradient></svg>
+<template><p>in</p></template><p></p></body></html>`
+
+func TestDocument(t *testing.T) {
+	like(t, "document", map[string]string{"/": plainPage},
+		`DOM.disable`,
+		`DOM.requestChildNodes {"nodeId":1}`,
+		`DOM.pushNodesByBackendIdsToFrontend {"backendNodeIds":[1]}`,
+		`DOM.getFlattenedDocument`,
+		`DOM.enable`,
+		`DOM.getDocument`,
+		`DOM.requestChildNodes {"nodeId":5}`,
+		`DOM.requestChildNodes {"nodeId":5,"depth":2}`,
+		`DOM.requestChildNodes {"nodeId":5,"depth":0}`,
+		`DOM.requestChildNodes {"nodeId":999}`,
+		`DOM.querySelector {"nodeId":1,"selector":"li a"}`,
+		`DOM.querySelector {"nodeId":1,"selector":"none"}`,
+		`DOM.querySelector {"nodeId":1,"selector":"a["}`,
+		`DOM.querySelector {"nodeId":2,"selector":"a"}`,
+		`DOM.querySelector {"nodeId":999,"selector":"a"}`,
+		`DOM.querySelectorAll {"nodeId":1,"selector":"li, svg a"}`,
+		`DOM.getAttributes {"nodeId":5}`,
+		`DOM.getAttributes {"nodeId":1}`,
+		`DOM.getOuterHTML {"nodeId":5}`,
+		`DOM.getOuterHTML {"nodeId":1}`,
+		`DOM.describeNode {"nodeId":5}`,
+		`DOM.describeNode {"nodeId":5,"depth":-1}`,
+		`DOM.describeNode {"backendNodeId":"B2"}`,
+		`DOM.describeNode {"backendNodeId":99999}`,
+		`DOM.describeNode`,
+		`DOM.getDocument {"depth":-1}`,
+		`DOM.getDocument {"depth":1}`,
+		`DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,1,H1,1,B"}`,
+		`DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,DIV"}`,
+		`DOM.getFlattenedDocument {"depth":2}`,
+		`DOM.disable`,
+		`DOM.enable {"includeWhitespace":"all"}`,
+		`DOM.getDocument {"depth":3}`,
+	)
+}
+
+const treesPage = `<!DOCTYPE html><style>.q::before { content: "x" } .q::after { content: "" } i::after { content: none }</style>
+<div id="host"><template shadowrootmode="open"><slot name="one">none</slot><p>shade</p><slot></slot></template><b slot="one">1</b>two<i>3</i></div>
+<div id="shut"><template shadowrootmode="closed"><em>dark</em></template></div>
+<p class="q">text</p><iframe src="/in"></iframe>`
+
+func TestTrees(t *testing.T) {
+	like(t, "trees", map[string]string{"/": treesPage, "/in": `<html><base href="/other/"><p class=x>inside<iframe srcdoc="<b>deep</b>"></iframe>`},
+		`DOM.enable`,
+		`DOM.getDocument`,
+		`DOM.requestChildNodes {"nodeId":4,"depth":-1}`,
+		`DOM.getDocument {"depth":-1,"pierce":true}`,
+		`DOM.getDocument {"depth":-1}`,
+		`DOM.getDocument`,
+		`DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,3,IFRAME,d,#document,0,HTML,1,BODY,0,P"}`,
+		`DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,0,DIV,a,#document-fragment,1,P"}`,
+		`DOM.getFrameOwner {"frameId":"F2"}`,
+		`DOM.getFrameOwner {"frameId":"F1"}`,
+		`DOM.getFrameOwner {"frameId":"x"}`,
+	)
+}

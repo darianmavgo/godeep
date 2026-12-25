@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
@@ -50,10 +51,15 @@ type axNaming struct {
 // Name is what o is called, where that is from, and all places looked at.
 func (o *AXNode) Name() (name, from string, sources []AXSource) {
 	name, from = o.naming(&axNaming{seen: map[*AXNode]bool{}, sources: &sources}, false, nil)
+	if o.Part == "line" {
+		return name, from, nil
+	} else if o.ofText() || o.Part == "::marker" || o.is("br") {
+		return name, from, sources
+	}
 	return strings.Join(strings.FieldsFunc(name, axSpace), " "), from, sources
 }
 
-// RawName is the name without the search for all sources, for text as it is.
+// nameOnly is the name without the search for all sources.
 func (o *AXNode) nameOnly() (string, string) {
 	return o.naming(&axNaming{seen: map[*AXNode]bool{}}, false, nil)
 }
@@ -104,6 +110,10 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 	if o.ofText() {
 		s.seen[o] = true
 		text := o.text
+		if o.up.is("canvas") {
+			s.look(AXSource{Type: "relatedElement", Attribute: "aria-labelledby"})
+			s.look(AXSource{Type: "attribute", Attribute: "aria-label"})
+		}
 		s.look(AXSource{Type: "contents", Text: &text})
 		return text, "contents"
 	}
@@ -117,6 +127,7 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 		return text, "contents"
 	}
 	if o.is("br") {
+		s.look(AXSource{Type: "contents", Text: axText("\n")})
 		return "\n", "contents"
 	}
 	if inner && !s.seen[o] {
@@ -157,12 +168,19 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 			return *src.Text, "attribute"
 		}
 	}
+	if s.sources != nil && n == nil && (o.Part == "editor" || o.Part == "popup" || strings.HasPrefix(o.Part, "::")) {
+		s.look(AXSource{Type: "relatedElement", Attribute: "aria-labelledby"})
+		s.look(AXSource{Type: "attribute", Attribute: "aria-label"})
+		if o.Part == "popup" {
+			s.look(AXSource{Type: "attribute", Attribute: "title"})
+		}
+	}
 	text, from := o.nativeName(s)
 	if text != "" && s.sources == nil {
 		return text, from
 	}
 	empty := from == "explicitlyEmpty"
-	if o.contentsCount(inner, root) {
+	if o.contentsCount(inner, root) && !(from == "contents" && o.is("input") && forms.Type(n) != "file") {
 		text := o.inside(s, root)
 		src := AXSource{Type: "contents"}
 		if text != "" {
@@ -188,9 +206,6 @@ func (o *AXNode) naming(s *axNaming, inner bool, root *AXNode) (string, string) 
 
 func (s *axNaming) title(n *dom.Node) bool {
 	src := AXSource{Type: "attribute", Attribute: "title"}
-	if s.sources != nil && slices.ContainsFunc(*s.sources, func(a AXSource) bool { return a.Attribute == "title" }) {
-		return false
-	}
 	if v := n.Get("title"); v != "" {
 		src.Text, src.Said = &v, &v
 	}
@@ -261,7 +276,7 @@ func axOneText(n *dom.Node) bool { return len(n.Children) == 1 && n.Children[0].
 
 // inside is the text of what is in o.
 func (o *AXNode) inside(s *axNaming, root *AXNode) string {
-	if n := o.element(); n != nil && !axHolds(n) {
+	if n := o.element(); n != nil && !axHolds(n) && len(o.kids) == 0 {
 		if n.Tag == "option" {
 			return n.TextContent()
 		}
@@ -282,7 +297,7 @@ func (o *AXNode) inside(s *axNaming, root *AXNode) string {
 			if len(s.seen) > 100 {
 				return
 			}
-			if c.unread(root) {
+			if s.seen[c] || c.unread(root) {
 				continue
 			}
 			text, from := "", ""
@@ -310,23 +325,7 @@ func (o *AXNode) inside(s *axNaming, root *AXNode) string {
 
 // apart reports whether the texts of a and b, which follow each other, are two words.
 func (t *axTree) apart(a, b *AXNode, fromA, fromB string) bool {
-	block := func(o *AXNode) *AXNode {
-		for ; o != nil; o = o.up {
-			if o.Node == nil || o.isText() {
-				if o.Part != "" && !strings.HasSuffix(o.Part, " text") && o.st != nil {
-					if p := o.st.Part(o.Part); p != nil && !strings.HasPrefix(p.Display, "inline") {
-						return o
-					}
-				}
-				continue
-			}
-			if o.st == nil || !strings.HasPrefix(o.st.Display, "inline") && o.st.Display != "contents" {
-				return o
-			}
-		}
-		return nil
-	}
-	if block(a) != block(b) || !a.boxed || !b.boxed {
+	if t.block(a) != t.block(b) || !a.boxed || !b.boxed {
 		return true
 	}
 	atom := func(o *AXNode) bool {
@@ -338,6 +337,24 @@ func (t *axTree) apart(a, b *AXNode, fromA, fromB string) bool {
 	}
 	told := func(from string) bool { return from != "" && from != "contents" && from != "explicitlyEmpty" }
 	return told(fromA) || told(fromB) || axControl[a.Role] || axControl[b.Role]
+}
+
+// block is the block that o is or is in.
+func (t *axTree) block(o *AXNode) *AXNode {
+	for ; o != nil; o = o.up {
+		if o.Node == nil || o.isText() {
+			if strings.HasPrefix(o.Part, "::") && !strings.HasSuffix(o.Part, " text") && o.st != nil {
+				if p := o.st.Part(o.Part); p != nil && !strings.HasPrefix(p.Display, "inline") {
+					return o
+				}
+			}
+			continue
+		}
+		if o.st == nil || !strings.HasPrefix(o.st.Display, "inline") && o.st.Display != "contents" {
+			return o
+		}
+	}
+	return nil
 }
 
 // textOf is the text of elements that name or describe o. byARIA is that an attribute
@@ -366,6 +383,8 @@ func (o *AXNode) textOf(s *axNaming, l []*dom.Node, byARIA bool) (text string, b
 // nativeName is the name that HTML gives o.
 func (o *AXNode) nativeName(s *axNaming) (string, string) {
 	if o.up == nil {
+		s.look(AXSource{Type: "relatedElement", Attribute: "aria-labelledby"})
+		s.look(AXSource{Type: "attribute", Attribute: "aria-label"})
 		src := AXSource{Type: "attribute", Attribute: "aria-label"}
 		root := o.tree.p.Doc.First("html")
 		if root != nil && root.Get("aria-label") != "" {
@@ -373,6 +392,9 @@ func (o *AXNode) nativeName(s *axNaming) (string, string) {
 		}
 		if s.look(src) {
 			return *src.Text, "attribute"
+		}
+		if s.sources != nil && src.Text == nil {
+			(*s.sources)[len(*s.sources)-1].Superseded = true // so says Chromium
 		}
 		title := ""
 		if t := o.tree.p.Doc.First("title"); t != nil {
@@ -506,7 +528,7 @@ func (o *AXNode) nativeName(s *axNaming) (string, string) {
 			return *src.Text, "placeholder"
 		}
 	}
-	if axTextField[o.Role] {
+	if axTextField[o.Role] && (o.Role != "SpinButton" || n.Tag == "input") || EditHost(n) == n {
 		src := AXSource{Type: "placeholder", Attribute: "aria-placeholder"}
 		if v := n.Get("aria-placeholder"); v != "" {
 			src.Text, src.Said = &v, &v
@@ -675,10 +697,6 @@ func (o *AXNode) Description(from string) string {
 		if t := n.Get("title"); from != "title" && t != "" && strings.TrimSpace(t) != strings.TrimSpace(o.tree.p.InnerText(n)) {
 			return t
 		}
-		if axNameless[o.Role] && !o.focusable() && axAriaNamed(n) { // a name that such an element can't have
-			s, _ := o.nameOnly()
-			return s
-		}
 		return ""
 	}()
 	return strings.Join(strings.FieldsFunc(text, axSpace), " ")
@@ -690,7 +708,7 @@ func (o *AXNode) Value() string {
 	if n == nil {
 		return ""
 	}
-	if axTextField[o.Role] && !isEditableNode(n) && EditHost(n) != nil {
+	if (axTextField[o.Role] || EditHost(n) == n) && !isEditableNode(n) && EditHost(n) != nil {
 		return o.tree.p.InnerText(n)
 	}
 	switch n.Tag {
@@ -800,7 +818,7 @@ func (o *AXNode) limits() (lo, hi float64) {
 
 // ---- states ----------------------------------------------------------------
 
-var axHasLevel = axNames("Comment ListItem TabList TreeItem")
+var axHasLevel = axNames("Comment ListItem TreeItem")
 
 // States are the properties of o in Chromium's order.
 func (o *AXNode) States() (l []AXState) {
@@ -814,8 +832,8 @@ func (o *AXNode) States() (l []AXState) {
 			}
 			add("url", "string", o.tree.p.URL)
 		}
-		if o.isText() && EditHost(o.Node) != nil {
-			add("editable", "token", o.edits())
+		if e := o.edits(); e != "" {
+			add("editable", "token", e)
 		}
 		return l
 	}
@@ -827,7 +845,7 @@ func (o *AXNode) States() (l []AXState) {
 		add("relevant", "tokenList", relevant)
 	}
 	off := o.disabled()
-	if off {
+	if off && n.Tag != "fieldset" {
 		add("disabled", "boolean", true)
 	}
 	if v, ok := o.token("aria-invalid"); ok && (v != "spelling" && v != "grammar" || o.Role == "TextField") {
@@ -836,9 +854,9 @@ func (o *AXNode) States() (l []AXState) {
 		}
 		add("invalid", "token", v)
 	} else if !ok && n.NS == "" && (slices.Contains([]string{"button", "input", "select", "textarea", "output", "fieldset", "object"}, n.Tag) || n.IsField()) {
-		add("invalid", "token", strconv.FormatBool(forms.Checked(n) && forms.Flaws(n) != 0))
+		add("invalid", "token", strconv.FormatBool(forms.Checked(n) && forms.Flaws(n)&^forms.ValueMissing != 0))
 	}
-	if o.focusable() {
+	if o.focusable() && n.Tag != "iframe" || n.Tag == "dialog" && n.NS == "" || n.Tag == "option" && !off {
 		add("focusable", "booleanOrUndefined", true)
 	}
 	if n == o.tree.focus && n.Tag != "body" {
@@ -900,7 +918,7 @@ func (o *AXNode) States() (l []AXState) {
 		add("readonly", "boolean", readonly && !off)
 	}
 	native := n.NS == "" && (n.Tag == "select" || n.Tag == "textarea" || n.Tag == "input" && !slices.Contains([]string{"hidden", "range", "color", "submit", "image", "reset", "button"}, forms.Type(n)))
-	if native || axRequires[aria] || o.Role == "RadioButton" {
+	if native || axRequires[aria] && !(o.native == "Cell" && o.aria == "") || o.Role == "RadioButton" {
 		on, said := o.whether("aria-required")
 		add("required", "boolean", native && n.HasAttr("required") || said && on && (axRequires[aria] || o.Role == "RadioButton"))
 	}
@@ -908,13 +926,9 @@ func (o *AXNode) States() (l []AXState) {
 		lo, hi := o.limits()
 		add("valuemin", "number", lo)
 		add("valuemax", "number", hi)
-		text, ok := o.attr("aria-valuetext")
-		if v, has := o.number(); !ok && has {
-			if text = ""; n.Tag == "input" {
-				text = forms.Value(n)
-			} else if n.Tag == "meter" || n.Tag == "progress" {
-				text = axNumeral(v)
-			}
+		text := ""
+		if n.Tag == "input" {
+			text = forms.Value(n)
 		}
 		add("valuetext", "string", text)
 	}
@@ -951,7 +965,11 @@ func (o *AXNode) States() (l []AXState) {
 	refs("describedby", "aria-describedby", true)
 	refs("owns", "aria-owns", false)
 	if on, said := o.whether("aria-busy"); said {
-		add("busy", "boolean", on)
+		busy := 0 // Chromium gives it as a number
+		if on {
+			busy = 1
+		}
+		add("busy", "boolean", busy)
 	}
 	if u := o.address(n); u != "" {
 		add("url", "string", u)
@@ -968,6 +986,11 @@ func (o *AXNode) States() (l []AXState) {
 			l = append(l, AXState{Name: "activedescendant", Type: "idref", Nodes: []AXRelated{{Node: a}}})
 		}
 	}
+	if n.Tag == "select" && !axDrops(n) {
+		if c := n.ChosenOption(); c != nil && o.tree.of[c] != nil {
+			l = append(l, AXState{Name: "activedescendant", Type: "idref", Nodes: []AXRelated{{Node: o.tree.of[c]}}})
+		}
+	}
 	refs("errormessage", "aria-errormessage", false)
 	refs("controls", "aria-controls", false)
 	refs("details", "aria-details", false)
@@ -976,11 +999,20 @@ func (o *AXNode) States() (l []AXState) {
 }
 
 func (o *AXNode) edits() string {
-	n := o.Node
-	if isEditableNode(n) && !layout.IsDate(n) {
-		if n.HasAttr("readonly") {
+	n := o.home()
+	if strings.HasPrefix(o.Part, "editor") || o.Part == "line" && o.up.Part == "editor text" {
+		if n.HasAttr("readonly") || css.Disabled(n) {
 			return ""
 		}
+		return "plaintext"
+	}
+	if o.Node == nil && o.Part != "line" || n.Type == dom.TypeDocument {
+		return ""
+	}
+	if n.Type == dom.TypeText {
+		n = n.Parent
+	}
+	if n.Tag == "textarea" || n.Tag == "input" && css2TextType(forms.Type(n)) {
 		return "plaintext"
 	}
 	if h := EditHost(n); h != nil {
@@ -1081,8 +1113,8 @@ func (o *AXNode) expanded(n *dom.Node, aria string) (open, ok bool) {
 	switch {
 	case o.Role == "ComboBoxSelect":
 		return o.tree.p.menu != nil && o.tree.p.menu.sel == n, true
-	case n.Tag == "summary" && o.up.is("details"):
-		return o.up.Node.HasAttr("open"), true
+	case n.Tag == "summary" && o.details() != nil:
+		return o.details().HasAttr("open"), true
 	}
 	if on, said := o.whether("aria-expanded"); said {
 		return on, true
@@ -1117,7 +1149,9 @@ func (o *AXNode) picked(n *dom.Node) (on, ok bool) {
 	if n == o.tree.focus {
 		return true, true
 	}
-	in := o.above(func(a *AXNode) bool { return a.Role == "ListBox" || a.Role == "TabList" || a.Role == "Tree" || a.Role == "TreeGrid" })
+	in := o.above(func(a *AXNode) bool {
+		return a.Role == "ListBox" || a.Role == "TabList" || a.Role == "Tree" || a.Role == "TreeGrid"
+	})
 	if in == nil {
 		return false, true
 	}

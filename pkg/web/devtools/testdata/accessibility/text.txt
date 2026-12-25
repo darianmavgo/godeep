@@ -1,0 +1,433 @@
+RootWebArea 144 "A page of text"
+    . focusable booleanOrUndefined true
+    . focused booleanOrUndefined true
+    . url string "SITE/"
+    ? relatedElement aria-labelledby
+    ? attribute aria-label
+    ? attribute aria-label superseded
+    ? relatedElement title computedString "A page of text" of -
+  none 0 ignored uninteresting(boolean true)
+    none 0 ignored uninteresting(boolean true)
+      heading 96 "One big title"
+          . level integer 1
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? contents  computedString "One big title" of -
+          ? attribute title superseded
+        StaticText 158 "One "
+            ? contents  computedString "One " of -
+          InlineTextBox 101 * "One "
+        emphasis 81 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "big"
+              ? contents  computedString "big" of -
+            InlineTextBox 101 * "big"
+        StaticText 158 " title"
+            ? contents  computedString " title" of -
+          InlineTextBox 101 * " title"
+      paragraph 133 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Some text in a paragraph, with a "
+            ? contents  computedString "Some text in a paragraph, with a " of -
+          InlineTextBox 101 * "Some text in a paragraph, with a "
+        link 110 "link"
+            . focusable booleanOrUndefined true
+            . url string "SITE/#top"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "link" of -
+            ? attribute title superseded
+          StaticText 158 "link"
+              ? contents  computedString "link" of -
+            InlineTextBox 101 * "link"
+        StaticText 158 ", "
+            ? contents  computedString ", " of -
+          InlineTextBox 101 * ", "
+        StaticText 158 "a span"
+            ? contents  computedString "a span" of -
+          InlineTextBox 101 * "a span"
+        StaticText 158 " and "
+            ? contents  computedString " and " of -
+          InlineTextBox 101 * " and "
+        StaticText 158 "bold"
+            ? contents  computedString "bold" of -
+          InlineTextBox 101 * "bold"
+        StaticText 158 "."
+            ? contents  computedString "." of -
+          InlineTextBox 101 * "."
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Bare text "
+            ? contents  computedString "Bare text " of -
+          InlineTextBox 101 * "Bare text "
+        StaticText 158 "SHOUTED"
+            ? contents  computedString "SHOUTED" of -
+          InlineTextBox 101 * "SHOUTED"
+      none 0 ignored uninteresting(boolean true)
+        paragraph 133 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "In a div"
+              ? contents  computedString "In a div" of -
+            InlineTextBox 101 * "In a div"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        none 0 ignored uninteresting(boolean true)
+          StaticText 158 "before "
+              ? contents  computedString "before " of -
+            InlineTextBox 101 * "before "
+        StaticText 158 "with something before"
+            ? contents  computedString "with something before" of -
+          InlineTextBox 101 * "with something before"
+      none 0 ignored uninteresting(boolean true)
+        StaticText 158 "with something after"
+            ? contents  computedString "with something after" of -
+          InlineTextBox 101 * "with something after"
+        generic 88 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "x"
+              ? contents  computedString "x" of -
+            InlineTextBox 101 * "x"
+      list 111 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "• "
+              ? contents  computedString "• " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "First"
+              ? contents  computedString "First" of -
+            InlineTextBox 101 * "First"
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "• "
+              ? contents  computedString "• " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "Second"
+              ? contents  computedString "Second" of -
+            InlineTextBox 101 * "Second"
+          list 111 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            listitem 115 ""
+                . level integer 2
+                ? relatedElement aria-labelledby
+                ? attribute aria-label
+                ? attribute title
+              ListMarker 116 "◦ "
+                  ? contents  computedString "◦ " of -
+                none 0 ignored presentationalRole(boolean true)
+              StaticText 158 "Inner"
+                  ? contents  computedString "Inner" of -
+                InlineTextBox 101 * "Inner"
+      list 111 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "3. "
+              ? contents  computedString "3. " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "Three"
+              ? contents  computedString "Three" of -
+            InlineTextBox 101 * "Three"
+        listitem 115 ""
+            . level integer 1
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          ListMarker 116 "4. "
+              ? contents  computedString "4. " of -
+            none 0 ignored presentationalRole(boolean true)
+          StaticText 158 "Four"
+              ? contents  computedString "Four" of -
+            InlineTextBox 101 * "Four"
+      DescriptionList 30 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        term 169 "Term"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? contents  computedString "Term" of -
+          StaticText 158 "Term"
+              ? contents  computedString "Term" of -
+            InlineTextBox 101 * "Term"
+        definition 29 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+          StaticText 158 "Definition"
+              ? contents  computedString "Definition" of -
+            InlineTextBox 101 * "Definition"
+      blockquote 8 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Quoted"
+            ? contents  computedString "Quoted" of -
+          InlineTextBox 101 * "Quoted"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "one\ntwo"
+            ? contents  computedString "one\ntwo" of -
+          InlineTextBox 101 * "one"
+          InlineTextBox 101 * "\n"
+          InlineTextBox 101 * "two"
+      separator 157 ""
+          . settable booleanOrUndefined true
+          . orientation token "horizontal"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+      code 16 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "code"
+            ? contents  computedString "code" of -
+          InlineTextBox 101 * "code"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      Abbr 1 "World Wide Web"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title computedString "World Wide Web" of string "World Wide Web"
+        StaticText 158 "WWW"
+            ? contents  computedString "WWW" of -
+          InlineTextBox 101 * "WWW"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      time 172 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "12:00"
+            ? contents  computedString "12:00" of -
+          InlineTextBox 101 * "12:00"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      deletion 24 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "gone"
+            ? contents  computedString "gone" of -
+          InlineTextBox 101 * "gone"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      insertion 25 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "new"
+            ? contents  computedString "new" of -
+          InlineTextBox 101 * "new"
+      StaticText 158 " x"
+          ? contents  computedString " x" of -
+        InlineTextBox 101 * " x"
+      subscript 185 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "1"
+            ? contents  computedString "1" of -
+          InlineTextBox 101 * "1"
+      superscript 186 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "2"
+            ? contents  computedString "2" of -
+          InlineTextBox 101 * "2"
+      StaticText 158 " "
+          ? contents  computedString " " of -
+        InlineTextBox 101 * " "
+      mark 119 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "mark"
+            ? contents  computedString "mark" of -
+          InlineTextBox 101 * "mark"
+      banner 94 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Header"
+            ? contents  computedString "Header" of -
+          InlineTextBox 101 * "Header"
+      navigation 130 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Nav"
+            ? contents  computedString "Nav" of -
+          InlineTextBox 101 * "Nav"
+      main 118 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        generic 211 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "Plain"
+              ? contents  computedString "Plain" of -
+            InlineTextBox 101 * "Plain"
+        region 143 "Named"
+            ? relatedElement aria-labelledby
+            ? attribute aria-label computedString "Named" of string "Named"
+            ? attribute title superseded
+          StaticText 158 "Named"
+              ? contents  computedString "Named" of -
+            InlineTextBox 101 * "Named"
+        article 5 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          sectionheader 95 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            StaticText 158 "In article"
+                ? contents  computedString "In article" of -
+              InlineTextBox 101 * "In article"
+          sectionfooter 86 ""
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? attribute title
+            StaticText 158 "End"
+                ? contents  computedString "End" of -
+              InlineTextBox 101 * "End"
+      complementary 22 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Aside"
+            ? contents  computedString "Aside" of -
+          InlineTextBox 101 * "Aside"
+      contentinfo 85 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "Footer"
+            ? contents  computedString "Footer" of -
+          InlineTextBox 101 * "Footer"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "clicks"
+            ? contents  computedString "clicks" of -
+          InlineTextBox 101 * "clicks"
+      generic 88 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "listens"
+            ? contents  computedString "listens" of -
+          InlineTextBox 101 * "listens"
+      group 34 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        none 0 ignored uninteresting(boolean true)
+          DisclosureTriangle 37 "More"
+              . focusable booleanOrUndefined true
+              . expanded booleanOrUndefined false
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? contents  computedString "More" of -
+              ? attribute title superseded
+            none 0 ignored presentationalRole(boolean true)
+              none 0 ignored presentationalRole(boolean true)
+            StaticText 158 "More"
+                ? contents  computedString "More" of -
+              InlineTextBox 101 * "More"
+        none 0 ignored uninteresting(boolean true)
+      group 34 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        none 0 ignored uninteresting(boolean true)
+          DisclosureTriangle 37 "Less"
+              . focusable booleanOrUndefined true
+              . expanded booleanOrUndefined true
+              ? relatedElement aria-labelledby
+              ? attribute aria-label
+              ? contents  computedString "Less" of -
+              ? attribute title superseded
+            none 0 ignored presentationalRole(boolean true)
+              none 0 ignored presentationalRole(boolean true)
+            StaticText 158 "Less"
+                ? contents  computedString "Less" of -
+              InlineTextBox 101 * "Less"
+        generic 88 ""
+          StaticText 158 "Unfolded"
+              ? contents  computedString "Unfolded" of -
+            InlineTextBox 101 * "Unfolded"
+      figure 84 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        image 99 "Picture"
+            . url string "data:image/gif;base64,R0lGODlhAQABAAAAACw="
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute alt computedString "Picture" of string "Picture"
+            ? attribute title superseded
+        Figcaption 83 ""
+            ? relatedElement aria-labelledby
+            ? attribute aria-label
+            ? attribute title
+          StaticText 158 "Caption"
+              ? contents  computedString "Caption" of -
+            InlineTextBox 101 * "Caption"
+      image 99 ""
+          . url string "data:image/gif;base64,R0lGODlhAQABAAAAACw="
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute alt
+          ? attribute title
+      image 99 "Drawing"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? relatedElement title computedString "Drawing" of -
+          ? attribute title superseded
+      Ruby 148 "" described "note"
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+          ? attribute title
+        StaticText 158 "base"
+            ? contents  computedString "base" of -
+          InlineTextBox 101 * "base"
+        none 0 ignored
+          none 0 ignored
+      paragraph 133 ""
+          ? relatedElement aria-labelledby
+          ? attribute aria-label
+        StaticText 158 "Words that go on in several lines of the text"
+            ? contents  computedString "Words that go on in several lines of the text" of -
+          InlineTextBox 101 * "Words "
+          InlineTextBox 101 * "that go "
+          InlineTextBox 101 * "on in "
+          InlineTextBox 101 * "several "
+          InlineTextBox 101 * "lines of "
+          InlineTextBox 101 * "the text"

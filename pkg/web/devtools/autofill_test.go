@@ -18,7 +18,7 @@ func TestAutofill(t *testing.T) {
 const values = (f) => [...document.getElementById(f).elements].map((e) => e.value).join("|");</script>`})+"/")
 	c := newTalker(t, b)
 	c.ask("Autofill.enable", "{}")
-	id := func(name string) int { return b.page.JSDOM.ID(b.page.Doc.ByID(name)) }
+	id := func(name string) int { return c.s.Nodes().Backend(b.page.Doc.ByID(name)) }
 	const address = `{"fields":[{"name":"ADDRESS_HOME_COUNTRY","value":"US"},{"name":"NAME_FULL","value":"Jon Stewart Doe"},{"name":"ADDRESS_HOME_LINE1","value":"1600 Fake Street"},
 {"name":"ADDRESS_HOME_LINE2","value":"Apartment 1"},{"name":"ADDRESS_HOME_ZIP","value":"94043"},{"name":"ADDRESS_HOME_CITY","value":"Mountain View"},
 {"name":"EMAIL_ADDRESS","value":"test@example.us"},{"name":"PHONE_HOME_WHOLE_NUMBER","value":"+16019521325"}]}`

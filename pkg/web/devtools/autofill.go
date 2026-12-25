@@ -87,7 +87,7 @@ func (a *autofill) trigger(c *Call) (any, error) {
 	case in.FrameID != nil && *in.FrameID != a.s.FrameID():
 		return nil, &Error{Code: serverError, Message: "Frame not found"}
 	}
-	field := a.s.nodeOf(in.FieldID)
+	field := a.s.Nodes().OfBackend(in.FieldID)
 	switch {
 	case field == nil || !fillable(field):
 		return nil, &Error{Code: invalidRequest, Message: "Field not found"}
@@ -126,7 +126,7 @@ func (a *autofill) fill(p *content.Page, form []formField, asked *dom.Node, with
 			how = "autocompleteAttribute"
 		}
 		filled = append(filled, fields{"htmlType": controlType(f.n), "id": f.n.Get("id"), "name": f.n.Get("name"), "value": value,
-			"autofillType": kindTitle[f.kind], "fillingStrategy": how, "frameId": a.s.FrameID(), "fieldId": a.s.nodeID(f.n)})
+			"autofillType": kindTitle[f.kind], "fillingStrategy": how, "frameId": a.s.FrameID(), "fieldId": a.s.Nodes().Backend(f.n)})
 	}
 	if !a.on || !slices.ContainsFunc(filled, func(f fields) bool { return f["value"] != "" }) {
 		return
