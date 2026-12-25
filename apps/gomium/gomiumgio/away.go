@@ -116,6 +116,8 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 		w.win.pace.video = time.Now()
 	}
 	scrollY := ws.scrollY
+	tools, parting := w.tools, w.parting
+	w.parting = stillParting(parting)
 	ws.away, ws.page, ws.focused, ws.scriptFocus, ws.box = a, nil, nil, nil, nil
 	w.opt.Go("gomium-page", func() {
 		defer func() {
@@ -128,7 +130,11 @@ func (w *Tab) runAway(viewCSSW float64, run func(*content.Page, *dom.Node) (tick
 			}
 		}()
 		var focused *dom.Node
+		asked := answerTools(tools, parting, p)
 		a.tick, focused = run(p, a.focused)
+		if answerTools(tools, nil, p) || asked {
+			a.tick.dirty = p.ConsumeDOMChanged() || a.tick.dirty
+		}
 		if a.tick.dirty && viewCSSW > 0 && a.state.Load() == awayRunning {
 			p.ScrollTo(0, scrollY)
 			p.LayoutBox(viewCSSW, focused)
