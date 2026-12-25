@@ -270,6 +270,9 @@ func readBlock(s string, open int) (string, int) {
 	return s[open+1:], len(s)
 }
 
+// WithoutComments is s with a space for each comment.
+func WithoutComments(s string) string { return stripComments(s) }
+
 func stripComments(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

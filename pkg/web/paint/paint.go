@@ -47,6 +47,12 @@ func PaintStill(dst *image.NRGBA, root *layout.Box, scale float64) {
 	paintIn(dst, root, scale, image.Rect(r.Min.X, away, r.Max.X, away+r.Dy()))
 }
 
+// PaintOnto is PaintScaled over what is in dst, which is opaque: the page has no
+// background if it gives itself none.
+func PaintOnto(dst *image.NRGBA, root *layout.Box, scale float64) {
+	paintOver(dst, root, scale, dst.Bounds(), false)
+}
+
 // paintIn paints the part of the window that dst is. The window shows view.
 func paintIn(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rectangle) {
 	paintOver(dst, root, scale, view, true)
@@ -60,6 +66,8 @@ func paintOver(dst *image.NRGBA, root *layout.Box, scale float64, view image.Rec
 	}
 	if fill {
 		skia.Fill(dst, b, pageBackground(root))
+	} else if of := backed(root); of != nil {
+		skia.Fill(dst, b, of.Style.Background)
 	}
 	p := painter{
 		dst:     dst,

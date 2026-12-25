@@ -769,6 +769,7 @@ func (p *Page) refreshStyles() {
 	p.logWork(debuglog.Style, res.Elements)
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
+	p.tellSheets()
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
 		return p.motions.of[mover{mv.Node, ""}] == nil

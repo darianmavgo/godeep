@@ -187,6 +187,9 @@ func (s *Styler) SetScreen(on Screen) {
 	s.screen = on
 }
 
+// All has the next Update style everything.
+func (s *Styler) All() { s.built = false }
+
 // Update brings Styles up to date with doc.
 func (s *Styler) Update(doc *dom.Node) Result { return s.update(doc, nil, false) }
 

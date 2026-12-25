@@ -150,12 +150,13 @@ func (e *Error) Error() string { return e.Message }
 
 // Session is one client's connection to a tab.
 type Session struct {
-	target Target
-	send   func(message []byte)
-	page   *content.Page
-	parts  map[string]Part
-	nodes  *Nodes
-	over   bool
+	target  Target
+	send    func(message []byte)
+	page    *content.Page
+	parts   map[string]Part
+	nodes   *Nodes
+	overlay *Overlay
+	over    bool
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

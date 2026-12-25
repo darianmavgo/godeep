@@ -81,6 +81,8 @@ type webState struct {
 	cacheImg     *image.NRGBA
 	cachePix     webpaint.Sliding // the pixels of cacheImg
 	cacheOp      paint.ImageOp
+	pictures     int      // how often cacheImg was painted
+	over         overPage // with what the developer tools draw on it
 	cacheValid   bool
 	cacheScrollY int
 	cacheSize    image.Point
@@ -556,6 +558,7 @@ func (w *Tab) PaintWebViewport(viewPx image.Point, scale float64) *image.NRGBA {
 		ws.cacheFocused == ws.focused {
 		return ws.cacheImg
 	}
+	ws.pictures++
 	if ws.cacheImg == nil || ws.cacheImg.Bounds().Size() != viewPx {
 		ws.cacheImg = ws.cachePix.New(viewPx)
 	}
@@ -747,7 +750,7 @@ func (w *Tab) webView(gtx layout.Context) {
 		}
 		gtx.Execute(op.InvalidateCmd{At: next})
 	case w.PaintWebViewport(size, scale) != nil:
-		widget.Image{Src: ws.cacheOp, Fit: widget.Fill}.Layout(igtx)
+		widget.Image{Src: w.pageOp(scale), Fit: widget.Fill}.Layout(igtx)
 		w.paintFindHighlights(gtx, size, scale)
 		w.paintFocusedInput(gtx, size, scale)
 		w.keepMargin(gtx, ws.paints != paints)
@@ -1253,6 +1256,7 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 			w.webKeyUp(e)
 			return
 		}
+		w.overlayKey(e)
 		if printableKeyText(e) != "" && ws.takesText(ws.focused) {
 			ws.typedKey = e
 		}
@@ -1267,6 +1271,12 @@ func (w *Tab) webEvent(gtx layout.Context, ev event.Event, size image.Point, sca
 		w.handleWebKey(gtx, e, viewCSSH)
 	case pointer.Event:
 		if w.scrollbarEvent(gtx, e, size, viewCSSH) || w.innerBarEvent(gtx, e, scale) {
+			return
+		}
+		if w.overlayEvent(e, scale) {
+			if e.Kind == pointer.Press {
+				gtx.Execute(key.FocusCmd{Tag: tag})
+			}
 			return
 		}
 		if w.otherButton(e, float64(e.Position.X)/scale, float64(e.Position.Y)/scale+scrollY) {
@@ -1778,10 +1788,17 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 	}
 	if !m.in {
 		ws.inner.shown = ws.inner.drag != nil
+		if o := w.overlay(); o != nil {
+			o.MouseLeave()
+		}
 		w.clearWebHover()
 		w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 			return content.ClickResult{Changed: p.MouseLeave()}
 		}, func(content.ClickResult) {})
+		return
+	}
+	if o := w.overlay(); o != nil && moved && o.MouseMove(float64(m.at.X)/scale, float64(m.at.Y)/scale, m.held) {
+		w.clearWebHover()
 		return
 	}
 	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
