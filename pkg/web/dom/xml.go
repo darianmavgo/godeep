@@ -287,7 +287,7 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 			known = append(known[:len(known):len(known)], p)
 		}
 		for _, k := range n.AttrNames() {
-			b.WriteString(" " + k + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
+			b.WriteString(" " + AttrName(k) + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
 			if strings.HasPrefix(k, "xmlns:") {
 				known = append(known[:len(known):len(known)], k)
 			} else if k == "xmlns" {

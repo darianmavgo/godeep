@@ -137,3 +137,19 @@ for (const n of [document, document.body, a, tree.firstChild, tree.firstChild.fi
 	p.MouseMove(20, 100)
 	evals(t, p, [][2]string{{`r.slice(6).join()`, "llight,lsl,lin,la,ez"}})
 }
+
+// TestOddAttributes is about attributes whose names have capitals on an HTML
+// element, or that another attribute has too.
+func TestOddAttributes(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=d></div><script>var e = document.createElement("div"), names = () => [...e.attributes].map((a) => [a.name, a.prefix, a.localName, a.namespaceURI, a.value].join()).join(" ");</script>`)
+	evals(t, p, [][2]string{
+		{`e.setAttributeNS("u:a", "P:Big", "1"); e.setAttribute("x", "2"); e.setAttributeNS("u:a", "x", "3"); e.setAttributeNS("u:b", "x", "4"); names()`,
+			"P:Big,P,Big,u:a,1 x,,x,,2 x,,x,u:a,3 x,,x,u:b,4"},
+		{`[e.getAttribute("P:Big"), e.getAttributeNS("u:a", "Big"), e.getAttribute("X"), e.getAttributeNS("u:b", "x"), e.getAttributeNames().join()].join("|")`, "|1|2|4|P:Big,x,x,x"},
+		{`e.outerHTML + e.cloneNode().isEqualNode(e)`, `<div P:Big="1" x="2" x="3" x="4"></div>true`},
+		{`var second = e.attributes[2]; e.removeAttribute("x"); [e.getAttribute("x"), second === e.getAttributeNode("x"), second.value, second.ownerElement === e].join()`, "3,true,3,true"},
+		{`e.setAttribute("x", "5"); second.value = "6"; names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,6 x,,x,u:b,4"},
+		{`e.removeAttributeNS("u:a", "x"); e.removeAttributeNS("u:a", "Big"); names()`, "x,,x,u:b,4"},
+		{`var h = document.createElementNS("http://www.w3.org/1999/xhtml", "a:b"); d.append(h, h.cloneNode()); d.getElementsByTagName("b").length + "," + d.getElementsByTagName("A:b").length`, "0,2"},
+	})
+}
