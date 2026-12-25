@@ -1819,6 +1819,16 @@
   const gone = []; // for when the site has it all cleared (Clear-Site-Data)
   define(_int, "__storageGone", () => { for (const fn of gone) fn(); });
   define(_int, "__sessionGone", () => { for (const fn of gone) if (fn.kind === "session") fn(); });
+  // __storageDo is a change by the developer tools: the page hears of it, as of one that another page makes.
+  const kept = {};
+  define(_int, "__storageDo", (kind, op, key = null, value = null) => {
+    const a = kept[kind];
+    if (!a) return "no storage";
+    const had = a.length, was = key === null ? null : a.methods.getItem(key);
+    try { a.methods[op](...[key, value].slice(0, op === "setItem" ? 2 : op === "removeItem" ? 1 : 0)); } catch (e) { return String(e && e.message || e); }
+    if (op === "clear" ? had > 0 : was !== value) _int.__dispatchTo(g, new g.StorageEvent("storage", { key, oldValue: was, newValue: value, url: String(g.location.href), storageArea: a.area }));
+    return "";
+  });
   function makeStorage(kind) {
     const map = new Map();
     const listOp = kind === "local" ? "storageList" : "sessionList";
@@ -1894,7 +1904,7 @@
     };
     gone.push(Object.assign(() => { map.clear(); used = 0; }, { kind }));
     const target = Object.create(Storage.prototype);
-    return new Proxy(target, {
+    const area = new Proxy(target, {
       get(t, p) {
         if (p === "length") return map.size;
         if (typeof p === "string" && Object.prototype.hasOwnProperty.call(methods, p)) return methods[p];
@@ -1927,6 +1937,8 @@
         return Reflect.getOwnPropertyDescriptor(t, p);
       },
     });
+    kept[kind] = { area, methods, get length() { return map.size; } };
+    return area;
   }
   for (const [k, kind] of [["localStorage", "local"], ["sessionStorage", "session"]]) {
     if (host("opaque")) Object.defineProperty(g, k, { get() { _int.__boxed("read", k, "Window"); }, enumerable: true, configurable: true });
