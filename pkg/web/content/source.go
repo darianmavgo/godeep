@@ -159,7 +159,7 @@ func (s *sourceLines) link(ref string) string {
 	if err != nil || s.base == nil {
 		return ""
 	}
-	if u = s.base.ResolveReference(u); u.Scheme == "javascript" {
+	if u = fetch.Resolve(s.base, u); u.Scheme == "javascript" {
 		return "about:blank"
 	}
 	return u.String()

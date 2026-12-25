@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"godeep/pkg/web/fetch"
 )
 
 // A saved site is a folder with what its servers sent once, those of other
@@ -72,9 +74,8 @@ func readArchive(dir string) (*archive, error) {
 		if err := json.Unmarshal(l, r); err != nil {
 			return nil, fmt.Errorf("%s, line %d: %w", dir, i+1, err)
 		}
-		if u, err := url.Parse(r.URL); err == nil && u.Path == "" { // as it is asked for
-			u.Path = "/"
-			r.URL = u.String()
+		if u, err := url.Parse(r.URL); err == nil { // as it is asked for
+			r.URL = fetch.Canonical(u).String()
 		}
 		if a.start == "" {
 			a.start = r.URL

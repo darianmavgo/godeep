@@ -3,6 +3,8 @@ package content
 import (
 	"net/url"
 	"strings"
+
+	"godeep/pkg/web/fetch"
 )
 
 // cssReferrer records the originating external stylesheet URL and its own
@@ -61,7 +63,7 @@ func rewriteStylesheetURLs(cssText string, sheetURL *url.URL, sheetPolicy string
 			}
 			if lit := cssText[start:i]; set > 0 && depth == set && len(lit) > 2 && !hasNonHTTPURLScheme(lit[1:len(lit)-1]) {
 				if u, err := url.Parse(lit[1 : len(lit)-1]); err == nil { // it is a url() there
-					abs := sheetURL.ResolveReference(u)
+					abs := fetch.Resolve(sheetURL, u)
 					if refs != nil {
 						refs[abs.String()] = cssReferrer{url: sheetStr, policy: sheetPolicy}
 					}
@@ -87,7 +89,7 @@ func rewriteStylesheetURLs(cssText string, sheetURL *url.URL, sheetPolicy string
 				continue
 			}
 			if u, err := url.Parse(trimmed); err == nil {
-				abs := sheetURL.ResolveReference(u)
+				abs := fetch.Resolve(sheetURL, u)
 				absStr := abs.String()
 				if refs != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
 					refs[absStr] = cssReferrer{url: sheetStr, policy: sheetPolicy}
@@ -165,7 +167,7 @@ func clearInlineStylesheetReferrers(cssText string, docBase *url.URL, refs map[s
 			trimmed := strings.TrimSpace(raw)
 			if trimmed != "" && !strings.HasPrefix(trimmed, "#") && !hasNonHTTPURLScheme(trimmed) {
 				if u, err := url.Parse(trimmed); err == nil {
-					delete(refs, docBase.ResolveReference(u).String())
+					delete(refs, fetch.Resolve(docBase, u).String())
 				}
 			}
 			i = endIdx
