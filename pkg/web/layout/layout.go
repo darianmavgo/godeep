@@ -1664,6 +1664,11 @@ func styledRatio(n *dom.Node, st *css.Style, img image.Image) float64 {
 }
 
 func replacedSize(n *dom.Node, st *css.Style, img image.Image, specW, specH float64, wSet, hSet bool) (float64, float64) {
+	if z := st.Zoomed(); z != 1 {
+		plain := css.Style{AspectRatio: st.AspectRatio, AspectAuto: st.AspectAuto}
+		w, h := replacedSize(n, &plain, img, specW/z, specH/z, wSet, hSet)
+		return w * z, h * z
+	}
 	if r := styledRatio(n, st, img); r > 0 && !(wSet && hSet) {
 		if hSet {
 			return specH * r, specH

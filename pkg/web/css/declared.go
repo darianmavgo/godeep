@@ -841,6 +841,9 @@ func (st *Style) word(w string, names bool) string {
 		}
 		if l, ok := parseLen(w); ok && l.Unit != UnitPercent && l.Unit != UnitAuto && l.Unit != UnitNumber {
 			if px, ok := st.px(l, 0); ok {
+				if z := st.Zoomed(); l.Unit == UnitEm { // of a font that is zoomed
+					px /= z
+				}
 				return cssPx(px)
 			}
 		}

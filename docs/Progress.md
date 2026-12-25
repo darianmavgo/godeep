@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1097 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1098 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1405,6 +1405,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | siblings styled again only when needed | 2026-12-24 01:10 | n/a |  | Which conditions about siblings hold is noted when an element is styled, not at the first change after it: AP's saved page has 42,000 elements styled instead of 193,000 while it loads. Not measured on the Mac yet. Left: a class change on html or body still styles the whole page. |
 | start and end of a line in right-to-left text | 2026-12-24 22:03 | n/a |  | padding-inline-start and the like compete only with the side that they are where text runs to the left. Host tests; not run natively. Left: vertical writing modes |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
+| the property zoom | 2026-12-25 00:37 | n/a |  | zoom.go: lengths, fonts, borders, frames and drawings of zoomed elements grow, and getComputedStyle, offsetWidth and the like tell them unzoomed, as in Blink. WPT css-viewport: 563 of 599. Not run natively. Left: inherited filters, shadows of pictures, transforms in animations under zoom |
 | transitions of every property, as Chromium 162 | 2026-12-24 19:35 | n/a | n/a | z-index, background-size, clip-path, border-spacing, aspect-ratio and about 25 other properties move in transitions, animated gaps move, lengths with percentages mix as Chromium writes them, border widths are whole pixels, allow-discrete is known. gapcheck -suite motion: 1,703 of 2,138 answers are Chromium's, before 1,463. Host only, not run on Parallels or the Mac. Left: border width with style none, percentages in gap and letter-spacing, translate/rotate/scale as own values, scrollbar-color. |
 | translate, rotate and scale move on their own | 2026-12-24 20:25 | n/a | n/a | Each has its own transitions and animations next to transform; before, all four were mixed as one list. rotate-interpolation passes 360 of 360 of Chromium's tests, from 32. Host only, not run on Parallels or the Mac. |
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |

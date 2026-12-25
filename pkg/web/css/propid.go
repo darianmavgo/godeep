@@ -127,6 +127,7 @@ const (
 	propColumnSpan
 	propBreakInside
 	propTabSize
+	propZoom
 	propDecorationStyle
 	propDecorationColor
 	propDecorationThickness
@@ -462,6 +463,7 @@ var propByName = map[string]propID{
 	"column-span":                propColumnSpan,
 	"break-inside":               propBreakInside,
 	"tab-size":                   propTabSize,
+	"zoom":                       propZoom,
 	"counter-reset":              propCounterReset,
 	"counter-increment":          propCounterIncrement,
 	"counter-set":                propCounterSet,

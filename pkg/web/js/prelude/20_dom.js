@@ -2363,8 +2363,8 @@
       this.replaceChildren(f);
     }
     get outerText() { return this.innerText; }
-    get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
-    get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
+    get offsetWidth() { return Math.round(rawD("size", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(rawD("size", checkNode(this))[3]); }
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }

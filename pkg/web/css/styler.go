@@ -622,8 +622,8 @@ func (s *Styler) element(n *dom.Node, parent *Style, all, inherited bool) {
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && s.units.rooted(st) {
 			all = true
 		}
-		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize != s.rootFont {
-			s.rootFont = st.FontSize
+		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && st.FontSize/st.Zoomed() != s.rootFont {
+			s.rootFont = st.FontSize / st.Zoomed()
 			s.remCache = map[*declParsed]*remDecl{}
 			s.shared = map[shareKey]*Style{}
 			all = true
@@ -727,7 +727,7 @@ func (a *Style) bakedEqual(b *Style) bool {
 func (a *Style) inheritEqual(b *Style) bool {
 	return a == b || a.Color == b.Color && a.HasFill == b.HasFill && a.TextFill == b.TextFill && a.SVG.equal(b.SVG) &&
 		a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.ColorScheme == b.ColorScheme && a.UsedDarkScheme == b.UsedDarkScheme &&
-		a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
+		a.zoomed == b.zoomed && a.ownZoom == b.ownZoom && a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily && a.mono == b.mono && a.fixedSize == b.fixedSize &&
 		a.TextAlign == b.TextAlign && a.AlignLast == b.AlignLast && a.Cursor == b.Cursor && a.Emphasis == b.Emphasis && a.TextStroke == b.TextStroke && a.WhiteSpace == b.WhiteSpace && a.LineHeight == b.LineHeight &&
 		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.AlignWord == b.AlignWord && a.TextTransform == b.TextTransform && a.Accent == b.Accent && a.Caret == b.Caret && a.HasCaret == b.HasCaret && a.ListType == b.ListType && a.ListInside == b.ListInside && a.TabSize == b.TabSize && slices.Equal(a.Quotes, b.Quotes) && slices.Equal(a.TextShadows, b.TextShadows) && a.UnderlineOffset == b.UnderlineOffset && a.InkThrough == b.InkThrough &&
 		a.VerticalAlign == b.VerticalAlign && a.Visibility == b.Visibility && a.PointerEvents == b.PointerEvents && a.UserSelect == b.UserSelect && (a.Selected == b.Selected || a.Selected.bakedEqual(b.Selected) && a.Selected != nil && b.Selected != nil && a.Selected.Background == b.Selected.Background) &&

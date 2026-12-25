@@ -52,6 +52,8 @@ type Style struct {
 	Outline                 Outline
 	Opacity                 float64
 
+	zoomed        float64 // see Zoomed; 0 for 1
+	ownZoom       float64 // the property zoom, 0 if nothing says it
 	FontSize      float64
 	FontWeight    int
 	FontStyle     string // normal or italic
@@ -254,7 +256,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
-		a.AspectRatio == b.AspectRatio && a.AspectAuto == b.AspectAuto && a.Appearance == b.Appearance &&
+		a.zoomed == b.zoomed && a.ownZoom == b.ownZoom && a.AspectRatio == b.AspectRatio && a.AspectAuto == b.AspectAuto && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After) && a.FieldParts.equal(b.FieldParts, (*Style).LayoutEqual)
@@ -354,6 +356,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		ColorScheme:     parent.ColorScheme,
 		UsedDarkScheme:  parent.UsedDarkScheme,
 		Opacity:         1,
+		zoomed:          parent.zoomed,
 		FontSize:        parent.FontSize,
 		FontWeight:      parent.FontWeight,
 		FontStyle:       parent.FontStyle,
@@ -805,6 +808,29 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		}
 		return l, ok
+	}
+	if has(propZoom) {
+		st.ownZoom = parseZoom(expand(wins[propZoom].val), parent.FontSize/parent.Zoomed())
+	} else if slices.Contains(inherits, propZoom) {
+		st.ownZoom = parent.ownZoom
+	}
+	z := st.ownZoom
+	if n.NS == "svg" && n.Tag != "svg" && z <= 0 { // the drawing that it is in grows as a whole
+		z = 1 / parent.Zoomed()
+	}
+	if z > 0 && z != 1 {
+		st.zoom(z)
+		parent = parent.zoomedBy(z)
+		font, line = parent, parent
+	}
+	zoomed := st.Zoomed()
+	if zoomed != 1 {
+		for word := range mask {
+			for left := mask[word]; left != 0; left &= left - 1 {
+				id := propID(word<<6 + bits.TrailingZeros64(left))
+				on.zoomWinner(id, &wins[id], zoomed)
+			}
+		}
 	}
 	// Resolve CSS color-scheme before evaluating colors so light-dark() and
 	// dark CanvasText defaults match Chromium/Blink.
@@ -1536,7 +1562,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propColumnRuleStyle) {
 		rule := &st.ColumnRule
 		rule.Style = strings.ToLower(ofLine("column-rule-style", strVal(propColumnRuleStyle)))
-		rule.Width, rule.Color = 3, st.Color
+		rule.Width, rule.Color = 3*zoomed, st.Color
 		if has(propColumnRuleWidth) {
 			switch v := strings.ToLower(ofLine("column-rule-width", strVal(propColumnRuleWidth))); v {
 			case "thin":
@@ -1834,6 +1860,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			width, _, _ = outlineParts(strVal(propOutlineWidth))
 		}
 		st.Outline.Width = on.borderWidth(width, st.FontSize)
+		if width == "medium" && zoomed != 1 {
+			st.Outline.Width = on.wholeWidth(3 * zoomed)
+		}
 		st.Outline.Style = "none"
 		if has(propOutlineStyle) {
 			_, st.Outline.Style, _ = outlineParts(strVal(propOutlineStyle))

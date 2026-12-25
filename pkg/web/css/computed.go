@@ -21,10 +21,8 @@ type Used struct {
 
 var sideNames = [4]string{"top", "right", "bottom", "left"}
 
-// Computed is the value getComputedStyle gives for a property (CSSOM 9), with
-// used the element's box, nil if it has none. It is "" for a property Gomium
-// doesn't know.
-func (st *Style) Computed(prop string, used *Used) string {
+// zoomedText is Computed with the lengths as they are used.
+func (st *Style) zoomedText(prop string, used *Used) string {
 	if strings.HasPrefix(prop, "--") {
 		return strings.TrimSpace(resolveVars(st.Vars.Get(prop), st.Vars, 0))
 	}
@@ -60,7 +58,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return st.length(st.Decoration.Thick, -1, "auto")
 	case "text-decoration":
 		out := decorationText(st.Decoration.Lines)
-		if v := st.Computed("text-decoration-thickness", nil); v != "auto" {
+		if v := st.zoomedText("text-decoration-thickness", nil); v != "auto" {
 			out += " " + v
 		}
 		if st.Decoration.Style != "" && st.Decoration.Style != "solid" {
@@ -366,7 +364,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Outline.Style, "none")
 	case "outline-width":
 		if st.Outline.Style == "" && st.Outline.Width == 0 {
-			return "3px"
+			return cssPx(3 * st.Zoomed())
 		}
 		return cssPx(st.Outline.Width)
 	case "outline-color":
@@ -499,7 +497,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		var v [4]string
 		for i, name := range names {
-			v[i] = st.Computed(fmt.Sprintf(format, name), used)
+			v[i] = st.zoomedText(fmt.Sprintf(format, name), used)
 		}
 		return fourSides(v)
 	case "corner-top-left-shape":
@@ -569,7 +567,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return st.ColGap.text()
 	case "gap":
-		row, col := st.Computed("row-gap", nil), st.Computed("column-gap", nil)
+		row, col := st.zoomedText("row-gap", nil), st.zoomedText("column-gap", nil)
 		if row == col {
 			return row
 		}
