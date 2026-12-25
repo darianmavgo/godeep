@@ -272,3 +272,22 @@ func TestSlowProcessor(t *testing.T) {
 		t.Errorf("30 ms of work take %v on a processor six times slower", d)
 	}
 }
+
+// A device without a size has that of the window, also when that changes.
+func TestDeviceInWindow(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": `<!DOCTYPE html><meta name=viewport content="width=device-width"><p>x</p><script>var n = 0; onresize = () => n++</script>`})+"/")
+	c := newClient(t, b)
+	c.must("Emulation.setDeviceMetricsOverride", `{"width":0,"height":0,"deviceScaleFactor":2,"mobile":true}`)
+	size := `innerWidth + " " + innerHeight + " " + document.documentElement.clientWidth`
+	c.evals(size, "800 600 800")
+	b.page.SetViewport(400, 738)
+	c.evals(size, "400 738 400")
+	c.evals("String(n > 0)", "true")
+	b.page.SetViewport(500, 700)
+	c.evals(size, "500 700 500")
+	c.must("Emulation.clearDeviceMetricsOverride", "{}")
+	c.evals(size, "500 700 500")
+	c.must("Emulation.setDeviceMetricsOverride", `{"width":320,"height":480,"deviceScaleFactor":2,"mobile":true}`)
+	b.page.SetViewport(320, 480)
+	c.evals(size, "320 480 320")
+}

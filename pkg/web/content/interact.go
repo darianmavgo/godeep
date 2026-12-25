@@ -184,6 +184,7 @@ func (p *Page) SetViewport(w, h float64) {
 		return
 	}
 	if p.onDevice() {
+		p.givenRoom(w, h)
 		w, h = p.sizeFor(w, h)
 	}
 	p.setSize(w, h)

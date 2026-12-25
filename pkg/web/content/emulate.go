@@ -273,6 +273,22 @@ func (p *Page) sizeFor(w, h float64) (float64, float64) {
 	return max(1, lw), max(1, lh)
 }
 
+// givenRoom is told that the window has w by h px of the page's at the scale that it is
+// shown at. A device without a size of its own takes all of the room.
+func (p *Page) givenRoom(w, h float64) {
+	if s := p.shownAs.Load(); s != nil {
+		w, h = w*s.scale, h*s.scale
+	}
+	if math.Abs(w-p.emu.givenW) < 0.01 && math.Abs(h-p.emu.givenH) < 0.01 {
+		return
+	}
+	p.emu.givenW, p.emu.givenH = w, h
+	if p.emu.Width == 0 || p.emu.Height == 0 {
+		p.fitDevice(p.lastBox)
+		p.boxDirty = true
+	}
+}
+
 // LayoutWindow is the window that the page is laid out in, if it is an emulated telephone's.
 func (p *Page) LayoutWindow() (w, h float64, ok bool) {
 	return p.viewportW, p.viewportH, p.onDevice() && p.emu.Meta
