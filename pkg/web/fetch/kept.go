@@ -170,7 +170,7 @@ func (f *Fetcher) shape(ctx context.Context, r Request, u *url.URL) string {
 	if in, err := url.Parse(r.InitiatorOrigin); err == nil && r.InitiatorOrigin != "" {
 		site = fetchSiteValue(in, u)
 	}
-	return strings.Join([]string{strings.ToLower(r.Mode), strings.ToLower(r.Dest), site, r.Header.Get("Accept"), f.GetUserAgent()}, "\n")
+	return strings.Join([]string{strings.ToLower(r.Mode), strings.ToLower(r.Dest), site, r.Header.Get("Accept"), f.userAgent(ctx)}, "\n")
 }
 
 // never is what varies says of an answer that no other request may have without
