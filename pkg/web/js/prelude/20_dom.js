@@ -1076,8 +1076,8 @@
   }
   class DocumentType extends Node {
     get name() { return rawD("info", checkNode(this))[1]; }
-    get publicId() { return ""; }
-    get systemId() { return ""; }
+    get publicId() { return rawD("getAttr", checkNode(this), "public") ?? ""; }
+    get systemId() { return rawD("getAttr", this[ID], "system") ?? ""; }
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
@@ -4208,7 +4208,7 @@
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
-    get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
+    get compatMode() { return rawD("mode", this[ID]) === 3 ? "BackCompat" : "CSS1Compat"; }
     get characterSet() { return this === g.document ? charset() : "UTF-8"; }
     get charset() { return this.characterSet; }
     get inputEncoding() { return this.characterSet; }
@@ -4282,16 +4282,16 @@
     exitPointerLock() {}
     open(...a) {
       if (a.length > 2) return g.open(...a);
-      if (this === g.document) _int.__documentOpen();
+      _int.__documentOpen(this);
       return this;
     }
-    close() { if (this === g.document) _int.__documentClose(); }
+    close() { _int.__documentClose(this); }
     write(...s) {
-      const text = s.join("");
-      if (this === g.document) _int.__documentWrite(text);
-      else if (this.body) this.body.insertAdjacentHTML("beforeend", text);
+      let text = "";
+      for (const x of s) text += x;
+      _int.__documentWrite(this, text);
     }
-    writeln(...s) { this.write(s.join("") + "\n"); }
+    writeln(...s) { this.write(...s, "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -4492,12 +4492,17 @@
     _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
-  _int.__loadDone = () => {
+  _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
+  _int.__documentComplete = () => {
     _int.__readyState = "complete";
     _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
+    _int.__loadFires = false;
+  };
+  _int.__documentLoad = () => {
+    _int.__loadFires = true;
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");

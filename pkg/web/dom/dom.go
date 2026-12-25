@@ -4,6 +4,7 @@ package dom
 
 import (
 	"io"
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/html"
@@ -77,6 +78,8 @@ type Node struct {
 	Date *DateEdit
 	// Chosen is what a file field says that it holds, "" for nothing.
 	Chosen string
+	// Mode is of a document.
+	Mode html.Mode
 	// Script is what package js keeps about the node.
 	Script any
 
@@ -182,6 +185,31 @@ func (n *Node) MarkStyle(m StyleMark) {
 	}
 }
 
+// Quirks reports whether the document that n is in is in quirks mode.
+func (n *Node) Quirks() bool { return n.mode() == html.ModeQuirks }
+
+// LineQuirks reports whether the lines of the document that n is in are only as
+// high as what is in them: so it is in the limited quirks mode too.
+func (n *Node) LineQuirks() bool { return n.mode() >= html.ModeLimited }
+
+func (n *Node) mode() html.Mode {
+	doc := n.Document()
+	for up := n; doc == nil && up != nil; up = up.Parent {
+		if up.Type == TypeDocument {
+			doc = up
+		}
+	}
+	switch {
+	case doc == nil || doc.Type != TypeDocument || doc.IsXML():
+		return html.ModeNoQuirks
+	case doc.Mode != 0:
+		return doc.Mode
+	case slices.ContainsFunc(doc.Children, func(c *Node) bool { return c.Type == TypeDoctype }):
+		return html.ModeNoQuirks
+	}
+	return html.ModeQuirks
+}
+
 // Parse reads an HTML document as a scripting-enabled browser would:
 // <noscript> contents stay unparsed.
 func Parse(r io.Reader) (*Node, error) {
@@ -206,7 +234,7 @@ func parse(r io.Reader, scripting bool) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := &Node{Type: TypeDocument}
+	doc := &Node{Type: TypeDocument, Mode: root.Mode}
 	convertChildren(doc, doc, root)
 	return doc, nil
 }
@@ -279,7 +307,11 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.CommentNode:
 		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
 	case html.DoctypeNode:
-		return &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		d := &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		for _, a := range n.Attr {
+			d.SetAttr(a.Key, a.Val)
+		}
+		return d
 	default:
 		return nil
 	}

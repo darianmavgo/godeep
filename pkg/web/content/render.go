@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,7 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
@@ -535,7 +537,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return nil, err
 	}
 	if abs == "about:blank" {
-		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
 	if f == nil {
@@ -761,6 +763,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
+	}
+	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
+		doc.Mode = html.ModeNoQuirks
 	}
 	doc.AttachShadowRoots()
 	base := u
@@ -996,7 +1001,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
