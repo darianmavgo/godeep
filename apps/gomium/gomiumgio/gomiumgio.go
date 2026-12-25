@@ -75,6 +75,9 @@ type Options struct {
 	VideoDecoder content.VideoDecoderFunc
 	NoVP9        bool               // see content.Options
 	MediaKeys    *content.MediaKeys // see content.Options
+	// WriteClipboard has what is copied at once, on any goroutine. If nil, Gio has
+	// it with the next frame.
+	WriteClipboard func(text string)
 	// FreeSound lets every page play sound before a click, for tests: Chromium's
 	// --autoplay-policy=no-user-gesture-required.
 	FreeSound bool

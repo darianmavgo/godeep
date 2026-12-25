@@ -2,6 +2,7 @@ package gomiumgio
 
 import (
 	"bytes"
+	"image"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -140,5 +141,31 @@ func TestClipboardBothWays(t *testing.T) {
 	item(menuCase("&Paste"))
 	if got := w.bar.Text(); got != "by menu" {
 		t.Errorf("pasted in the address by menu: %q", got)
+	}
+}
+
+// What the keys copy is there as soon as the page has done it, not with the
+// next frame, which can be long in coming.
+func TestCopyBeforeTheNextFrame(t *testing.T) {
+	var closed bool
+	got := make(chan string, 4)
+	opt := localOptions(&closed)
+	opt.WriteClipboard = func(s string) { got <- s }
+	win, _ := openWithOptions(t, opt, writeHTML(t, "copy.html", `<!doctype html><title>C</title><p>some words</p>`))
+	r := newRig(image.Pt(800, 600))
+	for range 4 {
+		r.frame(16*time.Millisecond, win.Frame)
+	}
+	win.tab().takeBack(-1)
+	win.tab().web.page.SelectAll()
+	r.router.Queue(key.Event{Name: "C", Modifiers: key.ModShortcut, State: key.Press})
+	r.frame(16*time.Millisecond, win.Frame) // the one that takes the key
+	select {
+	case s := <-got:
+		if s != "some words" {
+			t.Errorf("copied %q", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("nothing is copied")
 	}
 }

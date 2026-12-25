@@ -218,7 +218,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
-		OnCopy:         w.scriptCopies,
+		OnCopy:         w.toClipboard,
 		Permissions:    w.permissions(),
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
