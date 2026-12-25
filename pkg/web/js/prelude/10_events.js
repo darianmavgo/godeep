@@ -558,7 +558,7 @@
             if (typeof f !== "function") throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': The provided callback is not callable.");
             f.call(l.cb, ev);
           }
-        } catch (e) { _int.__reportError(e); }
+        } catch (e) { _int.__reportErrorOf(l.cb, e); }
         ev[X].passive = false;
         if (ev[X].stopNow) break;
       }
