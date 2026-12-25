@@ -1301,9 +1301,13 @@
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
   };
+  // ownStyle sets the attribute to what element.style is now, which no policy is
+  // against.
+  let owning = false;
+  const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
-    _src() { return this._el ? this._el.getAttribute("style") || "" : this._text; }
+    _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
     // _decls are the declarations, for reading only: a change is made in a copy
     // of the list and with new declarations.
     _decls() {
@@ -1320,13 +1324,13 @@
     }
     _write(d) {
       const s = declText(d);
-      if (this._el) setAttr(this._el, "style", s); else this._text = s;
+      if (this._el) ownStyle(this._el, s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
       const d = __cssom("parse", v === null ? "" : String(v));
-      if (!d.length && this._el) { setAttr(this._el, "style", ""); this._cache = null; return; }
+      if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
     get length() { return this._decls().length; }
@@ -1682,7 +1686,9 @@
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
-      D("setAttr", checkNode(this), n, v);
+      const own = owning;
+      owning = false;
+      D("setAttr", checkNode(this), n, v, own);
       if (opens) _int.__opened(this, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
@@ -1974,7 +1980,7 @@
       return el;
     }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
-    set style(v) { setAttr(this, "style", v); }
+    set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get hidden() { return this.hasAttribute("hidden"); }
     set hidden(v) { this.toggleAttribute("hidden", !!v); }
@@ -4160,9 +4166,9 @@
     const from = el || body;
     return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
-  _int.__violation = (directive, blocked, text, only) => {
+  _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
-      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200 });
+      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
     _int.__dispatchTo(g.document, e);
   };
   // __setHidden: the tab is behind another, or is shown again.

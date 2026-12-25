@@ -311,6 +311,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
+	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
@@ -384,7 +385,7 @@ type Page struct {
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
 	shifts                                shifts
-	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
+	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
 	fontsAsked                            bool            // document.fonts.ready waits
 	fontsTold                             []fontNews      // what scripts have yet to be told
@@ -518,6 +519,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.Referrer = navReferrer
 		}
 		start := time.Now()
+		came := newArrived(NewIncoming(), start)
+		hopOpt.came = came
+		ask := came.steps.watch(ask)
 		var res *fetch.Response
 		if navOrigin != "" {
 			res, err = f.Do(ask, fetch.Request{
@@ -533,6 +537,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		} else {
 			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
 		}
+		came.in.end(res, err)
 		dur := time.Since(start)
 		var se *fetch.StatusError
 		if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -834,6 +839,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.checkAttrs(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -1385,9 +1391,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	ctx = from.turn.wait(ctx)
+	begun, steps := time.Now(), &steps{}
+	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
-	begun := time.Now()
 	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1400,7 +1406,8 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, abs) },
 	})
-	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
+	steps.blocking = from.blocking
+	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode

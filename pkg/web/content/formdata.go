@@ -91,7 +91,7 @@ func (p *Page) FormRequest(form, submitter *dom.Node) (to string, post *FormSubm
 			to = u.String()
 		}
 	}
-	if p.allowed(p.csp, fetch.CSPUse{Directive: "form-action", URL: u}) != nil {
+	if p.allowed(p.csp, fetch.CSPUse{Directive: "form-action", URL: u}, p.askedAt(nil)) != nil {
 		return "", nil
 	}
 	return to, post

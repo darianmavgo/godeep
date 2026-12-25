@@ -63,6 +63,20 @@ func (iso *Isolate) hiddenFrame(fn *value.Function) bool {
 	return iso.hiddenFns[fn]
 }
 
+// ScriptPlace is what the innermost function of the page's own scripts is at: the script,
+// and the line and column from 1. ok is false if none runs.
+func (iso *Isolate) ScriptPlace() (file string, line, col int, ok bool) {
+	for c := iso.top; c != nil; c = c.Up {
+		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+			continue
+		}
+		s := callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1}
+		file, _, line, col = s.position()
+		return file, line, col, line > 0
+	}
+	return "", 0, 0, false
+}
+
 // capture records the call stack, leaving out everything above and including
 // function skip, or the first drop frames.
 func (iso *Isolate) capture(limit, drop int, skip *value.Function) []callSite {
