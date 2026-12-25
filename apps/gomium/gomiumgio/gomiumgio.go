@@ -204,6 +204,8 @@ type Tab struct {
 	ac            autocompleteState
 	sug           suggesting
 	asked         questions
+	signs         signIns
+	savedAs       atomic.Pointer[string] // what came of saving a password
 	dialogs       pageDialogs
 	info          siteInfo // what its site may use
 	downloadToast downloadToastState
@@ -589,6 +591,7 @@ func (w *Tab) frame(gtx layout.Context) {
 		layout.Rigid(w.popupsBar),
 	)
 	w.questionOverlay(gtx)
+	w.saveOverlay(gtx)
 	w.infoOverlay(gtx)
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)

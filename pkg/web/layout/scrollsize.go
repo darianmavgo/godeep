@@ -14,6 +14,9 @@ func (ix *Index) ScrollSize(n *dom.Node) (w, h float64, ok bool) {
 	if b == nil {
 		return 0, 0, false
 	}
+	if n.Suggested != "" { // it isn't for scripts to know how long that is
+		return b.W - b.BorderW[1] - b.BorderW[3], b.H - b.BorderW[0] - b.BorderW[2], true
+	}
 	w, h = b.scrollSize()
 	return w, h, true
 }

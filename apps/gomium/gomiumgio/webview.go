@@ -215,6 +215,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
+		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
 	}
 	if !w.opt.FreeSound {
