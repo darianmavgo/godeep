@@ -42,6 +42,35 @@ func (r *Runtime) initUncaught() {
 		}
 		return value.FromBool(ok), nil
 	})
+	// __farCall(name, at, ...args) calls the function name of the prelude on the
+	// page that at belongs to, and is what that says, true or false.
+	r.v8iso.RegisterHostFunc("__farCall", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) < 2 {
+			return value.Undefined(), nil
+		}
+		var other *Runtime
+		var args []value.Value
+		for _, v := range a[1:] {
+			home, v := r.v8iso.ForHome(a[1], v)
+			if home == nil {
+				return value.Undefined(), nil
+			}
+			other, _ = home.Owner.(*Runtime)
+			args = append(args, v)
+		}
+		if other == nil {
+			return value.Undefined(), nil
+		}
+		return value.FromBool(other.callInternal(a[0].ToString(), args...)), nil
+	})
+	// __checkpoint runs what waits for the end of the page's functions, if none
+	// is running: after each listener of an event, for one.
+	r.v8iso.RegisterHostFunc("__checkpoint", func(ctx context.Context, _ value.Value, _ []value.Value) (value.Value, error) {
+		if err := r.v8iso.Checkpoint(ctx); err != nil {
+			r.report(err)
+		}
+		return value.Undefined(), nil
+	})
 	r.initPreview()
 	r.v8iso.RegisterHostFunc("__caught", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 0 {

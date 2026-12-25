@@ -919,7 +919,8 @@
   const mayBe = (u) => {
     const at = new URL(g.location.href);
     if (["protocol", "username", "password", "host"].some((k) => u[k] !== at[k])) return false;
-    return /^https?:$/.test(u.protocol) || u.pathname === at.pathname && (u.protocol === "file:" || u.search === at.search);
+    // The browser's own pages may as those of the web, and an opaque origin may change the query (CanChangeToUrlForHistoryApi).
+    return /^(https?|chrome):$/.test(u.protocol) || u.pathname === at.pathname && (g.origin === "null" || u.protocol === "file:" || u.search === at.search);
   };
   // historyURL is where a script may say that the page is: at its own site.
   const historyURL = (url, name) => {

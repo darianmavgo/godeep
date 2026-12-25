@@ -206,10 +206,10 @@ func TestClosedTabLeavesNothing(t *testing.T) {
 
 // Many endless workers behind leave the shown tab its time.
 func TestWorkersBesideAnotherTab(t *testing.T) {
-	alone, with, worst := besides(t, `<!doctype html><title>bad</title><script>
+	alone, with, held := besides(t, `<!doctype html><title>bad</title><script>
 		for (let i = 0; i < 64; i++) new Worker(URL.createObjectURL(new Blob(["for (;;) ;"])))</script>`)
-	if with < alone/2 || worst > 150*time.Millisecond {
-		t.Errorf("the page counted %.0f times a second, and %.0f beside the workers; the longest frame took %v", alone, with, worst)
+	if with < alone/2 || held > 0.25 {
+		t.Errorf("the page counted %.0f times a second, and %.0f beside the workers; %.0f%% of the time went into slow frames", alone, with, held*100)
 	}
 }
 

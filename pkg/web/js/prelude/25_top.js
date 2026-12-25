@@ -125,18 +125,19 @@
   };
   const fail = (name, on, why, type) => { throw new g.DOMException("Failed to execute '" + name + "' on '" + on + "': " + why, type); };
 
+  const X = _int.__event;
   class ToggleEvent extends g.Event {
-    #old; #now; #source;
-    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this.#source = init.source ?? null; }
+    #old; #now;
+    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this[X].from = init.source ?? null; }
     get oldState() { return this.#old; }
     get newState() { return this.#now; }
-    get source() { return this.#source; }
+    get source() { return _int.__sourceOf(this, this[X].from); }
   }
   class CommandEvent extends g.Event {
-    #command; #source;
-    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this.#source = init.source ?? null; }
+    #command;
+    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this[X].from = init.source ?? null; }
     get command() { return this.#command; }
-    get source() { return this.#source; }
+    get source() { return _int.__sourceOf(this, this[X].from); }
   }
   for (const C of [ToggleEvent, CommandEvent]) {
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });
@@ -335,14 +336,25 @@
   // Buttons that open and close them.
   for (const C of [g.HTMLButtonElement, g.HTMLInputElement]) _int.__refers(C, "popoverTargetElement", "popovertarget");
   _int.__refers(g.HTMLButtonElement, "commandForElement", "commandfor");
-  Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { return this.getAttribute("command") || ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
-  _int.__invokes = (el) => !el.hasAttribute("disabled") && (el.hasAttribute("popovertarget") || (el.localName === "button" && el.hasAttribute("commandfor"))) && !!target(el);
+  const commands = /^(show-modal|close|request-close|toggle-popover|show-popover|hide-popover)$/;
+  Object.defineProperty(g.HTMLButtonElement.prototype, "command", { get() { const c = this.getAttribute("command") || "", low = c.toLowerCase(); return c.startsWith("--") ? c : commands.test(low) ? low : ""; }, set(v) { setAttr(this, "command", v); }, enumerable: true, configurable: true });
+  // __invokes reports whether el opens or closes something when it is clicked. One
+  // that sends or resets a form does only that.
+  _int.__invokes = (el) => {
+    if (el.hasAttribute("disabled")) return false;
+    if (el.localName === "button" && el.hasAttribute("commandfor")) {
+      if (el.form && (el.getAttribute("type") || "").toLowerCase() !== "button") return false;
+    } else {
+      if (!el.hasAttribute("popovertarget") || el.form && /^(submit|reset|image)$/.test(el.type)) return false;
+    }
+    return !!target(el);
+  };
   _int.__invoke = (el) => {
     const to = el.commandForElement;
     if (to) {
       const c = el.command, low = c.toLowerCase();
-      if (!c.startsWith("--") && !/^(show-modal|close|request-close|toggle-popover|show-popover|hide-popover)$/.test(low)) return;
-      if (!_int.__dispatchTo(to, new CommandEvent("command", { command: c, source: el, cancelable: true }))) return;
+      if (c === "" || !c.startsWith("--") && !(to instanceof (low.endsWith("-popover") ? g.HTMLElement : Dialog))) return;
+      if (!_int.__dispatchTo(to, new CommandEvent("command", { command: c, source: el, cancelable: true, composed: true })) || !to.isConnected) return;
       if (to instanceof Dialog) {
         if (low === "show-modal" && !to.hasAttribute("open")) open(to, true, "showModal", el);
         else if (low === "close") close(to, el.getAttribute("value") ?? undefined);

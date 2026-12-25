@@ -93,6 +93,9 @@ type Node struct {
 	Own *Own
 	// Mode is of a document.
 	Mode html.Mode
+	// NoScripts is set for a document that runs no scripts: <noscript> has
+	// elements there.
+	NoScripts bool
 	// Script is what package js keeps about the node.
 	Script any
 
@@ -357,10 +360,20 @@ func parse(r io.Reader, scripting bool) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	doc := &Node{Type: TypeDocument, Mode: root.Mode}
+	doc := &Node{Type: TypeDocument, Mode: root.Mode, NoScripts: !scripting}
 	convertChildren(doc, doc, root)
 	came(doc.Children)
 	return doc, nil
+}
+
+// noScripts reports whether what is put into n is for a document that runs no
+// scripts, as that of a template's content.
+func (n *Node) noScripts() bool {
+	if n != nil && n.Type == TypeElement && n.Content != nil {
+		n = n.Content
+	}
+	doc := n.Document()
+	return doc != nil && doc.NoScripts
 }
 
 // ParseFragment parses s as the innerHTML of context and returns a fragment.
@@ -369,9 +382,9 @@ func ParseFragment(context *Node, s string) (*Node, error) {
 	if context != nil && context.Type == TypeElement && context.NS == "" {
 		tag = context.Tag
 	}
-	nodes, err := html.ParseFragment(strings.NewReader(s), &html.Node{
+	nodes, err := html.ParseFragmentWithOptions(strings.NewReader(s), &html.Node{
 		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)),
-	})
+	}, html.ParseOptionEnableScripting(!context.noScripts()))
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +452,11 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.TextNode:
 		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
 	case html.CommentNode:
-		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
+		c := &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
+		if len(n.Attr) > 0 {
+			c.Tag = n.Attr[0].Key // a processing instruction
+		}
+		return c
 	case html.DoctypeNode:
 		d := &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
 		for _, a := range n.Attr {

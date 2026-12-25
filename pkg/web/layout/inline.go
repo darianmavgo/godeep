@@ -180,7 +180,10 @@ func (e *engine) standingBox(n *dom.Node, st *css.Style, up, down float64) uprig
 
 // baseline is how far below its top the baseline of an inline box is.
 func baseline(b *Box, st *css.Style) (float64, bool) {
-	if b.base != 0 && (b.Node == nil || b.Node.Tag != "textarea") {
+	if st.Contains(css.ContainLayout) {
+		return 0, false
+	}
+	if b.base != 0 && (b.Node == nil || b.Node.Tag != "textarea" || st.OverflowY == "clip") {
 		return b.base - b.Y, true
 	}
 	if n := b.Node; n != nil {
@@ -193,7 +196,7 @@ func baseline(b *Box, st *css.Style) (float64, bool) {
 		if n.Tag == "select" && !IsMenu(n) { // a list
 			return b.H - 3, true
 		}
-		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && st.Overflow == "hidden" {
+		if n.Tag == "textarea" || n.Tag != "button" && st.Display == "inline-block" && scrolls(st) {
 			return 0, false
 		}
 	}

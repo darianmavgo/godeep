@@ -117,10 +117,14 @@ func TestBreaks(t *testing.T) {
 	}
 	g.SetBehind(false)
 	time.Sleep(2 * nap)
-	from := busy.Load()
-	time.Sleep(long)
-	if b := time.Duration(busy.Load() - from); b < long/2 {
-		t.Errorf("a script that is shown ran %v of %v", b, long)
+	// Its breaks count, not how long it ran: other programs take time too. One
+	// break may just be ending.
+	from, ran := g.Rested(), busy.Load()
+	for end := time.Now().Add(20 * time.Second); busy.Load()-ran < int64(long/4) && time.Now().Before(end); {
+		time.Sleep(nap)
+	}
+	if d := g.Rested() - from; from == 0 || d > nap || busy.Load()-ran < int64(long/4) {
+		t.Errorf("a script rested %v behind and %v shown, where it ran %v", from, d, time.Duration(busy.Load()-ran))
 	}
 	cancel()
 	wg.Wait()

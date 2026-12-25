@@ -3,6 +3,7 @@ package css
 import (
 	"godeep/pkg/web/dom"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -629,6 +630,8 @@ func preparseDecl(prop, val string) *declParsed {
 		switch w := strings.ToLower(strings.TrimSpace(val)); w {
 		case "nowrap", "wrap", "wrap-reverse":
 			dp.strVal = w
+		case "balance":
+			dp.strVal = "wrap"
 		}
 	case propJustifyContent, propAlignContent:
 		dp.strVal = normalizeJustify(val)
@@ -746,12 +749,7 @@ func preparseDecl(prop, val string) *declParsed {
 	case propWhiteSpace:
 		dp.strVal = normalizeWhiteSpace(val)
 	case propFontStyle:
-		switch strings.ToLower(strings.TrimSpace(val)) {
-		case "italic", "oblique":
-			dp.strVal = "italic"
-		default:
-			dp.strVal = "normal"
-		}
+		dp.strVal = slantOf(val)
 	case propFontFamily:
 		dp.strVal = firstFamily(val)
 	case propBorderTopWidth, propBorderRightWidth, propBorderBottomWidth, propBorderLeftWidth:
@@ -792,9 +790,43 @@ func normalizeDisplay(v string) string {
 		return "flex"
 	case "-webkit-inline-flex":
 		return "inline-flex"
-	default:
-		return "inline"
 	}
+	outer, inner, item := "", "", false
+	for _, w := range strings.Fields(strings.ToLower(v)) {
+		switch w {
+		case "block", "inline":
+			outer = w
+		case "list-item":
+			item = true
+		case "flow", "flow-root", "flex", "grid", "table", "ruby":
+			inner = w
+		}
+	}
+	switch {
+	case item && outer != "inline" && inner == "flow-root":
+		return "flow-root list-item"
+	case item && outer != "inline":
+		return "list-item"
+	case inner == "flow" && outer == "", inner == "ruby" && outer == "block", inner == "flow" && outer == "block":
+		return "block"
+	case inner == "flow" || inner == "ruby" || inner == "":
+		return "inline"
+	case outer != "inline":
+		return inner
+	case inner == "flow-root":
+		return "inline-block"
+	}
+	return "inline-" + inner
+}
+
+// slantOf is font-style as "italic" or "normal": no font here is oblique by
+// some degrees.
+func slantOf(v string) string {
+	f := strings.Fields(strings.ToLower(v))
+	if len(f) > 0 && (f[0] == "italic" || f[0] == "oblique" && (len(f) == 1 || numberLen(f[1]) == 0 || strings.Trim(f[1][:numberLen(f[1])], "0.+-") != "")) {
+		return "italic"
+	}
+	return "normal"
 }
 
 // ownDisplay is what display d comes to on n: buttons and fields are boxes of
@@ -972,11 +1004,11 @@ func normalizeJustify(v string) string {
 // "" if it says something else.
 func positionOf(d string) string {
 	switch d {
-	case "flex-start", "start", "self-start", "left":
+	case "flex-start", "flow-start", "start", "self-start", "left":
 		return "flex-start"
 	case "center", "anchor-center":
 		return "center"
-	case "flex-end", "end", "self-end", "right":
+	case "flex-end", "flow-end", "end", "self-end", "right":
 		return "flex-end"
 	}
 	return ""
@@ -985,6 +1017,12 @@ func positionOf(d string) string {
 // normalizeAcross is normalizeAlign for justify-items and justify-self, whose
 // words may be about the direction of the item, or none.
 func normalizeAcross(v string) string {
+	if f := strings.Fields(strings.ToLower(v)); len(f) < 3 && slices.Contains(f, "legacy") {
+		f = slices.DeleteFunc(f, func(w string) bool { return w == "legacy" })
+		if v = "normal"; len(f) == 1 {
+			v = f[0]
+		}
+	}
 	switch d, safe := overflowSafe(v); d {
 	case "left", "right", "self-start", "self-end":
 		return safe + d

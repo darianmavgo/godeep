@@ -4,12 +4,16 @@
 <p id=words>alpha beta gamma, to copy into the terminal</p>
 <p><textarea id=area rows=2 cols=50 placeholder="paste from the terminal here"></textarea>
 <p><input id=old value="copied by the old way" size=30> <button id=cp>Copy the old way</button> <span id=cps></span>
+<p><button id=order>Click: order</button> <span id=orders></span> <a href="#x"><button type=button>Click: link</button></a> <span id=links></span>
 <p><input type=file id=file> <span id=files></span>
 <script>
 let n = 0, bad = 0;
 const say = (name, ok, more) => { const li = document.createElement("li"); li.textContent = (ok ? "ok: " : "NOT ok: ") + name + (more === undefined ? "" : " (" + more + ")"); if (!ok) { li.className = "bad"; bad++; } n++; out.append(li); sum.textContent = `${n - bad} of ${n} checks are ok`; };
 const check = async (name, f) => { try { const [ok, more] = [].concat(await f()); say(name, ok, more); } catch (e) { say(name, false, e); } };
 cp.onclick = () => { old.select(); cps.textContent = "copied: " + document.execCommand("copy"); };
+for (const n of [1, 2]) order.addEventListener("click", () => { orders.textContent += n + " "; Promise.resolve().then(() => { orders.textContent += "m" + n + " "; }); });
+order.addEventListener("click", () => setTimeout(() => { orders.textContent += orders.textContent === "1 m1 2 m2 " ? "(ok)" : "(NOT ok, or clicked twice)"; }, 100));
+onhashchange = () => { links.textContent = "ok: followed to " + location.hash; };
 file.onchange = () => { files.textContent = [...file.files].map((f) => f.name + ", " + f.size + " bytes").join("; "); };
 (async () => {
   await check("DOMParser with a template and a script", () => new DOMParser().parseFromString("<template><b>1</b></template><script>x<\/script>", "text/html").querySelector("template").content.textContent === "1");

@@ -82,7 +82,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		}
 	}
 	v := p.styler.Computed(n, "", st, name, used)
-	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") {
+	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") || strings.HasSuffix(name, "filter") {
 		v = p.wholeURLs(v)
 	}
 	switch name {
@@ -136,7 +136,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			}
 		}
 	case "unicode-bidi":
-		if v == "normal" && css.Isolates(n) {
+		if st.Bidi == "" && css.Isolates(n) {
 			return "isolate"
 		}
 	case "min-width", "min-height":
