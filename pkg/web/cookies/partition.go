@@ -33,6 +33,33 @@ func PartitionKey(top, u *url.URL, crossSiteFrame bool) string {
 // another site. Only cookies with SameSite=None are there, and can be set.
 func fromOtherSite(partition string) bool { return strings.HasSuffix(partition, crossSite) }
 
+// thirdParty is whether pages may use the cookies of other sites (CookieControlsMode):
+// 0 yes, 1 no, 2 not in incognito windows.
+const thirdParty = "preference.profile.cookie_controls_mode"
+
+// Incognito says that j is that of incognito windows.
+func (j *CookieJar) Incognito() {
+	j.mu.Lock()
+	j.private = true
+	j.mu.Unlock()
+}
+
+// BlocksThirdParty reports whether pages get no cookies of other sites but
+// Partitioned ones, and can set no others.
+func (j *CookieJar) BlocksThirdParty() bool {
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	return j.refusesLocked(crossSite)
+}
+
+func (j *CookieJar) refusesLocked(partition string) bool {
+	if !fromOtherSite(partition) {
+		return false
+	}
+	how := j.mode.Int(thirdParty)
+	return how == 1 || how == 2 && j.private
+}
+
 // StorageKey is by what scripts of origin keep things in a partition: by origin
 // alone, unless another site comes between.
 func StorageKey(origin, partition string) string {

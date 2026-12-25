@@ -50,6 +50,9 @@ type Options struct {
 	// Content-Disposition: attachment or binary MIME type) and returns the
 	// saved path.
 	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
+	// CreateDownload begins to save a file with nearly that name, for one that
+	// comes in parts. nil: it is kept in memory until SaveDownload has it.
+	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
 	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
 	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
@@ -102,9 +105,10 @@ type Options struct {
 	Go func(name string, fn func())
 	// Close closes the window.
 	Close func()
-	// NewWindow opens one more window of this browser on target. made, if it is
-	// set, is called with it before its first frame.
-	NewWindow func(target string, made func(*Window))
+	// NewWindow opens one more window of this browser on target, an incognito one
+	// if it says so (Profiles.UseIncognito). made, if it is set, is called with it
+	// before its first frame.
+	NewWindow func(target string, incognito bool, made func(*Window))
 	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
 	// a picture in the clipboard. Not every system's window can do that.
 	CopiesPictures bool
@@ -199,10 +203,12 @@ type Tab struct {
 	froms               map[int]content.Referral // of the places in history
 	omni                omniboxPointer
 	backBtn, fwdBtn     widget.Clickable
+	backHold, fwdHold   holdButton
 	accountBtn, menuBtn widget.Clickable
 	reloadBtn           widget.Clickable
 	homeBtn             widget.Clickable
 	starBtn, zoomBtn    widget.Clickable
+	status              statusBubble
 	history             []string
 	at                  int // history[at] is shown
 	places              places
@@ -230,7 +236,10 @@ type Tab struct {
 	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
-	info      siteInfo // what its site may use
+	servers   serverAsks
+	info      siteInfo  // what its site may use
+	stale     bool      // its page is to be loaded again if the load ends without one
+	goingAt   time.Time // when chrome://downloads shows again how far files are
 	downloads downloadLimits
 	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
@@ -312,6 +321,9 @@ func (w *Tab) title() string {
 	case w.loading && w.addressNow() != "":
 		return w.addressNow()
 	}
+	if w.win.incognito() {
+		return "New Incognito Tab"
+	}
 	return "New Tab"
 }
 
@@ -368,7 +380,7 @@ func (w *Tab) navigate(target string, push bool) {
 	if target == "" || !w.byPage && w.from == nil && w.debugAddress(target) {
 		return
 	}
-	if w.handed(target) {
+	if (!w.byPage || !onlyInNormal(target)) && w.win.elsewhere(target) || w.handed(target) {
 		w.typed = false
 		w.setAddress(w.address)
 		return
@@ -503,6 +515,10 @@ func (w *Tab) stay(l loaded) {
 	} else {
 		w.setAddress(l.prevBar)
 	}
+	if w.stale {
+		w.stale = false
+		w.reload()
+	}
 }
 
 // focusWait is how long what is typed waits for a new page to focus a field.
@@ -532,11 +548,13 @@ func (w *Tab) showPage(l loaded) {
 	}
 	if l.download != nil {
 		w.stay(l)
-		w.downloaded(l.download)
+		if l.download.on == nil { // else tellSaved tells of it
+			w.downloaded(l.download)
+		}
 		w.onlyDownloaded()
 		return
 	}
-	w.before = nil
+	w.before, w.stale = nil, false
 	w.tellGone(w.mayKeep())
 	w.downloads.left()
 	w.usedPage()
@@ -592,7 +610,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
 	w.viewY = 0
-	if w.dialog() != nil {
+	if w.modal() {
 		w.web.full = false // the page has left it already
 	}
 	if w.web.full {
@@ -629,8 +647,10 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.blockedOverlay(gtx)
 		w.loadsOverlay(gtx)
 		w.starOverlay(gtx)
+		w.zoomOverlay(gtx)
 		w.accountOverlay(gtx)
 	}
+	w.signInOverlay(gtx)
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -641,7 +661,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	filters := w.commandFilters(gtx)
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
-	dialog := w.dialog() != nil
+	dialog := w.modal()
 	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
@@ -703,6 +723,11 @@ func (w *Tab) keys(gtx layout.Context) {
 			}
 			if w.info.open {
 				w.info.open = false
+				continue
+			}
+			if w.win.zoomed.tab == w && !w.win.zoomed.auto {
+				w.win.shutZoom()
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 				continue
 			}
 			if w.win.starred.tab == w {
@@ -778,12 +803,8 @@ func (w *Tab) keys(gtx layout.Context) {
 
 func (w *Tab) buttons(gtx layout.Context) {
 	w.handleAutocompleteClicks(gtx)
-	if w.backBtn.Clicked(gtx) {
-		w.goBack(-1)
-	}
-	if w.fwdBtn.Clicked(gtx) {
-		w.goBack(1)
-	}
+	w.stepButton(gtx, &w.backBtn, &w.backHold, -1)
+	w.stepButton(gtx, &w.fwdBtn, &w.fwdHold, 1)
 	if w.homeBtn.Clicked(gtx) {
 		w.navigate(w.win.home(), true)
 	}
@@ -802,11 +823,16 @@ func (w *Tab) buttons(gtx layout.Context) {
 		}
 	}
 	if w.zoomBtn.Clicked(gtx) {
-		w.ResetZoom()
+		if w.win.zoomed.tab == w {
+			w.win.shutZoom()
+		} else {
+			w.showZoom(false)
+		}
 	}
 	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
+	w.downloadsNow(gtx)
 	w.blockedEvents(gtx)
 }
 
@@ -825,17 +851,6 @@ func gap(dp unit.Dp) layout.Widget {
 	return func(gtx layout.Context) layout.Dimensions {
 		return layout.Dimensions{Size: image.Pt(gtx.Dp(dp), 0)}
 	}
-}
-
-func (w *Tab) pill(gtx layout.Context, s string, col color.NRGBA) layout.Dimensions {
-	m := op.Record(gtx.Ops)
-	d := layout.Inset{Left: 7, Right: 7, Top: 2, Bottom: 2}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return w.text(gtx, s, mono, 11, col, font.Normal)
-	})
-	call := m.Stop()
-	w.rounded(gtx, d.Size, w.pal.head)
-	call.Add(gtx.Ops)
-	return d
 }
 
 // ---- the content

@@ -449,11 +449,13 @@ func (w *Tab) awayEvent(gtx layout.Context, ev event.Event, size image.Point, sc
 		// The page knows what is to scroll in a box of its own.
 		if e.Kind == pointer.Scroll && ws.away.wheel != content.WheelAsked && !ws.overInner(float64(e.Position.X)/scale, float64(e.Position.Y)/scale) {
 			if ws.away.wheel == content.WheelTold {
-				t := turnOf(e, scale, ws.scrollY)
+				t := turnOf(gtx, e, scale, ws.scrollY)
 				t.told, t.row = true, w.rowOf(gtx.Now, e)
 				w.tellWheel(t)
 			}
-			w.scrollWheel(float64(e.Scroll.Y) / scale)
+			if !w.wheelZoom(turnOf(gtx, e, scale, ws.scrollY)) {
+				w.scrollWheel(float64(e.Scroll.Y) / scale)
+			}
 			gtx.Execute(op.InvalidateCmd{})
 			return
 		}

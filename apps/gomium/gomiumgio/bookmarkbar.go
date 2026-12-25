@@ -246,20 +246,22 @@ func (w *Tab) bookmarkMenu(m *settings.WebBookmarkNode, at image.Point) {
 		window = open + " in new &window"
 		window = strings.Replace(window, "&O", "O", 1)
 	}
+	private := strings.Replace(window, "new &window", "&Incognito window", 1)
 	items := []menuItem{
 		{label: open, off: len(ids) == 0, act: func(layout.Context) {
-			if w.opt.Store == nil {
+			if w.win.saved == nil {
 				w.win.openTab(m.URL, false)
 				return
 			}
 			w.openMarks(ids, "tab")
 		}},
 		{label: window, off: len(ids) == 0 || w.opt.NewWindow == nil, act: func(layout.Context) { w.openMarks(ids, "window") }},
+		{label: private, off: len(ids) == 0 || w.opt.NewWindow == nil || w.win.incognito(), act: func(layout.Context) { w.openMarks(ids, "incognito") }},
 		{label: "&Copy", line: true, off: m.URL == "", act: func(gtx layout.Context) {
 			copyText(gtx, m.URL)
 		}},
 		{label: "&Delete", line: true, act: func(layout.Context) {
-			if w.opt.Store == nil {
+			if w.win.saved == nil {
 				w.win.toggleBookmark(m.URL, m.Title)
 				return
 			}

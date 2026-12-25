@@ -47,7 +47,7 @@ func TestContextMenu(t *testing.T) {
 	}
 	var windows []*Window
 	w.opt.CopiesPictures = true
-	w.opt.NewWindow = func(target string, made func(*Window)) {
+	w.opt.NewWindow = func(target string, _ bool, made func(*Window)) {
 		to := New(theme(), Options{Close: func() {}}, target)
 		made(to)
 		windows = append(windows, to)
@@ -102,10 +102,10 @@ func TestContextMenu(t *testing.T) {
 	}
 	for _, c := range []struct{ at, pick, want string }{
 		{"page", "", "[Back], [Forward], Reload, | Save as..., | View page source, Inspect,"},
-		{"link", "", "Open link in new tab, Open link in new window, | Save link as..., Copy link address, | Inspect,"},
-		{"mail", "", "Open link in new tab, Open link in new window, | [Save link as...], Copy email address, | Inspect,"},
+		{"link", "", "Open link in new tab, Open link in new window, Open link in incognito window, | Save link as..., Copy link address, | Inspect,"},
+		{"mail", "", "Open link in new tab, Open link in new window, Open link in incognito window, | [Save link as...], Copy email address, | Inspect,"},
 		{"img", "", "Open image in new tab, Save image as..., Copy image, Copy image address, | Inspect,"},
-		{"both", "", "Open link in new tab, Open link in new window, | Save link as..., Copy link address, | Open image in new tab, Save image as..., Copy image, Copy image address, | Inspect,"},
+		{"both", "", "Open link in new tab, Open link in new window, Open link in incognito window, | Save link as..., Copy link address, | Open image in new tab, Save image as..., Copy image, Copy image address, | Inspect,"},
 		{"field", "", "[Undo], [Redo], | [Cut], [Copy], Paste, Paste as plain text, Select all, | Inspect,"},
 		{"empty", "", "[Undo], [Redo], | [Cut], [Copy], Paste, Paste as plain text, [Select all], | Inspect,"},
 		{"fixed", "", "[Back], [Forward], Reload, | Save as..., | View page source, Inspect,"},

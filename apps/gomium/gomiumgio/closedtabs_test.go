@@ -151,8 +151,8 @@ func TestReopenWindow(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	var all Profiles
 	var opened []*settingsRig
-	var open func(target string, made func(*Window))
-	open = func(target string, made func(*Window)) {
+	var open func(target string, incognito bool, made func(*Window))
+	open = func(target string, _ bool, made func(*Window)) {
 		var closed bool
 		opt := localOptions(&closed)
 		opt.Store, opt.NewWindow = st, open
@@ -164,7 +164,7 @@ func TestReopenWindow(t *testing.T) {
 		r.run()
 		opened = append(opened, r)
 	}
-	open(srv.URL+"/a", nil)
+	open(srv.URL+"/a", false, nil)
 	opened[0].press("N", key.ModShortcut)
 	if len(opened) != 2 || !isHomeURL(opened[1].win.tab().currentURL()) {
 		t.Fatalf("%d windows", len(opened))

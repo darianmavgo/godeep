@@ -88,7 +88,12 @@ type Runtime struct {
 	// Near, if set, is the engine of the page in the window of the tab with that
 	// number, if that page is of the same origin and runs on the same goroutine.
 	Near func(id int) *Runtime
-	met  map[*Runtime]met
+
+	// MayGoTo, if set, is what the rules of this page make of the script in a
+	// javascript: address that a script of it gives, and whether they let it run.
+	MayGoTo func(code string) (string, bool)
+
+	met map[*Runtime]met
 
 	// Idle, if set, is called when Settle on a virtual clock has nothing due,
 	// where a window would draw. It reports whether it changed anything.

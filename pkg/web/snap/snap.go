@@ -42,9 +42,10 @@ type Box struct {
 	Near   [2]float64
 	Loose  bool       // proximity: nothing further than Near counts
 	Rect   Rect       // what it shows less its scroll-padding
-	Most   [2]float64 // how far it can be scrolled
-	Areas  []Area     // in the order of the document
-	Aimed  *dom.Node  // what matches :target
+	Least  [2]float64 // where it can be scrolled to: 0, or less if it begins at the right
+	Most   [2]float64
+	Areas  []Area    // in the order of the document
+	Aimed  *dom.Node // what matches :target
 	Target [2]*dom.Node
 }
 
@@ -207,7 +208,7 @@ func (b *Box) Find(w Way) (at [2]float64, target [2]*dom.Node, ok bool) {
 			continue
 		}
 		o := 1 - i
-		cross := &found{to: clamp(base[o], 0, b.Most[o]), seen: [2]float64{0, b.Most[i]}, area: -1, alt: -1}
+		cross := &found{to: clamp(base[o], b.Least[o], b.Most[o]), seen: [2]float64{b.Least[i], b.Most[i]}, area: -1, alt: -1}
 		if w.keep {
 			is[i] = b.again(i, &w, cross)
 		}
@@ -234,7 +235,7 @@ func (b *Box) Find(w Way) (at [2]float64, target [2]*dom.Node, ok bool) {
 	}
 	for _, i := range [2]int{1, 0} {
 		if is[i] != nil && is[i].alt >= 0 {
-			at := clamp(w.at[1-i], 0, b.Most[1-i])
+			at := clamp(w.at[1-i], b.Least[1-i], b.Most[1-i])
 			if is[1-i] != nil {
 				at = is[1-i].to
 			}
@@ -510,8 +511,8 @@ func (b *Box) place(axis, j int, wants float64, here bool) *found {
 	default:
 		f.to = a.Rect[axis] - r[axis]
 	}
-	f.to = clamp(f.to, 0, b.Most[axis])
-	f.seen = [2]float64{max(0, a.Rect[o]-r[o+2]), min(b.Most[o], a.Rect[o+2]-r[o])}
+	f.to = clamp(f.to, b.Least[axis], b.Most[axis])
+	f.seen = [2]float64{max(b.Least[o], a.Rect[o]-r[o+2]), min(b.Most[o], a.Rect[o+2]-r[o])}
 	if a.Rect.size(axis) >= r.size(axis) {
 		if c := b.covering(axis, j, f, wants); c != nil && c.covered && (here && c.to == wants || c.lo < f.to && f.to < c.hi) {
 			return c

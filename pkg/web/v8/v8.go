@@ -74,36 +74,37 @@ type Isolate struct {
 	// string: a text, or undefined to give the value back. With FilterCode it is
 	// asked for strings and for what the Function constructors make too, and null
 	// refuses one.
-	CodeFilter V
-	FilterCode bool
-	unsafeFunctionCtor     bool
-	experimentalRegexp     bool
-	hiddenFns              map[*value.Function]bool
-	randSeed               uint64
-	randS0, randS1         uint64
-	bufferLimit            int
-	bufCharges             []bufCharge
-	top                    *ignition.CallInfo
-	freeInfo               *ignition.CallInfo
-	depth                  int
-	slots                  int // registers and arguments of the frames now running
-	maxDepth               int
-	stackSlots             int
-	smallFrame             int // minFrame, once known
-	parseDepth             int
-	noBlock                bool // Atomics.wait throws
-	realms                 []jsRealm
-	realmOf                map[*value.Object]realmMark
-	nextToken              int
-	visits                 int  // the calls from other pages' scripts that run now
-	internal               bool // the script that is being compiled is the host's
-	regs                   []V
-	regTop                 int
-	fullRegs               []usedRegs
-	spareRegs              []V
-	joining                []any // arrays being joined, to stop cycles
-	typedReaders           bool  // a %TypedArray%.prototype reader is running
-	preparing              bool  // Error.prepareStackTrace is running
+	CodeFilter         V
+	FilterCode         bool
+	unsafeFunctionCtor bool
+	experimentalRegexp bool
+	hiddenFns          map[*value.Function]bool
+	randSeed           uint64
+	randS0, randS1     uint64
+	bufferLimit        int
+	bufCharges         []bufCharge
+	top                *ignition.CallInfo
+	freeInfo           *ignition.CallInfo
+	depth              int
+	slots              int // registers and arguments of the frames now running
+	maxDepth           int
+	stackSlots         int
+	smallFrame         int // minFrame, once known
+	parseDepth         int
+	noBlock            bool // Atomics.wait throws
+	realms             []jsRealm
+	realmOf            map[*value.Object]realmMark
+	nextToken          int
+	visits             int    // the calls from other pages' scripts that run now
+	came               *entry // the latest of them, or nil
+	internal           bool   // the script that is being compiled is the host's
+	regs               []V
+	regTop             int
+	fullRegs           []usedRegs
+	spareRegs          []V
+	joining            []any // arrays being joined, to stop cycles
+	typedReaders       bool  // a %TypedArray%.prototype reader is running
+	preparing          bool  // Error.prepareStackTrace is running
 
 	// Start runs fn on a new goroutine. Worker uses it. The host may replace
 	// it so the goroutine is accounted to a Proc.

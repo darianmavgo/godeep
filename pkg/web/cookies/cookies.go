@@ -30,6 +30,7 @@ type CookieJar struct {
 	cookies map[cookieKey]*storedCookie
 	made    uint64     // cookies so far, for their order
 	mode    *mode.Mode // SetMode
+	private bool       // Incognito
 
 	usedMu  sync.Mutex
 	unsaved map[cookieKey]*storedCookie // whose use isn't in the store yet
@@ -416,6 +417,9 @@ func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition
 	// Prefix rules (__Secure- and __Host-), SameSite=None; Secure (RFC 6265bis §5.3.7),
 	// and CHIPS Partitioned; Secure.
 	isSecureScheme := Trusted(u)
+	if !c.Partitioned && j.refusesLocked(partition) {
+		return "USER_PREFERENCES"
+	}
 	if fromOtherSite(partition) && c.SameSite != http.SameSiteNoneMode {
 		return sameSiteWhy(c.SameSite)
 	}
@@ -529,12 +533,13 @@ func (j *CookieJar) tryLocked(u *url.URL, c *http.Cookie, fromJS bool, partition
 func (j *CookieJar) matchingLocked(u *url.URL, partition string, includeHTTPOnly bool) []*storedCookie {
 	now := j.now()
 
+	refused := j.refusesLocked(partition)
 	var matched []*storedCookie
 	for _, c := range j.cookies {
 		if c.Persistent && !c.Expires.After(now) {
 			continue
 		}
-		if c.HttpOnly && !includeHTTPOnly || !c.goesTo(u, partition) {
+		if c.HttpOnly && !includeHTTPOnly || !c.goesTo(u, partition) || refused && c.PartitionKey == "" {
 			continue
 		}
 		matched = append(matched, c)

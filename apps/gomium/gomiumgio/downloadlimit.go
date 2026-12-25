@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -39,8 +40,6 @@ type downloadLimits struct {
 	asking int                      // questions that wait for an answer
 	page   context.Context          // of the page shown, for its questions
 	leave  context.CancelFunc
-
-	saved []*downloadResult // that the window has yet to tell of
 }
 
 var errDownloads = errors.New("the site isn't allowed to download several files")
@@ -189,29 +188,62 @@ func (w *Tab) store(ctx context.Context, name, address string, res *fetch.Respon
 // save saves what a link with the attribute download leads to. The page stays,
 // and so do other downloads.
 func (w *Tab) save(a content.WindowAsk) {
-	w.getFile(a, fetch.Request{}, func(name, at string, res *fetch.Response) *downloadResult {
-		return w.saved(w.ctx, a.From, name, at, res)
-	})
+	w.getFile(a, fetch.Request{}, true)
 }
 
-// getFile gets what a is about, with what r says of the request, and has keep
-// save it.
-func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at string, res *fetch.Response) *downloadResult) {
+// getFile gets what a is about, with what r says of the request, and saves it; asks:
+// if the site may.
+func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, asks bool) {
 	f, start := w.win.ensureFetcher(), time.Now()
 	w.opt.Go("gomium-download", func() {
+		ctx, end := context.WithCancel(w.win.profile.arrivals.context())
+		defer end()
 		res := a.Blob
 		if res == nil {
-			var err error
+			var (
+				err  error
+				head *fetch.Response
+				t    *arrival
+				no   *downloadResult
+			)
+			r.OnHead = func(h *fetch.Response) { head = h }
+			r.OnBody = func(b []byte) error {
+				if head.StatusCode >= 400 {
+					return nil
+				}
+				if t == nil {
+					at := cmp.Or(head.URL, a.URL)
+					dl := named(a, at, head, start)
+					if asks && (w.opt.CreateDownload != nil || w.opt.SaveDownload != nil) && !w.maySave(w.ctx, a.From, at) {
+						dl.err = errDownloads
+					} else {
+						t = w.begins(ctx, end, dl, head)
+					}
+					if t == nil {
+						no = dl
+						return dl.err
+					}
+				}
+				return t.take(b)
+			}
 			r.Method, r.URL, r.Mode, r.Dest = http.MethodGet, a.URL, "navigate", "document"
 			r.InitiatorOrigin, r.Referrer, r.Unasked = a.From.Origin, a.From.Referrer, a.From.Alone
-			res, err = f.Do(w.ctx, r)
+			res, err = f.Do(ctx, r)
+			if t != nil {
+				w.ends(t, err)
+				return
+			}
+			if no != nil {
+				w.tell(no)
+				return
+			}
 			var se *fetch.StatusError
 			if res == nil || err != nil {
 				why := ""
 				if errors.As(err, &se) {
 					err, why = errors.New("the server has no such file"), "No file"
 				}
-				w.tell(&downloadResult{filename: downloadFilename("", a.Name, a.URL, ""), err: err, url: a.URL, from: ledBy(a.From), why: why, start: start})
+				w.tell(&downloadResult{filename: downloadFilename("", a.Name, a.URL, ""), err: err, url: a.URL, from: ledBy(a.From), why: why, start: start, again: a})
 				return
 			}
 		}
@@ -219,25 +251,41 @@ func (w *Tab) getFile(a content.WindowAsk, r fetch.Request, keep func(name, at s
 		if res.URL != "" {
 			at = res.URL
 		}
-		dl := keep(a.Name, at, res)
+		var dl *downloadResult
+		if asks {
+			dl = w.saved(w.ctx, a.From, a.Name, at, res)
+		} else {
+			dl = w.store(ctx, a.Name, at, res)
+		}
 		dl.start = start
 		w.tell(dl)
 	})
 }
 
-// tell has the window tell of a download.
+// tell has the window tell of a download, or another one if that is closed.
 func (w *Tab) tell(dl *downloadResult) {
-	w.downloads.mu.Lock()
-	w.downloads.saved = append(w.downloads.saved, dl)
-	w.downloads.mu.Unlock()
-	w.poke()
+	p, win := w.win.profile, w.win
+	p.winMu.Lock()
+	if !p.windows[win] {
+		for win = range p.windows {
+			break
+		}
+	}
+	p.winMu.Unlock()
+	win.toldMu.Lock()
+	win.told = append(win.told, dl)
+	win.toldMu.Unlock()
+	select {
+	case win.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (w *Tab) tellSaved() {
-	w.downloads.mu.Lock()
-	all := w.downloads.saved
-	w.downloads.saved = nil
-	w.downloads.mu.Unlock()
+	w.win.toldMu.Lock()
+	all := w.win.told
+	w.win.told = nil
+	w.win.toldMu.Unlock()
 	for _, dl := range all {
 		w.downloaded(dl)
 	}

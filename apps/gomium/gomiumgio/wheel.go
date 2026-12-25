@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"runtime"
 	"time"
 
 	"gioui.org/f32"
@@ -8,6 +9,7 @@ import (
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
+	"godeep/pkg/gioapp"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 )
@@ -19,6 +21,7 @@ type wheelTurn struct {
 	held         content.Held
 	told         bool // it has scrolled: the page only hears of it
 	row          int
+	notches      float64 // of the wheel, down
 }
 
 // wheelRow is turns that follow one another at one place. Once a script has let
@@ -50,9 +53,20 @@ func (w *Tab) rowOf(now time.Time, e pointer.Event) int {
 // maxTurns is how many turns wait for the page. More are added to the last.
 const maxTurns = 32
 
-func turnOf(e pointer.Event, scale, scrollY float64) wheelTurn {
+// notch is what Gio makes of one notch of a wheel, in px.
+func notch(gtx layout.Context) float64 {
+	switch runtime.GOOS {
+	case "windows":
+		return 120 // WHEEL_DELTA
+	case "godeep":
+		return float64(gtx.Dp(gioapp.WheelStep))
+	}
+	return 10 // of X11 and Wayland
+}
+
+func turnOf(gtx layout.Context, e pointer.Event, scale, scrollY float64) wheelTurn {
 	return wheelTurn{x: float64(e.Position.X) / scale, y: float64(e.Position.Y)/scale + scrollY,
-		dx: float64(e.Scroll.X) / scale, dy: float64(e.Scroll.Y) / scale, held: held(e.Modifiers)}
+		dx: float64(e.Scroll.X) / scale, dy: float64(e.Scroll.Y) / scale, held: held(e.Modifiers), notches: float64(e.Scroll.Y) / notch(gtx)}
 }
 
 // tellWheel keeps t for the page's scripts. Turns that wait for them come as one.
@@ -60,7 +74,7 @@ func (w *Tab) tellWheel(t wheelTurn) {
 	ws := &w.web
 	if n := len(ws.turns); n > 0 {
 		if last := &ws.turns[n-1]; last.told == t.told && last.row == t.row && last.held == t.held && (last.x == t.x && last.y == t.y || n >= maxTurns) {
-			t.dx, t.dy = t.dx+last.dx, t.dy+last.dy
+			t.dx, t.dy, t.notches = t.dx+last.dx, t.dy+last.dy, t.notches+last.notches
 			*last = t
 			return
 		}
@@ -103,6 +117,9 @@ func (w *Tab) runWheel(gtx layout.Context) {
 
 // scrollAt scrolls what is under the mouse, or the window.
 func (w *Tab) scrollAt(gtx layout.Context, t wheelTurn) {
+	if w.wheelZoom(t) {
+		return
+	}
 	if !w.innerWheel(gtx, t.x, t.y, t.dx, t.dy) {
 		w.scrollWheel(t.dy)
 	}

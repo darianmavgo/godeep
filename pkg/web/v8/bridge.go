@@ -269,6 +269,29 @@ func (b *Bridge) desc(to int, d Desc) Desc {
 	return d
 }
 
+// entry is where the scripts of another Isolate have come in.
+type entry struct {
+	from *Isolate
+	up   *entry             // where scripts had come into that one, or nil
+	at   *ignition.CallInfo // what ran there
+	base *ignition.CallInfo // and here
+}
+
+// Asks is the Isolate whose page's script has the host's own do what they do now:
+// iso, or another one that has set or called something of it directly.
+func (iso *Isolate) Asks() *Isolate {
+	for at, c, e := iso, iso.top, iso.came; ; at, c, e = e.from, e.at, e.up {
+		for ; c != nil && (e == nil || c != e.base); c = c.Up {
+			if b, ok := c.Fn.Bytecode.(*ignition.BytecodeArray); ok && !b.Internal() {
+				return at
+			}
+		}
+		if e == nil {
+			return at
+		}
+	}
+}
+
 // Desc describes a property.
 type Desc = ignition.Desc
 
@@ -292,8 +315,10 @@ func (f *far) over(ctx Ctx, do func(home *Isolate) error) error {
 	}
 	defer here.Ascend()
 	first := home.depth == 0
+	was := home.came
+	home.came = &entry{from: here, up: here.came, at: here.top, base: home.top}
 	home.visits++
-	defer func() { home.visits-- }()
+	defer func() { home.visits, home.came = home.visits-1, was }()
 	err := func() (err error) {
 		if first {
 			defer home.contain(0, &err)

@@ -27,14 +27,14 @@ a choice.
 | # | Setting | Chromium 162 | Gomium | Why it's difficult | Suggested |
 |---|---|---|---|---|---|
 | 1 | All preferences | one JSON file `Preferences` per profile and `Local State` for the browser; some are signed (`Secure Preferences`) | `browser_settings` (mode, setting, value), and JSON under `pkg.<import path>` | Chromium keeps the person's value apart from the default and layers policy, extension and command line over them; ours are two layers, mode and own rows | a table `browser_prefs` by Chromium's own preference names, only with what the person changed; defaults in the mode table |
-| 2 | Profiles and incognito | a folder for each profile; incognito keeps nothing | one set of `web_*` tables, no profile column | everything would need the column | stay with one profile; incognito as a store in memory |
+| 2 | Profiles and incognito | a folder for each profile; incognito keeps nothing | one set of `web_*` tables, no profile column; incognito windows have a store in memory | other profiles would need the column in every table | one profile and incognito |
 | 3 | Cookies | `Cookies`, `net/extras/sqlite/sqlite_persistent_cookie_store.cc` | `web_cookie_jar`, with Chromium's priority, last use, last update, source scheme, port and type, beside the older `web_cookies` for older builds | `has_expires` and `is_persistent` are folded into `expires_ms`; `has_cross_site_ancestor` against `partition_key` is unchecked | done |
 | 4 | History | `History`: `urls`, `visits`, `visit_source`, `segments`, `keyword_search_terms`, clusters | `web_history`: one row for an address with a count and the last time | single visits, how one came there and typed counts aren't kept, so ranking and the history page can't be the same; old visits can't be recovered | add `web_visits` and `typed_count`; begin with the visits from then on |
 | 5 | How long history is kept | 90 days, `kExpireDaysThreshold`, `components/history/core/browser/history_backend.h:211` | `history.days`: 90 in chromium162, gomium162, googlechrome159 and dev, `forever` in native | a value that is not a whole number above 0, or a row that can not be read, deletes nothing; expiry goes by the last visit of an address, since single visits are not kept | done, with the icons (`web_icon_pages`); a bookmark keeps both. Visited links come with `:visited` |
 | 6 | Bookmarks | JSON file `Bookmarks` (`components/bookmarks/browser/bookmark_codec.cc`): a tree with bar, other and mobile folders, order, ids | `web_bookmark_nodes`: a tree with parent, position, title and address; `web_bookmarks` keeps saying which addresses have a bookmark, for older builds | in use since 2026-12-24; no account and mobile folders, no guid | nothing |
 | 7 | Passwords | `Login Data`, encrypted with a key that the system guards (OSCrypt) | `web_secrets`, AES-GCM; its key is in godeep.db too (`webMasterKey`, `pkg/settings/web.go`), and no page uses the table yet | GoDeep has no system key store; on Windows and macOS the hosts have one | a key kept by the host where there is one; on bare metal a decision by Darian |
 | 8 | Addresses, cards, form entries | `Web Data`, `components/autofill` | `web_autofill` (name, value, count) exists, no page uses it | Chromium has profiles, cards, types recognised by a server | form entries first (`autofill.profile_enabled` and the rest need a design of their own) |
-| 9 | Downloads | tables `downloads`, `downloads_url_chains`, `downloads_slices` in `History` | `web_downloads` | in use since 2026-12-24 (chrome://downloads); no chain of addresses, no parts to resume, no danger reason, only ended downloads | add the columns when resuming is built |
+| 9 | Downloads | tables `downloads`, `downloads_url_chains`, `downloads_slices` in `History` | `web_downloads` | in use since 2026-12-24 (chrome://downloads); no chain of addresses, no parts to resume, no danger reason; files on their way are in memory only, and end with the last window | add the columns when resuming is built |
 | 10 | Zoom of each site | `partition.per_host_zoom_levels` as levels (powers of 1.2) | the levels by host, in godeep.db (`godeep/apps/gomium/gomiumgio`, key `zoom`) | another unit, and it follows the site in Chromium | done |
 | 11 | Top sites and shortcuts | `Top Sites`, and the person's own links in the preferences | `startPrefs` (JSON) and `web_history` | Chromium ranks by its own segments; ours counts visits by site | after row 4 |
 
@@ -51,7 +51,7 @@ a choice.
 | 18 | Safe Browsing | on, `safebrowsing.enabled`; lists from Google | none | needs Google's service and a key; a plain Chromium has none either | leave out, and say so in the settings page |
 | 19 | Sign-in and sync | `signin.allowed_on_next_startup` and the settings of sync | none | Google's services, for its own builds | leave out; a plain Chromium has no keys for it |
 | 20 | Translation, spelling service, Lens, Gemini, writing help | on or by account; Google's servers | none; the Lens button is a link | as row 19 | show nothing that can't work |
-| 21 | Third-party cookies | `profile.cookie_controls_mode` = 2, blocked in incognito only | allowed, no setting | the value fits, but there is no incognito (row 2) | the setting with the values 1 and 2 |
+| 21 | Third-party cookies | `profile.cookie_controls_mode` = 2, blocked in incognito only | the same, at chrome://settings/cookies | no exceptions for single sites yet | done, but for the exceptions |
 | 22 | Secure DNS | `dns_over_https.mode`, empty until decided from the system's DNS server | the system's DNS; `dns.cache_seconds` | automatic mode compares with a list of providers | later; "off" is what happens today |
 
 ### Decided by GoDeep's desktop or by the machine
@@ -121,7 +121,7 @@ Chromium's words, order, lines, shortcuts, letters and greyed-out rules
 
 | Entry | In the menu of | Why |
 |---|---|---|
-| Open link in incognito window, in split view, as another profile | link | Gomium has no incognito, split view or profiles |
+| Open link in split view, as another profile | link | Gomium has no split view or profiles |
 | Print..., Cast... | page, selected text, video, sound | no printing, no casting |
 | Create QR code, Send to your devices | page, link, picture | not built; the second needs a Google account |
 | Open in reading mode, Translate to ... | page, selected text, text field | not built |

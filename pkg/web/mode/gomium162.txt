@@ -138,7 +138,6 @@ preference.generated.https_first_mode_enabled	none	made from other settings, not
 preference.https_first_mode_bundle_toast_queued	=	needs Google's lists and a key; a plain Chromium has none, which comes to the same
 preference.safebrowsing.bundle	none	needs Google's lists and a key; a plain Chromium has none
 preference.generated.security_settings_bundle	none	made from other settings, not kept itself
-preference.profile.cookie_controls_mode	0	every cookie is taken; there is no incognito
 preference.generated.cookie_default_content_setting	none	made from other settings, not kept itself
 preference.generated.third_party_cookie_blocking_setting	none	made from other settings, not kept itself
 preference.enable_do_not_track	=	never sent, which is the default; there is no switch

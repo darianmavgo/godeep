@@ -301,11 +301,11 @@ func TestIsolatedPopups(t *testing.T) {
 
 	const opens = `<!doctype html><style>button{width:290px;height:25px}</style><body style="margin:0"><button onclick='window.open("https://app.test/own")'>go</button>`
 	s.page("bank.test/frame", opens)
-	s.page("app.test/frames", wide+`<title>Frames</title>
+	s.page("app.test/frames", wide+`<title>Loading</title><script>onload = () => { document.title = "Frames"; };</script>
 		<iframe id=bound src="https://bank.test/frame" style="border:0" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>
 		<iframe id=free src="https://bank.test/frame" style="border:0" sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>`)
 	b.win.tab().navigate("https://app.test/frames", true)
-	b.title("Frames")
+	b.title("Frames") // both frames are there: an empty one, as in Chromium, takes no click
 	b.click("free")
 	b.title("Own")
 	b.win.closeTab(1)

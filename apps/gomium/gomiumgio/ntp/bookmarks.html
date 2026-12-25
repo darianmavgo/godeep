@@ -221,6 +221,7 @@ const itemMenu = (l) => {
 		null, ["Delete", () => does.remove(l), !fixed], null,
 		[many ? all : "Open in new tab", () => does.open(l, "tab"), urls > 0],
 		[all + " in new window", () => does.open(l, "window"), urls > 0],
+		[all + " in Incognito window", () => does.open(l, "incognito"), urls > 0],
 	];
 };
 const topMenu = () => [

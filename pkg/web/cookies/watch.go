@@ -88,6 +88,9 @@ func (j *CookieJar) WatchAll(partition string, u *url.URL, tell func()) (stop fu
 // changedLocked tells the watchers of c.
 func (j *CookieJar) changedLocked(c *storedCookie, deleted bool) {
 	for w := range j.watchers {
+		if c.PartitionKey == "" && j.refusesLocked(w.partition) {
+			continue
+		}
 		if w.of != nil {
 			if c.goesTo(w.of, w.partition) {
 				w.any()

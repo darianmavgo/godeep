@@ -582,7 +582,7 @@ key	preference.safebrowsing.bundle	not used yet	components/safe_browsing/core/co
 preference.safebrowsing.bundle	0
 key	preference.generated.security_settings_bundle	not used yet	chrome/browser/safe_browsing/generated_security_settings_bundle_pref.h	-	made from other settings, not kept itself
 preference.generated.security_settings_bundle	computed
-key	preference.profile.cookie_controls_mode	not used yet	components/content_settings/core/browser/cookie_settings.cc	-	2: blocks cookies of other sites in incognito only. every cookie is taken; there is no incognito
+key	preference.profile.cookie_controls_mode	used	components/content_settings/core/browser/cookie_settings.cc	-	1: no cookies of other sites but Partitioned ones, 2: none in incognito windows, 0: all
 preference.profile.cookie_controls_mode	2
 key	preference.generated.cookie_default_content_setting	not used yet	chrome/browser/content_settings/generated_cookie_prefs.cc	-	made from other settings, not kept itself
 preference.generated.cookie_default_content_setting	computed

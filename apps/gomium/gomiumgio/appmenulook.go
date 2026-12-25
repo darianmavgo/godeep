@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"cmp"
 	"image"
 	"image/color"
 	"net/url"
@@ -144,6 +145,18 @@ func (w *Window) appFieldEvents(gtx layout.Context, take func(i int), shut func(
 	}
 }
 
+// blockLines is the label of a button at the top, in lines that fit in it.
+func (w *Window) blockLines(gtx layout.Context, label string, wide int) (lines []string) {
+	for _, word := range strings.Fields(label) {
+		if n := len(lines) - 1; n >= 0 && w.labelWidth(gtx, lines[n]+" "+word, 11) <= wide-gtx.Dp(8) {
+			lines[n] += " " + word
+		} else {
+			lines = append(lines, word)
+		}
+	}
+	return lines
+}
+
 // layoutCards draws it.
 func (w *Window) layoutCards(gtx layout.Context, m *menuState) {
 	col, room := w.appColors(), gtx.Constraints.Max
@@ -173,6 +186,12 @@ func (w *Window) layoutCards(gtx layout.Context, m *menuState) {
 			blocks++
 		}
 	}
+	blockH := dp(appBlockH)
+	for _, it := range m.items {
+		if one := (wide - 2*dp(appSide) - (blocks-1)*dp(8)) / max(blocks, 1); it.part == partBlock && len(w.blockLines(gtx, it.blockLabel(), one)) > 1 {
+			blockH = dp(appBlockH + 14)
+		}
+	}
 	card := func(high int) {
 		cards = append(cards, image.Rect(dp(appSide), y, wide-dp(appSide), y+high))
 	}
@@ -199,7 +218,7 @@ func (w *Window) layoutCards(gtx layout.Context, m *menuState) {
 			one := (wide - 2*dp(appSide) - (blocks-1)*gap) / blocks
 			x := dp(appSide) + nth*(one+gap)
 			nth++
-			at[i] = image.Rect(x, dp(appBlockY-appFieldH), x+one, dp(appBlockY-appFieldH+appBlockH))
+			at[i] = image.Rect(x, dp(appBlockY-appFieldH), x+one, dp(appBlockY-appFieldH)+blockH)
 			y = at[i].Max.Y + dp(10)
 		case it.part == partFoot:
 		case it.tall:
@@ -409,8 +428,10 @@ func (w *Window) appItem(gtx layout.Context, m *menuState, i int, r image.Rectan
 			}
 			in.Pop()
 			drawIcon(gtx, it.icon, image.Pt(size.X/2, dp(17)), dp(20), faint(col.blue))
-			text := w.labelWidth(gtx, label, 11)
-			w.labelMid(gtx, label, 11, faint(col.blue), image.Rect((size.X-text)/2, dp(28), size.X, dp(28+18)))
+			for i, line := range w.blockLines(gtx, it.blockLabel(), size.X) {
+				text, top := w.labelWidth(gtx, line, 11), dp(28)+i*dp(14)
+				w.labelMid(gtx, line, 11, faint(col.blue), image.Rect((size.X-text)/2, top, size.X, top+dp(18)))
+			}
 		case it.part == partFoot:
 			if hover.A > 0 {
 				rrect(gtx, size, size.Y/2, hover)
@@ -440,7 +461,14 @@ func (w *Window) appItem(gtx layout.Context, m *menuState, i int, r image.Rectan
 			} else {
 				w.labelMid(gtx, label, 12, faint(ink), image.Rect(x, 0, size.X, size.Y))
 			}
-			drawIcon(gtx, it.icon, image.Pt(dp(appIconX-appSide), size.Y/2), dp(unit.Dp(box)), faint(dim))
+			if it.icon == "incognitodisc" {
+				st := op.Offset(image.Pt(dp(appIconX-appSide)-dp(10), size.Y/2-dp(10))).Push(gtx.Ops)
+				rrect(gtx, image.Pt(dp(20), dp(20)), dp(10), rgb(0xdadce0))
+				st.Pop()
+				drawIcon(gtx, "incognito", image.Pt(dp(appIconX-appSide), size.Y/2), dp(14), rgb(0x202124))
+			} else {
+				drawIcon(gtx, it.icon, image.Pt(dp(appIconX-appSide), size.Y/2), dp(unit.Dp(box)), faint(dim))
+			}
 			if it.sub != nil {
 				drawIcon(gtx, "arrow", image.Pt(size.X-dp(appArrowX-appSide), size.Y/2), dp(16), w.pal.dim)
 			} else if it.keys != "" {
@@ -582,4 +610,9 @@ func shownHost(at string) string {
 		return at
 	}
 	return strings.TrimPrefix(u.Host, "www.")
+}
+
+// blockLabel is the label of a block without the sign of its letter.
+func (it *menuItem) blockLabel() string {
+	return strings.ReplaceAll(cmp.Or(it.short, it.label), "&", "")
 }

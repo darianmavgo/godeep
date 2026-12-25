@@ -15,6 +15,7 @@ import (
 type step struct {
 	doc   int    // its document: a step to another entry of that loads nothing
 	state string // history.state
+	title string // "": not known
 	nav   content.NavEntry
 	// skip is for an entry that the page left by itself, before the user had
 	// done anything in it. As in Chromium, Back passes it by: else a page could
@@ -395,6 +396,7 @@ func (w *Tab) takeSteps() {
 // history.
 func (w *Tab) visited(u string) {
 	w.noted.url, w.noted.title = u, w.title()
+	w.titled(strings.TrimSpace(w.web.title()))
 	w.win.recordHistory(u, w.noted.title)
 }
 
@@ -403,7 +405,8 @@ func (w *Tab) noteTitle() {
 	if w.noted.url == "" || !w.showsAt() || w.history[w.at] != w.noted.url {
 		return
 	}
-	if t := strings.TrimSpace(w.web.title()); t != "" && t != w.noted.title {
+	t := strings.TrimSpace(w.web.title())
+	if w.titled(t); t != "" && t != w.noted.title {
 		w.noted.title = t
 		w.win.titleHistory(w.noted.url, t)
 	}

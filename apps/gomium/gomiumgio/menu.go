@@ -37,6 +37,7 @@ type menuItem struct {
 	part  menuPart // where it is in the menu under ⋮
 	tall  bool     // the first row there
 	also  string   // other words that find it, with commas
+	short string   // the label of a block in the menu under ⋮, if another
 
 	second string   // what is found has a second line,
 	bold   [][2]int // and parts of the label in bold
@@ -52,11 +53,14 @@ func (it *menuItem) dead() bool { return it.off || it.title || it.zoom }
 type menuState struct {
 	items  []menuItem
 	clicks []widget.Clickable
-	at     image.Point // its top left corner; X < 0: from the right edge
-	w      unit.Dp     // 0: as wide as its items
-	scrim  int         // the tag of everything around it
-	hot    int         // the item that keys or the mouse have marked, or -1
-	still  func() bool // if set, whether what the menu is for is still there
+	at     image.Point   // its top left corner; X < 0: from the right edge
+	w      unit.Dp       // 0: as wide as its items
+	scrim  int           // the tag of everything around it
+	hot    int           // the item that keys or the mouse have marked, or -1
+	chosen int           // the item that the mouse was let go on, and 1
+	mods   key.Modifiers // that the item was chosen with
+	of     *holdButton   // it is open for that
+	still  func() bool   // if set, whether what the menu is for is still there
 	area   image.Rectangle
 
 	child *menuState // the menu that is open beside the item from
@@ -87,7 +91,7 @@ const (
 
 func (m *menuState) show(at image.Point, w unit.Dp, items []menuItem) {
 	m.fill(items)
-	m.at, m.w, m.still, m.cards = at, w, nil, false
+	m.at, m.w, m.still, m.of, m.mods, m.cards = at, w, nil, nil, 0, false
 }
 
 func (m *menuState) fill(items []menuItem) {
@@ -96,7 +100,7 @@ func (m *menuState) fill(items []menuItem) {
 			items[i].label = menuCase(items[i].label)
 		}
 	}
-	m.items, m.hot, m.over, m.child, m.scroll = items, -1, -1, nil, 0
+	m.items, m.hot, m.over, m.child, m.scroll, m.chosen = items, -1, -1, nil, 0, 0
 	m.clicks = make([]widget.Clickable, len(items))
 	m.icons = make([]tabIcon, len(items))
 	m.rows = make([]image.Rectangle, len(items))
@@ -248,6 +252,10 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	if m.cards {
 		w.appFieldEvents(gtx, func(i int) { take(m, i) }, shut)
 	}
+	if i := m.chosen - 1; i >= 0 {
+		m.chosen, m.mods = 0, 0
+		take(m, i)
+	}
 	mods := key.ModShift | key.ModCtrl | key.ModAlt | key.ModCommand | key.ModSuper
 	for len(m.items) > 0 {
 		// While it is open, all keys are the menu's.
@@ -297,6 +305,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 				l.step(0, -1)
 			case key.NameReturn, key.NameEnter, key.NameSpace:
 				if l.hot >= 0 {
+					m.mods = e.Modifiers
 					enter(l.hot)
 				}
 			default:
@@ -306,7 +315,8 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	}
 	for l := m; l != nil && len(m.items) > 0; l = l.child {
 		for i := range l.items {
-			if l.clicks[i].Clicked(gtx) && !l.items[i].dead() {
+			if c, ok := l.clicks[i].Update(gtx); ok && !l.items[i].dead() {
+				m.mods = c.Modifiers
 				if take(l, i); len(m.items) == 0 {
 					return
 				}

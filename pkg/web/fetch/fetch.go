@@ -236,6 +236,7 @@ type Fetcher struct {
 	blobs       blobs
 	hosts       hosts
 	sessions    webtls.Sessions
+	signIns     signIns
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -348,6 +349,13 @@ func (f *Fetcher) buildClient() *http.Client {
 				req.Header.Set("Referer", origRef)
 			} else {
 				req.Header.Del("Referer")
+			}
+			// net/http keeps it for other ports and for hosts below the first one,
+			// where Chromium drops it for good (services/network/cors/cors_url_loader.cc).
+			for _, r := range append(via[1:len(via):len(via)], req) {
+				if Origin(r.URL) != Origin(via[0].URL) {
+					req.Header.Del("Authorization")
+				}
 			}
 			meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta)
 			if meta.allow != nil && meta.crossing == nil { // else the crossing asks
@@ -550,11 +558,23 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var resp *http.Response
 		var err error
 		usedH3 := false
-		if secure && f.shouldTryH3(r2) {
-			resp, usedH3, err = f.sendRacing(rt, r2)
-		} else {
-			resp, err = sendAgain(rt, r2)
-		}
+		r2, resp, err = f.signingIn(r2, meta, initU, func(r *http.Request) (resp *http.Response, err error) {
+			if usedH3 = false; secure && f.shouldTryH3(r) {
+				resp, usedH3, err = f.sendRacing(rt, r)
+				return resp, err
+			}
+			return sendAgain(rt, r)
+		}, func(r *http.Request, resp *http.Response) {
+			f.logResponse(r, resp, nil)
+			if f.Observe != nil {
+				f.Observe(r, resp, nil)
+			}
+			if jar != nil {
+				if cs := cookies.FromHeader(resp.Header); len(cs) > 0 {
+					jar.SetCookiesInPartition(r.URL, partition, cs)
+				}
+			}
+		})
 		if secure && !usedH3 && err == nil {
 			f.answeredByTCP(r2.URL, resp.ProtoMajor)
 		}

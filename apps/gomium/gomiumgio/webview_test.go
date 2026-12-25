@@ -910,7 +910,12 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	size := image.Pt(1000, 640)
 	baseImg := shot(t, w.win, "hover-none", size)
 
-	// Hover regular link -> floating bottom-left URL preview pill renders.
+	late := func(name string) *image.RGBA { // the address comes after a moment
+		w.status = statusBubble{url: w.hover, begun: time.Now().Add(-time.Second), widens: time.Now().Add(time.Hour)}
+		return shot(t, w.win, name, size)
+	}
+
+	// Hover regular link -> its address in the bottom left corner.
 	regBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("reg"))
 	if regBox == nil {
 		t.Fatal("missing #reg box")
@@ -920,7 +925,7 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	if w.hover != "https://pkg.go.dev/net/http" {
 		t.Fatalf("hover #reg = %q", w.hover)
 	}
-	regImg := shot(t, w.win, "hover-reg", size)
+	regImg := late("hover-reg")
 
 	// Hover YouTube video link -> floating bottom-left pill shows its address.
 	ytBox := findBoxForNode(w.web.box, w.web.page.Doc.ByID("yt"))
@@ -932,14 +937,13 @@ func TestWebViewHoverURLPill(t *testing.T) {
 	if w.hover != ytURL {
 		t.Fatalf("hover #yt = %q, want %q", w.hover, ytURL)
 	}
-	ytImg := shot(t, w.win, "hover-yt", size)
+	ytImg := late("hover-yt")
 
 	// Verify the bottom-left area of the web viewport actually changed when hovering.
-	// Note: outline sidebar is hidden by default, statusBar is 22dp on bottom.
 	diffCount := func(a, b *image.RGBA) int {
 		diffs := 0
-		for y := size.Y - 64; y < size.Y-24; y++ {
-			for x := 8; x < 360; x++ {
+		for y := size.Y - 22; y < size.Y; y++ {
+			for x := 0; x < 360; x++ {
 				if a.RGBAAt(x, y) != b.RGBAAt(x, y) {
 					diffs++
 				}

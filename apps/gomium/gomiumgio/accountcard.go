@@ -30,9 +30,15 @@ const signInURL = "https://accounts.google.com/"
 type accountCard struct {
 	tab         *Tab // nil: it is not shown
 	signIn, pws widget.Clickable
-	tag         bool
-	at          map[string]image.Rectangle // for tests, below the tab strip
-	area        image.Rectangle
+
+	// In an incognito window:
+	about         string // what the bubble says
+	close, cancel widget.Clickable
+	right, wide   int // the button
+
+	tag  bool
+	at   map[string]image.Rectangle // for tests, below the tab strip
+	area image.Rectangle
 }
 
 // accountEvents opens and closes it by its button.
@@ -41,7 +47,7 @@ func (w *Tab) accountEvents(gtx layout.Context) {
 		if c.tab == w {
 			c.tab = nil
 		} else {
-			c.tab = w
+			c.tab, c.about = w, aboutIncognito
 		}
 	}
 }
@@ -50,8 +56,16 @@ func (w *Tab) accountEvents(gtx layout.Context) {
 func (w *Tab) accountOverlay(gtx layout.Context) {
 	c := &w.win.account
 	button := image.Rect(0, 0, gtx.Dp(toolSize), gtx.Dp(barH)).Add(image.Pt(gtx.Constraints.Max.X-gtx.Dp(23+toolPitch)-gtx.Dp(toolSize)/2, 0))
+	inside := w.accountInside
+	if w.win.incognito() {
+		inside = w.incognitoInside
+		button = image.Rect(c.right-c.wide, 0, c.right, gtx.Dp(barH))
+	}
 	if c.tab != w {
 		c.tab = nil // it goes with its tab
+		return
+	}
+	if w.incognitoEvents(gtx) {
 		return
 	}
 	switch {
@@ -79,7 +93,7 @@ func (w *Tab) accountOverlay(gtx layout.Context) {
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 		event.Op(gtx.Ops, &c.tag)
 	}()
-	c.area = w.bubbleAt(gtx, button.Max.X-gtx.Dp(accountW), &c.at, accountW, w.accountInside)
+	c.area = w.bubbleAt(gtx, button.Max.X-gtx.Dp(accountW), &c.at, accountW, inside)
 }
 
 func (w *Tab) accountInside(gtx layout.Context, width int, at map[string]image.Rectangle) int {

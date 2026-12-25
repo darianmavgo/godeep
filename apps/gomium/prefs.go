@@ -33,6 +33,7 @@ var choices = map[string]func(string) bool{
 	"preference.session.restore_on_startup":              oneOf("1", "4", "5"),
 	"preference.session.startup_urls":                    func(s string) bool { return !slices.ContainsFunc(strings.Fields(s), notPage) },
 	"preference.search.suggest_enabled":                  onOff,
+	"preference.profile.cookie_controls_mode":            oneOf("0", "1", "2"),
 	"preference.webkit.webprefs.default_font_size":       fontSize,
 	"site_permission.media-stream-mic":                   oneOf("ask", "block"),
 	"site_permission.media-stream-camera":                oneOf("ask", "block"),

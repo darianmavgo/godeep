@@ -82,7 +82,7 @@ func (w *Window) engine() search.Engine {
 	if w.searching == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		p, _ := readSearch(ctx, w.opt.Store) // without it the mode's is as good
+		p, _ := readSearch(ctx, w.saved) // without it the mode's is as good
 		w.searching = &p
 	}
 	return engineOf(w.ensureFetcher().Mode(), *w.searching)
