@@ -123,6 +123,8 @@ type Window struct {
 
 	// Of the page in it, or of the opener until there is one.
 	url, origin, coop string
+	isolation         isolation
+	sandboxed         bool // a sandboxed page opened it, and its sandbox counts here too
 	secure            bool
 	base              *url.URL
 	loaded            bool
@@ -266,33 +268,58 @@ func (w *Window) Written() string {
 	return w.written
 }
 
-// enter puts the page p in the window. coop is the
-// Cross-Origin-Opener-Policy it came with.
-func (w *Window) enter(p *Page, coop string) {
-	coop, _, _ = strings.Cut(strings.ToLower(coop), ";")
-	switch coop = strings.TrimSpace(coop); coop {
-	case "same-origin", "same-origin-allow-popups", "noopener-allow-popups":
-	default:
-		coop = ""
+// opened is the isolation and the opener policy of the page that opened the
+// window, which an empty page in it has too.
+func (w *Window) opened() (isolation, string) {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	return w.isolation, w.coop
+}
+
+// refuses reports whether the window can't have a page with an opener policy,
+// which must not take anything over from an opener, such as its sandbox. The
+// window then knows of no others any more, either
+// (CrossOriginOpenerPolicyStatus::SanitizeResponse).
+func (w *Window) refuses() bool {
+	w.ws.mu.Lock()
+	defer w.ws.mu.Unlock()
+	if w.sandboxed {
+		w.apart()
 	}
+	return w.sandboxed
+}
+
+// apart takes the window out of its group. The lock is held.
+func (w *Window) apart() {
+	w.gone()
+	w.ws.group++
+	w.group, w.opener, w.name = w.ws.group, 0, ""
+	w.ws.add(w)
+}
+
+// enter puts the page p in the window. coop is the opener policy it came with.
+func (w *Window) enter(p *Page, coop string) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	if w.tab == nil && p.URL != "about:blank" {
-		same := coop == w.coop && coop != "noopener-allow-popups" && (coop == "" || p.origin == w.origin)
-		if !same && (w.loaded || coop != "" || w.coop != "same-origin-allow-popups") {
-			w.gone()
-			w.ws.group++
-			w.group, w.opener, w.name = w.ws.group, 0, ""
-			w.ws.add(w)
+		if swapsGroup(w.coop, coop, p.origin != "" && p.origin == w.origin, !w.loaded) {
+			w.apart()
 		}
 		w.coop, w.loaded = coop, true
+		if p.isolation.group != nil {
+			for _, o := range w.ws.all { // the same as that of the windows it knows of
+				if o != w && o.tab == nil && o.group == w.group && o.isolation.group != nil {
+					p.isolation.group = o.isolation.group
+				}
+			}
+		}
 	}
 	p.coop = coop
 	w.page, w.mail = p, nil
 	if p.URL != "about:blank" {
 		w.written = ""
 	}
-	w.url, w.origin, w.base, w.secure = p.URL, p.origin, p.Base, p.secure
+	w.url, w.origin, w.base, w.secure, w.isolation = p.URL, p.origin, p.Base, p.secure, p.isolation
 }
 
 // leave takes the page p out of the window, if it's still there.
@@ -313,7 +340,7 @@ func (w *Window) back(p *Page) {
 	w.ws.mu.Lock()
 	defer w.ws.mu.Unlock()
 	w.page, w.mail, w.written = p, nil, ""
-	w.url, w.origin, w.base, w.coop, w.loaded = p.URL, p.origin, p.Base, p.coop, true
+	w.url, w.origin, w.base, w.coop, w.isolation, w.loaded = p.URL, p.origin, p.Base, p.coop, p.isolation, true
 }
 
 // moved notes the address of the page p, which history.pushState changes.
@@ -452,6 +479,9 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		name = ""
 	}
 	w.ws.mu.Lock()
+	if top := w.top(); top != w && top.origin != p.origin && (top.coop == "same-origin" || top.coop == openerAndEmbedder) {
+		name, apart = "", true // a frame of another origin opens nothing in the group
+	}
 	if name != "" {
 		for _, o := range w.ws.all {
 			if o.tab != nil || o.group != w.group || o.name != name {
@@ -483,13 +513,17 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		n.group = w.ws.group
 	} else {
 		n.group, n.opener, n.name = w.group, w.id, name
-		n.origin, n.base, n.coop, n.secure = w.origin, w.base, w.top().coop, p.secure
+		n.origin, n.base, n.secure, n.isolation = w.origin, w.base, p.secure, p.isolation
+		if top := w.top(); top.origin == w.origin {
+			n.coop = top.coop
+		}
 		sessionMu.Lock()
 		for origin, kept := range p.sessionStorage {
 			n.session[origin] = maps.Clone(kept)
 		}
 		sessionMu.Unlock()
 	}
+	n.sandboxed = p.boundPopups
 	w.ws.add(n)
 	id := n.id
 	w.ws.mu.Unlock()
@@ -723,15 +757,6 @@ func (p *Page) closeWindow() {
 		}
 		p.win.ws.ask(WindowAsk{Do: WindowClose, Window: p.win})
 	}
-}
-
-// openerPolicy is what the answer to the document asked of its opener. Only
-// https can.
-func openerPolicy(opt Options, u *url.URL) string {
-	if opt.Header == nil || u == nil || u.Scheme != "https" {
-		return ""
-	}
-	return opt.Header.Get("Cross-Origin-Opener-Policy")
 }
 
 // MayGo reports whether the page at from may take the user to the address to.

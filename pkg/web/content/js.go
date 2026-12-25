@@ -495,6 +495,7 @@ func (p *Page) EnsureJS() error {
 		OnPost:   p.onUpdate,
 		Console:  p.addConsole,
 		Insecure: !p.secure,
+		Shares:   p.isolation.shares(p.origin),
 	})
 	if err != nil {
 		return err
@@ -2131,8 +2132,8 @@ func (p *Page) layoutPage(w float64) {
 	p.useScreen()
 	p.lastBox = layout.LayoutWithFocus(p.Doc, p.Styles, p.Replaced, p.fonts, w, p.lastFocused)
 	p.logWork(debuglog.Layout, 1)
-	p.laidOut()
 	p.lastWidth = w
+	p.laidOut()
 	if p.roomTry < roomTries && p.fitContainers(p.lastBox) {
 		p.roomTry++
 		defer func() { p.roomTry-- }()
@@ -2152,6 +2153,8 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.showFirst()
+	p.findSnapping()
 	p.loadWebFonts()
 }
 
@@ -3960,7 +3963,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view, source.mime = o.Charset, o.view, o.mime
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}

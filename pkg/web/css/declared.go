@@ -876,7 +876,9 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			val = at[0]
 		}
 	case "scroll-snap-type":
-		val = strings.TrimSuffix(val, " proximity")
+		if t, ok := ParseSnapType(val); ok {
+			val = t.String()
+		}
 	case "scrollbar-color":
 		val = strings.ReplaceAll(val, "transparent", "rgba(0, 0, 0, 0)")
 	case "text-size-adjust":
@@ -910,7 +912,9 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		return ShapeText(prop, val, true), true
 	}
 	if zeroLengths[prop] || strings.HasPrefix(prop, "scroll-margin") || strings.HasPrefix(prop, "scroll-padding") {
-		val = withUnits(val)
+		if val = withUnits(val); strings.HasPrefix(val, "-") && strings.HasPrefix(prop, "scroll-padding") { // calc() can be less than what is allowed
+			val = "0px"
+		}
 	}
 	return val, true
 }

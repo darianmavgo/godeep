@@ -370,7 +370,11 @@ func (s *Store) instantiate(
 
 	m.buildGlobals(module, m.Engine.FunctionInstanceReference)
 	m.buildTags(module)
-	m.buildMemory(module, allocator)
+	if shared, _ := ctx.Value(expctxkeys.SharedMemoryKey{}).(*MemoryInstance); shared != nil && module.MemorySection != nil && module.MemorySection.IsShared {
+		m.MemoryInstance = shared
+	} else {
+		m.buildMemory(module, allocator)
+	}
 	m.Exports = module.Exports
 	for _, exp := range m.Exports {
 		if exp.Type == ExternTypeTable {

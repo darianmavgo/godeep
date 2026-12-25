@@ -438,6 +438,9 @@
       Object.assign(this[X], { data, origin: String(origin), lastEventId: String(lastEventId), source, ports: Array.from(ports) });
     },
   });
+  let snaps = false;
+  sub("SnapEvent", Event, { snapTargetBlock: null, snapTargetInline: null }, null, () => { if (!snaps) throw new TypeError("Illegal constructor"); });
+  _int.__newSnapEvent = (type, init) => { snaps = true; try { return new g.SnapEvent(type, init); } finally { snaps = false; } };
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
   sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });

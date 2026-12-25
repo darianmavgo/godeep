@@ -1459,6 +1459,7 @@ func (w *Tab) smoothScrollWebBy(deltaCSS float64) {
 	if ws.scrollAnimating {
 		base = ws.scrollTarget
 	}
+	ws.page.Nudged(nil, 0, deltaCSS)
 	w.smoothScrollWebTo(base + deltaCSS)
 }
 
