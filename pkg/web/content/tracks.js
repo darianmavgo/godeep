@@ -276,7 +276,7 @@
   const renewed = (n) => {
     const r = rec(n), p = priv.get(n.track);
     if (r.ready > 0 && r.src === (n.getAttribute("src") || "")) return; // the same again
-    if (r.src !== null && r.ready < 2) task(() => fire(n, "error")); // that one was given up
+    if (r.ready === 1) task(() => fire(n, "error")); // that one was given up
     r.run++; r.src = null; r.ready = 0;
     for (const c of p.cues.splice(0)) { const q = priv.get(c); q.track = null; q.active = false; }
     begin(n);

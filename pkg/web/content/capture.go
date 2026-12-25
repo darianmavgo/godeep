@@ -230,7 +230,9 @@ func (c *capture) show(p *Page, im *yuv.Image) {
 // showPicture has the elements and the recorders of the track get pic, which
 // isn't changed any more, or black if the track is off.
 func (c *capture) showPicture(p *Page, pic *image.NRGBA) {
-	c.frames.Add(1)
+	if c.frames.Add(1) == 1 {
+		defer p.post(func() { c.ready(p) })
+	}
 	if c.off.Load() {
 		pic = image.NewNRGBA(image.Rect(0, 0, pic.Rect.Dx(), pic.Rect.Dy()))
 		for i := 3; i < len(pic.Pix); i += 4 {
@@ -252,6 +254,31 @@ func (c *capture) showPicture(p *Page, pic *image.NRGBA) {
 			p.showPicture(n, pic)
 		}
 	})
+}
+
+// shownIn is whether n shows a track.
+func (c *captures) shownIn(n *dom.Node) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, t := range c.byID {
+		t.mu.Lock()
+		in := slices.Contains(t.in, n)
+		t.mu.Unlock()
+		if in {
+			return true
+		}
+	}
+	return false
+}
+
+// ready tells the elements of the track that its first picture is there.
+func (c *capture) ready(p *Page) {
+	c.mu.Lock()
+	in := slices.Clone(c.in)
+	c.mu.Unlock()
+	for _, n := range in {
+		_, _ = p.Runtime.Call("__usePlayer", p.JSDOM.ID(n), "frame")
+	}
 }
 
 func (p *Page) showPicture(n *dom.Node, pic image.Image) {

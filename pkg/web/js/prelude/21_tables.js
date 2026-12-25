@@ -122,8 +122,8 @@
   Object.defineProperty(g.HTMLInputElement.prototype, "list", {
     get() {
       const id = this.getAttribute("list"), root = this.getRootNode();
-      if (!id || noList.has(this.type) || !root.getElementById) return null;
-      const e = root.getElementById(id);
+      if (!id || noList.has(this.type)) return null;
+      const e = root.getElementById ? root.getElementById(id) : root.querySelector("#" + CSS.escape(id));
       return isHTML(e, "datalist") ? e : null;
     },
     enumerable: true, configurable: true,

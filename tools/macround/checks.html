@@ -26,6 +26,8 @@ file.onchange = () => { files.textContent = [...file.files].map((f) => f.name + 
   await check("plain http is not a secure context", () => location.protocol !== "http:" || location.hostname === "localhost" || (!isSecureContext && !navigator.mediaDevices));
   await check("sizes of screen and window", () => [screen.width >= innerWidth && screen.height >= innerHeight && outerWidth >= innerWidth, `screen ${screen.width}x${screen.height}, window ${outerWidth}x${outerHeight} at ${screenX},${screenY}, page ${innerWidth}x${innerHeight}`]);
   await check("media queries match the page's width", () => matchMedia(`(width >= ${innerWidth - 1}px) and (width <= ${innerWidth + 1}px)`).matches);
+  await check("numbers of events are converted (since 44ad97f6)", () => { const c = new CloseEvent("x", { code: -1 }).code; return [c === 65535, c]; });
+  await check("an event's view must be a window (since 44ad97f6)", () => { try { new KeyboardEvent("x", { view: document }); return [false, "nothing thrown"]; } catch (e) { return [e.message.includes("Failed to convert value to 'Window'"), e.message]; } });
   document.title = sum.textContent;
 })();
 </script>

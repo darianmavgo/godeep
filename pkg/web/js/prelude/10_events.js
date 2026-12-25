@@ -71,7 +71,67 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
+  // own: the browser itself makes the event, and says more of it than scripts
+  // can (pageX, offsetX, which, the key's code).
+  let own = false;
+  // What the fields of a script's own event are, where that is more than the
+  // type of what they are without one: as in Blink's dictionaries (*_init.idl).
+  const kinds = {
+    __proto__: null,
+    UIEvent: { view: "Window", detail: "i32" }, FocusEvent: { relatedTarget: "EventTarget" }, CompositionEvent: {},
+    InputEvent: { data: "text", dataTransfer: "DataTransfer" }, DragEvent: { dataTransfer: "DataTransfer" }, ClipboardEvent: { clipboardData: "DataTransfer" },
+    MouseEvent: { screenX: "real", screenY: "real", clientX: "real", clientY: "real", button: "i16", buttons: "u16", relatedTarget: "EventTarget", movementX: "i32", movementY: "i32" },
+    PointerEvent: { pointerId: "i32", width: "real", height: "real", pressure: "float", tangentialPressure: "float", tiltX: "i32", tiltY: "i32", twist: "i32", azimuthAngle: "real", altitudeAngle: "real", persistentDeviceId: "i32" },
+    WheelEvent: { deltaX: "real", deltaY: "real", deltaZ: "real", deltaMode: "u32" },
+    KeyboardEvent: { location: "u32", charCode: "u32", keyCode: "u32" },
+    TouchEvent: { touches: "*Touch", targetTouches: "*Touch", changedTouches: "*Touch" },
+    MessageEvent: { source: "EventTarget", ports: "*MessagePort", userActivation: "UserActivation" },
+    ErrorEvent: { lineno: "u32", colno: "u32" }, ProgressEvent: { loaded: "real", total: "real" }, CloseEvent: { code: "u16" },
+    StorageEvent: { key: "text", oldValue: "text", newValue: "text", storageArea: "Storage" },
+    AnimationEvent: { elapsedTime: "real", animation: "Animation" }, TransitionEvent: { elapsedTime: "real", animation: "Animation" },
+    SecurityPolicyViolationEvent: { statusCode: "u16", lineNumber: "i32", columnNumber: "i32" },
+    TrackEvent: { track: "TextTrack" },
+  };
+  const isA = (v, kind) => {
+    if (v === null || typeof v !== "object" && typeof v !== "function") return false;
+    if (_int.__isFar(v)) return true; // of a frame, whose classes are others
+    if (kind === "Window" || kind === "EventTarget") {
+      if (v === g) return true;
+      try { if (v.window === v && v.self === v) return true; } catch { return false; }
+      return kind === "EventTarget" && (v instanceof EventTarget);
+    }
+    if (kind === "TextTrack" && (g.AudioTrack && v instanceof g.AudioTrack || g.VideoTrack && v instanceof g.VideoTrack)) return true;
+    return typeof g[kind] === "function" && v instanceof g[kind];
+  };
+  const wrongKind = (kind) => new TypeError(kind === "TextTrack" ? "The provided value is not of type '(AudioTrack or TextTrack or VideoTrack)'." : "Failed to convert value to '" + kind + "'.");
+  // asKind is v as kind says, or an exception.
+  const asKind = (v, kind) => {
+    switch (kind) {
+      case "i32": return v | 0;
+      case "u32": return v >>> 0;
+      case "i16": return v << 16 >> 16;
+      case "u16": return v & 65535;
+      case "real": case "float":
+        v = +v;
+        if (!Number.isFinite(v) || kind === "float" && !Number.isFinite(v = Math.fround(v))) throw new TypeError("The provided " + (kind === "real" ? "double" : "float") + " value is non-finite.");
+        return v;
+      case "text": return v === null ? null : String(v);
+    }
+    if (kind[0] === "*") {
+      if (v === null || typeof v !== "object" && typeof v !== "function") throw new TypeError("The provided value cannot be converted to a sequence.");
+      if (typeof v[Symbol.iterator] !== "function") throw new TypeError("The object must have a callable @@iterator property.");
+      const out = [];
+      kind = kind.slice(1);
+      for (const x of v) { if (!isA(x, kind)) throw wrongKind(kind); out.push(x); }
+      return out;
+    }
+    if (v !== null && !isA(v, kind)) throw wrongKind(kind);
+    return v;
+  };
+  // needKind has a method's argument i be what kind says.
+  const needKind = (v, kind, i, op, on) => { if (v !== null && v !== undefined && !isA(v, kind)) throw new TypeError("Failed to execute '" + op + "' on '" + on + "': parameter " + i + " is not of type '" + kind + "'."); };
   const sub = (name, Base, fields, post, check) => {
+    const kind = kinds[name];
     const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
@@ -81,6 +141,13 @@
         const s = this[X];
         for (let i = 0; i < names.length; i++) {
           const k = names[i], d = fields[k], v = init[k];
+          if (!own && kind !== undefined && v !== undefined && kind[k] !== undefined) {
+            try { s[k] = asKind(v, kind[k]); } catch (e) {
+              if (e instanceof TypeError) e.message = "Failed to construct '" + this.constructor.name + "': Failed to read the '" + k + "' property from '" + name + "Init': " + e.message;
+              throw e;
+            }
+            continue;
+          }
           s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
             : typeof d === "boolean" ? !!v : typeof d === "string" ? String(v) : typeof d === "number" ? +v : v;
         }
@@ -97,9 +164,6 @@
   define(g, "Event", Event);
   _int.__eventClass = sub;
   sub("CustomEvent", Event, { detail: null }).prototype.initCustomEvent = function (t, b = false, c = false, d = null) { checkEvent(this); if (this[X].dispatching) return; this.initEvent(t, b, c); this[X].detail = d; };
-  // own: the browser itself makes the event, and says more of it than scripts
-  // can (pageX, offsetX, which, the key's code).
-  let own = false;
   const fires = new WeakMap();
   class InputDeviceCapabilities {
     constructor(init = {}) { fires.set(this, !!(init && init.firesTouchEvents)); }
@@ -115,19 +179,21 @@
     for (const k in d) d[k].enumerable = true;
     _int.__copyHidden(Object.defineProperties(proto, d), o);
   };
+  const locks = ["AltGraph", "CapsLock", "Fn", "NumLock", "ScrollLock", "Symbol"];
   const UIEvent = sub("UIEvent", Event, { view: null, detail: 0, sourceCapabilities: null }, function (init) {
     const s = this[X];
     s.detail = Math.trunc(s.detail) || 0;
     if (s.sourceCapabilities !== null && !fires.has(s.sourceCapabilities)) throw new TypeError("Failed to construct '" + this.constructor.name + "': Failed to read the 'sourceCapabilities' property from 'UIEventInit': Failed to convert value to 'InputDeviceCapabilities'.");
-    if (own && init.which !== undefined) s.which = init.which;
+    if (own) { if (init.which !== undefined) s.which = init.which; } else if (s.ctrlKey === undefined) s.modifiers = locks.filter((k) => init["modifier" + k]); // of keys and mice
   });
   more(UIEvent.prototype, {
     get which() { checkEvent(this); const s = this[X]; return s.which !== undefined ? s.which : s.keyCode !== undefined ? s.keyCode : s.button !== undefined ? s.button + 1 : 0; },
     get pseudoTarget() { checkEvent(this); return null; },
     initUIEvent(type, bubbles = false, cancelable = false, view = null, detail = 0) {
       if (this[X].dispatching) return;
+      needKind(view, "Window", 4, "initUIEvent", "UIEvent");
       this.initEvent(type, bubbles, cancelable);
-      this[X].view = view; this[X].detail = Math.trunc(detail) || 0;
+      this[X].view = view ?? null; this[X].detail = Math.trunc(detail) || 0;
     },
   });
   const mouse = { screenX: 0, screenY: 0, clientX: 0, clientY: 0, x: 0, y: 0,
@@ -197,7 +263,10 @@
       ctrlKey = false, altKey = false, shiftKey = false, metaKey = false, button = 0, relatedTarget = null, buttons = 0) {
       const s = this[X];
       if (s.dispatching) return;
+      needKind(view, "Window", 4, "initMouseEvent", "MouseEvent");
+      needKind(relatedTarget, "EventTarget", 15, "initMouseEvent", "MouseEvent");
       this.initUIEvent(type, bubbles, cancelable, view, detail);
+      s.modifiers = undefined;
       Object.assign(s, { screenX: Math.trunc(screenX) || 0, screenY: Math.trunc(screenY) || 0, clientX: Math.trunc(clientX) || 0, clientY: Math.trunc(clientY) || 0,
         ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey, button: Math.trunc(button) || 0, relatedTarget, buttons: Math.trunc(buttons) || 0, sourceCapabilities: null });
       s.x = s.clientX; s.y = s.clientY;
@@ -205,7 +274,10 @@
       delete s.offsetX; delete s.offsetY; delete s.which; delete s.exactX; delete s.exactY;
     },
   });
-  MouseEvent.prototype.getModifierState = function (k) { return { Control: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || false; };
+  MouseEvent.prototype.getModifierState = function getModifierState(k) {
+    k = String(k);
+    return { __proto__: null, Control: this.ctrlKey, Accel: this.ctrlKey, Shift: this.shiftKey, Alt: this.altKey, Meta: this.metaKey }[k] || !!this[X].modifiers?.includes(k);
+  };
   // Two ways to say how a pen is held (Pointer Events, "Converting between
   // tiltX / tiltY and altitudeAngle / azimuthAngle").
   const right = Math.PI / 2, rad = Math.PI / 180;
@@ -291,6 +363,7 @@
     // Its fifth argument was an identifier, which no property tells any more.
     initKeyboardEvent(type, bubbles = false, cancelable = false, view = null, keyIdentifier = "", location = 0, ctrlKey = false, altKey = false, shiftKey = false, metaKey = false) {
       if (this[X].dispatching) return;
+      needKind(view, "Window", 4, "initKeyboardEvent", "KeyboardEvent");
       this.initUIEvent(type, bubbles, cancelable, view, 0);
       Object.assign(this[X], { location: Math.trunc(location) || 0, ctrlKey: !!ctrlKey, altKey: !!altKey, shiftKey: !!shiftKey, metaKey: !!metaKey });
     },
@@ -300,6 +373,7 @@
   more(sub("CompositionEvent", UIEvent, { data: "" }).prototype, {
     initCompositionEvent(type, bubbles = false, cancelable = false, view = null, data = "") {
       if (this[X].dispatching) return;
+      needKind(view, "Window", 4, "initCompositionEvent", "CompositionEvent");
       this.initUIEvent(type, bubbles, cancelable, view, 0);
       this[X].data = String(data);
     },
@@ -308,6 +382,7 @@
   more(sub("TextEvent", UIEvent, { data: "" }, null, () => { if (!texting) throw new TypeError("Illegal constructor"); }).prototype, {
     initTextEvent(type, bubbles = false, cancelable = false, view = null, data = "undefined") {
       if (this[X].dispatching) return;
+      needKind(view, "Window", 4, "initTextEvent", "TextEvent");
       this.initUIEvent(type, bubbles, cancelable, view, 0);
       this[X].data = String(data);
     },
@@ -352,7 +427,11 @@
     if (given < 2) throw new TypeError(failed + "2 arguments required, but only " + given + " present.");
     if (init.promise === undefined) throw new TypeError(failed + "Failed to read the 'promise' property from 'PromiseRejectionEventInit': Required member is undefined.");
   });
-  more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }).prototype, {
+  more(sub("MessageEvent", Event, { data: null, origin: "", lastEventId: "", source: null, ports: [], userActivation: null }, function () {
+    const s = this[X], v = s.source;
+    if (!own && v !== null && !isA(v, "Window") && !(g.MessagePort && v instanceof g.MessagePort) && !(g.ServiceWorker && v instanceof g.ServiceWorker)) throw new TypeError("Failed to construct 'MessageEvent': The optional 'source' property is neither a Window nor MessagePort.");
+    Object.freeze(s.ports);
+  }).prototype, {
     initMessageEvent(type, bubbles = false, cancelable = false, data = null, origin = "", lastEventId = "", source = null, ports = []) {
       if (this[X].dispatching) return;
       this.initEvent(type, bubbles, cancelable);
@@ -387,9 +466,9 @@
       Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: String(url), storageArea });
     },
   });
-  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'AnimationEventInit': The provided double value is non-finite."); });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
-  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'TransitionEventInit': The provided double value is non-finite."); });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
     if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
@@ -789,7 +868,7 @@
   const A = _int.__secret("handler attributes");
   function attrHandler(el, type, set) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
-    const src = el.getAttribute(("on" + type).toLowerCase());
+    const src = _int.__plainAttr(el, ("on" + type).toLowerCase());
     const seen = el[A] ? el[A][type] : undefined;
     if (!set && src === (seen ?? null)) return;
     if (!el[A]) Object.defineProperty(el, A, { value: { __proto__: null } });

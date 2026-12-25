@@ -356,6 +356,10 @@ func (w *Tab) takeSteps() {
 			now := w.steps[w.at]
 			now.nav.Nav = s.Nav
 			w.setStep(w.at, now)
+		case s.Do == content.HistoryManual:
+			now := w.steps[w.at]
+			now.nav.Manual = s.Manual
+			w.setStep(w.at, now)
 		case s.Do == content.HistoryRestore:
 			w.scrollToPlace()
 		case s.Push:

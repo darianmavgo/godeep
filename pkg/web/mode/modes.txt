@@ -540,7 +540,7 @@ key	preference.profile.password_dismiss_compromised_alert	not used yet	component
 preference.profile.password_dismiss_compromised_alert	true
 key	preference.password_manager.biometric_authentication_filling	not used yet	components/password_manager/core/browser/password_manager.cc	-	nothing asks the system who sits there
 preference.password_manager.biometric_authentication_filling	false
-key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	Gomium plays no protected media
+key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/browser/ui/prefs/prefs_tab_helper.cc	-	nothing turns Clear Key off
 preference.webkit.webprefs.encrypted_media_enabled	true
 key	preference.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
 preference.intl.app_locale	

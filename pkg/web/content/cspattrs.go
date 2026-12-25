@@ -127,7 +127,7 @@ func (p *Page) checkAttrs(k *dom.Node) {
 		}
 		p.InlineStyle(n)
 		for _, name := range n.AttrNames() {
-			if strings.HasPrefix(name, "on") {
+			if strings.HasPrefix(name, "on") && name == dom.AttrName(name) {
 				p.handlerGiven(n, name, n.Attr[name], p.policiesFor(n))
 			}
 		}
@@ -184,7 +184,7 @@ func (p *Page) askedAt(el *dom.Node) place {
 		return place{}
 	}
 	made := el != nil && p.fromParser(el)
-	if el != nil && el.Tag == "img" && !made {
+	if el != nil && el.IsPicture() && !made {
 		return place{} // pictures are asked for once the script is through
 	}
 	if p.Runtime != nil && !made {

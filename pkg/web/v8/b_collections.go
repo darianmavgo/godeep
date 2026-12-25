@@ -32,7 +32,7 @@ func (iso *Isolate) setRecord(ctx Ctx, v V) (r setRecord, err error) {
 		return r, err
 	}
 	if math.IsNaN(r.size) {
-		return r, iso.typeError("The 'size' property must be a number")
+		return r, iso.typeError("The .size property is NaN")
 	}
 	if r.size = math.Trunc(r.size); r.size < 0 {
 		return r, iso.throw("RangeError", "'%s' is an invalid size", value.NumberToString(r.size))
@@ -41,13 +41,13 @@ func (iso *Isolate) setRecord(ctx Ctx, v V) (r setRecord, err error) {
 		return r, err
 	}
 	if !r.has.IsCallable() {
-		return r, iso.typeError("The 'has' property must be a function")
+		return r, iso.typeError("string \"has\" is not a function")
 	}
 	if r.keys, err = ignition.GetV(ctx, iso, v, "keys"); err != nil {
 		return r, err
 	}
 	if !r.keys.IsCallable() {
-		return r, iso.typeError("The 'keys' property must be a function")
+		return r, iso.typeError("string \"keys\" is not a function")
 	}
 	return r, nil
 }

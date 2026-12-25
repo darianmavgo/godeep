@@ -13,13 +13,14 @@ const (
 	PartSwatch
 	PartBar // of a <progress>
 	PartDone
+	PartSpin // the arrows of a number
 	parts
 )
 
 // Parts has the styles of those that an element has, nil for the others.
 type Parts [parts]*Style
 
-var partNames = [parts]string{"file-selector-button", "-webkit-slider-runnable-track", "-webkit-slider-thumb", "-webkit-color-swatch-wrapper", "-webkit-color-swatch", "-webkit-progress-bar", "-webkit-progress-value"}
+var partNames = [parts]string{"file-selector-button", "-webkit-slider-runnable-track", "-webkit-slider-thumb", "-webkit-color-swatch-wrapper", "-webkit-color-swatch", "-webkit-progress-bar", "-webkit-progress-value", "-webkit-inner-spin-button"}
 
 // partName is the name that the part of an old one has now, or "".
 func partName(name string) string {
@@ -36,8 +37,10 @@ func partName(name string) string {
 func partsIn(tag, typ string) (from, to Part) {
 	switch {
 	case tag == "progress":
-		return PartBar, parts
+		return PartBar, PartSpin
 	case tag != "input":
+	case typ == "number":
+		return PartSpin, parts
 	case typ == "file":
 		return PartFileButton, PartTrack
 	case typ == "range":

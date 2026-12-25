@@ -70,7 +70,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 	}
 	if used == nil && st.Display == "inline" && p.boxIndex().Box(n) == nil && strings.HasSuffix(name, "-origin") {
 		used = &css.Used{} // a box of a line has none
-		if n.Tag == "img" || n.Tag == "svg" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "iframe" {
+		if n.IsPicture() || n.Tag == "svg" || n.Tag == "canvas" || n.Tag == "video" || n.Tag == "iframe" {
 			used.W, _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, "width"), "px"), 64)
 			used.H, _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, "height"), "px"), 64)
 		}
@@ -82,7 +82,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		}
 	}
 	v := p.styler.Computed(n, "", st, name, used)
-	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") || strings.HasSuffix(name, "filter") {
+	if strings.Contains(v, `url("`) {
 		v = p.wholeURLs(v)
 	}
 	switch name {
@@ -110,7 +110,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		}
 	case "aspect-ratio":
 		w, h := n.Get("width"), n.Get("height")
-		if _, err := strconv.Atoi(w); v == "auto" && n.Tag == "img" && err == nil {
+		if _, err := strconv.Atoi(w); v == "auto" && n.IsPicture() && err == nil {
 			if _, err := strconv.Atoi(h); err == nil {
 				return "auto " + w + " / " + h
 			}
@@ -126,7 +126,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			return "preserve"
 		}
 	case "overflow-clip-margin":
-		if v == "0px" && (n.Tag == "select" || n.Tag == "img" || n.Tag == "video" || n.Tag == "canvas" || n.Tag == "iframe") {
+		if v == "0px" && (n.Tag == "select" || n.IsPicture() || n.Tag == "video" || n.Tag == "canvas" || n.Tag == "iframe") {
 			return "content-box"
 		}
 	case "display":
