@@ -17,10 +17,10 @@ import (
 
 const pagesWorker = `
 const L = [];
-let version = 1;
+let version = 1, shown;
 oninstall = (e) => { skipWaiting(); e.waitUntil(caches.open("c").then((c) => c.add("/shell"))); };
 onactivate = (e) => e.waitUntil((version === 3 ? registration.navigationPreload.enable() : Promise.resolve()).then(() => clients.claim()));
-onmessage = (e) => { e.source.postMessage(L.splice(0)); };
+onmessage = (e) => { if (e.data === "shown") { shown(" in parts"); return; } e.source.postMessage(L.splice(0)); };
 onfetch = (e) => {
 	const r = e.request, u = new URL(r.url);
 	if (r.mode === "navigate") L.push([u.pathname + u.search, r.method, r.destination, r.redirect, r.credentials, r.cache, r.referrer.replace(origin, ""),
@@ -41,9 +41,10 @@ onfetch = (e) => {
 	case "/stream": {
 		const enc = new TextEncoder();
 		e.respondWith(html(new ReadableStream({ async start(c) {
-			c.enqueue(enc.encode("<title>stream</title><script>const t0 = performance.now(); addEventListener('DOMContentLoaded', () => { document.title += performance.now() - t0 > 300 ? ' in parts' : ' at once'; });</" + "script><p>"));
-			await new Promise((r) => setTimeout(r, 600));
-			c.enqueue(enc.encode("<script src=/step.js defer></" + "script>"));
+			// The rest comes when a script of the first part has run, however late that is.
+			const wait = new Promise((r) => { shown = r; setTimeout(r, 10000, " at once"); });
+			c.enqueue(enc.encode("<title>stream</title><script>navigator.serviceWorker.controller.postMessage('shown');</" + "script><p>"));
+			c.enqueue(enc.encode("<script>document.title += '" + await wait + "';</" + "script><script src=/step.js defer></" + "script>"));
 			c.close();
 		} })));
 	} break;

@@ -63,6 +63,7 @@ input[type="file"] { padding: 0; border: 0; background-color: transparent; color
 input::file-selector-button { box-sizing: border-box; appearance: auto; border: 2px outset #767676; padding: 1px 6px; margin-inline-end: 4px; background-color: #efefef; color: #000; white-space: pre; }
 input:disabled::file-selector-button { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }
 input::-webkit-slider-runnable-track { display: block; box-sizing: border-box; }
+input::-webkit-inner-spin-button { display: inline-block; appearance: auto; }
 input::-webkit-slider-thumb { display: block; box-sizing: border-box; appearance: auto; }
 input::-webkit-color-swatch-wrapper { box-sizing: border-box; padding: 4px 2px; }
 input::-webkit-color-swatch { border: 1px solid #777; }

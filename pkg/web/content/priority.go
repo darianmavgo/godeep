@@ -38,7 +38,7 @@ func (s *scanned) scan(n *dom.Node, picture bool) {
 
 // smallPicture: its attributes say that it has 10000 pixels at most.
 func smallPicture(n *dom.Node) bool {
-	if n.Tag != "img" {
+	if !n.IsPicture() {
 		return false
 	}
 	w, werr := strconv.Atoi(strings.TrimSpace(n.Get("width")))
@@ -55,7 +55,7 @@ func (p *Page) priorityOf(el *dom.Node) string {
 	switch {
 	case el.Tag == "script":
 		what = "script"
-	case el.Tag == "img":
+	case el.IsPicture():
 		what = "image"
 	case el.Tag == "video":
 		return p.pictureOf(el)

@@ -774,7 +774,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	switch {
 	case IsMenu(n):
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW)
-	case n.Tag == "input" || n.Tag == "textarea":
+	case (n.Tag == "input" || n.Tag == "textarea") && !n.IsPicture():
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case isGauge(n): // what is in it is for browsers without them
 	case tbl != nil:
@@ -1660,7 +1660,7 @@ func replacedTag(tag string) bool {
 
 // isReplaced reports whether n is laid out as a picture and not by what is in it.
 func (e *engine) isReplaced(n *dom.Node) bool {
-	return (replacedTag(n.Tag) || e.contentPic(n) != nil) && !e.showsAlt(n)
+	return (replacedTag(n.Tag) || n.IsPicture() || e.contentPic(n) != nil) && !e.showsAlt(n)
 }
 
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {

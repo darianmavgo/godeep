@@ -1063,7 +1063,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					preconnectHrefs = append(preconnectHrefs, resolved)
 				}
 			}
-		case "img":
+		case "img", "input":
+			if !n.IsPicture() {
+				break
+			}
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
 				if out.loadsLater(n, src) {
@@ -1391,7 +1394,7 @@ func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 	// Fetch any CSS background/mask images activated by JS class toggles or
 	// dynamically injected stylesheets.
 	if !asyncImages && ctx.Err() == nil {
-		if out.stylesDirty || out.sheets.dirty {
+		if out.stylesDirty || out.sheets.dirty || out.sheets.quirky != quirky(out.Doc) {
 			out.RefreshStyles()
 		}
 		if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {
