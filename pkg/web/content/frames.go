@@ -87,6 +87,7 @@ type frameSource struct {
 	referrer                    string          // what it was asked for with
 	inherits                    bool            // it is markup of the page around it, and so of its origin
 	view                        *ownView        // of a file that Gomium shows
+	mime                        string          // of such a file
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -276,7 +277,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		p.joint.push(jointStep{p, n, was, was + 1})
 	}
 	p.closeFrame(n)
-	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
+	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == "" {
 		if src.incoming != nil {
 			src.incoming.Stop()
 		}
@@ -425,6 +426,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
 		view:           src.view,
+		mime:           src.mime,
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,

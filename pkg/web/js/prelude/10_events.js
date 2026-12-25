@@ -789,7 +789,7 @@
   const A = _int.__secret("handler attributes");
   function attrHandler(el, type, set) {
     if (_int.__noScripts || _int.__ofWindow(el, "on" + type)) return;
-    const src = el.getAttribute(("on" + type).toLowerCase());
+    const src = _int.__plainAttr(el, ("on" + type).toLowerCase());
     const seen = el[A] ? el[A][type] : undefined;
     if (!set && src === (seen ?? null)) return;
     if (!el[A]) Object.defineProperty(el, A, { value: { __proto__: null } });

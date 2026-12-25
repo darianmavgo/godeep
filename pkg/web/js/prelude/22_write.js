@@ -221,7 +221,7 @@
     }
     return w;
   }
-  const isXML = (d) => { if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'open' on 'Document': Only HTML documents support open().", "InvalidStateError"); };
+  const isXML = (d) => { if (/[/+]xml$/.test(d.contentType)) throw new g.DOMException("Failed to execute 'open' on 'Document': Only HTML documents support open().", "InvalidStateError"); };
   // canWrite reports whether the script that runs now is one that the parser
   // waits for.
   const waitsFor = (s) => written.has(s) || !s.src || _int.__readyState === "loading" && !s.async && !s.defer;
@@ -234,7 +234,7 @@
     open(d);
   };
   _int.__documentWrite = (d, text) => {
-    if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
+    if (/[/+]xml$/.test(d.contentType)) throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
     let w = opened.get(d);
     if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;

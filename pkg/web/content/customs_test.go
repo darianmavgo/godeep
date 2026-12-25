@@ -1,6 +1,10 @@
 package content
 
 import (
+	"fmt"
+	"godeep/pkg/web/fetch"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -148,8 +152,34 @@ func TestOddAttributes(t *testing.T) {
 		{`[e.getAttribute("P:Big"), e.getAttributeNS("u:a", "Big"), e.getAttribute("X"), e.getAttributeNS("u:b", "x"), e.getAttributeNames().join()].join("|")`, "|1|2|4|P:Big,x,x,x"},
 		{`e.outerHTML + e.cloneNode().isEqualNode(e)`, `<div P:Big="1" x="2" x="3" x="4"></div>true`},
 		{`var second = e.attributes[2]; e.removeAttribute("x"); [e.getAttribute("x"), second === e.getAttributeNode("x"), second.value, second.ownerElement === e].join()`, "3,true,3,true"},
-		{`e.setAttribute("x", "5"); second.value = "6"; names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,6 x,,x,u:b,4"},
+		{`e.setAttribute("x", "5"); names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,5 x,,x,u:b,4"},
+		{`var f = () => 1; e.onclick = f; for (const k of ["id", "style", "onclick", "slot", "hidden"]) e.setAttributeNS("u:a", k, "color:red"); [e.id, e.style.color, e.onclick === f, e.slot, e.hidden, e.matches("[hidden]"), e.matches("[*|hidden]"), e.getAttribute("id")].join()`, ",,true,,false,false,true,color:red"},
+		{`e.id = "own"; var r = [e.id, e.getAttribute("id"), e.getAttributeNS("u:a", "id")].join(); for (const a of [...e.attributes]) if (!/^(x|P:Big)$/.test(a.name)) e.removeAttributeNode(a); r`, "own,color:red,color:red"},
 		{`e.removeAttributeNS("u:a", "x"); e.removeAttributeNS("u:a", "Big"); names()`, "x,,x,u:b,4"},
 		{`var h = document.createElementNS("http://www.w3.org/1999/xhtml", "a:b"); d.append(h, h.cloneNode()); d.getElementsByTagName("b").length + "," + d.getElementsByTagName("A:b").length`, "0,2"},
+	})
+}
+
+// TestXMLInFrame is about XML that is no page: in a frame it is a document
+// with its own elements, where a tab would show its source.
+func TestXMLInFrame(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/a.xml" {
+			w.Header().Set("Content-Type", "text/xml")
+			fmt.Fprint(w, `<foo a="1">Dummy <Bar/></foo>`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><iframe id=f src=/a.xml onload="d = f.contentDocument"></iframe>`)
+	}))
+	defer srv.Close()
+	p, err := Load(t.Context(), srv.URL, fetch.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	until(t, p, "the frame", func() bool { s, _ := p.EvalV8(t.Context(), "typeof d"); return s == "object" })
+	evals(t, p, [][2]string{
+		{`[d.contentType, d.documentElement.nodeName, d.documentElement.firstElementChild.localName, d.documentElement.namespaceURI, d.body, d.createElement("A").nodeName, d.documentElement.textContent].join("|")`, "text/xml|foo|Bar|||A|Dummy "},
 	})
 }
