@@ -1477,6 +1477,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	if !p.take(func() {
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		if p.atHead != nil {
+			p.startLinks(p.atHead)
+		}
 		links = p.startLinks(p.Doc)
 		p.loadRules()
 		p.parsing = true
@@ -3051,6 +3054,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
+		early := p.takeReadied(resolvedURL, method, fetchMode, creds, reqHeader, keep)
 		p.spawn(func(context.Context) {
 			defer func() {
 				fetchCancel()
@@ -3059,7 +3063,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.fetchMu.Unlock()
 			}()
 			streamed := false
-			res, err := p.do(steps.watch(fetchCtx), fetch.Request{
+			do := p.do
+			if early != nil {
+				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
+			}
+			res, err := do(steps.watch(fetchCtx), fetch.Request{
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -3096,7 +3104,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					entry.URL = ans.res.URL
 				}
 			}
-			if errors.Is(err, fetch.ErrCORS) {
+			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
 				if len(a) > 14 && a[14] == "xmlhttprequest" {
 					by = "xmlhttprequest"

@@ -453,11 +453,13 @@ type Page struct {
 	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
-	self                                  *worker            // that this page is the inside of
-	boss                                  *Page              // that hears of what happens in it, for a worker
-	spec                                  *speculation       // nil without speculation rules
-	prefetched                            map[*dom.Node]bool // links that prefetchAlone started
-	aheadTurn                             *turn              // of the last link that prefetches
+	self                                  *worker             // that this page is the inside of
+	boss                                  *Page               // that hears of what happens in it, for a worker
+	spec                                  *speculation        // nil without speculation rules
+	prefetched                            map[*dom.Node]bool  // links that prefetchAlone started
+	atHead                                *dom.Node           // the links in the headers of the document
+	readied                               map[string]*readied // by address
+	aheadTurn                             *turn               // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
@@ -916,7 +918,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.readPolicies(policies, u)
 	out.noticeHeaders(opt.Header)
+	out.atHead = &dom.Node{Type: dom.TypeFragment, Children: headerLinks(opt.Header, out.documentURL())}
 	out.checkAttrs(doc)
+	out.noticeParsed(out.atHead)
 	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
@@ -1018,8 +1022,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if target == "" && as == "image" {
 					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
-				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
+				if target != "" && slices.Contains(preloads, as) {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
+					line = append(line, queued{n: n})
+				}
+			} else if href != "" && hasWord(rel, "modulepreload") {
+				if _, ok := fetchOf(n); ok && out.matches(n) {
+					preloadItems = append(preloadItems, preloadItem{node: n, href: href, as: "module"})
 					line = append(line, queued{n: n})
 				}
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
@@ -1057,6 +1066,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		for _, c := range n.Children {
 			walk(c)
+		}
+	}
+	for _, n := range out.atHead.Children {
+		if n.Get("rel") != "preload" || out.usable(n) {
+			walk(n)
 		}
 	}
 	walk(doc)
@@ -1112,7 +1126,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				continue
 			}
 			activePreloads = append(activePreloads, pl)
-		case "script":
+		case "script", "module":
 			if opt.SkipExternalScripts || scriptSrcSet[resolved] {
 				continue
 			}
@@ -1124,7 +1138,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			j := &imageJob{ref: pl.href, from: out.from(pl.node), preload: true}
 			imgByKey[resolved] = j
 			imgJobs = append(imgJobs, j)
-		case "font":
+		case "font", "fetch", "track":
 			activePreloads = append(activePreloads, pl)
 		}
 	}
@@ -1133,6 +1147,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
 	if !hasJS {
+		out.prefetchAlone(out.atHead)
 		out.prefetchAlone(doc)
 	}
 	if hasJS && !opt.SkipExternalScripts {
@@ -1166,6 +1181,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		froms := make([]fetchFrom, len(activePreloads))
 		for i := range activePreloads {
 			froms[i] = out.from(activePreloads[i].node)
+			if l, ok := fetchOf(activePreloads[i].node); ok {
+				froms[i].module = l.module
+				out.ready(l, &froms[i])
+			}
 		}
 		out.spawn(func(context.Context) {
 			runPool(out.load, out.spawn, len(activePreloads), len(activePreloads), func(ctx context.Context, i int) {
@@ -1177,6 +1196,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					accept = "text/css,*/*;q=0.1"
 				case "font":
 					forceCORS = true
+				case "fetch":
+					dest = "empty"
+				case "module":
+					dest, kind = "script", "script"
 				}
 				start := time.Now()
 				b, meta, err := out.fetchSubresourceWithMeta(ctx, pl.href, dest, froms[i], accept, "", "", forceCORS)
@@ -1412,6 +1435,11 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 
 // fetchSubresourceWithMeta runs on any goroutine: see fetchFrom.
 func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
+	var came *fetch.Response
+	failed := error(errNotAsked)
+	if from.answered != nil {
+		defer func() { from.answered(came, failed) }()
+	}
 	if strings.HasPrefix(ref, "data:") {
 		if err := p.subresourceAllowed(from, dest, &url.URL{Scheme: "data"}, nil); err != nil {
 			return nil, subresourceMeta{}, err
@@ -1496,6 +1524,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, abs) },
 	})
+	came, failed = res, err
 	steps.blocking = from.blocking
 	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
