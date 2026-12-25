@@ -156,3 +156,16 @@ func TestDamagedMedia(t *testing.T) {
 		}
 	}
 }
+
+// A full SourceBuffer says so with an error of the class that has quotas.
+func TestFullSourceBuffer(t *testing.T) {
+	_, until := mediaPage(t, `<!doctype html><audio id=a></audio><script>
+const L = [], ms = new MediaSource();
+ms.onsourceopen = () => {
+	const b = ms.addSourceBuffer('audio/webm; codecs="opus"');
+	try { b.appendBuffer(new Uint8Array(200 << 20)); L.push("taken"); } catch (e) { L.push([e.constructor === QuotaExceededError, e.name, e.message].join()); }
+};
+document.getElementById("a").src = URL.createObjectURL(ms);
+</script>`, nil)
+	until(`L.join() === "true,QuotaExceededError,Failed to execute 'appendBuffer' on 'SourceBuffer': The SourceBuffer is full, and cannot free space to append additional buffers."`)
+}
