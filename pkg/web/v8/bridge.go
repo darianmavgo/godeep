@@ -265,6 +265,8 @@ func (f *far) over(ctx Ctx, do func(home *Isolate) error) error {
 	}
 	defer here.Ascend()
 	first := home.depth == 0
+	home.visits++
+	defer func() { home.visits-- }()
 	err := func() (err error) {
 		if first {
 			defer home.contain(0, &err)

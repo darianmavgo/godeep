@@ -932,7 +932,7 @@
     }
     return true;
   };
-  _int.__onMedia = (fn) => { onMedia = fn; fn.trust?.(_int.__dispatchTo); _int.__mediaHandles(fn.handles); };
+  _int.__onMedia = (fn) => { onMedia = fn; fn.trust?.(_int.__dispatchTo, _int.__firstTarget); _int.__mediaHandles(fn.handles); };
   const hasData = (t) => t === 3 || t === 8 || t === 7 || t === 4;
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
@@ -3273,13 +3273,15 @@
       }
       if (ev.isTrusted && off(el)) return null; // what a person does; a script's event works
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
-      if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
+      if (_int.__invokes && _int.__invokes(el)) return Object.assign((canceled) => { if (!canceled) _int.__invoke(el); }, { late: true });
       if (!box && t !== "radio" || ev.button !== 0) return null;
       const was = isLive(el, "checked"), mixed = isMixed(el);
       const other = box ? null : wrap(rawD("onInGroup", el[ID]));
       D("setChecked", el[ID], !box || !was);
       if (box) setMixed(el, false);
       return (canceled) => {
+        // One that has become another type meanwhile stays as it is.
+        if (el[LN] === "input" && !/^(checkbox|radio)$/.test(el.type)) return;
         if (canceled) {
           D("setChecked", el[ID], was);
           if (other) D("setChecked", other[ID], true);
@@ -3675,7 +3677,7 @@
     for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
-      busy ||= /^(details|iframe|embed)$/.test(el.localName) || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+      busy ||= /^(details|iframe|embed|button|input)$/.test(el.localName) || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
     }
   });
   // activate reports whether el takes the click, so that nothing around does.
@@ -3693,10 +3695,12 @@
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
       } else if (t === "file") __host("chooseFiles", idOf(el));
+      else if (t === "button") return !!_int.__invokes?.(el); // a link around it is followed
       return true; // __clicked did it for a checkbox
     }
     if (tag === "button") {
       const t = el.type;
+      if (t === "button" || !formOf(el)) return !!_int.__invokes?.(el); // as above
       if (t === "submit") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
@@ -3715,7 +3719,7 @@
       simulate(c, ev, false);
       return true;
     }
-    if (tag === "summary") return _int.__fold(el);
+    if (tag === "summary") return !busy && _int.__fold(el);
     if (tag !== "a" && tag !== "area" || !el.hasAttribute("href")) return false;
     const rawHref = el.getAttribute("href").trim();
     if (!rawHref) return true;
@@ -4997,6 +5001,16 @@
     for (let r = treeOf(a); r instanceof ShadowRoot && !(b instanceof Node && within(r, b)); r = treeOf(a)) a = r._host;
     return a;
   };
+  _int.__retarget = retarget;
+  _int.__sourceOf = (ev, n) => {
+    if (!n) return null;
+    if (_int.__isFar(n)) { // of another page: what can be seen from its document
+      for (let r = n.getRootNode(); r.nodeType === 11 && r.host; r = n.getRootNode()) n = r.host;
+      return n;
+    }
+    const at = ev.currentTarget;
+    return retarget(n, at instanceof Node ? at : null);
+  };
   _int.__across = (path, related) => {
     if (!path.some((n) => n instanceof ShadowRoot) && !(related !== null && treeOf(related) instanceof ShadowRoot)) return null;
     let target = path[0], tree = treeOf(target);
@@ -5017,7 +5031,8 @@
       for (const r of trees[n]) { if (trees[at].includes(r)) return true; if (r._mode === "closed") return false; }
       return true;
     };
-    return { targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
+    const hidden = trees.map((l) => l[0] instanceof ShadowRoot);
+    return { hidden, targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
   };
   _int.__eventParent = (t, ev, first) => {
     if (t === g) return null;

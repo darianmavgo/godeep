@@ -120,6 +120,9 @@ func (n *Node) AttachShadowRoots() (any bool) {
 		}
 		if mode != "open" && mode != "closed" || n.Type != TypeElement || n.ShadowRoot != nil {
 			any = c.AttachShadowRoots() || any
+			if c.Content != nil { // the hosts in a template have theirs too
+				any = c.Content.AttachShadowRoots() || any
+			}
 			continue
 		}
 		root := &Node{Type: TypeFragment, Owner: n.Owner, ShadowHost: n, Attr: map[string]string{"mode": mode}}

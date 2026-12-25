@@ -87,7 +87,6 @@ func (n *Node) Namespace(prefix string) (string, bool) {
 	return "", prefix == ""
 }
 
-
 // ParseXML makes a document from XML. If s has an error, the document has what
 // comes before it and a parsererror element that says what is wrong, as in
 // Chrome.

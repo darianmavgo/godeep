@@ -5,6 +5,7 @@
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
   const task = (fn) => setTimeout(fn, 0);
+  let sentTo = (ev) => ev.target; // and to see what an event was sent to, also in a shadow tree
   let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
   const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));
   const queue = (t, type) => task(() => fire(t, type));
@@ -915,7 +916,7 @@
   // The controls, which package paint draws.
   // After a failure the play button tries again.
   g.addEventListener("click", (ev) => {
-    const el = ev.target;
+    const el = sentTo(ev);
     if (ev.defaultPrevented || !(el instanceof HTMLMediaElement) || !el.controls) return;
     const r = el.getBoundingClientRect(), [part] = media("part", idOf(el), ev.clientX - r.left, ev.clientY - r.top).split(" ");
     use(el, part);
@@ -1070,5 +1071,5 @@
       if (!el.paused) settle(e); // what the event had asked for
     }
     if (type === "playing" || type === "pause" || type === "ended") heeds();
-  }, { handles, trust: (f) => { send = f; } });
+  }, { handles, trust: (f, first) => { send = f; sentTo = first; } });
 })

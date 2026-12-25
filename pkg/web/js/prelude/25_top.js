@@ -124,18 +124,19 @@
   };
   const fail = (name, on, why, type) => { throw new g.DOMException("Failed to execute '" + name + "' on '" + on + "': " + why, type); };
 
+  const X = _int.__event;
   class ToggleEvent extends g.Event {
-    #old; #now; #source;
-    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this.#source = init.source ?? null; }
+    #old; #now;
+    constructor(type, init) { super(type, init); init = init || {}; this.#old = String(init.oldState ?? ""); this.#now = String(init.newState ?? ""); this[X].source = init.source ?? null; }
     get oldState() { return this.#old; }
     get newState() { return this.#now; }
-    get source() { return this.#source; }
+    get source() { return _int.__sourceOf(this, this[X].source); }
   }
   class CommandEvent extends g.Event {
-    #command; #source;
-    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this.#source = init.source ?? null; }
+    #command;
+    constructor(type, init) { super(type, init); init = init || {}; this.#command = String(init.command ?? ""); this[X].source = init.source ?? null; }
     get command() { return this.#command; }
-    get source() { return this.#source; }
+    get source() { return _int.__sourceOf(this, this[X].source); }
   }
   for (const C of [ToggleEvent, CommandEvent]) {
     Object.defineProperty(C.prototype, Symbol.toStringTag, { value: C.name, configurable: true });

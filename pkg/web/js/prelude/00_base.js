@@ -8,7 +8,7 @@
   const __raf = g.__raf;
   const __now = g.__now;
   const { __console, __host } = g;
-  const { __caught, __preview, __plain, __evalScript, __farReport } = g;
+  const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
@@ -21,6 +21,8 @@
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
   _int.__caught = __caught;
+  _int.__checkpoint = __checkpoint;
+  _int.__farCall = g.__farCall;
   _int.__farNode = g.__farNode;
   _int.__farID = g.__farID;
   _int.__take = g.__take;
@@ -137,7 +139,7 @@
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); }
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); } finally { __checkpoint(); }
   };
   _int.__guard = guard;
 

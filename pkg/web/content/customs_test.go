@@ -101,3 +101,39 @@ func TestInstructions(t *testing.T) {
 		{`const o = new MutationObserver(() => {}); o.observe(d, { attributes: true }); d.setAttributeNS("urn:x", "n:lang", "1"); d.removeAttributeNS("urn:x", "lang"); o.takeRecords().map((r) => r.attributeName + r.attributeNamespace).join()`, "langurn:x,langurn:x"},
 	})
 }
+
+// TestListenerRules is about when listeners, and promises between them, run,
+// and what a click then does, as in Chromium's EventDispatcher.
+func TestListenerRules(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body style="margin:0"><button id=b style="display:block;width:100px;height:100px"></button>
+<a href="#x"><button id=in type=button style="display:block;width:100px;height:100px"></button></a><label><input id=c type=checkbox><button id=lb type=button></button></label>
+<script>var r = [];
+for (const n of [1, 2]) b.addEventListener("click", () => { r.push(n); Promise.resolve().then(() => r.push("m" + n)); });
+document.addEventListener("click", () => { r.push(3); });</script>`)
+	p.Click(50, 50, nil)
+	evals(t, p, [][2]string{
+		{`r.join()`, "1,m1,2,m2,3"},
+		{`r = []; b.click(); r.join()`, "1,2,3"},
+		{`const e = new EventTarget(); r = []; e.addEventListener("x", () => r.push("up")); e.addEventListener("x", () => r.push("down"), true); e.dispatchEvent(new Event("x")); r.join()`, "up,down"},
+		{`r = []; b.addEventListener("x", () => r.push("up")); b.addEventListener("x", () => r.push("down"), true); b.dispatchEvent(new Event("x")); r.join()`, "down,up"},
+		{`lb.click(); c.checked`, "false"},
+		{`location.hash`, ""},
+		{`r = []; b.addEventListener("DOMActivate", (ev) => r.push(ev.type, ev.bubbles, event === ev), { once: true }); b.click(); r.push(typeof event); r.join()`, "1,2,3,DOMActivate,true,true,undefined"},
+		{`c.onclick = (ev) => { c.type = "date"; ev.preventDefault(); }; c.click(); c.checked`, "true"},
+	})
+	p.Click(50, 150, nil)
+	evals(t, p, [][2]string{{`location.hash`, "#x"}, {`location.hash = ""; document.getElementById("in").click(); location.hash`, "#x"}})
+}
+
+// TestEnterShadow: the pointer enters what an element is shown in, also the
+// slot and the host of a shadow tree, and the document.
+func TestEnterShadow(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><style>body{margin:0}div,x-a{display:block}</style><x-a id=a><div id=light style="height:40px">light</div></x-a><div id=z style="height:60px">z</div>
+<script>var r = [], tree = a.attachShadow({mode: "closed"}); tree.innerHTML = "<div id=in style='padding:20px'><slot id=sl></slot></div>";
+for (const n of [document, document.body, a, tree.firstChild, tree.firstChild.firstChild, light, z]) for (const type of ["mouseenter", "mouseleave"])
+  n.addEventListener(type, (e) => { if (e.eventPhase === 2) r.push(type[5] + (n.id || n.nodeName)); });</script>`)
+	p.MouseMove(20, 30)
+	evals(t, p, [][2]string{{`r.join()`, "e#document,eBODY,ea,ein,esl,elight"}})
+	p.MouseMove(20, 100)
+	evals(t, p, [][2]string{{`r.slice(6).join()`, "llight,lsl,lin,la,ez"}})
+}
