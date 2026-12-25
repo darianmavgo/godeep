@@ -284,7 +284,7 @@ func (w *Tab) errorPage(ctx, load context.Context, view viewSize, target string,
 	}
 	f := w.webFetcher(ctx)
 	opt := w.pageOptions(ctx, load, view, f, nil)
-	opt.Opaque, opt.Icons = true, nil
+	opt.Opaque, opt.Icons, opt.Failure = true, nil, err
 	if opt.History != nil { // takeSteps leads back from the first page too
 		h := *opt.History
 		h.Before++

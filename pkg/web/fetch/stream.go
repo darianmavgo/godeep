@@ -24,6 +24,7 @@ func (f *Fetcher) head(meta reqMeta, resp *http.Response) *Response {
 		Protocol:   normalizeHTTPProto(resp.Proto),
 		WireBytes:  int(max(resp.ContentLength, 0)),
 		local:      f.hosts.spaceOf(u.Hostname()),
+		TLS:        resp.TLS,
 	}
 	for q := resp.Request; q != nil && q.Response != nil && q.Response.Request != nil; q = q.Response.Request {
 		res.Redirects++

@@ -156,14 +156,15 @@ type Response struct {
 	StatusText string // over HTTP/1; later versions have none
 	Body       []byte
 	FromCache  bool
-	partial    bool   // Body isn't all
-	local      string // the address space it came from, if not the public one
-	Protocol   string // "h3", "h2", "http/1.1"
-	WireBytes  int    // compressed wire size when known, else len(Body)
-	Redirects  int    // that led here
-	Crossed    bool   // one of them to another origin
-	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
-	Leads      string // where an "opaqueredirect" goes, which the page may not read
+	partial    bool                 // Body isn't all
+	local      string               // the address space it came from, if not the public one
+	Protocol   string               // "h3", "h2", "http/1.1"
+	WireBytes  int                  // compressed wire size when known, else len(Body)
+	Redirects  int                  // that led here
+	Crossed    bool                 // one of them to another origin
+	Type       string               // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
+	Leads      string               // where an "opaqueredirect" goes, which the page may not read
+	TLS        *tls.ConnectionState // of the connection it came over; nil for none, and for what was kept from an earlier run
 }
 
 // StatusError is returned for HTTP status codes >= 400. Body is still set.
