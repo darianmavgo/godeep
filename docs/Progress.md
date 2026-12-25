@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1034 capabilities of 165 drivers and subsystems: 270 confirmed native, 10 seen on Parallels.
+1034 capabilities of 165 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -92,7 +92,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | YouTube header Sign in link and auth-cookie status | 2026-12-21 17:24 |  |  | Added Sign in button (linking to accounts.google.com ServiceLogin) and Signed in status badge (checking YouTube/Google auth cookies in CookieJar) to YouTube browse header; verified 3x across pkg/youtube and apps/gomium |
 | YouTube signed-in account name & avatar in header | 2026-12-21 23:04 |  |  | Added pkg/youtube/account.go (SAPISIDHASH + /youtubei/v1/account/account_menu parser) and wired Gomium YouTube browse header to display signed-in account name, handle/email, and circular avatar; verified by go test -count=3 and nofakes |
 | YouTube video page starts | 2026-12-23 21:39 |  |  | history methods taken from a hidden blank iframe work on the page's own history (TestFrameHistory): a saved video page builds 3879 elements, Chrome 3893, main since the iframe bridge 966; not checked on live YouTube or the Mac |
-| YouTube videos play in the page | 2026-12-23 22:43 |  |  | A click on a video link, or its address, opens the site's own page and plays there; the film window is only behind the shell's youtube command (TestVideoLinkOpensItsPage). Each step of a page's playback goes to the kernel log without names or addresses (TestMediaNotes); not tested on live YouTube or the Mac |
+| YouTube videos play in the page | 2026-12-23 22:43 |  | 2026-12-24 19:24 | On the Mac (3775abb5) the owner watched videos on youtube.com with sound. 480p AV1 ran at 23 to 24 pictures a second; 720p at 3.5 to 6.5, where painting the page took 380 to 760 ms. The owner sees flicker while choosing a video |
 | addresses typed, as Chrome reads them | 2026-12-24 08:05 | n/a |  | data: and blob: addresses open in the window, in frames and in webterm; on GoDeep they were taken for files of a volume. An address with spaces no longer goes to the search engine: data:, javascript:, a site's path (en.wikipedia.org/wiki/Jim Beam). Only endings that exist make a site (node.js is searched for), and name:port opens. A data: page may not lead to files or the browser's pages. Tested on Windows with a local site; not yet on the Mac. Not done: javascript: typed doesn't run, mailto: opens no mail app. |
 | addresses without a page | 2026-12-24 09:40 | n/a |  | javascript: runs when typed or linked, with its text replacing the document; pasted text loses it; mailto:, tel: and unknown schemes keep the page and say so in the console. Visits are recorded when a page shows. Not run on the Mac. |
 | answers to forms | 2026-12-24 04:39 |  |  | The answer to a posted form is shown while it arrives and may be a download. What is typed after the site has answered goes to the page that comes, once it has focused a field; autofocus works before the page's slow scripts are there. Tested on Windows; not on the Mac |
