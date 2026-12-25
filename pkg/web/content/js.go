@@ -3411,7 +3411,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				for i, e := range l {
 					out[i] = []any{e.name, e.value}
 					if n := fields[i]; n != nil {
-						out[i] = []any{e.name, p.JSDOM.ID(n)}
+						id := p.JSDOM.ID(n)
+						if n.IsField() {
+							id = -id
+						}
+						out[i] = []any{e.name, id}
 					}
 				}
 				return out, nil
