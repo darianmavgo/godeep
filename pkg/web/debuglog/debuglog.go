@@ -247,8 +247,8 @@ func Text(address, s string) string {
 		s = b.String()
 	}
 	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > 300 {
-		s = string(r[:300]) + "…"
+	if r := []rune(s); len(r) > 1000 {
+		s = string(r[:1000]) + "…"
 	}
 	return s
 }

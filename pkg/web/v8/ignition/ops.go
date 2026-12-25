@@ -2035,6 +2035,11 @@ func Passed(h Host, f *value.Function, this V, args []V) (fn *value.Function, to
 	}
 	if len(args) > 0 {
 		to = args[0]
+		if to.Kind() == value.KindObject && to.Obj().Exotic {
+			if p := to.Obj().ProxyData(); p != nil && p.Far != nil {
+				return nil, V{}, nil, false // see Isolate.callOn
+			}
+		}
 	}
 	if f == t.CallFn {
 		if len(args) > 0 {
