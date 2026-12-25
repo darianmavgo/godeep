@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 )
@@ -108,6 +109,19 @@ func TestUpgrades(t *testing.T) {
 		}
 		if got := Upgraded(u).String(); got != want {
 			t.Errorf("%s goes to %s, want %s", in, got, want)
+		}
+	}
+}
+
+// A checksum may be in the letters of URLs, and without its padding.
+func TestVerifySRIForms(t *testing.T) {
+	const right = "sha512-D6yns0qxG0E7+TwkevZ4Jt5t7Iy3ugmAajG/dlf6Pado1JqTyneKXICDiqFIkLMRExgtvg8PlxbKTkYfRejSOg=="
+	for _, s := range []string{right, strings.TrimRight(right, "="), strings.NewReplacer("+", "-", "/", "_").Replace(right), right + "?ct=x", "sha-" + right[len("sha"):]} {
+		if err := VerifySRI(s, []byte("top")); err != nil {
+			t.Errorf("%s: %v", s, err)
+		}
+		if VerifySRI(s, []byte("other")) == nil {
+			t.Errorf("%s lets something else in", s)
 		}
 	}
 }
