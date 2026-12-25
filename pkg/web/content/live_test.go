@@ -210,7 +210,7 @@ func TestParagraphs(t *testing.T) {
 		enter("<div contenteditable=plaintext-only><p><b>xy</b></p></div>");
 		out.push("[" + document.queryCommandValue("bold") + "]");
 		return out.join(" ");`, http.NotFound)
-	if want := `<b>x|y</b> <b>x<br>y</b> <div style="display:inline"><b>x<br>y</b></div> <p><b>x</b></p><p><b>y</b></p> []`; got != want {
+	if want := `<b>x|y</b> <b>x<br>y</b> <div style="display:inline"><b>x<br>y</b></div> <p><b>x</b></p><p><b>y</b></p> [true]`; got != want {
 		t.Errorf("the page got %q, want %q", got, want)
 	}
 }
