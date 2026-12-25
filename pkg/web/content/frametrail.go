@@ -282,3 +282,10 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 		p.goFrameFrom(n, page.URL, page.Referral(page.URL, nil))
 	}
 }
+
+// leadsAnew forgets where the page was about to go: of a reload, a form and an
+// address that scripts ask for, the last one counts.
+func (p *Page) leadsAnew() {
+	p.PendingNav, p.PendingNavReplace, p.pendingNavPush = "", false, false
+	p.PendingPost, p.PendingReload = nil, false
+}

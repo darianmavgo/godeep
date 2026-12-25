@@ -649,6 +649,9 @@ func (r *Runtime) registerCore() {
 		d := time.Duration(ms * float64(time.Millisecond))
 		repeat := len(a) > 2 && a[2] == true
 		depth := r.timerDepth + 1
+		if id < 0 { // __task
+			depth = 0
+		}
 		if depth > deepTimer {
 			d = max(d, deepDelay)
 		}
@@ -719,6 +722,12 @@ func (r *Runtime) runDue() bool {
 		ran = true
 	}
 	return ran
+}
+
+// Task is the function of the prelude that calls another in a task of its own.
+func (r *Runtime) Task() value.Value {
+	f, _ := r.internalVal.Obj().Get("__task")
+	return f
 }
 
 // After calls fn, a task of the browser itself, once d of page time has
