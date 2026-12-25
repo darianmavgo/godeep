@@ -61,10 +61,18 @@ type Sent struct {
 	Header   http.Header // all of it if Wire, else what the page gave
 	Wire     bool
 	Body     []byte
-	From     string // who asked, a Referrer
+	From     string       // who asked, a Referrer
+	Stack    []StackFrame // of the script that asked, the innermost first
 	At       time.Time
 	Redirect *Answered // the answer that led here
 	Gesture  bool
+}
+
+// StackFrame is a function of a script that runs.
+type StackFrame struct {
+	Function, URL string
+	Line, Column  int  // from 1
+	Async         bool // it awaits what the ones before it do
 }
 
 // Answered is the head of an answer.
@@ -112,6 +120,12 @@ func WithWatch(ctx context.Context, w *Watch) context.Context {
 	return context.WithValue(ctx, watchKey{}, w)
 }
 
+// Watching reports whether somebody listens to what is requested with ctx.
+func Watching(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.some.Load()
+}
+
 // WithDocument says for which page the requests made with ctx are: the one that
 // the request with that ID (Response.Request) has brought.
 func WithDocument(ctx context.Context, id string) context.Context {
@@ -137,6 +151,7 @@ type watched struct {
 	over bool
 	kept string
 	last *Answered
+	at   time.Time // of the last Sent
 	body []byte
 	size int
 }
@@ -200,7 +215,7 @@ func (t *watched) goes(r *http.Request) {
 	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
 		s.Body = nil // a redirect made a GET of it
 	}
-	t.sent, t.head, t.last = true, false, nil
+	t.sent, t.head, t.last, t.at = true, false, nil, s.At
 	t.w.tell(s)
 }
 
@@ -209,7 +224,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		method = http.MethodGet
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked}
+		From: t.r.Referrer, Stack: t.r.Stack, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked}
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -270,7 +285,9 @@ func (t *watched) heads(res *Response) {
 	}
 	if !t.sent {
 		t.sent = true
-		t.w.tell(t.step(t.r.Method, res.URL, t.r.Header.Clone()))
+		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
+		t.at = s.At
+		t.w.tell(s)
 	}
 	a := t.last
 	if a == nil || a.URL != res.URL && t.kept != "" {
@@ -344,6 +361,9 @@ func (t *watched) ends(res *Response, err error) {
 		t.w.tell(t.last)
 	}
 	e := &Ended{ID: t.id, Err: err, At: time.Now()}
+	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
+		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
+	}
 	if err == nil && res != nil {
 		e.WireBytes = res.WireBytes
 		switch {
