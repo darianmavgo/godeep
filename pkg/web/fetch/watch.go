@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,9 @@ type Watch struct {
 	next int
 	to   map[int]func(any)
 	some atomic.Bool // is there anyone
+
+	met     []*CookieStep // the last ones, for tools that are opened later
+	meeting map[int]func(*CookieStep)
 
 	holder atomic.Pointer[Holder] // held.go
 	holds  atomic.Int64
@@ -156,6 +160,7 @@ type watched struct {
 	id        string
 	document  string
 	page      string
+	top       *url.URL // of that page if no other site comes between
 	r         Request
 	times     timed
 	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
@@ -185,8 +190,10 @@ func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
 	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
 	t.times.conns = &f.numbers
 	t.document, _ = ctx.Value(documentKey{}).(string)
-	if page, _, ok := TopLevel(ctx); ok && page != nil {
-		t.page = page.String()
+	if page, cross, ok := TopLevel(ctx); ok && page != nil {
+		if t.page = page.String(); !cross {
+			t.top = page
+		}
 	}
 	if t.kind() == "document" {
 		t.document, t.page = t.id, r.URL
@@ -216,13 +223,22 @@ func (t *watched) on() bool { return t != nil && t.w.some.Load() }
 
 // asks is told which cookies are looked for, before goes.
 func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.jar, t.asked = jar, r
+	t.mu.Unlock()
+	if _, cross := cookies.TopSite(r.Partition); jar != nil && (cross || !r.SameSite) {
+		t.meets(nil)
+	}
 	if !t.on() {
 		return
 	}
 	takes, elsewhere := jar.Consider(r)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.jar, t.asked, t.takes, t.elsewhere = jar, r, takes, elsewhere
+	t.takes, t.elsewhere = takes, elsewhere
 }
 
 // goes is told before a request goes out, with everything that it has.
@@ -261,6 +277,9 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 
 // answered is told of the answer to r, before anything is taken from it.
 func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
+	if t != nil && resp != nil && kept == "" && len(resp.Header["Set-Cookie"]) > 0 && t.jar != nil {
+		t.meets(http.Header{"Set-Cookie": resp.Header["Set-Cookie"], "Date": resp.Header["Date"]})
+	}
 	if !t.on() || resp == nil {
 		return
 	}
@@ -451,5 +470,24 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
 	t.ends(res, err)
+	if errors.Is(err, ErrCORS) {
+		err = &askedError{err, t.id}
+	}
 	return res, err
+}
+
+// askedError is what is wrong with the answer to a request, with its ID.
+type askedError struct {
+	error
+	id string
+}
+
+func (e *askedError) Unwrap() error { return e.error }
+
+// RequestOf is the ID of the request that err is about, or "".
+func RequestOf(err error) string {
+	if e := (*askedError)(nil); errors.As(err, &e) {
+		return e.id
+	}
+	return ""
 }

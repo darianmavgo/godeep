@@ -390,6 +390,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	issues              issues             // for the developer tools
+	cookiesTold         []string           // that a script read, in a frame of another site: see scriptReadsCookies
 	styleSeen           byNode[styleCheck]
 	attrs               givenTo
 	scroll              scrolling

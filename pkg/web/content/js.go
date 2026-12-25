@@ -2580,6 +2580,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return "", nil
 		}
 		if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+			p.scriptReadsCookies(p.cookieURL())
 			return p.fetcher.Cookies.DocumentCookie(p.cookieURL(), p.partition(p.cookieURL())), nil
 		}
 		var parts []string
@@ -2615,6 +2616,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			raw := fmt.Sprint(a[1])
 			if p.fetcher != nil && p.fetcher.Cookies != nil && p.Base != nil {
+				p.scriptSetsCookie(p.cookieURL(), raw)
 				p.fetcher.Cookies.SetDocumentCookie(p.cookieURL(), p.partition(p.cookieURL()), raw)
 				return nil, nil
 			}

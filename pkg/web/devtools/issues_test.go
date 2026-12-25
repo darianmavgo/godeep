@@ -38,11 +38,69 @@ func TestIssuesInFrames(t *testing.T) {
 	mux.Handle("/forms", page("", `<!doctype html><form><input autocomplete=""><label>one</label></form>`))
 	s := httptest.NewServer(mux)
 	defer s.Close()
+	issuesLike(t, "issues.txt", s.URL+"/", "frames[3].ask()", "", strings.NewReplacer(s.URL, "SITE", far.URL, "FAR"))
+}
+
+// TestCookieIssues: the same for cookies that are held back, refused or odd.
+func TestCookieIssues(t *testing.T) {
+	var other string
+	mux := http.NewServeMux()
+	set := func(w http.ResponseWriter, l ...string) {
+		for _, c := range l {
+			w.Header().Add("Set-Cookie", c)
+		}
+	}
+	all := []string{"none=1; SameSite=None", "good=1; SameSite=None; Secure", "lax=1; SameSite=Lax", "strict=1; SameSite=Strict; Path=/", "plain=1", "odd=1; SameSite=Lax; Secure",
+		"long=1; Path=/" + strings.Repeat("x", 1100), "wide=1; Domain=example.com", "__Host-a=1", "part=1; Partitioned; SameSite=None; Secure"}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		set(w, all...)
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><title>Cookies</title><iframe src="`+other+`/frame"></iframe><script>
+document.cookie = "s1=1; SameSite=None"; document.cookie = "s2=1; SameSite=Strict"; document.cookie = "s3=1; SameSite=None; Secure"; document.cookie;
+async function ask() {
+	await fetch("/here");
+	await fetch("`+other+`/there/set", {credentials: "include"});
+	await fetch("`+other+`/there/again", {credentials: "include"});
+	await fetch("`+other+`/there/without");
+}</script>`)
+	})
+	mux.HandleFunc("/frame", func(w http.ResponseWriter, r *http.Request) {
+		set(w, "framed=1", "framenone=1; SameSite=None")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><script>document.cookie = "f1=1"; document.cookie = "f2=1; SameSite=None"; document.cookie = "f3=1; SameSite=None; Secure"; document.cookie</script>`)
+	})
+	mux.HandleFunc("/favicon.ico", http.NotFound)
+	mux.HandleFunc("/next", func(w http.ResponseWriter, r *http.Request) {
+		set(w, "nextnone=1; SameSite=None", "nextplain=1")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><script>document.cookie = "n1=1; SameSite=None"</script>`)
+	})
+	mux.HandleFunc("/here", func(w http.ResponseWriter, r *http.Request) {})
+	mux.HandleFunc("/there/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		if r.URL.Path == "/there/set" {
+			set(w, all...)
+		}
+	})
+	s := httptest.NewServer(mux)
+	defer s.Close()
+	other = strings.Replace(s.URL, "127.0.0.1", "localhost", 1)
+	issuesLike(t, "cookieissues.txt", s.URL+"/", "ask()", s.URL+"/next", strings.NewReplacer(s.URL, "SITE", other, "OTHER"))
+}
+
+// issuesLike has the page at address run script, and compares the issues of it.
+func issuesLike(t *testing.T, file, address, script, next string, names *strings.Replacer) {
 	ask := func(c asker) string {
 		got := c.do("Network.enable", "") // without it Chromium doesn't tell of CORS
 		got = append(got, c.do("Audits.enable", "")...)
-		got = append(got, c.run("frames[3].ask()")...)
+		got = append(got, c.run(script)...)
 		got = append(got, c.do("Audits.checkFormsIssues", "")...)
+		if next != "" {
+			got = append(got, c.do("Page.navigate", `{"url":"`+next+`"}`)...)
+			got = append(got, c.run("0")...)
+			got = append(got, c.run("0")...)
+		}
 		got = append(got, c.run("0")...)
 		var l []string
 		frames := map[any]bool{}
@@ -63,6 +121,9 @@ func TestIssuesInFrames(t *testing.T) {
 				continue
 			}
 			for kind, d := range v.Params.Issue.Details {
+				if at, _ := d["sourceCodeLocation"].(map[string]any); kind == "performanceIssueDetails" && at["url"] != address {
+					continue // Chromium has the frames of other sites tell that to a client of their own
+				}
 				if id := d["frameId"]; id != nil && v.Params.Issue.Code == "QuirksModeIssue" {
 					if frames[id] {
 						t.Error("two frames of one name")
@@ -74,7 +135,9 @@ func TestIssuesInFrames(t *testing.T) {
 					case "frameId", "loaderId", "documentNodeId", "violatingNodeId":
 						d[k] = "some"
 					case "request":
-						delete(v.(map[string]any), "requestId") // Gomium doesn't say it yet
+						if v := v.(map[string]any); v["requestId"] != nil {
+							v["requestId"] = "some"
+						}
 					case "sourceCodeLocation":
 						if at, ok := v.(map[string]any); ok {
 							delete(at, "scriptId")
@@ -85,15 +148,15 @@ func TestIssuesInFrames(t *testing.T) {
 					}
 				}
 				b, _ := json.Marshal(d)
-				l = append(l, fmt.Sprintf("%s %s %s", v.Params.Issue.Code, kind, strings.NewReplacer(s.URL, "SITE", far.URL, "FAR").Replace(string(b))))
+				l = append(l, fmt.Sprintf("%s %s %s", v.Params.Issue.Code, kind, names.Replace(string(b))))
 			}
 		}
 		slices.Sort(l)
 		return strings.Join(slices.Compact(l), "\n") + "\n" // the form's come twice there
 	}
-	file := filepath.Join("testdata", "issues.txt")
+	file = filepath.Join("testdata", file)
 	if chromium := os.Getenv("DEVTOOLS_CHROMIUM"); chromium != "" {
-		if err := os.WriteFile(file, []byte(ask(newChromium(t, chromium, s.URL+"/"))), 0o644); err != nil {
+		if err := os.WriteFile(file, []byte(ask(newChromium(t, chromium, address))), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +164,13 @@ func TestIssuesInFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ask(newOwn(t, s.URL+"/")), strings.ReplaceAll(string(want), "\r\n", "\n"); got != want {
+	if got, want := ask(shows(newOwn(t, address))), strings.ReplaceAll(string(want), "\r\n", "\n"); got != want {
 		t.Errorf("--- got\n%s--- want\n%s", got, want)
 	}
+}
+
+// shows has the client stay with the tab when it goes to another page.
+func shows(o *own) *own {
+	o.b.shown = o.s.Shows
+	return o
 }

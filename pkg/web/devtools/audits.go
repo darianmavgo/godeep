@@ -1,16 +1,18 @@
 package devtools
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
 
 // Audits: the issues of the Issues panel (blink's inspector_audits_issue.cc). Not
-// there yet: cookies, answers blocked by COEP and CORP, deprecations, style sheets
+// there yet: answers blocked by COEP and CORP, deprecations, style sheets
 // that don't load, and getEncodedResponse.
 
 func init() { Register("Audits", newAudits) }
@@ -64,14 +66,47 @@ func (a *audits) watch() {
 	if p == nil {
 		return
 	}
+	page := p.Request()
+	ours := func(s *fetch.CookieStep) {
+		// Those of the next page's own request wait for that page.
+		if (s.ID != s.Document || s.ID == page && s.Open) && fetch.After(cmp.Or(s.Document, s.ID), page) {
+			id := s.ID
+			if !s.Open {
+				id = "" // the Network panel doesn't have it
+			}
+			for _, n := range s.Notes() {
+				a.cookie(n, s.Set, s.URL, s.Site, id)
+			}
+		}
+	}
+	steps, leave := a.s.target.Watch().Cookies(ours)
 	before, stop := p.WatchIssues(a.tell)
-	a.stop = stop
+	a.stop = func() { stop(); leave() }
+	for _, s := range steps {
+		ours(s)
+	}
 	for _, i := range before {
 		a.tell(i)
 	}
 	if p.Doc != nil && p.URL != "" && p.URL != "about:blank" && p.Doc.LineQuirks() {
 		a.quirks(p.Doc)
 	}
+}
+
+// cookie tells of one that a page at address, or the request with the ID, has met.
+func (a *audits) cookie(n cookies.Note, set bool, address, site, id string) {
+	d := fields{"cookie": fields{"name": n.Name, "domain": n.Domain, "path": n.Path}, "operation": "ReadCookie", "cookieUrl": address,
+		"cookieExclusionReasons": append([]string{}, n.Excluded...), "cookieWarningReasons": append([]string{}, n.Warned...)}
+	if set {
+		d["operation"] = "SetCookie"
+	}
+	if site != "" {
+		d["siteForCookies"] = site
+	}
+	if id != "" {
+		d["request"] = fields{"requestId": id, "url": address}
+	}
+	a.add("CookieIssue", "cookieIssueDetails", d)
 }
 
 func (a *audits) quirks(doc *dom.Node) {
@@ -93,6 +128,11 @@ var mixedType = map[string]string{"audio": "Audio", "video": "Video", "image": "
 // tell sends i. It runs on any goroutine.
 func (a *audits) tell(i content.Issue) {
 	switch {
+	case i.Cookie != nil:
+		a.cookie(i.Cookie.Note, i.Cookie.Set, i.URL, i.Cookie.Site, "")
+	case i.Waits:
+		a.add("PerformanceIssue", "performanceIssueDetails", fields{"performanceIssueType": "DocumentCookie",
+			"sourceCodeLocation": fields{"url": i.URL, "lineNumber": i.Line - 1, "columnNumber": max(i.Col-1, 0)}})
 	case i.Quirks != nil:
 		a.quirks(i.Quirks)
 	case i.Violation != nil:
@@ -126,12 +166,16 @@ func (a *audits) tell(i content.Issue) {
 		if !i.Secure {
 			policy = "BlockFromInsecureToMorePrivate"
 		}
+		asked := fields{"url": at}
+		if id := fetch.RequestOf(i.CORS); id != "" {
+			asked["requestId"] = id
+		}
 		by := i.Origin // as the address of its root
 		if by != "null" && by != "" {
 			by += "/"
 		}
 		a.add("CorsIssue", "corsIssueDetails", fields{"corsErrorStatus": fields{"corsError": code, "failedParameter": parameter},
-			"isWarning": false, "request": fields{"url": at}, "initiatorOrigin": by,
+			"isWarning": false, "request": asked, "initiatorOrigin": by,
 			"clientSecurityState": fields{"initiatorIPAddressSpace": space, "initiatorIsSecureContext": i.Secure, "localNetworkAccessRequestPolicy": policy}})
 	case i.Mixed != "":
 		d := fields{"resolutionStatus": "MixedContentBlocked", "insecureURL": i.URL, "mainResourceURL": i.Page, "request": fields{"url": i.URL}}

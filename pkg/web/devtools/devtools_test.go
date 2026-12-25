@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/mode"
 )
@@ -82,7 +83,7 @@ func newTab(t *testing.T, address string) *tab {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fetch.Fetcher{}
+	f := &fetch.Fetcher{Cookies: cookies.NewCookieJar()}
 	f.SetMode(m)
 	b := &tab{t: t, fetcher: f, ctx: t.Context()}
 	if address != "" { // else the test goes somewhere once the tab is as it wants
