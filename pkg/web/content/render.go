@@ -241,10 +241,12 @@ type Page struct {
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
-	atAddress         bool        // a javascript address is at work: the page opens its document itself
-	halted            bool        // window.stop was called before the load event
-	ScrollFree        bool        // a script restores the scroll position itself
-	targeted          []*dom.Node // what matches :target
+	atAddress         bool              // a javascript address is at work: the page opens its document itself
+	halted            bool              // window.stop was called before the load event
+	bound             map[*dom.Node]int // how often an iframe was sent somewhere
+	dropped           bool              // the load of a frame ends that has no event, see fetchFrame
+	ScrollFree        bool              // a script restores the scroll position itself
+	targeted          []*dom.Node       // what matches :target
 	DevToolsRev       uint64
 
 	// turn, in a frame whose scripts and those of the page around it may use

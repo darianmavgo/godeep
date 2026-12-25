@@ -19,6 +19,7 @@ import (
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
+	"godeep/pkg/web/v8/value"
 )
 
 // frame is the document in an <iframe>: a page of its own, which its element
@@ -44,7 +45,10 @@ type frame struct {
 	early    []earlyMessage // the messages for it from then until it has a page
 	before   use            // of the page that was there before
 	name     *frameName
-	signed   *SignIn // sent from its page: the next one shows whether it worked
+	first    bool        // it shows the empty page that it began with
+	led      bool        // scripts have sent it elsewhere from there
+	kept     value.Value // of the window of that one
+	signed   *SignIn     // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
@@ -271,6 +275,16 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if f := p.frames[n]; f != nil {
 		unfinished = f.asked || f.page != nil && !f.page.loaded
 	}
+	var kept value.Value
+	if f := p.frames[n]; f != nil && f.page != nil {
+		if f.first && f.bridge != nil && p.ownFrame(n, src) {
+			page := f.page
+			page.Tick() // the messages and timers that wait
+			if p.frames[n] == f && f.page == page {
+				kept = f.bridge.Kept()
+			}
+		}
+	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.Leave(false)
 	}
@@ -292,7 +306,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -362,6 +376,12 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		if f.bridge == nil {
 			_, _ = p.Runtime.Call("__farFrame", p.JSDOM.ID(n))
 		}
+	} else if f.kept.IsObject() { // someone may listen for its load event, though it has no scripts
+		if p.connectFrame(n, f); f.bridge != nil {
+			defer func() { _, _ = sub.Runtime.Call("__documentLoad") }()
+		}
+	} else if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
 	sub.setAway(p.frameAway(n))
@@ -798,7 +818,7 @@ func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
 // frameLoaded returns what tells scripts that n has loaded.
 func (p *Page) frameLoaded(n *dom.Node) func() {
 	return func() {
-		if p.inDocument(n) {
+		if p.inDocument(n) && !p.dropped {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
 	}
