@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"image"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -124,8 +125,13 @@ func parseVideoName(c string) (n videoName, ok bool) {
 	case "hvc1", "hev1":
 		return videoName{codec: "hevc"}, len(f) >= 4 && len(f) <= 10
 	}
+	if dolbyName.MatchString(c) {
+		return videoName{codec: "dolby"}, true
+	}
 	return n, false
 }
+
+var dolbyName = regexp.MustCompile(`^dv(h1|he|a1|av)\.0[0-9]\.(0[1-9]|1[0-3])$`)
 
 // videoCodec is what decodes video of a name here: "software", "hardware" or
 // "" for nothing. known is whether the name means one kind of video.
@@ -221,9 +227,16 @@ func (p *Page) openRawVideo(c codecConfig, say func(...any)) (*rawVideo, error) 
 		if im.Full {
 			colors[3] = 1
 		}
-		b, err := i420(im)
+		w, h := im.Width, im.Height // of the memory that Chromium's decoders use
+		switch n.codec {
+		case "vp8":
+			w, h = (w+1)&^1, (h+1)&^1
+		case "vp9": // libvpx has a border of 32 around whole blocks of 8
+			w = ((w+7)&^7 + 2*32 + 31) &^ 31
+		}
+		b, err := i420(im, w, h)
 		if err == nil {
-			say("output", im.At.Microseconds(), b, im.Width, im.Height, colors[0], colors[1], colors[2], colors[3])
+			say("output", im.At.Microseconds(), b, w, h, im.Width, im.Height, colors[0], colors[1], colors[2], colors[3])
 		}
 		return err
 	}
@@ -231,10 +244,10 @@ func (p *Page) openRawVideo(c codecConfig, say func(...any)) (*rawVideo, error) 
 	case by == "hardware":
 		var err error
 		if r.d, err = p.videoDecoder(&mp4.Track{Kind: "vide", Codec: "avc1", Config: c.description}, show); err != nil {
-			return nil, errors.New("Unsupported configuration. Check isConfigSupported() prior to calling configure().")
+			return nil, errNoDecoder
 		}
 	case by == "":
-		return nil, errors.New("Unsupported configuration. Check isConfigSupported() prior to calling configure().")
+		return nil, errNoDecoder
 	case n.codec == "vp8":
 		r.d = &vp8Decoder{show: show}
 	case n.codec == "vp9":
@@ -248,6 +261,8 @@ func (p *Page) openRawVideo(c codecConfig, say func(...any)) (*rawVideo, error) 
 	}
 	return r, nil
 }
+
+var errNoDecoder = errors.New("video: no decoder for it")
 
 // rawVideo decodes video for WebCodecs.
 type rawVideo struct {
@@ -273,8 +288,9 @@ func (r *rawVideo) close() {
 	}
 }
 
-// i420 is a copy of im with its chroma in two planes, 8 bits a sample.
-func i420(im *yuv.Image) ([]byte, error) {
+// i420 is a copy of im with its chroma in two planes, 8 bits a sample, at the
+// top left of a picture of codedW and codedH.
+func i420(im *yuv.Image, codedW, codedH int) ([]byte, error) {
 	w, h, step := im.Width, im.Height, 1
 	cw, ch := (w+1)/2, (h+1)/2
 	if im.Depth > 8 {
@@ -283,9 +299,10 @@ func i420(im *yuv.Image) ([]byte, error) {
 	if w <= 0 || h <= 0 || im.Stride < step*w || len(im.Y) < im.Stride*(h-1)+step*w || im.Stride < 2*step*cw || len(im.CbCr) < im.Stride*(ch-1)+2*step*cw {
 		return nil, errors.New("video: a picture without all its samples")
 	}
-	out := make([]byte, w*h+2*cw*ch)
+	codedCW, codedCH := (codedW+1)/2, (codedH+1)/2
+	out := make([]byte, codedW*codedH+2*codedCW*codedCH)
 	for y := range h {
-		in, to := im.Y[y*im.Stride:], out[y*w:][:w]
+		in, to := im.Y[y*im.Stride:], out[y*codedW:][:w]
 		if step == 1 {
 			copy(to, in)
 			continue
@@ -294,11 +311,12 @@ func i420(im *yuv.Image) ([]byte, error) {
 			to[x] = in[2*x+1]
 		}
 	}
-	cb, cr := out[w*h:][:cw*ch], out[w*h+cw*ch:]
+	cb := out[codedW*codedH:]
+	cr := cb[codedCW*codedCH:]
 	for y := range ch {
 		in := im.CbCr[y*im.Stride:]
 		for x := range cw {
-			cb[y*cw+x], cr[y*cw+x] = in[(2*x+1)*step-1], in[(2*x+2)*step-1]
+			cb[y*codedCW+x], cr[y*codedCW+x] = in[(2*x+1)*step-1], in[(2*x+2)*step-1]
 		}
 	}
 	return out, nil
@@ -482,6 +500,12 @@ func (p *Page) videoCall(what string, args []value.Value) value.Value {
 			out = append(out, value.FromNumber(float64(v)))
 		}
 		return array(out...)
+	case "encoder": // [name] -> the kind of video that means, "" if not one, and whether it can be written
+		_, n, known := p.videoCodec(args[0].Str())
+		if !known {
+			n.codec = ""
+		}
+		return array(value.FromString(n.codec), value.FromBool(n.codec == "vp8" && !p.barred(args[0].Str())))
 	case "key": // [name, bytes]
 		if len(args) > 1 {
 			n, _ := parseVideoName(args[0].Str())

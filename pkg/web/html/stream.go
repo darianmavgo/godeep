@@ -17,6 +17,11 @@ type Stream struct {
 	in   streamReader
 	done bool
 	root *Node // of a fragment
+
+	// Scripts is that Write stops behind each script, which may write something
+	// that goes before the rest.
+	Scripts bool
+	rest    string
 }
 
 // errMore is that the rest is still to come.
@@ -63,6 +68,13 @@ func (s *Stream) Open(n *Node) bool {
 		}
 	}
 	return false
+}
+
+// Rest takes what Write has left because it stopped behind a script.
+func (s *Stream) Rest() string {
+	r := s.rest
+	s.rest = ""
+	return r
 }
 
 // Write parses the next part of the document; last is that it is the end.
@@ -118,8 +130,15 @@ func (s *Stream) Write(text string, last bool) (err error) {
 			}
 			s.done = true
 		}
+		script := s.Scripts && p.tok.Type == EndTagToken && p.tok.DataAtom == a.Script
 		p.parseCurrentToken()
 		if s.done {
+			return nil
+		}
+		if script {
+			s.rest = string(z.buf[z.raw.end:]) + s.in.text
+			z.buf, s.in.text = z.buf[:z.raw.end], ""
+			z.err, z.readErr = nil, nil
 			return nil
 		}
 	}

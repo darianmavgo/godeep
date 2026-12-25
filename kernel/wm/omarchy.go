@@ -177,6 +177,9 @@ func (m *Manager) MoveToWorkspace(ctx context.Context, win *Window, ws int, foll
 		if win.closed {
 			return
 		}
+		if win.over.on {
+			return // it is on all of them
+		}
 		win.ws = ws
 		win.sticky = false
 		if follow {
@@ -202,7 +205,7 @@ func (m *Manager) ToggleFloating(ctx context.Context, win *Window) error {
 		return nil
 	}
 	return m.do(ctx, func() {
-		if win.closed || !m.th.Tiling {
+		if win.closed || !m.th.Tiling || win.over.on {
 			return
 		}
 		win.fullscreen = 0
@@ -225,7 +228,7 @@ func (m *Manager) ToggleSticky(ctx context.Context, win *Window) error {
 		return nil
 	}
 	return m.do(ctx, func() {
-		if win.closed {
+		if win.closed || win.over.on {
 			return
 		}
 		win.sticky = !win.sticky
@@ -303,7 +306,7 @@ func (w *Window) Fullscreen(ctx context.Context) (on bool, err error) {
 }
 
 func (m *Manager) toggleFullscreen(win *Window, mode int) {
-	if win.closed {
+	if win.closed || win.over.on {
 		return
 	}
 	if win.fullscreen == mode {

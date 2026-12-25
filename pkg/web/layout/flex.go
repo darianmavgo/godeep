@@ -412,7 +412,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.setHeight(b, b.H+by, -1)
 		return
 	}
-	if by > 0 && linesOfParts(b) {
+	if by > 0 && linesOfParts(b) || e.old && by >= 0 && !b.Anon && deepParts(b) {
 		e.layoutAgain(b, b.H+by, -1)
 		return
 	}
