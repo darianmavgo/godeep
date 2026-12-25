@@ -847,6 +847,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
 		history:             opt.History,
+		ScrollFree:          opt.History.manual(),
 		joint:               cmp.Or(opt.joint, new(joint)),
 		onStep:              opt.onStep,
 		ports:               opt.ports,

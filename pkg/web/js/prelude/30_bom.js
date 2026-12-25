@@ -668,7 +668,7 @@
   const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
   // Each has a key and an id for window.navigation (26_navigation.js), and nav,
   // the state that this knows of it.
-  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav, rest: "auto" });
+  const histEntry = ([url, packed, key, id, nav, rest]) => ({ url, packed, key, id, nav, rest });
   const ids = () => ({ key: host("uuid"), id: host("uuid") });
   const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
@@ -916,7 +916,7 @@
     enumerable: true, configurable: true,
   });
 
-  let scrollRestorationMode = "auto"; // that of the entry the page is at
+  let scrollRestorationMode = histStack[histIdx]?.rest || "auto"; // that of the entry the page is at
   const restoration = (v) => { if (v !== scrollRestorationMode) host("scrollRestoration", scrollRestorationMode = v); };
   // mayBe is whether the page may say that it is at u.
   const mayBe = (u) => {
@@ -969,8 +969,8 @@
       const oldURL = g.location.href;
       leave();
       histIdx = i;
-      restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
+      restoration(entry.rest || "auto");
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
       const hashed = a[0] === b[0] && a[1] !== b[1];
@@ -1078,16 +1078,22 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
+  const scrollWindow = (x, y, how) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    return id;
+  };
+  _int.__scrollWindow = scrollWindow;
+  for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, name, "Window"); const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
+    return _int.__scrollOver(scrollWindow(x, y, how));
   });
-  define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.

@@ -3506,7 +3506,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return true, nil
 			}
 			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
-				p.ScrollWindow(p.scrollX, y)
+				if y := p.showAt(y); y != nil {
+					p.ScrollWindow(p.scrollX, *y)
+				}
 				return true, nil
 			}
 		}
@@ -3524,6 +3526,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "scrollRestoration":
 		p.ScrollFree = len(a) > 1 && fmt.Sprint(a[1]) == "manual"
+		if p.history != nil {
+			p.step(HistoryStep{Do: HistoryManual, HistoryEntry: HistoryEntry{NavEntry: NavEntry{Manual: p.ScrollFree}}})
+		}
 		return nil, nil
 	case "historyNow":
 		return p.historyNow(), nil
@@ -3587,6 +3592,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 						*to = fmt.Sprint(a[i+2])
 					}
 				}
+				e.Manual = p.ScrollFree
 				if op == "pushState" && p.iframeDepth == 0 {
 					p.joint.push(jointStep{})
 				}

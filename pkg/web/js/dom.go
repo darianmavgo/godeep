@@ -1648,6 +1648,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
 		}
+		if d.glides(d.doc.First("html"), d.doc, x, y, toStr(arg(2))) {
+			_, _, id := d.host.(glider).GoesTo(d.doc)
+			return id, nil
+		}
 		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
 			s.ScrollWindow(x, y)
 		} else {
@@ -1665,7 +1669,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 			ScrollElement(n *dom.Node, x, y float64)
 		}); ok && d.shown(n) {
 			z := d.zoom(n)
-			s.ScrollElement(n, toFloat(arg(1))*z, toFloat(arg(2))*z)
+			x, y := toFloat(arg(1))*z, toFloat(arg(2))*z
+			if d.glides(n, n, x, y, toStr(arg(3))) {
+				x, y, id := d.host.(glider).GoesTo(n)
+				was, top := d.scrolled(n)
+				return []any{(x - was) / z, (y - top) / z, id}, nil // there yet to go
+			}
+			s.ScrollElement(n, x, y)
 		}
 		return nil, nil
 	case "adopt":
@@ -1673,6 +1683,23 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	}
 	return nil, fmt.Errorf("__dom: unknown op %q", op)
+}
+
+// glider is a host that can scroll smoothly. It calls __glided with the id, and
+// whether something else has scrolled n since, when that is over.
+type glider interface {
+	Glide(n *dom.Node, x, y float64) bool
+	GoesTo(n *dom.Node) (x, y float64, id int)
+}
+
+// glides scrolls n, a box or the document, smoothly to x, y if how or, for
+// "auto", scroll-behavior of the element of says so. It reports whether it does.
+func (d *DOM) glides(of, n *dom.Node, x, y float64, how string) bool {
+	h, ok := d.host.(glider)
+	if !ok || of == nil || how != "smooth" && (how == "instant" || d.host.ComputedStyle(of, "scroll-behavior") != "smooth") {
+		return false
+	}
+	return h.Glide(n, x, y)
 }
 
 // scrolled is how far what is in n is scrolled.

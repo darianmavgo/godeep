@@ -273,6 +273,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.Leave(false)
+		name.trail.leaves(f.page)
 	}
 	if name.trail.lands(address, src.origin, unfinished) {
 		p.joint.push(jointStep{p, n, was, was + 1})
@@ -693,10 +694,13 @@ func (p *Page) fitFrames() {
 func (f *frame) layout() {
 	page := f.page // its scripts can end it
 	box := page.LayoutBox(page.viewportW, f.focus)
-	_, h := box.Extent()
-	if frag := page.Fragment(); frag != "" && !page.parsing && f.anchored != page {
+	w, h := box.Extent()
+	if frag := page.Fragment(); (frag != "" || page.cameBack()) && !page.parsing && f.anchored != page {
 		f.anchored = page
-		if y, ok := page.ScrollForFragment(frag); ok {
+		if at := page.scrolledBefore(); page.ScrollsItself() {
+		} else if page.cameBack() && at != [2]float64{} {
+			page.scrollX, page.scrollY = min(at[0], max(0, w-page.viewportW)), at[1]
+		} else if y, ok := page.ScrollForFragment(frag); ok {
 			page.scrollY = y
 		}
 	}

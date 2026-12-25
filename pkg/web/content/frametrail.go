@@ -78,6 +78,13 @@ func (t *frameTrail) lands(address, origin string, unfinished bool) (pushed bool
 	return false
 }
 
+// leaves notes where page, which the frame shows no longer, is scrolled to.
+func (t *frameTrail) leaves(page *Page) {
+	if page != nil && t.next.how != "stay" && len(t.steps) > 0 {
+		t.steps[t.at].Scrolled = [2]float64{page.scrollX, page.scrollY}
+	}
+}
+
 func (t *frameTrail) push(e frameStep) {
 	t.steps = append(t.steps[:t.at+1:t.at+1], e)
 	t.at = len(t.steps) - 1
@@ -180,8 +187,11 @@ func (p *Page) frameSteps(n *dom.Node, f *frame, page *Page) {
 			}
 		case s.Do == HistoryNav:
 			now.Nav = s.Nav
+		case s.Do == HistoryManual:
+			now.Manual = s.Manual
 		case s.Do != 0:
 		case s.Push:
+			now.Scrolled = [2]float64{page.scrollX, s.Y}
 			p.joint.push(jointStep{p, n, t.at, t.at + 1})
 			t.push(frameStep{s.HistoryEntry, now.doc, now.origin})
 		default:
@@ -226,6 +236,7 @@ func (p *Page) leaveBlank(n *dom.Node) {
 	if f.page != nil {
 		f.page.Leave(false)
 	}
+	f.name.trail.leaves(f.page)
 	if t := &f.name.trail; len(t.steps) > 0 {
 		was := t.at
 		if t.lands(aboutBlank, p.origin, f.asked || f.page != nil && !f.page.loaded) {
