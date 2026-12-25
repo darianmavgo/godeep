@@ -673,12 +673,14 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 
 	// Cells one row high make the rows, then those that take in several.
 	rowH := make([]float64, nr)
+	sizes := make([]*rowSize, nr)
 	for r, row := range t.rows {
-		for _, l := range []css.Length{row.st.Height, row.st.MinHeight} {
-			if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
-				if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
-					rowH[r] = max(rowH[r], h)
-				}
+		sizes[r] = &rowSize{percent: percentOf(row.st.Height), fixed: row.st.Height.Unit != css.UnitAuto}
+		// A min-height does nothing here, as in Chromium.
+		l := row.st.Height
+		if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
+			if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
+				rowH[r] = max(rowH[r], h)
 			}
 		}
 	}
@@ -707,6 +709,10 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			}
 			if c.rowSpan == 1 {
 				rowH[r] = max(rowH[r], c.needs)
+				sizes[r].percent = max(sizes[r].percent, percentOf(c.st.Height))
+				sizes[r].fixed = sizes[r].fixed || c.st.Height.Unit != css.UnitAuto
+			} else {
+				sizes[r].spans = true
 			}
 		}
 		rowH[r] = max(rowH[r], above[r]+below[r])
@@ -719,23 +725,19 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		}
 		return h
 	}
-	grow := func(rows []float64, by float64) {
-		sum := 0.0
-		for _, h := range rows {
-			sum += h
+	grow := func(do func()) {
+		for r, h := range rowH {
+			sizes[r].h = h
 		}
-		for i := range rows {
-			if sum > 0 {
-				rows[i] += by * rows[i] / sum
-			} else {
-				rows[i] += by / float64(len(rows))
-			}
+		do()
+		for r := range rowH {
+			rowH[r] = sizes[r].h
 		}
 	}
 	for _, c := range t.cells {
 		if c.rowSpan > 1 && c.box != nil {
 			if lack := c.needs - tall(c.row, c.rowSpan); lack > 0 {
-				grow(rowH[c.row:c.row+c.rowSpan], lack)
+				grow(func() { growRows(sizes[c.row:c.row+c.rowSpan], c.needs, t.gapY, -1, true) })
 			}
 		}
 	}
@@ -755,14 +757,17 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			bare[g.from] += h
 			bares += h
 		} else if lack := h - tall(g.from, g.to-g.from); lack > 0 {
-			grow(rowH[g.from:g.to], lack)
+			grow(func() { growRows(sizes[g.from:g.to], h, t.gapY, h, false) })
 		}
 	}
 	gridH := bares
 	if nr > 0 {
 		gridH += tall(0, nr) + 2*t.gapY
 		if heightSet && specH > gridH {
-			grow(rowH, specH-gridH)
+			grow(func() {
+				l := t.sections(sizes)
+				t.growTable(sizes, l, specH-bares-t.gapY*float64(len(l)+1))
+			})
 			gridH = specH
 		}
 	} else if heightSet {
