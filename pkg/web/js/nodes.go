@@ -169,6 +169,23 @@ func (d *DOM) registerWrappers() {
 		}
 		return iso.Handler(ctx, a[0].Str(), a[3].Str(), a[1].Str(), a[2].Str(), line, col, a[4].Arr().Elements)
 	})
+	// __weak returns a reference to an object, and __there the object, or
+	// undefined once nothing else refers to it. Asking doesn't keep it for the
+	// rest of the job, as WeakRef.deref does.
+	iso.RegisterHostFunc("__weak", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) == 0 || !value.CanBeWeak(a[0]) {
+			return value.Value{}, nil
+		}
+		return value.FromObject(&value.Object{Tree: iso.Shapes(), Shape: iso.Shapes().Root, Data: value.MakeWeak(a[0])}), nil
+	})
+	iso.RegisterHostFunc("__there", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 && a[0].Kind() == value.KindObject {
+			if w, ok := a[0].Obj().Data.(value.Weak); ok {
+				return w.Value(), nil
+			}
+		}
+		return value.Value{}, nil
+	})
 	// __holdNodes returns an object that keeps the nodes with the given ids.
 	iso.RegisterHostFunc("__holdNodes", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		var l []*dom.Node
