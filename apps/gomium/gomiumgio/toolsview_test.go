@@ -5,6 +5,7 @@ import (
 	"image"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -195,5 +196,67 @@ func TestToolsHands(t *testing.T) {
 	mouse(6, "20")
 	if got := tab.currentURL(); got != srv.URL+"/two" {
 		t.Errorf("the link doesn't lead on: at %s", got)
+	}
+}
+
+// The tools' own menu docks them at each side, and undocks them.
+func TestToolsDockSides(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>x</title><h1>x")
+	tab := r.win.tab()
+	var opened []*ToolsWindow
+	r.win.opt.OpenTools = func(w *ToolsWindow) { opened = append(opened, w) }
+	whole := tab.viewSize
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled := func() {
+		for range 60 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	// at is the middle of the button of the tools with this name.
+	at := func(name string) (x, y float32) {
+		t.Helper()
+		got, _, err := tab.tools.tab.WebPage().Runtime.EvalText(`(() => { const find = (n) => {
+			if (n.nodeType === 1 && (n.getAttribute("aria-label") === `+strconv.Quote(name)+` || n.title === `+strconv.Quote(name)+`)) { const b = n.getBoundingClientRect(); if (b.width) return b; }
+			for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
+			const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := fmt.Sscan(got, &x, &y); n != 2 {
+			t.Fatalf("the tools have no %q: %s", name, tab.tools.tab.title())
+		}
+		return x, y
+	}
+	click := func(name string) {
+		t.Helper()
+		x, y := at(name)
+		r.click(x, y+float32(tab.tools.tab.viewY))
+		settled()
+	}
+	dock := func(side string) image.Rectangle {
+		t.Helper()
+		click("Customize and control DevTools")
+		shot(t, r.win, "tools-menu", image.Pt(1264, 892))
+		click(side)
+		shot(t, r.win, "tools-"+strings.ReplaceAll(strings.ToLower(side), " ", "-"), image.Pt(1264, 892))
+		return image.Rectangle{Min: image.Pt(tab.viewX, tab.viewY), Max: image.Pt(tab.viewX, tab.viewY).Add(tab.viewSize)}
+	}
+	right := tab.viewSize
+	if got := dock("Dock to left"); got.Min.X == 0 || got.Max.X != whole.X || got.Dy() != whole.Y {
+		t.Errorf("at the left, the page is at %v of %v", got, whole)
+	}
+	if got := dock("Dock to bottom"); got.Min.X != 0 || got.Dx() != whole.X || got.Dy() >= whole.Y {
+		t.Errorf("at the bottom, the page is at %v of %v", got, whole)
+	}
+	if got := dock("Dock to right"); got.Min.X != 0 || got.Size() != right {
+		t.Errorf("at the right again, the page is at %v, not of %v", got, right)
+	}
+	if got := dock("Undock into separate window"); got.Size() != whole || len(opened) != 1 {
+		t.Errorf("undocked, the page has %v of %v, with %d windows", got, whole, len(opened))
+	}
+	if n := r.win.Tabs(); n != 1 {
+		t.Errorf("%d tabs", n)
 	}
 }
