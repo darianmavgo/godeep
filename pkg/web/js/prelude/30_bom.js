@@ -693,7 +693,7 @@
       host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav);
     }
     const hashed = popstate && oldURL !== url && oldURL.split("#")[0] === url.split("#")[0];
-    if (hashed) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: url })), 0);
+    if (hashed) _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: url })));
     _int.__navigation.landed(type, histStack[histIdx]);
     return () => _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
   };
@@ -942,7 +942,7 @@
       if (went === true) return;
       // The page is there in a task of its own, not when go returns.
       if (typeof went === "number") delta = went;
-      g.setTimeout(() => _int.__traverse(histIdx + delta, false), 0);
+      _int.__task(() => _int.__traverse(histIdx + delta, false));
     },
   };
   _int.__goes = (delta) => { _int.__traverse(histIdx + delta, false); };
@@ -960,7 +960,7 @@
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
       const hashed = a[0] === b[0] && a[1] !== b[1];
-      if (hashed && popstate !== "taken") g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })), 0);
+      if (hashed && popstate !== "taken") _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })));
       _int.__navigation.landed("traverse", entry);
       if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
       if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
@@ -990,7 +990,7 @@
     reload: again,
     traverse(key, delta) {
       if (host("historyGo", delta, key) === true) return;
-      g.setTimeout(() => { const i = histStack.findIndex((e) => e.key === key); if (i < 0) _int.__navigation.lost(key); else _int.__traverse(i, false); }, 0);
+      _int.__task(() => { const i = histStack.findIndex((e) => e.key === key); if (i < 0) _int.__navigation.lost(key); else _int.__traverse(i, false); });
     },
     breathe() { host("microtasks"); },
     keep(nav) { histStack[histIdx].nav = nav; host("navState", nav); },
@@ -5101,8 +5101,8 @@
   if (!("external" in g)) define(g, "external", { AddSearchProvider() {}, IsSearchProviderInstalled() { return 0; } });
   if (!("styleMedia" in g)) define(g, "styleMedia", { type: "screen", matchMedium(q) { return g.matchMedia ? g.matchMedia(q).matches : false; } });
   if (!("scheduler" in g)) define(g, "scheduler", {
-    postTask(cb) { return new Promise((res, rej) => setTimeout(() => { try { res(cb()); } catch (e) { rej(e); } }, 0)); },
-    yield() { return new Promise((res) => setTimeout(res, 0)); },
+    postTask(cb) { return new Promise((res, rej) => _int.__task(() => { try { res(cb()); } catch (e) { rej(e); } })); },
+    yield() { return new Promise((res) => _int.__task(res)); },
   });
   if (!("speechSynthesis" in g)) define(g, "speechSynthesis", Object.assign(new EventTarget(), {
     speaking: false, pending: false, paused: false, onvoiceschanged: null,

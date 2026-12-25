@@ -3349,6 +3349,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
+				p.leadsAnew()
 				p.PendingNav = target
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
@@ -3388,12 +3389,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
+				p.leadsAnew()
 				p.PendingNav = target
 				p.PendingNavReplace = true
 			}
 		}
 		return nil, nil
 	case "reload":
+		p.leadsAnew()
 		p.PendingReload = true
 		return nil, nil
 	case "resetForm":
