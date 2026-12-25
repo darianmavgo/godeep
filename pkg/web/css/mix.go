@@ -63,10 +63,6 @@ var animatables = func() []animatable {
 			}
 		}
 	}
-	hue := func(name string, of func(*Style) *color.NRGBA) {
-		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
-			func(out, a, b *Style, k float64) { *of(out) = mixColor(*of(a), *of(b), k) })
-	}
 	none := math.Inf(-1)
 	add("opacity", func(a, b *Style) bool { return a.Opacity != b.Opacity },
 		func(out, a, b *Style, k float64) { out.Opacity = min(1, max(0, mixed(a.Opacity, b.Opacity, k))) })
@@ -102,11 +98,29 @@ var animatables = func() []animatable {
 			out.PointerEvents = b.PointerEvents
 		}
 	})
-	hue("color", func(s *Style) *color.NRGBA { return &s.Color })
-	add("background-color", func(a, b *Style) bool { return a.Background != b.Background }, func(out, a, b *Style, k float64) {
-		out.Background = mixColor(a.Background, b.Background, k)
-		out.HasBG = a.HasBG || b.HasBG
-	})
+	hue := func(name string, id propID, of func(*Style) color.NRGBA, to func(*Style, color.NRGBA)) {
+		add(name, func(a, b *Style) bool { return a.shadeOf(id, of(a)) != b.shadeOf(id, of(b)) }, func(out, a, b *Style, k float64) {
+			c := mixShades(a.shadeOf(id, of(a)), b.shadeOf(id, of(b)), k)
+			out.changeShade(id, c)
+			to(out, c.color())
+		})
+		plus(func(out, under, by *Style) {
+			a, b := under.shadeOf(id, of(under)), by.shadeOf(id, of(by))
+			if !a.old() || !b.old() {
+				a, b = a.in(oklabSpace), b.in(oklabSpace)
+			}
+			for i := range a.v {
+				b.v[i] = a.v[i]*a.a + b.v[i]*b.a
+			}
+			if b.a = min(1, a.a+b.a); b.a > 0 {
+				b.v = each(b.v, func(v float64) float64 { return v / b.a })
+			}
+			out.changeShade(id, b)
+			to(out, b.color())
+		})
+	}
+	hue("color", propColor, func(s *Style) color.NRGBA { return s.Color }, func(s *Style, c color.NRGBA) { s.Color = c })
+	hue("background-color", propBackgroundColor, func(s *Style) color.NRGBA { return s.Background }, func(s *Style, c color.NRGBA) { s.Background, s.HasBG = c, c.A > 0 })
 	add("box-shadow", func(a, b *Style) bool { return shadowsMove(a.BoxShadows, b.BoxShadows) },
 		func(out, a, b *Style, k float64) { out.BoxShadows = mixShadows(a.BoxShadows, b.BoxShadows, k) })
 	plus(func(out, under, by *Style) { out.BoxShadows = slices.Concat(under.BoxShadows, by.BoxShadows) })
@@ -164,10 +178,9 @@ var animatables = func() []animatable {
 		length("margin-"+side, func(s *Style) *Length { return &s.Margin[i] })
 		length("padding-"+side, func(s *Style) *Length { return &s.Padding[i] })
 		line("border-"+side+"-width", func(s *Style) *float64 { return &s.BorderWidth[i] })
-		add("border-"+side+"-color", func(a, b *Style) bool { return a.BorderColors[i] != b.BorderColors[i] }, func(out, a, b *Style, k float64) {
-			out.BorderColors[i] = mixColor(a.BorderColors[i], b.BorderColors[i], k)
-			if i == 0 {
-				out.BorderColor = out.BorderColors[0]
+		hue("border-"+side+"-color", borderColorProps[i], func(s *Style) color.NRGBA { return s.BorderColors[i] }, func(s *Style, c color.NRGBA) {
+			if s.BorderColors[i] = c; i == 0 {
+				s.BorderColor = c
 			}
 		})
 	}
@@ -220,10 +233,7 @@ var animatables = func() []animatable {
 		}
 		return s.Outline.Color
 	}
-	add("outline-color", func(a, b *Style) bool { return outlineColor(a) != outlineColor(b) }, func(out, a, b *Style, k float64) {
-		out.Outline.Color = mixColor(outlineColor(a), outlineColor(b), k)
-		out.Outline.Clear = out.Outline.Color.A == 0
-	})
+	hue("outline-color", propOutlineColor, outlineColor, func(s *Style, c color.NRGBA) { s.Outline.Color, s.Outline.Clear = c, c.A == 0 })
 	tracks := func(name string, of func(*Style) *string) {
 		add(name, func(a, b *Style) bool {
 			if *of(a) == *of(b) {

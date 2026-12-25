@@ -47,7 +47,12 @@ func (st Step) mixOne(part SyntaxPart, a, b string, k float64) (string, bool) {
 	case "", "custom-ident", "string", "url", "image":
 		return "", false
 	case "color":
-		a, b = st.New.colorText(a), st.New.colorText(b)
+		x, y := readColor(a), readColor(b)
+		if x == nil || y == nil {
+			return "", false
+		}
+		dark, ink := st.New.UsedDarkScheme, st.New.inkShade()
+		return mixShades(x.used(dark, ink), y.used(dark, ink), k).text(), true
 	case "transform-function":
 		return st.mixFuncs(a, b, k)
 	}
@@ -147,8 +152,8 @@ func (st Step) addTyped(p Property, a, b string) string {
 		case "", "custom-ident", "string", "url", "image":
 			return b
 		case "color":
-			c, _, ok := ParseColor(st.New.colorText(x[i]))
-			d, _, fine := ParseColor(st.New.colorText(y[i]))
+			c, _, ok := ParseColor(st.New.sayColor(x[i]))
+			d, _, fine := ParseColor(st.New.sayColor(y[i]))
 			if !ok || !fine {
 				return b
 			}

@@ -1,0 +1,99 @@
+plain: NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to non-custom elements.
+undefined: NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to non-custom elements.
+builtin: NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': Unable to attach ElementInternals to a customized built-in element.
+off: NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': ElementInternals is disabled by disabledFeature static field.
+twice: NotSupportedError: Failed to execute 'attachInternals' on 'HTMLElement': ElementInternals for the specified element was already attached.
+f.form: null
+n.form: NotSupportedError: Failed to read the 'form' property from 'ElementInternals': The target element is not a form-associated custom element.
+f.willValidate: true
+n.willValidate: NotSupportedError: Failed to read the 'willValidate' property from 'ElementInternals': The target element is not a form-associated custom element.
+f.validity: [object ValidityState]
+n.validity: NotSupportedError: Failed to read the 'validity' property from 'ElementInternals': The target element is not a form-associated custom element.
+f.validationMessage: 
+n.validationMessage: NotSupportedError: Failed to read the 'validationMessage' property from 'ElementInternals': The target element is not a form-associated custom element.
+f.labels: [object NodeList]
+n.labels: NotSupportedError: Failed to read the 'labels' property from 'ElementInternals': The target element is not a form-associated custom element.
+f.states: [object CustomStateSet]
+n.states: [object CustomStateSet]
+f.shadowRoot: null
+n.shadowRoot: null
+f.role: null
+n.role: null
+f.ariaLabel: null
+n.ariaLabel: null
+f.ariaOwnsElements: undefined
+n.ariaOwnsElements: undefined
+f.setFormValue["a"]: undefined
+n.setFormValue: NotSupportedError: Failed to execute 'setFormValue' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setFormValue[]: TypeError: Failed to execute 'setFormValue' on 'ElementInternals': 1 argument required, but only 0 present.
+n.setFormValue: TypeError: Failed to execute 'setFormValue' on 'ElementInternals': 1 argument required, but only 0 present.
+f.setValidity[]: TypeError: Failed to execute 'setValidity' on 'ElementInternals': 1 argument required, but only 0 present.
+n.setValidity: TypeError: Failed to execute 'setValidity' on 'ElementInternals': 1 argument required, but only 0 present.
+f.setValidity["[object Object]"]: undefined
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setValidity["1"]: TypeError: Failed to execute 'setValidity' on 'ElementInternals': The provided value is not of type 'ValidityStateFlags'.
+n.setValidity: TypeError: Failed to execute 'setValidity' on 'ElementInternals': The provided value is not of type 'ValidityStateFlags'.
+f.setValidity["null"]: undefined
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setValidity["[object Object]"]: TypeError: Failed to execute 'setValidity' on 'ElementInternals': The second argument should not be empty if one or more flags in the first argument are true.
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setValidity["[object Object]","bad"]: undefined
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setValidity["[object Object]","bad","[object HTMLBodyElement]"]: NotFoundError: Failed to execute 'setValidity' on 'ElementInternals': The Element argument should be a shadow-including inclusive descendant of the target element.
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.setValidity["[object Object]","","null"]: TypeError: Failed to execute 'setValidity' on 'ElementInternals': parameter 3 is not of type 'HTMLElement'.
+n.setValidity: TypeError: Failed to execute 'setValidity' on 'ElementInternals': parameter 3 is not of type 'HTMLElement'.
+f.setValidity["[object Object]","","[object HTMLElement]"]: undefined
+n.setValidity: NotSupportedError: Failed to execute 'setValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.checkValidity[]: true
+n.checkValidity: NotSupportedError: Failed to execute 'checkValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+f.reportValidity[]: true
+n.reportValidity: NotSupportedError: Failed to execute 'reportValidity' on 'ElementInternals': The target element is not a form-associated custom element.
+flags: undefined
+text: "a\nb"
+vm: truetruefalsefalse
+same: truetruetrue
+readonly: falsea
+btrue
+role=: button51falsetruenull
+owns bad: undefined
+owns bad2: undefined
+active bad: TypeError: Failed to set the 'ariaActiveDescendantElement' property on 'ElementInternals': Failed to convert value to 'Element'.
+null: null|null
+add: undefined
+has: true1
+add0: TypeError: Failed to execute 'add' on 'CustomStateSet': 1 argument required, but only 0 present.
+del: false
+each: aatrue
+entries: [["a","a"]][object CustomStateSet Iterator]
+illegal: TypeError: Failed to construct 'CustomStateSet': Illegal constructor
+illegal2: TypeError: Failed to construct 'ElementInternals': Illegal constructor
+keys: size,add,clear,delete,entries,forEach,has,keys,values,constructor
+names: values,false,true
+protonames: ariaActionsElements,ariaActiveDescendantElement,ariaAtomic,ariaAutoComplete,ariaBrailleLabel,ariaBrailleRoleDescription,ariaBusy,ariaChecked,ariaColCount,ariaColIndex,ariaColIndexText,ariaColSpan,ariaControlsElements,ariaCurrent,ariaDescribedByElements,ariaDescription,ariaDetailsElements,ariaDisabled,ariaErrorMessageElements,ariaExpanded,ariaFlowToElements,ariaHasPopup,ariaHidden,ariaInvalid,ariaKeyShortcuts,ariaLabel,ariaLabelledByElements,ariaLevel,ariaLive,ariaModal,ariaMultiLine,ariaMultiSelectable,ariaOrientation,ariaPlaceholder,ariaPosInSet,ariaPressed,ariaReadOnly,ariaRelevant,ariaRequired,ariaRoleDescription,ariaRowCount,ariaRowIndex,ariaRowIndexText,ariaRowSpan,ariaSelected,ariaSetSize,ariaSort,ariaValueMax,ariaValueMin,ariaValueNow,ariaValueText,checkValidity,constructor,form,labels,reportValidity,role,setFormValue,setValidity,shadowRoot,states,validationMessage,validity,willValidate
+in,form q
+0 off true
+1 disabled=
+2 
+3 disabled=null,off false
+4 form=r,form r
+5 form=no,form null
+6 form=null,form q
+7 out,form null,in,form r
+8 out,form null,in,form q
+9 off true,out,form null,off false
+10 in,form q,off true
+11 off false,reset
+12 disabled=2,off true
+13 disabled=null,off false
+label: 1 true
+[["z","1"]]
+[["n","v"],["z","1"]]
+[["k1","1"],["k2","n.txt"],["z","1"]]
+[["z","1"]]
+[["z","1"]]
+[["u","y"],["z","1"]]
+falsetruetrue3truetrue
+true
+false
+0

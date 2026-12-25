@@ -156,8 +156,10 @@ func calcIs(typ, v string) bool {
 	return short != v && !strings.HasSuffix(short, ")") && TakesType(typ, short)
 }
 
-// wellFormed reports whether v can be the value of a custom property: what is
+// WellFormed reports whether v can be the value of a custom property: what is
 // open in it is closed, and there is no ; or ! outside of that.
+func WellFormed(v string) bool { return wellFormed(v) }
+
 func wellFormed(v string) bool {
 	var open []byte
 	for i := 0; i < len(v); i++ {
@@ -356,7 +358,7 @@ func (p SyntaxPart) compute(v string, st *Style, lengths func(string) string) st
 		if hasCurrent(v) {
 			return st.currentText(v)
 		}
-		return st.colorText(v)
+		return st.sayColor(v)
 	case "image":
 		if len(v) > 4 && strings.EqualFold(v[:4], "url(") {
 			return quotedURL(v)
@@ -416,7 +418,7 @@ func (st *Style) currentText(v string) string {
 			if hasCurrent(v) {
 				return st.currentText(v)
 			}
-			return st.colorText(v)
+			return st.sayColor(v)
 		}
 	case "color-mix":
 		at := len(args) - 2
@@ -433,7 +435,7 @@ func (st *Style) currentText(v string) string {
 				case hasCurrent(w):
 					of = st.currentText(w)
 				default:
-					of = st.colorText(w)
+					of = st.sayColor(w)
 				}
 			}
 			args[at+i] = of
@@ -456,27 +458,10 @@ func (st *Style) currentText(v string) string {
 	return v
 }
 
-// colorText is a computed color as scripts read it.
-func (st *Style) colorText(v string) string {
-	low := strings.ToLower(strings.TrimSpace(v))
-	f := strings.Fields(strings.NewReplacer("(", " ", ",", " ", ")", " ").Replace(low))
-	mixed := len(f) > 3 && (f[0] == "color-mix" && f[1] == "in" && f[2] == "srgb" || f[0] == "color" && (f[1] == "srgb" || f[1] == "from" && f[3] == "srgb"))
-	if mixed {
-		if t, ok := parseTint(plainMath("", low), st.UsedDarkScheme, st.Color); ok {
-			c := rgb255.from(t.c)
-			s := "color(srgb " + cssNumber(c[0]/255) + " " + cssNumber(c[1]/255) + " " + cssNumber(c[2]/255)
-			if t.a < 1 {
-				s += " / " + cssNumber(t.a)
-			}
-			return s + ")"
-		}
-	}
-	c, current, ok := parsePlainColor(v, st.UsedDarkScheme, st.Color)
-	switch {
-	case current:
-		return cssColor(st.Color)
-	case ok:
-		return cssColor(c)
+// sayColor is a computed color as scripts read it.
+func (st *Style) sayColor(v string) string {
+	if s, ok := st.colorOf(v); ok {
+		return s
 	}
 	return v
 }

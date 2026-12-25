@@ -96,14 +96,14 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":
-		return 13, 13, true
+		return 13 * st.Zoomed(), 13 * st.Zoomed(), true
 	case "submit", "button", "reset":
 		return face.Measure(buttonLabel(n)), strutH, true
 	case "range":
 		h, m := trackHeight(st, 0)
-		return 129, h + m[0] + m[2], true
+		return 129 * st.Zoomed(), h + m[0] + m[2], true
 	case "color":
-		return 44, swatchHeight(st), true
+		return 44 * st.Zoomed(), swatchHeight(st), true
 	case "file":
 		if bs := fileButtonStyle(st); bs != nil {
 			own, _, _ := e.strut(bs)
