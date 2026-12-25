@@ -1124,7 +1124,7 @@
         if (s.state !== "suspended" || s.byUser) return;
         if (no) warnBarred(); else runs(this);
       };
-      if (!barred(s)) task(() => { if (s.state === "suspended" && !s.byUser) runs(this); });
+      if (!barred(s)) runs(this); // at once, and its statechange comes later
     }
     get baseLatency() { return (host("soundRate") ?? 48000) / 100 / stateOf(this).rate; }
     get outputLatency() { const s = stateOf(this); return s.state === "running" ? audio("latency", s.h) : 0; }

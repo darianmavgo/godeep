@@ -551,3 +551,23 @@ func IsFar(v V) bool {
 	}
 	return false
 }
+
+// ForHome is the Isolate that at, of another page's scripts, belongs to, and v
+// as that one sees it. It is nil if at is one of this Isolate.
+func (iso *Isolate) ForHome(at, v V) (home *Isolate, _ V) {
+	for range 8 {
+		if at.Kind() != value.KindObject || at.Obj().ProxyData() == nil {
+			break
+		}
+		switch f := at.Obj().ProxyData().Far.(type) {
+		case *far:
+			home, v, at = f.b.iso[f.home], f.b.Into(f.home, v), f.real // which may be of a third page
+			continue
+		case *Front:
+			at = f.at
+			continue
+		}
+		break
+	}
+	return home, v
+}
