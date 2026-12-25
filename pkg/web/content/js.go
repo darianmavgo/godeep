@@ -735,7 +735,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 	at := layout.BoxesOf(root, p.styler.Containers())
 	return p.styler.Fit(func(n *dom.Node) (w, h float64, ok bool) {
 		b := at[n]
-		if b == nil {
+		if b == nil || b.Style != nil && !css.HoldsSize(b.Style.Display) {
 			return 0, 0, false
 		}
 		return b.ContentW, b.ContentH, true
@@ -1394,6 +1394,9 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 		if !p.turn(func() {
 			s.Hidden = p.hidden
 			done, sleep, err = s.Step(ctx, tickBudget)
+			// Whoever has the page around it runs its tasks from then on, and may be left
+			// and kept for Back.
+			done = done || p.wallClock && p.loadEnded && p.Live()
 		}) || err != nil {
 			return ctx.Err()
 		}
@@ -1743,6 +1746,9 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		if p.onLoad != nil {
+			p.onLoad()
+		}
 		p.passwordNotes()
 		p.noticeMeta()
 		p.loadEnded = true
@@ -2282,15 +2288,19 @@ func (p *Page) settleStyles(n *dom.Node) {
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	p.settleStyles(n)
-	st := p.Styles[n].Part(pseudo)
+	var st *css.Style
+	if p.styler != nil {
+		st = p.styler.PartStyle(n, pseudo)
+	}
 	if st == nil {
-		if prop == "content" {
-			return "none"
-		}
 		st = css.Initial()
 	}
+	pseudo = strings.TrimLeft(pseudo, ":")
+	if (pseudo == "before" || pseudo == "after") && !st.HasContent && prop == "content" {
+		return "none"
+	}
 	var used *css.Used
-	if pn := p.boxIndex().Pseudo(n, pseudo); pn != nil {
+	if pn := p.boxIndex().Pseudo(n, "::"+pseudo); pn != nil {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
@@ -3372,7 +3382,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {
@@ -3615,10 +3625,7 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	rt := p.Runtime
 	rt.Begin()
-	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
-		defer rt.Done()
-		fireLoad()
-	})
+	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3662,7 +3669,9 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		p.AddConsole("error", unsafe.Error())
 	}
 	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
-		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
+		p.Runtime.Post(func() {
+			p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad, func() {})
+		})
 		return
 	}
 	targetURL := u.String()
@@ -3796,14 +3805,15 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
-				defer rt.Done()
-				if !whole {
-					tell(in.Ended())
-				}
 				if refused {
 					p.shutFrame(n)
 				}
 				fireLoad()
+			}, func() {
+				defer rt.Done()
+				if !whole {
+					tell(in.Ended())
+				}
 			})
 		})
 	})

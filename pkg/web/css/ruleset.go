@@ -83,21 +83,23 @@ func eachClass(attr string, fn func(string)) {
 // RuleSet holds a page's rules, indexed for matching, and what a change to
 // the document can affect (see features).
 type RuleSet struct {
-	rules                                                                []Rule
-	declared                                                             map[string][]declared // see declIndex
-	main, before, after, placeholder, marker, backdrop, selection, parts ruleIndex
-	foreign                                                              foreign
-	layers                                                               []string            // from the weakest on
-	media                                                                []string            // distinct @media queries
-	frames                                                               []*crule            // the @keyframes rules
-	props                                                                map[string]Property // of the @property rules
-	counts                                                               map[string]*numeral // the @counter-style rules
-	tries                                                                map[string][]Decl   // of the @position-try rules
-	feat                                                                 features
-	layerMedia                                                           bool // the order of layers may depend on the media
-	darkMode                                                             bool
-	room                                                                 bool // a length is in parts of a container
-	darkModeSet                                                          bool
+	rules                                                                       []Rule
+	declared                                                                    map[string][]declared // see declIndex
+	main, before, after, placeholder, marker, backdrop, selection, parts, lines ruleIndex
+	foreign                                                                     foreign
+	layers                                                                      []string            // from the weakest on
+	media                                                                       []string            // distinct @media queries
+	frames                                                                      []*crule            // the @keyframes rules
+	registers                                                                   []*crule            // the @property rules
+	props                                                                       map[string]Property // of those that count, see pickProps
+	sheetProps                                                                  map[string]Property // those before Styler.Register
+	counts                                                                      map[string]*numeral // the @counter-style rules
+	tries                                                                       map[string][]Decl   // of the @position-try rules
+	feat                                                                        features
+	layerMedia                                                                  bool // the order of layers may depend on the media
+	darkMode                                                                    bool
+	room                                                                        bool // a length is in parts of a container
+	darkModeSet                                                                 bool
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
@@ -134,10 +136,7 @@ func indexRules(rules []Rule) *RuleSet {
 			c.media = m
 		}
 		if r.prop != "" {
-			if rs.props == nil {
-				rs.props = map[string]Property{}
-			}
-			rs.props[r.prop] = r.reg // the last one counts
+			rs.registers = append(rs.registers, c)
 			continue
 		}
 		if r.try != "" {
@@ -197,7 +196,8 @@ func indexRules(rules []Rule) *RuleSet {
 			rs.backdrop.add(c)
 		case "selection":
 			rs.selection.add(c)
-		case "first-line", "first-letter": // not drawn yet
+		case "first-line", "first-letter": // not drawn yet, but scripts can ask
+			rs.lines.add(c)
 		default:
 			rs.parts.add(c)
 		}
@@ -267,10 +267,10 @@ func (f *ancestorFilter) add(n *dom.Node, by uint16) {
 		f[h>>12&4095] += by
 	}
 	put(nameHash('<', n.Tag))
-	if id := n.Get("id"); id != "" {
+	if id := n.IDName(); id != "" {
 		put(nameHash('#', id))
 	}
-	if cl := n.Get("class"); cl != "" {
+	if cl := n.ClassNames(); cl != "" {
 		eachClass(cl, func(c string) { put(nameHash('.', c)) })
 	}
 }
@@ -420,10 +420,10 @@ func (cs *compoundSet) each(n *dom.Node, do func([]looseCompound)) {
 	do(cs.any)
 	if len(cs.byKey) > 0 {
 		do(cs.byKey[n.Tag])
-		if id := n.Get("id"); id != "" {
+		if id := n.IDName(); id != "" {
 			do(cs.byKey["#"+id])
 		}
-		if cl := n.Get("class"); cl != "" {
+		if cl := n.ClassNames(); cl != "" {
 			eachClass(cl, func(c string) { do(cs.byKey["."+c]) })
 		}
 	}
@@ -702,10 +702,10 @@ func (f *features) eachState(n *dom.Node, of dom.State, fn func(*stateCompound))
 	}
 	try(f.state[""])
 	try(f.state[n.Tag])
-	if id := n.Get("id"); id != "" {
+	if id := n.IDName(); id != "" {
 		try(f.state["#"+id])
 	}
-	eachClass(n.Get("class"), func(c string) { try(f.state["."+c]) })
+	eachClass(n.ClassNames(), func(c string) { try(f.state["."+c]) })
 }
 
 func isEmpty(p *Pseudo) bool { return p.Name == "empty" }

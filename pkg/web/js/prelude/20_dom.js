@@ -1647,7 +1647,7 @@
       const of = partOf.get(d[i][0]);
       if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
     }
-    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d.map((e) => e.slice(0, 5))));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
@@ -1718,7 +1718,7 @@
       const i = this._at(p);
       if (i >= 0) return this._decls()[i][1];
       const all = shorthands.has(p) && this._parts(p);
-      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
+      return all ? __cssom("whole", p, ...[].concat(...all.map((e) => e.slice(0, 5)))) : "";
     }
     // _parts are the declarations of what a shorthand sets, if there are all.
     _parts(p) {
@@ -1749,7 +1749,10 @@
         const at = first < 0 ? -1 : first + i / 4;
         if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      else this._put(d, [p, val, prio, "", ""]);
+      else {
+        const kept = val.includes("(") && !p.startsWith("--") ? __cssom("kept", p, v, this._quirks()) : val;
+        this._put(d, kept === val ? [p, val, prio, "", ""] : [p, val, prio, "", "", kept]);
+      }
       this._write(d);
     }
     // _put sets one in d, in its place if nothing after it is about the same.
@@ -2276,7 +2279,7 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    computedStyleMap() { return new Map(); }
+    computedStyleMap() { checkNode(this); return _int.__computedMap(this, idOf(this)); }
     pseudo() { return null; }
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
@@ -2731,7 +2734,7 @@
   defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = this.getAttribute("translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { setAttr(this, "translate", v ? "yes" : "no"); } },
     popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
-    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return new Map(); } },
+    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return _int.__styleMap(this); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
   });
 
@@ -3916,6 +3919,7 @@
   // SVG: one class with the common geometry methods.
 
   class SVGElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
@@ -3954,6 +3958,7 @@
     }
   }
   class MathMLElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }

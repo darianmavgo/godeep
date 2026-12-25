@@ -352,7 +352,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	dark := on.Dark
 	around := n // whose container the lengths are parts of
 	if pseudoElem == "" {
-		around = n.Up()
+		around = n.Above()
 	}
 	st := &Style{
 		on:              on,
@@ -723,7 +723,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	// Inherit and override CSS custom properties (--*).
-	if len(customWins) > 0 {
+	var typed bool // one of them is registered with a type
+	var lost map[string]bool
+	ownVars := func() (map[string]string, []string) {
 		own := make(map[string]string, len(customWins))
 		var inherit []string
 		for prop, w := range customWins {
@@ -737,8 +739,48 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			case wideInherit:
 				inherit = append(inherit, prop)
 			}
+			typed = typed || parent.Vars.registered(prop).typed()
+			if lost[prop] {
+				own[prop] = ""
+			}
 		}
-		st.Vars = parent.Vars.declare(own, inherit)
+		return own, inherit
+	}
+	if len(customWins) > 0 {
+		own, inherit := ownVars()
+		st.Vars = parent.Vars.declare(own, inherit, nil)
+	}
+	isRoot := n.Parent != nil && n.Parent.Type == dom.TypeDocument
+	// loops reports whether the property id needs the registered property name,
+	// whose value here is in a unit that depends on id.
+	var loops func(id propID, name string) bool
+	depth := 0
+	loops = func(id propID, name string) bool {
+		w, own := customWins[name]
+		if !own || !typed {
+			return false
+		}
+		if !parent.Vars.registered(name).typed() { // it may be by way of others
+			if depth > 8 || !strings.Contains(w.val, "var(") {
+				return false
+			}
+			found := false
+			depth++
+			substVars(w.val, 0, func(of string, _ int) string {
+				found = loops(id, of) || found
+				return " "
+			})
+			if depth--; !found {
+				return false
+			}
+		} else if !unitLoop(id, st.Vars.Get(name), isRoot) {
+			return false
+		}
+		if lost == nil {
+			lost = map[string]bool{}
+		}
+		lost[name] = true
+		return true
 	}
 
 	// A declaration whose variables have no value is as good as unset (CSS
@@ -756,7 +798,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if !strings.Contains(w.val, "var(") && w.parsed.whole == "" {
 				continue
 			}
-			v, ok := substVars(w.val, 0, func(name string, depth int) string { return resolveVars(st.Vars.Get(name), st.Vars, depth) })
+			looped := false
+			v, ok := substVars(w.val, 0, func(name string, depth int) string {
+				looped = typed && loops(id, name) || looped
+				return resolveVars(st.Vars.Get(name), st.Vars, depth)
+			})
+			ok = ok && !looped
 			v = on.roomToPx(v, around)
 			if !ok || strings.TrimSpace(v) == "" {
 				widen(id, wideUnset)
@@ -931,6 +978,24 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Color = *parent.bodyColor
 			st.Shades = nil
 		}
+	}
+	if typed { // now that what their values depend on is known
+		own, inherit := ownVars()
+		st.Vars = parent.Vars.declare(own, inherit, func(_ string, p Property, val string) string {
+			return p.compute(val, st, func(v string) string {
+				v = on.roomToPx(v, around)
+				if hasFontUnit(v) {
+					v = units.toPx(v, st, st, isRoot)
+					st.ByFont = true
+				}
+				if rootFont != RootFontSize && !isRoot {
+					v = remToPx(v, rootFont)
+				} else if isRoot {
+					v = remToPx(v, st.FontSize)
+				}
+				return on.toPx(v)
+			})
+		})
 	}
 	if n.Tag == "body" && pseudoElem == "" && n.Quirks() {
 		st.bodyColor = &st.Color

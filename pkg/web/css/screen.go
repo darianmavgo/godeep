@@ -16,7 +16,9 @@ type Screen struct {
 	WholeW, WholeH float64
 	Ratio          float64 // pixels of the screen for a CSS pixel
 	Dark           bool
-	Within         bool // it is what is inside a container, not a screen
+	Within         bool    // it is what is inside a container, not a screen
+	roomless       bool    // it has no size
+	within         *styled // that container, for style()
 	// Text and Fixed are how large text is that no style sheet gives a size, and
 	// such monospace text, in px: Chromium's default_font_size and
 	// default_fixed_font_size. 0: 16 and 13.
@@ -85,7 +87,7 @@ func (st *Style) Window() (w, h float64) {
 
 // viewUnits are the units that are a hundredth of the window. The longer ones come
 // first.
-var viewUnits = [...]string{"dvw", "svw", "lvw", "dvh", "svh", "lvh", "vmin", "vmax", "vw", "vh"}
+var viewUnits = [...]string{"dvmin", "svmin", "lvmin", "dvmax", "svmax", "lvmax", "dvi", "svi", "lvi", "dvb", "svb", "lvb", "vi", "vb", "dvw", "svw", "lvw", "dvh", "svh", "lvh", "vmin", "vmax", "vw", "vh"}
 
 // nextViewUnit finds the next number with such a unit in v from from on: it is
 // v[start:end], and the unit follows it.
@@ -150,11 +152,11 @@ func (s *Screen) toPx(v string) string {
 		}
 		of := h
 		switch {
-		case unit == "vmin":
+		case strings.HasSuffix(unit, "vmin"):
 			of = min(w, h)
-		case unit == "vmax":
+		case strings.HasSuffix(unit, "vmax"):
 			of = max(w, h)
-		case strings.HasSuffix(unit, "vw"):
+		case strings.HasSuffix(unit, "vw") || strings.HasSuffix(unit, "vi"): // of lines that run across
 			of = w
 		}
 		b.WriteString(v[at:start])
