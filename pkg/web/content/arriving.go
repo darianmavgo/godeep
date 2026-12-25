@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
 // A page appears while its document is still coming in: it is made of what there
@@ -382,6 +384,33 @@ func (p *Page) arriveQuietly(noJS bool) (needs, ok bool) {
 	}
 }
 
+// aloneWait is how long a page that no window has rests between its tasks.
+const aloneWait = 5 * time.Millisecond
+
+// stepAlone runs what is due in such a page and in its frames.
+func (p *Page) stepAlone(ctx context.Context, s *js.Settling) (done bool, err error) {
+	done, _, err = s.Step(ctx, tickBudget)
+	if err == nil && len(p.frames) > 0 {
+		p.tickFrames()
+	}
+	return done, err
+}
+
+// settleAlone is Runtime.Settle for such a page with frames.
+func (p *Page) settleAlone(ctx context.Context, limit, wait time.Duration) {
+	s := p.Runtime.Settling(limit, wait)
+	for {
+		if done, err := p.stepAlone(ctx, s); done || err != nil {
+			return
+		}
+		select {
+		case <-time.After(aloneWait):
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // await waits for what the parser waits for. Meanwhile the page goes to its
 // owner, and what else comes of the document starts its downloads. blank is when a
 // page without a body is shown too.
@@ -393,9 +422,18 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 			p.arriving.in.rest()
 		}
 	}
+	var idle *js.Settling // of a page that no window has: nothing else runs its tasks
+	if p.onLive == nil && p.turn == nil && p.wallClock && p.Runtime != nil {
+		idle = p.Runtime.Settling(math.MaxInt64/2, 0)
+	}
 	for {
 		var show <-chan time.Time
-		if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
+		if idle != nil {
+			if _, err := p.stepAlone(p.ctxOrBG(), idle); err != nil {
+				return
+			}
+			show = time.After(aloneWait)
+		} else if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
 			show = time.After(left)
 		} else {
 			p.goLive()

@@ -1350,7 +1350,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	_ = p.Runtime.Settle(ctx, settle, wait)
+	if p.wallClock {
+		p.settleAlone(ctx, settle, wait)
+	} else {
+		_ = p.Runtime.Settle(ctx, settle, wait)
+	}
 	p.scriptsSettled()
 	return nil
 }
@@ -1582,7 +1586,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
-			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+			if (p.turn != nil || p.onLive != nil || p.wallClock) && time.Since(begun) > budget {
 				return now // the page may have more to do than its scripts
 			}
 		}

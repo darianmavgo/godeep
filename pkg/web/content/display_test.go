@@ -2,8 +2,12 @@ package content
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func liveDoc(t *testing.T, html string, opt Options) *Page {
@@ -55,5 +59,38 @@ const all=[say()];f.style.width="80px";all.push(say());f.style.width="0";all.pus
 document.getElementById("out").textContent=all.join("|");</script>`, Options{ViewportWidth: 800, ViewportHeight: 600})
 	if got, want := saidIn(t, p, ""), "300 150 true false rgb(0, 0, 0)|80 150 true true rgb(255, 0, 0)|0 150 false true rgb(255, 0, 0)|0 0 false true rgb(255, 0, 0)|0"; got != want {
 		t.Errorf("\n got %s\nwant %s", got, want)
+	}
+}
+
+// TestHiddenFrameAnswersWhileScriptsLoad has a page that waits for a slow script
+// while its timer, the load of a hidden frame and that frame's answer come.
+func TestHiddenFrameAnswersWhileScriptsLoad(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/slow.js":
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-r.Context().Done():
+			}
+			w.Header().Set("Content-Type", "text/javascript")
+			io.WriteString(w, "said.push('script')")
+		case "/frame":
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "<script>onmessage=e=>e.source.postMessage('answer','*')</script>")
+		default:
+			w.Header().Set("Content-Type", "text/html")
+			io.WriteString(w, "<!doctype html><p id=out></p><script>const said=[];onmessage=e=>said.push(e.data);setTimeout(()=>said.push('timer'),1);"+
+				"const f=document.createElement('iframe');f.style.display='none';f.src='/frame';f.onload=()=>f.contentWindow.postMessage('ask','*');document.documentElement.append(f)</script>"+
+				"<script src=/slow.js></script><script>document.getElementById('out').textContent=said.join(' ')</script>")
+		}
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(t.Context(), srv.URL, Options{WallClock: true, Settle: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if got := saidIn(t, p, ""); got != "timer answer script" {
+		t.Errorf("%q, want timer answer script", got)
 	}
 }

@@ -628,6 +628,9 @@ func (p *Page) showFrames() {
 // awayFrame is how often the scripts of a frame run that can't be seen.
 const awayFrame = 500 * time.Millisecond
 
+// hasPosted reports whether a message or something that was fetched waits for the page.
+func (p *Page) hasPosted() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
+
 // tickFrames runs the scripts of the frames.
 func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 	p.shutLeft()
@@ -638,7 +641,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
-		if !seen && now.Sub(f.ticked) < awayFrame {
+		if !seen && now.Sub(f.ticked) < awayFrame && (f.page == nil || !f.page.hasPosted()) {
 			wait = minWait(wait, awayFrame)
 			continue
 		}
