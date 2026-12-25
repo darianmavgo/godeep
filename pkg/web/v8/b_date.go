@@ -529,14 +529,13 @@ func (iso *Isolate) thisDate(this V, name string) (*value.JSDate, error) {
 
 func (iso *Isolate) installDate() {
 	p := iso.dateProto
-	loc := time.Local
 	now := func() float64 { return float64(time.Now().UnixMilli()) }
 	show := func(t float64) string {
 		if math.IsNaN(t) {
 			return "Invalid Date"
 		}
-		f := splitDate(t + zoneAt(loc, t))
-		return dateString(f) + " " + timeString(loc, f, t)
+		f := splitDate(t + zoneAt(iso.localZone(), t))
+		return dateString(f) + " " + timeString(iso.localZone(), f, t)
 	}
 	// fields converts year, month and so on, as the constructor and UTC do.
 	fields := func(ctx Ctx, a []V) (float64, error) {
@@ -569,7 +568,7 @@ func (iso *Isolate) installDate() {
 				return V{}, err
 			}
 			if v.Kind() == value.KindString {
-				t = parseDate(loc, v.Str())
+				t = parseDate(iso.localZone(), v.Str())
 			} else if t, err = ignition.ToNumber(ctx, iso, v); err != nil {
 				return V{}, err
 			}
@@ -579,7 +578,7 @@ func (iso *Isolate) installDate() {
 			if err != nil {
 				return V{}, err
 			}
-			t = timeClip(toUTC(loc, f))
+			t = timeClip(toUTC(iso.localZone(), f))
 		}
 		o, err := iso.newFrom(ctx, nt, p)
 		if err != nil {
@@ -591,7 +590,7 @@ func (iso *Isolate) installDate() {
 	iso.method(c, "now", 0, func(Ctx, V, []V) (V, error) { return num(now()), nil })
 	iso.method(c, "parse", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		s, err := ignition.ToStr(ctx, iso, arg(a, 0))
-		return num(parseDate(loc, s)), err
+		return num(parseDate(iso.localZone(), s)), err
 	})
 	iso.method(c, "UTC", 7, func(ctx Ctx, _ V, a []V) (V, error) {
 		f, err := fields(ctx, a)
@@ -610,10 +609,10 @@ func (iso *Isolate) installDate() {
 			return str(f(d.Ms)), nil
 		})
 	}
-	local := func(t float64) dateFields { return splitDate(t + zoneAt(loc, t)) }
+	local := func(t float64) dateFields { return splitDate(t + zoneAt(iso.localZone(), t)) }
 	text("toString", show)
 	text("toDateString", func(t float64) string { return dateString(local(t)) })
-	text("toTimeString", func(t float64) string { return timeString(loc, local(t), t) })
+	text("toTimeString", func(t float64) string { return timeString(iso.localZone(), local(t), t) })
 	iso.method(p, "toISOString", 0, func(_ Ctx, this V, _ []V) (V, error) {
 		d, err := iso.thisDate(this, "toISOString")
 		if err != nil {
@@ -655,7 +654,7 @@ func (iso *Isolate) installDate() {
 	}
 	get("getTime", func(t float64) float64 { return t })
 	get("valueOf", func(t float64) float64 { return t })
-	get("getTimezoneOffset", func(t float64) float64 { return -zoneAt(loc, t)/60000 + 0 })
+	get("getTimezoneOffset", func(t float64) float64 { return -zoneAt(iso.localZone(), t)/60000 + 0 })
 	get("getYear", func(t float64) float64 { return float64(local(t).y - 1900) })
 	iso.method(p, "setTime", 1, func(ctx Ctx, this V, a []V) (V, error) {
 		d, err := iso.thisDate(this, "setTime")
@@ -697,7 +696,7 @@ func (iso *Isolate) installDate() {
 					}
 					t = 0
 				} else if !isUTC {
-					t += zoneAt(loc, t)
+					t += zoneAt(iso.localZone(), t)
 				}
 				f := splitDate(t)
 				v := [7]float64{float64(f.y), float64(f.mon), float64(f.d), float64(f.h), float64(f.min), float64(f.s), float64(f.ms)}
@@ -706,7 +705,7 @@ func (iso *Isolate) installDate() {
 				}
 				r := makeDay(v[0], v[1], v[2])*msDay + makeTime(v[3], v[4], v[5], v[6])
 				if !isUTC {
-					r = toUTC(loc, r)
+					r = toUTC(iso.localZone(), r)
 				}
 				d.Ms = timeClip(r)
 				return num(d.Ms), nil
@@ -738,10 +737,10 @@ func (iso *Isolate) installDate() {
 		}
 		t := 0.0
 		if !math.IsNaN(d.Ms) {
-			t = d.Ms + zoneAt(loc, d.Ms)
+			t = d.Ms + zoneAt(iso.localZone(), d.Ms)
 		}
 		f := splitDate(t)
-		d.Ms = timeClip(toUTC(loc, makeDay(y, float64(f.mon), float64(f.d))*msDay+t-math.Floor(t/msDay)*msDay))
+		d.Ms = timeClip(toUTC(iso.localZone(), makeDay(y, float64(f.mon), float64(f.d))*msDay+t-math.Floor(t/msDay)*msDay))
 		return num(d.Ms), nil
 	})
 	p.Define("toGMTString", utc, value.HiddenFlags)

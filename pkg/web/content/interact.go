@@ -813,6 +813,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	if p == nil {
 		return false, 0, false
 	}
+	if p.emu.Emulation != nil {
+		defer p.slowly()()
+	}
 	imgs := p.ApplyAsyncImages()
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())

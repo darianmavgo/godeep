@@ -7,6 +7,7 @@ import (
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/v8"
 )
 
 // Emulation: the device toolbar, and what Rendering and Sensors have a page believe
@@ -43,15 +44,16 @@ func newEmulation(s *Session) Part {
 			"setNavigatorOverrides":          e.navigator,
 			"setHardwareConcurrencyOverride": e.cpus,
 			"setScriptExecutionDisabled":     e.scripts,
-			"clearGeolocationOverride":       none,
+			"setTimezoneOverride":            e.zone,
+			"setLocaleOverride":              e.locale,
+			"setCPUThrottlingRate":           e.slow,
+			"setGeolocationOverride":         e.place,
+			"clearGeolocationOverride":       e.noPlace,
 			"clearIdleOverride":              none,
 			"clearDevicePostureOverride":     none,
 			"clearDisplayFeaturesOverride":   none,
 			"resetPageScaleFactor":           none,
-			"setCPUThrottlingRate":           e.only("rate", "1"),
 			"setEmulatedVisionDeficiency":    e.only("type", `"none"`),
-			"setTimezoneOverride":            e.only("timezoneId", `""`),
-			"setLocaleOverride":              e.only("locale", `""`, ""),
 			"setEmulatedOSTextScale":         e.only("scale", "", "1"),
 			"setAutoDarkModeOverride":        e.only("enabled", "", "false"),
 			"setDataSaverOverride":           e.only("dataSaverEnabled", "", "false"),
@@ -108,6 +110,7 @@ func (e *emulation) made() *content.Emulation {
 func (e *emulation) apply() {
 	n := &e.now
 	e.on = n.Metrics || n.Touch > 0 || n.Mouse || n.Media != "" || len(n.Is) > 0 || n.CPUs > 0 || n.NoJS ||
+		n.Zone != "" || n.Locale != "" || n.Slow > 1 || n.Place != nil ||
 		e.platform != "" || e.id != (fetch.Identity{})
 	e.tell(e.made())
 }
@@ -210,8 +213,9 @@ func (e *emulation) clearMetrics(*Call) (any, error) {
 	if !e.now.Metrics {
 		return nil, nil
 	}
-	w := e.now
-	e.now = content.Emulation{Touch: w.Touch, Mouse: w.Mouse, Media: w.Media, Is: w.Is, CPUs: w.CPUs, NoJS: w.NoJS}
+	n := &e.now
+	n.Metrics, n.Mobile, n.Meta, n.Overlay, n.Placed, n.Orientation, n.Angle = false, false, false, false, false, "", 0
+	n.Width, n.Height, n.Ratio, n.Scale, n.ScreenW, n.ScreenH, n.X, n.Y = 0, 0, 0, 0, 0, 0, 0, 0
 	e.apply()
 	return nil, nil
 }
@@ -447,6 +451,86 @@ func (e *emulation) scripts(c *Call) (any, error) {
 	}
 	if e.now.NoJS != a.Value {
 		e.now.NoJS = a.Value
+		e.apply()
+	}
+	return nil, nil
+}
+
+func (e *emulation) zone(c *Call) (any, error) {
+	var a struct {
+		ID string `json:"timezoneId"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "timezoneId"); err != nil {
+		return nil, err
+	}
+	if ok, _ := v8.KnowsPlace(a.ID, ""); !ok {
+		return nil, invalid("Invalid timezone id")
+	}
+	e.now.Zone = a.ID
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) locale(c *Call) (any, error) {
+	var a struct {
+		Locale string `json:"locale"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	a.Locale = strings.ReplaceAll(a.Locale, "_", "-") // ICU's way of writing it
+	if _, ok := v8.KnowsPlace("", a.Locale); !ok {
+		return nil, &Error{Code: serverError, Message: "Invalid locale name"}
+	}
+	e.now.Locale = a.Locale
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) slow(c *Call) (any, error) {
+	var a struct {
+		Rate float64 `json:"rate"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "rate"); err != nil {
+		return nil, err
+	}
+	e.now.Slow = a.Rate
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) place(c *Call) (any, error) {
+	var a struct {
+		content.Place
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+		Accuracy  *float64 `json:"accuracy"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	p := &content.Place{Unknown: true}
+	if a.Latitude != nil && a.Longitude != nil && a.Accuracy != nil {
+		*p = a.Place
+		p.Unknown, p.Latitude, p.Longitude, p.Accuracy = false, *a.Latitude, *a.Longitude, *a.Accuracy
+		if math.Abs(p.Latitude) > 90 || math.Abs(p.Longitude) > 180 || p.Accuracy < 0 {
+			return nil, &Error{Code: serverError, Message: "Invalid geolocation"}
+		}
+	}
+	e.now.Place = p
+	e.apply()
+	return nil, nil
+}
+
+func (e *emulation) noPlace(*Call) (any, error) {
+	if e.now.Place != nil {
+		e.now.Place = nil
 		e.apply()
 	}
 	return nil, nil

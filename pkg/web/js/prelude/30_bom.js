@@ -1504,12 +1504,25 @@
     deviceLanguages = d?.languages?.length ? Object.freeze(d.languages) : null;
   };
   if (device) setDevice(device);
+  // Where the device is, for navigator.geolocation: a place, or false for an unknown one.
+  const watches = new Map();
+  let watched = 0;
+  const tellPlace = (ok, err) => {
+    const at = device.place;
+    _int.__task(() => {
+      if (at.unknown) { if (typeof err === "function") err(_int.__as("GeolocationPositionError", { code: 2, message: "", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 })); return; }
+      const { latitude, longitude, accuracy, altitude = null, altitudeAccuracy = null, heading = null, speed = null } = at;
+      if (typeof ok === "function") ok(_int.__as("GeolocationPosition", { coords: _int.__as("GeolocationCoordinates", { latitude, longitude, altitude, accuracy, altitudeAccuracy, heading, speed }), timestamp: Date.now() }));
+    });
+  };
   // __emulated tells the page of another device, or that there is none any more.
   // __emulating comes before.
   let type, angle;
   _int.__emulating = () => { type = screenOrientation.type; angle = screenOrientation.angle; };
   _int.__emulated = (json) => {
+    const was = JSON.stringify(device?.place);
     setDevice(json ? JSON.parse(json) : null);
+    if (device?.place && JSON.stringify(device.place) !== was) for (const [ok, err] of watches.values()) tellPlace(ok, err);
     if (type === screenOrientation.type && angle === screenOrientation.angle) return;
     if (device?.mobile) _int.__dispatchTo(g, new Event("orientationchange"));
     _int.__dispatchTo(screenOrientation, new Event("change"));
@@ -5334,7 +5347,7 @@
       ...(mode.gpc ? { globalPrivacyControl: false } : {}),
       userActivation: { get hasBeenActive() { return !!host("windowActive").ever; }, get isActive() { return !!host("windowActive").now; } },
       wakeLock: { request() { return Promise.reject(new DOMException("WakeLock not supported", "NotAllowedError")); } },
-      geolocation: { getCurrentPosition(_ok, err) { if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition() { return 0; }, clearWatch() {} },
+      geolocation: { getCurrentPosition(ok, err) { if (device?.place && !_int.__insecure) tellPlace(ok, err); else if (err) err({ code: 1, message: _int.__insecure ? "Only secure origins are allowed (see: https://goo.gl/Y0ZkNV)." : "User denied Geolocation", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 }); }, watchPosition(ok, err) { if (!device?.place || _int.__insecure) return 0; watches.set(++watched, [ok, err]); tellPlace(ok, err); return watched; }, clearWatch(id) { watches.delete(id); } },
       mediaCapabilities: { decodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); }, encodingInfo() { return Promise.resolve({ supported: true, smooth: true, powerEfficient: true }); } },
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },

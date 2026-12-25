@@ -116,6 +116,7 @@ type Runtime struct {
 	hostFns  map[string]func(args []any) (any, error)
 	errs     []error
 	canvases *canvasHost
+	zone     *time.Location // see SetPlace
 	v8iso    *v8.Isolate
 	trust    bool // NeedTrust
 	first    firstFunctions

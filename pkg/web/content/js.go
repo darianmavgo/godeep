@@ -505,6 +505,9 @@ func (p *Page) EnsureJS() error {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
 	p.Runtime = rt
+	if p.emu.Emulation != nil {
+		p.emu.puts(rt)
+	}
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
 	rt.MayGoTo = p.mayGiveScript

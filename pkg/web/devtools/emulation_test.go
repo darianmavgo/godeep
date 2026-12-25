@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (c *client) must(method, params string) {
@@ -154,6 +155,9 @@ func TestEmulationErrors(t *testing.T) {
 		{"setUserAgentOverride", `{"userAgent":"a\nb"}`, "Invalid characters found in userAgent"},
 		{"setUserAgentOverride", `{"userAgent":"","userAgentMetadata":{}}`, "Empty userAgent invalid with userAgentMetadata provided"},
 		{"setCPUThrottlingRate", `{"rate":1}`, ""},
+		{"setTimezoneOverride", `{"timezoneId":"Mars/One"}`, "Invalid timezone id"},
+		{"setLocaleOverride", `{"locale":"???"}`, "Invalid locale name"},
+		{"setGeolocationOverride", `{"latitude":91,"longitude":0,"accuracy":1}`, "Invalid geolocation"},
 	} {
 		want := "error: " + a[2]
 		if a[2] == "" {
@@ -221,4 +225,50 @@ const said = () => log.splice(0).join(" ");</script>`})
 	c.eval("said()")
 	mouse("Moved", 130)
 	c.evals("said().split(' ').pop()", "mousemove")
+}
+
+func TestEmulatedPlace(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
+	c := newClient(t, b)
+	const now = `[new Date(0).getHours(), new Date(0).getTimezoneOffset(), Intl.DateTimeFormat().resolvedOptions().timeZone, new Date(0).toString()]`
+	own, ownNumber := c.eval("String("+now+")"), c.eval("(1234.5).toLocaleString()")
+	c.must("Emulation.setTimezoneOverride", `{"timezoneId":"Asia/Tokyo"}`)
+	c.evals(now, "9,-540,Asia/Tokyo,Thu Jan 01 1970 09:00:00 GMT+0900 (Japan Standard Time)")
+	c.must("Emulation.setLocaleOverride", `{"locale":"de_DE"}`)
+	c.evals("(1234.5).toLocaleString()", "1.234,5")
+	c.must("Emulation.setGeolocationOverride", `{"latitude":52.5,"longitude":13.4,"accuracy":150}`)
+	c.evals(`(globalThis.at = [], navigator.geolocation.watchPosition((p) => at.push(p.coords.latitude, p.coords.longitude, p.coords.accuracy, p.coords.speed), (e) => at.push(e.code)), 1)`, "1")
+	b.tick()
+	b.tick()
+	c.evals("at", "52.5,13.4,150,")
+	c.must("Emulation.setGeolocationOverride", `{}`)
+	b.tick()
+	c.evals("at.at(-1)", "2")
+	b.Reload(false)
+	b.tick()
+	c.evals(now, "9,-540,Asia/Tokyo,Thu Jan 01 1970 09:00:00 GMT+0900 (Japan Standard Time)")
+	c.must("Emulation.setTimezoneOverride", `{"timezoneId":""}`)
+	c.must("Emulation.setLocaleOverride", `{}`)
+	c.must("Emulation.clearGeolocationOverride", `{}`)
+	c.evals(now, own)
+	c.evals("(1234.5).toLocaleString()", ownNumber)
+}
+
+func TestSlowProcessor(t *testing.T) {
+	b := newTab(t, site(t, map[string]string{"/": "<p>One<script></script>"})+"/")
+	c := newClient(t, b)
+	const work = `(setTimeout(() => { const end = performance.now() + 30; while (performance.now() < end); globalThis.done = true; }), 1)`
+	takes := func() time.Duration {
+		c.eval("globalThis.done = false, " + work)
+		time.Sleep(5 * time.Millisecond)
+		start := time.Now()
+		for c.eval("String(done)") != "true" && time.Since(start) < 20*time.Second {
+			b.tick()
+		}
+		return time.Since(start)
+	}
+	c.must("Emulation.setCPUThrottlingRate", `{"rate":6}`)
+	if d := takes(); d < 150*time.Millisecond {
+		t.Errorf("30 ms of work take %v on a processor six times slower", d)
+	}
 }

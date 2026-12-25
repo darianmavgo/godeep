@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"math"
 	"strings"
+	"time"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 )
 
@@ -39,6 +41,22 @@ type Emulation struct {
 	Platform string          // navigator.platform
 	CPUs     int             // navigator.hardwareConcurrency
 	NoJS     bool            // for the next pages
+	Zone     string          // the time zone, such as "Asia/Tokyo"
+	Locale   string          // the language of Intl
+	Slow     float64         // how many times slower than this computer
+	Place    *Place          // what navigator.geolocation finds
+}
+
+// Place is somewhere on Earth, or with Unknown nowhere. What isn't said is nil.
+type Place struct {
+	Unknown          bool     `json:"unknown,omitempty"`
+	Latitude         float64  `json:"latitude"`
+	Longitude        float64  `json:"longitude"`
+	Accuracy         float64  `json:"accuracy"`
+	Altitude         *float64 `json:"altitude,omitempty"`
+	AltitudeAccuracy *float64 `json:"altitudeAccuracy,omitempty"`
+	Heading          *float64 `json:"heading,omitempty"`
+	Speed            *float64 `json:"speed,omitempty"`
 }
 
 func (e *Emulation) metrics() bool { return e != nil && e.Metrics }
@@ -168,6 +186,7 @@ func (p *Page) Emulate(e *Emulation) {
 		}
 	}
 	if p.Runtime != nil {
+		p.emu.puts(p.Runtime)
 		_, _ = p.Runtime.Call("__emulated", p.deviceForScripts())
 		if !p.resized {
 			_, _ = p.Runtime.Call("__notifyMediaChange")
@@ -178,6 +197,32 @@ func (p *Page) Emulate(e *Emulation) {
 		p.update()
 	}
 }
+
+// puts has the scripts of r be where e is.
+func (e *emulated) puts(r *js.Runtime) {
+	zone, locale := "", ""
+	if e.Emulation != nil {
+		zone, locale = e.Zone, e.Locale
+	}
+	r.SetPlace(zone, locale)
+}
+
+// slowly makes what the page does from now until the func is called take as much longer
+// as the device is slower.
+func (p *Page) slowly() func() {
+	if e := p.emu.Emulation; e == nil || e.Slow <= 1 || p.iframeDepth > 0 {
+		return func() {}
+	}
+	start := time.Now()
+	return func() {
+		if e := p.emu.Emulation; e != nil && e.Slow > 1 {
+			time.Sleep(min(slowest, time.Duration(float64(time.Since(start))*(e.Slow-1))))
+		}
+	}
+}
+
+// slowest is as long as a page is kept waiting at once.
+const slowest = 5 * time.Second
 
 // emulates makes e that of p, without telling its scripts.
 func (p *Page) emulates(e *Emulation) {
@@ -303,6 +348,9 @@ func (p *Page) deviceForScripts() string {
 	out := map[string]any{"touch": e.Touch, "mobile": e.Metrics && e.Mobile, "cpus": e.CPUs, "platform": e.Platform}
 	if e.Metrics && e.Orientation != "" {
 		out["orientation"], out["angle"] = e.Orientation, e.Angle
+	}
+	if e.Place != nil {
+		out["place"] = e.Place
 	}
 	if id := e.Identity; id != nil {
 		out["ua"] = id.UserAgent

@@ -42,6 +42,7 @@ type Isolate struct {
 	shown   map[*value.Function]string // names that MarkBuiltin gave to functions without one
 
 	collation *collate.Order // of localeCompare without a language
+	place     *place         // nil: this computer's
 
 	symFor       map[string]*value.Symbol
 	symbolID     uint64
