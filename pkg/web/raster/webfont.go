@@ -188,7 +188,11 @@ func parseWebFont(b []byte) (f *gotext.Font, sh *shaper, axes map[string]axisRan
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return face.Font, newShaper(face.Font), axesIn(b), nil
+	sh = newShaper(face.Font)
+	if l := readLineMetrics(b); l != nil && sh != nil {
+		sh.widest = l.widest
+	}
+	return face.Font, sh, axesIn(b), nil
 }
 
 type fontError string
@@ -273,6 +277,9 @@ func (fs *Fonts) newWebFaceLocked(key fontKey) (*webFace, float64, float64, floa
 			descent = key.round(-float64(e.Descender * p.scale))
 			gap = max(key.round(float64(e.LineGap*p.scale)), 0)
 		}
+		if p.web.shaper != nil {
+			wf.widest = key.round(p.web.shaper.widest * key.size)
+		}
 		wf.x = float64(p.face.LineMetric(gotext.XHeight) * p.scale)
 		wf.capital = float64(p.face.LineMetric(gotext.CapHeight) * p.scale)
 		if gid, ok := p.face.NominalGlyph('x'); ok && wf.x <= 0 {
@@ -292,6 +299,7 @@ type webFace struct {
 	size    float64
 	x       float64 // how high the first one's x is, 0 if that is fall's
 	capital float64 // its capitals, the same way
+	widest  float64 // the room for any letter of it, 0 if that isn't known
 	parts   []webPart
 	fall    fineFace // when no web font has the character
 	glyphs  map[rune]webGlyph

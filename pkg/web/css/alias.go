@@ -58,6 +58,31 @@ text-emphasis-color text-emphasis-position text-emphasis-style text-size-adjust 
 transform-origin transform-style transition transition-delay transition-duration transition-property
 transition-timing-function user-select`
 
+// Unaliased is the property that name stands for, or name itself.
+func Unaliased(name string) string { return or(aliases[name], name) }
+
+// OldComputed is the computed value of the properties whose older name has
+// other words than the property that it stands for.
+func OldComputed(name string, get func(string) string) (string, bool) {
+	if name != "-webkit-mask-composite" {
+		return "", false
+	}
+	ways := strings.Split(get("mask-composite"), ", ")
+	for i, way := range ways {
+		switch way {
+		case "add":
+			ways[i] = "source-over"
+		case "subtract":
+			ways[i] = "source-out"
+		case "intersect":
+			ways[i] = "source-in"
+		case "exclude":
+			ways[i] = "xor"
+		}
+	}
+	return strings.Join(ways, ", "), true
+}
+
 func init() {
 	for name := range strings.FieldsSeq(plainAliases) {
 		aliases["-webkit-"+name] = name

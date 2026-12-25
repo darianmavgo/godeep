@@ -31,6 +31,8 @@ type Incoming struct {
 	res    *fetch.Response // of the end
 	err    error
 	parted bool // the page is made of parts
+	taken  int  // bytes that the page has
+	seen   int  // of those, what it had done with when it last waited for more
 	made   time.Time
 	took   time.Duration
 
@@ -205,7 +207,7 @@ func (in *Incoming) Ended() (took time.Duration, size int, err error) {
 func (in *Incoming) take() (text string, last bool) {
 	in.mu.Lock()
 	b, last := in.body, in.ended
-	in.body = nil
+	in.body, in.taken = nil, in.size
 	in.mu.Unlock()
 	if len(in.left) > 0 {
 		b = append(in.left, b...)
@@ -225,6 +227,13 @@ func (in *Incoming) take() (text string, last bool) {
 		text = string(bytes.TrimPrefix([]byte(text), []byte("\uFEFF")))
 	}
 	return text, last
+}
+
+// rest notes that the page waits for more, and for nothing else.
+func (in *Incoming) rest() {
+	in.mu.Lock()
+	in.seen = in.taken
+	in.mu.Unlock()
 }
 
 // unfinished is how many bytes at the end of b are the start of a character of
