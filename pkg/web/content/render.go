@@ -836,7 +836,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.noticeHeaders(opt.Header)
 	out.checkAttrs(doc)
+	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base

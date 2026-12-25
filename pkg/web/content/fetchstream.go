@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +49,8 @@ type answer struct {
 	begun bool // the page has the head; deliver's own
 }
 
-// headOf is what a page may read of the head of res.
+// headOf is what a page may read of the head of res. The one with the name :exposed
+// is for the browser: which others the answer of another site lets a page read.
 func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[string]string) {
 	hdrs = map[string]string{}
 	if res.Type == "opaqueredirect" { // for the browser: see leads in 40_streams.js
@@ -61,6 +63,15 @@ func headOf(res *fetch.Response, creds bool) (status int, url string, hdrs map[s
 		if len(vs) > 0 {
 			hdrs[strings.ToLower(k)] = strings.Join(vs, ", ")
 		}
+	}
+	if res.Type == "cors" {
+		names := fetch.Exposed(res.Header)
+		all := slices.Contains(names, "*")
+		names = slices.DeleteFunc(names, func(s string) bool { return s == "*" })
+		if all && !creds {
+			names = []string{"*"}
+		}
+		hdrs[":exposed"] = strings.Join(names, ",")
 	}
 	return res.StatusCode, res.URL, hdrs
 }

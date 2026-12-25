@@ -41,8 +41,8 @@ type Host interface {
 
 // givenAttrs is a host whose policies may be against attributes.
 type givenAttrs interface {
-	// AttrGiven is told of what a script sets the attribute k, style or that of an
-	// event, of n to, just before it is; own if through element.style. It reports
+	// AttrGiven is told of what a script sets the attribute k, style, that of an
+	// event or a frame's allow, of n to, just before it is; own if through element.style. It reports
 	// whether that matters even if the text is the same.
 	AttrGiven(n *dom.Node, k, v string, own bool) bool
 	// AttrsParsed is told that a script had text parsed into k.
@@ -639,7 +639,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		again := false // the same text counts now, or no longer
-		if g, ok := d.host.(givenAttrs); ok && (k == "style" || strings.HasPrefix(k, "on")) {
+		if g, ok := d.host.(givenAttrs); ok && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
 			again = g.AttrGiven(n, k, v, arg(3) == true)
 		}
 		if old, ok := n.Attr[k]; ok && old == v && !again {
