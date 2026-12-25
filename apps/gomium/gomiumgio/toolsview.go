@@ -227,6 +227,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 		},
 	}
 	tab.opt.Go("gomium-devtools", func() {
+		w.win.readToolsPlace(ctx)
 		f, err := devtools.Open(ctx, opt, t, win, panel)
 		t.opened <- openedTools{f, err}
 		w.poke()

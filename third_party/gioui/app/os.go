@@ -56,6 +56,8 @@ type Config struct {
 	systemButtons unit.Dp
 	// aside is of the Aside option.
 	aside image.Point
+	// at is of the At option.
+	at *image.Point
 }
 
 // ConfigEvent is sent whenever the configuration of a Window changes.

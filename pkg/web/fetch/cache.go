@@ -93,20 +93,20 @@ func (f *Fetcher) doCached(ctx context.Context, r Request, method string, u *url
 	if old != nil && mode != "reload" && (mode == "force-cache" || mode == "only-if-cached" || mode != "no-cache" && old.usable(f.now(), pageOf(ctx), r.Dest)) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
 		f.logKept(ctx, u, "in memory")
-		return old.answer()
+		return f.useKept(ctx, old, r, method, u)
 	}
 	r.hops = &hops{c, strings.TrimSuffix(key, u.String()), r}
 	if old != nil && (mode == "" || mode == "default") && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
 		c.hits.Add(1)
 		f.logKept(ctx, u, "in memory, old")
 		r.keep = c.maxEntry
-		f.refresh(ctx, c, old, r, method, u)
-		return old.answer()
+		f.refresh(WithWatch(ctx, nil), c, old, r, method, u)
+		return f.useKept(ctx, old, r, method, u)
 	}
 
 	r.keep = c.maxEntry
 	fk, share := flightKey(r, u)
-	if !share || r.OnHead != nil {
+	if !share || r.OnHead != nil || holderOf(ctx) != nil {
 		return f.ask(ctx, c, key, old, r, method, u)
 	}
 	for {

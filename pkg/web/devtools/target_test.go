@@ -17,10 +17,10 @@ type targetClient struct {
 	id  int
 
 	mu  sync.Mutex
-	got []message
+	got []targetMessage
 }
 
-type message struct {
+type targetMessage struct {
 	ID        int             `json:"id"`
 	Method    string          `json:"method"`
 	SessionID string          `json:"sessionId"`
@@ -48,7 +48,7 @@ type attachedEvent struct {
 func connectTargets(t *testing.T, b *tab) *targetClient {
 	c := &targetClient{t: t, tab: b}
 	c.s = NewSession(b, func(m []byte) {
-		var in message
+		var in targetMessage
 		if err := json.Unmarshal(m, &in); err != nil {
 			t.Error(err)
 		}
@@ -75,7 +75,7 @@ func (c *targetClient) until(what string, ok func() bool) {
 }
 
 // take waits for the first message that fits, and takes it out.
-func (c *targetClient) take(what string, fits func(message) bool) (m message) {
+func (c *targetClient) take(what string, fits func(targetMessage) bool) (m targetMessage) {
 	c.t.Helper()
 	c.until(what, func() bool {
 		c.mu.Lock()
@@ -92,7 +92,7 @@ func (c *targetClient) take(what string, fits func(message) bool) (m message) {
 	return m
 }
 
-func (c *targetClient) call(session, method, params string) message {
+func (c *targetClient) call(session, method, params string) targetMessage {
 	c.t.Helper()
 	c.id++
 	id := c.id
@@ -104,7 +104,7 @@ func (c *targetClient) call(session, method, params string) message {
 		to = fmt.Sprintf(`,"sessionId":%q`, session)
 	}
 	c.s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":%q,"params":%s%s}`, id, method, params, to)))
-	m := c.take("answer to "+method, func(m message) bool { return m.ID == id })
+	m := c.take("answer to "+method, func(m targetMessage) bool { return m.ID == id })
 	if m.SessionID != session && m.Error == nil {
 		c.t.Errorf("%s: the answer is of session %q, not %q", method, m.SessionID, session)
 	}
@@ -115,7 +115,7 @@ const attachAll = `{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":tr
 
 func (c *targetClient) attached(on, kind string) (e attachedEvent) {
 	c.t.Helper()
-	c.take(kind+" attached", func(m message) bool {
+	c.take(kind+" attached", func(m targetMessage) bool {
 		if m.Method != "Target.attachedToTarget" || m.SessionID != on {
 			return false
 		}
@@ -127,7 +127,7 @@ func (c *targetClient) attached(on, kind string) (e attachedEvent) {
 
 func (c *targetClient) detached(on, session string) {
 	c.t.Helper()
-	c.take("detached", func(m message) bool {
+	c.take("detached", func(m targetMessage) bool {
 		return m.Method == "Target.detachedFromTarget" && m.SessionID == on && strings.Contains(string(m.Params), session)
 	})
 }
@@ -325,12 +325,12 @@ func TestTargetFrames(t *testing.T) {
 
 	// To another page of that site: the same target, and nothing waits.
 	c.eval(fmt.Sprintf(`document.getElementById("far").src = "%s/third"; 0`, far))
-	c.take("frameNavigated", func(m message) bool {
+	c.take("frameNavigated", func(m targetMessage) bool {
 		return m.Method == "Page.frameNavigated" && m.SessionID == f.SessionID && strings.Contains(string(m.Params), "/third")
 	})
 	c.until("message", func() bool { return c.eval("said.join()") == "far,third" })
 	c.eval(fmt.Sprintf(`document.getElementById("far").src = "%s/next"; 0`, far))
-	c.take("frameNavigated", func(m message) bool {
+	c.take("frameNavigated", func(m targetMessage) bool {
 		return m.Method == "Page.frameNavigated" && strings.Contains(string(m.Params), "/next")
 	})
 	if c.has("Target.attachedToTarget") {
@@ -382,7 +382,7 @@ func TestTargetRequests(t *testing.T) {
 		c.call(s, "Runtime.runIfWaitingForDebugger", "")
 	}
 	for path, session := range map[string]string{"/in-page.txt": "", "/w.js": "", "/in-worker.txt": w.SessionID, "/in-frame.txt": f.SessionID} {
-		m := c.take("request for "+path, func(m message) bool {
+		m := c.take("request for "+path, func(m targetMessage) bool {
 			p := string(m.Params)
 			return m.Method == "Network.requestWillBeSent" && (strings.Contains(p, `"url":"`+at+path+`"`) || strings.Contains(p, `"url":"`+far+path+`"`))
 		})

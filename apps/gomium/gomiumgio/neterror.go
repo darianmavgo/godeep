@@ -98,14 +98,6 @@ var (
 	errNoPage = errors.New("net::ERR_INVALID_URL")
 )
 
-// netErrorCode is Chromium's name of err, without net::.
-func netErrorCode(err error) string {
-	if errors.Is(err, errScheme) || errors.Is(err, errNoPage) {
-		return strings.TrimPrefix(err.Error(), "net::")
-	}
-	return fetch.ErrorCode(err)
-}
-
 // certErrorWhy is SSLErrorInfo's explanation.
 func certErrorWhy(err error, host string, now time.Time) template.HTML {
 	const cause = " This may be caused by a misconfiguration or an attacker intercepting your connection."
@@ -239,7 +231,7 @@ func errorPageHTML(target string, err error, strict, posted, light bool, now tim
 		}
 		title = host
 	}
-	code := netErrorCode(err)
+	code := fetch.ErrorCode(err)
 	d := struct {
 		Title, Host, Code, Side string
 		Icon                    template.Srcset
@@ -292,7 +284,7 @@ func (w *Tab) errorPage(ctx, load context.Context, view viewSize, target string,
 	}
 	f := w.webFetcher(ctx)
 	opt := w.pageOptions(ctx, load, view, f, nil)
-	opt.Opaque, opt.Icons = true, nil
+	opt.Opaque, opt.Icons, opt.Failure = true, nil, err
 	if opt.History != nil { // takeSteps leads back from the first page too
 		h := *opt.History
 		h.Before++

@@ -2,6 +2,7 @@ package devtools
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -79,6 +80,15 @@ type event struct {
 		}
 		Headers          map[string]string
 		RedirectResponse *struct{ Status int }
+		Initiator        struct {
+			Type, URL string
+			Stack     struct {
+				CallFrames []struct {
+					FunctionName, URL        string
+					LineNumber, ColumnNumber int
+				}
+			}
+		}
 	}
 	Result struct{ Body string }
 	Error  *Error
@@ -191,6 +201,26 @@ func TestNetwork(t *testing.T) {
 	}
 	if e := c.find(func(e event) bool { return e.Method == "Network.loadingFailed" }); e == nil || e.Params.ErrorText != "net::ERR_CONNECTION_REFUSED" {
 		t.Errorf("what fails: %+v", e)
+	}
+	resp, err := http.Get(at + "/s.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	script := string(text)
+	for _, w := range []struct{ path, want string }{
+		{"/", "{Type:other URL: Stack:{CallFrames:[]}}"},
+		{"/s.css", "{Type:parser URL:AT/ Stack:{CallFrames:[]}}"},
+		{"/moved", "{Type:script URL: Stack:{CallFrames:[{FunctionName: URL:AT/s.js LineNumber:0 ColumnNumber:0}]}}"},
+		{"/post", "{Type:script URL: Stack:{CallFrames:[{FunctionName: URL:AT/s.js LineNumber:0 ColumnNumber:" + itoa(strings.Index(script, "send(")) + "}]}}"},
+	} {
+		e := c.find(func(e event) bool {
+			return e.Method == "Network.requestWillBeSent" && e.Params.Request.URL == at+w.path
+		})
+		if got := strings.ReplaceAll(fmt.Sprintf("%+v", e.Params.Initiator), at, "AT"); got != w.want {
+			t.Errorf("who asked for %s: %s, want %s", w.path, got, w.want)
+		}
 	}
 	for i, w := range []struct{ do, path, more, want string }{
 		{"getResponseBody", "/s.css", "", "h1{color:red}"},

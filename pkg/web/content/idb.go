@@ -32,9 +32,25 @@ func (p *Page) idbHub() *idb.Hub {
 			save = p.store.IDB(context.WithoutCancel(p.ctxOrBG())) // other pages go on with it
 		}
 		b.idb = idb.New(save)
+		b.idb.Changed = func(key, name, store string) {
+			what := SiteDatabaseList
+			if store != "" {
+				what = SiteDatabaseStore
+			}
+			b.sites.changed(SiteChange{What: what, Key: key, Database: name, Store: store})
+		}
 	}
 	p.idb = b.idb
 	return p.idb
+}
+
+func sortedNames(m map[string]uint64) []string {
+	names := make([]string, 0, len(m))
+	for n := range m {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // idbHost is what scripts ask of indexedDB. An error is a string that begins
@@ -70,6 +86,9 @@ func (p *Page) idbCall(a []any) (any, error) {
 	case "open", "delete", "list":
 		if p.opaque {
 			return nil, fmt.Errorf("SecurityError:access to the Indexed Database API is denied in this context.")
+		}
+		if p.broadcast != nil && p.origin != "" {
+			p.broadcast.sites.use(p.storageKey())
 		}
 	}
 	// A page that is only being loaded waits for the answers.
@@ -121,13 +140,8 @@ func (p *Page) idbCall(a []any) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("UnknownError:%w", err)
 		}
-		names := make([]string, 0, len(m))
-		for n := range m {
-			names = append(names, n)
-		}
-		sort.Strings(names)
 		out := [][]any{}
-		for _, n := range names {
+		for _, n := range sortedNames(m) {
 			out = append(out, []any{n, m[n]})
 		}
 		b, _ := json.Marshal(out)
