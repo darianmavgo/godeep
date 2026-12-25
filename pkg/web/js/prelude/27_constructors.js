@@ -120,7 +120,7 @@
           if (signal) signal.removeEventListener("abort", stop);
           try { resolve(callback()); } catch (e) { reject(e); }
         } };
-        const add = () => { queue.push(task); setTimeout(pump, 0); };
+        const add = () => { queue.push(task); _int.__task(pump); };
         let timer = 0;
         const stop = () => {
           clearTimeout(timer);
@@ -132,7 +132,7 @@
         if (delay > 0) timer = setTimeout(add, delay); else add();
       });
     }
-    yield() { return new Promise((resolve) => { queue.unshift({ priority: "user-blocking", run: resolve }); setTimeout(pump, 0); }); }
+    yield() { return new Promise((resolve) => { queue.unshift({ priority: "user-blocking", run: resolve }); _int.__task(pump); }); }
   }
   const scheduler = new Scheduler();
   Object.defineProperty(g, "scheduler", { get() { return scheduler; }, set(v) { Object.defineProperty(g, "scheduler", { value: v, writable: true, configurable: true, enumerable: true }); }, configurable: true, enumerable: true });

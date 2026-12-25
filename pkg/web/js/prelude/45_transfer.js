@@ -139,7 +139,7 @@
       const it = of(this);
       if (!arguments.length) throw new TypeError("Failed to execute 'getAsString' on 'DataTransferItem': 1 argument required, but only 0 present.");
       if (callback !== null && callback !== undefined && typeof callback !== "function") throw new TypeError("Failed to execute 'getAsString' on 'DataTransferItem': parameter 1 is not of type 'Function'.");
-      if (callback && reads(it.store) && !it.file) { const text = it.text; setTimeout(() => callback(text), 0); }
+      if (callback && reads(it.store) && !it.file) { const text = it.text; _int.__task(() => callback(text)); }
     },
     getAsFile() { const it = of(this); return reads(it.store) && it.file || null; },
     webkitGetAsEntry() { of(this); return null; }, // files from other programs have one, and those can't be dropped here yet

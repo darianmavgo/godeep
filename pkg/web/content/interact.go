@@ -1353,8 +1353,10 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	case p.leads(at, cmp.Or(submitter, form), postForm(form, post), submitter, nil):
 	case post != nil:
 		post.InPlace = p.inPlace()
+		p.leadsAnew()
 		p.PendingPost = post
 	default:
+		p.leadsAnew()
 		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
 }

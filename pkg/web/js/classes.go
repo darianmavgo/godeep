@@ -79,6 +79,7 @@ func (r *Runtime) classes(only map[string]bool) {
 					c.proto.DefineProperty(k, *d)
 				}
 			}
+			c.proto.AddHidden(o)
 		}
 		r.v8iso.SetProto(c.proto, p.proto)
 		if !c.fn.FnOwner.IsDerived { // or super would call another constructor

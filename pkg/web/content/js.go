@@ -1486,6 +1486,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	if !p.take(func() {
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		if p.atHead != nil {
+			p.startLinks(p.atHead)
+		}
 		links = p.startLinks(p.Doc)
 		p.loadRules()
 		p.parsing = true
@@ -2808,7 +2811,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
-		if p.URL == aboutBlank && p.holder != nil {
+		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
 			return to, nil
@@ -3081,6 +3084,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			delete(p.answers, id)
 			rt.Done()
 		}
+		early := p.takeReadied(resolvedURL, method, fetchMode, creds, reqHeader, keep)
 		p.spawn(func(context.Context) {
 			defer func() {
 				fetchCancel()
@@ -3089,7 +3093,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.fetchMu.Unlock()
 			}()
 			streamed := false
-			res, err := p.do(steps.watch(fetchCtx), fetch.Request{
+			do := p.do
+			if early != nil {
+				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
+			}
+			res, err := do(steps.watch(fetchCtx), fetch.Request{
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -3126,7 +3134,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					entry.URL = ans.res.URL
 				}
 			}
-			if errors.Is(err, fetch.ErrCORS) {
+			if errors.Is(err, fetch.ErrCORS) && early == nil { // the link has told of it
 				by := "fetch"
 				if len(a) > 14 && a[14] == "xmlhttprequest" {
 					by = "xmlhttprequest"
@@ -3357,6 +3365,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
+				p.leadsAnew()
 				p.PendingNav = target
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
 				p.pendingNavPush = len(a) > 2
@@ -3396,12 +3405,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
 				p.Runtime.Post(func() { p.RunAddress(target, false) })
 			} else if target != "" {
+				p.leadsAnew()
 				p.PendingNav = target
 				p.PendingNavReplace = true
 			}
 		}
 		return nil, nil
 	case "reload":
+		p.leadsAnew()
 		p.PendingReload = true
 		return nil, nil
 	case "resetForm":
@@ -3517,7 +3528,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
-			if u, err := url.Parse(next); err != nil || p.origin != "" && !p.sameOrigin(u) {
+			here, _, _ := strings.Cut(p.URL, "#")
+			at, _, _ := strings.Cut(next, "#")
+			if u, err := url.Parse(next); err != nil || at != here && p.origin != "" && !p.sameOrigin(u) {
 				return nil, nil // the script was told
 			}
 			p.moveTo(next)
@@ -3616,6 +3629,9 @@ func noFrameScripts(n *dom.Node) bool {
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
+	if f := p.frames[n]; f != nil && f.page != nil {
+		f.page.leadsAnew() // this comes after what its scripts have asked for
+	}
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.leaveBlank(n)

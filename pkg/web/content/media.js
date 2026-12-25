@@ -1,10 +1,9 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, uuid) {
+(function (media, tracks, uuid, task) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
-  const task = (fn) => setTimeout(fn, 0);
   let sentTo = (ev) => ev.target; // and to see what an event was sent to, also in a shadow tree
   let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
   const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));

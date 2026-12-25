@@ -112,3 +112,24 @@ func TestEditByScript(t *testing.T) {
 		{`try { p.contentEditable = "what" } catch (e) { e.name + p.contentEditable }`, "SyntaxErrorinherit"},
 	})
 }
+
+// Lists, indenting and alignment change what is selected and no more. The
+// results are Chromium 162's.
+func TestEditLists(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=e contenteditable></div><script>
+const run = (html, from, to, command) => {
+	e.innerHTML = html;
+	getSelection().setBaseAndExtent(document.getElementById(from), 0, document.getElementById(to), 1);
+	const ok = document.execCommand(command);
+	return ok + e.innerHTML.replace(/ (id|style|class)="[^"]*"/g, "");
+};</script>`)
+	evalAll(t, p, [][2]string{
+		{`run("<ul><li>a</li><li id=b>b</li><li>c</li></ul>", "b", "b", "insertorderedlist")`, "true<ul><li>a</li></ul><ol><li>b</li></ol><ul><li>c</li></ul>"},
+		{`run("<ol><li>a</li></ol><p id=b>b</p><ol><li>c</li></ol>", "b", "b", "insertorderedlist")`, "true<ol><li>a</li><li>b</li><li>c</li></ol>"},
+		{`run("<ol><li id=a>a</li><ol><li>b</li></ol></ol>", "a", "a", "indent")`, "true<ol><ol><li>a</li><li>b</li></ol></ol>"},
+		{`run("<table><tbody><tr><td id=a>a</td><td id=b>b</td></tr></tbody></table>", "a", "b", "insertunorderedlist")`, "true<table><tbody><tr><td><ul><li>a</li></ul></td><td><ul><li>b</li></ul></td></tr></tbody></table>"},
+		{`run("<p id=a>a</p>", "a", "a", "outdent")`, "true<p>a</p>"},
+		{`run("<p id=a>a</p>", "a", "a", "justifyleft") + a.hasAttribute("style")`, "true<p>a</p>false"},
+		{`run("<p id=a>a</p>", "a", "a", "justifyright") + a.style.textAlign`, "true<p>a</p>right"},
+	})
+}

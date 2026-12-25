@@ -242,6 +242,32 @@ func (iso *Isolate) groupBy(ctx Ctx, items, fn V, key func(V) (V, error), add fu
 	})
 }
 
+// ShowGetter lets the global object describe its property k, which is a value so
+// that its use is fast, as an accessor with get and set, which may be nil. A page may take the getter from
+// there and call it on the windows of its frames.
+func (iso *Isolate) ShowGetter(k string, get, set *value.Function) {
+	if iso.getterOf == nil {
+		iso.getterOf = map[string][2]*value.Function{}
+	}
+	iso.getterOf[k] = [2]*value.Function{get, set}
+}
+
+// asShown is d, the property k of o, as scripts see it described.
+func (iso *Isolate) asShown(o V, k string, d *ignition.Desc) *ignition.Desc {
+	if d == nil || !d.HasValue || iso.getterOf == nil || o.Kind() != value.KindObject || o.Obj() != iso.global {
+		return d
+	}
+	f, ok := iso.getterOf[k]
+	if !ok || d.Writable != (f[1] != nil) { // or a script has replaced it
+		return d
+	}
+	var set V
+	if f[1] != nil {
+		set = value.FromFunc(f[1])
+	}
+	return &ignition.Desc{Get: value.FromFunc(f[0]), Set: set, HasGet: true, HasSet: true, Enumerable: d.Enumerable, HasEnumerable: true, Configurable: d.Configurable, HasConfigurable: true}
+}
+
 func (iso *Isolate) installObject() {
 	p := iso.objProto
 	call := func(ctx Ctx, _ V, a []V) (V, error) {
@@ -306,7 +332,7 @@ func (iso *Isolate) installObject() {
 		if err != nil || d == nil {
 			return V{}, err
 		}
-		return ignition.FromDesc(iso, d), nil
+		return ignition.FromDesc(iso, iso.asShown(o, k, d)), nil
 	})
 	iso.method(c, "getOwnPropertyDescriptors", 1, func(ctx Ctx, _ V, a []V) (V, error) {
 		o, err := ignition.ToObj(iso, arg(a, 0))
@@ -324,7 +350,7 @@ func (iso *Isolate) installObject() {
 				return V{}, err
 			}
 			if d != nil {
-				r.Define(k, ignition.FromDesc(iso, d), value.DefaultFlags)
+				r.Define(k, ignition.FromDesc(iso, iso.asShown(o, k, d)), value.DefaultFlags)
 			}
 		}
 		return value.FromObject(r), nil
@@ -893,7 +919,7 @@ func (iso *Isolate) installFunction() {
 				return V{}, err
 			}
 		}
-		return iso.Call(ctx, this, arg(a, 0), l)
+		return iso.callOn(ctx, this, arg(a, 0), l)
 	})
 	t.ApplyFn = apply.Fn()
 	iso.method(p, "bind", 1, func(ctx Ctx, this V, a []V) (V, error) {
@@ -945,7 +971,7 @@ func (iso *Isolate) installFunction() {
 		if len(a) == 0 {
 			return iso.Call(ctx, this, V{}, nil)
 		}
-		return iso.Call(ctx, this, a[0], a[1:])
+		return iso.callOn(ctx, this, a[0], a[1:])
 	})
 	t.CallFn = call.Fn()
 	iso.method(p, "toString", 0, func(_ Ctx, this V, _ []V) (V, error) {

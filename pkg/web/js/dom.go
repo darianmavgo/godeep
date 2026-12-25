@@ -807,13 +807,18 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
-	case "classOp": // id, op("add"|"remove"|"toggle"), token
+	case "classOp": // id, op("add"|"remove"|"toggle"|"contains"), token
 		if n == nil || n.Type != dom.TypeElement {
 			return false, nil
 		}
 		cop := toStr(arg(1))
 		tok := toStr(arg(2))
+		// The class is written anew from its set of words, also if tok changes nothing
+		// in that (DOMTokenList::UpdateWithTokenSet).
 		cur := n.Get("class")
+		if cop == "contains" {
+			return dom.HasClassWord(cur, tok), nil
+		}
 		words := classWords(cur)
 		at := slices.Index(words, tok)
 		if cop == "remove" && !n.HasAttr("class") {

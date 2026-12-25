@@ -166,7 +166,7 @@
       if (c) { joined(c, this); contexts.set(this, c); } else contexts.delete(this);
       _int.__rawD("editContext", _int.__idOf(this), !!c);
       // Without it the element may take no focus any more.
-      if (!c && _int.__focusedOrBody() === this) g.setTimeout(() => { if (_int.__focusedOrBody() === this && !this.hasAttribute("tabindex") && _int.__hostOf(this) !== this) this.blur(); }, 0);
+      if (!c && _int.__focusedOrBody() === this) _int.__task(() => { if (_int.__focusedOrBody() === this && !this.hasAttribute("tabindex") && _int.__hostOf(this) !== this) this.blur(); });
     }, enumerable: true, configurable: true });
 
   // ---- What the person types. tell sends the host an event of input.

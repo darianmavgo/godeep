@@ -16,7 +16,7 @@ func TestFocusRing(t *testing.T) {
 	}
 	evals(t, p, [][2]string{
 		{`on("b")`, "btrue"}, {`on("c", {focusVisible: false})`, "cfalse"}, {`on("a", {focusVisible: false})`, "afalse"},
-		{`document.activeElement.focus({focusVisible: true}); ring()`, "atrue"},
+		{`document.activeElement.focus({focusVisible: true}); ring()`, "afalse"},
 	})
 	press("b")
 	evals(t, p, [][2]string{{`ring()`, "bfalse"}, {`on("c")`, "cfalse"}, {`on("a")`, "atrue"}, {`on("d", {focusVisible: true})`, "dtrue"}})
