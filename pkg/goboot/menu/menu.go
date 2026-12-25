@@ -11,13 +11,14 @@ import (
 // Entry is one bootable OS/kernel entry (GoDeep, Omarchy Linux, or any ARM64
 // Linux/BLS kernel on a FAT32 or ext2/3/4 partition).
 type Entry struct {
-	ID     string // short identifier ("godeep", "omarchy", ...)
+	ID     string // short identifier ("godeep", "omarchy", "macos", ...)
 	Title  string // human-readable menu label
 	Part   string // GPT PARTUUID (preferred) or GPT partition name / FS label
 	Kernel string // path on Part (raw ARM64 Image, Image.gz, or EFI zboot)
 	Initrd string // optional initramfs path on Part ("" or "-" for none)
 	DTB    string // optional DTB path on Part ("" or "-" for GoBoot's built-in DTB)
 	Args   string // kernel command line (/chosen/bootargs)
+	Action string // optional built-in action (e.g. "macos" to reboot for Apple Startup Picker)
 }
 
 // Config is a parsed goboot.conf file.
@@ -58,11 +59,13 @@ func Parse(data []byte) (*Config, error) {
 		if cur == nil {
 			return nil
 		}
-		if cur.Kernel == "" {
-			return fmt.Errorf("menu: entry %q missing kernel", cur.ID)
-		}
-		if cur.Part == "" {
-			return fmt.Errorf("menu: entry %q missing part", cur.ID)
+		if cur.Action == "" {
+			if cur.Kernel == "" {
+				return fmt.Errorf("menu: entry %q missing kernel", cur.ID)
+			}
+			if cur.Part == "" {
+				return fmt.Errorf("menu: entry %q missing part", cur.ID)
+			}
 		}
 		if cur.Title == "" {
 			cur.Title = cur.ID
@@ -131,6 +134,8 @@ func Parse(data []byte) (*Config, error) {
 			} else if v != "" {
 				cur.Args += " " + v
 			}
+		case "action":
+			cur.Action = v
 		}
 	}
 	if err := flush(); err != nil {

@@ -24,11 +24,11 @@ func TestModesCommands(t *testing.T) {
 		arg  string
 		want []string
 	}{
-		{"--modes", []string{"* gomium162", "chromium162", "native", "dev"}},
+		{"--modes", []string{"* chromium162", "gomium162", "native", "dev"}},
 		{"--compare-modes", []string{"chromium162", "gomium162", "browser_identity.user_agent", "values differ"}},
 		{"--compare-modes=dev,native", []string{"dev", "native", "cache.kept"}},
-		{"--choose-mode=native", []string{"native is kept", "starts in gomium162"}},
-		{"--modes", []string{"* gomium162"}},
+		{"--choose-mode=native", []string{"Gomium will start in native"}},
+		{"--modes", []string{"* native"}},
 		{"--mode-gaps", []string{"request.priority.image", "navigator.webdriver", "fixed"}},
 	} {
 		got, err := run(st, c.arg)
@@ -47,7 +47,7 @@ func TestModesCommands(t *testing.T) {
 	if _, err := run(nil, "--choose-mode=dev"); err == nil {
 		t.Error("chosen without a place to keep it")
 	}
-	if got, err := run(nil, "--modes"); err != nil || !strings.Contains(got, "* gomium162") {
+	if got, err := run(nil, "--modes"); err != nil || !strings.Contains(got, "* chromium162") {
 		t.Errorf("%s, %v", got, err)
 	}
 	for _, bad := range []string{"--mode", "--choose-mode=", "--compare-modes=a"} {
@@ -57,17 +57,17 @@ func TestModesCommands(t *testing.T) {
 	}
 }
 
-// A session starts in gomium162, whatever was chosen, or in the mode of its own
-// switch, with the values that the table has then.
+// A session starts in the chosen mode (or chromium162 by default), or in the
+// mode of its own switch, with the values that the table has then.
 func TestSessionMode(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	if err := st.ChooseBrowserMode(t.Context(), "native"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Query(t.Context(), `UPDATE browser_settings SET value = '3' WHERE mode = 'gomium162' AND setting = 'connection.per_host'`, true); err != nil {
+	if _, err := st.Query(t.Context(), `UPDATE browser_settings SET value = '3' WHERE mode = 'native' AND setting = 'connection.per_host'`, true); err != nil {
 		t.Fatal(err)
 	}
-	for arg, want := range map[string]string{"": "gomium162", "dev": "dev", "chromium162": "chromium162"} {
+	for arg, want := range map[string]string{"": "native", "dev": "dev", "chromium162": "chromium162"} {
 		s, err := NewWebSession(t.Context(), &WebTermOptions{Mode: arg}, WebTermEnv{Store: st})
 		if err != nil {
 			t.Fatal(err)
@@ -75,7 +75,7 @@ func TestSessionMode(t *testing.T) {
 		if got := s.fetcher.Mode().Name; got != want {
 			t.Errorf("--mode=%s: %s", arg, got)
 		}
-		if got := s.fetcher.Mode().Int("connection.per_host"); (got == 3) != (want == "gomium162") {
+		if got := s.fetcher.Mode().Int("connection.per_host"); (got == 3) != (want == "native") {
 			t.Errorf("--mode=%s: %d connections to a host", arg, got)
 		}
 		s.Close()

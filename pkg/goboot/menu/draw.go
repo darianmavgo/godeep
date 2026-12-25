@@ -28,9 +28,14 @@ func Frame(st *State, banner string, clear bool) string {
 		num := i + 1
 		if i == st.Selected {
 			line("  \x1b[1;32m▸ [%d] %s\x1b[0m", num, e.Title)
-			if e.Initrd != "" {
+			switch {
+			case e.Action == "macos":
+				line("        \x1b[36maction:\x1b[0m reboot — hold power button for Apple Startup Picker")
+			case e.Action != "":
+				line("        \x1b[36maction:\x1b[0m %s", e.Action)
+			case e.Initrd != "":
 				line("        \x1b[36mkernel:\x1b[0m %s  \x1b[36minitrd:\x1b[0m %s", e.Kernel, e.Initrd)
-			} else {
+			default:
 				line("        \x1b[36mkernel:\x1b[0m %s", e.Kernel)
 			}
 		} else {

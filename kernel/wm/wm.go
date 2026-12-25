@@ -915,6 +915,7 @@ type Window struct {
 	slot        image.Rectangle // assigned frame rectangle when tiled/fullscreen/resized
 	untiled     image.Rectangle // its frame before it was put in a half of the screen
 	unfull      image.Rectangle // a floating window's frame before full screen
+	savedFloat  image.Rectangle // floating frame remembered across tiling/floating mode switches
 	events      chan input.Event
 	closeReq    chan struct{}
 	resizeCh    chan image.Point
@@ -1288,6 +1289,12 @@ func (m *Manager) movePointer(p image.Point) {
 		}
 		m.damage = m.damage.Union(m.drag.outer())
 		to := p.Sub(m.dragOff)
+		if !m.drag.over.on {
+			minY := m.workRect(m.drag.ws).Min.Y + m.th.BorderW + m.drag.titleH()
+			if to.Y < minY {
+				to.Y = minY
+			}
+		}
 		if s := m.drag.slot; !s.Empty() { // its client hasn't taken a new size yet
 			m.drag.slot = s.Add(to.Sub(m.drag.at))
 		}
@@ -1435,8 +1442,10 @@ func (m *Manager) handle(e input.Event) {
 			}
 		}
 		if !e.Down && m.drag != nil {
-			m.droppedOn(m.drag)
+			w := m.drag
+			m.droppedOn(w)
 			m.drag = nil
+			m.snapOnDrop(w, m.ptr)
 			return
 		}
 		if w != nil && m.ptr.In(w.content()) {

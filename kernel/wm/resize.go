@@ -48,10 +48,10 @@ func (m *Manager) drawLeftButtons(w *Window, focused bool, clip image.Rectangle)
 
 // sizing is a window whose edge or corner is being dragged.
 type sizing struct {
-	win              *Window
-	left, right, bot bool
-	from             image.Rectangle // its frame when the drag began
-	at               image.Point     // and the pointer
+	win                   *Window
+	left, right, top, bot bool
+	from                  image.Rectangle // its frame when the drag began
+	at                    image.Point     // and the pointer
 }
 
 const (
@@ -59,19 +59,38 @@ const (
 	minWinH = 120
 )
 
-// startSizing begins resizing w if p is on one of its edges. The top edge
-// is the title bar, which moves the window.
+// startSizing begins resizing w if p is on one of its edges or corners.
+// The top border strip (topEdge) resizes the top edge; the rest of the title
+// bar moves the window.
 func (m *Manager) startSizing(w *Window, p image.Point) bool {
 	if !w.floating || w.fullscreen != 0 || m.th.TitleH == 0 && !w.over.on {
 		return false
 	}
-	f, e := w.frame(), m.th.BorderW+4*m.th.Scale
-	z := sizing{win: w, left: p.X < f.Min.X+e, right: p.X >= f.Max.X-e, bot: p.Y >= f.Max.Y-e, from: f, at: p}
-	if !z.left && !z.right && !z.bot || p.Y < f.Min.Y+m.th.BorderW+w.titleH() {
+	f := w.frame()
+	e := m.th.BorderW + 5*m.th.Scale
+	topEdge := m.th.BorderW + 4*m.th.Scale
+	z := sizing{
+		win:   w,
+		left:  p.X < f.Min.X+e,
+		right: p.X >= f.Max.X-e,
+		top:   p.Y < f.Min.Y+topEdge,
+		bot:   p.Y >= f.Max.Y-e,
+		from:  f,
+		at:    p,
+	}
+	if !z.left && !z.right && !z.top && !z.bot {
+		return false
+	}
+	// Inside the title bar below the top resize strip, only left/right edges
+	// resize if not on the traffic-light buttons; otherwise the title bar moves.
+	if !z.top && p.Y < f.Min.Y+m.th.BorderW+w.titleH() {
 		return false
 	}
 	corner := 12 * m.th.Scale // near a corner both edges move
-	if z.bot {
+	if z.top {
+		z.left = p.X < f.Min.X+corner
+		z.right = p.X >= f.Max.X-corner
+	} else if z.bot {
 		z.left = p.X < f.Min.X+corner
 		z.right = p.X >= f.Max.X-corner
 	} else if p.Y >= f.Max.Y-corner {
@@ -84,11 +103,15 @@ func (m *Manager) startSizing(w *Window, p image.Point) bool {
 func (m *Manager) sizeTo(p image.Point) {
 	z, s := m.sizing, m.th.Scale
 	d, r := p.Sub(z.at), z.from
+	work := m.workRect(z.win.ws)
 	if z.left {
 		r.Min.X = min(r.Min.X+d.X, r.Max.X-minWinW*s)
 	}
 	if z.right {
 		r.Max.X = max(r.Max.X+d.X, r.Min.X+minWinW*s)
+	}
+	if z.top {
+		r.Min.Y = max(work.Min.Y, min(r.Min.Y+d.Y, r.Max.Y-minWinH*s))
 	}
 	if z.bot {
 		r.Max.Y = max(r.Max.Y+d.Y, r.Min.Y+minWinH*s)
@@ -120,6 +143,25 @@ func (w *Window) settle() {
 	}
 	if c := w.content(); c.Size() == image.Pt(w.w, w.h) {
 		w.slot, w.at = image.Rectangle{}, c.Min
+	}
+}
+
+// snapOnDrop snaps a dragged floating window to the left half, right half, or
+// full work area when released against the corresponding screen edge in macOS
+// (non-tiling) mode.
+func (m *Manager) snapOnDrop(w *Window, p image.Point) {
+	if m.th.Tiling || !w.floating || w.over.on || w.fullscreen != 0 {
+		return
+	}
+	work := m.workRect(w.ws)
+	margin := max(8, 8*m.th.Scale)
+	switch {
+	case p.X <= work.Min.X+margin:
+		m.tileFloating(w, TileLeft)
+	case p.X >= work.Max.X-margin:
+		m.tileFloating(w, TileRight)
+	case p.Y <= work.Min.Y+margin:
+		m.tileFloating(w, TileTop)
 	}
 }
 
@@ -161,7 +203,8 @@ func (m *Manager) tileFloating(w *Window, mode TileMode) {
 }
 
 // rearrange follows a change of the layout: tiles become windows of their
-// own, cascaded, and windows that weren't opened to float become tiles.
+// own (restoring their remembered floating frame when available, else
+// cascaded), and windows that weren't opened to float become tiles.
 func (m *Manager) rearrange() {
 	n := 0
 	for _, w := range m.wins {
@@ -170,6 +213,9 @@ func (m *Manager) rearrange() {
 		}
 		w.unfull = image.Rectangle{}
 		if m.th.Tiling {
+			if w.floating && w.fullscreen == 0 {
+				w.savedFloat = w.frame()
+			}
 			w.floating = false
 			if w.fullscreen == 0 {
 				w.slot = image.Rectangle{}
@@ -178,10 +224,15 @@ func (m *Manager) rearrange() {
 		}
 		w.floating = true
 		work := m.workRect(w.ws)
-		size := image.Pt(work.Dx()*3/5, work.Dy()*3/5)
-		at := work.Min.Add(image.Pt(m.th.Gap, m.th.Gap).Mul(1 + n%6))
-		n++
-		r := image.Rectangle{Min: at, Max: at.Add(size)}
+		r := w.savedFloat
+		if r.Empty() || r.Dx() < minWinW*m.th.Scale || r.Dy() < minWinH*m.th.Scale {
+			size := image.Pt(work.Dx()*3/5, work.Dy()*3/5)
+			at := work.Min.Add(image.Pt(m.th.Gap, m.th.Gap).Mul(1 + n%6))
+			n++
+			r = image.Rectangle{Min: at, Max: at.Add(size)}
+		} else if r.Min.Y < work.Min.Y {
+			r = r.Add(image.Pt(0, work.Min.Y-r.Min.Y))
+		}
 		if w.fullscreen != 0 {
 			w.unfull = r
 			continue

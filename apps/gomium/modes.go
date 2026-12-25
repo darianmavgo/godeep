@@ -26,7 +26,7 @@ func RunModes(ctx context.Context, o *CLIOptions, st *settings.Store, out io.Wri
 		if err := st.ChooseBrowserMode(ctx, o.ChooseMode); err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(out, "The choice %s is kept, but Gomium starts in %s for now; --mode=%s is for one launch.\n", o.ChooseMode, mode.Today, o.ChooseMode); err != nil {
+		if _, err := fmt.Fprintf(out, "Gomium will start in %s; --mode=%s is for one launch.\n", o.ChooseMode, o.ChooseMode); err != nil {
 			return err
 		}
 	}
@@ -52,7 +52,7 @@ func RunModes(ctx context.Context, o *CLIOptions, st *settings.Store, out io.Wri
 		a, b := two[0], two[1]
 		if a == "" {
 			if a, b = mode.Default, now.Name; a == b {
-				b = "native"
+				b = mode.Today
 			}
 		}
 		diff, err := t.Compare(a, b, mode.Platform())

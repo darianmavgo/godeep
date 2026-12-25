@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"time"
 
 	"godeep/assets/dtb"
 	"godeep/board/goboot"
@@ -191,69 +192,88 @@ func bootFromDisk(pl *platform, set *payload.Set) error {
 		}
 	}
 
-	// If goboot/goboot.conf exists on the boot partition, show the interactive
-	// boot menu (and append any freedesktop BLS entries found on the SSD).
+	// Build the interactive boot menu: start from goboot/goboot.conf when
+	// present, then append GoDeep slots, discovered Omarchy/BLS entries, and
+	// macOS so all three are always offered.
 	menuShown := tryConsumed
 	if !tryConsumed {
-	if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
-		cfg, perr := menu.Parse(rawCfg)
-		if perr != nil {
-			say("menu: goboot/goboot.conf: %v (falling back to boot=)\n", perr)
-		} else {
-			seenID := map[string]bool{}
-			for _, e := range cfg.Entries {
-				seenID[e.ID] = true
-			}
-			for _, bls := range d.DiscoverBLS() {
-				if !seenID[bls.ID] {
-					cfg.Entries = append(cfg.Entries, bls)
-					seenID[bls.ID] = true
-				}
-			}
-			// Offer both GoDeep boot slots when their Image.gz exists.
-			for _, slot := range netslot.All() {
-				id := "godeep-slot-" + string(slot)
-				if seenID[id] {
-					continue
-				}
-				part, ok := findSlotPart(d, slot)
-				if !ok {
-					continue
-				}
-				if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
-					continue
-				}
-				cfg.Entries = append(cfg.Entries, menu.Entry{
-					ID:     id,
-					Title:  netslot.Title(slot),
-					Part:   part,
-					Kernel: netslot.ImageRel,
-				})
-				seenID[id] = true
-			}
-			if hasActive {
-				cfg.Default = "godeep-slot-" + string(active)
-			}
-			if len(cfg.Entries) > 0 {
-				sel := runBootMenu(cfg)
-				say("menu: booting %q (%s on %s)\n", sel.Title, sel.Kernel, sel.Part)
-				targetPart = sel.Part
-				targetKernel = sel.Kernel
-				targetDTB = sel.DTB
-				targetInitrd = sel.Initrd
-				args := sel.Args
-				if sel.ID == "omarchy" {
-					// Panel console for this entry only. GoDeep keeps its own.
-					consoleOnFB = true
-					args = menu.VisibleConsole(args)
-				}
-				if args != "" {
-					chosen = setChosenVar(chosen, "chosen.bootargs", args)
-				}
-				menuShown = true
+		cfg := &menu.Config{Timeout: 3}
+		if rawCfg, cerr := d.ReadFile(spec.PartUUID, "goboot/goboot.conf"); cerr == nil {
+			if parsed, perr := menu.Parse(rawCfg); perr != nil {
+				say("menu: goboot/goboot.conf: %v (using discovered entries)\n", perr)
+			} else {
+				cfg = parsed
 			}
 		}
-	}
+		seenID := map[string]bool{}
+		for _, e := range cfg.Entries {
+			seenID[e.ID] = true
+		}
+		// Offer both GoDeep boot slots when their Image.gz exists.
+		for _, slot := range netslot.All() {
+			id := "godeep-slot-" + string(slot)
+			if seenID[id] {
+				continue
+			}
+			part, ok := findSlotPart(d, slot)
+			if !ok {
+				continue
+			}
+			if _, err := d.ReadFile(part, netslot.ImageRel); err != nil {
+				continue
+			}
+			cfg.Entries = append(cfg.Entries, menu.Entry{
+				ID:     id,
+				Title:  netslot.Title(slot),
+				Part:   part,
+				Kernel: netslot.ImageRel,
+			})
+			seenID[id] = true
+		}
+		// Offer Omarchy / Linux BLS entries discovered on the SSD.
+		for _, bls := range d.DiscoverBLS() {
+			if !seenID[bls.ID] {
+				cfg.Entries = append(cfg.Entries, bls)
+				seenID[bls.ID] = true
+			}
+		}
+		// Offer macOS (reboots for the Apple Startup Picker).
+		if !seenID["macos"] {
+			cfg.Entries = append(cfg.Entries, menu.Entry{
+				ID:     "macos",
+				Title:  "macOS",
+				Action: "macos",
+			})
+			seenID["macos"] = true
+		}
+		if hasActive {
+			cfg.Default = "godeep-slot-" + string(active)
+		}
+		if len(cfg.Entries) > 0 {
+			sel := runBootMenu(cfg)
+			if sel.Action == "macos" {
+				d.Close()
+				say("menu: rebooting for macOS — hold the power button for the Apple Startup Picker...\n")
+				time.Sleep(2 * time.Second)
+				pl.wdt.Reboot(goboot.Bus())
+				return nil
+			}
+			say("menu: booting %q (%s on %s)\n", sel.Title, sel.Kernel, sel.Part)
+			targetPart = sel.Part
+			targetKernel = sel.Kernel
+			targetDTB = sel.DTB
+			targetInitrd = sel.Initrd
+			args := sel.Args
+			if sel.ID == "omarchy" {
+				// Panel console for this entry only. GoDeep keeps its own.
+				consoleOnFB = true
+				args = menu.VisibleConsole(args)
+			}
+			if args != "" {
+				chosen = setChosenVar(chosen, "chosen.bootargs", args)
+			}
+			menuShown = true
+		}
 	}
 	// No menu: boot the active GoDeep slot when present.
 	if !menuShown && hasActive {
