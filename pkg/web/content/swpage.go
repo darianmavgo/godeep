@@ -25,6 +25,13 @@ type arrived struct {
 	redirects int
 	crossed   bool // one of those led to another origin
 	status    int
+	begun     time.Time // when it was asked for
+	in        *Incoming // the answer
+	steps     *steps    // of the request
+}
+
+func newArrived(in *Incoming, begun time.Time) *arrived {
+	return &arrived{client: newClientID(), begun: begun, in: in, steps: &steps{}}
 }
 
 func (a *arrived) name() string {
@@ -38,11 +45,12 @@ func (a *arrived) name() string {
 // that o is for, as Incoming.Fetch does, but also by way of service workers.
 // The page is made with o. in is the answer.
 func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
-	o.came = &arrived{client: newClientID()}
+	came := newArrived(in, in.made)
+	o.came = came
 	by := *o
 	f := by.Fetcher
 	if by.NoWorkerPages || by.Broadcast == nil || !by.Broadcast.outlives() || by.Opaque {
-		return func(ctx context.Context, r fetch.Request) { in.Fetch(ctx, f, asAgain(r, by.Visit)) }
+		return func(ctx context.Context, r fetch.Request) { in.Fetch(came.steps.watch(ctx), f, asAgain(r, by.Visit)) }
 	}
 	h, nav, client, ports := by.Broadcast.serviceWorkers(), &swRequest{Reload: by.Visit == "reload"}, "", (*portHub)(nil)
 	if by.Visit == "back_forward" {
@@ -53,7 +61,7 @@ func (o *Options) FetchPage(in *Incoming) func(context.Context, fetch.Request) {
 		client = h.clientIn(by.Window)
 	}
 	return func(ctx context.Context, r fetch.Request) {
-		in.fetch(ctx, asAgain(r, by.Visit), func(ctx context.Context, r fetch.Request) (*fetch.Response, error) {
+		in.fetch(came.steps.watch(ctx), asAgain(r, by.Visit), func(ctx context.Context, r fetch.Request) (*fetch.Response, error) {
 			return h.document(ctx, r, client, nav, by.came, f.Do, func(u *url.URL) *Page {
 				// Who the worker for u starts with: there is no page yet.
 				q := &Page{

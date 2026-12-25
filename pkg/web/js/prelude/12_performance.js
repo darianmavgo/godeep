@@ -22,32 +22,49 @@
   };
   const shown = (v) => (Array.isArray(v) ? v.map(shown) : v !== null && typeof v === "object" && facts.has(v) && typeof v.toJSON === "function" ? v.toJSON() : v);
   const attributes = new Map(); // prototype → names, for toJSON
-  // iface is an interface that scripts can't make objects of.
-  const iface = (name, Parent, names) => {
+  // Made last, as the browser's own have it after their attributes.
+  const constructorLast = (C) => { delete C.prototype.constructor; define_(C.prototype, "constructor", { value: C, writable: true, configurable: true }); };
+  // iface is an interface that scripts can't make objects of. json has the names in
+  // the order that toJSON gives them in, if that is another; null: it has no toJSON.
+  const iface = (name, Parent, names, json) => {
     const C = Parent ? { [name]: class extends Parent { constructor() { throw illegal(); } } }[name] : { [name]: class { constructor() { throw illegal(); } } }[name];
-    attribute(C, names);
+    attribute(C, names, json);
     define(g, name, C);
     return C;
   };
-  function attribute(C, names) {
-    attributes.set(C.prototype, names);
+  function attribute(C, names, json = names) {
+    attributes.set(C.prototype, json || []);
     for (const n of names) {
       const d = { get [n]() { return of(this)[n]; } };
       define_(C.prototype, n, { get: Object.getOwnPropertyDescriptor(d, n).get, enumerable: true, configurable: true });
     }
-    // Each has its own, with the attributes of those it extends.
+    if (!json) return constructorLast(C);
+    // Each has its own, with the attributes of those it extends, and the paint's
+    // times before its own.
     const j = { toJSON() {
       of(this);
       const out = {}, chain = [];
       for (let p = C.prototype; p; p = Object.getPrototypeOf(p)) if (attributes.has(p)) chain.unshift(attributes.get(p));
-      for (const l of chain) for (const k of l) if (k !== "element" && k !== "target") out[k] = shown(this[k]);
+      chain.forEach((l, i) => {
+        if (i === 1 && l.includes("paintTime")) for (const k of painted) out[k] = this[k];
+        for (const k of l) if (!notShown.has(k) && !(k in out)) out[k] = shown(this[k]);
+      });
       return out;
     } };
     define_(C.prototype, "toJSON", { value: j.toJSON, writable: true, enumerable: true, configurable: true });
+    constructorLast(C);
   }
-  const make = (C, values) => { const o = Object.create(C.prototype); facts.set(o, values); return o; };
+  const painted = ["paintTime", "presentationTime"], notShown = new Set(["element", "target", "node", "window"]);
+  // navigationId is the number of the visit, which every entry has.
+  const navigationId = 100 + Math.floor(Math.random() * 9901);
+  const make = (C, values) => {
+    const o = Object.create(C.prototype);
+    if (values.entryType !== undefined && values.navigationId === undefined) values.navigationId = navigationId;
+    facts.set(o, values);
+    return o;
+  };
 
-  const PerformanceEntry = iface("PerformanceEntry", null, ["name", "entryType", "startTime", "duration"]);
+  const PerformanceEntry = iface("PerformanceEntry", null, ["name", "entryType", "startTime", "duration", "navigationId"]);
   class PerformanceMark extends PerformanceEntry {
     constructor(name, options = {}) {
       const what = "Failed to construct 'PerformanceMark': ";
@@ -63,30 +80,48 @@
         if (startTime < 0) throw new TypeError(what + "'" + name + "' cannot have a negative start time.");
       }
       const o = Object.create(new.target.prototype);
-      facts.set(o, { name, entryType: "mark", startTime, duration: 0, detail: copied(options.detail) });
+      facts.set(o, { name, entryType: "mark", startTime, duration: 0, navigationId, detail: copied(options.detail) });
       return o;
     }
   }
   const copied = (d) => (d === undefined || d === null ? null : g.structuredClone(d));
-  attribute(PerformanceMark, ["detail"]);
+  attribute(PerformanceMark, ["detail"], null);
   define(g, "PerformanceMark", PerformanceMark);
-  const PerformanceMeasure = iface("PerformanceMeasure", PerformanceEntry, ["detail"]);
+  const PerformanceMeasure = iface("PerformanceMeasure", PerformanceEntry, ["detail"], null);
   const PerformanceServerTiming = iface("PerformanceServerTiming", null, ["name", "duration", "description"]);
   const requestTimes = ["redirectStart", "redirectEnd", "fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "secureConnectionStart", "connectEnd", "requestStart",
-    "finalResponseHeadersStart", "firstInterimResponseStart", "responseStart", "responseEnd"];
-  const PerformanceResourceTiming = iface("PerformanceResourceTiming", PerformanceEntry, ["initiatorType", "deliveryType", "nextHopProtocol", "renderBlockingStatus", "contentType", "contentEncoding",
-    "workerStart", ...requestTimes, "transferSize", "encodedBodySize", "decodedBodySize", "responseStatus", "serverTiming"]);
+    "responseStart", "firstInterimResponseStart", "finalResponseHeadersStart", "responseEnd"];
+  // What a service worker's routes had to do with it.
+  const routed = { workerRouterEvaluationStart: 0, workerCacheLookupStart: 0, workerMatchedRouterSource: "", workerFinalRouterSource: "", workerMatchedSourceType: "", workerFinalSourceType: "" };
+  const PerformanceResourceTiming = iface("PerformanceResourceTiming", PerformanceEntry, ["initiatorType", "nextHopProtocol", "deliveryType", "workerStart", "redirectStart", "redirectEnd", "fetchStart",
+    "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "secureConnectionStart", "requestStart", "responseStart", "responseEnd", "transferSize", "encodedBodySize", "decodedBodySize",
+    "serverTiming", "renderBlockingStatus", "responseStatus", "contentType", "contentEncoding", "finalResponseHeadersStart", "firstInterimResponseStart",
+    "workerRouterEvaluationStart", "workerCacheLookupStart", "workerMatchedSourceType", "workerFinalSourceType", "workerMatchedRouterSource", "workerFinalRouterSource"],
+  ["initiatorType", "deliveryType", "nextHopProtocol", "renderBlockingStatus", "contentType", "contentEncoding", "workerStart", ...Object.keys(routed), ...requestTimes,
+    "transferSize", "encodedBodySize", "decodedBodySize", "responseStatus", "serverTiming"]);
+  const PerformanceTimingConfidence = iface("PerformanceTimingConfidence", null, ["randomizedTriggerRate", "value"]);
   const PerformanceNavigationTiming = iface("PerformanceNavigationTiming", PerformanceResourceTiming, ["unloadEventStart", "unloadEventEnd", "domInteractive", "domContentLoadedEventStart",
-    "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd", "type", "redirectCount", "activationStart", "criticalCHRestart", "notRestoredReasons"]);
+    "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd", "type", "redirectCount", "confidence", "criticalCHRestart", "activationStart", "notRestoredReasons"],
+  ["unloadEventStart", "unloadEventEnd", "domInteractive", "domContentLoadedEventStart", "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd", "type", "redirectCount",
+    "activationStart", "criticalCHRestart", "notRestoredReasons", "confidence"]);
   const PerformancePaintTiming = iface("PerformancePaintTiming", PerformanceEntry, ["paintTime", "presentationTime"]);
-  const LargestContentfulPaint = iface("LargestContentfulPaint", PerformanceEntry, ["renderTime", "loadTime", "size", "id", "url", "element", "paintTime", "presentationTime"]);
-  const PerformanceElementTiming = iface("PerformanceElementTiming", PerformanceEntry, ["renderTime", "loadTime", "intersectionRect", "identifier", "naturalWidth", "naturalHeight", "id", "element", "url", "paintTime", "presentationTime"]);
+  const LargestContentfulPaint = iface("LargestContentfulPaint", PerformanceEntry, ["renderTime", "loadTime", "size", "id", "url", "element", ...painted],
+    ["size", "renderTime", "loadTime", "id", "url", ...painted]);
+  const PerformanceElementTiming = iface("PerformanceElementTiming", PerformanceEntry, ["renderTime", "loadTime", "intersectionRect", "identifier", "naturalWidth", "naturalHeight", "id", "element", "url", ...painted]);
   const PerformanceLongTaskTiming = iface("PerformanceLongTaskTiming", PerformanceEntry, ["attribution"]);
   const TaskAttributionTiming = iface("TaskAttributionTiming", PerformanceEntry, ["containerType", "containerSrc", "containerId", "containerName"]);
-  const PerformanceEventTiming = iface("PerformanceEventTiming", PerformanceEntry, ["processingStart", "processingEnd", "cancelable", "target", "interactionId"]);
+  const PerformanceEventTiming = iface("PerformanceEventTiming", PerformanceEntry, ["processingStart", "processingEnd", "cancelable", "target", "interactionId"],
+    ["interactionId", "processingStart", "processingEnd", "cancelable"]);
   const LayoutShift = iface("LayoutShift", PerformanceEntry, ["value", "hadRecentInput", "lastInputTime", "sources"]);
   const LayoutShiftAttribution = iface("LayoutShiftAttribution", null, ["node", "previousRect", "currentRect"]);
-  const VisibilityStateEntry = iface("VisibilityStateEntry", PerformanceEntry, []);
+  const VisibilityStateEntry = iface("VisibilityStateEntry", PerformanceEntry, [], null);
+  const PerformanceLongAnimationFrameTiming = iface("PerformanceLongAnimationFrameTiming", PerformanceEntry, ["renderStart", "styleAndLayoutStart", "firstUIEventTimestamp", "blockingDuration", "scripts",
+    "styleDuration", "layoutDuration", ...painted], ["renderStart", "styleAndLayoutStart", "firstUIEventTimestamp", "blockingDuration", "styleDuration", "layoutDuration", "scripts"]);
+  iface("PerformanceScriptTiming", PerformanceEntry, ["invokerType", "invoker", "windowAttribution", "executionStart", "forcedStyleAndLayoutDuration", "pauseDuration", "window", "sourceURL",
+    "sourceFunctionName", "sourceCharPosition", "forcedStyleDuration", "forcedLayoutDuration"], ["invoker", "invokerType", "windowAttribution", "executionStart", "forcedStyleAndLayoutDuration",
+    "forcedStyleDuration", "forcedLayoutDuration", "pauseDuration", "sourceURL", "sourceFunctionName", "sourceCharPosition"]);
+  iface("InteractionContentfulPaint", PerformanceEntry, ["largestContentfulPaint", "interactionId", ...painted]);
+  iface("PerformanceSoftNavigation", PerformanceEntry, ["navigationType", "interactionId", ...painted], null);
 
   // ---- The timeline ---------------------------------------------------------
   // What performance.getEntries gives, and what else observers may ask for that
@@ -96,6 +131,7 @@
     navigation: { max: Infinity, listed: true, window: true }, paint: { max: Infinity, listed: true, window: true }, "visibility-state": { max: 50, listed: true, window: true },
     element: { max: 150, window: true }, "largest-contentful-paint": { max: 150, window: true }, longtask: { max: 200, window: true },
     event: { max: 150, window: true }, "layout-shift": { max: 150, window: true }, "first-input": { max: 1, listed: true, window: true },
+    "long-animation-frame": { max: 200, window: true }, "interaction-contentful-paint": { max: 150, window: true }, "soft-navigation": { max: 50, window: true },
   };
   for (const k in kinds) { kinds[k].list = []; kinds[k].dropped = 0; }
   const byStart = (list) => list.slice().sort((a, b) => facts.get(a).startTime - facts.get(b).startTime);
@@ -211,15 +247,32 @@
     "requestStart", "responseStart", "responseEnd", "domLoading", "domInteractive", "domContentLoadedEventStart",
     "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd"];
   // These are 0 until they have happened, or for good.
-  const later = new Set(["unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd", "secureConnectionStart", "domInteractive", "domContentLoadedEventStart",
+  const later = new Set(["unloadEventStart", "unloadEventEnd", "redirectStart", "redirectEnd", "secureConnectionStart", "responseEnd", "domInteractive", "domContentLoadedEventStart",
     "domContentLoadedEventEnd", "domComplete", "loadEventStart", "loadEventEnd"]);
+  // Now and then the answer is a coin's, so that a site learns from many visits
+  // how fast it is, and not from one how busy this computer is.
+  const confidence = () => {
+    const rate = 0.4994798;
+    return make(PerformanceTimingConfidence, { randomizedTriggerRate: rate, value: Math.random() < rate && Math.random() < 0.5 ? "low" : "high" });
+  };
   const nav = { name: "", entryType: "navigation", startTime: 0, duration: 0, initiatorType: "navigation", deliveryType: "", nextHopProtocol: "", renderBlockingStatus: "non-blocking", contentType: "", contentEncoding: "",
-    workerStart: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, responseStatus: 200, serverTiming: Object.freeze([]), type: "navigate", redirectCount: 0, activationStart: 0, criticalCHRestart: 0, notRestoredReasons: null };
+    workerStart: 0, ...routed, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, responseStatus: 200, serverTiming: Object.freeze([]), type: "navigate", redirectCount: 0, activationStart: 0, criticalCHRestart: 0, notRestoredReasons: null, confidence: confidence() };
   for (const k of [...requestTimes, ...timingNames.slice(15), "unloadEventStart", "unloadEventEnd"]) nav[k] = 0;
   const started = __now();
   for (const k of ["fetchStart", "domainLookupStart", "domainLookupEnd", "connectStart", "connectEnd", "requestStart", "responseStart", "responseEnd", "finalResponseHeadersStart"]) nav[k] = started;
   const navEntry = make(PerformanceNavigationTiming, nav);
   kinds.navigation.list.push(navEntry);
+  // stepsInto puts the times t of a request into f: a step that there was none of is
+  // as early as the one after it could be.
+  const stepsInto = (f, t, secure, begun, answered) => {
+    f.domainLookupStart = t.dns || begun;
+    f.domainLookupEnd = Math.max(t.dnsEnd || 0, f.domainLookupStart);
+    f.connectStart = t.dial || f.domainLookupEnd;
+    f.connectEnd = Math.max(t.dialed || 0, f.connectStart);
+    f.secureConnectionStart = secure ? Math.min(t.tls || f.connectStart, f.connectEnd) : 0;
+    f.requestStart = Math.min(Math.max(t.sent || 0, f.connectEnd), Math.max(answered, f.connectEnd));
+    f.responseStart = f.finalResponseHeadersStart = Math.max(answered, f.requestStart);
+  };
   // __navTiming notes what is known of how the page came, and __navNow that
   // one of its steps is now.
   _int.__navTiming = (v) => {
@@ -227,6 +280,16 @@
     if (v.serverTiming) v.serverTiming = servers(v.serverTiming);
     if (v.asked) nav.workerStart = Math.max(nav.fetchStart, 0.1);
     delete v.asked;
+    if (v.times) {
+      const t = v.times;
+      delete v.times;
+      // Where another site led here, that stays its secret.
+      nav.redirectStart = t.turned && !t.crossed ? 0.1 : 0;
+      nav.redirectEnd = t.turned && !t.crossed ? t.turned : 0;
+      nav.fetchStart = t.turned || 0.1;
+      stepsInto(nav, t, nav.name.startsWith("https:"), nav.fetchStart, t.answers || started);
+      nav.responseEnd = t.end;
+    }
     Object.assign(nav, v);
   };
   _int.__navNow = (...names) => {
@@ -234,16 +297,26 @@
     if (names.includes("loadEventEnd")) { nav.duration = nav.loadEventEnd; tell(navEntry); }
   };
   const PerformanceTiming = iface("PerformanceTiming", null, []);
-  attributes.set(PerformanceTiming.prototype, timingNames);
+  // In the order that Chromium's table of them happens to have.
+  attributes.set(PerformanceTiming.prototype, ["connectStart", "secureConnectionStart", "unloadEventEnd", "domainLookupStart", "domainLookupEnd", "responseStart", "connectEnd", "responseEnd", "requestStart",
+    "domLoading", "redirectStart", "loadEventEnd", "domComplete", "navigationStart", "loadEventStart", "domContentLoadedEventEnd", "unloadEventStart", "redirectEnd", "domInteractive", "fetchStart", "domContentLoadedEventStart"]);
+  const timingJSON = Object.getOwnPropertyDescriptor(PerformanceTiming.prototype, "toJSON");
+  delete PerformanceTiming.prototype.toJSON;
   for (const n of timingNames) {
     const d = { get [n]() { of(this); const v = n === "navigationStart" ? 0 : n === "domLoading" ? started : nav[n]; return later.has(n) && !v ? 0 : originMS + Math.round(v); } };
     define_(PerformanceTiming.prototype, n, { get: Object.getOwnPropertyDescriptor(d, n).get, enumerable: true, configurable: true });
   }
+  define_(PerformanceTiming.prototype, "toJSON", timingJSON);
+  constructorLast(PerformanceTiming);
   const timing = make(PerformanceTiming, {});
   const PerformanceNavigation = iface("PerformanceNavigation", null, ["type", "redirectCount"]);
   ["NAVIGATE", "RELOAD", "BACK_FORWARD"].concat("RESERVED").forEach((n, i) => {
     for (const o of [PerformanceNavigation, PerformanceNavigation.prototype]) define_(o, "TYPE_" + n, { value: i === 3 ? 255 : i, enumerable: true });
   });
+  const navigationJSON = Object.getOwnPropertyDescriptor(PerformanceNavigation.prototype, "toJSON");
+  delete PerformanceNavigation.prototype.toJSON;
+  define_(PerformanceNavigation.prototype, "toJSON", navigationJSON);
+  constructorLast(PerformanceNavigation);
   const navigation = make(PerformanceNavigation, { get type() { return { reload: 1, back_forward: 2 }[nav.type] || 0; }, get redirectCount() { return nav.redirectCount; } });
   class MemoryInfo {
     constructor() { throw illegal(); }
@@ -341,7 +414,7 @@
     get interactionCount() { of(this); return interactions; }
     toJSON() {
       of(this);
-      return inWindow() ? { timeOrigin: origin, timing: timing.toJSON(), navigation: navigation.toJSON() } : { timeOrigin: origin };
+      return inWindow() ? { timeOrigin: origin, timing, navigation } : { timeOrigin: origin };
     }
   }
   const performance = make(Performance, {});
@@ -405,12 +478,13 @@
   // know its times, readable if it may know its contents.
   _int.addResourceTiming = (url, t) => {
     const own = t.type === "basic" || t.type === "cors", open = t.open === undefined ? t.type === "basic" : t.open, end = t.end || __now();
-    const at = (v) => (open ? v : 0), sent = Math.min(t.responseStart || end, end);
+    const begun = open && t.redirected && t.turned ? Math.min(t.turned, end) : t.start, s = {};
+    stepsInto(s, t.cached ? {} : t, /^(https|wss):/.test(url), begun, Math.min(t.answers || t.responseStart || end, end));
+    if (!open) for (const k in s) s[k] = 0;
     const e = make(PerformanceResourceTiming, {
       name: url.split("#")[0], entryType: "resource", startTime: t.start, duration: end - t.start, initiatorType: t.by || "other", deliveryType: open && t.cached ? "cache" : "",
-      nextHopProtocol: open && !t.cached ? t.protocol || "" : "", renderBlockingStatus: t.blocking ? "blocking" : "non-blocking", contentType: own ? t.contentType || "" : "", contentEncoding: own ? t.encoding || "" : "", workerStart: 0,
-      redirectStart: at(t.redirected ? t.start : 0), redirectEnd: at(t.redirected ? t.start : 0), fetchStart: t.start, domainLookupStart: at(t.start), domainLookupEnd: at(t.start), connectStart: at(t.start),
-      secureConnectionStart: at(/^(https|wss):/.test(url) ? t.start : 0), connectEnd: at(t.start), requestStart: at(t.start), firstInterimResponseStart: 0, finalResponseHeadersStart: at(sent), responseStart: at(sent), responseEnd: end,
+      nextHopProtocol: open && !t.cached ? t.protocol || "" : "", renderBlockingStatus: t.blocking ? "blocking" : "non-blocking", contentType: own ? t.contentType || "" : "", contentEncoding: own ? t.encoding || "" : "", workerStart: 0, ...routed,
+      redirectStart: open && t.redirected ? t.start : 0, redirectEnd: open && t.redirected ? begun : 0, fetchStart: begun, ...s, firstInterimResponseStart: 0, responseEnd: end,
       transferSize: open ? (t.cached ? 0 : (t.wire ?? t.size) + 300) : 0, encodedBodySize: own ? t.wire ?? t.size : 0, decodedBodySize: own ? t.size : 0,
       responseStatus: own ? t.status || 0 : 0, serverTiming: open && t.servers ? servers(t.servers) : Object.freeze([]),
     });
@@ -426,6 +500,9 @@
     if (!inWindow()) return;
     const attribution = Object.freeze([make(TaskAttributionTiming, { name: "unknown", entryType: "taskattribution", startTime: 0, duration: 0, containerType: "window", containerSrc: "", containerId: "", containerName: "" })]);
     add(PerformanceLongTaskTiming, { name: "self", entryType: "longtask", startTime, duration: Math.round(duration), attribution });
+    // The scripts of it aren't known.
+    add(PerformanceLongAnimationFrameTiming, { name: "long-animation-frame", entryType: "long-animation-frame", startTime, duration, renderStart: 0, styleAndLayoutStart: 0, firstUIEventTimestamp: 0,
+      blockingDuration: Math.max(0, Math.round((duration - 50) * 10) / 10), styleDuration: 0, layoutDuration: 0, scripts: Object.freeze([]), paintTime: 0, presentationTime: null });
   };
   // Event Timing: how long what the person does takes until it shows. An event
   // of a press has the interaction that the press begins, which is only known
@@ -500,12 +577,14 @@
     add(LayoutShift, { name: "", entryType: "layout-shift", startTime: at, duration: 0, value, hadRecentInput, lastInputTime, sources: Object.freeze(sources) });
   };
   _int.__timeVisible = (state, startTime) => add(VisibilityStateEntry, { name: state, entryType: "visibility-state", startTime, duration: 0 });
-  _int.__timePaint = (name, at) => add(PerformancePaintTiming, { name, entryType: "paint", startTime: at, duration: 0, paintTime: at, presentationTime: null });
+  // What is painted at one time is on the screen a little later, in steps of 4 ms.
+  const presented = (at) => Math.ceil(at / 4) * 4;
+  _int.__timePaint = (name, at) => add(PerformancePaintTiming, { name, entryType: "paint", startTime: presented(at), duration: 0, paintTime: at, presentationTime: presented(at) });
   // An entry has its element for as long as that is in the document.
   const about = (id, url, open, at) => {
-    const e = _int.__wrap(id), loadTime = url ? loaded(url, at) : 0;
+    const e = _int.__wrap(id), loadTime = url ? loaded(url, at) : 0, shows = presented(at);
     return { id: e.id, url: url.startsWith("data:") ? url.slice(0, 100) : url, get element() { return e.isConnected && e.ownerDocument === g.document && g.document.defaultView ? e : null; },
-      loadTime, renderTime: open || !url ? at : 0, startTime: open || !url ? at : loadTime, duration: 0, paintTime: at, presentationTime: null };
+      loadTime, renderTime: open || !url ? shows : 0, startTime: open || !url ? shows : loadTime, duration: 0, paintTime: open || !url ? at : 0, presentationTime: open || !url ? shows : null };
   };
   const loaded = (url, at) => {
     const l = chosen(listed(), url, "resource"), r = l.length ? facts.get(l[l.length - 1]).responseEnd : 0;

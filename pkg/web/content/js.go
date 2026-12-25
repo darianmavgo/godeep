@@ -478,8 +478,13 @@ func (p *Page) EnsureJS() error {
 			engine = &s
 		}
 	}
+	var start time.Time
+	if p.came != nil {
+		start = p.came.begun
+	}
 	rt, err := js.New(js.Options{
 		Context:  p.ctxOrBG(),
+		Start:    start,
 		Engine:   engine,
 		Virtual:  !p.wallClock,
 		OnPost:   p.onUpdate,
@@ -552,8 +557,8 @@ func (p *Page) EnsureJS() error {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
 	p.tellArrival(p.arrival)
-	rt.OnLong = func(begun, took time.Duration) {
-		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
+	rt.OnLong = func(begun, took float64) {
+		_, _ = rt.Call("__longTask", begun, took)
 	}
 	if err := errors.Join(p.startMedia(), p.startCodecs()); err != nil {
 		rt.Close()
@@ -1612,6 +1617,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
+		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
 		startFrames()
@@ -2938,7 +2944,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		steps := &steps{}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.stepsOf(steps, p.timingOf(resolvedURL, res)) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -2967,7 +2974,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.fetchMu.Unlock()
 			}()
 			streamed := false
-			res, err := p.do(fetchCtx, fetch.Request{
+			res, err := p.do(steps.watch(fetchCtx), fetch.Request{
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -3450,7 +3457,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		came, in := &arrived{client: newClientID()}, NewIncoming()
+		in := NewIncoming()
+		came := newArrived(in, start)
 		in.most = p.fetcher.MaxBody()
 		req := fetch.Request{
 			Method:          http.MethodGet,
@@ -3470,7 +3478,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			}
 		}
 		p.spawn(func(context.Context) {
-			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
+			in.fetch(came.steps.watch(ctx), req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
 		})
 		in.url = targetURL
 		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
@@ -3486,7 +3494,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
-			p.timed(targetURL, n.Tag, start, res)
+			p.timed(targetURL, n.Tag, start, res, came.steps)
 			errMsg := ""
 			if err != nil {
 				errMsg = err.Error()
@@ -3518,7 +3526,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			if err != nil {
 				e.Error = err.Error()
 			}
-			p.timed(targetURL, n.Tag, start, res)
+			p.timed(targetURL, n.Tag, start, res, came.steps)
 			p.AddNetwork(e)
 		}
 		if whole {
