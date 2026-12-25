@@ -23,3 +23,6 @@ func (*Speakers) Play(context.Context, func() (l, r float64, ok bool)) error {
 
 // Delay is 0.
 func (*Speakers) Delay() time.Duration { return 0 }
+
+// DeviceRate is Rate: that is what plays here, if anything does.
+func DeviceRate() int { return Rate }

@@ -30,6 +30,9 @@ type Engine struct {
 	Suggest string // "" if it has no suggestions
 	NewTab  string // the page of a new tab; "" for the browser's own
 	Icon    string
+	// Likely is prefetch_likely_navigations: the engine wants searches that are
+	// about to be made to be asked for before.
+	Likely bool
 }
 
 //go:embed engines.txt
@@ -56,7 +59,7 @@ var load = sync.OnceValue(func() tables {
 	t := tables{map[string]Engine{}, map[string][]string{}}
 	for _, r := range rows(engineText) {
 		id, _ := strconv.Atoi(r[1])
-		t.engines[r[0]] = Engine{r[0], id, r[2], r[3], r[4], r[5], r[6], r[7]}
+		t.engines[r[0]] = Engine{r[0], id, r[2], r[3], r[4], r[5], r[6], r[7], len(r) > 8 && r[8] == "ALLOWED"}
 	}
 	list := rows(countryText)
 	for _, r := range list {
@@ -111,6 +114,7 @@ type By struct {
 	Typed  string        // if a row was chosen: what was typed before
 	Chosen int           // that row, counted from 1; 0 for what was typed
 	Before bool          // suggestions were asked for before anything was typed
+	Ahead  string        // what has the page asked for before it is wanted: AheadSuggested, AheadPressed or ""
 }
 
 // Chromium's metrics::OmniboxEventProto::PageClassification.
@@ -120,6 +124,12 @@ const (
 	OnNewTab  = 7
 	OnResults = 9
 	InNewTab  = 15 // the new tab page's own search box
+)
+
+// kSuggestPrefetchParam and kNavigationPrefetchParam.
+const (
+	AheadSuggested = "cs"
+	AheadPressed   = "op"
 )
 
 // Subtype is a row's omnibox::SuggestSubtype.
@@ -149,6 +159,10 @@ func (e Engine) URL(words string, by By) string {
 			return "oq=" + escapeQuery(words) + "&"
 		case "google:assistedQueryStats":
 			return "gs_lcrp=" + base64.RawURLEncoding.EncodeToString(by.stats()) + "&"
+		case "google:prefetchSource":
+			if by.Ahead != "" {
+				return "pf=" + by.Ahead + "&"
+			}
 		case "google:sourceId":
 			return "sourceid=chrome&"
 		case "google:searchSource":
@@ -238,4 +252,32 @@ func (e Engine) Words(u *url.URL) string {
 	}
 	before, _, _ := strings.Cut(e.Search, "={searchTerms}")
 	return u.Query().Get(before[strings.LastIndexAny(before, "?&#}")+1:]) // and not that of what was typed (oq)
+}
+
+// Same has what of an address says which search it is, with the words in
+// one form (TemplateURL::KeepSearchTermsInURL). It is "" for other addresses,
+// and for searches of a kind that isn't asked for ahead
+// (kDefaultUnsupportedSearchPrefetchModes).
+func (e Engine) Same(at string) string {
+	u, err := url.Parse(at)
+	if err != nil {
+		return ""
+	}
+	words := strings.ToLower(strings.Join(strings.Fields(e.Words(u)), " "))
+	q := u.Query()
+	if words == "" || q.Get("udm") == "50" || q.Get("imgn") == "1" || q.Get("amc") == "1" {
+		return ""
+	}
+	for _, k := range []string{"cinpts", "aai", "nem", "vsrid", "vsint"} {
+		if q.Has(k) {
+			return ""
+		}
+	}
+	of := url.Values{"q": {words}}
+	for _, k := range []string{"si", "gs_ssp", "udm"} { // search_intent_params
+		if q.Has(k) {
+			of[k] = q[k]
+		}
+	}
+	return u.Scheme + "://" + u.Host + u.Path + "?" + of.Encode()
 }
