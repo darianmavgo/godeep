@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -20,6 +21,7 @@ import (
 	"godeep/board/speakers"
 	"godeep/pkg/panel"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/fetch"
@@ -130,6 +132,7 @@ func (b *browser) wait() error {
 func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*gomiumgio.Window)) error {
 	win := new(app.Window)
 	win.Option(app.Title("Gomium"), app.Size(1400, 900))
+	var handle atomic.Uintptr
 	frame := ownFrame(win)
 	rgb := func(r, g, b uint8) color.NRGBA { return color.NRGBA{R: r, G: g, B: b, A: 0xff} }
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
@@ -142,6 +145,9 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 				return "", err
 			}
 			return saveIn(filepath.Join(home, "Downloads"), name, data)
+		},
+		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
+			return chooseFiles(ctx, handle.Load(), ask)
 		},
 		Files:     &gomiumgio.FileManager{Exists: isFile, Show: showFile},
 		NewWindow: b.open,
@@ -175,7 +181,11 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 	}()
 	var ops op.Ops
 	for {
-		switch e := win.Event().(type) {
+		ev := win.Event()
+		if h, ok := handleOf(ev); ok {
+			handle.Store(h)
+		}
+		switch e := ev.(type) {
 		case app.DestroyEvent:
 			return e.Err
 		case *app.ClosingEvent:

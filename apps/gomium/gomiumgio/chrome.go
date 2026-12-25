@@ -236,6 +236,11 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 	}
 	box := gtx.Dp(16)
 	cl := image.Rect(0, 0, box, box).Add(image.Pt(sz.X-gtx.Dp(23), mid-box/2))
+	if t.wantsLook() {
+		dot := op.Offset(image.Pt(x-gtx.Dp(8), mid+gtx.Dp(3))).Push(gtx.Ops)
+		rrect(gtx, image.Pt(gtx.Dp(6), gtx.Dp(6)), gtx.Dp(3), w.pal.accent)
+		dot.Pop()
+	}
 	w.labelMid(gtx, title, 12, col, image.Rect(x, 0, max(x, cl.Min.X-gtx.Dp(6)), 2*mid))
 	w.iconButton(gtx, closeC, cl, "close", 16, box/2, color.NRGBA{}, w.pal.icon, true)
 }
@@ -496,6 +501,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			w.reopenItem(),
 			{label: "&Downloads", keys: keysFor(cmdDownloads), act: func(layout.Context) { w.showOwn(DownloadsURL) }},
 			{label: "Bookmarks", keys: keysFor(cmdBookmarks), act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
+			{label: "&Passwords", act: func(layout.Context) { w.showOwn(PasswordsURL) }},
 			{label: "&Delete browsing data...", keys: keysFor(cmdClearData), act: func(layout.Context) { w.showOwn(clearDataURL) }},
 			{label: "Zoom in", keys: keysFor(cmdZoomIn), line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: keysFor(cmdZoomOut), act: func(layout.Context) { t.ZoomOut() }},

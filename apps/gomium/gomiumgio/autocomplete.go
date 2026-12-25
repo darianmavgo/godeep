@@ -28,6 +28,7 @@ const (
 	suggestHistory
 	suggestSearch // of the search engine: words to search for
 	suggestSite   // of the search engine: a page
+	suggestTyped  // the search for what is typed, always the first row
 )
 
 type urlSuggestion struct {
@@ -51,6 +52,15 @@ type autocompleteState struct {
 func (a *autocompleteState) init() {
 	a.selected = -1
 	a.hovered = -1
+}
+
+// active is the row that Enter takes: the first if it is what is typed and no
+// other is chosen.
+func (a *autocompleteState) active() int {
+	if a.selected < 0 && len(a.items) > 0 && a.items[0].Kind == suggestTyped {
+		return 0
+	}
+	return a.selected
 }
 
 func (a *autocompleteState) dismiss() {
@@ -138,6 +148,9 @@ func (w *Tab) updateAutocomplete() {
 	w.ac.query = q
 	most := w.win.ensureFetcher().Mode().Int("suggestions.most")
 	rows := w.engineRows(q)
+	if typed := strings.Join(strings.Fields(q), " "); typed != "" && searchedFor(typed) {
+		rows = slices.Insert(rows, 0, urlSuggestion{Kind: suggestTyped, Title: typed})
+	}
 	for _, it := range filterSuggestions(q, w.win.bookmarks, w.win.recentHistory(), most) {
 		if !slices.ContainsFunc(rows, func(r urlSuggestion) bool { return r.URL == it.URL }) {
 			rows = append(rows, it)
@@ -175,16 +188,10 @@ func (w *Tab) handleAutocompleteKeys(gtx layout.Context) {
 		n := len(w.ac.items)
 		switch e.Name {
 		case key.NameDownArrow:
-			if w.ac.selected < 0 {
-				w.ac.selected = 0
-			} else {
-				w.ac.selected = (w.ac.selected + 1) % n
-			}
+			w.ac.selected = (w.ac.active() + 1) % n
 		case key.NameUpArrow:
-			if w.ac.selected <= 0 {
+			if w.ac.selected = w.ac.active() - 1; w.ac.selected < 0 {
 				w.ac.selected = n - 1
-			} else {
-				w.ac.selected--
 			}
 		case key.NameEscape:
 			w.ac.dismiss()
@@ -270,7 +277,7 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 		rgtx := gtx
 		rgtx.Constraints = layout.Exact(rowSz)
 		c := &w.ac.clicks[i]
-		selected := i == w.ac.selected
+		selected := i == w.ac.active()
 		c.Layout(rgtx, func(gtx layout.Context) layout.Dimensions {
 			if selected || c.Hovered() || c.Pressed() {
 				w.rounded(gtx, rowSz, w.pal.chosen)
@@ -287,7 +294,7 @@ func (w *Tab) autocompleteOverlay(gtx layout.Context) {
 // under the text of the address field.
 func (w *Tab) suggestion(gtx layout.Context, item urlSuggestion, sz image.Point) {
 	icon, col := "history", w.pal.dim
-	if item.Kind == suggestSearch || item.Kind == suggestSite {
+	if item.Kind == suggestSearch || item.Kind == suggestSite || item.Kind == suggestTyped {
 		icon = "search"
 	}
 	if item.Kind == suggestBookmark {
@@ -301,8 +308,11 @@ func (w *Tab) suggestion(gtx layout.Context, item urlSuggestion, sz image.Point)
 			r.Min.X += w.win.labelWidth(gtx, s, addressSize)
 		}
 	}
-	if item.Kind == suggestSearch {
+	if item.Kind == suggestSearch || item.Kind == suggestTyped {
 		put(item.Title, w.pal.ink)
+		if item.Kind == suggestTyped {
+			put(" - "+w.win.engine().Name+" Search", w.pal.dim)
+		}
 		return
 	}
 	if title := strings.TrimSpace(item.Title); title != "" {

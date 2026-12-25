@@ -4,7 +4,7 @@
 "use strict";
 (function () {
   const g = globalThis;
-  const define = g.__internal.__define;
+  const _int = g.__internal, define = _int.__define;
   const K = {}; // only what is here can make these objects
   const fail = (name, msg) => { throw new DOMException(msg, name); };
   const num = (v) => { v = +v; if (!Number.isFinite(v)) throw new TypeError("The provided float value is non-finite."); return v; };
@@ -437,7 +437,14 @@
     const i = align - 2;
     return [x, 0, 0, y, (w - v[2] * x) * (i % 3) / 2 - v[0] * x, (h - v[3] * y) * Math.floor(i / 3) / 2 - v[1] * y];
   };
-  const moves = (el) => parseTransform(el.getAttribute("transform")).reduce((m, [t, a]) => times(m, transformOf(t, a)), same);
+  const moves = (el) => {
+    if (el.isConnected) { // a style is stronger than the attribute
+      const m = _int.__rawD("svgTurn", _int.__idOf(el));
+      if (m) return m;
+    }
+    return moved(el);
+  };
+  const moved = (el) => parseTransform(el.getAttribute("transform")).reduce((m, [t, a]) => times(m, transformOf(t, a)), same);
   const step = (el) => { // from what is in el to what el is in
     if (el.localName !== "svg") return el.localName === "use" ? times(moves(el), [1, 0, 0, 1, el.x.baseVal.value, el.y.baseVal.value]) : moves(el);
     return outer(el) ? times([1, 0, 0, 1, el.x.baseVal.value, el.y.baseVal.value], fit(el)) : fit(el);
@@ -626,14 +633,80 @@
     }
     return b;
   };
+  // lettersOf is where each letter of the <text> that el is in stands:
+  // {el, c, x, y, w, up, down} with x at its start and y on the baseline.
+  let paper = null;
+  const halfX = (size) => { // half of how high an x is, measured where whole pixels don't matter
+    const font = paper.font;
+    paper.font = font.replace(/[\d.e+-]+px/, "1000px");
+    const h = paper.measureText("x").actualBoundingBoxAscent;
+    paper.font = font;
+    return h * size / 2000;
+  };
+  const lettersOf = (el) => {
+    const top = el.closest("text"), all = [];
+    if (!top || !top.isConnected) return all;
+    paper ??= document.createElement("canvas").getContext("2d");
+    const m = ctm(top, true) || same, scale = (Math.hypot(m[0], m[1], m[2], m[3]) / Math.SQRT2 || 1) * (g.devicePixelRatio || 1);
+    let space = true, runs = [];
+    const walk = (at, held) => {
+      const lists = { el: at, n: 0 };
+      if (at.x?.baseVal instanceof SVGLengthList) for (const k of ["x", "y", "dx", "dy"]) lists[k] = Array.from(at[k].baseVal, (l) => l.value);
+      held = [...held, lists];
+      const keep = at.getAttribute("xml:space") === "preserve" || /^(pre|break-spaces)/.test(getComputedStyle(at).whiteSpace);
+      for (const kid of at.childNodes) {
+        if (kid.nodeType === 3) {
+          let run = null;
+          for (const c of keep ? kid.data.replace(/[\t\n\r]/g, " ") : kid.data.replace(/\s+/g, " ")) {
+            if (!keep && c === " " && space) continue;
+            space = c === " ";
+            const put = {};
+            for (const l of held) { for (const k of ["x", "y", "dx", "dy"]) if (l[k] && l.n < l[k].length) put[k] = l[k][l.n]; l.n += c.length; }
+            if (!run || Object.keys(put).length) runs.push(run = { el: at, put, text: "" });
+            run.text += c;
+          }
+        } else if (kid instanceof SVGTextContentElement && getComputedStyle(kid).display !== "none") walk(kid, held);
+      }
+    };
+    walk(top, []);
+    const last = runs[runs.length - 1];
+    if (last && space && !/^pre/.test(getComputedStyle(last.el).whiteSpace) && last.el.getAttribute("xml:space") !== "preserve") last.text = last.text.replace(/ $/, "");
+    let x = 0, y = 0, chunk = 0;
+    const anchored = () => {
+      if (chunk === all.length) return;
+      const how = getComputedStyle(all[chunk].el).textAnchor || "start", by = how === "middle" ? (x - all[chunk].x) / 2 : how === "end" ? x - all[chunk].x : 0;
+      for (; chunk < all.length; chunk++) all[chunk].x -= by;
+    };
+    for (const { el, put, text } of runs) {
+      if (put.x !== undefined || put.y !== undefined) anchored();
+      x = (put.x ?? x) + (put.dx ?? 0); y = (put.y ?? y) + (put.dy ?? 0);
+      const s = getComputedStyle(el), size = parseFloat(s.fontSize) || 0;
+      paper.font = s.fontStyle + " " + s.fontWeight + " " + size * scale + "px " + s.fontFamily;
+      const f = paper.measureText("x"), up = Math.round(f.fontBoundingBoxAscent) / scale, down = Math.round(f.fontBoundingBoxDescent) / scale, gap = parseFloat(s.letterSpacing) || 0, word = parseFloat(s.wordSpacing) || 0;
+      const base = s.dominantBaseline || el.getAttribute("dominant-baseline") || top.getAttribute("dominant-baseline");
+      const drop = base === "middle" ? halfX(size) : base === "central" ? (up - down) / 2 : base === "hanging" ? up * 0.8 : base === "text-before-edge" || base === "text-top" ? up : base === "text-after-edge" || base === "text-bottom" ? -down : 0;
+      let from = 0, more = 0, done = "";
+      for (const c of text) {
+        done += c;
+        more += gap + (c === " " ? word : 0);
+        const to = paper.measureText(done).width / scale + more;
+        all.push({ el, c, x: x + from, y: y + drop, base: y, w: to - from, up, down });
+        for (let i = 1; i < c.length; i++) all.push({ el, c: "", x: x + to, y: y + drop, base: y, w: 0, up, down });
+        from = to;
+      }
+      x += from;
+    }
+    anchored();
+    return all;
+  };
+  const lettersIn = (el) => lettersOf(el).filter((l) => el.contains(l.el));
   const boxOf = (el, first) => { // [x0, y0, x1, y1] in the units of what is in el, or null
     if (el instanceof SVGGeometryElement) return bounds(shape(el));
     const v = (k) => el[k].baseVal.value;
     if (["image", "foreignObject"].includes(el.localName) || el.localName === "svg" && !first) return el.localName === "svg" && !viewBox(el) ? inside(el) : [v("x"), v("y"), v("x") + v("width"), v("y") + v("height")];
     if (el instanceof SVGTextContentElement) {
-      const m = ctm(el, true), to = m && inverse(m), r = el.getBoundingClientRect();
-      if (!to || !r.width) return null;
-      return corners([r.left, r.top, r.right, r.bottom], to);
+      const l = lettersIn(el);
+      return l.length ? [Math.min(...l.map((c) => c.x)), Math.min(...l.map((c) => c.y - c.up)), Math.max(...l.map((c) => c.x + c.w)), Math.max(...l.map((c) => c.y + c.down))] : [0, 0, 0, 0];
     }
     return inside(el);
   };
@@ -650,6 +723,25 @@
       all = all ? [Math.min(all[0], b[0]), Math.min(all[1], b[1]), Math.max(all[2], b[2]), Math.max(all[3], b[3])] : b;
     }
     return all;
+  };
+
+  // __drawn is where a part of a drawing is shown, as x, y, w and h, with the
+  // lines around it if all: null if it isn't, and undefined for what has a box.
+  _int.__bbox = (el) => (el instanceof SVGGraphicsElement ? boxOf(el, true) : null);
+  _int.__drawn = (el, all) => {
+    if (el.localName === "svg" && !outer(el)) return undefined;
+    if (!(el instanceof SVGGraphicsElement) || !el.isConnected || el.closest("defs, symbol, clipPath, mask, pattern, marker")) return null;
+    const top = el.closest("svg");
+    if (!top || getComputedStyle(el).display === "none") return null;
+    let b = boxOf(el, true);
+    const m = b && ctm(el, true);
+    if (!m) return null;
+    if (all && el instanceof SVGGeometryElement) {
+      const s = getComputedStyle(el), by = s.stroke === "none" ? 0 : (parseFloat(s.strokeWidth) || 0) / 2;
+      b = [b[0] - by, b[1] - by, b[2] + by, b[3] + by];
+    }
+    b = corners(b, m);
+    return [b[0], b[1], b[2] - b[0], b[3] - b[1]];
   };
 
   const method = (C, o) => { for (const k of Object.getOwnPropertyNames(o)) Object.defineProperty(C.prototype, k, { ...Object.getOwnPropertyDescriptor(o, k), enumerable: true }); };
@@ -702,9 +794,24 @@
       return outline(this).some((l) => l.some((b, i) => { if (!i) return false; const a = l[i - 1], dx = b[0] - a[0], dy = b[1] - a[1], q = dx * dx + dy * dy, t = q ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / q)) : 0; return Math.hypot(a[0] + t * dx - x, a[1] + t * dy - y) <= w; }));
     },
   });
+  const tooFar = (f, i, n) => new DOMException("Failed to execute '" + f + "' on 'SVGTextContentElement': The charnum provided (" + (i >>> 0) + ") is greater than the maximum bound (" + n + ").", "IndexSizeError");
+  const letterAt = (el, i, f) => { const l = lettersIn(el); if (i >>> 0 >= l.length) throw tooFar(f, i, l.length); return l[i >>> 0]; };
   method(SVGTextContentElement, {
-    getNumberOfChars() { return this.textContent.replace(/\s+/g, " ").trim().length; },
-    getComputedTextLength() { const b = boxOf(this); return b ? single(b[2] - b[0]) : 0; },
+    getNumberOfChars() { return lettersIn(this).length; },
+    getComputedTextLength() { return single(lettersIn(this).reduce((n, l) => n + l.w, 0)); },
+    getSubStringLength(i, n) {
+      const l = lettersIn(this);
+      if (i >>> 0 >= l.length) throw tooFar("getSubStringLength", i, l.length);
+      return single(l.slice(i >>> 0, (i >>> 0) + (n >>> 0)).reduce((n, l) => n + l.w, 0));
+    },
+    getStartPositionOfChar(i) { const l = letterAt(this, i, "getStartPositionOfChar"); return new SVGPoint(K, single(l.x), single(l.base)); },
+    getEndPositionOfChar(i) { const l = letterAt(this, i, "getEndPositionOfChar"); return new SVGPoint(K, single(l.x + l.w), single(l.base)); },
+    getExtentOfChar(i) { const l = letterAt(this, i, "getExtentOfChar"); return new SVGRect(K, [single(l.x), single(l.y - l.up), single(l.w), single(l.up + l.down)]); },
+    getRotationOfChar(i) { letterAt(this, i, "getRotationOfChar"); return 0; },
+    getCharNumAtPosition(p) { const x = +(p && p.x) || 0, y = +(p && p.y) || 0; return lettersIn(this).findLastIndex((l) => x >= l.x && x <= l.x + l.w && y >= l.y - l.up && y <= l.y + l.down); },
+    selectSubString(i, n) {
+      if (i >>> 0 >= this.getNumberOfChars()) throw tooFar("selectSubString", i, this.getNumberOfChars());
+    },
   });
   for (const k of ["LENGTHADJUST_UNKNOWN", "LENGTHADJUST_SPACING", "LENGTHADJUST_SPACINGANDGLYPHS"].entries()) for (const o of [SVGTextContentElement, SVGTextContentElement.prototype]) Object.defineProperty(o, k[1], { value: k[0], enumerable: true });
   method(SVGSVGElement, {

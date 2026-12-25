@@ -48,12 +48,18 @@ func (p *Page) bridgeTo(n *dom.Node, f *frame, sub *Page) {
 		return
 	}
 	f.bridge = br
+	sub.holder, sub.heldIn = p, n
 }
 
 func (f *frame) unbridge() {
 	if f.bridge != nil {
 		f.bridge.Close()
 		f.bridge = nil
+		for _, page := range []*Page{f.page, f.live} {
+			if page != nil {
+				page.holder, page.heldIn = nil, nil
+			}
+		}
 	}
 }
 

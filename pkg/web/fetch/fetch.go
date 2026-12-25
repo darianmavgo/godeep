@@ -93,6 +93,9 @@ type Request struct {
 // ErrTooLong is that a body is longer than Request.MaxLength or Fetcher.MaxBody.
 var ErrTooLong = errors.New("fetch: the body is too long")
 
+// ErrRedirects is for an address that leads to another, and that on and on.
+var ErrRedirects = errors.New("fetch: too many redirects")
+
 type topLevelKey struct{}
 
 type topLevel struct {
@@ -315,7 +318,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}, map[string]http.RoundTripper{"local": apart{ask["local"]}, "loopback": apart{ask["loopback"]}}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
-				return fmt.Errorf("stopped after %d redirects", most)
+				return fmt.Errorf("%w: more than %d", ErrRedirects, most)
 			}
 			if Upgrades(req.Context()) {
 				req.URL = Upgraded(req.URL)

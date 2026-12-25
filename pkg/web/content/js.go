@@ -126,6 +126,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
 		return
 	}
+	if e.Status/100 == 2 && (e.Kind == "fetch" || e.Kind == "xhr") {
+		p.answered.Add(1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return
@@ -1024,13 +1027,8 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			if st != nil {
 				look(cur, st, above)
 				if cur != n && st.Transform != "" {
-					w, h := viewBoxSize(n)
-					if m, ok := st.TransformMatrix(w, h); ok {
-						x, y := 0.0, 0.0 // unless it says so, it turns about the corner of the drawing
-						if st.TransformOrigin != "" {
-							x, y = st.Origin(w, h)
-						}
-						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
+					if m, ok := svgTurn(n, st); ok {
+						attr("transform", m.String())
 					}
 				}
 				if svgTag(cur.Tag) == "text" {
@@ -2482,6 +2480,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			l = append(l, o)
 		}
 		return l, nil
+	case "lookInFrames": // the observers in frames whose scripts these can use have their turn
+		for _, f := range p.frames {
+			if f.bridge != nil && f.page != nil && f.page.Runtime != nil {
+				_, _ = f.page.Runtime.Call("__scheduleObserverCheck")
+				_, _ = f.page.Runtime.Call("__flushObservers")
+			}
+		}
+		return nil, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -2741,6 +2747,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "bubble":
 		if len(a) > 3 {
 			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		}
+		return nil, nil
+	case "chooseFiles":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.chooseFiles(n)
+			}
 		}
 		return nil, nil
 	case "touch":
@@ -3253,6 +3266,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "dialog":
+		if len(a) < 4 {
+			return nil, nil
+		}
+		kind := fmt.Sprint(a[1])
+		said := p.dialog(kind, fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		if kind == "prompt" {
+			if said.OK {
+				return said.Text, nil
+			}
+			return nil, nil
+		}
+		return said.OK, nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {
 			p.leaveHeard.Store(true)

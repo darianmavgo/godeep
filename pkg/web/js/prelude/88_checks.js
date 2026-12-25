@@ -83,11 +83,10 @@
     "ResizeObserver.observe"(t, o) { oneOf(o, "ResizeObserverOptions", "box", "ResizeObserverBoxOptions", ["border-box", "content-box", "device-pixel-content-box"]); },
     "new IntersectionObserver"(cb, o) {
       if (!o) return;
-      const { root, rootMargin, threshold } = o;
+      const { root, threshold } = o;
       if (root !== undefined && root !== null && !(_int.__isFar?.(root)) && !(root instanceof Element || root instanceof Document)) member("IntersectionObserverInit", "root", "The provided value is not of type '(Document or Element)'.");
       const l = threshold === undefined ? [] : typeof threshold === "object" && threshold !== null && threshold[Symbol.iterator] ? [...threshold] : [threshold];
       for (const t of l) if (!Number.isFinite(+t)) member("IntersectionObserverInit", "threshold", "The provided double value is non-finite.");
-      if (rootMargin !== undefined && !/^\s*(([-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(px|%|cm|mm|in|pt|pc|q)|[-+]?0+(\.0*)?)(\s+|$)){0,4}$/i.test(rootMargin)) fail("SyntaxError", "rootMargin must be specified in absolute length units or percent.");
       for (const t of l) if (t < 0 || t > 1) throw new RangeError("Threshold values must be numbers between 0 and 1");
     },
     "new DOMMatrix"(init) {

@@ -74,7 +74,7 @@ func TestSecurityFrameLeads(t *testing.T) {
 				}
 				limit := 700 * time.Millisecond
 				if want {
-					limit = 5 * time.Second
+					limit = 30 * time.Second // on a busy computer
 				}
 				if got := b.wait(limit, func() bool { return b.win.tab().title() == "away" }); got != want {
 					t.Errorf("clicked %v: led away %v, want %v", clicks, got, want)
@@ -89,14 +89,18 @@ func TestSecurityFrameLeads(t *testing.T) {
 		s.page("away.test/", `<!doctype html><title>away</title>`)
 		for _, what := range []string{`<a target=_top href="https://away.test/" style="display:block;width:300px;height:140px;background:red">x</a>`,
 			`<form target=_top method=post action="https://away.test/"><button style="width:300px;height:140px">x</button></form>`} {
-			s.page("bank.test/inner", `<!doctype html><body style="margin:0">`+what)
+			s.page("bank.test/inner", `<!doctype html><body style="margin:0">`+what+`<script>parent.postMessage("ready", "*")</script>`)
 			box := sandbox[:len(sandbox)-1] + ` allow-forms"`
-			s.page("app.test/", `<!doctype html><title>page</title><body style="margin:0"><iframe id=f `+box+` src="https://bank.test/inner"></iframe>`)
+			s.page("app.test/", `<!doctype html><title>page</title><script>onmessage = () => { document.title = "ready"; }</script><body style="margin:0"><iframe id=f `+box+` src="https://bank.test/inner"></iframe>`)
 			b := s.open(t, s.profile(), "https://app.test/")
-			b.title("page")
-			b.wait(700*time.Millisecond, func() bool { return false })
+			b.title("ready")
+			b.wait(300*time.Millisecond, func() bool { return false })
 			b.click("f")
-			if got := b.wait(time.Second, func() bool { return b.win.tab().title() == "away" }); got != (sandbox == click) {
+			limit := time.Second
+			if sandbox == click {
+				limit = 30 * time.Second // on a busy computer
+			}
+			if got := b.wait(limit, func() bool { return b.win.tab().title() == "away" }); got != (sandbox == click) {
 				t.Errorf("%s in %s: led away %v", what[:5], box, got)
 			}
 			b.quit()

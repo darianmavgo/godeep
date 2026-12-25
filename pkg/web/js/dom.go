@@ -13,6 +13,7 @@ import (
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/v8/value"
+	"godeep/pkg/web/xpath"
 )
 
 // Host is what the document binding needs from the page around it.
@@ -68,6 +69,7 @@ type DOM struct {
 	bridges  []*Bridge // to the frames that scripts use the documents of
 	nodes    nodeTable
 	selCache map[string][]css.Selector
+	xpaths   map[string]*xpath.Expr
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -436,7 +438,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n == nil {
 			return nil, errors.New("no such node")
 		}
-		return []any{nodeTypes[n.Type], n.Tag, n.NS}, nil
+		kind := nodeTypes[n.Type]
+		switch {
+		case n.Tag != "" && n.Type == dom.TypeText:
+			kind = 4
+		case n.Tag != "" && n.Type == dom.TypeComment:
+			kind = 7
+		}
+		return []any{kind, n.Tag, n.NS}, nil
 	case "parent":
 		return d.ID(n.Parent), nil
 	case "children":
@@ -616,6 +625,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return host.SelectedText(), nil
 		}
 		return n.TextContent(), nil
+	case "setChosen": // what a file field says that it holds
+		n.Chosen, _ = arg(1).(string)
+		n.MarkStyle(dom.StyleAttr)
+		return nil, nil
 	case "setMixed":
 		to := n.State &^ dom.Mixed
 		if on, _ := arg(1).(bool); on {
@@ -754,9 +767,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		el.NS = dom.ShortNS(toStr(arg(0)))
 		return d.ID(el), nil
 	case "createText":
-		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
-		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+		return d.ID(&dom.Node{Type: dom.TypeComment, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
 	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
@@ -989,6 +1002,20 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return n != nil && n.Contains(node(1)), nil
 	case "compare":
 		return compareDocumentPosition(n, node(1)), nil
+	case "xpathRead": // an expression: whether it is one, and the prefixes in it
+		e, err := d.readXPath(toStr(arg(1)))
+		names := make([]any, len(e.Prefixes))
+		for i, p := range e.Prefixes {
+			names[i] = p
+		}
+		return []any{err == nil, names}, nil
+	case "xpath": // what it finds from n, or from the attribute arg(4) of that
+		list, _ := arg(2).([]any)
+		spaces := make([]string, len(list))
+		for i := range list {
+			spaces[i] = toStr(list[i])
+		}
+		return d.evalXPath(xpath.Item{Node: n, Attr: toStr(arg(4)), Value: toStr(arg(5))}, toStr(arg(1)), spaces, toInt(arg(3)))
 	case "matches", "closest", "qs", "qsa":
 		selStr := toStr(arg(1))
 		if strings.Contains(selStr, ":valid") || strings.Contains(selStr, ":invalid") || strings.Contains(selStr, ":user-") {
@@ -1173,6 +1200,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 			out = append(out, x, y, w, h)
 		}
 		return out, nil
+	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
+		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
+		if host, ok := d.host.(interface {
+			SVGTurn(*dom.Node) ([6]float64, bool)
+		}); ok {
+			if m, ok := host.SVGTurn(n); ok {
+				return []any{m[0], m[1], m[2], m[3], m[4], m[5]}, nil
+			}
+		}
+		return nil, nil
+	case "sizes":
+		return d.sizes(n), nil
+	case "depth": // how many elements n is in, itself too
+		deep := 0
+		for ; n != nil; n = n.Up() {
+			if n.Type == dom.TypeElement {
+				deep++
+			}
+		}
+		return deep, nil
 	case "rect":
 		x, y, w, h, ok := d.rect(n)
 		if !ok {

@@ -34,7 +34,7 @@ type keptPage struct {
 // told that it is left.
 func (w *Tab) keep() bool {
 	ws, i := &w.web, w.places.shown-1
-	if !w.keeps || ws.page == nil || w.leave == nil {
+	if !w.keeps || ws.page == nil || w.leave == nil || w.err != nil {
 		return false
 	}
 	if ws.page.WhyNotKept() != "" { // what it did when it was told has changed that
