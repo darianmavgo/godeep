@@ -64,7 +64,12 @@ func (p painter) fill(x, y, w, h float64, rad float64, c color.NRGBA) {
 }
 
 func (p painter) ring(x, y, w, h, rad float64, c color.NRGBA) {
-	skia.StrokeRoundedRect(p.dst, x*p.s, (y+p.offY)*p.s, w*p.s, h*p.s, skia.Round(rad*p.s), max(1, math.Floor(p.s)), c)
+	p.line(x, y, w, h, rad, max(1, math.Floor(p.s)), c)
+}
+
+// line is ring with a line of wide pixels of the screen.
+func (p painter) line(x, y, w, h, rad, wide float64, c color.NRGBA) {
+	skia.StrokeRoundedRect(p.dst, x*p.s, (y+p.offY)*p.s, w*p.s, h*p.s, skia.Round(rad*p.s), wide, c)
 }
 
 // part draws, inside x0 to x1, what draw does.
@@ -106,11 +111,16 @@ func (p painter) control(b *layout.Box) {
 	}
 	switch {
 	case layout.IsMenu(b.Node):
-		x, y := b.X+b.W-b.BorderW[1]-9, math.Floor(b.Y+b.H/2)
+		// Whole pixels of the screen, and the line is as wide on every screen.
+		x0, y0, x1, y1 := p.onPixels(b.X, b.Y, b.W, b.H)
+		w := math.Floor(8 * p.s)
+		h := math.Floor(w / 2)
+		x := math.Floor(x1*p.s - math.Floor(b.BorderW[1]*p.s) - 13*p.s)
 		if b.Style.RTL {
-			x = b.X + b.BorderW[3] + 9
+			x = math.Floor(x0*p.s + math.Floor(b.BorderW[3]*p.s) + 5*p.s)
 		}
-		p.stroke(p.applyOpacity(b.Style.Color), 2, [][2]float64{{x - 4, y - 2}, {x, y + 2}, {x + 4, y - 2}})
+		y := math.Round(y0*p.s) + math.Floor(math.Round((y1-y0)*p.s)/2) - math.Floor(h/2)
+		p.stroke(p.applyOpacity(b.Style.Color), 2/p.s, [][2]float64{{x / p.s, y / p.s}, {(x + math.Floor(w/2)) / p.s, (y + h) / p.s}, {(x + w) / p.s, y / p.s}})
 	case b.Node.Tag == "progress":
 		p.progress(b, cx, cy)
 	case b.Node.Tag == "meter":
@@ -136,19 +146,22 @@ func (p painter) control(b *layout.Box) {
 	}
 }
 
-func square(b *layout.Box) (x, y, size float64) {
-	size = math.Min(b.W, b.H)
-	return b.X + (b.W-size)/2, b.Y + (b.H-size)/2, size
+// square is where a check box or radio button is drawn in b: as Chrome does, on
+// whole pixels of the screen, and of a size in whole pixels of the page.
+func (p painter) square(b *layout.Box) (x, y, size float64) {
+	x, y, x1, y1 := p.onPixels(b.X, b.Y, b.W, b.H)
+	w, h := math.Floor(x1-x+1e-6), math.Floor(y1-y+1e-6)
+	size = math.Min(w, h)
+	return x + (w-size)/2, y + (h-size)/2, size
 }
 
 func (p painter) check(b *layout.Box) {
 	t := p.theme(b)
-	x, y, size := square(b)
-	x, y = math.Round(x*p.s)/p.s, math.Round((y+p.offY)*p.s)/p.s-p.offY
+	x, y, size := p.square(b)
 	some := b.Node.State&dom.Mixed != 0
 	if !some && !b.Node.HasAttr("checked") {
 		p.fill(x+0.2, y+0.2, size-0.4, size-0.4, 2, t.back)
-		p.ring(x, y, size, size, 2.5, t.edge)
+		p.line(x, y, size, size, 2.5, p.s, t.edge)
 		return
 	}
 	p.fill(x, y, size, size, 2, t.accent)
@@ -162,15 +175,14 @@ func (p painter) check(b *layout.Box) {
 
 func (p painter) radio(b *layout.Box) {
 	t := p.theme(b)
-	x, y, size := square(b)
-	x, y = math.Round(x*p.s)/p.s, math.Round((y+p.offY)*p.s)/p.s-p.offY
+	x, y, size := p.square(b)
 	on := b.Node.HasAttr("checked")
 	edge := t.edge
 	if on {
 		edge = t.accent
 	}
 	p.fill(x+0.2, y+0.2, size-0.4, size-0.4, size/2, t.back)
-	p.ring(x, y, size, size, size/2, edge)
+	p.line(x, y, size, size, size/2, p.s, edge)
 	if on {
 		p.fill(x+0.2*size, y+0.2*size, 0.6*size, 0.6*size, size/2, t.accent)
 	}
@@ -323,11 +335,17 @@ func (p painter) grip(b *layout.Box) {
 	x, y := b.X+b.W-b.BorderW[1], b.Y+b.H-b.BorderW[2]+p.offY
 	x, y = math.Round(x*p.s), math.Round(y*p.s)
 	c := p.applyOpacity(gray(102, 255))
-	dot := max(1, math.Round(p.s))
+	if p.s != 1 {
+		gap, long := math.Round(2*p.s), math.Round(7*p.s)
+		for _, size := range [2]float64{long, math.Floor(long / 2)} {
+			p.stroke(c, math.Ceil(p.s)/p.s, [][2]float64{{(x - gap) / p.s, (y-gap-size)/p.s - p.offY}, {(x - gap - size) / p.s, (y-gap)/p.s - p.offY}})
+		}
+		return
+	}
 	for i := range 7 {
-		skia.FillRect(p.dst, x-float64(3+i)*dot, y-float64(9-i)*dot, dot, dot, c)
+		skia.FillRect(p.dst, x-float64(3+i), y-float64(9-i), 1, 1, c)
 		if i < 3 {
-			skia.FillRect(p.dst, x-float64(3+i)*dot, y-float64(5-i)*dot, dot, dot, c)
+			skia.FillRect(p.dst, x-float64(3+i), y-float64(5-i), 1, 1, c)
 		}
 	}
 }
@@ -366,54 +384,42 @@ func (p painter) stroke(c color.NRGBA, w float64, pts [][2]float64) {
 	skia.FillPolygon(p.dst, shape, c)
 }
 
-// ownField reports whether b is a field with the border the browser gives it.
+// ownField reports whether b is a field with the border the browser gives it:
+// as Chromium, one of which the page has set neither background nor border.
 func ownField(b *layout.Box) bool {
-	if b.Node == nil || b.Style == nil || b.Anon || b.Style.Appearance == "none" || styleRadii(b.Style, b.W, b.H).Max() > 0 {
+	if b.Node == nil || b.Style == nil || b.Anon || b.Style.Appearance == "none" || b.Style.Restyled {
 		return false
 	}
-	wide := 1.0
 	switch b.Node.Tag {
 	case "textarea", "select":
 	case "input":
 		switch layout.FieldType(b.Node) {
-		case "color":
 		case "checkbox", "radio", "range", "file", "image":
 			return false
-		default:
-			wide = 2
 		}
 	case "button":
-		wide = 2
 	default:
 		return false
 	}
-	if b.BorderW != [4]float64{wide, wide, wide, wide} {
-		return false
-	}
-	c := b.Style.BorderColors[0]
-	for _, o := range b.Style.BorderColors {
-		if o != c {
-			return false
-		}
-	}
-	c.A = 255
-	if b.Style.UsedDarkScheme {
-		return c == gray(133, 255)
-	}
-	if bg := b.Style.Background; !isButton(b) && bg != gray(255, 255) && bg != gray(239, 77) && layout.FieldType(b.Node) != "color" {
-		return false // the page has given it another
-	}
-	return c == ownBorder
+	return len(b.Style.BoxShadows) == 0 || isButton(b)
 }
 
-// disabledField is b with the colors that Chrome draws a disabled one in,
-// which aren't quite those of its style sheet.
-func (p painter) disabledField(b *layout.Box) *layout.Box {
-	if !b.Node.HasAttr("disabled") || b.Style.UsedDarkScheme {
+// nativeField is b with the colors that Chrome draws a button or a disabled
+// field in, which aren't quite those of its style sheet.
+func nativeField(b *layout.Box) *layout.Box {
+	if b.Style.UsedDarkScheme {
 		return b
 	}
 	st := *b.Style
-	switch {
+	switch button := isButton(b) || layout.FieldType(b.Node) == "color"; {
+	case !b.Node.HasAttr("disabled"):
+		if !button {
+			return b
+		}
+		st.Background = gray(239, 255)
+		for i := range st.BorderColors {
+			st.BorderColors[i] = gray(118, 255)
+		}
 	case isButton(b):
 		if st.Background != gray(239, 77) {
 			return b
@@ -486,18 +492,10 @@ func (p painter) withLegend(b *layout.Box, draw func(*layout.Box)) {
 	}
 }
 
-// ownBorder is the color of the border that a field has by itself.
-var ownBorder = color.NRGBA{R: 118, G: 118, B: 118, A: 255}
-
 // plainField reports whether b is a text field or button whose border is the
 // browser's own, which it draws as a thin line.
-func plainField(b *layout.Box, cols [4]color.NRGBA) bool {
-	if b.Node == nil || b.Node.Tag != "input" && b.Node.Tag != "button" || b.Style.Appearance == "none" || b.BorderW != [4]float64{2, 2, 2, 2} {
-		return false
-	}
-	c := cols[0]
-	c.A = 255 // less for one that is disabled
-	return (c == ownBorder || b.Style.UsedDarkScheme && c == gray(133, 255)) && cols == [4]color.NRGBA{cols[0], cols[0], cols[0], cols[0]}
+func plainField(b *layout.Box) bool {
+	return ownField(b) && (b.Node.Tag == "input" || b.Node.Tag == "button") && layout.FieldType(b.Node) != "color"
 }
 
 // isButton reports whether b is a button, of either element.
@@ -512,25 +510,3 @@ func isButton(b *layout.Box) bool {
 	return b.Node.Tag == "button"
 }
 
-// restyled reports whether the page gave b, which has the browser's border,
-// another background or corners. Chrome then draws the border as a raised or
-// sunken one.
-func restyled(b *layout.Box) bool {
-	own := gray(255, 255)
-	switch dark, off := b.Style.UsedDarkScheme, b.Node.HasAttr("disabled"); {
-	case dark && off:
-		return false
-	case dark && isButton(b):
-		own = gray(107, 255)
-	case dark:
-		own = gray(59, 255)
-	case off:
-		own = gray(239, 77)
-		if bg := b.Style.Background; bg == gray(248, 255) || bg == gray(238, 255) {
-			own = bg // of disabledField
-		}
-	case isButton(b):
-		own = gray(239, 255)
-	}
-	return !b.Style.HasBG || b.Style.Background != own || b.Style.Pictured() || styleRadii(b.Style, b.W, b.H).Max() > 0
-}
