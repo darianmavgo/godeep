@@ -15,14 +15,18 @@ func (e *engine) flexKids(parent *dom.Node) []*dom.Node {
 	var run []*dom.Node
 	end := func() {
 		for _, t := range run {
-			if strings.TrimSpace(t.Text) == "" {
+			if t.Tag != "br" && strings.TrimSpace(t.Text) == "" {
 				continue
 			}
-			if out = append(out, run[0]); len(run) > 1 {
+			item := run[0]
+			if item.Tag == "br" { // the item is a text, whatever it begins with
+				item = &dom.Node{Type: dom.TypeText, Parent: parent}
+			}
+			if out = append(out, item); len(run) > 1 || item != run[0] {
 				if e.runs == nil {
 					e.runs = map[*dom.Node][]*dom.Node{}
 				}
-				e.runs[run[0]] = run
+				e.runs[item] = run
 			}
 			break
 		}
@@ -30,7 +34,7 @@ func (e *engine) flexKids(parent *dom.Node) []*dom.Node {
 	}
 	for _, c := range kids {
 		switch {
-		case c.Type == dom.TypeText:
+		case c.Type == dom.TypeText || c.Tag == "br" && e.style(c).Display != "none":
 			run = append(run, c)
 		case c.Type == dom.TypeElement && e.style(c).Display != "none":
 			end()

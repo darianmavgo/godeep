@@ -140,6 +140,10 @@ const (
 // layoutFile puts the button and the name in a file field.
 func (e *engine) layoutFile(b *Box, n *dom.Node, st *css.Style, x, y, w float64) {
 	face := e.styleFace(st)
+	if bs := fileButtonStyle(st); bs != nil {
+		e.layoutFileButton(b, n, st, bs, x, y, w)
+		return
+	}
 	h := face.Ascent + face.Descent
 	b.base = y + 3 + face.Ascent
 	say := FileButton(n)
@@ -151,6 +155,38 @@ func (e *engine) layoutFile(b *Box, n *dom.Node, st *css.Style, x, y, w float64)
 	none := cutMiddle(face, "No file chosen", w-b.Button-fileGap)
 	name := Run{Text: none, X: x + b.Button + fileGap, W: face.Measure(none), Face: face, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: y + 3, H: h, Baseline: b.base, Runs: []Run{button, name}}}
+}
+
+// layoutFileButton is layoutFile with a button that the page gives the style bs.
+func (e *engine) layoutFileButton(b *Box, n *dom.Node, st, bs *css.Style, x, y, w float64) {
+	face, own := e.styleFace(bs), e.styleFace(st)
+	pad, m := resolveSides(bs.Padding, bs.FontSize, w), resolveSides(bs.Margin, bs.FontSize, w)
+	lineH, up, _ := e.strut(bs)
+	say := fileSays(n, bs)
+	button := Run{Text: say, W: face.Measure(say), Face: face, Color: bs.Ink(), Node: n}
+	wide, high := partSize(bs, w, 0, button.W, lineH)
+	inX, inY := pad[3]+bs.BorderWidth[3], pad[0]+bs.BorderWidth[0]
+	room := wide - inX - pad[1] - bs.BorderWidth[1]
+	button.X = x + m[3] + inX + (room-button.W)/2
+	text := y + m[0] + inY + (high-inY-pad[2]-bs.BorderWidth[2]-lineH)/2 // the top of the button's line
+	b.base = text + up
+	b.Button, b.ButtonIn = wide, [2]float64{text - y - m[0], high}
+	at := x + m[3] + wide + m[1]
+	none := cutMiddle(own, "No file chosen", x+w-at)
+	name := Run{Text: none, X: at, W: own.Measure(none), Face: own, Color: st.Ink(), Node: n}
+	b.Lines = []Line{{Y: text, H: lineH, Baseline: b.base, Runs: []Run{button, name}}}
+}
+
+// fileSays is what the button st of a file field shows.
+func fileSays(n *dom.Node, st *css.Style) string {
+	s := FileButton(n)
+	switch st.TextTransform {
+	case "uppercase":
+		return strings.ToUpper(s)
+	case "lowercase":
+		return strings.ToLower(s)
+	}
+	return s
 }
 
 // cutMiddle is s with its middle left out if it is wider than w.

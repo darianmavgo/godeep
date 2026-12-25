@@ -90,7 +90,7 @@ func (p *Page) WhyNotKept() string {
 // whyNotStill is why the page, or a frame in it, can't stand still.
 func (p *Page) whyNotStill() (why string) {
 	switch {
-	case p.Runtime != nil && !p.loadEnded:
+	case p.Runtime != nil && !p.loadEnded, p.arriving != nil: // one without scripts has no load event
 		return "it still loads"
 	case p.picturesCome():
 		return "pictures are still coming"
