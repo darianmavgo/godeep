@@ -1,19 +1,22 @@
 package css
 
 import (
-	"godeep/pkg/web/dom"
-	"math"
 	"strconv"
 	"strings"
+
+	"godeep/pkg/web/dom"
 )
 
 // Screen is what a page is shown on: its styles and its media queries go by it.
 // Each page has its own, so that pages can be styled beside each other. A W, H or
 // Ratio of 0 is not known.
 type Screen struct {
-	W, H  float64 // of the window, in CSS pixels
-	Ratio float64 // pixels of the screen for a CSS pixel
-	Dark  bool
+	W, H float64 // of the window, in CSS pixels
+	// WholeW and WholeH are the size of the whole screen; 0: the window's.
+	WholeW, WholeH float64
+	Ratio          float64 // pixels of the screen for a CSS pixel
+	Dark           bool
+	Within         bool // it is what is inside a container, not a screen
 	// Text and Fixed are how large text is that no style sheet gives a size, and
 	// such monospace text, in px: Chromium's default_font_size and
 	// default_fixed_font_size. 0: 16 and 13.
@@ -46,6 +49,18 @@ func (s *Screen) Size() (w, h float64) {
 	}
 	return w, h
 }
+
+// whole is the size of the whole screen.
+func (s *Screen) whole() (w, h float64) {
+	if s.WholeW > 0 && s.WholeH > 0 {
+		return s.WholeW, s.WholeH
+	}
+	return s.Size()
+}
+
+// NoRoom is the size of a window without any, such as that of an iframe with width:0;
+// 0 is one that isn't known.
+const NoRoom = 1e-9
 
 func (s *Screen) ratio() float64 {
 	if s == nil || s.Ratio <= 0 {
@@ -150,47 +165,6 @@ func (s *Screen) toPx(v string) string {
 	}
 	b.WriteString(v[at:])
 	return b.String()
-}
-
-// ratioFeature evaluates the media features about pixels. unit is false for
-// -webkit-device-pixel-ratio, which is a bare number.
-func (s Screen) ratioFeature(name, val string) (on, known bool) {
-	unit := true
-	name, webkit := strings.CutPrefix(name, "-webkit-")
-	side := ""
-	for _, m := range []string{"min-", "max-"} {
-		if rest, ok := strings.CutPrefix(name, m); ok {
-			name, side = rest, m
-		}
-	}
-	switch {
-	case webkit && name == "device-pixel-ratio":
-		unit = false
-	case !webkit && name == "resolution":
-	default:
-		return false, false
-	}
-	want, ok := 0.0, false
-	if unit {
-		want, ok = resolution(val)
-	} else if v, err := strconv.ParseFloat(val, 64); err == nil {
-		want, ok = v, true
-	} else if a, b, frac := strings.Cut(val, "/"); frac {
-		x, err1 := strconv.ParseFloat(strings.TrimSpace(a), 64)
-		y, err2 := strconv.ParseFloat(strings.TrimSpace(b), 64)
-		want, ok = x/y, err1 == nil && err2 == nil && y > 0
-	}
-	if !ok {
-		return false, true
-	}
-	const near = 1e-4 // 96dpi and 2.54cm are not exact
-	switch side {
-	case "min-":
-		return s.ratio() >= want-near, true
-	case "max-":
-		return s.ratio() <= want+near, true
-	}
-	return math.Abs(s.ratio()-want) <= near, true
 }
 
 // resolution reads a number of pixels in a CSS pixel, such as 2x or 192dpi.

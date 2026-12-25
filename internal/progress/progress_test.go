@@ -136,8 +136,8 @@ func TestPlatformSeed(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != len(platformSeed) {
-		t.Fatalf("seeded %d, want %d", len(rows), len(platformSeed))
+	if want := len(platformSeed) + len(osSeed); len(rows) != want {
+		t.Fatalf("seeded %d, want %d (a name twice in the seeds?)", len(rows), want)
 	}
 	gaps := 0
 	seen := map[string]bool{}
@@ -167,7 +167,7 @@ func TestPlatformSeed(t *testing.T) {
 		t.Fatalf("markdown gaps %d:\n%s", gaps, md)
 	}
 	if err := Tx(vol, DB, true, func(db *sqlite3.Conn) error {
-		return platformSet(db, "notifications", "partial", "a list exists, nothing posts yet")
+		return platformSet(db, "notifications", "partial", "a list exists, nothing posts yet", "2026-12-16")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,12 +178,12 @@ func TestPlatformSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range rows {
-		if r.Capability == "notifications" && (r.GoDeep != "partial" || r.Notes != "a list exists, nothing posts yet") {
+		if r.Capability == "notifications" && (r.GoDeep != "partial" || r.Notes != "a list exists, nothing posts yet" || r.Native != "2026-12-16") {
 			t.Fatalf("set did not stick: %+v", r)
 		}
 	}
 	if err := Tx(vol, DB, true, func(db *sqlite3.Conn) error {
-		return platformSet(db, "not a capability", "yes", "")
+		return platformSet(db, "not a capability", "yes", "", "")
 	}); err == nil {
 		t.Fatal("unknown capability accepted")
 	}
@@ -203,5 +203,24 @@ func TestFirstSentenceAndWrap(t *testing.T) {
 	w := wrap("one two three four", "  ", 10)
 	if w != "  one two\n  three\n  four\n" {
 		t.Errorf("%q", w)
+	}
+}
+
+func TestPlatformCounts(t *testing.T) {
+	areas, all := platformCounts([]PlatformCap{
+		{Area: "files", MacOS: "yes", Linux: "yes", GoDeep: "yes", Native: "2026-12-05"},
+		{Area: "files", MacOS: "yes", Linux: "yes", GoDeep: "yes"},
+		{Area: "boot", MacOS: "yes", Linux: "yes", GoDeep: "partial", Native: "2026-12-05"},
+		{Area: "boot", MacOS: "yes", Linux: "yes", GoDeep: "no"},
+		{Area: "keys", MacOS: "yes", Linux: "partial", GoDeep: "yes"}, // not on both
+	})
+	if len(areas) != 2 || areas[0] != (platformCount{"boot", 0, 0, 1, 2}) || areas[1] != (platformCount{"files", 1, 1, 0, 2}) {
+		t.Errorf("areas %+v", areas)
+	}
+	if all != (platformCount{"all", 1, 1, 1, 4}) {
+		t.Errorf("all %+v", all)
+	}
+	if got, want := all.bar(), "█████▓▓▓▓▓▒▒▒▒▒░░░░░"; got != want {
+		t.Errorf("bar %s, want %s", got, want)
 	}
 }

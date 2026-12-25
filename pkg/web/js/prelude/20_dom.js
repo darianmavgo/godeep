@@ -573,6 +573,45 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // The changes after which a picture chooses its file again, and loads it (HTML,
+  // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
+  // here already is there at once, and any other when the script has ended, so that
+  // several changes are one.
+  let rechosen = null; // those that wait for that, and the address each showed
+  function repicture(el, showed) {
+    if (otherDocuments && el.ownerDocument.defaultView === null) return;
+    rechosen ??= new Map();
+    const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
+    const there = __host("pictureNow", el[ID]);
+    if (there === "") now.was = ""; // it shows nothing from now on
+    if (there === true) {
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, true);
+      return;
+    }
+    rechosen.set(el, now);
+    g.queueMicrotask(() => {
+      if (rechosen.get(el) !== now) return;
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, false);
+      if (otherDocuments && el.ownerDocument.defaultView === null) __host("pictureGone", el[ID]);
+      else __host("resource", el[ID]);
+    });
+  }
+  const repictureIn = (pic) => { for (const k of kidsOf(pic)) if (k[LN] === "img") repicture(k); };
+  const corsState = (v) => v === null ? 0 : v.toLowerCase() === "use-credentials" ? 2 : 1;
+  const policies = new Set(["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]);
+  const oldPolicies = { __proto__: null, never: "no-referrer", default: "strict-origin-when-cross-origin", always: "unsafe-url", "origin-when-crossorigin": "origin-when-cross-origin" };
+  const policyState = (v) => { v = (v || "").toLowerCase(); return oldPolicies[v] || (policies.has(v) ? v : ""); };
+  function rechoose(el, tag, low, was, v) {
+    if (tag === "source") {
+      if (low !== "srcset" && low !== "sizes" && low !== "media" && low !== "type") return;
+      const p = el.parentNode;
+      if (p && p[LN] === "picture") repictureIn(p);
+    } else if (low === "src" || low === "srcset" || low === "sizes" || low === "crossorigin" && corsState(was) !== corsState(v) || low === "referrerpolicy" && policyState(was) !== policyState(v)) repicture(el, low === "src" || low === "srcset" ? was : null);
+  }
+  // inPicture is for c, which has come to or gone from pic.
+  const inPicture = (pic, c) => { if (c[LN] === "img") repicture(c); else if (c[LN] === "source" || c[NT] === 11) repictureIn(pic); };
   // frameGoes loads what an iframe in the page shows from now on, when its src
   // or srcdoc has changed. was is the src before.
   function frameGoes(el, attr, was) {
@@ -798,7 +837,10 @@
       }
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
+      const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
+      if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
+      if (this[LN] === "picture") inPicture(this, c);
       const flags = typeof res === "number" ? res : res[0];
       const begun = flags === 3 && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
@@ -822,6 +864,7 @@
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
       change("remove", c[ID]);
+      if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
@@ -842,6 +885,7 @@
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", checkNode(this), n[ID], old[ID]);
+      if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
@@ -1694,6 +1738,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1702,7 +1747,8 @@
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
-      if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
+      if (relink) __host("resource", this[ID]);
+      else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     }
@@ -1716,10 +1762,13 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
+      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if ((this[LN] === "img" && (low === "src" || low === "srcset"))) repicture(this, showed);
+      else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -2266,20 +2315,51 @@
   g.HTMLSlotElement.prototype.assignedElements = function assignedElements(opt) { return this.assignedNodes(opt).filter((n) => n[NT] === 1); };
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
+  // sideOf is the width or height of a picture: that of its box, or else what
+  // its attribute or its file says.
+  const sideOf = (el, name, i) => {
+    const box = rawD("inner", checkNode(el));
+    if (box) return box[i];
+    const said = /^[ \t\n\f\r]*(?:\+?(\d+)|-0+(?!\d))/.exec(el.getAttribute(name) ?? "");
+    return said ? +(said[1] ?? 0) : (__host("imageSize", el[ID], true) || [0, 0])[i];
+  };
   defProps(Img.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[2]) || this.naturalWidth : v; }, set(v) { setAttr(this, "width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[3]) || this.naturalHeight : v; }, set(v) { setAttr(this, "height", v); } },
+    width: { get() { return sideOf(this, "width", 0); }, set(v) { setAttr(this, "width", v); } },
+    height: { get() { return sideOf(this, "height", 1); }, set(v) { setAttr(this, "height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
-  Img.prototype.decode = function () {
+  // decode: each promise waits for the microtask that looks at the picture, then
+  // for the picture. Another address ends those that wait for the one before
+  // (ImageLoader::RejectPendingDecodes).
+  let decodes = null; // by element: [{yes, no, waits}]
+  const soon = g.setTimeout, next = g.queueMicrotask;
+  const settle = (r, good) => soon(() => { if (good) r.yes(); else r.no(new DOMException("The source image cannot be decoded.", "EncodingError")); }, 0);
+  const undecoded = (el, all) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    decodes.set(el, l.filter((r) => !r.waits && !all));
+    for (const r of l) if (r.waits || all) { r.over = true; settle(r, false); }
+  };
+  _int.__undecoded = undecoded;
+  _int.__decoded = (el) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    const size = __host("imageSize", el[ID]), none = !__host("imageSrc", el[ID]);
+    if (!size && !none) return;
+    decodes.set(el, l.filter((r) => !r.waits));
+    for (const r of l) if (r.waits) settle(r, size && __host("imageGood", el[ID]));
+  };
+  Img.prototype.decode = function decode() {
+    checkNode(this);
     return new Promise((yes, no) => {
-      const end = () => { if (__host("imageSize", this[ID])?.[0]) yes(); else no(new DOMException("The source image cannot be decoded.", "EncodingError")); };
-      if (this.complete) { end(); return; }
-      this.addEventListener("load", end, { once: true });
-      this.addEventListener("error", end, { once: true });
+      const r = { yes, no, waits: false };
+      decodes ??= new WeakMap();
+      if (!decodes.has(this)) decodes.set(this, []);
+      decodes.get(this).push(r);
+      next(() => { if (r.over) return; r.waits = true; if (this.ownerDocument.defaultView === null) undecoded(this); else _int.__decoded(this); });
     });
   };
   const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
@@ -2291,7 +2371,7 @@
     if (h !== undefined) img.height = h;
     return img;
   });
-  g.Image.prototype = Img.prototype;
+  Object.defineProperty(g.Image, "prototype", { value: Img.prototype, writable: false });
 
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
@@ -4094,7 +4174,7 @@
       const e = ex(this);
       return "all" in e ? e.all : (e.all = allOf(this)); // it passes for undefined
     }
-    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
+    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() {
       if (this !== g.document) return this.body;
@@ -4425,6 +4505,7 @@
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
+    if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
   // __motion tells the page of a transition or an animation.

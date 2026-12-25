@@ -362,6 +362,13 @@ func (g *grammars) takes(prop, v string) (ok, known bool) {
 	if !ok || len(parts) == 0 {
 		return false, true
 	}
+	if strings.Contains(strings.ToLower(v), "anchor-size(") {
+		switch strings.TrimPrefix(strings.TrimPrefix(prop, "min-"), "max-") {
+		case "width", "height", "inline-size", "block-size":
+		default:
+			return false, true
+		}
+	}
 	m := &ruleMatch{g: g, text: v}
 	return m.whole(r, parts), true
 }
@@ -632,6 +639,9 @@ func mathKind(t valuePart) byte {
 	case '(':
 		return sumKind(t.args)
 	case 'f':
+		if t.text == "anchor-size" { // takes has seen to it that it can be here
+			return 'l'
+		}
 	default:
 		return 0
 	}
