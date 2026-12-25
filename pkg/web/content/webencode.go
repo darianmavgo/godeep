@@ -13,6 +13,7 @@ import (
 
 	"github.com/pion/opus"
 
+	"godeep/pkg/av1"
 	"godeep/pkg/h26x"
 	"godeep/pkg/vp8"
 	"godeep/pkg/vp9/soft"
@@ -20,8 +21,8 @@ import (
 	"godeep/pkg/webaudio"
 )
 
-// VideoEncoder and AudioEncoder of WebCodecs: VP8, VP9 and Opus. webencode.js is what
-// scripts see, and has the queue as in Chromium. Here is what works for it.
+// VideoEncoder and AudioEncoder of WebCodecs: VP8, VP9, AV1 and Opus. webencode.js is
+// what scripts see, and has the queue as in Chromium. Here is what works for it.
 
 //go:embed webencode.js
 var webencodeJS string
@@ -34,7 +35,7 @@ type encodeJob struct {
 	to    string // the matrix for pictures made of colours
 	full  bool
 	key   bool
-	fixed int // the quantizer of VP9, 0 to 255; -1: by the bitrate
+	fixed int // the quantizer of VP9 or AV1, 0 to 255; -1: by the bitrate
 	data  soundSamples
 }
 
@@ -45,8 +46,8 @@ type videoAsk struct {
 	bitrate       int
 	rate          float64 // pictures a second
 	layers        int
-	vp9           bool
-	chroma        bool // of VP9: all of it, 4:4:4
+	kind          string // vp8, vp9 or av1
+	chroma        bool   // all of it, 4:4:4
 	depth         int
 }
 
@@ -78,11 +79,11 @@ func (p *Page) encodeCall(h *codecHost, what string, id int, args []value.Value)
 	}
 	j := codecJob{what: what, enc: &encodeJob{}}
 	switch what {
-	case "encode video": // [fresh, width, height, bitrate, pictures a second, layers, vp9, all chroma, depth]
+	case "encode video": // [fresh, width, height, bitrate, pictures a second, layers, kind, all chroma, depth]
 		if len(args) < 9 {
 			return
 		}
-		j.enc.video = videoAsk{num(0) == 1, num(1), num(2), num(3), args[4].ToNumber(), num(5), num(6) == 1, num(7) == 1, num(8)}
+		j.enc.video = videoAsk{num(0) == 1, num(1), num(2), num(3), args[4].ToNumber(), num(5), text(6), num(7) == 1, num(8)}
 	case "encode sound": // [rate, channels, bitrate, constant, parts, complexity, loss, application, quiet]
 		j.enc.sound = soundAsk{num(0), num(1), num(2), num(3) == 1, num(4), num(5), num(6), text(7), num(8) == 1}
 	case "encode picture": // [key, matrix, full range, quantizer, samples]
@@ -137,11 +138,11 @@ func (p *Page) workEncoder(ctx context.Context, h *codecHost, id int, q *codecQu
 			if v == nil || j.enc.video.fresh {
 				v = &videoEncoder{}
 			}
-			if j.enc.video.vp9 {
+			if j.enc.video.kind != "vp8" {
 				if helpers == nil {
 					helpers = startDrawers(p.spawn)
 				}
-				v.vp9.Run = helpers.strips
+				v.vp9.Run, v.av1.Run = helpers.strips, helpers.strips
 			}
 			v.set(j.enc.video)
 		case "encode sound":
@@ -172,11 +173,12 @@ func (p *Page) workEncoder(ctx context.Context, h *codecHost, id int, q *codecQu
 	}
 }
 
-// ---- VP8 and VP9 --------------------------------------------------------------
+// ---- VP8, VP9 and AV1 ---------------------------------------------------------
 
 type videoEncoder struct {
 	enc vp8.Encoder
 	vp9 soft.Encoder
+	av1 av1.Encoder
 	ask videoAsk
 	n   int // pictures since the last key picture, for the layers
 }
@@ -185,7 +187,8 @@ func (v *videoEncoder) set(a videoAsk) {
 	if a.layers != v.ask.layers {
 		v.n = 0
 	}
-	v.ask, v.enc.Bitrate, v.vp9.Bitrate, v.vp9.Layered = a, a.bitrate, a.bitrate, a.layers > 1
+	v.ask, v.vp9.Layered = a, a.layers > 1
+	v.enc.Bitrate, v.vp9.Bitrate, v.av1.Bitrate = a.bitrate, a.bitrate, a.bitrate
 }
 
 func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
@@ -197,7 +200,7 @@ func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
 		l := order[v.ask.layers-1]
 		layer = l[v.n%len(l)]
 	}
-	v.enc.Aside, v.vp9.Aside = layer > 0, layer > 0
+	v.enc.Aside, v.vp9.Aside, v.av1.Aside = layer > 0, layer > 0, layer > 0
 	gap := time.Second / 30
 	if v.ask.rate > 0 {
 		gap = time.Duration(min(float64(time.Second)/v.ask.rate, float64(time.Second)))
@@ -207,11 +210,12 @@ func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
 	var err error
 	missing := errors.New("no samples")
 	// As Chromium: from 2 to 58 of the 64 that libvpx has.
-	if v.vp9.Quantizer = 0; j.fixed >= 0 {
+	if v.vp9.Quantizer, v.av1.Quantizer = 0, 0; j.fixed >= 0 {
 		v.vp9.Quantizer = min(max((j.fixed+3)&^3, 8), 232)
+		v.av1.Quantizer = min(max((j.fixed+3)&^3, 1), 255) // 0 is without loss there
 	}
 	switch a := v.ask; {
-	case !a.vp9:
+	case a.kind == "vp8":
 		m := j.frame.i420(a.width, a.height, j.to, j.full)
 		if m == nil {
 			return missing
@@ -228,7 +232,11 @@ func (v *videoEncoder) encode(j *encodeJob, say func(...any)) error {
 		if m == nil {
 			return missing
 		}
-		b, key, err = v.vp9.Encode(m, j.key, gap)
+		if a.kind == "av1" {
+			b, key, err = v.av1.Encode(m, j.key, gap)
+		} else {
+			b, key, err = v.vp9.Encode(m, j.key, gap)
+		}
 	}
 	if err != nil {
 		return err

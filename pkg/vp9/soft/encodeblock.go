@@ -311,6 +311,10 @@ func forward(v, room []float32, size, kind int) {
 	}
 }
 
+// Difference is the sum of the differences of the w x h samples at the beginning
+// of a and b, whose lines are as and bs apart.
+func Difference(a []uint8, as int, b []uint8, bs, w, h int) int { return difference(a, as, b, bs, w, h) }
+
 // difference is the sum of the differences of w x h samples.
 func difference[T sample](a []T, as int, b []T, bs, w, h int) (sum int) {
 	if a, ok := any(a).([]uint8); ok && w&7 == 0 {
