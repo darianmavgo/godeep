@@ -90,7 +90,9 @@ type RuleSet struct {
 	layers                                                               []string            // from the weakest on
 	media                                                                []string            // distinct @media queries
 	frames                                                               []*crule            // the @keyframes rules
-	props                                                                map[string]Property // of the @property rules
+	registers                                                            []*crule            // the @property rules
+	props                                                                map[string]Property // of those that count, see pickProps
+	sheetProps                                                           map[string]Property // those before Styler.Register
 	counts                                                               map[string]*numeral // the @counter-style rules
 	tries                                                                map[string][]Decl   // of the @position-try rules
 	feat                                                                 features
@@ -134,10 +136,7 @@ func indexRules(rules []Rule) *RuleSet {
 			c.media = m
 		}
 		if r.prop != "" {
-			if rs.props == nil {
-				rs.props = map[string]Property{}
-			}
-			rs.props[r.prop] = r.reg // the last one counts
+			rs.registers = append(rs.registers, c)
 			continue
 		}
 		if r.try != "" {

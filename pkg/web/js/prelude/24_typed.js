@@ -851,11 +851,19 @@
     if (r.matrix) n.matrix = copyMatrix(r.matrix);
     return make(C, n);
   };
+  // typedAs is a computed value of a registered property, by its type.
+  const typedAs = (type, v) => {
+    if (type === "" || type === "custom-ident") return word(unescaped(v));
+    if (type === "color") return lower(v) === "currentcolor" ? word("currentcolor") : null;
+    return /^(url|string|transform-)/.test(type) ? null : single(v);
+  };
   const read = (m, p) => {
     const d = m.decl(), text = d.getPropertyValue(p);
     if (text === "" && !(p.startsWith("--") && names(d).includes(p))) return [];
     const was = lately.get(d)?.get(p);
     if (was && was[0] === text) return was[1].map(again);
+    const t = d.registered?.(p);
+    if (t) return t.slice(1).map((v) => typedAs(t[0], v) || unsupported(p, v));
     return valuesIn(p, text);
   };
   const names = (d) => Array.from({ length: d.length }, (_, i) => d.item(i));
@@ -948,7 +956,7 @@
   };
   const ends = (el, id) => {
     const st = g.getComputedStyle(el);
-    return { get length() { return st.length; }, item: (i) => st.item(i), getPropertyValue: (p) => id && __dom("computed", id, p, "=") || "" };
+    return { get length() { return st.length; }, item: (i) => st.item(i), registered: (p) => id && p.startsWith("--") ? __dom("computed", id, p, "#") : null, getPropertyValue: (p) => id && __dom("computed", id, p, "=") || "" };
   };
 
   // The functions CSS.px(), CSS.percent() and so on.

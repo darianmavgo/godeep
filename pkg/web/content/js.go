@@ -3339,7 +3339,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {

@@ -233,6 +233,7 @@ func (p *Page) loadSheets() {
 		p.styler.Shadow = p.shadowCSS
 		p.styler.Animate, p.styler.Moving = p.animated, p.hasMotion
 		p.styler.Measure(p.fontMetrics)
+		p.styler.Register(p.registered)
 	}
 	blocks := []*css.Block{s.ua}
 	add := func(sh *sheet) {
@@ -321,6 +322,9 @@ func (p *Page) handleSheet(a []any) any {
 	}
 	if op == "import" { // [import, 0, text]
 		return importText(fmt.Sprint(a[2]))
+	}
+	if op == "property" { // [property, 0, text]
+		return propertyRule(fmt.Sprint(a[2]))
 	}
 	if op == "adopt" { // [adopt, document or shadow root, sheets]
 		root := p.JSDOM.Node(id)
@@ -484,6 +488,24 @@ func ruleList(rules []string) []any {
 	out := make([]any, len(rules))
 	for i, t := range rules {
 		out[i] = t
+	}
+	return out
+}
+
+// propertyRule is the text of a @property rule as scripts see it: its name, its
+// syntax, "true" or "false" for inherits, its initial value, and its text.
+func propertyRule(text string) []any {
+	head, body, _ := strings.Cut(strings.TrimSpace(text), "{")
+	if len(head) < len("@property") {
+		return nil
+	}
+	r := css.ReadPropertyRule(head[len("@property"):], strings.TrimSuffix(strings.TrimSpace(body), "}"))
+	out := []any{r.Name, nil, r.Inherits, nil, r.String()}
+	if r.Syntax != nil {
+		out[1] = *r.Syntax
+	}
+	if r.Initial != nil {
+		out[3] = *r.Initial
 	}
 	return out
 }

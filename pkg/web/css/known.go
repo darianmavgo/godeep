@@ -39,6 +39,11 @@ func names(s string) map[string]bool {
 // pseudo-classes and pseudo-elements say.
 func KnownRule(rule string) bool {
 	if rule == "" || rule[0] == '@' {
+		if len(rule) > 9 && strings.EqualFold(rule[:9], "@property") {
+			head, body, _ := strings.Cut(rule[9:], "{")
+			_, _, ok := parseProperty(head, strings.TrimSuffix(strings.TrimSpace(body), "}"))
+			return ok
+		}
 		return true
 	}
 	for i := 0; i < len(rule); i++ {

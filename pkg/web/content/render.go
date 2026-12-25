@@ -292,6 +292,7 @@ type Page struct {
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
 	metMedia            byNode[bool]                   // video and audio elements told to media.js
 	newMedia            bool                           // some were not told yet
+	registered          map[string]css.Property        // by CSS.registerProperty
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex

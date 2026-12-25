@@ -85,7 +85,7 @@ func (st *Style) Window() (w, h float64) {
 
 // viewUnits are the units that are a hundredth of the window. The longer ones come
 // first.
-var viewUnits = [...]string{"dvw", "svw", "lvw", "dvh", "svh", "lvh", "vmin", "vmax", "vw", "vh"}
+var viewUnits = [...]string{"dvmin", "svmin", "lvmin", "dvmax", "svmax", "lvmax", "dvi", "svi", "lvi", "dvb", "svb", "lvb", "vi", "vb", "dvw", "svw", "lvw", "dvh", "svh", "lvh", "vmin", "vmax", "vw", "vh"}
 
 // nextViewUnit finds the next number with such a unit in v from from on: it is
 // v[start:end], and the unit follows it.
@@ -150,11 +150,11 @@ func (s *Screen) toPx(v string) string {
 		}
 		of := h
 		switch {
-		case unit == "vmin":
+		case strings.HasSuffix(unit, "vmin"):
 			of = min(w, h)
-		case unit == "vmax":
+		case strings.HasSuffix(unit, "vmax"):
 			of = max(w, h)
-		case strings.HasSuffix(unit, "vw"):
+		case strings.HasSuffix(unit, "vw") || strings.HasSuffix(unit, "vi"): // of lines that run across
 			of = w
 		}
 		b.WriteString(v[at:start])

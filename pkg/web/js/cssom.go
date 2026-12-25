@@ -70,7 +70,7 @@ func cssomDashToCamel(d string) string {
 	return b.String()
 }
 
-func init() { css.Supports, css.ValueText = cssomSupports, cssomValue }
+func init() { css.Supports, css.ValueText, css.TakesType = cssomSupports, cssomValue, takesType }
 
 func (r *Runtime) initCSSOMHost() {
 	_ = r.Register("__cssom", cssomCall)

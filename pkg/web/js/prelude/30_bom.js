@@ -2048,6 +2048,18 @@
       });
     },
     ..._int.__cssUnits,
+    registerProperty(definition) {
+      const what = "Failed to execute 'registerProperty' on 'CSS': ";
+      if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (definition === null || definition !== undefined && typeof definition !== "object" && typeof definition !== "function") throw new TypeError(what + "The provided value is not of type 'PropertyDefinition'.");
+      const d = definition ?? {};
+      const inherits = d.inherits, initial = d.initialValue, first = initial === undefined ? undefined : String(initial);
+      const need = (k) => { const v = d[k]; if (v === undefined) throw new TypeError(what + "Failed to read the '" + k + "' property from 'PropertyDefinition': Required member is undefined."); return String(v); };
+      const name = need("name"), syntax = d.syntax === undefined ? "*" : String(d.syntax);
+      if (inherits === undefined) throw new TypeError(what + "Required member 'inherits' is undefined.");
+      const why = __dom("registerProperty", 0, name, syntax, !!inherits, first);
+      if (why) throw new DOMException(what + why[1], why[0]);
+    },
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
@@ -2328,7 +2340,7 @@
       define(this, "_within", null);
     }
     get type() { return this._type; }
-    get cssText() { return this._text; }
+    get cssText() { return this._parts ? this._parts[4] : this._text; }
     set cssText(_) {}
     get parentRule() { return this._within; }
     get parentStyleSheet() { return this._sheet; }
@@ -2410,6 +2422,13 @@
   class CSSLayerStatementRule extends CSSRule {
     get nameList() { return Object.freeze(this._text.replace(/^@layer\s*|\s*;$/gi, "").split(/\s*,\s*/)); }
   }
+  class CSSPropertyRule extends CSSRule {
+    get _parts() { return host("sheet", "property", 0, this._text) || ["", null, "", null, this._text]; }
+    get name() { return this._parts[0]; }
+    get syntax() { return this._parts[1]; }
+    get inherits() { return this._parts[2] === "true"; }
+    get initialValue() { return this._parts[3]; }
+  }
   let importing = null; // what the sheet being made is imported with
   class CSSImportRule extends CSSRule {
     constructor(t = "") { super(t, 3); }
@@ -2455,7 +2474,7 @@
     }
   }
   const ruleKinds = {
-    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule,
+    media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,
     "font-face": CSSFontFaceRule, keyframes: CSSKeyframesRule, "-webkit-keyframes": CSSKeyframesRule,
   };
   function makeRule(text, sheet, parent) {
@@ -2554,7 +2573,7 @@
   }
   for (const [n, C] of Object.entries({
     CSSRuleList, MediaList, CSSRule, CSSStyleRule, CSSGroupingRule, CSSConditionRule, CSSMediaRule, CSSSupportsRule, CSSContainerRule, CSSLayerBlockRule, CSSLayerStatementRule,
-    CSSImportRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
+    CSSImportRule, CSSPropertyRule, CSSFontFaceRule, CSSKeyframesRule, CSSKeyframeRule, StyleSheet, CSSStyleSheet,
   })) define(g, n, C);
   const sheetMap = new WeakMap();
   define(_int, "__sheetFor", (el) => {
@@ -5285,7 +5304,7 @@
     "CSSFontPaletteValuesRule CSSFunctionDeclarations CSSFunctionDescriptors CSSFunctionRule CSSImageValue CSSKeywordValue CSSLayerBlockRule " +
     "CSSLayerStatementRule CSSMarginRule CSSMathClamp CSSMathInvert CSSMathMax CSSMathMin CSSMathNegate CSSMathProduct CSSMathSum CSSMathValue " +
     "CSSMatrixComponent CSSNamespaceRule CSSNestedDeclarations CSSNumericArray CSSNumericValue CSSPageRule CSSPerspective CSSPositionTryDescriptors " +
-    "CSSPositionTryRule CSSPositionValue CSSPropertyRule CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
+    "CSSPositionTryRule CSSPositionValue CSSPseudoElement CSSRotate CSSRuleList CSSScale CSSScopeRule CSSSkew CSSSkewX CSSSkewY " +
     "CSSStartingStyleRule CSSStyleValue CSSTransformComponent CSSTransformValue CSSTransition CSSTranslate CSSUnitValue CSSUnparsedValue " +
     "CSSVariableReferenceValue CSSViewTransitionRule Cache CacheStorage CanvasPaintEvent CaptureController CaretPosition " +
     "ChapterInformation CharacterBoundsUpdateEvent ClipboardChangeEvent ClipboardItem CommandEvent " +

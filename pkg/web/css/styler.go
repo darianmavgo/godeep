@@ -28,13 +28,14 @@ type Styler struct {
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
 
-	blocks  []*Block // of the last SetSheets
-	stale   int      // rules taken out since rs.feat was collected
-	rs      *RuleSet
-	mediaOn []bool
-	on      *Screen // never changed: another takes its place
-	screen  Screen  // SetScreen
-	built   bool
+	blocks     []*Block // of the last SetSheets
+	stale      int      // rules taken out since rs.feat was collected
+	rs         *RuleSet
+	mediaOn    []bool
+	on         *Screen // never changed: another takes its place
+	screen     Screen  // SetScreen
+	built      bool
+	registered map[string]Property // by scripts
 
 	rootFont float64
 	units    *fontUnits
@@ -220,6 +221,10 @@ func (s *Styler) evalMedia() {
 	s.mediaOn = s.mediaOn[:0]
 	for _, m := range s.rs.media {
 		s.mediaOn = append(s.mediaOn, s.on.Matches(m))
+	}
+	if len(s.rs.registers) > 0 {
+		s.rs.pickProps(s.mediaOn)
+		s.rs.register(s.registered)
 	}
 }
 

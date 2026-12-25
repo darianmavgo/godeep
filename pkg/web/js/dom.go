@@ -1497,8 +1497,35 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.attrChanged(n, "class")
 		}
 		return nil, nil
+	case "registerProperty":
+		if h, ok := d.host.(interface {
+			RegisterProperty(name, syntax string, inherits bool, initial *string) *css.PropertyError
+		}); ok {
+			var initial *string
+			if v, ok := arg(4).(string); ok {
+				initial = &v
+			}
+			inherits, _ := arg(3).(bool)
+			if err := h.RegisterProperty(toStr(arg(1)), toStr(arg(2)), inherits, initial); err != nil {
+				return []any{err.Name, err.Message}, nil
+			}
+		}
+		return nil, nil
 	case "computed":
-		if pseudo := toStr(arg(2)); pseudo == "=" { // for computedStyleMap()
+		if pseudo := toStr(arg(2)); pseudo == "#" { // the type of a registered property, and its values
+			if h, ok := d.host.(interface {
+				RegisteredValue(n *dom.Node, name string) []string
+			}); ok {
+				var out []any
+				for _, v := range h.RegisteredValue(n, toStr(arg(1))) {
+					out = append(out, v)
+				}
+				if out != nil {
+					return out, nil
+				}
+			}
+			return nil, nil
+		} else if pseudo == "=" { // for computedStyleMap()
 			return d.host.ComputedValue(n, toStr(arg(1))), nil
 		} else if pseudo != "" {
 			return d.host.ComputedPart(n, pseudo, toStr(arg(1))), nil

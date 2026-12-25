@@ -9,7 +9,7 @@
   const define = _int.__define;
   const __host = g.__host;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
-  const now = () => g.performance.now();
+  const now = () => host("timelineNow");
   const fail = (name, msg) => { throw new DOMException(msg, name); };
   const known = new Map(); // the animations that the host has, by id
   let ids = 0;
