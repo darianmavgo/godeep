@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1171 capabilities of 171 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1172 capabilities of 171 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1314,6 +1314,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | import maps | 2026-12-24 04:31 |  |  | Import maps follow the HTML standard: they count from where they are among the scripts (a script before one made it ignored), with scopes, addresses as names, integrity, several maps in a page and Chromium's errors. A module whose download fails tells its script element. A base element that a script adds or changes counts at once. Host tests, and all import map tests of the shared web tests' sample; not run on Parallels or the Mac. |
 | javascript addresses in frames | 2026-12-25 03:38 |  |  | Frames, links and forms with a javascript address show the text the script gives in the frame they name, as in Chromium 162: 32 answers equal. A form with such an action runs it unchanged again. Left: object and embed, form data in such addresses |
+| jumps in WebM files | 2026-12-25 06:47 |  |  | After a jump, sound that begins up to 0.1 s after the picture counts as there, so nothing is read twice; TestLoadStream passed 300 of 300 runs. Not run on the Mac |
 | keys of the player's own controls | 2026-12-24 12:43 |  |  | with the focus on a video or sound with controls, left and right jump by a hundredth, Home and End to the ends, up and down change the volume by 5, as in Chromium's source; space and Enter played and paused already. TestAudioControls has them. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
 | late background pictures | 2026-12-24 05:40 |  |  | A page that comes without pictures now loads the background that a script sets later; it never did. Host test, and the shared web tests' sample; not run on Parallels or the Mac. |
 | layout shifts | 2026-12-24 12:20 | n/a |  | PerformanceObserver tells of layout-shift entries with value, sources and hadRecentInput, by the rules of Chromium 162's LayoutShiftTracker; TestLayoutShift. Left: compare the numbers with Chromium on the saved sites; shifts while a button is held aren't kept back |

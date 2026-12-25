@@ -215,7 +215,15 @@ func (pl *mediaPlayer) loadStream(ctx context.Context, st mediaStream) error {
 }
 
 // covers reports whether decoding for the moment t can begin with what is
-// there.
+// there. After a jump, sound may begin a little later: a cluster's first sound
+// isn't always as early as its first picture.
 func (b *mediaBuffer) covers(t time.Duration) bool {
-	return len(b.samples) > 0 && t >= b.samples[0].decode && (b.audio || b.samples[0].key || b.keyBefore(t) > 0) && b.has(t)
+	if len(b.samples) == 0 || !b.has(t) {
+		return false
+	}
+	first := &b.samples[0]
+	if b.audio {
+		return t >= first.decode-gapAllowed
+	}
+	return t >= first.decode && (first.key || b.keyBefore(t) > 0)
 }
