@@ -2,14 +2,16 @@ package mp4
 
 import (
 	"encoding/binary"
+	"io"
 	"time"
 )
 
 // trexDefaults holds default sample parameters from an mvex/trex box.
 type trexDefaults struct {
-	duration uint32
-	size     uint32
-	flags    uint32
+	description uint32
+	duration    uint32
+	size        uint32
+	flags       uint32
 }
 
 func parseMvex(b []byte, out map[uint32]trexDefaults) error {
@@ -24,9 +26,10 @@ func parseMvex(b []byte, out map[uint32]trexDefaults) error {
 		}
 		id := binary.BigEndian.Uint32(body[4:])
 		out[id] = trexDefaults{
-			duration: binary.BigEndian.Uint32(body[12:]),
-			size:     binary.BigEndian.Uint32(body[16:]),
-			flags:    binary.BigEndian.Uint32(body[20:]),
+			description: binary.BigEndian.Uint32(body[8:]),
+			duration:    binary.BigEndian.Uint32(body[12:]),
+			size:        binary.BigEndian.Uint32(body[16:]),
+			flags:       binary.BigEndian.Uint32(body[20:]),
 		}
 		return nil
 	})
@@ -42,16 +45,21 @@ func (f *File) trackByID(id uint32) *Track {
 }
 
 // readMoof parses one movie fragment box (moof) located at moofOffset in the file.
-func (f *File) readMoof(b []byte, moofOffset int64, trex map[uint32]trexDefaults) error {
+func (f *File) readMoof(r io.ReaderAt, b []byte, moofOffset int64, trex map[uint32]trexDefaults) error {
 	return each(b, func(kind string, body []byte) error {
-		if kind != "traf" {
+		switch kind {
+		case "pssh":
+			f.FragmentPSSH = appendBox(f.FragmentPSSH, kind, body)
+			return nil
+		case "traf":
+		default:
 			return nil
 		}
-		return f.readTraf(body, moofOffset, trex)
+		return f.readTraf(r, body, moofOffset, trex)
 	})
 }
 
-func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults) error {
+func (f *File) readTraf(r io.ReaderAt, b []byte, moofOffset int64, trex map[uint32]trexDefaults) error {
 	var (
 		track       *Track
 		baseOffset  = moofOffset
@@ -62,6 +70,8 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 		hasTfdt     bool
 		decodeTime  int64
 		truns       [][]byte
+		runs        []int // how many samples each has
+		seals       sealBoxes
 		u32         = binary.BigEndian.Uint32
 		u64         = binary.BigEndian.Uint64
 	)
@@ -76,6 +86,7 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 			id := u32(body[4:])
 			track = f.trackByID(id)
 			if def, ok := trex[id]; ok {
+				seals.description = int(def.description)
 				defDuration, defSize, defFlags = def.duration, def.size, def.flags
 			}
 			pos := 8
@@ -88,6 +99,10 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 				pos += 8
 			}
 			if flags&0x000002 != 0 { // sample-description-index-present
+				if len(body) < pos+4 {
+					return errShort
+				}
+				seals.description = int(u32(body[pos:]))
 				pos += 4
 			}
 			if flags&0x000008 != 0 { // default-sample-duration-present
@@ -129,6 +144,8 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 			hasTfdt = true
 		case "trun":
 			truns = append(truns, body)
+		default:
+			return seals.take(kind, body)
 		}
 		return nil
 	})
@@ -140,6 +157,7 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 		track.decodeEnd = decodeTime
 	}
 
+	first := len(track.Samples)
 	dataCursor := baseOffset
 	for _, body := range truns {
 		if len(body) < 8 {
@@ -151,6 +169,7 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 		if len(track.Samples)+count > maxSamples {
 			return errShort
 		}
+		runs = append(runs, count)
 		pos := 8
 		if flags&0x000001 != 0 { // data-offset-present
 			if len(body) < pos+4 {
@@ -235,7 +254,7 @@ func (f *File) readTraf(b []byte, moofOffset int64, trex map[uint32]trexDefaults
 			dataCursor += int64(sz)
 		}
 	}
-	return nil
+	return track.crypts(r, baseOffset, track.Samples[first:], runs, &seals)
 }
 
 func (f *File) finishFragments() {
@@ -259,4 +278,10 @@ func (t *Track) End() time.Duration {
 		return 0
 	}
 	return ticks(t.decodeEnd+t.shift, t.timescale)
+}
+
+// appendBox appends a box with its header.
+func appendBox(to []byte, kind string, body []byte) []byte {
+	to = binary.BigEndian.AppendUint32(to, uint32(8+len(body)))
+	return append(append(to, kind...), body...)
 }

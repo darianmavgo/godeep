@@ -515,6 +515,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fullscreen: p.canFull && p.mayFull(n, f),
 		Float:      p.openFloat,
 		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
+		noKeys:     p.noKeys || !allows(n.Get("allow"), "encrypted-media", p.origin, f.src.origin, !p.opaque && !sandboxed(n) && f.src.origin == p.origin),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown
