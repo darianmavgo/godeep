@@ -141,6 +141,32 @@ func (h *fileHub) forgetSite(ctx context.Context, st *settings.Store, origin str
 	_ = st.SaveWebFiles(ctx, origin, gone, nil)
 }
 
+// ForgetSite deletes what one site keeps in the profile, embedded in others too.
+func (b *BroadcastBus) ForgetSite(ctx context.Context, st *settings.Store, origin string) error {
+	keys := map[string]bool{origin: true}
+	var err error
+	if st != nil {
+		var list []string
+		list, err = st.WebOrigins(ctx, time.Time{})
+		for _, o := range list {
+			keys[o] = keys[o] || settings.WebWorkerSiteOf(o).Origin == origin
+		}
+	}
+	b.mu.RLock()
+	for p := range b.pages {
+		if o := p.storageKey(); settings.WebWorkerSiteOf(o).Origin == origin {
+			keys[o] = true
+		}
+	}
+	b.mu.RUnlock()
+	for o, its := range keys {
+		if its {
+			b.forget(ctx, st, o)
+		}
+	}
+	return err
+}
+
 // Forget deletes what sites keep in the profile, for those that changed it since
 // t, or with the zero time for all; and sessionStorage in every tab, whenever it
 // was written, as Chromium does.

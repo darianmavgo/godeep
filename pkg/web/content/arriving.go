@@ -226,6 +226,9 @@ func (p *Page) holdMore() (stops []*dom.Node) {
 // stopsIn are the scripts and style sheets in k.
 func (p *Page) stopsIn(k *dom.Node) (stops []*dom.Node) {
 	k.Walk(func(n *dom.Node) {
+		if p.scriptsForbidden && isExecutableScript(n) {
+			p.refuseScript()
+		}
 		if isExecutableScript(n) && !p.noJS || isSheetLink(n) || p.importsStyle(n) {
 			stops = append(stops, n)
 		}

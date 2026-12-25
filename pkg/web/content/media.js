@@ -1,10 +1,9 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, uuid) {
+(function (media, tracks, uuid, task) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
-  const task = (fn) => setTimeout(fn, 0);
   let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
   const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));
   const queue = (t, type) => task(() => fire(t, type));
@@ -16,7 +15,8 @@
   const says = (f, where) => {
     const to = { [f.name](...args) {
       try { return f.apply(this, args); } catch (e) {
-        throw e instanceof DOMException && !e.message.startsWith("Failed to ") ? err(e.name, where + e.message) : e;
+        if (!(e instanceof DOMException) || e.message.startsWith("Failed to ")) throw e;
+        throw e instanceof QuotaExceededError ? new QuotaExceededError(where + e.message) : err(e.name, where + e.message);
       }
     } }[f.name];
     return Object.defineProperty(to, "length", { value: f.length, configurable: true });
