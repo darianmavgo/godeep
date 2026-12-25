@@ -691,28 +691,35 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.attrChanged(n, k)
 		return nil, nil
-	case "classOp": // id, op("add"|"remove"|"toggle"), token
+	case "classOp": // id, op("add"|"remove"|"toggle"|"contains"), token
 		if n == nil || n.Type != dom.TypeElement {
 			return false, nil
 		}
 		cop := toStr(arg(1))
 		tok := toStr(arg(2))
+		// The class is written anew from its set of words, also if tok changes nothing
+		// in that (DOMTokenList::UpdateWithTokenSet).
 		cur := n.Get("class")
-		has := dom.HasClassWord(cur, tok)
-		res := cop == "add" || cop == "toggle" && !has
-		// What is left is written with each word once ("ordered set serializer").
-		var words []string
-		for _, w := range strings.FieldsFunc(cur, func(r rune) bool { return strings.ContainsRune(" \t\n\f\r", r) }) {
-			if (res || w != tok) && !slices.Contains(words, w) {
-				words = append(words, w)
-			}
+		if cop == "contains" {
+			return dom.HasClassWord(cur, tok), nil
 		}
+		words := make([]string, 0, 8)
+		has := false
+		for _, w := range strings.FieldsFunc(cur, func(c rune) bool { return c == ' ' || c >= '\t' && c <= '\r' && c != '\v' }) {
+			has = has || w == tok
+			if w == tok && cop != "add" || slices.Contains(words, w) {
+				continue
+			}
+			words = append(words, w)
+		}
+		res := cop == "add" || cop == "toggle" && !has
 		if res && !has {
 			words = append(words, tok)
 		}
-		next := strings.Join(words, " ")
-		changed := next != cur
-		if changed {
+		if cop == "remove" && !n.HasAttr("class") {
+			return false, nil
+		}
+		if next := strings.Join(words, " "); next != cur || !n.HasAttr("class") {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
 			d.attrChanged(n, "class")

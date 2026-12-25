@@ -73,6 +73,19 @@ func (r *Runtime) initBuiltins() {
 		}
 		return a[0], nil
 	})
+	// __showGetter: Chromium has window.document and the like as accessors.
+	r.v8iso.RegisterHostFunc("__showGetter", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 1 && a[0].Kind() == value.KindString && a[1].Kind() == value.KindFunction {
+			var set *value.Function
+			if len(a) > 2 && a[2].Kind() == value.KindFunction {
+				set = a[2].Fn()
+				r.v8iso.MarkBuiltin(set, "set "+a[0].Str())
+			}
+			r.v8iso.MarkBuiltin(a[1].Fn(), "get "+a[0].Str())
+			r.v8iso.ShowGetter(a[0].Str(), a[1].Fn(), set)
+		}
+		return value.Undefined(), nil
+	})
 	r.v8iso.RegisterHostFunc("__markBuiltin", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) == 2 && a[0].Kind() == value.KindFunction && a[1].Kind() == value.KindString {
 			r.v8iso.MarkBuiltin(a[0].Fn(), a[1].Str())
@@ -191,6 +204,7 @@ type Bridge struct {
 	el           *dom.Node
 	puts         map[value.Value]bool           // the inner functions that put a node somewhere
 	lent         [2]map[value.Value]value.Value // what does the same in the one page as in the other
+	general      [2]map[value.Value]bool        // those of lent that work on objects of either page
 	passes       [2][]value.Value               // those of them that call the function they are called on
 }
 
@@ -246,7 +260,7 @@ func Connect(outer, inner *DOM, el *dom.Node) (*Bridge, error) {
 			br.puts[f] = true
 		}
 	}
-	br.Arg, br.Lend = br.adopt, br.lend
+	br.Arg, br.Lend, br.Same = br.adopt, br.lend, br.same
 	br.Window = func(to, tag int, v value.Value) value.Value {
 		r := a
 		if to == 1 {

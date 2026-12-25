@@ -29,6 +29,10 @@ type Bridge struct {
 	// place of f of home, which a script calls on this, an object of its own.
 	Lend func(home int, f, this V) (V, bool)
 
+	// Same, if set, may give the function of the other Isolate that does there what
+	// f of home does.
+	Same func(home int, f V) (V, bool)
+
 	// Window, if set, gives what the scripts of the Isolate to have for the
 	// window number tag of the tab, which v stands for; see Front.Tag.
 	Window func(to, tag int, v V) V
@@ -156,6 +160,26 @@ func (iso *Isolate) Thrown(err error) (error, *Isolate) {
 		}
 	}
 	return err, iso
+}
+
+// callOn calls f, which a script has taken from somewhere, on this. A built-in of
+// this page only knows objects of its own: one that this stands for is for the
+// same built-in of the page that has it.
+func (iso *Isolate) callOn(ctx Ctx, f, this V, args []V) (V, error) {
+	at := this
+	if w := FrontOf(at); w != nil {
+		at = w.at
+	}
+	if at.Kind() == value.KindObject && f.Kind() == value.KindFunction {
+		if p := at.Obj().ProxyData(); p != nil {
+			if o, _ := p.Far.(*far); o != nil && o.b.Same != nil && !o.b.gone && o.b.iso[1-o.home] == iso {
+				if own, ok := o.b.Same(1-o.home, f); ok {
+					f = o.b.Into(1-o.home, own)
+				}
+			}
+		}
+	}
+	return iso.Call(ctx, f, this, args)
 }
 
 // StandIn makes another object that stands in the Isolate to for v of the other

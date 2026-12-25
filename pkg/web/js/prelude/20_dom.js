@@ -818,7 +818,7 @@
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
     }
-    appendChild(c) { return this.insertBefore(c, null); }
+    appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
@@ -914,13 +914,13 @@
         if (c.parentNode !== this) continue; // it is in the text before it now
         if (c.nodeType === 1) c.normalize();
         else if (c.nodeType === 3) {
-          if (c.data === "") { this.removeChild(c); continue; }
+          if (c.data === "") { takeOut(this, c); continue; }
           let n = c.nextSibling;
           while (n && n.nodeType === 3) {
             const at = c.length, x = n.nextSibling;
             c.appendData(n.data);
             if (rangeEnds.size) joined(n, c, at);
-            this.removeChild(n);
+            takeOut(this, n);
             n = x;
           }
         }
@@ -957,13 +957,25 @@
   Object.assign(Node, consts);
   Object.assign(Node.prototype, consts);
   define(g, "Node", Node);
+  // What a method does with others goes past what a page may have put in their
+  // place, which may be made of that very method.
+  const { insertBefore: ownInsert, removeChild: ownTake, replaceChild: ownReplace } = Node.prototype;
+  const putIn = _int.__putIn = (p, n, ref) => ownInsert.call(p, n, ref);
+  const takeOut = _int.__takeOut = (p, n) => ownTake.call(p, n);
+  const putFor = (p, n, old) => ownReplace.call(p, n, old);
+  function newText(s) { return ownText.call(this || g.document, s); }
+  const newFragment = () => ownFragment.call(g.document);
+  const { set: ownSetText } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+  const setText = (n, v) => ownSetText.call(n, v);
+  const drop = _int.__drop = (n) => { const p = n && n.parentNode; if (p) takeOut(p, n); };
+  let ownText, ownFragment, ownWrite; // of Document
 
-  const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : g.document.createTextNode(String(a))));
+  const toNodes = (args) => args.map((a) => (take(a) instanceof Node ? a : newText(String(a))));
   const oneNode = (args) => {
     const ns = toNodes(args);
     if (ns.length === 1) return ns[0];
-    const f = g.document.createDocumentFragment();
-    for (const n of ns) f.appendChild(n);
+    const f = newFragment();
+    for (const n of ns) putIn(f, n, null);
     return f;
   };
 
@@ -977,9 +989,9 @@
     get childElementCount() { return rawD("elements", checkNode(this)).length; },
     get firstElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[0] || 0); },
     get lastElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[e.length - 1] || 0); },
-    append: together({ append(...a) { this.appendChild(oneNode(a)); } }.append),
-    prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
-    replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); } }.replaceChildren),
+    append: together({ append(...a) { putIn(this, oneNode(a), null); } }.append),
+    prepend: together({ prepend(...a) { putIn(this, oneNode(a), this.firstChild); } }.prepend),
+    replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) takeOut(this, this.firstChild); if (a.length) putIn(this, oneNode(a), null); } }.replaceChildren),
     querySelector(s) {
       if (!arguments.length) throw new TypeError("Failed to execute 'querySelector': 1 argument required, but only 0 present.");
       const sel = String(s), key = this[ID] + "\0" + sel;
@@ -1006,10 +1018,10 @@
   const childNode = {
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
-    remove() { checkNode(this); const p = this.parentNode; if (p) p.removeChild(this); },
-    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); } }.before),
-    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); } }.after),
-    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); } }.replaceWith),
+    remove() { checkNode(this); const p = this.parentNode; if (p) takeOut(p, this); },
+    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (p) putIn(p, oneNode(a), this); } }.before),
+    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (p) putIn(p, oneNode(a), this.nextSibling); } }.after),
+    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (p) putFor(p, oneNode(a), this); } }.replaceWith),
   };
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
@@ -1052,7 +1064,7 @@
     return n;
   };
   class Text extends CharacterData {
-    constructor(data = "") { return made(g.document.createTextNode(String(data)), new.target); }
+    constructor(data = "") { return made(newText(String(data)), new.target); }
     get wholeText() {
       let s = this.data;
       for (let n = this.previousSibling; n && n[NT] === 3; n = n.previousSibling) s = n.data + s;
@@ -1062,9 +1074,9 @@
     splitText(o) {
       const d = this.data;
       o = dataPlace("splitText", d, o);
-      const t = this.ownerDocument.createTextNode(d.slice(o)), p = this.parentNode;
+      const t = newText.call(this.ownerDocument, d.slice(o)), p = this.parentNode;
       if (p) {
-        p.insertBefore(t, this.nextSibling);
+        putIn(p, t, this.nextSibling);
         if (rangeEnds.size) splitAt(this, t, o, p);
       }
       setData(this, d.slice(0, o), o, d.length - o, 0);
@@ -1081,7 +1093,7 @@
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
-    constructor() { return made(g.document.createDocumentFragment(), new.target); }
+    constructor() { return made(newFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
       syncCache();
@@ -1097,10 +1109,10 @@
   // beside puts el at a place around or in at.
   const beside = (at, pos, el) => {
     switch (String(pos).toLowerCase()) {
-      case "beforebegin": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at); break;
-      case "afterbegin": at.insertBefore(el, at.firstChild); break;
-      case "beforeend": at.appendChild(el); break;
-      case "afterend": if (!at.parentNode) return null; at.parentNode.insertBefore(el, at.nextSibling); break;
+      case "beforebegin": if (!at.parentNode) return null; putIn(at.parentNode, el, at); break;
+      case "afterbegin": putIn(at, el, at.firstChild); break;
+      case "beforeend": putIn(at, el, null); break;
+      case "afterend": if (!at.parentNode) return null; putIn(at.parentNode, el, at.nextSibling); break;
       default: throw new DOMException("The value provided ('" + pos + "') is not one of 'beforeBegin', 'afterBegin', 'beforeEnd', or 'afterEnd'.", "SyntaxError");
     }
     return el;
@@ -1270,24 +1282,17 @@
   const classWatched = (e) => (e[DEF] && e[DEF].observed.has("class")) || watched(e, "attributes");
 
   // ---- Element --------------------------------------------------------------
-  // A list of words has them by number too, as they are now. Its length is asked for
-  // before any walk over it, so that is when it gets those properties.
-  const wordAt = [];
-  const wordsByNumber = (list, n) => {
-    const had = list._n;
-    define(list, "_n", n);
-    for (let i = had; i < n; i++) Object.defineProperty(list, i, wordAt[i] ??= { get() { return this._get()[i]; }, enumerable: true, configurable: true });
-    for (let i = n; i < had; i++) delete list[i];
-  };
+  let tokensOf; // the tokens of a list as its properties, by number
   class DOMTokenList {
-    constructor(el, attr) { define(this, "_el", el); define(this, "_attr", attr); define(this, "_n", 0); }
+    constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokensOf ||= _int.__legacy("DOMTokenList", (l) => l._get().length, (l, i) => l._get()[i], undefined, undefined)); }
+    // The tokens are a set: a word that is there twice counts once.
     _get() { const v = this._el.getAttribute(this._attr); if (!v) return []; const l = v.split(/[\t\n\f\r ]+/).filter(Boolean); return l.length > 1 ? [...new Set(l)] : l; }
     _set(list) { setAttr(this._el, this._attr, list.join(" ")); }
-    get length() { const n = this._get().length; if (n !== this._n) wordsByNumber(this, n); return n; }
+    get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
     set value(v) { setAttr(this._el, this._attr, v); }
-    item(i) { return this._get()[i] ?? null; }
-    contains(t) { return this._get().includes(String(t)); }
+    item(i) { return this._get()[i >>> 0] ?? null; }
+    contains(t) { return this._attr === "class" ? D("classOp", this._el[ID], "contains", String(t)) : this._get().includes(String(t)); }
     add(...ts) {
       if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
         const t = String(ts[0]);
@@ -1326,7 +1331,14 @@
       this.add(t);
       return true;
     }
-    replace(a, b) { const l = this._get(); const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this._set([...new Set(l)]); return true; }
+    replace(a, b) {
+      a = String(a); b = String(b);
+      const l = this._get();
+      if (!l.includes(a)) return false;
+      const i = l.findIndex((x) => x === a || x === b); // the first of either stays, as b
+      this._set(l.map((x, k) => (k === i ? b : x)).filter((x, k) => k === i || x !== a && x !== b));
+      return true;
+    }
     supports() { return true; }
     toString() { return this.value; }
   }
@@ -1577,6 +1589,7 @@
     isEqualNode(o) { return o instanceof Attr && o.name === this.name && o.namespaceURI === this.namespaceURI && o.value === this.value; }
     cloneNode() { return newAttr(null, this.#name, this.value, this.#ns); }
     normalize() {}
+    appendChild() { throw noChild("appendChild"); }
     insertBefore() { throw noChild("insertBefore"); }
     replaceChild() { throw noChild("replaceChild"); }
     removeChild() { throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError"); }
@@ -1836,7 +1849,7 @@
       if (!p) return;
       const f = wrap(call("parseFragment", p.nodeType === 1 ? p[ID] : this[ID], String(v), true));
       if (hasDetails.test(v)) _int.__openedByMarkup(f);
-      p.replaceChild(f, this);
+      putFor(p, f, this);
     }
     insertAdjacentHTML(pos, html) {
       const out = /^(beforebegin|afterend)$/i.test(pos);
@@ -1849,7 +1862,7 @@
       beside(this, pos, f);
     }
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
-    insertAdjacentText(pos, t) { beside(this, pos, g.document.createTextNode(t)); }
+    insertAdjacentText(pos, t) { beside(this, pos, newText(t)); }
     matches(s) { return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
@@ -1942,7 +1955,7 @@
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     ariaNotify() {}
-    moveBefore(node, child) { return this.insertBefore(node, child || null); }
+    moveBefore(node, child) { return putIn(this, node, child || null); }
     requestPointerLock() {}
     setPointerCapture(id) {
       checkNode(this);
@@ -1988,6 +2001,8 @@
   // What a page puts in the place of these two is for the page's own calls.
   const ownSet = Element.prototype.setAttribute, ownRemove = Element.prototype.removeAttribute;
   define(g, "Element", Element);
+  const { insertAdjacentHTML: ownPutHTML } = Element.prototype;
+  _int.__putHTML = (e, at, html) => ownPutHTML.call(e, at, html);
 
   class DOMRectReadOnly {
     constructor(x = 0, y = 0, w = 0, h = 0) { this._x = +x; this._y = +y; this._w = +w; this._h = +h; }
@@ -2176,10 +2191,10 @@
     get innerText() { return rawD("innerText", checkNode(this)); }
     set innerText(v) {
       v = v === null ? "" : String(v);
-      if (!/[\r\n]/.test(v)) { this.textContent = v; return; }
-      const f = g.document.createDocumentFragment();
-      v.split(/\r\n|\r|\n/).forEach((s, i) => { if (i) f.append(g.document.createElement("br")); if (s) f.append(s); });
-      this.replaceChildren(f);
+      if (!/[\r\n]/.test(v)) { setText(this, v); return; }
+      const f = newFragment();
+      v.split(/\r\n|\r|\n/).forEach((s, i) => { if (i) putIn(f, g.document.createElement("br"), null); if (s) putIn(f, newText(s), null); });
+      while (this.firstChild) takeOut(this, this.firstChild); putIn(this, f, null);
     }
     get outerText() { return this.innerText; }
     get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
@@ -2252,7 +2267,7 @@
   defProps(Anchor.prototype, urlParts);
   defProp(Anchor.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
   Anchor.prototype.toString = function () { return this.href; };
-  defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   const Area = html("HTMLAreaElement", ["area"], [["href", "url"], ["target"], ["alt"], ["coords"], ["shape"], ["rel"]]);
   defProps(Area.prototype, urlParts);
 
@@ -2314,7 +2329,7 @@
   } };
   _int.__windowHandlers(g.HTMLBodyElement);
   html("HTMLTitleElement", ["title"]);
-  defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; } });
+  defProp(g.HTMLTitleElement.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
   html("HTMLBaseElement", ["base"], [["href", "url"], ["target"]]);
   const Link = html("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"], ["as"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["hreflang"], ["sizes"], ["disabled", "bool"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
@@ -2327,7 +2342,7 @@
     set(v) { const s = this.sheet; if (s) s.disabled = v; }, enumerable: true, configurable: true,
   });
   const Script = html("HTMLScriptElement", ["script"], [["src", "url"], ["type"], ["async", "bool"], ["defer", "bool"], ["noModule", "bool", "nomodule"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["charset"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { this.textContent = v; }, configurable: true });
+  defProp(Script.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); }, configurable: true });
   defProp(Script.prototype, "async", {
     get() { return forceAsync.has(this) || this.hasAttribute("async"); },
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
@@ -2633,7 +2648,7 @@
       ["append", "prepend", "replaceChildren", "adoptNode"].map((k) => Document.prototype[k])).filter((f) => f);
   _int.__leave = (n) => {
     if (!n || !n[ID] || n[NT] === 9) return null;
-    if (n.parentNode) n.remove();
+    drop(n);
     return n[ID];
   };
   // __stale: a script of the page around this one has changed the node id.
@@ -2791,7 +2806,7 @@
         _int.__changed && _int.__changed();
       }, configurable: true },
     defaultValue: { get() { return this.localName === "textarea" ? rawD("markedText", checkNode(this)) : this.getAttribute("value") ?? ""; },
-      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) this.textContent = v; }, configurable: true },
+      set(v) { if (this.localName !== "textarea") setAttr(this, "value", v); else if (!rawD("setMarkedText", checkNode(this), String(v))) setText(this, v); }, configurable: true },
   });
   // uncheckGroup returns the radio button that was checked instead of el.
   const uncheckGroup = (el) => {
@@ -3080,7 +3095,7 @@
     get selectedIndex() { return selectOf.get(this).selectedIndex; }
     set selectedIndex(i) { selectOf.get(this).selectedIndex = i; }
     add(o, before) { selectOf.get(this).add(o, before); }
-    remove(i) { this[i >> 0]?.remove(); }
+    remove(i) { drop(this[i >> 0]); }
   }
   define(g, "HTMLOptionsCollection", HTMLOptionsCollection);
   const selectOf = new WeakMap();
@@ -3098,25 +3113,25 @@
   };
   const cutOptions = (s, n) => {
     const all = Array.from(optionsOf(s));
-    for (const o of all.slice(n)) o.remove();
-    if (n <= 100000) for (let i = all.length; i < n; i++) s.appendChild(g.document.createElement("option"));
+    for (const o of all.slice(n)) drop(o);
+    if (n <= 100000) for (let i = all.length; i < n; i++) putIn(s, g.document.createElement("option"), null);
   };
   const setOption = (s, i, v) => {
     const all = optionsOf(s);
-    if (v == null) { all[i]?.remove(); return; }
+    if (v == null) { drop(all[i]); return; }
     if (v[LN] !== "option") throw new TypeError("Failed to set an indexed property [" + i + "] on '" + (s ? "HTMLSelectElement" : "") + "': parameter 2 is not of type 'HTMLOptionElement'.");
     const old = all[i];
-    if (old) { old.parentNode.replaceChild(v, old); return; }
+    if (old) { putFor(old.parentNode, v, old); return; }
     if (i > all.length) cutOptions(s, i);
-    s.appendChild(v);
+    putIn(s, v, null);
   };
   legacy.select = _int.__legacy("HTMLSelectElement", (s) => optionsOf(s).length, (s, i) => optionsOf(s)[i], setOption, undefined);
-  Select.prototype.add = function (o, before) { this.insertBefore(o, typeof before === "number" ? this.options[before] || null : before || null); };
+  Select.prototype.add = function (o, before) { putIn(this, o, typeof before === "number" ? this.options[before] || null : before || null); };
   Select.prototype.item = function (i) { return this.options[i] || null; };
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"], ["label"]]);
   defProps(Option.prototype, {
     value: { get() { return this.getAttribute("value") ?? this.textContent.trim(); }, set(v) { setAttr(this, "value", v); } },
-    text: { get() { return this.textContent; }, set(v) { this.textContent = v; } },
+    text: { get() { return this.textContent; }, set(v) { setText(this, v); } },
     selected: { get() { checkNode(this); const s = this.closest("select"); return s && !s.multiple ? chosen(s)[0] === this : isLive(this, "selected"); },
       set(v) {
         const s = this.closest("select");
@@ -3910,11 +3925,11 @@
     }
     // _take is deleteContents (del), cloneContents (copy) or extractContents.
     _take(del, copy) {
-      const frag = copy ? g.document.createDocumentFragment() : null;
+      const frag = copy ? newFragment() : null;
       if (this.collapsed) return frag;
       const sc = this.startContainer, so = this.startOffset, ec = this.endContainer, eo = this.endOffset;
       const cut = (n, from, to, into) => {
-        if (into) { const c = n.cloneNode(false); c.data = n.data.slice(from, to); into.appendChild(c); }
+        if (into) { const c = n.cloneNode(false); c.data = n.data.slice(from, to); putIn(into, c, null); }
         if (del) n.replaceData(from, to - from, "");
       };
       if (sc === ec && typeof sc.data === "string") {
@@ -3939,12 +3954,12 @@
         const r = new Range();
         r._put(a, ao, b, bo);
         const f = r._take(del, copy);
-        if (copy) { const c = n.cloneNode(false); c.appendChild(f); frag.appendChild(c); }
+        if (copy) { const c = n.cloneNode(false); putIn(c, f, null); putIn(frag, c, null); }
       };
       if (first) partial(first, sc, so, first, nodeLength(first));
       for (const n of inner) {
-        if (copy) frag.appendChild(del ? n : n.cloneNode(true));
-        else n.remove();
+        if (copy) putIn(frag, del ? n : n.cloneNode(true), null);
+        else drop(n);
       }
       if (last) partial(last, last, 0, ec, eo);
       if (del) this._put(node, at, node, at);
@@ -3964,10 +3979,10 @@
         ref = sc.splitText(so);
       }
       if (n === ref) ref = ref.nextSibling;
-      if (n.parentNode) n.parentNode.removeChild(n);
+      if (n.parentNode) takeOut(n.parentNode, n);
       let at = ref ? nodeIndexInParent(ref) : nodeLength(parent);
       const count = n.nodeType === 11 ? nodeLength(n) : 1;
-      parent.insertBefore(n, ref);
+      putIn(parent, n, ref);
       if (was) this._put(this.startContainer, this.startOffset, parent, at + count);
     }
     surroundContents(parent) {
@@ -3975,9 +3990,9 @@
       if (part(this.startContainer) !== part(this.endContainer)) throw rangeError("InvalidStateError", "Failed to execute 'surroundContents' on 'Range': The Range has partially selected a non-Text node.");
       if ([9, 10, 11].includes(parent.nodeType)) throw rangeError("InvalidNodeTypeError", "Failed to execute 'surroundContents' on 'Range': The node provided is of type '" + parent.nodeName + "'.");
       const f = this.extractContents();
-      while (parent.firstChild) parent.removeChild(parent.firstChild);
+      while (parent.firstChild) takeOut(parent, parent.firstChild);
       this.insertNode(parent);
-      parent.appendChild(f);
+      putIn(parent, f, null);
       this.selectNode(parent);
     }
     createContextualFragment(html) {
@@ -4113,10 +4128,10 @@
     get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
     get body() { const h = this.documentElement; if (!h) return null; for (const id of rawD("elements", h[ID])) { const c = wrap(id), n = c.localName; if (n === "body" || n === "frameset") return c; } return null; }
-    set body(b) { const h = this.documentElement; const old = this.body; if (old) h.replaceChild(b, old); else h.appendChild(b); }
+    set body(b) { const h = this.documentElement; const old = this.body; if (old) putFor(h, b, old); else putIn(h, b, null); }
     get doctype() { for (const c of this.childNodes) if (c.nodeType === 10) return c; return null; }
     get title() { const t = titleOf(this); return t ? t.textContent.replace(/[\t\n\f\r ]+/g, " ").trim() : ""; }
-    set title(v) { let t = titleOf(this); if (!t) { t = this.createElement("title"); const h = this.head; if (h) h.appendChild(t); else return; } t.textContent = v; }
+    set title(v) { let t = titleOf(this); if (!t) { t = this.createElement("title"); const h = this.head; if (h) putIn(h, t, null); else return; } setText(t, v); }
     createElement(tag, opts) {
       tag = String(tag);
       let low = validTagNames.get(tag);
@@ -4195,7 +4210,7 @@
       const e = ex(this);
       return "all" in e ? e.all : (e.all = allOf(this)); // it passes for undefined
     }
-    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
+    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) takeOut(n.parentNode, n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() {
       if (this !== g.document) return this.body;
@@ -4260,15 +4275,15 @@
           anyXML = true;
           const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
           ex(d).blank = true;
-          if (type && type[ID]) d.appendChild(type);
-          if (name !== null && name !== undefined && name !== "") d.appendChild(d.createElementNS(ns, name));
+          if (type && type[ID]) putIn(d, type, null);
+          if (name !== null && name !== undefined && name !== "") putIn(d, d.createElementNS(ns, name), null);
           return d;
         },
         createDocumentType: (name, pub, sys) => {
           const q = (s) => (/"/.test(s) ? "'" + s + "'" : '"' + s + '"'); pub = String(pub ?? ""); sys = String(sys ?? "");
           const d = otherDocument(call("parseDocument", "<!DOCTYPE " + name + (pub ? " PUBLIC " + q(pub) + " " + q(sys) : sys ? " SYSTEM " + q(sys) : "") + ">")), t = d.doctype;
           if (!t) return { nodeType: 10, name, publicId: pub, systemId: sys };
-          t.remove();
+          drop(t);
           return g.document.adoptNode(t);
         },
         hasFeature: () => true,
@@ -4291,7 +4306,7 @@
       for (const x of s) text += x;
       _int.__documentWrite(this, text);
     }
-    writeln(...s) { this.write(...s, "\n"); }
+    writeln(...s) { ownWrite.call(this, ...s, "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -4309,7 +4324,7 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    moveBefore(node, child) { return this.insertBefore(node, child || null); }
+    moveBefore(node, child) { return putIn(this, node, child || null); }
     queryCommandIndeterm() { return false; }
     webkitCancelFullScreen() { this.webkitExitFullscreen(); }
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
@@ -4347,6 +4362,7 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "Document", Document);
+  ({ createTextNode: ownText, createDocumentFragment: ownFragment, write: ownWrite } = Document.prototype);
   define(g, "HTMLDocument", HTMLDocument);
   define(g, "XMLDocument", XMLDocument);
   define(g, "DocumentFragment", DocumentFragment);
