@@ -230,6 +230,20 @@ func menuRoom(st *css.Style) (lead, arrow float64) {
 	return math.Floor(menuLead * z), menuArrow - 1 + math.Floor(z)
 }
 
+// MenuText is from where to where b, a drop-down, shows its text.
+func MenuText(b *Box) (x0, x1 float64) {
+	x0 = b.X + b.BorderW[3] + b.Pad[3]
+	x1 = x0 + b.ContentW
+	if b.Style.Appearance != "none" {
+		lead, arrow := menuRoom(b.Style)
+		if b.Style.RTL {
+			lead, arrow = arrow, lead
+		}
+		x0, x1 = x0+lead, x1-arrow
+	}
+	return x0, x1
+}
+
 // layoutMenu puts the chosen option in a drop-down.
 func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w float64) float64 {
 	b.Focused = n == e.focused
@@ -250,34 +264,23 @@ func (e *engine) layoutMenu(b *Box, n *dom.Node, st *css.Style, x, y, w float64)
 	if o == nil {
 		return h
 	}
-	label := fitText(face, OptionLabel(o), w)
+	label := OptionLabel(o)
 	if label == "" {
 		return h
 	}
 	run := Run{Text: label, X: x, W: face.Measure(label), Face: face, Color: st.Ink(), Node: n}
-	switch st.TextAlign {
-	case "center":
-		run.X += max(0, (w-run.W)/2)
-	case "right":
-		run.X += max(0, w-run.W)
+	switch {
+	case run.W > w:
+		if st.RTL {
+			run.X += w - run.W
+		}
+	case st.TextAlign == "center":
+		run.X += (w - run.W) / 2
+	case st.TextAlign == "right":
+		run.X += w - run.W
 	}
 	b.Lines = []Line{{Y: b.base - face.Ascent, H: text, Baseline: b.base, Runs: []Run{run}}}
 	return h
-}
-
-// fitText is as much of the start of s as goes in w.
-func fitText(face *skia.Face, s string, w float64) string {
-	if face.Measure(s) <= w+0.5 {
-		return s
-	}
-	end := 0
-	for i := range s {
-		if i > 0 && face.Measure(s[:i]) > w {
-			break
-		}
-		end = i
-	}
-	return s[:end]
 }
 
 // MenuRow is an option, or the name of a group of them, in an open drop-down.

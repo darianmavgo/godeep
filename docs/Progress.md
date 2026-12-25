@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1215 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1216 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1792,6 +1792,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | round corners | 2026-12-23 01:30 |  | 2026-12-23 01:39 | Round corners cut off all of a box's content, not only a picture directly inside it: YouTube's thumbnails have round corners on the M1 Pro with bb67ff82 |
 | scaled boxes that hide what doesn't fit | 2026-12-23 20:27 | n/a |  | Their text was lost if the box itself painted nothing: the label in the selected field on Facebook's and Instagram's login. Not tried on the Mac yet. |
 | scrolling | 2026-12-23 08:30 |  |  | Scrolling moves what is painted and paints only the new strip and the fixed and stuck boxes, letters are kept, rounded sides go row by row, no copy per frame. Gomium window on Windows at scale 2: median frame about 5 ms on BBC, 2 to 5 on Wikipedia and w3schools, from about 22; p95 25 to 61 ms. Same pixels as a full paint (TestScrollIsLikePaintingAll). Not run on Parallels or the Mac yet; z-index still only orders siblings |
+| text of narrow drop-downs | 2026-12-25 11:06 | n/a |  | A drop-down that is narrower than its text cuts it off at the pixel where its room ends, where it left out the whole last letter; from the right it is the start. Compared with pictures of Chromium 162. Not run on the Mac |
 | underlines, clip-path, hidden and faint text | 2026-12-23 14:54 |  |  | Lines along text in all styles, leaving room for letters; clip and clip-path; opacity and visibility of inline elements; shadows blurred exactly. Live pages, pixels that differ from Chrome at 1280x800: GitHub 5.4% (17.9% before), Wikipedia 9.6% (14.8%). Left: borders of two colours meeting at a corner, dashed borders, areas that scroll inside a page |
 | video and audio controls | 2026-12-23 18:46 |  | 2026-12-23 19:28 | On the Mac play, pause, mute and the time line answer clicks, for a web MP4 and an MP3. Drawn as Chromium draws them (sizes and icons from its sources). Colour difference on 14 players: 5,233,938 to 213,901. Left: full screen, the menu, the volume slider |
 | wavy and double text lines | 2026-12-24 03:24 |  |  | The wave, the second line and the overline are where Chromium has them, and make room for letters |
