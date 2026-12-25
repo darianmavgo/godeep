@@ -326,7 +326,7 @@ func (p *Page) ScrollBarOf(n *dom.Node) (bar ScrollBar, ok bool) {
 	if my <= 0 || tall < 30 {
 		return bar, false
 	}
-	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
+	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1] + b.Bar[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
 	bar.ThumbH = max(20, tall*tall/(tall+my))
 	bar.Thumb = top + (tall-bar.ThumbH)*bar.At/my
 	return bar, true

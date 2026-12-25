@@ -522,6 +522,9 @@ func (r *rawSound) decode(_ context.Context, j codecJob) error {
 	}
 	out, err := r.sound(j.data)
 	if err != nil || out.frames == 0 {
+		if _, ok := r.d.(*vorbisDecoder); ok && r.base < 0 && r.made == 0 {
+			r.begun = false // the first that is heard says when, as in Chromium
+		}
 		return err
 	}
 	if at := r.timed(&out); out.frames > 0 {

@@ -53,6 +53,7 @@
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
     if (shadowed) { slotsDue = true; deliverSoon(); }
+    if (shows && op !== "setData" && op !== "classOp" && op !== "adopt") noteChoices(op === "setAttr" || op === "removeAttr");
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
@@ -88,6 +89,36 @@
   // T.parsed says that the scripts in n are as the parser made them.
   T.parsed = (n) => { if (isScriptEl(n)) scriptTexts.delete(n); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.delete(s); };
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  // A selectedcontent shows a copy of the chosen option of the select around it
+  // (shown.go): at once after most changes, and by a microtask after others.
+  let shows = false, choicesDue = null;
+  define(_int, "__shows", () => { shows = true; });
+  const noteChoices = (attr) => {
+    const [now, later] = rawD("choices", attr, movesNow);
+    if (now.length) (choicesDue ??= []).push(...now);
+    for (const id of later) { const sel = wrap(id); soon(() => { if (rawD("choicePending", sel[ID])) showChoice(sel[ID]); }); }
+  };
+  const showChoices = () => { const l = choicesDue; choicesDue = null; for (const id of new Set(l)) showChoice(id); };
+  // showChoice fills what shows the option of the select id; only if that is another
+  // text for changed.
+  const showChoice = (id, changed = false) => {
+    const l = shows ? rawD("showing", id) : null;
+    if (!l) return;
+    const begun = begin();
+    try {
+      for (const to of wrapList(l)) {
+        if (changed && rawD("chosen", id).some((o) => rawD("contains", to[ID], o))) continue; // the parser isn't done with that
+        const copy = wrapList(rawD("choiceCopy", id));
+        if (changed) { const old = kidsOf(to); if (old.length === copy.length && old.every((n, i) => alike(n, copy[i]))) continue; }
+        for (const n of copy) upgradeCopy(n);
+        gather(to, () => {
+          for (const n of kidsOf(to)) takeOut(to, n);
+          for (const n of copy) putIn(to, n, null);
+        });
+      }
+    } finally { finish(begun); }
+  };
+  define(_int, "__chosen", (id) => showChoice(id));
   // __versionOf is how often the document with this id has changed since the
   // first question, for the iterators of 23_xpath.js.
   _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
@@ -821,6 +852,11 @@
     let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
+      if (!extended && (t === "option" || t === "selectedcontent")) {
+        if (choicesDue !== null) showChoices();
+        else if (moved) { const s = wrap(id).closest("select"); if (s && rawD("choicePending", s[ID])) showChoice(s[ID]); }
+        continue;
+      }
       if (!extended && t !== "script" && !t.includes("-")) {
         if ((!moved || wrap(id).isConnected) && __host("resource", id, true) === true) {
           _int.__dispatchTo(wrap(id), new Event("load"));
@@ -1163,6 +1199,7 @@
         if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
       if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
+      if (choicesDue !== null) showChoices();
       finish(begun);
       return c;
     }
@@ -1218,6 +1255,7 @@
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
       if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleIn(frag ? this : n, false); }
+      if (choicesDue !== null) showChoices();
       finish(begun);
       return old;
     }
@@ -1672,6 +1710,7 @@
     else upgradeCopy(n);
     if (formClasses) settleIn(n, false);
     if (n[LN] === "script") startLate(n);
+    if (choicesDue !== null) showChoices();
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -2329,13 +2368,14 @@
     if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
     if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
     if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
-    if (relink) __host("resource", this[ID]);
+    if (relink || tag === "input" && (low === "src" || low === "type") && this[NS] === "" && this.type === "image") __host("resource", this[ID]);
     else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
     else if (tag === "image" && isHref(this, low)) repicture(this, askedAs);
     else if (tag === "script" && low === "src" && v !== "") startLate(this);
     if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
     if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+    if (choicesDue !== null) showChoices();
   };
   // adjacent is insertAdjacentHTML without the check. options is what a policy says of the parser.
   const adjacent = function (pos, html, options) {
@@ -2409,7 +2449,7 @@
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
-      if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if (low === "href" && this[LN] === "base" || low === "src" && this[LN] === "input" && this.type === "image") __host("resource", this[ID]);
       if (this[LN] === "img" && (low === "src" || low === "srcset") || this[LN] === "image" && isHref(this, low)) repicture(this, showed);
       else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
@@ -2417,6 +2457,7 @@
       if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+      if (choicesDue !== null) showChoices();
     }
     removeAttributeNS(ns, n) {
       const k = keyNS(this, ns, n);
@@ -3555,6 +3596,8 @@
   } });
   defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? (c[DEF]?.form ? formOf(c) : c.form) : null; } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
+  html("HTMLSelectedContentElement", ["selectedcontent"], []);
+  shows = rawD("shows", 0);
   html("HTMLLegendElement", ["legend"], [["align"]]);
   defProp(g.HTMLLegendElement.prototype, "form", { get() { checkNode(this); const p = this.parentNode; return p && p[LN] === "fieldset" && p[NS] === "" ? formOf(p) : null; } });
   html("HTMLMarqueeElement", ["marquee"]);
@@ -3674,14 +3717,16 @@
   // change events.
   _int.__clicked = (path, ev) => {
     if (!(ev instanceof MouseEvent)) return null;
+    let inPopover = false; // what is clicked is in a popover inside el
     for (const el of path) {
       if (el.nodeType !== 1 || !/^(input|a|area|button|label|select|textarea|summary)$/.test(el.localName)) {
         if (!ev.bubbles) return null;
+        inPopover ||= el.nodeType === 1 && el.hasAttribute("popover");
         continue;
       }
       if (ev.isTrusted && off(el)) return null; // what a person does; a script's event works
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
-      if (_int.__invokes && _int.__invokes(el)) return Object.assign((canceled) => { if (!canceled) _int.__invoke(el); }, { late: true });
+      if (_int.__invokes && !box && t !== "radio") return inPopover ? null : Object.assign((canceled) => { if (!canceled && _int.__invokes(el)) _int.__invoke(el); }, { late: true }); // as the listeners have left it
       if (!box && t !== "radio" || ev.button !== 0) return null;
       const was = isLive(el, "checked"), mixed = isMixed(el);
       const other = box ? null : wrap(rawD("onInGroup", el[ID]));
@@ -3859,11 +3904,8 @@
   // How wide and high the picture is that a form is sent with; others have none.
   const sideMember = (k) => ({
     get() {
-      const id = checkNode(this);
-      if (this.type !== "image") return 0;
-      if (!this.isConnected) return Math.max(0, wholeOf(attrOf(this, k)) ?? 0);
-      const v = parseFloat(rawD("computed", id, k));
-      return v ? Math.round(v) : 0;
+      checkNode(this);
+      return this.type === "image" ? Math.trunc(sideOf(this, k, k === "width" ? 0 : 1)) : 0;
     },
     set(v) { v >>>= 0; setAttr(this, k, String(v < 2147483648 ? v : 0)); },
   });
@@ -3938,7 +3980,7 @@
   });
   // Which option is chosen follows from rules (dom/choice.go).
   const chosen = (s) => wrapList(rawD("chosen", checkNode(s)));
-  const choose = (s, o) => { D("choose", s[ID], o ? o[ID] : 0); allStale(deepLists); };
+  const choose = (s, o) => { D("choose", s[ID], o ? o[ID] : 0); allStale(deepLists); if (shows) showChoice(s[ID]); };
   defProps(Select.prototype, {
     options: { get() { return optionsOf(this); } },
     selectedOptions: { get() { const l = liveList(this, HTMLCollection.prototype, "chosen"); byProxy.get(l).stale(); return l; } }, // the person may have chosen since
@@ -4007,13 +4049,19 @@
   });
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"]]);
   const optionText = (o) => rawD("optionText", o[ID]);
-  const optionValue = (o) => attrOf(o, "value") ?? optionText(o);
+  const plainAttr = (o, k) => { const v = attrOf(o, k); return v !== null && rawD("attrNS", o[ID], "", k) ? v : null; }; // one in no namespace
+  const optionValue = (o) => plainAttr(o, "value") ?? optionText(o);
   defProps(Option.prototype, {
     value: { get() { checkNode(this); return optionValue(this); }, set(v) { setAttr(this, "value", v); } },
     text: { get() { return optionText(checkNode(this) && this); }, set(v) { setText(this, v); } },
-    label: { get() { return attrOf(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
+    label: { get() { return plainAttr(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
     form: { get() { const s = wrap(rawD("selectOf", checkNode(this))); return s && formOf(s); } },
-    selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) { D("setSelected", checkNode(this), !!v); allStale(deepLists); } },
+    selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) {
+        const was = shows && isLive(this, "selected");
+        D("setSelected", checkNode(this), !!v);
+        allStale(deepLists);
+        if (shows && was !== !!v) { const s = rawD("selectOf", this[ID]); if (s) showChoice(s); }
+      } },
     defaultSelected: { get() { return rawD("hasAttr", checkNode(this), "selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = rawD("selectOf", checkNode(this)); return s ? rawD("options", s).indexOf(this[ID]) : 0; } },
   });
@@ -4043,7 +4091,7 @@
   // field that had the name when it was last asked for.
   legacy.form = _int.__legacy("HTMLFormElement", (f) => controlsOf(f).length, (f, i) => controlsOf(f)[i], undefined, (f, name) => {
     const all = rawD("called", f[ID], name), x = ex(f);
-    if (all.length > 1) return liveList(f, RadioNodeList.prototype, "called", name);
+    if (all.length > 1) return liveList(f, RadioNodeList.prototype, wrap(all[0])[LN] === "img" ? "calledPictures" : "called", name);
     if (all.length) all[0] = wrap(all[0]);
     if (all.length) { (x.past ||= new Map()).set(name, all[0]); return all[0]; }
     const old = x.past && x.past.get(name);
@@ -4067,6 +4115,7 @@
     for (const e of Array.from(controlsOf(form))) if (e[LN] === "output" && ex(e).usual != null) { e.textContent = ex(e).usual; ex(e).usual = null; }
     for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName !== "select") { if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
+    allStale(deepLists);
     if (!formClasses) return;
     const those = Array.from(controlsOf(form)).filter((e) => e[DEF]?.formResetCallback), tell = () => { const begun = begin(); for (const e of those) react(e, e[DEF].formResetCallback, []); finish(begun); };
     if (later) g.queueMicrotask(tell); else tell();
@@ -4095,7 +4144,7 @@
     for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
-      busy ||= /^(details|iframe|embed|button|input)$/.test(el.localName) && el[NS] === "" || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+      busy ||= /^(details|iframe|embed|button|label)$/.test(el.localName) && el[NS] === "" || el.localName === "input" && el.type !== "hidden" || el.localName === "img" && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
     }
   });
   // activate reports whether el takes the click, so that nothing around does.
@@ -4107,28 +4156,27 @@
       if (t === "submit" || t === "image") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        if (f && typeof f.requestSubmit === "function") { f.requestSubmit(el); return true; }
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && f[LN] === "form") resetForm(f, true);
-      } else if (t === "file") __host("chooseFiles", idOf(el));
-      else if (t === "button") return !!_int.__invokes?.(el); // a link around it is followed
-      return true; // __clicked did it for a checkbox
+        if (f && f[LN] === "form") { resetForm(f, true); return true; }
+      } else if (t === "file") { __host("chooseFiles", idOf(el)); return true; }
+      return t === "checkbox" || t === "radio"; // __clicked did it; what does nothing leaves the click to a link around it
     }
     if (tag === "button") {
       const t = el.type;
-      if (t === "button" || !formOf(el)) return !!_int.__invokes?.(el); // as above
+      if (t === "button" || !formOf(el)) return false; // as above
       if (t === "submit") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        if (f && typeof f.requestSubmit === "function") { f.requestSubmit(el); return true; }
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && f[LN] === "form") resetForm(f, true);
+        if (f && f[LN] === "form") { resetForm(f, true); return true; }
       }
-      return true;
+      return false;
     }
     if (tag === "label") {
       const c = busy ? null : el.control;
@@ -4178,7 +4226,8 @@
         let vtId = "";
         if (v && typeof v.getVideoTracks === "function") {
           const vts = v.getVideoTracks();
-          if (vts && vts.length > 0 && vts[0] && vts[0].id) vtId = String(vts[0].id);
+          const t = vts && vts.length > 0 ? vts[0] : null;
+          if (t) vtId = String(t._source ?? t.id ?? ""); // a clone has another id
         }
         try { if (typeof __host === "function") __host("mediaAttach", idOf(this), vtId); } catch (_) {}
       },
@@ -5532,6 +5581,10 @@
   // __came: the parser has added n nodes in the one with this id, the last of them
   // before the one at end.
   _int.__came = (id, n, end) => {
+    came(id, n, end);
+    if (shows) for (const sel of rawD("choicesParsed", id)) showChoice(sel, true);
+  };
+  const came = (id, n, end) => {
     if (shadowed) { slotsDue = true; deliverSoon(); }
     if (!observing && !registry.size) return;
     const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
@@ -5566,6 +5619,7 @@
   _int.__grew = (id, old) => {
     const text = wrap(id);
     if (watched(text, "characterData")) record("characterData", text, { oldValue: old });
+    if (shows) for (const sel of rawD("choicesParsed", id)) showChoice(sel, true);
   };
 
   // Event path: node → parent → … → document → window.
@@ -5720,14 +5774,12 @@
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
-  // __motion tells the page of a transition or an animation.
-  _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
-    const el = wrap(id);
-    if (!el) return;
+  // __motionOf is the event of a transition or an animation.
+  _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {
     const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
-    _int.__dispatchTo(el, type.startsWith("transition")
+    return type.startsWith("transition")
       ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
-      : new AnimationEvent(type, Object.assign(init, { animationName: name })));
+      : new AnimationEvent(type, Object.assign(init, { animationName: name }));
   };
   _int.__motionHeard = () => __host("motionHeard");
   _int.__wheelHeard = (o) => {

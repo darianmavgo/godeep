@@ -397,7 +397,7 @@ func (p *Page) changeOf(n *dom.Node, ev KeyInputEvent) (c change, ok bool) {
 		}
 		t := ev.Text
 		if n.Tag == "input" && inputType(n) == "number" {
-			if t = forms.Typeable(t); t == "" {
+			if t = forms.Typeable(t); t == "" && !some {
 				return c, false
 			}
 		}
@@ -411,7 +411,7 @@ func (p *Page) changeOf(n *dom.Node, ev KeyInputEvent) (c change, ok bool) {
 		}
 		c.text, c.data = t, &t
 	}
-	if most := attrNumber(n, "maxlength"); most >= 0 {
+	if most := attrNumber(n, "maxlength"); most >= 0 && inputType(n) != "number" {
 		room := max(0, most-len16(e.text)+len16(string(text[c.from:c.to])))
 		if len16(c.text) > room {
 			short := ""

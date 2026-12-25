@@ -57,12 +57,11 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 	for who, runs := range m.of {
 		moves, ends := false, false
 		for _, run := range runs {
-			at, rate := run.at(now), 1.0
-			if run.script != nil {
-				rate = run.script.rate
-			}
+			at, rate := run.at(now), run.rate
 			switch {
-			case run.paused || at >= run.takes:
+			case run.paused || rate > 0 && at >= run.takes || rate < 0 && at < 0:
+			case at >= run.takes:
+				wait = minWait(wait, max(time.Millisecond, time.Duration(float64(at-run.takes)/-rate)))
 			case at < 0:
 				if rate > 0 {
 					wait = minWait(wait, max(time.Millisecond, time.Duration(float64(-at)/rate)))
