@@ -39,7 +39,7 @@ func chipOf(address string, err error) chip {
 	at, source := strings.CutPrefix(address, "view-source:")
 	scheme := fetch.SchemeOf(at)
 	switch {
-	case certErrorCode(err) != "":
+	case fetch.CertErrorCode(err) != "":
 		return chip{"dangerous", unsafeChip, true}
 	case scheme == "file":
 		return chip{icon: "omniinfo", says: fileChip}
@@ -130,7 +130,7 @@ func connection(address string, err error) (icon, says, more string) {
 		return "lock", "Connection is secure", ""
 	}
 	icon = "warning"
-	if certErrorCode(err) != "" {
+	if fetch.CertErrorCode(err) != "" {
 		icon = "dangerous"
 	}
 	return icon, "Your connection to this site is not secure", "You should not enter any sensitive information on this site (for example, passwords or credit cards), because it could be stolen by attackers."

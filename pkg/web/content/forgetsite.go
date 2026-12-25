@@ -17,16 +17,38 @@ func (b *BroadcastBus) ClearsFor(f *fetch.Fetcher, st *settings.Store) {
 	})
 }
 
+// SiteData are kinds of what a site keeps.
+type SiteData uint
+
+const (
+	SiteLocalStorage SiteData = 1 << iota
+	SiteSessionStorage
+	SiteDatabases
+	SiteCaches
+	SiteFiles
+	SiteWorkers
+
+	AllSiteData = 1<<iota - 1
+)
+
 // forget deletes all that is kept by a storage key in the profile: localStorage,
 // sessionStorage in every tab, indexedDB, caches, private files and service
 // workers. It returns when no page can read any of it. A service worker that
 // controls a page stays until that page is gone, as after unregister().
 func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, key string) {
+	b.forgetThese(ctx, st, key, AllSiteData)
+}
+
+// forgetThese is forget for some kinds only.
+func (b *BroadcastBus) forgetThese(ctx context.Context, st *settings.Store, key string, what SiteData) {
 	if key == "" || key == "null" {
 		return
 	}
-	b.endKept(key)
-	if st != nil {
+	has := func(kind SiteData) bool { return what&kind != 0 }
+	if what == AllSiteData {
+		b.endKept(key)
+	}
+	if st != nil && has(SiteLocalStorage) {
 		_ = st.WebStorageClear(ctx, key)
 	}
 	b.mu.RLock()
@@ -36,27 +58,45 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, key strin
 	}
 	databases := b.idb
 	b.mu.RUnlock()
+	for _, local := range []bool{true, false} {
+		if local && has(SiteLocalStorage) || !local && has(SiteSessionStorage) {
+			defer b.tellStorage(nil, StorageChange{Local: local, Key: SerializedKey(key)})
+		}
+	}
 
 	var its *Page
-	sessionMu.Lock()
-	for _, p := range all {
-		delete(p.sessionStorage, key) // the tab's, whatever it shows now
+	if has(SiteSessionStorage) {
+		sessionMu.Lock()
+		for _, p := range all {
+			delete(p.sessionStorage, key) // the tab's, whatever it shows now
+		}
+		sessionMu.Unlock()
 	}
-	sessionMu.Unlock()
 	for _, p := range all {
 		if p.storageKey() != key {
 			continue
 		}
 		its = p
 		p.post(func() {
-			clear(p.localStorage)
-			if p.Runtime != nil {
+			if has(SiteLocalStorage) {
+				clear(p.localStorage)
+			}
+			if p.Runtime == nil {
+				return
+			}
+			switch {
+			case has(SiteLocalStorage) && has(SiteSessionStorage):
 				_, _ = p.Runtime.Call("__storageGone")
+			case has(SiteLocalStorage):
+				_, _ = p.Runtime.Call("__localGone")
+			case has(SiteSessionStorage):
+				_, _ = p.Runtime.Call("__sessionGone")
 			}
 		})
 	}
 
-	if databases != nil {
+	if !has(SiteDatabases) {
+	} else if databases != nil {
 		_ = databases.Forget(key)
 	} else if st != nil {
 		saved := st.IDB(ctx)
@@ -68,29 +108,39 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, key strin
 	}
 
 	h := b.serviceWorkers()
-	h.files.forgetSite(ctx, st, key)
+	if has(SiteFiles) {
+		h.files.forgetSite(ctx, st, key)
+	}
+	if !has(SiteCaches) && !has(SiteWorkers) {
+		return
+	}
 	h.mu.Lock()
 	h.open(ctx, st, key)
 	for id, c := range h.caches {
-		if c.origin == key && !c.gone {
+		if c.origin == key && !c.gone && has(SiteCaches) {
 			c.gone = true
 			c.remove(h, c.ids()) // also for those who have it open
 			if len(c.users) == 0 {
 				h.dropCache(id)
+			} else {
+				h.later(func(t *settings.WebWorkerTx) { t.HideCache(int64(id)) })
 			}
 		}
 	}
 	var ended, idle []*swReg
 	for _, r := range h.regs {
-		if r.origin == key && !r.gone {
+		if r.origin == key && !r.gone && has(SiteWorkers) {
 			r.gone, r.saved = true, ""
+			h.later(func(t *settings.WebWorkerTx) { t.PutWorker(siteOf(key), r.scope, "") })
 			ended = append(ended, r)
 			if !h.used(r.active) {
 				idle = append(idle, r)
 			}
 		}
 	}
-	h.later(func(t *settings.WebWorkerTx) { t.Forget(siteOf(key)) })
+	if has(SiteCaches) && has(SiteWorkers) {
+		h.later(func(t *settings.WebWorkerTx) { t.Forget(siteOf(key)) })
+	}
 	h.mu.Unlock()
 	h.save()
 	for _, r := range ended {

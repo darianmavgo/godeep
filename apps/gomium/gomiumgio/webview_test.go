@@ -414,19 +414,17 @@ func TestWebViewShortcutsAndDevTools(t *testing.T) {
 	runFrame()
 
 	// Its key toggles the DevTools drawer.
-	router.Queue(press(chordOf(cmdDevTools)))
+	router.Queue(press(chordOf(cmdConsole)))
 	runFrame()
 	if !win.tab().devtools.open {
 		t.Fatalf("expected its key to open DevTools drawer")
 	}
 
-	// Evaluate a JS expression via DevTools console and render both Console and Network tabs.
+	// Evaluate a JS expression via DevTools console and render the drawer.
 	val, err := win.tab().web.page.EvalConsole("21 * 2")
 	if err != nil || val != "42" {
 		t.Fatalf("EvalConsole(21*2) = %q, %v", val, err)
 	}
-	runFrame()
-	win.tab().devtools.tab = devTabNetwork
 	runFrame()
 	shot(t, win, "devtools", size)
 

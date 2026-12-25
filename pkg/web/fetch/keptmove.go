@@ -61,11 +61,12 @@ func (f *Fetcher) keptMove(h *hops, r *http.Request) *http.Response {
 	if e == nil || mode != "force-cache" && !f.now().Before(e.fresh) || !f.fits(ctx, e, h.r, r.URL) {
 		return nil
 	}
-	f.logKept(r.URL, where)
-	return &http.Response{
+	resp := &http.Response{
 		Status: http.StatusText(e.res.StatusCode), StatusCode: e.res.StatusCode, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
 		Header: e.res.Header.Clone(), Body: http.NoBody, Request: r,
 	}
+	f.logMoved(r, resp, where)
+	return resp
 }
 
 // keepMove keeps resp, the answer to r, if it leads elsewhere, and else forgets

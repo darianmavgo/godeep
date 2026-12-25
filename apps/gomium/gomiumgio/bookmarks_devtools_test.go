@@ -285,11 +285,11 @@ func TestDevToolsF12AndLiveJSEval(t *testing.T) {
 	runFrame()
 	runFrame()
 
-	// F12 opens DevTools drawer.
-	router.Queue(key.Event{Name: key.NameF12, State: key.Press})
+	// Its key opens the console.
+	router.Queue(press(chordOf(cmdConsole)))
 	runFrame()
 	if !tab.devtools.open {
-		t.Fatalf("expected F12 to open DevTools drawer")
+		t.Fatalf("expected the key to open the console")
 	}
 
 	// Evaluate live JS expression + DOM mutation via EvalDevTools.
@@ -316,12 +316,12 @@ func TestDevToolsF12AndLiveJSEval(t *testing.T) {
 		}
 	}
 
-	// Render frame with DevTools open and verify F12 closes it.
+	// Render frame with DevTools open and verify that the key closes it.
 	runFrame()
-	router.Queue(key.Event{Name: key.NameF12, State: key.Press})
+	router.Queue(press(chordOf(cmdConsole)))
 	runFrame()
 	if tab.devtools.open {
-		t.Fatalf("expected second F12 to close DevTools drawer")
+		t.Fatalf("expected the second one to close the console")
 	}
 
 	// Verify HTML escaping on built-in pages (no unescaped script tags).

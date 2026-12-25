@@ -674,11 +674,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	// Cells one row high make the rows, then those that take in several.
 	rowH := make([]float64, nr)
 	for r, row := range t.rows {
-		for _, l := range []css.Length{row.st.Height, row.st.MinHeight} {
-			if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
-				if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
-					rowH[r] = max(rowH[r], h)
-				}
+		// A min-height does nothing here, as in Chromium.
+		l := row.st.Height
+		if l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
+			if h, ok := css.Resolve(l, row.st.FontSize, -1); ok {
+				rowH[r] = max(rowH[r], h)
 			}
 		}
 	}
@@ -719,23 +719,11 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 		}
 		return h
 	}
-	grow := func(rows []float64, by float64) {
-		sum := 0.0
-		for _, h := range rows {
-			sum += h
-		}
-		for i := range rows {
-			if sum > 0 {
-				rows[i] += by * rows[i] / sum
-			} else {
-				rows[i] += by / float64(len(rows))
-			}
-		}
-	}
+	asks := t.rowAsks()
 	for _, c := range t.cells {
 		if c.rowSpan > 1 && c.box != nil {
 			if lack := c.needs - tall(c.row, c.rowSpan); lack > 0 {
-				grow(rowH[c.row:c.row+c.rowSpan], lack)
+				growRows(rowH[c.row:c.row+c.rowSpan], asks[c.row:c.row+c.rowSpan], lack, -1, true)
 			}
 		}
 	}
@@ -755,14 +743,19 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			bare[g.from] += h
 			bares += h
 		} else if lack := h - tall(g.from, g.to-g.from); lack > 0 {
-			grow(rowH[g.from:g.to], lack)
+			growRows(rowH[g.from:g.to], asks[g.from:g.to], lack, h, false)
 		}
 	}
 	gridH := bares
 	if nr > 0 {
 		gridH += tall(0, nr) + 2*t.gapY
 		if heightSet && specH > gridH {
-			grow(rowH, specH-gridH)
+			t.growGroups(rowH, asks, specH-gridH, specH-float64(len(t.groups)+1)*t.gapY, func(i int) float64 {
+				if g := t.groups[i]; g.to > g.from {
+					return tall(g.from, g.to-g.from)
+				}
+				return bare[t.groups[i].from]
+			}, func(i int, by float64) { bare[t.groups[i].from] += by })
 			gridH = specH
 		}
 	} else if heightSet {
@@ -783,18 +776,29 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	part := func(n *dom.Node, st *css.Style, from, to int) *Box {
 		box := &Box{Node: n, Style: st, X: contentX + t.gapX, Y: rowY[from], W: max(0, contentW-2*t.gapX), H: max(0, rowY[to]-t.gapY-rowY[from])}
 		box.ContentW, box.ContentH = box.W, box.H
-		b.Children = append(b.Children, box)
 		return box
+	}
+	// What makes a layer of its own has what is in it, that it's drawn with it.
+	holds := func(box *Box) bool { layer, _, _ := box.stacking(false); return layer }
+	in := make([]*Box, nr)
+	for i := range in {
+		in[i] = b
 	}
 	for _, g := range t.groups {
 		if g.to > g.from {
-			part(g.node, g.st, g.from, g.to)
+			box := part(g.node, g.st, g.from, g.to)
+			b.Children = append(b.Children, box)
+			for r := g.from; r < g.to && holds(box); r++ {
+				in[r] = box
+			}
 		} else if h := bare[g.from]; h > 0 {
 			box := part(g.node, g.st, g.from, g.from)
 			box.Y, box.H, box.ContentH = bareY[g.from], h, h
+			b.Children = append(b.Children, box)
 		} else { // it has a place, too
 			box := part(g.node, g.st, g.from, g.from)
 			box.Y, box.H, box.ContentH = contentY+t.gapY, 0, 0
+			b.Children = append(b.Children, box)
 			if g.from < nr {
 				box.Y = rowY[g.from]
 			} else if nr > 0 {
@@ -805,6 +809,10 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 	rowBoxes := make([]*Box, nr)
 	for r, row := range t.rows {
 		rowBoxes[r] = part(row.node, row.st, r, r+1)
+		in[r].Children = append(in[r].Children, rowBoxes[r])
+		if holds(rowBoxes[r]) {
+			in[r] = rowBoxes[r]
+		}
 	}
 	for _, c := range t.cells {
 		if c.box == nil {
@@ -828,7 +836,7 @@ func (e *engine) layoutTable(b *Box, t *table, contentX, contentY, contentW, spe
 			c.box.H = h
 			e.placeAgain(c.box)
 		}
-		b.Children = append(b.Children, c.box)
+		in[c.row].Children = append(in[c.row].Children, c.box)
 	}
 	for r := nr - 1; r >= 0; r-- { // what is out of the flow in a positioned row
 		if holdsAbsolute(t.rows[r].st) && r+1 <= nr {

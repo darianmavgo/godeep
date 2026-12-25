@@ -170,7 +170,7 @@ func (f *Fetcher) shape(ctx context.Context, r Request, u *url.URL) string {
 	if in, err := url.Parse(r.InitiatorOrigin); err == nil && r.InitiatorOrigin != "" {
 		site = fetchSiteValue(in, u)
 	}
-	return strings.Join([]string{strings.ToLower(r.Mode), strings.ToLower(r.Dest), site, r.Header.Get("Accept"), f.GetUserAgent()}, "\n")
+	return strings.Join([]string{strings.ToLower(r.Mode), strings.ToLower(r.Dest), site, r.Header.Get("Accept"), f.userAgent(ctx)}, "\n")
 }
 
 // never is what varies says of an answer that no other request may have without
@@ -255,12 +255,12 @@ func (f *Fetcher) ask(ctx context.Context, c *lruCache, key string, old *cacheEn
 			c.put(old)
 			if (mode != "no-cache" && f.now().Before(old.fresh) || mode == "force-cache" || mode == "only-if-cached") && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
-				f.logKept(u, "on disk")
+				f.logKept(ctx, u, "on disk")
 				return old.answer()
 			}
 			if mode != "no-cache" && old.staleFor(f.now(), r.Dest) && f.fits(ctx, old, r, u) {
 				c.hits.Add(1)
-				f.logKept(u, "on disk, old")
+				f.logKept(ctx, u, "on disk, old")
 				f.refresh(ctx, c, old, r, method, u)
 				return old.answer()
 			}

@@ -24,9 +24,12 @@ type tab struct {
 	t       *testing.T
 	fetcher *fetch.Fetcher
 	page    *content.Page
+	bus     *content.BroadcastBus
 	mu      sync.Mutex
 	queue   []func(*content.Page)
 	shown   func()
+	watch   fetch.Watch
+	watched bool // the client asked for it
 	ctx     context.Context
 }
 
@@ -36,11 +39,16 @@ func (t *tab) Do(fn func(*content.Page)) {
 	t.queue = append(t.queue, fn)
 }
 
+func (t *tab) Watch() *fetch.Watch {
+	t.watched = true
+	return &t.watch
+}
+
 func (t *tab) Reload(bool) { t.Navigate(t.page.URL) }
 
 func (t *tab) Navigate(address string) {
 	was := t.page
-	p, err := content.LoadWithOptions(t.ctx, address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, WallClock: true})
+	p, err := content.LoadWithOptions(fetch.WithWatch(t.ctx, &t.watch), address, content.Options{ViewportWidth: 800, ViewportHeight: 600, Fetcher: t.fetcher, Broadcast: t.bus, WallClock: true})
 	if err != nil {
 		t.t.Error(err)
 		return
@@ -77,11 +85,17 @@ func newTab(t *testing.T, address string) *tab {
 	f := &fetch.Fetcher{}
 	f.SetMode(m)
 	b := &tab{t: t, fetcher: f, ctx: t.Context()}
-	b.Navigate(address)
-	if b.page == nil {
-		t.FailNow()
+	if address != "" { // else the test goes somewhere once the tab is as it wants
+		b.Navigate(address)
+		if b.page == nil {
+			t.FailNow()
+		}
 	}
-	t.Cleanup(func() { _ = b.page.Close() })
+	t.Cleanup(func() {
+		if b.page != nil {
+			_ = b.page.Close()
+		}
+	})
 	return b
 }
 

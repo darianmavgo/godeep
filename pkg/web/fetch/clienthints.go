@@ -1,6 +1,7 @@
 package fetch
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -208,8 +209,8 @@ func platformHint(ua string) string {
 // applyClientHints sets or removes the client hints of h, so that they agree with
 // the User-Agent in it: a Chromium one has those that wants names, to a server that
 // is told how it is asked. Any other has none, even if a caller set them.
-func applyClientHints(h http.Header, told bool, m *mode.Mode, wants func(token, feature string) bool, s *Screen) {
-	ch, ok := hints(h.Get("User-Agent"), m)
+func applyClientHints(ctx context.Context, h http.Header, told bool, m *mode.Mode, wants func(token, feature string) bool, s *Screen) {
+	ch, ok := hintsOf(ctx, h.Get("User-Agent"), m)
 	for _, one := range allHints {
 		if !ok || !told || !wants(strings.ToLower(one.name), one.feature) {
 			h.Del(one.name)

@@ -35,7 +35,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 25 | App menu | About, a page with the version and a link to the help | the same, without the line about the copyright | done |
 | 26 | App menu | Exit | the same: closes all windows | done |
 | 27 | Profile button | a card with the picture, the account and the profiles | a card with the picture, a button to sign in to Google and the passwords. Left out is what Gomium has not: more profiles, guests, an account of the browser | done |
-| 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
+| 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | the same page (Chromium's own), docked at the right, left or bottom, or in a window of its own; Network shows requests, most other panels have no data yet; Ctrl+Shift+J is the older console, below | partly |
 | 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | the same without the picture (a Mac has none in Chromium either) and without the memory used | done |
 | 30 | Tabs | a loudspeaker on a tab that plays, and mute | the same; "Mute site" in the menu of the tab is kept for the site | done |
 | 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |

@@ -1038,6 +1038,14 @@ func (w *window) Configure(options []Option) {
 				away := ((r.Right - r.Left - width) + (r.Bottom - r.Top - height)) / 100
 				x, y = r.Right-width-away, r.Bottom-height-away
 			}
+		} else if at := cnf.at; at != nil && w.config.at == nil {
+			x, y = int32(at.X), int32(at.Y)
+			to := windows.Rect{Left: x, Top: y, Right: x + width, Bottom: y + height}
+			if mi, ok := windows.GetMonitorInfo(to, windows.MONITOR_DEFAULTTONEAREST); ok {
+				r := mi.WorkArea // the title bar is to be in reach
+				x = max(r.Left-border, min(x, r.Right-min(width, r.Right-r.Left)+border))
+				y = max(r.Top, min(y, r.Bottom-min(height, r.Bottom-r.Top)+border))
+			}
 		} else if w.config.Mode != Windowed && cnf.Size == w.config.Size {
 			swpStyle |= windows.SWP_NOMOVE | windows.SWP_NOSIZE // back to where it was
 		}
@@ -1051,6 +1059,7 @@ func (w *window) Configure(options []Option) {
 	}
 
 	w.config.aside = cnf.aside
+	w.config.at = cnf.at
 
 	// Disable the maximize button if MaxSize is set.
 	if cnf.MaxSize != (image.Point{}) {

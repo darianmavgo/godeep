@@ -2590,6 +2590,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return strings.Join(parts, "; "), nil
 	case "storageUsage":
 		return p.storageUsage(), nil
+	case "storageQuota": // that the developer tools have set, if any
+		if n, set := p.swHub().files.disk.override(p.storageKey()); set {
+			return float64(n), nil
+		}
+		return nil, nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
@@ -2685,6 +2690,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageSet":
 		if len(a) > 2 {
 			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
+			was := p.wasStored(true, k)
+			defer func() { p.changedStorage(true, &k, was, &v) }()
 			p.localStorage[k] = v
 			p.logStorage("local", "set", k, v)
 			if p.store != nil && p.origin != "" {
@@ -2696,6 +2703,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "storageDel":
 		if len(a) > 1 {
 			k := fmt.Sprint(a[1])
+			was := p.wasStored(true, k)
+			defer func() { p.changedStorage(true, &k, was, nil) }()
 			delete(p.localStorage, k)
 			p.logStorage("local", "remove", k, "")
 			if p.store != nil && p.origin != "" {
@@ -2706,6 +2715,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "storageClear":
 		p.logStorage("local", "clear", "", "")
+		p.clearedStorage(true)
 		p.localStorage = map[string]string{}
 		if p.store != nil && p.origin != "" {
 			_ = p.store.WebStorageClear(p.ctxOrBG(), p.storageKey())
@@ -2727,22 +2737,29 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "sessionSet":
 		if len(a) > 2 {
+			k, v := fmt.Sprint(a[1]), fmt.Sprint(a[2])
+			was := p.wasStored(false, k)
 			sessionMu.Lock()
-			p.sessionBucket()[fmt.Sprint(a[1])] = fmt.Sprint(a[2])
+			p.sessionBucket()[k] = v
 			sessionMu.Unlock()
+			p.changedStorage(false, &k, was, &v)
 			p.logStorage("session", "set", fmt.Sprint(a[1]), fmt.Sprint(a[2]))
 		}
 		return nil, nil
 	case "sessionDel":
 		if len(a) > 1 {
+			k := fmt.Sprint(a[1])
+			was := p.wasStored(false, k)
 			sessionMu.Lock()
-			delete(p.sessionBucket(), fmt.Sprint(a[1]))
+			delete(p.sessionBucket(), k)
 			sessionMu.Unlock()
+			p.changedStorage(false, &k, was, nil)
 			p.logStorage("session", "remove", fmt.Sprint(a[1]), "")
 		}
 		return nil, nil
 	case "sessionClear":
 		p.logStorage("session", "clear", "", "")
+		p.clearedStorage(false)
 		if p.sessionStorage != nil {
 			sessionMu.Lock()
 			p.sessionStorage[p.sessionOriginKey()] = map[string]string{}
@@ -3221,10 +3238,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
+		var stack []fetch.StackFrame
+		if fetch.Watching(p.ctxOrBG()) {
+			for _, s := range p.Runtime.StackFrames(200) {
+				stack = append(stack, fetch.StackFrame(s))
+			}
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
+				Stack:  stack,
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
-				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty",
+				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
 		}
 		fetchCtx, fetchCancel := context.WithCancel(p.ctxOrBG())
@@ -3287,6 +3311,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
+				Stack:           stack,
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -3298,6 +3323,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Mode:            fetchMode,
 				Passed:          passed,
 				Dest:            "empty",
+				XHR:             len(a) > 14 && a[14] == "xmlhttprequest",
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },

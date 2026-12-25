@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"strings"
 	"time"
 
 	"gioui.org/layout"
@@ -25,7 +26,9 @@ func (w *Window) tabOf(seat *content.Window) int {
 func (w *Window) serveScripts() {
 	for _, a := range w.windows.Take() {
 		if a.Do == content.WindowOpen {
-			if len(w.tabs) >= maxTabs {
+			// The tools want their toolbox, which Chromium has around the page for the
+			// device toolbar of undocked tools. There is no place for that yet.
+			if len(w.tabs) >= maxTabs || strings.HasPrefix(a.URL, "devtools:") {
 				a.Window.Closed()
 				continue
 			}
