@@ -762,6 +762,8 @@ var migrations = []string{
 	webChangedSchema,
 	// web_logins, web_logins_never, web_vault_keys: passwords of sites (weblogins.go).
 	webLoginsSchema,
+	// web_bookmark_nodes: folders and order of bookmarks (webmarks.go).
+	webMarksSchema,
 }
 
 // SchemaVersion is the user_version this godeep brings a database up to.

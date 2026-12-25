@@ -252,6 +252,7 @@ func (p *Profile) clear(ctx context.Context, kinds map[string]bool, from time.Ti
 	}
 	if kinds["download_history"] && st != nil {
 		errs = append(errs, st.WebDownloadsForget(ctx, from))
+		p.unlisted.add(func(r *loadRow) bool { return !r.start.Before(from) })
 	}
 	if kinds["site_settings"] {
 		p.sites.mu.Lock()
