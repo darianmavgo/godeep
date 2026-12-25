@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1164 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1165 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1463,6 +1463,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | documents with templates | 2026-12-24 22:05 |  |  | DOMParser and Document.parseHTMLUnsafe on markup with a template and a script no longer end the browser: marking the scripts as ones that don't run followed the document of the templates, which has itself, without end. Checked by a host test of pkg/web/dom. |
+| markup set into SVG and MathML elements | 2026-12-25 06:51 |  |  | innerHTML, insertAdjacentHTML and contextual fragments in an element of SVG or MathML make elements of that kind, as Chromium 162 (host tests; not seen on Parallels or the Mac). |
 
 ## `pkg/web/fetch`
 
