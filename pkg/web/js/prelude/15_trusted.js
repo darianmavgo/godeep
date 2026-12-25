@@ -235,7 +235,12 @@
     trusted: (text) => new TrustedScript(key, text),
   };
   // __trustAddress is the same for the script of a javascript: address.
-  _int.__trustAddress = (text) => T.script(text, "Location href", "This document requires 'TrustedScript' assignment. Navigating to a javascript:-URL is equivalent to a 'TrustedScript' assignment", true);
+  const forAddress = "This document requires 'TrustedScript' assignment. Navigating to a javascript:-URL is equivalent to a 'TrustedScript' assignment";
+  _int.__trustAddress = (text) => {
+    const out = T.script(text, "Location href", forAddress, true);
+    if (out !== null && out !== text && !URL.canParse("javascript:" + out) && refused(forAddress + " and the 'default' policy failed toexecute.", "Location href", text)) return null;
+    return out;
+  };
   // __needTrust: whether the policies of the page want trusted objects.
   _int.__needTrust = (on) => { T.on = !!on; };
   // eval and Function ask what to run of something: a text, null for nothing, or

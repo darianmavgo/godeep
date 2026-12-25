@@ -6,6 +6,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/js"
 )
 
 const javascriptScheme = "javascript:"
@@ -14,22 +15,36 @@ func isJavaScript(address string) bool {
 	return len(address) >= len(javascriptScheme) && strings.EqualFold(address[:len(javascriptScheme)], javascriptScheme)
 }
 
-// RunAddress runs the script in a javascript: address. A string that it comes to
-// takes the document's place. The page's rules don't count for what the user has
-// typed (byUser).
+// RunAddress runs the script in a javascript: address that the page itself has
+// given. A string that it comes to takes the document's place. The page's rules
+// don't count for what the user has typed (byUser).
 func (p *Page) RunAddress(address string, byUser bool) {
+	if p.EnsureJS() == nil {
+		p.runAddress(p.Runtime, address, byUser)
+	}
+}
+
+// runAddress is RunAddress for an address that the page of by has given, which may
+// be another one than p. As in Chromium the rules of both count for it, but only
+// those of the one that gives it for whether it has to be trusted.
+func (p *Page) runAddress(by *js.Runtime, address string, byUser bool) {
 	address = strings.TrimSpace(address)
-	if !isJavaScript(address) || p.noJS {
+	if !isJavaScript(address) || p.noJS || p.EnsureJS() != nil {
 		return
 	}
 	code := string(unpercent(address[len(javascriptScheme):]))
-	if strings.TrimSpace(code) == "" || !byUser && !p.inlineAllowed(nil, "script-src-elem", code, false) || p.EnsureJS() != nil {
+	if strings.TrimSpace(code) == "" {
 		return
 	}
-	if !byUser && p.csp.TrustedTypes() {
-		trusted, err := p.Runtime.Call("__trustAddress", code)
-		var ok bool
-		if code, ok = trusted.(string); err != nil || !ok {
+	if !byUser {
+		if by != p.Runtime && !p.inlineAllowed(nil, "script-src-elem", code, false) {
+			return
+		}
+		ok := by.MayGoTo != nil
+		if ok {
+			code, ok = by.MayGoTo(code)
+		}
+		if !ok {
 			return
 		}
 	}
@@ -49,6 +64,19 @@ func (p *Page) RunAddress(address string, byUser bool) {
 	}
 }
 
+// mayGiveScript is js.Runtime.MayGoTo.
+func (p *Page) mayGiveScript(code string) (string, bool) {
+	if !p.inlineAllowed(nil, "script-src-elem", code, false) {
+		return "", false
+	}
+	if !p.csp.TrustedTypes() {
+		return code, true
+	}
+	trusted, err := p.Runtime.Call("__trustAddress", code)
+	code, ok := trusted.(string)
+	return code, ok && err == nil
+}
+
 // runInFrame runs the javascript address in the page that the iframe n shows, an
 // empty one if it has none yet, and shows the text that comes out. fireLoad
 // tells that n has loaded.
@@ -63,7 +91,7 @@ func (p *Page) runInFrame(n *dom.Node, address string, fireLoad func()) {
 			return
 		}
 		f.load = fireLoad // for the document that it writes
-		f.page.RunAddress(address, false)
+		f.page.runAddress(p.Runtime, address, false)
 		if open, _ := f.page.Runtime.Call("__isOpen"); open != true { // else document.close tells of it
 			f.tellLoad()
 		}

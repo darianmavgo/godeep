@@ -505,6 +505,7 @@ func (p *Page) EnsureJS() error {
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
+	rt.MayGoTo = p.mayGiveScript
 	if p.fetcher.Debug().On() {
 		rt.Threw = p.logThrown
 	}
@@ -3450,7 +3451,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "navigate":
 		if len(a) > 1 {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
-				p.Runtime.Post(func() { p.RunAddress(target, false) })
+				by := p.Runtime
+				if len(a) > 2 { // else it is that of a link
+					by = by.Asks()
+				}
+				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
 				p.PendingNav = target
@@ -3490,7 +3495,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "navigateReplace":
 		if len(a) > 1 {
 			if target := strings.TrimSpace(fmt.Sprint(a[1])); isJavaScript(target) {
-				p.Runtime.Post(func() { p.RunAddress(target, false) })
+				by := p.Runtime.Asks()
+				p.Runtime.Post(func() { p.runAddress(by, target, false) })
 			} else if target != "" {
 				p.leadsAnew()
 				p.PendingNav = target

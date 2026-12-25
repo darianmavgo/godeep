@@ -70,6 +70,15 @@ func (r *Runtime) initBridge() {
 	})
 }
 
+// Asks is the Runtime of the page whose script has called the host: r, or that
+// of a page which has set or called something of the browser's own in this one.
+func (r *Runtime) Asks() *Runtime {
+	if o, ok := r.v8iso.Asks().Owner.(*Runtime); ok {
+		return o
+	}
+	return r
+}
+
 // initBuiltins gives the prelude __markBuiltin(f, key) and
 // __markBuiltins(depth, ...roots), for "[native code]", and
 // __finishClasses(engine), which gives interfaces their names and makes what they have enumerable.
