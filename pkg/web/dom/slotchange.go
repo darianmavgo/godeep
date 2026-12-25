@@ -157,9 +157,16 @@ func (s *SlotChanges) Renames(n *Node, k string) func() {
 
 // Given is called when a script has given a slot nodes, and lost had some of them.
 func (s *SlotChanges) Given(slot *Node, lost []*Node) {
-	for _, c := range append(slices.Clone(lost), slot) {
-		if c.Root().ShadowHost != nil {
-			s.tell(c)
+	told := append(slices.Clone(lost), slot)
+	for _, c := range told {
+		root := c.Root()
+		if root.ShadowHost == nil || slices.Contains(s.told, c) {
+			continue
 		}
+		root.Walk(func(n *Node) { // in the order of the tree
+			if slices.Contains(told, n) {
+				s.tell(n)
+			}
+		})
 	}
 }

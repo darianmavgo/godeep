@@ -2,10 +2,12 @@ package content
 
 import (
 	"fmt"
+	"strings"
 
 	"golang.org/x/net/html/atom"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/html"
 )
 
@@ -28,6 +30,7 @@ type markupStream struct {
 //	write, stream, text, whether it is the last → what to do, each a list:
 //	  "e", node, parent, the node it goes before or 0, namespace, tag, names and values of attributes
 //	  "t" and "c", node, parent, before, text of a text or a comment, or more of it
+//	  "p", node, parent, before, data, target of a processing instruction
 //	  "m", node, parent, before: it moves there
 //	  "a", node, names and values of attributes
 //	  "/", script: its end tag has come
@@ -35,6 +38,7 @@ type markupStream struct {
 //	spend, node of the page: a script that never runs
 //	trusted → whether plain texts are not wanted (Trusted Types)
 //	untrusted, why, where it is used, text → whether one may be used all the same
+//	policy, name, whether there is one of that name → "" if it may be made, or else "no", or "again" if the name is why
 func (p *Page) markupHost(a []any) any {
 	switch a[0] {
 	case "open":
@@ -63,9 +67,22 @@ func (p *Page) markupHost(a []any) any {
 	case "trusted":
 		return p.csp.TrustedTypes()
 	case "untrusted":
-		text := []rune(fmt.Sprint(a[3]))
-		sample := fmt.Sprint(a[2]) + "|" + string(text[:min(len(text), 40)])
+		text := fmt.Sprint(a[3])
+		if fmt.Sprint(a[2]) == "Function" { // without how the text began
+			if _, rest, ok := strings.Cut(text, " anonymous("); ok {
+				text = "(" + rest
+			}
+		}
+		sample := fmt.Sprint(a[2]) + "|" + fetch.Sample(text)
 		return p.violated(p.askedAt(nil))(p.csp.AllowUntrusted(fmt.Sprint(a[1]), sample)) == nil
+	case "policy":
+		blocked, seen := p.csp.AllowPolicy(fmt.Sprint(a[1]), a[2] == true)
+		if p.violated(p.askedAt(nil))(blocked, seen) == nil {
+			return ""
+		} else if a[2] == true && strings.Contains(blocked.Message(), "already exists") {
+			return "again"
+		}
+		return "no"
 	case "spend":
 		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil && n.Type == dom.TypeElement {
 			n.Spent = true
@@ -96,6 +113,11 @@ func (s *markupStream) grown(from *html.Node, to int) {
 			kind := "t"
 			if c.Type == html.CommentNode {
 				kind = "c"
+				if len(c.Attr) > 0 && !old {
+					do("p", n, to, before(c), c.Data, c.Attr[0].Key)
+					c.Copied, c.CopyIn = len(c.Data), from
+					continue
+				}
 			}
 			if old && c.CopyIn != from {
 				do("m", n, to, before(c))

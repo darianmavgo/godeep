@@ -30,6 +30,12 @@ func (r *Runtime) initWorkerHost() {
 		b := a[1].Obj().ArrayBufferData()
 		return value.FromBool(b != nil && b.Resize != nil), nil
 	})
+	r.v8iso.RegisterHostFunc("__codeFilter", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) > 0 {
+			r.v8iso.CodeFilter = a[0]
+		}
+		return value.Value{}, nil
+	})
 	r.v8iso.RegisterHostFunc("__evalScript", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) < 2 {
 			return value.Undefined(), nil
