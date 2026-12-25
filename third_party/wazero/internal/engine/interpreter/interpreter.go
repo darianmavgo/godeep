@@ -13,6 +13,7 @@ import (
 
 	"github.com/tetratelabs/wazero/api"
 	"github.com/tetratelabs/wazero/experimental"
+	"github.com/tetratelabs/wazero/internal/engine/wazevo/wazevoapi"
 	"github.com/tetratelabs/wazero/internal/expctxkeys"
 	"github.com/tetratelabs/wazero/internal/filecache"
 	"github.com/tetratelabs/wazero/internal/internalapi"
@@ -20,6 +21,7 @@ import (
 	"github.com/tetratelabs/wazero/internal/wasm"
 	"github.com/tetratelabs/wazero/internal/wasmdebug"
 	"github.com/tetratelabs/wazero/internal/wasmruntime"
+	"github.com/tetratelabs/wazero/sys"
 )
 
 // callStackCeiling is the maximum WebAssembly call frame stack height. This allows wazero to raise
@@ -182,6 +184,9 @@ type callEngine struct {
 
 	// stackiterator for Listeners to walk frames and stack.
 	stackIterator stackIterator
+
+	// fuel is how many turns of loops and calls go by before the context is asked (godeep).
+	fuel int64
 }
 
 // matchCatchClause checks whether a single catch clause matches the given exception.
@@ -744,13 +749,9 @@ func (ce *callEngine) CallWithStack(ctx context.Context, stack []uint64) error {
 func (ce *callEngine) call(ctx context.Context, params, results []uint64) (_ []uint64, err error) {
 	m := ce.f.moduleInstance
 	if ce.f.parent.ensureTermination {
-		select {
-		case <-ctx.Done():
-			// If the provided context is already done, close the call context
-			// and return the error.
-			m.CloseWithCtxErr(ctx)
-			return nil, m.FailIfClosed()
-		default:
+		// godeep: the module stays open, as in wazevo.
+		if ctx.Err() != nil {
+			return nil, sys.NewExitError(sys.ExitCodeContextCanceled)
 		}
 	}
 
@@ -772,10 +773,7 @@ func (ce *callEngine) call(ctx context.Context, params, results []uint64) (_ []u
 
 	ce.pushValues(params)
 
-	if ce.f.parent.ensureTermination {
-		done := m.CloseModuleOnCanceledOrTimeout(ctx)
-		defer done()
-	}
+	ce.fuel = wazevoapi.Fuel
 
 	ce.callFunction(ctx, m, ce.f)
 
@@ -884,7 +882,25 @@ func (ce *callEngine) callGoFunc(ctx context.Context, m *wasm.ModuleInstance, f 
 	}
 }
 
+// burnFuel takes one from the fuel, and once it is used up asks whether to go on
+// (godeep): the same as in wazevo, at each turn of a loop and each call.
+func (ce *callEngine) burnFuel(ctx context.Context, m *wasm.ModuleInstance) {
+	if ce.fuel--; ce.fuel > 0 {
+		return
+	}
+	ce.fuel = wazevoapi.Fuel
+	if err := m.FailIfClosed(); err != nil {
+		panic(err)
+	}
+	if ctx.Err() != nil {
+		panic(sys.NewExitError(sys.ExitCodeContextCanceled))
+	}
+}
+
 func (ce *callEngine) callNativeFunc(ctx context.Context, m *wasm.ModuleInstance, f *function) {
+	if f.parent.ensureTermination {
+		ce.burnFuel(ctx, m)
+	}
 	frame := &callFrame{f: f, base: len(ce.stack)}
 	moduleInst := f.moduleInstance
 	functions := moduleInst.Engine.(*moduleEngine).functions
@@ -904,9 +920,7 @@ func (ce *callEngine) callNativeFunc(ctx context.Context, m *wasm.ModuleInstance
 		// how the stack is modified, etc.
 		switch op.Kind {
 		case operationKindBuiltinFunctionCheckExitCode:
-			if err := m.FailIfClosed(); err != nil {
-				panic(err)
-			}
+			ce.burnFuel(ctx, m)
 			frame.pc++
 		case operationKindUnreachable:
 			panic(wasmruntime.ErrRuntimeUnreachable)

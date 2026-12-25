@@ -356,7 +356,7 @@ func (p *parser) addElement() {
 		Data:     p.tok.Data,
 		Attr:     p.tok.Attr,
 	}
-	if !p.fragment && (n.DataAtom == a.Script || handles(n.Attr)) {
+	if !p.fragment && (asks(n.DataAtom) || handles(n.Attr)) {
 		n.Line, n.Col = p.tokenizer.place()
 	}
 	p.addChild(n)
@@ -2402,9 +2402,19 @@ func ParseFragmentWithOptions(r io.Reader, context *Node, opts ...ParseOption) (
 }
 
 // handles reports whether one of attrs is for an event.
+// asks reports whether elements with the name have something of their own that a
+// policy may be against.
+func asks(name a.Atom) bool {
+	switch name {
+	case a.Script, a.Style, a.Link, a.Img, a.Iframe, a.Frame, a.Object, a.Embed:
+		return true
+	}
+	return false
+}
+
 func handles(attrs []Attribute) bool {
 	for i := range attrs {
-		if strings.HasPrefix(attrs[i].Key, "on") {
+		if strings.HasPrefix(attrs[i].Key, "on") || attrs[i].Key == "style" {
 			return true
 		}
 	}

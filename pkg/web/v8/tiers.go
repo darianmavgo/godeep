@@ -21,8 +21,9 @@ type TierConfig struct {
 	TurboshaftThreshold int
 	OSRLoopThreshold    int
 	MaxDeoptsBeforePin  int
-	NativeThreshold     int // times around a loop on numbers before it gets machine code; 0: never
+	NativeThreshold     int  // times around a loop on numbers before it gets machine code; 0: never
 	WasmUnchecked       bool // WebAssembly can't be ended, and runs as wazero has it
+	WasmInterpreted     bool // WebAssembly has no machine code, as where wazero can't make any: on GoDeep
 }
 
 // DefaultTierConfig returns the thresholds for pages: Ignition -> Sparkplug ->

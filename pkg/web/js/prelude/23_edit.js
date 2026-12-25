@@ -524,9 +524,9 @@
       }
       if (v === false) {
         const css = { bold: ["font-weight", "normal"], italic: ["font-style", "normal"] }[k];
-        if (css && has(t, k, host)) shell(t, "span", (c) => c.setAttribute("style", css[0] + ": " + css[1] + ";"));
+        if (css && has(t, k, host)) shell(t, "span", (c) => (c.style.cssText = css[0] + ": " + css[1] + ";"));
       } else if (v !== true || !has(t, k, host)) {
-        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) c.setAttribute("style", l.style + ": " + v + ";"); });
+        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) c.style.cssText = l.style + ": " + v + ";"; });
       }
     }
     back(w);
@@ -634,7 +634,7 @@
         const l = li.parentNode, p = li.previousElementSibling;
         if (p && list(p)) put(p, li, null); else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
       } else {
-        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); q.setAttribute("style", margin); put(b.parentNode, q, b); }
+        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); q.style.cssText = margin; put(b.parentNode, q, b); }
         put(q, b, null);
       }
       back(w);
