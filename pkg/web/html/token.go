@@ -78,6 +78,10 @@ type Token struct {
 	DataAtom atom.Atom
 	Data     string
 	Attr     []Attribute
+
+	// Target is what a processing instruction in the markup is for ("<?target
+	// data?>"). Such a token is a CommentToken with the data.
+	Target string
 }
 
 // tagString returns a string representation of a tag Token's Data and Attr.
@@ -1283,12 +1287,44 @@ func (z *Tokenizer) TagAttr() (key, val []byte, moreAttr bool) {
 	return nil, nil, false
 }
 
+// instruction splits the text of "<?text>" into the target and data of a processing
+// instruction. The target is "" if it is a comment; open is that no ">" came.
+func instruction(text string, open bool) (target, data string) {
+	name := strings.TrimPrefix(text, "?")
+	n := 0
+	for n < len(name) {
+		c := name[n]
+		letter := 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_'
+		if !letter && (n == 0 || c != '-' && (c < '0' || c > '9')) {
+			break
+		}
+		n++
+	}
+	if n == len(name) && open {
+		return "?", ""
+	}
+	if n == 0 || n < len(name) && !strings.ContainsRune(whitespace+"?", rune(name[n])) || strings.EqualFold(name[:n], "xml") || strings.EqualFold(name[:n], "xml-stylesheet") {
+		return "", text
+	}
+	return name[:n], strings.TrimSuffix(strings.TrimLeft(name[n:], whitespace), "?")
+}
+
 // Token returns the current Token. The result's Data and Attr values remain
 // valid after subsequent Next calls.
 func (z *Tokenizer) Token() Token {
 	t := Token{Type: z.tt}
 	switch z.tt {
 	case TextToken, CommentToken, DoctypeToken:
+		raw := z.buf[z.raw.start:z.raw.end]
+		if z.tt == CommentToken && bytes.HasPrefix(raw, []byte("<?")) {
+			open := raw[len(raw)-1] != '>'
+			t.Data = string(z.Text())
+			t.Target, t.Data = instruction(t.Data, open)
+			if open && t.Target != "" { // the end of the text drops it
+				return Token{Type: ErrorToken}
+			}
+			break
+		}
 		t.Data = string(z.Text())
 	case StartTagToken, SelfClosingTagToken, EndTagToken:
 		name, moreAttr := z.TagName()

@@ -127,6 +127,9 @@ func (p *Page) noteViolated(at place, blocked *fetch.Violation, seen []*fetch.Vi
 	if len(p.violations) < 200 {
 		p.violations = append(p.violations, seen...)
 	}
+	if p.boss != nil && p.Runtime != nil { // a worker, which nothing draws
+		p.Runtime.Post(p.tellViolations)
+	}
 	if blocked != nil {
 		return errors.New(blocked.Error())
 	}
@@ -257,6 +260,7 @@ func (p *Page) styleText(n *dom.Node) string {
 func (p *Page) restrictEval() {
 	p.Runtime.AllowEval(p.evalAllowed)
 	p.Runtime.OnEvalRefused(func() { p.evalMay(true) })
+	p.Runtime.NeedTrust(p.csp.TrustedTypes(), false)
 }
 
 // evalMay reports whether a script may run a text, and notes what the policies have
@@ -276,4 +280,85 @@ func (p *Page) fromModule(nonce string) fetchFrom {
 	f := p.from(&dom.Node{Tag: "script", Attr: map[string]string{"type": "module"}})
 	f.nonce, f.dynamic = nonce, true
 	return f
+}
+
+// morePolicies adds the policies of the element meta, which has come after the
+// page began to run. They count for what comes after it, so not for the nodes
+// before, nor for those that are there or were parsed already.
+func (p *Page) morePolicies(meta *dom.Node, before []*dom.Node) {
+	u, _ := url.Parse(p.URL)
+	more := fetch.MetaCSP(meta.Get("content"), p.siteURL(u))
+	if len(more) == 0 {
+		return
+	}
+	if p.cspAt == nil {
+		p.cspAt = map[*dom.Node]int{}
+	}
+	was := func(n *dom.Node) {
+		if _, ok := p.cspAt[n]; !ok && n.Type == dom.TypeElement {
+			p.cspAt[n] = len(p.csp)
+		}
+	}
+	p.wholeDoc(was)
+	if p.arriving != nil {
+		for _, pc := range p.arriving.queue {
+			for _, k := range pc.Kids {
+				k.Walk(was)
+			}
+		}
+	}
+	for _, n := range before {
+		was(n)
+	}
+	p.csp = append(p.csp[:len(p.csp):len(p.csp)], more...)
+	blocked, _ := p.csp.AllowEval()
+	p.evalAllowed = blocked == nil
+	if p.Runtime != nil {
+		p.restrictEval()
+	}
+}
+
+// addPolicy is morePolicies for a meta that a script has put into the page.
+func (p *Page) addPolicy(meta *dom.Node) {
+	if p.metaRead[meta] || !strings.EqualFold(strings.TrimSpace(meta.Get("http-equiv")), "Content-Security-Policy") {
+		return
+	}
+	in := meta.Parent
+	for in != nil && in.Tag != "head" {
+		in = in.Parent
+	}
+	if in == nil || !isConnected(meta) {
+		return
+	}
+	if p.metaRead == nil {
+		p.metaRead = map[*dom.Node]bool{}
+	}
+	p.metaRead[meta] = true
+	p.morePolicies(meta, nil)
+}
+
+// scriptCode is the text that the script n runs, or false if it isn't to run
+// because the page wants trusted scripts. look only looks.
+func (p *Page) scriptCode(n *dom.Node, look bool) (string, bool) {
+	if text, ok := p.trustedCode[n]; ok {
+		if !look {
+			delete(p.trustedCode, n)
+		}
+		return text, true
+	}
+	if !look && p.Runtime != nil && p.csp.TrustedTypes() {
+		v, err := p.Runtime.Call("__scriptText", p.JSDOM.ID(n))
+		if err != nil {
+			return "", false
+		}
+		text, ok := v.(string)
+		return text, ok
+	}
+	var b strings.Builder
+	for _, c := range n.Children {
+		if c.Type == dom.TypeText {
+			b.WriteString(c.Text)
+		}
+	}
+	return b.String(), true
 }

@@ -41,7 +41,7 @@ var blinkFolders = []struct {
 	share int
 }{
 	{"fast/css", 50}, {"fast/dom", 80}, {"fast/js", 15}, {"fast/events", 20}, {"fast/forms", 40}, {"fast/", 60}, {"css3", 10}, {"dom", 15},
-	{wpt + "css", 230}, {wpt + "dom", 90}, {wpt + "html", 190}, {wpt + "domparsing", 15}, {wpt + "selection", 10}, {wpt + "uievents", 10},
+	{wpt + "css", 230}, {wpt + "dom", 90}, {wpt + "html", 190}, {wpt + "domparsing", 15}, {wpt + "sanitizer-api", 5}, {wpt + "trusted-types", 10}, {wpt + "selection", 10}, {wpt + "uievents", 10},
 	{wpt + "shadow-dom", 25}, {wpt + "custom-elements", 25}, {wpt + "url", 10}, {wpt + "encoding", 10}, {wpt + "xhr", 10}, {wpt + "fetch/api", 10},
 	{wpt + "streams", 10}, {wpt + "webstorage", 5}, {wpt + "resize-observer", 5}, {wpt + "intersection-observer", 10}, {wpt + "performance-timeline", 5},
 	{wpt + "IndexedDB", 10}, {wpt + "web-animations", 10}, {wpt + "svg", 10}, {wpt + "editing", 5}, {wpt + "webmessaging", 5},
@@ -179,7 +179,11 @@ func (s *server) serveBlink(w http.ResponseWriter, r *http.Request, name string)
 	if own, err := os.ReadFile(file + ".headers"); err == nil {
 		for l := range strings.Lines(string(own)) {
 			if k, v, ok := strings.Cut(strings.TrimSpace(l), ":"); ok {
-				w.Header().Set(k, strings.TrimSpace(v))
+				if strings.EqualFold(k, "Content-Security-Policy") || strings.EqualFold(k, "Content-Security-Policy-Report-Only") { // each counts
+					w.Header().Add(k, strings.TrimSpace(v))
+				} else {
+					w.Header().Set(k, strings.TrimSpace(v))
+				}
 			}
 		}
 	}

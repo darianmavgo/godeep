@@ -109,6 +109,7 @@ type Runtime struct {
 	errs     []error
 	canvases *canvasHost
 	v8iso    *v8.Isolate
+	trust    bool // NeedTrust
 	first    firstFunctions
 	builtins int // properties of the global object that are not the page's
 

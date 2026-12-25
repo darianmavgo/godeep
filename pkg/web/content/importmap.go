@@ -51,7 +51,10 @@ func (p *Page) addImportMap(s *dom.Node, dynamic bool) {
 		_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 		return
 	}
-	code := s.TextContent()
+	code, ok := p.scriptCode(s, false)
+	if !ok {
+		return
+	}
 	if !p.inlineAllowed(s, "script-src-elem", code, dynamic) {
 		return
 	}

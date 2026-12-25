@@ -1,6 +1,6 @@
 // BOM: Window event target, URL/URLSearchParams, location, history, navigator,
 // screen, Storage, fetch/Headers/Request/Response/XHR, Blob/FormData, CSS,
-// getComputedStyle, matchMedia, Observers, crypto, trustedTypes, Canvas2D,
+// getComputedStyle, matchMedia, Observers, crypto, Canvas2D,
 // and WebRTC/Media/WebSocket foundations for Google Meet.
 "use strict";
 (function () {
@@ -2910,7 +2910,7 @@
       const u = at();
       if (u !== "about:blank") return { URL: u, documentURI: u, location, domain: new URL(u).hostname, readyState: "complete" };
       if (doc) return doc;
-      doc = new g.DOMParser().parseFromString("<!doctype html><html><head></head><body></body></html>", "text/html");
+      doc = _int.__tt.document("<!doctype html><html><head></head><body></body></html>", "text/html");
       const write = (...s) => {
         text += s.join("");
         if (telling) return;
@@ -3015,52 +3015,7 @@
     _int.__topWindow = () => g.top;
   }
 
-  // ---- Trusted Types (used heavily by Google Meet / Closure) --------------
-  const policies = new Map();
-  class TrustedHTML { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  class TrustedScript { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  class TrustedScriptURL { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  define(g, "TrustedHTML", TrustedHTML);
-  define(g, "TrustedScript", TrustedScript);
-  define(g, "TrustedScriptURL", TrustedScriptURL);
   let battery; // navigator.getBattery always gives the same
-  define(g, "trustedTypes", {
-    defaultPolicy: null,
-    createPolicy(name, rules = {}) {
-      const p = _int.__as("TrustedTypePolicy", {
-        name: String(name),
-        createHTML: (s, ...a) => new TrustedHTML(rules.createHTML ? rules.createHTML(s, ...a) : s),
-        createScript: (s, ...a) => new TrustedScript(rules.createScript ? rules.createScript(s, ...a) : s),
-        createScriptURL: (s, ...a) => new TrustedScriptURL(rules.createScriptURL ? rules.createScriptURL(s, ...a) : s),
-      });
-      if (name === "default") this.defaultPolicy = p;
-      policies.set(name, p);
-      return p;
-    },
-    isHTML: (v) => v instanceof TrustedHTML,
-    isScript: (v) => v instanceof TrustedScript,
-    isScriptURL: (v) => v instanceof TrustedScriptURL,
-    emptyHTML: new TrustedHTML(""),
-    emptyScript: new TrustedScript(""),
-    getAttributeType(tagName, attribute, elementNs, attrNs) {
-      if (attrNs) return null;
-      const tag = String(tagName || "").toLowerCase();
-      const attr = String(attribute || "").toLowerCase();
-      if (attr.startsWith("on")) return "TrustedScript";
-      if (tag === "iframe" && attr === "srcdoc") return "TrustedHTML";
-      if (tag === "script" && attr === "src") return "TrustedScriptURL";
-      return null;
-    },
-    getPropertyType(tagName, property, elementNs) {
-      const tag = String(tagName || "").toLowerCase();
-      const prop = String(property || "");
-      if (prop === "innerHTML" || prop === "outerHTML") return "TrustedHTML";
-      if (tag === "iframe" && prop === "srcdoc") return "TrustedHTML";
-      if (tag === "script" && prop === "src") return "TrustedScriptURL";
-      if (tag === "script" && (prop === "text" || prop === "textContent" || prop === "innerText")) return "TrustedScript";
-      return null;
-    },
-  });
 
   // ---- Canvas 2D Context --------------------------------------------------
   // Each context collects its drawing commands in _g, for the RGBA bitmap of

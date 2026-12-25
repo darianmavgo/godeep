@@ -56,7 +56,7 @@ func (n *Node) write(b *strings.Builder) {
 		b.WriteString("<" + n.Tag)
 		for _, k := range n.MarkedNames() {
 			v, _ := n.Marked(k)
-			b.WriteString(" " + k + `="` + attrEscaper.Replace(v) + `"`)
+			b.WriteString(" " + attrLabel(k) + `="` + attrEscaper.Replace(v) + `"`)
 		}
 		b.WriteString(">")
 		if n.NS == "" && isVoid(n.Tag) {

@@ -5,6 +5,7 @@
 (function () {
   const g = globalThis;
   const _int = g.__internal;
+  const T = _int.__tt;
   const define = _int.__define;
   const handlers = _int.__defineHandlers;
   const __host = g.__host;
@@ -202,7 +203,7 @@
       try {
         type = String(o.type ?? "classic");
         cache = String(o.updateViaCache ?? "imports");
-        scriptURL = String(scriptURL);
+        scriptURL = T.text("TrustedScriptURL", scriptURL, "Failed to execute 'register' on 'ServiceWorkerContainer': ", "ServiceWorkerContainer register");
         scope = o.scope === undefined ? undefined : String(o.scope);
       } catch (e) { return Promise.reject(e); }
       if (type !== "classic" && type !== "module") return refuse("Failed to execute 'register' on 'ServiceWorkerContainer': ", "Failed to read the 'type' property from 'RegistrationOptions': The provided value '" + type + "' is not a valid enum value of type WorkerType.");

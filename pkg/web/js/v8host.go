@@ -56,6 +56,16 @@ func (s V8Summary) Format() string {
 // AllowEval says whether scripts may make code of strings.
 func (r *Runtime) AllowEval(on bool) { r.v8iso.SetDisallowCodegenFromStrings(!on) }
 
+// NeedTrust says whether texts must be trusted objects where the page's scripts
+// use them as markup or code (prelude/15_trusted.js). atConsole leaves out what
+// the person at the console has eval run.
+func (r *Runtime) NeedTrust(on, atConsole bool) {
+	if r.v8iso.FilterCode = on && !atConsole; on != r.trust {
+		r.trust = on
+		_, _ = r.call("__needTrust", on)
+	}
+}
+
 // OnEvalRefused has told called whenever a script couldn't.
 func (r *Runtime) OnEvalRefused(told func()) { r.v8iso.CodegenRefused = told }
 

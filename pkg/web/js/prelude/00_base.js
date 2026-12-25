@@ -150,8 +150,13 @@
   const timers = new Map();
   function setTimer(fn, ms, args, repeat) {
     if (_int.__gone) return 0; // the frame of this page is gone
+    if (typeof fn !== "function") { // a text to run
+      const op = repeat ? "setInterval" : "setTimeout", on = g.document ? "Window" : "WorkerGlobalScope", T = _int.__tt;
+      const src = T.text("TrustedScript", fn, "Failed to execute '" + op + "' on '" + on + "': ", on + " " + op);
+      if (__host && __host("timerText") === false || src === "") return 0;
+      fn = () => (0, eval)(T.trusted(src));
+    }
     const id = nextTimer++;
-    if (typeof fn !== "function") { const src = String(fn); if (__host && __host("timerText") === false) return 0; fn = () => (0, eval)(src); }
     timers.set(id, { fn, args, repeat });
     __timer(id, Number(ms) || 0, repeat);
     return id;
@@ -202,7 +207,7 @@
     get code() { return DOMException._codes[this.name] || 0; }
   }
   DOMException._codes = { IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
-    NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12,
+    NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InUseAttributeError: 10, InvalidStateError: 11, SyntaxError: 12,
     InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18,
     NetworkError: 19, AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25 };
   define(g, "DOMException", DOMException);

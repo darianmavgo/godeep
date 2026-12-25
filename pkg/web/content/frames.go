@@ -409,7 +409,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		win = p.win.frame()
 	}
 	var inherited fetch.CSPs
-	if f.src.inherits {
+	if f.src.inherits || strings.HasPrefix(src.url, "data:") || strings.HasPrefix(src.url, "blob:") {
 		inherited = p.csp
 	}
 	var control *swVersion

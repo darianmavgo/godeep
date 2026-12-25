@@ -169,33 +169,7 @@ func (p *Page) addPolicies(k, in *dom.Node) {
 	walk = func(n *dom.Node, head bool) {
 		before = append(before, n)
 		if head && n.Tag == "meta" && strings.EqualFold(strings.TrimSpace(n.Get("http-equiv")), "Content-Security-Policy") {
-			u, _ := url.Parse(p.URL)
-			more := fetch.MetaCSP(n.Get("content"), p.siteURL(u))
-			if len(more) > 0 {
-				if p.cspAt == nil {
-					p.cspAt = map[*dom.Node]int{}
-				}
-				was := func(n *dom.Node) {
-					if _, ok := p.cspAt[n]; !ok && n.Type == dom.TypeElement {
-						p.cspAt[n] = len(p.csp)
-					}
-				}
-				p.wholeDoc(was)
-				for _, pc := range p.arriving.queue {
-					for _, k := range pc.Kids {
-						k.Walk(was)
-					}
-				}
-				for _, n := range before {
-					was(n)
-				}
-				p.csp = append(p.csp[:len(p.csp):len(p.csp)], more...)
-				blocked, _ := p.csp.AllowEval()
-				p.evalAllowed = blocked == nil
-				if p.Runtime != nil {
-					p.restrictEval()
-				}
-			}
+			p.morePolicies(n, before)
 		}
 		for _, c := range n.Children {
 			walk(c, head || n.Tag == "head")

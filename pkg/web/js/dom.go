@@ -1040,7 +1040,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "xml":
 		return n.XML(), nil
 	case "setInnerHTML":
-		frag, err := dom.ParseFragment(n, toStr(arg(1)))
+		in := n // or a node where it goes from there
+		if len(a) > 3 {
+			in = d.Node(toInt(arg(2)))
+		}
+		frag, err := d.fragment(n, in, toStr(arg(1)))
 		if err != nil {
 			return nil, err
 		}
@@ -1068,7 +1072,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		d.changedIn(n)
 		return nil, nil
 	case "parseFragment": // context, html, whether its scripts are spent → fragment id
-		frag, err := dom.ParseFragment(n, toStr(arg(1)))
+		frag, err := d.fragment(n, n, toStr(arg(1)))
 		if err != nil {
 			return nil, err
 		}
@@ -1081,7 +1085,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return d.ID(frag), nil
 	case "parseDocument": // html, whether its scripts are spent
-		doc, err := dom.ParseString(toStr(arg(0)))
+		doc, err := dom.ParseInert(toStr(arg(0)))
 		if err != nil {
 			return nil, err
 		}
@@ -1124,7 +1128,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			case p.Mode != 0:
 				p.Add()
 			case p.Text != "":
-				out = append(out, []any{d.ID(p.Parent), p.Text})
+				out = append(out, []any{d.ID(p.Parent), p.Text, d.ID(p.In)})
 			case p.Attrs != nil:
 				names := []any{}
 				for _, at := range p.Attrs {
@@ -1159,11 +1163,23 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "attrNS": // the full name of n's attribute with a namespace and local name
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.AttrNames() {
-			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local {
+			if space, name, ok := dom.SplitKey(k); ok {
+				if space == uri && name[strings.IndexByte(name, ':')+1:] == local {
+					return k, nil
+				}
+				continue
+			}
+			if i := strings.IndexByte(k, ':'); i > 0 && k[i+1:] == local && (n.NS != "" || k[:i] != "xlink") {
 				if at, ok := attrSpace(n, k[:i]); at == uri || !ok && uri != "" {
 					return k, nil
 				}
 			}
+		}
+		if uri == "http://www.w3.org/1999/xlink" && n.NS != "" {
+			return "xlink:" + local, nil
+		}
+		if uri != "" && uri != "http://www.w3.org/2000/xmlns/" || attrKey(n, local) != local {
+			return dom.SpaceKey(uri, local), nil // it has none
 		}
 		return attrKey(n, local), nil
 	case "watch": // id, kinds of changes to n itself and to what is in it
@@ -1700,8 +1716,14 @@ func (d *DOM) overflow(n *dom.Node) string {
 }
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.
+// fragment parses html as what is in n for the document of in.
+func (d *DOM) fragment(n, in *dom.Node, html string) (*dom.Node, error) {
+	doc := in.Document()
+	return dom.ParseFragmentFor(n, html, doc.Quirks(), doc == nil || doc == d.doc)
+}
+
 func attrKey(n *dom.Node, k string) string {
-	if n != nil && n.NS == "" {
+	if n != nil && n.NS == "" && (k == "" || k[0] != 0) {
 		return strings.ToLower(k)
 	}
 	return k
@@ -1982,6 +2004,9 @@ func (d *DOM) changed() {
 // attrSpace is the namespace of n's attributes with a prefix. The HTML parser
 // knows xlink without a declaration (HTML, "adjust foreign attributes").
 func attrSpace(n *dom.Node, prefix string) (string, bool) {
+	if prefix == "xlink" && n.NS == "" {
+		return "", true // a part of the name
+	}
 	uri, ok := n.Namespace(prefix)
 	if !ok && prefix == "xlink" {
 		return "http://www.w3.org/1999/xlink", true

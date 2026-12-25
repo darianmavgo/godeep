@@ -245,6 +245,15 @@ func ParseNoScript(s string) (*Node, error) {
 	return parse(strings.NewReader(s), false)
 }
 
+// ParseInert parses s for a document in which no scripts run, as DOMParser does.
+func ParseInert(s string) (*Node, error) {
+	if doc, ok := fastParseHTML(s); ok {
+		came(doc.Children)
+		return doc, nil
+	}
+	return ParseNoScript(s)
+}
+
 func parse(r io.Reader, scripting bool) (*Node, error) {
 	root, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(scripting))
 	if err != nil {
@@ -258,13 +267,19 @@ func parse(r io.Reader, scripting bool) (*Node, error) {
 
 // ParseFragment parses s as the innerHTML of context and returns a fragment.
 func ParseFragment(context *Node, s string) (*Node, error) {
+	return ParseFragmentFor(context, s, context.Document().Quirks(), true)
+}
+
+// ParseFragmentFor is ParseFragment with the mode of the document that it is for and
+// whether scripts run there.
+func ParseFragmentFor(context *Node, s string, quirks, scripting bool) (*Node, error) {
 	tag := "body"
 	if context != nil && context.Type == TypeElement && context.NS == "" {
 		tag = context.Tag
 	}
-	nodes, err := html.ParseFragment(strings.NewReader(s), &html.Node{
+	nodes, err := html.ParseFragmentWithOptions(strings.NewReader(s), &html.Node{
 		Type: html.ElementNode, Data: tag, DataAtom: atom.Lookup([]byte(tag)),
-	})
+	}, html.ParseOptionQuirks(quirks), html.ParseOptionEnableScripting(scripting))
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +347,11 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.TextNode:
 		return &Node{Type: TypeText, Text: n.Data, Parent: parent, Owner: doc}
 	case html.CommentNode:
-		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
+		c := &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
+		if len(n.Attr) > 0 {
+			c.Tag = n.Attr[0].Key
+		}
+		return c
 	case html.DoctypeNode:
 		d := &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
 		for _, a := range n.Attr {

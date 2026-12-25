@@ -308,6 +308,12 @@ const (
 func (i Item) Name() (prefix, local, space string) {
 	n := i.Node
 	if i.isAttr() {
+		if space, name, ok := dom.SplitKey(i.Attr); ok {
+			if p, l, ok := strings.Cut(name, ":"); ok {
+				return p, l, space
+			}
+			return "", name, space
+		}
 		if n != nil && n.NS == "" && !strings.HasPrefix(i.Attr, "xmlns:") && inHTML(n) && i.Attr != "xmlns" {
 			if p, l, ok := strings.Cut(i.Attr, ":"); ok {
 				if at, ok := n.Namespace(p); ok {
