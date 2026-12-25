@@ -82,6 +82,8 @@ type settingsRow struct {
 	Key, Value, Do      string // of a text
 	Options             []settingsRow
 	Icon                string
+	Remove              template.URL
+	Answer              string // of a text for a site
 }
 
 // setTo is the address that sets key to value.
@@ -92,7 +94,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || isSitePage(at)
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -104,7 +106,11 @@ func settingsPalette(light bool) settingsColors {
 
 const suggestOn = "preference.search.suggest_enabled"
 
-func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML) string {
+func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML, told []settings.WebSiteSetting, kept []string) string {
+	of := at
+	if isSitePage(at) {
+		of = privacyURL
+	}
 	switch at {
 	case SettingsURL:
 		at = appearanceURL
@@ -115,20 +121,24 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		C     settingsColors
 		Title string
 		Sub   bool
+		Back  template.URL
 		Menu  []settingsRow
 		Rows  []settingsRow
 
 		Dialog template.HTML
 	}{C: settingsPalette(light), Sub: true, Dialog: dialog}
 	for _, it := range [][3]string{{"Autofill and passwords", autofillURL, iconKey}, {"Privacy and security", privacyURL, iconShield}, {"Appearance", appearanceURL, iconPalette}, {"Search engine", SearchEnginesURL, iconSearch}, {"On startup", startupURL, iconPower}} {
-		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == at})
-		if it[1] == at {
+		d.Menu = append(d.Menu, settingsRow{Name: it[0], To: template.URL(it[1]), Icon: it[2], On: it[1] == of})
+		if it[1] == of {
 			d.Title = it[0]
 		}
 	}
 	add := func(r settingsRow) { d.Rows = append(d.Rows, r) }
 	toggle := func(key, id, name, sub string) {
 		add(settingsRow{Kind: "toggle", ID: id, Name: name, Sub: sub, On: m.Bool(key), To: setTo(key, strconv.FormatBool(!m.Bool(key)))})
+	}
+	if isSitePage(at) {
+		d.Title, d.Back, d.Rows = siteRows(at, m, told, kept)
 	}
 	switch at {
 	case appearanceURL:
@@ -164,6 +174,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
 		add(settingsRow{Kind: "open", ID: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
+		add(settingsRow{Kind: "open", ID: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
@@ -256,6 +267,9 @@ func (w *Tab) choose(key, value string) {
 		return
 	}
 	w.win.ensureFetcher().Prefer(key, value)
+	if strings.HasPrefix(key, "site_permission.") {
+		w.win.profile.sites.changes.Add(1)
+	}
 }
 
 // home is where the home button leads.

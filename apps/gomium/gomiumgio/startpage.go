@@ -214,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != siteSetURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -264,6 +264,12 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.setSetting(q.Get("key"), q.Get("value"))
 		return builtInURL(w.currentURL()), false
+	case siteSetURL:
+		if !isSitePage(builtInURL(w.currentURL())) {
+			return HomeURL, false
+		}
+		w.setSite(q.Get("site"), q.Get("kind"), q.Get("answer"))
+		return builtInURL(w.currentURL()), false
 	case clearURL:
 		if builtInURL(w.currentURL()) != clearDataURL {
 			return HomeURL, false
@@ -295,7 +301,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
 // page needs no network: its tiles have the icons that visits have left.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager, sites func(context.Context) ([]settings.WebSiteSetting, error)) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
 	query, isHistory := historyQuery(pageURL)
@@ -320,6 +326,19 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 			}
 		}
 		markup = passwordsPageHTML(pageURL, all, never, f.Mode(), light)
+	}
+	if isSitePage(pageURL) {
+		told, err := sites(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		var kept []string
+		if st != nil && pageURL == allSitesURL {
+			if kept, err = st.WebOrigins(ctx, time.Time{}); err != nil {
+				return nil, 0, err
+			}
+		}
+		markup = settingsPageHTML(pageURL, f.Mode(), searchPrefs{}, light, "", told, kept)
 	}
 	switch pageURL {
 	case BookmarksURL:
@@ -360,7 +379,7 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog)
+		markup = settingsPageHTML(pageURL, f.Mode(), p, light, dialog, nil, nil)
 	default:
 		if markup == "" {
 			return nil, 0, errNoPage
