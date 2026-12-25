@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1126 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1129 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -75,6 +75,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Incognito windows and third-party cookies | 2026-12-25 03:19 | n/a |  | Incognito windows keep what they do in memory until the last one closes, and block cookies of other sites unless the person allows them; chrome://settings/cookies. Tested on Windows beside Chromium 162; not run on the Mac |
 | JavaScript (goja) | 2026-12-10 13:42 |  |  | Page scripts run with goja on the parsed page before layout: DOM queries and edits, document.write, timers, load events, 3 s budget; host tests pass (-race x50). Not run on Parallels or the Mac yet; no events after load, fetch/XHR or ES modules. |
 | Keys for pages | 2026-12-24 00:17 |  |  | Keys reach a page wherever its focus is, as in Chrome: keydown, keypress and keyup, held keys, Enter and Space clicking, Tab and Escape heard; the window scrolls by what scripts leave. fullscreenchange waits until the window has stopped growing. Compared with Chrome on test pages on Windows; not seen on Parallels or the Mac, where the size in fullscreenchange was wrong. Ctrl, Alt and Cmd combinations stay the window's; Tab doesn't stop at the end of the page |
+| List of pages on the Back and Forward buttons | 2026-12-25 04:21 | n/a |  | Hold, pull down or right click lists the pages of the tab, middle click opens the last one in a new tab. Checked by tests and off screen beside Chromium 162's own list; not yet in a real window, not run on the Mac |
 | New tab page icons from the store | 2026-12-24 16:35 | n/a |  | Tiles show the icons that visits have left in godeep.db (chrome://favicon2, by page, else by host) and ask no site. Tested off screen; no real window yet. Left: icons for sites never visited show a letter, as in Chromium. |
 | Only Chromium's behaviour | 2026-12-23 23:36 |  |  | Without a camera or microphone a page sees an empty device list and NotFoundError, not made-up devices; offline shows the error, not a stale copy; the Safari, Firefox, iPhone and ChromiumGo names and --impersonate are gone. Host tests pass; not run on Parallels or the Mac. |
 | Only Chromium's window | 2026-12-23 23:24 |  |  | The SQLite tables and the side panel (outline, links, images, history; Cmd+\) are out of the browser. A SQLite file named by a bookmark, history, a link or the address field opens in Sqliter. Host tests pass (gomiumgio, gomium, sqliter, sh); not run on Parallels or the Mac. |

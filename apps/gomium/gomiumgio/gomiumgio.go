@@ -200,6 +200,7 @@ type Tab struct {
 	froms               map[int]content.Referral // of the places in history
 	omni                omniboxPointer
 	backBtn, fwdBtn     widget.Clickable
+	backHold, fwdHold   holdButton
 	accountBtn, menuBtn widget.Clickable
 	reloadBtn           widget.Clickable
 	homeBtn             widget.Clickable
@@ -782,12 +783,8 @@ func (w *Tab) keys(gtx layout.Context) {
 
 func (w *Tab) buttons(gtx layout.Context) {
 	w.handleAutocompleteClicks(gtx)
-	if w.backBtn.Clicked(gtx) {
-		w.goBack(-1)
-	}
-	if w.fwdBtn.Clicked(gtx) {
-		w.goBack(1)
-	}
+	w.stepButton(gtx, &w.backBtn, &w.backHold, -1)
+	w.stepButton(gtx, &w.fwdBtn, &w.fwdHold, 1)
 	if w.homeBtn.Clicked(gtx) {
 		w.navigate(w.win.home(), true)
 	}

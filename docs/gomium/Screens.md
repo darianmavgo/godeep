@@ -51,7 +51,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
 | 42 | Downloads page | pause, resume, cancel, retry | none | source |
 | 43 | Toolbar | side panel, extensions, pinned buttons | none | source |
-| 44 | Back and Forward | a list of pages when the button is held | none | source |
+| 44 | Back and Forward | a list of pages when the button is held | the same: hold, pull down or right click; 12 pages, then the last one of each site before. Measured in Chromium, Gomium only drawn off screen | done |
 | 45 | New tab page | "Customize Chromium" with colours and pictures in a side panel | "Customize Gomium" | seen |
 | 46 | New tab page | the shortcuts can be dragged into another order | none | source |
 | 47 | Bookmarks bar | folders; no dragging, no "All Bookmarks", no menu of its own | source |

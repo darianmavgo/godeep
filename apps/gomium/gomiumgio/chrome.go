@@ -310,6 +310,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	corners.Pop()
 	hline(gtx, w.pal.rule, h-1, width)
 	mid := gtx.Dp(23)
+	hold := (*holdButton)(nil) // of the next button
 	button := func(c *widget.Clickable, cx int, name string, on bool) {
 		s := gtx.Dp(toolSize)
 		col := w.pal.icon
@@ -319,13 +320,23 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		if !on {
 			col = w.pal.off
 		}
-		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
+		r, bg := image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), color.NRGBA{}
+		if m := &w.win.menu; hold != nil && m.of == hold && len(m.items) > 0 {
+			bg = over(w.pal.bar, w.pal.ink, 0x14)
+		}
+		w.win.iconButton(gtx, c, r, name, 20, s/2, bg, col, on)
+		if hold != nil {
+			hold.layout(gtx, r)
+			hold = nil
+		}
 		w.win.hint(c, toolHints[name])
 	}
+	hold = &w.backHold
 	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
 	m := w.win.ensureFetcher().Mode()
 	next := unit.Dp(23 + toolPitch)
 	if m.Bool(showForward) {
+		hold = &w.fwdHold
 		button(&w.fwdBtn, gtx.Dp(next), "forward", w.can(1))
 		next += toolPitch
 	}
