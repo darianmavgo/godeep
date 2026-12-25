@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"godeep/fs/memfs"
@@ -80,5 +81,21 @@ func TestWebBookmarksAndHistory(t *testing.T) {
 	hist, err = s.WebHistoryList(ctx, 10)
 	if err != nil || len(hist) != 0 {
 		t.Fatalf("WebHistoryList after clear = %+v, %v", hist, err)
+	}
+}
+
+func TestWebIconsOfHost(t *testing.T) {
+	st := Open(memfs.New("GODEEPDATA"))
+	for page, icon := range map[string]string{
+		"https://a.test/x": "https://a.test/1.png", "http://a.test/": "https://a.test/2.png", "https://a.test:8443/": "https://a.test/3.png",
+		"https://a.test.evil.test/": "https://evil.test/i.png", "https://b.test/?https://a.test/": "https://b.test/i.png",
+	} {
+		if err := st.WebIconPage(t.Context(), page, icon); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.WebIconsOfHost(t.Context(), "a.test")
+	if want := []string{"https://a.test/1.png", "https://a.test/2.png"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("%q, %v", got, err)
 	}
 }

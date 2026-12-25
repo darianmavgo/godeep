@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 )
@@ -49,6 +50,7 @@ func (p *Page) KeyDown(focused *dom.Node, ev KeyInputEvent) (res ClickResult) {
 		p.frameResult(focused, f, f.page.KeyDown(f.focus, ev), &res)
 		return res
 	}
+	p.usedHere()
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res
@@ -260,7 +262,7 @@ func (p *Page) keyPlayer(n *dom.Node, ev KeyInputEvent, res *ClickResult) bool {
 
 // clickByKey clicks n without a mouse: there is a click event only.
 func (p *Page) clickByKey(n *dom.Node, res *ClickResult) {
-	if disabledField(n) {
+	if css.Disabled(n) {
 		return
 	}
 	if layout.HasControls(n) {

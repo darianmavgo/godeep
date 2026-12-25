@@ -44,9 +44,10 @@
   const sized = (v) => { if (v >>> 0 === 0) fail("IndexSizeError", "The value provided is 0, which is an invalid size."); };
   // shown is a URL that can't be parsed as Chromium prints it.
   const shown = (v) => { v = String(v); const m = /^([a-z]+:)\/\/([^\/]*)$/i.exec(v); return m && m[2] ? v + "/" : m ? m[1] : v.replace(/^\/+$/, ""); };
-  const url = (v) => { try { new URL(String(v), document.baseURI); } catch { fail("SyntaxError", "'" + shown(v) + "' is not a valid URL."); } };
+  const here = () => (g.document ? g.document.baseURI : g.location.href); // a worker has no document
+  const url = (v) => { try { new URL(String(v), here()); } catch { fail("SyntaxError", "'" + shown(v) + "' is not a valid URL."); } };
   const request = (input, init) => {
-    if (typeof input === "string") try { new URL(input, document.baseURI); } catch { wrong("Failed to parse URL from " + input); }
+    if (typeof input === "string") try { new URL(input, here()); } catch { wrong("Failed to parse URL from " + input); }
     if (!init) return;
     const m = init.method;
     if (m !== undefined && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(m)) wrong("'" + m + "' is not a valid HTTP method.");
@@ -63,7 +64,7 @@
     "Document.adoptNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is of type '#document', which may not be adopted."); },
     "Document.importNode"(n) { if (n.nodeType === 9) fail("NotSupportedError", "The node provided is a document, which may not be imported."); },
     "=Document.body"(b) { if (b === null || b.localName !== "body" && b.localName !== "frameset") fail("HierarchyRequestError", "The new body element is of type '" + b?.tagName + "'. It must be either a 'BODY' or 'FRAMESET' element."); },
-    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
+    "=Document.domain"(d) { d = String(d); const h = location.hostname; if (d === "") fail("SecurityError", "'' is an empty domain."); if (h !== d && !h.endsWith("." + d)) fail("SecurityError", "'" + d + "' is not a suffix of '" + h + "'."); },
     "Element.setAttributeNS"(ns, q) { qualified(q, true, space(ns)); },
     "Element.attachShadow"(init) {
       const mode = init?.mode;
@@ -83,11 +84,10 @@
     "ResizeObserver.observe"(t, o) { oneOf(o, "ResizeObserverOptions", "box", "ResizeObserverBoxOptions", ["border-box", "content-box", "device-pixel-content-box"]); },
     "new IntersectionObserver"(cb, o) {
       if (!o) return;
-      const { root, rootMargin, threshold } = o;
+      const { root, threshold } = o;
       if (root !== undefined && root !== null && !(_int.__isFar?.(root)) && !(root instanceof Element || root instanceof Document)) member("IntersectionObserverInit", "root", "The provided value is not of type '(Document or Element)'.");
       const l = threshold === undefined ? [] : typeof threshold === "object" && threshold !== null && threshold[Symbol.iterator] ? [...threshold] : [threshold];
       for (const t of l) if (!Number.isFinite(+t)) member("IntersectionObserverInit", "threshold", "The provided double value is non-finite.");
-      if (rootMargin !== undefined && !/^\s*(([-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(px|%|cm|mm|in|pt|pc|q)|[-+]?0+(\.0*)?)(\s+|$)){0,4}$/i.test(rootMargin)) fail("SyntaxError", "rootMargin must be specified in absolute length units or percent.");
       for (const t of l) if (t < 0 || t > 1) throw new RangeError("Threshold values must be numbers between 0 and 1");
     },
     "new DOMMatrix"(init) {
@@ -98,7 +98,7 @@
       } else if (!/^\s*$|^\s*none\s*$|\)\s*$/.test(init) && !(init instanceof DOMMatrix)) fail("SyntaxError", "Failed to parse '" + init + "'.");
     },
     "new Request": request,
-    "new WebSocket"(u) { try { new URL(String(u), document.baseURI); if (String(u) === "") throw 0; } catch { fail("SyntaxError", "The URL '" + u + "' is invalid."); } },
+    "new WebSocket"(u) { try { new URL(String(u), here()); if (String(u) === "") throw 0; } catch { fail("SyntaxError", "The URL '" + u + "' is invalid."); } },
     "Headers.set"(n, v) { if (/[^\0-\xff]/.test(v)) wrong("String contains non ISO-8859-1 code point."); },
     "Headers.append"(n, v) { if (/[^\0-\xff]/.test(v)) wrong("String contains non ISO-8859-1 code point."); },
     "FormData.append"(n, v, f) { if (f !== undefined && !(v instanceof Blob)) wrong("parameter 2 is not of type 'Blob'."); },
@@ -111,7 +111,7 @@
     "=HTMLInputElement.size": sized,
     "HTMLFormElement.requestSubmit"(b) { if (b && !(/^(submit|image)$/.test(b.type) && /^(button|input)$/.test(b.localName))) wrong("The specified element is not a submit button."); },
     "HTMLSelectElement.add"(o) { if (!/^(option|optgroup)$/.test(o?.localName)) wrong("The provided value is not of type '(HTMLOptGroupElement or HTMLOptionElement)'."); },
-    "Navigator.sendBeacon"(u) { try { new URL(String(u), document.baseURI); } catch { wrong("The URL argument is ill-formed or unsupported."); } },
+    "Navigator.sendBeacon"(u) { try { new URL(String(u), here()); } catch { wrong("The URL argument is ill-formed or unsupported."); } },
     "Location.assign": url, "Location.replace": url, "=Location.href": url,
     "CustomElementRegistry.define"(n, C) { if (typeof C === "function" && !Reflect.ownKeys(C).includes("prototype")) wrong("constructor argument is not a constructor"); },
   };

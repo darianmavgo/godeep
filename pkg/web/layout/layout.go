@@ -51,12 +51,13 @@ type Box struct {
 	stuck       [2]float64 // how far it is from its place then
 	Merged      bool       // a cell whose borders are among its table's Rules
 	Rules       []Rule
-	Bare        bool        // it is seen from the side, so only what is in it is painted
-	spaced      bool        // its Turn is that of the space it is in
-	depth       float64     // how near it is to the eye there
-	Between     []Rule      // the lines between columns of text. Those to the bottom of the content have no height
-	GridCols    []float64   // how wide the columns of a grid are
-	gridRows    []float64   // see GridRows
+	Bare        bool      // it is seen from the side, so only what is in it is painted
+	spaced      bool      // its Turn is that of the space it is in
+	depth       float64   // how near it is to the eye there
+	Between     []Rule    // the lines between columns of text. Those to the bottom of the content have no height
+	GridCols    []float64 // how wide the columns of a grid are
+	gridRows    []float64 // see GridRows
+	cells       *gridCells
 	shares      bool        // it is a subgrid
 	rowsAsked   []gridShare // what a subgrid asks of the rows it shares
 	least, most float64     // the least and the greatest height of its content
@@ -228,6 +229,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 }
 
 type intrKey struct {
+	loose bool // without its own min-width and max-width
 	inner bool // see part
 	min   bool // min-content
 	free  bool // without the width that node is given
@@ -782,7 +784,19 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if heightSet && (specH > contentH || !growsWithContent(st)) {
 		contentH = specH
 	}
-	if st.MaxHeight.Unit != css.UnitAuto {
+	// byContent is a limit that goes by what is in the box, or fills the one around it.
+	byContent := func(l css.Length) float64 {
+		if l.Unit == css.UnitStretch {
+			if cbH < 0 {
+				return contentH
+			}
+			return max(0, cbH-b.Margin[0]-b.Margin[2]-pad[0]-pad[2]-bw[0]-bw[2])
+		}
+		return natural
+	}
+	if st.MaxHeight.ByContent() {
+		contentH = min(contentH, byContent(st.MaxHeight))
+	} else if st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && mh >= 0 {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
@@ -792,7 +806,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if st.MinHeight.Unit != css.UnitAuto {
+	if st.MinHeight.ByContent() {
+		contentH = max(contentH, byContent(st.MinHeight))
+	} else if st.MinHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
@@ -893,6 +909,9 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	val := n.Get("value")
 	if n.Tag == "textarea" && !n.HasAttr("value") {
 		val = n.TextContent()
+	}
+	if n.Suggested != "" {
+		val = n.Suggested
 	}
 	isPlaceholder := false
 	display := val
@@ -1068,8 +1087,12 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if repl, ok := e.replacedElem(n); ok {
 		var sh float64
 		hs := false
-		if st.Height.Unit != css.UnitAuto && st.Height.Unit != css.UnitPercent {
-			if v, vok := css.Resolve(st.Height, st.FontSize, 0); vok && v >= 0 {
+		around := -1.0
+		if st.Height.OfRoom() || st.MaxHeight.OfRoom() {
+			around = e.highAround(n)
+		}
+		if st.Height.Unit != css.UnitAuto && (!st.Height.OfRoom() || around >= 0) {
+			if v, vok := css.Resolve(st.Height, st.FontSize, around); vok && v >= 0 {
 				if st.BoxSizing == "border-box" {
 					v = math.Max(0, v-pad[0]-pad[2]-bw[0]-bw[2])
 				}
@@ -1077,8 +1100,12 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			}
 		}
 		iw, ih := replacedSize(n, repl, 0, sh, false, hs)
-		if st.MaxHeight.Unit != css.UnitAuto && st.MaxHeight.Unit != css.UnitPercent {
-			if mh, mok := css.Resolve(st.MaxHeight, st.FontSize, 0); mok && mh >= 0 && ih > mh && ih > 0 {
+		if st.MaxHeight.Unit != css.UnitAuto && (!st.MaxHeight.OfRoom() || around >= 0) {
+			mh, mok := css.Resolve(st.MaxHeight, st.FontSize, around)
+			if st.BoxSizing == "border-box" {
+				mh = max(0, mh-pad[0]-pad[2]-bw[0]-bw[2])
+			}
+			if mok && mh >= 0 && ih > mh && ih > 0 {
 				iw = iw * mh / ih
 			}
 		}
@@ -1126,7 +1153,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 		for i, it := range items {
 			sum += e.intrinsicItemWidth(it, st, cbW)
 			if i+1 < len(items) {
-				sum += st.ColGap
+				sum += st.ColGap.In(0)
 			}
 		}
 		return clamp(sum + chrome)
@@ -1162,7 +1189,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if inColumns(st) {
 		maxW = max(maxW, st.ColumnWidth)
 		if n := float64(st.ColumnCount); n > 0 {
-			maxW = maxW*n + columnGap(st)*(n-1)
+			maxW = maxW*n + columnGap(st, 0)*(n-1)
 		}
 	}
 	return clamp(maxW + chrome)
@@ -1207,12 +1234,11 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return 0
 	}
 	isCol := st.FlexDirection == "column" || st.FlexDirection == "column-reverse"
-	gap := st.ColGap
+	gap := st.ColGap.In(contentW)
 	if isCol {
-		gap = st.RowGap
-	}
-	if gap == 0 {
-		gap = st.Gap
+		if gap = st.RowGap.In(0); heightSet {
+			gap = st.RowGap.In(specH)
+		}
 	}
 	// Sort flex items stably by CSS order when any item sets a non-zero order.
 	hasOrder := false
@@ -1424,9 +1450,9 @@ func (e *engine) layoutFlex(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		}
 	}
 
-	rowGap := st.RowGap
-	if rowGap == 0 {
-		rowGap = st.Gap
+	rowGap := st.RowGap.In(0)
+	if heightSet {
+		rowGap = st.RowGap.In(specH)
 	}
 	cy := contentY
 	flexCBH := -1.0
@@ -1626,6 +1652,9 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 		}
 		return specW, specH
 	}
+	if n.Tag == "img" && img != nil {
+		return pictureSize(skia.NaturalOf(img, float64(n.Density)), specW, specH, wSet, hSet)
+	}
 	iw, ih := intrinsic(n, img)
 	if w, h := svgShape(n); img != nil && w > 0 && h > 0 {
 		iw, ih = max(iw, 1), max(iw, 1)*h/w // the picture of it has whole pixels
@@ -1644,6 +1673,24 @@ func replacedSize(n *dom.Node, img image.Image, specW, specH float64, wSet, hSet
 	default:
 		return iw, ih
 	}
+}
+
+// pictureSize is the size of a picture in an img of which style gives some.
+func pictureSize(n skia.Natural, specW, specH float64, wSet, hSet bool) (float64, float64) {
+	w, h := n.Size()
+	switch {
+	case wSet && hSet:
+		return specW, specH
+	case wSet && n.Ratio > 0:
+		return specW, specW / n.Ratio
+	case hSet && n.Ratio > 0:
+		return specH * n.Ratio, specH
+	case wSet:
+		return specW, h
+	case hSet:
+		return w, specH
+	}
+	return w, h
 }
 
 // svgShape is the shape of an svg element that doesn't say how large it is:
@@ -1670,8 +1717,8 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	if img != nil {
 		b := img.Bounds()
 		iw, ih = float64(b.Dx()), float64(b.Dy())
-		if d := float64(n.Density); d > 0 && n.Tag == "img" {
-			iw, ih = iw/d, ih/d
+		if n.Tag == "img" {
+			iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 		}
 	}
 	if n.Tag == "canvas" || (n.Tag == "video" && img == nil) {
@@ -2182,6 +2229,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if st.Display == "block" {
 			return
 		}
+		if forMeasure && (st.Height.OfRoom() || st.MaxHeight.OfRoom() || st.MinHeight.OfRoom()) {
+			cbH = e.highAround(n)
+		}
 		img := e.replaced[n]
 		w, h := replacedSize(n, img, 0, 0, false, false)
 		fluid := e.fluid(n, st)
@@ -2401,7 +2451,7 @@ func partOfRoom(st *css.Style) bool {
 // greatest one it may have. What isn't set follows in its shape (CSS 2, 10.4).
 func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length) bool) (float64, float64) {
 	limit := func(l css.Length, of, none float64) float64 {
-		if !given(l) || l.Unit == css.UnitPercent && of < 0 {
+		if l.Unit == css.UnitAuto || l.OfRoom() && of < 0 {
 			return none
 		}
 		if v, ok := css.Resolve(l, st.FontSize, of); ok && v >= 0 {
@@ -2409,7 +2459,13 @@ func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length)
 		}
 		return none
 	}
-	minW, maxW := limit(st.MinWidth, cbW, 0), limit(st.MaxWidth, cbW, math.Inf(1))
+	minW, maxW := 0.0, math.Inf(1)
+	if given(st.MinWidth) {
+		minW = limit(st.MinWidth, cbW, minW)
+	}
+	if given(st.MaxWidth) {
+		maxW = limit(st.MaxWidth, cbW, maxW)
+	}
 	minH, maxH := limit(st.MinHeight, cbH, 0), limit(st.MaxHeight, cbH, math.Inf(1))
 	maxW, maxH = max(maxW, minW), max(maxH, minH)
 	autoW, autoH := !given(st.Width), st.Height.Unit == css.UnitAuto

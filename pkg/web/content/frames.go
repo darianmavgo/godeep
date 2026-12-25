@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
@@ -39,12 +40,15 @@ type frame struct {
 	early   []earlyMessage // the messages for it from then until it has a page
 	before  use            // of the page that was there before
 	name    *frameName
+	signed  *SignIn // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
 type frameName struct {
 	mu   sync.Mutex
 	name string
+
+	trail frameTrail
 }
 
 func (n *frameName) get() string {
@@ -249,6 +253,21 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		}
 	}
 	name := p.nameOf(n)
+	address := src.url
+	if src.inherits {
+		address = aboutSrcdoc
+	}
+	was := name.trail.at
+	unfinished := false
+	if f := p.frames[n]; f != nil {
+		unfinished = f.asked || f.page != nil && !f.page.loaded
+	}
+	if f := p.frames[n]; f != nil && f.page != nil {
+		f.page.Leave(false)
+	}
+	if name.trail.lands(address, src.origin, unfinished) {
+		p.joint.push(jointStep{p, n, was, was + 1})
+	}
 	p.closeFrame(n)
 	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
 		if src.incoming != nil {
@@ -260,6 +279,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 		done()
 		return
 	}
+	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name}
@@ -314,6 +334,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
+	sub.shownBy = shownBy{p, n}
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		if sub.place != nil {
@@ -402,8 +423,10 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
+		Where:          p.whereFrame(),
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),
+		Passwords:      p.passwords,
 		Store:          p.store,
 		SessionStorage: storage,
 		Broadcast:      p.broadcast,
@@ -413,6 +436,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		SoundDelay:     p.soundDelay,
 		SoundClock:     p.soundClock,
 		VideoDecoder:   p.videoDecoder,
+		ChooseFiles:    p.filePicker,
 		NoVP9:          p.noVP9,
 		MediaLog:       p.mediaLog,
 		ReferrerPolicy: src.referrerPolicy,
@@ -435,8 +459,20 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
 		name:           f.name,
-		ports:          p.hub(),
-		leaveHeard:     p.leaveHeard,
+		History:        f.name.trail.history(),
+		Visit:          f.name.trail.visit(),
+		joint:          p.joint,
+		onStep: func(sub *Page) {
+			if p.ownFrame(n, src) {
+				p.frameSteps(n, f, sub)
+			} else {
+				rt.Post(func() { p.frameSteps(n, f, sub) })
+			}
+		},
+		signed:     f.signed,
+		onSigned:   func(s SignIn) { f.signed = &s },
+		ports:      p.hub(),
+		leaveHeard: p.leaveHeard,
 		onSpend: func() {
 			p.usedAt.Store(0)
 			if p.onSpend != nil {
@@ -451,11 +487,13 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		frameAllow:  n.Get("allow"),
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		noDownloads: p.noDownloads || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-downloads"),
+		dialogs:     dialogs{p.dialogs.tabDialogs, p.dialogs.forbidden || modalsForbidden(n), p.dialogs.from},
 		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
+		Motion:      p.motions.shown,
 		OnUpdate:    p.onUpdate,
 		Spawn:       p.spawn,
 		ParentPostMessage: func(dataJSON, targetOrigin string) {
@@ -473,6 +511,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 			})
 		},
 	}
+	f.signed = nil
 	p.frameSounds(&opt, n, f)
 	return opt
 }
@@ -518,6 +557,9 @@ func (p *Page) FramesMoved() {
 	for n, f := range p.frames {
 		if p.inDocument(n) {
 			continue
+		}
+		if f.page != nil && f.page.Runtime != nil {
+			_, _ = f.page.Runtime.Call("__takenOut")
 		}
 		f.unbridge()
 		if f.page != nil && f.page.Runtime != nil {
@@ -586,11 +628,15 @@ func (p *Page) fitFrames() {
 				_ = f.page.Close()
 				f.page = nil
 			}
+			if f.page != nil {
+				f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
+			}
 		case f.page == nil && !f.asked:
+			f.name.trail.next.how = "stay"
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
 			f.page.SetPixelRatio(p.PixelRatio())
-			f.page.SetViewport(w, h)
+			f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
 			f.layout()
 		}
 	}
@@ -621,6 +667,9 @@ func (p *Page) showFrames() {
 // awayFrame is how often the scripts of a frame run that can't be seen.
 const awayFrame = 500 * time.Millisecond
 
+// hasPosted reports whether a message or something that was fetched waits for the page.
+func (p *Page) hasPosted() bool { return p.Runtime != nil && len(p.Runtime.Posted()) > 0 }
+
 // tickFrames runs the scripts of the frames.
 func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 	p.shutLeft()
@@ -631,7 +680,7 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 		}
 		x, y, _, h, ok := p.Rect(n)
 		seen := ok && y+h > -100 && y < p.viewportH+100
-		if !seen && now.Sub(f.ticked) < awayFrame {
+		if !seen && now.Sub(f.ticked) < awayFrame && (f.page == nil || !f.page.hasPosted()) {
 			wait = minWait(wait, awayFrame)
 			continue
 		}
@@ -644,6 +693,9 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 			page.ShowMotion()
 		}
 		p.setRoot(n, f, x, y, ok)
+		if f.bridge != nil {
+			page.setAround(p, n)
+		}
 		changed, next, wants := page.Tick()
 		if f.page != page { // what it said made p take the frame away
 			dirty = true
@@ -666,14 +718,8 @@ func (p *Page) tickFrames() (dirty bool, wait time.Duration, wantsFrame bool) {
 				wait = minWait(wait, next)
 			}
 		}
-		if to := page.PendingNav; to != "" && f.page == page {
-			page.PendingNav = ""
-			p.goFrameFrom(n, to, page.Referral(to, nil))
-		}
-		if post := page.PendingPost; post != nil && f.page == page {
-			page.PendingPost = nil
-			p.postFrame(n, post)
-		}
+		p.frameSteps(n, f, page)
+		p.frameLeads(n, f, page)
 	}
 	return dirty, wait, wantsFrame
 }
@@ -815,6 +861,7 @@ func (p *Page) postToFrame(n *dom.Node, dataJSON, target string) bool {
 		return false
 	}
 	if f.page == nil && !f.asked { // it was closed, having no size. It is wanted after all
+		f.name.trail.next.how = "stay"
 		p.openFrame(n, f.src, func() {})
 		if f = p.frames[n]; f == nil {
 			return false

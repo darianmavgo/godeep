@@ -133,7 +133,7 @@ func (e *engine) layoutFile(b *Box, n *dom.Node, st *css.Style, x, y, w float64)
 		button.Color = color.NRGBA{16, 16, 16, 77}
 	}
 	b.Button = button.W + fileSides
-	none := cutMiddle(face, "No file chosen", w-b.Button-fileGap)
+	none := cutMiddle(face, fileChosen(n), w-b.Button-fileGap)
 	name := Run{Text: none, X: x + b.Button + fileGap, W: face.Measure(none), Face: face, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: y + 3, H: h, Baseline: b.base, Runs: []Run{button, name}}}
 }
@@ -153,9 +153,16 @@ func (e *engine) layoutFileButton(b *Box, n *dom.Node, st, bs *css.Style, x, y, 
 	b.base = text + up
 	b.Button, b.ButtonIn = wide, [2]float64{text - y - m[0], high}
 	at := x + m[3] + wide + m[1]
-	none := cutMiddle(own, "No file chosen", x+w-at)
+	none := cutMiddle(own, fileChosen(n), x+w-at)
 	name := Run{Text: none, X: at, W: own.Measure(none), Face: own, Color: st.Ink(), Node: n}
 	b.Lines = []Line{{Y: text, H: lineH, Baseline: b.base, Runs: []Run{button, name}}}
+}
+
+func fileChosen(n *dom.Node) string {
+	if n.Chosen != "" {
+		return n.Chosen
+	}
+	return "No file chosen"
 }
 
 // fileSays is what the button st of a file field shows.

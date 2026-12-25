@@ -202,6 +202,7 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		SoundClock:     w.opt.SoundClock,
 		VideoDecoder:   w.opt.VideoDecoder,
 		NoVP9:          w.opt.NoVP9,
+		ChooseFiles:    w.opt.ChooseFiles,
 		Fullscreen:     true,
 		MediaLog:       w.opt.MediaLog,
 		WallClock:      true,
@@ -211,9 +212,12 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		OnLive:         onLive,
 		Load:           load,
 		PixelRatio:     view.scale,
+		Where:          w.display,
 		Spawn:          w.spawnFor(ctx, "gomium-subresource"),
 		OnHeard:        w.heard,
 		Permissions:    w.permissions(),
+		Passwords:      w.passwords(),
+		Dialog:         w.showDialog,
 	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
@@ -225,6 +229,8 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 // pixels of the screen make one.
 type viewSize struct {
 	w, h, scale float64
+	dp          float64          // scale at 100% zoom
+	top         int              // where in the window the page begins, in pixels
 	past        *content.History // of the tab, for the page
 	cache       string           // how the page is asked for: content.Options.Cache
 	visit       string           // Options.Visit
@@ -236,10 +242,11 @@ func (w *Tab) measured(gtx layout.Context) {
 	if scale <= 0 {
 		scale = 1
 	}
+	dp := scale
 	scale *= w.Zoom()
 	size := gtx.Constraints.Max
 	if size.X > 0 && size.Y > 0 {
-		w.win.view.Store(&viewSize{w: float64(size.X) / scale, h: float64(size.Y) / scale, scale: scale})
+		w.win.view.Store(&viewSize{w: float64(size.X) / scale, h: float64(size.Y) / scale, scale: scale, dp: dp, top: w.viewY})
 	}
 }
 
@@ -1045,8 +1052,10 @@ func (w *Tab) drainPageSignals() {
 	w.noteTitle()
 	if ws.page.PendingReload {
 		ws.page.PendingReload = false
-		from := ws.page.Referral(ws.page.URL, nil)
-		w.from = &from
+		if w.err == nil { // else it is the button of an error page: the user's
+			from := ws.page.Referral(ws.page.URL, nil)
+			w.from = &from
+		}
 		w.reload()
 		w.from = nil
 		return
@@ -1083,9 +1092,10 @@ func (w *Tab) navigateReplace(target string) {
 	}
 	if w.at >= 0 && w.at < len(w.history) {
 		w.mark()
+		was := w.history[w.at]
 		w.history[w.at] = target
 		w.places.forget(w.at)
-		w.setStep(w.at, w.newDoc())
+		w.setStep(w.at, w.newDocHere(was, target))
 		w.navigate(target, false)
 		return
 	}
@@ -2205,9 +2215,10 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	prevBar := w.addressNow()
 	if sub.InPlace && w.at < len(w.history) {
 		w.mark()
+		was := w.history[w.at]
 		w.history[w.at] = sub.URL
 		w.places.forget(w.at)
-		w.setStep(w.at, w.newDoc())
+		w.setStep(w.at, w.newDocHere(was, sub.URL))
 	} else {
 		w.passBy()
 		w.mark()
@@ -2230,11 +2241,14 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 		page, dl, rawSize, finalURL, err := w.loadWeb(ctx, load, sub.Request(), sub.From, view, seq, true)
 		l := loaded{seq: seq, target: finalURL, webPage: page, download: dl, rawSize: rawSize, pushedHistory: true, prevBar: prevBar,
 			stopped: page == nil && dl == nil && load.Err() != nil, err: err}
+		if page == nil && dl == nil {
+			l.webPage = w.errorPage(ctx, load, view, finalURL, err, true)
+		}
 		select {
 		case w.pages <- l:
 		case <-ctx.Done():
-			if page != nil && !page.Live() { // or the window has it
-				_ = page.Close()
+			if l.webPage != nil && !l.webPage.Live() { // or the window has it
+				_ = l.webPage.Close()
 			}
 			return
 		}

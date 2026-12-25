@@ -147,14 +147,27 @@ func (w *Tab) engineRows(typed string) (list []urlSuggestion) {
 	return list
 }
 
+// searchedFor reports whether typed is searched for, not gone to.
+func searchedFor(typed string) (is bool) {
+	normalizeAddressBarTarget(typed, nil, func(string) string { is = true; return "" })
+	return is
+}
+
 // destination is where row i of the list under the address bar leads.
 func (w *Tab) destination(i int) string {
 	it := w.ac.items[i]
-	if it.Kind != suggestSearch {
+	switch it.Kind {
+	case suggestSearch:
+	case suggestTyped:
+		return w.ac.query
+	default:
 		return it.URL
 	}
 	by := w.searchFrom("")
 	by.Typed, by.Chosen = strings.TrimSpace(w.ac.query), i+1
+	if w.ac.items[0].Kind == suggestTyped {
+		by.Chosen = i
+	}
 	return w.win.engine().URL(it.row.Words, by)
 }
 

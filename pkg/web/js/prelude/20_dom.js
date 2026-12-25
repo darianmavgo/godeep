@@ -9,7 +9,7 @@
   const __dom = g.__dom;
   const __host = g.__host;
   const __cssom = g.__cssom;
-  const __now = g.__now;
+  const { __now, __console } = g;
   const define = _int.__define;
   const rawD = __dom;
   // The document's encoding, in which it writes the queries of its addresses.
@@ -35,13 +35,15 @@
       cacheGen = domGen;
     }
   }
-  // The ranges that scripts and the selection have, as WeakRefs. follow moves
+  // The ranges that scripts and the selection have, as weak references. follow moves
   // their ends before op changes the tree; the selection is shown after that.
   const rangeEnds = new Map(); // by the id of the node that an end is in
   let repick = false;
+  let versions = null; // see __versionOf
   // change is D for one of MUT_OPS.
   const change = (op, id, a, b, c) => {
     domGen++;
+    if (versions) { const o = idOf(wrap(rawD("owner", id))) || id; versions.set(o, (versions.get(o) || 0) + 1); }
     if (rangeEnds.size || walks.size) follow(op, id, a, b);
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
@@ -50,10 +52,13 @@
     return res;
   };
   const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  // __versionOf is how often the document with this id has changed since the
+  // first question, for the iterators of 23_xpath.js.
+  _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
   const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
-  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes;
+  const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
   // the mouse events; the element that has captured the pointer.
   let down = false, quiet = false, catcher = null;
@@ -568,6 +573,45 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // The changes after which a picture chooses its file again, and loads it (HTML,
+  // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
+  // here already is there at once, and any other when the script has ended, so that
+  // several changes are one.
+  let rechosen = null; // those that wait for that, and the address each showed
+  function repicture(el, showed) {
+    if (otherDocuments && el.ownerDocument.defaultView === null) return;
+    rechosen ??= new Map();
+    const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
+    const there = __host("pictureNow", el[ID]);
+    if (there === "") now.was = ""; // it shows nothing from now on
+    if (there === true) {
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, true);
+      return;
+    }
+    rechosen.set(el, now);
+    g.queueMicrotask(() => {
+      if (rechosen.get(el) !== now) return;
+      rechosen.delete(el);
+      if (__host("imageSrc", el[ID]) !== now.was) _int.__undecoded(el, false);
+      if (otherDocuments && el.ownerDocument.defaultView === null) __host("pictureGone", el[ID]);
+      else __host("resource", el[ID]);
+    });
+  }
+  const repictureIn = (pic) => { for (const k of kidsOf(pic)) if (k[LN] === "img") repicture(k); };
+  const corsState = (v) => v === null ? 0 : v.toLowerCase() === "use-credentials" ? 2 : 1;
+  const policies = new Set(["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]);
+  const oldPolicies = { __proto__: null, never: "no-referrer", default: "strict-origin-when-cross-origin", always: "unsafe-url", "origin-when-crossorigin": "origin-when-cross-origin" };
+  const policyState = (v) => { v = (v || "").toLowerCase(); return oldPolicies[v] || (policies.has(v) ? v : ""); };
+  function rechoose(el, tag, low, was, v) {
+    if (tag === "source") {
+      if (low !== "srcset" && low !== "sizes" && low !== "media" && low !== "type") return;
+      const p = el.parentNode;
+      if (p && p[LN] === "picture") repictureIn(p);
+    } else if (low === "src" || low === "srcset" || low === "sizes" || low === "crossorigin" && corsState(was) !== corsState(v) || low === "referrerpolicy" && policyState(was) !== policyState(v)) repicture(el, low === "src" || low === "srcset" ? was : null);
+  }
+  // inPicture is for c, which has come to or gone from pic.
+  const inPicture = (pic, c) => { if (c[LN] === "img") repicture(c); else if (c[LN] === "source" || c[NT] === 11) repictureIn(pic); };
   // frameGoes loads what an iframe in the page shows from now on, when its src
   // or srcdoc has changed. was is the src before.
   function frameGoes(el, attr, was) {
@@ -679,7 +723,8 @@
   });
 
   // ---- Node ---------------------------------------------------------------
-  const names = { 3: "#text", 8: "#comment", 9: "#document", 11: "#document-fragment" };
+  const isData = (t) => t === 3 || t === 8 || t === 4 || t === 7;
+  const names = { 3: "#text", 4: "#cdata-section", 8: "#comment", 9: "#document", 11: "#document-fragment" };
   const checkNode = (o) => {
     if (!o || !o[ID]) throw new TypeError("Illegal invocation");
     return o[ID];
@@ -723,7 +768,7 @@
       checkNode(this);
       const t = this[NT], tag = this[LN], ns = this[NS];
       if (t === 1) return ns === "" && !(anyXML && this.ownerDocument[NS] === "xml") ? tag.toUpperCase() : tag;
-      if (t === 10) return tag;
+      if (t === 10 || t === 7) return tag;
       return names[t];
     }
     get baseURI() { checkNode(this); return document.baseURI; }
@@ -744,13 +789,13 @@
     hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
     get isConnected() { return rawD("isConnected", checkNode(this)); }
     getRootNode(opt) { checkNode(this); let n = this; for (let p = n.parentNode || opt && opt.composed && n._host; p; p = n.parentNode || opt && opt.composed && n._host) n = p; return n; }
-    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? rawD("data", id) : null; }
-    set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
+    get nodeValue() { const id = checkNode(this); const t = this[NT]; return isData(t) ? rawD("data", id) : null; }
+    set nodeValue(v) { checkNode(this); const t = this[NT]; if (isData(t)) this.data = v; }
     get textContent() {
       const id = checkNode(this);
       const t = this[NT];
       if (t === 9 || t === 10) return null;
-      if (t === 3 || t === 8) return rawD("data", id);
+      if (isData(t)) return rawD("data", id);
       syncCache();
       if (textCache.has(id)) return textCache.get(id);
       const v = rawD("text", id);
@@ -759,7 +804,7 @@
     }
     set textContent(v) {
       const t = this.nodeType;
-      if (t === 3 || t === 8) { this.data = v; return; }
+      if (isData(t)) { this.data = v; return; }
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
       const removed = who && kidsOf(this);
@@ -792,7 +837,10 @@
       }
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
+      const choice = c[LN] === "img" || c[LN] === "source" ? c.parentNode : null;
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
+      if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
+      if (this[LN] === "picture") inPicture(this, c);
       const flags = typeof res === "number" ? res : res[0];
       const begun = flags === 3 && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
@@ -816,6 +864,7 @@
       const next = who && c.nextSibling, prev = who && c.previousSibling;
       if (onMedia !== null) onMedia(this, "-child", c);
       change("remove", c[ID]);
+      if (this[LN] === "picture") inPicture(this, c);
       if (wasConnected) disconnected(c);
       if (who) record("childList", this, { removedNodes: [c], nextSibling: next, previousSibling: prev });
       return c;
@@ -836,6 +885,7 @@
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", checkNode(this), n[ID], old[ID]);
+      if (this[LN] === "picture") { inPicture(this, old); inPicture(this, n); }
       const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
@@ -1081,7 +1131,14 @@
     setHTML(html) { checkNode(this); setHTML(this, String(html)); }
     setHTMLUnsafe(html) { unsafeHTML(this, html); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
-    get activeElement() { return null; }
+    get activeElement() {
+      for (let e = focused?.isConnected ? focused : null; e;) {
+        const root = e.getRootNode();
+        if (root === this) return e;
+        e = root.host;
+      }
+      return null;
+    }
     get fullscreenElement() { return _int.__fullElement(this); }
     get adoptedStyleSheets() { return _int.__adopted(this); }
     set adoptedStyleSheets(v) { _int.__adopt(this, v); }
@@ -1093,8 +1150,12 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "CDATASection", CDATASection);
+  const start = ":A-Z_a-z\\u00c0-\\u00d6\\u00d8-\\u00f6\\u00f8-\\u02ff\\u0370-\\u037d\\u037f-\\u1fff\\u200c\\u200d\\u2070-\\u218f\\u2c00-\\u2fef\\u3001-\\ud7ff\\uf900-\\ufdcf\\ufdf0-\\ufffd\\u{10000}-\\u{effff}";
+  const xmlName = new RegExp("^[" + start + "][" + start + ".0-9\\u00b7\\u0300-\\u036f\\u203f\\u2040-]*$", "u");
   class ProcessingInstruction extends CharacterData {
     constructor() { throw new TypeError("Illegal constructor"); }
+    get target() { checkNode(this); return this[LN]; }
+    get sheet() { checkNode(this); return null; }
   }
   define(g, "ProcessingInstruction", ProcessingInstruction);
 
@@ -1293,6 +1354,7 @@
   // against.
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
+  _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
     constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
@@ -1612,9 +1674,12 @@
     if (isWindow(el)) g.scrollTo(num(x), num(y)); else call("scrollElement", id, num(x), num(y));
   };
   // intoView scrolls all that el is in until it can be seen.
-  const intoView = (el, block, inline, ifNeeded) => {
-    const by = (how, a, b, lo, hi) => {
+  // focus: what can be seen in part goes to the nearest edge, and only up or
+  // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
+  const intoView = (el, block, inline, ifNeeded, focus) => {
+    const by = (how, a, b, lo, hi, across) => {
       if (ifNeeded && a >= lo && b <= hi) return 0;
+      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
@@ -1627,11 +1692,11 @@
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
+      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
       if (dx || dy) p.scrollBy(dx, dy);
     }
     const r = el.getBoundingClientRect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0]), dy = by(block, r.top, r.bottom, 0, v[1]);
+    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
     if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
   };
 
@@ -1673,6 +1738,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1681,7 +1747,8 @@
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
-      if (relink || tag === "img" && (low === "src" && v !== "" || low === "srcset" || low === "sizes" && this.hasAttribute("srcset"))) __host("resource", this[ID]);
+      if (relink) __host("resource", this[ID]);
+      else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     }
@@ -1695,10 +1762,13 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
+      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if ((this[LN] === "img" && (low === "src" || low === "srcset"))) repicture(this, showed);
+      else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
@@ -1758,9 +1828,14 @@
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
-    getBoundingClientRect() { const [x, y, w, h] = rawD("rect", checkNode(this)); return new DOMRect(x, y, w, h); }
+    getBoundingClientRect() {
+      const id = checkNode(this), r = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const [x, y, w, h] = r === undefined ? rawD("rect", id) : r || [0, 0, 0, 0];
+      return new DOMRect(x, y, w, h);
+    }
     getClientRects() {
-      const r = rawD("pieces", checkNode(this)), out = [];
+      const id = checkNode(this), at = this[NS] === "svg" && _int.__drawn ? _int.__drawn(this) : undefined;
+      const r = at === undefined ? rawD("pieces", id) : at || [], out = [];
       for (let i = 0; i < r.length; i += 4) out.push(new DOMRect(r[i], r[i + 1], r[i + 2], r[i + 3]));
       return rectList(out);
     }
@@ -1935,7 +2010,8 @@
   };
   const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
-  const off = (el) => el.hasAttribute("disabled") && /^(button|input|select|textarea|optgroup|option|fieldset)$/.test(el.localName);
+  const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
+    /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
   // simulate clicks el without a pointer: for a key, for click(), or for the
   // click from on its label. It reports whether nobody has cancelled that.
   const clicking = new Set();
@@ -1950,6 +2026,105 @@
     const ev = _int.__userEvent("pointer", "click", init);
     clicking.add(el);
     try { return trusted ? _int.__sendTimed(el, ev, !!from) : _int.__scripted(el, ev); } finally { clicking.delete(el); }
+  };
+  // hasBox reports whether el is part of what is laid out, with an area or not.
+  const hasBox = (el) => {
+    if (el.getClientRects().length) return true;
+    if (getComputedStyle(el).display === "contents") return false;
+    for (let e = el, from = null; e && e.nodeType !== 9; from = e, e = e.assignedSlot || e.parentNode || e.host) {
+      if (e.nodeType !== 1) continue;
+      if (getComputedStyle(e).display === "none") return false;
+      if (from && e.localName === "details" && !e.open && from !== e.querySelector(":scope > summary")) return false;
+    }
+    return true;
+  };
+  const isInert = (el) => {
+    const modal = _int.__topModal();
+    for (let e = el; e; e = e.parentNode || e.host) {
+      if (e.nodeType === 1 && e.hasAttribute("inert")) return true;
+      if (e === modal) return false; // what is around it doesn't matter
+    }
+    return !!modal;
+  };
+  const integer = /^[ \t\n\f\r]*[+-]?\d/;
+  // __focusedOrBody is the element with the focus, also in a shadow tree, or the body.
+  _int.__focusedOrBody = () => (focused?.isConnected ? focused : g.document.body);
+  // supportsFocus is Element::SupportsFocus of Chromium 162, with what the
+  // classes make of it.
+  const supportsFocus = (el) => {
+    const n = el.localName, html = el[NS] === "";
+    if (html) {
+      if (off(el)) return false;
+      if (/^(button|input|select|textarea)$/.test(n)) return n !== "input" || el.type !== "hidden";
+      if ((n === "a" || n === "area") && el.hasAttribute("href") || n === "iframe" || n === "object") return true;
+      if (n === "embed" && el.hasAttribute("src") || (n === "video" || n === "audio") && el.controls) return true;
+      if (n === "dialog" && el.hasAttribute("open")) return true;
+      if (n === "summary" && el.parentNode?.localName === "details" && el.parentNode.querySelector(":scope > summary") === el) return true;
+    } else if (n === "a" && (el.hasAttribute("href") || el.hasAttribute("xlink:href"))) return true;
+    if (integer.test(el.getAttribute("tabindex") ?? "") || _int.__hostOf?.(el) === el) return true;
+    if (el === g.document.body || el === g.document.documentElement) return false;
+    const s = getComputedStyle(el), rolls = /auto|scroll/;
+    return rolls.test(s.overflowY) && el.scrollHeight > el.clientHeight || rolls.test(s.overflowX) && el.scrollWidth > el.clientWidth;
+  };
+  const rootOf = (el) => ex(el).shadow || declared(el);
+  const delegates = (el) => !!rootOf(el)?._delegates;
+  // takesFocus reports whether el can have the focus.
+  const takesFocus = _int.__takesFocus = (el) => {
+    if (!el.isConnected || delegates(el) || !supportsFocus(el)) return false;
+    if (el.localName === "area" && el[NS] === "") {
+      const map = el.closest("map")?.name, img = map && [...g.document.images].find((i) => i.useMap === "#" + map);
+      return !!img && hasBox(img) && !isInert(el);
+    }
+    return hasBox(el) && getComputedStyle(el).visibility === "visible" && !isInert(el);
+  };
+  // focusArea is the element that gets the focus when a script gives it to el,
+  // or null.
+  const focusArea = (el) => {
+    if (!delegates(el)) return takesFocus(el) ? el : null;
+    if (!el.isConnected) return null;
+    for (let e = focused; e; e = e.getRootNode().host) if (e === el) return focused;
+    const all = [...rootOf(el).querySelectorAll("*")];
+    for (const e of [...all.filter((e) => e.hasAttribute("autofocus")), ...all]) {
+      const to = focusArea(e);
+      if (to) return to;
+    }
+    return null;
+  };
+  const focusOn = (el, options) => {
+    if (focused === el) return;
+    if (!byUser) {
+      if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
+      const still = !!options?.preventScroll, to = focusArea(el);
+      if (!to || to === focused) return;
+      moveFocus(to);
+      if (focused === to && !still && !isFrame(to)) intoView(to, "center", "center", true, true);
+      return;
+    }
+    moveFocus(el);
+  };
+  const moveFocus = (el) => {
+    const was = isFrame(focused), into = isFrame(el), old = inside ? null : focused, to = into && byUser ? null : el;
+    if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
+    if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
+    if (focused) return; // a listener gave it to another
+    setFocused(el);
+    _int.__focusedArea(el);
+    if (into) {
+      if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
+      if (inside) return;
+      __host("frameFocus", idOf(el), true);
+    }
+    _int.__dispatchTo(el, focusEvent("focus", { relatedTarget: old }));
+    _int.__dispatchTo(el, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
+  };
+  const blurIt = (el) => {
+    if (focused !== el) return;
+    const quiet = inside;
+    setFocused(null);
+    if (isFrame(el)) leaveFrame(el, false);
+    if (quiet) return;
+    _int.__dispatchTo(el, focusEvent("blur"));
+    _int.__dispatchTo(el, focusEvent("focusout", { bubbles: true }));
   };
   class HTMLElement extends Element {
     // Only custom elements are constructed: by an upgrade, or by `new`.
@@ -1988,23 +2163,8 @@
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v; }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
-    focus() {
-      if (focused === this) return;
-      const was = isFrame(focused), into = isFrame(this), old = inside ? null : focused, to = into && byUser ? null : this;
-      if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
-      if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
-      if (focused) return; // a listener gave it to another
-      setFocused(this);
-      _int.__focusedArea(this);
-      if (into) {
-        if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
-        if (inside) return;
-        __host("frameFocus", idOf(this), true);
-      }
-      _int.__dispatchTo(this, focusEvent("focus", { relatedTarget: old }));
-      _int.__dispatchTo(this, focusEvent("focusin", { bubbles: true, relatedTarget: old }));
-    }
-    blur() { if (focused === this) { const quiet = inside; setFocused(null); if (isFrame(this)) leaveFrame(this, false); if (quiet) return; _int.__dispatchTo(this, focusEvent("blur")); _int.__dispatchTo(this, focusEvent("focusout", { bubbles: true })); } }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
     click() { const there = _int.__movedTo(this); if (there) there.click(); else simulate(this, null, false); }
     get accessKey() { return this.getAttribute("accesskey") || ""; }
     get autofocus() { return this.hasAttribute("autofocus"); }
@@ -2155,20 +2315,51 @@
   g.HTMLSlotElement.prototype.assignedElements = function assignedElements(opt) { return this.assignedNodes(opt).filter((n) => n[NT] === 1); };
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
+  // sideOf is the width or height of a picture: that of its box, or else what
+  // its attribute or its file says.
+  const sideOf = (el, name, i) => {
+    const box = rawD("inner", checkNode(el));
+    if (box) return box[i];
+    const said = /^[ \t\n\f\r]*(?:\+?(\d+)|-0+(?!\d))/.exec(el.getAttribute(name) ?? "");
+    return said ? +(said[1] ?? 0) : (__host("imageSize", el[ID], true) || [0, 0])[i];
+  };
   defProps(Img.prototype, {
-    width: { get() { const v = parseInt(this.getAttribute("width"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[2]) || this.naturalWidth : v; }, set(v) { setAttr(this, "width", v); } },
-    height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) ? Math.round(rawD("rect", checkNode(this))[3]) || this.naturalHeight : v; }, set(v) { setAttr(this, "height", v); } },
+    width: { get() { return sideOf(this, "width", 0); }, set(v) { setAttr(this, "width", v); } },
+    height: { get() { return sideOf(this, "height", 1); }, set(v) { setAttr(this, "height", v); } },
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { const s = __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
-  Img.prototype.decode = function () {
+  // decode: each promise waits for the microtask that looks at the picture, then
+  // for the picture. Another address ends those that wait for the one before
+  // (ImageLoader::RejectPendingDecodes).
+  let decodes = null; // by element: [{yes, no, waits}]
+  const soon = g.setTimeout, next = g.queueMicrotask;
+  const settle = (r, good) => soon(() => { if (good) r.yes(); else r.no(new DOMException("The source image cannot be decoded.", "EncodingError")); }, 0);
+  const undecoded = (el, all) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    decodes.set(el, l.filter((r) => !r.waits && !all));
+    for (const r of l) if (r.waits || all) { r.over = true; settle(r, false); }
+  };
+  _int.__undecoded = undecoded;
+  _int.__decoded = (el) => {
+    const l = decodes?.get(el);
+    if (!l) return;
+    const size = __host("imageSize", el[ID]), none = !__host("imageSrc", el[ID]);
+    if (!size && !none) return;
+    decodes.set(el, l.filter((r) => !r.waits));
+    for (const r of l) if (r.waits) settle(r, size && __host("imageGood", el[ID]));
+  };
+  Img.prototype.decode = function decode() {
+    checkNode(this);
     return new Promise((yes, no) => {
-      const end = () => { if (__host("imageSize", this[ID])?.[0]) yes(); else no(new DOMException("The source image cannot be decoded.", "EncodingError")); };
-      if (this.complete) { end(); return; }
-      this.addEventListener("load", end, { once: true });
-      this.addEventListener("error", end, { once: true });
+      const r = { yes, no, waits: false };
+      decodes ??= new WeakMap();
+      if (!decodes.has(this)) decodes.set(this, []);
+      decodes.get(this).push(r);
+      next(() => { if (r.over) return; r.waits = true; if (this.ownerDocument.defaultView === null) undecoded(this); else _int.__decoded(this); });
     });
   };
   const needNew = (name) => "Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.";
@@ -2180,7 +2371,7 @@
     if (h !== undefined) img.height = h;
     return img;
   });
-  g.Image.prototype = Img.prototype;
+  Object.defineProperty(g.Image, "prototype", { value: Img.prototype, writable: false });
 
   html("HTMLPictureElement", ["picture"]);
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
@@ -2539,6 +2730,21 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const cleaned = new Set(["number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
+  const setFiles = (el, l) => { ex(el).files = l; D("setChosen", el[ID], l.length > 1 ? l.length + " files" : l.length ? l[0].name : ""); };
+  // __filesChosen takes the files that the person has chosen for a field: name,
+  // type, time and contents of each. Chromium tells of the same ones again too.
+  _int.__filesChosen = (id, ...of) => {
+    const el = wrap(id), files = [];
+    if (!el || el.type !== "file") return;
+    if (!of.length) { _int.__sendTimed(el, new Event("cancel", { bubbles: true })); return; }
+    for (let i = 0; i < of.length; i += 4) files.push(new g.File([of[i + 3]], of[i], { type: of[i + 1], lastModified: of[i + 2] }));
+    setFiles(el, _int.__fileList(files));
+    _int.__sendTimed(el, new Event("input", { bubbles: true, composed: true }));
+    _int.__sendTimed(el, new Event("change", { bubbles: true }));
+  };
+  // What a form sends: the files of a field, and then the bytes of one, into to.
+  _int.__fieldFiles = (id) => { const el = wrap(id); return el && el.type === "file" ? Array.from(el.files, (f) => [f.name, f.type, f.size]) : []; };
+  _int.__fieldFile = (id, i, to) => { new Uint8Array(to).set(wrap(id).files[i]._bytes); };
   const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
@@ -2546,7 +2752,7 @@
         v = v === null ? "" : String(v);
         if (!area && this.type === "file") {
           if (v !== "") throw new DOMException("Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError");
-          ex(this).files = _int.__fileList([]);
+          setFiles(this, _int.__fileList([]));
           return;
         }
         if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
@@ -2769,7 +2975,7 @@
       checkNode(this);
       if (v === null || v === undefined) return;
       if (!(v instanceof g.FileList)) throw new TypeError("Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.");
-      if (this.type === "file") ex(this).files = v;
+      if (this.type === "file") setFiles(this, v);
     } },
     webkitEntries: { get() { checkNode(this); return []; } },
     valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = timeOf(t, this.value); return isNaN(ms) ? null : new Date(ms); },
@@ -2799,7 +3005,14 @@
         else throw new DOMException("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.", "InvalidStateError");
       } },
   });
-  Object.assign(Input.prototype, { showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
+  Object.assign(Input.prototype, {
+    showPicker() {
+      checkNode(this);
+      if (off(this) || this.readOnly) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() cannot be used on immutable controls.", "InvalidStateError");
+      if (!g.navigator.userActivation.isActive) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.", "NotAllowedError");
+      if (this.type === "file") __host("chooseFiles", idOf(this));
+    },
+    stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
@@ -2935,7 +3148,7 @@
     try {
       if (!_int.__dispatchTo(form, new Event("reset", { bubbles: true, cancelable: true }))) return;
     } finally { ex(form).resets = false; }
-    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else ex(e).indeterminate = false; }
+    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else { ex(e).indeterminate = false; if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
@@ -2981,7 +3194,7 @@
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
-      }
+      } else if (t === "file") __host("chooseFiles", idOf(el));
       return true; // __clicked did it for a checkbox
     }
     if (tag === "button") {
@@ -3010,8 +3223,15 @@
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
       if (!_int.__noScripts) __host("navigate", rawHref);
-    } else if (rawHref.startsWith("#")) g.location.hash = rawHref;
-    else if (typeof __host === "function" && __host("follow", idOf(el), el.href) !== true) __host("navigate", el.href, true);
+      return true;
+    }
+    const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
+    if (!user && (ev?.shiftKey || ev?.ctrlKey) && !el.hasAttribute("download")) { // for a window or a tab of its own
+      g.open(to, "_blank", "noopener");
+      return true;
+    }
+    if (to.includes("#") && to.split("#")[0] === g.location.href.split("#")[0] && (!el.target || el.target === "_self") && !el.hasAttribute("download")) _int.__goToHash(to.slice(to.indexOf("#")), idOf(el), user);
+    else if (typeof __host === "function" && __host("follow", idOf(el), to) !== true && !_int.__leads(to, idOf(el), user)) __host("navigate", to, true);
     return true;
   };
 
@@ -3099,8 +3319,10 @@
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
 
-    focus() {} blur() {}
-    get tabIndex() { return -1; }
+    focus(options = undefined) { checkNode(this); focusOn(this, options); }
+    blur() { blurIt(this); }
+    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v; }
+    set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
   define(g, "SVGElement", SVGElement);
@@ -3208,6 +3430,8 @@
         return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
       case 8: return Comment.prototype;
+      case 4: return CDATASection.prototype;
+      case 7: return ProcessingInstruction.prototype;
       case 9: return ns === "xml" ? XMLDocument.prototype : HTMLDocument.prototype;
       case 10: return DocumentType.prototype;
       case 11: return DocumentFragment.prototype;
@@ -3432,7 +3656,7 @@
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
     // the start of the document, which nothing moves.
-    _live() { this.#ref = new WeakRef(this); }
+    _live() { this.#ref = weak(this); }
     get startContainer() { return this.#sc; }
     get startOffset() { return this.#so; }
     get endContainer() { return this.#ec; }
@@ -3471,7 +3695,7 @@
   const sweepEnds = () => {
     const live = new Set();
     for (const [id, at] of rangeEnds) {
-      for (const ref of at) if (ref.deref()) live.add(ref); else at.delete(ref);
+      for (const ref of at) if (there(ref)) live.add(ref); else at.delete(ref);
       if (!at.size) rangeEnds.delete(id);
     }
     ends = live.size;
@@ -3481,7 +3705,10 @@
   // makes of them. It leaves out those to which it returns undefined.
   const shift = (ids, to) => {
     const some = new Set();
-    for (const id of ids) for (const ref of rangeEnds.get(id) || []) { const r = ref.deref(); if (r) some.add(r); }
+    for (const id of ids) {
+      const at = rangeEnds.get(id);
+      if (at) for (const ref of at) { const r = there(ref); if (r) some.add(r); else at.delete(ref); }
+    }
     for (const r of some) {
       const s = to(r.startContainer, r.startOffset), e = to(r.endContainer, r.endOffset);
       if (s || e) r._move(...(s || [r.startContainer, r.startOffset]), ...(e || [r.endContainer, r.endOffset]));
@@ -3890,8 +4117,18 @@
     }
     createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
     createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
-    createCDATASection(s) { return this.createTextNode(s); }
-    createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
+    createCDATASection(s) {
+      s = String(s);
+      if (this[NS] !== "xml") throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "NotSupportedError");
+      if (s.includes("]]>")) throw new DOMException("Failed to execute 'createCDATASection' on 'Document': String cannot contain ']]>' since that is the end delimiter of a CData section.", "InvalidCharacterError");
+      return wrapKnown(rawD("createText", s, this[ID], "#cdata-section"), 4, "#cdata-section", "");
+    }
+    createProcessingInstruction(t, s) {
+      t = String(t); s = String(s);
+      if (!xmlName.test(t)) throw new DOMException("Failed to execute 'createProcessingInstruction' on 'Document': The target provided ('" + t + "') is not a valid name.", "InvalidCharacterError");
+      if (s.includes("?>")) throw new DOMException("Failed to execute 'createProcessingInstruction' on 'Document': The data provided ('" + s + "') contains '?>'.", "InvalidCharacterError");
+      return wrapKnown(rawD("createComment", s, this[ID], t), 7, t, "");
+    }
     createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) {
       n = String(n);
@@ -3932,19 +4169,23 @@
       const e = ex(this);
       return "all" in e ? e.all : (e.all = allOf(this)); // it passes for undefined
     }
-    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
+    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); if (n[LN] === "img") repicture(n); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
-    get activeElement() { return focused && focused.isConnected ? focused : this.body; }
+    get activeElement() {
+      if (this !== g.document) return this.body;
+      let e = _int.__focusedOrBody();
+      for (let host; e && (host = e.getRootNode().host);) e = host;
+      return e;
+    }
     hasFocus() { return this === g.document && !unseen && !(outside ?? g.parent !== g); }
     get readyState() { return _int.__readyState || "complete"; }
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
     get compatMode() { return this.doctype ? "CSS1Compat" : "BackCompat"; }
-    get characterSet() { return charset(); }
-    get charset() { return charset(); }
-    get inputEncoding() { return charset(); }
-    get inputEncoding() { return "UTF-8"; }
+    get characterSet() { return this === g.document ? charset() : "UTF-8"; }
+    get charset() { return this.characterSet; }
+    get inputEncoding() { return this.characterSet; }
     get contentType() { return this[NS] === "xml" ? this[LN] : "text/html"; }
     get dir() { return this.documentElement ? this.documentElement.dir : ""; }
     get location() { return this === g.document ? g.location : null; }
@@ -3962,7 +4203,7 @@
       return at;
     }
     get domain() { return g.location.hostname; }
-    set domain(v) {}
+    set domain(v) { if (!siteKeyed) __console("warn", "document.domain mutation is ignored because the surrounding agent cluster is origin-keyed."); }
     get referrer() { return __host("referrer") || ""; }
     get cookie() { if (this !== g.document) return ""; boxed("read", "cookie", "Document"); return __host("cookie") || ""; }
     set cookie(v) { v = String(v); if (this !== g.document) return; boxed("set", "cookie", "Document"); __host("setCookie", String(v)); }
@@ -4036,9 +4277,9 @@
     releaseEvents() {}
     clear() {}
     createAttributeNS(ns, name) { return newAttr(null, String(name), "", ns == null || ns === "" ? null : String(ns)); }
-    createExpression(expr) { return _int.__as("XPathExpression", { evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); } }); }
+    createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
-    evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); }
+    evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
     exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
@@ -4097,7 +4338,7 @@
     }
   });
   define(g, "XMLSerializer", class XMLSerializer {
-    serializeToString(n) { return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
+    serializeToString(n) { if (n instanceof Attr) return ""; return rawD("xml", need(n, "serializeToString' on 'XMLSerializer")); }
   });
 
   define(g, "document", wrap(rawD("doc")));
@@ -4198,6 +4439,9 @@
     const from = el || body;
     return _int.__handler(name, src, g.location.href, name === "onerror" && !el ? event + ", source, lineno, colno, error" : event, scopes, from ? from[ID] : 0);
   };
+  // __siteKeyed: the header Origin-Agent-Cluster says that pages of one site go together.
+  let siteKeyed = false;
+  _int.__siteKeyed = () => { siteKeyed = true; };
   _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
       violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
@@ -4227,6 +4471,7 @@
   };
   _int.__loadDone = () => {
     _int.__readyState = "complete";
+    _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
@@ -4234,6 +4479,7 @@
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
     _int.__pageTurns("pageshow", false);
+    _int.__loadFires = false;
   };
   _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
   // __askLeave tells the page that it is about to be left, and reports whether it
@@ -4241,17 +4487,20 @@
   _int.__askLeave = () => {
     if (!g.document.body) return false;
     const ev = _int.__beforeUnload("beforeunload");
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = true;
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
     return ev.defaultPrevented || ev.returnValue !== "";
   };
   // __pageTurns tells the page that it is shown (pageshow) or left (pagehide).
   _int.__pageTurns = (type, persisted) => {
     const ev = new PageTransitionEvent(type, { bubbles: true, cancelable: true, persisted });
-    _int.__dispatchTo(g, ev);
+    _int.__leaving = type === "pagehide";
+    try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
   };
   _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
+    if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
   // __motion tells the page of a transition or an animation.
@@ -4269,6 +4518,7 @@
     else if (o.nodeType) __host("wheelHeard", idOf(o), _int.__hearing(o));
   };
   _int.__wheel = (id, initJSON) => { const el = wrap(id); return !!el && !_int.__userInput(el, "wheel", "wheel", JSON.parse(initJSON)); };
+  _int.__wrap = wrap;
   _int.__focusByID = (id) => { const el = wrap(id); if (el && el.focus) el.focus(); };
   // __clickLabelled passes the last click, on a label, on to its control. It
   // reports whether a script has cancelled that.

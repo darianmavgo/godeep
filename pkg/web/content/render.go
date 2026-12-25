@@ -43,6 +43,7 @@ type Options struct {
 	Fetcher        *fetch.Fetcher
 	Permissions    Permissions                                                       // how to ask the person; nothing: what would be asked is refused
 	asks           *asks                                                             // for a frame
+	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
@@ -61,6 +62,7 @@ type Options struct {
 	SoundClock     func() time.Duration                                              // the same by the speakers' own clock, for the sample that Sound asks for: pictures follow it. nil: SoundDelay
 	VideoDecoder   VideoDecoderFunc                                                  // optional hardware decoder for H.264
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
+	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
@@ -82,16 +84,20 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	noDownloads         bool
-	frameAllow          string // the allow attribute of the frame that it is in
+	dialogs             dialogs // of the page around it
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
-	policies            fetch.CSPs  // of the document that this one is a part of
-	came                *arrived    // see Page.came
-	Visit               string      // "reload", or "back_forward" for a page of the tab's history
-	NoWorkerPages       bool        // FetchPage doesn't ask service workers
-	control             *swVersion  // the service worker of the page it inherits from
-	Hidden              bool        // the page opens in a tab behind another
-	quiet, away         bool        // see quietAway and frameAway
-	name                *frameName  // nil: not in a frame
+	policies            fetch.CSPs // of the document that this one is a part of
+	came                *arrived   // see Page.came
+	Visit               string     // "reload", or "back_forward" for a page of the tab's history
+	Dialog              DialogFunc // shows alert, confirm and prompt; nil: they are answered with no
+	NoWorkerPages       bool       // FetchPage doesn't ask service workers
+	control             *swVersion // the service worker of the page it inherits from
+	Hidden              bool       // the page opens in a tab behind another
+	quiet, away         bool       // see quietAway and frameAway
+	name                *frameName // nil: not in a frame
+	signed              *SignIn    // for a frame: what was sent from the page that was there
+	onSigned            func(SignIn)
 	from                use         // see carry
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
@@ -104,6 +110,8 @@ type Options struct {
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
 	frameCount          *atomic.Int32            // frames in the tab; nil for its page
+	joint               *joint                   // as frameCount
+	onStep              func(*Page)              // see Page.step
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -111,6 +119,9 @@ type Options struct {
 	// owner picks them up in ConsumeDOMChanged / Tick / LayoutBox
 	// (ApplyAsyncImages). Page.Close cancels them.
 	AsyncImages bool
+	// Motion has transitions and animations move from the start, as
+	// Page.ShowMotion does later. The page must be ticked then.
+	Motion bool
 	// OnUpdate is called (debounced, from a background goroutine) when async
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
@@ -128,6 +139,8 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Where, if not nil, tells of the screen that the page is on. Any goroutine may ask.
+	Where func() Display
 	// Load, made from the context of the load, ends the loading of what the
 	// document names (its sheets, scripts, pictures and frames) while the page
 	// lives on: the stop button. Nil: only the end of the page ends it.
@@ -158,7 +171,10 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL               string // after redirects
+	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
+	heldIn            *dom.Node
+	shownIn           [9]float64 // where that was, and what of it could be seen
+	URL               string     // after redirects
 	Doc               *dom.Node
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
@@ -197,6 +213,8 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	holdScroll        bool // see HoldsScroll
+	pendingNavPush    bool // PendingNav makes a new entry in any case
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
@@ -238,6 +256,8 @@ type Page struct {
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
+	filePicker          ChooseFilesFunc
+	choosing            bool // the dialog is open
 	noVP9               bool
 	tabbedOut           bool               // Tab went past the end of this page, which is in a frame
 	canFull, full       bool               // whether the page can have the full screen, and asks for it
@@ -272,6 +292,9 @@ type Page struct {
 	sheets              sheets
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
+	passwords           Passwords
+	logins              logins
+	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
 	respRefPolicy       string // from the document response; <meta name=referrer> overrides it
 	referrer            string // as scripts see it
@@ -294,8 +317,9 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()     // tells the page around it that a click is spent
-	noPopups            bool       // its sandbox forbids them
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	dialogs             dialogs
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
@@ -345,6 +369,10 @@ type Page struct {
 	lastFocused         *dom.Node
 	viewportW           float64
 	ratio               float64 // see SetPixelRatio
+	where               func() Display
+	display             Display // the last answer of where
+	shownBy             shownBy
+	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	scrollY             float64
@@ -408,6 +436,8 @@ type Page struct {
 	onConsole                             func(level, text string) // is told of each line of the console
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
+	joint                                 *joint
+	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
 	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
@@ -764,10 +794,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fonts:               skia.NewFonts(),
 		fetcher:             f,
 		store:               opt.Store,
+		passwords:           opt.Passwords,
+		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
 		history:             opt.History,
+		joint:               cmp.Or(opt.joint, new(joint)),
+		onStep:              opt.onStep,
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
@@ -784,6 +818,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		soundDelay:          opt.SoundDelay,
 		soundClock:          opt.SoundClock,
 		videoDecoder:        opt.VideoDecoder,
+		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
 		fullUp:              opt.onFull,
@@ -796,6 +831,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		asker:               asker,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
+		where:               opt.Where,
 		viewportH:           vh,
 		skipExternalScripts: opt.SkipExternalScripts,
 		wallClock:           opt.WallClock,
@@ -815,8 +851,12 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
 	}
+	if out.joint.page == nil {
+		out.joint.page = out
+	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask
+	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
@@ -836,7 +876,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.noticeHeaders(opt.Header)
 	out.checkAttrs(doc)
+	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -885,6 +927,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 	out.lazy.on = opt.AsyncImages && !opt.NoJS
+	if opt.Motion {
+		out.ShowMotion()
+	}
 
 	if out.own != nil {
 		out.own.find(doc)
@@ -932,7 +977,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

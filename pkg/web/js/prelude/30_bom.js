@@ -656,21 +656,91 @@
   }
 
   // ---- location & history -------------------------------------------------
-  const initialURL = host("url") || "about:blank";
   // The entries of the history that are this document's. In a tab there are
   // others before and after them, and the tab takes the steps.
   const tabHistory = JSON.parse(host("historyNow") || "null");
-  const histStack = tabHistory ? tabHistory.entries.map(([url, packed]) => ({ url, packed })) : [{ state: null, url: initialURL }];
+  const srcdoc = tabHistory?.entries[tabHistory.at]?.[0] === "about:srcdoc";
+  const hostURL = host("url");
+  const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
+  // Each has a key and an id for window.navigation (26_navigation.js), and nav,
+  // the state that this knows of it.
+  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav });
+  const ids = () => ({ key: host("uuid"), id: host("uuid") });
+  const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
   if (histStack[histIdx]) histStack[histIdx].url = initialURL;
-  const historyPush = (state, url, packed) => {
-    histStack.splice(histIdx + 1);
-    histStack.push({ state, url });
-    histIdx = histStack.length - 1;
-    if (tabHistory) tabHistory.after = 0;
-    host("pushState", url, packed || "");
+  _int.__entryAt = () => histIdx;
+  // land makes url the page's address, within its document, and tells its
+  // scripts: type is as for window.navigation.
+  const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
+    const oldURL = g.location.href, was = histStack[histIdx];
+    if (type === "push" || type === "replace") {
+      const e = { state, url, ...ids(), nav };
+      if (type === "push") {
+        histStack.splice(histIdx + 1);
+        histStack.push(e);
+        histIdx = histStack.length - 1;
+        if (tabHistory) tabHistory.after = 0;
+      } else {
+        e.key = was.key;
+        histStack[histIdx] = e;
+      }
+      goTo(url);
+      host(type === "push" ? "pushState" : "replaceState", url, packed, e.key, e.id, nav);
+    }
+    const hashed = popstate && oldURL !== url && oldURL.split("#")[0] === url.split("#")[0];
+    if (hashed) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: url })), 0);
+    _int.__navigation.landed(type, histStack[histIdx]);
+    return () => _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
   };
-  define(_int, "__historyAround", (before, after) => { if (tabHistory) { tabHistory.before = before; tabHistory.after = after; } });
+  // historyStep is land after the page's scripts have been asked.
+  const historyStep = (type, url, state, packed) => {
+    const commit = (type, url) => { land(type, url, { state, packed }); };
+    if (_int.__navigation.begin({ type, url, kind: "history", commit }) === "go") commit(type, url);
+  };
+  // toFragment goes to another part of the page, unless a script prevents it.
+  const toFragment = (type, url, { user = false, source = null } = {}) => {
+    const verdict = _int.__navigation.begin({ type, url, kind: "fragment", user, source, commit(type, url, popstate) {
+      const pop = land(type, url);
+      if (popstate) pop();
+    } });
+    if (verdict !== "go") return false;
+    land(type, url, { popstate: true, nav: _int.__navigation.nav() })();
+    showFragment(new URL(url).hash);
+    return true;
+  };
+  // showFragment scrolls to the part of the page that hash names, which gets the
+  // focus if it can have it. It reports whether there is one.
+  const showFragment = (hash) => {
+    if (host("hash", hash) !== true) return false;
+    const d = g.document, name = hash.slice(1);
+    let el = d.getElementById(name);
+    if (!el) try { el = d.getElementById(decodeURIComponent(name)); } catch {}
+    if (el && _int.__takesFocus(el)) el.focus({ preventScroll: true });
+    else if (el && _int.__focusedOrBody() !== d.body) _int.__focusedOrBody()?.blur();
+    return true;
+  };
+  // leaves asks the page's scripts before it goes to another document. It
+  // reports whether they let it.
+  const leaves = (type, url, more) => _int.__navigation.begin({ type, url, kind: "document", ...more, commit(type, url) { land(type, url); } }) === "go" && hears();
+  // hears tells a frame's page at once that it is about to be left; a tab's is
+  // asked by the tab. The answer would need a dialog for a frame.
+  const hears = () => {
+    if (g.parent !== g) _int.__askLeave();
+    return true;
+  };
+  // The page is shown again: json is as historyNow says it.
+  define(_int, "__historyAround", (json) => {
+    if (!tabHistory) return;
+    const now = JSON.parse(json);
+    tabHistory.before = now.before;
+    tabHistory.after = now.after;
+    // Other pages may have taken some of its own entries away since.
+    const was = histStack.splice(0);
+    histStack.push(...now.entries.map((e) => was.find((o) => o.id === e[3]) || histEntry(e)));
+    histIdx = now.at;
+    _int.__navigation.again(now.back.map(histEntry), histStack, histIdx, now.forward.map(histEntry), { type: now.type, from: now.from ? histEntry(now.from) : null });
+  });
   const historyState = () => {
     const e = histStack[histIdx];
     if (e.packed) try { e.state = _int.__unpackValue(e.packed); } catch (_) {}
@@ -684,13 +754,9 @@
   define(g, "Location", Location);
   const locationSetFromHistory = new WeakMap();
 
-  // moved tells the page that it is at another fragment: popstate now, with
-  // what the entry of the history has, hashchange in a task of its own.
-  const moved = (oldURL, newURL, state) => {
-    _int.__dispatchTo(g, new PopStateEvent("popstate", { state }));
-    if (oldURL !== newURL) g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL })), 0);
-  };
-  let byPerson = false; // the change of the fragment
+  // loading is whether the load event is still to end: a page that a script goes
+  // to takes this one's place then, unless the user has just done something.
+  const loading = () => (_int.__readyState !== "complete" || _int.__loadFires === true) && !g.navigator.userActivation?.isActive;
 
   function makeLocation(initial) {
     let cur = parseURL(initial || "about:blank");
@@ -698,7 +764,7 @@
     const curHref = () => cur.href;
     const sync = () => {
       const u = host("url");
-      if (u && u !== cur._raw) { try { cur = parseURL(u); cur._raw = u; } catch (_) {} }
+      if (u && u !== cur._raw && !(srcdoc && u === hostURL)) { try { cur = parseURL(u); cur._raw = u; } catch (_) {} }
     };
     const sameDoc = (a, b) => a.origin === b.origin && a.pathname === b.pathname && a.search === b.search;
     // As in location.cc: an address is read from the document's base, and one
@@ -709,21 +775,17 @@
       if (!u) throw new DOMException("Failed to " + what + " on 'Location': '" + v + "' is not a valid URL.", "SyntaxError");
       return u;
     };
-    const go = (v, what) => {
-      const next = complete(v, what);
+    const go = (v, what) => lead(complete(v, what), "auto");
+    // lead goes to next. how is "push", "replace", or "auto" for what a page's
+    // own address and its loading make of it.
+    const lead = _int.__lead = (next, how) => {
       sync();
-      if (sameDoc(cur, next) && next.hash !== cur.hash) {
-        loc.hash = next.hash;
-        return;
-      }
-      cur = parseURL(next.href);
-      cur._raw = next.href;
-      if (!tabHistory) {
-        histStack.splice(histIdx + 1);
-        histStack.push({ state: null, url: next.href });
-        histIdx = histStack.length - 1;
-      }
-      host("navigate", next.href);
+      if (next.protocol === "javascript:") { host("navigate", next.href); return; }
+      const type = how !== "auto" ? how : next.href === cur.href || loading() ? "replace" : "push";
+      if (next.href.includes("#") && next.href.split("#")[0] === cur.href.split("#")[0]) { toFragment(type, next.href); return; }
+      if (!leaves(type, next.href)) return;
+      if (type === "replace") host("navigateReplace", next.href);
+      else host("navigate", next.href, true);
     };
     // part is a component of the address, and goes to the one it makes.
     const part = (k) => ({
@@ -761,22 +823,11 @@
         get() { sync(); return cur.hash; },
         set(v) {
           sync();
-          const oldURL = curHref();
-          const s = String(v), next = new URL(oldURL);
+          const s = String(v), next = new URL(curHref());
           next.hash = s;
           const nextHash = next.hash;
           if (cur.hash === nextHash) { host("hash", nextHash); return; }
-          const newURL = next.href + (nextHash ? "" : "#"); // emptied, it stays
-          cur = parseURL(newURL);
-          cur._raw = newURL;
-          if (_int.__readyState !== "complete" && !byPerson) { // a page that is loading gets no entry more
-            histStack[histIdx] = { state: null, url: newURL };
-            host("replaceState", newURL);
-          } else {
-            historyPush(null, newURL);
-          }
-          host("hash", nextHash);
-          moved(oldURL, newURL, null);
+          toFragment(loading() ? "replace" : "push", next.href + (nextHash ? "" : "#")); // emptied, it stays
         },
         enumerable: true,
         configurable: false,
@@ -788,25 +839,12 @@
       },
       replace: {
         value: function replace(v) {
-          const next = complete(v, "execute 'replace'");
-          sync();
-          const oldURL = curHref();
-          const isHashOnly = sameDoc(cur, next) && next.hash !== cur.hash;
-          cur = parseURL(next.href);
-          cur._raw = next.href;
-          if (isHashOnly || !tabHistory) histStack[histIdx] = { state: null, url: next.href };
-          if (isHashOnly) {
-            host("replaceState", next.href);
-            host("hash", next.hash);
-            moved(oldURL, next.href, null);
-            return;
-          }
-          host("navigateReplace", next.href);
+          lead(complete(v, "execute 'replace'"), "replace", "");
         },
         enumerable: true,
         configurable: false,
       },
-      reload: { value: function reload() { host("reload"); }, enumerable: true, configurable: false },
+      reload: { value: function reload() { again(""); }, enumerable: true, configurable: false },
       toString: { value: function toString() {
         if (!(this instanceof Location)) throw new TypeError("Illegal invocation");
         return this.href;
@@ -834,7 +872,30 @@
   };
   // Assigning to window.location goes to that address ([PutForwards=href]).
   const pageLocation = makeLocation(initialURL);
-  _int.__goToHash = (h) => { byPerson = true; try { pageLocation.hash = h; } finally { byPerson = false; } };
+  // __goToHash is what a click on a link to the fragment h does.
+  _int.__goToHash = (h, id, user = true) => {
+    const here = g.location.href, u = new URL(here);
+    u.hash = h;
+    const to = u.href + (u.hash ? "" : "#");
+    return toFragment(to === here ? "replace" : "push", to, { user, source: id ? _int.__wrap(id) : null });
+  };
+  // __leads asks the page's scripts about a link or a form that leads to url;
+  // id is the element. It reports whether they have the page stay.
+  _int.__leads = (url, id, user, form, submitter, download) => {
+    const el = id ? _int.__wrap(id) : null;
+    let u;
+    try { u = new URL(url); } catch { return false; }
+    if (/^(javascript|mailto|tel):$/.test(u.protocol)) return false;
+    return !leaves(download == null && (u.href === g.location.href || el?.localName !== "a" && el?.localName !== "area" && !user && loading()) ? "replace" : "push", u.href, {
+      user, source: el, download, form: form ? () => new FormData(_int.__wrap(form), submitter ? _int.__wrap(submitter) : null) : null,
+    });
+  };
+  // again loads the page once more.
+  const again = (nav) => {
+    if (!leaves("reload", g.location.href)) return;
+    if (nav) host("navState", nav);
+    host("reload");
+  };
   Object.defineProperty(g, "location", {
     get: function location() { return pageLocation; },
     set: function location(v) { pageLocation.href = v; },
@@ -854,48 +915,88 @@
   };
   const goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
   const ownHistory = {
-    length: () => tabHistory ? Math.min(50, tabHistory.before + histStack.length + tabHistory.after) : histStack.length,
+    length: () => { const own = tabHistory ? tabHistory.before + histStack.length + tabHistory.after : histStack.length; return host("historyLength", own) || Math.min(50, own); },
     state: historyState,
     push(state, url) {
       const next = historyURL(url, "pushState");
       const packed = _int.__pack("Failed to execute 'pushState' on 'History': ", state, undefined, true);
-      goTo(next);
-      historyPush(_int.__unpackValue(packed), next, packed);
+      historyStep("push", next, _int.__unpackValue(packed), packed);
     },
     replace(state, url) {
       const next = historyURL(url, "replaceState");
       const packed = _int.__pack("Failed to execute 'replaceState' on 'History': ", state, undefined, true);
-      histStack[histIdx] = { state: _int.__unpackValue(packed), url: next };
-      goTo(next);
-      host("replaceState", next, packed);
+      historyStep("replace", next, _int.__unpackValue(packed), packed);
     },
     go(delta) {
       delta = Math.trunc(delta) || 0;
-      if (delta === 0) { host("reload"); return; }
-      if (host("historyGo", delta) === true) return;
+      if (delta === 0) { again(""); return; }
+      const went = host("historyGo", delta);
+      if (went === true) return;
       // The page is there in a task of its own, not when go returns.
-      g.setTimeout(() => {
-        const ni = histIdx + delta;
-        if (ni < 0 || ni >= histStack.length) return;
-        histIdx = ni;
-        const entry = histStack[histIdx], oldURL = g.location.href;
-        goTo(entry.url);
-        host("replaceState", entry.url);
-        const newURL = g.location.href;
-        moved(oldURL.split("#")[0] === newURL.split("#")[0] ? oldURL : newURL, newURL, entry.state);
-      }, 0);
+      if (typeof went === "number") delta = went;
+      g.setTimeout(() => _int.__traverse(histIdx + delta, false), 0);
     },
   };
-  // The tab has gone to the i-th entry of this document.
-  _int.__traverse = (i) => {
-    const entry = histStack[i], old = histStack[histIdx];
-    if (!entry) return;
-    histIdx = i;
-    goTo(entry.url);
-    const [a, b] = [new URL(old.url), new URL(entry.url)];
-    if (a.hash !== b.hash) host("hash", b.hash);
-    moved(a.hash !== b.hash ? old.url : entry.url, entry.url, historyState());
+  _int.__goes = (delta) => { _int.__traverse(histIdx + delta, false); };
+  // The tab goes to the i-th entry of this document, user: because its user
+  // wants it. It reports whether the page is there now.
+  _int.__traverse = (i, user) => {
+    const entry = histStack[i];
+    if (!entry || i === histIdx) return false;
+    const arrive = (popstate) => {
+      i = histStack.indexOf(entry);
+      if (i < 0) return;
+      const oldURL = g.location.href;
+      histIdx = i;
+      host("historyAt", entry.url, entry.key);
+      goTo(entry.url);
+      const [a, b] = [oldURL.split("#"), entry.url.split("#")];
+      const hashed = a[0] === b[0] && a[1] !== b[1];
+      if (hashed && popstate !== "taken") g.setTimeout(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })), 0);
+      _int.__navigation.landed("traverse", entry);
+      if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
+      if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
+    };
+    const verdict = _int.__navigation.begin({ type: "traverse", url: entry.url, kind: "fragment", key: entry.key, user, commit() { host("historyHold", true); arrive("taken"); } });
+    if (verdict === "go") arrive(true);
+    if (histIdx !== i) host("historyAt", g.location.href, histStack[histIdx].key);
+    return histIdx === i;
   };
+  // The tab is about to go to an entry of another document of this site.
+  _int.__traverseAway = (key, url, user) => { _int.__navigation.begin({ type: "traverse", url, kind: "document", key, user, commit() {} }); };
+  const packedEntry = (e) => histEntry(e);
+  const left = () => _int.__gone === true; // the frame shows another page, or is no longer in its own
+  _int.__takenOut = () => { _int.__gone = true; _int.__navigation.detach(); };
+  _int.__navigation.open({
+    left,
+    disabled: () => left() || initialURL === "about:blank" && !tabHistory || host("opaque") === true,
+    blank: () => initialURL === "about:blank" && !tabHistory,
+    href: () => g.location.href,
+    origin: () => g.origin,
+    mayBe(u) {
+      const at = new URL(g.location.href);
+      if (["protocol", "username", "password", "host"].some((k) => u[k] !== at[k])) return false;
+      return /^https?:$/.test(u.protocol) || u.pathname === at.pathname && (u.protocol === "file:" || u.search === at.search);
+    },
+    navigate: (u, how) => _int.__lead(u, how),
+    reload: again,
+    traverse(key, delta) {
+      if (host("historyGo", delta, key) === true) return;
+      g.setTimeout(() => { const i = histStack.findIndex((e) => e.key === key); if (i < 0) _int.__navigation.lost(key); else _int.__traverse(i, false); }, 0);
+    },
+    breathe() { host("microtasks"); },
+    keep(nav) { histStack[histIdx].nav = nav; host("navState", nav); },
+    scroll(type, url) {
+      if (type === "reload") return;
+      if (type === "traverse" && host("historyHold", false) === true) return;
+      if (!showFragment(new URL(url).hash)) g.scrollTo(0, 0);
+    },
+    resetFocus() {
+      const d = g.document, first = d.querySelector("[autofocus]");
+      if (first) first.focus();
+      else if (_int.__focusedOrBody() !== d.body) _int.__focusedOrBody()?.blur();
+    },
+  }, (tabHistory?.back || []).map(packedEntry), histStack, histIdx, (tabHistory?.forward || []).map(packedEntry), tabHistory && tabHistory.type ? { type: tabHistory.type, from: tabHistory.from ? packedEntry(tabHistory.from) : null } : null);
   // historyOf is what the methods of h work on. A page may use the methods of
   // a frame's History for its own, which it or another script has replaced: h
   // is of another window then, and hands over its ownHistory.
@@ -929,20 +1030,27 @@
   // A window can be any number of device pixels wide, but these are whole
   // numbers (CSSOM View: long). Sites send them to servers that want such.
   const vpWidth = () => Math.round(vp()[0]), vpHeight = () => Math.round(vp()[1]);
+  // The screen and the window's place on it, in this order; a page that isn't in a
+  // window has a screen of its own size.
+  const place = (i) => {
+    const d = typeof __host === "function" ? __host("screen") : null;
+    if (d) return d[i];
+    return [vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), false][i];
+  };
   Object.defineProperties(g, {
     innerWidth: { get: () => vpWidth(), configurable: true },
     innerHeight: { get: () => vpHeight(), configurable: true },
-    outerWidth: { get: () => vpWidth(), configurable: true },
-    outerHeight: { get: () => vpHeight(), configurable: true },
+    outerWidth: { get: () => place(8), configurable: true },
+    outerHeight: { get: () => place(9), configurable: true },
     scrollX: { get: () => vp()[2], configurable: true },
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
     pageYOffset: { get: () => vp()[3], configurable: true },
     devicePixelRatio: { get: () => host("pixelRatio") || 1, configurable: true },
-    screenX: { get: () => 0, configurable: true },
-    screenY: { get: () => 0, configurable: true },
-    screenLeft: { get: () => 0, configurable: true },
-    screenTop: { get: () => 0, configurable: true },
+    screenX: { get: () => place(6), configurable: true },
+    screenY: { get: () => place(7), configurable: true },
+    screenLeft: { get: () => place(6), configurable: true },
+    screenTop: { get: () => place(7), configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
@@ -955,12 +1063,11 @@
     const [, , sx, sy] = vp();
     g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
   });
-  // Screen (CSSOM View Â§4.3): the output device is the page's viewport, so
-  // the screen and its available area are the viewport's size. Colour depth
+  // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
   class ScreenOrientation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get type() { const [w, h] = vp(); return w >= h ? "landscape-primary" : "portrait-primary"; }
+    get type() { return place(0) >= place(1) ? "landscape-primary" : "portrait-primary"; }
     get angle() { return 0; }
     lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
     unlock() {}
@@ -968,15 +1075,15 @@
   _int.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
   class Screen extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get width() { return vpWidth(); }
-    get height() { return vpHeight(); }
-    get availWidth() { return vpWidth(); }
-    get availHeight() { return vpHeight(); }
-    get availLeft() { return 0; }
-    get availTop() { return 0; }
+    get width() { return place(0); }
+    get height() { return place(1); }
+    get availWidth() { return place(4); }
+    get availHeight() { return place(5); }
+    get availLeft() { return place(2); }
+    get availTop() { return place(3); }
     get colorDepth() { return 24; }
     get pixelDepth() { return 24; }
-    get isExtended() { return false; }
+    get isExtended() { return place(10); }
     get orientation() { return screenOrientation; }
   }
   _int.__defineHandlers(Screen.prototype, ["onchange"]);
@@ -1889,7 +1996,17 @@
       if (a.length === 0) throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
-    escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    // CSSOM, "serialize an identifier".
+    escape(ident) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'escape' on 'CSS': 1 argument required, but only 0 present.");
+      const s = String(ident);
+      if (s === "-") return "\\-";
+      return s.replace(/^-?\d|[\0-\x1f\x7f]|[^\w\x80-\uffff-]/g, (c) => {
+        if (c === "\0") return "\ufffd";
+        const last = c.slice(-1), code = last.charCodeAt(0);
+        return c.slice(0, -1) + "\\" + (code < 0x20 || code === 0x7f || last >= "0" && last <= "9" ? code.toString(16) + " " : last);
+      });
+    },
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
@@ -2123,10 +2240,10 @@
   }
   class MediaList {
     constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
-    get mediaText() { return this._t; }
+    get mediaText() { return mediaInfo(this._t)[1]; }
     set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
-    get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
-    item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
+    get length() { const t = this.mediaText; return t ? t.split(", ").length : 0; }
+    item(i) { return this.mediaText.split(", ")[i] || null; }
     toString() { return this.mediaText; }
   }
   const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
@@ -2396,108 +2513,141 @@
   // ---- Observers ----------------------------------------------------------
   const activeResizeObservers = new _int.__Observers();
   const activeIntersectionObservers = new _int.__Observers();
-  let observerCheckQueued = false;
+  let observerCheckQueued = false, farWatch = false; // it watches what is in frames
 
-  function parseRootMargin(marginStr) {
-    const parts = String(marginStr || "0px").trim().split(/\s+/).map((p) => ({ n: parseFloat(p) || 0, pct: p.endsWith("%") }));
-    const [t, r = t, b = t, l = r] = parts;
-    return [t, r, b, l];
+  // parseMargin reads a margin as Chromium does: whole pixels or percent, each
+  // followed by whether it is the latter.
+  const pixels = { px: 1, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, in: 96, pt: 96 / 72, pc: 16 };
+  function parseMargin(s, name) {
+    const parts = String(s).trim().split(/\s+/).filter(Boolean).map((p) => {
+      const m = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)(%|[a-z]+)$/i.exec(p), unit = m && m[2].toLowerCase();
+      if (unit === "%") return [Number(m[1]), true];
+      if (!m || !(unit in pixels)) throw new DOMException("Failed to construct 'IntersectionObserver': " + name + "Margin must be specified in absolute length units or percent.", "SyntaxError");
+      return [Math.floor(Number(m[1]) * pixels[unit]), false];
+    });
+    if (parts.length > 4) throw new DOMException("Failed to construct 'IntersectionObserver': Extra text found at the end of " + name + "Margin.", "SyntaxError");
+    const [t = [0, false], r = t, b = t, l = r] = parts;
+    return [...t, ...r, ...b, ...l];
   }
-  // rootBounds measures an observer's root with its margin: [left, top,
-  // right, bottom].
-  function rootBounds(obs, roots) {
-    let b = roots.get(obs.root);
-    if (!b) {
-      if (obs.root && typeof obs.root.getBoundingClientRect === "function") {
-        const r = obs.root.getBoundingClientRect();
-        b = [r.left, r.top, r.right, r.bottom];
-      } else {
-        const [vw, vh] = vp();
-        b = [0, 0, vw || 1200, vh || 800];
-      }
-      roots.set(obs.root, b);
-    }
-    const w = b[2] - b[0], h = b[3] - b[1];
-    const px = (m, size) => (m.pct ? m.n * size / 100 : m.n);
-    const [mt, mr, mb, ml] = obs._margin;
-    return [b[0] - px(ml, w), b[1] - px(mt, h), b[2] + px(mr, w), b[3] + px(mb, h)];
-  }
+  const marginText = (m) => [0, 2, 4, 6].map((i) => m[i] + (m[i + 1] ? "%" : "px")).join(" ");
+  const rectOf = (r) => new DOMRectReadOnly(r[0], r[1], r[2], r[3]);
+  const nowhere = [0, 0, 0, 0];
+  // drawing is whether el is a part of a drawing, which has no box.
+  const drawing = (el) => el instanceof SVGElement && _int.__drawn && _int.__drawn(el) !== undefined;
   // checkIntersections queues an entry for each target of obs that crossed
-  // one of its thresholds. A target's state holds its last position.
-  function checkIntersections(obs, targets, roots) {
-    const rects = _int.__rects(targets);
-    const [rl, rt, rr, rb] = rootBounds(obs, roots);
-    const last = obs._bounds;
-    const same = last && last[0] === rl && last[1] === rt && last[2] === rr && last[3] === rb;
-    obs._bounds = [rl, rt, rr, rb];
-    const steps = obs.thresholds;
-    for (let i = 0, k = 0; i < targets.length; i++, k += 4) {
-      let x = rects[k];
-      const y = rects[k + 1], w = rects[k + 2], h = rects[k + 3], box = x === x;
-      if (!box) x = 0;
-      const prev = obs._targets.get(targets[i]);
-      if (same && prev && prev.box === box && prev.x === x && prev.y === y && prev.w === w && prev.h === h) continue;
-      const l = Math.max(x, rl), t = Math.max(y, rt), r = Math.min(x + w, rr), b = Math.min(y + h, rb);
-      const hit = box && r >= l && b >= t;
+  // one of its thresholds, or got covered. A target's state holds which one it
+  // is past.
+  function checkIntersections(obs, targets) {
+    const v = observed(obs), steps = v.thresholds, now = g.performance ? g.performance.now() : 0;
+    const root = v.root === null ? 0 : _int.__idOf(v.root);
+    let wait = 0;
+    for (const target of targets) {
+      if (v.root === null && target.ownerDocument !== g.document) continue; // which is shown nowhere
+      const prev = obs._targets.get(target);
+      if (prev && v.delay > 0 && now - prev.at < v.delay) { wait = Math.max(wait, v.delay - now + prev.at); continue; }
+      const drawn = drawing(target) ? _int.__drawn(target, true) : 0;
+      const [ok, hit, at, part, bounds, clear] = drawn === null || v.root !== null && !root ? [false] : _int.__rawD("meet", _int.__idOf(target), root, drawn, v.margin, v.scroll, v.track);
       let ratio = 0, step = 0;
       if (hit) {
-        ratio = w * h > 0 ? Math.min(1, ((r - l) * (b - t)) / (w * h)) : 1;
+        const area = at[2] * at[3];
+        ratio = area > 0 ? Math.min(1, Math.fround(part[2] * part[3] / area)) : 1;
         while (step < steps.length && steps[step] <= ratio) step++;
       }
-      if (prev) { prev.box = box; prev.x = x; prev.y = y; prev.w = w; prev.h = h; }
-      if (prev && prev.hit === hit && prev.step === step) continue;
-      if (prev) { prev.hit = hit; prev.step = step; } else obs._targets.set(targets[i], { box, x, y, w, h, hit, step });
+      const seen = !!clear && step > 0;
+      if (prev) prev.at = now;
+      if (prev && prev.step === step && prev.seen === seen) continue;
+      if (prev) { prev.step = step; prev.seen = seen; } else obs._targets.set(target, { step, seen, at: now });
       obs._records.push(newIntersection({
-        target: targets[i],
-        isIntersecting: hit,
-        isVisible: false,
+        target,
+        isIntersecting: step > 0,
+        isVisible: seen,
         intersectionRatio: ratio,
-        boundingClientRect: new DOMRectReadOnly(x, y, w, h),
-        intersectionRect: hit ? new DOMRectReadOnly(l, t, r - l, b - t) : new DOMRectReadOnly(0, 0, 0, 0),
-        rootBounds: new DOMRectReadOnly(rl, rt, rr - rl, rb - rt),
-        time: g.performance ? g.performance.now() : 0,
+        boundingClientRect: rectOf(at || nowhere),
+        intersectionRect: rectOf(hit ? part : nowhere),
+        rootBounds: v.root === null && _int.__cutOff && _int.__cutOff() ? null : rectOf(bounds || nowhere),
+        time: now,
       }));
     }
+    if (wait > 0) setTimeout(scheduleObserverCheck, wait);
+  }
+  // sizesOf is [w and h of the content, left and top padding, w and h of the
+  // box] of an element.
+  const sizesOf = (el) => {
+    if (drawing(el)) {
+      const b = _int.__bbox(el);
+      return b ? [b[2] - b[0], b[3] - b[1], 0, 0, b[2] - b[0], b[3] - b[1]] : [0, 0, 0, 0, 0, 0];
+    }
+    return _int.__rawD("sizes", _int.__idOf(el)) || [0, 0, 0, 0, 0, 0];
+  };
+  const dots = (n) => Math.round(n * (g.devicePixelRatio || 1));
+  const watchedSize = (box, s) => (box === "border-box" ? [s[4], s[5]] : box === "content-box" ? [s[0], s[1]] : [dots(s[0]), dots(s[1])]);
+  // tellSizes calls the observers of what is deeper in the page than deeper
+  // and has changed. It returns how deep the outermost of that is, Infinity if
+  // there is none, and whether some was left out.
+  function tellSizes(deeper) {
+    let least = Infinity, left = false;
+    const due = [];
+    for (const obs of activeResizeObservers.list()) {
+      const targets = obs._targets.keys(), changed = [];
+      if (!targets.length) activeResizeObservers.delete(obs);
+      for (const target of targets) {
+        const t = obs._targets.get(target), now = watchedSize(t.box, sizesOf(target));
+        if (t.w === now[0] && t.h === now[1]) continue;
+        const deep = _int.__rawD("depth", _int.__idOf(target));
+        if (deep > deeper) { changed.push(target); least = Math.min(least, deep); } else left = true;
+      }
+      if (changed.length) due.push([obs, changed]);
+    }
+    for (const [obs, changed] of due) {
+      const entries = [];
+      for (const target of changed) {
+        const t = obs._targets.get(target);
+        if (!t) continue;
+        const s = sizesOf(target);
+        [t.w, t.h] = watchedSize(t.box, s);
+        entries.push(newResize({
+          target,
+          contentRect: new DOMRectReadOnly(s[2], s[3], s[0], s[1]),
+          borderBoxSize: Object.freeze([newSize({ inlineSize: s[4], blockSize: s[5] })]),
+          contentBoxSize: Object.freeze([newSize({ inlineSize: s[0], blockSize: s[1] })]),
+          devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: dots(s[0]), blockSize: dots(s[1]) })]),
+        }));
+      }
+      if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
+    }
+    return [least, left];
   }
   // Runs at the end of a frame, after the animation-frame callbacks.
   function flushObservers() {
     if (!observerCheckQueued) return;
     observerCheckQueued = false;
-    for (const obs of activeResizeObservers.list()) {
-      const targets = obs._targets.keys();
-      if (!targets.length) activeResizeObservers.delete(obs);
-      if (typeof obs._cb !== "function" || !targets.length) continue;
-      const entries = [], rects = _int.__rects(targets);
-      for (let i = 0; i < targets.length; i++) {
-        const target = targets[i], prev = obs._targets.get(target), width = rects[4 * i + 2], height = rects[4 * i + 3];
-        if (!prev || prev.width !== width || prev.height !== height) {
-          obs._targets.set(target, { width, height });
-          entries.push(newResize({
-            target,
-            contentRect: new DOMRectReadOnly(0, 0, width, height),
-            borderBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-            contentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-            devicePixelContentBoxSize: Object.freeze([newSize({ inlineSize: width, blockSize: height })]),
-          }));
-        }
+    for (let deep = 0; activeResizeObservers.size;) {
+      const [least, left] = tellSizes(deep);
+      if (least < Infinity) { deep = least; continue; }
+      if (left) {
+        const message = "ResizeObserver loop completed with undelivered notifications.";
+        _int.__dispatchTo(g, new ErrorEvent("error", { message, filename: g.location.href, cancelable: true }));
+        observerCheckQueued = false;
+        scheduleObserverCheck();
       }
-      if (entries.length) _int.__guard(obs._cb, obs, [entries, obs]);
+      break;
     }
-    const roots = new Map();
     for (const obs of activeIntersectionObservers.list()) {
       const targets = obs._targets.keys();
       if (!targets.length) activeIntersectionObservers.delete(obs);
-      if (typeof obs._cb !== "function" || !targets.length) continue;
-      checkIntersections(obs, targets, roots);
-      if (obs._records.length) {
-        const recs = obs._records;
-        obs._records = [];
-        _int.__guard(obs._cb, obs, [recs, obs]);
-      }
+      else checkIntersections(obs, targets);
+      deliver(obs);
     }
+    if (farWatch) host("lookInFrames");
+  }
+  function deliver(obs) {
+    if (!obs._records.length) return;
+    const recs = obs._records;
+    obs._records = [];
+    _int.__guard(obs._cb, obs, [recs, obs]);
   }
   function scheduleObserverCheck() {
-    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0) return;
+    if (activeResizeObservers.size === 0 && activeIntersectionObservers.size === 0 && !farWatch) return;
     if (observerCheckQueued) return;
     observerCheckQueued = true;
     __raf(0); // ask for a frame; measuring after every task forces a layout each time
@@ -2522,45 +2672,91 @@
   const newResize = record("ResizeObserverEntry", ["target", "contentRect", "contentBoxSize", "borderBoxSize", "devicePixelContentBoxSize"]);
   const newIntersection = record("IntersectionObserverEntry", ["time", "rootBounds", "boundingClientRect", "intersectionRect", "isIntersecting", "isVisible", "intersectionRatio", "target"]);
 
+  // An element in a frame is watched by an observer of the frame's own page,
+  // made by make, which hands on what it finds.
+  const farOnes = new WeakMap(); // observer to a map of the frames' windows
+  const isFar = (el) => !!el && _int.__isFar && _int.__isFar(el);
+  const farOf = (obs, el, make) => {
+    let all = farOnes.get(obs);
+    if (!all) farOnes.set(obs, all = new Map());
+    const win = el.ownerDocument.defaultView;
+    if (!win) return null;
+    if (!all.has(win) && make) all.set(win, make(win));
+    if (make) { farWatch = true; scheduleObserverCheck(); }
+    return all.get(win) || null;
+  };
+  const allFar = (obs) => [...(farOnes.get(obs)?.values() ?? [])];
+  const near = (r) => r && new DOMRectReadOnly(r.x, r.y, r.width, r.height);
   class ResizeObserver {
     constructor(cb) { this._cb = cb; this._targets = new _int.__Targets(this); }
-    observe(target) {
-      if (!target || this._targets.has(target)) return;
-      this._targets.set(target, null);
+    observe(target, options) {
+      const box = options?.box === undefined ? "content-box" : String(options.box);
+      if (isFar(target)) {
+        const list = (l) => Object.freeze([...l].map((s) => newSize({ inlineSize: s.inlineSize, blockSize: s.blockSize })));
+        farOf(this, target, (w) => new w.ResizeObserver((l) => _int.__guard(this._cb, this, [[...l].map((e) => newResize({ target: e.target, contentRect: near(e.contentRect), borderBoxSize: list(e.borderBoxSize), contentBoxSize: list(e.contentBoxSize), devicePixelContentBoxSize: list(e.devicePixelContentBoxSize) })), this])))?.observe(target, { box });
+        return;
+      }
+      if (this._targets.get(target)?.box === box) return;
+      this._targets.delete(target);
+      this._targets.set(target, { box, w: -1, h: -1 });
       activeResizeObservers.add(this);
       scheduleObserverCheck();
     }
     unobserve(target) {
+      if (isFar(target)) { farOf(this, target)?.unobserve(target); return; }
       this._targets.delete(target);
       if (this._targets.size === 0) activeResizeObservers.delete(this);
     }
     disconnect() {
+      for (const o of allFar(this)) o.disconnect();
       this._targets.clear();
       activeResizeObservers.delete(this);
     }
   }
+  let observed;
   class IntersectionObserver {
+    #v;
+    static { observed = (o) => o.#v; }
     constructor(cb, opts = {}) {
+      opts ??= {};
+      const { delay = 0, root = null, rootMargin = "0px", scrollMargin = "0px", threshold = 0, trackVisibility = false } = opts;
+      if (trackVisibility && !(delay >= 100)) throw new DOMException("Failed to construct 'IntersectionObserver': To enable the 'trackVisibility' option, you must also use a 'delay' option with a value of at least 100. Visibility is more expensive to compute than the basic intersection; enabling this option may negatively affect your page's performance. Please make sure you *really* need visibility tracking before enabling the 'trackVisibility' option.", "NotSupportedError");
+      const margin = parseMargin(rootMargin, "root"), scroll = parseMargin(scrollMargin, "scroll");
+      const steps = threshold !== null && typeof threshold === "object" && threshold[Symbol.iterator] ? Array.from(threshold, Number) : [Number(threshold)];
+      if (!steps.length) steps.push(0);
+      const thresholds = Object.freeze(steps.map(Math.fround).sort((a, b) => a - b));
       this._cb = cb;
-      this.root = opts.root || null;
-      { const m = String(opts.rootMargin || "0px").trim().split(/\s+/).map((v) => (/^[-+]?0*\.?0*$/.test(v) ? "0px" : v.replace(/^\+/, ""))); this.rootMargin = [m[0], m[1] ?? m[0], m[2] ?? m[0], m[3] ?? m[1] ?? m[0]].join(" "); }
-      this.thresholds = Array.isArray(opts.threshold) && opts.threshold.length ? opts.threshold.map(Number).sort((a, b) => a - b) : [Number(opts.threshold) || 0];
-      define(this, "_margin", parseRootMargin(this.rootMargin));
-      define(this, "_bounds", null);
+      this.#v = { root, margin, scroll, thresholds, delay: Number(delay) || 0, track: !!trackVisibility, far: { rootMargin, scrollMargin, threshold: steps, delay, trackVisibility } };
+      this.delay = this.#v.delay;
+      this.root = root;
+      this.rootMargin = marginText(margin);
+      this.scrollMargin = marginText(scroll);
+      this.thresholds = thresholds;
+      this.trackVisibility = this.#v.track;
       this._targets = new _int.__Targets(this);
       this._records = [];
     }
     observe(target) {
-      if (!target || this._targets.has(target)) return;
+      if (isFar(target)) {
+        const v = this.#v;
+        farOf(this, target, (w) => new w.IntersectionObserver((l) => {
+          for (const e of l) this._records.push(newIntersection({ target: e.target, isIntersecting: e.isIntersecting, isVisible: e.isVisible, intersectionRatio: e.intersectionRatio, boundingClientRect: near(e.boundingClientRect), intersectionRect: near(e.intersectionRect), rootBounds: near(e.rootBounds), time: g.performance.now() }));
+          deliver(this);
+        }, { ...v.far, root: v.root }))?.observe(target);
+        return;
+      }
+      if (this._targets.has(target)) return;
       this._targets.set(target, null);
       activeIntersectionObservers.add(this);
       scheduleObserverCheck();
     }
     unobserve(target) {
+      if (isFar(target)) { farOf(this, target)?.unobserve(target); return; }
       this._targets.delete(target);
       if (this._targets.size === 0) activeIntersectionObservers.delete(this);
     }
     disconnect() {
+      for (const o of allFar(this)) o.disconnect();
       this._targets.clear();
       this._records = [];
       activeIntersectionObservers.delete(this);
@@ -5202,9 +5398,13 @@
   define(g, "webkitOfflineAudioContext", OfflineAudioContext);
 
   // ---- Misc window methods & Chrome globals -------------------------------
-  define(g, "alert", (m) => console.log("[alert]", m));
-  define(g, "confirm", () => false);
-  define(g, "prompt", () => null);
+  // The script stands still until they are answered.
+  define(g, "alert", (...m) => { host("dialog", "alert", m.length > 0 ? String(m[0]) : "", ""); });
+  define(g, "confirm", (...m) => host("dialog", "confirm", m[0] === undefined ? "" : String(m[0]), "") === true);
+  define(g, "prompt", (...m) => {
+    const said = host("dialog", "prompt", m[0] === undefined ? "" : String(m[0]), m[1] === undefined ? "" : String(m[1]));
+    return typeof said === "string" ? said : null;
+  });
   define(g, "closed", false);
   define(g, "open", (url = "", target = "_blank", features = "") => {
     let to = "";
@@ -5222,7 +5422,7 @@
   define(g, "focus", () => {});
   define(g, "blur", () => {});
   define(g, "print", () => {});
-  define(g, "stop", () => {});
+  define(g, "stop", () => { _int.__navigation.stop(); });
 
   // ---- WebAssembly: the engine has it, but for what takes a Response ------
   // (v8_wasm_response_extensions.cc)
@@ -5266,11 +5466,6 @@
   if (!("speechSynthesis" in g)) define(g, "speechSynthesis", Object.assign(new EventTarget(), {
     speaking: false, pending: false, paused: false, onvoiceschanged: null,
     getVoices() { return []; }, speak() {}, cancel() {}, pause() {}, resume() {},
-  }));
-  if (!("navigation" in g)) define(g, "navigation", Object.assign(new EventTarget(), {
-    canGoBack: false, canGoForward: false, transition: null,
-    get currentEntry() { return { url: g.location ? g.location.href : "", index: 0, key: "0", id: "0", sameDocument: true, getState() {} }; },
-    entries() { return [this.currentEntry]; },
   }));
   if (!("GPUBufferUsage" in g)) define(g, "GPUBufferUsage", { MAP_READ: 1, MAP_WRITE: 2, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256, QUERY_RESOLVE: 512 });
   if (!("GPUColorWrite" in g)) define(g, "GPUColorWrite", { RED: 1, GREEN: 2, BLUE: 4, ALPHA: 8, ALL: 15 });
@@ -5430,12 +5625,8 @@
     get rate() { return this.#o.rate; } set rate(v) { this.#o.rate = SpeechSynthesisUtterance.#number(v, "rate", Math.fround(0.1), 10); }
     get pitch() { return this.#o.pitch; } set pitch(v) { this.#o.pitch = SpeechSynthesisUtterance.#number(v, "pitch", 0, 2); }
   }
-  class XPathResult {}
-  Object.assign(XPathResult, { ANY_TYPE: 0, NUMBER_TYPE: 1, STRING_TYPE: 2, BOOLEAN_TYPE: 3, UNORDERED_NODE_ITERATOR_TYPE: 4, ORDERED_NODE_ITERATOR_TYPE: 5, UNORDERED_NODE_SNAPSHOT_TYPE: 6, ORDERED_NODE_SNAPSHOT_TYPE: 7, ANY_UNORDERED_NODE_TYPE: 8, FIRST_ORDERED_NODE_TYPE: 9 });
-  class XPathEvaluator { createExpression(e) { return g.document.createExpression(e); } createNSResolver(n) { return n; } evaluate() { return g.document.evaluate(); } }
   for (const [k, C] of Object.entries({
     SpeechSynthesisUtterance,
-    XPathResult, XPathEvaluator,
   })) {
     if (!(k in g)) define(g, k, C);
   }
@@ -5521,7 +5712,7 @@
     "VisibilityStateEntry WGSLLanguageFeatures WakeLock WakeLockSentinel WaveShaperNode WebSocketError WebSocketStream WebTransport " +
     "WebTransportBidirectionalStream WebTransportDatagramDuplexStream WebTransportDatagramsWritable WebTransportError WebTransportReceiveStream " +
     "WebTransportSendGroup WebTransportSendStream WindowControlsOverlay WindowControlsOverlayGeometryChangeEvent Worklet WritableStreamDefaultController " +
-    "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XPathExpression XRAnchor XRAnchorSet XRBoundedReferenceSpace " +
+    "WritableStreamDefaultWriter XMLHttpRequestEventTarget XMLHttpRequestUpload XRAnchor XRAnchorSet XRBoundedReferenceSpace " +
     "XRCPUDepthInformation XRCamera XRCompositionLayer XRCubeLayer XRCylinderLayer XRDOMOverlayState XRDepthInformation XREquirectLayer XRFrame XRHand " +
     "XRHitTestResult XRHitTestSource XRInputSource XRInputSourceArray XRInputSourceEvent XRInputSourcesChangeEvent XRJointPose XRJointSpace XRLayer " +
     "XRLayerEvent XRLightEstimate XRLightProbe XRPlane XRPlaneSet XRPose XRProjectionLayer XRQuadLayer XRRay XRReferenceSpace XRReferenceSpaceEvent " +

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 )
@@ -83,6 +84,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		p.press = press{held: true, frame: f, in: n, dx: docX - x, dy: docY - y}
 		return p.inFrame(p.press, currentFocus, func() ClickResult { f.page.Held = p.Held; return f.page.Press(x, y, f.focus) })
 	}
+	if p.usedHere() && p.LayoutBox(p.viewportW, currentFocus) == nil {
+		return res
+	}
 	target := p.under(docX, docY)
 	p.press = press{held: target == nil}
 	if target == nil {
@@ -155,13 +159,14 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		case isEditableNode(cur):
 			focus(cur)
 			p.pressField(cur, docX, docY, extend)
+			p.offerLogins(cur, cur.State&dom.Autofilled == 0)
 			if layout.IsDate(cur) {
 				p.pressDate(cur, docX)
 			}
 			res.Changed = true
 			return res
 		case isRange(cur):
-			if !disabledField(cur) {
+			if !css.Disabled(cur) {
 				focus(cur)
 				p.grabSlider(cur, docX)
 				res.Changed = true
@@ -173,7 +178,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 				sel = sel.Parent
 			}
 			p.press.took = true
-			if sel == nil || disabledField(sel) {
+			if sel == nil || css.Disabled(sel) {
 				return res
 			}
 			focus(sel)
@@ -207,7 +212,7 @@ func takesFocus(n *dom.Node) bool {
 	}
 	switch n.Tag {
 	case "input", "select", "textarea", "button":
-		return !disabledField(n) && (n.Tag != "input" || inputType(n) != "hidden")
+		return !css.Disabled(n) && (n.Tag != "input" || inputType(n) != "hidden")
 	case "a", "area":
 		if n.Get("href") != "" {
 			return true
@@ -376,29 +381,6 @@ func commonAncestor(a, b *dom.Node) *dom.Node {
 	return nil
 }
 
-// disabledField reports whether the control n, or the fieldset around it, is off.
-func disabledField(n *dom.Node) bool {
-	if n.HasAttr("disabled") {
-		return true
-	}
-	for in, f := n, n.Parent; f != nil; in, f = f, f.Parent {
-		if f.Tag == "fieldset" && f.HasAttr("disabled") && in != firstLegend(f) {
-			return true
-		}
-	}
-	return false
-}
-
-// firstLegend is the one whose controls stay on in a fieldset that is off.
-func firstLegend(f *dom.Node) *dom.Node {
-	for _, c := range f.Children {
-		if c.Tag == "legend" {
-			return c
-		}
-	}
-	return nil
-}
-
 func isRange(n *dom.Node) bool { return n != nil && n.Tag == "input" && inputType(n) == "range" }
 
 // sliderWay is where the middle of the thumb of a slider is at its least
@@ -465,7 +447,7 @@ func (p *Page) setRange(n *dom.Node, v float64) bool {
 
 // keyRange moves the slider n by a key.
 func (p *Page) keyRange(n *dom.Node, ev KeyInputEvent, res *ClickResult) {
-	if disabledField(n) {
+	if css.Disabled(n) {
 		return
 	}
 	lo, hi, step := layout.RangeLimits(n)

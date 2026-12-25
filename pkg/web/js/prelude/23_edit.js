@@ -8,6 +8,9 @@
   const define = _int.__define;
   const wrap = _int.__wrap, idOf = _int.__idOf, rawD = _int.__rawD;
   const doc = g.document, selection = g.getSelection();
+  // ownStyle sets the attribute style, also where the policy of the page is against it.
+  const ownStyle = _int.__ownStyle;
+  const setAttr = (el, name, v) => (name === "style" ? ownStyle(el, v) : el.setAttribute(name, v));
   const Text = g.Text, Range = g.Range;
 
   // ---- Where things are ---------------------------------------------------
@@ -80,11 +83,11 @@
   };
   const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; op.from.removeChild(n); note(op); };
   const write = (t, at, count, s) => { if (!count && !s) return; const was = t.data; t.replaceData(at, count, s); note({ text: t, was, now: t.data }); };
-  const attr = (el, name, v) => { const was = el.getAttribute(name); if (was === v) return; v === null ? el.removeAttribute(name) : el.setAttribute(name, v); note({ el, name, was, now: v }); };
+  const attr = (el, name, v) => { const was = el.getAttribute(name); if (was === v) return; v === null ? el.removeAttribute(name) : setAttr(el, name, v); note({ el, name, was, now: v }); };
   const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) n.parentNode.removeChild(n); } else if (parent !== n && !n.contains(parent)) parent.insertBefore(n, ref && ref.parentNode === parent ? ref : null); };
   const turn = (op, back) => {
     if (op.text) op.text.data = back ? op.was : op.now;
-    else if (op.el) { const v = back ? op.was : op.now; v === null ? op.el.removeAttribute(op.name) : op.el.setAttribute(op.name, v); }
+    else if (op.el) { const v = back ? op.was : op.now; v === null ? op.el.removeAttribute(op.name) : setAttr(op.el, op.name, v); }
     else if (back) place(op.n, op.from, op.fromRef);
     else place(op.n, op.to, op.ref);
   };
@@ -315,7 +318,7 @@
   let separator = "div"; // defaultParagraphSeparator
   const rename = (el, tag) => {
     const w = where(), c = doc.createElement(tag);
-    for (const a of Array.from(el.attributes)) c.setAttribute(a.name, a.value);
+    for (const a of Array.from(el.attributes)) (a.name === "style" && el.style.length ? setAttr : (c, k, v) => c.setAttribute(k, v))(c, a.name, a.value);
     put(el.parentNode, c, el);
     while (el.firstChild) put(c, el.firstChild, null);
     drop(el);
@@ -524,9 +527,9 @@
       }
       if (v === false) {
         const css = { bold: ["font-weight", "normal"], italic: ["font-style", "normal"] }[k];
-        if (css && has(t, k, host)) shell(t, "span", (c) => (c.style.cssText = css[0] + ": " + css[1] + ";"));
+        if (css && has(t, k, host)) shell(t, "span", (c) => ownStyle(c, css[0] + ": " + css[1] + ";"));
       } else if (v !== true || !has(t, k, host)) {
-        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) c.style.cssText = l.style + ": " + v + ";"; });
+        shell(t, l.tag, (c) => { if (l.attr) c.setAttribute(l.attr, v); else if (l.style) ownStyle(c, l.style + ": " + v + ";"); });
       }
     }
     back(w);
@@ -634,7 +637,7 @@
         const l = li.parentNode, p = li.previousElementSibling;
         if (p && list(p)) put(p, li, null); else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
       } else {
-        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); q.style.cssText = margin; put(b.parentNode, q, b); }
+        if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); ownStyle(q, margin); put(b.parentNode, q, b); }
         put(q, b, null);
       }
       back(w);
@@ -716,9 +719,9 @@
   for (const k of Object.keys(looks)) commands[k.toLowerCase()] = (h, v) => (looks[k].attr || looks[k].style ? v !== "" && dress(h, k, v, true) : dress(h, k, undefined, true));
   const clip = { copy: true, cut: true };
   const anywhere = /^(stylewithcss|usecss|defaultparagraphseparator|enable)/;
-  const field = () => { const e = _int.__inField && doc.activeElement; return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
+  const field = () => { const e = _int.__inField && _int.__focusedOrBody(); return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
   const target = () => {
-    const e = doc.activeElement; // what it said may have been replaced
+    const e = _int.__focusedOrBody(); // what it said may have been replaced
     if (e && selection.rangeCount && !selection.focusNode.isConnected) _int.__focusedArea(e);
     return selection.rangeCount ? hostOf(selection.focusNode) : null;
   };
@@ -827,7 +830,7 @@
   _int.__picked = (told) => {
     _int.__inField = false;
     const host = told ? null : hostOf(selection.focusNode);
-    if (host && host !== doc.activeElement && host !== doc.body) host.focus({ preventScroll: true });
+    if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
   // modify moves the selection as a key would.

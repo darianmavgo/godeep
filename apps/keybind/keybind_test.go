@@ -244,3 +244,80 @@ func TestDBPersistenceAndCLI(t *testing.T) {
 		t.Fatal("myfav should be deleted")
 	}
 }
+
+// A browser gets every shortcut that Chromium has on a Mac, and what the
+// desktop does with those stays for the other windows.
+func TestMacOSProfileGivesTheBrowserItsKeys(t *testing.T) {
+	p, _ := Builtin("macos")
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, combo := range []string{"L", "D", "ALT + B", "SHIFT + B", "Y", "F", "G", "SHIFT + G", "R", "SHIFT + R", "PERIOD", "S", "P",
+		"ALT + U", "ALT + I", "ALT + J", "ALT + C", "SHIFT + C", "BRACKETLEFT", "BRACKETRIGHT", "EQUAL", "SHIFT + EQUAL", "MINUS", "0",
+		"SHIFT + H", "SHIFT + J", "ALT + L", "SHIFT + BACKSPACE", "COMMA", "N", "T", "SHIFT + T", "W", "SHIFT + W",
+		"SHIFT + BRACKETRIGHT", "SHIFT + BRACKETLEFT", "ALT + LEFT", "ALT + RIGHT", "1", "9"} {
+		ch, err := ParseCombo("SUPER + " + combo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := input.Event{Kind: input.KeyDown, Code: ch.Code, Mods: input.ModLGUI}
+		if ch.Shift {
+			e.Mods |= input.ModLShift
+		}
+		if ch.Alt {
+			e.Mods |= input.ModLAlt
+		}
+		if m, ok := p.Lookup(e, WindowContext{IsBrowser: true}); !ok || !m.HasSend {
+			t.Errorf("%s doesn't reach the browser: %+v", combo, m)
+		}
+	}
+	e := input.Event{Kind: input.KeyDown, Code: 0x0d, Mods: input.ModLGUI | input.ModLShift}
+	if m, _ := p.Lookup(e, WindowContext{IsTerminal: true}); m.HasSend || m.Action != "none" {
+		t.Errorf("Super+Shift+J in a terminal: %+v", m)
+	}
+}
+
+// A profile that was saved before gets the later keys as it is read, once: what
+// it says itself stays, and a key that is taken out then stays out.
+func TestSavedProfileGetsLaterKeys(t *testing.T) {
+	ctx := context.Background()
+	st := settings.Open(memfs.New("GODEEPDATA"))
+	old := Profile{Name: "macos", Bindings: []Rule{{Combo: "SUPER + Y", Action: "float"}}}
+	if err := Put(ctx, st, old); err != nil {
+		t.Fatal(err)
+	}
+	get := func(combo string) (r Rule, ok bool) {
+		p, _, err := ActiveProfile(ctx, st)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range p.Bindings {
+			if r.Combo == combo {
+				return r, true
+			}
+		}
+		return r, false
+	}
+	if err := SetActive(ctx, st, Active{Profile: "macos", Target: TargetGoDeep}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := get("SUPER + Y"); r.Action != "float" {
+		t.Errorf("the owner's own key is %+v", r)
+	}
+	if r, _ := get("SUPER + SHIFT + J"); r.When != "browser" {
+		t.Errorf("the later key is %+v", r)
+	}
+	p, _, _ := Get(ctx, st, "macos")
+	if err := p.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := p.RemoveRule("SUPER + SHIFT + J"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := Put(ctx, st, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := get("SUPER + SHIFT + J"); ok {
+		t.Error("a key that was taken out is back")
+	}
+}

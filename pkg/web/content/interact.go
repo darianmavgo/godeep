@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -181,17 +182,33 @@ func (p *Page) SetViewport(w, h float64) {
 	if p == nil || w <= 0 || h <= 0 {
 		return
 	}
-	if math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 {
+	p.setSize(w, h)
+	p.tellResized()
+}
+
+// setSize is SetViewport for a page that is told later (tellResized): a frame's size can
+// change in the middle of a script that asks for it.
+func (p *Page) setSize(w, h float64) {
+	other := p.findDisplay()
+	if other || math.Abs(p.viewportW-w) > 0.5 || math.Abs(p.viewportH-h) > 0.5 || (w == css.NoRoom) != (p.viewportW == css.NoRoom) || (h == css.NoRoom) != (p.viewportH == css.NoRoom) {
 		p.viewportW, p.viewportH = w, h
 		p.excused()
 		p.tellScreen()
 		p.stylesDirty = true
 		p.boxDirty = true
 		p.chooseAgain()
-		if p.Runtime != nil {
-			_, _ = p.Runtime.Call("__notifyResize")
-			p.FlushCanvases()
-		}
+		p.resized = true
+	}
+}
+
+func (p *Page) tellResized() {
+	if !p.resized {
+		return
+	}
+	p.resized = false
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__notifyResize")
+		p.FlushCanvases()
 	}
 }
 
@@ -222,7 +239,7 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
+	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
 		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
 }
 
@@ -371,7 +388,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		// <label> forwards activation to its associated input.
 		if cur.Tag == "label" {
 			if ctl := p.labelTarget(cur); ctl != nil && !byLabel {
-				if disabledField(ctl) {
+				if css.Disabled(ctl) {
 					return res
 				}
 				_, _, marked := p.selected()
@@ -412,7 +429,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 		if cur.Tag == "input" {
 			t := inputType(cur)
 			if t == "checkbox" || t == "radio" {
-				if disabledField(cur) {
+				if css.Disabled(cur) {
 					return res
 				}
 				if p.Runtime != nil && p.JSDOM != nil {
@@ -453,6 +470,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 					res.Changed = true
 				}
 				return res
+			case "file":
+				p.chooseFiles(cur)
+				return res
 			case "button", "range":
 				return res
 			}
@@ -482,7 +502,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				continue
 			}
 			if strings.HasPrefix(rawHref, "#") {
-				if y, ok := p.goToFragment(rawHref[1:]); ok {
+				if y, ok := p.goToFragment(rawHref[1:], cur); ok {
 					res.ScrollTo = &y
 					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
@@ -499,13 +519,18 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			if abs, err := p.Resolve(rawHref); err == nil {
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
-					if y, ok := p.goToFragment(frag); ok {
+					if y, ok := p.goToFragment(frag, cur); ok {
 						res.ScrollTo = &y
 						p.focusFragment(frag, currentFocus, &res)
-						return res
 					}
+					return res
 				}
 				if p.NewTab && p.saves(cur, abs) || !p.NewTab && p.elsewhere(cur, "", abs, nil) {
+					return res
+				}
+				if !p.NewTab && p.leads(abs, cur, nil, nil, nil) {
+					res.Changed = p.ConsumeDOMChanged() || res.Changed
+					p.consumePending(&res)
 					return res
 				}
 				res.Navigate, res.From = abs, p.Referral(abs, cur)
@@ -612,6 +637,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		}
 		return res
 	}
+	if ev.Key != "Escape" {
+		p.usedHere()
+	}
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res
@@ -654,6 +682,9 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 		if !ev.Down && !ev.Told {
 			p.dispatchKeyEvent(focused, "keyup", ev.Key, ev.Text)
 		}
+	}
+	if p.keyLogins(ev, &res) {
+		return res
 	}
 	prevented := !ev.Paste && p.dispatchKeyEvent(focused, "keydown", ev.Key, ev.Text)
 	if p.ConsumeDOMChanged() {
@@ -727,6 +758,8 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 			// beforeinput can cancel the edit; input reports it.
 			p.apply(focused, c)
 			p.dispatchInputEvent(focused, "input", c.kind, c.data)
+			p.noteSignIn(focused)
+			p.offerLogins(focused, true)
 			res.Changed = true
 		}
 	}
@@ -757,12 +790,14 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	had := p.bubble != nil
 	left := minWait(p.bubbleTime(), p.goOnByItself())
 	imgs = imgs || had && p.bubble == nil
+	left = minWait(left, p.tellLogins())
 	p.lookForIcon()
 	if p.Runtime == nil { // a page without scripts
 		p.moving.stale = p.moving.stale || imgs
 		left = minWait(left, p.stepMoving())
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
+	p.tellResized()
 	if p.scrollY != p.tickScrollY {
 		p.seen.closed = true
 		p.tickScrollY = p.scrollY
@@ -803,6 +838,10 @@ drained:
 	playing := p.tickMedia()
 	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	p.logins.look = p.logins.look || dirty
+	if dirty {
+		_, _ = p.Runtime.Call("__scheduleObserverCheck")
+	}
 	p.moving.stale = p.moving.stale || dirty
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then
@@ -952,10 +991,11 @@ func (p *Page) mouseInit(target *dom.Node, docX, docY float64, buttons, detail i
 		// Between whole positions: many small moves add up.
 		mx, my = math.Floor(docX)-math.Floor(p.pointer.x), math.Floor(docY)-math.Floor(p.pointer.y)
 	}
+	sx, sy := p.onScreen(cx, cy)
 	return map[string]any{
 		"bubbles": true, "cancelable": true, "composed": true,
 		"clientX": cx, "clientY": cy, "x": cx, "y": cy, "pageX": docX, "pageY": docY,
-		"screenX": cx, "screenY": cy, "offsetX": ox, "offsetY": oy,
+		"screenX": sx, "screenY": sy, "offsetX": ox, "offsetY": oy,
 		"movementX": mx, "movementY": my, "button": 0, "buttons": buttons,
 		"detail": detail, "which": 1,
 		"shiftKey": p.Held.Shift, "ctrlKey": p.Held.Ctrl, "altKey": p.Held.Alt, "metaKey": p.Held.Meta,
@@ -1179,16 +1219,30 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	if submitter != nil {
 		target = submitter.Get("formtarget")
 	}
+	p.sentForm(form)
 	to, post := p.FormRequest(form, submitter)
+	at := to
+	if post != nil {
+		at = post.URL
+	}
 	switch {
 	case to == "" && post == nil:
 	case p.elsewhere(form, target, to, post):
+	case p.leads(at, cmp.Or(submitter, form), postForm(form, post), submitter, nil):
 	case post != nil:
 		post.InPlace = p.inPlace()
 		p.PendingPost = post
 	default:
 		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
+}
+
+// postForm is form if it is sent with post, which a navigate event shows.
+func postForm(form *dom.Node, post *FormSubmission) *dom.Node {
+	if post == nil {
+		return nil
+	}
+	return form
 }
 
 // askReset resets form unless a script of the page prevents it.

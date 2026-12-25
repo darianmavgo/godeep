@@ -177,7 +177,7 @@ func (e *engine) columnShares(placed []gridPlaced, lines *gridLines, gap, cbW fl
 			continue
 		}
 		first, last := s.cols.ends(p.st, cbW, false)
-		own := s.cols.gapOf(p.st.ColGap, p.st.HasColGap)
+		own := s.cols.gapOf(p.st.ColGap.In(cbW), p.st.HasColGap)
 		inner, innerLines, _, _, _ := e.gridOf(p.node, p.st, e.gridItems(p.node, nil), s, nil, nil)
 		for _, share := range append(e.columnShares(inner, innerLines, own, cbW, most, least), gridShare{span: p.colSpan}) {
 			share = s.cols.widen(share, own, first, last)
@@ -193,10 +193,10 @@ func (e *engine) columnShares(placed []gridPlaced, lines *gridLines, gap, cbW fl
 func (e *engine) gridOf(n *dom.Node, st *css.Style, items []*dom.Node, sub *subgrid, cols, rows *gridTemplate) (placed []gridPlaced, colLines, rowLines *gridLines, ncols, nrows int) {
 	areas := parseGridAreas(st.GridTemplateAreas)
 	if cols == nil {
-		cols = readTemplate(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
+		cols = readTemplate(st.GridTemplateCols, -1, st.ColGap.In(0), st.FontSize)
 	}
 	if rows == nil {
-		rows = readTemplate(st.GridTemplateRows, -1, st.RowGap, st.FontSize)
+		rows = readTemplate(st.GridTemplateRows, -1, st.RowGap.In(0), st.FontSize)
 	}
 	if sub != nil && sub.cols != nil {
 		colLines = sub.cols.lineNames(st.GridTemplateCols, areas, false)
