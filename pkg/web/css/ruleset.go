@@ -541,6 +541,10 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	for i := range c.Pseudos {
 		p := &c.Pseudos[i]
 		for _, a := range pseudoAttrs[p.Name] {
+			u := u
+			if a == "disabled" { // a fieldset's is for the fields in it
+				u |= useBelow
+			}
 			f.attr[a] |= u
 			f.addUnder("["+a, u)
 		}

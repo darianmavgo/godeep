@@ -171,7 +171,7 @@ func TestModernCSSFeatures(t *testing.T) {
 		t.Fatalf("hero radial-gradient: %+v", g)
 	}
 	grid := styles[doc.ByID("grid")]
-	if grid.Display != "grid" || grid.RowGap != 28 || grid.ColGap != 22 || grid.GridTemplateCols != "repeat(auto-fill, minmax(260px, 1fr))" {
+	if grid.Display != "grid" || grid.RowGap.Px != 28 || grid.ColGap.Px != 22 || grid.GridTemplateCols != "repeat(auto-fill, minmax(260px, 1fr))" {
 		t.Fatalf("grid style: display=%s rowGap=%v colGap=%v cols=%q", grid.Display, grid.RowGap, grid.ColGap, grid.GridTemplateCols)
 	}
 	card := styles[doc.ByID("card")]

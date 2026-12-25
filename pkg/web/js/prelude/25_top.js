@@ -18,7 +18,7 @@
   const enter = (el, kind, invoker) => {
     leave(el);
     order += 2;
-    top.push({ el, kind, invoker, back: g.document.activeElement });
+    top.push({ el, kind, invoker, back: _int.__focusedOrBody() });
     setTop(el, order, kind === "dialog" ? 1 : kind === "full" ? 3 : 2, invoker || null);
     if (kind === "auto" || kind === "hint") watch(el, { cancel: () => true, close: () => hide(el, true) });
     else if (kind === "dialog") watchDialog(el);
@@ -151,8 +151,14 @@
   };
 
   const canFocus = "button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),a[href],iframe,summary,[tabindex],[contenteditable]";
+  // __topModal is the modal dialog on top, which all but it is inert for.
+  _int.__topModal = () => {
+    if (!top.length) return null;
+    tidy();
+    return top.findLast((t) => t.kind === "dialog")?.el ?? null;
+  };
   const focusIn = (el, any) => {
-    const to = el.hasAttribute("autofocus") ? el : el.querySelector("[autofocus]") || (any ? el.querySelector(canFocus) || el : null);
+    const to = el.hasAttribute("autofocus") ? el : el.querySelector("[autofocus]") || (any ? [...el.querySelectorAll(canFocus)].find(_int.__takesFocus) || el : null);
     if (to) to.focus();
   };
   // The first element that asks for the focus with autofocus gets it as the page
@@ -161,9 +167,8 @@
     const d = g.document, id = g.location.hash.slice(1);
     if (g.parent !== g || (d.activeElement && d.activeElement !== d.body) || (id && d.getElementById(id))) return;
     for (const el of d.querySelectorAll("[autofocus]")) {
-      if (!el.matches(canFocus) || !el.getClientRects().length || g.getComputedStyle(el).visibility !== "visible") continue;
+      if (!_int.__takesFocus(el)) continue;
       el.focus();
-      el.scrollIntoViewIfNeeded();
       return;
     }
   };
@@ -283,7 +288,7 @@
     if (modal && showing(d)) fail(name, "HTMLDialogElement", "The dialog is already open as a Popover, and therefore cannot be opened as a modal dialog.", "InvalidStateError");
     if (!before(d, "open", source) || d.hasAttribute("open") || (modal && !d.isConnected)) return;
     hideUntil(holding(d.parentNode || d), false);
-    const back = { el: d, back: g.document.activeElement };
+    const back = { el: d, back: _int.__focusedOrBody() };
     setAttr(d, "open", "");
     if (modal) enter(d, "dialog", null); else { backs.set(d, back); watchDialog(d); }
     after(d, "open", source);

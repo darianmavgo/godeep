@@ -318,6 +318,10 @@ func cssomValue(name, v string) (string, bool) {
 		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
 		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
 		return css.TimelineValue(canon, v)
+	case "rotate":
+		return css.RotateText(strings.ToLower(cssomGeneric(v)), false), true
+	case "clip-path", "shape-outside":
+		return css.ShapeText(canon, cssomGeneric(v), false), true
 	}
 	if check, ok := cssomCheckers[canon]; ok {
 		if text, ok := check(v); ok || !known {
