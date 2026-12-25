@@ -181,6 +181,7 @@
   _int.__fireFrames = (now) => {
     const list = frames;
     frames = new Map();
+    if (_int.__autofocusDue) _int.__autofocusDue();
     for (const fn of list.values()) guard(fn, g, [now]);
     if (_int.__flushObservers) _int.__flushObservers();
   };

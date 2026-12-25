@@ -2821,7 +2821,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "focus":
 		if len(a) > 1 {
-			p.setFocusState(p.JSDOM.Node(toIntAny(a[1])))
+			n := p.JSDOM.Node(toIntAny(a[1]))
+			if len(a) > 2 {
+				p.showFocus, _ = a[2].(bool)
+				p.saidFocus = a[2] != nil
+			}
+			p.setFocusState(n)
+			p.saidFocus = false
+			return n != nil && p.onFocus == nil && p.tookFocus(), nil
 		}
 		return nil, nil
 	case "resource":

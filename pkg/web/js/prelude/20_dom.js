@@ -930,14 +930,15 @@
       const res = call("insert", checkNode(this), c[ID], idOf(ref), registry.size > 0);
       if (choice !== null && choice !== this && choice[LN] === "picture") inPicture(choice, c);
       if (this[LN] === "picture") inPicture(this, c);
-      const flags = typeof res === "number" ? res : res[0];
+      let flags = typeof res === "number" ? res : res[0];
+      if (flags & 4) { flags &= 3; _int.__asksFocus(c, added); }
       const begun = flags === 3 && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
       if (oldWho) record("childList", oldParent, { removedNodes: oldParent === c ? added : [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
-        if (res !== flags) arrived(res, 1);
+        if (typeof res !== "number") arrived(res, 1);
         if (this[LN] === "script" && !started.has(this)) connected(this);
       }
       finish(begun);
@@ -1347,6 +1348,17 @@
 
   // ---- Element --------------------------------------------------------------
   const tokens = _int.__legacy("DOMTokenList", (l) => l.length, (l, i) => l.item(i), undefined, undefined);
+  // tokensOf is what supports() knows of an attribute, null for one that takes
+  // anything (Chromium 162).
+  const known = {
+    link: "preload preconnect dns-prefetch stylesheet icon alternate prefetch prerender next manifest apple-touch-icon apple-touch-icon-precomposed canonical modulepreload allowed-alt-sxg compression-dictionary expect".split(" "),
+    rel: ["noreferrer", "noopener", "opener"],
+    sandbox: "downloads forms modals orientation-lock pointer-lock popups popups-to-escape-sandbox presentation same-origin same-site-none-cookies scripts storage-access-by-user-activation top-navigation top-navigation-by-user-activation".split(" ").map((t) => "allow-" + t),
+    focusgroup: "toolbar tablist radiogroup listbox menu menubar wrap nowrap inline block nomemory none feed grid itemcontrols noitemcontrols manual rowwrap colwrap flow rowflow colflow".split(" "),
+    blocking: ["render"],
+    controlslist: ["nodownload", "nofullscreen", "noplaybackrate", "noremoteplayback"],
+  };
+  const tokensOf = (tag, attr) => (attr === "rel" && tag === "link" ? known.link : known[attr] ?? null);
   class DOMTokenList {
     constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
     _get() { const v = this._el.getAttribute(this._attr); return v ? [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))] : []; }
@@ -1395,7 +1407,12 @@
       this._set(l);
       return true;
     }
-    supports() { return true; }
+    supports(t) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'supports' on 'DOMTokenList': 1 argument required, but only 0 present.");
+      const known = tokensOf(this._el[LN], this._attr);
+      if (!known) throw new TypeError("Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens.");
+      return known.includes(String(t).toLowerCase());
+    }
     toString() { return this.value; }
   }
   for (const k of ["entries", "keys", "values", "forEach", Symbol.iterator]) Object.defineProperty(DOMTokenList.prototype, k, { value: Array.prototype[k], writable: true, enumerable: typeof k === "string", configurable: true });
@@ -2193,7 +2210,24 @@
     outside = !on;
     _int.__dispatchTo(g, new FocusEvent(on ? "focus" : "blur"));
   };
-  const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); if (typeof __host === "function") __host("focus", el && !inside ? idOf(el) : 0); };
+  // setFocused reports whether the page around this one had the focus until now.
+  let stays = false, shows; // stays: focused could have the focus when it got it
+  const setFocused = (el) => { focused = el; inside = byUser && isFrame(el); return typeof __host === "function" && __host("focus", el && !inside ? idOf(el) : 0, shows) === true; };
+  // __frameTook: a script has given the focus to something in the frame el.
+  // What had it here hears of that, and the frame's element doesn't.
+  _int.__frameTook = (id) => {
+    const el = wrap(id), user = byUser;
+    if (!el || focused === el) return;
+    byUser = true;
+    try { moveFocus(el); } finally { byUser = user; }
+    if (g.parent === g || outside === false) return;
+    outside = false;
+    _int.__dispatchTo(g, new FocusEvent("focus"));
+  };
+  // __fixFocus takes the focus from what can't have it any more, as it is
+  // disabled or hidden (Document::ClearFocusedElementIfNeeded).
+  _int.__hasFocus = () => focused !== null;
+  _int.__fixFocus = () => { if (stays && !inside && focused?.isConnected && !takesFocus(focused)) blurIt(focused); };
   const focusEvent = (type, init) => new FocusEvent(type, Object.assign({ composed: true, view: g, sourceCapabilities: byUser && down ? _int.__aMouse : null }, init));
   const off = (el) => /^(button|input|select|textarea)$/.test(el.localName) && el.matches(":disabled") ||
     /^(option|optgroup)$/.test(el.localName) && (el.hasAttribute("disabled") || el.localName === "option" && !!el.closest("optgroup[disabled]"));
@@ -2231,6 +2265,7 @@
     }
     return !!modal;
   };
+  const isSummary = (el) => el.parentNode?.localName === "details" && el.parentNode.querySelector(":scope > summary") === el;
   const integer = /^[ \t\n\f\r]*[+-]?\d/;
   // __focusedOrBody is the element with the focus, also in a shadow tree, or the body.
   _int.__focusedOrBody = () => (focused?.isConnected ? focused : g.document.body);
@@ -2244,7 +2279,7 @@
       if ((n === "a" || n === "area") && el.hasAttribute("href") || n === "iframe" || n === "object") return true;
       if (n === "embed" && el.hasAttribute("src") || (n === "video" || n === "audio") && el.controls) return true;
       if (n === "dialog" && el.hasAttribute("open")) return true;
-      if (n === "summary" && el.parentNode?.localName === "details" && el.parentNode.querySelector(":scope > summary") === el) return true;
+      if (n === "summary" && isSummary(el)) return true;
     } else if (n === "a" && (el.hasAttribute("href") || el.hasAttribute("xlink:href"))) return true;
     if (integer.test(el.getAttribute("tabindex") ?? "") || _int.__hostOf?.(el) === el) return true;
     if (el === g.document.body || el === g.document.documentElement) return false;
@@ -2281,10 +2316,14 @@
       if (options !== undefined && options !== null && typeof options !== "object" && typeof options !== "function") throw new TypeError("Failed to execute 'focus' on '" + (el[NS] === "" ? "HTMLElement" : "SVGElement") + "': The provided value is not of type 'FocusOptions'.");
       const still = !!options?.preventScroll, to = focusArea(el);
       if (!to || to === focused) return;
-      moveFocus(to);
+      const show = options?.focusVisible;
+      stays = true;
+      shows = show === undefined ? undefined : !!show;
+      try { moveFocus(to); } finally { shows = undefined; }
       if (focused === to && !still && !isFrame(to)) intoView(to, "center", "center", true, true);
       return;
     }
+    stays = takesFocus(el);
     moveFocus(el);
   };
   const moveFocus = (el) => {
@@ -2292,7 +2331,11 @@
     if (focused) { const frame = focused; focused = null; if (was) leaveFrame(frame, into); } // null until old has heard of it
     if (old) { __host("focus", 0); _int.__dispatchTo(old, focusEvent("blur", { relatedTarget: to })); _int.__dispatchTo(old, focusEvent("focusout", { bubbles: true, relatedTarget: focused ? null : to })); }
     if (focused) return; // a listener gave it to another
-    setFocused(el);
+    if (setFocused(el) && outside !== false) {
+      outside = false;
+      _int.__dispatchTo(g, new FocusEvent("focus"));
+      if (focused !== el) return;
+    }
     _int.__focusedArea(el);
     if (into) {
       if (!was) _int.__dispatchTo(g, new FocusEvent("blur"));
@@ -2346,7 +2389,11 @@
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
-    get tabIndex() { const v = parseInt(this.getAttribute("tabindex"), 10); return isNaN(v) ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : v + 0; }
+    get tabIndex() {
+      const v = parseInt(this.getAttribute("tabindex"), 10), n = this.localName;
+      if (!isNaN(v)) return v + 0;
+      return /^(a|area|audio|button|frame|iframe|input|object|select|textarea|video)$/.test(n) || n === "summary" && isSummary(this) ? 0 : -1;
+    }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
     focus(options = undefined) { checkNode(this); focusOn(this, options); }
     blur() { blurIt(this); }
@@ -2413,8 +2460,6 @@
   defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = this.getAttribute("translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { setAttr(this, "translate", v ? "yes" : "no"); } },
     popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
-    focusGroup: { configurable: true, enumerable: true, get() { checkNode(this); return {}; }, set() { checkNode(this); } },
-    focusGroupStart: { configurable: true, enumerable: true, get() { checkNode(this); return false; }, set() { checkNode(this); } },
     attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return new Map(); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
   });
@@ -3574,7 +3619,14 @@
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });
 
+  const focusGroups = {
+    focusGroup: { configurable: true, enumerable: true, get() { checkNode(this); const e = ex(this); return e.focusGroup || (e.focusGroup = new DOMTokenList(this, "focusgroup")); }, set(v) { checkNode(this); setAttr(this, "focusgroup", v); } },
+    focusGroupStart: { configurable: true, enumerable: true, get() { checkNode(this); return this.hasAttribute("focusgroupstart"); }, set(v) { checkNode(this); this.toggleAttribute("focusgroupstart", !!v); } },
+  };
+  defProps(HTMLElement.prototype, focusGroups);
+
   // SVG: one class with the common geometry methods.
+
   class SVGElement extends Element {
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
@@ -3586,6 +3638,7 @@
     set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
+  defProps(SVGElement.prototype, focusGroups);
   define(g, "SVGElement", SVGElement);
   const SVGGraphicsElement = class SVGGraphicsElement extends SVGElement {};
   define(g, "SVGGraphicsElement", SVGGraphicsElement);
@@ -3625,6 +3678,7 @@
     focus(options) { HTMLElement.prototype.focus.call(this, options); }
     blur() { HTMLElement.prototype.blur.call(this); }
   }
+  defProps(MathMLElement.prototype, focusGroups);
   _int.__defineHandlers(MathMLElement.prototype, _int.__handlerNames);
   define(g, "MathMLElement", MathMLElement);
 

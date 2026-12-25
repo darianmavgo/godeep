@@ -13,8 +13,7 @@ func (p *Page) barred(codec string) bool {
 	if p == nil {
 		return false
 	}
-	codec = strings.ToLower(codec)
-	name, _, _ := strings.Cut(codec, ".")
+	name, _, _ := strings.Cut(strings.ToLower(codec), ".")
 	switch name {
 	case "avc1", "avc3", "hvc1", "hev1":
 		return !p.fetcher.Mode().Bool("media.h264")

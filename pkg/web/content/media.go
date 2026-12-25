@@ -725,7 +725,7 @@ func (p *Page) mediaType(t string) string {
 	}
 	if mime == "audio/mpeg" || mime == "audio/mp3" || mime == "audio/x-mp3" || mime == "audio/aac" || mime == "audio/flac" {
 		switch c := codecsParam(rest); {
-		case c == "", mime == "audio/mpeg" && isMP3Name(c):
+		case c == "", mime == "audio/mpeg" && isMP3Name(codecsParam(t)):
 			return "probably"
 		}
 		return ""
@@ -792,7 +792,7 @@ func (p *Page) mediaType(t string) string {
 	for _, c := range strings.Split(codecs, ",") {
 		c = strings.TrimSpace(c)
 		switch {
-		case p.barred(strings.ToLower(c)):
+		case p.barred(c):
 			return ""
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
@@ -827,8 +827,8 @@ func codecsParam(rest string) string {
 	return ""
 }
 
-// isMP3Name is whether a type means MP3 by codec c.
-func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
+// isMP3Name is whether a type means MP3 by codec c. The B is a capital letter.
+func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6B" }
 
 // isVideoName is whether c names VP9 or AV1 by profile, level and depth. All of
 // them play.
