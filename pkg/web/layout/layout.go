@@ -222,6 +222,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 		tops:      map[*dom.Node]knownTop{},
 		posCB:     [4]float64{0, 0, viewport, vh},
 		quirks:    doc != nil && doc.LineQuirks(),
+		old:       doc != nil && doc.Quirks(),
 		doc:       doc,
 		laid:      map[*dom.Node]*call{},
 		spare:     new(rooms),
@@ -290,7 +291,8 @@ type engine struct {
 	byRoom       map[*dom.Node]bool
 	spare        *rooms
 	unstyled     *css.Style
-	quirks       bool // true when document is in HTML quirks mode (no <!DOCTYPE>)
+	quirks       bool // lines are as high as in quirks mode
+	old          bool // the document is in quirks mode
 }
 
 func (e *engine) floatBoundsAt(y, h, left, right float64) (float64, float64) {
@@ -656,10 +658,15 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 		b.most = max(mh, b.least, 0)
 	}
-	childCBH := -1.0
+	childCBH, fills := -1.0, -1.0
 	if heightSet {
 		specH = max(min(specH, b.most), b.least) // what is in it goes by the height it gets
 		childCBH = specH
+	} else if e.old && !item && st.Height.Unit == css.UnitAuto {
+		if childCBH = e.quirkyHeight(st, cbH); cbH >= 0 && fillsWindow(n, st) {
+			fills = max(0, cbH-mt-mb-pad[0]-pad[2]-bw[0]-bw[2])
+			childCBH = fills
+		}
 	}
 	var contentH float64
 	var absNodes []*dom.Node
@@ -750,6 +757,12 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		contentH, _, _ = e.strut(st) // room for the first line that is typed
 	}
 
+	if fills >= 0 {
+		if inFlow && opens(n, st) { // with the margins that stick out of it
+			fills = cbH - e.topMargins(n, cbW).size() - b.end.with(mb).size() - pad[0] - pad[2] - bw[0] - bw[2]
+		}
+		contentH = max(contentH, fills)
+	}
 	natural := contentH
 	// Content taller than a set height sticks out of the box. Tables grow, and
 	// so does a box whose height comes from its aspect ratio, unless it clips.

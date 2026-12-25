@@ -1258,7 +1258,7 @@
   // ---- Element --------------------------------------------------------------
   class DOMTokenList {
     constructor(el, attr) { this._el = el; this._attr = attr; }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
+    _get() { const v = this._el.getAttribute(this._attr); if (!v) return []; const l = v.split(/[\t\n\f\r ]+/).filter(Boolean); return l.length > 1 ? [...new Set(l)] : l; }
     _set(list) { setAttr(this._el, this._attr, list.join(" ")); }
     get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }

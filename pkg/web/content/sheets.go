@@ -21,6 +21,7 @@ type sheet struct {
 	opaque   bool   // it came from another site, which didn't let scripts read it
 	gen      int    // changes when text is replaced
 
+	quirks bool     // it's for a document in quirks mode
 	off    bool     // the link has the attribute disabled
 	split  bool     // scripts look at its rules one by one
 	rules  []string // if split
@@ -55,7 +56,7 @@ func (p *Page) setSheet(owner *dom.Node, text string) *sheet {
 	}
 	s.gen++
 	media := strings.TrimSpace(owner.Get("media"))
-	sh := &sheet{owner: owner, text: text, media: media, said: media, gen: s.gen}
+	sh := &sheet{owner: owner, text: text, media: media, said: media, gen: s.gen, quirks: quirky(p.Doc)}
 	sh.readHead()
 	s.of[owner] = sh
 	p.sheetsChanged(owner)
@@ -171,6 +172,9 @@ func (s *sheet) css() []*css.Block {
 }
 
 func (s *sheet) block(text string) *css.Block {
+	if s.quirks {
+		text = css.Quirky(text, false)
+	}
 	if s.up != nil {
 		return css.NewBlockIn(text, css.OriginAuthor, s.around())
 	}
@@ -203,7 +207,11 @@ func (s *sheet) list() []string {
 func (p *Page) loadSheets() {
 	s := &p.sheets
 	if p.styler == nil {
-		s.ua = css.NewBlock(css.UserAgent, css.OriginUA)
+		ua := css.UserAgent
+		if quirky(p.Doc) {
+			ua += css.QuirkySheet
+		}
+		s.ua = css.NewBlock(ua, css.OriginUA)
 		for _, sh := range s.of {
 			sh.forget()
 		}
@@ -336,7 +344,7 @@ func (p *Page) handleSheet(a []any) any {
 			if s.made == nil {
 				s.made = map[int]*sheet{}
 			}
-			sh = &sheet{}
+			sh = &sheet{quirks: quirky(p.Doc)}
 			s.made[id] = sh
 		}
 	} else {

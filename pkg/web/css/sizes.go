@@ -2,6 +2,7 @@ package css
 
 import (
 	"math"
+	"strconv"
 	"strings"
 )
 
@@ -23,6 +24,9 @@ func (on Screen) Sizes(sizes string) float64 {
 		r := &mediaReader{s: part}
 		if c := r.condition(true); c == nil || c.on(&on) != yes {
 			r.s = part // a length without a condition
+		}
+		if f, err := strconv.ParseFloat(r.s, 64); err == nil && f == 0 { // also +0 and -0
+			return 0
 		}
 		l, ok := ParseLength(r.s)
 		if !ok || l.Unit == UnitAuto || l.Unit == UnitNumber && l.Value != 0 {

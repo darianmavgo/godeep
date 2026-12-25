@@ -154,7 +154,7 @@ func (p *Page) takeImport(sh *sheet, i *importedSheet, c *sheetFetch) {
 		return
 	}
 	p.sheets.gen++
-	i.sheet = &sheet{up: sh, rule: i, text: p.cssOf(c), opaque: !c.readable || c.warn != "", gen: p.sheets.gen}
+	i.sheet = &sheet{up: sh, rule: i, text: p.cssOf(c), opaque: !c.readable || c.warn != "", gen: p.sheets.gen, quirks: sh.quirks}
 	i.sheet.readHead()
 	p.takeImports(i.sheet, c)
 }
