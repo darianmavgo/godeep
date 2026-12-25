@@ -45,6 +45,7 @@ type Rule struct {
 	count  *numeral         // of a @counter-style rule
 	try    string           // that a @position-try rule is about, with its Decls
 	scopes []*scoping       // the @scope rules around it, outermost first
+	early  *Compound        // with scopes: what an element has to be whatever its root is
 	traced Selector         // stands for Sel in features then
 	near   uint16           // how close the root of the scope is, of a rule that matched
 }

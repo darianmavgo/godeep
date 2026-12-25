@@ -320,7 +320,8 @@ func gomiumLog(ctx context.Context, inMode string, s *logSite) ([]debuglog.Event
 	if s.saved != nil {
 		env.Dial = s.saved.dial
 	}
-	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1280, Height: 800, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode, NoFreeSound: true}, env)
+	// The page of a headless Chromium with a window of 1280 x 800, on this dark Windows.
+	b, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: 1262, Height: 648, Dark: true, Scale: 1, Settle: 100 * time.Millisecond, AsyncImages: true, Mode: inMode, NoFreeSound: true}, env)
 	if err != nil {
 		return nil, err
 	}

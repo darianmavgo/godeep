@@ -79,13 +79,13 @@
   const put = (parent, n, ref) => {
     if (n.nodeType === 11) { for (const c of Array.from(n.childNodes)) put(parent, c, ref); return; }
     const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: parent, ref: ref || null };
-    parent.insertBefore(n, ref || null);
+    _int.__putIn(parent, n, ref || null);
     note(op);
   };
-  const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; op.from.removeChild(n); note(op); };
+  const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; _int.__takeOut(op.from, n); note(op); };
   const write = (t, at, count, s) => { if (!count && !s) return; const was = t.data; t.replaceData(at, count, s); note({ text: t, was, now: t.data }); };
   const attr = (el, name, v) => { const was = el.getAttribute(name); if (was === v) return; v === null ? el.removeAttribute(name) : setAttr(el, name, v); note({ el, name, was, now: v }); };
-  const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) n.parentNode.removeChild(n); } else if (parent !== n && !n.contains(parent)) parent.insertBefore(n, ref && ref.parentNode === parent ? ref : null); };
+  const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) _int.__takeOut(n.parentNode, n); } else if (parent !== n && !n.contains(parent)) _int.__putIn(parent, n, ref && ref.parentNode === parent ? ref : null); };
   const turn = (op, back) => {
     if (op.text) op.text.data = back ? op.was : op.now;
     else if (op.el) { const v = back ? op.was : op.now; v === null ? op.el.removeAttribute(op.name) : setAttr(op.el, op.name, v); }
@@ -871,11 +871,26 @@
     if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
+  // leftwards reports whether what comes next is on the left: for characters where
+  // the text around the focus is written that way, and else in such a block.
+  const ofRTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/, strong = /[\p{L}\u0590-\u08ff]/u;
+  const leftwards = (by, root) => {
+    const n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, root), s = g.getComputedStyle(block);
+    if (by === "character" && isText(n)) {
+      const c = [n.data[o], n.data[o - 1]].find((c) => c && strong.test(c));
+      if (c) return ofRTL.test(c);
+    }
+    if (s.unicodeBidi === "plaintext") { const c = strong.exec(block.textContent); if (c) return ofRTL.test(c[0]); }
+    return s.direction === "rtl";
+  };
   // modify moves the selection as a key would.
   g.Selection.prototype.modify = function modify(alter, direction, granularity) {
     if (!selection.rangeCount) return;
     const root = hostOf(selection.focusNode) || doc.body;
-    const back_ = /^(backward|left)$/.test(String(direction).toLowerCase());
+    direction = String(direction).toLowerCase();
+    if (!/^(extend|move)$/i.test(alter) || !/^(forward|backward|left|right)$/.test(direction)) return;
+    const across = direction === "left" || direction === "right";
+    const back_ = /^(backward|left)$/.test(direction) !== (across && leftwards(String(granularity).toLowerCase(), root));
     const how = { character: ["left", "right"], word: ["wordleft", "wordright"], line: ["up", "down"], lineboundary: ["home", "end"], sentence: ["paragraphstart", "paragraphend"], paragraph: ["up", "down"], sentenceboundary: ["paragraphstart", "paragraphend"], paragraphboundary: ["paragraphstart", "paragraphend"], documentboundary: ["top", "bottom"] }[String(granularity).toLowerCase()];
     if (!how) return;
     move(root, how[back_ ? 0 : 1], String(alter).toLowerCase() === "extend");

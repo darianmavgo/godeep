@@ -37,6 +37,8 @@ func (p *Page) refused(err error, dest, address string) {
 	switch dest {
 	case "style":
 		kind = "CSS stylesheet"
+	case "empty":
+		kind = "link element resource"
 	case "track":
 		kind = "text track"
 	}

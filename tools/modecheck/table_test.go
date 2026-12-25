@@ -147,6 +147,7 @@ var effects = map[string]effect{
 	"suggestions.delay_ms":                               {"", "", "apps/gomium/gomiumgio: TestSuggestions"},
 	"search.warmup":                                      {"", "", "apps/gomium/gomiumgio: TestSuggestions"},
 	"preference.credentials_enable_service":              {"", "", "apps/gomium/gomiumgio: TestPasswordsAreSaved"},
+	"preference.credentials_enable_autosignin":           {"", "", "apps/gomium/gomiumgio: TestAutomaticSignInOff"},
 	"search.ahead":                                       {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},
 	"search.ahead_keep_ms":                               {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},
 	"search.ahead_most":                                  {"", "", "apps/gomium/gomiumgio: TestSearchAhead"},

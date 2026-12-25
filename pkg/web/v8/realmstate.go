@@ -30,6 +30,7 @@ type realmState struct {
 	evalFn, hasInstance, promiseCtor *value.Function
 	arrayValues, arrayIterNext       *value.Function
 	guards                           guards
+	getterOf                         map[string][2]*value.Function // see ShowGetter
 
 	// defineError makes a global class of errors.
 	defineError func(name string, n int, proto *value.Object, init func(ctx Ctx, o *value.Object, a []V) error)

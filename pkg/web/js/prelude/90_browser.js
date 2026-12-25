@@ -190,6 +190,24 @@
   // found under.
   const { __markBuiltin: note, __markBuiltins } = g;
   __markBuiltins(2, g, ...navValues);
+  // What a window has as attributes shows as such, though most are values, which
+  // are faster. A script can set those of the second list for good ([Replaceable]).
+  if ("document" in g) {
+    const windowOf = (w) => { w ??= g; if (w !== g && (typeof w !== "object" || w.window !== w)) throw new TypeError("Illegal invocation"); return w; };
+    const put = (w, k, value) => { Object.defineProperty(windowOf(w), k, { value, writable: true, enumerable: true, configurable: true }); };
+    const show = (k, set) => {
+      const d = Object.getOwnPropertyDescriptor(g, k);
+      if (!d) return;
+      const setter = set && { set(v) { put(this, k, v); } }.set;
+      if (d.get) { if (set && !d.set) Object.defineProperty(g, k, { get: d.get, set: setter, enumerable: true, configurable: true }); return; }
+      if (d.configurable) Object.defineProperty(g, k, { value: d.value, writable: !!set, enumerable: k !== "offscreenBuffering", configurable: true });
+      g.__showGetter(k, { get() { return windowOf(this)[k]; } }.get, setter);
+    };
+    for (const k of ["window", "document", "top", "closed", "crypto", "customElements", "history", "localStorage", "navigator", "sessionStorage", "crashReport", "credentialless", "crossOriginIsolated",
+      "documentPictureInPicture", "isSecureContext", "launchQueue", "originAgentCluster", "speechSynthesis", "styleMedia", "trustedTypes"]) show(k);
+    for (const k of ["clientInformation", "external", "frames", "locationbar", "menubar", "origin", "parent", "performance", "personalbar", "screen", "scrollbars", "self", "status", "statusbar", "toolbar", "viewport",
+      "visualViewport", "devicePixelRatio", "innerHeight", "innerWidth", "outerHeight", "outerWidth", "pageXOffset", "pageYOffset", "screenLeft", "screenTop", "screenX", "screenY", "scrollX", "scrollY", "offscreenBuffering"]) show(k, true);
+  }
   if (Array.isArray(_int.__iframeFns)) {
     for (const [fn, name] of _int.__iframeFns) note(fn, name);
     delete _int.__iframeFns;

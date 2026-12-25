@@ -28,8 +28,9 @@ type Styler struct {
 	// Shadow, if set, gives the CSS of shadow trees.
 	Shadow ShadowSheets
 
-	blocks     []*Block // of the last SetSheets
-	stale      int      // rules taken out since rs.feat was collected
+	blocks     []*Block   // of the last SetSheets
+	roots      scopeRoots // of the element that is matched
+	stale      int        // rules taken out since rs.feat was collected
 	rs         *RuleSet
 	mediaOn    []bool
 	on         *Screen // never changed: another takes its place
@@ -747,6 +748,10 @@ func (a *Style) inheritEqual(b *Style) bool {
 
 // match appends the rules of idx that match n to s.hits.
 func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
+	if s.roots == nil {
+		s.roots = scopeRoots{}
+	}
+	clear(s.roots)
 	try := func(list []*crule) {
 		for _, c := range list {
 			if c.media >= 0 && !s.mediaOn[c.media] {
@@ -759,7 +764,7 @@ func (s *Styler) match(idx *ruleIndex, n, scope *dom.Node) {
 				if c.nanc > 0 && !s.filter.mayMatch(c) {
 					continue
 				}
-				near, ok := c.r.matches(n, scope)
+				near, ok := c.r.matchesIn(s.roots, n, scope)
 				if !ok {
 					continue
 				}
