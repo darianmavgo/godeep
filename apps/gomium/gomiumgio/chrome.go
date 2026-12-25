@@ -391,6 +391,7 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 		w.win.hint(&w.starBtn, says)
 		right -= b + gtx.Dp(4)
 	}
+	right = w.blockedIcons(gtx, right, sz.Y)
 	pill := func(s string, col color.NRGBA, btn *widget.Clickable) {
 		m := op.Record(gtx.Ops)
 		pgtx := gtx
