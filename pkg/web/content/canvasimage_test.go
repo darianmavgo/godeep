@@ -60,7 +60,7 @@ var canvasCases = []scriptCase{
 	{"cross-origin passed on", `async () => { const c = C(4, 4), d = C(4, 4); c.drawImage(await createImageBitmap(await I(OTHER + "/quad.png")), 0, 0); d.drawImage(c.canvas, 0, 0); return no(() => d.getImageData(0, 0, 1, 1)) }`, `SecurityError`},
 	{"cross-origin with CORS", `async () => { const c = C(4, 4); c.drawImage(await I(OTHER + "/quad.png?cors", ""), 0, 0); return at(c, 0, 0) }`, `255,0,0,255`},
 	{"same picture without CORS", `async () => { const c = C(4, 4); c.drawImage(await I(OTHER + "/quad.png?cors"), 0, 0); return no(() => c.getImageData(0, 0, 1, 1)) }`, `SecurityError`},
-	{"crossorigin set later", `async () => { const c = C(4, 4), i = await I(OTHER + "/quad.png"); i.crossOrigin = ""; c.drawImage(i, 0, 0); return no(() => c.getImageData(0, 0, 1, 1)) }`, `SecurityError`},
+	{"crossorigin set later", `async () => { const c = C(4, 4), i = await I(OTHER + "/quad.png"); i.crossOrigin = ""; c.drawImage(i, 0, 0); return [i.complete, i.naturalWidth, no(() => c.getImageData(0, 0, 1, 1)), c.getImageData(0, 0, 1, 1).data.join("")].join() }`, `false,0,read,0000`},
 	{"sent to another origin", `async () => { const c = C(4, 4); c.drawImage(await I("/away"), 0, 0); return no(() => c.getImageData(0, 0, 1, 1)) }`, `SecurityError`},
 	{"sent to another origin again", `async () => { const c = C(4, 4); c.drawImage(await I("/away"), 0, 0); return no(() => c.getImageData(0, 0, 1, 1)) }`, `SecurityError`},
 }

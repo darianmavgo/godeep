@@ -27,8 +27,9 @@ func unnamedLayer() string { return " " + strconv.FormatInt(unnamedLayers.Add(1)
 
 // orderLayers returns the names of the layers of rules, the weakest first: in
 // the order in which they are first named, and those in a layer before what
-// is in that layer itself.
-func orderLayers(rules []Rule) []string {
+// is in that layer itself. A layer that is only named where the media doesn't match
+// isn't there. on is nil if all are to count.
+func orderLayers(rules []Rule, on *Screen) []string {
 	type node struct {
 		name string
 		kids []*node
@@ -50,8 +51,19 @@ func orderLayers(rules []Rule) []string {
 		return n
 	}
 	last := ""
+	matches := map[string]bool{"": true}
 	for i := range rules {
-		if l := rules[i].Layer; l != last {
+		if l := rules[i].Layer; l != last && known[l] == nil {
+			if m := rules[i].Media; on != nil {
+				is, ok := matches[m]
+				if !ok {
+					is = on.Matches(m)
+					matches[m] = is
+				}
+				if !is {
+					continue
+				}
+			}
 			find(l)
 			last = l
 		}
@@ -69,7 +81,7 @@ func orderLayers(rules []Rule) []string {
 }
 
 // placeLayers notes in rules where their layers stand.
-func placeLayers(rules []Rule) []string {
+func placeLayers(rules []Rule, on *Screen) []string {
 	any := false
 	for i := range rules {
 		rules[i].place = unlayered
@@ -78,7 +90,7 @@ func placeLayers(rules []Rule) []string {
 	if !any {
 		return nil
 	}
-	names := orderLayers(rules)
+	names := orderLayers(rules, on)
 	at := make(map[string]uint16, len(names))
 	for i, n := range names {
 		at[n] = uint16(min(i+1, unlayered-1))

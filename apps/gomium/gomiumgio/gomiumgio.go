@@ -80,6 +80,9 @@ type Options struct {
 	// Fullscreen gives the window the whole screen for a page that asks; nil
 	// leaves such a page with the whole window.
 	Fullscreen *Fullscreen
+	// Place tells pages where the window is on which screen; it reports false if it
+	// can't. Any goroutine may ask. Nil: the screen is as large as the page.
+	Place func() (Place, bool)
 	// Frame makes the tab strip the window's title bar; nil when it has another.
 	Frame *Frame
 	// MediaLog is told the steps of the pages' playback: no names or addresses.
