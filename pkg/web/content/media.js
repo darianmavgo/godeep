@@ -6,7 +6,7 @@
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
   const task = (fn) => setTimeout(fn, 0);
   let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
-  const fire = (t, type) => send(t, new Event(type, { cancelable: t instanceof HTMLMediaElement }));
+  const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));
   const queue = (t, type) => task(() => fire(t, type));
   const def = (name, v) => Object.defineProperty(g, name, { value: v, writable: true, configurable: true, enumerable: false });
   const called = (fn, name) => fn && Object.defineProperty(fn, "name", { value: name, configurable: true });

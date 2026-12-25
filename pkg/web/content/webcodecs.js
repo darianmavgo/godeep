@@ -430,8 +430,6 @@
     },
   });
 
-  return Object.assign((id, ...m) => open.get(id)?.(...m), {
-    clones: all,
-    open, tools: { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID },
-  });
+  const tools = { err, idl, reader, u32, i64, u64, text, oneOf, source, buffers, gone, bytesOf, checkMoves, want, chunkClass, decoderClass, newID };
+  return Object.assign((id, ...m) => open.get(id)?.(...m), { clones: all, open, tools });
 })
