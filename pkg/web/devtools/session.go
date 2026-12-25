@@ -153,6 +153,7 @@ type Session struct {
 	send   func(message []byte)
 	page   *content.Page
 	parts  map[string]Part
+	nodes  *Nodes
 	over   bool
 
 	mu     sync.Mutex // for send: messages go one at a time, in order

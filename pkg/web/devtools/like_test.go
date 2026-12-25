@@ -1,0 +1,421 @@
+package devtools
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// The tests here send the same commands to a page in Gomium and in Chromium, and what
+// comes back has to be the same. testdata/NAME.txt has what Chromium 162 said. With
+// DEVTOOLS_CHROMIUM, the path of a Chromium, a test asks that one and writes the file.
+
+// asker is one who sends commands.
+type asker interface {
+	// do sends a command and returns all messages up to its answer.
+	do(method, params string) []string
+	// run runs a script in the page and returns the messages that come of it.
+	run(script string) []string
+}
+
+// names gives what is different in each run the same name in all.
+type names struct {
+	site    string
+	backend map[string]string // to B1
+	frames  map[string]string // to F1
+	nodes   map[string]string // to N1, after a step "load": until then they are the same
+}
+
+func (l *names) short(of map[string]string, letter, v string) string {
+	if of[v] == "" {
+		of[v] = letter + strconv.Itoa(len(of)+1)
+	}
+	return of[v]
+}
+
+func (l *names) back(params string) string {
+	for v, k := range l.backend {
+		params = strings.ReplaceAll(params, `"`+k+`"`, v)
+	}
+	for v, k := range l.nodes {
+		params = strings.ReplaceAll(params, `"`+k+`"`, v)
+	}
+	for v, k := range l.frames {
+		params = strings.ReplaceAll(params, `"`+k+`"`, `"`+v+`"`)
+	}
+	return strings.ReplaceAll(params, "SITE", l.site)
+}
+
+// plain is a message with the names of l, its keys in order.
+func (l *names) plain(t *testing.T, m string) string {
+	var v any
+	d := json.NewDecoder(strings.NewReader(strings.ReplaceAll(m, l.site, "SITE")))
+	d.UseNumber()
+	if err := d.Decode(&v); err != nil {
+		t.Fatalf("%v: %s", err, m)
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case []any:
+			for _, c := range v {
+				walk(c)
+			}
+		case map[string]any:
+			for _, k := range sortedKeys(v) {
+				switch id := fmt.Sprint(v[k]); k {
+				case "backendNodeId":
+					v[k] = l.short(l.backend, "B", id)
+				case "frameId":
+					v[k] = l.short(l.frames, "F", id)
+				default:
+					if n, ok := v[k].(json.Number); ok && l.nodes != nil && n != "0" && strings.HasSuffix(strings.ToLower(k), "id") {
+						v[k] = l.short(l.nodes, "N", id)
+						continue
+					}
+					walk(v[k])
+				}
+			}
+		}
+	}
+	walk(v)
+	if o, ok := v.(map[string]any); ok {
+		delete(o, "id")
+		delete(o, "sessionId")
+	}
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", " ")
+	_ = e.Encode(v)
+	return b.String()
+}
+
+func sortedKeys(m map[string]any) []string {
+	var l []string
+	for k := range m {
+		l = append(l, k)
+	}
+	// The first nodes get the first names.
+	for i := range l {
+		for j := i + 1; j < len(l); j++ {
+			if (l[j] == "backendNodeId") != (l[i] == "backendNodeId") && l[j] == "backendNodeId" || (l[i] != "backendNodeId" && l[j] < l[i]) {
+				l[i], l[j] = l[j], l[i]
+			}
+		}
+	}
+	return l
+}
+
+// steps that name a node by a selector or search are more than one command. Selectors in the
+// parameters of NODE stand for nodes too.
+var ofNode = regexp.MustCompile(`"(targetNodeId|insertBeforeNodeId)": "([^"]+)"`)
+
+var rootOfAnswer = regexp.MustCompile(`"root":\{"nodeId":(\d+)`)
+
+func byName(c asker, root int, step string, plain func([]string) string) (string, bool) {
+	what, rest, _ := strings.Cut(step, " ")
+	var b strings.Builder
+	last := func(l []string) (m struct {
+		Result struct {
+			NodeID      int    `json:"nodeId"`
+			SearchID    string `json:"searchId"`
+			ResultCount int    `json:"resultCount"`
+		}
+	}) {
+		_ = json.Unmarshal([]byte(l[len(l)-1]), &m)
+		return m
+	}
+	say := func(l []string) {
+		b.WriteString(plain(l))
+	}
+	id := func(sel string) string {
+		l := c.do("DOM.querySelector", fmt.Sprintf(`{"nodeId":%d,"selector":%q}`, root, sel))
+		say(l)
+		return strconv.Itoa(last(l).Result.NodeID)
+	}
+	switch {
+	case what == "BOX":
+		sel, before := strings.CutSuffix(rest, "::before")
+		n := `{"nodeId":` + id(sel) + `}`
+		if before {
+			l := c.do("DOM.describeNode", n)
+			n = `{` + regexp.MustCompile(`"backendNodeId":\d+`).FindString(l[0][strings.Index(l[0], `"pseudoElements"`):]) + `}`
+		}
+		say(c.do("DOM.getBoxModel", n))
+		say(c.do("DOM.getContentQuads", n))
+	case what == "FIND":
+		q, _ := json.Marshal(rest)
+		l := c.do("DOM.performSearch", `{"query":`+string(q)+`}`)
+		m := last(l).Result
+		fmt.Fprintf(&b, "%d found\n", m.ResultCount)
+		if m.ResultCount > 0 {
+			say(c.do("DOM.getSearchResults", fmt.Sprintf(`{"searchId":%q,"fromIndex":0,"toIndex":%d}`, m.SearchID, m.ResultCount)))
+		}
+	case strings.HasPrefix(rest, "NODE "):
+		sel, more, has := strings.Cut(strings.TrimPrefix(rest, "NODE "), " {")
+		n := id(sel)
+		if !has {
+			say(c.do(what, `{"nodeId":`+n+`}`))
+			break
+		}
+		more = ofNode.ReplaceAllStringFunc(more, func(s string) string {
+			m := ofNode.FindStringSubmatch(s)
+			return `"` + m[1] + `": ` + id(m[2])
+		})
+		say(c.do(what, `{"nodeId":`+n+`, `+more))
+	default:
+		return "", false
+	}
+	return b.String(), true
+}
+
+// like runs steps in a page of the site: "Domain.method PARAMS", "run SCRIPT"
+// or, for one whose messages come as time will have it, "load SCRIPT": they aren't compared.
+func like(t *testing.T, name string, pages map[string]string, steps ...string) {
+	at := site(t, pages)
+	say := func(c asker) string {
+		l := &names{site: at, backend: map[string]string{}, frames: map[string]string{}}
+		var b strings.Builder
+		root := 1
+		// Whether something can be scrolled is told with the next picture, whenever that is: it
+		// is noted at the next step "run".
+		var later []string
+		plain := func(got []string) string {
+			var b strings.Builder
+			for _, m := range got {
+				if strings.Contains(m, `"DOM.scrollableFlagUpdated"`) {
+					later = append(later, m)
+					continue
+				}
+				if id := rootOfAnswer.FindStringSubmatch(m); id != nil {
+					root, _ = strconv.Atoi(id[1])
+				}
+				b.WriteString(l.plain(t, m))
+			}
+			return b.String()
+		}
+		for _, step := range steps {
+			fmt.Fprintf(&b, "=== %s\n", step)
+			if s, ok := byName(c, root, step, plain); ok {
+				b.WriteString(s)
+				continue
+			}
+			what, rest, _ := strings.Cut(step, " ")
+			var got []string
+			switch what {
+			case "run":
+				got = c.run(rest)
+				b.WriteString(plain(got))
+				for _, m := range later {
+					b.WriteString(l.plain(t, m))
+				}
+				later, got = nil, nil
+			case "load":
+				c.run(rest)
+				l.backend, l.nodes = map[string]string{}, map[string]string{}
+			default:
+				got = c.do(what, l.back(rest))
+			}
+			b.WriteString(plain(got))
+		}
+		return b.String()
+	}
+	file := filepath.Join("testdata", name+".txt")
+	if chromium := os.Getenv("DEVTOOLS_CHROMIUM"); chromium != "" {
+		if err := os.WriteFile(file, []byte(say(newChromium(t, chromium, at+"/"))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "=== ")
+	got := strings.Split(say(newOwn(t, at+"/")), "=== ")
+	if len(got) != len(want) {
+		t.Fatalf("%s is of other steps", file)
+	}
+	for i := range got {
+		if g, w := strings.Split(got[i], "\n"), strings.Split(want[i], "\n"); got[i] != want[i] {
+			at := 0
+			for at < len(g) && at < len(w) && g[at] == w[at] {
+				at++
+			}
+			around := func(l []string) string { return strings.Join(l[min(len(l), max(0, at-12)):min(len(l), at+12)], "\n") }
+			t.Errorf("%s: line %d\n--- got\n%s\n--- want\n%s", w[0], at, around(g), around(w))
+		}
+	}
+}
+
+// own is a client of a page in Gomium.
+type own struct {
+	t   *testing.T
+	b   *tab
+	s   *Session
+	got []string
+	id  int
+}
+
+func newOwn(t *testing.T, address string) *own {
+	o := &own{t: t, b: newTab(t, address)}
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+	}
+	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
+	return o
+}
+
+func (o *own) take() []string {
+	l := o.got
+	o.got = nil
+	return l
+}
+
+func (o *own) do(method, params string) []string {
+	o.id++
+	if params == "" {
+		params = "{}"
+	}
+	o.s.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":%q,"params":%s}`, o.id, method, params)))
+	o.b.tick()
+	return o.take()
+}
+
+func (o *own) run(script string) []string {
+	if err := o.b.page.EnsureJS(); err != nil {
+		o.t.Fatal(err)
+	}
+	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
+		o.t.Fatal(err)
+	}
+	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+	}
+	return o.take()
+}
+
+// chromium is a client of a page in a Chromium.
+type chromium struct {
+	t  *testing.T
+	c  *websocket.Conn
+	in chan string
+	id int
+}
+
+func newChromium(t *testing.T, path, address string) *chromium {
+	dir := t.TempDir()
+	cmd := exec.Command(path, "--headless=new", "--mute-audio", "--no-first-run", "--window-size=800,600", "--remote-debugging-port=0", "--user-data-dir="+dir, address)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c := &chromium{t: t, in: make(chan string, 1000)}
+	t.Cleanup(func() {
+		c.send("Browser.close", "{}")
+		time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+		_ = cmd.Wait()
+		time.Sleep(300 * time.Millisecond) // for its folder
+	})
+	var l []struct {
+		Type, URL string
+		Socket    string `json:"webSocketDebuggerUrl"`
+	}
+	for end := time.Now().Add(30 * time.Second); c.c == nil; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("Chromium doesn't answer")
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
+		if err != nil {
+			continue
+		}
+		port, _, _ := strings.Cut(string(b), "\n")
+		r, err := http.Get("http://127.0.0.1:" + strings.TrimSpace(port) + "/json/list")
+		if err != nil {
+			continue
+		}
+		b, _ = io.ReadAll(r.Body)
+		r.Body.Close()
+		if json.Unmarshal(b, &l) != nil {
+			continue
+		}
+		for _, one := range l {
+			if one.Type == "page" && one.URL == address {
+				if c.c, _, err = websocket.Dial(t.Context(), one.Socket, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	c.c.SetReadLimit(1 << 28)
+	go func() {
+		for {
+			_, b, err := c.c.Read(context.Background())
+			if err != nil {
+				return
+			}
+			c.in <- string(b)
+		}
+	}()
+	c.do("Emulation.setDeviceMetricsOverride", `{"width":800,"height":600,"deviceScaleFactor":1,"mobile":false}`)
+	time.Sleep(time.Second) // the page loads
+	return c
+}
+
+func (c *chromium) send(method, params string) {
+	c.id++
+	if params == "" {
+		params = "{}"
+	}
+	if err := c.c.Write(context.Background(), websocket.MessageText, []byte(fmt.Sprintf(`{"id":%d,"method":%q,"params":%s}`, c.id, method, params))); err != nil {
+		c.t.Error(err)
+	}
+}
+
+var answerID = regexp.MustCompile(`^\{"id":(\d+),`)
+
+func (c *chromium) do(method, params string) (l []string) {
+	c.send(method, params)
+	for {
+		select {
+		case m := <-c.in:
+			l = append(l, m)
+			if id := answerID.FindStringSubmatch(m); id != nil && id[1] == strconv.Itoa(c.id) {
+				return l
+			}
+		case <-time.After(20 * time.Second):
+			c.t.Fatalf("no answer to %s", method)
+		}
+	}
+}
+
+func (c *chromium) run(script string) (l []string) {
+	b, _ := json.Marshal(map[string]string{"expression": script})
+	for _, m := range c.do("Runtime.evaluate", string(b)) {
+		if !answerID.MatchString(m) {
+			l = append(l, m)
+		} else if strings.Contains(m, `"exceptionDetails"`) {
+			c.t.Fatal(m)
+		}
+	}
+	for {
+		select {
+		case m := <-c.in:
+			l = append(l, m)
+		case <-time.After(400 * time.Millisecond):
+			return l
+		}
+	}
+}
