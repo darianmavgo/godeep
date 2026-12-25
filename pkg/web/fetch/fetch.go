@@ -522,6 +522,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		partition := ""
 		cookiesOf := func(u *url.URL) string {
 			if jar == nil || meta.omitCredentials {
+				watchedOf(r2.Context()).asks(nil, cookies.Asked{URL: u, Partition: meta.partition(r2.Context(), u, initU)})
 				return ""
 			}
 			partition = meta.partition(r2.Context(), u, initU)
@@ -529,6 +530,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if _, cross, ok := TopLevel(r2.Context()); ok && cross {
 				sameSite = false // another site is around the frame
 			}
+			watchedOf(r2.Context()).asks(jar, cookies.Asked{URL: u, Partition: partition, SameSite: sameSite, TopLevel: isTopNav, Method: r2.Method})
 			cs := jar.CookiesInPartition(u, partition, sameSite, isTopNav, r2.Method)
 			parts := make([]string, len(cs))
 			for i, c := range cs {

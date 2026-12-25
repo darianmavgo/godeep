@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"godeep/pkg/web/cookies"
 )
 
 // Watch tells the developer tools of a tab what its pages request, as it is sent
@@ -56,20 +58,22 @@ func (w *Watch) tell(step any) {
 // Sent is a request on its way, or one that needs none since the answer is kept.
 // A redirect makes another one with the same ID.
 type Sent struct {
-	ID       string
-	Document string // the ID of the request that brought the page it is for; its own for a page
-	Page     string // the address of that page
-	Kind     string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
-	Method   string
-	URL      string
-	Header   http.Header // all of it if Wire, else what the page gave
-	Wire     bool
-	Body     []byte
-	From     string       // who asked, a Referrer
-	Stack    []StackFrame // of the script that asked, the innermost first
-	At       time.Time
-	Redirect *Answered // the answer that led here
-	Gesture  bool
+	ID        string
+	Document  string // the ID of the request that brought the page it is for; its own for a page
+	Page      string // the address of that page
+	Kind      string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
+	Method    string
+	URL       string
+	Header    http.Header // all of it if Wire, else what the page gave
+	Wire      bool
+	Body      []byte
+	From      string       // who asked, a Referrer
+	Stack     []StackFrame // of the script that asked, the innermost first
+	At        time.Time
+	Redirect  *Answered            // the answer that led here
+	Cookies   []cookies.Considered // that go along or stay behind
+	Elsewhere bool                 // the site has some in another partition
+	Gesture   bool
 }
 
 // StackFrame is a function of a script that runs.
@@ -91,7 +95,9 @@ type Answered struct {
 	Kept       string      // "memory" or "disk": it came from there
 	Space      string      // the address space of the server, "" for the public one
 	At         time.Time
-	Timing     *Timing // nil if the answer never came to that
+	Refused    []cookies.Refused // cookies it tried to set
+	Partition  string            // a cookies.PartitionKey: where partitioned ones of it go
+	Timing     *Timing           // nil if the answer never came to that
 	TLS        *tls.ConnectionState
 	Encoded    int // the length of the head as it came, over HTTP/1
 }
@@ -146,13 +152,17 @@ var watchedIDs atomic.Int64
 
 // watched is one request that a Watch is told of.
 type watched struct {
-	w        *Watch
-	id       string
-	document string
-	page     string
-	r        Request
-	times    timed
-	begun    time.Time
+	w         *Watch
+	id        string
+	document  string
+	page      string
+	r         Request
+	times     timed
+	jar       *cookies.CookieJar // nil if no cookies go with it, nor are kept
+	asked     cookies.Asked
+	takes     []cookies.Considered
+	elsewhere bool
+	begun     time.Time
 
 	mu   sync.Mutex
 	sent bool
@@ -204,6 +214,17 @@ func (t *watched) kind() string {
 
 func (t *watched) on() bool { return t != nil && t.w.some.Load() }
 
+// asks is told which cookies are looked for, before goes.
+func (t *watched) asks(jar *cookies.CookieJar, r cookies.Asked) {
+	if !t.on() {
+		return
+	}
+	takes, elsewhere := jar.Consider(r)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.jar, t.asked, t.takes, t.elsewhere = jar, r, takes, elsewhere
+}
+
 // goes is told before a request goes out, with everything that it has.
 func (t *watched) goes(r *http.Request) {
 	if !t.on() {
@@ -219,7 +240,7 @@ func (t *watched) goes(r *http.Request) {
 		return
 	}
 	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
-	s.Wire = true
+	s.Wire, s.Cookies, s.Elsewhere = true, t.takes, t.elsewhere
 	if t.sent {
 		s.Redirect = t.last
 	}
@@ -252,6 +273,10 @@ func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	a.Partition = t.asked.Partition
+	if kept == "" {
+		a.Refused = t.jar.Refuses(t.asked, resp.Header)
+	}
 	if !t.over {
 		t.last = a
 	}

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"godeep/pkg/web/cookies"
 )
 
 // recorded keeps what comes over each connection, in the order they were opened.
@@ -63,6 +65,7 @@ func TestWatchSendsTheSame(t *testing.T) {
 		srv.Start()
 		defer srv.Close()
 		f := New()
+		f.SetCookieJar(cookies.NewCookieJar())
 		ctx := t.Context()
 		if how != "none" {
 			w := new(Watch)

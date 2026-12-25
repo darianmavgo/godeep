@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/wire"
 )
@@ -159,6 +160,28 @@ func joined(h http.Header, spell func(string) string) map[string]string {
 		m[spell(name)] = strings.Join(l, with)
 	}
 	return m
+}
+
+// associated has the cookies that went with a request, and those of the site that
+// stayed behind.
+func associated(l []cookies.Considered) []any {
+	out := make([]any, len(l))
+	for i, c := range l {
+		out[i] = map[string]any{"cookie": shownCookie(c.Kept), "blockedReasons": append([]string{}, c.Why...), "exemptionReason": "None"}
+	}
+	return out
+}
+
+func refusedCookies(l []cookies.Refused) []any {
+	out := make([]any, len(l))
+	for i, c := range l {
+		m := map[string]any{"blockedReasons": c.Why, "cookieLine": c.Line}
+		if c.Cookie != nil {
+			m["cookie"] = shownCookie(*c.Cookie)
+		}
+		out[i] = m
+	}
+	return out
 }
 
 // spelling is how names of headers are written over a protocol.
@@ -312,7 +335,7 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	if !r.told {
 		r.told = true
 		n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-			"requestId": r.id, "associatedCookies": []any{}, "headers": sentHeaders(a, r.sent.Method, len(r.sent.Body)),
+			"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": sentHeaders(a, r.sent.Method, len(r.sent.Body)),
 			"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
 		})
 	}
@@ -323,10 +346,14 @@ func (n *network) extra(r *request, a *fetch.Answered) {
 	case "loopback":
 		space = "Loopback"
 	}
-	n.s.Event("Network.responseReceivedExtraInfo", map[string]any{
-		"requestId": r.id, "blockedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
+	e := map[string]any{
+		"requestId": r.id, "blockedCookies": refusedCookies(a.Refused), "exemptedCookies": []any{}, "headers": joined(a.Header, spelling(a.Protocol)),
 		"resourceIPAddressSpace": space, "statusCode": a.Status,
-	})
+	}
+	if site, cross := cookies.TopSite(a.Partition); site != "" {
+		e["cookiePartitionKey"], e["cookiePartitionKeyOpaque"] = partitionKey{site, cross}, false
+	}
+	n.s.Event("Network.responseReceivedExtraInfo", e)
 }
 
 func (n *network) answered(r *request, a *fetch.Answered) {
@@ -352,7 +379,7 @@ func (n *network) ended(r *request, t *fetch.Ended) {
 		if !r.told && r.sent.Wire { // it went out, and nothing came
 			r.told = true
 			n.s.Event("Network.requestWillBeSentExtraInfo", map[string]any{
-				"requestId": r.id, "associatedCookies": []any{}, "headers": joined(r.sent.Header, wire.Spelled),
+				"requestId": r.id, "associatedCookies": associated(r.sent.Cookies), "siteHasCookieInOtherPartition": r.sent.Elsewhere, "headers": joined(r.sent.Header, wire.Spelled),
 				"connectTiming": map[string]any{"requestTime": Timestamp(r.sent.At)},
 			})
 		}
