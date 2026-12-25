@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1092 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1093 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -55,6 +55,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | @supports, :dir() and :lang() | 2026-12-23 20:14 |  |  | Conditions are evaluated: Chrome's answer for 150 of 162 tried. Wikipedia's search icon and radio buttons now as in Chrome. CSS nesting is still missing. |
 | BBC load | 2026-12-23 20:52 |  |  | The load event of a picture no longer reaches the window, which made BBC hang in 1 of 7 loads; 12 of 12 finished after it. Its ad frame stays blank and there is a gap above the first stories |
 | Background tabs | 2026-12-23 21:51 |  | 2026-12-23 23:36 | document.hidden, visibilityState, hasFocus and visibilitychange tell a page and its frames when their tab is behind another; it has no animation frames there and runs its scripts once a second, or once a minute after 5 minutes without media or a pop-up. Mac, 6e2afb83: an animated page got hidden, then visible, and Gomium's share of a core went from 2-12 % to 0 while it was behind. |
+| CSS Typed OM | 2026-12-25 00:49 | n/a |  | attributeStyleMap, computedStyleMap(), CSSStyleRule.styleMap and all value classes, after Chromium 162's source; 11,787 of the 11,838 Typed OM tests in Chromium's own suite that Chromium passes pass here. Left: CSS.registerProperty, white-space-collapse, texts that CSSOM does not shorten yet. Not tested on the Mac. |
 | CSS gradients and layered backgrounds | 2026-12-23 20:14 |  |  | Linear, radial, conic and repeating gradients, several layers, background-clip:text and masks look as in Chrome on 26 examples. Not yet seen on Parallels or the Mac. |
 | Calculated round corners | 2026-12-23 22:27 |  |  | border-radius with calc, min, max and clamp is round (it was square), see-through pills have no line in the middle, no seam between a shadow and its box: equal to Chrome on a test page but for 0.01% of pixels; not checked on the Mac |
 | Chromium mode | 2026-12-24 08:55 |  | 2026-12-24 13:33 | Gomium's defaults are Chromium 159's, from a table of modes (chromium, native, dev) in godeep.db: 50 values with their source file and whether Gomium follows them. Commands list, compare and choose modes. modecheck compares a real Chrome with Gomium on local pages: 1342 answers the same, 582 not, recorded in the table. Not run on the Mac; left: TLS hello, header order, HTTP/2 settings, icons in webterm, hints about the screen. Mac, b64bc650, 12-24 13:33: --choose-mode and --modes work, the user agent of googlechrome159 reaches a page; H.264 1080p plays in it (1 of 238 pictures dropped). |

@@ -82,6 +82,10 @@ func (r *Runtime) initCSSOMHost() {
 //	__cssom("canon", name)        canonical dashed property, or "" if unknown
 //	__cssom("value", name, v)     the serialized value, or null if invalid
 //	__cssom("parse", cssText)     [[name, value, "important"|""], ...]
+//	__cssom("typed", name)        what CSS Typed OM takes for a property (typed.go)
+//	__cssom("calcTree", text)     a calculation as lists (css.CalcTree)
+//	__cssom("calcFrom", lists)    [its text, its lists], or null (css.CalcFromTree)
+//	__cssom("num", v, unit)       a number as CSS text
 //	__cssom("supports", p[, v])   CSS.supports
 func cssomCall(a []any) (any, error) {
 	op := ""
@@ -123,6 +127,27 @@ func cssomCall(a []any) (any, error) {
 			out[i] = []any{d.name, d.value, d.prio}
 		}
 		return out, nil
+	case "typed":
+		return typedProps()[arg(1)], nil
+	case "calcTree":
+		if t := css.CalcTree(arg(1)); t != nil {
+			return t, nil
+		}
+		return nil, nil
+	case "calcFrom":
+		if len(a) > 1 {
+			if t, ok := a[1].([]any); ok {
+				if text, tree := css.CalcFromTree(t); text != "" {
+					return []any{text, tree}, nil
+				}
+			}
+		}
+		return nil, nil
+	case "num":
+		if len(a) > 2 {
+			return css.NumText(toFloat(a[1]), arg(2)), nil
+		}
+		return nil, nil
 	case "supports":
 		if len(a) >= 3 {
 			return cssomSupportsDecl(arg(1), arg(2)), nil

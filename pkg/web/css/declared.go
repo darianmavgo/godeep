@@ -39,6 +39,7 @@ func init() {
 		computedNames = append(computedNames, f[0])
 		computedProps[f[0]] = computedProp{f[2], f[1] == "i"}
 	}
+	computedProps["page"] = computedProp{"auto", false} // answered, but not listed
 }
 
 // ComputedNames are the properties that getComputedStyle lists, in order.

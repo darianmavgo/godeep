@@ -2019,7 +2019,7 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    computedStyleMap() { return new Map(); }
+    computedStyleMap() { checkNode(this); return _int.__computedMap(this, idOf(this)); }
     pseudo() { return null; }
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
@@ -2415,7 +2415,7 @@
     popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
     focusGroup: { configurable: true, enumerable: true, get() { checkNode(this); return {}; }, set() { checkNode(this); } },
     focusGroupStart: { configurable: true, enumerable: true, get() { checkNode(this); return false; }, set() { checkNode(this); } },
-    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return new Map(); } },
+    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return _int.__styleMap(this); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
   });
 
@@ -3576,6 +3576,7 @@
 
   // SVG: one class with the common geometry methods.
   class SVGElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
@@ -3613,6 +3614,7 @@
     }
   }
   class MathMLElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }

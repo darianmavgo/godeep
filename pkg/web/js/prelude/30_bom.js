@@ -2047,6 +2047,7 @@
         return c.slice(0, -1) + "\\" + (code < 0x20 || code === 0x7f || last >= "0" && last <= "9" ? code.toString(16) + " " : last);
       });
     },
+    ..._int.__cssUnits,
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
@@ -2357,6 +2358,7 @@
     set selectorText(v) { this._set(String(v) + " { " + ruleBody(this._text) + " }"); }
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }
+    get styleMap() { return _int.__styleMap(this); }
     get cssText() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
     set cssText(_) {}
   }
