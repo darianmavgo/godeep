@@ -3654,7 +3654,7 @@
     for (const el of path) {
       if (el.nodeType !== 1 || !/^(input|a|area|button|label|select|textarea|summary)$/.test(el.localName)) {
         if (!ev.bubbles) return null;
-        inPopover ||= el.nodeType === 1 && rawD("hasAttr", el[ID], "popover");
+        inPopover ||= el.nodeType === 1 && el.hasAttribute("popover");
         continue;
       }
       if (ev.isTrusted && off(el)) return null; // what a person does; a script's event works
