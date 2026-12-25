@@ -1002,7 +1002,15 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					}
 					return ""
 				}
-				if vb := findUseVB(cur); vb != "" {
+				vb := findUseVB(cur)
+				if vb == "" && styles[n].Zoomed() != 1 { // what is in it grows, too
+					w, werr := strconv.ParseFloat(cur.Get("width"), 64)
+					h, herr := strconv.ParseFloat(cur.Get("height"), 64)
+					if werr == nil && herr == nil {
+						vb = fmt.Sprintf("0 0 %g %g", w, h)
+					}
+				}
+				if vb != "" {
 					b.WriteString(` viewBox="`)
 					b.WriteString(vb)
 					b.WriteByte('"')
@@ -3411,7 +3419,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 				for i, e := range l {
 					out[i] = []any{e.name, e.value}
 					if n := fields[i]; n != nil {
-						out[i] = []any{e.name, p.JSDOM.ID(n)}
+						id := p.JSDOM.ID(n)
+						if n.IsField() {
+							id = -id
+						}
+						out[i] = []any{e.name, id}
 					}
 				}
 				return out, nil

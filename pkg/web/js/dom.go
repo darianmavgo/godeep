@@ -898,6 +898,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "defined": // n has been made a custom element
 		if n != nil && n.State&dom.Defined == 0 {
 			n.State |= dom.Defined
+			if arg(1) == true { // it takes part in forms
+				n.OfOwn().Field = true
+				if at := n.Parent; at != nil {
+					d.changedIn(at)
+				}
+			}
 			n.MarkStyle(dom.StyleAttr)
 			d.changed()
 		}
@@ -1462,6 +1468,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return []any{0.0, 0.0, 0.0, 0.0}, nil
 		}
 		return []any{x, y, w, h}, nil
+	case "size": // as rect, and as it is before zoom
+		x, y, w, h, _ := d.rect(n)
+		z := d.zoom(n)
+		return []any{x, y, w / z, h / z}, nil
 	case "pieces": // [x, y, w, h, ...] of an element, by line
 		out := []any{}
 		if host, ok := d.host.(interface{ Rects(*dom.Node) []float64 }); ok && n != nil && n.NS != "svg" {
@@ -1482,7 +1492,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "offset":
 		x, y, parent := d.offset(n)
-		return []any{x, y, d.ID(parent)}, nil
+		z := d.zoom(n)
+		return []any{x / z, y / z, d.ID(parent)}, nil
 	case "inner": // the size of what is in the box of n, if it has one
 		_, _, w, h, ok := d.flat(n)
 		if !ok {
@@ -1490,13 +1501,16 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		w -= d.px(n, "border-left-width") + d.px(n, "border-right-width") + d.px(n, "padding-left") + d.px(n, "padding-right")
 		h -= d.px(n, "border-top-width") + d.px(n, "border-bottom-width") + d.px(n, "padding-top") + d.px(n, "padding-bottom")
-		return []any{math.Round(max(0, w)), math.Round(max(0, h))}, nil
+		z := d.zoom(n)
+		return []any{math.Round(max(0, w/z)), math.Round(max(0, h/z))}, nil
 	case "client":
 		x, y, w, h := d.client(n)
-		return []any{x, y, w, h}, nil
+		z := d.zoom(n)
+		return []any{x / z, y / z, w / z, h / z}, nil
 	case "scrollSize":
 		w, h := d.scrollSize(n)
-		return []any{w, h}, nil
+		z := d.zoom(n)
+		return []any{w / z, h / z}, nil
 	case "flaws": // whether a control is checked, what is wrong with it, the message and a second line
 		f := forms.Flaws(n)
 		if !forms.Checked(n) {
@@ -1504,6 +1518,40 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
+	case "field": // the form of a custom element, and whether it is disabled, in the tree arg(1) if that isn't 0
+		form, off := n.Form(), forms.Disabled(n)
+		if in := node(1); in != nil {
+			if form != nil && !in.Contains(form) {
+				form = nil
+			}
+			off = forms.DisabledIn(n, in)
+		}
+		return []any{d.ID(form), off}, nil
+	case "said": // what a custom element says the person is told
+		if n.Own == nil || n.Own.Flaws == 0 {
+			return "", nil
+		}
+		return n.Own.Message, nil
+	case "fieldFlaws": // what a custom element says is wrong with it
+		o := n.OfOwn()
+		o.Flaws, o.Message = uint16(toFloat(arg(1))), toStr(arg(2))
+		n.MarkStyle(dom.StyleAttr)
+		d.attrChanged(n, "class")
+		return nil, nil
+	case "states": // of a custom element, for :state()
+		o := n.OfOwn()
+		o.States = nil
+		if l, ok := arg(1).([]any); ok {
+			for _, s := range l {
+				o.States = append(o.States, toStr(s))
+			}
+		}
+		if n.State &^= dom.Named; len(o.States) > 0 {
+			n.State |= dom.Named
+		}
+		n.MarkStyle(dom.StyleAttr)
+		d.attrChanged(n, "class")
+		return nil, nil
 	case "setCustom":
 		if n.State&dom.Custom != 0 != (arg(1) == true) {
 			n.State ^= dom.Custom
@@ -1539,12 +1587,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(d.scroller(n)), nil
 	case "scrolled":
 		x, y := d.scrolled(n)
-		return []any{x, y}, nil
+		z := d.zoom(n)
+		return []any{x / z, y / z}, nil
 	case "scrollElement":
 		if s, ok := d.host.(interface {
 			ScrollElement(n *dom.Node, x, y float64)
 		}); ok && d.shown(n) {
-			s.ScrollElement(n, toFloat(arg(1)), toFloat(arg(2)))
+			z := d.zoom(n)
+			s.ScrollElement(n, toFloat(arg(1))*z, toFloat(arg(2))*z)
 		}
 		return nil, nil
 	case "adopt":
@@ -1564,10 +1614,18 @@ func (d *DOM) scrolled(n *dom.Node) (x, y float64) {
 	return 0, 0
 }
 
-// px is a length n has, such as border-left-width.
+// px is a length n has, such as border-left-width, as it is used.
 func (d *DOM) px(n *dom.Node, prop string) float64 {
 	v, _ := strconv.ParseFloat(strings.TrimSuffix(d.host.ComputedStyle(n, prop), "px"), 64)
-	return v
+	return v * d.zoom(n)
+}
+
+// zoom is how much larger than its style says n is, 1 for most.
+func (d *DOM) zoom(n *dom.Node) float64 {
+	if h, ok := d.host.(interface{ Zoomed(*dom.Node) float64 }); ok && n != nil && n.Type == dom.TypeElement {
+		return h.Zoomed(n)
+	}
+	return 1
 }
 
 // offset is the offsetParent of n, and where n is in it (CSSOM View 7).

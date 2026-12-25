@@ -24,7 +24,7 @@ func (e *engine) words(n *dom.Node, st *css.Style) []atom {
 	w, ok := e.wordsOf[key]
 	if !ok {
 		room := e.atomRoom()
-		e.appendText(n.Text, st, &room)
+		e.appendText(n, n.Text, st, &room)
 		for i := range room {
 			room[i].node = parent(n)
 		}

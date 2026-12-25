@@ -66,30 +66,67 @@ func inLanguage(n *dom.Node, langs []string) bool {
 	return false
 }
 
-// turnSides gives what was declared for the start and the end of a line the
-// sides that these are where text runs to the left. They were parsed as if it
-// ran to the right.
-func turnSides(wins *[propCount]winner, mask *[4]uint64, l, r propID) {
-	has := func(id propID) bool { return mask[id>>6]&(1<<(id&63)) != 0 }
-	set := func(id propID, w winner, ok bool) {
-		wins[id] = w
-		if mask[id>>6] &^= 1 << (id & 63); ok {
-			mask[id>>6] |= 1 << (id & 63)
+// otherSides are the best declarations for a side by its place, where one for
+// the start or the end of a line has won, and the other way around: which side
+// those are is only known when the direction is.
+type otherSides []struct {
+	id propID
+	w  winner
+}
+
+// put keeps w for id. If it lost to what has won, it has to be better than the
+// one that is kept.
+func (o *otherSides) put(id propID, w winner, lost bool) {
+	for i := range *o {
+		if at := &(*o)[i]; at.id == id {
+			if !lost || at.w.beatenBy(w.key, w.near, w.order) {
+				at.w = w
+			}
+			return
 		}
 	}
-	a, b, hasA, hasB := wins[l], wins[r], has(l), has(r)
-	inA, inB := hasA && a.parsed.inline, hasB && b.parsed.inline
-	switch {
-	case inA && inB:
-		set(l, b, true)
-		set(r, a, true)
-	case inA:
-		if set(l, winner{}, false); !hasB || b.beatenBy(a.key, a.near, a.order) {
-			set(r, a, true)
+	*o = append(*o, struct {
+		id propID
+		w  winner
+	}{id, w})
+}
+
+// turn gives what was declared for the start and the end of a line the sides
+// that these are where text runs to the left. They were parsed as if it ran to
+// the right.
+func (o otherSides) turn(wins *[propCount]winner, mask *[4]uint64, l, r propID) {
+	var placed, inline [2]*winner // for the left and the right
+	for i, id := range [2]propID{l, r} {
+		file := func(w winner) {
+			if w.parsed.inline {
+				inline[1-i] = &w
+			} else {
+				placed[i] = &w
+			}
 		}
-	case inB:
-		if set(r, winner{}, false); !hasA || a.beatenBy(b.key, b.near, b.order) {
-			set(l, b, true)
+		if mask[id>>6]&(1<<(id&63)) != 0 {
+			file(wins[id])
 		}
+		for _, other := range o {
+			if other.id == id {
+				file(other.w)
+			}
+		}
+	}
+	if inline[0] == nil && inline[1] == nil {
+		return
+	}
+	for i, id := range [2]propID{l, r} {
+		best := placed[i]
+		if in := inline[i]; best == nil || in != nil && best.beatenBy(in.key, in.near, in.order) {
+			best = in
+		}
+		if best == nil {
+			wins[id] = winner{}
+			mask[id>>6] &^= 1 << (id & 63)
+			continue
+		}
+		wins[id] = *best
+		mask[id>>6] |= 1 << (id & 63)
 	}
 }

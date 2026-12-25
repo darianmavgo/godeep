@@ -66,11 +66,14 @@ func Value(n *dom.Node) string {
 }
 
 // Disabled reports whether n is, itself or by a fieldset around it.
-func Disabled(n *dom.Node) bool {
+func Disabled(n *dom.Node) bool { return DisabledIn(n, nil) }
+
+// DisabledIn is Disabled as if in had nothing around it.
+func DisabledIn(n, in *dom.Node) bool {
 	if n.HasAttr("disabled") {
 		return true
 	}
-	for from, up := n, n.Parent; up != nil; from, up = up, up.Parent {
+	for from, up := n, n.Parent; up != nil && from != in; from, up = up, up.Parent {
 		if up.Tag != "fieldset" || !up.HasAttr("disabled") {
 			continue
 		}
@@ -115,7 +118,9 @@ func Checked(n *dom.Node) bool {
 		}
 	case "select":
 	default:
-		return false
+		if !n.IsField() || n.HasAttr("readonly") {
+			return false
+		}
 	}
 	for up := n.Parent; up != nil; up = up.Parent {
 		if up.Tag == "datalist" {
@@ -177,6 +182,9 @@ func Flaws(n *dom.Node) (f Flaw) {
 		return f
 	case "input", "textarea":
 	default:
+		if n.IsField() {
+			return Flaw(n.Own.Flaws)
+		}
 		return f
 	}
 	fixed := Disabled(n) || n.HasAttr("readonly") && (n.Tag == "textarea" || takesReadOnly(n))
@@ -363,6 +371,15 @@ func wrongAddress(n *dom.Node, v string) (string, bool) {
 // Message is what to tell the person about a flaw of n, as Chromium says it.
 // sub is a second line. One that a script has set isn't known here.
 func Message(n *dom.Node, f Flaw) (text, sub string) {
+	if n.IsField() {
+		if f == 0 {
+			return "", ""
+		}
+		if f&PatternMismatch != 0 {
+			sub = n.Get("title")
+		}
+		return n.Own.Message, sub
+	}
 	t := n.Tag
 	if t == "input" {
 		t = Type(n)
@@ -564,5 +581,5 @@ func Mark(doc *dom.Node) {
 }
 
 func isControl(n *dom.Node) bool {
-	return n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea" || n.Tag == "button"
+	return n.Tag == "input" || n.Tag == "select" || n.Tag == "textarea" || n.Tag == "button" || n.IsField()
 }

@@ -30,7 +30,7 @@ var eachFile int
 
 func main() {
 	home, _ := os.UserHomeDir()
-	suites := flag.String("suite", "css,values,motion,members,boxes,blink", "which suites to run")
+	suites := flag.String("suite", "css,values,shorthands,motion,members,boxes,blink", "which suites to run")
 	src := flag.String("src", filepath.Join(home, "Documents", "chromium_project", "chromium", "src"), "Chromium's source")
 	program := flag.String("chrome", "", "the Chromium to compare with (default: the one of version "+webref.ChromiumVersion+")")
 	sites := flag.String("sites", "", "folder of saved sites, to weigh the gaps by; needed once, the counts are kept")
@@ -94,8 +94,11 @@ func main() {
 			}
 			r.weigh = func(g string) int { return u["prop "+g] }
 			r.kind = cssKind
-		case "motion":
+		case "motion", "shorthands":
 			pages, err := motionPages(*src, u)
+			if name == "shorthands" {
+				pages, err = shorthandPages(*src, u)
+			}
 			check(err)
 			r = c.compare(pages)
 			r.weigh = func(g string) int { return u["prop "+g] }
@@ -103,7 +106,9 @@ func main() {
 				name, _, _ := strings.Cut(q, ": ")
 				return name, r.weigh(name)
 			}
-			r.kind = motionKind
+			if r.kind = motionKind; name == "shorthands" {
+				r.kind = shorthandKind
+			}
 		case "boxes":
 			r, small := c.boxes(u, *seed, *n, *shrink)
 			fmt.Printf("boxes: %d of %d small pages are Chromium's (%.2f%%), %d pages broken, in %v\n", r.same, r.asked, 100*float64(r.same)/float64(r.asked), len(r.broken), time.Since(begun).Round(time.Second))
