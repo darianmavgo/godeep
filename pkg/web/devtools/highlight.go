@@ -278,8 +278,8 @@ func (h highlighter) node(n *dom.Node, c *highlightConfig, info bool) obj {
 	return out
 }
 
-// number is a number as Chromium writes those of 32 bits.
-func number(v float64) string { return strconv.FormatFloat(float64(float32(v)), 'g', 6, 64) }
+// numberText is a number as Chromium writes those of 32 bits.
+func numberText(v float64) string { return strconv.FormatFloat(float64(float32(v)), 'g', 6, 64) }
 
 // info is what the tooltip says.
 func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
@@ -323,7 +323,7 @@ func (h highlighter) info(p *content.Page, n, of *dom.Node, tag string) obj {
 	} else if q, ok := p.QuadsOf(n); ok {
 		width, height = q.Width, q.Height
 	}
-	out["nodeWidth"], out["nodeHeight"] = number(width), number(height)
+	out["nodeWidth"], out["nodeHeight"] = numberText(width), numberText(height)
 	out["isKeyboardFocusable"] = of == nil && p.KeyboardFocusable(n)
 	out["accessibleName"], out["accessibleRole"] = "", ""
 	if of == nil {
