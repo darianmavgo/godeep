@@ -125,3 +125,13 @@ func (j *CookieJar) Drop(ctx context.Context, name, domain, path, topSite string
 		return c.Name == name && c.kept().Domain == domain && (path == "" || c.Path == path) && c.PartitionKey == partition
 	})
 }
+
+// DropHost deletes the cookies that only host gets, of every partition, as Chromium does
+// when all that a site keeps is cleared (cookie_deletion_info.cc).
+func (j *CookieJar) DropHost(ctx context.Context, host string) error {
+	if j == nil {
+		return nil
+	}
+	host = canonicalHost(host)
+	return j.clearThose(ctx, func(c *storedCookie) bool { return c.HostOnly && c.Domain == host })
+}
