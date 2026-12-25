@@ -76,6 +76,11 @@ func TestMP3InMP4(t *testing.T) {
 			t.Errorf("%s: %q, %q", c, a, b)
 		}
 	}
+	for _, c := range []string{"mp4a.6b", "MP4A.6B", "Mp3", "mp4a.68"} { // Chromium 162 knows no such names
+		if a, b := p.mediaType(`audio/mp4; codecs="`+c+`"`), p.mediaType(`audio/mpeg; codecs="`+c+`"`); a != "" || b != "" {
+			t.Errorf("%s: %q, %q", c, a, b)
+		}
+	}
 }
 
 func TestMP3(t *testing.T) {

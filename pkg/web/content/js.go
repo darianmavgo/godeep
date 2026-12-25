@@ -498,6 +498,7 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
+	rt.DocumentURL = p.URL
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
@@ -2177,16 +2178,27 @@ func (p *Page) ElementAt(x, y float64) *dom.Node {
 	}
 	n := box.HitTest(x+p.scrollX, y+p.scrollY, p.view())
 	for n != nil && n.Type != dom.TypeElement {
-		n = n.Parent
+		if n.Parent == nil {
+			n = n.ShadowHost
+		} else {
+			n = n.Parent
+		}
 	}
 	if n == nil {
 		return p.Doc.First("html")
 	}
-	// The page doesn't see into shadow trees.
-	for up := n; up != nil; up = up.Parent {
-		if up.ShadowHost != nil {
-			n = up.ShadowHost
-			up = n
+	// A text in a slot is of the host, which gave it.
+	for n.Tag == "slot" {
+		in := n.AssignedNodes()
+		i := slices.IndexFunc(in, func(c *dom.Node) bool {
+			return c.Tag == "slot" || c.Type == dom.TypeText && strings.TrimSpace(c.Text) != ""
+		})
+		if i < 0 {
+			break
+		}
+		if n = in[i]; n.Type == dom.TypeText {
+			n = n.Parent
+			break
 		}
 	}
 	return n

@@ -4,6 +4,15 @@
 (function () {
   const g = globalThis, _int = g.__internal;
   _int.__fields();
+  // What the text of an event attribute doesn't take for a variable.
+  for (const [names, words] of [["CharacterData DocumentType", "after before remove replaceWith"], ["Document", "append fullscreen prepend replaceChildren"],
+    ["DocumentFragment", "append prepend replaceChildren"], ["Element", "after append before prepend remove replaceChildren replaceWith slot"]]) {
+    for (const name of names.split(" ")) {
+      const value = Object.create(null);
+      for (const w of words.split(" ")) value[w] = true;
+      if (g[name]) Object.defineProperty(g[name].prototype, Symbol.unscopables, { value, configurable: true });
+    }
+  }
   const nav = g.navigator || {}, doc = g.document;
   const only = {
     Geolocation: nav.geolocation, MediaDevices: nav.mediaDevices, MediaSession: nav.mediaSession, MediaCapabilities: nav.mediaCapabilities,
