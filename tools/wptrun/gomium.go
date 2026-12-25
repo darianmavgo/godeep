@@ -20,10 +20,12 @@ import (
 	"gioui.org/unit"
 
 	"godeep/apps/gomium/gomiumgio"
+	"godeep/board/computer"
 	"godeep/pkg/panel"
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/mode"
 )
 
 const viewW, viewH = 800, 600
@@ -65,7 +67,7 @@ func address(url string) string {
 	return "http://web-platform.test:8000" + url
 }
 
-// browser is Gomium's window without a screen.
+// browser is Gomium's window without a screen, in the mode that is to be as Chromium.
 type browser struct {
 	win    *gomiumgio.Window
 	router input.Router
@@ -93,6 +95,7 @@ func openGomium(target string) *browser {
 			return local.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
 		},
 	}
+	f.SetMode(mode.Chromium().On(mode.Computer{Memory: computer.Memory(), System: computer.SystemVersion()}))
 	th := panel.Theme(color.NRGBA{R: 0x2b, G: 0x2d, B: 0x31, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, color.NRGBA{G: 0xbc, B: 0xd7, A: 255}, nil, nil)
 	b := &browser{size: image.Pt(viewW, viewH+80)}
 	b.win = gomiumgio.New(th, gomiumgio.Options{

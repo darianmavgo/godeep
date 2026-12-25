@@ -29,6 +29,8 @@ var webvideoJS string
 type videoName struct {
 	codec   string // vp8, vp9, av1, avc, hevc or theora
 	profile int
+	depth   int   // of VP9
+	chroma  int   // of VP9: 420, 422 or 444
 	colors  []int // primaries, transfer, matrix and range (ISO/IEC 23091-2), nil: not said
 }
 
@@ -80,6 +82,13 @@ func parseVideoName(c string) (n videoName, ok bool) {
 		}
 		n.codec, n.profile = "vp9", nums[1]
 		level, depth := nums[2], nums[3]
+		n.depth, n.chroma = depth, 420
+		if n.profile&1 == 1 {
+			n.chroma = 422
+			if len(f) > 4 {
+				n.chroma = [4]int{420, 420, 422, 444}[min(nums[4], 3)]
+			}
+		}
 		return n, n.profile <= 3 && level >= 10 && level <= 62 && (level%10 <= 1 || level == 52 || level == 62) &&
 			(depth == 8 || depth == 10 || depth == 12) && (len(f) < 5 || nums[4] <= 3) && colorsAt(5)
 	case "av01":
@@ -563,12 +572,13 @@ func (p *Page) videoCall(what string, args []value.Value) value.Value {
 			out = append(out, value.FromNumber(float64(v)))
 		}
 		return array(out...)
-	case "encoder": // [name] -> the kind of video that means, "" if not one, and whether it can be written
+	case "encoder": // [name] -> the kind of video that means, "" if not one, whether it can be written, and VP9's profile, depth and chroma
 		_, n, known := p.videoCodec(args[0].Str())
 		if !known {
 			n.codec = ""
 		}
-		return array(value.FromString(n.codec), value.FromBool(n.codec == "vp8" && !p.barred(args[0].Str())))
+		return array(value.FromString(n.codec), value.FromBool((n.codec == "vp8" || n.codec == "vp9") && !p.barred(args[0].Str())),
+			value.FromNumber(float64(n.profile)), value.FromNumber(float64(n.depth)), value.FromNumber(float64(n.chroma)))
 	case "key": // [name, bytes]
 		if len(args) > 1 {
 			n, _ := parseVideoName(args[0].Str())
