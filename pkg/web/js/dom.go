@@ -97,6 +97,7 @@ type DOM struct {
 	tells    bool
 
 	shadows bool // there are or were shadow roots
+	filled  shownState
 
 	slots dom.SlotChanges // since a script was last told
 }
@@ -149,6 +150,9 @@ func (d *DOM) scan(n *dom.Node) {
 			}
 		}
 		d.nameDoc(e)
+		if isHTML(e, "selectedcontent") {
+			d.firstShown()
+		}
 		if e.Content != nil {
 			d.scan(e.Content)
 		}
@@ -236,6 +240,7 @@ func BindDOM(r *Runtime, doc *dom.Node, host Host) *DOM {
 	r.dom = d
 	d.learn(doc)
 	doc.Walk(func(n *dom.Node) { d.shadows = d.shadows || n.ShadowRoot != nil })
+	d.startShown()
 	r.Register("__dom", d.call)
 	d.registerFast()
 	d.registerNamed()
@@ -581,12 +586,15 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(l), nil
 	case "controls": // of a form
 		return d.idList(n.Controls()), nil
-	case "called", "calledIn": // the fields of a form with a name or id, or else the pictures
+	case "called", "calledIn", "calledPictures": // the fields of a form with a name or id, or else the pictures
 		name := toStr(arg(1))
 		l := n.Controls()
 		not := func(c *dom.Node) bool { return name == "" || c.Get("id") != name && c.Get("name") != name }
 		l = slices.DeleteFunc(l, not)
-		if len(l) == 0 && op == "called" {
+		if op == "calledPictures" {
+			l = nil
+		}
+		if len(l) == 0 && op != "calledIn" {
 			n.Root().Walk(func(c *dom.Node) {
 				if c.Type == dom.TypeElement && c.NS == "" && c.Tag == "img" && !not(c) && c.Form() == n {
 					l = append(l, c)
@@ -861,11 +869,40 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "create":
 		el := dom.NewElement(d.owner(node(1)), asciiLower(toStr(arg(0))))
+		if el.Tag == "selectedcontent" {
+			d.firstShown()
+		}
 		return d.ID(el), nil
 	case "createNS":
 		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
 		el.NS = dom.ShortNS(toStr(arg(0)))
+		if isHTML(el, "selectedcontent") {
+			d.firstShown()
+		}
 		return d.ID(el), nil
+	case "shows":
+		d.filled.asked = true
+		return d.filled.any, nil
+	case "choices": // whether an attribute has changed, whether moveBefore is at work
+		now, later := d.choices(arg(0) == true, arg(1) == true)
+		return []any{d.idList(now), d.idList(later)}, nil
+	case "choicesParsed":
+		return d.idList(d.parsedShown(n)), nil
+	case "choicePending":
+		s := d.showingOf(n, false)
+		return s != nil && s.pending, nil
+	case "showing": // the selectedcontents of a select, which are filled now
+		s := d.showingOf(n, false)
+		if s == nil {
+			return nil, nil
+		}
+		s.pending = false
+		if s.look(n); s.many {
+			return nil, nil
+		}
+		return d.idList(shownIn(n)), nil
+	case "choiceCopy":
+		return d.idList(d.choiceCopy(n)), nil
 	case "createText":
 		return d.ID(&dom.Node{Type: dom.TypeText, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
@@ -2142,6 +2179,9 @@ func asksFocus(nodes []*dom.Node) (yes bool) {
 }
 
 func (d *DOM) came(nodes []*dom.Node) {
+	if d.filled.any {
+		d.cameShown(nodes)
+	}
 	if d.shadows {
 		d.slots.Came(nodes)
 	}

@@ -43,6 +43,7 @@ type sheets struct {
 	made     map[int]*sheet         // by the number the script gave it
 	adopted  map[*dom.Node][]*sheet // by document or shadow root
 	ua       *css.Block
+	quirky   bool                // ua is for quirks mode
 	fonts    map[*css.Block]bool // whose @font-face rules are declared
 	dirty    bool
 	gen      int
@@ -212,12 +213,14 @@ func (s *sheet) list() []string {
 // loadSheets gives the styler the rules of all stylesheets.
 func (p *Page) loadSheets() {
 	s := &p.sheets
-	if p.styler == nil {
+	if q := quirky(p.Doc); p.styler == nil || q != s.quirky { // document.write changes the mode
 		ua := css.UserAgent
-		if quirky(p.Doc) {
+		if s.quirky = q; q {
 			ua += css.QuirkySheet
 		}
 		s.ua = css.NewBlock(ua, css.OriginUA)
+	}
+	if p.styler == nil {
 		for _, sh := range s.of {
 			sh.forget()
 		}
