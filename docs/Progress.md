@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1169 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1170 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1120,6 +1120,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| MP4 files as they are recorded | 2026-12-25 06:16 |  |  | MediaRecorder writes video/mp4 and audio/mp4 with VP9 and Opus, in one go or in parts. Files recorded in Gomium on Windows play in Chromium 162, muted. AV1 in them isn't written. Not run on the Mac |
 | MP4 writer, fast start | 2026-12-17 09:21 |  | 2026-12-17 09:31 | A 5 s film recorded by hand on the Mac at 09:34: ffmpeg decodes all of it on the host without an error, 1920x1080 H.264 High with 150 pictures, and AAC. It also played to its end on the Mac. |
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
 
