@@ -36,6 +36,9 @@ func (b *BroadcastBus) forget(ctx context.Context, st *settings.Store, key strin
 	}
 	databases := b.idb
 	b.mu.RUnlock()
+	for _, local := range []bool{true, false} {
+		defer b.tellStorage(nil, StorageChange{Local: local, Key: SerializedKey(key)})
+	}
 
 	var its *Page
 	sessionMu.Lock()

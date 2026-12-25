@@ -45,7 +45,7 @@ type attachedEvent struct {
 	Waiting   bool       `json:"waitingForDebugger"`
 }
 
-func connect(t *testing.T, b *tab) *targetClient {
+func connectTargets(t *testing.T, b *tab) *targetClient {
 	c := &targetClient{t: t, tab: b}
 	c.s = NewSession(b, func(m []byte) {
 		var in message
@@ -168,7 +168,7 @@ func TestTargetWorkers(t *testing.T) {
 		"/w.js":     `postMessage("ran"); const inner = new Worker("/inner.js"); inner.onmessage = e => postMessage(e.data)`,
 		"/inner.js": `postMessage("inner")`,
 	})
-	c := connect(t, newTab(t, at+"/"))
+	c := connectTargets(t, newTab(t, at+"/"))
 	c.until("old worker", func() bool { return c.eval("said.join()") == "old" })
 	c.call("", "Target.setAutoAttach", attachAll)
 	old := c.attached("", "worker")
@@ -227,7 +227,7 @@ func TestTargetWorkers(t *testing.T) {
 func TestTargetLeft(t *testing.T) {
 	at := site(t, map[string]string{"/": `<title>One</title><script>var said = []</script>`, "/w.js": `postMessage("ran")`})
 	b := newTab(t, at+"/")
-	one, two := connect(t, b), connect(t, b)
+	one, two := connectTargets(t, b), connectTargets(t, b)
 	one.call("", "Target.setAutoAttach", attachAll)
 	two.call("", "Target.setAutoAttach", attachAll)
 	one.eval(`w = new Worker("/w.js"); w.onmessage = e => said.push(e.data); 0`)
@@ -246,7 +246,7 @@ func TestTargetServiceWorker(t *testing.T) {
 		"/":      `<title>One</title><script>var state = ""; navigator.serviceWorker.ready.then(r => state = "ready"); navigator.serviceWorker.onmessage = e => state = e.data</script>`,
 		"/sw.js": `onmessage = e => e.source.postMessage("heard " + e.data); oninstall = () => skipWaiting()`,
 	})
-	c := connect(t, newTab(t, at+"/"))
+	c := connectTargets(t, newTab(t, at+"/"))
 	c.call("", "Target.setAutoAttach", attachAll)
 	c.eval(`navigator.serviceWorker.register("/sw.js"); 0`)
 	w := c.attached("", "service_worker")
@@ -275,7 +275,7 @@ func TestTargetFrames(t *testing.T) {
 		"/near": `<script>new Worker("/w.js")</script>`,
 		"/w.js": `1`,
 	})
-	c := connect(t, newTab(t, at+"/"))
+	c := connectTargets(t, newTab(t, at+"/"))
 	c.call("", "Target.setAutoAttach", attachAll)
 	near := c.attached("", "worker") // that of the frame of the page's own site
 	if near.Info.FrameID == "" || near.Info.FrameID == near.Info.ParentID || near.Info.ParentID != c.s.FrameID() {
@@ -349,7 +349,7 @@ func TestTargetFrames(t *testing.T) {
 // A target that is gone still ends the parts of its sessions, and a stuck one holds up no other.
 func TestTargetStuck(t *testing.T) {
 	at := site(t, map[string]string{"/": `<title>One</title><script>var said = []</script>`, "/stuck.js": `postMessage("go"); for (;;) {}`, "/w.js": `postMessage("ran")`})
-	c := connect(t, newTab(t, at+"/"))
+	c := connectTargets(t, newTab(t, at+"/"))
 	c.call("", "Target.setAutoAttach", strings.Replace(attachAll, "Start\":true", "Start\":false", 1))
 	c.eval(`s = new Worker("/stuck.js"); s.onmessage = e => said.push(e.data); 0`)
 	stuck := c.attached("", "worker")
