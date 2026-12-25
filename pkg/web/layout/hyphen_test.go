@@ -23,7 +23,7 @@ func TestHyphenBreaks(t *testing.T) {
 		"a\u00adb-c":   "a|b-|c",
 	} {
 		var parts []string
-		splitWord(in, false, func(p string, _, _ bool) { parts = append(parts, p) })
+		splitWord(in, lineRules{}, func(p string, _, _ bool) { parts = append(parts, p) })
 		if got := strings.Join(parts, "|"); got != want {
 			t.Errorf("%q: %q, want %q", in, got, want)
 		}

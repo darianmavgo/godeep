@@ -102,7 +102,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if layout.HasControls(target) {
 		_ = p.EnsureJS() // which works them, on a page without scripts too
 	}
-	p.keyFocus = false
+	p.ring.keys = false
 	if p.Runtime != nil && p.JSDOM != nil {
 		p.MouseMove(docX, docY)
 	}

@@ -26,8 +26,9 @@ import (
 type frame struct {
 	anchored *Page // the page that has been scrolled to its fragment
 	src      frameSource
-	page     *Page // nil until it can be shown, and if nothing of it can be seen
-	live     *Page // what page was set to
+	page     *Page   // nil until it can be shown, and if nothing of it can be seen
+	zoom     float64 // of the element it is in, 0 if that is not known yet
+	live     *Page   // what page was set to
 	cancel   context.CancelFunc
 	asked    bool                 // it is loading
 	loaded   atomic.Pointer[Page] // on its way to page
@@ -141,6 +142,9 @@ func (f *frame) At(x, y int) color.Color { return color.NRGBA{} }
 func (f *frame) PaintFrame(dst *image.NRGBA, r image.Rectangle, scale float64) {
 	if f.page == nil || f.page.lastBox == nil {
 		return
+	}
+	if f.zoom > 0 {
+		scale *= f.zoom
 	}
 	top := int(f.page.scrollY*scale + 0.5)
 	in := *dst.SubImage(r).(*image.NRGBA)
@@ -609,7 +613,8 @@ func (p *Page) closeFrames() {
 // frameSize is the size of what is inside the borders and the padding of n.
 func (p *Page) frameSize(n *dom.Node) (w, h float64) {
 	_, _, w, h = p.frameRect(n)
-	return w, h
+	z := p.Zoomed(n)
+	return w / z, h / z
 }
 
 // frameRect is where that is in the layout.
@@ -654,7 +659,8 @@ func (p *Page) fitFrames() {
 			f.name.trail.next.how = "stay"
 			p.openFrame(n, f.src, func() {})
 		case f.page != nil:
-			f.page.SetPixelRatio(p.PixelRatio())
+			f.zoom = p.Zoomed(n)
+			f.page.SetPixelRatio(p.PixelRatio() * f.zoom)
 			f.page.setSize(max(w, css.NoRoom), max(h, css.NoRoom))
 			f.layout()
 		}
@@ -789,7 +795,8 @@ func (p *Page) frameAt(docX, docY float64) (n *dom.Node, f *frame, x, y float64)
 	if x < 0 || y < 0 || x >= fw || y >= fh {
 		return nil, nil, 0, 0
 	}
-	return n, f, x, y + f.page.scrollY
+	z := p.Zoomed(n)
+	return n, f, x / z, y/z + f.page.scrollY
 }
 
 // keyFrame gives a key to the frame in n.

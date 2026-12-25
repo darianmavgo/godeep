@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"math"
+	"os"
 	"testing"
 	"time"
 
@@ -474,5 +475,35 @@ func TestOpenErrors(t *testing.T) {
 		if _, err := Open(bytes.NewReader(tc.data), int64(len(tc.data))); err == nil {
 			t.Errorf("%s: expected error, got nil", tc.name)
 		}
+	}
+}
+
+// A file that is cut off or damaged has the samples before that.
+func TestOpenCutFile(t *testing.T) {
+	b, err := os.ReadFile("../web/content/testdata/beep.webm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := Open(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, last := len(whole.Tracks[0].Samples), 0
+	for n := 0; n <= len(b); n += 1 + len(b)/200 {
+		f, err := Open(bytes.NewReader(b[:n]), int64(n))
+		if err != nil || len(f.Tracks) == 0 {
+			if last > 0 {
+				t.Fatalf("%d bytes: %v", n, err)
+			}
+			continue
+		}
+		got := len(f.Tracks[0].Samples)
+		if got < last || got > all {
+			t.Fatalf("%d bytes: %d samples after %d, of %d", n, got, last, all)
+		}
+		last = got
+	}
+	if last < all*9/10 {
+		t.Errorf("%d samples of %d", last, all)
 	}
 }

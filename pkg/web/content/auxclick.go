@@ -48,7 +48,7 @@ func (p *Page) PressOther(docX, docY float64, button int, currentFocus *dom.Node
 		return res
 	}
 	p.other = press{held: true, target: target}
-	p.keyFocus = false
+	p.ring.keys = false
 	if p.Runtime != nil && p.JSDOM != nil {
 		p.MouseMove(docX, docY)
 		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.otherInit(target, docX, docY, button, true, 0), p.otherInit(target, docX, docY, button, true, 1))

@@ -860,7 +860,9 @@
     }
   };
   // The caret is in what has got the focus, at its start if it wasn't there.
-  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
+  const typeable = (el) => el.localName === "textarea" || el.localName === "input" && /^(email|number|password|search|tel|text|url)$/.test(el.type);
+  // In a field to type in it is of the field's own, and just before the field for others.
+  _int.__focusedArea = (el) => { if (typeable(el) && el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
   _int.__picked = (told) => {
@@ -869,11 +871,26 @@
     if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
+  // leftwards reports whether what comes next is on the left: for characters where
+  // the text around the focus is written that way, and else in such a block.
+  const ofRTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/, strong = /[\p{L}\u0590-\u08ff]/u;
+  const leftwards = (by, root) => {
+    const n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, root), s = g.getComputedStyle(block);
+    if (by === "character" && isText(n)) {
+      const c = [n.data[o], n.data[o - 1]].find((c) => c && strong.test(c));
+      if (c) return ofRTL.test(c);
+    }
+    if (s.unicodeBidi === "plaintext") { const c = strong.exec(block.textContent); if (c) return ofRTL.test(c[0]); }
+    return s.direction === "rtl";
+  };
   // modify moves the selection as a key would.
   g.Selection.prototype.modify = function modify(alter, direction, granularity) {
     if (!selection.rangeCount) return;
     const root = hostOf(selection.focusNode) || doc.body;
-    const back_ = /^(backward|left)$/.test(String(direction).toLowerCase());
+    direction = String(direction).toLowerCase();
+    if (!/^(extend|move)$/i.test(alter) || !/^(forward|backward|left|right)$/.test(direction)) return;
+    const across = direction === "left" || direction === "right";
+    const back_ = /^(backward|left)$/.test(direction) !== (across && leftwards(String(granularity).toLowerCase(), root));
     const how = { character: ["left", "right"], word: ["wordleft", "wordright"], line: ["up", "down"], lineboundary: ["home", "end"], sentence: ["paragraphstart", "paragraphend"], paragraph: ["up", "down"], sentenceboundary: ["paragraphstart", "paragraphend"], paragraphboundary: ["paragraphstart", "paragraphend"], documentboundary: ["top", "bottom"] }[String(granularity).toLowerCase()];
     if (!how) return;
     move(root, how[back_ ? 0 : 1], String(alter).toLowerCase() === "extend");

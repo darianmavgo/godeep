@@ -59,6 +59,9 @@ const maxSamples = 10_000_000
 
 var errShort = errors.New("mp4: a box ends too early")
 
+// ErrCutIndex is that a file ends within its index.
+var ErrCutIndex = errors.New("mp4: the index (moov) is cut off")
+
 // box reads the header of the box at the start of b.
 func box(b []byte) (kind string, body, rest []byte, err error) {
 	if len(b) < 8 {
@@ -118,6 +121,12 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 			return nil, errors.New("mp4: not an MP4 or MOV file")
 		}
 		if length < head || length > size-at {
+			if f != nil {
+				break // cut off or damaged: there is what came before
+			}
+			if kind == "moov" && at > 0 {
+				return nil, ErrCutIndex
+			}
 			return nil, errShort
 		}
 		switch kind {
@@ -147,7 +156,8 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 					return nil, err
 				}
 				if err := f.readMoof(b, at, trex); err != nil {
-					return nil, err
+					at = size // as above
+					break
 				}
 			}
 		}

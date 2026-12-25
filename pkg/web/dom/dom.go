@@ -88,6 +88,9 @@ type Node struct {
 	// Is is the name of the custom element that this built-in one is meant to
 	// be; nil if its is attribute says so, which counts until a script changes it.
 	Is *string
+	// Own is what a custom element has said of itself by its ElementInternals;
+	// nil for nothing.
+	Own *Own
 	// Mode is of a document.
 	Mode html.Mode
 	// NoScripts is set for a document that runs no scripts: <noscript> has
@@ -107,6 +110,25 @@ type Node struct {
 	attrOrder []string
 	attrNS    map[string]string  // namespaces that the names in Attr don't tell
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
+}
+
+// Own is what a custom element says of itself.
+type Own struct {
+	Field   bool     // it takes part in forms
+	States  []string // its states for :state()
+	Flaws   uint16   // a set of package forms: what is wrong with it
+	Message string   // and what the person is told of that
+}
+
+// IsField reports whether n is a custom element that takes part in forms.
+func (n *Node) IsField() bool { return n.Own != nil && n.Own.Field }
+
+// OfOwn is n.Own, made if there is none.
+func (n *Node) OfOwn() *Own {
+	if n.Own == nil {
+		n.Own = &Own{}
+	}
+	return n.Own
 }
 
 // DateEdit is the parts of a date or time field, -1 for those left empty, and
@@ -179,6 +201,8 @@ const (
 
 	WithControls // a video whose controls the person wants to see
 	NoControls   // one whose controls the person wants hidden
+
+	Named // a custom element with states of its own, for :state()
 )
 
 // IsValue is the name that n got with is="", or from a script when it was

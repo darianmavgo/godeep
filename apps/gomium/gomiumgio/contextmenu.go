@@ -62,7 +62,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	}
 	copied := func(text string) func(layout.Context) {
 		return func(gtx layout.Context) {
-			gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(text))})
+			copyText(gtx, text)
 		}
 	}
 	open := func(to string) func(layout.Context) {
@@ -115,7 +115,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	if m.Link != "" {
 		add(menuItem{label: "Open link in new &tab", act: open(m.Link)}, true)
 		if w.opt.NewWindow != nil {
-			add(menuItem{label: "Open link in new &window", act: openWindow(m.Link)}, true)
+			add(menuItem{label: "Open link in new &window", icon: "openinnew", act: openWindow(m.Link)}, true)
 		}
 		sep()
 		add(menuItem{label: "Save lin&k as...", act: save(m.Link)}, savable(m.Link))
@@ -135,7 +135,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	}
 	switch m.Media {
 	case "image":
-		add(menuItem{label: "Open &image in new tab", act: open(m.Src)}, !isBuiltInURL(m.Src))
+		add(menuItem{label: "Open &image in new tab", icon: "image", act: open(m.Src)}, !isBuiltInURL(m.Src))
 		add(menuItem{label: "Sa&ve image as...", act: save(m.Src)}, m.Shown)
 		if w.opt.CopiesPictures {
 			add(menuItem{label: "Cop&y image", act: copyPicture}, m.Shown)
@@ -191,7 +191,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		show := func(layout.Context) { w.win.openTab(to, true) }
 		shown := strings.ReplaceAll(shortened(words, maxSelectionText), "&", "&&")
 		if isSearch {
-			add(menuItem{label: "&Search " + strings.ReplaceAll(engine.Name, "&", "&&") + " for “" + shown + "”", own: true, act: show}, true)
+			add(menuItem{icon: "search", label: "&Search " + strings.ReplaceAll(engine.Name, "&", "&&") + " for “" + shown + "”", own: true, act: show}, true)
 		} else if s := fetch.SchemeOf(to); to != m.Link && (s == "http" || s == "https") {
 			add(menuItem{label: "&Go to " + shown, own: true, act: show}, true)
 		}
@@ -329,6 +329,10 @@ func (w *Tab) repost(gtx layout.Context, at image.Point, mods key.Modifiers) {
 			w.otherButton(e, float64(at.X)/k, float64(y)/k+w.web.scrollY)
 		}
 	}
+}
+
+func copyText(gtx layout.Context, s string) {
+	gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(s))})
 }
 
 // mnemonic is the letter after the & in a menu's label, and the label without

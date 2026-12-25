@@ -184,7 +184,7 @@
     return id;
   });
   define(g, "cancelAnimationFrame", (id) => { frames.delete(id |= 0); firing.delete(id); });
-  _int.__startFrames = () => { firing = frames; frames = new Map(); };
+  _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__autofocusDue) _int.__autofocusDue(); };
   _int.__fireFrame = (id, now) => {
     const fn = firing.get(id);
     if (fn) guard(fn, g, [now]);

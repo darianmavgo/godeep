@@ -24,8 +24,7 @@ func TestColorsAsInChrome(t *testing.T) {
 			}
 			continue
 		}
-		ref, isColor := parseTint(want, false, color.NRGBA{})
-		r := ref.color()
+		r, _, isColor := parsePlainColor(want, false, color.NRGBA{})
 		if far := func(a, b uint8) bool { return math.Abs(float64(a)-float64(b)) > 1 }; !ok || !isColor || far(c.R, r.R) || far(c.G, r.G) || far(c.B, r.B) || far(c.A, r.A) {
 			t.Errorf("%s: %v %v, want %v", in, c, ok, r)
 		}
