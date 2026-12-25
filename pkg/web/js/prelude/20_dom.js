@@ -80,12 +80,12 @@
     return Object.assign({}, init, { offsetX: init.clientX - r.left - el.clientLeft, offsetY: init.clientY - r.top - el.clientTop });
   };
   const place = (init) => (catcher && catcher.isConnected ? from(catcher, init) : init);
-  const hoverTo = (el, init, button) => {
+  const hoverTo = (el, init, button, gone) => {
     diverted = !!catcher;
-    if (told === el) return;
+    if (told === el && !gone) return;
     const was = told;
     told = el;
-    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init);
+    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init, gone);
   };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   // take makes a node of a frame, which is to be put somewhere here, this page's.
@@ -4559,11 +4559,11 @@
     const el = wrap(id);
     _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
-  _int.__interactHover = (oldId, newId, initJSON) => {
+  _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);
     if (!diverted) told = oldId ? wrap(oldId) : null;
     capture({ ...init, button: -1, which: 0 });
-    hoverTo(caught(newId ? wrap(newId) : null), place(init));
+    hoverTo(caught(newId ? wrap(newId) : null), place(init), undefined, gone && !catcher);
   };
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;
