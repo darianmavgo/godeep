@@ -71,19 +71,21 @@ type Console func(level, text, log string)
 
 // Runtime is one page's JavaScript world, backed solely by the pure-Go V8 Isolate.
 type Runtime struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	scripts  scripts
-	share    *share.Runner // it takes breaks for the tabs that are seen, and has a limit
-	dom      *DOM          // nil in a worker
-	clock    Clock
-	virtual  *VirtualClock
-	console  Console
-	said     []*Message // see Watch
-	watchers []*Watcher
-	mute     int
-	insecure bool
-	shares   *Shares
+	ctx       context.Context
+	cancel    context.CancelFunc
+	scripts   scripts
+	share     *share.Runner // it takes breaks for the tabs that are seen, and has a limit
+	dom       *DOM          // nil in a worker
+	clock     Clock
+	virtual   *VirtualClock
+	console   Console
+	said      []*Message // see Watch
+	saidSize  int
+	stackSize int
+	watchers  []*Watcher
+	mute      int
+	insecure  bool
+	shares    *Shares
 
 	// Notice, if set, is told instead of Console of what the browser itself says.
 	Notice    func(level, text string)

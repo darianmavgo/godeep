@@ -7,7 +7,7 @@
   const __timer = g.__timer;
   const __raf = g.__raf;
   const __now = g.__now;
-  const { __console, __host } = g;
+  const { __console, __clockMS, __host } = g;
   const { __caught, __preview, __plain, __evalScript, __farReport, __checkpoint } = g;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
@@ -81,55 +81,92 @@
     };
     try { return text(a); } catch (_) { return ""; }
   }).join(" ");
-  // Each call has Chromium's type for the developer tools, and its level for the log.
-  const say = (type, level, a, otherwise) => {
-    if (a.length) __console(level, fmt(a), logged(a), type, a); else if (otherwise) __console(level, otherwise, otherwise, type, [otherwise]);
+  const aNumber = parseFloat, anInteger = parseInt, isSymbol = (v) => typeof v === "symbol";
+  // format does to the arguments what a format string among them asks for (Formatter in
+  // V8's builtins-console.cc); the rest is left to the developer tools.
+  const format = (a, i) => {
+    if (a.length < i + 2 || typeof a[i] !== "string" || !a[i].includes("%")) return a;
+    const texts = [[a[i++], 0]];
+    while (texts.length && i < a.length) {
+      const t = texts[texts.length - 1], at = t[0].indexOf("%", t[1]);
+      if (at < 0 || at === t[0].length - 1) { texts.pop(); continue; }
+      const c = t[0][at + 1];
+      t[1] = at + 2;
+      if (c === "d" || c === "i") a[i] = isSymbol(a[i]) ? NaN : anInteger(a[i], 10);
+      else if (c === "f") a[i] = isSymbol(a[i]) ? NaN : aNumber(a[i]);
+      else if (c === "s") texts.push([a[i] = text0(a[i]), 0]);
+      else if (c !== "c" && c !== "o" && c !== "O" && c !== "_") { if (c !== "%") t[1] = at + 1; continue; }
+      i++;
+    }
+    return a;
   };
-  const line = (type, level, text, more) => {
-    const a = [text, ...more];
-    __console(level, fmt(a), logged(a), type, a);
+  // labelOf is the label of a counter or a timer. It throws what its toString does.
+  const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : `${a[0]}`;
+  let contexts = 0;
+  // consoleOf makes the functions of a console; those of console.context(name) have
+  // counters and timers of their own.
+  const consoleOf = (context) => {
+    // Each call has Chromium's type for the developer tools, and its level for the log.
+    const say = (type, level, a, otherwise) => {
+      if (a.length) __console(level, fmt(a), logged(a), type, a, context); else if (otherwise) __console(level, otherwise, otherwise, type, [otherwise], context);
+    };
+    const line = (type, level, text, more) => say(type, level, [text, ...more]);
+    const missing = (what, l) => line("warning", "warn", what + " '" + l + "' does not exist", []);
+    const counts = new Map(), timers = new Map();
+    const since = (from) => text0(__clockMS() - from) + " ms";
+    return {
+      debug: (...a) => say("debug", "debug", format(a, 0)),
+      error: (...a) => say("error", "error", format(a, 0)),
+      info: (...a) => say("info", "info", format(a, 0)),
+      log: (...a) => say("log", "log", format(a, 0)),
+      warn: (...a) => say("warning", "warn", format(a, 0)),
+      dir: (...a) => say("dir", "log", a),
+      dirxml: (...a) => say("dirxml", "log", a),
+      table: (...a) => say("table", "log", a),
+      trace: (...a) => say("trace", "debug", format(a, 0), "console.trace"),
+      group: (...a) => say("startGroup", "log", format(a, 0), "console.group"),
+      groupCollapsed: (...a) => say("startGroupCollapsed", "log", format(a, 0), "console.groupCollapsed"),
+      groupEnd: (...a) => { if (!a.length) a = ["console.groupEnd"]; __console("log", null, logged(a), "endGroup", a, context); },
+      clear: (...a) => { if (!a.length) a = ["console.clear"]; __console("log", null, null, "clear", a, context); },
+      count: (...a) => { const l = labelOf(a), n = (counts.get(l) || 0) + 1; counts.set(l, n); line("count", "debug", l + ": " + n, []); },
+      countReset: (...a) => { const l = labelOf(a); if (!counts.delete(l)) missing("Count for", l); },
+      assert: (c, ...a) => {
+        if (c) return;
+        format(a, 0);
+        __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert", "assert", a.length ? a : ["console.assert"], context);
+      },
+      // These are for recordings of the developer tools; without one they do nothing.
+      profile: (...a) => { labelOf(a); },
+      profileEnd: (...a) => { labelOf(a); },
+      time: (...a) => { const l = labelOf(a); if (timers.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timers.set(l, __clockMS()); },
+      timeLog: (...a) => {
+        const l = labelOf(a), from = timers.get(l);
+        if (from === undefined) return missing("Timer", l);
+        line("log", "log", l + ": " + since(from), a.slice(1));
+      },
+      timeEnd: (...a) => {
+        const l = labelOf(a), from = timers.get(l);
+        if (from === undefined) return missing("Timer", l);
+        timers.delete(l);
+        line("timeEnd", "debug", l + ": " + since(from), []);
+      },
+      timeStamp: (...a) => { labelOf(a); },
+    };
   };
-  // labelOf is the label of a counter or a timer: one that can't be a string is not reported.
-  const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : text0(a[0]);
-  const counts = new Map(), timesStart = new Map();
-  define(g, "console", {
-    log: (...a) => say("log", "log", a),
-    info: (...a) => say("info", "info", a),
-    debug: (...a) => say("debug", "debug", a),
-    warn: (...a) => say("warning", "warn", a),
-    error: (...a) => say("error", "error", a),
-    trace: (...a) => say("trace", "debug", a, "console.trace"),
-    dir: (...a) => say("dir", "log", a),
-    table: (...a) => say("table", "log", a),
-    group: (...a) => say("startGroup", "log", a, "console.group"),
-    groupCollapsed: (...a) => say("startGroupCollapsed", "log", a, "console.groupCollapsed"),
-    groupEnd: (...a) => { if (!a.length) a = ["console.groupEnd"]; __console("log", null, logged(a), "endGroup", a); },
-    clear: (...a) => { if (!a.length) a = ["console.clear"]; __console("log", null, null, "clear", a); },
-    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert", "assert", a.length ? a : ["console.assert"]); },
-    count: (...a) => { const l = labelOf(a), n = (counts.get(l) || 0) + 1; counts.set(l, n); line("count", "debug", l + ": " + n, []); },
-    countReset: (...a) => { const l = labelOf(a); if (!counts.delete(l)) line("warning", "warn", "Count for '" + l + "' does not exist", []); },
-    time: (...a) => { const l = labelOf(a); if (timesStart.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timesStart.set(l, __now()); },
-    timeEnd: (...a) => {
-      const l = labelOf(a), from = timesStart.get(l);
-      if (from === undefined) return line("warning", "warn", "Timer '" + l + "' does not exist", []);
-      timesStart.delete(l);
-      line("timeEnd", "debug", l + ": " + (__now() - from) + " ms", []);
+  const theConsole = Object.assign(Object.create({}), consoleOf(""), {
+    context(name) {
+      const label = name === undefined && !arguments.length ? "anonymous" : `${name}`;
+      return Object.assign(new (class Context {})(), consoleOf(label + "#" + ++contexts));
     },
-    timeLog: (...a) => {
-      const l = labelOf(a), from = timesStart.get(l);
-      if (from === undefined) return line("warning", "warn", "Timer '" + l + "' does not exist", []);
-      line("log", "log", l + ": " + (__now() - from) + " ms", a.slice(1));
-    },
-    dirxml: (...a) => say("dirxml", "log", a),
-    // These are for recordings of the developer tools; without one they do nothing.
-    timeStamp() {},
-    profile() {},
-    profileEnd() {},
     createTask(name) {
       if (name === undefined || String(name) === "") throw new TypeError("First argument must be a non-empty string.");
       return { run(f) { if (typeof f !== "function") throw new TypeError("First argument must be a function."); return f(); } };
     },
   });
+  Object.defineProperty(theConsole, "memory", { get: () => g.performance.memory, set() {}, enumerable: true, configurable: true });
+  define(theConsole, Symbol.toStringTag, "console");
+  Object.defineProperty(theConsole, Symbol.toStringTag, { writable: false });
+  define(g, "console", theConsole);
 
   // Uncaught errors go to "error" listeners, then to the console. info is
   // [message, filename, lineno, colno], or null for a script whose errors this

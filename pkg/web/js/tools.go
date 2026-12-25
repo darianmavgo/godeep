@@ -18,14 +18,15 @@ import (
 
 // Message is a call of console, or an error that nothing has caught.
 type Message struct {
-	Type   string        // of Runtime.consoleAPICalled; "" for an error
-	Args   []value.Value // for an error what was thrown
-	Time   time.Time
-	Frames []v8.Frame // the functions that ran, the innermost first
+	Type    string        // of Runtime.consoleAPICalled; "" for an error
+	Args    []value.Value // for an error what was thrown
+	Time    time.Time
+	Frames  []v8.Frame // the functions that ran, the innermost first
+	Text    string     // as the log has it; for an error "Uncaught", or "Uncaught (in promise)"
+	Console string     // of which console.context; "" for console itself
 
 	// Of an error:
 	ID           int
-	Text         string // "Uncaught", or "Uncaught (in promise)"
 	Whole        string // with what was thrown
 	URL          string
 	Script       *v8.Script // nil: not known
@@ -76,8 +77,29 @@ type Watcher struct {
 
 const (
 	keptMessages = 1000 // for a watcher that comes later
-	allFrames    = 200
+	keptText     = 10 << 20
 )
+
+// StackSize is how many functions messages are kept with while somebody watches.
+const StackSize = 200
+
+// SetStackSize sets another number for StackSize.
+func (r *Runtime) SetStackSize(n int) { r.stackSize = n }
+
+// size is about how many characters the message holds.
+func (m *Message) size() (n int) {
+	for _, v := range m.Args {
+		if v.Kind() == value.KindString {
+			n += len(v.Str())
+		}
+	}
+	for _, h := range m.held {
+		if h.class == "" && h.v.Kind() == value.KindString {
+			n += len(h.v.Str())
+		}
+	}
+	return n
+}
 
 // Watch has w told of what comes from now on. It returns what came before, and what
 // ends that.
@@ -102,7 +124,7 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 }
 
 // ForgetMessages is for a console that was cleared.
-func (r *Runtime) ForgetMessages() { r.said = nil }
+func (r *Runtime) ForgetMessages() { r.said, r.saidSize = nil, 0 }
 
 func (r *Runtime) say(m *Message) {
 	if r.mute > 0 {
@@ -110,15 +132,21 @@ func (r *Runtime) say(m *Message) {
 	}
 	m.Time = time.Now()
 	if m.Type == "clear" {
-		r.said = nil
+		r.ForgetMessages()
 	}
-	if len(r.said) >= keptMessages {
-		r.said = append(r.said[:0:0], r.said[len(r.said)-keptMessages+1:]...)
+	for len(r.said) >= keptMessages {
+		r.saidSize -= r.said[0].size()
+		r.said = r.said[1:] // append moves the rest when the room is used up
 	}
 	if len(r.watchers) == 0 {
 		r.hold(m)
 	}
 	r.said = append(r.said, m)
+	r.saidSize += m.size()
+	for r.saidSize > keptText && len(r.said) > 0 {
+		r.saidSize -= r.said[0].size()
+		r.said = r.said[1:]
+	}
 	for _, w := range r.watchers {
 		w.Said(m)
 	}
@@ -134,15 +162,28 @@ func (r *Runtime) Mute(fn func()) {
 // framesFor are those that a message of that type is kept with: all if somebody
 // watches, else where it comes from.
 func (r *Runtime) framesFor(kind string) []v8.Frame {
-	if len(r.watchers) > 0 || kind == "trace" {
-		return r.v8iso.PageFrames(allFrames)
+	switch {
+	case kind == "trace":
+		return r.v8iso.PageFrames(StackSize)
+	case len(r.watchers) > 0 && kind != "timeEnd":
+		if r.stackSize != 0 {
+			return r.v8iso.PageFrames(max(r.stackSize, 0))
+		}
+		return r.v8iso.PageFrames(StackSize)
 	}
 	return r.v8iso.PageFrames(1)
 }
 
 // initSaid registers __console(level, text, log, type, args): what the prelude's
-// console says, and without a type what the browser does.
+// console says, and without a type what the browser does. A sixth argument is the name of
+// a console.context. __clockMS() is the time for the console's timers.
 func (r *Runtime) initSaid() {
+	r.v8iso.RegisterHostFunc("__clockMS", func(context.Context, value.Value, []value.Value) (value.Value, error) {
+		if r.virtual != nil {
+			return value.NumberValue(r.NowMS()), nil
+		}
+		return value.NumberValue(float64(time.Now().UnixMicro()) / 1000), nil
+	})
 	r.v8iso.RegisterHostFunc("__console", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if r.mute > 0 {
 			return value.Value{}, nil
@@ -189,7 +230,8 @@ func (r *Runtime) initSaid() {
 				r.sayError(&ignition.JSException{Val: args[0]}, p)
 			}
 		default:
-			r.say(&Message{Type: kind, Args: args, Frames: r.framesFor(kind)})
+			name, _ := text(5)
+			r.say(&Message{Type: kind, Args: args, Text: log, Frames: r.framesFor(kind), Console: name})
 			if kind == "clear" {
 				return value.Value{}, nil
 			}
@@ -258,6 +300,9 @@ func (r *Runtime) URLOf(s *v8.Script) string {
 	}
 	if strings.HasPrefix(s.Name, "inline-") {
 		return r.DocumentURL
+	}
+	if strings.HasPrefix(s.Name, "data:") {
+		return ""
 	}
 	return s.Name
 }

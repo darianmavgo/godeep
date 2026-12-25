@@ -1618,9 +1618,14 @@ func deleteLookup(ctx Ctx, h Host, env *value.Env, name string) (bool, error) {
 	return false, nil
 }
 
-func redeclared(h Host, name string) error {
-	return Throw(h, "SyntaxError", "Identifier '%s' has already been declared", name)
+// redeclared is the error of a script ba that declares name again. The script has not
+// begun, so the error's stack has only what called it.
+func redeclared(h Host, ba *BytecodeArray, name string) error {
+	return &JSException{Val: h.MakeError(EarlyError, "Identifier '"+name+"' has already been declared"), Code: ba}
 }
+
+// EarlyError is, for Host.MakeError, a SyntaxError of a script that has not begun.
+const EarlyError = "early SyntaxError"
 
 // evalScope is where the vars of a sloppy direct eval go; nil for global.
 func evalScope(h Host, env *value.Env, names []string) (*value.Env, error) {
@@ -1629,7 +1634,7 @@ func evalScope(h Host, env *value.Env, names []string) (*value.Env, error) {
 			if i < len(e.Info.Lex) && (e.Info.Lex[i] || e.Info.Params) {
 				for _, m := range names {
 					if m == n {
-						return nil, redeclared(h, n)
+						return nil, redeclared(h, nil, n)
 					}
 				}
 			}
@@ -1676,15 +1681,15 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 	}
 	for _, l := range ba.Lex {
 		if x := cells[l.Name]; x != nil && !(x.Repl && ba.opts.Repl) {
-			return redeclared(h, l.Name)
+			return redeclared(h, ba, l.Name)
 		}
 		if i := g.Shape.Lookup(l.Name); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 {
-			return redeclared(h, l.Name)
+			return redeclared(h, ba, l.Name)
 		}
 	}
 	for _, n := range ba.Vars {
 		if cells[n] != nil {
-			return redeclared(h, n)
+			return redeclared(h, ba, n)
 		}
 	}
 	for _, n := range ba.Funcs {

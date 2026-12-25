@@ -60,7 +60,7 @@ func newRuntime(s *Session) Part {
 			"addBinding":                      r.addBinding,
 			"removeBinding":                   r.removeBinding,
 			"setCustomObjectFormatterEnabled": r.needsOn,
-			"setMaxCallStackSizeToCapture":    r.needsOn,
+			"setMaxCallStackSizeToCapture":    r.setStackSize,
 			"setAsyncCallStackDepth":          none,
 		},
 		Page:  r.page,
@@ -69,6 +69,29 @@ func newRuntime(s *Session) Part {
 }
 
 var errOff = errors.New("Runtime agent is not enabled")
+
+func (r *scripts) setStackSize(c *Call) (any, error) {
+	var in struct {
+		Size int `json:"size"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Size < 0 {
+		return nil, errors.New("maxCallStackSizeToCapture should be non-negative")
+	}
+	if !r.on {
+		return nil, errOff
+	}
+	if r.w != nil {
+		n := in.Size
+		if n == 0 {
+			n = -1
+		}
+		r.w.page.Runtime.SetStackSize(n)
+	}
+	return nil, nil
+}
 
 func (r *scripts) needsOn(*Call) (any, error) {
 	if !r.on {
@@ -218,6 +241,9 @@ func (r *scripts) said(w *world, m *js.Message, previewed bool) {
 		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
 		if t := trace(rt, m.Frames); t != nil {
 			e["stackTrace"] = t
+		}
+		if m.Console != "" {
+			e["context"] = m.Console
 		}
 		r.s.Event("Runtime.consoleAPICalled", e)
 	})

@@ -530,6 +530,10 @@ func (iso *Isolate) stackAccessor() *value.Accessor {
 // MakeError constructs a JS Error (or TypeError/ReferenceError/RangeError/SyntaxError)
 // object with a V8-formatted `.stack` trace.
 func (iso *Isolate) MakeError(name, msg string) V {
+	drop := 0
+	if name == ignition.EarlyError {
+		name, drop = "SyntaxError", 1
+	}
 	proto := iso.errProtos[name]
 	if proto == nil {
 		proto, name = iso.errProto, "Error"
@@ -541,7 +545,7 @@ func (iso *Isolate) MakeError(name, msg string) V {
 		header += ": " + msg
 	}
 	if n := iso.stackLimit(); n >= 0 {
-		iso.addStack(o, header, iso.capture(n, 0, nil))
+		iso.addStack(o, header, iso.capture(n, drop, nil))
 	}
 	o.Define("message", str(msg), value.HiddenFlags)
 	return value.FromObject(o)

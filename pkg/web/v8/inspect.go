@@ -93,6 +93,9 @@ func (in *Inspector) ClassName(v V) string {
 	if n, ok := o.Data.(*value.Namespace); ok && n != nil {
 		return "Module"
 	}
+	if o.IsArguments {
+		return "Arguments"
+	}
 	// The constructor that made it, though scripts may have changed the property since.
 	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
 		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
