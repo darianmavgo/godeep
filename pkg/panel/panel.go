@@ -28,13 +28,27 @@ import (
 	kfont "godeep/kernel/font"
 	"godeep/kernel/style"
 	"godeep/pkg/web/raster/roboto"
+	"godeep/pkg/woff2"
 )
 
 // builtin is godeep's own font as Gio faces, with Roboto for the browser's
 // window and Go's behind them.
 var builtin = sync.OnceValue(func() []font.FontFace {
-	return slices.Concat(faces(kfont.DefaultTTF()), faces(roboto.TTF), gofont.Collection())
+	return slices.Concat(faces(kfont.DefaultTTF()), faces(roboto.TTF), packed(roboto.Medium, font.Medium), packed(roboto.Bold, font.Bold), gofont.Collection())
 })
+
+// packed is a WOFF2 file of Roboto as its face of that weight.
+func packed(b []byte, weight font.Weight) []font.FontFace {
+	ttf, err := woff2.Decode(b)
+	if err != nil {
+		return nil
+	}
+	out := faces(ttf)
+	for i := range out {
+		out[i].Font = font.Font{Typeface: "Roboto", Weight: weight}
+	}
+	return out
+}
 
 // faces parses a family's files; what doesn't parse is left out.
 func faces(files ...[]byte) []font.FontFace {
