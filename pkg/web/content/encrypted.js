@@ -22,6 +22,7 @@
     });
   } }[name] });
   const bytesOf = (v, n) => {
+    if (ArrayBuffer.isView(v) && Object.prototype.toString.call(v.buffer) === "[object SharedArrayBuffer]") throw no("The provided ArrayBufferView value must not be shared.");
     if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice();
     if (Object.prototype.toString.call(v) === "[object ArrayBuffer]") return new Uint8Array(v).slice();
     throw no(`parameter ${n} is not of type 'ArrayBuffer'.`);

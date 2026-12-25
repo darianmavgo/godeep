@@ -75,6 +75,9 @@ type Node struct {
 	Spent bool
 	// EditContext is that a script has given it one: what is typed goes there.
 	EditContext bool
+	// UprightBar and LevelBar are that it has a scroll bar as wide as the page
+	// says, now that it overflows (layout/bars.go).
+	UprightBar, LevelBar bool
 	// Suggested is what a field shows filled in although it isn't yet: neither
 	// scripts nor what the form sends have it (content/logins.go).
 	Suggested string
@@ -122,6 +125,12 @@ type Own struct {
 
 // IsField reports whether n is a custom element that takes part in forms.
 func (n *Node) IsField() bool { return n.Own != nil && n.Own.Field }
+
+// IsPicture reports whether n shows the picture its src names: an img, or an
+// input that is a button with one.
+func (n *Node) IsPicture() bool {
+	return n.Tag == "img" || n.Tag == "input" && n.NS == "" && strings.EqualFold(n.Get("type"), "image")
+}
 
 // OfOwn is n.Own, made if there is none.
 func (n *Node) OfOwn() *Own {

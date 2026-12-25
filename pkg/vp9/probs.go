@@ -158,7 +158,11 @@ func (d *boolDecoder) update(p *uint8) {
 		}
 		v += 64
 	}
-	delta := remap[min(v, len(remap)-1)]
+	*p = moved(*p, remap[min(v, len(remap)-1)])
+}
+
+// moved is p after a change by delta.
+func moved(p uint8, delta int) uint8 {
 	recenter := func(m int) int {
 		switch {
 		case delta > 2*m:
@@ -168,11 +172,11 @@ func (d *boolDecoder) update(p *uint8) {
 		}
 		return m + delta>>1
 	}
-	if m := int(*p) - 1; m<<1 <= 255 {
-		*p = uint8(1 + recenter(m))
-	} else {
-		*p = uint8(255 - recenter(254-m))
+	m := int(p) - 1
+	if m<<1 <= 255 {
+		return uint8(1 + recenter(m))
 	}
+	return uint8(255 - recenter(254-m))
 }
 
 func (d *boolDecoder) updates(p []uint8) {

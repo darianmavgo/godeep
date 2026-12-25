@@ -1421,17 +1421,29 @@ func (p *Page) resetForm(form *dom.Node) {
 	for top.Parent != nil {
 		top = top.Parent
 	}
+	var chosen []*dom.Node
 	top.Walk(func(n *dom.Node) {
 		switch {
 		case n.Type != dom.TypeElement || forms.Form(n) != form:
 		case n.Tag == "select":
 			n.ResetOptions()
+			chosen = append(chosen, n)
 		case n.Tag == "input" || n.Tag == "textarea":
 			n.ResetLive()
 		}
 	})
 	p.closeBubble()
 	p.Changed()
+	for _, n := range chosen {
+		p.showChosen(n)
+	}
+}
+
+// showChosen has the selectedcontents of a select show what is chosen now.
+func (p *Page) showChosen(sel *dom.Node) {
+	if p.Runtime != nil && p.JSDOM != nil && p.JSDOM.Shows() {
+		_, _ = p.Runtime.Call("__chosen", p.JSDOM.ID(sel))
+	}
 }
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
@@ -1548,7 +1560,7 @@ func inputType(n *dom.Node) string {
 }
 
 func isEditableNode(n *dom.Node) bool {
-	if n == nil || n.Type != dom.TypeElement || n.HasAttr("disabled") {
+	if n == nil || n.Type != dom.TypeElement || forms.Disabled(n) {
 		return false
 	}
 	if n.Tag == "textarea" {

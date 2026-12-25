@@ -89,6 +89,7 @@ func (s Selector) Spec() [3]int {
 		}
 	}
 	if s.PseudoElem != "" {
+		spec[1] += strings.Count(s.PseudoElem, ":") // the states of a scroll bar
 		spec[2]++
 	}
 	return spec
@@ -457,11 +458,20 @@ func (p *selParser) compound() (Compound, string, error) {
 				} else if part := partName(name); part != "" {
 					name = part
 				}
-				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || name == "first-line" || name == "first-letter" || partName(name) != "") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || name == "first-line" || name == "first-letter" || partName(name) != "" || barParts[name]) && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}
 				return c, "", errSel
+			}
+			if name, _, _ := strings.Cut(pseudoElem, ":"); barParts[name] {
+				p.i++
+				state := strings.ToLower(p.ident())
+				if !barStates[state] {
+					return c, "", errSel
+				}
+				pseudoElem += ":" + state
+				continue
 			}
 			ps, err := p.pseudo()
 			if err != nil {

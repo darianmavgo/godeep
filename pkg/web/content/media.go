@@ -164,6 +164,7 @@ type mediaPlayer struct {
 	long      float64       // that length, as it was said
 	live      []float64     // setLiveSeekableRange: from, to
 	broken    bool          // the element has an error
+	saidPlays bool          // and the page heard "playing" since, though it stands still
 	keys      *keyRing      // of the element's MediaKeys
 	met       []string      // of keys that streams need, to tell the page
 	toldShut  bool
@@ -673,7 +674,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		pl.paused = false
 	case "pause":
 		pl.notes.add("pause at %.1f s", pl.where().Seconds())
-		pl.paused = true
+		pl.paused, pl.saidPlays = true, false
 		pl.run(false)
 	case "seek":
 		pl.wakeUp()
@@ -1640,6 +1641,9 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		if pl.node != nil && (pl.node.Media == nil || !pl.node.Media.Away) {
 			pl.showUntil = time.Now().Add(controlsStay)
 		}
+		fire("playing")
+	case pl.broken && !pl.paused && !running && ready >= 3 && !pl.saidPlays: // as Chrome says it
+		pl.saidPlays = true
 		fire("playing")
 	case running && ready < 3 && !atEnd:
 		pl.run(false)

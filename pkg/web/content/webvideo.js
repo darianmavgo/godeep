@@ -195,6 +195,9 @@
         this.#at = init.timestamp ?? from.#at;
       } else if (canvasSource(from)) {
         this.#fromImage(where, no, from, initOf(where, init));
+      } else if (typeof CSSImageValue === "function" && from instanceof CSSImageValue) {
+        initOf(where, init);
+        throw err("SecurityError", `${where}: VideoFrames can't be created from tainted sources.`);
       } else throw no("The provided value is not of type '(ArrayBuffer or ArrayBufferView or CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
       this.#duration = this.#d.duration;
     }
@@ -276,10 +279,10 @@
       checkAligned(no, f, r, rect ? "rect" : "visibleRect");
       return { rect: r, format: f, convert: !!format, space, ...layoutOf(no, f, r[2], r[3], layout) };
     }
-    allocationSize(options) {
+    allocationSize(options = undefined) {
       return this.#plan("Failed to execute 'allocationSize' on 'VideoFrame'", options, "VideoFrame is closed.").size;
     }
-    async copyTo(destination, options) {
+    async copyTo(destination, options = undefined) {
       const where = "Failed to execute 'copyTo' on 'VideoFrame'";
       want(arguments, 1, where);
       source(destination, () => new TypeError(`${where}: parameter 1 is not of type '(ArrayBuffer or ArrayBufferView)'.`));

@@ -33,7 +33,7 @@ func TestMixText(t *testing.T) {
 		}
 	}
 	for _, c := range [][3]string{{"1px", "2px", "3px"}, {"0", "2px", "2px"}, {"1px", "2%", "calc(1px + 2%)"}, {"auto", "2px", "2px"}, {"1", "2", "3"}} {
-		if got := addText(c[0], c[1]); got != c[2] {
+		if got := addText(c[0], c[1], 16); got != c[2] {
 			t.Errorf("%q and %q are %q, want %q", c[0], c[1], got, c[2])
 		}
 	}

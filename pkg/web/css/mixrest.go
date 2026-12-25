@@ -61,7 +61,7 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 			if adds && (prop == "clip-path" || prop == "shape-outside") {
 				v = st.addShapes(prop, st.now(prop), v)
 			} else if adds {
-				v = addText(st.now(prop), v)
+				v = addValue(prop, st.now(prop), v, st.New.FontSize)
 			}
 		}
 		return v, own
@@ -104,6 +104,9 @@ func (st Step) RestValue(prop string, from, to Frame, adds [2]bool, k float64) s
 	if v == "" {
 		return " "
 	}
+	if strings.HasPrefix(prop, "align-") {
+		return strings.Replace(v, "flow-", "flex-", 1) // as it is declared
+	}
 	return v
 }
 
@@ -115,10 +118,10 @@ func byWord(prop string) bool {
 
 // now is what prop is without the animation.
 func (st Step) now(prop string) string {
+	if v, ok := st.Below[prop]; ok {
+		return strings.TrimSpace(v)
+	}
 	if strings.HasPrefix(prop, "--") {
-		if v, ok := st.Below[prop]; ok {
-			return v
-		}
 		return st.New.Vars.Get(prop)
 	}
 	return st.s.Computed(st.Node, strings.TrimPrefix(st.Pseudo, "::"), st.New, prop, nil)
@@ -361,20 +364,55 @@ func isLengthUnit(u string) bool {
 	return ok && l.sized() && l.Unit != UnitNumber
 }
 
-// addText is what b adds to a, or b if they don't add up.
-func addText(a, b string) string {
-	x, y := textParts(a), textParts(b)
-	if len(x) != 1 || len(y) != 1 || !x[0].number || !y[0].number {
+// addValue is addText for prop.
+func addValue(prop, a, b string, em float64) string {
+	switch {
+	case prop == "aspect-ratio":
+		x, ok := ratio(a)
+		y, fine := ratio(b)
+		if ok && fine {
+			return cssNumber(x*y) + " / 1"
+		}
+		return b
+	case prop == "stroke-dasharray" || prop == "d" || prop == "offset-path" || strings.HasPrefix(prop, "scroll-margin"): // which only ever replace
 		return b
 	}
-	p, q := x[0], y[0]
-	switch {
-	case p.text == q.text || p.v == 0:
-		return numberText(p.v+q.v) + q.text
-	case q.v == 0:
-		return numberText(p.v) + p.text
-	case isLengthUnit(p.text) && isLengthUnit(q.text):
-		return "calc(" + numberText(p.v) + p.text + " + " + numberText(q.v) + q.text + ")"
+	return addText(a, b, em)
+}
+
+// addText is what b adds to a, or b if they don't add up.
+func addText(a, b string, em float64) string {
+	if x, y := readColor(a), readColor(b); x != nil && y != nil {
+		return addShades(x.used(false, shade{}), y.used(false, shade{})).text()
 	}
-	return b
+	x, y := textParts(a), textParts(b)
+	if len(x) != len(y) {
+		return b
+	}
+	var out []string
+	for i, p := range x {
+		q := y[i]
+		switch {
+		case p.number != q.number || !p.number && p.text != q.text:
+			return b
+		case !p.number:
+			out = append(out, p.raw)
+		case p.text == "calc" || q.text == "calc":
+			u, ok := p.asSum(em)
+			v, fine := q.asSum(em)
+			if !ok || !fine {
+				return b
+			}
+			out = append(out, lengthSum{px: u.px + v.px, percent: u.percent + v.percent, percents: u.percents || v.percents}.text())
+		case p.text == q.text || p.v == 0:
+			out = append(out, numberText(p.v+q.v)+q.text)
+		case q.v == 0:
+			out = append(out, numberText(p.v)+p.text)
+		case isLengthUnit(p.text) && isLengthUnit(q.text):
+			out = append(out, "calc("+numberText(p.v)+p.text+" + "+numberText(q.v)+q.text+")")
+		default:
+			return b
+		}
+	}
+	return tightText.Replace(strings.Join(out, " "))
 }
