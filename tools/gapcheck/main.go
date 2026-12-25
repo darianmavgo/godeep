@@ -26,6 +26,8 @@ import (
 	"godeep/tools/webref"
 )
 
+var eachFile int
+
 func main() {
 	home, _ := os.UserHomeDir()
 	suites := flag.String("suite", "css,values,shorthands,motion,members,boxes,blink", "which suites to run")
@@ -39,6 +41,7 @@ func main() {
 	seed := flag.Uint64("seed", 1, "of the small pages that the suite boxes makes up")
 	n := flag.Int("n", 2000, "how many of them")
 	shrink := flag.Int("shrink", 60, "how many that differ are cut down")
+	flag.IntVar(&eachFile, "each", 3, "how many tests of a file that fail the list of blink shows")
 	files := flag.Int("files", 1000, "about how many files of Chromium's own tests, 0 for all")
 	work := flag.Bool("worker", false, "internal: open the pages on the input in Gomium")
 	past := flag.Bool("history", false, "print the counts of all runs and stop")

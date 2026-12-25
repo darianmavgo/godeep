@@ -309,27 +309,7 @@ func (w *Tab) dialogInside(gtx layout.Context, d *pageDialog, width, pad int) in
 	}
 	if d.Kind == "prompt" {
 		r := image.Rect(pad, y, width-pad, y+gtx.Dp(36))
-		at := op.Offset(r.Min).Push(gtx.Ops)
-		line, thick := w.pal.ruleStrong, 1
-		if gtx.Focused(&d.field) {
-			line, thick = w.pal.accent, gtx.Dp(2)
-		}
-		rrect(gtx, r.Size(), gtx.Dp(8), line)
-		in := op.Offset(image.Pt(thick, thick)).Push(gtx.Ops)
-		rrect(gtx, r.Size().Sub(image.Pt(2*thick, 2*thick)), gtx.Dp(8)-thick, w.pal.page)
-		in.Pop()
-		fgtx := gtx
-		fgtx.Constraints = layout.Exact(r.Size())
-		layout.Inset{Left: 10, Right: 10}.Layout(fgtx, func(gtx layout.Context) layout.Dimensions {
-			return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.Y = 0
-				e := material.Editor(w.th, &d.field, "")
-				e.Font, e.TextSize = prose, 13
-				e.Color, e.SelectionColor = w.pal.ink, withAlpha(w.pal.accent, 0x60)
-				return e.Layout(gtx)
-			})
-		})
-		at.Pop()
+		w.lineField(gtx, &d.field, r)
 		y = r.Max.Y + gtx.Dp(12)
 	}
 	if d.refused {

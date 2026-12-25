@@ -19,9 +19,11 @@ func TestShownAddress(t *testing.T) {
 		{"https://www.example.com/", "example.com", ""},
 		{"https://accounts.example/a/b?c=d#e", "accounts.example", "/a/b?c=d#e"},
 		{"https://example.com?q", "example.com", "?q"},
-		{"http://www.example.com/a", "http://www.example.com", "/a"}, // not encrypted: it says so
+		{"http://www.example.com/a", "example.com", "/a"}, // not encrypted: the chip says so
 		{"https://bank.example@evil.example/", "", ""},
 		{"https://", "", ""},
+		{"file:///C:/a%20b/c.html", "C:/a%20b/c.html", ""},
+		{"file:///home/c.html", "/home/c.html", ""},
 		{"about:blank", "", ""},
 		{"", "", ""},
 	} {

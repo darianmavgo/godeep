@@ -239,6 +239,6 @@ func (w *Tab) tellSaved() {
 	w.downloads.saved = nil
 	w.downloads.mu.Unlock()
 	for _, dl := range all {
-		w.showDownloadToast(dl)
+		w.downloaded(dl)
 	}
 }

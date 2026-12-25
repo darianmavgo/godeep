@@ -59,7 +59,7 @@
   const color = (s) => s.split(" ").map((p) => [p, "legacy"]);
   const priority = ["fetchPriority", "word", "fetchpriority", ["high", "low", "auto"], "auto"];
   const lazy = ["loading", "word", "loading", ["lazy", "eager", "auto"], "auto"];
-  add("HTMLElement", [["enterKeyHint", "word", "enterkeyhint", ["enter", "done", "go", "next", "previous", "search", "send"]], ["inputMode", "word", "inputmode", ["none", "text", "tel", "url", "email", "numeric", "decimal", "search"]],
+  add("HTMLElement", [["dir", "word", "dir", ["ltr", "rtl", "auto"]], ["enterKeyHint", "word", "enterkeyhint", ["enter", "done", "go", "next", "previous", "search", "send"]], ["inputMode", "word", "inputmode", ["none", "text", "tel", "url", "email", "numeric", "decimal", "search"]],
     ["popover", "named", "popover", { auto: "auto", "": "auto", hint: "hint", manual: "manual" }, null, "manual"],
     ["autocapitalize", "named", "autocapitalize", { "": "", off: "none", none: "none", on: "sentences", sentences: "sentences", words: "words", characters: "characters" }, "", "sentences"]]);
   add("HTMLMediaElement", [["preload", "named", "preload", { none: "none", metadata: "metadata", auto: "auto", "": "auto" }, "metadata", "metadata"]]);
@@ -120,52 +120,4 @@
   add("HTMLTrackElement", [["src", "url"], ["srclang"], ["label"], ["default", "bool"], ["kind", "word", "kind", ["subtitles", "captions", "descriptions", "chapters", "metadata"], "subtitles", "metadata"]]);
   add("HTMLUListElement", [["compact", "bool"], ["type"]]);
   add("HTMLVideoElement", [["poster", "url"], ["playsInline", "bool"], ["width", "ulong"], ["height", "ulong"]]);
-
-  // The elements that ARIA attributes name: by their ids, or as a script has set them.
-  const given = new WeakMap(); // element → attribute → { list, frozen }
-  const scopeOf = (e) => { // e's tree and those around it
-    const out = [];
-    for (let r = e.getRootNode(); r; r = r.host ? r.host.getRootNode() : null) out.push(r);
-    return out;
-  };
-  const elements = (prop, attr, many) => {
-    const find = (e) => {
-      const v = get.call(e, attr), kept = given.get(e), own = kept && kept.get(attr);
-      if (v === null) return null;
-      if (own && v === "") {
-        const scopes = scopeOf(e);
-        return own.filter((x) => scopes.includes(x.getRootNode()));
-      }
-      const root = e.getRootNode(), out = [];
-      for (const id of many ? v.split(/[\t\n\f\r ]+/) : [v]) {
-        const x = id && root.getElementById ? root.getElementById(id) : null;
-        if (x) out.push(x);
-      }
-      return out;
-    };
-    const last = new WeakMap();
-    const d = {
-      get [prop]() {
-        const l = find(this);
-        if (!many) return l && l[0] || null;
-        if (!l) return null;
-        const was = last.get(this);
-        if (was && was.length === l.length && was.every((x, i) => x === l[i])) return was;
-        last.set(this, Object.freeze(l));
-        return l;
-      },
-      set [prop](v) {
-        const e = this;
-        if (v === null || v === undefined) { given.get(e)?.delete(attr); remove.call(e, attr); return; }
-        const l = many ? Array.from(v) : [v];
-        for (const x of l) if (!(x instanceof Element)) throw new TypeError("Failed to set the '" + prop + "' property on 'Element': Failed to convert value to 'Element'.");
-        set.call(e, attr, "");
-        if (!given.has(e)) given.set(e, new Map());
-        given.get(e).set(attr, l);
-      },
-    };
-    Object.defineProperty(Element.prototype, prop, Object.getOwnPropertyDescriptor(d, prop));
-  };
-  elements("ariaActiveDescendantElement", "aria-activedescendant", false);
-  for (const n of ["Actions", "Controls", "DescribedBy", "Details", "ErrorMessage", "FlowTo", "LabelledBy", "Owns"]) elements("aria" + n + "Elements", "aria-" + n.toLowerCase(), true);
 })();

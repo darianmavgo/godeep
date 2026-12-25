@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 )
 
 // BoxShadow represents one parsed CSS box-shadow layer.
@@ -611,7 +612,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "img" || n.Tag == "video" || n.Tag == "iframe" {
+		if sized(n) {
 			for _, a := range [2]string{"width", "height"} {
 				v := strings.TrimSuffix(strings.TrimSpace(n.Get(a)), "px")
 				if f, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64); err == nil && f >= 0 {
@@ -1434,7 +1435,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		} else {
 			switch pe := strings.ToLower(strings.TrimSpace(strVal(propPointerEvents))); pe {
-			case "none", "auto", "all":
+			case "none", "auto", "visible", "fill", "all", "stroke", "painted", "visiblepainted", "visiblefill", "visiblestroke", "bounding-box":
 				st.PointerEvents = pe
 			}
 		}
@@ -2605,4 +2606,15 @@ func textBox(s string) (over, under string) {
 		over = ""
 	}
 	return over, under
+}
+
+// sized reports whether the attributes width and height of n are its size.
+func sized(n *dom.Node) bool {
+	switch n.Tag {
+	case "img", "video", "iframe":
+		return true
+	case "input":
+		return forms.Type(n) == "image"
+	}
+	return false
 }

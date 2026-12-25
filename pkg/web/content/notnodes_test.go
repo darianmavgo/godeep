@@ -63,7 +63,7 @@ func TestNotNodes(t *testing.T) {
 			q.replaceChild(e, k); L.push(g.parentNode === e, g.ownerDocument === document, q.innerHTML);
 			L.push(document.importNode(fd.createElement("s"), true).ownerDocument === document, why(() => q.appendChild(fd)), why(() => q.appendChild(f.contentWindow.Object())));
 			f.remove(); g.textContent = "alive"; L.push(q.innerHTML);
-			return L.join() })()`, "true true true true 1 2 true 1,true,,true true true true 1 2 true 2,,true true true true 1 2 true 3,true,true,<i><u></u></i>,true,TypeError,TypeError,<i><u>alive</u></i>"},
+			return L.join() })()`, "true true true true 1 2 true 1,true,,true true true true 1 2 true 2,,true true true true 1 2 true 3,true,true,<i><u></u></i>,true,HierarchyRequestError,TypeError,<i><u>alive</u></i>"},
 	} {
 		got, err := p.EvalV8(t.Context(), c.do)
 		if err != nil || got != c.want {

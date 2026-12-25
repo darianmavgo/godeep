@@ -2,6 +2,7 @@ package gomiumgio
 
 import (
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"net/url"
@@ -19,6 +20,7 @@ import (
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/fetch"
 )
 
 // Chromium's question whether to save a password, and what fills in the forms
@@ -38,7 +40,11 @@ type signIns struct {
 	mu   sync.Mutex
 	sent *content.SignIn // told by a page, on its goroutine
 	done bool
-	ask  *saveQuestion // to come up
+	ask  *saveQuestion   // to come up
+	kept *content.SignIn // given by a page to be saved
+	news *importNews     // of a file
+
+	importing *passwordFile
 
 	// Of the window's goroutine:
 	waits                   *content.SignIn // for the page that comes
@@ -59,7 +65,10 @@ type saveQuestion struct {
 }
 
 // savedLogins gives the pages of a tab what is saved.
-type savedLogins struct{ w *Tab }
+type savedLogins struct {
+	w *Tab
+	f *fetch.Fetcher
+}
 
 func (l savedLogins) Logins(ctx context.Context, origin string) (out []content.Login) {
 	all, err := l.w.opt.Store.WebLoginsOf(ctx, origin)
@@ -85,7 +94,7 @@ func (w *Tab) passwords() content.Passwords {
 	if w.opt.Store == nil {
 		return nil
 	}
-	return savedLogins{w}
+	return savedLogins{w, w.win.ensureFetcher()}
 }
 
 // takeSignIn finds out whether a sign-in went well, as Chromium does: another
@@ -93,14 +102,18 @@ func (w *Tab) passwords() content.Passwords {
 func (w *Tab) takeSignIn(now time.Time) {
 	n := &w.signs
 	n.mu.Lock()
-	sent, done, ask := n.sent, n.done, n.ask
-	n.sent, n.ask = nil, nil
+	sent, done, ask, kept := n.sent, n.done, n.ask, n.kept
+	n.sent, n.ask, n.kept = nil, nil, nil
 	n.mu.Unlock()
 	if sent != nil {
 		if n.waits, n.on = sent, w.web.page; done {
 			n.waits = nil
 			w.signedIn(*sent)
 		}
+	}
+	if kept != nil { // instead of what its form would say
+		n.waits = nil
+		w.keptByPage(*kept)
 	}
 	if s := n.waits; s != nil && !w.loading && w.web.shown() != nil && w.web.page != n.on {
 		n.waits, n.on = nil, nil
@@ -141,6 +154,7 @@ func lessSafe(origin, at string) bool {
 func (w *Tab) signedIn(s content.SignIn) {
 	st, page := w.opt.Store, w.web.page
 	offer := w.win.ensureFetcher().Mode().Bool(savePasswords) && !w.win.driven() // as Chromium with --enable-automation
+	auto := w.win.ensureFetcher().Mode().Bool(autoSignIn) && !w.win.driven()
 	if st == nil {
 		return
 	}
@@ -153,6 +167,7 @@ func (w *Tab) signedIn(s content.SignIn) {
 		switch i := loginFor(known, s); {
 		case i >= 0 && known[i].Password == s.Password:
 			_ = st.WebLoginUsed(ctx, known[i].Origin, known[i].Username)
+			w.usedByHand(ctx, known[i], auto)
 			return
 		case i >= 0:
 			q.Username, q.update = known[i].Username, true
@@ -201,7 +216,7 @@ func (w *Tab) answerSave(answer string) {
 		} else {
 			l := settings.WebLogin{Action: q.Action, UsernameField: q.User, PasswordField: q.Pass, Used: 1, LastUsed: time.Now().UnixMilli()}
 			l.Origin, l.Username, l.Password = q.Origin, name, q.Password
-			err = st.WebLoginSave(ctx, l)
+			err = errors.Join(st.WebLoginSave(ctx, l), st.WebLoginAsksNot(ctx, q.Origin, name))
 		}
 		n.mu.Lock()
 		defer n.mu.Unlock()
@@ -218,6 +233,7 @@ func (w *Tab) answerSave(answer string) {
 // saveOverlay draws the question under the address, if nothing else is there.
 func (w *Tab) saveOverlay(gtx layout.Context) {
 	w.takeSignIn(gtx.Now)
+	w.takeNews()
 	if s := w.savedAs.Swap(nil); s != nil {
 		w.showActionToast(*s, 3*time.Second)
 	}

@@ -443,16 +443,12 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			switch t {
 			case "checkbox":
-				if cur.HasAttr("checked") {
-					cur.SetLive("checked", "", false)
-				} else {
-					cur.SetLive("checked", "", true)
-				}
+				cur.SetChecked(!cur.HasAttr("checked"))
 				p.Changed()
 				res.Changed = true
 				return res
 			case "radio":
-				p.selectRadio(cur)
+				cur.SetChecked(true)
 				p.Changed()
 				res.Changed = true
 				return res
@@ -1311,6 +1307,7 @@ func (p *Page) activateFormSubmit(form, submitter *dom.Node, res *ClickResult) {
 		res.Changed = true
 		return
 	}
+	p.dontSend(form, nil)
 	p.queueFormSubmit(form, submitter)
 	p.consumePending(res)
 }
@@ -1321,13 +1318,21 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	}
 	target := ""
 	if submitter != nil {
-		target = submitter.Get("formtarget")
+		if v, ok := submitter.Attr["formtarget"]; ok {
+			target = cmp.Or(strings.TrimSpace(v), "_self")
+		}
 	}
 	p.sentForm(form)
 	to, post := p.FormRequest(form, submitter)
 	at := to
 	if post != nil {
 		at = post.URL
+	}
+	if isJavaScript(at) {
+		if p.Runtime != nil {
+			p.Runtime.Post(func() { p.RunAddress(at, false) })
+		}
+		return
 	}
 	switch {
 	case to == "" && post == nil:
@@ -1339,6 +1344,28 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 	default:
 		p.PendingNav, p.PendingNavReplace = to, p.inPlace()
 	}
+}
+
+// sending is a form that is about to be sent to a frame.
+type sending struct{ form, frame *dom.Node }
+
+// sendSoon sends form to a frame in a task of its own. Until then it can be sent
+// again, which takes the place of this, as does another form for that frame.
+func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
+	p.dontSend(nil, frame)
+	s := &sending{form, frame}
+	p.sending = append(p.sending, s)
+	p.Runtime.Post(func() {
+		if i := slices.Index(p.sending, s); i >= 0 {
+			p.sending = slices.Delete(p.sending, i, i+1)
+			send()
+		}
+	})
+}
+
+// dontSend forgets what was to be sent from form, or to frame.
+func (p *Page) dontSend(form, frame *dom.Node) {
+	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return s.form == form || s.frame == frame })
 }
 
 // postForm is form if it is sent with post, which a navigate event shows.
@@ -1368,40 +1395,13 @@ func (p *Page) resetForm(form *dom.Node) {
 		switch {
 		case n.Type != dom.TypeElement || forms.Form(n) != form:
 		case n.Tag == "select":
-			for _, o := range layout.Options(n) {
-				o.ResetLive()
-			}
+			n.ResetOptions()
 		case n.Tag == "input" || n.Tag == "textarea":
 			n.ResetLive()
 		}
 	})
 	p.closeBubble()
 	p.Changed()
-}
-
-func (p *Page) selectRadio(radio *dom.Node) {
-	name := radio.Get("name")
-	form := associatedForm(p.Doc, radio)
-	root := p.Doc
-	if root == nil {
-		root = form
-	}
-	if name != "" && root != nil {
-		var walk func(*dom.Node)
-		walk = func(n *dom.Node) {
-			if n == nil {
-				return
-			}
-			if n.Type == dom.TypeElement && n.Tag == "input" && inputType(n) == "radio" && n.Get("name") == name && associatedForm(p.Doc, n) == form {
-				n.SetLive("checked", "", false)
-			}
-			for _, c := range n.Children {
-				walk(c)
-			}
-		}
-		walk(root)
-	}
-	radio.SetLive("checked", "", true)
 }
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
@@ -1498,15 +1498,10 @@ func associatedForm(doc, n *dom.Node) *dom.Node {
 	if n == nil {
 		return nil
 	}
-	if fid := strings.TrimSpace(n.Get("form")); fid != "" {
-		if doc != nil {
-			if f := doc.ByID(fid); f != nil && f.Type == dom.TypeElement && f.Tag == "form" {
-				return f
-			}
-		}
-		return nil
+	if n.Tag == "form" && n.NS == "" {
+		return n
 	}
-	return enclosingForm(n)
+	return n.Form()
 }
 
 func enclosingForm(n *dom.Node) *dom.Node {
@@ -1519,11 +1514,7 @@ func enclosingForm(n *dom.Node) *dom.Node {
 }
 
 func inputType(n *dom.Node) string {
-	t := strings.ToLower(strings.TrimSpace(n.Get("type")))
-	if t == "" {
-		return "text"
-	}
-	return t
+	return forms.Type(n)
 }
 
 func isEditableNode(n *dom.Node) bool {

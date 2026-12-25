@@ -9,11 +9,14 @@ import (
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/unit"
 	"gioui.org/widget"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 )
+
+const popupsH = unit.Dp(34)
 
 // tabOf is the index of the tab that scripts know as seat, or -1.
 func (w *Window) tabOf(seat *content.Window) int {
@@ -84,15 +87,12 @@ func (w *Tab) follow(a content.WindowAsk) {
 	}
 }
 
-// onlyDownloaded closes a tab that a script opened for what was a download, and
-// tells of that in the tab it came from.
+// onlyDownloaded closes a tab that a script opened for what was a download.
 func (w *Tab) onlyDownloaded() {
 	if !w.seat.Scripted() || w.web.has() {
 		return
 	}
-	if i := w.win.tabOf(w.seat.Opener()); i >= 0 {
-		to := w.win.tabs[i]
-		to.downloadToast.visible, to.downloadToast.isError, to.downloadToast.message = true, w.downloadToast.isError, w.downloadToast.message
+	if w.win.tabOf(w.seat.Opener()) >= 0 {
 		w.seat.Close()
 	}
 }
@@ -189,7 +189,7 @@ func (w *Tab) popupsBar(gtx layout.Context) layout.Dimensions {
 	if len(b.asks) == 0 {
 		return layout.Dimensions{}
 	}
-	sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(downloadToastH))
+	sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(popupsH))
 	gtx.Constraints = layout.Exact(sz)
 	fill(gtx, w.pal.head, sz)
 	hline(gtx, w.pal.rule, 0, sz.X)

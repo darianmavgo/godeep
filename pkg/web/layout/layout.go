@@ -1912,6 +1912,12 @@ func (e *engine) assigned(slot *dom.Node) []*dom.Node {
 	if root.ShadowHost == nil {
 		return slot.Children
 	}
+	if root.Manual != nil {
+		if in := slot.AssignedNodes(); len(in) > 0 {
+			return in
+		}
+		return slot.Children
+	}
 	in, ok := e.slots[root]
 	if !ok {
 		in = map[*dom.Node][]*dom.Node{}
