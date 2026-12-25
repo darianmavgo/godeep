@@ -133,6 +133,18 @@ func (p *Page) ExitFullscreen() {
 	p.Changed()
 }
 
+// dropFullscreen is ExitFullscreen in the middle of a script, which hears of it
+// later.
+func (p *Page) dropFullscreen() {
+	if !p.full {
+		return
+	}
+	p.full = false
+	p.fullSize = min(p.fullSize, sizeMoving)
+	p.Runtime.Post(func() { _, _ = p.Runtime.Call("__endFullscreen") })
+	p.Changed()
+}
+
 // sizeState is what the window says of its size when it changes for the full
 // screen. fullscreenchange waits for the last one.
 type sizeState int

@@ -126,6 +126,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p == nil {
 		return
 	}
+	if e.Status/100 == 2 && (e.Kind == "fetch" || e.Kind == "xhr") {
+		p.answered.Add(1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return
@@ -2734,6 +2737,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.showBubble(p.JSDOM.Node(toIntAny(a[1])), fmt.Sprint(a[2]), fmt.Sprint(a[3]))
 		}
 		return nil, nil
+	case "chooseFiles":
+		if len(a) > 1 {
+			if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+				p.chooseFiles(n)
+			}
+		}
+		return nil, nil
 	case "touch":
 		if len(a) > 1 {
 			if f := p.JSDOM.Node(toIntAny(a[1])); f != nil {
@@ -3244,6 +3254,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
+	case "dialog":
+		if len(a) < 4 {
+			return nil, nil
+		}
+		kind := fmt.Sprint(a[1])
+		said := p.dialog(kind, fmt.Sprint(a[2]), fmt.Sprint(a[3]))
+		if kind == "prompt" {
+			if said.OK {
+				return said.Text, nil
+			}
+			return nil, nil
+		}
+		return said.OK, nil
 	case "leaveHeard":
 		if p.leaveHeard != nil {
 			p.leaveHeard.Store(true)

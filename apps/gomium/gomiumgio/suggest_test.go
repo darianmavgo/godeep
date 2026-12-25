@@ -149,10 +149,10 @@ func TestSuggestions(t *testing.T) {
 			if h := q.Header; h.Get("Sec-Fetch-Mode") != "no-cors" || h.Get("Sec-Fetch-Site") != "none" || h.Get("Sec-Fetch-Dest") != "empty" {
 				t.Error(h)
 			}
-			for end := time.Now().Add(10 * time.Second); len(w.ac.items) == 0 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			for end := time.Now().Add(10 * time.Second); len(w.ac.items) < 2 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 				frame()
 			}
-			if len(w.ac.items) != 1 || w.ac.items[0].Title != "cat food" { // what is typed isn't suggested
+			if len(w.ac.items) != 2 || w.ac.items[0].Kind != suggestTyped || w.ac.items[0].Title != "ca" || w.ac.items[1].Title != "cat food" { // what is typed comes first, and once
 				t.Fatalf("suggested: %+v", w.ac.items)
 			}
 			if name == "rows" { // letters that come faster than the row says are asked for at once

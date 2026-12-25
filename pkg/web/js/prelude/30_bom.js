@@ -5281,9 +5281,13 @@
   define(g, "webkitOfflineAudioContext", OfflineAudioContext);
 
   // ---- Misc window methods & Chrome globals -------------------------------
-  define(g, "alert", (m) => console.log("[alert]", m));
-  define(g, "confirm", () => false);
-  define(g, "prompt", () => null);
+  // The script stands still until they are answered.
+  define(g, "alert", (...m) => { host("dialog", "alert", m.length > 0 ? String(m[0]) : "", ""); });
+  define(g, "confirm", (...m) => host("dialog", "confirm", m[0] === undefined ? "" : String(m[0]), "") === true);
+  define(g, "prompt", (...m) => {
+    const said = host("dialog", "prompt", m[0] === undefined ? "" : String(m[0]), m[1] === undefined ? "" : String(m[1]));
+    return typeof said === "string" ? said : null;
+  });
   define(g, "closed", false);
   define(g, "open", (url = "", target = "_blank", features = "") => {
     let to = "";

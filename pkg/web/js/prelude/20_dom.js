@@ -2555,6 +2555,21 @@
   const plainValue = new Set(["hidden", "submit", "reset", "button", "image", "checkbox", "radio"]); // whose value is the attribute
   const oneLine = new Set(["text", "search", "tel", "url", "email", "password"]);
   const cleaned = new Set(["number", "range", "color", "email", "url", "date", "time", "month", "week", "datetime-local"]); // whose value has to fit
+  const setFiles = (el, l) => { ex(el).files = l; D("setChosen", el[ID], l.length > 1 ? l.length + " files" : l.length ? l[0].name : ""); };
+  // __filesChosen takes the files that the person has chosen for a field: name,
+  // type, time and contents of each. Chromium tells of the same ones again too.
+  _int.__filesChosen = (id, ...of) => {
+    const el = wrap(id), files = [];
+    if (!el || el.type !== "file") return;
+    if (!of.length) { _int.__sendTimed(el, new Event("cancel", { bubbles: true })); return; }
+    for (let i = 0; i < of.length; i += 4) files.push(new g.File([of[i + 3]], of[i], { type: of[i + 1], lastModified: of[i + 2] }));
+    setFiles(el, _int.__fileList(files));
+    _int.__sendTimed(el, new Event("input", { bubbles: true, composed: true }));
+    _int.__sendTimed(el, new Event("change", { bubbles: true }));
+  };
+  // What a form sends: the files of a field, and then the bytes of one, into to.
+  _int.__fieldFiles = (id) => { const el = wrap(id); return el && el.type === "file" ? Array.from(el.files, (f) => [f.name, f.type, f.size]) : []; };
+  _int.__fieldFile = (id, i, to) => { new Uint8Array(to).set(wrap(id).files[i]._bytes); };
   const valueProp = (C) => defProps(C.prototype, {
     value: { get() { checkNode(this); if (this.localName === "input" && cleaned.has(this.type)) return rawD("fieldValue", this[ID]); if (this.localName === "input" && this.type === "file") return this.files.length ? "C:\\fakepath\\" + this.files[0].name : ""; const v = live(this, "value"); if (this.localName === "textarea") return v ?? this.textContent; return !v && !this.hasAttribute("value") && /^(checkbox|radio)$/.test(this.type) ? "on" : v ?? ""; },
       set(v) {
@@ -2562,7 +2577,7 @@
         v = v === null ? "" : String(v);
         if (!area && this.type === "file") {
           if (v !== "") throw new DOMException("Failed to set the 'value' property on 'HTMLInputElement': This input element accepts a filename, which may only be programmatically set to the empty string.", "InvalidStateError");
-          ex(this).files = _int.__fileList([]);
+          setFiles(this, _int.__fileList([]));
           return;
         }
         if (!area && plainValue.has(this.type)) return setAttr(this, "value", v);
@@ -2785,7 +2800,7 @@
       checkNode(this);
       if (v === null || v === undefined) return;
       if (!(v instanceof g.FileList)) throw new TypeError("Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.");
-      if (this.type === "file") ex(this).files = v;
+      if (this.type === "file") setFiles(this, v);
     } },
     webkitEntries: { get() { checkNode(this); return []; } },
     valueAsDate: { get() { checkNode(this); const t = this.type; if (!/^(date|time|month|week)$/.test(t)) return null; const ms = timeOf(t, this.value); return isNaN(ms) ? null : new Date(ms); },
@@ -2815,7 +2830,14 @@
         else throw new DOMException("Failed to set the 'valueAsNumber' property on 'HTMLInputElement': This input element does not support Number values.", "InvalidStateError");
       } },
   });
-  Object.assign(Input.prototype, { showPicker() {}, stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
+  Object.assign(Input.prototype, {
+    showPicker() {
+      checkNode(this);
+      if (off(this) || this.readOnly) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() cannot be used on immutable controls.", "InvalidStateError");
+      if (!g.navigator.userActivation.isActive) throw new DOMException("Failed to execute 'showPicker' on 'HTMLInputElement': HTMLInputElement::showPicker() requires user activation.", "NotAllowedError");
+      if (this.type === "file") __host("chooseFiles", idOf(this));
+    },
+    stepUp(n = 1) { step(this, "stepUp", +n); }, stepDown(n = 1) { step(this, "stepDown", -n); }, createValueRange() { return g.document.createRange(); } });
   const TextArea = html("HTMLTextAreaElement", ["textarea"], [["name"], ["placeholder"], ["disabled", "bool"], ["readOnly", "bool", "readonly"], ["required", "bool"], ["rows", "int"], ["cols", "int"], ["wrap"], ["maxLength", "int", "maxlength"], ["autocomplete"]]);
   valueProp(TextArea);
   mix(TextArea, control);
@@ -2951,7 +2973,7 @@
     try {
       if (!_int.__dispatchTo(form, new Event("reset", { bubbles: true, cancelable: true }))) return;
     } finally { ex(form).resets = false; }
-    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else ex(e).indeterminate = false; }
+    for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName === "select") ex(e).none = false; else { ex(e).indeterminate = false; if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
   };
   define(_int, "__resetForm", (id) => resetForm(wrap(id)));
@@ -2997,7 +3019,7 @@
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
         if (f && typeof f.reset === "function") f.reset();
-      }
+      } else if (t === "file") __host("chooseFiles", idOf(el));
       return true; // __clicked did it for a checkbox
     }
     if (tag === "button") {

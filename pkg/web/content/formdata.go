@@ -240,8 +240,8 @@ func (p *Page) collectFormValues(form, submitter *dom.Node) formEntries {
 					add(name, n.Get("value"))
 				}
 			case "button", "reset", "image":
-			case "file": // none is chosen
-				out = append(out, formEntry{name: name, file: &formFile{kind: "application/octet-stream"}})
+			case "file":
+				out = append(out, p.chosenFiles(name, n)...)
 			case "text", "search", "tel", "url", "email", "hidden", "password":
 				add(name, p.FieldValue(n))
 				direction(n)
