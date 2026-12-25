@@ -119,6 +119,7 @@ func (b *BroadcastBus) forgetThese(ctx context.Context, st *settings.Store, key 
 	for id, c := range h.caches {
 		if c.origin == key && !c.gone && has(SiteCaches) {
 			c.gone = true
+			defer b.sites.changed(SiteChange{What: SiteCacheList, Key: key})
 			c.remove(h, c.ids()) // also for those who have it open
 			if len(c.users) == 0 {
 				h.dropCache(id)

@@ -3,7 +3,9 @@ package devtools
 import (
 	"context"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 
 	"godeep/pkg/web/content"
 )
@@ -17,7 +19,18 @@ func init() { Register("Storage", newStorage) }
 type storage struct {
 	s   *Session
 	set map[string]bool // the storage keys whose quota this session has set
+
+	mu      sync.Mutex
+	tracked [3]map[string]bool // the storage keys of which this session wants events
+	stop    func()
 }
+
+// The kinds of tracked.
+const (
+	trackBuckets = iota
+	trackDatabases
+	trackCaches
+)
 
 func newStorage(s *Session) Part {
 	t := &storage{s: s, set: map[string]bool{}}
@@ -28,7 +41,23 @@ func newStorage(s *Session) Part {
 		"overrideQuotaForOrigin": t.override,
 		"clearDataForOrigin":     t.clear,
 		"clearDataForStorageKey": t.clear,
+
+		"setStorageBucketTracking":         t.buckets,
+		"deleteStorageBucket":              t.deleteBucket,
+		"trackIndexedDBForOrigin":          t.track(trackDatabases, true),
+		"trackIndexedDBForStorageKey":      t.track(trackDatabases, true),
+		"untrackIndexedDBForOrigin":        t.track(trackDatabases, false),
+		"untrackIndexedDBForStorageKey":    t.track(trackDatabases, false),
+		"trackCacheStorageForOrigin":       t.track(trackCaches, true),
+		"trackCacheStorageForStorageKey":   t.track(trackCaches, true),
+		"untrackCacheStorageForOrigin":     t.track(trackCaches, false),
+		"untrackCacheStorageForStorageKey": t.track(trackCaches, false),
+	}, Page: func(p *content.Page) {
+		if t.stop != nil { // else nothing is wanted yet
+			t.watch(p)
+		}
 	}, Close: func() {
+		t.watch(nil)
 		for key := range t.set {
 			if s.page != nil {
 				s.page.SetSiteQuota(key, -1) // it ends with who asked for it
@@ -42,6 +71,7 @@ type siteCall struct {
 	StorageKey   *string  `json:"storageKey"`
 	StorageTypes string   `json:"storageTypes"`
 	QuotaSize    *float64 `json:"quotaSize"`
+	Enable       bool     `json:"enable"`
 }
 
 // site reads c and finds the storage key it is for: that in it, or that of its origin
@@ -57,8 +87,7 @@ func (t *storage) site(c *Call) (in siteCall, key string, err error) {
 		return in, "", &Error{Code: internalError, Message: "Internal error"}
 	}
 	if in.StorageKey != nil {
-		origin := content.OriginOf(*in.StorageKey)
-		if own := originOf(origin); own == "" || own != origin || !strings.HasPrefix(*in.StorageKey, origin+"/") {
+		if !isKey(*in.StorageKey) {
 			return in, "", invalid("Unable to deserialize storage key")
 		}
 		return in, *in.StorageKey, nil
@@ -68,6 +97,12 @@ func (t *storage) site(c *Call) (in siteCall, key string, err error) {
 		return in, "", invalid("%s is not a valid URL", in.Origin)
 	}
 	return in, content.SerializedKey(origin), nil
+}
+
+// isKey reports whether s is a storage key as Chromium writes it.
+func isKey(s string) bool {
+	origin := content.OriginOf(s)
+	return origin != "" && originOf(origin) == origin && strings.HasPrefix(s, origin+"/")
 }
 
 // originOf is the origin of a URL, or "" if it has none that keeps anything.
@@ -179,4 +214,115 @@ func (t *storage) key(c *Call) (any, error) {
 		return nil, &Error{Code: serverError, Message: "Frame corresponds to an opaque origin and its storage key cannot be serialized"}
 	}
 	return map[string]any{"storageKey": key}, nil
+}
+
+// watch has the session told of what becomes of the sites in p's profile.
+func (t *storage) watch(p *content.Page) {
+	if t.stop != nil {
+		t.stop()
+		t.stop = nil
+	}
+	if p != nil {
+		t.stop = p.WatchSites(t.changed)
+	}
+}
+
+// want notes whether events of a kind are wanted of a site, and reports whether that is new.
+func (t *storage) want(kind int, key string, on bool) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.tracked[kind] == nil {
+		t.tracked[kind] = map[string]bool{}
+	}
+	was := t.tracked[kind][key]
+	if on {
+		t.tracked[kind][key] = true
+	} else {
+		delete(t.tracked[kind], key)
+	}
+	return on && !was
+}
+
+func (t *storage) track(kind int, on bool) Command {
+	return func(c *Call) (any, error) {
+		_, key, err := t.site(c)
+		if err != nil {
+			return nil, err
+		}
+		if t.stop == nil {
+			t.watch(t.s.page)
+		}
+		t.want(kind, key, on)
+		return nil, nil
+	}
+}
+
+func (t *storage) buckets(c *Call) (any, error) {
+	in, key, err := t.site(c)
+	if err != nil {
+		return nil, err
+	}
+	if t.stop == nil {
+		t.watch(t.s.page)
+	}
+	id := t.s.page.SiteBucket(key)
+	if t.want(trackBuckets, key, in.Enable) && id != 0 {
+		t.made(key, id)
+	}
+	return nil, nil
+}
+
+// made tells of a bucket. Each site has the default one only, which has no name.
+func (t *storage) made(key string, id int) {
+	t.s.Event("Storage.storageBucketCreatedOrUpdated", map[string]any{"bucketInfo": map[string]any{
+		"bucket": map[string]any{"storageKey": key}, "id": strconv.Itoa(id), "expiration": 0, "quota": 0, "persistent": false, "durability": "relaxed",
+	}})
+}
+
+func (t *storage) deleteBucket(c *Call) (any, error) {
+	var in struct {
+		Bucket struct {
+			StorageKey string  `json:"storageKey"`
+			Name       *string `json:"name"`
+		} `json:"bucket"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.Bucket.Name == nil {
+		return nil, invalid("Can't delete the default bucket.")
+	}
+	return nil, nil // there are no others
+}
+
+// changed comes from any goroutine.
+func (t *storage) changed(c content.SiteChange) {
+	kind := trackDatabases
+	switch c.What {
+	case content.SiteBucketMade:
+		kind = trackBuckets
+	case content.SiteCacheList, content.SiteCacheEntries:
+		kind = trackCaches
+	}
+	t.mu.Lock()
+	wanted := t.tracked[kind][c.Key]
+	t.mu.Unlock()
+	if !wanted {
+		return
+	}
+	of := map[string]any{"origin": content.OriginOf(c.Key), "storageKey": c.Key, "bucketId": strconv.Itoa(c.Bucket)}
+	switch c.What {
+	case content.SiteBucketMade:
+		t.made(c.Key, c.Bucket)
+	case content.SiteDatabaseList:
+		t.s.Event("Storage.indexedDBListUpdated", of)
+	case content.SiteDatabaseStore:
+		of["databaseName"], of["objectStoreName"] = c.Database, c.Store
+		t.s.Event("Storage.indexedDBContentUpdated", of)
+	case content.SiteCacheList:
+		t.s.Event("Storage.cacheStorageListUpdated", of)
+	case content.SiteCacheEntries:
+		of["cacheName"] = c.Cache
+		t.s.Event("Storage.cacheStorageContentUpdated", of)
+	}
 }
