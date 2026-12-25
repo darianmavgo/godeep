@@ -67,7 +67,7 @@ type Style struct {
 	TextAlign     string // left, right, center, justify
 	AlignWord     string // start or end, if that is what TextAlign comes from, or -webkit-left, -right or -center, which align blocks too
 	RTL           bool   // direction: text and boxes go from right to left
-	Bidi          string // unicode-bidi, "" for normal
+	Bidi          string // unicode-bidi, "" if it isn't said, which is normal
 	rowTurned     bool   // FlexDirection is turned round, as the direction asks
 	VerticalAlign string // baseline, top, middle, bottom, sub, super, text-top, text-bottom
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
@@ -869,9 +869,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.RTL = strings.EqualFold(strings.TrimSpace(strVal(propDirection)), "rtl")
 	}
 	if has(propUnicodeBidi) {
-		if v := strings.ToLower(strings.TrimSpace(strVal(propUnicodeBidi))); v != "normal" {
-			st.Bidi = v
-		}
+		st.Bidi = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(strVal(propUnicodeBidi))), "-webkit-")
 	}
 	if st.RTL {
 		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
@@ -906,12 +904,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if !w.parsed.hasVar && w.parsed.strVal != "" {
 			st.FontStyle = w.parsed.strVal
 		} else {
-			switch strings.ToLower(strings.TrimSpace(strVal(propFontStyle))) {
-			case "italic", "oblique":
-				st.FontStyle = "italic"
-			default:
-				st.FontStyle = "normal"
-			}
+			st.FontStyle = slantOf(strVal(propFontStyle))
 		}
 	}
 	if has(propFontFamily) {
@@ -974,7 +967,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if pseudoElem == "" {
 			st.Display = ownDisplay(n, st.Display)
 		}
-		if st.FlowRoot = st.Display == "flow-root"; st.FlowRoot {
+		st.Display, st.FlowRoot = strings.CutPrefix(st.Display, "flow-root")
+		if st.Display = strings.TrimSpace(st.Display); st.Display == "" {
 			st.Display = "block"
 		}
 		if st.OldBox = strings.HasPrefix(st.Display, "-webkit-"); st.OldBox {
@@ -1434,7 +1428,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		st.CaptionBottom = strings.EqualFold(strings.TrimSpace(strVal(propCaptionSide)), "bottom")
 	}
 	if has(propBorderSpacing) {
-		if f := strings.Fields(strVal(propBorderSpacing)); len(f) == 1 || len(f) == 2 {
+		if f := tokenize(strVal(propBorderSpacing)); len(f) == 1 || len(f) == 2 {
 			a, aok := parseLen(f[0])
 			b, bok := parseLen(f[len(f)-1])
 			x, xok := Resolve(a, st.FontSize, 0)
@@ -1555,7 +1549,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propColumnWidth) {
-		for _, v := range strings.Fields(strVal(propColumnWidth)) {
+		for _, v := range tokenize(strVal(propColumnWidth)) {
 			if _, err := strconv.Atoi(v); err == nil {
 				continue // that is their number
 			}
@@ -1932,7 +1926,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propOutlineOffset) {
 		if l, ok := parseLen(strVal(propOutlineOffset)); ok {
-			st.Outline.Offset, _ = Resolve(l, st.FontSize, 0)
+			px, _ := Resolve(l, st.FontSize, 0)
+			if st.Outline.Offset = math.Trunc(px); px != 0 && math.Abs(px) < 1 {
+				st.Outline.Offset = math.Copysign(1, px)
+			}
 		}
 	}
 	if has(propShapeOutside) {
@@ -2445,7 +2442,7 @@ func (on *Screen) fontSize(s string, parent float64) float64 {
 		return on.keywordSize(5)
 	case "xx-large":
 		return on.keywordSize(6)
-	case "xxx-large":
+	case "xxx-large", "-webkit-xxx-large":
 		return on.keywordSize(7)
 	case "smaller":
 		return parent / 1.2
@@ -2453,8 +2450,8 @@ func (on *Screen) fontSize(s string, parent float64) float64 {
 		return parent * 1.2
 	}
 	if l, ok := parseLen(s); ok {
-		if v, ok := Resolve(l, parent, parent); ok && v >= 0 {
-			return v
+		if v, ok := Resolve(l, parent, parent); ok && (v >= 0 || l.Unit == UnitCalc) {
+			return max(v, 0)
 		}
 	}
 	return parent
