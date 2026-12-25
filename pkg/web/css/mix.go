@@ -19,32 +19,49 @@ type animatable struct {
 	// plus gives out the value of by on top of that of under, for keyframes that
 	// add to what is there. nil: those replace it like others.
 	plus func(out, under, by *Style)
+	// other reports whether the values differ, for transitions between those with
+	// no way between them. nil: moved says so.
+	other func(a, b *Style) bool
 }
 
 var animatables = func() []animatable {
 	var out []animatable
 	add := func(name string, moved func(a, b *Style) bool, mix func(out, a, b *Style, k float64)) {
-		out = append(out, animatable{name, moved, mix, nil})
+		out = append(out, animatable{name: name, moved: moved, mix: mix})
 	}
+	other := func(f func(a, b *Style) bool) { out[len(out)-1].other = f }
 	plus := func(f func(out, under, by *Style)) { out[len(out)-1].plus = f }
 	length := func(name string, of func(*Style) *Length) {
 		below := strings.HasPrefix(name, "margin-") || name == "top" || name == "right" || name == "bottom" || name == "left" || name == "text-indent"
 		add(name, func(a, b *Style) bool {
-			x, y := *of(a), *of(b)
-			return x != y && x.sized() && y.sized()
+			x, y := a.fixed(*of(a)), b.fixed(*of(b))
+			return x != y && x.sized() && y.sized() && (x.Unit == UnitNumber) == (y.Unit == UnitNumber)
 		}, func(out, a, b *Style, k float64) {
-			l := mixLength(*of(a), *of(b), k)
+			l := mixLength(a.fixed(*of(a)), b.fixed(*of(b)), k)
 			if l.Value < 0 && l.Unit != UnitCalc && of(a).Value >= 0 && of(b).Value >= 0 && !below {
 				l.Value = 0
 			}
 			*of(out) = l
 		})
 		plus(func(out, under, by *Style) { *of(out) = addLength(*of(under), *of(by)) })
+		other(func(a, b *Style) bool { return *of(a) != *of(b) })
 	}
 	number := func(name string, least float64, of func(*Style) *float64) {
 		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
 			func(out, a, b *Style, k float64) { *of(out) = max(least, mixed(*of(a), *of(b), k)) })
 		plus(func(out, under, by *Style) { *of(out) = *of(under) + *of(by) })
+	}
+	line := func(name string, of func(*Style) *float64) { // has whole pixels, as layout gives it
+		number(name, math.Inf(-1), of)
+		p := &out[len(out)-1]
+		mix := p.mix
+		p.mix = func(out, a, b *Style, k float64) {
+			mix(out, a, b, k)
+			*of(out) = lineWidth(out.on, *of(out))
+			if name != "outline-offset" {
+				*of(out) = max(0, *of(out))
+			}
+		}
 	}
 	hue := func(name string, of func(*Style) *color.NRGBA) {
 		add(name, func(a, b *Style) bool { return *of(a) != *of(b) },
@@ -58,8 +75,9 @@ var animatables = func() []animatable {
 		func(out, a, b *Style, k float64) { out.Transform = mixTransform(a, b, k) })
 	plus(func(out, under, by *Style) { out.Transform = oneAfter(under.Transform, by.Transform) })
 	add("transform-origin", func(a, b *Style) bool { return a.TransformOrigin != b.TransformOrigin }, func(out, a, b *Style, k float64) {
-		out.TransformOrigin = a.TransformOrigin
-		if k >= 0.5 {
+		if v, ok := mixText(originText(a.TransformOrigin), originText(b.TransformOrigin), k, out.FontSize, false, false); ok {
+			out.TransformOrigin = v
+		} else if out.TransformOrigin = a.TransformOrigin; k >= 0.5 {
 			out.TransformOrigin = b.TransformOrigin
 		}
 	})
@@ -84,15 +102,15 @@ var animatables = func() []animatable {
 		out.Background = mixColor(a.Background, b.Background, k)
 		out.HasBG = a.HasBG || b.HasBG
 	})
-	add("box-shadow", func(a, b *Style) bool { return !slices.Equal(a.BoxShadows, b.BoxShadows) },
+	add("box-shadow", func(a, b *Style) bool { return shadowsMove(a.BoxShadows, b.BoxShadows) },
 		func(out, a, b *Style, k float64) { out.BoxShadows = mixShadows(a.BoxShadows, b.BoxShadows, k) })
 	plus(func(out, under, by *Style) { out.BoxShadows = slices.Concat(under.BoxShadows, by.BoxShadows) })
 	add("text-shadow", func(a, b *Style) bool { return !slices.Equal(a.TextShadows, b.TextShadows) },
 		func(out, a, b *Style, k float64) { out.TextShadows = mixShadows(a.TextShadows, b.TextShadows, k) })
 	plus(func(out, under, by *Style) { out.TextShadows = slices.Concat(under.TextShadows, by.TextShadows) })
-	add("filter", func(a, b *Style) bool { return !slices.Equal(a.Filters, b.Filters) },
+	add("filter", func(a, b *Style) bool { return filtersMove(a.Filters, b.Filters) },
 		func(out, a, b *Style, k float64) { out.Filters = mixFilters(a.Filters, b.Filters, k) })
-	add("backdrop-filter", func(a, b *Style) bool { return !slices.Equal(a.Backdrop, b.Backdrop) },
+	add("backdrop-filter", func(a, b *Style) bool { return filtersMove(a.Backdrop, b.Backdrop) },
 		func(out, a, b *Style, k float64) { out.Backdrop = mixFilters(a.Backdrop, b.Backdrop, k) })
 	length("top", func(s *Style) *Length { return &s.Top })
 	length("right", func(s *Style) *Length { return &s.Right })
@@ -127,14 +145,20 @@ var animatables = func() []animatable {
 		}, func(out, a, b *Style, k float64) {
 			out.BG = slices.Clone(out.BG)
 			for l := range out.BG {
-				*of(out, l) = mixLength(*of(a, l), *of(b, l), k)
+				x, y := a.fixed(*of(a, l)), b.fixed(*of(b, l))
+				if none := (Length{Unit: UnitPercent}); x.Unit == UnitPercent && y == (Length{Unit: UnitPx}) { // left and top are both
+					y = none
+				} else if y.Unit == UnitPercent && x == (Length{Unit: UnitPx}) {
+					x = none
+				}
+				*of(out, l) = mixLength(x, y, k)
 			}
 		})
 	}
 	for i, side := range sideNames {
 		length("margin-"+side, func(s *Style) *Length { return &s.Margin[i] })
 		length("padding-"+side, func(s *Style) *Length { return &s.Padding[i] })
-		number("border-"+side+"-width", 0, func(s *Style) *float64 { return &s.BorderWidth[i] })
+		line("border-"+side+"-width", func(s *Style) *float64 { return &s.BorderWidth[i] })
 		add("border-"+side+"-color", func(a, b *Style) bool { return a.BorderColors[i] != b.BorderColors[i] }, func(out, a, b *Style, k float64) {
 			out.BorderColors[i] = mixColor(a.BorderColors[i], b.BorderColors[i], k)
 			if i == 0 {
@@ -175,31 +199,51 @@ var animatables = func() []animatable {
 	number("word-spacing", none, func(s *Style) *float64 { return &s.WordSpacing })
 	number("flex-grow", 0, func(s *Style) *float64 { return &s.FlexGrow })
 	number("flex-shrink", 0, func(s *Style) *float64 { return &s.FlexShrink })
-	gap := func(name string, of func(*Style) *float64) {
-		add(name, func(a, b *Style) bool { return max(*of(a), a.Gap) != max(*of(b), b.Gap) }, func(out, a, b *Style, k float64) {
+	gap := func(name string, of func(*Style) *float64, said func(*Style) *bool) {
+		add(name, func(a, b *Style) bool {
+			return max(*of(a), a.Gap) != max(*of(b), b.Gap) && (*said(a) || a.Gap > 0) && (*said(b) || b.Gap > 0)
+		}, func(out, a, b *Style, k float64) {
 			v := max(0, mixed(max(*of(a), a.Gap), max(*of(b), b.Gap), k))
 			if out.Gap > 0 { // it stands for both
 				out.RowGap, out.ColGap, out.Gap = max(out.RowGap, out.Gap), max(out.ColGap, out.Gap), 0
 			}
-			*of(out) = v
+			*of(out), *said(out) = v, *said(b) || b.Gap > 0
 		})
 	}
-	gap("row-gap", func(s *Style) *float64 { return &s.RowGap })
-	gap("column-gap", func(s *Style) *float64 { return &s.ColGap })
-	number("outline-width", 0, func(s *Style) *float64 { return &s.Outline.Width })
-	number("outline-offset", none, func(s *Style) *float64 { return &s.Outline.Offset })
-	hue("outline-color", func(s *Style) *color.NRGBA { return &s.Outline.Color })
-	late := func(name string, of func(*Style) *string) { // changes half way
-		add(name, func(a, b *Style) bool { return *of(a) != *of(b) }, func(out, a, b *Style, k float64) {
-			if *of(out) = *of(a); k >= 0.5 {
+	gap("row-gap", func(s *Style) *float64 { return &s.RowGap }, func(s *Style) *bool { return &s.HasRowGap })
+	gap("column-gap", func(s *Style) *float64 { return &s.ColGap }, func(s *Style) *bool { return &s.HasColGap })
+	line("outline-width", func(s *Style) *float64 { return &s.Outline.Width })
+	line("outline-offset", func(s *Style) *float64 { return &s.Outline.Offset })
+	outlineColor := func(s *Style) color.NRGBA {
+		if s.Outline.Color.A == 0 && !s.Outline.Clear {
+			return s.Color
+		}
+		return s.Outline.Color
+	}
+	add("outline-color", func(a, b *Style) bool { return outlineColor(a) != outlineColor(b) }, func(out, a, b *Style, k float64) {
+		out.Outline.Color = mixColor(outlineColor(a), outlineColor(b), k)
+		out.Outline.Clear = out.Outline.Color.A == 0
+	})
+	tracks := func(name string, of func(*Style) *string) {
+		add(name, func(a, b *Style) bool {
+			if *of(a) == *of(b) {
+				return false
+			}
+			_, ok := mixTracks(*of(a), *of(b), 0.5, a.FontSize)
+			return ok
+		}, func(out, a, b *Style, k float64) {
+			if v, ok := mixTracks(*of(a), *of(b), k, out.FontSize); ok {
+				*of(out) = v
+			} else if *of(out) = *of(a); k >= 0.5 {
 				*of(out) = *of(b)
 			}
 		})
+		other(func(a, b *Style) bool { return *of(a) != *of(b) })
 	}
-	late("grid-template-columns", func(s *Style) *string { return &s.GridTemplateCols })
-	late("grid-template-rows", func(s *Style) *string { return &s.GridTemplateRows })
+	tracks("grid-template-columns", func(s *Style) *string { return &s.GridTemplateCols })
+	tracks("grid-template-rows", func(s *Style) *string { return &s.GridTemplateRows })
 	for _, name := range [...]string{"stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "fill-rule"} {
-		add(name, func(a, b *Style) bool { return a.SVG.Get(name) != b.SVG.Get(name) }, func(out, a, b *Style, k float64) {
+		add(name, func(a, b *Style) bool { return false }, func(out, a, b *Style, k float64) {
 			from := a
 			if k >= 0.5 {
 				from = b
@@ -305,13 +349,10 @@ func mixLength(a, b Length, k float64) Length {
 		return b
 	case a.Unit != UnitCalc && a.Unit == b.Unit:
 		return Length{Unit: a.Unit, Value: mixed(a.Value, b.Value, k)}
-	case a.Unit != UnitCalc && a.Value == 0:
-		if b.Unit != UnitCalc {
-			return Length{Unit: b.Unit, Value: b.Value * k}
-		}
-	case b.Unit != UnitCalc && b.Value == 0:
-		if a.Unit != UnitCalc {
-			return Length{Unit: a.Unit, Value: a.Value * (1 - k)}
+	}
+	if x, ok := sumOf(a); ok {
+		if y, ok := sumOf(b); ok {
+			return x.mix(y, k).length()
 		}
 	}
 	part := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
@@ -363,6 +404,46 @@ func mixShadows(a, b []BoxShadow, k float64) []BoxShadow {
 			x, y = a[i], b[i]
 		}
 		out = append(out, mixShadow(x, y, k))
+	}
+	return out
+}
+
+// shadowsMove reports whether there is a way from one list to the other.
+func shadowsMove(a, b []BoxShadow) bool {
+	for i := range min(len(a), len(b)) {
+		if a[i].Inset != b[i].Inset {
+			return false
+		}
+	}
+	return !slices.Equal(a, b)
+}
+
+// filtersMove does so for filters.
+func filtersMove(a, b []Filter) bool {
+	for i := range min(len(a), len(b)) {
+		if a[i].Op != b[i].Op {
+			return false
+		}
+	}
+	return !slices.Equal(a, b)
+}
+
+// mixTracks mixes lists of a grid's tracks that have the same tracks in other
+// sizes.
+func mixTracks(a, b string, k, em float64) (string, bool) {
+	for _, repeats := range [2]string{a, b} {
+		if strings.Contains(repeats, "repeat(") && !slices.Equal(repeatCounts(a), repeatCounts(b)) {
+			return "", false
+		}
+	}
+	return mixText(a, b, k, em, false, true)
+}
+
+// repeatCounts are how often the repeat() of tracks do so.
+func repeatCounts(tracks string) (out []string) {
+	for _, s := range strings.Split(tracks, "repeat(")[1:] {
+		n, _, _ := strings.Cut(s, ",")
+		out = append(out, strings.TrimSpace(n))
 	}
 	return out
 }

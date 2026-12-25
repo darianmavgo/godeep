@@ -102,7 +102,8 @@ type Runtime struct {
 	modNormalize func(baseName, moduleName string) (string, error)
 	// OnLong is told of the tasks that take 50 ms or more, by the page's clock.
 	OnLong func(begun, took time.Duration)
-	tasks  int // that task is in
+	tasks  int           // that task is in
+	taskAt time.Duration // when the outermost of them began
 	// DocumentURL is the address of the page or worker.
 	DocumentURL string
 	// InlineBase gives import.meta.url of inline modules; DocumentURL if nil.
@@ -255,6 +256,15 @@ func (r *Runtime) EvalAny(src string) (any, error) {
 
 // Now is the page clock.
 func (r *Runtime) Now() time.Duration { return r.clock.Now() }
+
+// TaskNow is when the task under way began, or Now between tasks. Transitions
+// and animations go by it: they stand still while a script runs.
+func (r *Runtime) TaskNow() time.Duration {
+	if r.tasks > 0 {
+		return r.taskAt
+	}
+	return r.clock.Now()
+}
 
 // Errors are the uncaught exceptions so far.
 func (r *Runtime) Errors() []error { return r.errs }
@@ -790,6 +800,9 @@ const longTask = 50 * time.Millisecond
 // task runs fn, which may be a part of another task.
 func (r *Runtime) task(fn func()) {
 	begun := r.clock.Now()
+	if r.tasks == 0 {
+		r.taskAt = begun
+	}
 	r.tasks++
 	func() {
 		defer func() { r.tasks-- }()

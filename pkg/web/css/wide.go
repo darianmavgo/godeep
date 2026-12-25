@@ -306,7 +306,7 @@ func inheritProp(st, from *Style, id propID) {
 		st.TextOverflow = from.TextOverflow
 	case propTransitionProperty, propTransitionDuration, propTransitionDelay,
 		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState,
-		propTransitionEase, propAnimationEase, propAnimationDirection, propAnimationFill, propAnimationComposition,
+		propTransitionEase, propTransitionBehavior, propAnimationEase, propAnimationDirection, propAnimationFill, propAnimationComposition,
 		propAnimationTimeline, propAnimationRangeStart, propAnimationRangeEnd:
 		st.Motion = from.Motion
 	case propScrollLineName, propScrollLineAxis, propViewLineName, propViewLineAxis, propViewLineInset, propTimelineScope:

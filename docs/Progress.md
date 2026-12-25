@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1007 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1009 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1336,6 +1336,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | sheets added later | 2026-12-23 23:26 |  |  | A sheet with :has() or :empty that is added later restyles what its rules match, not the document (three times in a load of nytimes.com, twice for cnn.com). Its rules about :hover and other states, and about siblings, are followed when those change, which was missed. 3,000 random sequences match a full restyle. Tests on the host; not seen on Parallels or the Mac |
 | siblings styled again only when needed | 2026-12-24 01:10 | n/a |  | Which conditions about siblings hold is noted when an element is styled, not at the first change after it: AP's saved page has 42,000 elements styled instead of 193,000 while it loads. Not measured on the Mac yet. Left: a class change on html or body still styles the whole page. |
 | styles after a change | 2026-12-23 06:29 |  |  | Rules with :has() keep an index of the elements they look for, so a change no longer searches the page: styling after changes takes 0.4 s of YouTube's video page, from 1.9 s, and the page settles after 14 s, from 17 (one live load each on the PC). :has(:empty) still misses a change of text. Not seen on the Mac yet |
+| transitions of every property, as Chromium 162 | 2026-12-24 19:35 | n/a | n/a | z-index, background-size, clip-path, border-spacing, aspect-ratio and about 25 other properties move in transitions, animated gaps move, lengths with percentages mix as Chromium writes them, border widths are whole pixels, allow-discrete is known. gapcheck -suite motion: 1,703 of 2,138 answers are Chromium's, before 1,463. Host only, not run on Parallels or the Mac. Left: border width with style none, percentages in gap and letter-spacing, translate/rotate/scale as own values, scrollbar-color. |
 | values without spaces between them | 2026-12-24 01:10 | n/a |  | A part of a value may follow a closing bracket or quote directly, as minifiers write it; margins, grids, flex, borders and fonts written so were dropped. 31 boxes are where Chrome has them, and CNN's saved front page has its columns. |
 | wrong keywords | 2026-12-24 04:40 |  |  | A declaration with a word that its property doesn't have is dropped, for 20 properties with the words of Chromium 149; list-style and overflow give each of theirs its own word |
 
@@ -1745,6 +1746,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Chromium's own tests, and counts by date | 2026-12-24 18:15 | n/a | n/a | Suite blink runs Chromium's web_tests from its source in both browsers: 1,023 of the 1,384 tests that Chromium passes in 97 files pass in Gomium (73.9%). Full runs are kept in godeep.db and -history prints them. Left: the run of about 1,000 files, and fixing what it finds. |
 | differences from Chromium found by machine | 2026-12-24 16:57 | n/a | n/a | CSS declarations, members of interfaces and boxes of random pages asked in Chromium 162 and Gomium. 2026-12-24: css 19292 of 34223, members 25676 of 39528, boxes 910 of 1500 small pages the same. Left: Chromium's own web_tests, counts by day. |
+| values on their way in transitions and animations | 2026-12-24 19:35 | n/a | n/a | Suite motion asks both browsers for every property a quarter of the way between two values. Pages are opened with motion shown, which the blink suite lacked: about 390 of its failures were that. blink.txt lists failures by how many saved sites use what fails. |
 
 ## `tools/macround`
 

@@ -212,6 +212,7 @@ const (
 	propAnimationCount
 	propAnimationState
 	propTransitionEase
+	propTransitionBehavior
 	propAnimationEase
 	propAnimationDirection
 	propAnimationFill
@@ -322,6 +323,7 @@ var propByName = map[string]propID{
 	"animation-iteration-count":  propAnimationCount,
 	"animation-play-state":       propAnimationState,
 	"transition-timing-function": propTransitionEase,
+	"transition-behavior":        propTransitionBehavior,
 	"animation-timing-function":  propAnimationEase,
 	"animation-direction":        propAnimationDirection,
 	"animation-fill-mode":        propAnimationFill,

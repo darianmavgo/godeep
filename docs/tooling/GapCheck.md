@@ -14,6 +14,7 @@ bin/gapcheck.exe -suite boxes -seed 7 -n 5000
 | Suite | Questions | List |
 |---|---|---|
 | `css` | declarations that two or more saved sites have, and for every property of Chromium its keywords and 30 values of all kinds: is it taken, how does the style read back, what is computed | `bin/gapcheck/css.txt` |
+| `motion` | every property a quarter of the way from one value to another, in a transition and in an animation. The values are those that saved sites give it most, then its keywords and a few lengths and colors | `motion.txt` |
 | `members` | every member of 700 interfaces: is it there, what does it give, what after 12 odd values were set, what for 14 lists of odd arguments | `members.txt` |
 | `boxes` | small random pages of the declarations that sites use most, in the font Ahem: where is every box. What differs by more than 0.6 px is cut down to the smallest page that still differs | `boxes.txt` |
 | `blink` | Chromium's own tests (web_tests and the Web Platform Tests in it), read from its source and never copied: of those Chromium passes when opened like any page, how many does Gomium pass. `-files` says how many files, 0 is all | `blink.txt` |
