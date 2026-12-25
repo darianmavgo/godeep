@@ -200,13 +200,15 @@
       return was;
     }
 
+    mayTarget(t) { return this.pis ? this.pis.has(t) : !this.badPIs.has(t); }
+
     // clean goes through what is below n. A parser puts text after text into one
     // node, so where something goes away the texts around it become one.
     clean(n) {
       let gone = false;
       for (const c of [...n.childNodes]) {
         const t = c.nodeType;
-        if (t === 8 ? this.comments !== true : t === 7 ? !(this.pis ? this.pis.has(c.target) : !this.badPIs.has(c.target)) : false) { c.remove(); gone = true; }
+        if (t === 8 ? this.comments !== true : t === 7 ? !this.mayTarget(c.target) : false) { c.remove(); gone = true; }
         if (t !== 1) continue;
         const k = nameOf(c.namespaceURI, c.localName);
         if (this.replaced && this.replaced.has(k)) {
@@ -245,7 +247,9 @@
             : this.badAttrs && this.badAttrs.has(n) ? false
               : this.attrs && n.startsWith(" data-") ? this.data === true
                 : !this.attrs && !yes;
-        if (!keep) e.removeAttributeNode(a);
+        if (keep) continue;
+        e.removeAttributeNode(a);
+        if (n === is) _int.__noIs(e); // it is no such element then
       }
       if (this.urls === true) return;
       const { localName: name, namespaceURI: ns } = e;
@@ -263,6 +267,7 @@
     }
   }
   const template = nameOf(xhtml, "template");
+  const is = nameOf("", "is");
   let standard;
   const preset = () => {
     if (!standard) {
@@ -346,30 +351,32 @@
     const context = parent.nodeType === 11 ? parent.host || _int.__templateOf(parent) : parent.nodeType === 1 ? parent : null;
     still = still || document.implementation.createHTMLDocument("");
     const box = context ? still.createElementNS(context.namespaceURI, context.localName) : still.createElement("body");
-    _int.__plainHTML(box, html);
+    const to = !beside && parent.localName === "template" && parent.content || parent;
+    _int.__plainHTML(box, html, to);
     const inside = box.localName === "template" && box.content || box;
     if (r) r.clean(inside);
     _int.__attachRoots(box);
-    const to = !beside && parent.localName === "template" && parent.content || parent;
     const nodes = [...inside.childNodes], scripts = [];
     if (!safe && options && options.runScripts) for (const c of nodes) if (c.nodeType === 1) scripts.push(...(isScript(c) ? [c] : []), ...c.querySelectorAll("script"));
+    _int.__constructing(nodes, () => {
     if (where === "") to.replaceChildren(...nodes);
     else if (where === "beforeend") to.append(...nodes);
     else if (where === "afterbegin") to.prepend(...nodes);
     else if (where === "beforebegin") n.before(...nodes);
     else if (where === "afterend") n.after(...nodes);
     else n.replaceWith(...nodes);
+    });
     for (const s of scripts) { // one that a parser made runs only as another
       const again = document.createElementNS(s.namespaceURI, s.localName);
-      for (const a of s.attributes) again.setAttributeNS(a.namespaceURI, a.name, a.value);
-      again.textContent = s.textContent;
+      for (const a of s.attributes) _int.__setAttr(again, a.name, a.value);
+      _int.__tt.fill(again, s.textContent);
       s.replaceWith(again);
     }
   };
-  const parsed = (op, html, options, safe) => {
+  const parsed = _int.__parsedHTML = (op, html, options, safe) => {
     let r;
     try { r = rules(options, safe); } catch (e) { if (e instanceof TypeError) e.message = "Failed to execute '" + op + "' on 'Document': " + e.message; throw e; }
-    const d = new g.DOMParser().parseFromString(html, "text/html");
+    const d = _int.__tt.document(html, "text/html");
     if (r) r.clean(d);
     if (d.documentElement) _int.__attachRoots(d.documentElement);
     return d;

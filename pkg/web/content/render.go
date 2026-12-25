@@ -358,7 +358,9 @@ type Page struct {
 	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
-	cspAt               map[*dom.Node]int // how many of csp there were when the parser came to it, if not all
+	cspAt               map[*dom.Node]int    // how many of csp there were when the parser came to it, if not all
+	metaRead            map[*dom.Node]bool   // the metas of scripts whose policies are in csp
+	trustedCode         map[*dom.Node]string // what the scripts run, where that was decided already (scriptCode)
 	evalAllowed         bool
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
@@ -377,13 +379,13 @@ type Page struct {
 	boxesOf             *layout.Box
 	boxesMoved          bool          // since boxes was made, by a transform
 	imageSlots          chan struct{} // bounds the downloads loadScriptImage starts
-	tickScrollY         float64
-	menu                *openMenu   // the drop-down that is open
-	player              *playerMenu // the menu of a video or sound that is open
-	playerShut          *dom.Node   // whose menu the last press closed
-	playerFocus         playerPart  // of the controls of the element that has the focus
-	playerHot           *dom.Node   // whose controls the mouse is over
-	playerPanel         bool        // it is at the height of the buttons
+	tickScrolled        [2]float64    // where the page knows the window to be
+	menu                *openMenu     // the drop-down that is open
+	player              *playerMenu   // the menu of a video or sound that is open
+	playerShut          *dom.Node     // whose menu the last press closed
+	playerFocus         playerPart    // of the controls of the element that has the focus
+	playerHot           *dom.Node     // whose controls the mouse is over
+	playerPanel         bool          // it is at the height of the buttons
 	typed               typeahead
 	boxDirty            bool
 	frameDirty          bool
@@ -1051,6 +1053,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if out.loadsLater(n, src) {
 					break
 				}
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
+			}
+		case "image":
+			if src := svgPictureSrc(n); src != "" && isSVGPicture(n) {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 				line = append(line, queued{n: n})
 			}

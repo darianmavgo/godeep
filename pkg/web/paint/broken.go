@@ -28,6 +28,9 @@ var (
 	})
 )
 
+// BrokenIcon is the icon that stands for a picture that failed.
+func BrokenIcon() image.Image { return brokenIcons()[0] }
+
 // broken draws the icon that stands for a picture that failed: alone, or in
 // the frame that an img of a fixed size has then.
 func (p painter) broken(b *layout.Box) {

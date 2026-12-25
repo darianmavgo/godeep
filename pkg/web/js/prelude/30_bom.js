@@ -1,6 +1,6 @@
 // BOM: Window event target, URL/URLSearchParams, location, history, navigator,
 // screen, Storage, fetch/Headers/Request/Response/XHR, Blob/FormData, CSS,
-// getComputedStyle, matchMedia, Observers, crypto, trustedTypes, Canvas2D,
+// getComputedStyle, matchMedia, Observers, crypto, Canvas2D,
 // and WebRTC/Media/WebSocket foundations for Google Meet.
 "use strict";
 (function () {
@@ -674,6 +674,8 @@
   let histIdx = tabHistory ? tabHistory.at : 0;
   if (histStack[histIdx]) histStack[histIdx].url = initialURL;
   _int.__entryAt = () => histIdx;
+  // leave notes at the entry where the page is scrolled to.
+  const leave = () => { const e = histStack[histIdx]; if (e) e.scrolled = [g.scrollX, g.scrollY]; };
   // land makes url the page's address, within its document, and tells its
   // scripts: type is as for window.navigation.
   const land = (type, url, { state = null, packed = "", nav = "", popstate = false } = {}) => {
@@ -681,6 +683,7 @@
     if (type === "push" || type === "replace") {
       const e = { state, url, ...ids(), nav, rest: scrollRestorationMode };
       if (type === "push") {
+        leave();
         histStack.splice(histIdx + 1);
         histStack.push(e);
         histIdx = histStack.length - 1;
@@ -964,6 +967,7 @@
       i = histStack.indexOf(entry);
       if (i < 0) return;
       const oldURL = g.location.href;
+      leave();
       histIdx = i;
       restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
@@ -973,7 +977,10 @@
       if (hashed && popstate !== "taken") _int.__task(() => _int.__dispatchTo(g, new HashChangeEvent("hashchange", { oldURL, newURL: entry.url })));
       _int.__navigation.landed("traverse", entry);
       if (popstate) _int.__dispatchTo(g, new PopStateEvent("popstate", { state: historyState() }));
-      if (hashed && popstate !== "taken") host("hash", new URL(entry.url).hash);
+      if (popstate === "taken") return;
+      const back = entry.scrolled, itself = scrollRestorationMode === "manual";
+      if (hashed) host("hash", new URL(entry.url).hash, itself || !!back);
+      if (back && !itself && histStack[histIdx] === entry) g.scrollTo({ left: back[0], top: back[1], behavior: "instant" });
     };
     const verdict = _int.__navigation.begin({ type: "traverse", url: entry.url, kind: "fragment", key: entry.key, user, commit() { host("historyHold", true); arrive("taken"); } });
     if (verdict === "go") arrive(true);
@@ -2963,7 +2970,7 @@
       const u = at();
       if (u !== "about:blank") return { URL: u, documentURI: u, location, domain: new URL(u).hostname, readyState: "complete" };
       if (doc) return doc;
-      doc = new g.DOMParser().parseFromString("<!doctype html><html><head></head><body></body></html>", "text/html");
+      doc = _int.__tt.document("<!doctype html><html><head></head><body></body></html>", "text/html");
       const write = (...s) => {
         text += s.join("");
         if (telling) return;
@@ -3068,52 +3075,7 @@
     _int.__topWindow = () => g.top;
   }
 
-  // ---- Trusted Types (used heavily by Google Meet / Closure) --------------
-  const policies = new Map();
-  class TrustedHTML { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  class TrustedScript { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  class TrustedScriptURL { constructor(v) { this._v = String(v); } toString() { return this._v; } toJSON() { return this._v; } }
-  define(g, "TrustedHTML", TrustedHTML);
-  define(g, "TrustedScript", TrustedScript);
-  define(g, "TrustedScriptURL", TrustedScriptURL);
   let battery; // navigator.getBattery always gives the same
-  define(g, "trustedTypes", {
-    defaultPolicy: null,
-    createPolicy(name, rules = {}) {
-      const p = _int.__as("TrustedTypePolicy", {
-        name: String(name),
-        createHTML: (s, ...a) => new TrustedHTML(rules.createHTML ? rules.createHTML(s, ...a) : s),
-        createScript: (s, ...a) => new TrustedScript(rules.createScript ? rules.createScript(s, ...a) : s),
-        createScriptURL: (s, ...a) => new TrustedScriptURL(rules.createScriptURL ? rules.createScriptURL(s, ...a) : s),
-      });
-      if (name === "default") this.defaultPolicy = p;
-      policies.set(name, p);
-      return p;
-    },
-    isHTML: (v) => v instanceof TrustedHTML,
-    isScript: (v) => v instanceof TrustedScript,
-    isScriptURL: (v) => v instanceof TrustedScriptURL,
-    emptyHTML: new TrustedHTML(""),
-    emptyScript: new TrustedScript(""),
-    getAttributeType(tagName, attribute, elementNs, attrNs) {
-      if (attrNs) return null;
-      const tag = String(tagName || "").toLowerCase();
-      const attr = String(attribute || "").toLowerCase();
-      if (attr.startsWith("on")) return "TrustedScript";
-      if (tag === "iframe" && attr === "srcdoc") return "TrustedHTML";
-      if (tag === "script" && attr === "src") return "TrustedScriptURL";
-      return null;
-    },
-    getPropertyType(tagName, property, elementNs) {
-      const tag = String(tagName || "").toLowerCase();
-      const prop = String(property || "");
-      if (prop === "innerHTML" || prop === "outerHTML") return "TrustedHTML";
-      if (tag === "iframe" && prop === "srcdoc") return "TrustedHTML";
-      if (tag === "script" && prop === "src") return "TrustedScriptURL";
-      if (tag === "script" && (prop === "text" || prop === "textContent" || prop === "innerText")) return "TrustedScript";
-      return null;
-    },
-  });
 
   // ---- Canvas 2D Context --------------------------------------------------
   // Each context collects its drawing commands in _g, for the RGBA bitmap of
@@ -3352,7 +3314,7 @@
     }
     if (isA(v, "HTMLImageElement") && v.complete && v.getAttribute("src") && !v.naturalWidth) throw new DOMException("Failed to execute '" + name + "': The HTMLImageElement provided is in the 'broken' state.", "InvalidStateError");
     if (isA(v, "HTMLImageElement") || isA(v, "HTMLVideoElement")) return ["node", _int.__idOf(v)];
-    if (isA(v, "SVGImageElement")) return null;
+    if (isA(v, "SVGImageElement")) return host("imageGood", _int.__idOf(v)) ? ["node", _int.__idOf(v)] : null;
     throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
   }
   // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says
