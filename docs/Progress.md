@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1170 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1174 capabilities of 171 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1120,6 +1120,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| MP4 files as they are recorded | 2026-12-25 06:16 |  |  | MediaRecorder writes video/mp4 and audio/mp4 with VP9 and Opus, in one go or in parts. Files recorded in Gomium on Windows play in Chromium 162, muted. AV1 in them isn't written. Not run on the Mac |
 | MP4 writer, fast start | 2026-12-17 09:21 |  | 2026-12-17 09:31 | A 5 s film recorded by hand on the Mac at 09:34: ffmpeg decodes all of it on the host without an error, 1920x1080 H.264 High with 150 pictures, and AAC. It also played to its end on the Mac. |
 | MP4, MOV and M4A files | 2026-12-16 15:55 | n/a | n/a | Tracks, sample places and times, edit lists, rotation, decoder configurations; agrees with ffprobe on every sample of 41 files. No fragmented files. Not wired to the player yet. |
 
@@ -1182,6 +1183,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
+| VP9 encoder | 2026-12-25 06:09 |  |  | Writes profiles 0 to 3 for VideoEncoder (layers, fixed quantizers) and MediaRecorder. 102 streams of 17x9 to 1280x720 decode in Chromium 162 to exactly the encoder's pictures. One reference and square blocks only, and file sizes were not compared with libvpx's; about 80 ms for 1280x720 on one core of the PC. Not run on the Mac |
 | profiles 1 and 3 | 2026-12-24 22:33 |  |  | 4:2:2, 4:4:4, 4:4:0 and RGB with 8, 10 and 12 bits, in software. 16 test streams of Chromium decode to the same pictures as in Chromium 162, but 4:4:0 was not compared. Tested with damaged input |
 
 ## `pkg/vp9/soft`
@@ -1313,6 +1315,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | image load events | 2026-12-23 01:59 |  |  | Pictures in a page's own HTML fire load and error, so pages that wait for them go on (BBC's grey placeholders). Tested on Windows; the window's load event still doesn't wait for pictures. Not seen natively |
 | import maps | 2026-12-24 04:31 |  |  | Import maps follow the HTML standard: they count from where they are among the scripts (a script before one made it ignored), with scopes, addresses as names, integrity, several maps in a page and Chromium's errors. A module whose download fails tells its script element. A base element that a script adds or changes counts at once. Host tests, and all import map tests of the shared web tests' sample; not run on Parallels or the Mac. |
 | javascript addresses in frames | 2026-12-25 03:38 |  |  | Frames, links and forms with a javascript address show the text the script gives in the frame they name, as in Chromium 162: 32 answers equal. A form with such an action runs it unchanged again. Left: object and embed, form data in such addresses |
+| jumps in WebM files | 2026-12-25 06:47 |  |  | After a jump, sound that begins up to 0.1 s after the picture counts as there, so nothing is read twice; TestLoadStream passed 300 of 300 runs. Not run on the Mac |
 | keys of the player's own controls | 2026-12-24 12:43 |  |  | with the focus on a video or sound with controls, left and right jump by a hundredth, Home and End to the ends, up and down change the volume by 5, as in Chromium's source; space and Enter played and paused already. TestAudioControls has them. Not compared with a running Chromium 162 yet, not tried in the window or on the Mac |
 | late background pictures | 2026-12-24 05:40 |  |  | A page that comes without pictures now loads the background that a script sets later; it never did. Host test, and the shared web tests' sample; not run on Parallels or the Mac. |
 | layout shifts | 2026-12-24 12:20 | n/a |  | PerformanceObserver tells of layout-shift entries with value, sources and hadRecentInput, by the rules of Chromium 162's LayoutShiftTracker; TestLayoutShift. Left: compare the numbers with Chromium on the saved sites; shifts while a button is held aren't kept back |
@@ -1780,6 +1783,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | fair shares and a memory limit for each tab | 2026-12-24 16:59 | n/a |  | Scripts of tabs behind rest when they would fill more than three quarters of the processors: beside 64 endless workers the shown tab counts about 50 times a second, before about 10. Scripts may hold half of the memory, at most 4 GB, as in Chromium (limits.script_memory_megabytes); then their tab shows Out of Memory. Decoded pictures and layout are not in that count. Not tried natively. |
 | workers of a tab behind start in turns | 2026-12-25 03:48 |  |  | At most a third of the spare processors start script engines for tabs behind, all spare ones for the shown tab. 64 workers starting behind: slow frames (over 50 ms) of the shown tab's window filled 0 to 13% of the time, down from 28 to 68% (busy Windows PC). The two tests that failed on busy computers judge by breaks and by the share of slow frames. Not run on Parallels, natively or with the race detector. |
+
+## `pkg/web/snap`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| scroll snapping as Chromium 162 | 2026-12-25 06:01 | n/a |  | Boxes and the window rest where scroll-snap-type, -align and -stop say, after scripts, wheel, keys, links and layouts, with the events scrollsnapchange and scrollsnapchanging, scroll-margin and scroll-padding on four sides, scroll-initial-target and scroll positions in whole pixels. 710 of the 734 css-scroll-snap tests that Chromium 162 passes, from 508, on Windows. Left: vertical writing, right-to-left boxes, columns. Not run on Parallels or the Mac yet |
 
 ## `pkg/web/tls`
 

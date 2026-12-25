@@ -24,7 +24,7 @@ ON ITS OWN PAGES (no web site)
   [ ] wasmstop (this program's): "wasmstop: PASS" within 40 s; else it stays off
   [ ] settings ls names the same identity after two starts; no new "this server is"
 
-ONLY IN VERSIONS WITH 35944c52 (the app menu and pages)
+THE APP MENU AND ITS PAGES (since 35944c52; 118833e6 lacks them)
   [ ] the three-dots menu opens; typing "book" in it finds the bookmarks
   [ ] a click on the star; a click on the profile button
   [ ] history (Cmd+H or Ctrl+H, whichever it has here) in a window narrower than
@@ -32,7 +32,7 @@ ONLY IN VERSIONS WITH 35944c52 (the app menu and pages)
   [ ] chrome://downloads opens
       (no pictures of the owner's bookmarks, history or profile in shared places)
 
-ONLY IN VERSIONS WITH d1414ae3 (site settings; build its Mac kernel first)
+SITE SETTINGS (since d1414ae3; 118833e6 lacks them)
   [ ] chrome://settings/content shows recent activity; a permission's page; Add a site
   [ ] SRV's own page there: Reset permissions and Delete data (only SRV's, never a
       site of the owner's)
@@ -40,7 +40,7 @@ ONLY IN VERSIONS WITH d1414ae3 (site settings; build its Mac kernel first)
       icon for about 3 s; a click opens the bubble
   [ ] an address typed, then Enter: the chip before it is the page's, no magnifier
 
-ONLY IN VERSIONS WITH 01ad48a8 (events) AND 45913fd2 (bookmarks)
+EVENTS AND BOOKMARKS (since 01ad48a8 and 45913fd2; 118833e6 lacks them)
   [ ] checks.html: Click: order says "1 m1 2 m2 (ok)"; Click: link says it followed
   [ ] chrome://bookmarks: a double click on a folder opens it, also after a made-up
       bookmark was cut

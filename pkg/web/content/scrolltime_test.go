@@ -51,6 +51,7 @@ body{margin:0}
 	defer p.Close()
 	ctx := context.Background()
 	p.SetViewport(1024, 768)
+	p.SetPixelRatio(1.25) // as the window had that the numbers are from
 	frame := func() {
 		p.LayoutBox(1024, nil)
 		p.Tick()

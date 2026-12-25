@@ -99,16 +99,27 @@ func TestStreamSeek(t *testing.T) {
 	}
 }
 
-// The loader keeps what is around the clock, wherever that goes.
+// The loader keeps what is around the clock, wherever that goes: also to where
+// it hasn't been yet.
 func TestLoadStream(t *testing.T) {
+	ways := [][]time.Duration{{0, 3 * time.Second, time.Second, 3950 * time.Millisecond, 0, 2 * time.Second}, {3 * time.Second}, {time.Second}, {2 * time.Second, 3 * time.Second}}
+	for _, way := range ways {
+		testLoadStream(t, way)
+	}
+}
+
+func testLoadStream(t *testing.T, way []time.Duration) {
 	for name, b := range map[string][]byte{"webm": beepWebM, "live": liveWebM, "ogg": beepOgg, "mp3": beepMP3} {
 		pl := testPlayer(nil, nil)
 		pl.bufs, pl.duration = nil, -1
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
+		pl.seek(way[0]) // before it begins
 		go func() { done <- pl.loadStream(ctx, openStream(t, b)) }()
-		for _, at := range []time.Duration{0, 3 * time.Second, time.Second, 3950 * time.Millisecond, 0, 2 * time.Second} {
-			pl.seek(at)
+		for i, at := range way {
+			if i > 0 {
+				pl.seek(at)
+			}
 			for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
 				pl.mu.Lock()
 				ready, covers := pl.readyAt(at), len(pl.bufs) > 0

@@ -1117,22 +1117,27 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  const scrollWindow = (x, y, how) => {
-    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how) : 0;
+  const scrollWindow = (x, y, how, ways) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how, ways) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return id;
   };
   _int.__scrollWindow = scrollWindow;
   for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
-    let how = "auto";
-    if (x && typeof x === "object") { how = _int.__scrollHow(x, name, "Window"); const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    return _int.__scrollOver(scrollWindow(x, y, how));
+    let how = "auto", ways = "xy";
+    if (x && typeof x === "object") {
+      how = _int.__scrollHow(x, name, "Window");
+      const v = vp();
+      ways = (x.left == null ? "" : "x") + (x.top == null ? "" : "y"); // for scroll snapping
+      y = x.top ?? v[3]; x = x.left ?? v[2];
+    }
+    return _int.__scrollOver(scrollWindow(x, y, how, ways));
   });
   define(g, "scrollBy", (x, y) => {
     let how = "auto";
     if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how, "by"));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.

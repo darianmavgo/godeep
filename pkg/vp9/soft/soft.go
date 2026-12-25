@@ -275,27 +275,7 @@ func (e *engine[T]) decode(f *vp9.Frame, run func(int, func(int))) error {
 	}
 
 	if f.Level > 0 {
-		// A row can go on when the one above is a block further.
-		done := make([]chan struct{}, e.superRows)
-		for i := range done {
-			done[i] = make(chan struct{}, e.superCols)
-		}
-		run(e.superRows, func(row int) {
-			defer close(done[row])
-			defer guard()
-			for col := range e.superCols {
-				if row > 0 && col+1 < e.superCols {
-					if col == 0 {
-						<-done[row-1]
-					}
-					<-done[row-1]
-				} else if row > 0 && col == 0 {
-					<-done[row-1]
-				}
-				e.smooth(row*8, col*8)
-				done[row] <- struct{}{}
-			}
-		})
+		e.smoothAll(run, guard)
 		if err := failed.Load(); err != nil {
 			return *err
 		}
@@ -305,6 +285,31 @@ func (e *engine[T]) decode(f *vp9.Frame, run func(int, func(int))) error {
 		e.segments, e.oldSegments = e.oldSegments, e.segments
 	}
 	return nil
+}
+
+// smoothAll filters the picture. guard is deferred where run calls.
+func (e *engine[T]) smoothAll(run func(int, func(int)), guard func()) {
+	// A row can go on when the one above is a block further.
+	done := make([]chan struct{}, e.superRows)
+	for i := range done {
+		done[i] = make(chan struct{}, e.superCols)
+	}
+	run(e.superRows, func(row int) {
+		defer close(done[row])
+		defer guard()
+		for col := range e.superCols {
+			if row > 0 && col+1 < e.superCols {
+				if col == 0 {
+					<-done[row-1]
+				}
+				<-done[row-1]
+			} else if row > 0 && col == 0 {
+				<-done[row-1]
+			}
+			e.smooth(row*8, col*8)
+			done[row] <- struct{}{}
+		}
+	})
 }
 
 func (e *engine[T]) resize(w, h, subX, subY int) {
