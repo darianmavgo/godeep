@@ -197,6 +197,7 @@ func TestEventInitTypes(t *testing.T) {
 		{`var e = new KeyboardEvent("x", { modifierCapsLock: true, ctrlKey: true }); ["CapsLock", "NumLock", "Control", "Accel", "constructor"].map((k) => e.getModifierState(k)).join()`, "true,false,true,true,false"},
 		{`[p.tabIndex, q.tabIndex, window.f === window.f, document.f === document.f, document.f.length].join()`, "-1,7,true,true,2"},
 		{`var a = p.getAttributeNode("id"), b = p.getAttributeNode("tabindex"), c = document.createAttribute("c"); [at(a, b), at(p, a), at(document, a), at(q, a), at(a, a)].join(" ") + " " + (c.compareDocumentPosition(p) + p.compareDocumentPosition(c))`, "36,34 20,10 20,10 2,4 0,0 72"},
+		{`document.body.insertAdjacentHTML("beforeend", "<svg><a rel='x y'></a></svg><area rel=z><b id=named></b>"); var s = document.querySelector("svg a"), r = document.querySelector("area"), l = document.getElementsByTagName("b"); [s.relList.length, s.relList === s.relList, r.relList.contains("z"), "named" in l, "nope" in l, "0" in l].join()`, "2,true,true,true,false,true"},
 		{`document.designMode = "on"; var on = p.isContentEditable; document.designMode = "off"; [on, p.isContentEditable].join()`, "true,false"},
 		{`says(() => atob("!")) + says(() => atob())`, "InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.TypeError: Failed to execute 'atob' on 'Window': 1 argument required, but only 0 present."},
 	})

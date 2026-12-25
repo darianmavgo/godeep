@@ -462,7 +462,8 @@
       this.has_ = n;
       this.ids = this.hold = null;
       if (this.op === "controls") this.names = nameFields(t, this.names || []);
-      this.get = this.has = undefined; // the names can change without the list
+      this.get = undefined; // the names can change without the list
+      if (!(t instanceof HTMLCollection)) this.has = undefined;
     }
     getOwnPropertyDescriptor(t, p) {
       this.settle();
@@ -495,7 +496,7 @@
     }
     return Reflect.get(t, p, r);
   };
-  const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p); };
+  const trapHas = function (t, p) { this.settle(); return Reflect.has(t, p) || this.named(p) !== null; };
   const trapKeys = function (t) {
     this.settle();
     const keys = Reflect.ownKeys(t);
@@ -2331,7 +2332,7 @@
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
     insertAdjacentText(pos, t) { beside(this, pos, newText(t)); }
     matches(s) { if (!arguments.length) throw new TypeError("Failed to execute 'matches' on 'Element': 1 argument required, but only 0 present."); return call("matches", checkNode(this), String(s)); }
-    webkitMatchesSelector(s) { return this.matches(s); }
+    webkitMatchesSelector(s) { if (!arguments.length) throw new TypeError("Failed to execute 'webkitMatchesSelector' on 'Element': 1 argument required, but only 0 present."); return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
     getBoundingClientRect() {
@@ -2898,10 +2899,12 @@
   }
   const Anchor = html("HTMLAnchorElement", ["a"], [["href", "url"], ["target"], ["rel"], ["download"], ["hreflang"], ["type"], ["referrerPolicy", "", "referrerpolicy"], ["ping"]]);
   defProps(Anchor.prototype, urlParts);
-  defProp(Anchor.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
+  const relList = { get() { const e = ex(this); return e.relList || (e.relList = new DOMTokenList(this, "rel")); } };
+  defProp(Anchor.prototype, "relList", relList);
   Anchor.prototype.toString = function () { return this.href; };
   defProp(Anchor.prototype, "text", { get() { return this.textContent; }, set(v) { setText(this, v); } });
   const Area = html("HTMLAreaElement", ["area"], [["href", "url"], ["target"], ["alt"], ["coords"], ["shape"], ["rel"]]);
+  defProp(Area.prototype, "relList", relList);
   defProps(Area.prototype, urlParts);
 
   html("HTMLDivElement", ["div"], [["align"]]);
@@ -2967,7 +2970,7 @@
   html("HTMLMetaElement", ["meta"], [["name"], ["content"], ["httpEquiv", "", "http-equiv"], ["charset"]]);
   html("HTMLBaseElement", ["base"], [["href", "url"], ["target"]]);
   const Link = html("HTMLLinkElement", ["link"], [["href", "url"], ["rel"], ["media"], ["type"], ["as"], ["crossOrigin", "", "crossorigin"], ["integrity"], ["hreflang"], ["sizes"], ["disabled", "bool"], ["referrerPolicy", "", "referrerpolicy"], ["fetchPriority", "", "fetchpriority"]]);
-  defProp(Link.prototype, "relList", { get() { return new DOMTokenList(this, "rel"); } });
+  defProp(Link.prototype, "relList", relList);
   defProp(Link.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
   const Style = html("HTMLStyleElement", ["style"], [["media"], ["type"]]);
   defProp(Style.prototype, "sheet", { get() { return _int.__sheetFor(this); } });
@@ -3057,7 +3060,7 @@
   html("HTMLSourceElement", ["source"], [["src", "url"], ["srcset"], ["type"], ["media"], ["sizes"]]);
   const Iframe = html("HTMLIFrameElement", ["iframe"], [["src", "url"], ["srcdoc"], ["name"], ["allow"], ["width"], ["height"], ["loading"], ["referrerPolicy", "", "referrerpolicy"], ["allowFullscreen", "bool", "allowfullscreen"], ["allowPaymentRequest", "bool", "allowpaymentrequest"], ["align"], ["frameBorder", "", "frameborder"], ["longDesc", "url", "longdesc"], ["marginHeight", "", "marginheight"], ["marginWidth", "", "marginwidth"], ["scrolling"], ["credentialless", "bool"], ["csp"], ["privateToken", "", "privatetoken"]]);
   defProp(Iframe.prototype, "sandbox", {
-    get() { checkNode(this); return new DOMTokenList(this, "sandbox"); },
+    get() { const e = ex(this); return e.sandbox || (e.sandbox = new DOMTokenList(this, "sandbox")); },
     set(v) { setAttr(this, "sandbox", String(v)); },
     configurable: true,
   });
@@ -4087,6 +4090,7 @@
   for (const n of ["SVGTitleElement", "SVGDescElement", "SVGMetadataElement", "SVGStyleElement", "SVGScriptElement", "SVGStopElement", "SVGMaskElement", "SVGClipPathElement", "SVGPatternElement", "SVGMarkerElement", "SVGFilterElement", "SVGViewElement", "SVGGradientElement"])
     if (!g[n]) define(g, n, { [n]: class extends SVGElement {} }[n]);
   for (const n of ["SVGLinearGradientElement", "SVGRadialGradientElement"]) if (!g[n]) define(g, n, { [n]: class extends g.SVGGradientElement {} }[n]);
+  defProp(g.SVGAElement.prototype, "relList", relList);
   const svgClasses = { a: g.SVGAElement, switch: g.SVGSwitchElement, title: g.SVGTitleElement, desc: g.SVGDescElement, metadata: g.SVGMetadataElement, style: g.SVGStyleElement, script: g.SVGScriptElement,
     stop: g.SVGStopElement, mask: g.SVGMaskElement, clipPath: g.SVGClipPathElement, pattern: g.SVGPatternElement, marker: g.SVGMarkerElement, filter: g.SVGFilterElement, view: g.SVGViewElement,
     linearGradient: g.SVGLinearGradientElement, radialGradient: g.SVGRadialGradientElement, svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
