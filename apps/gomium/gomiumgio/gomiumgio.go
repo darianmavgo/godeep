@@ -580,12 +580,12 @@ func (w *Tab) frame(gtx layout.Context) {
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		above(w.topBar),
 		above(w.bookmarkBar),
-		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
 		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
+	w.findBubble(gtx)
 	w.questionOverlay(gtx)
 	w.infoOverlay(gtx)
 	w.dialogOverlay(gtx)
@@ -665,11 +665,11 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.typed = false
 				w.setAddress(w.address)
 				w.bar.SetCaret(w.bar.Len(), 0)
-			} else if w.web.page.TakesEscape() {
-				w.pageEscape()
-			} else if w.find.open {
+			} else if w.find.open && gtx.Focused(&w.find.input) {
 				w.CloseFind()
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			} else if w.web.page.TakesEscape() {
+				w.pageEscape()
 			} else if w.devtools.open {
 				w.devtools.open = false
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})

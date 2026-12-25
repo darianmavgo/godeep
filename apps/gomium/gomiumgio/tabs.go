@@ -36,6 +36,7 @@ type Window struct {
 	pal        palette
 	wake       chan struct{}
 	profile    *Profile
+	lastFind   string            // what was looked for last in a page
 	windows    *content.Windows  // the tabs as scripts know them
 	scores     *engagement.Index // of the sites where the user plays media
 	tabs       []*Tab

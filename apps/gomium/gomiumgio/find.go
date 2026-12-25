@@ -1,14 +1,23 @@
 package gomiumgio
 
+// Find in the page, as Chromium's find bar does it
+// (chrome/browser/ui/views/find_bar_view.cc, find_bar_host.cc,
+// chrome/browser/ui/find_bar/find_bar_controller.cc): a small bubble below the
+// right end of the address field, over the page.
+
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"gioui.org/font"
+	"gioui.org/io/event"
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -16,13 +25,38 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+	"golang.org/x/text/unicode/norm"
 
+	"godeep/pkg/web/dom"
 	weblayout "godeep/pkg/web/layout"
 )
 
+const (
+	findH       = unit.Dp(48)
+	findText    = unit.Dp(218) // 30 characters, and 4 at each side
+	findW       = unit.Dp(395)
+	findBtn     = unit.Dp(32)
+	findApart   = unit.Dp(5) // of the bubble from the match it makes room for
+	findFromSel = 250        // characters of the selection that are looked for at most
+)
+
+// The colors of what is found (layout_theme.cc): the match one is at, and the others.
+var (
+	findHere  = color.NRGBA{R: 255, G: 150, B: 50, A: 255}
+	findOther = color.NRGBA{R: 255, G: 255, A: 255}
+)
+
+// findRect is a piece of a match on one line, in CSS pixels of the document.
+type findRect struct{ x, y, w, h float64 }
+
+// findMatch is one place where the text is.
 type findMatch struct {
-	x, y, w, h float64
+	findRect            // the first piece
+	more     []findRect // on the lines after it, or in other elements
+	node     *dom.Node
 }
+
+func (m *findMatch) pieces() []findRect { return append([]findRect{m.findRect}, m.more...) }
 
 type findState struct {
 	open     bool
@@ -30,86 +64,153 @@ type findState struct {
 	prevBtn  widget.Clickable
 	nextBtn  widget.Clickable
 	closeBtn widget.Clickable
+	around   int // the tag of the rest of the bubble
 
 	query   string
 	matches []findMatch
-	cur     int
+	cur     int // the match one is at, -1 before the first step
 	boxRef  *weblayout.Box
+
+	marks    []findMark // drawn over the page
+	marksFor findMarksKey
 }
 
 func (f *findState) init() {
 	f.input.SingleLine = true
 	f.input.Submit = true
+	f.cur = -1
 }
 
 func (f *findState) reset() {
-	f.matches = nil
-	f.cur = 0
+	f.matches, f.marks = nil, nil
+	f.cur = -1
 	f.boxRef = nil
+	f.query = ""
 }
 
-// OpenFind opens the in-page Find bar and focuses its query input.
+// OpenFind opens the bubble with its text marked: what is selected in the page,
+// or what was looked for last, in this tab or another.
 func (w *Tab) OpenFind(gtx layout.Context) {
-	w.find.open = true
-	gtx.Execute(key.FocusCmd{Tag: &w.find.input})
-	w.find.input.SetCaret(w.find.input.Len(), 0)
+	f := &w.find
+	begins := !f.open
+	f.open = true
+	if begins && f.input.Len() == 0 {
+		f.input.SetText(w.win.lastFind)
+	}
+	selected := false
+	if begins && w.web.away == nil && w.web.page != nil {
+		if s := strings.Join(strings.Fields(w.web.page.SelectedText()), " "); s != "" && utf8.RuneCountInString(s) <= findFromSel {
+			f.input.SetText(s)
+			selected = true
+		}
+	}
+	gtx.Execute(key.FocusCmd{Tag: &f.input})
+	f.input.SetCaret(f.input.Len(), 0)
 	w.updateFindMatches(false)
+	if selected && f.cur < 0 {
+		f.cur = w.findFrom() // it is on the screen already
+	}
 }
 
-// CloseFind closes the in-page Find bar and clears match highlights.
+// CloseFind closes the bubble. The match one was at stays selected.
 func (w *Tab) CloseFind() {
-	w.find.open = false
-	w.find.reset()
+	f := &w.find
+	if f.open && f.cur >= 0 && f.cur < len(f.matches) && w.web.away == nil && w.web.page != nil {
+		all := f.matches[f.cur].pieces()
+		a, b := all[0], all[len(all)-1]
+		if w.web.page.SelectBetween(a.x, a.y+a.h/2, b.x+b.w, b.y+b.h/2) {
+			w.web.dirtyPaint = true
+		}
+	}
+	f.open = false
+	f.reset()
 }
 
-// FindInWeb searches the active web page's layout tree for query (case-insensitive)
-// and scrolls to the first match if found. It returns the total match count.
+// FindInWeb looks for query in the page and goes to the first match from what is
+// on the screen. It returns how many there are.
 func (w *Tab) FindInWeb(query string) int {
 	w.find.open = true
 	w.find.input.SetText(query)
-	w.find.query = query
 	w.find.boxRef = nil
 	w.updateFindMatches(true)
 	return len(w.find.matches)
 }
 
-// FindStep advances the active find match by delta (+1 for next, -1 for previous)
-// and scrolls the match into view.
+// FindStep goes to the next match (1) or the one before (-1).
 func (w *Tab) FindStep(delta int) {
-	n := len(w.find.matches)
+	f := &w.find
+	n := len(f.matches)
 	if n == 0 {
 		return
 	}
-	w.find.cur = (w.find.cur + delta%n + n) % n
+	if f.cur < 0 {
+		f.cur = w.findFrom()
+		if delta > 0 {
+			delta--
+		}
+	}
+	f.cur = ((f.cur+delta)%n + n) % n
 	w.scrollToFindMatch()
 }
 
-func (w *Tab) updateFindMatches(scrollToFirst bool) {
+// findFrom is the first match that is on the screen or after it.
+func (w *Tab) findFrom() int {
+	for i, m := range w.find.matches {
+		if m.y >= w.web.scrollY {
+			return i
+		}
+	}
+	return 0
+}
+
+// updateFindMatches looks again if the text or the page has changed. With goThere
+// it goes to a match: the one it was at if that goes on to be one.
+func (w *Tab) updateFindMatches(goThere bool) {
+	f := &w.find
 	if w.web.away != nil {
-		if w.find.input.Text() != w.find.query {
-			w.find.boxRef = nil // look when the page is back
+		if f.input.Text() != f.query {
+			f.boxRef = nil // look when the page is back
 		}
 		return
 	}
-	q := w.find.input.Text()
+	q := f.input.Text()
 	box := w.web.box
 	if box == nil && w.web.page != nil {
 		box = w.EnsureWebLayout(w.web.viewW, w.web.viewH)
 	}
-	if q == w.find.query && box == w.find.boxRef {
+	if q == f.query && box == f.boxRef {
 		return
 	}
-	w.find.query = q
-	w.find.boxRef = box
-	w.find.matches = collectFindMatches(box, q)
-	if len(w.find.matches) == 0 {
-		w.find.cur = 0
+	var at *findMatch
+	if f.cur >= 0 && f.cur < len(f.matches) {
+		at = &f.matches[f.cur]
+	}
+	same := q == f.query
+	f.query, f.boxRef = q, box
+	was := f.cur
+	f.matches = collectFindMatches(box, q)
+	f.cur = -1
+	if q != "" {
+		w.win.lastFind = q
+	}
+	if len(f.matches) == 0 {
 		return
 	}
-	if w.find.cur >= len(w.find.matches) {
-		w.find.cur = 0
+	if at != nil {
+		for i, m := range f.matches {
+			if math.Abs(m.x-at.x) < 0.5 && math.Abs(m.y-at.y) < 0.5 {
+				f.cur = i
+				break
+			}
+		}
+		if f.cur < 0 && same { // the page has moved it
+			f.cur = min(was, len(f.matches)-1)
+		}
 	}
-	if scrollToFirst {
+	if goThere {
+		if f.cur < 0 {
+			f.cur = w.findFrom()
+		}
 		w.scrollToFindMatch()
 	}
 }
@@ -123,70 +224,139 @@ func (w *Tab) scrollToFindMatch() {
 	if vh <= 0 {
 		vh = 600
 	}
-	// Only scroll if the match is outside the middle 80% of the viewport.
-	if m.y < w.web.scrollY+vh*0.1 || m.y+m.h > w.web.scrollY+vh*0.9 {
-		targetY := math.Max(0, m.y-vh*0.35)
-		w.scrollWebBy(targetY - w.web.scrollY)
+	// One that isn't on the screen comes into its middle.
+	if m.y < w.web.scrollY || m.y+m.h > w.web.scrollY+vh {
+		w.scrollWebBy(max(0, m.y+m.h/2-vh/2) - w.web.scrollY)
 	}
 }
 
+// foldFind is r as it is compared: without its case and its accents, as
+// Chromium's search does it (text_searcher_icu.cc). 0 is an accent of its own.
+func foldFind(r rune) rune {
+	if r < 0x80 {
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}
+	if unicode.Is(unicode.Mn, r) {
+		return 0
+	}
+	if unicode.IsSpace(r) {
+		return ' '
+	}
+	switch r {
+	case '‘', '’':
+		return '\''
+	case '“', '”':
+		return '"'
+	}
+	d, _ := utf8.DecodeRuneInString(norm.NFD.String(string(r)))
+	return unicode.ToLower(d)
+}
+
+func foldAll(s string) (out []rune) {
+	for _, r := range s {
+		if r = foldFind(r); r != 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// collectFindMatches finds query in the text of root's blocks, also where it goes
+// over from one element or line into the next.
 func collectFindMatches(root *weblayout.Box, query string) []findMatch {
-	q := strings.ToLower(strings.TrimSpace(query))
-	if root == nil || q == "" {
+	q := foldAll(query)
+	if root == nil || len(q) == 0 {
 		return nil
 	}
 	var out []findMatch
+	seen := map[*weblayout.Box]bool{}
+	type place struct {
+		line, run int // run -1: a space between two lines
+		from, to  int // in the run's text
+	}
 	var walk func(b *weblayout.Box)
 	walk = func(b *weblayout.Box) {
-		if b == nil {
+		if b == nil || seen[b] {
 			return
 		}
+		seen[b] = true
 		if b.Style != nil && (b.Style.Visibility == "hidden" || b.Style.Visibility == "collapse" || b.Style.Opacity <= 0) {
 			return
 		}
-		for _, line := range b.Lines {
-			for _, run := range line.Runs {
-				if run.Text == "" {
+		var text []rune
+		var at []place
+		look := func() {
+			for i := 0; i+len(q) <= len(text); {
+				hit := true
+				for k, r := range q {
+					if text[i+k] != r {
+						hit = false
+						break
+					}
+				}
+				if !hit {
+					i++
 					continue
 				}
-				lower := strings.ToLower(run.Text)
-				start := 0
-				for {
-					idx := strings.Index(lower[start:], q)
-					if idx < 0 {
-						break
+				var m findMatch
+				var all []findRect
+				for k := i; k < i+len(q); {
+					p := at[k]
+					e := k + 1
+					for e < i+len(q) && at[e].line == p.line && at[e].run == p.run {
+						e++
 					}
-					at := start + idx
-					end := at + len(q)
-					if end > len(run.Text) {
-						end = len(run.Text)
-					}
-					mx := run.X
-					mw := run.W
-					if run.Face != nil {
-						if at > 0 {
-							mx += run.Face.Measure(run.Text[:at])
+					if p.run >= 0 {
+						line := b.Lines[p.line]
+						run := line.Runs[p.run]
+						if m.node == nil {
+							m.node = run.Node
 						}
-						mw = run.Face.Measure(run.Text[at:end])
-					} else if len(run.Text) > 0 {
-						mx += run.W * float64(at) / float64(len(run.Text))
-						mw = run.W * float64(end-at) / float64(len(run.Text))
+						all = append(all, findPiece(line, run, p.from, at[e-1].to))
 					}
-					if mw < 4 {
-						mw = 4
+					k = e
+				}
+				if len(all) > 0 {
+					m.findRect, m.more = all[0], all[1:]
+					out = append(out, m)
+				}
+				i += len(q)
+			}
+			text, at = text[:0], at[:0]
+		}
+		for li, line := range b.Lines {
+			if n := len(text); n > 0 && text[n-1] != ' ' {
+				text, at = append(text, ' '), append(at, place{line: li, run: -1})
+			}
+			for ri, run := range line.Runs {
+				if run.Box != nil || run.Img != nil { // the text ends here
+					look()
+					walk(run.Box)
+					continue
+				}
+				for i, r := range run.Text {
+					end := i + utf8.RuneLen(r)
+					if r == utf8.RuneError {
+						_, n := utf8.DecodeRuneInString(run.Text[i:])
+						end = i + n
 					}
-					mh := line.H
-					if mh <= 0 {
-						mh = 16
+					if r = foldFind(r); r == 0 {
+						if n := len(at); n > 0 && at[n-1].line == li && at[n-1].run == ri {
+							at[n-1].to = end
+						}
+						continue
 					}
-					out = append(out, findMatch{x: mx, y: line.Y, w: mw, h: mh})
-					start = at + len(q)
-					if start >= len(lower) {
-						break
+					if r == ' ' && len(text) > 0 && at[len(at)-1].run < 0 {
+						continue
 					}
+					text, at = append(text, r), append(at, place{li, ri, i, end})
 				}
 			}
 		}
+		look()
 		for _, c := range b.Children {
 			walk(c)
 		}
@@ -195,156 +365,316 @@ func collectFindMatches(root *weblayout.Box, query string) []findMatch {
 	return out
 }
 
-func (w *Tab) findBar(gtx layout.Context) layout.Dimensions {
-	if !w.find.open {
-		return layout.Dimensions{}
+// findPiece is where the text from..to of run is.
+func findPiece(line weblayout.Line, run weblayout.Run, from, to int) findRect {
+	r := findRect{x: run.X, y: line.Y, w: run.W, h: line.H}
+	if f := run.Face; f != nil {
+		r.x += f.Measure(run.Text[:from])
+		r.w = f.Measure(run.Text[from:to])
+		r.y, r.h = line.Baseline-run.Rise-f.Ascent, f.Ascent+f.Descent
+	} else {
+		r.x += run.W * float64(from) / float64(len(run.Text))
+		r.w = run.W * float64(to-from) / float64(len(run.Text))
 	}
-	// Handle Prev/Next/Close clicks and Shift+Enter / Enter / Escape in the find input.
-	if w.find.prevBtn.Clicked(gtx) {
-		w.FindStep(-1)
+	if r.h <= 0 {
+		r.h = 16
 	}
-	if w.find.nextBtn.Clicked(gtx) {
-		w.FindStep(1)
+	r.w = max(r.w, 2)
+	return r
+}
+
+// findKeys does what the keys in the bubble's field are for.
+func (w *Tab) findKeys(gtx layout.Context) {
+	f := &w.find
+	tag := &f.input
+	filters := []event.Filter{
+		key.Filter{Focus: tag, Name: key.NameReturn, Optional: key.ModShift | key.ModShortcut},
+		key.Filter{Focus: tag, Name: key.NameEnter, Optional: key.ModShift | key.ModShortcut},
+		key.Filter{Focus: tag, Name: key.NameHome, Required: key.ModShortcut},
+		key.Filter{Focus: tag, Name: key.NameEnd, Required: key.ModShortcut},
 	}
-	if w.find.closeBtn.Clicked(gtx) {
-		w.CloseFind()
-		gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
-		return layout.Dimensions{}
+	for _, n := range []key.Name{key.NameUpArrow, key.NameDownArrow, key.NamePageUp, key.NamePageDown} {
+		filters = append(filters, key.Filter{Focus: tag, Name: n})
 	}
 	for {
-		ev, ok := gtx.Event(
-			key.Filter{Focus: &w.find.input, Name: key.NameReturn, Required: key.ModShift},
-			key.Filter{Focus: &w.find.input, Name: key.NameEnter, Required: key.ModShift},
-			key.Filter{Focus: &w.find.input, Name: key.NameEscape},
-		)
+		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}
-		if e, ok := ev.(key.Event); ok && e.State == key.Press {
-			if e.Name == key.NameEscape {
-				w.CloseFind()
-				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
-				return layout.Dimensions{}
+		e, ok := ev.(key.Event)
+		if !ok || e.State != key.Press {
+			continue
+		}
+		switch e.Name {
+		case key.NameReturn, key.NameEnter:
+			switch {
+			case e.Modifiers.Contain(key.ModShortcut):
+				w.openFound(gtx)
+				return
+			case e.Modifiers.Contain(key.ModShift):
+				w.FindStep(-1)
+			default:
+				w.updateFindMatches(false)
+				w.FindStep(1)
 			}
-			w.FindStep(-1)
+		default: // for the page
+			w.web.scrollKeys = append(w.web.scrollKeys, e)
+			w.runScrollKeys(gtx, w.web.viewH)
 		}
 	}
 	for {
-		ev, ok := w.find.input.Update(gtx)
+		ev, ok := f.input.Update(gtx)
 		if !ok {
 			break
 		}
-		switch ev.(type) {
-		case widget.ChangeEvent:
+		if _, ok := ev.(widget.ChangeEvent); ok {
 			w.updateFindMatches(true)
-		case widget.SubmitEvent:
-			w.updateFindMatches(false)
-			w.FindStep(1)
 		}
 	}
-	// Re-sync matches if layout changed while find bar is open.
-	if w.web.box != w.find.boxRef {
-		w.updateFindMatches(w.find.input.Text() != w.find.query)
-	}
-
-	h := gtx.Dp(unit.Dp(34))
-	sz := image.Pt(gtx.Constraints.Max.X, h)
-	gtx.Constraints = layout.Exact(sz)
-	fill(gtx, w.pal.head, sz)
-	hline(gtx, w.pal.rule, h-1, sz.X)
-	layout.Inset{Left: 10, Right: 10, Top: 4, Bottom: 4}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.text(gtx, "Find", sans, 12, w.pal.dim, font.Medium)
-			}),
-			layout.Rigid(gap(8)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				fw := min(gtx.Dp(260), max(gtx.Dp(120), gtx.Constraints.Max.X-gtx.Dp(200)))
-				fsz := image.Pt(fw, gtx.Dp(24))
-				border := w.pal.rule
-				if gtx.Focused(&w.find.input) {
-					border = w.pal.accent
-				}
-				w.rounded(gtx, fsz, border)
-				inner := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
-				w.rounded(gtx, fsz.Sub(image.Pt(2, 2)), w.pal.page)
-				inner.Pop()
-				gtx.Constraints = layout.Exact(fsz)
-				return layout.Inset{Left: 8, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-						gtx.Constraints.Min.Y = 0
-						e := material.Editor(w.th, &w.find.input, "Find in page…")
-						e.Font, e.TextSize = mono, 12
-						e.Color, e.HintColor, e.SelectionColor = w.pal.ink, w.pal.dim, withAlpha(w.pal.accent, 0x60)
-						return e.Layout(gtx)
-					})
-				})
-			}),
-			layout.Rigid(gap(8)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				label := "0 / 0"
-				if len(w.find.matches) > 0 {
-					label = fmt.Sprintf("%d / %d", w.find.cur+1, len(w.find.matches))
-				}
-				return w.text(gtx, label, mono, 11.5, w.pal.dim, font.Normal)
-			}),
-			layout.Rigid(gap(8)),
-			layout.Rigid(w.smallBtn(&w.find.prevBtn, "↑", len(w.find.matches) > 0)),
-			layout.Rigid(gap(2)),
-			layout.Rigid(w.smallBtn(&w.find.nextBtn, "↓", len(w.find.matches) > 0)),
-			layout.Rigid(gap(4)),
-			layout.Rigid(w.smallBtn(&w.find.closeBtn, "×", true)),
-		)
-	})
-	return layout.Dimensions{Size: sz}
 }
 
-func (w *Tab) smallBtn(c *widget.Clickable, glyph string, enabled bool) layout.Widget {
-	return func(gtx layout.Context) layout.Dimensions {
-		return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			sz := image.Pt(gtx.Dp(24), gtx.Dp(24))
-			if enabled && c.Hovered() {
-				w.rounded(gtx, sz, w.pal.rule)
-			}
-			gtx.Constraints = layout.Exact(sz)
-			return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				col := w.pal.ink
-				if !enabled {
-					col = withAlpha(w.pal.dim, 0x55)
-				}
-				return w.text(gtx, glyph, sans, 13, col, font.Normal)
-			})
-		})
+// openFound closes the bubble and follows the link the match is in, if it is in one.
+func (w *Tab) openFound(gtx layout.Context) {
+	f := &w.find
+	var to *findMatch
+	if f.cur >= 0 && f.cur < len(f.matches) {
+		to = &f.matches[f.cur]
 	}
-}
-
-func (w *Tab) paintFindHighlights(gtx layout.Context, size image.Point, scale float64) {
-	if !w.find.open || len(w.find.matches) == 0 {
+	w.CloseFind()
+	gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+	if to == nil || w.web.away != nil {
 		return
 	}
-	scrollY := w.web.scrollY
-	for i, m := range w.find.matches {
-		y0 := int(math.Floor((m.y - scrollY) * scale))
-		y1 := int(math.Ceil((m.y + m.h - scrollY) * scale))
-		if y1 < 0 || y0 > size.Y {
-			continue
+	for n := to.node; n != nil; n = n.Parent {
+		if n.Tag == "a" && n.HasAttr("href") {
+			w.ClickWeb(to.x+to.w/2, to.y+to.h/2, 0)
+			return
 		}
-		x0 := int(math.Floor(m.x * scale))
-		x1 := int(math.Ceil((m.x + m.w) * scale))
-		if x1 <= x0 {
-			x1 = x0 + 2
-		}
-		r := image.Rect(x0, y0, x1, y1).Intersect(image.Rectangle{Max: size})
-		if r.Empty() {
-			continue
-		}
-		col := color.NRGBA{R: 0xff, G: 0xd5, B: 0x4f, A: 0x78}
-		if i == w.find.cur {
-			col = color.NRGBA{R: 0xff, G: 0x98, B: 0x00, A: 0xb8}
-		}
-		st := clip.Rect(r).Push(gtx.Ops)
-		paint.ColorOp{Color: col}.Add(gtx.Ops)
-		paint.PaintOp{}.Add(gtx.Ops)
-		st.Pop()
 	}
+}
+
+// findPlace is where the bubble is, below the tab strip: at the right end of the address
+// field, or at the left of the match it would cover.
+func (w *Tab) findPlace(gtx layout.Context) image.Rectangle {
+	size := image.Pt(min(gtx.Dp(findW), gtx.Constraints.Max.X), gtx.Dp(findH))
+	at := image.Pt(max(0, w.omni.rect.Max.X-size.X), w.omni.rect.Max.Y)
+	r := image.Rectangle{Min: at, Max: at.Add(size)}
+	if f := &w.find; f.cur >= 0 && f.cur < len(f.matches) && w.web.cacheScale > 0 {
+		s := w.web.cacheScale
+		m := f.matches[f.cur]
+		x, y := int(m.x*s), w.viewY-gtx.Dp(stripH)+int((m.y-w.web.scrollY)*s)
+		hit := image.Rect(x, y, x+int(m.w*s), y+int(m.h*s))
+		if left := x - size.X - gtx.Dp(findApart); hit.Overlaps(r) && left >= 0 {
+			r = r.Add(image.Pt(left-r.Min.X, 0))
+		}
+	}
+	return r
+}
+
+// findBubble draws the bubble over the page.
+func (w *Tab) findBubble(gtx layout.Context) {
+	f := &w.find
+	if !f.open {
+		return
+	}
+	if f.closeBtn.Clicked(gtx) {
+		w.CloseFind()
+		gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+		return
+	}
+	if w.findKeys(gtx); !f.open {
+		return
+	}
+	if f.prevBtn.Clicked(gtx) {
+		w.FindStep(-1)
+	}
+	if f.nextBtn.Clicked(gtx) {
+		w.FindStep(1)
+	}
+	if w.web.box != f.boxRef {
+		w.updateFindMatches(f.input.Text() != f.query)
+	}
+	r := w.findPlace(gtx)
+	size := r.Size()
+	button, side := gtx.Dp(findBtn), gtx.Dp(4)
+	buttons := size.X - 3*(button+2*side) - gtx.Dp(8)
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &f.around, Kinds: pointer.Press})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok && int(e.Position.X) < buttons {
+			gtx.Execute(key.FocusCmd{Tag: &f.input})
+		}
+	}
+
+	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+	bg := w.pal.strip
+	if w.pal.light {
+		bg = w.pal.page
+	}
+	round := gtx.Dp(8)
+	softShadow(gtx, size, round)
+	rrect(gtx, size, round, bg)
+	area := clip.UniformRRect(image.Rectangle{Max: size}, round).Push(gtx.Ops)
+	event.Op(gtx.Ops, &f.around)
+	pointer.CursorDefault.Add(gtx.Ops)
+	area.Pop()
+
+	line := buttons - gtx.Dp(9) // of the separator, with 8 at each side
+	paint.FillShape(gtx.Ops, w.pal.ruleStrong, clip.Rect(image.Rect(line, gtx.Dp(10), line+max(1, gtx.Dp(1)), size.Y-gtx.Dp(10))).Op())
+
+	count := ""
+	if f.query != "" {
+		count = strconv.Itoa(f.cur+1) + "/" + strconv.Itoa(len(f.matches))
+	}
+	end := line - gtx.Dp(8)
+	if count != "" {
+		cw := w.win.labelWidth(gtx, count, 12)
+		w.win.labelMid(gtx, count, 12, w.pal.dim, image.Rect(end-cw, 0, end, size.Y))
+		end -= cw
+	}
+	field := image.Rect(gtx.Dp(16), 0, max(gtx.Dp(17), end-gtx.Dp(16)), size.Y)
+	func() {
+		defer clip.Rect(field).Push(gtx.Ops).Pop()
+		egtx := gtx
+		egtx.Constraints = layout.Constraints{Min: image.Pt(field.Dx(), 0), Max: field.Size()}
+		e := material.Editor(w.th, &f.input, "")
+		e.Font, e.TextSize = prose, 12
+		e.Font.Weight = font.Medium
+		e.Color, e.SelectionColor = w.pal.ink, withAlpha(w.pal.accent, 0x60)
+		m := op.Record(gtx.Ops)
+		d := e.Layout(egtx)
+		call := m.Stop()
+		defer op.Offset(image.Pt(field.Min.X, (size.Y-d.Size.Y)/2)).Push(gtx.Ops).Pop()
+		call.Add(gtx.Ops)
+	}()
+
+	can := f.input.Len() > 0 && len(f.matches) > 0
+	x := buttons + side
+	for _, b := range []struct {
+		btn  *widget.Clickable
+		icon string
+		can  bool
+	}{{&f.prevBtn, "findup", can}, {&f.nextBtn, "finddown", can}, {&f.closeBtn, "closesmall", true}} {
+		at := image.Rect(x, 0, x+button, button).Add(image.Pt(0, (size.Y-button)/2))
+		col := w.pal.icon
+		if !b.can {
+			col = w.pal.off
+		}
+		w.win.iconButton(gtx, b.btn, at, b.icon, 24, button/2, color.NRGBA{}, col, b.can)
+		x += button + 2*side
+	}
+}
+
+// softShadow draws the shadow of something raised, of this size.
+func softShadow(gtx layout.Context, size image.Point, round int) {
+	n := gtx.Dp(10)
+	for i := n; i > 0; i-- {
+		at := op.Offset(image.Pt(-i, -i+gtx.Dp(3))).Push(gtx.Ops)
+		rrect(gtx, size.Add(image.Pt(2*i, 2*i)), round+i, color.NRGBA{A: 7})
+		at.Pop()
+	}
+}
+
+// findMark is a piece of the page as it looks where something is found.
+type findMark struct {
+	at  image.Point // in the document, in the window's pixels
+	img paint.ImageOp
+}
+
+// findMarksKey is what the marks were drawn for.
+type findMarksKey struct {
+	box    *weblayout.Box
+	query  string
+	cur    int
+	top    int
+	paints uint64
+	scale  float64
+	size   image.Point
+}
+
+// paintFindHighlights draws the matches that are on the screen: black on yellow,
+// the one one is at on orange, whatever the page's colors are.
+func (w *Tab) paintFindHighlights(gtx layout.Context, size image.Point, scale float64) {
+	f, ws := &w.find, &w.web
+	if !f.open || len(f.matches) == 0 || ws.cacheImg == nil || !ws.cacheValid {
+		return
+	}
+	k := findMarksKey{f.boxRef, f.query, f.cur, ws.cacheScrollY, ws.paints, ws.cacheScale, ws.cacheSize}
+	if k != f.marksFor {
+		f.marksFor = k
+		f.marks = f.marks[:0]
+		mark := func(m *findMatch, col color.NRGBA) {
+			for _, p := range m.pieces() {
+				s := ws.cacheScale
+				r := image.Rect(int(math.Round(p.x*s)), int(math.Round(p.y*s)), int(math.Round((p.x+p.w)*s)), int(math.Round((p.y+p.h)*s)))
+				r = r.Sub(image.Pt(0, ws.cacheScrollY)).Intersect(image.Rectangle{Max: ws.cacheSize})
+				if !r.Empty() {
+					f.marks = append(f.marks, findMark{r.Min.Add(image.Pt(0, ws.cacheScrollY)), paint.NewImageOp(blackOn(ws.cacheImg, r, col))})
+				}
+			}
+		}
+		for i := range f.matches {
+			if i != f.cur {
+				mark(&f.matches[i], findOther)
+			}
+		}
+		if f.cur >= 0 {
+			mark(&f.matches[f.cur], findHere)
+		}
+	}
+	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	top := int(math.Round(ws.scrollY * scale))
+	for _, m := range f.marks {
+		at := op.Offset(m.at.Sub(image.Pt(0, top))).Push(gtx.Ops)
+		m.img.Filter = paint.FilterNearest
+		m.img.Add(gtx.Ops)
+		area := clip.Rect{Max: m.img.Size()}.Push(gtx.Ops)
+		paint.PaintOp{}.Add(gtx.Ops)
+		area.Pop()
+		at.Pop()
+	}
+}
+
+// blackOn is the part r of img with its text in black on col. What the text is
+// shows in how far a pixel is from the color that most of them have.
+func blackOn(img *image.NRGBA, r image.Rectangle, col color.NRGBA) *image.RGBA {
+	out := image.NewRGBA(image.Rectangle{Max: r.Size()})
+	light := func(x, y int) int {
+		p := img.Pix[img.PixOffset(x, y):]
+		return (int(p[0])*54 + int(p[1])*183 + int(p[2])*19) >> 8
+	}
+	var often [256]int
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			often[light(x, y)]++
+		}
+	}
+	back := 0
+	for l, n := range often {
+		if n > often[back] {
+			back = l
+		}
+	}
+	far := 0
+	for l, n := range often {
+		if n > 0 {
+			far = max(far, l-back, back-l)
+		}
+	}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			ink := 0
+			if far >= 16 {
+				d := light(x, y) - back
+				ink = max(d, -d) * 255 / far
+			}
+			out.SetRGBA(x-r.Min.X, y-r.Min.Y, color.RGBA{
+				R: uint8(int(col.R) * (255 - ink) / 255),
+				G: uint8(int(col.G) * (255 - ink) / 255),
+				B: uint8(int(col.B) * (255 - ink) / 255), A: 255})
+		}
+	}
+	return out
 }

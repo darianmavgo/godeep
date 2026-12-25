@@ -10,8 +10,8 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 |---|---|---|---|---|
 | 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | the same; left out are running the network diagnostics of Windows or macOS, and the game while offline | done |
 | 2 | Error page | the title of the tab is the site's name | the same | done |
-| 3 | Find | a small bubble at the top right over the page | a grey bar over the whole width, which moves the page down, in a typewriter font | seen |
-| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | "Find", "0 / 0" | seen |
+| 3 | Find | a small bubble at the top right over the page | the same; left out: it doesn't slide in, and its buttons have no tooltips | done |
+| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | the same, and black on yellow and orange in the page | done |
 | 5 | History | side menu, search field, days as headings, one card for each day | a list of cards with the text "in godeep.db" | seen |
 | 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | none | seen |
 | 7 | History | title "History" | "Gomium — History" | seen |
