@@ -384,27 +384,33 @@ func (p *Page) arriveQuietly(noJS bool) (needs, ok bool) {
 	}
 }
 
-// aloneWait is how long a page that no window has rests between its tasks.
+// aloneWait is how long a page that no window has waits at most before it looks
+// at its frames again.
 const aloneWait = 5 * time.Millisecond
 
-// stepAlone runs what is due in such a page and in its frames.
-func (p *Page) stepAlone(ctx context.Context, s *js.Settling) (done bool, err error) {
-	done, _, err = s.Step(ctx, tickBudget)
+// stepAlone runs what is due in such a page and in its frames, and says how long
+// there is nothing to do.
+func (p *Page) stepAlone(ctx context.Context, s *js.Settling) (done bool, sleep time.Duration, err error) {
+	done, sleep, err = s.Step(ctx, tickBudget)
 	if err == nil && len(p.frames) > 0 {
 		p.tickFrames()
+		sleep = min(sleep, aloneWait)
 	}
-	return done, err
+	return done, sleep, err
 }
 
 // settleAlone is Runtime.Settle for such a page with frames.
 func (p *Page) settleAlone(ctx context.Context, limit, wait time.Duration) {
 	s := p.Runtime.Settling(limit, wait)
 	for {
-		if done, err := p.stepAlone(ctx, s); done || err != nil {
+		done, sleep, err := p.stepAlone(ctx, s)
+		if done || err != nil {
 			return
 		}
 		select {
-		case <-time.After(aloneWait):
+		case fn := <-p.Runtime.Posted():
+			p.Runtime.RunPosted(fn)
+		case <-time.After(sleep):
 		case <-ctx.Done():
 			return
 		}
@@ -428,11 +434,13 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 	}
 	for {
 		var show <-chan time.Time
+		var posted <-chan func()
 		if idle != nil {
-			if _, err := p.stepAlone(p.ctxOrBG(), idle); err != nil {
+			_, sleep, err := p.stepAlone(p.ctxOrBG(), idle)
+			if err != nil {
 				return
 			}
-			show = time.After(aloneWait)
+			show, posted = time.After(sleep), p.Runtime.Posted()
 		} else if left := time.Until(blank); p.onLive != nil && left > 0 && p.Doc.First("body") == nil {
 			show = time.After(left)
 		} else {
@@ -444,6 +452,8 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 		case <-stopped:
 			return
 		case <-show:
+		case fn := <-posted:
+			p.Runtime.RunPosted(fn)
 		case <-more:
 			if !p.take(p.lookAhead) {
 				return
