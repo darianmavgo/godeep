@@ -38,6 +38,7 @@ type fetchFrom struct {
 	begun       time.Time // but for pictures, which start a moment later
 	turn        *turn     // among the files of the document, or nil
 	blocking    bool      // nothing is painted before it is there
+	at          place     // who asked, for reports of its policy
 }
 
 // docInfo is what a request says of the document it comes from.
@@ -59,6 +60,9 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		return f
 	}
 	f.tag = el.Tag
+	if len(f.csp) > 0 && (el.Tag != "script" || !p.fromParser(el)) { // those of the document are asked for ahead of the parser
+		f.at = p.askedAt(el)
+	}
 	if f.turn = p.turns[el]; f.turn != nil {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)

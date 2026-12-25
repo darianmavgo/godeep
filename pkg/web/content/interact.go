@@ -222,7 +222,7 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(),
+	return css.Screen{W: p.viewportW, H: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
 		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
 }
 

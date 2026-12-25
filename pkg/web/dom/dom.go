@@ -55,8 +55,9 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
-	// Line and Col are where the text of a script begins in its document, from
-	// 0. A script that did not come with the document has 0 too.
+	// Line and Col are where the start tag of a script, or of another element that a
+	// policy may be against, ends in its document, from 0. One that did not come
+	// with the document has 0 too.
 	Line, Col int32
 	// Opener is what showed the popover, and Scrolled how far down the page of
 	// a document is: both matter for what is placed by an anchor.

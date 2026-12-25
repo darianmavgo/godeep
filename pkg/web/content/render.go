@@ -310,6 +310,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
+	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
@@ -834,6 +835,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.checkAttrs(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base

@@ -868,7 +868,7 @@ func svgOwnStyle(text string, st *css.Style) string {
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
 // styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style) string {
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style, own func(n *dom.Node) string) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -1013,7 +1013,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					continue // written below
 				}
 				if k == "style" && st != nil {
-					attr(k, svgOwnStyle(cur.Attr[k], st))
+					attr(k, svgOwnStyle(own(cur), st))
 					continue
 				}
 				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
@@ -1213,7 +1213,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if uses {
 		of = defs()
 	}
-	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath)
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath, p.InlineStyle)
 	if uses {
 		seen.hash = maphash.String(svgSeed, markup)
 		if p.svgCache[n] == seen {
@@ -2619,7 +2619,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
-		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
+		return len(a) > 2 && p.textAllowed(fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
 	case "codegen": // the browser's own scripts make a function of a string
 		if len(a) > 1 {
 			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)
@@ -2855,7 +2855,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if csp.Upgrades() {
 			u = fetch.Upgraded(u)
 		}
-		if err := p.connectAllowed(csp, u, nil); err != nil {
+		at := p.askedAt(nil)
+		if err := p.connectAllowed(csp, u, nil, at); err != nil {
 			p.Runtime.Post(func() {
 				if len(a) < 15 || a[14] != "xmlhttprequest" {
 					p.tellViolations()
@@ -2989,7 +2990,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u, at) },
 			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
@@ -3432,7 +3433,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if unsafe != nil {
 		p.AddConsole("error", unsafe.Error())
 	}
-	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil || unsafe != nil {
+	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
 		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
 		return
 	}
@@ -3551,7 +3552,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
-		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}) != nil {
+		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}
 		if refused {
