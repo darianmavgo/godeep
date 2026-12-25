@@ -145,9 +145,15 @@ func TestMediaRecorderErrors(t *testing.T) {
 			r.start(0); r.requestData(); c.width = w + 1; x.fillRect(0, 0, 5, 5); await wait(30); r.pause(); r.stop(); r.stop(); r.start(); r.stop(); await done;
 			log.push(said.filter((v) => !v.startsWith("data")).join());
 		}
-		const s2 = c.captureStream(0), said = [], q = new MediaRecorder(s2), done = watch(q, said, []);
-		q.start(); s2.getTracks()[0].requestFrame(); await wait(50); s2.removeTrack(s2.getTracks()[0]); await done;
-		log.push(said.join());
+		// Its track taken away: before a picture was recorded, and after.
+		for (const drawn of [false, true]) {
+			const s = c.captureStream(), t = s.getTracks()[0], said = [], q = new MediaRecorder(s), done = watch(q, said, []);
+			const begun = new Promise((ok) => q.addEventListener("start", ok));
+			q.start();
+			if (drawn) { x.fillRect(0, 0, 9, 9); await begun; }
+			s.removeTrack(t); await done;
+			log.push(said.join());
+		}
 		out = log.join("\n");`, Options{})
 	want := `NotSupportedError: Failed to construct 'MediaRecorder': Failed to initialize native MediaRecorder the type provided (video/webm;codecs=theora) is not supported.
 NotSupportedError: Failed to construct 'MediaRecorder': Failed to initialize native MediaRecorder the type provided (x) is not supported.
@@ -166,13 +172,19 @@ TypeError: Failed to construct 'CanvasCaptureMediaStreamTrack': Illegal construc
 		t.Fatalf("%s\nwant\n%s", got, want)
 	}
 	lines := strings.Split(got[len(want):], "\n")
-	for _, l := range lines[:len(lines)-1] {
+	if len(lines) != 7 {
+		t.Fatalf("%q", lines)
+	}
+	for _, l := range lines[:5] {
 		if !strings.HasPrefix(l, "start ") || !strings.Contains(l, "stop ") {
 			t.Error(l)
 		}
 	}
-	if l := lines[len(lines)-1]; l != "start inactive,error InvalidModificationError inactive,dataavailable inactive,stop inactive" {
-		t.Error(l)
+	// Chromium 162 says that it started when the first picture is written, or else at the end.
+	for i, state := range []string{"inactive", "recording"} {
+		if l := lines[5+i]; l != "start "+state+",error InvalidModificationError inactive,dataavailable inactive,stop inactive" {
+			t.Error(l)
+		}
 	}
 }
 
