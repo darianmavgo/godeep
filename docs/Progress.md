@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1151 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1152 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1570,6 +1570,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | form fields by name and handler scopes | 2026-12-24 15:14 |  |  | Handlers in attributes see their element, form and document, and errors name page and line; form.name, form[0], select[0], select.options that can be written, input form=, labels, location.ancestorOrigins: 40 of 43 and 38 of 42 answers equal Chromium 162's. Not seen on the Mac yet |
 | form.elements by name | 2026-12-23 20:50 | n/a |  | form.elements is an HTMLFormControlsCollection: namedItem(), fields as properties by id and name, RadioNodeList with its value, no image buttons. Fields outside of the form that name it with form= are not in it yet. Not tried on the Mac yet. |
 | frames of a page by number | 2026-12-23 20:33 | n/a |  | window[0], window.frames[0] and window.length: the same windows as iframe.contentWindow, and as in Chrome a script may put something else there. Left: a frame's own frames, seen from the page around it, count as none; what an iframe's document holds. Not tried on the Mac yet. |
+| function lengths | 2026-12-25 05:18 |  |  | Methods and constructors say the number of arguments that Chromium 162's interface files give: 13 of 11,561 compared members differ in kind, 136 before. Left: forEach of FontFaceSet and StylePropertyMap, NodeFilter as a function, console.assert, instantiateStreaming, SnapEvent. Not seen on the Mac. |
 | handlers of the body | 2026-12-24 06:18 |  |  | document.body.onload and the other window handlers of a body or frameset are the window's, as properties and as attributes. Host test; not run on Parallels or the Mac. |
 | headers, requests and responses in pages | 2026-12-24 11:53 |  |  | Headers, Request and Response are written after Chromium 162's core/fetch: headers a page may not set are dropped, answers' headers can't be changed, requests with bad options are refused with Chromium's messages, a request made from another takes its body, and a page's own then can't see a body being read. In the suite's files for them, 1,167 of 1,349 checks pass on the PC without the suite's server; most of the rest need that server, and the others fail in Chromium too. Not run on Parallels or the Mac. |
 | history.pushState on chrome: pages | 2026-12-25 03:35 | n/a |  | The browser's own pages may change path and query, so folders on the bookmarks page open again; TestBookmarksPage |

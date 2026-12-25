@@ -75,6 +75,12 @@ func (iso *Isolate) Guard(f *value.Function, s *Signature, check V) bool {
 		iso.guarded.checks[s] = check
 	}
 	iso.guarded.sigs[f] = append(iso.guarded.sigs[f], s)
+	if (s.Kind == '.' || s.Kind == 'c') && f.NParams != s.Need { // the prelude writes optional arguments as others
+		f.NParams = s.Need
+		if f.Props != nil && f.Props.HasOwn("length") {
+			f.Props.Define("length", value.Smi(int32(s.Need)), value.Configurable)
+		}
+	}
 	return true
 }
 
