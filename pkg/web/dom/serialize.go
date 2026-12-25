@@ -4,7 +4,7 @@ import "strings"
 
 var (
 	textEscaper = strings.NewReplacer("&", "&amp;", " ", "&nbsp;", "<", "&lt;", ">", "&gt;")
-	attrEscaper = strings.NewReplacer("&", "&amp;", " ", "&nbsp;", `"`, "&quot;")
+	attrEscaper = strings.NewReplacer("&", "&amp;", " ", "&nbsp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;")
 )
 
 // InnerHTML serializes n's children with the HTML fragment algorithm.
@@ -28,6 +28,9 @@ func (n *Node) writeChildren(b *strings.Builder) {
 	if n.Type == TypeElement && n.Content != nil {
 		n = n.Content
 	}
+	if n.Type == TypeElement && n.NS == "" && isVoid(n.Tag) {
+		return
+	}
 	for _, c := range n.Children {
 		c.write(b)
 	}
@@ -39,7 +42,7 @@ func (n *Node) write(b *strings.Builder) {
 	}
 	switch n.Type {
 	case TypeText:
-		if p := n.Parent; p != nil && p.NS == "" && isRawText(p.Tag) {
+		if p := n.Parent; p != nil && p.NS == "" && isRawText(p.Tag) && (p.Tag != "noscript" || !p.noScripts()) {
 			b.WriteString(n.Text)
 			return
 		}
@@ -59,7 +62,18 @@ func (n *Node) write(b *strings.Builder) {
 		}
 		for _, k := range n.MarkedNames() {
 			v, _ := n.Marked(k)
-			b.WriteString(" " + k + `="` + attrEscaper.Replace(v) + `"`)
+			if i := strings.IndexByte(k, ':'); i > 0 {
+				// The prefix is the usual one, whatever a script had given.
+				switch n.AttrSpace(k) {
+				case xmlNS:
+					k = "xml" + k[i:]
+				case xmlnsURI:
+					k = "xmlns" + k[i:]
+				case xlinkNS:
+					k = "xlink" + k[i:]
+				}
+			}
+			b.WriteString(" " + AttrName(k) + `="` + attrEscaper.Replace(v) + `"`)
 		}
 		b.WriteString(">")
 		if n.NS == "" && isVoid(n.Tag) {

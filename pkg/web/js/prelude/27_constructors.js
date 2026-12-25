@@ -31,6 +31,7 @@
   const eventClass = _int.__eventClass;
   delete _int.__eventClass;
   for (const [name, fields] of Object.entries(events)) if (!(name in g)) eventClass(name, Event, fields);
+  Object.defineProperty(g.InterestEvent.prototype, "source", { get() { return _int.__sourceOf(this, this[_int.__event].source); }, enumerable: true, configurable: true });
   // Nothing here installs apps, asks for payments or has another keyboard, so
   // only a page's own scripts make these.
   const notOurs = (what) => Promise.reject(new DOMException(what, "InvalidStateError"));
