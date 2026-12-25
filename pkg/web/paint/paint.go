@@ -216,7 +216,7 @@ func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img 
 	}
 	size := img.Bounds().Size()
 	iw, ih := float64(size.X), float64(size.Y)
-	if n != nil && n.Tag == "img" {
+	if n != nil && layout.Pictured(n) {
 		iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 	}
 	x, y, w, h := st.FitObject(x1-x0, y1-y0, iw, ih)
@@ -570,7 +570,7 @@ func (p painter) between(b *layout.Box) {
 }
 
 func hasBorder(b *layout.Box) bool {
-	return b.BorderW[0] > 0 || b.BorderW[1] > 0 || b.BorderW[2] > 0 || b.BorderW[3] > 0
+	return b.Line() != [4]float64{}
 }
 
 func (p painter) border(b *layout.Box, rad skia.Radii) {
@@ -581,7 +581,8 @@ func (p painter) border(b *layout.Box, rad skia.Radii) {
 		p.borderImage(b, f)
 		return
 	}
-	bt, br, bb, bl := b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3]
+	bw := b.Line()
+	bt, br, bb, bl := bw[0], bw[1], bw[2], bw[3]
 	cols := b.Style.BorderColors
 	// Fallback to legacy BorderColor if BorderColors was not populated (e.g. synthetic test Style).
 	if cols[0].A == 0 && cols[1].A == 0 && cols[2].A == 0 && cols[3].A == 0 && b.Style.BorderColor.A > 0 {

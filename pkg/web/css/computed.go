@@ -300,6 +300,8 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		return "8"
 	case "list-style-type":
 		return or(st.ListType, "disc")
+	case "list-style-image":
+		return picturesText(st.ListPic, st)
 	case "list-style-position":
 		if st.ListInside {
 			return "inside"
@@ -351,9 +353,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		}
 		return or(st.OverflowX, "visible")
 	case "filter":
-		return filterText(st.Filters)
+		return FilterText(st.Filters)
 	case "backdrop-filter":
-		return filterText(st.Backdrop)
+		return FilterText(st.Backdrop)
 	case "text-shadow":
 		return shadowText(st.TextShadows)
 	case "outline-style":

@@ -9,6 +9,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -54,7 +55,7 @@ func isField(n *dom.Node) bool {
 
 // fieldSize is the size a form field's content has if it isn't given one.
 func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
-	if !isField(n) || n.Tag == "select" && !IsMenu(n) {
+	if !isField(n) || n.Tag == "select" && !IsMenu(n) || n.IsPicture() {
 		return 0, 0, false
 	}
 	strutH, _, _ := e.strut(st)
@@ -93,7 +94,7 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 		if st.OverflowY == "hidden" || st.OverflowY == "clip" {
 			bar = 0
 		}
-		return face.Ceil(letter*float64(attrInt(n, "cols", 20)) + bar), strutH * float64(attrInt(n, "rows", 2)), true
+		return max(0, face.Ceil(letter*float64(attrInt(n, "cols", 20))+bar)-st.BarRoom[1]-st.BarRoom[3]), strutH * float64(attrInt(n, "rows", 2)), true
 	}
 	switch strings.ToLower(strings.TrimSpace(n.Get("type"))) {
 	case "checkbox", "radio":
@@ -125,8 +126,8 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 			text = strings.Repeat("•", utf8.RuneCountInString(text))
 		}
 		w = face.Measure(text)
-		if FieldType(n) == "number" && st.Appearance != "none" && st.Appearance != "textfield" {
-			w += barWidth
+		if FieldType(n) == "number" {
+			w += spinWidth(st)
 		}
 		return max(1, w), strutH, true
 	}
@@ -134,7 +135,65 @@ func (e *engine) fieldSize(n *dom.Node, st *css.Style) (w, h float64, ok bool) {
 	if widest == 0 {
 		widest = face.Round(2.66 * st.FontSize) // Arial's
 	}
-	return face.Ceil(letter*float64(attrInt(n, "size", 20)) + max(0, widest-letter)), strutH, true
+	size, spin := attrInt(n, "size", 20), 0.0
+	if FieldType(n) == "number" {
+		if size = numberSize(n); size > 0 {
+			spin = spinWidth(st)
+		} else {
+			size = 20
+		}
+	}
+	return face.Ceil(letter*float64(size)+max(0, widest-letter)) + spin, strutH, true
+}
+
+// spinWidth is how wide the arrows of a number field are, with their border and
+// padding but not their margin.
+func spinWidth(st *css.Style) float64 {
+	if st.Appearance == "none" || st.Appearance == "textfield" {
+		return 0
+	}
+	if st.FieldParts == nil || st.FieldParts[css.PartSpin] == nil { // the page says nothing of them
+		return barWidth
+	}
+	s := st.FieldParts[css.PartSpin]
+	if s.Display == "none" {
+		return 0
+	}
+	w := barWidth
+	if s.Appearance == "none" {
+		w = 0
+		if s.Width.Unit == css.UnitPx {
+			w = s.Width.Value
+		}
+	}
+	pad := resolveSides(s.Padding, s.FontSize, 0)
+	return w + pad[1] + pad[3] + s.BorderWidth[1] + s.BorderWidth[3]
+}
+
+// numberSize is how many letters a number field has room for: as many as its
+// smallest and largest value and its step need. It is 0 if they don't say.
+func numberSize(n *dom.Node) int {
+	step := strings.TrimSpace(n.Get("step"))
+	if strings.EqualFold(step, "any") {
+		return 0
+	}
+	before, after := 0, 0
+	for i, v := range [...]string{n.Get("min"), n.Get("max"), step} {
+		x, ok := forms.Number("number", v)
+		if !ok {
+			if i < 2 {
+				return 0
+			}
+			continue // 1, which is no longer than others
+		}
+		// Trailing zeros count in Chromium too, as far as its numbers keep them.
+		whole, part, _ := strings.Cut(x.FloatString(30), ".")
+		before, after = max(before, len(whole)), max(after, len(strings.TrimRight(part, "0")))
+	}
+	if after > 0 {
+		after++
+	}
+	return before + after
 }
 
 // fieldText is what is seen in a text field: what was typed, or else its

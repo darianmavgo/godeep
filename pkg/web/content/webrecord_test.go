@@ -123,7 +123,7 @@ TypeError: Failed to construct 'CanvasCaptureMediaStreamTrack': Illegal construc
 			t.Error(l)
 		}
 	}
-	if l := lines[len(lines)-1]; l != "start recording,error InvalidModificationError inactive,dataavailable inactive,stop inactive" {
+	if l := lines[len(lines)-1]; l != "start inactive,error InvalidModificationError inactive,dataavailable inactive,stop inactive" {
 		t.Error(l)
 	}
 }

@@ -100,6 +100,7 @@ type canvasCapture struct {
 	gap  time.Duration // the shortest between two pictures; -1: only those asked for
 	last time.Time
 	late bool // one was left out
+	want bool // the next that is drawn is taken in any case
 	c    *capture
 	ctx  context.Context
 }
@@ -111,14 +112,11 @@ func (p *Page) captureCanvas(n *dom.Node, rate float64) string {
 		return ""
 	}
 	id, c, ctx := p.addCapture()
-	cc := &canvasCapture{node: weak.Make(n), gap: -1, c: c, ctx: ctx}
+	cc := &canvasCapture{node: weak.Make(n), gap: -1, want: true, c: c, ctx: ctx}
 	if rate > 0 {
 		cc.gap = time.Duration(float64(time.Second) / min(rate, 60) * 0.9) // the page's clock isn't exact
 	}
 	p.canvasCaptures = append(p.canvasCaptures, cc)
-	if pic, ok := p.picture(n).(*image.NRGBA); ok && rate > 0 {
-		p.canvasPicture(cc, pic)
-	}
 	return id
 }
 
@@ -132,10 +130,10 @@ func (p *Page) drewCanvas(n *dom.Node, img image.Image) {
 		if cc.ctx.Err() != nil || cc.node.Value() == nil {
 			return true
 		}
-		if !ok || cc.node.Value() != n || cc.gap < 0 || cc.late {
+		if !ok || cc.node.Value() != n || !cc.want && (cc.gap < 0 || cc.late) {
 			return false
 		}
-		if wait := cc.gap - time.Since(cc.last); wait > 0 {
+		if wait := cc.gap - time.Since(cc.last); wait > 0 && !cc.want {
 			cc.late = true
 			p.spawn(func(context.Context) {
 				select {
@@ -160,24 +158,16 @@ func (p *Page) canvasPicture(cc *canvasCapture, pic *image.NRGBA) {
 	if cc.ctx.Err() != nil || p.Runtime.CanvasTainted(p.canvasIDs[cc.node]) {
 		return
 	}
-	cc.last = time.Now()
+	cc.last, cc.want = time.Now(), false
 	cc.c.showPicture(p, pic)
 }
 
-// canvasFrame is requestFrame.
+// canvasFrame is requestFrame: what is drawn next is taken, as in Chromium.
 func (p *Page) canvasFrame(id string) {
 	c := p.captures.get(id)
 	for _, cc := range p.canvasCaptures {
-		if n := cc.node.Value(); cc.c == c && n != nil {
-			pic, ok := p.picture(n).(*image.NRGBA)
-			if !ok {
-				w, h := canvasPixels(n)
-				if w <= 0 || h <= 0 || w*h > 1<<26 {
-					return
-				}
-				pic = image.NewNRGBA(image.Rect(0, 0, w, h))
-			}
-			p.canvasPicture(cc, pic)
+		if cc.c == c {
+			cc.want = true
 		}
 	}
 }
@@ -198,6 +188,7 @@ func (p *Page) captureMedia(pl *mediaPlayer) (video, sound string) {
 		}
 		if pl.pic != nil && pl.pic.frame != nil {
 			c.last = copyPicture(pl.pic.frame)
+			c.frames.Store(1)
 		}
 		pl.mu.Unlock()
 	}
@@ -224,6 +215,9 @@ func (pl *mediaPlayer) captured() bool {
 
 // showTaps gives the picture that is shown now to the captures.
 func (p *Page) showTaps(pl *mediaPlayer) {
+	if pl.foreign != nil && pl.foreign() {
+		return // its captures are of what it had before
+	}
 	pl.mu.Lock()
 	var pic *image.NRGBA
 	if pl.captured() && pl.pic != nil && pl.pic.frame != nil {

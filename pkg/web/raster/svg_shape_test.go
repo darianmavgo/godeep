@@ -61,3 +61,26 @@ func TestSVGImageWithoutViewBox(t *testing.T) {
 		t.Errorf("left %x, right %x", left, right)
 	}
 }
+
+// A picture that says its size and has no viewBox is stretched, whatever it says
+// about its shape. One with a viewBox keeps it.
+func TestSVGPictureStretched(t *testing.T) {
+	for _, c := range []struct {
+		attrs string
+		top   uint8
+	}{
+		{``, 255}, {`preserveAspectRatio="xMidYMid meet"`, 255}, {`viewBox="0 0 40 20"`, 0}, {`viewBox="0 0 40 20" preserveAspectRatio="none"`, 255},
+	} {
+		img, _, err := Decode([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20" ` + c.attrs + `><rect width="40" height="20" fill="red"/></svg>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, ok := img.(*SVG)
+		if !ok {
+			t.Fatalf("%T", img)
+		}
+		if got := color.NRGBAModel.Convert(s.at(image.Pt(160, 100)).At(80, 3)).(color.NRGBA).A; got != c.top {
+			t.Errorf("%s: %d at the top, want %d", c.attrs, got, c.top)
+		}
+	}
+}

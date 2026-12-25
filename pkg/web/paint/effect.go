@@ -4,8 +4,10 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strings"
 
 	"godeep/pkg/web/css"
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	skia "godeep/pkg/web/raster"
 )
@@ -48,6 +50,16 @@ func (p painter) plain(b *layout.Box) {
 	}
 	// The part of it that is seen, or that a filter spreads into what is.
 	out := spread(st.Filters)
+	by := make([]*skia.SVGFilter, len(st.Filters))
+	for i, f := range st.Filters {
+		if f.Op != "url" {
+			continue
+		}
+		if n := rootOf(b.Node).ByID(strings.TrimPrefix(f.URL, "#")); n != nil && strings.HasPrefix(f.URL, "#") && n.Tag == "filter" {
+			by[i] = skia.NewSVGFilter(n)
+			out += by[i].Reach(b.W, b.H)
+		}
+	}
 	x0, y0 := max(r.x0, p.minX-out), max(r.y0+p.offY, p.minY-out)
 	x1, y1 := min(r.x1, p.maxX+out), min(r.y1+p.offY, p.maxY+out)
 	if x0 >= x1 || y0 >= y1 {
@@ -56,7 +68,7 @@ func (p painter) plain(b *layout.Box) {
 	// What is blurred much needs no detail.
 	q, zoom := p, 1.0
 	for _, f := range st.Filters {
-		if f.Op == "drop-shadow" {
+		if f.Op == "drop-shadow" || f.Op == "url" {
 			zoom = 1
 			break
 		}
@@ -68,7 +80,13 @@ func (p painter) plain(b *layout.Box) {
 	pad := int(math.Ceil(out*q.s)) + 1
 	area := image.Rect(int(math.Floor(x0*q.s))-pad, int(math.Floor(y0*q.s))-pad, int(math.Ceil(x1*q.s))+pad, int(math.Ceil(y1*q.s))+pad)
 	s := q.lift(b, area)
-	filter(s, st.Filters, q.s, false)
+	for i, f := range st.Filters {
+		if by[i] != nil {
+			by[i].Apply(s, css.Matrix{A: q.s, D: q.s, E: b.X * q.s, F: (b.Y + q.offY) * q.s}, [4]float64{0, 0, b.W, b.H}, float64(p.dst.Rect.Dx())/p.s, float64(p.dst.Rect.Dy())/p.s, st.Color)
+		} else {
+			s.Filter(f, q.s, false)
+		}
+	}
 	if st.Masked() {
 		s.Mask(q.mask(b, area))
 	}
@@ -94,7 +112,9 @@ func (p painter) backdrop(b *layout.Box, rad skia.Radii) {
 		return
 	}
 	s := skia.Copy(p.dst, seen)
-	filter(s, b.Style.Backdrop, p.s, true)
+	for _, f := range b.Style.Backdrop {
+		s.Filter(f, p.s, true)
+	}
 	undo := skia.ClipCorners(p.dst, r, rad.Scale(p.s))
 	s.Draw(p.dst, 1, p.opacity)
 	if undo != nil {
@@ -105,63 +125,16 @@ func (p painter) backdrop(b *layout.Box, rad skia.Radii) {
 // spread is how far the filters carry the paint out of a box.
 func spread(fs []css.Filter) (d float64) {
 	for _, f := range fs {
-		switch f.Op {
-		case "blur":
-			d += 3 * f.V
-		case "drop-shadow":
-			d += 3*f.Shadow.Blur + max(math.Abs(f.Shadow.OffsetX), math.Abs(f.Shadow.OffsetY))
-		}
+		d += f.Reach()
 	}
 	return d
-}
-
-func filter(s *skia.Sheet, fs []css.Filter, scale float64, edge bool) {
-	for _, f := range fs {
-		v := f.V
-		switch f.Op {
-		case "blur":
-			s.Blur(v*scale, edge)
-		case "drop-shadow":
-			sh := f.Shadow
-			s.Shadow(int(math.Round(sh.OffsetX*scale)), int(math.Round(sh.OffsetY*scale)), sh.Blur*scale, sh.Color)
-		case "opacity":
-			s.Fade(v)
-		case "brightness":
-			s.Recolor([12]float64{v, 0, 0, 0, 0, v, 0, 0, 0, 0, v, 0})
-		case "contrast":
-			c := (1 - v) / 2
-			s.Recolor([12]float64{v, 0, 0, c, 0, v, 0, c, 0, 0, v, c})
-		case "invert":
-			k := 1 - 2*v
-			s.Recolor([12]float64{k, 0, 0, v, 0, k, 0, v, 0, 0, k, v})
-		case "grayscale":
-			s.Recolor(saturation(1 - v))
-		case "saturate":
-			s.Recolor(saturation(v))
-		case "sepia":
-			k := 1 - v
-			s.Recolor([12]float64{0.393 + 0.607*k, 0.769 - 0.769*k, 0.189 - 0.189*k, 0,
-				0.349 - 0.349*k, 0.686 + 0.314*k, 0.168 - 0.168*k, 0,
-				0.272 - 0.272*k, 0.534 - 0.534*k, 0.131 + 0.869*k, 0})
-		case "hue-rotate":
-			sin, cos := math.Sincos(v * math.Pi / 180)
-			s.Recolor([12]float64{0.213 + cos*0.787 - sin*0.213, 0.715 - cos*0.715 - sin*0.715, 0.072 - cos*0.072 + sin*0.928, 0,
-				0.213 - cos*0.213 + sin*0.143, 0.715 + cos*0.285 + sin*0.140, 0.072 - cos*0.072 - sin*0.283, 0,
-				0.213 - cos*0.213 - sin*0.787, 0.715 - cos*0.715 + sin*0.715, 0.072 + cos*0.928 + sin*0.072, 0})
-		}
-	}
-}
-
-func saturation(v float64) [12]float64 {
-	return [12]float64{0.213 + 0.787*v, 0.715 - 0.715*v, 0.072 - 0.072*v, 0,
-		0.213 - 0.213*v, 0.715 + 0.285*v, 0.072 - 0.072*v, 0,
-		0.213 - 0.213*v, 0.715 - 0.715*v, 0.072 + 0.928*v, 0}
 }
 
 // focusRing paints the ring of outline: auto as Chrome does: a dark one on the
 // edge of b, whatever its width, with a white one around it.
 func (p painter) focusRing(b *layout.Box, o css.Outline) {
-	d := o.Offset - min(1, b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3])
+	line := b.Line()
+	d := o.Offset - min(1, line[0], line[1], line[2], line[3])
 	rad := skia.Round(3)
 	switch own := styleRadii(b.Style, b.W, b.H); {
 	case own.Max() > 0:
@@ -207,4 +180,12 @@ func (p painter) outline(b *layout.Box, rad skia.Radii) {
 		return
 	}
 	skia.StrokeRoundedRect(p.dst, x0, y0, w, h, rad.Grow(d).Scale(p.s), max(1, math.Round(o.Width*p.s)), p.applyOpacity(o.Color))
+}
+
+// rootOf is the document or shadow tree that n is in.
+func rootOf(n *dom.Node) *dom.Node {
+	for n != nil && n.Parent != nil {
+		n = n.Parent
+	}
+	return n
 }

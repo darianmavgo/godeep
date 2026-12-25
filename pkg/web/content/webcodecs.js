@@ -5,9 +5,28 @@
   "use strict";
   const g = globalThis;
   const err = (name, msg) => new DOMException(msg, name);
+  const PROMISES = new Set(["ImageDecoder.completed", "ImageTrackList.ready", "AudioDecoder.flush", "VideoDecoder.flush", "AudioEncoder.flush", "VideoEncoder.flush"]);
   const idl = (C, ...statics) => {
+    // Used on anything but a C, a member says so as in Chromium: one that gives a promise, with it.
+    const own = Object.getOwnPropertyDescriptors(C.prototype), late = (async () => {}).constructor;
+    const guard = (k, f, promised, kind) => {
+      const bad = () => Promise.reject(new TypeError(`Failed to ${kind} '${k}' ${kind === "read the" ? "property from" : "on"} '${C.name}': Illegal invocation`));
+      const { get, set, value } = Object.getOwnPropertyDescriptor(kind === "write the" ? { set [k](v) { if (!(this instanceof C)) throw new TypeError("Illegal invocation"); f.call(this, v); } }
+        : kind === "read the" ? { get [k]() { if (this instanceof C) return f.call(this); if (promised) return bad(); throw new TypeError("Illegal invocation"); } }
+          : { [k](...a) { if (this instanceof C) return f.apply(this, a); if (promised) return bad(); throw new TypeError("Illegal invocation"); } }, k);
+      const to = get || set || value;
+      if (value) Object.defineProperty(to, "length", { value: f.length, configurable: true });
+      return to;
+    };
+    for (const k of Object.keys(own)) {
+      const d = own[k], promised = PROMISES.has(C.name + "." + k);
+      if (k === "constructor") continue;
+      if (d.get) d.get = guard(k, d.get, promised, "read the");
+      if (d.set) d.set = guard(k, d.set, false, "write the");
+      if (typeof d.value === "function") d.value = guard(k, d.value, promised || d.value instanceof late, "execute");
+    }
     // The order of Chromium's: values, functions, the constructor.
-    const own = Object.getOwnPropertyDescriptors(C.prototype), rank = (k) => (k === "constructor" ? 2 : own[k].get ? 0 : 1);
+    const rank = (k) => (k === "constructor" ? 2 : own[k].get ? 0 : 1);
     for (const k of Object.keys(own).sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1))) {
       if (!own[k].configurable) continue;
       delete C.prototype[k];

@@ -319,7 +319,8 @@ type Object struct {
 	IsArguments    bool
 	Exotic         bool // has its own rules for getting or defining properties
 	NoExt          bool // not extensible
-	ImmutableProto bool // Object.prototype
+	ImmutableProto bool // Object.prototype, and what the host says (Fix)
+	KeepsExt       bool // preventExtensions fails, as for a window
 	watched        bool // the lookup cache depends on it; see Moved
 	weak           *weakTable
 }

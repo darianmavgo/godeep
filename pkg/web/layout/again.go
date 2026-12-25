@@ -196,6 +196,7 @@ next:
 			}
 			before(f.box)
 			e := newEngine(m.doc, styles, replaced, fonts, m.viewport, focused)
+			e.leave(root.WindowBars[0], root.WindowBars[1])
 			if e.again(f.box, m) {
 				done[n] = true
 				parts = append(parts, f.box)
@@ -322,10 +323,15 @@ func (e *engine) again(old *Box, m *memory) bool {
 	}
 	shiftBox(b, old.X-b.X, old.Y-b.Y)
 	b.X, b.Y = old.X, old.Y
+	if b.barsChange(true) {
+		return false
+	}
 	b.Style = c.own
 	b.settled()
+	b.unbar()
 	b.Margin, b.rank, b.over, b.On = old.Margin, old.rank, old.over, old.On
 	b.held, b.stuck, b.Pinned = old.held, old.stuck, old.Pinned
+	b.WindowBars = old.WindowBars
 	if outOfFlow(c.own) {
 		b.Turn = old.Turn // place turns it
 	}

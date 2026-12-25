@@ -82,7 +82,9 @@ var animatables = func() []animatable {
 			out.TransformOrigin = b.TransformOrigin
 		}
 	})
-	add("visibility", func(a, b *Style) bool { return a.Visibility != b.Visibility }, func(out, a, b *Style, k float64) {
+	add("visibility", func(a, b *Style) bool {
+		return a.Visibility != b.Visibility && (a.Visibility == "visible" || b.Visibility == "visible")
+	}, func(out, a, b *Style, k float64) {
 		switch { // seen all the way, if it is at one end
 		case k <= 0:
 			out.Visibility = a.Visibility
@@ -90,6 +92,10 @@ var animatables = func() []animatable {
 			out.Visibility = b.Visibility
 		case a.Visibility == "visible" || b.Visibility == "visible":
 			out.Visibility = "visible"
+		case k < 0.5:
+			out.Visibility = a.Visibility
+		default:
+			out.Visibility = b.Visibility
 		}
 	})
 	add("pointer-events", func(a, b *Style) bool { return a.PointerEvents != b.PointerEvents }, func(out, a, b *Style, k float64) {
@@ -106,15 +112,7 @@ var animatables = func() []animatable {
 		})
 		plus(func(out, under, by *Style) {
 			a, b := under.shadeOf(id, of(under)), by.shadeOf(id, of(by))
-			if !a.old() || !b.old() {
-				a, b = a.in(oklabSpace), b.in(oklabSpace)
-			}
-			for i := range a.v {
-				b.v[i] = a.v[i]*a.a + b.v[i]*b.a
-			}
-			if b.a = min(1, a.a+b.a); b.a > 0 {
-				b.v = each(b.v, func(v float64) float64 { return v / b.a })
-			}
+			b = addShades(a, b)
 			out.changeShade(id, b)
 			to(out, b.color())
 		})
@@ -316,6 +314,20 @@ func Same(prop string, a, b *Style, discrete bool) bool {
 	return true
 }
 
+// addShades is b on top of a.
+func addShades(a, b shade) shade {
+	if !a.old() || !b.old() {
+		a, b = a.in(oklabSpace), b.in(oklabSpace)
+	}
+	for i := range a.v {
+		b.v[i] = a.v[i]*a.a + b.v[i]*b.a
+	}
+	if b.a = min(1, a.a+b.a); b.a > 0 {
+		b.v = each(b.v, func(v float64) float64 { return v / b.a })
+	}
+	return b
+}
+
 func mixed(a, b, k float64) float64 { return a + (b-a)*k }
 
 // sized reports whether l is more than a word that layout gives a meaning.
@@ -431,7 +443,7 @@ func shadowsMove(a, b []BoxShadow) bool {
 // filtersMove does so for filters.
 func filtersMove(a, b []Filter) bool {
 	for i := range min(len(a), len(b)) {
-		if a[i].Op != b[i].Op {
+		if a[i].Op != b[i].Op || a[i].URL != b[i].URL {
 			return false
 		}
 	}
@@ -477,7 +489,7 @@ func mixFilters(a, b []Filter, k float64) []Filter {
 			x, y = nothing(b[i]), b[i]
 		case i >= len(b):
 			x, y = a[i], nothing(a[i])
-		case a[i].Op != b[i].Op:
+		case a[i].Op != b[i].Op || a[i].URL != b[i].URL:
 			if k < 0.5 {
 				return a
 			}
@@ -485,7 +497,7 @@ func mixFilters(a, b []Filter, k float64) []Filter {
 		default:
 			x, y = a[i], b[i]
 		}
-		f := Filter{Op: y.Op, V: mixed(x.V, y.V, k), Shadow: mixShadow(x.Shadow, y.Shadow, k)}
+		f := Filter{Op: y.Op, URL: y.URL, V: mixed(x.V, y.V, k), Shadow: mixShadow(x.Shadow, y.Shadow, k)}
 		if f.Op != "hue-rotate" {
 			f.V = max(0, f.V)
 		}

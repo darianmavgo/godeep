@@ -89,6 +89,7 @@ type frameSource struct {
 	referrer                    string          // what it was asked for with
 	inherits                    bool            // it is markup of the page around it, and so of its origin
 	view                        *ownView        // of a file that Gomium shows
+	mime                        string          // of such a file
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -273,12 +274,13 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.Leave(false)
+		name.trail.leaves(f.page)
 	}
 	if name.trail.lands(address, src.origin, unfinished) {
 		p.joint.push(jointStep{p, n, was, was + 1})
 	}
 	p.closeFrame(n)
-	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil {
+	if p.Runtime == nil || p.frameRoom() <= 0 || !src.inherits && p.inItself(src.url) || strings.TrimSpace(src.markup) == "" && src.incoming == nil && XMLType(src.header, nil) == "" {
 		if src.incoming != nil {
 			src.incoming.Stop()
 		}
@@ -364,6 +366,7 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.setUnshown(p.isUnshown(n))
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	for _, m := range f.early {
@@ -447,6 +450,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
 		view:           src.view,
+		mime:           src.mime,
 		control:        control,
 		Load:           p.loading(),
 		Charset:        src.charset,
@@ -491,6 +495,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
+		unshownFrame:   p.isUnshown(n),
 		name:           f.name,
 		History:        f.name.trail.history(),
 		Visit:          f.name.trail.visit(),
@@ -515,6 +520,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fullscreen: p.canFull && p.mayFull(n, f),
 		Float:      p.openFloat,
 		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
+		noKeys:     p.noKeys || !allows(n.Get("allow"), "encrypted-media", p.origin, f.src.origin, !p.opaque && !sandboxed(n) && f.src.origin == p.origin),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown
@@ -668,6 +674,7 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		if f.page != nil {
+			f.page.setUnshown(p.isUnshown(n))
 			f.page.setAway(p.frameAway(n))
 		}
 		switch {
@@ -695,10 +702,13 @@ func (p *Page) fitFrames() {
 func (f *frame) layout() {
 	page := f.page // its scripts can end it
 	box := page.LayoutBox(page.viewportW, f.focus)
-	_, h := box.Extent()
-	if frag := page.Fragment(); frag != "" && !page.parsing && f.anchored != page {
+	w, h := box.Extent()
+	if frag := page.Fragment(); (frag != "" || page.cameBack()) && !page.parsing && f.anchored != page {
 		f.anchored = page
-		if y, ok := page.ScrollForFragment(frag); ok {
+		if at := page.scrolledBefore(); page.ScrollsItself() {
+		} else if page.cameBack() && at != [2]float64{} {
+			page.scrollX, page.scrollY = min(at[0], max(0, w-page.viewportW)), at[1]
+		} else if y, ok := page.ScrollForFragment(frag); ok {
 			page.scrollY = y
 		}
 	}

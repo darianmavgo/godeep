@@ -117,10 +117,13 @@ func (b *Box) settle() {
 		c, st := s.box, s.box.Style
 		x := stick(c.X-c.stuck[0], c.W, from[0], to[0], st.Left, st.Right, st.FontSize)
 		y := stick(c.Y-c.stuck[1], c.H, from[1], to[1], st.Top, st.Bottom, st.FontSize)
-		if s.in != b { // it stays in what holds it
+		if s.in == b { // and no further up or to the left than its margins let it
+			x = max(x, min(0, from[0]-b.Scrolled[0]+c.Margin[3]-(c.X-c.stuck[0])))
+			y = max(y, min(0, from[1]-b.Scrolled[1]+c.Margin[0]-(c.Y-c.stuck[1])))
+		} else { // it stays in what holds it
 			p := s.in
-			x = max(min(0, p.X+p.BorderW[3]+p.Pad[3]-(c.X-c.stuck[0])), min(x, max(0, p.X+p.W-p.BorderW[1]-p.Pad[1]-c.W-(c.X-c.stuck[0]))))
-			y = max(min(0, p.Y+p.BorderW[0]+p.Pad[0]-(c.Y-c.stuck[1])), min(y, max(0, p.Y+p.H-p.BorderW[2]-p.Pad[2]-c.H-(c.Y-c.stuck[1]))))
+			x = max(min(0, p.X+p.BorderW[3]+p.Pad[3]+c.Margin[3]-(c.X-c.stuck[0])), min(x, max(0, p.X+p.W-p.BorderW[1]-p.Pad[1]-c.Margin[1]-c.W-(c.X-c.stuck[0]))))
+			y = max(min(0, p.Y+p.BorderW[0]+p.Pad[0]+c.Margin[0]-(c.Y-c.stuck[1])), min(y, max(0, p.Y+p.H-p.BorderW[2]-p.Pad[2]-c.Margin[2]-c.H-(c.Y-c.stuck[1]))))
 		}
 		if x != c.stuck[0] || y != c.stuck[1] {
 			shiftBox(c, x-c.stuck[0], y-c.stuck[1])

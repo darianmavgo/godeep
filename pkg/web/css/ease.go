@@ -145,13 +145,106 @@ func parseStops(args []string) (Ease, bool) {
 	return Ease{kind: easeStops, stops: &s}, true
 }
 
+// solve is where the curve has the time x, as near to it as Chromium's
+// CubicBezier::SolveCurveX comes, whose progress scripts can read.
+func (e Ease) solve(x float64) float64 {
+	const near, samples = 1e-7, 10
+	cx := 3 * e.x1
+	bx := 3*(e.x2-e.x1) - cx
+	ax := 1 - cx - bx
+	at := func(t float64) float64 { return ((ax*t+bx)*t + cx) * t }
+	lo, hi, t := 0.0, 1.0, x
+	for i, was := 1, 0.0; i <= samples; i++ {
+		v := at(float64(i) / samples)
+		if x <= v {
+			hi = float64(i) / samples
+			lo = hi - 1.0/samples
+			t = lo + (hi-lo)*(x-was)/(v-was)
+			break
+		}
+		was = v
+	}
+	for range 4 {
+		off := at(t) - x
+		if math.Abs(off) < near {
+			return t
+		}
+		slope := (3*ax*t+2*bx)*t + cx
+		if math.Abs(slope) < near {
+			break
+		}
+		t -= off / slope
+	}
+	for n := 0; n < 60 && lo < hi && math.Abs(at(t)-x) >= near; n++ {
+		if x > at(t) {
+			lo = t
+		} else {
+			hi = t
+		}
+		t = (lo + hi) / 2
+	}
+	return t
+}
+
+// eases are the curves that have a name, which they are written with.
+var eases = [...]struct {
+	name string
+	e    Ease
+}{{"ease", Ease{}}, {"linear", Linear}, {"ease-in", Ease{kind: easeBezier, x1: 0.42, x2: 1, y2: 1}}, {"ease-out", Ease{kind: easeBezier, x2: 0.58, y2: 1}},
+	{"ease-in-out", Ease{kind: easeBezier, x1: 0.42, x2: 0.58, y2: 1}}}
+
+// String is e as Chromium's scripts read it.
+func (e Ease) String() string {
+	for i := range eases {
+		if e == eases[i].e {
+			return eases[i].name
+		}
+	}
+	num := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	switch e.kind {
+	case easeBezier:
+		return "cubic-bezier(" + num(e.x1) + ", " + num(e.y1) + ", " + num(e.x2) + ", " + num(e.y2) + ")"
+	case easeSteps:
+		where := ""
+		switch {
+		case e.y1 == 1 && e.x2 == e.x1:
+			where = ", start"
+		case e.y1 == 1:
+			where = ", jump-both"
+		case e.x2 < e.x1:
+			where = ", jump-none"
+		}
+		return "steps(" + num(e.x1) + where + ")"
+	}
+	var out []string
+	for _, s := range *e.stops {
+		out = append(out, num(s[1])+" "+num(math.Round(s[0]*1e8)/1e6)+"%")
+	}
+	return "linear(" + strings.Join(out, ", ") + ")"
+}
+
 // At is how far the change is after the part t of its time.
-func (e Ease) At(t float64) float64 {
+func (e Ease) At(t float64) float64 { return e.AtSide(t, false) }
+
+// AtSide is At, and with left set what it is right before t.
+func (e Ease) AtSide(t float64, left bool) float64 {
 	switch e.kind {
 	case easeLinear:
 		return t
 	case easeSteps:
-		return min(1, (math.Floor(t*e.x1+1e-9)+e.y1)/e.x2)
+		at := t * e.x1
+		n := math.Floor(at + 1e-9)
+		if left && math.Abs(at-n) < 1e-9 {
+			n--
+		}
+		n += e.y1
+		if t >= 0 {
+			n = max(0, n)
+		}
+		if t <= 1 {
+			n = min(e.x2, n)
+		}
+		return n / e.x2
 	case easeStops:
 		s, i := *e.stops, 1
 		for i < len(s)-1 && s[i][0] <= t {
@@ -168,17 +261,30 @@ func (e Ease) At(t float64) float64 {
 	case easeDefault:
 		e = Ease{kind: easeBezier, x1: 0.25, y1: 0.1, x2: 0.25, y2: 1}
 	}
-	if t <= 0 || t >= 1 {
-		return min(1, max(0, t))
+	switch { // it goes on straight past its ends
+	case t < 0:
+		switch {
+		case e.x1 > 0:
+			return t * e.y1 / e.x1
+		case e.y1 == 0 && e.x2 > 0:
+			return t * e.y2 / e.x2
+		case e.y1 == 0 && e.y2 == 0:
+			return t
+		}
+		return 0
+	case t > 1:
+		switch {
+		case e.x2 < 1:
+			return 1 + (t-1)*(e.y2-1)/(e.x2-1)
+		case e.y2 == 1 && e.x1 < 1:
+			return 1 + (t-1)*(e.y1-1)/(e.x1-1)
+		case e.y2 == 1 && e.y1 == 1:
+			return t
+		}
+		return 1
+	case t == 0 || t == 1:
+		return t
 	}
 	on := func(a, b, u float64) float64 { return u * (3*(1-u)*((1-u)*a+u*b) + u*u) }
-	lo, hi := 0.0, 1.0
-	for range 30 {
-		if mid := (lo + hi) / 2; on(e.x1, e.x2, mid) < t {
-			lo = mid
-		} else {
-			hi = mid
-		}
-	}
-	return on(e.y1, e.y2, (lo+hi)/2)
+	return on(e.y1, e.y2, e.solve(t))
 }

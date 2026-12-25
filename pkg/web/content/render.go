@@ -51,6 +51,7 @@ type Options struct {
 	insecure       bool                                                              // in a page that is no secure context, or itself none
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
+	mime           string                                                            // of a file that isn't a page, for scripts
 	SessionStorage map[string]map[string]string                                      // optional tab-scoped sessionStorage (origin -> key -> value)
 	Broadcast      *BroadcastBus                                                     // optional session-wide same-origin BroadcastChannel bus
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
@@ -72,6 +73,7 @@ type Options struct {
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
 	noFloat        bool                                                              // the page around it doesn't let it have one
+	noKeys         bool                                                              // nor MediaKeys
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -105,6 +107,7 @@ type Options struct {
 	control             *swVersion // the service worker of the page it inherits from
 	Hidden              bool       // the page opens in a tab behind another
 	quiet, away         bool       // see quietAway and frameAway
+	unshownFrame        bool       // see setUnshown
 	name                *frameName // nil: not in a frame
 	signed              *SignIn    // for a frame: what was sent from the page that was there
 	onSigned            func(SignIn)
@@ -244,6 +247,7 @@ type Page struct {
 	history           *History // of the tab
 	steps             []HistoryStep
 	atAddress         bool        // a javascript address is at work: the page opens its document itself
+	halted            bool        // window.stop was called before the load event
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
@@ -276,6 +280,7 @@ type Page struct {
 	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
 	openFloat           func(*Float) bool          // Options.Float
 	noFloat             bool
+	noKeys              bool
 	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
 	floatJS             value.Value
 	soundDelay          time.Duration
@@ -316,6 +321,9 @@ type Page struct {
 	fonts               *skia.Fonts
 	urlImages           map[string]image.Image
 	cssReferrers        map[string]cssReferrer // resolved CSS asset URL -> originating stylesheet URL & policy
+	unshown             map[*dom.Node]int      // those whose styles have pictures that are fetched once they are shown, in their order
+	unshowns            int                    // counts them
+	pictured            bool                   // the pictures that styles had at first have been asked for
 	attemptedImages     map[string]bool        // the pictures of backgrounds and masks that have been asked for
 	sheets              sheets
 	fetcher             *fetch.Fetcher
@@ -360,6 +368,7 @@ type Page struct {
 	lead                leading    // whether it may send the whole tab elsewhere
 	hidden              bool       // see SetHidden
 	quiet, away         bool       // see quietAway and frameAway
+	unshownFrame        bool       // see setUnshown
 	frameName           *frameName // nil: not in a frame
 	own                 *ownView
 	csp                 fetch.CSPs
@@ -790,7 +799,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
 		doc = a.firstPart()
 		opt.Charset = opt.Incoming.charset
-	} else if t := XMLType(opt.Header, u); IsPage(t, markup) {
+	} else if t := XMLType(opt.Header, u); IsPage(t, markup) || t != "" && opt.IframeDepth > 0 {
 		doc = dom.ParseXML(markup, t)
 	} else if opt.NoJS {
 		doc, err = dom.ParseNoScript(markup)
@@ -802,6 +811,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
 		doc.Mode = html.ModeNoQuirks
+	}
+	if opt.mime != "" {
+		doc.Tag = opt.mime
 	}
 	doc.AttachShadowRoots()
 	base := u
@@ -858,6 +870,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		win:                 opt.Window,
 		isolation:           isolation,
 		history:             opt.History,
+		ScrollFree:          opt.History.manual(),
 		joint:               cmp.Or(opt.joint, new(joint)),
 		onStep:              opt.onStep,
 		ports:               opt.ports,
@@ -869,6 +882,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		hidden:              opt.Hidden,
 		quiet:               opt.quiet,
 		away:                opt.away,
+		unshownFrame:        opt.unshownFrame,
 		frameName:           opt.name,
 		own:                 opt.view,
 		bindWebRTC:          opt.BindWebRTC,
@@ -882,6 +896,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		canFull:             opt.Fullscreen,
 		openFloat:           opt.Float,
 		noFloat:             opt.noFloat,
+		noKeys:              opt.noKeys,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		mediaKeys:           opt.MediaKeys,
@@ -1059,7 +1074,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					preconnectHrefs = append(preconnectHrefs, resolved)
 				}
 			}
-		case "img":
+		case "img", "input":
+			if !n.IsPicture() {
+				break
+			}
 			if src := out.choosePicture(n); src != "" {
 				out.scanned.scan(n, true)
 				if out.loadsLater(n, src) {
@@ -1338,6 +1356,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		// Images download while scripts run and after the page is shown.
 		close(shown)
 		out.startAsyncImages(out.load, out.backgroundImageJobs(), opt.OnUpdate)
+		out.pictured = true
 	} else {
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
@@ -1386,7 +1405,7 @@ func (out *Page) afterScripts(ctx context.Context, asyncImages bool) {
 	// Fetch any CSS background/mask images activated by JS class toggles or
 	// dynamically injected stylesheets.
 	if !asyncImages && ctx.Err() == nil {
-		if out.stylesDirty || out.sheets.dirty {
+		if out.stylesDirty || out.sheets.dirty || out.sheets.quirky != quirky(out.Doc) {
 			out.RefreshStyles()
 		}
 		if more := out.unfetchedBackgroundImageJobs(); len(more) > 0 {

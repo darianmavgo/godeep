@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/forms"
@@ -214,17 +215,9 @@ func (p *Page) controlValues(form, submitter *dom.Node) (out formEntries, fields
 	fields = map[int]*dom.Node{}
 	add := func(name, value string) { out = append(out, formEntry{name: name, value: value}) }
 	direction := func(n *dom.Node) { // dirname asks for it
-		as := n.Get("dirname")
-		if as == "" {
-			return
+		if as := n.Get("dirname"); as != "" {
+			add(as, css.DirectionOf(n))
 		}
-		for up := n; up != nil; up = up.Parent {
-			if d := strings.ToLower(up.Get("dir")); d == "rtl" || d == "ltr" {
-				add(as, d)
-				return
-			}
-		}
-		add(as, "ltr")
 	}
 	top := form
 	for top.Parent != nil {

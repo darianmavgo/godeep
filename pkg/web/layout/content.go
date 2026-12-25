@@ -94,8 +94,8 @@ func (e *engine) fluid(n *dom.Node, st *css.Style) bool {
 	if st.Width.Unit != css.UnitAuto {
 		return false
 	}
-	if n.Tag == "img" {
-		p, ok := e.replaced[n].(interface{ Sized() bool })
+	if Pictured(n) {
+		p, ok := e.picture(n).(interface{ Sized() bool })
 		return ok && st.Height.Unit == css.UnitAuto && !p.Sized()
 	}
 	if n.Tag != "svg" || n.Get("viewBox") == "" {
@@ -107,7 +107,7 @@ func (e *engine) fluid(n *dom.Node, st *css.Style) bool {
 	if _, ok := attrPx(n, "height"); ok && st.Height.Unit == css.UnitAuto {
 		return false
 	}
-	w, h := intrinsic(n, e.replaced[n])
+	w, h := intrinsic(n, e.picture(n))
 	return w > 0 && h > 0
 }
 

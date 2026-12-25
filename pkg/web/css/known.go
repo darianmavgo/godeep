@@ -47,6 +47,10 @@ func KnownRule(rule string) bool {
 		if len(rule) > 10 && strings.EqualFold(rule[:10], "@container") {
 			return knownContainer(rule[10:headEnd(rule)])
 		}
+		if i := strings.Index(rule[:min(len(rule), 18)], "keyframes"); i == 1 || i == 9 && strings.EqualFold(rule[:9], "@-webkit-") {
+			_, ok := KeyframesName(rule[i+9 : headEnd(rule)])
+			return ok && headEnd(rule) < len(rule) && rule[headEnd(rule)] == '{'
+		}
 		return true
 	}
 	for i := 0; i < len(rule); i++ {
@@ -121,9 +125,37 @@ func knownPseudos(s string) bool {
 					return false
 				}
 			}
+			switch name {
+			case "host(", "host-context(", "slotted(":
+				if !oneCompound(strings.TrimSpace(args)) {
+					return false
+				}
+			}
 		}
 	}
 	return true
+}
+
+// oneCompound is whether s can be a compound selector: something, with no comma
+// or combinator that isn't in brackets.
+func oneCompound(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '"', '\'':
+			i = skipString(s, i) - 1
+		case '(':
+			i = closeAt(s, i, ')')
+		case '[':
+			i = closeAt(s, i, ']')
+		case '/': // a comment: not looked into
+			return true
+		case ',', '>', '+', '~', ' ', '\t', '\n', '\r', '\f':
+			return false
+		}
+	}
+	return s != ""
 }
 
 func inPseudoName(c byte) bool {

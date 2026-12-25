@@ -69,7 +69,7 @@ func (p *Page) from(el *dom.Node) fetchFrom {
 		delete(p.turns, el)
 		f.blocking = blocksPainting(el)
 	}
-	if el.Tag != "img" {
+	if !el.IsPicture() {
 		f.begun = time.Now()
 	}
 	f.dynamic = el.Tag == "link" // as a preload counts, whoever put it there
