@@ -17,7 +17,7 @@ const (
 	TypeDocument Type = iota
 	TypeElement
 	TypeText
-	TypeComment
+	TypeComment // with a Tag it is a processing instruction
 	TypeDoctype
 	TypeFragment
 )

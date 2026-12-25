@@ -806,6 +806,9 @@ drained:
 	playing := p.tickMedia()
 	movingWait := p.stepMoving()
 	dirty = p.takeDirty() || imgs || framesDirty
+	if dirty {
+		_, _ = p.Runtime.Call("__scheduleObserverCheck")
+	}
 	p.moving.stale = p.moving.stale || dirty
 	p.seen.stale = p.seen.stale || dirty || p.lastBox != p.seen.box
 	if p.seen.stale && p.watching() { // it is painted now, and looked at then

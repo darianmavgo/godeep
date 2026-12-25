@@ -48,6 +48,9 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 // loadLink downloads what the link n names, without holding up scripts, and
 // tells them when it is there.
 func (p *Page) loadLink(n *dom.Node) {
+	if n.Line == 0 && n.Col == 0 { // the parser's have had theirs
+		p.noticePreload(n)
+	}
 	l, ok := fetchOf(n)
 	if !ok || p.fetcher == nil || p.Runtime == nil || p.JSDOM == nil {
 		return

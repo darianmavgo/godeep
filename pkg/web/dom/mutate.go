@@ -203,8 +203,14 @@ func (n *Node) nodeName() string {
 		}
 		return n.Tag
 	case TypeText:
+		if n.Tag != "" {
+			return n.Tag
+		}
 		return "#text"
 	case TypeComment:
+		if n.Tag != "" {
+			return n.Tag
+		}
 		return "#comment"
 	case TypeDocument:
 		return "#document"
