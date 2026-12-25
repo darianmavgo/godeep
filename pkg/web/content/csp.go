@@ -80,7 +80,7 @@ func (p *Page) readBase(from *url.URL) {
 	}
 	if href := strings.TrimSpace(b.Get("href")); href != "" {
 		if u, err := url.Parse(href); err == nil {
-			if u = from.ResolveReference(u); p.allowed(p.policiesFor(b), fetch.CSPUse{Directive: "base-uri", URL: u}, p.askedAt(b)) == nil {
+			if u = fetch.Resolve(from, u); p.allowed(p.policiesFor(b), fetch.CSPUse{Directive: "base-uri", URL: u}, p.askedAt(b)) == nil {
 				p.Base = u
 			}
 		}
@@ -135,7 +135,11 @@ func (p *Page) noteViolated(at place, blocked *fetch.Violation, seen []*fetch.Vi
 
 // tellViolations writes the violations to the console and tells the page of
 // them. The page must have a runtime.
-func (p *Page) tellViolations() {
+func (p *Page) tellViolations() { p.sayViolations()() }
+
+// sayViolations writes the violations to the console at once; what it gives
+// tells the page of them, which is a task of its own.
+func (p *Page) sayViolations() (tell func()) {
 	p.devtoolsMu.Lock()
 	seen := p.violations
 	p.violations = nil
@@ -148,7 +152,11 @@ func (p *Page) tellViolations() {
 		if !v.Quiet {
 			p.AddConsole(level, v.Message())
 		}
-		_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly, v.File, v.Line, v.Col, v.Sample)
+	}
+	return func() {
+		for _, v := range seen {
+			_, _ = p.Runtime.Call("__violation", v.Directive, v.Blocked, v.Policy, v.ReportOnly, v.File, v.Line, v.Col, v.Sample)
+		}
 	}
 }
 
