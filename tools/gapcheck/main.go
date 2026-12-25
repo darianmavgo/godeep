@@ -42,6 +42,7 @@ func main() {
 	n := flag.Int("n", 2000, "how many of them")
 	shrink := flag.Int("shrink", 60, "how many that differ are cut down")
 	flag.IntVar(&eachFile, "each", 3, "how many tests of a file that fail the list of blink shows")
+	flag.DurationVar(&extra, "extra", 0, "more time for each page, for a busy computer")
 	files := flag.Int("files", 1000, "about how many files of Chromium's own tests, 0 for all")
 	work := flag.Bool("worker", false, "internal: open the pages on the input in Gomium")
 	past := flag.Bool("history", false, "print the counts of all runs and stop")
