@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // A page's scripts are told of its downloads, its load steps, what it shows
@@ -37,7 +36,7 @@ function done() {
 	}, nil)
 	pixels(p)
 	p.Tick()
-	p.Runtime.OnLong(0, 60*time.Millisecond)
+	p.Runtime.OnLong(0, 60)
 	p.Tick()
 	if err := p.Runtime.Eval("done()", "test"); err != nil {
 		t.Fatal(err)

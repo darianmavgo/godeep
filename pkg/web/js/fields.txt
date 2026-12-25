@@ -16,7 +16,6 @@ BiquadFilterNode Q detune frequency gain type=
 CaretPosition getClientRect()0 offset offsetNode
 ConstantSourceNode offset
 ConvolverNode buffer= normalize=
-DataTransfer dropEffect= effectAllowed= files items types
 DelayNode delayTime
 DevicePosture onchange= type
 DocumentPictureInPicture window
@@ -25,7 +24,7 @@ ElementInternals form setFormValue()1 setValidity()1 shadowRoot states
 FontFaceSet onloading= onloadingdone= onloadingerror= ready size status
 GainNode gain
 Highlight priority= type=
-IntersectionObserver root rootMargin thresholds
+IntersectionObserver delay root rootMargin scrollMargin thresholds trackVisibility
 MediaDevices ondevicechange=
 MediaSession metadata= playbackState=
 MediaStream id
@@ -43,7 +42,6 @@ RTCRtpTransceiver currentDirection mid receiver sender stopped
 RTCSessionDescription sdp= type=
 ScriptProcessorNode bufferSize onaudioprocess=
 SpeechSynthesis onvoiceschanged= paused pending speaking
-SpeechSynthesisUtterance lang= pitch= rate= text= voice= volume=
 StereoPannerNode pan
 TreeWalker currentNode= filter root whatToShow
 TrustedTypePolicy createHTML()1 createScript()1 createScriptURL()1 name

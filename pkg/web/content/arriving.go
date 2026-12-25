@@ -292,6 +292,8 @@ func (p *Page) putPiece(pc dom.Piece) {
 func (p *Page) cameIn(k *dom.Node) {
 	a := p.arriving
 	meta := false
+	p.checkAttrs(k)
+	p.noticeParsed(k)
 	k.Walk(func(n *dom.Node) {
 		switch n.Tag {
 		case "style":
@@ -388,6 +390,7 @@ func (p *Page) await(stopped, wait <-chan struct{}, blank time.Time) {
 	if p.arriving != nil {
 		if more = p.arriving.in.more; more == wait {
 			more = nil
+			p.arriving.in.rest()
 		}
 	}
 	for {

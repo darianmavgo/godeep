@@ -32,6 +32,7 @@ type logOptions struct {
 	session             string // a folder: a person uses Chrome
 	anyVersion, private bool
 	behind              bool // with session: the window opens minimized
+	profile             bool // with speed: write what Gomium's time goes to
 }
 
 const (
@@ -344,10 +345,17 @@ type message struct {
 	Method string
 	Error  *struct{ Message string }
 	Result struct {
-		Data        string              // of a picture
-		Result      struct{ Value any } // of a script
+		Data   string   // of a picture
+		Result struct { // of a script
+			Value    any
+			ObjectID string
+		}
 		SessionID   string
 		TargetInfos []struct{ TargetID, Type, URL string }
+		Metrics     []struct {
+			Name  string
+			Value float64
+		}
 	}
 	Params struct {
 		StorageID struct{ IsLocalStorage bool }

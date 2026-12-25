@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -21,7 +22,7 @@ func TestDateParts(t *testing.T) {
 		{"week", "2026-W52", "Week 52, 2026"},
 		{"week", "2026-W54", "Week --, ----"},
 	} {
-		parts, _, _ := dateParts(c[0], c[1])
+		parts, _, _ := dateParts(c[0], forms.DateValues(c[0], c[1]))
 		var got strings.Builder
 		for _, p := range parts {
 			got.WriteString(p.text)

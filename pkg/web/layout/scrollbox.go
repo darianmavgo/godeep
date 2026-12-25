@@ -99,6 +99,10 @@ func (b *Box) moveContents(dx, dy float64, abs, fixed bool) {
 			ln.Inlines[j].Y += dy
 		}
 	}
+	for i := range b.empties {
+		b.empties[i].x += dx
+		b.empties[i].y += dy
+	}
 	for _, c := range b.Children {
 		move(c)
 	}

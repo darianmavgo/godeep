@@ -82,7 +82,7 @@ func (p *Page) startWorker(s workerSource) int {
 		return id
 	}
 	inherits := s.have || strings.HasPrefix(s.url, "blob:") || strings.HasPrefix(s.url, "data:")
-	if u, err := url.Parse(s.url); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}) != nil {
+	if u, err := url.Parse(s.url); err == nil && p.allowed(p.csp, fetch.CSPUse{Directive: "worker-src", URL: u, Dynamic: true}, p.askedAt(nil)) != nil {
 		p.post(func() { p.workerFailed(id) })
 		return id
 	}
@@ -529,7 +529,7 @@ func (p *Page) importScript(ref string) (any, error) {
 	}
 	first := u
 	may := func(to *url.URL, redirected bool) error {
-		return p.allowed(p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: to, Redirected: redirected, First: first, Dynamic: true})
+		return p.allowed(p.csp, fetch.CSPUse{Directive: "script-src-elem", URL: to, Redirected: redirected, First: first, Dynamic: true}, place{})
 	}
 	if may(u, false) != nil {
 		return nil, nil

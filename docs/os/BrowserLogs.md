@@ -68,3 +68,12 @@ every host name leads to this computer, so nothing is asked of the real sites. W
 saved is answered with 504 for both. With more than one page, `by-sites.txt` in the
 folder with the logs has the differences by how many sites have them. The sites
 run one after another; about 30 seconds each.
+
+## How long they take to load
+
+`go run ./tools/modecheck -speed C:/sites/go.dev C:/sites/github.com` has both browsers load saved sites in turns
+(`-runs 3`), each time with a new browser that has nothing in its cache. It prints the middle of the runs, as the page's own
+`performance` has them: the answer's first byte, the first picture with content, DOMContentLoaded and load, with the
+number of files and how long Chromium's main thread and all threads of Gomium were busy. Gomium is its window, which isn't
+shown: only the last step, the graphics processor's, is missing. `-profile` writes what Gomium's time goes to, `SITE.pprof`
+in the folder of `-out`. Measure while nothing else runs.

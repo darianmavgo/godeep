@@ -18,6 +18,7 @@ type Inline struct {
 	BorderW    [4]float64 // top right bottom left
 	Cut        [2]bool    // it goes on: from the line before, on the line after
 	Faint      float64    // what the opacity of those it is in takes away
+	taller     bool       // it is as high as an element in it
 }
 
 // Painted reports whether there is anything to paint for it but its content.
@@ -179,7 +180,7 @@ func (e *engine) standingBox(n *dom.Node, st *css.Style, up, down float64) uprig
 
 // baseline is how far below its top the baseline of an inline box is.
 func baseline(b *Box, st *css.Style) (float64, bool) {
-	if b.base != 0 {
+	if b.base != 0 && (b.Node == nil || b.Node.Tag != "textarea") {
 		return b.base - b.Y, true
 	}
 	if n := b.Node; n != nil {
@@ -234,6 +235,9 @@ func lineBaselineIn(b *Box, last bool) (float64, bool) {
 		if c == nil || c.Style != nil && !c.Anon && (outOfFlow(c.Style) || c.Style.Float == "left" || c.Style.Float == "right") {
 			continue
 		}
+		if last && c.Style != nil && !c.Anon && c.Style.Overflow == "hidden" && c.Style.OverflowY != "clip" && (b.Style == nil || asBlock(b.Style.Display)) {
+			return c.Y + c.H + c.Margin[2], true // what scrolls stands on its bottom edge
+		}
 		if y, ok := lineBaseline(c, last); ok {
 			return y, true
 		}
@@ -257,7 +261,7 @@ func (e *engine) inlines(lines []Line) {
 		for ri := range ln.Runs {
 			r := &ln.Runs[ri]
 			n := r.Node
-			if n != nil && (r.Box != nil || r.picture()) {
+			if n != nil && (r.Box != nil || r.picture() || n.Tag == "br") {
 				n = parent(n)
 			}
 			if n == nil {
@@ -317,6 +321,7 @@ func (e *engine) inlines(lines []Line) {
 				in.W = end - in.X
 			}
 		}
+		e.takeIn(ln.Inlines)
 	}
 }
 

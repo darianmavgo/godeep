@@ -46,7 +46,7 @@ func TestPolicyMessages(t *testing.T) {
 		"Connecting to 'https://b.test/a?b" + of + "connect-src 'self' a.test\". The action has been blocked.",
 		"Fetch API cannot load https://b.test/a?b. Refused to connect because it violates the document's Content Security Policy.",
 		"Loading the image 'https://b.test/i.png" + of + "default-src 'self'\". Note that 'img-src' was not explicitly set, so 'default-src' is used as a fallback. The action has been blocked.",
-		"Framing 'https://b.test/f" + of + "default-src 'self'\". The request has been blocked. Note that 'frame-src' was not explicitly set, so 'default-src' is used as a fallback.",
+		"Framing 'https://b.test/" + of + "default-src 'self'\". The request has been blocked. Note that 'frame-src' was not explicitly set, so 'default-src' is used as a fallback.",
 		"Applying inline style violates the following Content Security Policy directive 'default-src 'self''. Either the 'unsafe-inline' keyword, a hash ('sha256-",
 		"') is required to enable inline execution. Note also that 'style-src' was not explicitly set, so 'default-src' is used as a fallback. The action has been blocked.",
 	} {

@@ -85,11 +85,13 @@ type Options struct {
 	turn                func(*Page, func()) bool // see Page.turn
 	noPopups            bool
 	noDownloads         bool
-	frameAllow          string // the allow attribute of the frame that it is in
+	dialogs             dialogs // of the page around it
+	frameAllow          string  // the allow attribute of the frame that it is in
 	lead                leading
 	policies            fetch.CSPs  // of the document that this one is a part of
 	came                *arrived    // see Page.came
 	Visit               string      // "reload", or "back_forward" for a page of the tab's history
+	Dialog              DialogFunc  // shows alert, confirm and prompt; nil: they are answered with no
 	NoWorkerPages       bool        // FetchPage doesn't ask service workers
 	control             *swVersion  // the service worker of the page it inherits from
 	Hidden              bool        // the page opens in a tab behind another
@@ -161,7 +163,10 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL               string // after redirects
+	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
+	heldIn            *dom.Node
+	shownIn           [9]float64 // where that was, and what of it could be seen
+	URL               string     // after redirects
 	Doc               *dom.Node
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
@@ -302,8 +307,9 @@ type Page struct {
 	above               func() bool  // whether that page may play sound
 	onUsed              func(origin string)
 	onHeard             func()
-	onSpend             func()     // tells the page around it that a click is spent
-	noPopups            bool       // its sandbox forbids them
+	onSpend             func() // tells the page around it that a click is spent
+	noPopups            bool   // its sandbox forbids them
+	dialogs             dialogs
 	noDownloads         bool       // as well
 	frameAllow          string     // the allow attribute of the frame that it is in
 	asks                *asks      // see Permissions
@@ -318,6 +324,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
+	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
@@ -374,6 +381,7 @@ type Page struct {
 	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
+	imageAt [2]int             // where in it the picture that sends a form was clicked
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
@@ -391,7 +399,7 @@ type Page struct {
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
 	shifts                                shifts
-	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
+	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
 	fontsTold                             []fontNews  // what scripts have yet to be told
@@ -523,6 +531,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.Referrer = navReferrer
 		}
 		start := time.Now()
+		came := newArrived(NewIncoming(), start)
+		hopOpt.came = came
+		ask := came.steps.watch(ask)
 		var res *fetch.Response
 		if navOrigin != "" {
 			res, err = f.Do(ask, fetch.Request{
@@ -538,6 +549,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		} else {
 			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
 		}
+		came.in.end(res, err)
 		dur := time.Since(start)
 		var se *fetch.StatusError
 		if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -821,6 +833,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask
+	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
 	out.begins(&opt, u)
@@ -840,6 +853,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.noticeHeaders(opt.Header)
+	out.checkAttrs(doc)
+	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -1391,9 +1407,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	ctx = from.turn.wait(ctx)
+	begun, steps := time.Now(), &steps{}
+	ctx = steps.watch(from.turn.wait(ctx))
 	defer from.turn.end()
-	begun := time.Now()
 	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1406,7 +1422,8 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Begun:           from.begun,
 		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, abs) },
 	})
-	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
+	steps.blocking = from.blocking
+	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode

@@ -428,8 +428,10 @@ func (p *selParser) compound() (Compound, string, error) {
 					name = "placeholder"
 				} else if name == "-moz-selection" {
 					return c, "", errSel
+				} else if part := partName(name); part != "" {
+					name = part
 				}
-				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || partName(name) != "") && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}

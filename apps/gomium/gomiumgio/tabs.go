@@ -294,6 +294,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {
+			t.dialogBehind()
 			t.do(func() { t.runUnseen(gtx) })
 		}
 	}

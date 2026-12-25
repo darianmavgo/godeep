@@ -25,7 +25,8 @@ const viewW, viewH = 800, 600
 // the names of the questions, as JSON in the global __done.
 type page struct {
 	ID    string // also its address
-	HTML  string // "": a file of Chromium's
+	HTML  string
+	File  bool // it is a file of Chromium's, and HTML only says which version of it
 	Limit time.Duration
 }
 
@@ -71,8 +72,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	p, ok := s.pages[name]
 	s.mu.Unlock()
-	if !ok {
-		http.NotFound(w, r)
+	if !ok { // the Web Platform Tests name each other from the root
+		s.serveBlink(w, r, wpt+name)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -83,7 +84,9 @@ func (s *server) add(pages []page) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range pages {
-		s.pages[p.ID] = p
+		if !p.File {
+			s.pages[p.ID] = p
+		}
 	}
 }
 
@@ -172,7 +175,8 @@ type child struct {
 
 func newChild() *child {
 	cmd := exec.Command(os.Args[0], "-worker")
-	cmd.Env = append(os.Environ(), "GOMAXPROCS=2", "GOMEMLIMIT=1200MiB")
+	cmd.Env = append(os.Environ(), "GOMAXPROCS=2", "GOMEMLIMIT=1200MiB",
+		"HTTP_PROXY=http://127.0.0.1:9", "HTTPS_PROXY=http://127.0.0.1:9") // there is nothing there: only this computer is reached
 	c := &child{cmd: cmd, lines: make(chan string, 1), errs: &tail{}}
 	cmd.Stderr = c.errs
 	in, err := cmd.StdinPipe()
@@ -234,7 +238,7 @@ func worker() {
 func ask(j job) (o outcome) {
 	ctx, cancel := context.WithTimeout(context.Background(), j.Limit)
 	defer cancel()
-	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: viewW, Height: viewH, Scale: 1, Settle: time.Millisecond, AsyncImages: true, NoDB: true, Mode: "chromium162"}, gomium.WebTermEnv{})
+	s, err := gomium.NewWebSession(ctx, &gomium.WebTermOptions{Width: viewW, Height: viewH, Scale: 1, Settle: time.Millisecond, AsyncImages: true, Motion: true, NoDB: true, Mode: "chromium162"}, gomium.WebTermEnv{})
 	check(err)
 	defer s.Close()
 	if err := s.Open(ctx, j.URL, true); err != nil {
@@ -245,6 +249,10 @@ func ask(j job) (o outcome) {
 			var quoted string
 			if json.Unmarshal([]byte(v), &quoted) == nil {
 				v = quoted
+			}
+			if v == "" {
+				s.Tick(ctx, 20*time.Millisecond)
+				continue
 			}
 			if err := json.Unmarshal([]byte(v), &o.Answers); err != nil {
 				o.Broken = err.Error()
