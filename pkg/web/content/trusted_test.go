@@ -69,8 +69,8 @@ const places = {
 	for (const f of [() => setTimeout("ran.push('timer')", 0), () => eval("ran.push('eval')"), () => new Function("ran.push('function')")()]) try { f(); } catch (_) {}
 	setTimeout(good.createScript("ran.push('goodtimer')"), 0);
 	eval(good.createScript("ran.push('goodeval')"));
-	// the browser takes this for a handler too
-	{ const e = make("p"); for (const n of ["onclick", "onClick"]) try { e.setAttributeNS("urn:x", n, "ran.push('namespace')"); out.push(n + " in a namespace"); } catch (_) {} e.click(); }
+	// taken, but no handler
+	{ const e = make("p"); for (const n of ["onclick", "onClick"]) e.setAttributeNS("urn:x", n, "ran.push('namespace')"); e.click(); }
 	if (box.matches("[onclick]")) out.push("box has a handler");
 	new Function(good.createScript("ran.push('goodfunction')"))();
 	await new Promise((r) => setTimeout(r, 300));
@@ -106,5 +106,48 @@ func TestSanitizerParses(t *testing.T) {
 		if got := eval(t, p, js); got != want {
 			t.Errorf("%s: %q, want %q", js, got, want)
 		}
+	}
+}
+
+// TestOddAttributesDoNothing sets attributes that only look like a handler or an
+// address, for which nobody asks whether they are trusted, and then takes the plain
+// one of that name away, or copies the element: they must never come to act.
+func TestOddAttributesDoNothing(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><meta http-equiv=Content-Security-Policy content="require-trusted-types-for 'script'"><body>`)
+	eval(t, p, `var ran = [], out = [];
+	const good = trustedTypes.createPolicy("good", { createScript: (s) => s, createScriptURL: (s) => s, createHTML: (s) => s });
+	const odd = [["urn:x", ""], [null, "up"], ["urn:x", "up"]];
+	const named = (n, up) => up ? n.replace(/[a-z]$/, (c) => c.toUpperCase()) : n;
+	const doc = document.implementation.createDocument("urn:d", "d");
+	const ways = { alone: (e) => e, copied: (e) => e.cloneNode(true), imported: (e) => document.importNode(doc.importNode(e, true), true),
+		adopted: (e) => document.adoptNode(doc.adoptNode(e)), moved: (e) => { for (const a of [...e.attributes]) { e.removeAttributeNode(a); e.setAttributeNode(a); } return e; } };
+	for (const [ns, up] of odd) for (const [way, f] of Object.entries(ways)) for (const plain of [false, true]) {
+		const say = [ns, up, way, plain].join();
+		try {
+			let e = document.createElement("p");
+			if (plain) e.setAttribute("onclick", good.createScript("1"));
+			e.setAttributeNS(ns, named("onclick", up), "ran.push('" + say + "')");
+			if (plain) e.removeAttributeNS(null, "onclick");
+			e = f(e); document.body.append(e); e.click();
+			if (e.onclick) out.push("handler " + say);
+			let i = document.createElement("iframe");
+			if (plain) i.setAttribute("srcdoc", good.createHTML("a"));
+			i.setAttributeNS(ns, named("srcdoc", up), "<script>top.ran.push('frame " + say + "')<\/script>");
+			if (plain) i.removeAttributeNS(null, "srcdoc");
+			i = f(i); document.body.append(i);
+			if (i.srcdoc) out.push("srcdoc " + say);
+			let s = document.createElement("script");
+			s.setAttributeNS(ns, named("src", up), "data:text/javascript,ran.push('script " + say + "')");
+			s = f(s); document.body.append(s);
+			if (s.src) out.push("src " + say);
+		} catch (e) { out.push(say + ": " + e.message); }
+	} ""`)
+	ticked(p, 500*time.Millisecond, func() bool { return false })
+	if got := eval(t, p, `ran.concat(out).join("\n")`); got != "" {
+		t.Error(got)
+	}
+	// those of XLink's namespace still count
+	if got := eval(t, p, `let e = document.createElement("p"), r = "set"; try { e.setAttributeNS("http://www.w3.org/1999/xlink", "onclick", "1"); } catch (x) { r = x.name; } r`); got != "TypeError" {
+		t.Error(got)
 	}
 }
