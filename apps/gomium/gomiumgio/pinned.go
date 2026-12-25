@@ -34,9 +34,9 @@ func (w *Window) pin(i int) {
 }
 
 func (w *Window) pinItem(t *Tab) menuItem {
-	label := "Pin"
+	label, icon := "Pin", "keep"
 	if t.pinned {
-		label = "Unpin"
+		label, icon = "Unpin", "kept"
 	}
-	return menuItem{label: label, act: func(layout.Context) { w.pin(w.tabOf(t.seat)) }}
+	return menuItem{label: label, icon: icon, act: func(layout.Context) { w.pin(w.tabOf(t.seat)) }}
 }

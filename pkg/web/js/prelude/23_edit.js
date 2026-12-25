@@ -860,7 +860,9 @@
     }
   };
   // The caret is in what has got the focus, at its start if it wasn't there.
-  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
+  const typeable = (el) => el.localName === "textarea" || el.localName === "input" && /^(email|number|password|search|tel|text|url)$/.test(el.type);
+  // In a field to type in it is of the field's own, and just before the field for others.
+  _int.__focusedArea = (el) => { if (typeable(el) && el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
   _int.__picked = (told) => {
