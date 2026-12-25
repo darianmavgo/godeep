@@ -41,7 +41,10 @@ func (p *Page) addRules(s *dom.Node, dynamic bool) {
 		_, _ = p.Runtime.Call("__loaded", p.JSDOM.ID(s), false)
 		return
 	}
-	code := s.TextContent()
+	code, ok := p.scriptCode(s, false)
+	if !ok {
+		return
+	}
 	if policies := p.policiesFor(s); len(policies) > 0 && p.violated(p.askedAt(s))(policies.AllowRules(nonceOf(s), code, dynamic)) != nil {
 		return
 	}

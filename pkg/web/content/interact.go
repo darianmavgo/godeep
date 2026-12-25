@@ -514,6 +514,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				return res
 			}
 			if isJavaScript(rawHref) {
+				if !p.NewTab && p.elsewhere(cur, "", rawHref, nil) {
+					return res
+				}
 				p.RunAddress(rawHref, false)
 				if p.ConsumeDOMChanged() {
 					res.Changed = true
@@ -804,13 +807,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
-	if p.scrollY != p.tickScrollY {
-		p.seen.closed = true
-		p.tickScrollY = p.scrollY
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
-		_, _ = p.Runtime.Call("__scheduleObserverCheck")
-	}
-	p.tellScrolled()
+	left = minWait(left, p.tellScrolled(time.Now()))
 	p.follow()
 	p.readMail()
 	p.tellViolations()
@@ -1354,7 +1351,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		at = post.URL
 	}
 	if isJavaScript(at) {
-		if p.Runtime != nil {
+		if p.EnsureJS() == nil && !p.elsewhere(form, target, at, nil) {
 			p.Runtime.Post(func() { p.RunAddress(at, false) })
 		}
 		return

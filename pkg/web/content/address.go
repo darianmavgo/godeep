@@ -1,10 +1,10 @@
 package content
 
 import (
-	"encoding/json"
 	"net/url"
 	"strings"
 
+	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 )
 
@@ -26,19 +26,48 @@ func (p *Page) RunAddress(address string, byUser bool) {
 	if strings.TrimSpace(code) == "" || !byUser && !p.inlineAllowed(nil, "script-src-elem", code, false) || p.EnsureJS() != nil {
 		return
 	}
+	if !byUser && p.csp.TrustedTypes() {
+		trusted, err := p.Runtime.Call("__trustAddress", code)
+		var ok bool
+		if code, ok = trusted.(string); err != nil || !ok {
+			return
+		}
+	}
+	was := p.atAddress
+	p.atAddress = true
+	defer func() { p.atAddress = was }()
 	text, ok, err := p.Runtime.EvalText(code, p.URL)
 	if err != nil {
 		p.JSErrors = append(p.JSErrors, err)
 	}
 	if ok {
-		if markup, err := json.Marshal(text); err == nil {
-			_ = p.Runtime.Eval("document.open(); document.write("+string(markup)+"); document.close();", p.URL)
-		}
+		_, _ = p.Runtime.Call("__writeAll", text)
 	}
 	p.FlushCanvases()
 	if p.stylesDirty {
 		p.RefreshStyles()
 	}
+}
+
+// runInFrame runs the javascript address in the page that the iframe n shows, an
+// empty one if it has none yet, and shows the text that comes out. fireLoad
+// tells that n has loaded.
+func (p *Page) runInFrame(n *dom.Node, address string, fireLoad func()) {
+	if p.frames[n] == nil {
+		p.emptyFrame(n, p.nameOf(n))
+	}
+	f := p.frames[n]
+	p.Runtime.Post(func() {
+		if f == nil || p.frames[n] != f || f.page == nil || f.bridge == nil {
+			fireLoad()
+			return
+		}
+		f.load = fireLoad // for the document that it writes
+		f.page.RunAddress(address, false)
+		if open, _ := f.page.Runtime.Call("__isOpen"); open != true { // else document.close tells of it
+			f.tellLoad()
+		}
+	})
 }
 
 // Leads is MayGo for the page, which gets to know in its console why it may not.

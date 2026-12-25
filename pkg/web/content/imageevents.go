@@ -159,7 +159,7 @@ func (p *Page) holdPicture(n int) {
 }
 
 func isLazy(n *dom.Node) bool {
-	return strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy")
+	return n.Tag != "image" && strings.EqualFold(strings.TrimSpace(n.Get("loading")), "lazy")
 }
 
 // showBroken has the pictures that failed since the last call shown so.
@@ -213,7 +213,7 @@ func (p *Page) fireImageEvents() {
 				one := *j
 				one.nodes = []*dom.Node{n}
 				later = append(later, &one)
-			} else if n.Tag == "img" && p.imageSrc(n) == j.ref { // else that download reports
+			} else if showsPicture(n) && p.imageSrc(n) == j.ref { // else that download reports
 				p.fireImageEvent(n, j.img != nil)
 			}
 		}
@@ -236,7 +236,9 @@ func (p *Page) fireImageEvents() {
 
 // fireImageEvent tells scripts that the picture of n has loaded or failed.
 func (p *Page) fireImageEvent(n *dom.Node, ok bool) {
-	p.setBroken(n, !ok)
+	if p.setBroken(n, !ok); isSVGPicture(n) {
+		p.svgsDirty, p.boxDirty, p.frameDirty = true, true, true
+	}
 	event := "load"
 	if ok {
 		delete(p.broken, weak.Make(n))

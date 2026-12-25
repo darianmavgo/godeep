@@ -12,6 +12,7 @@
   const rawD = g.__dom;
   const __host = g.__host;
   const wrap = _int.__wrap, idOf = _int.__idOf;
+  const T = _int.__tt, setAttr = _int.__setAttr;
 
   // whole returns up to where text can be parsed: before a tag, a comment or a
   // script that doesn't end yet. from is what it returned before.
@@ -61,7 +62,7 @@
     for (let e; n && (e = ends.get(n)) && e.parentNode === n.parentNode; ) n = e;
     return n;
   };
-  const copy = (n) => g.document.importNode(n, true);
+  const copy = (n) => { const c = g.document.importNode(n, true); if (T.on) T.parsed(c); return c; };
   // grow makes live, which came from old, what it is in now: old after more
   // text. live has more in it if scripts have put it there.
   function grow(live, old, now, made) {
@@ -70,7 +71,7 @@
       return;
     }
     if (now.nodeType === 1) {
-      for (const a of now.getAttributeNames()) if (!old.hasAttribute(a)) live.setAttribute(a, now.getAttribute(a));
+      for (const a of now.getAttributeNames()) if (!old.hasAttribute(a)) setAttr(live, a, now.getAttribute(a));
     }
     add(old.childNodes, now.childNodes, made, (n, last) => {
       last = tail(last);
@@ -172,9 +173,14 @@
     }
     put([to, what, before, shadow]) {
       to = wrap(to);
-      if (typeof what === "string") { to.appendData(what); return; }
+      if (typeof what === "string") {
+        // A script may have taken the text away: then a new one takes its place.
+        const at = to.parentNode || !before ? to : wrap(before), last = at === to ? to : at.lastChild;
+        if (last && last.nodeType === 3) last.appendData(what); else at.appendChild(this.d.createTextNode(what));
+        return;
+      }
       if (typeof what[0] === "string") {
-        for (let i = 0; i < what.length; i += 2) if (!to.hasAttribute(what[i])) to.setAttribute(what[i], what[i + 1]);
+        for (let i = 0; i < what.length; i += 2) if (!to.hasAttribute(what[i])) setAttr(to, what[i], what[i + 1]);
         return;
       }
       before = before ? wrap(before) : null;
@@ -226,6 +232,9 @@
   // waits for.
   const waitsFor = (s) => written.has(s) || !s.src || _int.__readyState === "loading" && !s.async && !s.defer;
 
+  // __writeAll has text take the place of the page, which a javascript: address gave.
+  _int.__writeAll = (text) => { const d = g.document; _int.__documentOpen(d); _int.__documentWrite(d, text); _int.__documentClose(d); };
+  const warnLate = () => g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
   _int.__documentOpen = (d) => {
     isXML(d);
     const w = opened.get(d);
@@ -238,9 +247,13 @@
     let w = opened.get(d);
     if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;
+    if (!w && _int.__inModule()) {
+      warnLate();
+      return;
+    }
     if (s && s.isConnected) {
       if (!waitsFor(s)) {
-        g.console.warn("Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened.");
+        warnLate();
         return;
       }
       if (written.has(s) || _int.__readyState === "loading") {
@@ -254,7 +267,7 @@
       if (_int.__readyState === "loading" && !parsed) { // a timer while the page loads
         if (!g.document.body) __host("openBody");
         const b = g.document.body;
-        if (b) _int.__putHTML(b, "beforeend", text);
+        if (b) T.adjacent(b, "beforeend", text);
         return;
       }
       w = open(d);
@@ -275,6 +288,7 @@
     page = null;
     if (__host("written") === true) _int.__writtenDone(); // else it's called after the scripts
   }
+  _int.__isOpen = () => !!page;
   _int.__writtenDone = () => {
     if (page || _int.__readyState !== "loading") return;
     const d = g.document;
@@ -296,7 +310,8 @@
   };
   let firing = false;
   function loaded() {
-    _int.__documentLoad();
+    // The load event that has the page written anew is still on its way out.
+    if (_int.__loadFires || _int.__documentLoad()) return;
     const frame = _int.__frame; // a script may have a frameElement of its own
     if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;
