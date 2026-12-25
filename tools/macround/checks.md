@@ -32,6 +32,14 @@ ONLY IN VERSIONS WITH 35944c52 (the app menu and pages)
   [ ] chrome://downloads opens
       (no pictures of the owner's bookmarks, history or profile in shared places)
 
+ONLY IN VERSIONS WITH d1414ae3 (site settings; build its Mac kernel first)
+  [ ] chrome://settings/content shows recent activity; a permission's page; Add a site
+  [ ] SRV's own page there: Reset permissions and Delete data (only SRV's, never a
+      site of the owner's)
+  [ ] a local page that opens a pop-up by itself: "Pop-up blocked" slides out beside the
+      icon for about 3 s; a click opens the bubble
+  [ ] an address typed, then Enter: the chip before it is the page's, no magnifier
+
 KEYS (quietly, and only while nobody listens to something)
   [ ] mute, quieter, louder, held; also over a full-screen window; the tap is heard
   [ ] brightness shows its bar
