@@ -1,0 +1,1750 @@
+=== DOM.disable
+{
+ "error": {
+  "code": -32000,
+  "message": "DOM agent hasn't been enabled"
+ }
+}
+=== DOM.requestChildNodes {"nodeId":1}
+{
+ "result": {}
+}
+=== DOM.pushNodesByBackendIdsToFrontend {"backendNodeIds":[1]}
+{
+ "error": {
+  "code": -32000,
+  "message": "Document needs to be requested first"
+ }
+}
+=== DOM.getFlattenedDocument
+{
+ "error": {
+  "code": -32000,
+  "message": "DOM agent hasn't been enabled"
+ }
+}
+=== DOM.enable
+{
+ "result": {}
+}
+=== DOM.getDocument
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 2,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 1,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [
+      "lang",
+      "en"
+     ],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 2,
+       "localName": "head",
+       "nodeId": 4,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      },
+      {
+       "attributes": [
+        "class",
+        "a b"
+       ],
+       "backendNodeId": "B5",
+       "childNodeCount": 6,
+       "localName": "body",
+       "nodeId": 5,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 3
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 3,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 1
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "isScrollable": true,
+   "localName": "",
+   "nodeId": 1,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.requestChildNodes {"nodeId":5}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "backendNodeId": "B6",
+    "localName": "",
+    "nodeId": 6,
+    "nodeName": "#comment",
+    "nodeType": 8,
+    "nodeValue": " note ",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "id",
+     "top",
+     "class",
+     "b c"
+    ],
+    "backendNodeId": "B7",
+    "childNodeCount": 2,
+    "localName": "h1",
+    "nodeId": 7,
+    "nodeName": "H1",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B8",
+    "childNodeCount": 3,
+    "localName": "ul",
+    "nodeId": 8,
+    "nodeName": "UL",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [
+     "viewBox",
+     "0 0 1 1"
+    ],
+    "backendNodeId": "B9",
+    "childNodeCount": 2,
+    "isSVG": true,
+    "localName": "svg",
+    "nodeId": 9,
+    "nodeName": "svg",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B10",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "template",
+    "nodeId": 10,
+    "nodeName": "TEMPLATE",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5,
+    "templateContent": {
+     "backendNodeId": "B11",
+     "childNodeCount": 1,
+     "localName": "",
+     "nodeId": 11,
+     "nodeName": "#document-fragment",
+     "nodeType": 11,
+     "nodeValue": ""
+    }
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B12",
+    "childNodeCount": 0,
+    "localName": "p",
+    "nodeId": 12,
+    "nodeName": "P",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 5
+   }
+  ],
+  "parentId": 5
+ }
+}
+{
+ "result": {}
+}
+=== DOM.requestChildNodes {"nodeId":5,"depth":2}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "backendNodeId": "B13",
+    "localName": "",
+    "nodeId": 13,
+    "nodeName": "#text",
+    "nodeType": 3,
+    "nodeValue": "Head ",
+    "parentId": 7
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B14",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B15",
+      "localName": "",
+      "nodeId": 15,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "bold",
+      "parentId": 14
+     }
+    ],
+    "localName": "b",
+    "nodeId": 14,
+    "nodeName": "B",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 7
+   }
+  ],
+  "parentId": 7
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [],
+    "backendNodeId": "B16",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B17",
+      "localName": "",
+      "nodeId": 18,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "1",
+      "parentId": 16
+     }
+    ],
+    "localName": "li",
+    "nodeId": 16,
+    "nodeName": "LI",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 8,
+    "pseudoElements": [
+     {
+      "attributes": [],
+      "backendNodeId": "B18",
+      "childNodeCount": 0,
+      "localName": "::marker",
+      "nodeId": 17,
+      "nodeName": "::marker",
+      "nodeType": 1,
+      "nodeValue": "",
+      "pseudoType": "marker"
+     }
+    ]
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B19",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "attributes": [
+       "href",
+       "#x"
+      ],
+      "backendNodeId": "B20",
+      "childNodeCount": 1,
+      "children": [
+       {
+        "backendNodeId": "B21",
+        "localName": "",
+        "nodeId": 22,
+        "nodeName": "#text",
+        "nodeType": 3,
+        "nodeValue": "2",
+        "parentId": 21
+       }
+      ],
+      "localName": "a",
+      "nodeId": 21,
+      "nodeName": "A",
+      "nodeType": 1,
+      "nodeValue": "",
+      "parentId": 19
+     }
+    ],
+    "localName": "li",
+    "nodeId": 19,
+    "nodeName": "LI",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 8,
+    "pseudoElements": [
+     {
+      "attributes": [],
+      "backendNodeId": "B22",
+      "childNodeCount": 0,
+      "localName": "::marker",
+      "nodeId": 20,
+      "nodeName": "::marker",
+      "nodeType": 1,
+      "nodeValue": "",
+      "pseudoType": "marker"
+     }
+    ]
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B23",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "li",
+    "nodeId": 23,
+    "nodeName": "LI",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 8,
+    "pseudoElements": [
+     {
+      "attributes": [],
+      "backendNodeId": "B24",
+      "childNodeCount": 0,
+      "localName": "::marker",
+      "nodeId": 24,
+      "nodeName": "::marker",
+      "nodeType": 1,
+      "nodeValue": "",
+      "pseudoType": "marker"
+     }
+    ]
+   }
+  ],
+  "parentId": 8
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [
+     "xlink:href",
+     "#q"
+    ],
+    "backendNodeId": "B25",
+    "childNodeCount": 0,
+    "isSVG": true,
+    "localName": "a",
+    "nodeId": 25,
+    "nodeName": "a",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 9
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B26",
+    "childNodeCount": 0,
+    "isSVG": true,
+    "localName": "linearGradient",
+    "nodeId": 26,
+    "nodeName": "linearGradient",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 9
+   }
+  ],
+  "parentId": 9
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [],
+  "parentId": 12
+ }
+}
+{
+ "result": {}
+}
+=== DOM.requestChildNodes {"nodeId":5,"depth":0}
+{
+ "error": {
+  "code": -32000,
+  "message": "Please provide a positive integer as a depth or -1 for entire subtree"
+ }
+}
+=== DOM.requestChildNodes {"nodeId":999}
+{
+ "result": {}
+}
+=== DOM.querySelector {"nodeId":1,"selector":"li a"}
+{
+ "result": {
+  "nodeId": 21
+ }
+}
+=== DOM.querySelector {"nodeId":1,"selector":"none"}
+{
+ "result": {
+  "nodeId": 0
+ }
+}
+=== DOM.querySelector {"nodeId":1,"selector":"a["}
+{
+ "error": {
+  "code": -32000,
+  "message": "DOM Error while querying"
+ }
+}
+=== DOM.querySelector {"nodeId":2,"selector":"a"}
+{
+ "error": {
+  "code": -32000,
+  "message": "Not a container node"
+ }
+}
+=== DOM.querySelector {"nodeId":999,"selector":"a"}
+{
+ "error": {
+  "code": -32000,
+  "message": "Could not find node with given id"
+ }
+}
+=== DOM.querySelectorAll {"nodeId":1,"selector":"li, svg a"}
+{
+ "result": {
+  "nodeIds": [
+   16,
+   19,
+   23,
+   25
+  ]
+ }
+}
+=== DOM.getAttributes {"nodeId":5}
+{
+ "result": {
+  "attributes": [
+   "class",
+   "a b"
+  ]
+ }
+}
+=== DOM.getAttributes {"nodeId":1}
+{
+ "error": {
+  "code": -32000,
+  "message": "Node is not an Element"
+ }
+}
+=== DOM.getOuterHTML {"nodeId":5}
+{
+ "result": {
+  "outerHTML": "<body class=\"a b\"> <!-- note --> <h1 id=\"top\" class=\"b c\">Head <b>bold</b></h1>\n<ul><li>1</li><li><a href=\"#x\">2</a></li><li> </li></ul>\n<svg viewBox=\"0 0 1 1\"><a xlink:href=\"#q\"></a><linearGradient></linearGradient></svg>\n<template><p>in</p></template><p></p></body>"
+ }
+}
+=== DOM.getOuterHTML {"nodeId":1}
+{
+ "result": {
+  "outerHTML": "<!DOCTYPE html><html lang=\"en\"><head><title>One</title><link rel=\"x\" href=\"y\"></head>\n<body class=\"a b\"> <!-- note --> <h1 id=\"top\" class=\"b c\">Head <b>bold</b></h1>\n<ul><li>1</li><li><a href=\"#x\">2</a></li><li> </li></ul>\n<svg viewBox=\"0 0 1 1\"><a xlink:href=\"#q\"></a><linearGradient></linearGradient></svg>\n<template><p>in</p></template><p></p></body></html>"
+ }
+}
+=== DOM.describeNode {"nodeId":5}
+{
+ "result": {
+  "node": {
+   "attributes": [
+    "class",
+    "a b"
+   ],
+   "backendNodeId": "B5",
+   "childNodeCount": 6,
+   "localName": "body",
+   "nodeId": 5,
+   "nodeName": "BODY",
+   "nodeType": 1,
+   "nodeValue": ""
+  }
+ }
+}
+=== DOM.describeNode {"nodeId":5,"depth":-1}
+{
+ "result": {
+  "node": {
+   "attributes": [
+    "class",
+    "a b"
+   ],
+   "backendNodeId": "B5",
+   "childNodeCount": 6,
+   "children": [
+    {
+     "backendNodeId": "B6",
+     "localName": "",
+     "nodeId": 6,
+     "nodeName": "#comment",
+     "nodeType": 8,
+     "nodeValue": " note ",
+     "parentId": 0
+    },
+    {
+     "attributes": [
+      "id",
+      "top",
+      "class",
+      "b c"
+     ],
+     "backendNodeId": "B7",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "backendNodeId": "B13",
+       "localName": "",
+       "nodeId": 13,
+       "nodeName": "#text",
+       "nodeType": 3,
+       "nodeValue": "Head ",
+       "parentId": 0
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B14",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "backendNodeId": "B15",
+         "localName": "",
+         "nodeId": 15,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "bold",
+         "parentId": 0
+        }
+       ],
+       "localName": "b",
+       "nodeId": 14,
+       "nodeName": "B",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0
+      }
+     ],
+     "localName": "h1",
+     "nodeId": 7,
+     "nodeName": "H1",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 0
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B8",
+     "childNodeCount": 3,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B16",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "backendNodeId": "B17",
+         "localName": "",
+         "nodeId": 18,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "1",
+         "parentId": 0
+        }
+       ],
+       "localName": "li",
+       "nodeId": 16,
+       "nodeName": "LI",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0,
+       "pseudoElements": [
+        {
+         "attributes": [],
+         "backendNodeId": "B18",
+         "childNodeCount": 0,
+         "localName": "::marker",
+         "nodeId": 17,
+         "nodeName": "::marker",
+         "nodeType": 1,
+         "nodeValue": "",
+         "pseudoType": "marker"
+        }
+       ]
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B19",
+       "childNodeCount": 1,
+       "children": [
+        {
+         "attributes": [
+          "href",
+          "#x"
+         ],
+         "backendNodeId": "B20",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B21",
+           "localName": "",
+           "nodeId": 22,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "2",
+           "parentId": 0
+          }
+         ],
+         "localName": "a",
+         "nodeId": 21,
+         "nodeName": "A",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 0
+        }
+       ],
+       "localName": "li",
+       "nodeId": 19,
+       "nodeName": "LI",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0,
+       "pseudoElements": [
+        {
+         "attributes": [],
+         "backendNodeId": "B22",
+         "childNodeCount": 0,
+         "localName": "::marker",
+         "nodeId": 20,
+         "nodeName": "::marker",
+         "nodeType": 1,
+         "nodeValue": "",
+         "pseudoType": "marker"
+        }
+       ]
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B23",
+       "childNodeCount": 0,
+       "children": [],
+       "localName": "li",
+       "nodeId": 23,
+       "nodeName": "LI",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0,
+       "pseudoElements": [
+        {
+         "attributes": [],
+         "backendNodeId": "B24",
+         "childNodeCount": 0,
+         "localName": "::marker",
+         "nodeId": 24,
+         "nodeName": "::marker",
+         "nodeType": 1,
+         "nodeValue": "",
+         "pseudoType": "marker"
+        }
+       ]
+      }
+     ],
+     "localName": "ul",
+     "nodeId": 8,
+     "nodeName": "UL",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 0
+    },
+    {
+     "attributes": [
+      "viewBox",
+      "0 0 1 1"
+     ],
+     "backendNodeId": "B9",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [
+        "xlink:href",
+        "#q"
+       ],
+       "backendNodeId": "B25",
+       "childNodeCount": 0,
+       "children": [],
+       "isSVG": true,
+       "localName": "a",
+       "nodeId": 25,
+       "nodeName": "a",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0
+      },
+      {
+       "attributes": [],
+       "backendNodeId": "B26",
+       "childNodeCount": 0,
+       "children": [],
+       "isSVG": true,
+       "localName": "linearGradient",
+       "nodeId": 26,
+       "nodeName": "linearGradient",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 0
+      }
+     ],
+     "isSVG": true,
+     "localName": "svg",
+     "nodeId": 9,
+     "nodeName": "svg",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 0
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B10",
+     "childNodeCount": 0,
+     "children": [],
+     "localName": "template",
+     "nodeId": 10,
+     "nodeName": "TEMPLATE",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 0,
+     "templateContent": {
+      "backendNodeId": "B11",
+      "childNodeCount": 1,
+      "localName": "",
+      "nodeId": 11,
+      "nodeName": "#document-fragment",
+      "nodeType": 11,
+      "nodeValue": ""
+     }
+    },
+    {
+     "attributes": [],
+     "backendNodeId": "B12",
+     "childNodeCount": 0,
+     "children": [],
+     "localName": "p",
+     "nodeId": 12,
+     "nodeName": "P",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 0
+    }
+   ],
+   "localName": "body",
+   "nodeId": 5,
+   "nodeName": "BODY",
+   "nodeType": 1,
+   "nodeValue": ""
+  }
+ }
+}
+=== DOM.describeNode {"backendNodeId":"B2"}
+{
+ "result": {
+  "node": {
+   "backendNodeId": "B2",
+   "localName": "",
+   "nodeId": 2,
+   "nodeName": "html",
+   "nodeType": 10,
+   "nodeValue": "",
+   "publicId": "",
+   "systemId": ""
+  }
+ }
+}
+=== DOM.describeNode {"backendNodeId":99999}
+{
+ "error": {
+  "code": -32000,
+  "message": "No node found for given backend id"
+ }
+}
+=== DOM.describeNode
+{
+ "error": {
+  "code": -32000,
+  "message": "Either nodeId, backendNodeId or objectId must be specified"
+ }
+}
+=== DOM.getDocument {"depth":-1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 28,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 27,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [
+      "lang",
+      "en"
+     ],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 2,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B27",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B28",
+           "localName": "",
+           "nodeId": 32,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "One",
+           "parentId": 31
+          }
+         ],
+         "localName": "title",
+         "nodeId": 31,
+         "nodeName": "TITLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 30
+        },
+        {
+         "attributes": [
+          "rel",
+          "x",
+          "href",
+          "y"
+         ],
+         "backendNodeId": "B29",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "link",
+         "nodeId": 33,
+         "nodeName": "LINK",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 30
+        }
+       ],
+       "localName": "head",
+       "nodeId": 30,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 29
+      },
+      {
+       "attributes": [
+        "class",
+        "a b"
+       ],
+       "backendNodeId": "B5",
+       "childNodeCount": 6,
+       "children": [
+        {
+         "backendNodeId": "B6",
+         "localName": "",
+         "nodeId": 35,
+         "nodeName": "#comment",
+         "nodeType": 8,
+         "nodeValue": " note ",
+         "parentId": 34
+        },
+        {
+         "attributes": [
+          "id",
+          "top",
+          "class",
+          "b c"
+         ],
+         "backendNodeId": "B7",
+         "childNodeCount": 2,
+         "children": [
+          {
+           "backendNodeId": "B13",
+           "localName": "",
+           "nodeId": 37,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "Head ",
+           "parentId": 36
+          },
+          {
+           "attributes": [],
+           "backendNodeId": "B14",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "backendNodeId": "B15",
+             "localName": "",
+             "nodeId": 39,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "bold",
+             "parentId": 38
+            }
+           ],
+           "localName": "b",
+           "nodeId": 38,
+           "nodeName": "B",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 36
+          }
+         ],
+         "localName": "h1",
+         "nodeId": 36,
+         "nodeName": "H1",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 34
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B8",
+         "childNodeCount": 3,
+         "children": [
+          {
+           "attributes": [],
+           "backendNodeId": "B16",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "backendNodeId": "B17",
+             "localName": "",
+             "nodeId": 43,
+             "nodeName": "#text",
+             "nodeType": 3,
+             "nodeValue": "1",
+             "parentId": 41
+            }
+           ],
+           "localName": "li",
+           "nodeId": 41,
+           "nodeName": "LI",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 40,
+           "pseudoElements": [
+            {
+             "attributes": [],
+             "backendNodeId": "B18",
+             "childNodeCount": 0,
+             "localName": "::marker",
+             "nodeId": 42,
+             "nodeName": "::marker",
+             "nodeType": 1,
+             "nodeValue": "",
+             "pseudoType": "marker"
+            }
+           ]
+          },
+          {
+           "attributes": [],
+           "backendNodeId": "B19",
+           "childNodeCount": 1,
+           "children": [
+            {
+             "attributes": [
+              "href",
+              "#x"
+             ],
+             "backendNodeId": "B20",
+             "childNodeCount": 1,
+             "children": [
+              {
+               "backendNodeId": "B21",
+               "localName": "",
+               "nodeId": 47,
+               "nodeName": "#text",
+               "nodeType": 3,
+               "nodeValue": "2",
+               "parentId": 46
+              }
+             ],
+             "localName": "a",
+             "nodeId": 46,
+             "nodeName": "A",
+             "nodeType": 1,
+             "nodeValue": "",
+             "parentId": 44
+            }
+           ],
+           "localName": "li",
+           "nodeId": 44,
+           "nodeName": "LI",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 40,
+           "pseudoElements": [
+            {
+             "attributes": [],
+             "backendNodeId": "B22",
+             "childNodeCount": 0,
+             "localName": "::marker",
+             "nodeId": 45,
+             "nodeName": "::marker",
+             "nodeType": 1,
+             "nodeValue": "",
+             "pseudoType": "marker"
+            }
+           ]
+          },
+          {
+           "attributes": [],
+           "backendNodeId": "B23",
+           "childNodeCount": 0,
+           "children": [],
+           "localName": "li",
+           "nodeId": 48,
+           "nodeName": "LI",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 40,
+           "pseudoElements": [
+            {
+             "attributes": [],
+             "backendNodeId": "B24",
+             "childNodeCount": 0,
+             "localName": "::marker",
+             "nodeId": 49,
+             "nodeName": "::marker",
+             "nodeType": 1,
+             "nodeValue": "",
+             "pseudoType": "marker"
+            }
+           ]
+          }
+         ],
+         "localName": "ul",
+         "nodeId": 40,
+         "nodeName": "UL",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 34
+        },
+        {
+         "attributes": [
+          "viewBox",
+          "0 0 1 1"
+         ],
+         "backendNodeId": "B9",
+         "childNodeCount": 2,
+         "children": [
+          {
+           "attributes": [
+            "xlink:href",
+            "#q"
+           ],
+           "backendNodeId": "B25",
+           "childNodeCount": 0,
+           "children": [],
+           "isSVG": true,
+           "localName": "a",
+           "nodeId": 51,
+           "nodeName": "a",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 50
+          },
+          {
+           "attributes": [],
+           "backendNodeId": "B26",
+           "childNodeCount": 0,
+           "children": [],
+           "isSVG": true,
+           "localName": "linearGradient",
+           "nodeId": 52,
+           "nodeName": "linearGradient",
+           "nodeType": 1,
+           "nodeValue": "",
+           "parentId": 50
+          }
+         ],
+         "isSVG": true,
+         "localName": "svg",
+         "nodeId": 50,
+         "nodeName": "svg",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 34
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B10",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "template",
+         "nodeId": 53,
+         "nodeName": "TEMPLATE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 34,
+         "templateContent": {
+          "backendNodeId": "B11",
+          "childNodeCount": 1,
+          "localName": "",
+          "nodeId": 54,
+          "nodeName": "#document-fragment",
+          "nodeType": 11,
+          "nodeValue": ""
+         }
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B12",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "p",
+         "nodeId": 55,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 34
+        }
+       ],
+       "localName": "body",
+       "nodeId": 34,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 29
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 29,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 27
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "isScrollable": true,
+   "localName": "",
+   "nodeId": 27,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.getDocument {"depth":1}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 57,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 56,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [
+      "lang",
+      "en"
+     ],
+     "backendNodeId": "B3",
+     "childNodeCount": 2,
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 58,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 56
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "isScrollable": true,
+   "localName": "",
+   "nodeId": 56,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,BODY,1,H1,1,B"}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "attributes": [],
+    "backendNodeId": "B4",
+    "childNodeCount": 2,
+    "localName": "head",
+    "nodeId": 59,
+    "nodeName": "HEAD",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 58
+   },
+   {
+    "attributes": [
+     "class",
+     "a b"
+    ],
+    "backendNodeId": "B5",
+    "childNodeCount": 6,
+    "localName": "body",
+    "nodeId": 60,
+    "nodeName": "BODY",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 58
+   }
+  ],
+  "parentId": 58
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "backendNodeId": "B6",
+    "localName": "",
+    "nodeId": 61,
+    "nodeName": "#comment",
+    "nodeType": 8,
+    "nodeValue": " note ",
+    "parentId": 60
+   },
+   {
+    "attributes": [
+     "id",
+     "top",
+     "class",
+     "b c"
+    ],
+    "backendNodeId": "B7",
+    "childNodeCount": 2,
+    "localName": "h1",
+    "nodeId": 62,
+    "nodeName": "H1",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 60
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B8",
+    "childNodeCount": 3,
+    "localName": "ul",
+    "nodeId": 63,
+    "nodeName": "UL",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 60
+   },
+   {
+    "attributes": [
+     "viewBox",
+     "0 0 1 1"
+    ],
+    "backendNodeId": "B9",
+    "childNodeCount": 2,
+    "isSVG": true,
+    "localName": "svg",
+    "nodeId": 64,
+    "nodeName": "svg",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 60
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B10",
+    "childNodeCount": 0,
+    "children": [],
+    "localName": "template",
+    "nodeId": 65,
+    "nodeName": "TEMPLATE",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 60,
+    "templateContent": {
+     "backendNodeId": "B11",
+     "childNodeCount": 1,
+     "localName": "",
+     "nodeId": 66,
+     "nodeName": "#document-fragment",
+     "nodeType": 11,
+     "nodeValue": ""
+    }
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B12",
+    "childNodeCount": 0,
+    "localName": "p",
+    "nodeId": 67,
+    "nodeName": "P",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 60
+   }
+  ],
+  "parentId": 60
+ }
+}
+{
+ "method": "DOM.setChildNodes",
+ "params": {
+  "nodes": [
+   {
+    "backendNodeId": "B13",
+    "localName": "",
+    "nodeId": 68,
+    "nodeName": "#text",
+    "nodeType": 3,
+    "nodeValue": "Head ",
+    "parentId": 62
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B14",
+    "childNodeCount": 1,
+    "children": [
+     {
+      "backendNodeId": "B15",
+      "localName": "",
+      "nodeId": 70,
+      "nodeName": "#text",
+      "nodeType": 3,
+      "nodeValue": "bold",
+      "parentId": 69
+     }
+    ],
+    "localName": "b",
+    "nodeId": 69,
+    "nodeName": "B",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 62
+   }
+  ],
+  "parentId": 62
+ }
+}
+{
+ "result": {
+  "nodeId": 69
+ }
+}
+=== DOM.pushNodeByPathToFrontend {"path":"1,HTML,1,DIV"}
+{
+ "error": {
+  "code": -32000,
+  "message": "No node with given path found"
+ }
+}
+=== DOM.getFlattenedDocument {"depth":2}
+{
+ "result": {
+  "nodes": [
+   {
+    "backendNodeId": "B2",
+    "localName": "",
+    "nodeId": 72,
+    "nodeName": "html",
+    "nodeType": 10,
+    "nodeValue": "",
+    "parentId": 71,
+    "publicId": "",
+    "systemId": ""
+   },
+   {
+    "attributes": [],
+    "backendNodeId": "B4",
+    "childNodeCount": 2,
+    "localName": "head",
+    "nodeId": 74,
+    "nodeName": "HEAD",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 73
+   },
+   {
+    "attributes": [
+     "class",
+     "a b"
+    ],
+    "backendNodeId": "B5",
+    "childNodeCount": 6,
+    "localName": "body",
+    "nodeId": 75,
+    "nodeName": "BODY",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 73
+   },
+   {
+    "attributes": [
+     "lang",
+     "en"
+    ],
+    "backendNodeId": "B3",
+    "childNodeCount": 2,
+    "children": [],
+    "frameId": "F1",
+    "localName": "html",
+    "nodeId": 73,
+    "nodeName": "HTML",
+    "nodeType": 1,
+    "nodeValue": "",
+    "parentId": 71
+   },
+   {
+    "backendNodeId": "B1",
+    "baseURL": "SITE/",
+    "childNodeCount": 2,
+    "children": [],
+    "compatibilityMode": "NoQuirksMode",
+    "documentURL": "SITE/",
+    "isScrollable": true,
+    "localName": "",
+    "nodeId": 71,
+    "nodeName": "#document",
+    "nodeType": 9,
+    "nodeValue": "",
+    "xmlVersion": ""
+   }
+  ]
+ }
+}
+=== DOM.disable
+{
+ "result": {}
+}
+=== DOM.enable {"includeWhitespace":"all"}
+{
+ "result": {}
+}
+=== DOM.getDocument {"depth":3}
+{
+ "result": {
+  "root": {
+   "backendNodeId": "B1",
+   "baseURL": "SITE/",
+   "childNodeCount": 2,
+   "children": [
+    {
+     "backendNodeId": "B2",
+     "localName": "",
+     "nodeId": 77,
+     "nodeName": "html",
+     "nodeType": 10,
+     "nodeValue": "",
+     "parentId": 76,
+     "publicId": "",
+     "systemId": ""
+    },
+    {
+     "attributes": [
+      "lang",
+      "en"
+     ],
+     "backendNodeId": "B3",
+     "childNodeCount": 3,
+     "children": [
+      {
+       "attributes": [],
+       "backendNodeId": "B4",
+       "childNodeCount": 2,
+       "children": [
+        {
+         "attributes": [],
+         "backendNodeId": "B27",
+         "childNodeCount": 1,
+         "children": [
+          {
+           "backendNodeId": "B28",
+           "localName": "",
+           "nodeId": 81,
+           "nodeName": "#text",
+           "nodeType": 3,
+           "nodeValue": "One",
+           "parentId": 80
+          }
+         ],
+         "localName": "title",
+         "nodeId": 80,
+         "nodeName": "TITLE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 79
+        },
+        {
+         "attributes": [
+          "rel",
+          "x",
+          "href",
+          "y"
+         ],
+         "backendNodeId": "B29",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "link",
+         "nodeId": 82,
+         "nodeName": "LINK",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 79
+        }
+       ],
+       "localName": "head",
+       "nodeId": 79,
+       "nodeName": "HEAD",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 78
+      },
+      {
+       "backendNodeId": "B30",
+       "localName": "",
+       "nodeId": 83,
+       "nodeName": "#text",
+       "nodeType": 3,
+       "nodeValue": "\n",
+       "parentId": 78
+      },
+      {
+       "attributes": [
+        "class",
+        "a b"
+       ],
+       "backendNodeId": "B5",
+       "childNodeCount": 11,
+       "children": [
+        {
+         "backendNodeId": "B31",
+         "localName": "",
+         "nodeId": 85,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": " ",
+         "parentId": 84
+        },
+        {
+         "backendNodeId": "B6",
+         "localName": "",
+         "nodeId": 86,
+         "nodeName": "#comment",
+         "nodeType": 8,
+         "nodeValue": " note ",
+         "parentId": 84
+        },
+        {
+         "backendNodeId": "B32",
+         "localName": "",
+         "nodeId": 87,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": " ",
+         "parentId": 84
+        },
+        {
+         "attributes": [
+          "id",
+          "top",
+          "class",
+          "b c"
+         ],
+         "backendNodeId": "B7",
+         "childNodeCount": 2,
+         "localName": "h1",
+         "nodeId": 88,
+         "nodeName": "H1",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 84
+        },
+        {
+         "backendNodeId": "B33",
+         "localName": "",
+         "nodeId": 89,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "\n",
+         "parentId": 84
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B8",
+         "childNodeCount": 3,
+         "localName": "ul",
+         "nodeId": 90,
+         "nodeName": "UL",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 84
+        },
+        {
+         "backendNodeId": "B34",
+         "localName": "",
+         "nodeId": 91,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "\n",
+         "parentId": 84
+        },
+        {
+         "attributes": [
+          "viewBox",
+          "0 0 1 1"
+         ],
+         "backendNodeId": "B9",
+         "childNodeCount": 2,
+         "isSVG": true,
+         "localName": "svg",
+         "nodeId": 92,
+         "nodeName": "svg",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 84
+        },
+        {
+         "backendNodeId": "B35",
+         "localName": "",
+         "nodeId": 93,
+         "nodeName": "#text",
+         "nodeType": 3,
+         "nodeValue": "\n",
+         "parentId": 84
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B10",
+         "childNodeCount": 0,
+         "children": [],
+         "localName": "template",
+         "nodeId": 94,
+         "nodeName": "TEMPLATE",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 84,
+         "templateContent": {
+          "backendNodeId": "B11",
+          "childNodeCount": 1,
+          "localName": "",
+          "nodeId": 95,
+          "nodeName": "#document-fragment",
+          "nodeType": 11,
+          "nodeValue": ""
+         }
+        },
+        {
+         "attributes": [],
+         "backendNodeId": "B12",
+         "childNodeCount": 0,
+         "localName": "p",
+         "nodeId": 96,
+         "nodeName": "P",
+         "nodeType": 1,
+         "nodeValue": "",
+         "parentId": 84
+        }
+       ],
+       "localName": "body",
+       "nodeId": 84,
+       "nodeName": "BODY",
+       "nodeType": 1,
+       "nodeValue": "",
+       "parentId": 78
+      }
+     ],
+     "frameId": "F1",
+     "localName": "html",
+     "nodeId": 78,
+     "nodeName": "HTML",
+     "nodeType": 1,
+     "nodeValue": "",
+     "parentId": 76
+    }
+   ],
+   "compatibilityMode": "NoQuirksMode",
+   "documentURL": "SITE/",
+   "isScrollable": true,
+   "localName": "",
+   "nodeId": 76,
+   "nodeName": "#document",
+   "nodeType": 9,
+   "nodeValue": "",
+   "xmlVersion": ""
+  }
+ }
+}

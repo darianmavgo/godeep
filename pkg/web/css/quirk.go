@@ -186,7 +186,7 @@ ol dir, ol menu, ol ol, ol ul, ol li, ul dir, ul menu, ul ol, ul ul, ul li { lis
 
 // FoldNames has the selectors of b match ids and classes without regard to capital
 // letters, as in quirks mode: they get small ones, as elements do in dom.Node.FoldName.
-func (b *Block) FoldNames() { foldNames(b.rules) }
+func (b *Block) FoldNames() { b.then(func(b *Block) { foldNames(b.rules) }) }
 
 func foldNames(rules []Rule) {
 	for i := range rules {

@@ -311,6 +311,10 @@ func (w *Tab) copyPicture(img image.Image) {
 // repost gives the page a right click that has closed a menu.
 func (w *Tab) repost(gtx layout.Context, at image.Point, mods key.Modifiers) {
 	x, y := at.X-w.viewX, at.Y-w.viewY
+	if t := w.tools; t != nil && t.front != nil && t.out.Load() == nil && y >= 0 && !image.Pt(x, y).In(image.Rectangle{Max: w.viewSize}) {
+		t.tab.repost(gtx, at, mods)
+		return
+	}
 	if w.web.page == nil || w.web.viewW <= 0 || x < 0 || y < 0 || x >= w.viewSize.X || y >= w.viewSize.Y {
 		return
 	}

@@ -257,14 +257,14 @@ func (n *Node) Remove() {
 
 // misplaced says that a node of child's type can't be in n.
 func misplaced(child, n *Node) string {
-	return "Nodes of type '" + child.nodeName() + "' may not be inserted inside nodes of type '" + n.nodeName() + "'."
+	return "Nodes of type '" + child.NodeName() + "' may not be inserted inside nodes of type '" + n.NodeName() + "'."
 }
 
-// nodeName is the DOM's name for the node, in messages.
-func (n *Node) nodeName() string {
+// NodeName is the DOM's name for the node. An element's lacks its prefix.
+func (n *Node) NodeName() string {
 	switch n.Type {
 	case TypeElement:
-		if n.NS == "" {
+		if n.NS == "" && !strings.HasPrefix(n.Tag, "::") && !n.IsXML() {
 			return strings.ToUpper(n.Tag)
 		}
 		return n.Tag

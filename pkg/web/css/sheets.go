@@ -2,6 +2,7 @@ package css
 
 import (
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -11,16 +12,56 @@ import (
 // Block is a piece of a stylesheet that is added to a page's rules or taken
 // from them as a whole: a sheet, or one rule of a sheet scripts work on.
 type Block struct {
-	Text  string
-	rules []Rule
-	decls int
+	Text   string
+	source string // Text, without the rules around the sheet
+	origin Origin
+	owner  *dom.Node // the element of the sheet, or nil if a script made it
+	alter  []func(*Block)
+	read   bool
+	rules  []Rule
+	decls  int
 }
 
-// NewBlock parses CSS text.
+// NewBlock is a block of CSS text.
 func NewBlock(text string, origin Origin) *Block {
-	b := &Block{Text: text}
-	b.rules = Parse(text, origin, &b.decls)
+	return &Block{Text: text, source: text, origin: origin}
+}
+
+// OwnedBy says which element the sheet of b belongs to. A @scope rule without a root is
+// for what is in its parent. It returns b.
+func (b *Block) OwnedBy(owner *dom.Node) *Block {
+	b.owner = owner
 	return b
+}
+
+// Implicit reports whether b may have a @scope rule without a root.
+func (b *Block) Implicit() bool {
+	return strings.Contains(b.Text, "@") && implicitScope.MatchString(b.Text)
+}
+
+var implicitScope = regexp.MustCompile(`(?i)@scope\s*(to\b|\{|/\*)`)
+
+// all are the rules of b. It is parsed when they are first asked for: of the sheets in
+// shadow trees that are alike only one has to be.
+func (b *Block) all() []Rule {
+	if !b.read {
+		b.read = true
+		b.rules = Parse(b.source, b.origin, &b.decls)
+		ownedBy(b.rules, b.owner)
+		for _, fn := range b.alter {
+			fn(b)
+		}
+	}
+	return b.rules
+}
+
+// then has fn change the rules once they are there.
+func (b *Block) then(fn func(*Block)) {
+	if b.read {
+		fn(b)
+		return
+	}
+	b.alter = append(b.alter, fn)
 }
 
 // SplitRules cuts a sheet into its top-level rules, without the comments.
@@ -71,29 +112,34 @@ func skipString(s string, i int) int {
 	return len(s)
 }
 
-// ShadowSheets is asked for the CSS of a shadow tree. By default that is the
-// text of its style elements.
-type ShadowSheets func(root *dom.Node) string
+// ShadowSheets is asked for the stylesheets of a shadow tree, in cascade order. By default
+// they are its style elements.
+type ShadowSheets func(root *dom.Node) []*Block
+
+// joined makes one list of the rules of blocks. base is added to the order of the first.
+func joined(blocks []*Block, base int) []Rule {
+	total := 0
+	for _, b := range blocks {
+		total += len(b.all())
+	}
+	rules := make([]Rule, 0, total)
+	for _, b := range blocks {
+		for _, r := range b.rules {
+			r.base = base
+			rules = append(rules, r)
+		}
+		base += b.decls
+	}
+	return rules
+}
 
 // SetSheets makes blocks, in cascade order, the rules of the document. If only
 // a few differ from those the Styler has, the next Update restyles just the
 // elements their rules match.
 func (s *Styler) SetSheets(doc *dom.Node, blocks []*Block) {
 	s.sheets++
-	total := 0
-	for _, b := range blocks {
-		total += len(b.rules)
-	}
-	rules := make([]Rule, 0, total)
-	base := 0
-	for _, b := range blocks {
-		for i := range b.rules {
-			r := b.rules[i]
-			r.base = base
-			rules = append(rules, r)
-		}
-		base += b.decls
-	}
+	rules := joined(blocks, 0)
+	total := len(rules)
 	was := s.blocks
 	s.blocks = append([]*Block(nil), blocks...)
 	added, removed, ok := diffBlocks(was, blocks)
@@ -224,12 +270,12 @@ func diffBlocks(old, now []*Block) (added, removed []Rule, ok bool) {
 			kept = append(kept, b)
 			delete(in, b)
 		} else {
-			removed = append(removed, b.rules...)
+			removed = append(removed, b.all()...)
 		}
 	}
 	for _, b := range now {
 		if in[b] {
-			added = append(added, b.rules...)
+			added = append(added, b.all()...)
 			continue
 		}
 		if len(kept) == 0 || kept[0] != b {
