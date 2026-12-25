@@ -112,7 +112,6 @@ preference.download.default_directory	/Volumes/GODEEPDATA/Downloads	nothing asks
 preference.download.prompt_for_download	=	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save, which comes to the same
 preference.gdata.disabled	=	only on ChromeOS; needs Google's servers or an account, which comes to the same
 preference.download_bubble.partial_view_enabled	none	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-preference.credentials_enable_autosignin	none	no automatic sign-in: navigator.credentials isn't there
 preference.credentials_enable_automatic_passkey_upgrades	none	Gomium has no passkeys
 preference.automated_password_change_enabled	none	no password is changed by itself
 preference.password_manager.password_sharing_enabled	none	needs Google's servers or an account

@@ -1234,11 +1234,11 @@
       setHTML(this, v === null ? "" : String(v));
     }
     setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
-    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    setHTMLUnsafe(html, options) { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", html, options, false); }
     appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
-    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", html, options, false); }
     prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
-    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", html, options, false); }
     streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
     streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
     streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
@@ -1310,6 +1310,7 @@
     setHTML(n, String(html));
     D("attachRoots", checkNode(n));
   }
+  _int.__unsafeHTML = unsafeHTML;
   _int.__plainHTML = (n, html) => setHTML(n, html);
   _int.__attachRoots = (n) => D("attachRoots", checkNode(n));
   const hasDetails = /<details\b/i;
@@ -1992,17 +1993,17 @@
     webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
     setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
-    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    setHTMLUnsafe(html, options) { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", html, options, false); }
     appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
-    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", html, options, false); }
     prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
-    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", html, options, false); }
     beforeHTML(html, options) { checkNode(this); _int.__markup("beforeHTML", this, "beforebegin", String(html), options, true); }
-    beforeHTMLUnsafe(html, options) { checkNode(this); _int.__markup("beforeHTMLUnsafe", this, "beforebegin", String(html), options, false); }
+    beforeHTMLUnsafe(html, options) { checkNode(this); _int.__markup("beforeHTMLUnsafe", this, "beforebegin", html, options, false); }
     afterHTML(html, options) { checkNode(this); _int.__markup("afterHTML", this, "afterend", String(html), options, true); }
-    afterHTMLUnsafe(html, options) { checkNode(this); _int.__markup("afterHTMLUnsafe", this, "afterend", String(html), options, false); }
+    afterHTMLUnsafe(html, options) { checkNode(this); _int.__markup("afterHTMLUnsafe", this, "afterend", html, options, false); }
     replaceWithHTML(html, options) { checkNode(this); _int.__markup("replaceWithHTML", this, "replace", String(html), options, true); }
-    replaceWithHTMLUnsafe(html, options) { checkNode(this); _int.__markup("replaceWithHTMLUnsafe", this, "replace", String(html), options, false); }
+    replaceWithHTMLUnsafe(html, options) { checkNode(this); _int.__markup("replaceWithHTMLUnsafe", this, "replace", html, options, false); }
     streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
     streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
     streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
@@ -4783,9 +4784,9 @@
   // __siteKeyed: the header Origin-Agent-Cluster says that pages of one site go together.
   let siteKeyed = false;
   _int.__siteKeyed = () => { siteKeyed = true; };
-  _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber) => {
+  _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber, sample) => {
     const e = new g.SecurityPolicyViolationEvent("securitypolicyviolation", { bubbles: true, composed: true, documentURI: g.location.href,
-      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber });
+      violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber, sample });
     _int.__dispatchTo(g.document, e);
   };
   // __setHidden: the tab is behind another, or is shown again.

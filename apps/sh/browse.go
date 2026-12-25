@@ -188,6 +188,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
 				return saveGomiumDownload(dctx, env, filename, data)
 			},
+			ChooseFiles:    fileChooser(env),
 			Fetcher:        webFetcher,
 			Profile:        profile,
 			Store:          st,
@@ -241,7 +242,7 @@ func gomiumFiles(env Env) *gomiumgio.FileManager {
 		}
 		st, err := fs.Stat(vol, rel)
 		return err == nil && !st.IsDir()
-	}}
+	}, Delete: func(p string) error { return deleteFile(context.Background(), env, p) }}
 	if env.desk != nil {
 		f.Show = func(p string) error {
 			proc.Kthread("gomium-files", func() { env.desk.openFiles(context.Background(), p) })

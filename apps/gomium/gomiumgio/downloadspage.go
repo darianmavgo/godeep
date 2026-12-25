@@ -47,6 +47,11 @@ type FileManager struct {
 	Exists func(path string) bool
 	// Show opens the file's folder.
 	Show func(path string) error
+	// Delete deletes a file that the person chose; nil: they can't here.
+	Delete func(path string) error
+	// SaveOwn is Options.SaveDownload for a file that nobody else on the machine
+	// may read; nil: SaveDownload saves those too.
+	SaveOwn func(ctx context.Context, filename string, data []byte) (string, error)
 }
 
 type downloadRow struct {

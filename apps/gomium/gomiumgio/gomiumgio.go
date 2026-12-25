@@ -224,6 +224,8 @@ type Tab struct {
 	sug       suggesting
 	asked     questions
 	signs     signIns
+	autos     autoSigns
+	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
 	info      siteInfo // what its site may use
@@ -620,6 +622,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
 	w.saveOverlay(gtx)
+	w.autoOverlay(gtx)
 	w.infoOverlay(gtx)
 	if !bare {
 		w.loadsOverlay(gtx)
