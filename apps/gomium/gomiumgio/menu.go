@@ -200,13 +200,6 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			w.finder.show()
 		}
 	}
-	if t.accountBtn.Clicked(gtx) {
-		w.menu.show(image.Pt(-gtx.Dp(44), gtx.Dp(stripH+barH-4)), 260, []menuItem{
-			{label: "Sign in to Google", act: func(layout.Context) { w.openTab("https://accounts.google.com/", true) }},
-			{label: "Bookmarks", keys: keysFor(cmdBookmarks), act: func(layout.Context) { t.navigate(BookmarksURL, true) }},
-			{label: "History", keys: keysFor(cmdHistory), act: func(layout.Context) { t.navigate(HistoryURL, true) }},
-		})
-	}
 	if t.menuBtn.Clicked(gtx) {
 		w.menu.show(image.Pt(-gtx.Dp(8), gtx.Dp(stripH+barH-4)), 0, w.appMenu())
 		w.menu.still = func() bool { return w.tab() == t }

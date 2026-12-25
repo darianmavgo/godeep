@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1063 capabilities of 167 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1064 capabilities of 167 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -156,6 +156,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | picture of a page while it loads | 2026-12-23 18:29 | n/a |  | Drawn for the window's real size and the screen's density: it was laid out 1280 wide at one pixel per CSS px and stretched. Gomium's cyan ring around a focused field is gone: the page draws its own. Not seen on the Mac yet. |
 | place in a page | 2026-12-23 20:52 |  | 2026-12-23 21:49 | Mac, b291cc43: a reload keeps the scroll position, and Wikipedia's Go article opened at #Concurrency starts at that heading. Left: a window made wider or narrower keeps the scroll offset, not the text that was at the top (seen when switching to full screen). |
 | popstate and history.back() | 2026-12-24 10:56 | n/a |  | A change of the fragment sends popstate at once and hashchange afterwards, a page that is still loading gets no new entry in its history, and back(), forward() and go() come after the script that calls them; go(0) loads again. The same page gives the same lines in Chromium 162; host tests; not run on the Mac. |
+| profile card | 2026-12-24 22:14 | n/a |  | The profile's button opens Chromium's card with what does something here: signing in to Google and the passwords. Host tests and pictures off screen; not tried in a real window. Left: more profiles, guests |
 | progressive page loads, streaming images and load progress bar | 2026-12-21 13:57 |  |  | Implemented parallel stylesheets (6 workers, 4s timeout, cascade order), parallel script prefetch (6 workers, 5s doc budget, doc execution order), race-free AsyncImages/OnUpdate/Spawn streaming (pkg/web/content/progressive.go: first paint <300ms while <img> and CSS background-image stream in live, 60ms debounced wake, clean Close cancel), and 3dp cyan overlay progress bar + 'images n/m' pill in apps/gomium/gomiumgio; 3x content/gomium tests, nofakes, go vet, and applem1 image build pass |
 | real screen scale for pages (Retina) | 2026-12-23 21:11 |  | 2026-12-23 21:29 | Mac, d7d2374c, beside Chrome at scale 2: Wikipedia's gopher picture is as sharp as Chrome's; a key shows after 50 ms (median of 22). Left: pkg.go.dev's Details, Repository and Links rows are about 3 CSS px closer together than in Chrome on Windows, perhaps by its other font. |
 | refresh addresses | 2026-12-24 13:13 | n/a |  | A tab follows <meta http-equiv=refresh> and the Refresh header, after their time and also without scripts; before, only the command line did, and only with 0 seconds. Host tests; not run on the Mac. Left: a refresh that a script adds after the load event, and the Stop button doesn't call it off. |

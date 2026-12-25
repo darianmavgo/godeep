@@ -67,6 +67,7 @@ type Window struct {
 	card      tabCard
 	tips      tooltips
 	finder    tabFinder
+	account   accountCard
 	searchAt  image.Rectangle // the button's place
 	loads     loadList
 	starred   starBubble

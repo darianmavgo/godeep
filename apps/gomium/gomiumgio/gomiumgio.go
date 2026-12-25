@@ -614,6 +614,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	if !bare {
 		w.loadsOverlay(gtx)
 		w.starOverlay(gtx)
+		w.accountOverlay(gtx)
 	}
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
@@ -626,7 +627,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.dialog() != nil
-	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open) && (!dialog || gtx.Focused(&w.bar)) {
+	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -680,6 +681,9 @@ func (w *Tab) keys(gtx layout.Context) {
 			if w.win.finder.open {
 				w.win.finder.open = false
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+				continue
+			}
+			if w.shutAccount(gtx) {
 				continue
 			}
 			if w.info.open {
@@ -786,6 +790,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 		w.ResetZoom()
 	}
 	w.loadsEvents(gtx)
+	w.accountEvents(gtx)
 }
 
 func (w *Tab) reload() {

@@ -179,7 +179,7 @@ func TestStartPageClicks(t *testing.T) {
 	if len(win.menu.items) != 0 {
 		t.Error("Escape left the menu open")
 	}
-	menu("account", 1205, 63)
+	menu("more", 1241, 63)
 	r.click(300, 700)
 	run()
 	if len(win.menu.items) != 0 {
@@ -200,11 +200,6 @@ func TestStartPageClicks(t *testing.T) {
 	item("Settings")
 	if got := win.tab().currentURL(); got != SettingsURL || win.Tabs() != 3 {
 		t.Errorf("Settings opened %s in %d tabs", got, win.Tabs())
-	}
-	menu("account", 1205, 63)
-	item("Bookmarks")
-	if got := win.tab().currentURL(); got != BookmarksURL {
-		t.Errorf("Bookmarks opened %q", got)
 	}
 	r.click(20, 20)
 	run()
