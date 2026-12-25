@@ -1,0 +1,17 @@
+<!doctype html><pre id="o"></pre><iframe id=c src="navigation0.html"></iframe><script>
+const o=[];const P=(...a)=>{o.push(a.join(" "));document.getElementById("o").textContent=o.join("\n");console.log(o.at(-1))};onerror=(m,f,l)=>P("err",m,f,l);
+const wait=(t=300)=>new Promise(r=>setTimeout(r,t));const load=async()=>{await new Promise(r=>c.addEventListener("load",r,{once:true}));await wait(100)};const st=(l)=>{const w=c.contentWindow,n=w.navigation;P(l,w.location.pathname+w.location.hash,n.entries().map(e=>e.url.replace(/.*\//,"")+e.sameDocument).join(),n.currentEntry.index,n.activation.navigationType,n.activation.from&&n.activation.from.url.replace(/.*\//,""),w.history.length,history.length,JSON.stringify(n.currentEntry.getState()))};
+let k;
+onload=async()=>{await wait();c.onload=()=>P("onload");st("0");k=c.contentWindow.navigation.currentEntry.key;c.contentWindow.navigation.updateCurrentEntry({state:1});c.contentWindow.onbeforeunload=()=>{P("bu")};c.contentWindow.onpagehide=()=>P("ph");
+c.contentWindow.location.reload();await load();st("reload");P(c.contentWindow.navigation.currentEntry.key===k);
+c.contentWindow.navigation.navigate("navigation2.html",{state:2});await load();st("nav");
+c.contentWindow.location.hash="x";await wait();st("hash");
+history.back();await wait();st("back");
+history.back();await load();st("back2");P(c.contentWindow.navigation.currentEntry.key===k);
+history.go(2);await load();st("go 2");
+c.contentWindow.navigation.traverseTo(k);await load();st("to");
+c.contentWindow.location.replace("navigation2.html?r");await load();st("replace");
+c.src="navigation0.html?s";await load();st("src");
+history.pushState(1,"","?top");await wait();P(history.length);history.go(-2);await load();st("over both");P("at",location.search);
+history.forward();await load();st("forward");history.forward();await wait();P(location.search,history.state);c.srcdoc="hi";await load();st("srcdoc");history.back();await load();st("back from it");P("end")}
+</script>

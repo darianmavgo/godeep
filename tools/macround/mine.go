@@ -4,7 +4,7 @@ package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -15,22 +15,18 @@ import (
 var mineFile = filepath.Join("bin", "deploy", "macround-mine.txt")
 
 // turn says whether this program may give input now. It doesn't wait (the owner:
-// "dont do input timers just keep moving"), but what somebody else opened or
-// used since the last input from here is theirs: closing it is refused.
-func (m *mac) turn(ctx context.Context, steps []string) error {
+// "dont do input timers just keep moving"), but once somebody else has used the
+// Mac, its windows are theirs: no input until -theirs, after a look at it.
+func (m *mac) turn(ctx context.Context, theirs bool) error {
+	if theirs {
+		return nil
+	}
 	now, err := m.use(ctx)
 	if err != nil {
 		return err
 	}
-	was, err := os.ReadFile(mineFile)
-	if err == nil && string(was) == now {
-		return nil
-	}
-	say("somebody may have used the Mac since the last input from here")
-	for _, s := range steps {
-		if closes(s) {
-			return fmt.Errorf("%s would close what may be theirs; look first, then -theirs", s)
-		}
+	if was, err := os.ReadFile(mineFile); err != nil || string(was) != now {
+		return errors.New("somebody may have used the Mac since the last input from here: look first; -theirs gives input all the same")
 	}
 	return nil
 }

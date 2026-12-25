@@ -2797,7 +2797,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "iframe":
 					if src := strings.TrimSpace(n.Get("src")); n.Get("srcdoc") == "" && (src == "" || strings.EqualFold(src, "about:blank")) {
-						p.closeFrame(n)
+						p.leaveBlank(n)
 						return true, nil // the empty page is there at once
 					}
 					p.handleIframeResource(n)
@@ -3270,6 +3270,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			} else if target != "" {
 				p.PendingNav = target
 				p.PendingNavReplace = len(a) == 2 && p.inPlace() // with a third it is a link's
+				p.pendingNavPush = len(a) > 2
 			}
 		}
 		return nil, nil
@@ -3338,9 +3339,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if len(a) > 1 {
 			if y, ok := p.ScrollForFragment(strings.TrimPrefix(fmt.Sprint(a[1]), "#")); ok {
 				p.ScrollWindow(p.scrollX, y)
+				return true, nil
 			}
 		}
-		return nil, nil
+		return false, nil
 	case "fontFace":
 		if len(a) < 2 {
 			return nil, nil
@@ -3358,11 +3360,49 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "historyNow":
 		return p.historyNow(), nil
 	case "historyGo":
+		if own := toIntAny(a[1]); len(a) == 2 && p.iframeDepth == 0 {
+			if own = p.joint.leads(own); own == 0 {
+				return true, nil // a frame has gone instead
+			}
+			if a = []any{a[0], own}; p.history == nil {
+				return own, nil
+			}
+		}
 		if p.history == nil || len(a) < 2 {
 			return false, nil
 		}
-		p.steps = append(p.steps, HistoryStep{Go: toIntAny(a[1])})
+		s := HistoryStep{Do: HistoryGo, Go: toIntAny(a[1])}
+		if len(a) > 2 {
+			s.Key = fmt.Sprint(a[2])
+		}
+		p.step(s)
 		return true, nil
+	case "historyAt":
+		if len(a) > 2 {
+			p.moveTo(fmt.Sprint(a[1]))
+			if p.history != nil {
+				p.step(HistoryStep{Do: HistoryAt, HistoryEntry: HistoryEntry{URL: p.URL, NavEntry: NavEntry{Key: fmt.Sprint(a[2])}}})
+			}
+		}
+		return nil, nil
+	case "historyHold": // true: a script takes the step; false: it is to be scrolled now
+		p.holdScroll = len(a) > 1 && a[1] == true
+		if !p.holdScroll && p.history != nil {
+			p.step(HistoryStep{Do: HistoryRestore})
+			return true, nil
+		}
+		return false, nil
+	case "navState":
+		if len(a) > 1 && p.history != nil {
+			p.step(HistoryStep{Do: HistoryNav, HistoryEntry: HistoryEntry{NavEntry: NavEntry{Nav: fmt.Sprint(a[1])}}})
+		}
+		return nil, nil
+	case "historyLength":
+		return p.historyLength(toIntAny(a[1])), nil
+	case "microtasks":
+		return nil, p.Runtime.DrainMicrotasks(nil)
+	case "uuid":
+		return NewID(), nil
 	case "pushState", "replaceState":
 		if len(a) > 1 {
 			next := strings.TrimSpace(fmt.Sprint(a[1]))
@@ -3371,11 +3411,16 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 			p.moveTo(next)
 			if p.history != nil && next != "" {
-				state := ""
-				if len(a) > 2 {
-					state = fmt.Sprint(a[2])
+				e := HistoryEntry{URL: next}
+				for i, to := range []*string{&e.State, &e.Key, &e.ID, &e.Nav} {
+					if len(a) > i+2 {
+						*to = fmt.Sprint(a[i+2])
+					}
 				}
-				p.steps = append(p.steps, HistoryStep{HistoryEntry: HistoryEntry{URL: next, State: state}, Push: op == "pushState", Y: p.scrollY})
+				if op == "pushState" && p.iframeDepth == 0 {
+					p.joint.push(jointStep{})
+				}
+				p.step(HistoryStep{HistoryEntry: e, Push: op == "pushState", Y: p.scrollY})
 			}
 		}
 		return nil, nil
@@ -3434,16 +3479,22 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 		}
 	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
-		p.Runtime.Begin()
-		rt := p.Runtime
-		p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: srcdoc, referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
-			defer rt.Done()
-			fireLoad()
-		})
+		p.showSrcdoc(n, fireLoad)
 		return
 	}
 	src := strings.TrimSpace(n.Get("src"))
 	p.fetchFrame(n, src, p.Referral(src, n), nil, fireLoad)
+}
+
+// showSrcdoc shows what the attribute srcdoc of the iframe n has, and calls
+// fireLoad then.
+func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
+	rt := p.Runtime
+	rt.Begin()
+	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
+		defer rt.Done()
+		fireLoad()
+	})
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3456,7 +3507,7 @@ func noFrameScripts(n *dom.Node) bool {
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
-		p.closeFrame(n)
+		p.leaveBlank(n)
 		p.Runtime.Post(fireLoad)
 		return
 	}

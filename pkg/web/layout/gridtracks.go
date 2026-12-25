@@ -737,20 +737,20 @@ func (e *engine) gridContentWidth(n *dom.Node, st *css.Style, cbW float64, least
 	if len(items) == 0 {
 		return 0
 	}
-	tmpl := readTemplate(st.GridTemplateCols, -1, st.ColGap, st.FontSize)
+	tmpl := readTemplate(st.GridTemplateCols, -1, st.ColGap.In(0), st.FontSize)
 	placed, lines, _, cols, _ := e.gridOf(n, st, items, nil, tmpl, nil)
 	tracks := padTracks(tmpl.tracks, cols, parseGridTracks(st.GridAutoCols, -1, 0, st.FontSize))
 	room := gridRoom{size: -1, least: least}
 	needMost, needLeast := sharesNeeded(tracks, room)
-	shares := e.columnShares(placed, lines, st.ColGap, cbW, needMost, needLeast)
+	shares := e.columnShares(placed, lines, st.ColGap.In(0), cbW, needMost, needLeast)
 	sum, count := 0.0, 0
-	for _, w := range sizeGridTracks(tracks, shares, st.ColGap, room) {
+	for _, w := range sizeGridTracks(tracks, shares, st.ColGap.In(0), room) {
 		if w >= 0 {
 			sum += w
 			count++
 		}
 	}
-	return sum + st.ColGap*float64(max(count-1, 0))
+	return sum + st.ColGap.In(0)*float64(max(count-1, 0))
 }
 
 // padTracks adds the tracks the template doesn't name, which have the sizes
@@ -821,9 +821,9 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		subCols, subRows = sub.cols, sub.rows
 		b.shares = true
 	}
-	colGap, rowGap := subCols.gapOf(st.ColGap, st.HasColGap), subRows.gapOf(st.RowGap, st.HasRowGap)
+	colGap, rowGap := subCols.gapOf(st.ColGap.In(contentW), st.HasColGap), subRows.gapOf(st.RowGap.In(roomH), st.HasRowGap)
 	rowTmpl := readTemplate(st.GridTemplateRows, roomH, rowGap, st.FontSize)
-	if len(items) == 0 && len(rowTmpl.tracks) == 0 && subRows == nil {
+	if len(items) == 0 && len(rowTmpl.tracks) == 0 && subRows == nil && (absNodes == nil || len(*absNodes) == 0) {
 		return 0
 	}
 	colTmpl := readTemplate(st.GridTemplateCols, contentW, colGap, st.FontSize)
@@ -927,6 +927,12 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			heights[i].auto = min(h, max(least, b.Pad[0]+b.Pad[2]+b.BorderW[0]+b.BorderW[2])+b.Margin[0]+b.Margin[2])
 		}
 	}
+	down := gridBaselines(placed, st)
+	for i, d := range down {
+		if d > 0 && (subs[i] == nil || subs[i].rows == nil) {
+			heights[i].auto, heights[i].min, heights[i].max = heights[i].auto+d, heights[i].min+d, heights[i].max+d
+		}
+	}
 	if subRows != nil && subRows.at == nil {
 		first, last := subRows.ends(st, contentW, true)
 		for _, share := range append(heights, gridShare{span: subRows.span}) {
@@ -949,6 +955,10 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 		return at, tall, spanOf(at, tall, 0, len(rows))
 	}
 	rowY, rowH, total := size(roomH)
+	if gap := st.RowGap.In(total); !heightSet && subRows == nil && gap != rowGap { // a part of the height, which only now is known
+		rowGap = gap
+		rowY, rowH, _ = size(total)
+	}
 	if l := st.MinHeight; !heightSet && subRows == nil && l.Unit != css.UnitAuto && l.Unit != css.UnitPercent {
 		least, _ := css.Resolve(l, st.FontSize, 0)
 		if st.BoxSizing == "border-box" {
@@ -961,6 +971,13 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	}
 
 	b.GridCols, b.gridRows = colW, rowH
+	b.cells = &gridCells{cols: colLines, rows: rowLines, colW: colW}
+	for _, at := range colX {
+		b.cells.colAt = append(b.cells.colAt, at-contentX)
+	}
+	for _, at := range rowY {
+		b.cells.rowAt = append(b.cells.rowAt, at-contentY)
+	}
 	if !heightSet && subRows == nil { // it may be stretched
 		b.tracks = &tracks{size: rowH, gap: rowGap, how: st.AlignContent, share: rowShares(rows)}
 	}
@@ -1009,6 +1026,8 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 			dy += free / 2
 		case how == "flex-end":
 			dy += free
+		case how == "baseline" && down != nil:
+			dy += down[i]
 		case !before && !after && free != 0 && how != "flex-start" && how != "baseline" && !child.Anon:
 			e.stretchItem(child, free)
 		}
@@ -1020,14 +1039,40 @@ func (e *engine) layoutGrid(b *Box, n *dom.Node, st *css.Style, contentX, conten
 	return total
 }
 
+// gridBaselines is how far each item goes down so that those that start in the
+// same row and are aligned by their baselines have them on one line. nil: none
+// does.
+func gridBaselines(placed []gridPlaced, st *css.Style) (down []float64) {
+	var up map[int]float64
+	for i := range placed {
+		p := &placed[i]
+		if p.box == nil {
+			continue
+		}
+		if base, ok := standsOn(p.box, st); ok {
+			if up == nil {
+				up, down = map[int]float64{}, make([]float64, len(placed))
+			}
+			down[i] = p.box.Margin[0] + base
+			up[p.rowStart] = max(up[p.rowStart], down[i])
+		}
+	}
+	for i := range down {
+		if down[i] > 0 {
+			down[i] = up[placed[i].rowStart] - down[i]
+		}
+	}
+	return down
+}
+
 // layoutGridItem lays out an item in columns that are room wide.
-func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room, rowH float64) *Box {
+func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room, rowH float64) (out *Box) {
 	if p.node.Type != dom.TypeElement {
 		w := room
 		if st.JustifyItems != "" && st.JustifyItems != "stretch" {
 			w = min(w, e.intrinsicInlineWidth(e.texts(p.node), room))
 		}
-		switch strings.TrimPrefix(st.JustifyItems, "safe ") {
+		switch strings.TrimPrefix(css.Across(st.JustifyItems, st.RTL, st.RTL), "safe ") {
 		case "center":
 			x += (room - w) / 2
 		case "flex-end":
@@ -1043,6 +1088,13 @@ func (e *engine) layoutGridItem(b *Box, p *gridPlaced, st *css.Style, x, y, room
 	how := p.st.JustifySelf
 	if how == "" || how == "auto" {
 		how = st.JustifyItems
+	}
+	if how == "" || how == "stretch" {
+		if st.RTL { // for one with a width
+			defer func() { e.toRight(out, x, room) }()
+		}
+	} else {
+		how = css.Across(how, st.RTL, p.st.RTL)
 	}
 	before, after := p.st.Margin[3].Unit == css.UnitAuto, p.st.Margin[1].Unit == css.UnitAuto
 	stretch := !before && !after && (how == "" || how == "stretch")

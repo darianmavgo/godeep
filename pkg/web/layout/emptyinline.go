@@ -157,7 +157,7 @@ func (e *engine) selfPlace(n *dom.Node, st *css.Style) string {
 	if how == "stretch" || how == "normal" || how == "auto" {
 		return ""
 	}
-	return how
+	return css.Across(how, in.RTL, st.RTL)
 }
 
 // markedOutside reports whether n is an item of a list with its marker beside

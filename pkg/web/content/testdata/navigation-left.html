@@ -1,0 +1,17 @@
+<!doctype html><pre id="o"></pre><iframe id=c src="navigation0.html"></iframe><script>
+const o=[];const P=(...a)=>{o.push(a.join(" "));document.getElementById("o").textContent=o.join("\n");console.log(o.at(-1))};onerror=(m,f,l)=>P("err",m,f,l);
+const wait=(t=300)=>new Promise(r=>setTimeout(r,t));const load=async()=>{await new Promise(r=>c.addEventListener("load",r,{once:true}));await wait(100)};
+const watch=(l)=>{const w=c.contentWindow,n=w.navigation;for(const k of["navigate","navigatesuccess","navigateerror","currententrychange"])n.addEventListener(k,e=>P(l,k,e.error||""));for(const k of["beforeunload","pagehide"])w.addEventListener(k,()=>P(l,k));w.document.addEventListener("visibilitychange",()=>P(l,"vis"))};
+const pr=(l,r)=>{for(const k of["committed","finished"])r[k].then(()=>P(l,k),e=>P(l,k,"rejected",e))};
+onload=async()=>{await wait();c.onload=()=>P("onload",c.contentWindow.performance.getEntriesByType("navigation")[0]?.type);
+const n=()=>c.contentWindow.navigation;
+watch("A");pr("reload",n().reload({info:1}));P("after reload()");await load();
+watch("B");pr("nav",n().navigate("navigation2.html"));P("after navigate()");await load();
+watch("C");pr("back",n().back());P("after back()");await load();
+watch("D");c.contentWindow.location="navigation0.html?1";P("after location");await load();
+watch("E");c.contentWindow.onbeforeunload=()=>{pr("inner",n().navigate("#"))};pr("outer",n().navigate("?2"));await load();
+watch("F");const e=n().currentEntry;c.contentWindow.location="about:blank";await load();P(e.sameDocument,e.url,e.index,n().entries().length,c.contentWindow.location.href);
+watch("G");history.back();await load();P(c.contentWindow.location.href,n().entries().length);
+const cw=c.contentWindow,cn=cw.navigation,ce=cn.currentEntry;c.remove();P(JSON.stringify([ce.key,ce.id,ce.url,ce.index,ce.sameDocument]),cn.currentEntry,cn.entries().length,cn.canGoBack);
+P("end")}
+</script>

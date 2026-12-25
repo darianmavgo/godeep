@@ -76,9 +76,15 @@ func (p *Page) ScrollForFragment(frag string) (y float64, ok bool) {
 }
 
 // goToFragment makes frag the end of the page's address, as a link to it does.
-func (p *Page) goToFragment(frag string) (y float64, ok bool) {
+func (p *Page) goToFragment(frag string, link *dom.Node) (y float64, ok bool) {
 	if p.Runtime != nil {
-		_, _ = p.Runtime.Call("__goToHash", "#"+frag)
+		id := 0
+		if link != nil && p.JSDOM != nil {
+			id = p.JSDOM.ID(link)
+		}
+		if v, err := p.Runtime.Call("__goToHash", "#"+frag, id); err == nil && v == false {
+			return 0, false // a script has seen to it
+		}
 	} else if base, _, _ := strings.Cut(p.URL, "#"); base != "" {
 		if u, err := url.Parse(base + "#" + frag); err == nil && u.String() != p.URL {
 			p.URL, p.Base, p.URLDirty = u.String(), u, true

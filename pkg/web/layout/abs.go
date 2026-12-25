@@ -16,7 +16,10 @@ type absChild struct {
 	fx, fy float64
 	inside *dom.Node // the positioned inline element it is placed in, if any
 	of     *Box      // the flex box that fx and fy are about
-	at     int       // the atom it stands before, on a line
+	cell   *Box      // the grid that it is a child of
+
+	cornerX, cornerY float64 // of its area, from that of the grid it is in
+	at               int     // the atom it stands before, on a line
 
 	in           *Box // it is placed in, nil for the page
 	placed       bool
@@ -50,6 +53,12 @@ func (e *engine) holdItem(n *dom.Node, b *Box, x, y float64) {
 	c := e.hold(n, x, y)
 	b.Children = append(b.Children, c.box)
 	st := b.Style
+	if strings.HasSuffix(st.Display, "grid") {
+		c.cell = b
+		c.box.W, c.box.H = b.ContentW, b.ContentH
+		c.fx, c.fy = inCell(st, c.box.Style)
+		return
+	}
 	if !strings.HasSuffix(st.Display, "flex") {
 		return
 	}
@@ -105,6 +114,10 @@ func (e *engine) placeAll(b *Box, mark int) {
 func (e *engine) placeIn(b *Box, c *absChild) {
 	c.in = b
 	bw := b.BorderW
+	if b.cells != nil {
+		e.placeInCells(b, c)
+		return
+	}
 	e.place(c, b.X+bw[3], b.Y+bw[0], max(0, b.W-bw[1]-bw[3]), max(0, b.H-bw[0]-bw[2]))
 }
 
@@ -115,7 +128,7 @@ func (e *engine) placeAgain(b *Box) {
 			c.roomH = b.ContentH
 		}
 		st := e.style(c.node)
-		if st.Bottom.Unit != css.UnitAuto || c.fy != 0 ||
+		if st.Bottom.Unit != css.UnitAuto || c.fy != 0 || b.cells != nil ||
 			tied(st) || st.Top.Unit == css.UnitPercent || st.Height.Unit == css.UnitPercent || st.MaxHeight.Unit == css.UnitPercent || st.MinHeight.Unit == css.UnitPercent {
 			mark := len(e.pending)
 			e.placeIn(b, c)

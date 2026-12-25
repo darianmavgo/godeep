@@ -126,6 +126,8 @@ type Frame struct {
 	Ease  Ease     // up to the next one
 	Eased bool     // Ease is the keyframe's own, not the animation's
 	Adds  string   // add, accumulate or replace; "": as the animation says
+
+	said map[string]string // computed values of the Rest
 }
 
 // stepFrames are the frames of an animation an element has had.
@@ -185,7 +187,8 @@ func (st Step) framesOf(name string, find func() *keyframes) []Frame {
 	var out []Frame
 	if from != nil {
 		for _, k := range from.frames {
-			f := Frame{At: k.at, Style: s.frameStyle(st, k.decls), Ease: k.ease, Eased: k.eased, Adds: k.adds, Rest: k.rest}
+			f := Frame{At: k.at, Style: s.frameStyle(st, k.decls), Ease: k.ease, Eased: k.eased, Adds: k.adds, Rest: k.rest, said: map[string]string{}}
+			f.Style.animated = k.rest
 			for i := range animatables {
 				if slices.ContainsFunc(k.decls, func(d Decl) bool { return covers(d.Prop, animatables[i].name) }) {
 					f.Props = append(f.Props, animatables[i].name)

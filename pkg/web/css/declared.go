@@ -647,6 +647,8 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		if in, ok := strings.CutPrefix(val, "rect("); ok {
 			val = "rect(" + withUnits(strings.Join(strings.FieldsFunc(strings.TrimSuffix(in, ")"), func(r rune) bool { return r == ' ' || r == ',' }), ", ")) + ")"
 		}
+	case "rotate":
+		val = RotateText(val, true)
 	case "translate":
 		val = withUnits(val)
 		for strings.HasSuffix(val, " 0px") {
@@ -678,6 +680,9 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			val = "stretch"
 		}
 	}
+	if prop == "clip-path" || prop == "shape-outside" {
+		return ShapeText(prop, val, true), true
+	}
 	if zeroLengths[prop] || strings.HasPrefix(prop, "scroll-margin") || strings.HasPrefix(prop, "scroll-padding") {
 		val = withUnits(val)
 	}
@@ -685,7 +690,7 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 }
 
 // zeroLengths are properties whose numbers are all lengths, so that 0 is 0px.
-var zeroLengths = map[string]bool{"grid-template-columns": true, "grid-template-rows": true, "grid-auto-columns": true, "grid-auto-rows": true, "clip-path": true, "shape-outside": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
+var zeroLengths = map[string]bool{"grid-template-columns": true, "grid-template-rows": true, "grid-auto-columns": true, "grid-auto-rows": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
 
 // withUnits writes each word 0 as 0px.
 func withUnits(val string) string {
