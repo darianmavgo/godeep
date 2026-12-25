@@ -1609,6 +1609,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			p.bring(nil, came)
 		}
 		p.logLoad("parsed")
+		p.markTarget()
 		_, _ = p.Runtime.Call("__parsed")
 	}) && all(&late, func() {
 		p.parsing = false

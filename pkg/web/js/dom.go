@@ -88,6 +88,8 @@ type DOM struct {
 	tells    bool
 
 	shadows bool // there are or were shadow roots
+
+	slots dom.SlotChanges // since a script was last told
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -488,10 +490,13 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setText":
 		only := !slices.ContainsFunc(n.Children, func(c *dom.Node) bool { return !written(c) })
 		for _, c := range append([]*dom.Node(nil), n.Children...) {
+			left := d.leaves(c)
 			c.Remove()
+			left()
 		}
 		if s := toStr(arg(1)); s != "" {
 			n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: s, Owner: n.Document()}, nil)
+			d.came(n.Children)
 		}
 		d.invalidateIdx()
 		if only {
@@ -657,7 +662,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if old, ok := n.Attr[k]; ok && old == v && !again {
 			return nil, nil
 		}
+		renamed := d.renames(n, k)
 		n.SetAttr(k, v)
+		if renamed != nil {
+			renamed()
+		}
 		if again {
 			n.MarkStyle(dom.StyleAttr)
 		}
@@ -679,7 +688,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n.SetMarked(k, "", false) {
 			return nil, nil
 		}
+		renamed := d.renames(n, k)
 		n.RemoveAttr(k)
+		if renamed != nil {
+			renamed()
+		}
 		if k == "style" {
 			d.inlineStyle(n) // what was refused before is forgotten
 		}
@@ -695,62 +708,24 @@ func (d *DOM) call(a []any) (res any, err error) {
 		cop := toStr(arg(1))
 		tok := toStr(arg(2))
 		cur := n.Get("class")
-		has := dom.HasClassWord(cur, tok)
-		var next string
-		var res bool
-		changed := false
-		switch cop {
-		case "add":
-			res = true
-			if !has {
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
-		case "remove":
-			res = false
-			if has {
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			}
-		case "toggle":
-			if has {
-				res = false
-				parts := strings.Fields(cur)
-				out := parts[:0]
-				for _, p := range parts {
-					if p != tok {
-						out = append(out, p)
-					}
-				}
-				next = strings.Join(out, " ")
-				changed = true
-			} else {
-				res = true
-				if cur == "" {
-					next = tok
-				} else {
-					next = cur + " " + tok
-				}
-				changed = true
-			}
+		words := classWords(cur)
+		at := slices.Index(words, tok)
+		if cop == "remove" && !n.HasAttr("class") {
+			return false, nil
 		}
-		if changed {
+		switch {
+		case at < 0 && cop != "remove":
+			words = append(words, tok)
+		case at >= 0 && cop != "add":
+			words = slices.Delete(words, at, at+1)
+		}
+		if next := strings.Join(words, " "); next != cur || !n.HasAttr("class") {
 			n.SetAttr("class", next)
 			d.invalidateIdx()
 			d.attrChanged(n, "class")
 		}
-		return res, nil
+		return cop == "add" || cop == "toggle" && at < 0, nil
+
 	case "attrs": // [name, value, name, value, ...]
 		var out []any
 		for _, k := range n.MarkedNames() {
@@ -781,6 +756,30 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		_, clonable := n.ShadowRoot.Attr["clonable"]
 		return []any{d.ID(n.ShadowRoot), n.ShadowRoot.Attr["mode"], n.ShadowRoot.Attr["made"] == "", clonable}, nil
+	case "assigned": // to the slot n
+		return d.idList(n.AssignedNodes()), nil
+	case "assign": // to the slot n
+		var in []*dom.Node
+		ids, _ := arg(1).([]any)
+		for _, id := range ids {
+			if c := d.Node(toInt(id)); c != nil {
+				in = append(in, c)
+			}
+		}
+		if lost, changed := n.Assign(in); changed {
+			d.slots.Given(n, lost)
+			for _, s := range append(lost, n) {
+				if host := s.Root().ShadowHost; host != nil {
+					d.changedIn(host)
+				}
+			}
+		}
+		return nil, nil
+	case "slotChanges": // since the last time; whether anybody listens
+		if told := d.slots.Take(); arg(1) == true {
+			return d.idList(told), nil
+		}
+		return nil, nil
 	case "slotOf":
 		if s := n.AssignedSlot(); s != nil {
 			return d.ID(s), nil
@@ -809,6 +808,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if arg(2) == true {
 			frag.Attr = map[string]string{"made": toStr(arg(1)), "clonable": ""}
 		}
+		if arg(3) == true { // its slots are filled by scripts
+			frag.Manual = &dom.Manual{}
+		}
 		if n != nil {
 			n.ShadowRoot = frag
 			d.shadows = true
@@ -836,9 +838,12 @@ func (d *DOM) call(a []any) (res any, err error) {
 				added = append([]*dom.Node(nil), c.Children...)
 			}
 		}
+		left := d.leaves(c)
 		if err := n.InsertBefore(c, node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
+		left()
+		d.came(added)
 		if d.shown(n) {
 			res |= insertedInto
 			if written(c) {
@@ -865,9 +870,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "replace": // parent, new, old
 		d.changedIn(node(1))
+		added := []*dom.Node{node(1)}
+		if node(1).Type == dom.TypeFragment {
+			added = slices.Clone(node(1).Children)
+		}
+		left, old := d.leaves(node(1)), d.leaves(node(2))
 		if err := n.ReplaceChild(node(1), node(2)); err != nil {
 			return nil, asDOMError(err)
 		}
+		left()
+		if node(1) != node(2) {
+			old()
+		}
+		d.came(added)
 		d.invalidateIdx()
 		d.changedIn(n)
 		return nil, nil
@@ -878,7 +893,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			} else {
 				d.changedIn(n)
 			}
+			left := d.leaves(n)
 			n.Remove()
+			left()
 			d.invalidateIdx()
 		}
 		return nil, nil
@@ -940,7 +957,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n.Content != nil {
 			target = n.Content
 		}
+		var left []func()
+		if d.shadows {
+			for _, c := range target.Children {
+				left = append(left, d.leaves(c))
+			}
+		}
 		target.ReplaceChildren(frag)
+		for _, f := range left {
+			f()
+		}
+		d.came(target.Children)
 		d.invalidateIdx()
 		d.changedIn(n)
 		return nil, nil
@@ -1127,7 +1154,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		})
 		return d.idList(out), nil
 	case "byClass":
-		want := strings.Fields(toStr(arg(1)))
+		want := classWords(toStr(arg(1)))
 		if len(want) == 0 {
 			return []any{}, nil
 		}
@@ -1511,6 +1538,17 @@ func (d *DOM) textChanged(n *dom.Node) {
 	d.changedIn(n)
 }
 
+// classWords is the words of a class attribute, each once.
+func classWords(s string) []string {
+	var out []string
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' && r != '\v' }) {
+		if !slices.Contains(out, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
 // asciiLower is s with A to Z made small and other letters left alone.
 func asciiLower(s string) string {
 	return strings.Map(func(r rune) rune {
@@ -1535,6 +1573,27 @@ func nodeType(n *dom.Node) int {
 // written reports whether n is text or a comment.
 func written(n *dom.Node) bool {
 	return n != nil && (n.Type == dom.TypeText || n.Type == dom.TypeComment)
+}
+
+// leaves, came and renames tell d.slots what happens, once there is a shadow tree.
+func (d *DOM) leaves(n *dom.Node) func() {
+	if !d.shadows || n == nil || n.Parent == nil {
+		return func() {}
+	}
+	return d.slots.Leaves(n)
+}
+
+func (d *DOM) came(nodes []*dom.Node) {
+	if d.shadows {
+		d.slots.Came(nodes)
+	}
+}
+
+func (d *DOM) renames(n *dom.Node, k string) func() {
+	if !d.shadows || n == nil || k != "slot" && k != "name" {
+		return nil
+	}
+	return d.slots.Renames(n, k)
 }
 
 // attrChanged notes that attribute k of n has changed.

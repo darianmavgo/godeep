@@ -1,12 +1,21 @@
 package dom
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // AssignedSlot is the slot of the shadow tree of n's parent that n is in, or
 // nil.
 func (n *Node) AssignedSlot() *Node {
 	if n == nil || n.Parent == nil || n.Parent.ShadowRoot == nil {
 		return nil
+	}
+	if n.Parent.ShadowRoot.Manual != nil {
+		if n.Manual == nil || n.Manual.Slot == nil || n.Manual.Slot.Root() != n.Parent.ShadowRoot {
+			return nil
+		}
+		return n.Manual.Slot
 	}
 	name := ""
 	switch n.Type {
@@ -17,6 +26,67 @@ func (n *Node) AssignedSlot() *Node {
 		return nil
 	}
 	return n.Parent.ShadowRoot.slotNamed(name)
+}
+
+// Manual is what slot.assign has done: the slot that a node was given to, and
+// the nodes that a slot was given.
+type Manual struct {
+	Slot  *Node
+	Nodes []*Node
+}
+
+// Assign gives nodes to slot in place of those it had, and returns the slots
+// that had one of them.
+func (slot *Node) Assign(nodes []*Node) (lost []*Node, changed bool) {
+	var had []*Node
+	if slot.Manual != nil {
+		had = slot.Manual.Nodes
+	}
+	if slot.Manual == nil {
+		slot.Manual = &Manual{}
+	}
+	for _, n := range slot.Manual.Nodes {
+		n.Manual.Slot = nil
+	}
+	slot.Manual.Nodes = nil
+	for _, n := range nodes {
+		if n.Manual == nil {
+			n.Manual = &Manual{}
+		}
+		if was := n.Manual.Slot; was == slot {
+			continue
+		} else if was != nil {
+			was.Manual.Nodes = slices.DeleteFunc(was.Manual.Nodes, func(o *Node) bool { return o == n })
+			if !slices.Contains(lost, was) {
+				lost = append(lost, was)
+			}
+		}
+		n.Manual.Slot = slot
+		slot.Manual.Nodes = append(slot.Manual.Nodes, n)
+	}
+	return lost, !slices.Equal(had, slot.Manual.Nodes)
+}
+
+// AssignedNodes are the children of the host that are in the slot n of its
+// shadow tree.
+func (n *Node) AssignedNodes() []*Node {
+	root := n.Root()
+	if n.Tag != "slot" || root.ShadowHost == nil {
+		return nil
+	}
+	from := root.ShadowHost.Children
+	if root.Manual != nil {
+		if from = nil; n.Manual != nil {
+			from = n.Manual.Nodes
+		}
+	}
+	var in []*Node
+	for _, c := range from {
+		if c.AssignedSlot() == n {
+			in = append(in, c)
+		}
+	}
+	return in
 }
 
 func (n *Node) slotNamed(name string) *Node {

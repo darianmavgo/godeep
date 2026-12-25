@@ -46,6 +46,7 @@
     if (listed) moved(op, id, a, b);
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
+    if (shadowed) { slotsDue = true; deliverSoon(); }
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
@@ -194,7 +195,37 @@
     }
     rawD("watch", n[ID], own, below);
   };
+  // gather makes one record of the changes fn does to the children of target,
+  // as far as they lie next to each other: Chromium's ChildListMutationScope.
+  const gathered = new Map();
+  function gather(target, fn) {
+    if (!observing || gathered.has(target) || !watched(target, "childList")) return fn();
+    gathered.set(target, null);
+    try { return fn(); } finally {
+      const r = gathered.get(target);
+      gathered.delete(target);
+      if (r) record("childList", target, r);
+    }
+  }
+  function join(target, { addedNodes = [], removedNodes = [], previousSibling = null, nextSibling = null }) {
+    let r = gathered.get(target);
+    const flush = () => { gathered.delete(target); record("childList", target, r); r = null; };
+    if (removedNodes.length) {
+      if (r && (r.addedNodes.length || r.nextSibling !== removedNodes[0])) flush();
+      r ??= { addedNodes: [], removedNodes: [], previousSibling, last: previousSibling };
+      r.removedNodes.push(...removedNodes);
+      r.nextSibling = nextSibling;
+    }
+    if (addedNodes.length) {
+      if (r && (r.last !== previousSibling || r.nextSibling !== nextSibling)) flush();
+      r ??= { addedNodes: [], removedNodes: [], previousSibling, nextSibling };
+      r.addedNodes.push(...addedNodes);
+      r.last = addedNodes[addedNodes.length - 1];
+    }
+    gathered.set(target, r);
+  }
   function record(type, target, extra) {
+    if (type === "childList" && gathered.size && gathered.has(target)) { join(target, extra); return; }
     let any = false;
     const interested = new Map(); // observer to whether it wants the old value
     for (const id of rawD("watchers", target[ID], KINDS[type])) {
@@ -223,24 +254,41 @@
       if (o._records.push(rec) === 1) pending.push(o);
       any = true;
     }
-    if (any && !mutationQueued) {
-      mutationQueued = true;
-      Promise.resolve().then(() => {
-        mutationQueued = false;
-        for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
-          if (!o._records.length) continue;
-          const recs = o._records; o._records = [];
-          _int.__guard(o._cb, o, [recs, o]);
-        }
-      });
-    }
+    if (any) deliverSoon();
+  }
+  // deliverSoon has the observers told, and after them the slots whose content has
+  // changed, as long as a script listens for that (tellSlots).
+  const soon = g.queueMicrotask;
+  let shadowed = false, tellSlots = false, slotsDue = false;
+  function deliverSoon() {
+    if (mutationQueued) return;
+    mutationQueued = true;
+    soon(() => {
+      mutationQueued = false;
+      const slots = slotsDue ? rawD("slotChanges", 0, tellSlots) : null;
+      slotsDue = false;
+      for (const o of pending.splice(0).sort((a, b) => a._targets._no - b._targets._no)) {
+        if (!o._records.length) continue;
+        const recs = o._records; o._records = [];
+        _int.__guard(o._cb, o, [recs, o]);
+      }
+      if (slots) for (const s of wrapList(slots)) _int.__dispatchTo(s, new Event("slotchange", { bubbles: true }));
+    });
   }
   class MutationObserver {
     constructor(cb) { this._cb = cb; this._targets = new Targets(this); this._records = []; }
     observe(target, opt = {}) {
-      opt = Object.assign({}, opt);
-      if (opt.attributeOldValue || opt.attributeFilter) opt.attributes = true;
-      if (opt.characterDataOldValue) opt.characterData = true;
+      const op = "Failed to execute 'observe' on 'MutationObserver': ";
+      if (!(target instanceof Node)) throw new TypeError(op + "parameter 1 is not of type 'Node'.");
+      const has = (k) => opt?.[k] !== undefined, on = (k) => !!opt?.[k], only = (k, w) => new TypeError(op + "The options object may only set '" + k + "' " + (k === "attributeFilter" ? "" : "to true ") + "when '" + w + "' is true or not present.");
+      const attributes = has("attributes") ? on("attributes") : has("attributeOldValue") || has("attributeFilter");
+      const characterData = has("characterData") ? on("characterData") : has("characterDataOldValue");
+      if (!attributes && on("attributeOldValue")) throw only("attributeOldValue", "attributes");
+      if (!attributes && has("attributeFilter")) throw only("attributeFilter", "attributes");
+      if (!characterData && on("characterDataOldValue")) throw only("characterDataOldValue", "characterData");
+      if (!attributes && !characterData && !on("childList")) throw new TypeError(op + "The options object must set at least one of 'attributes', 'characterData', or 'childList' to true.");
+      opt = { attributes, characterData, childList: on("childList"), subtree: on("subtree"), attributeOldValue: on("attributeOldValue"), characterDataOldValue: on("characterDataOldValue"),
+        attributeFilter: has("attributeFilter") ? Array.from(opt.attributeFilter, String) : undefined };
       this._targets.set(target, opt);
       observing = true;
       setWatch(target);
@@ -804,9 +852,9 @@
           prevSib = ref ? ref.previousSibling : this.lastChild;
           if (prevSib === c) prevSib = c.previousSibling;
         }
-        oldParent = frag ? null : c.parentNode;
+        oldParent = frag ? c : c.parentNode;
         oldWho = oldParent && watched(oldParent, "childList");
-        if (oldWho) { oldPrev = c.previousSibling; oldNext = c.nextSibling; }
+        if (oldWho && frag) { added ??= kidsOf(c); oldWho = added.length > 0; } else if (oldWho) { oldPrev = c.previousSibling; oldNext = c.nextSibling; }
       }
       const media = onMedia !== null && (c[LN] === "source" || c[LN] === "track") && c[NS] === "", from = media ? c.parentNode : null;
       if (from && plays(from)) onMedia(from, "-child", c);
@@ -815,7 +863,7 @@
       const begun = flags === 3 && begin();
       if (media && plays(this)) onMedia(this, "+child", c);
       if (flags & 1) disconnected(c);
-      if (oldWho) record("childList", oldParent, { removedNodes: [c], previousSibling: oldPrev, nextSibling: oldNext });
+      if (oldWho) record("childList", oldParent, { removedNodes: oldParent === c ? added : [c], previousSibling: oldPrev, nextSibling: oldNext });
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
         if (res !== flags) arrived(res, 1);
@@ -849,19 +897,22 @@
       const frag = n.nodeType === 11;
       const fragKids = frag ? kidsOf(n) : null;
       const who = watched(this, "childList");
-      const oldParent = !frag && observing && n !== old ? n.parentNode : null;
-      const oldWho = oldParent && watched(oldParent, "childList");
+      const oldParent = !observing ? null : frag ? n : n.parentNode;
+      const oldWho = oldParent && watched(oldParent, "childList") && (!frag || fragKids.length > 0);
       const oldPrev = oldWho && n.previousSibling, oldNext = oldWho && n.nextSibling;
-      const prevSib = who && old.previousSibling;
-      const nextSib = who && old.nextSibling;
+      let prevSib = who && old.previousSibling;
+      let nextSib = who && old.nextSibling;
+      if (who && prevSib === n) prevSib = n.previousSibling;
+      if (who && nextSib === n) nextSib = n.nextSibling;
       const oldWasConnected = old[NT] === 1 && rawD("connected", old[ID]);
       const wasConnected = !frag && n !== old && n[NT] === 1 && rawD("connected", n[ID]);
       call("replace", checkNode(this), n[ID], old[ID]);
       const begun = begin();
       if (wasConnected) disconnected(n);
       if (oldWasConnected) disconnected(old);
-      if (oldWho) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
-      if (who) record("childList", this, { addedNodes: frag ? fragKids : [n], removedNodes: [old], previousSibling: prevSib, nextSibling: nextSib });
+      if (oldWho && !frag) record("childList", oldParent, { removedNodes: [n], previousSibling: oldPrev, nextSibling: oldNext });
+      if (oldWho && frag) record("childList", n, { removedNodes: fragKids });
+      if (who) record("childList", this, { addedNodes: frag ? fragKids : [n], removedNodes: n === old ? [] : [old], previousSibling: prevSib, nextSibling: nextSib });
       if (rawD("connected", checkNode(this))) {
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
@@ -954,7 +1005,7 @@
     get lastElementChild() { const e = rawD("elements", checkNode(this)); return wrap(e[e.length - 1] || 0); },
     append: together({ append(...a) { this.appendChild(oneNode(a)); } }.append),
     prepend: together({ prepend(...a) { this.insertBefore(oneNode(a), this.firstChild); } }.prepend),
-    replaceChildren: together({ replaceChildren(...a) { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); } }.replaceChildren),
+    replaceChildren: together({ replaceChildren(...a) { gather(this, () => { while (this.firstChild) this.removeChild(this.firstChild); if (a.length) this.append(...a); }); } }.replaceChildren),
     querySelector(s) {
       if (!arguments.length) throw new TypeError("Failed to execute 'querySelector': 1 argument required, but only 0 present.");
       const sel = String(s), key = this[ID] + "\0" + sel;
@@ -982,9 +1033,9 @@
     get nextElementSibling() { let n = this.nextSibling; while (n && n.nodeType !== 1) n = n.nextSibling; return n; },
     get previousElementSibling() { let n = this.previousSibling; while (n && n.nodeType !== 1) n = n.previousSibling; return n; },
     remove() { checkNode(this); const p = this.parentNode; if (p) p.removeChild(this); },
-    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this); } }.before),
-    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (p) p.insertBefore(oneNode(a), this.nextSibling); } }.after),
-    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (p) p.replaceChild(oneNode(a), this); } }.replaceWith),
+    before: together({ before(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.previousSibling; while (at && a.includes(at)) at = at.previousSibling; const n = oneNode(a); p.insertBefore(n, at ? at.nextSibling : p.firstChild); } }.before),
+    after: together({ after(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; p.insertBefore(oneNode(a), at); } }.after),
+    replaceWith: together({ replaceWith(...a) { checkNode(this); const p = this.parentNode; if (!p) return; let at = this.nextSibling; while (at && a.includes(at)) at = at.nextSibling; const n = oneNode(a); if (this.parentNode === p) p.replaceChild(n, this); else p.insertBefore(n, at); } }.replaceWith),
   };
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
@@ -1098,6 +1149,7 @@
     get serializable() { return !!this._serializable; }
     get delegatesFocus() { return !!this._delegates; }
     get slotAssignment() { return this._slots || "named"; }
+    get styleSheets() { return _int.__styleSheets ? _int.__styleSheets(this) : []; }
     cloneNode() { throw new DOMException("Failed to execute 'cloneNode' on 'Node': ShadowRoot nodes are not clonable.", "NotSupportedError"); }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { const out = []; for (let n = pointed(this, x, y); n; n = n.parentElement) out.push(n); return out; }
@@ -1143,7 +1195,7 @@
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = el; s._mode = r[1]; s._declared = r[2]; s._clonable = r[3];
       ex(el).shadow = s;
-      slotRoot(s);
+      shadowed = true;
     }
     return s;
   }
@@ -1159,38 +1211,12 @@
   function assigned(slot, flatten) {
     const root = slot.getRootNode(), host = root instanceof ShadowRoot && root._host;
     if (!host) return [];
-    let l = kidsOf(host).filter((c) => (c[NT] === 1 || c[NT] === 3) && slotOf(c) === slot);
+    let l = wrapList(rawD("assigned", slot[ID]));
     if (!flatten) return l;
     if (!l.length) l = kidsOf(slot).filter((c) => c[NT] === 1 || c[NT] === 3);
     return l.flatMap((c) => (c[NT] === 1 && c[LN] === "slot" && c.getRootNode() instanceof ShadowRoot ? assigned(c, true) : [c]));
   }
-  // slotchange: once a script listens for it, every shadow root and its host
-  // are watched, and the slots whose content differs are told.
-  let slotRoots = [], tellSlots = false;
-  function slotRoot(s) {
-    if (tellSlots) watchSlots(s); else slotRoots.push(new WeakRef(s));
-  }
-  function watchSlots(s) {
-    const had = new WeakMap();
-    const check = () => {
-      for (const slot of s.querySelectorAll("slot")) {
-        const was = had.get(slot) || [], is = assigned(slot, false);
-        if (was.length === is.length && was.every((n, i) => n === is[i])) continue;
-        had.set(slot, is);
-        _int.__dispatchTo(slot, new Event("slotchange", { bubbles: true }));
-      }
-    };
-    const o = new MutationObserver(check);
-    o.observe(s, { childList: true, subtree: true, attributes: true, attributeFilter: ["name"] });
-    o.observe(s._host, { childList: true, subtree: true, attributes: true, attributeFilter: ["slot"] });
-    queueMicrotask(check);
-  }
-  define(_int, "__wantSlots", () => {
-    if (tellSlots) return;
-    tellSlots = true;
-    for (const r of slotRoots) { const s = r.deref(); if (s) watchSlots(s); }
-    slotRoots = [];
-  });
+  define(_int, "__wantSlots", () => { tellSlots = true; });
 
   // setHTML is the innerHTML setter of elements and shadow roots.
   // unsafeHTML is setHTML with the shadow roots that the markup asks for.
@@ -1231,9 +1257,13 @@
   const classWatched = (e) => (e[DEF] && e[DEF].observed.has("class")) || watched(e, "attributes");
 
   // ---- Element --------------------------------------------------------------
+  const tokens = _int.__legacy("DOMTokenList", (l) => l.length, (l, i) => l.item(i), undefined, undefined);
   class DOMTokenList {
-    constructor(el, attr) { this._el = el; this._attr = attr; }
-    _get() { const v = this._el.getAttribute(this._attr); return v ? v.split(/[\t\n\f\r ]+/).filter(Boolean) : []; }
+    constructor(el, attr) { this._el = el; this._attr = attr; _int.__own(this, tokens); }
+    _get() { const v = this._el.getAttribute(this._attr); return v ? [...new Set(v.split(/[\t\n\f\r ]+/).filter(Boolean))] : []; }
+    _check(ts) {
+      for (let i = 0; i < ts.length; i++) if (ts[i] === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/[\t\n\f\r ]/.test(ts[i])) throw new DOMException("The token provided ('" + ts[i] + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
+    }
     _set(list) { setAttr(this._el, this._attr, list.join(" ")); }
     get length() { return this._get().length; }
     get value() { return this._el.getAttribute(this._attr) || ""; }
@@ -1241,44 +1271,41 @@
     item(i) { return this._get()[i] ?? null; }
     contains(t) { return this._get().includes(String(t)); }
     add(...ts) {
-      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
-        const t = String(ts[0]);
-        if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-        if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
-        D("classOp", this._el[ID], "add", t);
-        return;
-      }
-      const l = this._get();
-      for (let t of ts) { t = String(t); if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError"); if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError"); if (!l.includes(t)) l.push(t); }
-      this._set(l);
+      ts = ts.map(String);
+      this._check(ts);
+      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "add", ts[0]); return; }
+      this._set([...new Set([...this._get(), ...ts])]);
     }
     remove(...ts) {
-      for (const t of ts) if (String(t) === "") throw new DOMException("The token provided must not be empty.", "SyntaxError"); else if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
-      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) {
-        D("classOp", this._el[ID], "remove", String(ts[0]));
-        return;
-      }
-      const s = ts.map(String); const l = this._get().filter((x) => !s.includes(x)); if (this._el.hasAttribute(this._attr)) this._set(l);
+      ts = ts.map(String);
+      this._check(ts);
+      if (ts.length === 1 && this._attr === "class" && !classWatched(this._el)) { D("classOp", this._el[ID], "remove", ts[0]); return; }
+      if (this._el.hasAttribute(this._attr)) this._set(this._get().filter((x) => !ts.includes(x)));
     }
     toggle(t, force) {
       t = String(t);
-      if (!t) throw new DOMException("The token provided must not be empty.", "SyntaxError");
-      if (/\s/.test(t)) throw new DOMException("The token provided ('" + t + "') contains HTML space characters, which are not valid in tokens.", "InvalidCharacterError");
-      if (force === undefined && this._attr === "class" && !classWatched(this._el)) {
-        return !!D("classOp", this._el[ID], "toggle", t);
-      }
-      const has = this.contains(t);
+      this._check([t]);
+      if (force === undefined && this._attr === "class" && !classWatched(this._el)) return !!D("classOp", this._el[ID], "toggle", t);
+      const l = this._get(), has = l.includes(t);
       if (force !== undefined) {
-        const want = !!force;
-        if (want) { if (!has) this.add(t); return true; }
-        if (has) this.remove(t);
-        return false;
+        force = !!force;
+        if (force !== has) this._set(force ? [...l, t] : l.filter((x) => x !== t));
+        return force;
       }
-      if (has) { this.remove(t); return false; }
-      this.add(t);
+      this._set(has ? l.filter((x) => x !== t) : [...l, t]);
+      return !has;
+    }
+    replace(a, b) {
+      a = String(a); b = String(b);
+      if (a === "" || b === "") throw new DOMException("The token provided must not be empty.", "SyntaxError");
+      this._check([a, b]);
+      const l = this._get(), i = l.indexOf(a), j = l.indexOf(b);
+      if (i < 0) return false;
+      if (j >= 0 && j < i) l.splice(i, 1);
+      else { l[i] = b; if (j > i) l.splice(j, 1); }
+      this._set(l);
       return true;
     }
-    replace(a, b) { const l = this._get(); const i = l.indexOf(a); if (i < 0) return false; l[i] = b; this._set([...new Set(l)]); return true; }
     supports() { return true; }
     toString() { return this.value; }
   }
@@ -1720,6 +1747,7 @@
       owning = false;
       D("setAttr", checkNode(this), n, v, own);
       if (opens) _int.__opened(this, true);
+      if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [low, old, v, null]);
@@ -1748,6 +1776,9 @@
     }
     removeAttributeNS(ns, n) { removeAttr(this, n); }
     toggleAttribute(n, force) {
+      n = String(n);
+      if (this[NS] === "") n = asciiLower(n);
+      if (!/^[^\t\n\f\r \/>=\x00]+$/.test(n)) throw new DOMException("Failed to execute 'toggleAttribute' on 'Element': '" + n + "' is not a valid attribute name.", "InvalidCharacterError");
       const has = this.hasAttribute(n);
       if (force !== undefined) {
         const want = !!force;
@@ -1832,17 +1863,20 @@
       if (init === null || typeof init !== "object" || init.mode !== "open" && init.mode !== "closed") throw new TypeError("Failed to execute 'attachShadow' on 'Element': " + (init && init.mode !== undefined ? "The provided value '" + init.mode + "' is not a valid enum value of type ShadowRootMode." : "Required member mode is undefined."));
       const e = ex(this);
       const own = e.shadow || declared(this);
+      if (init.slotAssignment !== undefined && init.slotAssignment !== "manual" && init.slotAssignment !== "named") throw new TypeError("Failed to execute 'attachShadow' on 'Element': Failed to read the 'slotAssignment' property from 'ShadowRootInit': The provided value '" + init.slotAssignment + "' is not a valid enum value of type SlotAssignmentMode.");
+      const def = this[NS] === "" ? registry.get(this.getAttribute("is") ?? this[LN]) : undefined;
+      if (def?.C?.disabledFeatures && Array.from(def.C.disabledFeatures).includes("shadow")) throw new DOMException("Failed to execute 'attachShadow' on 'Element': attachShadow() is disabled by disabledFeatures static field.", "NotSupportedError");
       if (own && own._declared && own._mode === init.mode) { // from the page's markup: a script takes it over once
         own._declared = false;
         own.replaceChildren();
         return own;
       }
       if (own) throw new DOMException("Shadow root cannot be created on a host which already hosts a shadow tree.", "NotSupportedError");
-      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable));
+      const s = wrap(D("attachShadow", checkNode(this), init.mode, !!init.clonable, init.slotAssignment === "manual"));
       Object.setPrototypeOf(s, ShadowRoot.prototype);
       s._host = this; s._mode = init.mode; s._clonable = !!init.clonable; s._serializable = !!init.serializable; s._delegates = !!init.delegatesFocus; s._slots = init.slotAssignment === "manual" ? "manual" : "named";
       e.shadow = s;
-      slotRoot(s);
+      shadowed = true;
       return s;
     }
     get shadowRoot() { const s = ex(this).shadow || declared(this); return s && s._mode === "open" ? s : null; }
@@ -2249,7 +2283,7 @@
   _int.__windowHandlers = (C) => { for (const h of ofWindow) {
     Object.defineProperty(C.prototype, h, {
       configurable: true, enumerable: true,
-      get() { checkNode(this); if (this === g.document.body) bodyRead(this, h, true); return g[h] || null; },
+      get() { checkNode(this); bodyRead(this, h, true); return g[h] || null; },
       set(v) { checkNode(this); bodyRead(this, h, false); g[h] = v; },
     });
   } };
@@ -2279,6 +2313,11 @@
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
   g.HTMLSlotElement.prototype.assignedNodes = function assignedNodes(opt) { checkNode(this); return assigned(this, !!(opt && opt.flatten)); };
+  g.HTMLSlotElement.prototype.assign = function assign(...nodes) {
+    checkNode(this);
+    for (let i = 0; i < nodes.length; i++) if (!(nodes[i] instanceof Element || nodes[i] instanceof Text)) throw new TypeError("Failed to execute 'assign' on 'HTMLSlotElement': parameter " + (i + 1) + " is not of type 'Element or Text'.");
+    change("assign", this[ID], nodes.map(idOf));
+  };
   g.HTMLSlotElement.prototype.assignedElements = function assignedElements(opt) { return this.assignedNodes(opt).filter((n) => n[NT] === 1); };
 
   const Img = html("HTMLImageElement", ["img"], [["src", "url"], ["alt"], ["srcset"], ["sizes"], ["crossOrigin", "", "crossorigin"], ["useMap", "", "usemap"], ["isMap", "bool", "ismap"], ["referrerPolicy", "", "referrerpolicy"], ["decoding"], ["loading"], ["fetchPriority", "", "fetchpriority"]]);
@@ -2709,13 +2748,13 @@
   _int.__clicked = (path, ev) => {
     if (!(ev instanceof MouseEvent)) return null;
     for (const el of path) {
-      if (el.nodeType !== 1 || !/^(input|a|button|label|select|textarea|summary)$/.test(el.localName)) {
+      if (el.nodeType !== 1 || !/^(input|a|area|button|label|select|textarea|summary)$/.test(el.localName)) {
         if (!ev.bubbles) return null;
         continue;
       }
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
       if (_int.__invokes && _int.__invokes(el)) return (canceled) => { if (!canceled) _int.__invoke(el); };
-      if (!box && t !== "radio" || el.hasAttribute("disabled")) return null;
+      if (!box && t !== "radio" || ev.button !== 0) return null;
       const was = isLive(el, "checked"), mixed = ex(el).indeterminate;
       const other = box ? null : uncheckGroup(el);
       setFlag(el, "checked", !box || !was);
@@ -3078,6 +3117,7 @@
         __host("touch", this[ID]);
         if (!reportForm(this)) return;
       }
+      if (!this.isConnected) { g.console.warn("Form submission canceled because the form is not connected"); return; }
       const ev = new SubmitEvent("submit", { bubbles: true, cancelable: true, submitter: submitter || null });
       if (_int.__dispatchTo(this, ev) && typeof __host === "function") __host("submitForm", this[ID], idOf(submitter));
     },
@@ -4108,7 +4148,7 @@
     createEvent(type) {
       const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, devicemotionevent: g.DeviceMotionEvent, deviceorientationevent: g.DeviceOrientationEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
-      if (String(type).toLowerCase() === "beforeunloadevent") return _int.__beforeUnload("");
+      if (String(type).toLowerCase() === "beforeunloadevent") { const e = _int.__beforeUnload(""); (_int.__uninitialized ??= new WeakSet()).add(e); return e; }
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
       const e = new C("");
       (_int.__uninitialized ??= new WeakSet()).add(e);
@@ -4132,6 +4172,7 @@
       if (farThis(n) && n.nodeType !== 9) n = take(n.cloneNode(!!deep));
       need(n, "importNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
+      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a shadow root, which may not be imported.", "NotSupportedError");
       const clone = wrap(rawD("clone", n[ID], !!deep));
       if (otherDocuments) D("adopt", clone[ID], this[ID]);
       upgradeCopy(clone);
@@ -4141,7 +4182,10 @@
       const e = ex(this);
       return "all" in e ? e.all : (e.all = allOf(this)); // it passes for undefined
     }
-    adoptNode(n) { need(take(n), "adoptNode"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
+    adoptNode(n) {
+      need(take(n), "adoptNode");
+      if (n[NT] === 9) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is of type '#document', which may not be adopted.", "NotSupportedError");
+      if (n instanceof ShadowRoot) throw new DOMException("Failed to execute 'adoptNode' on 'Document': The node provided is a shadow root, which may not be adopted.", "HierarchyRequestError"); if (n.parentNode) n.parentNode.removeChild(n); D("adopt", n[ID], this[ID]); return n; }
     get defaultView() { return this === g.document && !_int.__gone ? g : null; }
     get activeElement() {
       if (this !== g.document) return this.body;
@@ -4184,7 +4228,7 @@
       const d = new Date(), two = (n) => String(n).padStart(2, "0");
       return two(d.getMonth() + 1) + "/" + two(d.getDate()) + "/" + d.getFullYear() + " " + [d.getHours(), d.getMinutes(), d.getSeconds()].map(two).join(":");
     }
-    get currentScript() { return _int.__currentScript || null; }
+    get currentScript() { const s = _int.__currentScript; return s && !(s.getRootNode() instanceof ShadowRoot) ? s : null; }
     get scripts() { return this.getElementsByTagName("script"); }
     get images() { return this.getElementsByTagName("img"); }
     get links() { return those(this, "links", "a[href],area[href]"); }
@@ -4335,6 +4379,7 @@
   // __came: the parser has added n nodes in the one with this id, the last of them
   // before the one at end.
   _int.__came = (id, n, end) => {
+    if (shadowed) { slotsDue = true; deliverSoon(); }
     if (!observing && !registry.size) return;
     const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
     // The parser adds each element before what is in it.
@@ -4371,13 +4416,48 @@
   };
 
   // Event path: node → parent → … → document → window.
-  _int.__eventParent = (t, ev) => {
+  // __across says what the listeners along the path of an event may know of its
+  // target and of related, when there is a shadow tree on the way: null if there
+  // is none. The path ends where both are the same.
+  const treeOf = (n) => (n instanceof Node ? n.getRootNode() : null);
+  // within is whether n is in the tree with root, or in a shadow tree in it.
+  const within = (root, n) => {
+    for (let r = treeOf(n); r; r = r instanceof ShadowRoot ? treeOf(r._host) : null) if (r === root) return true;
+    return false;
+  };
+  const retarget = (a, b) => {
+    for (let r = treeOf(a); r instanceof ShadowRoot && !(b instanceof Node && within(r, b)); r = treeOf(a)) a = r._host;
+    return a;
+  };
+  _int.__across = (path, related) => {
+    if (!path.some((n) => n instanceof ShadowRoot) && !(related !== null && treeOf(related) instanceof ShadowRoot)) return null;
+    let target = path[0], tree = treeOf(target);
+    if (related !== null && related !== target && retarget(related, target) === target) return { none: true };
+    const targets = [target], all = [retarget(related, target)];
+    for (let i = 1; i < path.length; i++) {
+      const n = path[i], r = retarget(related, n);
+      if (n !== g && !within(tree, n)) {
+        if (n === r) { path.length = i; break; }
+        target = n; tree = treeOf(n);
+      }
+      targets.push(target); all.push(r);
+    }
+    const last = all[all.length - 1];
+    // What each may know of the path is said now: listeners may change the tree.
+    const trees = path.map((n) => { const l = []; for (let r = treeOf(n); r; r = r instanceof ShadowRoot ? treeOf(r._host) : null) l.push(r); return l; });
+    const seen = (n, at) => {
+      for (const r of trees[n]) { if (trees[at].includes(r)) return true; if (r._mode === "closed") return false; }
+      return true;
+    };
+    return { targets, related: all, path: (at) => path.filter((_, i) => seen(i, at)), clear: tree instanceof ShadowRoot || treeOf(last) instanceof ShadowRoot };
+  };
+  _int.__eventParent = (t, ev, first) => {
     if (t === g) return null;
     // The load of a picture or script doesn't reach the window. Pages wait there
     // for their own, and BBC's page adds one more listener each time it comes.
     if (t === g.document) return ev && ev.type === "load" ? null : g;
-    if (t instanceof ShadowRoot) return t._host;
-    if (t instanceof Node) return t.parentNode;
+    if (t instanceof ShadowRoot) return ev && !ev.composed && treeOf(first ?? _int.__firstTarget(ev) ?? t) === t ? null : t._host;
+    if (t instanceof Node) return slotOf(t) ?? t.parentNode;
     return null;
   };
 
@@ -4454,7 +4534,12 @@
     _int.__leaving = type === "pagehide";
     try { _int.__dispatchTo(g, ev); } finally { _int.__leaving = false; }
   };
-  _int.__setCurrentScript = (id) => { if (id) _int.__bodyHandlers(); _int.__currentScript = id ? wrap(id) : null; };
+  // A script that another one puts in the page runs in the middle of that.
+  const running = [];
+  _int.__setCurrentScript = (id) => {
+    if (id) { _int.__bodyHandlers(); running.push(_int.__currentScript || null); }
+    _int.__currentScript = id ? wrap(id) : running.pop() ?? null;
+  };
   _int.__dispatchEventByID = (id, typ, bubbles) => {
     const el = wrap(id);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));

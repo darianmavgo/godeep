@@ -13,6 +13,7 @@ type Compound struct {
 	Classes []string
 	Attrs   []AttrSel
 	Pseudos []Pseudo
+	NoNS    bool // |tag: only an element in no namespace
 }
 
 // AttrSel is [name], or [name op value] with op one of = ~= |= ^= $= *=.
@@ -28,6 +29,7 @@ type Pseudo struct {
 	A, B  int
 	Args  []Selector
 	Words []string // of :dir() and :lang(), in small letters
+	Attr  *AttrSel // of anyNS, for [*|name]
 }
 
 // Selector is a compound list. Combs[i] joins Parts[i] and Parts[i+1]
@@ -101,9 +103,16 @@ func (e selError) Error() string { return string(e) }
 
 const errSel = selError("selector")
 
+// anyNS is the Pseudo that an attribute with any prefix is kept as: the
+// indexes by attribute know only whole names.
+const anyNS = "*|"
+
 // ParseSelectors parses a comma list as querySelector does: one bad selector
 // makes the whole list an error.
 func ParseSelectors(s string) ([]Selector, error) {
+	if strings.ContainsAny(s, "\r\f\x00") { // as the text of a style sheet is read
+		s = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\f", "\n", "\x00", "\ufffd").Replace(s)
+	}
 	p := &selParser{s: s, open: true}
 	list, err := p.list(false)
 	if err != nil {
@@ -386,7 +395,13 @@ func (p *selParser) compound() (Compound, string, error) {
 	var c Compound
 	var pseudoElem string
 	start := p.i
-	if p.peek() == '*' {
+	if any, ok := p.prefix(); !ok {
+		return c, "", errSel
+	} else if c.NoNS = !any; p.i > start && p.peek() != '*' {
+		if c.Tag = strings.ToLower(p.ident()); c.Tag == "" {
+			return c, "", errSel
+		}
+	} else if p.peek() == '*' {
 		c.Tag = "*"
 		p.i++
 	} else if name := p.ident(); name != "" {
@@ -413,6 +428,11 @@ func (p *selParser) compound() (Compound, string, error) {
 			if err != nil {
 				return c, "", err
 			}
+			if name, ok := strings.CutPrefix(a.Name, anyNS); ok {
+				a.Name = name
+				c.Pseudos = append(c.Pseudos, Pseudo{Name: anyNS, Attr: &a})
+				continue
+			}
 			c.Attrs = append(c.Attrs, a)
 		case ':':
 			if p.i+1 < len(p.s) && p.s[p.i+1] == ':' {
@@ -431,7 +451,7 @@ func (p *selParser) compound() (Compound, string, error) {
 				} else if part := partName(name); part != "" {
 					name = part
 				}
-				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || partName(name) != "") && pseudoElem == "" && p.peek() != '(' {
+				if (name == "before" || name == "after" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "selection" || name == "first-line" || name == "first-letter" || partName(name) != "") && pseudoElem == "" && p.peek() != '(' {
 					pseudoElem = name
 					continue
 				}
@@ -441,11 +461,12 @@ func (p *selParser) compound() (Compound, string, error) {
 			if err != nil {
 				return c, "", err
 			}
-			if (ps.Name == "before" || ps.Name == "after") && pseudoElem == "" {
+			old := ps.Name == "before" || ps.Name == "after" || ps.Name == "first-line" || ps.Name == "first-letter"
+			if old && pseudoElem == "" {
 				pseudoElem = ps.Name
 				continue
 			}
-			if ps.Name == "before" || ps.Name == "after" {
+			if old {
 				return c, "", errSel
 			}
 			c.Pseudos = append(c.Pseudos, ps)
@@ -462,6 +483,29 @@ func (p *selParser) compound() (Compound, string, error) {
 	return c, pseudoElem, nil
 }
 
+// prefix goes past a namespace prefix: *| for any, and | for none. Names of
+// namespaces aren't known.
+func (p *selParser) prefix() (any, ok bool) {
+	rest := p.s[p.i:]
+	bar := func(at int) bool {
+		return at < len(rest) && rest[at] == '|' && !(at+1 < len(rest) && (rest[at+1] == '=' || rest[at+1] == '|'))
+	}
+	switch {
+	case bar(0):
+		p.i++
+		return false, true
+	case rest != "" && rest[0] == '*' && bar(1):
+		p.i += 2
+		return true, true
+	}
+	start := p.i
+	if name := p.ident(); name != "" && bar(p.i-start) {
+		return true, false
+	}
+	p.i = start
+	return true, true
+}
+
 // ident reads a CSS identifier, resolving backslash escapes.
 func (p *selParser) ident() string {
 	var b strings.Builder
@@ -469,6 +513,9 @@ func (p *selParser) ident() string {
 	for p.i < len(p.s) {
 		c := p.s[p.i]
 		switch {
+		case c == '\\' && p.i+1 == len(p.s) && p.open:
+			b.WriteRune(utf8.RuneError)
+			p.i++
 		case c == '\\' && p.i+1 < len(p.s) && p.s[p.i+1] != '\n':
 			p.i++
 			b.WriteRune(p.escape())
@@ -563,8 +610,14 @@ func (p *selParser) attr() (AttrSel, error) {
 	var a AttrSel
 	p.i++
 	p.space()
-	if a.Name = strings.ToLower(p.ident()); a.Name == "" {
+	start := p.i
+	any, ok := p.prefix()
+	prefixed := any && p.i > start
+	if a.Name = strings.ToLower(p.ident()); a.Name == "" || !ok {
 		return a, errSel
+	}
+	if prefixed {
+		a.Name = anyNS + a.Name
 	}
 	p.space()
 	if c := p.peek(); c != ']' && (c != 0 || !p.open) {
@@ -619,7 +672,7 @@ func (p *selParser) pseudo() (Pseudo, error) {
 			"only-of-type", "empty", "root", "scope", "link", "any-link", "visited", "hover",
 			"active", "focus", "focus-visible", "focus-within", "target", "checked",
 			"disabled", "enabled", "placeholder-shown", "required", "optional", "defined", "popover-open", "modal", "open", "fullscreen", "-webkit-full-screen",
-			"valid", "invalid", "user-valid", "user-invalid", "in-range", "out-of-range", "read-only", "read-write", "indeterminate", "host", "before", "after",
+			"valid", "invalid", "user-valid", "user-invalid", "in-range", "out-of-range", "read-only", "read-write", "indeterminate", "host", "before", "after", "first-line", "first-letter",
 			"playing", "paused", "seeking", "buffering", "stalled", "muted", "volume-locked":
 			return ps, nil
 		}

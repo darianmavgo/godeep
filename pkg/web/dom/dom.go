@@ -76,6 +76,9 @@ type Node struct {
 	EditContext bool
 	// Date is what the person has typed into the parts of a date or time field.
 	Date *DateEdit
+	// Manual is set in a shadow tree whose slots a script fills, in such a slot
+	// and in what it has put there.
+	Manual *Manual
 	// Script is what package js keeps about the node.
 	Script any
 
