@@ -373,6 +373,7 @@ type imageJob struct {
 	bg             bool   // CSS background-image or mask-image (else <img src> / preload)
 	mask           bool   // CSS mask-image (fetches in CORS mode with Origin)
 	preload        bool   // <link rel="preload" as="image">
+	chosen         bool   // the script that asks for it has ended
 	gone           bool   // its blob: address stood for nothing when it was asked for
 	holds          bool   // the load event of the window waits for it
 	referrer       string // originating stylesheet URL for CSS url(...)
@@ -623,9 +624,29 @@ func (p *Page) loadStyleImages(changed []*css.Style) {
 // n, and fires load or error when it ends. The script goes on meanwhile, as
 // in any browser. arrived is whether n only came into the document: what it
 // has or loads already it keeps.
-func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
+func (p *Page) loadScriptImage(n *dom.Node, arrived bool) { p.loadPicture(n, arrived, false) }
+
+// loadPicture is loadScriptImage. quiet is for a file that the window asks for, not
+// a script: that it can't be had is no error.
+func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	was, key := p.imageSrc(n), weak.Make(n)
 	src := p.choosePicture(n)
+	if src == "" && !arrived && p.Runtime != nil {
+		p.clearPicture(n)
+		if _, said := n.Attr["src"]; said || n.Get("srcset") != "" { // but nothing that could be loaded
+			over, rt := p.imageEvents.begin(n), p.Runtime
+			rt.Begin()
+			p.spawn(func(context.Context) {
+				rt.Post(func() {
+					defer rt.Done()
+					if over() && !quiet {
+						p.fireImageEvent(n, false)
+					}
+				})
+			})
+		}
+		return
+	}
 	if src == "" || p.fetcher == nil || p.Runtime == nil {
 		return
 	}
@@ -650,11 +671,9 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 	if hold {
 		p.holdPicture(1)
 	}
-	if p.imageEvents.changing == nil {
-		p.imageEvents.changing = map[weak.Pointer[dom.Node]]string{}
-	}
-	p.imageEvents.changing[key] = src
-	j := &imageJob{ref: src, from: p.from(n)}
+	p.imageEvents.loading(n, src)
+	over := p.imageEvents.begin(n)
+	j := &imageJob{ref: src, from: p.from(n), chosen: !arrived}
 	if img := p.atHand(j); img != nil { // the script sees it at once; load comes later
 		delete(p.imageEvents.changing, key)
 		delete(p.broken, key)
@@ -671,7 +690,7 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 				if hold {
 					defer p.holdPicture(-1)
 				}
-				if p.imageSrc(n) == src && !p.isChanging(n) {
+				if over() {
 					p.fireImageEvent(n, true)
 				}
 			})
@@ -679,15 +698,13 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 		return
 	}
 	p.downloadImage(j, func(img image.Image) {
-		if p.imageEvents.changing[key] == src {
-			delete(p.imageEvents.changing, key)
-		}
 		if hold {
 			defer p.holdPicture(-1)
 		}
-		if p.imageSrc(n) != src {
+		if !over() {
 			return // changed again: that download reports
 		}
+		delete(p.imageEvents.changing, key)
 		if img != nil {
 			p.restartPicture(img)
 			if p.picture(n) != img {
@@ -699,6 +716,10 @@ func (p *Page) loadScriptImage(n *dom.Node, arrived bool) {
 		} else if p.picture(n) != nil {
 			p.dropPicture(n) // the one before
 			p.boxDirty, p.frameDirty = true, true
+		}
+		if img == nil && quiet {
+			p.setBroken(n, true)
+			return
 		}
 		p.fireImageEvent(n, img != nil)
 	})
@@ -725,7 +746,7 @@ func (p *Page) downloadImage(j *imageJob, done func(image.Image)) {
 			}
 			p.download(ctx, slots, j, done)
 		}
-		if iso := rt.V8(); iso != nil && iso.Running() {
+		if iso := rt.V8(); iso != nil && iso.Running() && !j.chosen {
 			iso.EnqueueMicrotask(func(context.Context) { start() })
 		} else {
 			start()
@@ -999,7 +1020,7 @@ func (p *Page) prefetchScripts(scripts []*dom.Node) map[*dom.Node]*scriptFetch {
 	ctx := p.loading()
 	out := map[*dom.Node]*scriptFetch{}
 	for _, s := range scripts {
-		if src := strings.TrimSpace(s.Get("src")); src != "" && !isImportMap(s) {
+		if src := strings.TrimSpace(s.Get("src")); src != "" && !isData(s) {
 			out[s] = p.fetchScript(ctx, src, p.from(s))
 		}
 	}

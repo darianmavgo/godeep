@@ -27,7 +27,7 @@ func TestShapesMove(t *testing.T) {
 		{"transform", `<g id=s><path d="M0 0h4v20h-4z"/></g>`, "#s { transition: transform .1s linear }", "s.style.transform = 'translateX(8px)'", "", "", "0 0 0 255", true},
 		{"keyframes", `<path id=s d="M0 0h4v20h-4z"/>`, "@keyframes k { to { transform: translateX(8px) } }", "s.style.animation = 'k .1s linear'", "", "", "0 0 0 255", true},
 		{"stroke width", `<path id=s stroke=red fill=none d="M0 0v20"/>`, "#s { stroke-width: 2; transition: stroke-width .1s linear }", "s.style.strokeWidth = '22px'", "stroke-width", "12px", "255 0 0 255", true},
-		{"dashes", `<path id=s stroke=red stroke-width=20 fill=none d="M0 0v20"/>`, "#s { stroke-dasharray: 0 20; transition: stroke-dasharray .1s linear }", "s.style.strokeDasharray = '20 20'", "stroke-dasharray", "10 20", "255 0 0 255", true},
+		{"dashes", `<path id=s stroke=red stroke-width=20 fill=none d="M0 0v20"/>`, "#s { stroke-dasharray: 0 20; transition: stroke-dasharray .1s linear }", "s.style.strokeDasharray = '20 20'", "stroke-dasharray", "10px, 20px", "255 0 0 255", true},
 		{"by a script", `<path id=s d="M0 0h20v20h-20z"/>`, "", "s.animate({ fill: ['#000', '#c80'] }, 100)", "", "", "102 68 0 255", true},
 		{"used elsewhere", `<defs><g id=d><path id=s d="M0 0h20v20h-20z"/></g></defs><use href="#d"/>`, "", "s.setAttribute('d', 'M9 9h1v1z')", "", "", "0 0 0 0", false},
 	} {

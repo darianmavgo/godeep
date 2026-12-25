@@ -14,6 +14,7 @@ type Motion struct {
 	props             []string // transition-property, nil for all
 	durations, delays []time.Duration
 	eases             []Ease
+	discrete          []bool // transition-behavior: allow-discrete
 	Animations        []Animation
 }
 
@@ -50,10 +51,11 @@ type Transition struct {
 	Prop            string
 	Duration, Delay time.Duration
 	Ease            Ease
+	Discrete        bool // also between values without a way between them
 }
 
 var motionLonghands = map[string][]string{
-	"transition": {"transition-property", "transition-duration", "transition-delay", "transition-timing-function"},
+	"transition": {"transition-property", "transition-duration", "transition-delay", "transition-timing-function", "transition-behavior"},
 	"animation":  {"animation-name", "animation-duration", "animation-delay", "animation-iteration-count", "animation-play-state", "animation-timing-function", "animation-direction", "animation-fill-mode"},
 }
 
@@ -62,7 +64,7 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 	names := motionLonghands[prop]
 	lists := make([][]string, len(names))
 	for _, part := range splitTopCommas(val) {
-		one := []string{"all", "0s", "0s", "ease"}
+		one := []string{"all", "0s", "0s", "ease", "normal"}
 		if prop == "animation" {
 			one = []string{"none", "0s", "0s", "1", "running", "ease", "normal", "none"}
 		}
@@ -84,6 +86,7 @@ func expandMotion(prop, val string, imp bool, order *int, out *[]Decl) {
 				one[5] = low
 			case low == "auto": // as long as its timeline
 			case prop == "transition" && (low == "normal" || low == "allow-discrete"):
+				one[4] = low
 			case prop == "transition":
 				one[0] = tok
 			case slices.Contains([]string{"normal", "reverse", "alternate", "alternate-reverse"}, low):
@@ -175,6 +178,11 @@ func computeMotion(has func(propID) bool, strVal func(propID) string) *Motion {
 	} else {
 		if has(propTransitionEase) {
 			m.eases = parseEases(strVal(propTransitionEase))
+		}
+		if has(propTransitionBehavior) {
+			for _, v := range strings.Split(strVal(propTransitionBehavior), ",") {
+				m.discrete = append(m.discrete, strings.EqualFold(strings.TrimSpace(v), "allow-discrete"))
+			}
 		}
 		if has(propTransitionProperty) {
 			m.props = []string{}
@@ -282,6 +290,9 @@ func (m *Motion) Transition(prop string) (Transition, bool) {
 	if len(m.eases) > 0 {
 		t.Ease = m.eases[at%len(m.eases)]
 	}
+	if len(m.discrete) > 0 {
+		t.Discrete = m.discrete[at%len(m.discrete)]
+	}
 	return t, t.Duration+t.Delay > 0
 }
 
@@ -299,8 +310,6 @@ func covers(name, prop string) bool {
 		return prop == "top" || prop == "right" || prop == "bottom" || prop == "left"
 	case "gap":
 		return prop == "row-gap" || prop == "column-gap"
-	case "translate", "rotate", "scale": // Style has them in one with transform
-		return prop == "transform"
 	}
 	return len(prop) > len(name) && prop[len(name)] == '-' && strings.HasPrefix(prop, name) && name != "transform" && name != "fill" && name != "stroke"
 }
@@ -308,15 +317,19 @@ func covers(name, prop string) bool {
 // Transitions are the properties of an element that take time to go from what
 // they are in old to what they are in st.
 func (st *Style) Transitions(old *Style) []Transition {
-	if m := st.Motion; m == nil || m.durations == nil && m.delays == nil || old == nil || old.Display == "none" || st.Display == "none" {
+	m := st.Motion
+	if m == nil || m.durations == nil && m.delays == nil || old == nil || old.Display == "none" || st.Display == "none" && !st.staysFor() {
 		return nil
 	}
 	var out []Transition
 	for i := range animatables {
-		if p := &animatables[i]; p.name != "pointer-events" && p.moved(old, st) { // which has no way between two values
-			if t, ok := st.Motion.Transition(p.name); ok {
-				out = append(out, t)
-			}
+		p := &animatables[i]
+		way := p.name != "pointer-events" && p.moved(old, st) // which has no way between two values
+		if !way && (m.discrete == nil || p.other == nil || !p.other(old, st)) {
+			continue
+		}
+		if t, ok := m.Transition(p.name); ok && (way || t.Discrete) {
+			out = append(out, t)
 		}
 	}
 	return out

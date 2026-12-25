@@ -758,18 +758,20 @@ func (b *built) trimSpace() {
 	}
 }
 
-// ellipsis ends the line with "…", in place of what doesn't fit before it.
+// ellipsis ends the line with "…", in place of what doesn't fit before it. The
+// dots have the font and the color of the block, whatever they come after.
 func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 	const dots = "…"
 	face := e.styleFace(block)
 	r := Run{Text: dots, Face: face, Color: block.Ink()}
-	for i := len(b.runs) - 1; i >= 0; i-- { // in the style of the text it ends
+	for i := len(b.runs) - 1; i >= 0; i-- {
 		if t := &b.runs[i]; t.Face != nil && t.Text != "" {
-			r.Face, r.Color, r.Node, r.upright = t.Face, t.Color, t.Node, t.upright
+			r.Node = t.Node
 			break
 		}
 	}
 	r.W = r.Face.Measure(dots)
+	b.trimSpace() // what ends the line, not what comes before the dots once it is cut
 	for len(b.runs) > 0 {
 		last := &b.runs[len(b.runs)-1]
 		if b.width+r.W <= maxW {
@@ -794,7 +796,6 @@ func (b *built) ellipsis(e *engine, block *css.Style, maxW float64) {
 		b.width = start
 		b.runs = b.runs[:len(b.runs)-1]
 	}
-	b.trimSpace()
 	b.over = nil
 	b.runs = append(b.runs, r)
 	b.width += r.W

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"weak"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/layout"
@@ -65,7 +66,7 @@ func (p *Page) contextMenu(target *dom.Node, docX, docY float64) *ContextMenu {
 	}
 	m.From.Alone = false
 
-	m.Editable = isEditableNode(target) && !target.HasAttr("readonly") && !disabledField(target) || EditHost(target) != nil
+	m.Editable = isEditableNode(target) && !target.HasAttr("readonly") && !css.Disabled(target) || EditHost(target) != nil
 	if p.selectedAt(target, docX, docY) {
 		m.Selected = p.SelectedText()
 	}

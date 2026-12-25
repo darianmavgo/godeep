@@ -1126,7 +1126,7 @@
       };
       if (!barred(s)) task(() => { if (s.state === "suspended" && !s.byUser) runs(this); });
     }
-    get baseLatency() { return 480 / stateOf(this).rate; }
+    get baseLatency() { return (host("soundRate") ?? 48000) / 100 / stateOf(this).rate; }
     get outputLatency() { const s = stateOf(this); return s.state === "running" ? audio("latency", s.h) : 0; }
     get onerror() { return stateOf(this).onerror ?? null; }
     set onerror(v) { const s = stateOf(this); if (s.onerror) this.removeEventListener("error", s.onerror); s.onerror = typeof v === "function" ? v : null; if (s.onerror) this.addEventListener("error", s.onerror); }

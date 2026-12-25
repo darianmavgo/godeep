@@ -176,6 +176,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
 			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
 			Frame:      &gomiumgio.Frame{Room: app.barRoom, Free: app.barFree},
+			Place:      app.place,
 			OpenFile: func(target string) bool {
 				db, ok := sqliterTarget(context.Background(), env, target)
 				if ok {
@@ -264,6 +265,7 @@ type screenWindow interface {
 	SetOwnBar(ctx context.Context, free image.Rectangle) error
 	OwnBarRoom(ctx context.Context) (left, right int, err error)
 	Raise(ctx context.Context) error
+	Place(ctx context.Context) (wm.Place, error)
 }
 
 // OnScreen gives it the window, before the first frame.
@@ -318,6 +320,14 @@ func (dk *desktop) openFloating(f *gomiumgio.Floating) error {
 	return dk.openGioIn(f.Title(), func(ctx context.Context, scale int) (*wm.Window, error) {
 		return dk.m.NewOver(ctx, f.Title(), int(w)*scale, int(h)*scale, f.Shape(), image.Pt(int(minW), int(minH)).Mul(scale))
 	}, func(_ *material.Theme, close func()) GioApp { return &floatingApp{f, close} })
+}
+
+func (a *gomiumApp) place() (gomiumgio.Place, bool) {
+	if a.win == nil {
+		return gomiumgio.Place{}, false
+	}
+	p, err := a.win.Place(a.ctx)
+	return gomiumgio.Place(p), err == nil
 }
 
 func (a *gomiumApp) setFull(on bool) {

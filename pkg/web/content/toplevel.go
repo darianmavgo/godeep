@@ -41,7 +41,11 @@ func (p *Page) partition(u *url.URL) string {
 
 // tellScreen has p's requests tell of the screen that it has now.
 func (p *Page) tellScreen() {
-	p.asker.SetScreen(fetch.Screen{Width: p.viewportW, Height: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Calm: css.ReducedMotion()})
+	p.asker.SetScreen(p.screenNow())
+}
+
+func (p *Page) screenNow() fetch.Screen {
+	return fetch.Screen{Width: p.viewportW, Height: p.viewportH, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Calm: css.ReducedMotion()}
 }
 
 // screen is what a page with these options will show itself on.

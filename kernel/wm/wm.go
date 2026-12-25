@@ -308,6 +308,7 @@ type Manager struct {
 
 	outputs             // the second monitor (outputs.go)
 	toasts  toastState  // notices at the top right (toast.go)
+	level   levelState  // what a volume or brightness key has set (level.go)
 	pick    pickState   // choosing a part of the screen (pick.go)
 	over    overview    // every window at once (overview.go)
 	dnd     dndState    // something dragged between windows (dnd.go)
@@ -1576,6 +1577,7 @@ func (m *Manager) drawScene(r image.Rectangle) {
 		}
 	}
 	m.drawToasts(r)
+	m.drawLevel(r)
 	m.drawPick(r)
 	m.drawDrag(r)
 }

@@ -160,7 +160,11 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 		Raise:     func() { win.Perform(system.ActionRaise) },
 		OpenFloat: b.float,
 
-		Frame:      frame.strip,
+		Frame: frame.strip,
+		Place: func() (gomiumgio.Place, bool) {
+			p, ok := win.Place()
+			return gomiumgio.Place(p), ok
+		},
 		Fullscreen: &gomiumgio.Fullscreen{Set: frame.setFull, On: frame.isFull},
 	}
 	if out := speakers.New(); out != nil && !b.opts.MuteAudio {

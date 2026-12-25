@@ -45,11 +45,12 @@ type WindowAsk struct {
 
 // Referral is what the page that sends a window on says of itself.
 type Referral struct {
-	Referrer string // the header Referer
-	Origin   string // "" for the user, and for the browser's own pages
-	by       *use   // what the user has done in the page
-	Alone    bool   // the page does it by itself: no click or key came just before
-	Used     int64  // when the last click or key in the page was, in Unix nanoseconds; 0: never
+	Referrer string       // the header Referer
+	Origin   string       // "" for the user, and for the browser's own pages
+	by       *use         // what the user has done in the page
+	Alone    bool         // the page does it by itself: no click or key came just before
+	Used     int64        // when the last click or key in the page was, in Unix nanoseconds; 0: never
+	Ahead    *fetch.Ahead // pages that the page has asked for already
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
@@ -57,6 +58,9 @@ type Referral struct {
 func (p *Page) Referral(to string, by *dom.Node) Referral {
 	did := p.use()
 	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load()}
+	if p.spec != nil {
+		from.Ahead = &p.spec.pages
+	}
 	base := p.Base
 	if base == nil {
 		base = &url.URL{}
@@ -575,6 +579,9 @@ func (p *Page) saves(n *dom.Node, to string) bool {
 	}
 	if p.noDownloads {
 		p.Console = append(p.Console, ConsoleEntry{Level: "error", Text: "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag 'allow-downloads' is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details."})
+		return true
+	}
+	if name := n.Get("download"); p.leads(to, n, nil, nil, &name) {
 		return true
 	}
 	ask := WindowAsk{Do: WindowDownload, Window: p.win.top(), URL: to, From: p.Referral(to, n), Name: n.Get("download")}

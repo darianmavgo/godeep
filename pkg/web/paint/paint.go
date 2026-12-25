@@ -216,8 +216,8 @@ func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img 
 	}
 	size := img.Bounds().Size()
 	iw, ih := float64(size.X), float64(size.Y)
-	if n != nil && n.Tag == "img" && n.Density > 0 {
-		iw, ih = iw/float64(n.Density), ih/float64(n.Density)
+	if n != nil && n.Tag == "img" {
+		iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 	}
 	x, y, w, h := st.FitObject(x1-x0, y1-y0, iw, ih)
 	r := snapped(x0*p.s, (y0+p.offY)*p.s, x1*p.s, (y1+p.offY)*p.s)
@@ -378,6 +378,7 @@ func (p painter) box(b *layout.Box) {
 
 // straight paints b as it is before it is turned.
 func (p painter) straight(b *layout.Box) {
+	cuts := !b.Anon && b.Style != nil && b.Style.Overflow == "hidden" && (b.Node == nil || b.Node.Tag != "html" && b.Node.Tag != "body")
 	if b.Caption != [2]float64{} { // the background and the border are those of the table without its captions
 		grid := *b
 		grid.Y += b.Caption[0]
@@ -389,7 +390,6 @@ func (p painter) straight(b *layout.Box) {
 		b = &rest
 	}
 	ownRad := boxRadius(b)
-	isRoot := b.Node != nil && (b.Node.Tag == "html" || b.Node.Tag == "body")
 	by := b.Y + p.offY
 	out := outside(b)
 	inView := (b.H <= 0 || by+b.H+out >= p.minY && by-out <= p.maxY) && (b.W <= 0 || b.X+b.W+out >= p.minX && b.X-out <= p.maxX)
@@ -400,7 +400,7 @@ func (p painter) straight(b *layout.Box) {
 	}
 
 	// If what it clips can't be seen, only layers that are placed further out can.
-	if !inView && len(b.Layers) == 0 && b.Style != nil && b.Style.Overflow == "hidden" && !isRoot {
+	if !inView && len(b.Layers) == 0 && cuts {
 		return
 	}
 
@@ -461,7 +461,7 @@ func (p painter) straight(b *layout.Box) {
 	childPainter := p
 	clippedOut := false
 	var unclip func() // puts back what the content painted outside round corners
-	if !isRoot && b.Style != nil && b.Style.Overflow == "hidden" {
+	if cuts {
 		var ok bool
 		childPainter, unclip, ok = p.into(b)
 		clippedOut = !ok

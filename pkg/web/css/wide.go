@@ -154,15 +154,17 @@ func inheritProp(st, from *Style, id propID) {
 	case propFlexBasis:
 		st.FlexBasis = from.FlexBasis
 	case propTransform:
-		st.Transform = from.Transform
+		st.setTransform(from.onlyTransform())
+	case propTranslate, propRotate, propScale:
+		st.setMove(int(id-propTranslate), from.ownMove(int(id-propTranslate)))
 	case propPerspective, propPerspectiveOrigin, propTransformStyle, propBackface:
 		st.Space = from.Space
 	case propTransformOrigin:
 		st.TransformOrigin = from.TransformOrigin
 	case propGap:
-		st.Gap, st.RowGap, st.ColGap = from.Gap, from.RowGap, from.ColGap
+		st.RowGap, st.HasRowGap, st.ColGap, st.HasColGap = from.RowGap, from.HasRowGap, from.ColGap, from.HasColGap
 	case propRowGap:
-		st.RowGap = from.RowGap
+		st.RowGap, st.HasRowGap = from.RowGap, from.HasRowGap
 	case propColumnGap:
 		st.ColGap, st.HasColGap = from.ColGap, from.HasColGap
 	case propCounterReset, propCounterIncrement, propCounterSet:
@@ -306,7 +308,7 @@ func inheritProp(st, from *Style, id propID) {
 		st.TextOverflow = from.TextOverflow
 	case propTransitionProperty, propTransitionDuration, propTransitionDelay,
 		propAnimationName, propAnimationDuration, propAnimationDelay, propAnimationCount, propAnimationState,
-		propTransitionEase, propAnimationEase, propAnimationDirection, propAnimationFill, propAnimationComposition,
+		propTransitionEase, propTransitionBehavior, propAnimationEase, propAnimationDirection, propAnimationFill, propAnimationComposition,
 		propAnimationTimeline, propAnimationRangeStart, propAnimationRangeEnd:
 		st.Motion = from.Motion
 	case propScrollLineName, propScrollLineAxis, propViewLineName, propViewLineAxis, propViewLineInset, propTimelineScope:

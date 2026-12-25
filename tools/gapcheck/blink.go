@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"fmt"
 	"io/fs"
@@ -243,9 +244,82 @@ func cause(s string) string {
 	return s
 }
 
-// writeBlink lists the failures by what they say, those of most files first,
-// and then by file.
-func writeBlink(all []tested) string {
+var named = regexp.MustCompile(`[a-z]+(?:-[a-z]+)+|property '?<?([a-z]+)|\.([a-zA-Z]\w+)|\b([a-z]+[A-Z]\w*)`)
+
+// touches is the property or member named in s that most of the saved sites
+// use, and how many do. Words that may mean something else don't count.
+func touches(s string, u usage) (name string, sites int) {
+	for _, m := range named.FindAllStringSubmatch(s, -1) {
+		word := m[1] + m[2] + m[3]
+		if word == "" {
+			word = m[0]
+		}
+		if word == "prototype" { // of what is tested, not it itself
+			continue
+		}
+		for m[1]+m[2]+m[3] == "" && u["prop "+word] == 0 && strings.Contains(word, "-") {
+			word = word[:strings.LastIndex(word, "-")] // the name of a file: border-width-valid
+		}
+		n := u["prop "+word]
+		if m[1] == "" && !commonNames[word] {
+			n = max(n, u["name "+word])
+		}
+		if n > sites {
+			name, sites = word, n
+		}
+	}
+	return name, sites
+}
+
+// folder is the area that a file is of.
+func folder(name string) string {
+	dir := strings.SplitN(name, "/", 4)
+	return strings.Join(dir[:max(1, min(len(dir)-1, 2+strings.Count("/"+dir[0]+"/", "/blink/")))], "/")
+}
+
+// area is what fails in a folder.
+type area struct {
+	name         string
+	files, tests int
+	sites        int    // that use what most of them use of what fails
+	what         string // that is
+	example      string // of it
+}
+
+// areas are those with failures, first what most sites use.
+func areas(all []tested, u usage) []area {
+	in := map[string]*area{}
+	for _, t := range all {
+		if len(t.failed) == 0 {
+			continue
+		}
+		k := folder(t.name)
+		a := in[k]
+		if a == nil {
+			a = &area{name: k, example: t.name + ": " + t.failed[0].Q}
+			in[k] = a
+		}
+		a.files++
+		a.tests += len(t.failed)
+		for _, g := range t.failed {
+			if what, n := touches(strings.Split(path.Base(t.name), ".")[0]+" "+g.Q, u); n > a.sites {
+				a.sites, a.what, a.example = n, what, t.name+": "+g.Q
+			}
+		}
+	}
+	var out []area
+	for _, a := range in {
+		out = append(out, *a)
+	}
+	slices.SortFunc(out, func(a, b area) int {
+		return cmp.Or(b.sites-a.sites, b.files-a.files, strings.Compare(a.name, b.name))
+	})
+	return out
+}
+
+// writeBlink lists the failures by area, by what they say, those of most files
+// first, and then by file.
+func writeBlink(all []tested, u usage) string {
 	type reason struct {
 		files, tests int
 		example      string
@@ -264,8 +338,7 @@ func writeBlink(all []tested) string {
 				reasons[k].files++
 			}
 		}
-		dir := strings.SplitN(t.name, "/", 4)
-		k := strings.Join(dir[:max(1, min(len(dir)-1, 2+strings.Count("/"+dir[0]+"/", "/blink/")))], "/")
+		k := folder(t.name)
 		if folders[k] == nil {
 			folders[k] = &tested{}
 		}
@@ -276,6 +349,10 @@ func writeBlink(all []tested) string {
 	b.WriteString("By folder: how many of the tests Chromium passes Gomium does\n\n")
 	for _, k := range slices.Sorted(maps.Keys(folders)) {
 		fmt.Fprintf(&b, "%6d of %6d  %s\n", folders[k].same, folders[k].passed, k)
+	}
+	b.WriteString("\nWhat fails, by how many saved sites use it\n\n")
+	for _, a := range areas(all, u) {
+		fmt.Fprintf(&b, "sites %d  %s: %d files, %d tests  %s\n    %s\n", a.sites, a.name, a.files, a.tests, a.what, strings.ReplaceAll(a.example, "\n", " "))
 	}
 	b.WriteString("\nBy what they say\n\n")
 	keys := slices.Collect(maps.Keys(reasons))
