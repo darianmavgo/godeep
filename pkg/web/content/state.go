@@ -47,7 +47,16 @@ func (p *Page) setFocusState(n *dom.Node) {
 	if n != nil && n.Tag != "iframe" { // which only has it within
 		one = []*dom.Node{n}
 	}
-	p.focusOn = p.setState(dom.Focus, p.focusOn, one)
+	// So do the hosts of the shadow trees that it is in.
+	on := one
+	for up := n; up != nil && one != nil; {
+		if up.Parent == nil && up.ShadowHost != nil {
+			on, up = append(on, up.ShadowHost), up.ShadowHost
+		} else {
+			up = up.Parent
+		}
+	}
+	p.focusOn = p.setState(dom.Focus, p.focusOn, on)
 	p.showFocus()
 	p.focusIn = p.setState(dom.FocusWithin, p.focusIn, chain(n))
 }
@@ -58,7 +67,7 @@ func (p *Page) setFocusState(n *dom.Node) {
 func (p *Page) showFocus() {
 	var shown []*dom.Node
 	r := p.ring
-	for _, n := range p.focusOn {
+	for _, n := range p.focusOn[:min(1, len(p.focusOn))] { // not the hosts
 		if r.said && r.shown || !r.said && (r.keys || !r.mouse || TakesText(n)) {
 			shown = append(shown, n)
 		}
