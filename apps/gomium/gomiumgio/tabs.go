@@ -65,6 +65,7 @@ type Window struct {
 	marks     markBar
 	card      tabCard
 	loads     loadList
+	starred   starBubble
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]

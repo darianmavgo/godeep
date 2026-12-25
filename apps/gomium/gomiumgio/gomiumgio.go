@@ -596,6 +596,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.infoOverlay(gtx)
 	if !bare {
 		w.loadsOverlay(gtx)
+		w.starOverlay(gtx)
 	}
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
@@ -661,6 +662,11 @@ func (w *Tab) keys(gtx layout.Context) {
 			}
 			if w.info.open {
 				w.info.open = false
+				continue
+			}
+			if w.win.starred.tab == w {
+				w.win.shutStar(true)
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 				continue
 			}
 			if w.web.away != nil { // only the page knows if it takes the key
@@ -748,7 +754,11 @@ func (w *Tab) buttons(gtx layout.Context) {
 		}
 	}
 	if w.starBtn.Clicked(gtx) {
-		w.ToggleBookmark()
+		if w.win.starred.tab == w {
+			w.win.shutStar(true)
+		} else {
+			w.star()
+		}
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
