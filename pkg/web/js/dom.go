@@ -1311,6 +1311,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
 		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "toPx": // a length of a part of a drawing in pixels; percentages are of the third argument
+		if host, ok := d.host.(interface {
+			LengthToPx(n *dom.Node, v string, of float64) (float64, bool)
+		}); ok {
+			if px, ok := host.LengthToPx(n, toStr(arg(1)), toFloat(arg(2))); ok {
+				return px, nil
+			}
+		}
+		return nil, nil
+	case "svgFrame": // how a drawing stands in the window, and its size, nil if it is not shown
+		if host, ok := d.host.(interface {
+			SVGFrame(*dom.Node) ([8]float64, bool)
+		}); ok {
+			if f, ok := host.SVGFrame(n); ok {
+				return []any{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]}, nil
+			}
+		}
+		return nil, nil
+	case "svgLaid": // whether a part of a drawing has a box
+		host, ok := d.host.(interface{ SVGLaid(*dom.Node) bool })
+		return ok && d.shown(n) && host.SVGLaid(n), nil
 	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
 		if host, ok := d.host.(interface {
 			SVGTurn(*dom.Node) ([6]float64, bool)

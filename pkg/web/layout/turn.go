@@ -132,6 +132,23 @@ type turning struct {
 	in  *turning
 }
 
+// At is where a point in the layout of target is shown.
+func (ix *Index) At(target *dom.Node, x, y float64) (float64, float64) {
+	if len(ix.turned) == 0 {
+		return x, y
+	}
+	for n := target; n != nil; n = n.Parent {
+		if ix.boxes[n] == nil {
+			continue
+		}
+		for t := ix.turned[n]; t != nil; t = t.in {
+			x, y = t.box.Turn.At(t.box, x, y)
+		}
+		break
+	}
+	return x, y
+}
+
 // Turned is where a rectangle in the layout of target is shown.
 func (ix *Index) Turned(target *dom.Node, x, y, w, h float64) (float64, float64, float64, float64) {
 	if len(ix.turned) == 0 {

@@ -2236,7 +2236,7 @@ func (p *Page) ScrollSize(n *dom.Node) (w, h float64, ok bool) { return p.boxInd
 // view is what is in the window.
 func (p *Page) view() layout.View {
 	_, h, _, _ := p.Viewport()
-	return layout.View{Top: p.scrollY, H: h}
+	return layout.View{Top: p.scrollY, H: h, Part: p.svgPart}
 }
 
 // settleStyles brings the styles up to date for a script that asks for one of
