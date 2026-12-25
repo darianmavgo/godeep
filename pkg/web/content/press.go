@@ -155,6 +155,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 		case isEditableNode(cur):
 			focus(cur)
 			p.pressField(cur, docX, docY, extend)
+			if layout.IsDate(cur) {
+				p.pressDate(cur, docX)
+			}
 			res.Changed = true
 			return res
 		case isRange(cur):
@@ -178,7 +181,11 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			if layout.IsMenu(sel) {
 				p.openMenu(sel)
 			} else if cur.Tag == "option" && !layout.Disabled(cur) {
-				p.choose(sel, cur, &res)
+				if sel.HasAttr("multiple") && (p.Held.Ctrl || p.Held.Meta || extend || p.Held.Shift) {
+					p.chooseMore(sel, cur, extend || p.Held.Shift, &res)
+				} else {
+					p.choose(sel, cur, &res)
+				}
 			}
 			return res
 		case takesFocus(cur) && (host == nil || cur.Tag == "button"): // a link in what is edited doesn't

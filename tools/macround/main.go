@@ -7,12 +7,11 @@
 //	go build -o bin/macround.exe ./tools/macround
 //	bin/macround.exe status
 //
-// What it refuses: a restart while someone uses the Mac (-now needs the
-// owner's own words), an install without a backup that reads well, commands
-// on the Mac that change something (exec), typing anywhere but in a terminal,
-// and input within 15 minutes after somebody else used the Mac. It deletes
-// nothing on the Mac and overwrites nothing in
-// godeep-private.
+// What it refuses: an install without a backup that reads well, commands on the
+// Mac that change something (exec), typing anywhere but in a terminal, and
+// closing a window that somebody else may have used. It deletes nothing on the
+// Mac and overwrites nothing in godeep-private. It doesn't wait for unused
+// minutes: the owner asked for that on 2026-12-24.
 package main
 
 import (
@@ -34,12 +33,11 @@ const usage = `usage: macround COMMAND
                                  nofakes, vet, and the tests of what differs from BASE
   check [-run TESTS] PACKAGE...   tests of the working tree
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
-  install COMMIT -backup NAME [-for 15m | -now "the owner's words"]
-                                 wait, back up, start COMMIT once, look at it
-  restart [-for 15m | -now "the owner's words"]
+  install COMMIT -backup NAME    back up, start COMMIT once, look at it
+  restart                        at once
   gomium [-mode chromium162] [URL]
                                  a Gomium window with the debug log
-  do [-quiet 20s] STEP...        key:COMBO type:TEXT click:X,Y wait:2s shot:NAME
+  do [-theirs] STEP...           key:COMBO type:TEXT click:X,Y wait:2s shot:NAME
                                  (X,Y in the picture's pixels; type only in a terminal)
   exec COMMAND                   a command that only reads
   wasmstop                       try it on the Mac; if it fails, turn it off
@@ -75,10 +73,9 @@ func run(ctx context.Context, args []string) error {
 	name, args := args[0], args[1:]
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	unused := fs.Duration("for", 15*time.Minute, "how long nobody may have used the Mac")
-	now := fs.String("now", "", "the owner's own words that allow it at once")
 	bak := fs.String("backup", "", "name of the backup")
 	mode := fs.String("mode", "chromium162", "Gomium's mode")
-	quiet := fs.Duration("quiet", 20*time.Second, "how long nobody may have used the Mac")
+	theirs := fs.Bool("theirs", false, "close a window that somebody else may have used; only after a look at it")
 	msg := fs.String("m", "", "message of the commit")
 	forPlace := fs.Duration("place", time.Hour, "how long to wait for a place for heavy jobs")
 	only := fs.String("run", "", "only the tests whose names match")
@@ -133,16 +130,16 @@ func run(ctx context.Context, args []string) error {
 		if err := need(1); err != nil {
 			return err
 		}
-		return m.install(ctx, rest[0], *bak, *unused, *now)
+		return m.install(ctx, rest[0], *bak)
 	case "restart":
-		return m.restart(ctx, *unused, *now)
+		return m.restart(ctx)
 	case "gomium":
-		return m.gomium(ctx, *mode, strings.Join(rest, " "), *quiet)
+		return m.gomium(ctx, *mode, strings.Join(rest, " "))
 	case "do":
 		if err := need(1); err != nil {
 			return err
 		}
-		return m.do(ctx, rest, *quiet)
+		return m.do(ctx, rest, *theirs)
 	case "exec":
 		if err := need(1); err != nil {
 			return err

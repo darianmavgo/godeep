@@ -368,6 +368,7 @@ type Page struct {
 	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
+	imageAt [2]int             // where in it the picture that sends a form was clicked
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string

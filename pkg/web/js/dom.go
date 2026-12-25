@@ -585,6 +585,11 @@ func (d *DOM) call(a []any) (res any, err error) {
 			}
 		}
 		return nil, nil
+	case "fieldValue": // of an input, without what doesn't fit its type
+		if host, ok := d.host.(interface{ FieldValue(*dom.Node) string }); ok && n != nil {
+			return host.FieldValue(n), nil
+		}
+		return n.Get("value"), nil
 	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
 		host, ok := d.host.(interface {
 			FieldSelection(*dom.Node) (from, to int, back bool)
