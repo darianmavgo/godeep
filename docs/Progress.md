@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1197 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1198 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1488,6 +1488,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Accessibility domain | 2026-12-25 10:15 | n/a | n/a | The accessibility tree by Chromium's rules, for the pane beside Styles and the tree in Elements: roles, names with all their sources, descriptions, states and why a node is ignored; the same as Chromium 162's saved answers on four pages and for the commands. Left: loadComplete and nodesUpdated (no live updates), frames, aria-owns, the inner parts of date, color, meter and media controls, table heuristics by color. Not run on the Mac |
+| Animation domain | 2026-12-25 10:39 | n/a | n/a | The Animations panel shows a page's CSS animations, transitions and script animations, pauses, seeks and retimes them, and sets the pace of the page's animation time. 46 steps give what Chromium 162 gives (times and cssId values left out); the panel seen working in Chromium's own page. A bottom panel no longer lies below the window (contain: size in a stretched column). Left: resolveAnimation (needs Runtime's objects), animations of frames that load after enable, CSS animations that follow scrolling; not run in the Gomium window |
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Autofill domain | 2026-12-25 09:48 | n/a | n/a | trigger fills a form with an address or a card, with what the panel shows of it (addressFormFilled), tested on a local page (TestAutofill). Left: offering the test addresses on a field in the window, words other than English, country formats, forms that go on in frames, a comparison with Chromium 162 |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |

@@ -69,7 +69,7 @@ func (p *Page) animateHost(op string, a []any) any {
 	flag := func(i int) bool { b, _ := arg(i).(bool); return b }
 	switch op {
 	case "timelineNow":
-		return p.Runtime.TaskMS()
+		return p.motionMS()
 	case "animations":
 		return p.animations(toIntAny(arg(0)), flag(1))
 	case "easing":
@@ -87,6 +87,10 @@ func (p *Page) animateHost(op string, a []any) any {
 		if run := m.byID(toIntAny(arg(0))); run != nil && run.key.ofCSS() {
 			return p.motionRow(run)
 		}
+	case "motionSpied":
+		p.spied(arg(0), flag(1))
+	case "motionPace":
+		return p.MotionRate()
 	case "motionFrames":
 		if run := m.byID(toIntAny(arg(0))); run != nil && run.key.ofCSS() {
 			return p.motionFrames(run, flag(1))
@@ -126,7 +130,7 @@ func (p *Page) animateHost(op string, a []any) any {
 		}
 		if run.rate, run.own = number(arg(2)), run.own || flag(4); flag(3) {
 			run.paused = false
-			run.goFrom(p.Runtime.TaskNow(), millis(arg(1)))
+			run.goFrom(p.motionNow(), millis(arg(1)))
 		} else {
 			run.paused, run.held = true, millis(arg(1))
 		}
@@ -218,7 +222,7 @@ func (p *Page) scriptMotion(a []any) *motion {
 		run.phase, run.times, run.own = old.phase, old.times, true
 	}
 	if flag(13) && s.rate != 0 {
-		run.goFrom(p.Runtime.TaskNow(), millis(arg(11)))
+		run.goFrom(p.motionNow(), millis(arg(11)))
 	} else {
 		run.paused, run.held = true, millis(arg(11))
 	}
@@ -243,7 +247,7 @@ func (p *Page) commitMotion(a []any) any {
 	if !ok {
 		return nil
 	}
-	of := p.composed(st, p.Runtime.TaskNow(), func(o *motion) bool { return o.id != run.id && (o.key.ofCSS() || !run.key.ofCSS() && o.id < run.id) }, func() []layer {
+	of := p.composed(st, p.motionNow(), func(o *motion) bool { return o.id != run.id && (o.key.ofCSS() || !run.key.ofCSS() && o.id < run.id) }, func() []layer {
 		if a[20] == nil {
 			return nil
 		}
@@ -367,7 +371,7 @@ func (p *Page) scriptShows(run *motion, st css.Step) (l layer, ok bool) {
 		far, ok := lineProgress(&a, s.lineFar())
 		return layer{frames: st.FramesOf(s.frames), far: s.ease.At(far), ease: css.Linear}, ok
 	}
-	at := run.at(p.Runtime.TaskNow())
+	at := run.at(p.motionNow())
 	if !p.motions.shown && !run.paused { // its end at once, if it stays
 		if at = never; s.rate < 0 {
 			at = longAgo

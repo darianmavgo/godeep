@@ -531,6 +531,9 @@ func columnOfParts(b *Box) bool {
 	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
 		return false
 	}
+	if b.Style.Contains(css.ContainSize) && len(b.Children) > 0 { // it was not as high as what is in it
+		return true
+	}
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
 		if c.Anon || c.Style == nil || outOfFlow(c.Style) {
 			return false

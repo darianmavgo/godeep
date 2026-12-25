@@ -175,6 +175,7 @@ type own struct {
 
 func newOwn(t *testing.T, address string) *own {
 	o := &own{t: t, b: newTab(t, address)}
+	o.b.page.ShowMotion()
 	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		o.b.tick()
 	}

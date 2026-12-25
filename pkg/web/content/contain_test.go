@@ -2,6 +2,16 @@ package content
 
 import "testing"
 
+// TestContainStretched: a column that is as big as if it were empty, but as high as
+// its row, with another in it.
+func TestContainStretched(t *testing.T) {
+	p := loadHTML(t, `<!DOCTYPE html><style>body{margin:0}.v,.h{display:flex;position:relative}.v{flex-direction:column}.c{contain:layout size style}</style>
+<div class=h style="height:300px"><div class="v c" style="flex:0 0 100px"><div class=v id=in style="flex:auto;overflow:hidden">
+<div class="v c" id=big style="flex:auto"><div style="height:300px"></div></div><div class="v c" id=low style="flex:none;flex-basis:80px"></div></div></div></div><script>1</script>`)
+	defer p.Close()
+	evals(t, p, [][2]string{{`["in", "big", "low"].map(i => document.getElementById(i).offsetHeight).join(" ")`, "300 220 80"}})
+}
+
 // The answers are Chrome's, but for m and l, which are off the screen: there
 // content-visibility: auto still counts what is in it.
 func TestContain(t *testing.T) {

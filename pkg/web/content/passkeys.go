@@ -60,7 +60,9 @@ type PasskeyAnswer struct {
 }
 
 // passkeys holds them for a page and its frames.
-type passkeys struct{ of atomic.Pointer[Authenticators] }
+type passkeys struct {
+	of atomic.Pointer[Authenticators]
+}
 
 // SetAuthenticators has a answer the page and its frames, or with nil nobody.
 func (p *Page) SetAuthenticators(a Authenticators) {
