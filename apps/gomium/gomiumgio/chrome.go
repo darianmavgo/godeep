@@ -341,22 +341,13 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	} else {
 		rrect(gtx, sz, r, fillc)
 	}
-	chip := gtx.Dp(24)
-	c := image.Pt(gtx.Dp(17), sz.Y/2)
-	st := op.Offset(c.Sub(image.Pt(chip/2, chip/2))).Push(gtx.Ops)
-	rrect(gtx, image.Pt(chip, chip), chip/2, w.pal.chip)
-	st.Pop()
-	left := gtx.Dp(37)
-	w.omni.left = 0
-	if siteOf(w.currentURL()) != "" { // what the site may use is behind it
-		w.win.iconButton(gtx, &w.info.btn, image.Rect(0, 0, chip, chip).Add(c.Sub(image.Pt(chip/2, chip/2))), "search", 16, chip/2, color.NRGBA{}, w.pal.icon, true)
+	w.omni.left = w.siteChip(gtx, sz.Y)
+	left := w.omni.left + gtx.Dp(8)
+	if siteOf(w.currentURL()) != "" {
 		left = w.useSign(gtx, left, sz.Y)
-		w.omni.left = c.X + chip/2
 		if w.info.inUse != "" {
 			w.omni.left = left
 		}
-	} else {
-		drawIcon(gtx, "search", c, gtx.Dp(16), w.pal.icon)
 	}
 
 	// From the right: the bookmark star and, for a table, its rows.

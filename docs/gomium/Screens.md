@@ -42,8 +42,8 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 32 | Tabs | groups with names and colours | none | source |
 | 33 | Tabs | dragging a tab out into a window of its own | none | source |
 | 34 | Tab search | a panel with a search field, icons and recently closed tabs | a menu with titles | source |
-| 35 | Address bar | an icon for the site's settings on pages of the web | a magnifying glass on an error page too | seen |
-| 36 | Address bar | "Chromium" and its icon before chrome:// pages | a magnifying glass | source |
+| 35 | Address bar | an icon for the site's settings, or "Not secure", "File"; a magnifying glass only while one types and on a new tab | the same, and a click on it says how the page came. Pictures over http: on an https: page don't change it yet | done |
+| 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |
 | 37 | Address bar | the address completes itself while typing | only rows below | source |
 | 38 | Address bar | suggestions from the search engine | built, off | source |
 | 39 | Address bar | hints on buttons when the mouse rests on them | none | source |
