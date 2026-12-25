@@ -20,6 +20,7 @@
   _int.__aim = g.__aim;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
+  _int.__caught = __caught;
   _int.__farNode = g.__farNode;
   _int.__take = g.__take;
   _int.__handler = g.__handler;

@@ -45,7 +45,7 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 	if !p.Go(func(context.Context) { ran <- m.Run(ctx) }) {
 		return proc.ErrKilled
 	}
-	p.Go(func(context.Context) { wmInput(ctx, env.Dev, m, p, nil, nil) })
+	p.Go(func(context.Context) { wmInput(ctx, env.Dev, m, p, nil, nil, nil) })
 
 	clock, err := m.NewWindow(ctx, "clock", 240, 40)
 	if err != nil {
@@ -126,11 +126,13 @@ func wmCmd(ctx context.Context, env Env, p *proc.Proc, args []string) error {
 // its queue drops events once it is full, and a dropped F3 looks the same
 // as a dead key. Brightness already had to work this way.
 //
+// lit, when set, hears of the brightness that a key has set.
+//
 // touched, when set, is called for everything the person does, or a program
 // at another computer.
-func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc, touched func(program bool), onFn func(action string)) {
+func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc, touched func(program bool), onFn func(action string), lit func(nits int)) {
 	steps := make(chan int, 8)
-	p.Go(func(context.Context) { brightnessKeys(ctx, mgr, steps) })
+	p.Go(func(context.Context) { brightnessKeys(ctx, mgr, steps, lit) })
 	subs := map[input.Source]bool{}
 	t := time.NewTicker(500 * time.Millisecond)
 	defer t.Stop()
@@ -156,7 +158,7 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc,
 								case steps <- step:
 								default: // a burst of presses: drop the extras
 								}
-							} else if e.Kind == input.KeyDown && onFn != nil {
+							} else if e.Kind != input.KeyUp && action != "" && onFn != nil {
 								onFn(action)
 							}
 							continue
@@ -178,12 +180,13 @@ func wmInput(ctx context.Context, mgr *dev.Manager, m *wm.Manager, p *proc.Proc,
 // brightness, else 0. ok is false when Fn is held (the key stays F1–F12),
 // when a modifier is held, and for every other key. A release is ok with
 // step 0 so the terminal does not see a key that the row already took.
+// A held key goes on for brightness and volume; for the rest the action is "".
 func macKey(e input.Event) (step int, action string, ok bool) {
-	if e.Kind != input.KeyDown && e.Kind != input.KeyUp {
+	if e.Kind != input.KeyDown && e.Kind != input.KeyUp && e.Kind != input.KeyRepeat {
 		return 0, "", false
 	}
 	action, ok = input.MacFunction(e.Code, e.Fn, e.Mods)
-	if !ok || e.Kind != input.KeyDown {
+	if !ok || e.Kind == input.KeyUp {
 		return 0, action, ok
 	}
 	switch action {
@@ -191,6 +194,11 @@ func macKey(e input.Event) (step int, action string, ok bool) {
 		return -1, action, true
 	case input.FnBrightnessUp:
 		return 1, action, true
+	case input.FnVolumeDown, input.FnVolumeUp:
+	default:
+		if e.Kind == input.KeyRepeat {
+			return 0, "", true
+		}
 	}
 	return 0, action, true
 }
@@ -217,7 +225,7 @@ func nextNits(cur, dir int) int {
 
 // brightnessKeys applies brightness steps, one at a time, to the first
 // device that has a backlight.
-func brightnessKeys(ctx context.Context, mgr *dev.Manager, steps <-chan int) {
+func brightnessKeys(ctx context.Context, mgr *dev.Manager, steps <-chan int, lit func(nits int)) {
 	for {
 		var dir int
 		select {
@@ -231,7 +239,9 @@ func brightnessKeys(ctx context.Context, mgr *dev.Manager, steps <-chan int) {
 				continue
 			}
 			if cur := b.Brightness(); cur > 0 {
-				b.SetBrightness(ctx, nextNits(cur, dir))
+				if nits, err := b.SetBrightness(ctx, nextNits(cur, dir)); err == nil && lit != nil {
+					lit(nits)
+				}
 			}
 			break
 		}

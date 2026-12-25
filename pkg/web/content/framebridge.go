@@ -95,10 +95,16 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 		return f.bridge != nil
 	}
 	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
-	if src != "" && src != "about:blank" || n.Get("srcdoc") != "" || p.Runtime == nil || p.frameRoom() <= 0 || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
+	return (src == "" || src == aboutBlank) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
+}
+
+// emptyFrame shows an empty page in the iframe n, which has nothing yet, as
+// blankFrame does.
+func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
+	if p.Runtime == nil || p.frameRoom() <= 0 || !p.inDocument(n) || !p.ownFrame(n, frameSource{inherits: true}) {
 		return false
 	}
-	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: p.nameOf(n)}
+	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<!doctype html><html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: name}
 	opt := p.frameOptions(n, f, 300, 150)
 	opt.Settle = 0
 	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)
@@ -107,6 +113,7 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	}
 	sub.URL = "about:blank"
 	f.page = sub
+	sub.shownBy = shownBy{p, n}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}

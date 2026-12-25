@@ -204,5 +204,6 @@ func (c *crule) at(near uint16) *crule {
 		}
 		c.nearer[near] = v
 	}
+	v.r.place = c.r.place // it may move when the media changes
 	return v
 }

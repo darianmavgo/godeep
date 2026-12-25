@@ -110,6 +110,8 @@ type Options struct {
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
 	frameCount          *atomic.Int32            // frames in the tab; nil for its page
+	joint               *joint                   // as frameCount
+	onStep              func(*Page)              // see Page.step
 
 	// AsyncImages makes LoadHTMLWithOptions return once HTML, CSS and layout
 	// are ready, without waiting for <img> and CSS background-image
@@ -137,6 +139,8 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Where, if not nil, tells of the screen that the page is on. Any goroutine may ask.
+	Where func() Display
 	// Load, made from the context of the load, ends the loading of what the
 	// document names (its sheets, scripts, pictures and frames) while the page
 	// lives on: the stop button. Nil: only the end of the page ends it.
@@ -209,6 +213,8 @@ type Page struct {
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
 	PendingReload     bool
+	holdScroll        bool // see HoldsScroll
+	pendingNavPush    bool // PendingNav makes a new entry in any case
 	refresh           refresh
 	loadEnded         bool                 // the load event is over
 	leaveHeard        *atomic.Bool         // a script hears of beforeunload; shared with the frames
@@ -363,6 +369,10 @@ type Page struct {
 	lastFocused         *dom.Node
 	viewportW           float64
 	ratio               float64 // see SetPixelRatio
+	where               func() Display
+	display             Display // the last answer of where
+	shownBy             shownBy
+	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	scrollY             float64
@@ -426,6 +436,8 @@ type Page struct {
 	onConsole                             func(level, text string) // is told of each line of the console
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
+	joint                                 *joint
+	onStep                                func(*Page)
 	top                                   *url.URL // the page in the address bar
 	motions                               motions
 	upgrades                              atomic.Bool // csp.Upgrades, for any goroutine
@@ -788,6 +800,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
 		history:             opt.History,
+		joint:               cmp.Or(opt.joint, new(joint)),
+		onStep:              opt.onStep,
 		ports:               opt.ports,
 		onSpend:             opt.onSpend,
 		noPopups:            opt.noPopups,
@@ -817,6 +831,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		asker:               asker,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
+		where:               opt.Where,
 		viewportH:           vh,
 		skipExternalScripts: opt.SkipExternalScripts,
 		wallClock:           opt.WallClock,
@@ -835,6 +850,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		came:                opt.came,
 		visit:               opt.Visit,
 		spawn:               spawner(opt.Spawn),
+	}
+	if out.joint.page == nil {
+		out.joint.page = out
 	}
 	out.srcdoc = opt.srcdoc
 	out.asks = ask
@@ -959,7 +977,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

@@ -1,7 +1,7 @@
 //go:build !godeep
 
 // Command macround is the round that brings a commit of main onto the Mac over
-// GoOutside: build, test, wait until nobody uses the Mac, back up its
+// GoOutside: build, test, save the logs, back up its
 // database, start the commit once, look at it, and keep the logs.
 //
 //	go build -o bin/macround.exe ./tools/macround
@@ -9,7 +9,7 @@
 //
 // What it refuses: an install without a backup that reads well, commands on the
 // Mac that change something (exec), typing anywhere but in a terminal, and
-// closing a window that somebody else may have used. It deletes nothing on the
+// input once somebody else may have used the Mac (-theirs). It deletes nothing on the
 // Mac and overwrites nothing in godeep-private. It doesn't wait for unused
 // minutes: the owner asked for that on 2026-12-24.
 package main
@@ -35,7 +35,7 @@ const usage = `usage: macround COMMAND
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
   install COMMIT -backup NAME    back up, start COMMIT once, look at it
   restart                        at once
-  gomium [-mode chromium162] [URL]
+  gomium [-theirs] [-mode chromium162] [URL]
                                  a Gomium window with the debug log
   do [-theirs] STEP...           key:COMBO type:TEXT click:X,Y wait:2s shot:NAME
                                  (X,Y in the picture's pixels; type only in a terminal)
@@ -75,7 +75,7 @@ func run(ctx context.Context, args []string) error {
 	unused := fs.Duration("for", 15*time.Minute, "how long nobody may have used the Mac")
 	bak := fs.String("backup", "", "name of the backup")
 	mode := fs.String("mode", "chromium162", "Gomium's mode")
-	theirs := fs.Bool("theirs", false, "close a window that somebody else may have used; only after a look at it")
+	theirs := fs.Bool("theirs", false, "give input though somebody else may have used the Mac; only after a look at it")
 	msg := fs.String("m", "", "message of the commit")
 	forPlace := fs.Duration("place", time.Hour, "how long to wait for a place for heavy jobs")
 	only := fs.String("run", "", "only the tests whose names match")
@@ -134,7 +134,7 @@ func run(ctx context.Context, args []string) error {
 	case "restart":
 		return m.restart(ctx)
 	case "gomium":
-		return m.gomium(ctx, *mode, strings.Join(rest, " "))
+		return m.gomium(ctx, *mode, strings.Join(rest, " "), *theirs)
 	case "do":
 		if err := need(1); err != nil {
 			return err
