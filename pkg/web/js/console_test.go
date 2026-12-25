@@ -35,6 +35,7 @@ func TestConsoleForLog(t *testing.T) {
 		{`console.assert(false)`, "console.assert", ""},
 		{`console.assert(false, "x", {})`, "x [object Object]", ""},
 		{`console.groupEnd()`, "console.groupEnd", ""},
+		{`console.groupEnd("x")`, "x", ""},
 		{`console.trace()`, "console.trace", ""},
 	} {
 		shown, logged = nil, nil

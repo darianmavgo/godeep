@@ -72,7 +72,7 @@ var cssomWordLists = map[string]string{
 	"vector-effect":                "none non-scaling-stroke",
 	"view-transition-scope":        "none all",
 	"visibility":                   "visible hidden collapse",
-	"window-drag":                  "none move no-drag",
+	"window-drag":                  "none move",
 	"-webkit-box-align":            "stretch start center end baseline",
 	"-webkit-box-direction":        "normal reverse",
 	"-webkit-box-orient":           "horizontal vertical inline-axis block-axis",

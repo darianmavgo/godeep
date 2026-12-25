@@ -67,7 +67,7 @@ func readsSQL(arg string) error {
 }
 
 // usedState is the part of `look state` that changes when someone uses the
-// Mac: the pointer, the windows and the terminals. The bar, whose clock goes
+// Mac: the windows and the terminals. The bar, whose clock goes
 // on by itself, comes before.
 func usedState(state string) string {
 	i := strings.Index(state, `"Pointer"`)
@@ -81,7 +81,7 @@ func usedState(state string) string {
 		}
 		b.WriteString(l + "\n")
 	}
-	return b.String()
+	return pointerAt.ReplaceAllString(b.String(), "") // a hand on the desk moves it
 }
 
 var titleLine = regexp.MustCompile(`"Title": "((?:[^"\\]|\\.)*)"`)
@@ -126,3 +126,15 @@ func changed(names []string) []string {
 	}
 	return l
 }
+
+// closes says whether a step of do closes a window or a tab.
+func closes(step string) bool {
+	k, ok := strings.CutPrefix(step, "key:")
+	switch strings.ToLower(k) {
+	case "super+q", "super+w", "super+shift+w", "alt+f4":
+		return ok
+	}
+	return false
+}
+
+var pointerAt = regexp.MustCompile(`"Pointer": \{\s*"X": -?\d+,\s*"Y": -?\d+\s*\}`)
