@@ -594,7 +594,7 @@ func (p *Page) FramesMoved() {
 			continue
 		}
 		if f.page != nil && f.page.Runtime != nil {
-			_, _ = f.page.Runtime.Call("__takenOut")
+			f.page.takenOut()
 		}
 		f.unbridge()
 		if f.page != nil && f.page.Runtime != nil {
@@ -605,6 +605,17 @@ func (p *Page) FramesMoved() {
 		delete(p.frames, n)
 		p.dropPicture(n)
 	}
+}
+
+// takenOut tells the scripts of a page that its frame is gone, and those of the
+// frames in it.
+func (p *Page) takenOut() {
+	for _, f := range p.frames {
+		if f.page != nil && f.page.Runtime != nil {
+			f.page.takenOut()
+		}
+	}
+	_, _ = p.Runtime.Call("__takenOut")
 }
 
 func (p *Page) shutLeft() {

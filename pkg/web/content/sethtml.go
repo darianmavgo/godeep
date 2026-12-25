@@ -113,11 +113,10 @@ func (s *markupStream) grown(from *html.Node, to int) {
 			kind := "t"
 			if c.Type == html.CommentNode {
 				kind = "c"
-			}
-			if len(c.Attr) > 0 {
-				if !old {
+				if len(c.Attr) > 0 && !old {
 					do("p", n, to, before(c), c.Data, c.Attr[0].Key)
-					c.Copied = len(c.Data)
+					c.Copied, c.CopyIn = len(c.Data), from
+					continue
 				}
 			}
 			if old && c.CopyIn != from {

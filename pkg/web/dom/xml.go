@@ -289,9 +289,9 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 		}
 		spaces := 0
 		for _, k := range n.AttrNames() {
-			name := k
+			name := AttrName(k)
 			if space := n.AttrSpace(k); space != "" && space != xmlnsURI {
-				p, _, has := strings.Cut(k, ":")
+				p, _, has := strings.Cut(name, ":")
 				switch {
 				case space == xmlNS:
 					p = "xml"
@@ -303,7 +303,7 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 					b.WriteString(" " + d + `="` + xmlAttrEscaper.Replace(space) + `"`)
 					known = append(known[:len(known):len(known)], d)
 				}
-				name = p + ":" + k[strings.IndexByte(k, ':')+1:]
+				name = p + ":" + name[strings.IndexByte(name, ':')+1:]
 			}
 			b.WriteString(" " + name + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
 			if strings.HasPrefix(k, "xmlns:") {

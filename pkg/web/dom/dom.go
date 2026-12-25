@@ -93,6 +93,9 @@ type Node struct {
 	Own *Own
 	// Mode is of a document.
 	Mode html.Mode
+	// NoScripts is set for a document that runs no scripts: <noscript> has
+	// elements there.
+	NoScripts bool
 	// Script is what package js keeps about the node.
 	Script any
 
@@ -346,29 +349,30 @@ func ParseNoScript(s string) (*Node, error) {
 	return parse(strings.NewReader(s), false)
 }
 
-// ParseInert parses s for a document in which no scripts run, as DOMParser does.
-func ParseInert(s string) (*Node, error) {
-	if doc, ok := fastParseHTML(s); ok {
-		came(doc.Children)
-		return doc, nil
-	}
-	return ParseNoScript(s)
-}
-
 func parse(r io.Reader, scripting bool) (*Node, error) {
 	root, err := html.ParseWithOptions(r, html.ParseOptionEnableScripting(scripting))
 	if err != nil {
 		return nil, err
 	}
-	doc := &Node{Type: TypeDocument, Mode: root.Mode}
+	doc := &Node{Type: TypeDocument, Mode: root.Mode, NoScripts: !scripting}
 	convertChildren(doc, doc, root)
 	came(doc.Children)
 	return doc, nil
 }
 
+// noScripts reports whether what is put into n is for a document that runs no
+// scripts, as that of a template's content.
+func (n *Node) noScripts() bool {
+	if n != nil && n.Type == TypeElement && n.Content != nil {
+		n = n.Content
+	}
+	doc := n.Document()
+	return doc != nil && doc.NoScripts
+}
+
 // ParseFragment parses s as the innerHTML of context and returns a fragment.
 func ParseFragment(context *Node, s string) (*Node, error) {
-	return ParseFragmentFor(context, s, context.Document().Quirks(), true)
+	return ParseFragmentFor(context, s, context.Document().Quirks(), !context.noScripts())
 }
 
 // ParseFragmentFor is ParseFragment with the mode of the document that it is for and
@@ -450,7 +454,7 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.CommentNode:
 		c := &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
 		if len(n.Attr) > 0 {
-			c.Tag = n.Attr[0].Key
+			c.Tag = n.Attr[0].Key // a processing instruction
 		}
 		return c
 	case html.DoctypeNode:

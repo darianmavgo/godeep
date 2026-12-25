@@ -542,7 +542,11 @@ func initialIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.doc.AppendChild(p.comment())
+		p.doc.AppendChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		n, quirks := parseDoctype(p.tok.Data)
@@ -591,7 +595,11 @@ func beforeHTMLIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.doc.AppendChild(p.comment())
+		p.doc.AppendChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	}
 	p.parseImpliedToken(StartTagToken, a.Html, a.Html.String())
@@ -627,7 +635,11 @@ func beforeHeadIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		// Ignore the token.
@@ -739,7 +751,11 @@ func inHeadIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		// Ignore the token.
@@ -844,7 +860,11 @@ func afterHeadIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		// Ignore the token.
@@ -1243,7 +1263,11 @@ func inBodyIM(p *parser) bool {
 			p.inBodyEndTagOther(p.tok.DataAtom, p.tok.Data)
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 	case ErrorToken:
 		// TODO: remove this divergence from the HTML5 spec.
 		if len(p.templateStack) > 0 {
@@ -1544,7 +1568,11 @@ func inTableIM(p *parser) bool {
 			return inHeadIM(p)
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		// Ignore the token.
@@ -1611,7 +1639,11 @@ func inColumnGroupIM(p *parser) bool {
 			p.tok.Data = s
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		// Ignore the token.
@@ -1695,7 +1727,11 @@ func inTableBodyIM(p *parser) bool {
 			return true
 		}
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	}
 
@@ -1899,7 +1935,11 @@ func afterBodyIM(p *parser) bool {
 		if len(p.oe) < 1 || p.oe[0].DataAtom != a.Html {
 			panic("html: bad parser state: <html> element not found, in the after-body insertion mode")
 		}
-		p.oe[0].AppendChild(p.comment())
+		p.oe[0].AppendChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	}
 	p.im = inBodyIM
@@ -1910,7 +1950,11 @@ func afterBodyIM(p *parser) bool {
 func inFramesetIM(p *parser) bool {
 	switch p.tok.Type {
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 	case TextToken:
 		// Ignore all text but whitespace.
 		s := strings.Map(func(c rune) rune {
@@ -1957,7 +2001,11 @@ func inFramesetIM(p *parser) bool {
 func afterFramesetIM(p *parser) bool {
 	switch p.tok.Type {
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 	case TextToken:
 		// Ignore all text but whitespace.
 		s := strings.Map(func(c rune) rune {
@@ -2006,7 +2054,11 @@ func afterAfterBodyIM(p *parser) bool {
 			return inBodyIM(p)
 		}
 	case CommentToken:
-		p.doc.AppendChild(p.comment())
+		p.doc.AppendChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 		return true
 	case DoctypeToken:
 		return inBodyIM(p)
@@ -2019,7 +2071,11 @@ func afterAfterBodyIM(p *parser) bool {
 func afterAfterFramesetIM(p *parser) bool {
 	switch p.tok.Type {
 	case CommentToken:
-		p.doc.AppendChild(p.comment())
+		p.doc.AppendChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 	case TextToken:
 		// Ignore all text but whitespace.
 		s := strings.Map(func(c rune) rune {
@@ -2064,7 +2120,11 @@ func parseForeignContent(p *parser) bool {
 		p.tok.Data = strings.Replace(p.tok.Data, "\x00", "\ufffd", -1)
 		p.addText(p.tok.Data)
 	case CommentToken:
-		p.addChild(p.comment())
+		p.addChild(&Node{
+			Type: CommentNode,
+			Data: p.tok.Data,
+			Attr: p.tok.Attr,
+		})
 	case StartTagToken:
 		b := breakout[p.tok.Data]
 		if p.tok.DataAtom == a.Font {
@@ -2263,16 +2323,6 @@ func Parse(r io.Reader) (*Node, error) {
 // It has the same intricacies as Parse.
 func ParseFragment(r io.Reader, context *Node) ([]*Node, error) {
 	return ParseFragmentWithOptions(r, context)
-}
-
-// comment is the node of a CommentToken: one with an attribute is a processing
-// instruction, and that is its target.
-func (p *parser) comment() *Node {
-	n := &Node{Type: CommentNode, Data: p.tok.Data}
-	if p.tok.Target != "" {
-		n.Attr = []Attribute{{Key: p.tok.Target}}
-	}
-	return n
 }
 
 // ParseOptionQuirks has a fragment parsed as in a document in quirks mode.

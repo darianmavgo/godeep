@@ -78,10 +78,6 @@ type Token struct {
 	DataAtom atom.Atom
 	Data     string
 	Attr     []Attribute
-
-	// Target is what a processing instruction in the markup is for ("<?target
-	// data?>"). Such a token is a CommentToken with the data.
-	Target string
 }
 
 // tagString returns a string representation of a tag Token's Data and Attr.
@@ -1174,6 +1170,9 @@ loop:
 			z.raw.end--
 			z.readUntilCloseAngle()
 			z.tt = CommentToken
+			if s := z.buf[z.data.start:z.data.end]; z.err != nil && (len(s) == 1 || instruction(s) > 0) {
+				z.tt = ErrorToken // one without an end is none
+			}
 			return z.tt
 		}
 	}
@@ -1246,7 +1245,7 @@ func (z *Tokenizer) Text() []byte {
 		if (z.convertNUL || z.tt == CommentToken) && bytes.Contains(s, nul) {
 			s = bytes.Replace(s, nul, replacement, -1)
 		}
-		if !z.textIsRaw {
+		if !z.textIsRaw && z.tt != CommentToken {
 			s = unescape(s, false)
 		}
 		return s
@@ -1287,45 +1286,40 @@ func (z *Tokenizer) TagAttr() (key, val []byte, moreAttr bool) {
 	return nil, nil, false
 }
 
-// instruction splits the text of "<?text>" into the target and data of a processing
-// instruction. The target is "" if it is a comment; open is that no ">" came.
-func instruction(text string, open bool) (target, data string) {
-	name := strings.TrimPrefix(text, "?")
-	n := 0
-	for n < len(name) {
-		c := name[n]
-		letter := 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_'
-		if !letter && (n == 0 || c != '-' && (c < '0' || c > '9')) {
-			break
-		}
-		n++
-	}
-	if n == len(name) && open {
-		return "?", ""
-	}
-	if n == 0 || n < len(name) && !strings.ContainsRune(whitespace+"?", rune(name[n])) || strings.EqualFold(name[:n], "xml") || strings.EqualFold(name[:n], "xml-stylesheet") {
-		return "", text
-	}
-	return name[:n], strings.TrimSuffix(strings.TrimLeft(name[n:], whitespace), "?")
-}
-
 // Token returns the current Token. The result's Data and Attr values remain
 // valid after subsequent Next calls.
+// instruction is the length of the target of the processing instruction that s,
+// the text from "?" on, is. 0 is for a comment, as "<?xml" is one in HTML.
+func instruction(s []byte) int {
+	if len(s) < 2 || s[0] != '?' || !(s[1] == '_' || 'a' <= s[1]|0x20 && s[1]|0x20 <= 'z') {
+		return 0
+	}
+	n := 1
+	for n < len(s) && (s[n] == '-' || s[n] == '_' || '0' <= s[n] && s[n] <= '9' || 'a' <= s[n]|0x20 && s[n]|0x20 <= 'z') {
+		n++
+	}
+	if n < len(s) && !strings.ContainsRune("?\t\n\f\r ", rune(s[n])) {
+		return 0
+	}
+	if t := s[1:n]; bytes.EqualFold(t, []byte("xml")) || bytes.EqualFold(t, []byte("xml-stylesheet")) {
+		return 0
+	}
+	return n - 1
+}
+
 func (z *Tokenizer) Token() Token {
 	t := Token{Type: z.tt}
 	switch z.tt {
 	case TextToken, CommentToken, DoctypeToken:
-		raw := z.buf[z.raw.start:z.raw.end]
-		if z.tt == CommentToken && bytes.HasPrefix(raw, []byte("<?")) {
-			open := raw[len(raw)-1] != '>'
-			t.Data = string(z.Text())
-			t.Target, t.Data = instruction(t.Data, open)
-			if open && t.Target != "" { // the end of the text drops it
-				return Token{Type: ErrorToken}
-			}
-			break
+		pi := 0
+		if z.tt == CommentToken && bytes.HasPrefix(z.Raw(), []byte("<?")) {
+			pi = instruction(z.buf[z.data.start:z.data.end])
 		}
 		t.Data = string(z.Text())
+		if pi > 0 {
+			t.Attr = []Attribute{{Key: t.Data[1 : 1+pi]}}
+			t.Data = strings.TrimSuffix(strings.TrimLeft(t.Data[1+pi:], whitespace), "?")
+		}
 	case StartTagToken, SelfClosingTagToken, EndTagToken:
 		name, moreAttr := z.TagName()
 		for moreAttr {
