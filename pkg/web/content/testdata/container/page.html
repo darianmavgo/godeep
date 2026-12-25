@@ -1,0 +1,20 @@
+<!doctype html><style>
+@property --len{syntax:"<length>";inherits:true;initial-value:0px}
+#out{width:400px;container-type:inline-size;font-size:20px;--theme:dark;--n:5;--l:2em;--empty: ;--two:a  b;--len:3em;--t:200ms}
+#mid{container-name:mid;--theme:light;--inner:1}
+.wide{width:600px!important}
+</style><div id=out><div id=mid><div id=t></div></div></div><style id=q></style>
+<div id=host><template shadowrootmode=open><style>slot{display:block;width:150px;container-type:inline-size;--in:slot}::slotted(#light){color:rgb(1,1,1)}@container (width:150px){::slotted(#light){color:rgb(2,2,2)}}</style><slot></slot></template><div id=light>x</div></div>
+<pre id=o></pre><script>
+const out=[],T=document.getElementById("t"),Q=document.getElementById("q"),O=document.getElementById("out"),M=document.getElementById("mid");
+const ask=(c)=>{Q.textContent="@container "+c+"{#t{--hit:yes}#t::before{color:rgb(9,9,9)}}";const r=Q.sheet.cssRules[0];return (getComputedStyle(T).getPropertyValue("--hit")||"no")+(getComputedStyle(T,"::before").color==="rgb(9, 9, 9)"?"+":"-")+" "+(r?r.conditionText+" |"+r.containerName+"|"+r.containerQuery+"|"+r.conditions.length:"dropped")};
+const list=["style(--theme: light)","style(--theme:dark)","style(--theme)","style(--none)","style(--empty)","style(--empty: )","style(--empty:)","style(--none:)","style(--two: a b)","style(--two: a  b)","style(--n > 4)","style(4 < --n <= 5)","style(--n = 5)","style(--l > 1em)","style(--l = 40px)","style(--len: 60px)","style(--len: 3em)","style(--len = 60px)","style(--t < 1s)","style(--t = 0.2s)","style(--n > 1px)","style(--l > 0)","style(--t > 0)","style((--n: 5) and (not (--theme: dark)))","style(--n: 5) and (width > 300px)","(width > 300px)","(width > 90vw)","(width = 20em)","(width > calc(10em + 1px))","(width >= 100cqw)","mid style(--inner: 1)","mid","none","other style(--inner:1)","not style(--none: 1)","not style(foo: 1)","style(color: red)","foo(bar)","not foo(bar)","foo(bar) or style(--n:5)","style(--theme: dark), style(--inner)","(width), ","style(--n: 5 !important)","style(--n: var(--n))","style(--n: var(--nope))","style(--nope: var(--nope))","style(--n: inherit)","style(--theme: inherit)","style(--inner: initial)","style(--n: revert)","STYLE(--n:5)","style( --n : 5 )","style(--\\n:5)","style(--n > 4 > 3)","style(1 < --n > 3)","style(--n >= --n)","style(5 = 5)"];
+for(const c of list) out.push(c+" => "+ask(c));
+ask("style(--theme: x)");const now=()=>getComputedStyle(T).getPropertyValue("--hit")||"no";const see=(w,f)=>{f();out.push(w+" => "+now())};
+see("before",()=>{});see("set",()=>M.style.setProperty("--theme","x"));see("away",()=>M.style.removeProperty("--theme"));
+ask("mid style(--n: 7)");see("inherited",()=>O.style.setProperty("--n","7"));see("name",()=>M.style.containerName="other");see("back",()=>M.style.containerName="");
+ask("style(--l > 50px)");see("small",()=>{});see("font",()=>M.style.cssText="font-size:40px;--l:2em");see("size",()=>M.style.fontSize="10px");
+ask("(width > 500px)");see("narrow",()=>{});see("wide",()=>O.className="wide");see("narrow again",()=>O.className="");
+out.push("slot "+getComputedStyle(document.getElementById("light")).color);
+document.getElementById("o").textContent=out.join("\n");
+</script>

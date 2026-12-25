@@ -23,7 +23,7 @@ addEventListener('load', () => parent.f('load'));
 <iframe id="two" srcdoc="<script>parent.gone(); parent.f('after');</script>"></iframe>
 <iframe id="box" sandbox="allow-scripts" srcdoc="<script>try { parent.f('no') } catch (e) { parent.postMessage('kept out', '*') }</script>"></iframe>`)
 	evals(t, p, [][2]string{
-		{`said.filter((s) => s !== "removed" && s !== "after").join()`, "x,reg true loading bold,object true,load,timer,onload"},
+		{`said.filter((s) => s !== "removed" && s !== "after").join()`, "x,reg true loading bold,object true,load,onload,timer"},
 		{`said.includes("removed")`, "true"},
 		{`said.includes("no")`, "false"},
 		{`document.getElementById("one").contentDocument.body.dataset.n > 0`, "true"},

@@ -145,6 +145,9 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 		*rules = append(*rules, inner...)
 	case "container":
+		if !knownContainer(prelude) {
+			break
+		}
 		inner := parse(body)
 		q := parseContainerQuery(prelude)
 		for i := range inner {
@@ -309,7 +312,14 @@ func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
 		}
 		val = withEnv(strings.TrimSpace(val))
 		imp := false
-		if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
+		if strings.HasPrefix(prop, "--") {
+			if i := strings.LastIndexByte(val, '!'); i >= 0 && strings.EqualFold(strings.TrimSpace(val[i+1:]), "important") {
+				imp, val = true, strings.TrimSpace(val[:i])
+			}
+			if !wellFormed(val) {
+				continue
+			}
+		} else if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
 			imp = true
 			val = strings.TrimSpace(val[:i])
 		}
@@ -1260,7 +1270,11 @@ func splitSemi(s string) []string {
 			inStr = c
 		case '(':
 			depth++
-		case ')':
+		case '{', '[': // part of the value of a custom property
+			if depth > 0 || strings.HasPrefix(strings.TrimSpace(s[start:i]), "--") {
+				depth++
+			}
+		case ')', '}', ']':
 			if depth > 0 {
 				depth--
 			}

@@ -76,12 +76,12 @@ func (a *anchors) each(n *dom.Node, fn func(i int)) {
 		fn(i)
 	}
 	if len(a.id) > 0 {
-		for _, i := range a.id[n.Get("id")] {
+		for _, i := range a.id[n.IDName()] {
 			fn(i)
 		}
 	}
 	if len(a.class) > 0 {
-		eachClass(n.Get("class"), func(c string) {
+		eachClass(n.ClassNames(), func(c string) {
 			for _, i := range a.class[c] {
 				fn(i)
 			}
@@ -162,12 +162,12 @@ func (x *hasIndex) add(n *dom.Node) {
 		s.add(n)
 	}
 	if len(x.id) > 0 {
-		if s := x.id[n.Get("id")]; s != nil {
+		if s := x.id[n.IDName()]; s != nil {
 			s.add(n)
 		}
 	}
 	if len(x.class) > 0 {
-		eachClass(n.Get("class"), func(c string) {
+		eachClass(n.ClassNames(), func(c string) {
 			if s := x.class[c]; s != nil {
 				s.add(n)
 			}

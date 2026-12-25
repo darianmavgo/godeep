@@ -145,6 +145,8 @@ type Options struct {
 	// waits for its end, and reports false if the page is gone. Nil: the owner
 	// doesn't want it any more, and it is the loader's to close.
 	OnLive func(*Page) func(do func()) bool
+	// onLoad is told when the page of a frame has had its load event.
+	onLoad func()
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
@@ -249,6 +251,8 @@ type Page struct {
 	// false if the frame has been taken away before.
 	turn   func(func()) bool
 	onLive func(*Page) func(func()) bool // Options.OnLive, until it is called
+	onLoad func()                        // Options.onLoad
+	turned bool                          // a frame has just had its turn
 	liveTo atomic.Bool                   // it was
 
 	devtoolsMu          sync.Mutex
@@ -290,6 +294,7 @@ type Page struct {
 	canvasIDs           map[weak.Pointer[dom.Node]]int // of their bitmaps (js.Runtime.CanvasImage)
 	metMedia            byNode[bool]                   // video and audio elements told to media.js
 	newMedia            bool                           // some were not told yet
+	registered          map[string]css.Property        // by CSS.registerProperty
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex
@@ -946,6 +951,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.unseen.Store(opt.Hidden)
 	// Scripts see the values on their way from the start in a page that will show them.
 	out.moving.live, out.moving.stale = opt.OnLive != nil, true
+	out.onLoad = opt.onLoad
 	out.motions.shown = opt.OnLive != nil && !opt.Hidden && !css.ReducedMotion()
 	out.enterSW("window", opt.control)
 	out.Title, _ = doc.Title()

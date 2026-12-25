@@ -1,0 +1,5 @@
+<!doctype html><div id=t></div><pre id=o></pre><script>
+const e=document.getElementById("t"),out=[];
+for(const [p,v] of [["width","calc(1px + 2em)"],["width","calc(1px + 50%)"],["width","calc(1px - 2em)"],["margin","calc(1px + 2em) 3px"],["--x","calc(1px + 2em)"],["width","calc(1px + 0em)"],["width","min(3px + 1em, 2px)"],["transform","translate(calc(1px + 2em))"]]){e.style.cssText="";e.style.setProperty(p,v);out.push(p+" "+v+" => "+e.style.cssText+" | "+e.attributeStyleMap.get(p));}
+document.getElementById("o").textContent=out.join("\n");
+</script>
