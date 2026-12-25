@@ -149,6 +149,9 @@ type Row struct {
 	Title    string
 	Type     int // omnibox::SuggestType
 	Subtypes []Subtype
+	// The engine takes it for likely that this row is chosen: Ahead wants its page
+	// asked for before, Build that page made as well.
+	Ahead, Build bool
 }
 
 // The types that rows have; the others aren't told apart.
@@ -183,6 +186,10 @@ func Rows(answer []byte, words string) (list []Row) {
 	var more struct {
 		Types    []string    `json:"google:suggesttype"`
 		Subtypes [][]Subtype `json:"google:suggestsubtypes"`
+		Client   struct {
+			Prefetch  *int `json:"phi"`
+			Prerender *int `json:"pre"`
+		} `json:"google:clientdata"`
 	}
 	if len(parts) > 4 {
 		_ = json.Unmarshal(parts[4], &more)
@@ -195,7 +202,8 @@ func Rows(answer []byte, words string) (list []Row) {
 		if s = strings.Join(strings.Fields(s), " "); s == "" {
 			continue
 		}
-		r := Row{Words: s}
+		is := func(at *int) bool { return at != nil && *at == i }
+		r := Row{Words: s, Ahead: is(more.Client.Prefetch), Build: is(more.Client.Prerender)}
 		if i < len(more.Types) {
 			r.Type = suggestTypes[more.Types[i]]
 		}
