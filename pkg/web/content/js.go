@@ -3,6 +3,7 @@ package content
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -3089,6 +3090,19 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "integrity": // of what fetch has brought
+		if len(a) < 4 {
+			return false, nil
+		}
+		b, err := base64.StdEncoding.DecodeString(fmt.Sprint(a[2]))
+		if err == nil {
+			err = fetch.VerifySRI(fmt.Sprint(a[1]), b)
+		}
+		if err != nil {
+			sum := sha256.Sum256(b)
+			p.AddConsole("error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
+		}
+		return err == nil, nil
 	case "fetch", "fetchNow":
 		if len(a) < 5 {
 			return false, nil

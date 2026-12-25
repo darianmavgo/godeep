@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1178 capabilities of 171 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1181 capabilities of 172 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1025,6 +1025,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | AAC-LC encoder | 2026-12-17 09:21 |  | 2026-12-17 09:31 | The sound of a film recorded on the Mac at 09:34 decodes in ffmpeg without an error, 236 frames; it was nearly silent because of the microphones' level. On the host ffmpeg decodes a test signal at 34.9 dB, 1.5 ms a frame. Left: short blocks, stereo. |
 | HE-AAC, versions 1 and 2 | 2026-12-24 09:52 | n/a |  | The high half of the spectrum (SBR) and stereo made of one channel (parametric stereo), told by the configuration or found in the frames. Checked sample by sample against Google Chrome's decodeAudioData: 135 dB on Chromium's two test files, and about as near on streams made at random for the rarer options, except the phases in the lowest bands, where Chrome departs from the standard, and the first frame's fade-in. The player in Gomium and the shell's video command use it, and canPlayType and isTypeSupported say so. Not on the Mac yet |
 
+## `pkg/av1`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| AV1 encoder | 2026-12-25 08:07 |  |  | Writes 8-bit 4:2:0 and 4:4:4 for VideoEncoder (layers, fixed quantizer) and MediaRecorder (WebM, Matroska, MP4). 374 test videos up to 5000x2400 decode in Chromium 162 on Windows to exactly the encoder's pictures, and recorded files play there. A 1280x720 picture takes about 170 ms on one core; size and quality aren't compared with libaom, and quantizer 0 isn't lossless as there. Not run on the Mac |
+
 ## `pkg/banquetframe`
 
 | Capability | Started | Parallels | Native | Notes |
@@ -1586,6 +1592,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | event classes as Chromium 162 | 2026-12-24 13:31 |  |  | All 111 kinds of events have Chromium's fields, values and old init functions (TestEventsAsChromium; 51 differed). A mouse event of a script works out pageX, offsetX and layerX itself, a pen's lean and angles go together, el.click() makes a PointerEvent, touches are a TouchList. The browser's own key events keep keyCode; a script's have only what it says. Not run on Parallels or the Mac yet; an animation's events don't name the animation |
 | event handlers in attributes and properties | 2026-12-25 00:38 |  |  | Compiled at the first need, keep or lose their place as Chromium 162, null in documents without a window, only the window's ErrorEvent is cancelled by true, unscopable names. 329 of 352 of Chromium's html/webappapis/scripting before the last two fixes; left: promise-job-incumbent, listeners of two frames, opaque origins |
 | event timing | 2026-12-24 12:17 | n/a |  | PerformanceObserver tells of event and first-input entries with interaction ids, performance.eventCounts and interactionCount count, as Chromium 162; TestEventTiming. Left: layout-shift, long-animation-frame, soft-navigation, interaction-contentful-paint; composition events have no interaction |
+| fetch checks integrity | 2026-12-25 07:42 | n/a |  | fetch() refuses an answer that doesn't have the checksum of its integrity option, and an opaque one, as Chromium 162 does; the option was ignored before. Host test TestFetchIntegrity. Not confirmed natively. |
 | files and blobs in pages | 2026-12-24 10:59 |  |  | Blob, File and FileReader follow Chromium 162's core/fileapi: every way of reading, the events and their order, abort, and what may be a part of a blob. Of the suite's 408 checks 406 pass on the PC, and Chromium fails the other 2 as well. Not run on Parallels or the Mac. |
 | focus() and what can have the focus | 2026-12-24 21:11 |  |  | focus() from scripts follows Chromium 162's source: only what can have the focus gets it (rendered, not inert or disabled, with a tabindex, editable, a scroller and so on), it scrolls there unless preventScroll, a shadow tree with delegatesFocus passes it on, activeElement names the host, and :disabled follows fieldsets, optgroups and lists. TestFocus has 98 answers of the Chromium 162 build on the PC, all the same. Left: an element that stops being able to have the focus keeps it. Not run on Parallels or the Mac. |
 | form fields by name and handler scopes | 2026-12-24 15:14 |  |  | Handlers in attributes see their element, form and document, and errors name page and line; form.name, form[0], select[0], select.options that can be written, input form=, labels, location.ancestorOrigins: 40 of 43 and 38 of 42 answers equal Chromium 162's. Not seen on the Mac yet |
@@ -1691,6 +1698,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | reversed flex rows and columns | 2026-12-23 18:29 | n/a |  | row-reverse and column-reverse begin at their far end, and each line of a wrapped reversed row is reversed by itself: Google's Next button is at the right. |
 | room on lines, captions and rows without a table, aspect-ratio of pictures | 2026-12-24 23:13 | n/a |  | Boxes and pictures in an element with a taller line, what ends after a line break, heights of row groups, as in Blink: 1,777 of 2,000 small pages, from 1,768. Not run natively. Left: vertical writing modes, zoom on margins |
 | ruby, dashes, img hints | 2026-12-23 18:57 |  |  | Readings stand above their text (ruby, rt), dotted and dashed underlines have Chromium's spacing, img border, hspace, vspace and align work. A reading wider than its text takes its own room; Chromium lets it hang over. Not seen on Parallels or the Mac |
+| scrolling from the right and the bottom, wrapping columns | 2026-12-25 07:49 | n/a |  | Boxes with right-to-left text, row-reverse and column-reverse scroll to positions below 0 as in Chromium 162, sticky boxes, snapping, scroll timelines and the wheel with them. Flex columns wrap into lines. 25 layout cases with Chromium's numbers. Left: the window of right-to-left pages, vertical writing. Not run on Parallels or the Mac yet |
 | set heights | 2026-12-23 01:30 |  | 2026-12-23 01:39 | A box keeps its set height when its content is taller, and what it hides can't be clicked or lengthen the page: w3schools' menu bar no longer covers a third of the page. Seen on Windows, and on the M1 Pro with bb67ff82, where w3schools, Wikipedia and BBC scroll to their footers. Boxes that should scroll still grow, as nothing scrolls inside a box yet |
 | shape-outside | 2026-12-24 04:19 |  |  | Lines go along the shape of a float: circle, ellipse, inset, polygon and the boxes with round corners, with shape-margin; all 67 lines of 8 test blocks begin where Chromium 149's do on a PC. Not for the shape of a picture yet |
 | sizes and places as in Chromium | 2026-12-23 13:52 |  |  | Widths by content, percent sizes in grids, baselines, transforms (also in SVG), letter spacing, capitals and sides from variables: on a saved YouTube video page 13 of 3,234 elements are in another place or size than in Chrome, 766 before. Boxes that scroll by themselves are still laid out at full length. Not run on Parallels or the Mac yet |

@@ -226,13 +226,13 @@ func (p *Page) scrollerFrom(n *dom.Node, dx, dy float64) *dom.Node {
 		if !byX && !byY {
 			continue
 		}
-		mx, my := b.ScrollRange()
+		lo, hi := b.ScrollLimits()
 		at := b.Scrolled
-		if byY && (dy > 0 && at[1] < my-0.5 || dy < 0 && at[1] > 0.5) ||
-			byX && (dx > 0 && at[0] < mx-0.5 || dx < 0 && at[0] > 0.5) {
+		if byY && (dy > 0 && at[1] < hi[1]-0.5 || dy < 0 && at[1] > lo[1]+0.5) ||
+			byX && (dx > 0 && at[0] < hi[0]-0.5 || dx < 0 && at[0] > lo[0]+0.5) {
 			return n
 		}
-		if b.Style.KeepScroll && (mx > 0.5 || my > 0.5) {
+		if b.Style.KeepScroll && (hi[0]-lo[0] > 0.5 || hi[1]-lo[1] > 0.5) {
 			return n
 		}
 	}
@@ -274,12 +274,12 @@ func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
 	if !s.going {
 		s.goal = b.Scrolled
 	}
-	mx, my := b.ScrollRange()
+	lo, hi := b.ScrollLimits()
 	if byX {
-		s.goal[0] = max(0, min(mx, s.goal[0]+dx))
+		s.goal[0] = max(lo[0], min(hi[0], s.goal[0]+dx))
 	}
 	if byY {
-		s.goal[1] = max(0, min(my, s.goal[1]+dy))
+		s.goal[1] = max(lo[1], min(hi[1], s.goal[1]+dy))
 	}
 	if s.going = true; smooth {
 		p.Nudged(s.wheel, dx, dy)
@@ -370,13 +370,14 @@ func (p *Page) ScrollBarOf(n *dom.Node) (bar ScrollBar, ok bool) {
 	if !byY {
 		return bar, false
 	}
-	_, my := b.ScrollRange()
+	lo, hi := b.ScrollLimits()
+	my := hi[1] - lo[1]
 	x, y, w, h, _ := p.Rect(n)
 	top, tall := y+b.BorderW[0], h-b.BorderW[0]-b.BorderW[2]
 	if my <= 0 || tall < 30 {
 		return bar, false
 	}
-	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1] + b.Bar[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
+	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1] + b.Bar[1], Top: top, H: tall, At: b.Scrolled[1] - lo[1], Range: my, X0: x, Y0: y, Y1: y + h}
 	bar.ThumbH = max(20, tall*tall/(tall+my))
 	bar.Thumb = top + (tall-bar.ThumbH)*bar.At/my
 	return bar, true
@@ -401,7 +402,9 @@ func (p *Page) DragScrollBar(n *dom.Node, top float64) (part image.Rectangle) {
 	}
 	s := &p.scroll
 	s.wheel, s.going = n, true
-	s.goal = [2]float64{p.boxIndex().Box(n).Scrolled[0], bar.Range * max(0, min(1, (top-bar.Top)/(bar.H-bar.ThumbH)))}
+	b := p.boxIndex().Box(n)
+	lo, _ := b.ScrollLimits()
+	s.goal = [2]float64{b.Scrolled[0], lo[1] + bar.Range*max(0, min(1, (top-bar.Top)/(bar.H-bar.ThumbH)))}
 	part, _ = p.StepWheel(1)
 	return part
 }

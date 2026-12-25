@@ -151,8 +151,8 @@ func (p *Page) showInside(n *dom.Node) (up float64) {
 			}
 		}
 		goal[1] += y - up - room[0] - (by + b.BorderW[0] + pad[0])
-		mx, my := b.ScrollRange()
-		goal = [2]float64{max(0, min(goal[0], mx)), max(0, min(goal[1], my))}
+		least, most := b.ScrollLimits()
+		goal = [2]float64{max(least[0], min(goal[0], most[0])), max(least[1], min(goal[1], most[1]))}
 		goal[0], goal[1] = p.Snapped(in, "xy", goal[0], goal[1])
 		if goal != at && p.ComputedStyle(in, "scroll-behavior") == "smooth" && p.Glide(in, goal[0], goal[1]) {
 			left, up = left+goal[0]-at[0], up+goal[1]-at[1]
