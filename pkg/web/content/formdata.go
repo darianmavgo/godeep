@@ -129,6 +129,9 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 			vals[i].value = charset
 		}
 	}
+	if isJavaScript(abs) { // it is run, and nothing is sent
+		return abs, nil
+	}
 	if !strings.EqualFold(attr("method"), http.MethodPost) {
 		u, err := url.Parse(abs)
 		if err != nil {

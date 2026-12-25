@@ -169,3 +169,13 @@ document.getElementById("a").src = URL.createObjectURL(ms);
 </script>`, nil)
 	until(`L.join() === "true,QuotaExceededError,Failed to execute 'appendBuffer' on 'SourceBuffer': The SourceBuffer is full, and cannot free space to append additional buffers."`)
 }
+
+// A video's frame callback comes when its picture can be read.
+func TestFrameCallbackHasPicture(t *testing.T) {
+	_, until := mediaPage(t, `<!doctype html><video id=v muted></video><script>
+const L = [], v = document.getElementById("v");
+v.requestVideoFrameCallback(() => { const f = new VideoFrame(v); L.push(v.readyState >= 2, f.codedWidth === v.videoWidth); });
+v.src = "/vp8.webm"; v.play();
+</script>`, map[string][]byte{"vp8.webm": vp8WebM})
+	until(`L.join() === "true,true"`)
+}

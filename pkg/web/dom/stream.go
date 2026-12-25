@@ -25,7 +25,8 @@ type Piece struct {
 	Kids   []*Node
 	Moved  bool // Kids were in the document already
 
-	Text  string      // more for the text Parent
+	Text  string // more for the text Parent, which was given out as a child of In
+	In    *Node
 	Attrs [][2]string // more for the element Parent, if it hasn't got them
 
 	Mode html.Mode // of the document Parent
@@ -114,7 +115,7 @@ func (s *Stream) grown(from *html.Node, to *Node) {
 		switch {
 		case c.Type == html.TextNode:
 			if len(c.Data) > c.Copied {
-				s.out = append(s.out, Piece{Parent: n, Text: c.Data[c.Copied:]})
+				s.out = append(s.out, Piece{Parent: n, Text: c.Data[c.Copied:], In: to})
 				c.Copied = len(c.Data)
 			}
 		case c.Type == html.ElementNode:
