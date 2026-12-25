@@ -1325,8 +1325,10 @@
         platformVersion: h.platformVersion, uaFullVersion: h.uaFullVersion,
         fullVersionList: h.fullVersionList.map((b) => ({ ...b })),
       };
-      const out = { brands: this.brands, mobile: h.mobile, platform: h.platform };
-      for (const k of Array.from(hints || [], String)) if (k in all) out[k] = all[k];
+      const asked = new Set(Array.from(hints || [], String)), out = {}, own = { brands: this.brands, mobile: h.mobile, platform: h.platform };
+      for (const k of ["architecture", "bitness", "brands", "formFactors", "fullVersionList", "mobile", "model", "platform", "platformVersion", "uaFullVersion", "wow64"]) { // as V8 makes a dictionary
+        if (k in own) out[k] = own[k]; else if (asked.has(k)) out[k] = all[k];
+      }
       return Promise.resolve(out);
     }
     toJSON() { return { brands: this.brands, mobile: this.mobile, platform: this.platform }; }
@@ -1422,6 +1424,8 @@
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
   const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
+  // These have a name, and a feature behind them that is off.
+  const permissionsOff = { "ambient-light-sensor": "GenericSensorExtraClasses flag", nfc: "Web NFC", "speaker-selection": "The Speaker Selection API", "system-wake-lock": "System Wake Lock" };
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
@@ -1431,6 +1435,8 @@
       if (!permissionNames.has(String(desc.name))) {
         return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + desc.name + "' is not a valid enum value of type PermissionName."));
       }
+      const off = permissionsOff[String(desc.name)];
+      if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
       define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
@@ -3643,7 +3649,7 @@
     _encode(type, quality) {
       this._flush();
       this._gflush();
-      return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)), "toDataURL' on 'HTMLCanvasElement") : null;
+      return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1), "toDataURL' on 'HTMLCanvasElement") : null;
     }
   }
   Object.defineProperty(CanvasRenderingContext2D.prototype, "canvas", {
@@ -3771,7 +3777,7 @@
     if (ctx) return ctx._encode(type, quality);
     const id = c2d("new", w, h);
     if (!id) return null;
-    try { return c2d("encode", id, String(type || "image/png"), quality === undefined ? -1 : num(quality)); } finally { c2d("free", id); }
+    try { return c2d("encode", id, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1); } finally { c2d("free", id); }
   });
   // __canvasResized: setting width or height resets the bitmap and the
   // context's state (HTML §4.12.5 "set bitmap dimensions").
@@ -4232,7 +4238,7 @@
     _encode(type, quality) {
       this._ensureFB();
       this._flush();
-      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)) : null;
+      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1) : null;
     }
     clear(mask) {
       const [w, h] = this._ensureFB();
@@ -5255,7 +5261,7 @@
   // sound by itself (pkg/web/content/autoplay.go). If not it is suspended until resume(),
   // or the start of a source, after the user has used the page: blink's
   // audio_context.cc.
-  const maySound = () => { const a = host("windowActive"); return !a || a.sound !== 0; };
+  const maySound = () => { const a = host("windowActive"); return !!a && a.sound !== 0; };
   const barred = (c) => { if (c._held && maySound()) c._held = false; return c._held; };
   const warnBarred = () => console.warn("The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio");
   const audioTask = (fn) => setTimeout(fn, 0);
@@ -5280,14 +5286,14 @@
   const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
-      super(Number(opts.sampleRate) || 48000, 2);
+      super(Number(opts.sampleRate) || host("soundRate") || 48000, 2);
       this._state = "suspended";
       this._played = 0;
       this._waits = [];
       this._held = true;
       this._byUser = false;
       if (!barred(this)) audioRuns(this);
-      this._baseLatency = 0.005;
+      this._baseLatency = 0.01; // the 10 ms that the system takes at a time
       this._outputLatency = 0.01;
       this._sinkId = "";
       this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
@@ -5576,15 +5582,13 @@
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },
       bluetooth: { getAvailability() { return Promise.resolve(false); }, requestDevice() { return Promise.reject(new DOMException("Not supported", "NotFoundError")); } },
-      usb: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
-      hid: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
+      ..._int.__devices,
       serial: Object.assign(new EventTarget(), { getPorts() { return Promise.resolve([]); } }),
       gpu: { requestAdapter() { return Promise.resolve(null); }, getPreferredCanvasFormat() { return "bgra8unorm"; } },
       xr: Object.assign(new EventTarget(), { isSessionSupported() { return Promise.resolve(false); } }),
       keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
       devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
-      ink: { requestPresenter() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } },
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },

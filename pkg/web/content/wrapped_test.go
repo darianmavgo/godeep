@@ -26,7 +26,7 @@ func TestWrappedMembers(t *testing.T) {
 		wrap(Element.prototype, "getAttribute", () => ({ value(k) { const a = this.attributes[k]; return a ? a.value : null; } }));
 		wrap(Element.prototype, "getAttributeNode", () => ({ value(k) { return this.attributes.getNamedItem(k); } }));
 		wrap(Element.prototype, "getAttributeNodeNS", () => ({ value(ns, k) { return this.attributes.getNamedItemNS(ns, k); } }));
-		wrap(Element.prototype, "innerHTML", () => ({ get() { return this.getHTML(); }, set(v) { this.setHTML(v); } }));
+		wrap(Element.prototype, "innerHTML", () => ({ get() { return this.getHTML(); }, set(v) { this.setHTMLUnsafe(v); } }));
 		wrap(HTMLCollection.prototype, "namedItem", () => ({ value(k) { return this[k] || null; } }));
 		wrap(HTMLFormControlsCollection.prototype, "namedItem", () => ({ value(k) { return this[k] || null; } }));
 		const d = document.getElementById("d"), form = document.forms[0];

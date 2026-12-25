@@ -19,7 +19,10 @@
   await put("navigator.storage.persisted", () => n.storage.persisted());
   await put("navigator.storage.usage", async () => (await n.storage.estimate()).usage);
   await put("navigator.storage.quota_over_1GB", async () => (await n.storage.estimate()).quota > 1e9);
-  for (const p of ["geolocation", "notifications", "camera", "microphone", "clipboard-read", "clipboard-write", "midi", "persistent-storage", "push", "storage-access", "background-sync", "accelerometer", "nonsense"])
+  for (const p of ["geolocation", "notifications", "camera", "microphone", "clipboard-read", "clipboard-write", "midi", "persistent-storage", "push", "storage-access", "background-sync", "accelerometer",
+    "background-fetch", "ambient-light-sensor", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "idle-detection", "periodic-background-sync",
+    "system-wake-lock", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation",
+    "local-network-access", "local-network", "loopback-network", "nonsense"])
     await put("permissions." + p, async () => (await n.permissions.query(p === "push" ? { name: p, userVisibleOnly: true } : { name: p })).state);
   await put("notification.permission", () => Notification.permission);
   await put("battery", async () => typeof (await n.getBattery()).level);

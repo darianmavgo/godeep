@@ -17,6 +17,7 @@ area	permission_answer	What a script hears that asks whether it may do something
 area	site_permission	What sites may do if the user has chosen nothing for them: allow, block or ask
 area	preference	What people choose in the browser's own settings
 area	search	The search engine of the address bar and of a new tab
+area	speculation	pages that a page's speculation rules ask for ahead
 area	request	The headers of requests: their values, their order and how urgent a request is
 area	connection	How many connections are opened, how long they stay, and which code sends
 area	http2	How connections over HTTP/2 begin
@@ -82,10 +83,16 @@ key	request.accept_language	used	net/http/http_util.cc	GenerateAcceptLanguageHea
 request.accept_language	en-US,en;q=0.9
 key	request.accept_encoding	used	net/url_request/url_request_http_job.cc	-	
 request.accept_encoding	gzip, deflate, br, zstd
-key	request.accept.document	partly	content/public/browser/frame_accept_header.cc	kFrameAcceptHeaderValue	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.document	used	content/public/browser/frame_accept_header.cc	kFrameAcceptHeaderValue	-
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
-key	request.accept.image	partly	third_party/blink/common/loader/network_utils.cc	-	Gomium leaves image/jxl out, as it can't show JPEG XL yet
+key	request.accept.image	used	third_party/blink/common/loader/network_utils.cc	-	-
 request.accept.image	image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8
+key	request.accept.prefetch	used	content/browser/loader/prefetch_url_loader.cc	-	<link rel=prefetch>
+request.accept.prefetch	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+key	request.accept.prefetch_cors	used	content/browser/loader/prefetch_url_loader.cc	-	<link rel=prefetch crossorigin>
+request.accept.prefetch_cors	application/signed-exchange;v=b3;q=0.7,*/*;q=0.8
+key	request.accept.speculation	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	FrameAcceptHeaderValue	a page that a speculation rule names: that of documents without signed exchanges
+request.accept.speculation	text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8
 key	request.priority.document	used	net/spdy/spdy_http_utils.cc	-	Priority goes only over HTTP/2 and 3; "-" is none
 request.priority.document	u=0, i
 key	request.priority.iframe	used	net/spdy/spdy_http_utils.cc	-	
@@ -125,27 +132,49 @@ key	request.priority.beacon	used	third_party/blink/renderer/platform/loader/fetc
 request.priority.beacon	u=4, i
 key	request.priority.preflight	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	
 request.priority.preflight	u=1, i
+key	request.priority.speculation_immediate	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	a page that a speculation rule of this eagerness names (net::IDLE)
+request.priority.speculation_immediate	u=4, i
+key	request.priority.speculation_eager	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	a page that a speculation rule of this eagerness names (net::IDLE)
+request.priority.speculation_eager	u=4, i
+key	request.priority.speculation_moderate	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	a page that a speculation rule of this eagerness names (net::LOW)
+request.priority.speculation_moderate	u=2, i
+key	request.priority.speculation_conservative	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	a page that a speculation rule of this eagerness names (net::MEDIUM)
+request.priority.speculation_conservative	u=1, i
+key	request.priority.rules_file	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	TypeToPriority	a file that the header Speculation-Rules names (kVeryLow)
+request.priority.rules_file	u=4, i
+key	request.priority.prefetch	used	third_party/blink/renderer/platform/loader/fetch/resource_fetcher.cc	-	<link rel=prefetch>
+request.priority.prefetch	u=4, i
 key	request.priority.suggest_typed	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for what is typed, as measured
 request.priority.suggest_typed	u=0, i
 key	request.priority.suggest_ahead	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for before anything is typed, asked for with the page, as measured
 request.priority.suggest_ahead	u=4, i
+key	request.priority.search_ahead	used	chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_request.cc	StartPrefetchRequest	results of what is typed, asked for before Enter (net::MEDIUM)
+request.priority.search_ahead	u=1, i
+key	request.priority.search_pressed	used	chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_request.cc	StartPrefetchRequest	results of a suggestion that is pressed or was gone to (net::HIGHEST)
+request.priority.search_pressed	u=0, i
 key	request.search_capabilities	used	components/contextual_tasks/public/features.h	-	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
 request.search_capabilities	1.6
 request.priority.fetch	u=1, i
 key	request.max_redirects	used	net/url_request/url_request.h	kMaxRedirects	
 request.max_redirects	20
-key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
+key	request.header_order.page	partly	net/http/http_request_headers.cc	-	documents and frames, as measured; * is for a page's own headers. Only with connection.sender chromium
+key	request.header_order.page_redirected	partly	net/http/http_request_headers.cc	-	documents and frames that an answer led to: the hints are added anew then, as measured. Only with connection.sender chromium
+request.header_order.page_redirected	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 request.header_order.page	host connection proxy-connection content-length pragma cache-control device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-ch-prefers-color-scheme upgrade-insecure-requests content-type * user-agent sec-purpose origin accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
-key	request.header_order.in_page	partly	net/http/http_request_headers.cc	-	what a page loads, to a server that asked for no hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.in_page	host connection proxy-connection content-length pragma cache-control sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
-key	request.header_order.in_page_hints	partly	net/http/http_request_headers.cc	-	the same, with the hints that a server asks for, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.in_page_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
-key	request.header_order.events_hints	partly	net/http/http_request_headers.cc	-	EventSource, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.events_hints	host connection proxy-connection content-length pragma cache-control sec-ch-ua-full-version-list sec-ch-ua-platform viewport-width device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version accept content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
-key	request.header_order.cors	partly	net/http/http_request_headers.cc	-	fonts, modules and what has crossorigin, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.cors	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform content-type * user-agent sec-ch-ua sec-ch-ua-mobile accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
-key	request.header_order.cors_hints	partly	net/http/http_request_headers.cc	-	the same, with hints, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
-request.header_order.cors_hints	host connection proxy-connection content-length pragma cache-control origin sec-ch-ua-platform viewport-width sec-ch-ua-full-version-list device-memory sec-ch-ua sec-ch-ua-model sec-ch-ua-mobile sec-ch-ua-form-factors sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-arch sec-ch-ua-full-version content-type * dpr sec-ch-prefers-color-scheme user-agent sec-ch-ua-platform-version accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.page_ahead	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	pages that a speculation rule names, as measured; * is for other headers. Only with connection.sender chromium
+request.header_order.page_ahead	host connection proxy-connection upgrade-insecure-requests sec-purpose sec-speculation-tags accept device-memory dpr viewport-width sec-ch-ua sec-ch-ua-mobile sec-ch-ua-full-version sec-ch-ua-arch sec-ch-ua-platform sec-ch-ua-platform-version sec-ch-ua-model sec-ch-ua-bitness sec-ch-ua-wow64 sec-ch-ua-full-version-list sec-ch-ua-form-factors sec-fetch-site sec-fetch-mode sec-fetch-dest referer * user-agent accept-encoding accept-language cookie priority
+key	request.header_order.page_ahead_cross	used	content/browser/preloading/prefetch/prefetch_resource_request_utils.cc	-	the same, of another site
+request.header_order.page_ahead_cross	host connection proxy-connection upgrade-insecure-requests sec-purpose sec-speculation-tags accept sec-ch-ua sec-ch-ua-platform sec-ch-ua-mobile sec-fetch-site sec-fetch-mode sec-fetch-dest referer * user-agent accept-encoding accept-language cookie priority
+key	request.header_order.in_page	partly	third_party/blink/renderer/platform/network/http_header_map.h	HTTPHeaderMap	what a page loads, to a server that asked for no hints, as measured; blink is for all others, in the order of Blink's hash table (pkg/web/wire/blinkmap.go). Only with connection.sender chromium; after a redirect to another site Chromium sends the hints last
+request.header_order.in_page	host connection proxy-connection content-length pragma cache-control blink accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.in_page_hints	partly	third_party/blink/renderer/platform/network/http_header_map.h	HTTPHeaderMap	the same, with the hints that a server asks for, as measured; blink is for all others, in the order of Blink's hash table (pkg/web/wire/blinkmap.go). Only with connection.sender chromium; after a redirect to another site Chromium sends the hints last
+request.header_order.in_page_hints	host connection proxy-connection content-length pragma cache-control blink accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.events_hints	partly	third_party/blink/renderer/platform/network/http_header_map.h	HTTPHeaderMap	EventSource, with hints, as measured; blink is for all others, in the order of Blink's hash table (pkg/web/wire/blinkmap.go). Only with connection.sender chromium; after a redirect to another site Chromium sends the hints last
+request.header_order.events_hints	host connection proxy-connection content-length pragma cache-control blink accept origin chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors	partly	third_party/blink/renderer/platform/network/http_header_map.h	HTTPHeaderMap	fonts, modules and what has crossorigin, as measured; blink is for all others, in the order of Blink's hash table (pkg/web/wire/blinkmap.go). Only with connection.sender chromium; after a redirect to another site Chromium sends the hints last
+request.header_order.cors	host connection proxy-connection content-length pragma cache-control blink accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
+key	request.header_order.cors_hints	partly	third_party/blink/renderer/platform/network/http_header_map.h	HTTPHeaderMap	the same, with hints, as measured; blink is for all others, in the order of Blink's hash table (pkg/web/wire/blinkmap.go). Only with connection.sender chromium; after a redirect to another site Chromium sends the hints last
+request.header_order.cors_hints	host connection proxy-connection content-length pragma cache-control blink accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.worker	partly	net/http/http_request_headers.cc	-	a worker's script, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
 request.header_order.worker	host connection proxy-connection content-length pragma cache-control accept chrome-search-capabilities-version sec-fetch-site sec-fetch-mode sec-fetch-user sec-fetch-dest sec-fetch-storage-access referer * user-agent accept-encoding accept-language cookie if-none-match if-modified-since priority
 key	request.header_order.preflight	partly	net/http/http_request_headers.cc	-	the question before a request to another site, as measured; * is for a page's own headers. Only with connection.sender chromium; in Chromium the hints come last after a redirect
@@ -165,8 +194,22 @@ key	http2.connection_window	used	net/spdy/spdy_session.h	kSpdySessionMaxRecvWind
 http2.connection_window	15663105
 key	http2.pseudo_headers	used	net/spdy/spdy_http_utils.cc	-	with connection.sender go: :authority :method :path :scheme
 http2.pseudo_headers	:method :authority :scheme :path
-key	tls.hello	not used yet	net/socket/ssl_client_socket_impl.cc	permute_extensions	BoringSSL's, with GREASE and shuffled extensions; Gomium has that of Go
+key	tls.hello	used	net/socket/ssl_client_socket_impl.cc	permute_extensions	how a TLS connection starts: BoringSSL (pkg/web/tls), with GREASE and extensions in another order each time, or Go, as crypto/tls does it. Only with connection.sender chromium; HTTP/3 has that of quic-go
 tls.hello	BoringSSL
+key	tls.ciphers	used	net/socket/ssl_client_socket_impl.cc	SSL_set_strict_cipher_list	in the order they are offered, with tls.hello BoringSSL
+tls.ciphers	1301 1302 1303 c02b c02f c02c c030 cca9 cca8 c013 c014 009c 009d 002f 0035
+key	tls.groups	used	net/socket/ssl_client_socket_impl.cc	-	of the key exchange, with tls.hello BoringSSL
+tls.groups	11ec 0018 001d 0017
+key	tls.key_shares	used	net/socket/ssl_client_socket_impl.cc	-	the groups that a key is sent for at once, with tls.hello BoringSSL
+tls.key_shares	11ec 0018 001d
+key	tls.signature_algorithms	used	net/socket/ssl_client_socket_impl.cc	kVerifyPrefs	of servers, with tls.hello BoringSSL
+tls.signature_algorithms	0904 0905 0906 0403 0804 0401 0503 0805 0501 0806 0601
+key	tls.extensions	used	third_party/boringssl/src/ssl/extensions.cc	kExtensions	which there are, with tls.hello BoringSSL; the order is by chance
+tls.extensions	server_name encrypted_client_hello extended_master_secret renegotiation_info supported_groups ec_point_formats session_ticket alpn status_request signature_algorithms signed_certificate_timestamp key_share psk_key_exchange_modes supported_versions compress_certificate application_settings server_padding trust_anchors
+key	tls.resumption	used	net/ssl/ssl_client_session_cache.cc	SSLClientSessionCache	whether a connection goes on with a session of the one before (pkg/web/tls/sessions.go), with tls.hello BoringSSL. No early data, which Chromium 162 has off (kEnableTLS13EarlyData)
+tls.resumption	true
+key	tls.trust_anchors	used	net/data/ssl/chrome_root_store/root_store.textproto	trust_anchor_id	the roots and intermediates that a server is told of, with tls.hello BoringSSL. The computer decides which roots are trusted, not this
+tls.trust_anchors	44947.2.1 44947.2.6 44947.2.13 44947.2.14 44947.2.15 44947.2.18 44947.2.19 44947.2.20 52580.200109.1.7 52580.200109.1.8 52580.200109.1.9 52580.200109.1.10 52580.200109.1.11 52580.200109.1.12 52580.200109.1.13 52580.200109.1.18 52580.200109.1.19 11129.9.1 11129.9.4 11129.9.5 11129.9.6 11129.9.7 11129.9.8 11129.9.10 11129.9.11 11129.9.12 11129.9.13 11129.9.15
 
 key	cookies.per_domain	used	net/cookies/cookie_monster.cc	kDomainMaxCookies	kDomainMaxCookies
 cookies.per_domain	180
@@ -209,13 +252,49 @@ key	permission_answer.background-sync	used	components/content_settings/core/brow
 permission_answer.background-sync	granted
 key	permission_answer.clipboard-write	used	components/content_settings/core/browser/content_settings_registry.cc	-	
 permission_answer.clipboard-write	granted
-key	window.chrome.runtime	used	extensions/renderer/native_extension_bindings_system.cc	-	there if an extension can be reached from the page; in the plain build of 162 it is, with those experiments
-window.chrome.runtime	true
+key	permission_answer.background-fetch	used	chrome/browser/background_fetch/background_fetch_permission_context.cc	BackgroundFetchPermissionContext	measured with and without a window, the same
+permission_answer.background-fetch	granted
+key	permission_answer.screen-wake-lock	used	components/permissions/contexts/wake_lock_permission_context.cc	WakeLockPermissionContext	
+permission_answer.screen-wake-lock	granted
+key	permission_answer.payment-handler	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::PAYMENT_HANDLER	
+permission_answer.payment-handler	granted
+key	permission_answer.keyboard-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::KEYBOARD_LOCK	
+permission_answer.keyboard-lock	granted
+key	permission_answer.pointer-lock	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POINTER_LOCK	
+permission_answer.pointer-lock	granted
+key	permission_answer.periodic-background-sync	used	chrome/browser/background_sync/periodic_background_sync_permission_context.cc	PeriodicBackgroundSyncPermissionContext	only an installed app may
+permission_answer.periodic-background-sync	denied
+key	window.chrome.runtime	used	chrome/browser/resources/contextual_tasks/extension/manifest.json	externally_connectable.matches	the pages that can reach an extension have it; these are those of the extensions that 162 comes with
+window.chrome.runtime	https://*.google.com/search* https://*.corp.google.com/search* https://*.prod.google.com/search* https://*.googlers.com/search* http://localhost/* file:///*
 
 key	dns.cache_seconds	used	net/dns/host_resolver_manager_job.cc	kCacheEntryTTLSeconds	kCacheEntryTTLSeconds, for names that the system looked up
 dns.cache_seconds	60
+key	http3.allowed	used	chrome/common/pref_names.h	kQuicAllowed	whether servers that say with Alt-Svc that they have HTTP/3 are asked that way (net.quic_allowed); the way back if a network carries UDP badly
+http3.allowed	true
 key	http3.broken_seconds	used	net/http/broken_alternative_services.cc	kDefaultBrokenAlternativeProtocolDelay	kDefaultBrokenAlternativeProtocolDelay: how long HTTP/3 is left after it failed, twice as long each time until it works, at most 2 days
 http3.broken_seconds	300
+key	http3.stream_window	used	net/quic/quic_context.cc	kQuicStreamMaxRecvWindowSize	bytes that a server may send of one answer before it hears again, at first
+http3.stream_window	6291456
+key	http3.connection_window	used	net/quic/quic_context.cc	kQuicSessionMaxRecvWindowSize	the same for all answers together
+http3.connection_window	15728640
+key	http3.server_streams	used	net/third_party/quiche/src/quiche/quic/core/quic_constants.h	kDefaultMaxStreamsPerConnection	how many streams of one direction a server may open: 100 and HTTP/3's own three
+http3.server_streams	103
+key	http3.idle_seconds	used	net/quic/quic_context.h	kIdleConnectionTimeout	a connection on which nothing has come for so long ends
+http3.idle_seconds	30
+key	http3.max_header_list	used	net/quic/quic_chromium_client_session.cc	kQuicMaxHeaderListSize	the largest headers of an answer over HTTP/3, in bytes, which servers are told
+http3.max_header_list	262144
+key	http3.early_data	used	net/quic/quic_context.h	disable_tls_zero_rtt	whether GET, HEAD, OPTIONS and TRACE go together with the handshake at a server that was asked before (0-RTT)
+http3.early_data	true
+key	http3.table_bytes	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultQpackMaxDynamicTableCapacity	how much of the headers before both sides keep, to name them by a number after that (QPACK); 0 is none
+http3.table_bytes	65536
+key	http3.table_streams	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultMaximumBlockedStreams	so many answers may wait for that table
+http3.table_streams	100
+key	http3.reserved	used	net/third_party/quiche/src/quiche/quic/core/http/quic_send_control_stream.cc	MaybeSendSettingsFrame	whether a setting and a frame without a meaning are sent, with numbers by chance
+http3.reserved	true
+key	http3.priority_frames	used	net/third_party/quiche/src/quiche/quic/core/http/quic_spdy_stream.cc	MaybeSendPriorityUpdateFrame	whether the priority of a request is told in a frame before it, too
+http3.priority_frames	true
+key	http3.hello_extensions	used	net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc	TlsClientHandshaker::CryptoConnect	which there are over QUIC, as measured, with tls.hello BoringSSL; QUIC's own parameters come with them, and the order is by chance
+http3.hello_extensions	server_name encrypted_client_hello supported_groups alpn signature_algorithms key_share psk_key_exchange_modes supported_versions compress_certificate application_settings trust_anchors server_padding
 key	network_quality.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't
 network_quality.effective_type	4g
 key	network_quality.downlink	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	-	10 is the most that Chromium says
@@ -261,6 +340,32 @@ key	suggestions.delay_ms	used	components/omnibox/browser/omnibox_field_trial.cc	
 suggestions.delay_ms	100
 key	search.warmup	used	chrome/browser/chrome_content_browser_client.cc	GetPrewarmUrl	the page that a tab asks for when the address bar is first used, if the search engine is of the same origin; - is none
 search.warmup	https://www.google.com/search/warmup.html
+key	speculation.rules	partly	third_party/blink/renderer/core/speculation_rules/document_speculation_rules.cc	-	whether <script type=speculationrules> is followed: pages asked for before somebody goes to them. Pages that prerender rules name are asked for, but not built ahead
+speculation.rules	true
+key	speculation.most_immediate	used	content/browser/preloading/prefetch/prefetch_params.h	kMaxNumberOfImmediatePrefetchesPerPage	so many of them in a page
+speculation.most_immediate	50
+key	speculation.most_pointed	used	content/browser/preloading/prefetch/prefetch_features.cc	kMaxNumberOfModeratePrefetchesPerPage	so many are kept of those for links that were pointed at, of each eagerness
+speculation.most_pointed	2
+key	speculation.keep_seconds	used	content/browser/preloading/prefetch/prefetch_params.cc	PrefetchContainerDefaultTtlInPrefetchService	how long such a page can be used
+speculation.keep_seconds	600
+key	speculation.within_ms	used	content/browser/preloading/prefetch/prefetch_params.cc	PrefetchTimeoutDuration	all of it has to come in this time
+speculation.within_ms	10000
+key	speculation.wait_ms	used	content/browser/preloading/prefetch/prefetch_params.cc	PrefetchBlockUntilHeadTimeout	so long somebody who goes there waits for the answer to begin, before the page is asked for anew; with moderate and conservative there is no limit
+speculation.wait_ms	1000
+key	speculation.most_kilobytes	used	content/browser/preloading/prefetch/prefetch_params.cc	PrefetchMainframeBodyLengthLimit	a longer page isn't kept
+speculation.most_kilobytes	5120
+key	speculation.eager_hover_ms	used	third_party/blink/common/features.cc	kPreloadingEagerHoverHeuristicsDwellTime	the mouse has to be over a link for so long
+speculation.eager_hover_ms	10
+key	speculation.moderate_hover_ms	used	third_party/blink/renderer/core/loader/anchor_element_interaction_tracker.h	kModeratePointerHoverDwellTime	likewise
+speculation.moderate_hover_ms	200
+key	search.ahead	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	kSearchPrefetchServicePrefetching	whether the results of a search are asked for before Enter: if the engine marks what is typed as likely, or when the mouse is held down or an arrow key leads to a suggestion (for engines that want that)
+search.ahead	true
+key	search.ahead_keep_ms	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchCachingLimit	how long such a page can be used
+search.ahead_keep_ms	60000
+key	search.ahead_most	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchMaxAttemptsPerCachingDuration	so many of them in that time
+search.ahead_most	7
+key	search.ahead_pause_ms	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchErrorBackoffDuration	none is asked for so long after one has failed
+search.ahead_pause_ms	60000
 key	newtab.shortcuts	used	components/ntp_tiles/constants.cc	kMaxNumCustomLinks	
 newtab.shortcuts	10
 key	newtab.most_visited	used	components/ntp_tiles/constants.cc	kMaxNumMostVisited	pages shown until the person has shortcuts of their own
@@ -439,7 +544,7 @@ key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/brows
 preference.webkit.webprefs.encrypted_media_enabled	true
 key	preference.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
 preference.intl.app_locale	
-key	preference.net.network_prediction_options	not used yet	chrome/browser/preloading/preloading_prefs.cc	-	1: standard. the default is followed: pages say what to fetch before
+key	preference.net.network_prediction_options	used	chrome/browser/preloading/preloading_prefs.cc	-	1: standard, 2: off, so that no search is asked for ahead
 preference.net.network_prediction_options	1
 key	preference.signin.allowed_on_next_startup	not used yet	chrome/browser/signin/account_consistency_mode_manager.cc	-	needs Google's servers or an account
 preference.signin.allowed_on_next_startup	true
@@ -862,6 +967,7 @@ limits.video_buffer_megabytes	150
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
 preference.search.suggest_enabled	false
 search.warmup	-
+search.ahead	false
 limits.site_files_megabytes	1024
 limits.cache_storage_megabytes	256
 history.days	forever
@@ -884,6 +990,8 @@ client_hints.platform_version@linux	15.0.0
 client_hints.arch	arm
 request.accept.document	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
 request.accept.image	image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8
+request.accept.prefetch	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
+request.accept.speculation	text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8
 request.priority.iframe	-
 request.priority.image	u=4, i
 request.priority.worker	u=1, i
@@ -903,6 +1011,7 @@ request.search_capabilities	-
 request.max_redirects	10
 connection.per_host	16
 connection.sender	go
+tls.hello	Go
 connection.idle_seconds	90
 cookies.per_domain	0
 cookies.total	0
@@ -912,7 +1021,13 @@ permission_answer.gyroscope	prompt
 permission_answer.magnetometer	prompt
 permission_answer.background-sync	prompt
 permission_answer.clipboard-write	prompt
-window.chrome.runtime	true
+permission_answer.background-fetch	prompt
+permission_answer.screen-wake-lock	prompt
+permission_answer.payment-handler	prompt
+permission_answer.keyboard-lock	prompt
+permission_answer.pointer-lock	prompt
+permission_answer.periodic-background-sync	prompt
+window.chrome.runtime	*://*/*
 cache.megabytes	1024
 dns.cache_seconds	300
 http3.broken_seconds	600
@@ -927,6 +1042,9 @@ graphics.max_varyings	31
 
 mode	googlechrome159	chromium162	Google Chrome 159.0.8154.113: with H.264 and AAC, its own name, and what 162 changed as it was
 request.search_capabilities	-
+tls.groups	11ec 001d 0017 0018
+tls.key_shares	11ec 001d
+tls.extensions	server_name encrypted_client_hello extended_master_secret renegotiation_info supported_groups ec_point_formats session_ticket alpn status_request signature_algorithms signed_certificate_timestamp key_share psk_key_exchange_modes supported_versions compress_certificate application_settings trust_anchors
 compared_with.source	159.0.8154.113
 compared_with.binary	Google Chrome 159.0.8154.113, 64 bit, for Windows, as Google ships it
 browser_identity.version	159.0.8154.113
@@ -937,7 +1055,7 @@ navigator.global_privacy_control	false
 permission_answer.accelerometer	granted
 permission_answer.gyroscope	granted
 permission_answer.magnetometer	granted
-window.chrome.runtime	false
+window.chrome.runtime	-
 
 mode	dev	chromium162	For work on Gomium and on sites: nothing is kept in the cache
 cache.kept	false

@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 )
@@ -12,7 +13,7 @@ import (
 // A page's scripts are told of its downloads, its load steps, what it shows
 // first and what keeps it busy.
 func TestPageTiming(t *testing.T) {
-	p := framed(t, map[string]string{
+	files := map[string]string{
 		"/a.js": `window.a = 1;`,
 		"/": `<p id=big elementtiming=words>Words that are shown</p><p id=out></p><script>
 const seen = {}, note = (e) => (seen[e.entryType] ||= []).push(e.name.replace(/^http:..[^/]*/, "") + (e.initiatorType ? " " + e.initiatorType + " " + e.decodedBodySize : "") + (e.element ? " " + e.element.id : ""));
@@ -33,7 +34,8 @@ function done() {
 	document.getElementById("out").textContent = JSON.stringify(seen);
 }
 </script>`,
-	}, nil)
+	}
+	p := framed(t, files, nil)
 	pixels(p)
 	p.Tick()
 	p.Runtime.OnLong(0, 60)
@@ -41,7 +43,7 @@ function done() {
 	if err := p.Runtime.Eval("done()", "test"); err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"resource":["/a.js script 28","/a.js?2 fetch 28"],"navigation":["/ navigation 0"],"paint":["first-paint","first-contentful-paint"],"largest-contentful-paint":[" big"],"element":["text-paint big"],"longtask":["self"],"later":1,"steps":true,"type":"text/html","listed":2,"cleared":0}`
+	want := `{"resource":["/a.js script 28","/a.js?2 fetch 28"],"navigation":["/ navigation ` + strconv.Itoa(len("<!doctype html>"+files["/"])) + `"],"paint":["first-paint","first-contentful-paint"],"largest-contentful-paint":[" big"],"element":["text-paint big"],"longtask":["self"],"later":1,"steps":true,"type":"text/html","listed":2,"cleared":0}`
 	if got := p.Doc.ByID("out").TextContent(); got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

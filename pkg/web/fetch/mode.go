@@ -37,10 +37,7 @@ func (f *Fetcher) Mode() *mode.Mode {
 }
 
 // AcceptImage is the Accept header of a request for a picture.
-func (f *Fetcher) AcceptImage() string { return shown(f.Mode().Get("request.accept.image")) }
-
-// shown leaves out what Gomium can't show: a server would send it.
-func shown(accept string) string { return strings.ReplaceAll(accept, "image/jxl,", "") }
+func (f *Fetcher) AcceptImage() string { return f.Mode().Get("request.accept.image") }
 
 // hints are the client hints that go with the name ua: those of the mode with
 // its own name, else what the name says of itself.
@@ -105,7 +102,7 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 		what = "media"
 	case "worker", "sharedworker", "serviceworker":
 		what = "worker"
-	case "low", "beacon", "preflight":
+	case "low", "beacon", "preflight", "prefetch":
 		what = dest
 	default:
 		if strings.Contains(dest, "_") {
@@ -119,7 +116,7 @@ func applyPriority(h http.Header, dest string, u *url.URL, m *mode.Mode) {
 
 // isWorker: a worker's own script is asked for without hints.
 func isWorker(dest string) bool {
-	return strings.EqualFold(dest, "worker") || strings.EqualFold(dest, "sharedworker")
+	return strings.HasSuffix(strings.ToLower(dest), "worker")
 }
 
 // OwnHints are the client hints of a mode whose name isn't of a Chromium, for
