@@ -124,6 +124,7 @@ type Options struct {
 	maker               *url.URL                 // see clientURL
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
+	onIssue             func(Issue)              // is told of each issue, for the page around a frame
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -501,6 +502,7 @@ type Page struct {
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
+	onIssue                               func(Issue)              // has the issues instead, those of a frame
 	prepare                               func(*Page) error        // see Options.Prepare
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
@@ -931,6 +933,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
+		onIssue:             opt.onIssue,
 		prepare:             opt.Prepare,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,

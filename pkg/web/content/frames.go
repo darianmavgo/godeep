@@ -397,6 +397,9 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		}
 	}
 	f.early = nil
+	if sub.Doc != nil && sub.URL != aboutBlank && sub.Doc.LineQuirks() {
+		sub.addIssue(Issue{Quirks: sub.Doc})
+	}
 	if f.heard {
 		p.Runtime.After(0, f.tellLoad)
 	}
@@ -509,6 +512,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
+		onIssue:        p.addIssue,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),
