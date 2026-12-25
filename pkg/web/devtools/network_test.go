@@ -84,13 +84,13 @@ type event struct {
 	Error  *Error
 }
 
-// client is one that keeps what it is told.
-type client struct {
+// listener is one that keeps what it is told.
+type listener struct {
 	mu  sync.Mutex
 	got []event
 }
 
-func (c *client) take(m []byte) {
+func (c *listener) take(m []byte) {
 	var e event
 	if err := json.Unmarshal(m, &e); err != nil {
 		panic(err)
@@ -100,7 +100,7 @@ func (c *client) take(m []byte) {
 	c.got = append(c.got, e)
 }
 
-func (c *client) find(ok func(event) bool) *event {
+func (c *listener) find(ok func(event) bool) *event {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for i := range c.got {
@@ -115,7 +115,7 @@ func (c *client) find(ok func(event) bool) *event {
 func TestNetwork(t *testing.T) {
 	at, server := networkSite(t)
 	b := newTab(t, "about:blank")
-	c := &client{}
+	c := &listener{}
 	s := NewSession(b, c.take)
 	defer s.Close()
 	s.Receive([]byte(`{"id":1,"method":"Network.enable"}`))
