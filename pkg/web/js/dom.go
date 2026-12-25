@@ -39,6 +39,26 @@ type Host interface {
 	Changed()
 }
 
+// givenAttrs is a host whose policies may be against attributes.
+type givenAttrs interface {
+	// AttrGiven is told of what a script sets the attribute k, style or that of an
+	// event, of n to, just before it is; own if through element.style. It reports
+	// whether that matters even if the text is the same.
+	AttrGiven(n *dom.Node, k, v string, own bool) bool
+	// AttrsParsed is told that a script had text parsed into k.
+	AttrsParsed(k *dom.Node)
+	// StylesCopied is told that c is a copy of n.
+	StylesCopied(n, c *dom.Node)
+	InlineStyle(n *dom.Node) string
+}
+
+func (d *DOM) inlineStyle(n *dom.Node) string {
+	if g, ok := d.host.(givenAttrs); ok {
+		return g.InlineStyle(n)
+	}
+	return n.Get("style")
+}
+
 // DOM binds a document to a runtime. Nodes cross into JavaScript as integer
 // ids, and a node has one wrapper object; see nodeTable.
 type DOM struct {
@@ -607,6 +627,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.attrChanged(n, "checked")
 		}
 		return nil, nil
+	case "inlineStyle": // the attribute style as far as it counts
+		return d.inlineStyle(n), nil
 	case "hasAttr":
 		_, ok := n.Marked(attrKey(n, toStr(arg(1))))
 		return ok, nil
@@ -616,10 +638,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n.SetMarked(k, v, true) {
 			return nil, nil
 		}
-		if old, ok := n.Attr[k]; ok && old == v {
+		again := false // the same text counts now, or no longer
+		if g, ok := d.host.(givenAttrs); ok && (k == "style" || strings.HasPrefix(k, "on")) {
+			again = g.AttrGiven(n, k, v, arg(3) == true)
+		}
+		if old, ok := n.Attr[k]; ok && old == v && !again {
 			return nil, nil
 		}
 		n.SetAttr(k, v)
+		if again {
+			n.MarkStyle(dom.StyleAttr)
+		}
 		if k == "value" {
 			n.State &^= dom.Typed
 		}
@@ -639,6 +668,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		n.RemoveAttr(k)
+		if k == "style" {
+			d.inlineStyle(n) // what was refused before is forgotten
+		}
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
@@ -836,6 +868,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return nil, nil
 	case "clone":
 		c := n.Clone(arg(1) == true)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.StylesCopied(n, c)
+		}
 		if !d.shadows {
 			c.Walk(func(e *dom.Node) { d.shadows = d.shadows || e.ShadowRoot != nil })
 		}
@@ -882,6 +917,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		frag.SpendScripts(toStr(arg(1)))
 		d.learn(frag)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.AttrsParsed(frag)
+		}
 		target := n
 		if n.Content != nil {
 			target = n.Content
@@ -899,6 +937,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 			frag.SpendScripts(toStr(arg(1)))
 		}
 		d.learn(frag)
+		if g, ok := d.host.(givenAttrs); ok {
+			g.AttrsParsed(frag)
+		}
 		return d.ID(frag), nil
 	case "parseDocument": // html, whether its scripts are spent
 		doc, err := dom.ParseString(toStr(arg(0)))
