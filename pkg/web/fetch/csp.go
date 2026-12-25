@@ -418,3 +418,15 @@ func Upgraded(u *url.URL) *url.URL {
 	v.Host = strings.TrimSuffix(v.Host, ":80")
 	return &v
 }
+
+// AllowRules asks for the speculation rules in a script element: a policy that
+// has 'inline-speculation-rules' takes them all.
+func (cs CSPs) AllowRules(nonce, text string, dynamic bool) (blocked *Violation, seen []*Violation) {
+	var others CSPs
+	for _, c := range cs {
+		if list, _, _ := c.sources("script-src-elem"); !hasSource(list, "'inline-speculation-rules'") {
+			others = append(others, c)
+		}
+	}
+	return others.AllowInline("script-src-elem", nonce, text, dynamic)
+}
