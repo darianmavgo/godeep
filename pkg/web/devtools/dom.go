@@ -20,6 +20,9 @@ func init() { Register("DOM", newTree) }
 type tree struct {
 	s *Session
 	t *Nodes
+
+	searches   map[string][]*dom.Node
+	lastSearch int
 }
 
 func newTree(s *Session) Part {
@@ -41,6 +44,26 @@ func newTree(s *Session) Part {
 			"pushNodesByBackendIdsToFrontend": d.pushBackend,
 			"getFrameOwner":                   d.frameOwner,
 			"requestNode":                     d.ofObject,
+			"getBoxModel":                     d.boxModel,
+			"getContentQuads":                 d.contentQuads,
+			"getNodeForLocation":              d.atPoint,
+			"scrollIntoViewIfNeeded":          d.scrollTo,
+			"focus":                           d.focus,
+			"performSearch":                   d.search,
+			"getSearchResults":                d.results,
+			"discardSearchResults":            d.endSearch,
+			"setAttributeValue":               d.edits(d.setAttribute),
+			"setAttributesAsText":             d.edits(d.setAttributes),
+			"removeAttribute":                 d.edits(d.removeAttribute),
+			"removeNode":                      d.edits(d.removeNode),
+			"setNodeName":                     d.edits(d.setName),
+			"setNodeValue":                    d.edits(d.setValue),
+			"setOuterHTML":                    d.edits(d.setHTML),
+			"copyTo":                          d.edits(d.copyTo),
+			"moveTo":                          d.edits(d.moveTo),
+			"undo":                            d.edits(d.undo),
+			"redo":                            d.edits(d.redo),
+			"markUndoableState":               d.mark,
 		},
 		Page:  d.page,
 		Close: d.t.unwatch,
@@ -48,6 +71,8 @@ func newTree(s *Session) Part {
 }
 
 func (d *tree) page(*content.Page) {
+	d.searches = nil
+	d.t.past = history{}
 	d.t.forget()
 	if d.t.on {
 		d.s.Event("DOM.documentUpdated", nil)
@@ -74,6 +99,7 @@ func (d *tree) disable(*Call) (any, error) {
 		return nil, errOff
 	}
 	d.t.on, d.t.white = false, false
+	d.searches, d.t.past = nil, history{}
 	d.t.unwatch()
 	d.t.forget()
 	return nil, nil

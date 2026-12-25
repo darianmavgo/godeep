@@ -1,6 +1,10 @@
 package content
 
 import (
+	"math"
+	"strconv"
+	"strings"
+
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 )
@@ -119,4 +123,145 @@ func (p *Page) tellWatchers() {
 	for _, fn := range p.watchers {
 		fn()
 	}
+}
+
+// Quads are where the parts of n's box are shown in the page's window: the corners of
+// each, from the top left on and clockwise, as x and y.
+type Quads struct {
+	Content, Padding, Border, Margin [8]float64
+	Width, Height                    float64 // of the border box, before transforms
+}
+
+// boxed is the node that has the box of n in the layout, which is another one than n if
+// that stands for a pseudo-element.
+func (p *Page) boxed(n *dom.Node) *dom.Node {
+	if strings.HasPrefix(n.Tag, "::") && n.Parent != nil {
+		if in := p.boxIndex().Pseudo(n.Parent, n.Tag); in != nil {
+			return in
+		}
+	}
+	return n
+}
+
+// corners are where the rectangle is shown that is in the layout of n.
+func (p *Page) corners(n *dom.Node, x, y, w, h float64) (q [8]float64) {
+	ix := p.boxIndex()
+	down := ix.ShownAt(n, p.view())
+	for i, c := range [4][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}} {
+		cx, cy := ix.At(n, c[0], c[1])
+		q[2*i], q[2*i+1] = cx-p.scrollX, cy+down-p.scrollY
+	}
+	return q
+}
+
+// QuadsOf tells the boxes of n, an element, a text or the document. ok is false if it has none.
+func (p *Page) QuadsOf(n *dom.Node) (q Quads, ok bool) {
+	if n == p.Doc {
+		p.ensureBox()
+		w, h, _, _ := p.Viewport()
+		all := [8]float64{0, 0, w, 0, w, h, 0, h}
+		return Quads{all, all, all, all, w, h}, true
+	}
+	if p.boxless(n) {
+		return q, false
+	}
+	if n.Type == dom.TypeText {
+		l := p.ContentQuads(n)
+		if len(l) == 0 {
+			return q, false
+		}
+		all := l[0]
+		for _, r := range l[1:] {
+			x0, y0, x1, y1 := min(all[0], r[0]), min(all[1], r[1]), max(all[4], r[4]), max(all[5], r[5])
+			all = [8]float64{x0, y0, x1, y0, x1, y1, x0, y1}
+		}
+		return Quads{all, all, all, all, all[4] - all[0], all[5] - all[1]}, true
+	}
+	n = p.boxed(n)
+	ix := p.boxIndex()
+	x, y, w, h, ok := ix.NodeRect(n)
+	if !ok {
+		return q, false
+	}
+	var border, pad, margin [4]float64
+	if b := ix.Box(n); b != nil {
+		border, pad, margin = b.BorderW, b.Pad, b.Margin
+	} else if n.Type == dom.TypeElement && n.NS == "" {
+		px := func(prop string) [4]float64 {
+			var v [4]float64
+			for i, side := range [4]string{"top", "right", "bottom", "left"} {
+				v[i], _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, strings.Replace(prop, "*", side, 1)), "px"), 64)
+			}
+			return v
+		}
+		w = math.Ceil((x+w)*64)/64 - x // lines are in 64ths
+		border, pad, margin = px("border-*-width"), px("padding-*"), px("margin-*")
+		margin[0], margin[2] = 0, 0
+	}
+	in := func(by ...[4]float64) [8]float64 {
+		x, y, w, h := x, y, w, h
+		for _, b := range by {
+			x, y, w, h = x+b[3], y+b[0], max(0, w-b[1]-b[3]), max(0, h-b[0]-b[2])
+		}
+		return p.corners(n, x, y, w, h)
+	}
+	return Quads{Content: in(border, pad), Padding: in(border), Border: in(), Margin: in([4]float64{-margin[0], -margin[1], -margin[2], -margin[3]}), Width: w, Height: h}, true
+}
+
+// ContentQuads are where n is shown: those of its box, or of its parts if it is inline.
+func (p *Page) ContentQuads(n *dom.Node) (l [][8]float64) {
+	p.ensureBox()
+	ix := p.boxIndex()
+	if n != p.Doc && ix.Box(n) == nil && n.Type == dom.TypeElement && n.NS == "" && len(n.Children) > 0 {
+		for _, c := range n.Children {
+			l = append(l, p.ContentQuads(c)...)
+		}
+		return l
+	}
+	if n == p.Doc {
+		q, _ := p.QuadsOf(n)
+		return [][8]float64{q.Border}
+	}
+	if n.Type == dom.TypeText {
+		r := p.TextRects(n, 0, len(n.Text))
+		for i := 0; i+3 < len(r); i += 4 {
+			x, y, w, h := r[i], r[i+1], math.Ceil((r[i]+r[i+2])*64)/64-r[i], r[i+3]
+			l = append(l, [8]float64{x, y, x + w, y, x + w, y + h, x, y + h})
+		}
+		return l
+	}
+	n = p.boxed(n)
+	for _, r := range ix.Pieces(n) {
+		l = append(l, p.corners(n, r[0], r[1], r[2], r[3]))
+	}
+	return l
+}
+
+// FrameAt is where the inside of the frame n of p begins in the window of p, and how
+// much larger it is shown than it is.
+func (p *Page) FrameAt(n *dom.Node) (x, y, zoom float64) {
+	if p.ensureBox() == nil {
+		return 0, 0, 1
+	}
+	x, y, _, _ = p.frameRect(n)
+	return x - p.scrollX, y + p.boxIndex().ShownAt(n, p.view()) - p.scrollY, p.Zoomed(n)
+}
+
+// InView reports whether a point of the document is in the window.
+func (p *Page) InView(docX, docY float64) bool {
+	w, h, _, _ := p.Viewport()
+	x, y := docX-p.scrollX, docY-p.scrollY
+	return x >= 0 && y >= 0 && x < w && y < h
+}
+
+// NodeAt is what is shown at a point of the document, in a frame if there is one.
+func (p *Page) NodeAt(docX, docY float64) *dom.Node {
+	if _, f, x, y := p.frameAt(docX, docY); f != nil {
+		return f.page.NodeAt(x, y)
+	}
+	n := p.HitTest(docX, docY)
+	if n == nil {
+		return p.Doc.First("html")
+	}
+	return n
 }

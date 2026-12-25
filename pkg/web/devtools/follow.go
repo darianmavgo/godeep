@@ -94,7 +94,7 @@ func (t *Nodes) gone(b *bound) {
 			at[c] = i + 1
 		}
 		stay := inOrder(b.kids, func(k *bound) int {
-			if !t.sameFrame(k) {
+			if !t.sameFrame(k) || k.n == t.moved {
 				return 0
 			}
 			return at[k.n]
@@ -223,7 +223,7 @@ func (t *Nodes) come(b *bound) {
 			}
 		}
 	}
-	if p := t.Page(b.n); p != nil {
+	if p := t.Page(b.n); p != nil && !t.editing { // that is found out with the next picture
 		if moves := p.Scrolls(b.n); moves != b.moves {
 			b.moves = moves
 			t.s.Event("DOM.scrollableFlagUpdated", map[string]any{"nodeId": b.id, "isScrollable": moves})

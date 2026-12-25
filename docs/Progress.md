@@ -1487,7 +1487,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
-| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Changes of the page show in the tree as they happen: attributes, text, children, shadow trees, pseudo-elements, slots, frames. Page.Watch tells of a change, and Nodes.Follow compares the tree with what the client was told; same events as Chromium 162 in testdata. Left: box model, editing, search, DOMDebugger, user-agent shadow trees, remote objects (needs Runtime). |
+| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Tree, live changes, box model, content quads, hit test, editing with undo and redo, and search give the messages of Chromium 162 in the compared steps (testdata, asked of a local Chromium build). Left: event listeners and breakpoints, user-agent shadow trees, setFileInputFiles, top layer. Full content and js suites not run with it yet; no -race here. |
 
 ## `pkg/web/dom`
 
