@@ -39,6 +39,8 @@ type Header struct {
 	IntraOnly     bool
 	Depth         int
 	Color         h26x.Color
+	SubX, SubY    int  // 1 if the chroma has half as many columns, rows
+	RGB           bool // the planes are green, blue and red
 	Width, Height int
 	SignBias      [3]bool // last, golden, altref
 	HighPrecision bool
@@ -91,9 +93,9 @@ func signed(r *h26x.Bits, n int) int32 {
 // parseHeader reads the uncompressed header. prev is the last picture's,
 // for what is kept; refs are the pictures that may be referred to.
 // existing is the slot to show instead of decoding, or -1.
-func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing int, err error) {
+func parseHeader(b []byte, prev *Header, refs *[8]*Picture, allChroma bool) (h *Header, existing int, err error) {
 	r := &h26x.Bits{B: b}
-	h = &Header{Depth: 8}
+	h = &Header{Depth: 8, SubX: 1, SubY: 1}
 	if r.U(2) != 2 {
 		return nil, -1, errors.New("vp9: not a picture")
 	}
@@ -109,7 +111,7 @@ func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing
 		}
 		return nil, existing, nil
 	}
-	if h.Profile&1 != 0 {
+	if h.Profile&1 != 0 && !allChroma {
 		return nil, -1, fmt.Errorf("vp9: profile %d isn't 4:2:0", h.Profile)
 	}
 	h.Key = !r.Flag()
@@ -127,10 +129,23 @@ func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing
 		}
 		space := r.U(3)
 		if space == 7 {
-			return errors.New("vp9: RGB isn't 4:2:0")
+			if h.Profile&1 == 0 {
+				return errors.New("vp9: RGB isn't 4:2:0")
+			}
+			h.RGB, h.Color.Full, h.SubX, h.SubY = true, true, 0, 0
+		} else {
+			h.Color.Matrix = [8]uint8{0, 6, 1, 6, 7, 9}[space]
+			h.Color.Full = r.Flag()
+			if h.Profile&1 == 0 {
+				return nil
+			}
+			if h.SubX, h.SubY = int(r.Bit()), int(r.Bit()); h.SubX&h.SubY == 1 {
+				return errors.New("vp9: 4:2:0 in a profile for the others")
+			}
 		}
-		h.Color.Matrix = [8]uint8{0, 6, 1, 6, 7, 9}[space]
-		h.Color.Full = r.Flag()
+		if r.Flag() {
+			return errors.New("vp9: a reserved bit is set")
+		}
 		return nil
 	}
 	size := func() {
@@ -193,7 +208,7 @@ func parseHeader(b []byte, prev *Header, refs *[8]*Picture) (h *Header, existing
 			} else {
 				h.Filter = [4]uint32{1, 0, 2, 3}[r.U(2)]
 			}
-			h.Depth, h.Color = prev.Depth, prev.Color
+			h.Depth, h.Color, h.SubX, h.SubY, h.RGB = prev.Depth, prev.Color, prev.SubX, prev.SubY, prev.RGB
 		}
 	}
 	h.Parallel = true

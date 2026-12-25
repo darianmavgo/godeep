@@ -752,7 +752,9 @@ func (p *Page) mediaType(t string) string {
 	if !webm && !mkv && mime != "video/x-m4v" && mime != "video/mp4" && mime != "audio/mp4" && mime != "audio/x-m4a" && mime != "video/3gpp" {
 		return ""
 	}
-	codecs, area := "", 1.0
+	// The names of codecs are as they are written, small letters or not.
+	_, said, _ := strings.Cut(t, ";")
+	codecs, area := codecsParam(said), 1.0
 	for rest != "" {
 		// A list of codecs is quoted, and has commas but no semicolons.
 		var f string
@@ -761,10 +763,6 @@ func (p *Page) mediaType(t string) string {
 		v = strings.Trim(strings.TrimSpace(v), `"`)
 		n, err := strconv.ParseFloat(v, 64)
 		switch k = strings.TrimSpace(k); k {
-		case "codecs":
-			if codecs == "" { // the first counts
-				codecs = v
-			}
 		case "width", "height", "framerate", "channels":
 			// Upright videos too: the longest side and the area have a limit.
 			if most := map[string]float64{"width": 1920, "height": 1920, "framerate": 60, "channels": 6}[k]; err != nil || n > most {
@@ -792,20 +790,20 @@ func (p *Page) mediaType(t string) string {
 	for _, c := range strings.Split(codecs, ",") {
 		c = strings.TrimSpace(c)
 		switch {
-		case p.barred(c):
+		case p.barred(strings.ToLower(c)):
 			return ""
 		case webm && (strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "mp4a")):
 			return ""
 		case strings.HasPrefix(mime, "audio/") && (c == "vp8" || c == "vp8.0" || strings.HasPrefix(c, "vp9") || strings.HasPrefix(c, "vp09.") || strings.HasPrefix(c, "avc") || strings.HasPrefix(c, "av01")):
 			return ""
-		case (mkv || strings.HasSuffix(mime, "/mp4")) && c == "flac" && !strings.Contains(t, "FLAC"):
+		case (mkv || strings.HasSuffix(mime, "/mp4")) && (c == "flac" || c == "fLaC"):
 		case mkv && c == "1": // numbers, as in a WAV file
-		case c == "opus", (webm || mkv) && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
-		case (webm || mkv) && (c == "vp9" || c == "vp9.0"), isVP9Name(c):
+		case c == "opus", c == "Opus", (webm || mkv) && (c == "vorbis" || c == "vp8" || c == "vp8.0"):
+		case webm && (c == "vp9" || c == "vp9.0"), isVideoName(c):
 		case !webm && isMP3Name(c), p.mediaCodec(c):
 		case !webm && (c == "avc1" || c == "avc3") && p.videoDecoder != nil && !p.barred(c):
 			answer = "maybe" // of an unknown kind
-		case c == "avc1.42001e" || c == "avc1.42e01e":
+		case strings.EqualFold(c, "avc1.42001e") || strings.EqualFold(c, "avc1.42e01e"):
 			// Without a decoder for it, "maybe" and not "": players (YouTube's)
 			// take "" for baseline H.264 to mean there is no video at all, and
 			// never ask about AV1. isTypeSupported still says false.
@@ -820,7 +818,7 @@ func (p *Page) mediaType(t string) string {
 // codecsParam is the codecs that a type's parameters name, "" for none.
 func codecsParam(rest string) string {
 	for _, f := range strings.Split(rest, ";") {
-		if k, v, _ := strings.Cut(f, "="); strings.TrimSpace(k) == "codecs" {
+		if k, v, _ := strings.Cut(f, "="); strings.EqualFold(strings.TrimSpace(k), "codecs") {
 			return strings.Trim(strings.TrimSpace(v), `" `)
 		}
 	}
@@ -830,22 +828,11 @@ func codecsParam(rest string) string {
 // isMP3Name is whether a type means MP3 by codec c.
 func isMP3Name(c string) bool { return c == "mp3" || c == "mp4a.69" || c == "mp4a.6b" }
 
-// isVP9Name is whether c names VP9 of a kind that plays: 4:2:0, 8 to 12 bits.
-func isVP9Name(c string) bool {
-	f := strings.Split(c, ".")
-	if len(f) < 4 || len(f) > 9 || f[0] != "vp09" {
-		return false
-	}
-	var v [8]int
-	for i, s := range f[1:] {
-		n, err := strconv.ParseUint(s, 10, 31)
-		if err != nil {
-			return false
-		}
-		v[i] = int(n)
-	}
-	return (v[0] == 0 || v[0] == 2) && slices.Contains([]int{10, 11, 20, 21, 30, 31, 40, 41, 50, 51, 52, 60, 61, 62}, v[1]) &&
-		(v[2] == 8 || v[2] == 10 || v[2] == 12) && v[3] <= 3 && v[7] <= 1
+// isVideoName is whether c names VP9 or AV1 by profile, level and depth. All of
+// them play.
+func isVideoName(c string) bool {
+	n, ok := parseVideoName(c)
+	return ok && (n.codec == "vp9" || n.codec == "av1")
 }
 
 // streamType is mediaType for what a page feeds a MediaSource. A machine that
@@ -854,6 +841,11 @@ func isVP9Name(c string) bool {
 func (p *Page) streamType(t string) string {
 	if c := strings.ToLower(t); p.videoDecoder != nil && !p.barred("avc1") && (strings.Contains(c, "av01") || p.noVP9 && (strings.Contains(c, "vp9") || strings.Contains(c, "vp09"))) {
 		return ""
+	}
+	for _, c := range strings.Split(codecsParam(t), ",") {
+		if c = strings.TrimSpace(c); c == "vp8.0" || c == "vp9.0" {
+			return "" // names for files only
+		}
 	}
 	return p.mediaType(t)
 }
@@ -865,10 +857,6 @@ func (p *Page) mediaCodec(c string) bool {
 		return true
 	case strings.HasPrefix(c, "avc1.") || strings.HasPrefix(c, "avc3."):
 		return p.videoDecoder != nil
-	case strings.HasPrefix(c, "av01.0."): // Main profile; levels to 5.1
-		f := strings.Split(c, ".")
-		level, err := strconv.Atoi(strings.TrimRight(f[2], "mh"))
-		return err == nil && level <= 13 && (len(f) < 4 || f[3] == "08" || f[3] == "10")
 	}
 	return false
 }
@@ -1790,7 +1778,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 				d = newAV1Decoder(show)
 			} else if track.Codec == "vp08" {
 				d = &vp8Decoder{show: show}
-			} else if track.Codec == "vp09" && (pl.open == nil || pl.noVP9) {
+			} else if track.Codec == "vp09" && (pl.open == nil || pl.noVP9 || len(s.data) > 0 && s.data[0]&0x20 != 0) { // the last: no 4:2:0, for which computers have nothing
 				if helpers == nil {
 					helpers = startDrawers(pl.spawn)
 				}
