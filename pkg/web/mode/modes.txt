@@ -820,11 +820,11 @@ key	site_permission.cookies	not used yet	components/content_settings/core/browse
 site_permission.cookies	allow
 key	site_permission.images	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::IMAGES	all are shown, as with this value; it can't be chosen by site
 site_permission.images	allow
-key	site_permission.javascript	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT	scripts run, as with this value; it can't be chosen by site
+key	site_permission.javascript	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::JAVASCRIPT	
 site_permission.javascript	allow
 key	site_permission.access-to-get-all-screens-media-in-session	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::ALL_SCREEN_CAPTURE	Gomium has no permission by site yet, and no question to ask
 site_permission.access-to-get-all-screens-media-in-session	block
-key	site_permission.popups	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POPUPS	blocked without a click, as with this value; it can't be chosen by site
+key	site_permission.popups	used	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::POPUPS	
 site_permission.popups	block
 key	site_permission.geolocation	not used yet	components/content_settings/core/browser/content_settings_registry.cc	ContentSettingsType::GEOLOCATION	Gomium has no permission by site yet, and no question to ask
 site_permission.geolocation	ask

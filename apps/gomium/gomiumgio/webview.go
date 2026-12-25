@@ -2135,7 +2135,7 @@ func (w *Tab) navigateFormPost(sub content.FormSubmission) {
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
-	w.popups.asks = nil
+	w.blocked.clear()
 	delete(w.froms, w.at) // sub says what led here
 	w.ledBy(&sub.From)
 	w.loading, w.started = true, time.Now()

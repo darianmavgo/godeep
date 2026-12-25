@@ -51,6 +51,8 @@ var permissionKinds = map[string]struct {
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
 	content.ClipboardRead:   {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
 	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
+	content.JavaScript:      {"Use JavaScript", "code", "JavaScript", "site_permission.javascript", false},
+	content.Popups:          {"Send pop-ups", "newwindow", "Pop-ups and redirects", "site_permission.popups", false},
 	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 

@@ -1,8 +1,10 @@
 package gomiumgio
 
 import (
+	"image"
 	"strings"
 	"testing"
+	"time"
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
@@ -87,4 +89,52 @@ func TestSitePages(t *testing.T) {
 		r.run()
 		state(a, content.Camera, "prompt")
 	}
+}
+
+// Scripts and pop-ups go by what the person has said of the site in the address
+// bar, for its frames too.
+func TestSitesScriptsAndPopups(t *testing.T) {
+	s := newWebSite(t)
+	s.page("bank.test/", `<!doctype html><title>Other</title>`)
+	s.page("app.test/", `<!doctype html><title>quiet</title><meta http-equiv=Content-Security-Policy content="sandbox allow-scripts"><p onclick="document.title = 'clicked'">text</p><noscript>no scripts</noscript><script>document.title = "ran " + !!open("https://bank.test/");</script>`)
+	s.page("frame.test/", `<!doctype html><title>framed</title><script>parent.postMessage("ran", "*")</script>`)
+	s.page("top.test/", `<!doctype html><title>top</title><body><script>onmessage = (e) => { document.title = e.data; };</script><iframe src="https://frame.test/"></iframe>`)
+	b := s.open(t, s.profile(), "https://app.test/")
+	b.title("ran false")
+	const app = "https://app.test"
+	// By the icon the person allows it from then on.
+	b.win.tab().reload()
+	b.title("ran false")
+	if !b.wait(5*time.Second, func() bool { return !b.win.tab().blocked.at[1].Empty() }) {
+		t.Fatal("no icon")
+	}
+	press := func(r image.Rectangle) {
+		b.r.click(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2)+float32(stripH))
+		b.frame()
+		b.frame()
+	}
+	signs := &b.win.tab().blocked
+	press(signs.at[1])
+	press(signs.buttons["always"])
+	press(signs.buttons["Done"])
+	if got := b.win.state(t.Context(), app, content.Popups); got != "granted" {
+		t.Fatalf("pop-ups are %s", got)
+	}
+	b.win.tab().reload()
+	b.tabs(2)
+	b.win.closeTab(1)
+	b.title("ran true")
+	b.win.tell(app, []string{content.JavaScript}, "block")
+	b.win.tab().reload()
+	b.title("quiet")
+	b.never("a script runs", func() bool { return b.win.tab().title() != "quiet" })
+	if !b.win.tab().blocked.scripts || b.win.tab().blocked.at[0].Empty() {
+		t.Error("no icon for the scripts")
+	}
+	if !b.win.tab().web.has() || !strings.Contains(b.win.tab().web.page.Doc.TextContent(), "no scripts") {
+		t.Error("noscript isn't shown")
+	}
+	b.win.tell("https://frame.test", []string{content.JavaScript}, "block")
+	b.win.tab().navigate("https://top.test/", true)
+	b.title("ran") // it isn't the site in the address bar
 }

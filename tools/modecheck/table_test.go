@@ -139,6 +139,8 @@ var effects = map[string]effect{
 	"site_permission.media-stream-mic":                   {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.media-stream-camera":                {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.automatic-downloads":                {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
+	"site_permission.javascript":                         {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
+	"site_permission.popups":                             {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.clipboard":                          {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.local-network":                      {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},
 	"site_permission.sound":                              {"", "", "apps/gomium/gomiumgio: TestRowsOfPermissions"},

@@ -39,6 +39,8 @@ var choices = map[string]func(string) bool{
 	"site_permission.clipboard":                          oneOf("ask", "block"),
 	"site_permission.local-network":                      oneOf("ask", "block"),
 	"site_permission.loopback-network":                   oneOf("ask", "block"),
+	"site_permission.javascript":                         oneOf("allow", "block"),
+	"site_permission.popups":                             oneOf("allow", "block"),
 	"site_permission.sound":                              oneOf("allow", "block"),
 	"preference.webkit.webprefs.default_fixed_font_size": fontSize,
 }

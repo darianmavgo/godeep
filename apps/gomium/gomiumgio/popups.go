@@ -1,22 +1,14 @@
 package gomiumgio
 
 import (
-	"image"
-	"net/url"
-	"strings"
 	"time"
 
-	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/unit"
-	"gioui.org/widget"
 
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/dom"
 )
-
-const popupsH = unit.Dp(34)
 
 // tabOf is the index of the tab that scripts know as seat, or -1.
 func (w *Window) tabOf(seat *content.Window) int {
@@ -65,9 +57,11 @@ func (w *Window) serveScripts() {
 				w.closeTab(i)
 			}
 		case content.WindowBlocked:
-			if len(t.popups.asks) < 20 {
-				t.popups.asks = append(t.popups.asks, a)
+			if len(t.blocked.asks) < blockedMost {
+				t.blocked.asks = append(t.blocked.asks, a)
 			}
+		case content.WindowScripts:
+			t.blocked.scripts = true
 		}
 	}
 }
@@ -138,77 +132,4 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 		ws.away.miss()
 	}
 	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(every)})
-}
-
-// popupBar tells of the windows that the page wanted to open without a click,
-// and opens them if the user wants that.
-type popupBar struct {
-	asks              []content.WindowAsk
-	openBtn, closeBtn widget.Clickable
-}
-
-func (b *popupBar) text() string {
-	if len(b.asks) == 0 {
-		return ""
-	}
-	to := b.asks[len(b.asks)-1].URL
-	if u, err := url.Parse(to); err == nil && u.Host != "" {
-		to = u.Host
-	}
-	if to == "" {
-		return "Pop-up blocked"
-	}
-	return "Pop-up blocked: " + strings.TrimPrefix(to, "www.")
-}
-
-func (w *Tab) popupsBar(gtx layout.Context) layout.Dimensions {
-	b := &w.popups
-	if b.closeBtn.Clicked(gtx) {
-		b.asks = nil
-	}
-	if b.openBtn.Clicked(gtx) {
-		asks := b.asks
-		b.asks = nil
-		for _, a := range asks {
-			if len(w.win.tabs) < maxTabs {
-				t := newTab(w.win, nil)
-				t.openedBy(w)
-				w.win.place(t, true)
-				if a.URL == "" {
-					a.URL = "about:blank"
-				}
-				t.follow(a)
-			}
-		}
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	if len(b.asks) == 0 {
-		return layout.Dimensions{}
-	}
-	sz := image.Pt(gtx.Constraints.Max.X, gtx.Dp(popupsH))
-	gtx.Constraints = layout.Exact(sz)
-	fill(gtx, w.pal.head, sz)
-	hline(gtx, w.pal.rule, 0, sz.X)
-	button := func(c *widget.Clickable, label string) layout.FlexChild {
-		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			gtx.Constraints.Min = image.Point{}
-			return c.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-				return layout.UniformInset(6).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return w.text(gtx, label, sans, 13, w.pal.accent, font.Bold)
-				})
-			})
-		})
-	}
-	return layout.Inset{Left: 12, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.Y = sz.Y
-				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					return w.text(gtx, b.text(), sans, 13, w.pal.ink, font.Normal)
-				})
-			}),
-			button(&b.openBtn, "Open"),
-			button(&b.closeBtn, "×"),
-		)
-	})
 }

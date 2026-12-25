@@ -105,6 +105,7 @@ const (
 	WindowShow                     // bring it to the front
 	WindowBlocked                  // its page wanted to open URL, and may not
 	WindowDownload                 // save what URL has, as Name if nothing better is known
+	WindowScripts                  // the person has forbidden the scripts of its page
 )
 
 // Window is one of them. Its page comes and goes; what others know it by stays.
@@ -468,7 +469,7 @@ func (p *Page) openWindow(to, name string, apart bool, from Referral, post *Form
 		}
 	}
 	w.ws.mu.Unlock()
-	if p.noPopups || !p.spend() && !w.ws.AllowPopups {
+	if p.noPopups || !p.spend() && !w.ws.AllowPopups && p.asks.told(Popups) != "granted" {
 		w.ws.ask(WindowAsk{Do: WindowBlocked, Window: w.top(), URL: to, Post: post})
 		p.Console = append(p.Console, ConsoleEntry{Level: "warn", Text: "Blocked a pop-up: " + to})
 		return noWindow
