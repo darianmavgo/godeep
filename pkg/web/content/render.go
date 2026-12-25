@@ -129,6 +129,7 @@ type Options struct {
 	targets    *targets      // of the page around a frame of its site, which shares them
 	outermost  *targets      // of the tab's page, for a frame of another site
 	inspected  *Inspected    // that frame
+	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
 	onStep     func(*Page)   // see Page.step
@@ -505,6 +506,7 @@ type Page struct {
 	prepare                               func(*Page) error        // see Options.Prepare
 	targets                               *targets                 // see inspect.go; nil in a page that is never shown
 	inspected                             *Inspected               // the frame it is in, if that is of another site
+	request                               string                   // see Request
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
@@ -936,6 +938,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		prepare:             opt.Prepare,
 		targets:             opt.targets,
 		inspected:           opt.inspected,
+		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

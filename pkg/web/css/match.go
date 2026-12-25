@@ -74,7 +74,7 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 		return matchFrom(sel, i-1, root.ShadowHost, nil)
 	case '>':
 		if up := n.Parent; up != nil && up.ShadowHost != nil {
-			return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, up.ShadowHost, up)
+			return matchHost(sel, i-1, up, scope)
 		}
 		return matchFrom(sel, i-1, n.Parent, scope)
 	case '+':
@@ -88,7 +88,7 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 	default:
 		for p := n.Parent; p != nil; p = p.Parent {
 			if p.ShadowHost != nil {
-				return asksHost(&sel.Parts[i-1]) && matchFrom(sel, i-1, p.ShadowHost, p)
+				return matchHost(sel, i-1, p, scope)
 			}
 			if matchFrom(sel, i-1, p, scope) {
 				return true
@@ -96,6 +96,14 @@ func matchFrom(sel *Selector, i int, n, scope *dom.Node) bool {
 		}
 	}
 	return false
+}
+
+// matchHost is matchFrom for the host of tree, which only what asks for it matches.
+func matchHost(sel *Selector, i int, tree, scope *dom.Node) bool {
+	if scope == tree.ShadowHost { // the root of a @scope
+		return i == 0 && asksScope(&sel.Parts[i]) && matchCompound(&sel.Parts[i], scope, scope)
+	}
+	return asksHost(&sel.Parts[i]) && matchFrom(sel, i, tree.ShadowHost, tree)
 }
 
 // isHostIn reports whether scope is the shadow tree of n: what is matched is

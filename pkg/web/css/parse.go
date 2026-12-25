@@ -186,6 +186,16 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 	case "scope":
 		*rules = append(*rules, parseScope(prelude, body, p, origin, order)...)
+	case "-sheet": // see SheetMark
+		inner := parse(body)
+		if k, err := strconv.Atoi(strings.TrimSpace(prelude)); err == nil {
+			eachHere(inner, func(sc *scoping) {
+				if sc.sheet == 0 {
+					sc.sheet = k
+				}
+			})
+		}
+		*rules = append(*rules, inner...)
 	case "supports":
 		if Supports == nil || Supports(prelude) {
 			*rules = append(*rules, parse(body)...)

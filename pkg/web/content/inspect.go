@@ -33,6 +33,7 @@ type Inspected struct {
 	origin   string // of a service worker's registration
 	frame    string // that a worker is of: Page.FrameID
 	in       *targets
+	watch    fetch.Watch
 
 	mu        sync.Mutex
 	url, name string
@@ -122,6 +123,10 @@ func (t *Inspected) Do(fn func(*Page)) {
 		wake()
 	}
 }
+
+// Watch is what the requests of t are told to, instead of the page's around it. The
+// one for the script of a worker is the page's: the worker isn't there yet.
+func (t *Inspected) Watch() *fetch.Watch { return &t.watch }
 
 // Resume lets t go on that was held for a watcher.
 func (t *Inspected) Resume() {

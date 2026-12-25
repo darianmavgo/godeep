@@ -362,3 +362,32 @@ func TestTargetStuck(t *testing.T) {
 	c.eval(`s.terminate(); 0`)
 	c.detached("", stuck.SessionID)
 }
+
+// The requests of a worker and of a far frame are told in their own sessions.
+func TestTargetRequests(t *testing.T) {
+	far := strings.Replace(site(t, map[string]string{"/": `<script>fetch("/in-frame.txt")</script>`, "/in-frame.txt": "1"}), "127.0.0.1", "localhost", 1)
+	at := site(t, map[string]string{
+		"/":              `<title>One</title><div id=d></div><script>1</script>`,
+		"/w.js":          `fetch("/in-worker.txt")`,
+		"/in-worker.txt": "1",
+		"/in-page.txt":   "1",
+	})
+	c := connectTargets(t, newTab(t, at+"/"))
+	c.call("", "Network.enable", "")
+	c.call("", "Target.setAutoAttach", attachAll)
+	c.eval(fmt.Sprintf(`fetch("/in-page.txt"); w = new Worker("/w.js"); d.innerHTML = '<iframe width=200 height=100 src="%s/"></iframe>'; 0`, far))
+	w, f := c.attached("", "worker"), c.attached("", "iframe")
+	for _, s := range []string{w.SessionID, f.SessionID} {
+		c.call(s, "Network.enable", "")
+		c.call(s, "Runtime.runIfWaitingForDebugger", "")
+	}
+	for path, session := range map[string]string{"/in-page.txt": "", "/w.js": "", "/in-worker.txt": w.SessionID, "/in-frame.txt": f.SessionID} {
+		m := c.take("request for "+path, func(m message) bool {
+			p := string(m.Params)
+			return m.Method == "Network.requestWillBeSent" && (strings.Contains(p, `"url":"`+at+path+`"`) || strings.Contains(p, `"url":"`+far+path+`"`))
+		})
+		if m.SessionID != session {
+			t.Errorf("%s is told in session %q, not %q", path, m.SessionID, session)
+		}
+	}
+}

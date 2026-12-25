@@ -246,6 +246,12 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		sub.csp = fetch.HeaderCSP(w.header, sub.Base)
 	}
 	sub.isolation = w.isolation
+	target := w.inspected(sub)
+	if target != nil {
+		sub.ctx = fetch.WithWatch(sub.ctx, &target.watch)
+	} else if w.shared {
+		sub.ctx = fetch.WithWatch(sub.ctx, nil) // not that of the page that began it
+	}
 	refused, _ := sub.csp.AllowEval()
 	sub.evalAllowed = refused == nil
 	var err error
@@ -301,7 +307,7 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		return err
 	}
 	rt.HideSecure()
-	if t := w.inspected(sub); t != nil {
+	if t := target; t != nil {
 		defer t.leaves(true)
 		w.mu.Lock()
 		w.target = t

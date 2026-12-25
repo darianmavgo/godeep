@@ -315,6 +315,9 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
+	if name.target != nil {
+		ctx = fetch.WithWatch(ctx, &name.target.watch)
+	}
 	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
@@ -518,6 +521,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
+		request:        p.request,
 		frameCount:     p.frameCount,
 		Opaque:         p.opaque || sandboxed(n),
 		insecure:       !p.secure || !src.secure(),

@@ -16,6 +16,7 @@ import (
 	"godeep/pkg/web/content"
 	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/fetch"
 )
 
 // toolsView is a tab's developer tools (package devtools): their page is that of a
@@ -63,6 +64,9 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 	t.mu.Unlock()
 	t.of.poke()
 }
+
+// Watch is devtools.Target's.
+func (t *toolsView) Watch() *fetch.Watch { return &t.of.watch }
 
 // Navigate and Reload are devtools.Target's: they come from the goroutine of the page.
 func (t *toolsView) Navigate(address string) {
