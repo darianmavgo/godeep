@@ -678,34 +678,15 @@ func cssomNonNegNumber(v string) (string, bool) {
 	return "", false
 }
 
-// Color functions Chromium parses that Gomium keeps as written.
-var cssomColorFuncs = []string{"oklch(", "oklab(", "lab(", "lch(", "hwb(", "color(", "color-mix(", "light-dark(", "contrast-color("}
-
 func cssomColor(v string) (string, bool) {
 	low := strings.ToLower(strings.TrimSpace(v))
 	if low == "-webkit-link" || low == "-webkit-activelink" || low == "-webkit-focus-ring-color" || low == "-webkit-text" {
 		return low, true
 	}
-	isFunc := strings.HasPrefix(low, "rgb") || strings.HasPrefix(low, "hsl")
-	if strings.HasPrefix(low, "#") || isFunc {
-		c, _, ok := css.ParseColor(v)
-		if !ok || (strings.HasPrefix(low, "#") && !cssomHexOK(low[1:])) {
-			return "", false
-		}
-		return cssomSerializeColor(c), true
+	if strings.HasPrefix(low, "#") && !cssomHexOK(low[1:]) {
+		return "", false
 	}
-	for _, f := range cssomColorFuncs {
-		if strings.HasPrefix(low, f) {
-			return cssomGeneric(v), true
-		}
-	}
-	if _, _, ok := css.ParseColor(low); ok {
-		if low == "currentcolor" {
-			return "currentcolor", true
-		}
-		return low, true
-	}
-	return "", false
+	return css.ColorText(v, func(sum string) string { return cssomSum(cssomGeneric(sum)) })
 }
 
 func cssomHexOK(h string) bool {

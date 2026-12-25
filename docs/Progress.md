@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1057 capabilities of 167 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1058 capabilities of 167 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1331,6 +1331,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | calculated numbers | 2026-12-24 05:24 |  |  | calc(), min(), clamp(), sin(), pow() and the like work in every property that takes numbers, angles, times or percentages; 74 of 81 declarations have Chromium's computed value, the rest are shorthands, oklch() and three oddities. Not run on GoDeep yet |
 | cascade layers and shorthands with variables | 2026-12-23 14:54 |  |  | @layer order, shorthands made of variables, mod(), round() and the like, and monospace text at 13 px. GitHub's colours and heading sizes are Chrome's. Not yet seen on Parallels or the Mac |
 | clip-path path() | 2026-12-24 03:45 |  |  | clip-path takes path(), url(#id) of a clipPath in the page and the nonzero rule of polygon(); 12 shapes confirmed against Chromium 149 on a PC |
+| colors kept, mixed and written as Blink does (oklch(), color(), color-mix(), from, alpha(), contrast-color()) | 2026-12-24 22:54 | n/a |  | shade.go, after Blink's Color and StyleColor: computed and specified texts, missing numbers (none), animations in oklab. WPT css-color: 11,516 of 11,781, from 6,363. Not run natively. Left: calculations written in Blink's order, colors in mixes that scripts set lose their hue |
 | column-rule and text-align-last | 2026-12-24 03:24 |  |  | Lines between columns and the last line's own alignment. A box taller than its column doesn't go on in the next one, so no line is drawn then |
 | computed values as Chromium writes them | 2026-12-24 17:20 | n/a | n/a | Computed styles of about 1,560 more declarations are Chromium 162's: flow-start, matrix() for a transform that moves nothing, transition and animation lists without a running one, transparent outlines, z-index beyond six digits, names of fonts, grid tracks in pixels, -webkit- names. display: -webkit-box is laid out as a flex box by its own old properties, and clamps lines only if vertical. gapcheck counts 20,561 of 34,223 (19,292 before); left: 10,709 invalid declarations taken, percentage gaps, old boxes with inline children |
 | container queries | 2026-12-23 23:20 | n/a |  | @container with names, sizes, not/and/or and one in another, container-type and container-name, and lengths in cqw, cqh, cqi, cqb, cqmin and cqmax; 63 boxes are where Chrome has them. The page is laid out again when a container's room changes an answer. Left: style() queries, em in a query is always 16 px. |

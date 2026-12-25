@@ -26,8 +26,9 @@ type Style struct {
 	on                      *Screen // what it was computed for; not a part of what it says
 	Display                 string
 	Color                   color.NRGBA
-	ColorScheme             string // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
-	UsedDarkScheme          bool   // resolved used color-scheme: true when dark
+	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
+	ColorScheme             string            // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
+	UsedDarkScheme          bool              // resolved used color-scheme: true when dark
 	Background              color.NRGBA
 	HasBG                   bool
 	BG                      []BGLayer // the pictures over the color
@@ -345,6 +346,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		on:              on,
 		Display:         "inline",
 		Color:           parent.Color,
+		Shades:          parent.inkOnly(),
 		ColorScheme:     parent.ColorScheme,
 		UsedDarkScheme:  parent.UsedDarkScheme,
 		Opacity:         1,
@@ -896,6 +898,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propColor) {
 		if c, current, ok := colVal(propColor); ok && !current {
 			st.Color = c
+			sh := st.shade(strVal(propColor))
+			if delete(st.Shades, propColor); sh != nil {
+				st.Shades = map[propID]*shade{propColor: sh}
+			}
 		}
 	}
 	if has(propBackgroundColor) {
@@ -2024,8 +2030,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	st.BorderColors = [4]color.NRGBA{st.BorderColor, st.BorderColor, st.BorderColor, st.BorderColor}
-	bcProps := [4]propID{propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor}
-	for i, pid := range bcProps {
+	for i, pid := range borderColorProps {
 		own := own
 		if has(pid) {
 			if c, current, ok := colVal(pid); ok {
@@ -2045,6 +2050,15 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propBorderTopColor) {
 		st.BorderColor = st.BorderColors[0]
 	}
+	st.computeShades(func(id propID) string {
+		if has(id) {
+			return strVal(id)
+		}
+		if slices.Contains(borderColorProps[:], id) && has(propBorderColor) {
+			return strVal(propBorderColor)
+		}
+		return ""
+	})
 	for _, id := range inherits {
 		inheritProp(st, parent, id)
 	}

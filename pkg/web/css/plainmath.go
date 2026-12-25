@@ -64,7 +64,7 @@ func plainMath(prop, val string) string {
 			}
 			name := strings.ToLower(val[i:end])
 			if !mathNames[name] {
-				if name == "url" {
+				if name == "url" || colorFuncs[name] != nil || strings.HasPrefix(name, "color") || name == "alpha" || name == "contrast-color" { // colors read their own
 					i = closeParen(val, end)
 				} else {
 					i = end
@@ -143,8 +143,9 @@ var mathNames = map[string]bool{
 
 // sumParser reads a calculation and works it out with its units.
 type sumParser struct {
-	s string
-	i int
+	s     string
+	i     int
+	loose bool // em and its like have the size they have where nothing is set
 }
 
 func (p *sumParser) space() (any bool) {
@@ -234,7 +235,15 @@ func (p *sumParser) term() (sum, bool) {
 		for p.i < len(p.s) && (nameByte(p.s[p.i]) || p.s[p.i] == '%') {
 			p.i++
 		}
-		return unitOf(v, strings.ToLower(p.s[at:p.i]), err == nil)
+		unit := strings.ToLower(p.s[at:p.i])
+		if s, ok := unitOf(v, unit, err == nil); ok || !p.loose {
+			return s, ok
+		}
+		if len(unit) > 2 && unit[:2] == "cq" { // of no container, which is of the window
+			unit = strings.NewReplacer("cqi", "vw", "cqb", "vh", "cq", "v").Replace(unit)
+		}
+		one, ok := evalCalcExprVP("1"+unit, RootFontSize, 0, DefaultViewportW, DefaultViewportH)
+		return sum{v * one, sumPixels}, ok
 	}
 	at := p.i
 	for p.i < len(p.s) && nameByte(p.s[p.i]) {
@@ -250,6 +259,8 @@ func (p *sumParser) term() (sum, bool) {
 		return sum{math.Pi, sumNumber}, true
 	case "e":
 		return sum{math.E, sumNumber}, true
+	case "nan":
+		return sum{math.NaN(), sumNumber}, true
 	case "infinity":
 		return sum{math.Inf(1), sumNumber}, true
 	case "-infinity":

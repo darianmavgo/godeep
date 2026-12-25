@@ -88,6 +88,9 @@ var wideShorthands = func() map[string][]string {
 
 // inheritProp copies the value of a property that doesn't inherit by itself.
 func inheritProp(st, from *Style, id propID) {
+	if sh := from.Shades[id]; sh != nil {
+		st.setShade(id, sh)
+	}
 	switch id {
 	case propBackgroundColor:
 		st.Background, st.HasBG = from.Background, from.HasBG

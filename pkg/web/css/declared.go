@@ -620,7 +620,7 @@ func above(at *dom.Node, part string) *dom.Node {
 
 func (st *Style) initialOf(p computedProp) string {
 	if p.initial == "currentcolor" {
-		return cssColor(st.Color)
+		return st.ink()
 	}
 	return p.initial
 }
@@ -654,10 +654,10 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	}
 	if strings.HasSuffix(prop, "color") && prop != "scrollbar-color" {
 		if strings.EqualFold(val, "currentcolor") {
-			return cssColor(st.Color), true
+			return st.ink(), true
 		}
-		if c, _, ok := ParseColor(val); ok {
-			return cssColor(c), true
+		if c, ok := st.colorOf(val); ok {
+			return c, true
 		}
 		return strings.ToLower(val), true
 	}
@@ -813,8 +813,8 @@ func (st *Style) wordsOf(val string, names bool) string {
 				if fn == "url" || fn == "path" || fn == "calc" || fn == "min" || fn == "max" || fn == "clamp" {
 					out.WriteString(fn + val[end:close])
 					end = close
-				} else if c, _, ok := ParseColor(val[i:close]); ok {
-					out.WriteString(cssColor(c))
+				} else if c, ok := st.colorOf(val[i:close]); ok {
+					out.WriteString(c)
 					end = close
 				} else {
 					out.WriteString(fn)
@@ -851,7 +851,7 @@ func (st *Style) word(w string, names bool) string {
 	}
 	low := strings.ToLower(w)
 	if low == "currentcolor" {
-		return cssColor(st.Color)
+		return st.ink()
 	}
 	if low != "transparent" && low != "none" {
 		if c, _, ok := ParseColor(low); ok {
