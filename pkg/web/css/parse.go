@@ -145,6 +145,9 @@ func consumeAt(s string, i int, p *parents, origin Origin, order *int, rules *[]
 		}
 		*rules = append(*rules, inner...)
 	case "container":
+		if !knownContainer(prelude) {
+			break
+		}
 		inner := parse(body)
 		q := parseContainerQuery(prelude)
 		for i := range inner {
@@ -303,13 +306,20 @@ func parseDeclsRest(s string, order *int, rest *[]Decl) []Decl {
 		prop = strings.TrimSpace(prop)
 		if !strings.HasPrefix(prop, "--") {
 			prop = strings.ToLower(prop)
-			if name := aliases[prop]; name != "" {
+			if name := aliases[prop]; name != "" && prop != "-webkit-background-size" {
 				prop = name
 			}
 		}
 		val = withEnv(strings.TrimSpace(val))
 		imp := false
-		if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
+		if strings.HasPrefix(prop, "--") {
+			if i := strings.LastIndexByte(val, '!'); i >= 0 && strings.EqualFold(strings.TrimSpace(val[i+1:]), "important") {
+				imp, val = true, strings.TrimSpace(val[:i])
+			}
+			if !wellFormed(val) {
+				continue
+			}
+		} else if i := strings.LastIndex(strings.ToLower(val), "!important"); i >= 0 {
 			imp = true
 			val = strings.TrimSpace(val[:i])
 		}
@@ -789,8 +799,18 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandBackground(val, imp, order, out)
 	case "mask", "-webkit-mask":
 		expandMask(val, imp, order, out)
-	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite", "-webkit-background-clip", "-webkit-background-origin", "-webkit-background-size":
+	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite", "-webkit-background-clip", "-webkit-background-origin":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "-webkit-background-size": // one length is for both ways here
+		layers := splitTopCommas(val)
+		for i, layer := range layers {
+			if f := tokenize(layer); len(f) == 1 {
+				if l, ok := parseLen(f[0]); ok && l.Unit != UnitAuto {
+					layers[i] = f[0] + " " + f[0]
+				}
+			}
+		}
+		emit("background-size", strings.Join(layers, ", "), imp, order, out)
 	case "-webkit-mask-position-x", "-webkit-mask-position-y":
 		expand(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "background-position", "mask-position", "-webkit-mask-position":
@@ -1260,7 +1280,11 @@ func splitSemi(s string) []string {
 			inStr = c
 		case '(':
 			depth++
-		case ')':
+		case '{', '[': // part of the value of a custom property
+			if depth > 0 || strings.HasPrefix(strings.TrimSpace(s[start:i]), "--") {
+				depth++
+			}
+		case ')', '}', ']':
 			if depth > 0 {
 				depth--
 			}

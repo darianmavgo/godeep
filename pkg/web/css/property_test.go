@@ -23,7 +23,7 @@ func TestRegisteredProperties(t *testing.T) {
 		`<b style="--own:8px;width:var(--own)"></b>` +
 		`<b style="--own:inherit;width:var(--own)"></b>` +
 		`<b style="--down:initial;width:var(--down)"></b>` +
-		`<b style="--own:var(--gone);width:var(--own)"></b>` +
+		`<b style="--own:var(--gone);width:var(--own,12px)"></b>` +
 		`<b style="--down:var(--gone);width:var(--down)"></b>` +
 		`<b style="--x:var(--own);width:var(--x)"></b>` +
 		`<b style="--s:env(safe-area-inset-top,3px);width:var(--s)"></b>` +
@@ -35,7 +35,7 @@ func TestRegisteredProperties(t *testing.T) {
 	rules := Parse(UserAgent, OriginUA, &order)
 	rules = append(rules, Parse(doc.First("style").TextContent(), OriginAuthor, &order)...)
 	styles := NewRuleSet(rules).Apply(doc)
-	want := []float64{5, 41, 7, 43, 8, 40, 6, 5, 41, 5, 0, 13}
+	want := []float64{5, 41, 7, 43, 8, 40, 6, 12, 41, 5, 0, 13}
 	i := 0
 	for _, n := range doc.First("div").Children {
 		if got := styles[n].Width; i < len(want) && (got.Unit != UnitPx || got.Value != want[i]) {

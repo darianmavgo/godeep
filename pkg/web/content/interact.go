@@ -470,12 +470,20 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			case "file":
 				p.chooseFiles(cur)
 				return res
-			case "button", "range":
+			case "button":
+				byLabel = true // a label around it isn't meant, but a link is
+				continue
+			case "range":
 				return res
 			}
 		}
 		if cur.Tag == "button" {
 			bt := strings.ToLower(strings.TrimSpace(cur.Get("type")))
+			// One that has nothing to do leaves the click to the link around it.
+			if !css.Disabled(cur) && (bt == "button" || associatedForm(p.Doc, cur) == nil) && !cur.HasAttr("popovertarget") && !cur.HasAttr("commandfor") {
+				byLabel = true // a label isn't meant
+				continue
+			}
 			if bt == "" || bt == "submit" {
 				if form := associatedForm(p.Doc, cur); form != nil {
 					p.activateFormSubmit(form, cur, &res)
@@ -824,7 +832,19 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 			}
 			more = time.Since(start) > tickBudget
 		default:
-			goto drained
+			if !p.turned {
+				goto drained
+			}
+			// A frame that loads has more to do in a moment. It loads in many small
+			// steps, and this page may be busy for long before its next turn.
+			p.turned = false
+			select {
+			case fn := <-p.Runtime.Posted():
+				p.Runtime.RunPosted(fn)
+				more = time.Since(start) > tickBudget
+			case <-time.After(2 * time.Millisecond):
+				goto drained
+			}
 		}
 	}
 drained:
@@ -1545,13 +1565,10 @@ func nodeValue(n *dom.Node) string {
 	if n == nil {
 		return ""
 	}
-	if v := n.Get("value"); v != "" || n.HasAttr("value") {
-		return v
-	}
 	if n.Tag == "textarea" {
-		return n.TextContent()
+		return n.AreaText()
 	}
-	return ""
+	return n.Get("value")
 }
 
 func setNodeValue(n *dom.Node, v string) {
@@ -1559,10 +1576,4 @@ func setNodeValue(n *dom.Node, v string) {
 		return
 	}
 	n.SetLive("value", v, true)
-	if n.Tag == "textarea" {
-		n.ReplaceChildren(nil)
-		if v != "" {
-			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
-		}
-	}
 }

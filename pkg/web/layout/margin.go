@@ -41,14 +41,20 @@ func opens(n *dom.Node, st *css.Style) bool {
 	case "html", "button", "fieldset", "input", "select", "textarea":
 		return false
 	}
-	return !inColumns(st) && st.Overflow != "hidden" && !st.ScrollY && !flowRoot(st) && st.LineClamp == 0 &&
+	return !inColumns(st) && !scrolls(st) && !st.ScrollY && !flowRoot(st) && st.LineClamp == 0 &&
 		st.Float != "left" && st.Float != "right" && !outOfFlow(st)
 }
 
-// flowRoot reports whether display, a container or containment keeps floats
+// scrolls reports whether what sticks out of the box is cut off by one that could scroll,
+// so that floats and margins are kept in it. overflow: clip doesn't.
+func scrolls(st *css.Style) bool {
+	return st.Overflow == "hidden" && st.OverflowX != "clip" && st.OverflowY != "clip"
+}
+
+// flowRoot reports whether display, alignment, a container or containment keeps floats
 // and margins in the box.
 func flowRoot(st *css.Style) bool {
-	return st.FlowRoot || st.ContainerType != "" || st.Contains(css.ContainLayout|css.ContainPaint)
+	return st.FlowRoot || st.AlignContent != "" && st.AlignContent != "normal" && (st.Display == "block" || st.Display == "list-item") || st.ContainerType != "" || st.Contains(css.ContainLayout|css.ContainPaint)
 }
 
 // topMargins is the margins that touch at the top of n, a block in the flow
@@ -215,7 +221,7 @@ func (e *engine) flow(b *Box, segs []segment, st *css.Style, x, y, w, cbH float6
 			}
 		}
 		cx, cw := x, w
-		if len(e.floats) > 0 && (cst.Overflow == "hidden" || flowRoot(cst) || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid") {
+		if len(e.floats) > 0 && (scrolls(cst) || flowRoot(cst) || cst.Display == "table" || cst.Display == "flex" || cst.Display == "grid") {
 			need := e.widthBesideFloats(seg.block, cst, w)
 			for {
 				l, r := e.floatBoundsAt(edge, 1, x, x+w)

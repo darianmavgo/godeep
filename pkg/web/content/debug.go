@@ -15,11 +15,14 @@ func (p *Page) debugAddress() string {
 	if p.srcdoc {
 		return "about:srcdoc"
 	}
+	if p.blank {
+		return aboutBlank
+	}
 	return debuglog.AddressOf(p.URL)
 }
 
 func (p *Page) logLoad(step string) {
-	if l := p.fetcher.Debug(); l.On() {
+	if l := p.fetcher.Debug(); l.On() && !p.blank { // Chromium tells nobody of it
 		l.Add(debuglog.Load, step+"; "+p.debugAddress())
 	}
 }

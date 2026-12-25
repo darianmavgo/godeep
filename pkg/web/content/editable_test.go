@@ -133,3 +133,26 @@ const run = (html, from, to, command) => {
 		{`run("<p id=a>a</p>", "a", "a", "justifyright") + a.style.textAlign`, "true<p>a</p>right"},
 	})
 }
+
+// Deleting, typing and new paragraphs next to spaces, in boxes and in lists.
+// The results are Chromium 162's.
+func TestEditSpaces(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=e contenteditable></div><div id=plain contenteditable=plaintext-only>text</div><script>
+const run = (html, id, at, command, value) => {
+	e.innerHTML = html;
+	const n = document.getElementById(id).firstChild;
+	getSelection().collapse(n, at < 0 ? n.data.length : at);
+	document.execCommand(command, false, value);
+	return e.innerHTML.replace(/ (id|style)="[^"]*"/g, "");
+};</script>`)
+	evalAll(t, p, [][2]string{
+		{`run("<p id=a>a&nbsp; &nbsp;b</p>", "a", 2, "delete")`, "<p>a&nbsp; b</p>"},
+		{`run("<p id=a>foo  bar</p>", "a", 3, "forwarddelete")`, "<p>foobar</p>"},
+		{`run("<p id=a>  abc</p>", "a", 3, "delete")`, "<p>bc</p>"},
+		{`run("<pre id=a>foo\n\nbar</pre>", "a", 3, "forwarddelete")`, "<pre>foo\nbar</pre>"},
+		{`run("<div style='display:flex'><span>abc</span><span id=a>def</span></div>", "a", 0, "delete")`, "<div><span>abcdef</span></div>"},
+		{`run("<p id=a>abc</p>", "a", -1, "inserttext", " ")`, "<p>abc&nbsp;</p>"},
+		{`run("<ol><li><div id=a>foobar</div></li></ol>", "a", 3, "insertparagraph")`, "<ol><li><div>foo</div></li><li><div>bar</div></li></ol>"},
+		{`getSelection().selectAllChildren(plain); document.execCommand("bold") + plain.innerHTML + document.queryCommandEnabled("bold")`, "falsetextfalse"},
+	})
+}

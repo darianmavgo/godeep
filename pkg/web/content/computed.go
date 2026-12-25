@@ -12,6 +12,18 @@ import (
 // ComputedStyle is what getComputedStyle says of a property of n: "" if n is
 // not in the document.
 func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
+	return p.computedStyle(n, prop, true)
+}
+
+// ComputedValue is the computed value of a property of n, as computedStyleMap()
+// has it: what ComputedStyle says, but for what the layout made of it, so that a
+// width of 50% is that and no pixels.
+func (p *Page) ComputedValue(n *dom.Node, prop string) string {
+	return p.computedStyle(n, prop, false)
+}
+
+// computedStyle is both. laid is whether the layout counts.
+func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 	for up := n; ; up = up.Up() {
 		if up == nil {
 			return ""
@@ -32,13 +44,20 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 	if prop == "--*" {
 		return strings.Join(st.Vars.Names(), " ")
 	}
+	if strings.HasPrefix(prop, "--") {
+		return st.Computed(prop, nil)
+	}
 	name := strings.ToLower(prop)
-	if v, ok := css.OldComputed(name, func(one string) string { return p.ComputedStyle(n, one) }); ok {
+	if v, ok := css.OldComputed(name, func(one string) string { return p.computedStyle(n, one, laid) }); ok {
 		return v
 	}
 	name = css.Unaliased(name)
-	if v, ok := css.ComputedShorthand(name, func(one string) string { return p.ComputedStyle(n, one) }); ok {
+	if v, ok := css.ComputedShorthand(name, func(one string) string { return p.computedStyle(n, one, laid) }); ok {
 		return v
+	}
+	if !laid {
+		name = css.PhysicalName(name, st.RTL)
+		return p.wholeURLs(p.styler.Unlaid(n, st, name))
 	}
 	// Only these depend on layout, which is not worth doing for the others.
 	var used *css.Used
@@ -63,7 +82,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 		}
 	}
 	v := p.styler.Computed(n, "", st, name, used)
-	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") {
+	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") || strings.HasSuffix(name, "filter") {
 		v = p.wholeURLs(v)
 	}
 	switch name {
@@ -117,7 +136,7 @@ func (p *Page) ComputedStyle(n *dom.Node, prop string) string {
 			}
 		}
 	case "unicode-bidi":
-		if v == "normal" && css.Isolates(n) {
+		if st.Bidi == "" && css.Isolates(n) {
 			return "isolate"
 		}
 	case "min-width", "min-height":

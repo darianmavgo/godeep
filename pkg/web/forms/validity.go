@@ -56,8 +56,8 @@ func Type(n *dom.Node) string {
 
 // Value is the text in an input or a textarea.
 func Value(n *dom.Node) string {
-	if n.Tag == "textarea" && !n.HasAttr("value") {
-		return n.TextContent()
+	if n.Tag == "textarea" {
+		return n.AreaText()
 	}
 	if n.Tag == "input" {
 		return Clean(n)
@@ -203,6 +203,10 @@ func Flaws(n *dom.Node) (f Flaw) {
 			}
 		case "range", "color", "submit", "image":
 		case "radio":
+		case "file":
+			if n.Chosen == "" {
+				f |= ValueMissing
+			}
 		default:
 			if v == "" && !fixed {
 				f |= ValueMissing
@@ -294,7 +298,7 @@ func groupChosen(n *dom.Node) bool {
 	}
 	name, need, on := n.Get("name"), n.HasAttr("required"), false
 	if name == "" {
-		return !need
+		return true
 	}
 	top, form := n, Form(n)
 	for top.Parent != nil {
@@ -356,12 +360,13 @@ func isAddress(s string) bool {
 
 // wrongAddress is the first in the email field n that is none.
 func wrongAddress(n *dom.Node, v string) (string, bool) {
+	const spaces = " \t\n\f\r"
 	if !n.HasAttr("multiple") {
-		v = strings.TrimSpace(v)
+		v = strings.Trim(v, spaces)
 		return v, !isAddress(v)
 	}
 	for _, a := range strings.Split(v, ",") {
-		if a = strings.TrimSpace(a); !isAddress(a) {
+		if a = strings.Trim(a, spaces); !isAddress(a) {
 			return a, true
 		}
 	}
