@@ -1020,7 +1020,7 @@ func (p *Page) prefetchScripts(scripts []*dom.Node) map[*dom.Node]*scriptFetch {
 	ctx := p.loading()
 	out := map[*dom.Node]*scriptFetch{}
 	for _, s := range scripts {
-		if src := strings.TrimSpace(s.Get("src")); src != "" && !isImportMap(s) {
+		if src := strings.TrimSpace(s.Get("src")); src != "" && !isData(s) {
 			out[s] = p.fetchScript(ctx, src, p.from(s))
 		}
 	}

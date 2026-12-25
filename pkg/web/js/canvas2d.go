@@ -17,7 +17,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"github.com/deepteams/webp"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -1368,8 +1370,9 @@ func (c *canvas2d) putImageData(data []byte, iw, ih, dx, dy, dirtyX, dirtyY, dir
 	}
 }
 
-// encode serializes the bitmap: image/jpeg (quality 0..1, default 0.92)
-// when asked, image/png for every other type, as the spec requires.
+// encode serializes the bitmap: image/jpeg (quality 0..1, default 0.92) or
+// image/webp (default 0.8, 1 loses nothing) when asked, image/png for every other
+// type (blink's image_encoder.cc).
 func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) {
 	b := c.img.Rect
 	img := c.img
@@ -1381,14 +1384,30 @@ func (c *canvas2d) encode(mime string, quality float64) (string, []byte, error) 
 	var buf bytes.Buffer
 	if strings.EqualFold(mime, "image/jpeg") {
 		q := 92
-		if quality >= 0 && quality <= 1 && quality != 0 {
-			q = int(math.Round(quality * 100))
+		if quality >= 0 && quality <= 1 {
+			q = int(quality*100 + 0.5)
 		}
 		// JPEG has no alpha: composite over black, as browsers do.
 		if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: max(q, 1)}); err != nil {
 			return "", nil, err
 		}
 		return "image/jpeg", buf.Bytes(), nil
+	}
+	if strings.EqualFold(mime, "image/webp") {
+		o := webp.DefaultOptions()
+		o.Quality = 80
+		if quality == 1 {
+			o.Lossless, o.Quality = true, 75
+		} else if quality >= 0 && quality < 1 {
+			o.Quality = float32(quality * 100)
+		}
+		if max(b.Dx(), b.Dy()) > 16383 { // a file holds no more
+			return "", nil, errors.New("canvas: too large for WebP")
+		}
+		if err := webp.Encode(&buf, nrgba, o); err != nil {
+			return "", nil, err
+		}
+		return "image/webp", buf.Bytes(), nil
 	}
 	if err := png.Encode(&buf, nrgba); err != nil {
 		return "", nil, err

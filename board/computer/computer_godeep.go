@@ -9,3 +9,5 @@ func memory() uint64 { return uint64(runtime.MemSize()) }
 
 // Godeep says that it is macOS, and there is none here to ask.
 func systemVersion() string { return "" }
+
+func systemColor(string) (uint32, bool) { return 0, false }

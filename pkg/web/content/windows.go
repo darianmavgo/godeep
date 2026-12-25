@@ -45,11 +45,12 @@ type WindowAsk struct {
 
 // Referral is what the page that sends a window on says of itself.
 type Referral struct {
-	Referrer string // the header Referer
-	Origin   string // "" for the user, and for the browser's own pages
-	by       *use   // what the user has done in the page
-	Alone    bool   // the page does it by itself: no click or key came just before
-	Used     int64  // when the last click or key in the page was, in Unix nanoseconds; 0: never
+	Referrer string       // the header Referer
+	Origin   string       // "" for the user, and for the browser's own pages
+	by       *use         // what the user has done in the page
+	Alone    bool         // the page does it by itself: no click or key came just before
+	Used     int64        // when the last click or key in the page was, in Unix nanoseconds; 0: never
+	Ahead    *fetch.Ahead // pages that the page has asked for already
 }
 
 // Referral is what the page says of itself when it leads to the address to: by
@@ -57,6 +58,9 @@ type Referral struct {
 func (p *Page) Referral(to string, by *dom.Node) Referral {
 	did := p.use()
 	from := Referral{Origin: p.initiator(), by: &did, Alone: !p.active(), Used: p.lastUsed.Load()}
+	if p.spec != nil {
+		from.Ahead = &p.spec.pages
+	}
 	base := p.Base
 	if base == nil {
 		base = &url.URL{}

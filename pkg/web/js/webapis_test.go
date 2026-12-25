@@ -242,8 +242,8 @@ func TestCanvasToDataURLPNGMatchesPixels(t *testing.T) {
 	if g := got.at(27, 7); g != [4]int{0x12, 0x34, 0x56, 255} {
 		t.Errorf("strokeRect interior %v", g)
 	}
-	if got.Webp != "data:image/png;base64," {
-		t.Errorf("unsupported type should fall back to PNG: %q", got.Webp)
+	if got.Webp != "data:image/webp;base64" {
+		t.Errorf("as WebP: %q", got.Webp)
 	}
 	if j := decodeDataURL(t, got.Jpeg, "image/jpeg"); j.Bounds().Dx() != 40 {
 		t.Errorf("JPEG bounds %v", j.Bounds())
