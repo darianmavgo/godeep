@@ -182,6 +182,9 @@ func (w *Tab) takeBack(wait time.Duration) bool {
 	if ws.page.TakeRestyled() {
 		ws.paints++ // the margin is out of date
 	}
+	if ws.page.TakeUnder() && ws.mouse.in && ws.cacheScale > 0 { // the cursor is that of what is under the mouse now
+		w.showHover(float64(ws.mouse.at.X)/ws.cacheScale, float64(ws.mouse.at.Y)/ws.cacheScale+ws.scrollY)
+	}
 	switch {
 	case a.then == nil:
 		ws.ticked, ws.tick = true, a.tick
