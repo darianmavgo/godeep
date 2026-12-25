@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -88,14 +89,26 @@ func (p *Page) frameState(n *dom.Node) string {
 	return "other"
 }
 
-// blankFrame gives the iframe n, which has no address, an empty page that
+// blankFrame gives the iframe n, which has no address or that of a script, an empty page that
 // scripts can fill. It reports whether n has one.
 func (p *Page) blankFrame(n *dom.Node) bool {
 	if f := p.frames[n]; f != nil {
 		return f.bridge != nil
 	}
-	src := strings.ToLower(strings.TrimSpace(n.Get("src")))
-	return (src == "" || src == aboutBlank) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
+	return (blankOf(n) != "" || isJavaScript(strings.TrimSpace(n.Get("src")))) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
+}
+
+// blankOf is the address of the empty page that the attribute src of the iframe
+// n asks for, which may have a query and a fragment, or "".
+func blankOf(n *dom.Node) string {
+	src := strings.TrimSpace(n.Get("src"))
+	if src == "" {
+		return aboutBlank
+	}
+	if l := len(aboutBlank); len(src) >= l && strings.EqualFold(src[:l], aboutBlank) && (len(src) == l || src[l] == '?' || src[l] == '#') {
+		return aboutBlank + src[l:]
+	}
+	return ""
 }
 
 // emptyFrame shows an empty page in the iframe n, which has nothing yet, as
@@ -111,7 +124,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	if err != nil || sub == nil {
 		return false
 	}
-	sub.URL = "about:blank"
+	sub.URL = cmp.Or(blankOf(n), aboutBlank)
 	f.page = sub
 	sub.shownBy = shownBy{p, n}
 	if p.frames == nil {

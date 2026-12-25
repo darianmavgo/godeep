@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -123,12 +124,36 @@ func parseVideoName(c string) (n videoName, ok bool) {
 		level := v & 0xff
 		return videoName{codec: "avc"}, err == nil && (level == 9 || level >= 10 && level <= 62 && level%10 <= 3 && level%10 <= level/10)
 	case "hvc1", "hev1":
-		return videoName{codec: "hevc"}, len(f) >= 4 && len(f) <= 10
+		return videoName{codec: "hevc"}, hevcName(f)
 	}
 	if dolbyName.MatchString(c) {
 		return videoName{codec: "dolby"}, true
 	}
 	return n, false
+}
+
+// hevcName is whether the parts f of a name say a profile, a tier and a level
+// of HEVC, by ISO/IEC 14496-15's annex E, as Chromium reads them.
+func hevcName(f []string) bool {
+	if len(f) < 4 || len(f) > 10 || f[1] == "" || f[3] == "" || f[3][0] != 'L' && f[3][0] != 'H' {
+		return false
+	}
+	if c := f[1][0]; c >= 'A' && c <= 'C' {
+		f = slices.Clone(f)
+		f[1] = f[1][1:]
+	}
+	profile, err1 := strconv.ParseUint(f[1], 10, 32)
+	fits, err2 := strconv.ParseUint(f[2], 16, 32)
+	level, err3 := strconv.ParseUint(f[3][1:], 10, 32)
+	if err1 != nil || err2 != nil || err3 != nil || profile > 31 || level > 255 || (profile == 0 || profile > 11) && fits&0xffe == 0 {
+		return false
+	}
+	for _, b := range f[4:] {
+		if v, err := strconv.ParseUint(b, 16, 32); err != nil || v > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 var dolbyName = regexp.MustCompile(`^dv(h1|he|a1|av)\.0[0-9]\.(0[1-9]|1[0-3])$`)

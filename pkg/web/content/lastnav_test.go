@@ -43,3 +43,55 @@ func TestHistoryAddressesAsChromium(t *testing.T) {
 		{`try { h.length } catch (e) { e.message }`, "Failed to read the 'length' property from 'History': May not use a History object associated with a Document that is not fully active"},
 	})
 }
+
+// A form whose action is a script runs it as it is.
+func TestFormRunsScript(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body><form action="javascript:void(document.title='sent')"><button id=x>`)
+	x, y, w, h, _ := layout.NodeRect(p.LayoutBox(800, nil), p.Doc.ByID("x"))
+	if res := p.Click(x+w/2, y+h/2, nil); res.Navigate != "" {
+		t.Errorf("leads to %q", res.Navigate)
+	}
+	p.Tick()
+	evals(t, p, [][2]string{{`document.title`, "sent"}})
+}
+
+// Scripts may lead the page somewhere 200 times in ten seconds, as in Chromium 162.
+func TestHistoryLimit(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{
+		{`for (let i = 1; i < 300; i++) history.replaceState(i, "", "#" + i); location.hash + history.state`, "#200200"},
+		{`location.hash = "x"; location.hash`, "#200"},
+		{`try { history.pushState(1, "", "http://a.test/") } catch (e) { e.name }`, "SecurityError"},
+	})
+}
+
+// What window and location are can't be changed, and window.stop keeps the page
+// where it is, as in Chromium 162.
+func TestWindowStaysItself(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{
+		{`var no = (f) => { try { return f(); } catch (e) { return e.message; } }; no(() => Object.setPrototypeOf(location, {}))`, "Immutable prototype object '[object Location]' cannot have their prototype set"},
+		{`no(() => Object.setPrototypeOf(window, {}))`, "Immutable prototype object '#<Window>' cannot have their prototype set"},
+		{`no(() => Object.preventExtensions(window))`, "Cannot prevent extensions"},
+		{`Reflect.setPrototypeOf(EventTarget.prototype, {})`, "false"},
+		{`Reflect.setPrototypeOf(location, Location.prototype)`, "true"},
+		{`location.search = "?1"; stop(); 1`, "1"},
+	})
+	if p.PendingNav != "" {
+		t.Errorf("leads to %q after stop()", p.PendingNav)
+	}
+}
+
+// An empty frame has the address that it was given, and a fragment alone loads
+// nothing.
+func TestEmptyFrameAddress(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body>`)
+	evals(t, p, [][2]string{{`["about:blank", "about:blank?a", "about:blank#b", "ABOUT:blank?a#b"].map((u) => {
+		const f = document.createElement("iframe");
+		let loads = 0;
+		f.onload = () => loads++;
+		f.src = u;
+		document.body.append(f);
+		return loads + f.contentWindow.location.href;
+	}).join()`, "1about:blank,1about:blank?a,0about:blank#b,1about:blank?a#b"}})
+}

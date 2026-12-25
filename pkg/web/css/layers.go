@@ -84,7 +84,7 @@ func orderLayers(rules []Rule, on *Screen) []string {
 func placeLayers(rules []Rule, on *Screen) []string {
 	any := false
 	for i := range rules {
-		rules[i].place = unlayered
+		rules[i].place, rules[i].moves = unlayered, rules[i].hasSeldom()
 		any = any || rules[i].Layer != ""
 	}
 	if !any {

@@ -96,7 +96,7 @@ func (o *otherSides) put(id propID, w winner, lost bool) {
 // turn gives what was declared for the start and the end of a line the sides
 // that these are where text runs to the left. They were parsed as if it ran to
 // the right.
-func (o otherSides) turn(wins *[propCount]winner, mask *[5]uint64, l, r propID) {
+func (o otherSides) turn(wins *[propCount]winner, mask *propMask, l, r propID) {
 	var placed, inline [2]*winner // for the left and the right
 	for i, id := range [2]propID{l, r} {
 		file := func(w winner) {

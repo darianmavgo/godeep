@@ -1,6 +1,6 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, uuid, task) {
+(function (media, tracks, encrypted, uuid, task) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
@@ -39,6 +39,8 @@
     def(C.name, C);
   };
   const finite = (v, what, of = "HTMLMediaElement") => { if (!Number.isFinite(v = +v)) throw new TypeError(`Failed to set the '${what}' property on '${of}': The provided double value is non-finite.`); return v; };
+  // sealing is what Chromium says of an append that failed for how its samples are encrypted.
+  const sealing = (e) => (/doesn't fit its encryption/.test(e.message) ? "Incorrect CENC subsample size." : /encrypted isn't said/.test(e.message) ? "Sample encryption info is not available." : "");
   const plays = (rate) => rate === 0 || rate >= 0.0625 && rate <= 16;
   const want = (args, n, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
@@ -119,10 +121,13 @@
     task(() => {
       if (p.run !== run) return;
       p.updating = "";
-      const failed = end && end();
+      const failed = end && end(), s = failed && priv.get(p.ms), open = failed && s.state === "open";
+      if (open) s.state = "ended"; // before anybody hears of it
       fire(b, failed ? "error" : "update");
       fire(b, "updateend");
-      if (failed) failed();
+      if (!failed) return;
+      if (open && s.state === "ended") s.state = "open"; // which it is until failed is through
+      failed();
     });
   };
   const stop = (b, p) => {
@@ -191,7 +196,7 @@
           fill(p.ms.activeSourceBuffers, list(p.ms.sourceBuffers).filter((b) => priv.get(b).active));
           queue(p.ms.activeSourceBuffers, "addsourcebuffer");
         }
-        return e && (() => ended(p.ms, s, "decode", `PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=${this.appendWindowStart} append_window_end=${this.appendWindowEnd === Infinity ? "inf" : this.appendWindowEnd}`));
+        return e && (() => ended(p.ms, s, "decode", "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: " + (sealing(e) || `RunSegmentParserLoop: stream parsing failed. append_window_start=${this.appendWindowStart} append_window_end=${this.appendWindowEnd === Infinity ? "inf" : this.appendWindowEnd}`)));
       });
     }
     abort() {
@@ -466,9 +471,10 @@
   // failed tells of an error. What failed no longer plays then, as in Chromium.
   const failed = (el, e) => {
     const x = e.error;
+    if (x && x.code !== 4 && !el.paused) pause(el, byCall);
     looks(el, e);
     fire(el, "error");
-    if (x && e.error === x && !el.paused) pause(el, byCall);
+    if (x && x.code === 4 && e.error === x && !el.paused) pause(el, byCall);
   };
   // seen is what of msg a page may know: nothing of another site's file.
   const seen = (el, e, msg) => {
@@ -514,27 +520,37 @@
     looks(el, e);
     select(el, all);
   }
-  // stream shows what is captured (capture.go): it is there at once, has no end
-  // and can't be sought in. The picture is put in the element by its setter.
+  // stream shows what is captured (capture.go): it is there with its first picture,
+  // or at once if it is only heard, has no end and can't be sought in. The picture is put in the element by its setter.
   function stream(el, e, run) {
     const all = el.srcObject.getTracks().filter((t) => t._source), video = el.srcObject.getVideoTracks().find((t) => t._source);
     if (!all.length) { e.net = 0; free(e); return; }
-    const { width = 0, height = 0 } = video ? video.getSettings() : {}, began = performance.now();
+    let width = 0, height = 0, began = performance.now(), ready = 0;
     const ended = () => !all.some((t) => t.readyState === "live");
     let at = 0;
     e.src = ""; e.net = 2;
     tell(el, "loadstart");
     e.stream = () => {
-      if (!ended()) at = (performance.now() - began) / 1000;
-      return [at, !e.wants, false, ended(), 4, Infinity, width, height, video ? media("captured", video._source) : 0, 0];
+      if (ready && !ended()) at = (performance.now() - began) / 1000;
+      return [at, !e.wants, false, ended(), ready, ready ? Infinity : NaN, width, height, video ? media("captured", video._source) : 0, 0];
     };
     for (const t of all) t.addEventListener("ended", () => { if (e.run === run && ended()) tell(el, "ended"); });
-    for (const type of ["durationchange", ...(width ? ["resize"] : []), "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]) tell(el, type);
-    free(e);
-    task(() => {
-      if (e.run !== run) return;
-      if (e.wants) { tell(el, "playing"); settle(e); } else if (el.hasAttribute("autoplay")) play(el).catch(() => {});
-    });
+    const begin = () => {
+      if (ready || e.run !== run) return;
+      ready = 4; began = performance.now();
+      if (video) ({ width = 0, height = 0 } = video.getSettings());
+      for (const type of ["durationchange", ...(width ? ["resize"] : []), "loadedmetadata", "loadeddata", "canplay"]) tell(el, type);
+      free(e);
+      task(() => {
+        if (e.run !== run) return;
+        if (e.wants) { looks(el, e); fire(el, "playing"); settle(e); }
+      });
+      tell(el, "canplaythrough");
+      // A muted video that isn't on the page doesn't begin by itself.
+      task(() => { if (e.run === run && !e.wants && el.hasAttribute("autoplay") && (el.isConnected || !video || !el.muted)) play(el).catch(() => {}); });
+    };
+    e.begin = begin;
+    if (!video || media("captured", video._source) > 0) begin();
   }
   // The page's load event waits until an element has something to show, or
   // can't, as in Chrome.
@@ -557,7 +573,7 @@
         open(el, el.srcObject);
         return;
       }
-      const src = el.getAttribute("src");
+      const src = el.getAttributeNS(null, "src");
       if (src === null) {
         const first = nextSource(el.firstChild);
         if (!first) { e.net = 0; free(e); return; }
@@ -583,7 +599,7 @@
     for (;; s = nextSource(s.nextSibling)) {
       if (!s) { e.net = 3; e.waits = true; free(e); return; } // for another source
       e.at = s;
-      const src = s.getAttribute("src"), u = src ? address(src) : null, m = s.getAttribute("media");
+      const src = s.getAttributeNS(null, "src"), u = src ? address(src) : null, m = s.getAttribute("media");
       if (u !== null && (!s.type || el.canPlayType(s.type)) && (!m || matchMedia(m).matches)) {
         e.src = u;
         open(el);
@@ -806,7 +822,7 @@
       task(say);
       playing.add(el);
     }
-    if (e.stream) { if (paused) tell(el, "playing"); return Promise.resolve(); }
+    if (e.stream && was[READY]) { if (paused) tell(el, "playing"); return Promise.resolve(); }
     if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
     return new Promise((ok, no) => { e.plays.push([ok, no]); });
   }
@@ -911,18 +927,14 @@
     return { creationTime: performance.now(), droppedVideoFrames: s[DROPPED], totalVideoFrames: s[SHOWN] + s[DROPPED], corruptedVideoFrames: 0 };
   };
   const frames = new Map();
-  getters(M, { mediaKeys: function () { of(this); return null; } });
-  M.setMediaKeys = function setMediaKeys(keys) {
-    if (keys === null || keys === undefined) return Promise.resolve();
-    return Promise.reject(new TypeError("Failed to execute 'setMediaKeys' on 'HTMLMediaElement': parameter 1 is not of type 'MediaKeys'."));
-  };
+  const locks = encrypted({ priv, handlers, idl, task, send: (t, ev) => send(t, ev), err, want, media, idOf, playing: (el) => { const e = els.get(el); return !!e && (e.live || e.far || !!e.ms); } });
   let frameID = 0;
   V.requestVideoFrameCallback = function (fn) {
     const id = ++frameID, from = state(this)[SHOWN];
     const look = (now) => {
       if (!frames.has(id)) return;
       const s = state(this);
-      if (s[SHOWN] === from) { frames.set(id, requestAnimationFrame(look)); return; }
+      if (s[SHOWN] === from || this.readyState < 2) { frames.set(id, requestAnimationFrame(look)); return; }
       frames.delete(id);
       fn(now, { presentationTime: now, expectedDisplayTime: now, width: s[W], height: s[H], mediaTime: s[TIME], presentedFrames: s[SHOWN] });
     };
@@ -932,15 +944,23 @@
   V.cancelVideoFrameCallback = function (id) { cancelAnimationFrame(frames.get(id)); frames.delete(id); };
 
   if (navigator.mediaCapabilities) navigator.mediaCapabilities.decodingInfo = (c) => {
-    const keys = c.type !== "webrtc" && c.keySystemConfiguration; // nothing protected plays
-    const ok = !keys && ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
-    return Promise.resolve({ supported: ok, smooth: ok, powerEfficient: ok, keySystemAccess: null, configuration: c });
+    const ok = ["video", "audio"].every((k) => !c[k] || (c.type === "file" ? media("type", String(c[k].contentType)) === "probably" : MediaSource.isTypeSupported(String(c[k].contentType))));
+    let access = null, sealed = c.type !== "webrtc" && c.keySystemConfiguration !== undefined && c.keySystemConfiguration !== null;
+    if (sealed) {
+      const w = "Failed to execute 'decodingInfo' on 'MediaCapabilities': ";
+      try { access = locks.access(c.keySystemConfiguration, c.video, c.audio); } catch (e) {
+        return Promise.reject(new TypeError(w + (e instanceof locks.RootError ? "" : "Failed to read the 'keySystemConfiguration' property from 'MediaDecodingConfiguration': ") + e.message));
+      }
+    }
+    const good = ok && (!sealed || access !== null);
+    return Promise.resolve({ supported: good, smooth: good, powerEfficient: good && !sealed, keySystemAccess: good ? access : null, configuration: c });
   };
+
 
   // meet has an element of the page's own text begin.
   const meet = (el) => {
     const e = of(el);
-    if (!e.met && !e.live && e.net === 0 && !el.srcObject && el.isConnected && (el.hasAttribute("src") || el.querySelector(":scope > source"))) { e.met = true; select(el); }
+    if (!e.met && !e.live && e.net === 0 && !el.srcObject && el.isConnected && (el.hasAttributeNS(null, "src") || el.querySelector(":scope > source"))) { e.met = true; select(el); }
   };
   // Elements in the page load what they show before playing, or all to
   // autoplay. An element that a script made loads when its src is set.
@@ -1069,8 +1089,10 @@
       const live = !!g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
       return JSON.stringify({ src: e.src, loop: el.loop, error: !!e.error, live, pipe: !!e.far || urls.has(e.src) || revoked.has(e.src), net: e.net, pictures: el instanceof HTMLVideoElement && el.videoWidth > 0 });
     }
+    if (type === "use" && msg === "frame") { const e = of(el); if (e.stream) e.begin(); return; }
     if (type === "use") { use(el, msg); return; }
     if (type === "session") { if (msg === "pause") el.pause(); else if (el.paused) el.play().catch(() => {}); return; }
+    if (type === "encrypted") { locks.encrypted(el, msg, seen(el, of(el), "x") !== "x"); return; }
     if (type === "key") { pressed(el, msg); return; }
     if (type === "drag") { dragged(el, msg); return; }
     if (type === "~child" || msg && msg.localName === "track") {
@@ -1086,7 +1108,7 @@
       case "=autoplay": if (state(el)[READY] === 4) begin1(el, e); return;
       case "=preload": if (e.later && how(el) !== "none") { e.net = 2; e.later(); } return;
       case "+child":
-        if (msg.localName !== "source" || el.hasAttribute("src")) return;
+        if (msg.localName !== "source" || el.hasAttributeNS(null, "src")) return;
         if (e.net === 0) select(el); else if (e.waits) after(el, e);
         return;
       case "-child":

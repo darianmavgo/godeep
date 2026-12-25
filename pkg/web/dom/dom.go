@@ -75,6 +75,9 @@ type Node struct {
 	Spent bool
 	// EditContext is that a script has given it one: what is typed goes there.
 	EditContext bool
+	// UprightBar and LevelBar are that it has a scroll bar as wide as the page
+	// says, now that it overflows (layout/bars.go).
+	UprightBar, LevelBar bool
 	// Suggested is what a field shows filled in although it isn't yet: neither
 	// scripts nor what the form sends have it (content/logins.go).
 	Suggested string

@@ -124,7 +124,7 @@ buffered InvalidStateError
 done`
 
 // A page that asks for protected video hears what a Chromium without a module
-// for it says, and plays what isn't protected.
+// for it says: only Clear Key can be had.
 func TestNoProtectedVideo(t *testing.T) {
 	p, err := LoadHTML(t.Context(), "https://example.com/", `<video id=v></video><script>
 		out = [];
@@ -135,7 +135,7 @@ func TestNoProtectedVideo(t *testing.T) {
 			const video = { contentType: 'video/webm; codecs="vp8"', width: 640, height: 360, bitrate: 1e6, framerate: 30 };
 			for (const more of [{}, { keySystemConfiguration: { keySystem: "org.w3.clearkey" } }]) {
 				const r = await navigator.mediaCapabilities.decodingInfo({ type: "media-source", video, ...more });
-				out.push(r.supported + " " + r.keySystemAccess);
+				out.push(r.supported + " " + r.powerEfficient + " " + (r.keySystemAccess && r.keySystemAccess.keySystem));
 			}
 			await v.setMediaKeys(null);
 			out.push(v.mediaKeys + " " + v.onencrypted + " " + v.onwaitingforkey);
@@ -147,12 +147,12 @@ func TestNoProtectedVideo(t *testing.T) {
 	}
 	defer p.Close()
 	const want = `NotSupportedError: Unsupported keySystem or supportedConfigurations.
-NotSupportedError: Unsupported keySystem or supportedConfigurations.
+ok
 TypeError: The keySystem parameter is empty.
 TypeError: The supportedConfigurations parameter is empty.
 TypeError: 2 arguments required, but only 1 present.
-true null
-false null
+true true null
+true false org.w3.clearkey
 null null null
 TypeError`
 	if got, err := p.EvalV8(t.Context(), `out.join("\n")`); err != nil || got != want {

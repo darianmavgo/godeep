@@ -342,7 +342,7 @@ func (rs *RuleSet) declIndex() map[string][]declared {
 		}
 		for j := range r.Decls {
 			d := &r.Decls[j]
-			if id, ok := propByName[d.Prop]; ok && (written[d.Prop] || ofFont[d.Prop] || vague[d.Prop].said != "" || unanswered()[id]) {
+			if id, ok := propByName[d.Prop]; ok && (written[d.Prop] || ofFont[d.Prop] || vague[d.Prop].said != "" || unanswered()[id] || id == propDecorationColor) {
 				m[d.Prop] = append(m[d.Prop], declared{r, d})
 			}
 		}
@@ -590,7 +590,14 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info computedProp) string {
 	own := st
 	for at := n; at != nil; {
-		v, _, found := s.declaredValue(at, part, prop)
+		var v string
+		var found bool
+		if at == n && seldom[prop] && own.seldom != nil {
+			v, found = own.declares(prop) // which holds for a style that is no more, too
+		}
+		if !found {
+			v, _, found = s.declaredValue(at, part, prop)
+		}
 		shown := own
 		if at != n {
 			shown = s.Styles[at]
@@ -612,14 +619,13 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 				if asked {
 					v = ofLine(prop, v)
 				}
-				wide = parseWide(v)
+				if wide = parseWide(v); wide == notWide {
+					v = s.lengths(v, st, at)
+				}
 			}
 		}
 		switch {
 		case found && wide == notWide:
-			if hasFontUnit(v) {
-				v = s.units.toPx(v, st, st, false)
-			}
 			if v, ok := st.valueOf(prop, v); ok {
 				return v
 			}
@@ -635,6 +641,40 @@ func (s *Styler) wrote(n *dom.Node, part string, st *Style, prop string, info co
 		at, part = above(at, part), ""
 	}
 	return own.initialOf(info)
+}
+
+// lengths is v, a value of at whose style is st, with the lengths that depend
+// on fonts in pixels, and a sum added up.
+func (s *Styler) lengths(v string, st *Style, at *dom.Node) string {
+	if strings.IndexFunc(v, func(r rune) bool { return r >= '0' && r <= '9' }) < 0 || strings.ContainsAny(v, "\"'") {
+		return v
+	}
+	root := at.Parent != nil && at.Parent.Type == dom.TypeDocument
+	if s.rootFont > 0 && s.rootFont != RootFontSize {
+		v = remToPx(v, s.rootFont)
+	}
+	if s.units != nil {
+		v = s.units.toPx(v, st, st, root)
+	}
+	for at := 0; ; {
+		i := strings.Index(v[at:], "calc(")
+		if i < 0 {
+			return v
+		}
+		at += i
+		end := closeParen(v, at+4)
+		if end >= len(v) || at > 0 && nameByte(v[at-1]) {
+			return v
+		}
+		one := strings.ReplaceAll(zoomText(v[at:end+1], RootFontSize, func(unit string) bool { return unit == "rem" }), "rem", "px")
+		one = strings.ReplaceAll(zoomText(one, st.FontSize, func(unit string) bool { return unit == "em" }), "em", "px")
+		if sum, ok := sumOf(Length{Unit: UnitCalc, Expr: one}); ok {
+			one = sum.text()
+			v = v[:at] + one + v[end+1:]
+			end = at + len(one) - 1
+		}
+		at = end + 1
+	}
 }
 
 // above is the element that the one at, or its pseudo-element, inherits from.
@@ -831,6 +871,10 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			names[i] = name
 		}
 		val = strings.Join(names, ", ")
+	case "text-decoration-inset":
+		if at := topFields(withUnits(val)); len(at) == 2 && at[0] == at[1] {
+			val = at[0]
+		}
 	case "scroll-snap-type":
 		if t, ok := ParseSnapType(val); ok {
 			val = t.String()
@@ -842,7 +886,16 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 			val = "100%"
 		}
 	case "animation-timing-function", "transition-timing-function":
-		val = stepWords.Replace(val)
+		val = strings.ReplaceAll(strings.ReplaceAll(val, "step-end", "steps(1)"), "step-start", "steps(1, start)")
+		list := splitTopCommas(val)
+		for i, one := range list {
+			if one = strings.TrimSpace(one); strings.HasPrefix(one, "steps(") {
+				one = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(one, ")"), ", end"), ", jump-end")
+				one = strings.Replace(one, ", jump-start", ", start", 1) + ")"
+			}
+			list[i] = one
+		}
+		val = strings.Join(list, ", ")
 	case "font-family":
 		val = familyText(val)
 	case "word-break", "min-width", "min-height", "max-width", "max-height":
@@ -865,9 +918,6 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 	}
 	return val, true
 }
-
-// stepWords has steps in other words.
-var stepWords = strings.NewReplacer("step-end", "steps(1)", "step-start", "steps(1, start)", ", end)", ")", ", jump-end)", ")")
 
 // paintOrder leaves out what comes last by itself.
 func paintOrder(val string) string {
@@ -906,7 +956,7 @@ func numberOrPercent(val string) (float64, bool) {
 }
 
 // zeroLengths are properties whose numbers are all lengths, so that 0 is 0px.
-var zeroLengths = map[string]bool{"grid-template-columns": true, "grid-template-rows": true, "grid-auto-columns": true, "grid-auto-rows": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
+var zeroLengths = map[string]bool{"grid-template-columns": true, "grid-template-rows": true, "grid-auto-columns": true, "grid-auto-rows": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true, "text-decoration-inset": true}
 
 // withUnits writes each word 0 as 0px.
 func withUnits(val string) string {

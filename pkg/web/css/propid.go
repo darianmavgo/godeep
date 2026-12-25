@@ -123,6 +123,7 @@ const (
 	propTextTransform
 	propListStyleType
 	propListStylePosition
+	propListStyleImage
 	propColumnCount
 	propColumnWidth
 	propColumnSpan
@@ -279,10 +280,13 @@ const (
 	propSpaces // white-space-collapse
 	propLineBreak
 	propWraps // text-wrap-mode
-	propCount // must remain <= 320 for [5]uint64 bitmask
+	propCount
 )
 
-var _ [320 - int(propCount)]struct{}
+// propMask has a bit for each property. The cascade keeps in it which are set.
+type propMask [5]uint64
+
+var _ [len(propMask{})*64 - int(propCount)]struct{}
 
 var propByName = map[string]propID{
 	"font-size":                  propFontSize,
@@ -477,6 +481,7 @@ var propByName = map[string]propID{
 	"text-transform":             propTextTransform,
 	"list-style-type":            propListStyleType,
 	"list-style-position":        propListStylePosition,
+	"list-style-image":           propListStyleImage,
 	"column-count":               propColumnCount,
 	"column-width":               propColumnWidth,
 	"column-span":                propColumnSpan,

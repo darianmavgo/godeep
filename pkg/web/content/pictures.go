@@ -2,9 +2,12 @@ package content
 
 import (
 	"image"
+	"strings"
 	"sync"
+	"weak"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/paint"
 	skia "godeep/pkg/web/raster"
 )
 
@@ -25,8 +28,42 @@ func (p *Page) picture(n *dom.Node) image.Image {
 	return p.parked.get(n)
 }
 
+// isSVGPicture reports whether n is an <image> in a drawing. What it shows is
+// kept as that of an <img> is, and becomes a part of the drawing.
+func isSVGPicture(n *dom.Node) bool { return n.Tag == "image" && n.NS == "svg" }
+
+// svgPicture is what an <image> in a drawing shows, nil for nothing.
+func (p *Page) svgPicture(n *dom.Node) image.Image {
+	if img := p.picture(n); img != nil {
+		return img
+	}
+	if src, ok := p.broken[weak.Make(n)]; ok && src != "" && src == svgPictureSrc(n) {
+		return paint.BrokenIcon()
+	}
+	return nil
+}
+
+// showsPicture reports whether n has a picture of its own that scripts hear of.
+func showsPicture(n *dom.Node) bool { return n.Tag == "img" || isSVGPicture(n) }
+
+// svgPictureSrc is the address of the picture of an <image>, "" for none and
+// for a place in the document itself.
+func svgPictureSrc(n *dom.Node) string {
+	src, ok := n.Attr["href"]
+	if !ok {
+		src = n.Attr["xlink:href"]
+	}
+	if src = strings.TrimSpace(src); strings.HasPrefix(src, "#") {
+		return ""
+	}
+	return src
+}
+
 // setPicture gives n a picture.
 func (p *Page) setPicture(n *dom.Node, img image.Image) {
+	if isSVGPicture(n) {
+		p.svgsDirty = true
+	}
 	if p.inDocument(n) {
 		if p.Replaced == nil {
 			p.Replaced = map[*dom.Node]image.Image{}
@@ -41,6 +78,9 @@ func (p *Page) setPicture(n *dom.Node, img image.Image) {
 
 // dropPicture forgets n's picture.
 func (p *Page) dropPicture(n *dom.Node) {
+	if isSVGPicture(n) {
+		p.svgsDirty = true
+	}
 	delete(p.Replaced, n)
 	p.parked.drop(n)
 }
@@ -143,6 +183,9 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	}
 	if m, ok := img.(*mediaPicture); ok {
 		return img, m.pl.foreign == nil || !m.pl.foreign()
+	}
+	if n.Tag == "video" && p.captures.shownIn(n) {
+		return img, true // of a stream that scripts have, which has nothing of other sites
 	}
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()

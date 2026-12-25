@@ -1275,6 +1275,10 @@ func cssomSupportsSelector(sel string) bool {
 	}
 	if i := strings.Index(sel, "::"); i >= 0 {
 		pe := strings.ToLower(sel[i+2:])
+		if strings.HasPrefix(pe, "-webkit-scrollbar") {
+			_, err := css.ParseSelectors(sel)
+			return err == nil
+		}
 		if p := strings.IndexByte(pe, '('); p >= 0 {
 			pe = pe[:p]
 		}
