@@ -17,6 +17,9 @@ import (
 // this computer cause them too.
 func besides(t *testing.T, bad string) (alone, with, held float64) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping multi-second frame soak in -short mode")
+	}
 	waitLikeTheWindow(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")

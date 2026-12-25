@@ -279,11 +279,30 @@ func init() {
 		if err := r.Go(nil, "vet", "./..."); err != nil {
 			return err
 		}
-		if err := r.Go(nil, "test", "./..."); err != nil {
+		if r.On("FULL") {
+			if err := r.Go(nil, "test", "./..."); err != nil {
+				return err
+			}
+			return r.Go(nil, append([]string{"test"}, forkTests...)...)
+		}
+		out, err := r.Output("go", "list", "./...")
+		if err != nil {
+			return err
+		}
+		var pkgs []string
+		for _, p := range strings.Fields(out) {
+			if p != "godeep/apps/gomium/gomiumgio" {
+				pkgs = append(pkgs, p)
+			}
+		}
+		if err := r.Go(nil, append([]string{"test", "-short"}, pkgs...)...); err != nil {
+			return err
+		}
+		if err := r.Go(nil, "test", "-short", "-run", "Test(PageWindow|AddressMenu|LoadedAgain|Search|Settings)", "./apps/gomium/gomiumgio"); err != nil {
 			return err
 		}
 		// ./... stops at third_party's modules: test what godeep added there.
-		return r.Go(nil, append([]string{"test"}, forkTests...)...)
+		return r.Go(nil, append([]string{"test", "-short"}, forkTests...)...)
 	})
 
 	add("goroot.zip", "the in-kernel go command's GOROOT (apps/gocmd/goroot.zip), when missing or older than the toolchain", func(r *Run, _ []string) error {

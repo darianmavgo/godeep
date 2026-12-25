@@ -87,7 +87,11 @@ func settle(t *testing.T, win *Window) {
 			t.Fatal("still loading after 10 s")
 		}
 	}
-	for quiet := time.After(300 * time.Millisecond); ; {
+	quietDur := 300 * time.Millisecond
+	if testing.Short() {
+		quietDur = 30 * time.Millisecond
+	}
+	for quiet := time.After(quietDur); ; {
 		select {
 		case <-win.Wake():
 			receive()
