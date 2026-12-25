@@ -416,6 +416,8 @@ func (w *Window) showWanted() {
 
 // Unseen is Frame while the window is minimized: every tab is behind others.
 func (w *Window) Unseen(gtx layout.Context) {
+	w.frames.Lock()
+	defer w.frames.Unlock()
 	gtx.Metric.PxPerSp = gtx.Metric.PxPerDp
 	for _, t := range w.tabs {
 		t.behind.Store(true)
@@ -427,6 +429,7 @@ func (w *Window) Unseen(gtx layout.Context) {
 	w.showWanted()
 	w.tidyKept()
 	for _, t := range w.tabs {
+		t.do(func() { t.unseenTools(gtx) })
 		t.do(func() { t.runUnseen(gtx) })
 	}
 	if at := w.keepTabs(gtx.Now); !at.IsZero() {

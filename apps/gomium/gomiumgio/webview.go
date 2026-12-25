@@ -1137,6 +1137,9 @@ func (w *Tab) takeKeys(gtx layout.Context) {
 func (w *Tab) nextWebEvent(gtx layout.Context) (event.Event, bool) {
 	for {
 		ev, ok := w.anyWebEvent(gtx)
+		if _, focus := ev.(key.FocusEvent); ok && !focus && w.deaf() {
+			continue
+		}
 		if !ok || !w.forNext(ev) {
 			return ev, ok
 		}

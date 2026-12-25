@@ -18,6 +18,7 @@ import (
 	"gioui.org/layout"
 
 	"godeep/pkg/web/content"
+	"godeep/pkg/web/devtools"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/search"
@@ -211,7 +212,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		add(menuItem{label: "Reload &frame", act: do(m.ReloadFrame)}, true)
 	}
 	add(menuItem{label: "I&nspect", act: func(gtx layout.Context) {
-		w.openTools("", nil)
+		w.openTools("elements", func(f *devtools.Frontend) { f.Show("elements") })
 	}}, true)
 	return items
 }

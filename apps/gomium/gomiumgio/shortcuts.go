@@ -7,6 +7,8 @@ import (
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/layout"
+
+	"godeep/pkg/web/devtools"
 )
 
 // The keys that do something in the window, as in Chromium: on a Mac those of
@@ -241,6 +243,10 @@ func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
 
 func (w *Tab) command(gtx layout.Context, do command) {
 	if w.toolsOf != nil { // what the developer tools have no use for is the browser's
+		if w.toolsIn.out.Load() != nil {
+			w.toolsIn.tell(func(gtx layout.Context) { w.toolsOf.command(gtx, do) })
+			return
+		}
 		w.toolsOf.command(gtx, do)
 		return
 	}
@@ -286,7 +292,7 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdDevTools:
 		w.toggleTools()
 	case cmdInspect:
-		w.openTools("", nil)
+		w.openTools("elements", (*devtools.Frontend).Pick)
 	case cmdConsole: // the old one, until that of the developer tools has the page's messages
 		w.ToggleDevTools(gtx)
 	case cmdBack:

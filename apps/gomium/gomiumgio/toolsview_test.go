@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"fmt"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/layout"
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
@@ -54,9 +56,9 @@ func (r *settingsRig) toolsSay(words ...string) string {
 func (r *settingsRig) toolsAt(address string) {
 	r.t.Helper()
 	tools := r.win.tab().tools
-	for end := time.Now().Add(20 * time.Second); tools.at != address; time.Sleep(2 * time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); tools.at.Load() != address; time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(end) {
-			r.t.Fatalf("the developer tools are at %q, not at %q", tools.at, address)
+			r.t.Fatalf("the developer tools are at %v, not at %q", tools.at.Load(), address)
 		}
 		r.frame(16*time.Millisecond, r.win.Frame)
 	}
@@ -98,5 +100,100 @@ func TestToolsDocked(t *testing.T) {
 	}
 	if n := len(r.win.tab().parting); n != 0 {
 		t.Errorf("%d are parting", n)
+	}
+}
+
+// Undocked, the tools have a window of their own and the page has all of the tab;
+// closing that window closes them, and docking them closes it.
+func TestToolsWindow(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>One</title><h1>One</h1>"))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	var opened []*ToolsWindow
+	tab := r.win.tab()
+	r.win.opt.OpenTools = func(w *ToolsWindow) { opened = append(opened, w) }
+	whole := tab.viewSize
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements")
+	tools := tab.tools
+	tools.tell(func(layout.Context) { tools.dock(false) })
+	r.run()
+	if len(opened) != 1 || opened[0].Gone() {
+		t.Fatalf("%d windows", len(opened))
+	}
+	r.toolsAt(srv.URL + "/one")
+	out := newRig(image.Pt(640, 640))
+	for range 20 {
+		out.frame(16*time.Millisecond, opened[0].Frame)
+		r.run()
+	}
+	if got, want := opened[0].Title(), "DevTools - "+strings.TrimPrefix(srv.URL, "http://")+"/one"; got != want {
+		t.Errorf("the title is %q, not %q", got, want)
+	}
+	if tools.tab.viewSize != image.Pt(640, 640) || tab.viewSize != whole {
+		t.Errorf("the tools have %v, and the page %v of %v", tools.tab.viewSize, tab.viewSize, whole)
+	}
+	tools.tell(func(layout.Context) { tools.dock(true) })
+	r.run()
+	if !opened[0].Gone() || tab.tools != tools {
+		t.Error("docking doesn't close the window, or closes the tools")
+	}
+	opened[0].Closed()
+	r.run()
+	if tab.tools != tools || tab.viewSize == whole {
+		t.Errorf("not docked again: the page has %v", tab.viewSize)
+	}
+	tools.tell(func(layout.Context) { tools.dock(false) })
+	r.run()
+	opened[1].Closed()
+	r.run()
+	if tab.tools != nil {
+		t.Error("closing the window leaves the tools open")
+	}
+}
+
+// What a client of the tools does with the mouse is as if the person had done it,
+// and the person is not heard while the client says so.
+func TestToolsHands(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte("<!doctype html><title>" + r.URL.Path + `</title><body style="margin:0"><a href="/two" style="display:block;width:200px;height:50px">Two</a><input id=f style="display:block;margin:0;height:40px;width:200px">`))
+	}))
+	defer srv.Close()
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), srv.URL+"/one")
+	tab := r.win.tab()
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements")
+	send := func(id int, method, params string) {
+		tab.tools.front.Session.Receive([]byte(fmt.Sprintf(`{"id":%d,"method":"Input.%s","params":%s}`, 90000+id, method, params)))
+		for range 10 {
+			r.run()
+		}
+	}
+	mouse := func(id int, y string) {
+		send(id, "dispatchMouseEvent", `{"type":"mousePressed","button":"left","clickCount":1,"x":20,"y":`+y+`}`)
+		send(id+1, "dispatchMouseEvent", `{"type":"mouseReleased","button":"left","clickCount":1,"x":20,"y":`+y+`}`)
+	}
+	mouse(1, "70")
+	if !tab.web.typing() {
+		t.Error("the field has no focus")
+	}
+	send(3, "insertText", `{"text":"abc"}`)
+	if got := r.eval(`document.getElementById("f").value`); got != "abc" {
+		t.Errorf("the field has %q", got)
+	}
+	send(4, "setIgnoreInputEvents", `{"ignore":true}`)
+	r.click(20, float32(tab.viewY+20))
+	r.run()
+	if got := tab.currentURL(); got != srv.URL+"/one" {
+		t.Errorf("a click got through, to %s", got)
+	}
+	send(5, "setIgnoreInputEvents", `{"ignore":false}`)
+	mouse(6, "20")
+	if got := tab.currentURL(); got != srv.URL+"/two" {
+		t.Errorf("the link doesn't lead on: at %s", got)
 	}
 }

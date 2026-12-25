@@ -29,15 +29,26 @@ type toolsView struct {
 	then   []func(*devtools.Frontend) // once there is one
 	seen   *content.Page              // of the tab, that the session knows
 	docked bool
-	at     string // the address that they inspect
+	at     atomic.Value                // the address that they inspect
+	out    atomic.Pointer[ToolsWindow] // theirs, when they aren't docked
 	bounds devtools.Bounds
-	focus  bool // the tools want the keyboard
+	focus  bool       // the tools want the keyboard
+	deaf   bool       // the page doesn't hear the person
+	acts   []toolsAct // that wait for the page
+	acting func()     // is told when the one that goes on is done
 	ended  bool
 	quiet  atomic.Bool // ended, and its session asks nothing more
 
 	mu   sync.Mutex
-	asks []func(*content.Page) // of Do
-	told []func()              // for the window
+	asks []func(*content.Page)  // of Do
+	told []func(layout.Context) // for the window
+}
+
+// toolsAct is an event of the tools' own for the page.
+type toolsAct struct {
+	held content.Held
+	fn   func(*content.Page, *dom.Node) content.ClickResult
+	done func()
 }
 
 type openedTools struct {
@@ -54,18 +65,68 @@ func (t *toolsView) Do(fn func(*content.Page)) {
 }
 
 // Navigate and Reload are devtools.Target's: they come from the goroutine of the page.
-func (t *toolsView) Navigate(address string) { t.tell(func() { t.of.navigate(address, true) }) }
+func (t *toolsView) Navigate(address string) {
+	t.tell(func(layout.Context) { t.of.navigate(address, true) })
+}
 
 func (t *toolsView) Reload(anew bool) {
-	t.tell(func() {
+	t.tell(func(layout.Context) {
 		t.of.anew = anew
 		t.of.reload()
 		t.of.anew = false
 	})
 }
 
+// Act and IgnoreInput are devtools.Hands's.
+func (t *toolsView) Act(held content.Held, fn func(*content.Page, *dom.Node) content.ClickResult, done func()) {
+	t.tell(func(layout.Context) { t.acts = append(t.acts, toolsAct{held, fn, done}) })
+}
+
+func (t *toolsView) IgnoreInput(ignore bool) { t.tell(func(layout.Context) { t.deaf = ignore }) }
+
+// act gives the page the events that wait for it, one after the other.
+func (t *toolsView) act() {
+	w := t.of
+	if t.acting != nil && w.web.shown() != t.seen { // it went with its page
+		t.acting()
+		t.acting = nil
+	}
+	for len(t.acts) > 0 && t.acting == nil && w.web.away == nil && !t.ended {
+		a := t.acts[0]
+		t.acts = t.acts[1:]
+		if w.web.page == nil {
+			a.done()
+			continue
+		}
+		t.seen = w.web.page
+		t.acting = a.done
+		w.script(a.fn, func(res content.ClickResult) {
+			if t.acting = nil; w.web.page != nil {
+				w.applyWebResult(res, modifiersOf(a.held))
+			}
+			a.done()
+			w.poke()
+		})
+	}
+}
+
+func modifiersOf(h content.Held) (m key.Modifiers) {
+	for _, k := range []struct {
+		on  bool
+		mod key.Modifiers
+	}{{h.Shift, key.ModShift}, {h.Ctrl, key.ModCtrl}, {h.Alt, key.ModAlt}, {h.Meta, key.ModCommand}} {
+		if k.on {
+			m |= k.mod
+		}
+	}
+	return m
+}
+
+// deaf reports whether the developer tools keep the person's input from the page.
+func (w *Tab) deaf() bool { return w.tools != nil && w.tools.deaf }
+
 // tell has the window do fn in its next frame.
-func (t *toolsView) tell(fn func()) {
+func (t *toolsView) tell(fn func(layout.Context)) {
 	t.mu.Lock()
 	t.told = append(t.told, fn)
 	t.mu.Unlock()
@@ -101,6 +162,7 @@ func (t *toolsView) asked() bool {
 func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 	if t := w.tools; t != nil {
 		t.focus = true
+		t.raise()
 		if then != nil {
 			t.when(then)
 		}
@@ -113,7 +175,7 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 	}
 	w.tools = t
 	tab := t.tab
-	tab.toolsOf = w
+	tab.toolsOf, tab.toolsIn = w, t
 	ctx := tab.pageContext()
 	view := viewSize{w: 1200, h: 700, scale: 1}
 	if v := w.win.view.Load(); v != nil {
@@ -122,13 +184,13 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 	opt := tab.pageOptions(ctx, ctx, view, w.win.ensureFetcher(), nil)
 	opt.Icons, opt.Passwords, opt.Permissions, opt.DarkMode = nil, nil, content.Permissions{}, !w.pal.light
 	win := devtools.Window{
-		SetDocked:    func(on bool) { t.tell(func() { t.docked = on }) },
-		SetBounds:    func(b devtools.Bounds) { t.tell(func() { t.bounds = b }) },
-		Close:        func() { t.tell(func() { w.closeTools(true) }) },
-		BringToFront: func() { t.tell(func() { t.focus = true }) },
-		Open:         func(address string) { t.tell(func() { w.win.openTab(address, true) }) },
+		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
+		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.bounds = b }) },
+		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
+		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
+		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
 		Copy:         tab.toClipboard,
-		Inspects:     func(address string) { t.tell(func() { t.at = address }) },
+		Inspects:     func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
 		Save: func(name string, data []byte, _ bool) {
 			if w.opt.SaveDownload == nil {
 				return
@@ -164,6 +226,7 @@ func (w *Tab) closeTools(focus bool) {
 		return
 	}
 	w.tools, t.ended = nil, true
+	t.shutWindow()
 	if focus {
 		w.web.wantKeys = true
 	}
@@ -190,7 +253,7 @@ const toolsError = 6 * time.Second
 
 // toggleTools is F12.
 func (w *Tab) toggleTools() {
-	if w.tools != nil {
+	if w.tools != nil && w.tools.out.Load() == nil {
 		w.closeTools(true)
 	} else {
 		w.openTools("", nil)
@@ -198,7 +261,7 @@ func (w *Tab) toggleTools() {
 }
 
 // serveTools does what the tools have told the window. A frame begins with it.
-func (w *Tab) serveTools() {
+func (w *Tab) serveTools(gtx layout.Context) {
 	if !w.web.has() && len(w.parting) > 0 {
 		answerTools(nil, w.parting, nil)
 		w.parting = stillParting(w.parting)
@@ -212,7 +275,7 @@ func (w *Tab) serveTools() {
 	t.told = nil
 	t.mu.Unlock()
 	for _, fn := range l {
-		if fn(); t.ended {
+		if fn(gtx); t.ended {
 			return
 		}
 	}
@@ -229,6 +292,7 @@ func (w *Tab) serveTools() {
 		ws := &t.tab.web
 		ws.page = o.front.Page
 		ws.dirtyLayout, ws.dirtyPaint = true, true
+		t.tab.poke()
 		for _, fn := range t.then {
 			fn(t.front)
 		}
@@ -245,6 +309,7 @@ func (w *Tab) serveTools() {
 		t.seen = p
 		t.front.Session.Shows()
 	}
+	t.act()
 	if !w.web.has() { // else its page's own goroutine does it
 		t.answer(nil)
 	}
@@ -277,23 +342,18 @@ func (w *Tab) toolsHaveKeys(gtx layout.Context) bool {
 // withTools draws the developer tools, and page in the room that they leave for it.
 func (w *Tab) withTools(gtx layout.Context, page func(layout.Context)) {
 	t, size := w.tools, gtx.Constraints.Max
-	if t == nil || t.front == nil || w.web.full {
+	if t == nil || t.front == nil || w.web.full || t.out.Load() != nil {
 		page(gtx)
 		return
 	}
-	in, top := t.tab, 0
-	if !t.docked { // until they have a window of their own: the lower half
+	top := 0
+	if !t.docked { // and the host has no window for them: the lower half
 		top = size.Y / 2
 	}
-	in.viewX, in.viewY, in.viewSize, in.shownAt = 0, w.viewY+top, image.Pt(size.X, size.Y-top), gtx.Now
-	if t.focus {
-		t.focus = false
-		gtx.Execute(key.FocusCmd{Tag: &in.web.viewTag})
-	}
 	below := gtx
-	below.Constraints = layout.Exact(in.viewSize)
+	below.Constraints = layout.Exact(image.Pt(size.X, size.Y-top))
 	at := op.Offset(image.Pt(0, top)).Push(gtx.Ops)
-	in.drawn(below, in.webView)
+	t.show(below, w.viewY+top)
 	at.Pop()
 	r := t.room(float64(gtx.Metric.PxPerDp), size)
 	if r.Empty() {
@@ -323,7 +383,7 @@ func (t *toolsView) room(scale float64, size image.Point) image.Rectangle {
 
 // unseenTools runs the tools of a tab that isn't shown, and answers them.
 func (w *Tab) unseenTools(gtx layout.Context) {
-	w.serveTools()
+	w.serveTools(gtx)
 	t := w.tools
 	if (t != nil && t.asked() || len(w.parting) > 0) && w.web.has() && w.takeBack(0) && w.web.page != nil {
 		w.runAway(0, func(p *content.Page, focused *dom.Node) (tickResult, *dom.Node) {
@@ -331,7 +391,7 @@ func (w *Tab) unseenTools(gtx layout.Context) {
 		}, nil)
 		w.web.away.miss()
 	}
-	if t != nil && t.front != nil {
+	if t != nil && !t.ended && t.front != nil && t.out.Load() == nil {
 		t.tab.do(func() { t.tab.runUnseen(gtx) })
 	}
 }

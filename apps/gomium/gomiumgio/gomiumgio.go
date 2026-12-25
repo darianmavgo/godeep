@@ -115,6 +115,9 @@ type Options struct {
 	// OpenFloat opens the small window of a video, over all others; nil: pages have
 	// no picture in picture.
 	OpenFloat func(*Floating)
+	// OpenTools opens a window for developer tools that aren't docked; nil: they stay
+	// in the tab, below its page.
+	OpenTools func(*ToolsWindow)
 	// Raise brings this window to the front.
 	Raise func()
 	// Files is for the files that are saved; nil: they are only named.
@@ -230,7 +233,8 @@ type Tab struct {
 	find      findState
 	devtools  devToolsState
 	tools     *toolsView   // its developer tools, if they are open
-	toolsOf   *Tab         // this is the page of that one's developer tools
+	toolsOf   *Tab         // this is the page of that one's developer tools,
+	toolsIn   *toolsView   // these
 	parting   []*toolsView // closed, and the page may have something of theirs yet
 	ac        autocompleteState
 	sug       suggesting
@@ -333,6 +337,12 @@ func (w *Tab) title() string {
 }
 
 func (w *Tab) poke() {
+	if w.toolsOf != nil {
+		if out := w.toolsIn.out.Load(); out != nil {
+			out.poke()
+			return
+		}
+	}
 	select {
 	case w.wake <- struct{}{}:
 	default:
@@ -611,7 +621,7 @@ func (w *Tab) showPage(l loaded) {
 func (w *Tab) frame(gtx layout.Context) {
 	w.shownAt = gtx.Now
 	w.takeBack(0)
-	w.serveTools()
+	w.serveTools(gtx)
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
