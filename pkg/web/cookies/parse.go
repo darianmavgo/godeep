@@ -71,10 +71,18 @@ func Parse(line string) *http.Cookie {
 	return c
 }
 
-// FromHeader returns the cookies that an answer sets.
+// FromHeader returns the cookies that an answer sets. When they expire is by the
+// server's clock, which its Date tells, as in Chromium (ParseExpiration).
 func FromHeader(h http.Header) (out []*http.Cookie) {
+	var ahead time.Duration // this computer's clock before the server's
+	if at, err := http.ParseTime(h.Get("Date")); err == nil {
+		ahead = time.Since(at)
+	}
 	for _, line := range h["Set-Cookie"] {
 		if c := Parse(line); c != nil {
+			if !c.Expires.IsZero() {
+				c.Expires = c.Expires.Add(ahead)
+			}
 			out = append(out, c)
 		}
 	}

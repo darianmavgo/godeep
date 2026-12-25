@@ -2,8 +2,11 @@ package css
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+
+	"godeep/pkg/web/dom"
 )
 
 // In quirks mode some properties take lengths without a unit and colors without a #
@@ -180,3 +183,32 @@ li dir, li menu, li ol, li ul { list-style-position: outside; }
 dir dir, dir menu, dir ol, dir ul, dir li, menu dir, menu menu, menu ol, menu ul, menu li,
 ol dir, ol menu, ol ol, ol ul, ol li, ul dir, ul menu, ul ol, ul ul, ul li { list-style-position: unset; }
 `
+
+// FoldNames has the selectors of b match ids and classes without regard to capital
+// letters, as in quirks mode: they get small ones, as elements do in dom.Node.FoldName.
+func (b *Block) FoldNames() { foldNames(b.rules) }
+
+func foldNames(rules []Rule) {
+	for i := range rules {
+		rules[i].Sel, rules[i].traced = foldSelector(rules[i].Sel), foldSelector(rules[i].traced)
+	}
+}
+
+func foldSelector(s Selector) Selector {
+	s.Parts = slices.Clone(s.Parts)
+	for i := range s.Parts {
+		c := &s.Parts[i]
+		c.ID, c.Classes, c.Pseudos = dom.SmallName(c.ID), slices.Clone(c.Classes), slices.Clone(c.Pseudos)
+		for k := range c.Classes {
+			c.Classes[k] = dom.SmallName(c.Classes[k])
+		}
+		for k := range c.Pseudos {
+			p := &c.Pseudos[k]
+			p.Args = slices.Clone(p.Args)
+			for j := range p.Args {
+				p.Args[j] = foldSelector(p.Args[j])
+			}
+		}
+	}
+	return s
+}

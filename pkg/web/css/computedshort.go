@@ -36,20 +36,11 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 		return onceEqual(get(names[0]), get(names[1])), true
 	}
 	if names, ok := sidesShort[prop]; ok {
-		v := make([]string, 4)
+		var v [4]string
 		for i, name := range names {
 			v[i] = get(name)
 		}
-		switch {
-		case v[3] != v[1]:
-		case v[2] != v[0]:
-			v = v[:3]
-		case v[1] != v[0]:
-			v = v[:2]
-		default:
-			v = v[:1]
-		}
-		return strings.Join(v, " "), true
+		return fourSides(v), true
 	}
 	if none, ok := lineShort[prop]; ok {
 		style := get(prop + "-style")
@@ -89,7 +80,10 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 		}
 		var out []string
 		for i := range lines {
-			out = append(out, lines[i], sizes[i])
+			out = append(out, lines[i])
+			if sizes[i] != "auto" {
+				out = append(out, sizes[i])
+			}
 		}
 		if cols != "none" {
 			out = append(out, "/", cols)
@@ -105,6 +99,25 @@ func ComputedShorthand(prop string, get func(string) string) (string, bool) {
 			}
 		}
 		return one, true
+	case "text-decoration":
+		color := get("text-decoration-color")
+		if color == get("color") {
+			color = ""
+		}
+		return or(said(notUsual(get("text-decoration-line"), "none"), notUsual(get("text-decoration-thickness"), "auto"), notUsual(get("text-decoration-style"), "solid"), color), "none"), true
+	case "border-radius":
+		var across, down [4]string
+		for i, corner := range [...]string{"top-left", "top-right", "bottom-right", "bottom-left"} {
+			v := topFields(get("border-" + corner + "-radius"))
+			if len(v) == 0 {
+				return "", true
+			}
+			across[i], down[i] = v[0], v[len(v)-1]
+		}
+		if x, y := fourSides(across), fourSides(down); x != y {
+			return x + " / " + y, true
+		}
+		return fourSides(across), true
 	case "border-block", "border-inline":
 		if one := get(prop + "-start"); get(prop+"-end") == one {
 			return one, true

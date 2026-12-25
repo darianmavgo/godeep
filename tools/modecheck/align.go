@@ -47,7 +47,11 @@ func byKey(l []debuglog.Event) map[key][]debuglog.Event {
 // compare lists what ours has otherwise than Chrome, whose logs are of one or
 // more runs with the same page: what they don't agree on is chance.
 func compare(chrome [][]debuglog.Event, ours []debuglog.Event) []difference {
-	ours = unnamedAs(chrome[0], ours)
+	ours = unnamedAs(chrome[0], said(ours))
+	chrome = slices.Clone(chrome)
+	for i, l := range chrome {
+		chrome[i] = said(l)
+	}
 	var runs []map[key][]debuglog.Event
 	keys := map[key]bool{}
 	for _, l := range chrome {
@@ -105,6 +109,25 @@ func compare(chrome [][]debuglog.Event, ours []debuglog.Event) []difference {
 	slices.SortFunc(out, func(a, b difference) int {
 		return cmp.Or(cmp.Compare(a.rank, b.rank), cmp.Compare(a.at, b.at), cmp.Compare(a.what, b.what), cmp.Compare(a.where, b.where))
 	})
+	return out
+}
+
+var clock = regexp.MustCompile(`\d{1,2}:\d\d:\d\d(\.\d+)?( [AP]M)?`)
+
+// said is l with consoles that can be compared: without the time of day that
+// pages put into their messages, and without what Chromium shows only in its
+// developer tools and not in its log (FrameConsole::ReportMessageToClient).
+func said(l []debuglog.Event) []debuglog.Event {
+	out := make([]debuglog.Event, 0, len(l))
+	for _, e := range l {
+		if e.What == debuglog.Console {
+			if strings.HasPrefix(e.Where, "WebSocket connection to '") {
+				continue
+			}
+			e.Where = clock.ReplaceAllString(e.Where, "(time)")
+		}
+		out = append(out, e)
+	}
 	return out
 }
 

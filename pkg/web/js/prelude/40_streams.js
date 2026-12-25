@@ -735,7 +735,9 @@
       if (!b) throw new TypeError("Failed to fetch");
       return received(b, { status: 200, statusText: "OK", headers: b.type ? { "content-type": b.type } : {}, url });
     }
-    const body = req._body ? await take(req) : null;
+    // The request goes out before the script goes on, unless its body is a stream.
+    const has = req._body, body = !has ? null : has.stream || has.net ? await take(req) : { __proto__: null, ...has };
+    if (has) req._used = true;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     return new Promise((resolve, reject) => {
       const id = nextFetch++;

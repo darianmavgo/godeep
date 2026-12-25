@@ -106,8 +106,10 @@ func mediaParts(s string) []string {
 }
 
 type mediaReader struct {
-	s     string
-	depth int
+	s      string
+	depth  int
+	within bool // of a container, which has style()
+	style  bool // in style()
 }
 
 func (r *mediaReader) skip() { r.s = strings.TrimLeft(r.s, " \t\n\r\f") }
@@ -232,11 +234,22 @@ scan:
 	r.skip()
 	unread := &mediaCond{op: '?', text: all}
 	if n > 0 {
+		if r.within && !r.style && strings.EqualFold(all[:n], "style") {
+			if c := styleGroup(trimCSS(in), r.depth+1); c != nil {
+				return &mediaCond{op: 'S', kids: []*mediaCond{c}}
+			}
+		}
 		return unread
 	}
-	inner := &mediaReader{s: trimCSS(in), depth: r.depth + 1}
+	inner := &mediaReader{s: trimCSS(in), depth: r.depth + 1, within: r.within, style: r.style}
 	if c := inner.condition(true); c != nil && inner.s == "" {
 		return &mediaCond{op: '(', kids: []*mediaCond{c}}
+	}
+	if r.style {
+		if c := styleFeature(in); c != nil {
+			return &mediaCond{op: '(', kids: []*mediaCond{c}}
+		}
+		return unread
 	}
 	if c := parseMediaFeature(trimCSS(in)); c != nil {
 		return c
@@ -462,6 +475,13 @@ func (on Screen) mediaLength(v string) (float64, bool) {
 	if v == "0" {
 		return 0, true
 	}
+	if hasFontUnit(v) {
+		st := on.initial()
+		v = (*fontUnits)(nil).toPx(v, st, st, true)
+	}
+	if inRoom(v) {
+		v = on.roomToPx(v, nil)
+	}
 	l, ok := parseLen(v)
 	if !ok {
 		return 0, false
@@ -501,6 +521,10 @@ func (c *mediaCond) String() string {
 		return strings.Join(parts, by)
 	case '?':
 		return c.text
+	case 'S':
+		return "style(" + c.kids[0].String() + ")"
+	case 's', 'r':
+		return c.styleText()
 	}
 	out := c.name
 	if c.low.op != "" {
@@ -532,8 +556,10 @@ func (c *mediaCond) on(on *Screen) truth {
 	switch c.op {
 	case '?':
 		return unknown
-	case '(':
+	case '(', 'S':
 		return c.kids[0].on(on)
+	case 's', 'r':
+		return on.within.has(c)
 	case '!':
 		switch c.kids[0].on(on) {
 		case yes:
@@ -559,6 +585,8 @@ func (c *mediaCond) on(on *Screen) truth {
 	}
 	base, _, kind := mediaFeature(c.name)
 	switch {
+	case on.roomless:
+		return unknown
 	case on.Within: // a container has a size and nothing else
 		switch base {
 		case "width", "height", "inline-size", "block-size", "aspect-ratio", "orientation":
@@ -661,6 +689,9 @@ func (on *Screen) feature(c *mediaCond) bool {
 func (on *Screen) mediaNumber(kind, v string) float64 {
 	switch strings.TrimRight(kind, "+*") {
 	case "length":
+		if on.within != nil && on.within.st != nil {
+			v = oneLength.compute(v, on.within.st, on.within.lengths)
+		}
 		f, _ := on.mediaLength(v)
 		return f
 	case "ratio":
@@ -683,14 +714,31 @@ func (on *Screen) mediaNumber(kind, v string) float64 {
 func mediaCondition(s string, on Screen) bool {
 	r := &mediaReader{s: trimCSS(s)}
 	c := r.condition(true)
-	return c != nil && r.s == "" && !(on.Within && c.strange(&on)) && c.on(&on) == yes
+	return c != nil && r.s == "" && c.on(&on) == yes
 }
 
 // strange reports whether something in c isn't known. No container is asked such a
-// condition in Chromium, whatever else is in it. Queries for styles aren't answered here.
+// condition in Chromium, whatever else is in it.
 func (c *mediaCond) strange(on *Screen) bool {
 	if len(c.kids) == 0 {
-		return c.on(on) == unknown && !strings.HasPrefix(c.text, "style(")
+		return c.op != 's' && c.op != 'r' && c.on(on) == unknown
 	}
 	return slices.ContainsFunc(c.kids, func(k *mediaCond) bool { return k.strange(on) })
+}
+
+// about finds what c asks for: a width or a height, and custom properties.
+func (c *mediaCond) about() (sized, tall, styles bool) {
+	switch c.op {
+	case 'S':
+		return false, false, true
+	case '?', '!', '(', 'a', 'o':
+	default:
+		base, _, _ := mediaFeature(c.name)
+		return true, base == "height" || base == "block-size" || base == "aspect-ratio" || base == "orientation", false
+	}
+	for _, k := range c.kids {
+		a, b, d := k.about()
+		sized, tall, styles = sized || a, tall || b, styles || d
+	}
+	return sized, tall, styles
 }

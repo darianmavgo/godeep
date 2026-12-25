@@ -272,9 +272,13 @@ func (o *Node) markSelected(v string, on bool) {
 // came does what follows from l being in the tree now.
 func came(l []*Node) {
 	last := map[*Node]*Node{} // the last new option that is chosen, of a select
+	var buttons []*Node
 	defer func() {
 		for sel, o := range last {
 			sel.others(o)
+		}
+		for i := len(buttons) - 1; i >= 0; i-- { // the last of a group that is on stays so
+			buttons[i].JoinGroup()
 		}
 	}()
 	var walk func(n *Node)
@@ -301,7 +305,9 @@ func came(l []*Node) {
 				}
 				return
 			case "input":
-				n.JoinGroup()
+				if n.radio() && (n.ShadowRootNode().Type == TypeDocument || n.Form() != nil) { // else each is by itself
+					buttons = append(buttons, n)
+				}
 				return
 			}
 		}

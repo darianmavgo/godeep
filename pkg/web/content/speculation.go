@@ -142,7 +142,7 @@ func (p *Page) askAhead(w wanted) {
 			if known(to) {
 				return false
 			}
-			jar.SetCookies(to, (&http.Response{Header: res.Header}).Cookies())
+			jar.SetCookies(to, cookies.FromHeader(res.Header))
 			return true
 		}
 	}
