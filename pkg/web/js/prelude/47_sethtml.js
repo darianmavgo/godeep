@@ -271,6 +271,12 @@
         const n = wrap(rawD("createComment", text, idOf(p.into.ownerDocument)));
         made.set(k, { node: n });
         this.put(p, n);
+      } else if (what === "p") {
+        const [, , to, next, data, target] = op, p = this.place(to, next);
+        if (!p || r && !(r.pis ? r.pis.has(target) : !r.badPIs.has(target))) return;
+        const n = wrap(rawD("createPI", data, idOf(p.into.ownerDocument), target));
+        made.set(k, { node: n });
+        this.put(p, n);
       } else if (what === "m") {
         const m = made.get(k), n = m && (m.node || !m.shared && m.text), p = n && this.place(op[2], op[3]);
         if (p) this.put(p, n);

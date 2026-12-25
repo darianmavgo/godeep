@@ -28,6 +28,7 @@ type markupStream struct {
 //	write, stream, text, whether it is the last → what to do, each a list:
 //	  "e", node, parent, the node it goes before or 0, namespace, tag, names and values of attributes
 //	  "t" and "c", node, parent, before, text of a text or a comment, or more of it
+//	  "p", node, parent, before, data, target of a processing instruction
 //	  "m", node, parent, before: it moves there
 //	  "a", node, names and values of attributes
 //	  "/", script: its end tag has come
@@ -96,6 +97,11 @@ func (s *markupStream) grown(from *html.Node, to int) {
 			kind := "t"
 			if c.Type == html.CommentNode {
 				kind = "c"
+				if len(c.Attr) > 0 && !old {
+					do("p", n, to, before(c), c.Data, c.Attr[0].Key)
+					c.Copied, c.CopyIn = len(c.Data), from
+					continue
+				}
 			}
 			if old && c.CopyIn != from {
 				do("m", n, to, before(c))
