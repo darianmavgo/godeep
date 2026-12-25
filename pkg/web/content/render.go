@@ -117,6 +117,9 @@ type Options struct {
 	// owner picks them up in ConsumeDOMChanged / Tick / LayoutBox
 	// (ApplyAsyncImages). Page.Close cancels them.
 	AsyncImages bool
+	// Motion has transitions and animations move from the start, as
+	// Page.ShowMotion does later. The page must be ticked then.
+	Motion bool
 	// OnUpdate is called (debounced, from a background goroutine) when async
 	// images are ready to attach, and once when the stream ends. It should
 	// only wake the owner's frame loop.
@@ -906,6 +909,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 	out.lazy.on = opt.AsyncImages && !opt.NoJS
+	if opt.Motion {
+		out.ShowMotion()
+	}
 
 	if out.own != nil {
 		out.own.find(doc)

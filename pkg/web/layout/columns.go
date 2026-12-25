@@ -21,16 +21,16 @@ func inColumns(st *css.Style) bool {
 	return false
 }
 
-func columnGap(st *css.Style) float64 {
+func columnGap(st *css.Style, w float64) float64 {
 	if st.HasColGap {
-		return st.ColGap
+		return st.ColGap.In(w)
 	}
 	return st.FontSize
 }
 
 // columns puts segs in the columns of b and returns how high they are.
 func (e *engine) columns(b *Box, segs []segment, st *css.Style, x, y, w, specH float64, heightSet bool) float64 {
-	gap := columnGap(st)
+	gap := columnGap(st, w)
 	n := st.ColumnCount
 	if st.ColumnWidth > 0 {
 		fit := max(1, int((w+gap)/(st.ColumnWidth+gap)))

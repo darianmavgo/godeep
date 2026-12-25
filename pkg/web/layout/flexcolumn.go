@@ -17,10 +17,19 @@ func heightLimits(b *Box, h float64) (least, most float64) {
 	if b.Anon || b.Style == nil {
 		return
 	}
-	if v, ok := outerHeight(b, b.Style.MaxHeight, h); ok {
+	limit := func(l css.Length) (float64, bool) {
+		if l.ByContent() {
+			if l.Unit != css.UnitStretch {
+				return natural(b), true
+			}
+			return max(0, h-b.Margin[0]-b.Margin[2]), h >= 0
+		}
+		return outerHeight(b, l, h)
+	}
+	if v, ok := limit(b.Style.MaxHeight); ok {
 		most = v
 	}
-	if v, ok := outerHeight(b, b.Style.MinHeight, h); ok {
+	if v, ok := limit(b.Style.MinHeight); ok {
 		least = v
 	}
 	return least, max(most, least)
