@@ -59,6 +59,10 @@ BY THE OWNER'S HAND: watch, don't open these pages by program
       dmesg is a few tens of ms (it was 378 to 879); above 100: send the lines to the
       YouTube thread, with normal size or theater mode
   [ ] YouTube: sound starts by itself; no flicker while choosing a video
+  [ ] only after 1b73d08e, once mediaCapabilities answers as Chromium 162: when the
+      owner opens a video, which codec YouTube takes (it may be VP9 now, not AV1) and
+      its pictures per second; VP9 runs for several minutes without the resets of
+      12-24. Save dmesg and the debug log right after; after a reset the *.prev files first
   [ ] rest the mouse on the player until the controls go, move it a little: the button
       under it lights up with its tooltip, each time
   [ ] scroll YouTube's home page with the mouse at rest: the card under it changes
