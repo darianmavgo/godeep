@@ -65,7 +65,7 @@ func TestCSSOMValueSerialization(t *testing.T) {
 		{"pointer-events", "auto", "auto"},
 		{"background", "url(https://),url(https://),red url(https://)", `url("https://"), url("https://"), red url("https://")`},
 		{"content", "'x'", `"x"`},
-		{"width", "calc(1px + 2%)", "calc(1px + 2%)"},
+		{"width", "calc(1px + 2%)", "calc(2% + 1px)"},
 		{"width", "var(--w)", "var(--w)"},
 		{"display", "inherit", "inherit"},
 		{"--Foo", " bar ", "bar"},
@@ -93,11 +93,11 @@ func TestCSSOMValueSerialization(t *testing.T) {
 func TestCSSOMParseDeclarations(t *testing.T) {
 	// Modernizr's opacity probe: aliases collapse into one declaration.
 	got := cssomParse(strings.Join([]string{"", "-webkit-", "-moz-", "-o-", "-ms-", ""}, "opacity:.55;"))
-	if len(got) != 1 || got[0] != (cssomDecl{"opacity", "0.55", ""}) {
+	if len(got) != 1 || got[0] != (cssomDecl{name: "opacity", value: "0.55"}) {
 		t.Fatalf("opacity probe parse = %+v", got)
 	}
 	got = cssomParse("color:red;foo:bar;opacity:.5;display:bogus;color:blue !IMPORTANT;color:green")
-	want := []cssomDecl{{"opacity", "0.5", ""}, {"color", "blue", "important"}}
+	want := []cssomDecl{{name: "opacity", value: "0.5"}, {name: "color", value: "blue", prio: "important"}}
 	if len(got) != len(want) {
 		t.Fatalf("parse = %+v, want %+v", got, want)
 	}
@@ -107,7 +107,7 @@ func TestCSSOMParseDeclarations(t *testing.T) {
 		}
 	}
 	got = cssomParse(`background:url("a;b.png") no-repeat; --x: {a}`)
-	if len(got) != 1 || got[0].value != `url("a;b.png") no-repeat` {
+	if len(got) != 9 || got[0].value != `url("a;b.png")` || got[4].value != "no-repeat" {
 		t.Fatalf("quoted semicolon parse = %+v", got)
 	}
 }
@@ -268,7 +268,7 @@ func TestElementStyleRoundTrip(t *testing.T) {
 		return r;
 	`, &got)
 	want := map[string]any{
-		"initial":      []any{"red", "1px", "2px", "1px 2px", 2.0},
+		"initial":      []any{"red", "1px", "2px", "1px 2px", 5.0},
 		"opacity":      "0.5",
 		"bgimg":        "linear-gradient(red, blue)",
 		"color":        "rgba(0, 0, 0, 0.5)",
@@ -282,8 +282,8 @@ func TestElementStyleRoundTrip(t *testing.T) {
 		"afterRemove":  "",
 		"colorCleared": "",
 		"attr":         "margin: 1px 2px; background-image: linear-gradient(red, blue); display: flex; z-index: 3; transform: rotate(45deg); box-shadow: 0 0 2px red !important; --Brand: #f00;",
-		"items":        []any{"margin", "background-image", "display", "z-index", "transform", "box-shadow", "--Brand"},
-		"index0":       "margin",
+		"items":        []any{"margin-top", "margin-right", "margin-bottom", "margin-left", "background-image", "display", "z-index", "transform", "box-shadow", "--Brand"},
+		"index0":       "margin-top",
 		"cssText":      []any{"color: red; opacity: 0.5;", "color: red; opacity: 0.5;"},
 		"float":        []any{"left", "left"},
 		"expando":      1.0,

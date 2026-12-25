@@ -81,7 +81,11 @@ func (r *Runtime) initCSSOMHost() {
 //	__cssom("props")              camelCase names, Chromium's order
 //	__cssom("canon", name)        canonical dashed property, or "" if unknown
 //	__cssom("value", name, v)     the serialized value, or null if invalid
-//	__cssom("parse", cssText)     [[name, value, "important"|""], ...]
+//	__cssom("parse", cssText)     [[name, value, "important"|"", of, whole], ...], shorthands taken apart
+//	__cssom("shorthands")         name, "part part", name, ...
+//	__cssom("parts", name, v)     name, value, of, whole of each part, or nothing
+//	__cssom("whole", name, ...)   the shorthand of its parts, five arguments for each as "parse" gives them
+//	__cssom("text", ...)          cssText of such, and with "attribute" what the attribute is to say
 //	__cssom("supports", p[, v])   CSS.supports
 func cssomCall(a []any) (any, error) {
 	op := ""
@@ -120,9 +124,38 @@ func cssomCall(a []any) (any, error) {
 		ds := cssomParse(arg(1))
 		out := make([]any, len(ds))
 		for i, d := range ds {
-			out[i] = []any{d.name, d.value, d.prio}
+			out[i] = []any{d.name, d.value, d.prio, d.of, d.whole}
 		}
 		return out, nil
+	case "parts":
+		var out []any
+		for _, p := range cssomTakeApart(arg(1), arg(2)) {
+			out = append(out, p.name, p.value, p.of, p.whole)
+		}
+		return out, nil
+	case "shorthands":
+		var out []any
+		for name, parts := range cssomParts {
+			out = append(out, name, strings.Join(parts, " "))
+		}
+		return out, nil
+	case "whole", "text", "attribute":
+		var decls []cssomDecl
+		i := 1
+		if op == "whole" {
+			i = 2
+		}
+		for ; i+4 < len(a); i += 5 {
+			decls = append(decls, cssomDecl{arg(i), arg(i + 1), arg(i + 2), arg(i + 3), arg(i + 4)})
+		}
+		if op != "whole" {
+			return cssomText(decls, op == "attribute"), nil
+		}
+		parts, prios := make([]cssomPart, len(decls)), make([]bool, len(decls))
+		for i, d := range decls {
+			parts[i], prios[i] = cssomPart{d.name, d.value, d.of, d.whole}, d.prio != ""
+		}
+		return cssomTogether(arg(1), parts, prios), nil
 	case "supports":
 		if len(a) >= 3 {
 			return cssomSupportsDecl(arg(1), arg(2)), nil
@@ -156,7 +189,9 @@ var cssomEpub = map[string]string{
 	"-epub-text-transform": "text-transform", "-epub-word-break": "word-break", "-epub-writing-mode": "-webkit-writing-mode",
 }
 
-type cssomDecl struct{ name, value, prio string }
+// cssomDecl is a property of a style. If its value waits for the variables in a
+// shorthand, whole is what of was given.
+type cssomDecl struct{ name, value, prio, of, whole string }
 
 // cssomParse parses a declaration block (a style attribute or cssText) as
 // Chromium does: invalid declarations are dropped, aliases resolve to their
@@ -182,23 +217,30 @@ func cssomParse(text string) []cssomDecl {
 		if !ok {
 			continue
 		}
-		keep := true
-		for j := range out {
-			if out[j].name != name {
-				continue
-			}
-			if out[j].prio == "important" && prio == "" {
-				keep = false
-				break
+		parts := cssomTakeApart(name, v)
+		if parts == nil {
+			parts = []cssomPart{{name: name, value: v}}
+		}
+		for _, p := range parts {
+			out = cssomPut(out, cssomDecl{p.name, p.value, prio, p.of, p.whole})
+		}
+	}
+	return out
+}
+
+// cssomPut puts d at the end, in the place of what was said of the property
+// before, if that isn't more important.
+func cssomPut(out []cssomDecl, d cssomDecl) []cssomDecl {
+	for j := range out {
+		if out[j].name == d.name {
+			if out[j].prio == "important" && d.prio == "" {
+				return out
 			}
 			out = append(out[:j], out[j+1:]...)
 			break
 		}
-		if keep {
-			out = append(out, cssomDecl{name, v, prio})
-		}
 	}
-	return out
+	return append(out, d)
 }
 
 // cssomCutImportant strips a trailing "!important" (any case and spacing).
@@ -314,7 +356,11 @@ func cssomValue(name, v string) (string, bool) {
 	switch canon {
 	case "font-variation-settings", "font-optical-sizing", "font-stretch", "font-feature-settings", "font-variant-numeric", "font-variant-ligatures":
 		return css.FontValue(canon, v)
-	case "animation-timeline", "animation-range", "animation-range-start", "animation-range-end", "timeline-scope",
+	case "animation-range-start":
+		return cssomRange(canon, "0%")(v)
+	case "animation-range-end":
+		return cssomRange(canon, "100%")(v)
+	case "animation-timeline", "animation-range", "timeline-scope",
 		"scroll-timeline", "scroll-timeline-name", "scroll-timeline-axis",
 		"view-timeline", "view-timeline-name", "view-timeline-axis", "view-timeline-inset":
 		return css.TimelineValue(canon, v)
@@ -327,6 +373,9 @@ func cssomValue(name, v string) (string, bool) {
 		if text, ok := check(v); ok || !known {
 			return text, ok
 		}
+	}
+	if cssomIsLength[canon] {
+		return cssomZeros(cssomGeneric(v)), true
 	}
 	return cssomGeneric(v), true
 }
@@ -374,7 +423,7 @@ func init() {
 	cssomReg(cssomKeywords("content-box", "border-box"), "box-sizing")
 	overflow := cssomKeywords("visible", "hidden", "clip", "scroll", "auto", "overlay")
 	cssomReg(overflow, "overflow-x", "overflow-y", "overflow-block", "overflow-inline")
-	cssomReg(cssomRepeat(overflow, 1, 2, false), "overflow")
+	cssomReg(cssomRepeat(overflow, 1, 2, true), "overflow")
 	cssomReg(cssomKeywords("left", "right", "none", "inline-start", "inline-end"), "float")
 	cssomReg(cssomKeywords("left", "right", "none", "both", "inline-start", "inline-end"), "clear")
 	cssomReg(cssomKeywords("left", "right", "center", "justify", "start", "end", "match-parent", "-webkit-left", "-webkit-right", "-webkit-center", "-webkit-match-parent", "-internal-center"), "text-align")
@@ -434,6 +483,24 @@ func init() {
 	cssomReg(cssomRepeat(gap, 1, 2, true), "gap")
 	cssomReg(cssomLength(false, "none"), "perspective")
 	cssomReg(cssomTransform, "transform")
+	cssomReg(cssomRadius, "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
+		"border-start-start-radius", "border-start-end-radius", "border-end-start-radius", "border-end-end-radius")
+	cssomReg(cssomInOrder("underline", "overline", "line-through", "blink"), "text-decoration-line")
+	cssomReg(cssomPosition, "object-position", "offset-position", "offset-anchor")
+	cssomReg(cssomSlice, "border-image-slice")
+	cssomReg(cssomTracks, "grid-template-rows", "grid-template-columns", "grid-auto-rows", "grid-auto-columns")
+	cssomReg(func(v string) (string, bool) {
+		w := strings.Fields(strings.ToLower(v))
+		if len(w) == 2 && w[0] == w[1] {
+			w = w[:1]
+		}
+		return strings.Join(w, " "), len(w) > 0
+	}, "border-image-repeat")
+	align := func(v string) (string, bool) {
+		return strings.TrimPrefix(strings.Join(strings.Fields(strings.ToLower(v)), " "), "first "), true
+	}
+	cssomReg(align, "align-content", "align-items", "align-self", "justify-content", "justify-items", "justify-self")
+	cssomReg(cssomLine, "grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end")
 }
 
 // cssomRepeat accepts min..max space-separated components that each pass c.
@@ -703,7 +770,7 @@ func cssomLength(neg bool, keywords ...string) cssomChecker {
 		}
 		if cssomIsMath(low) || strings.HasPrefix(low, "anchor(") || strings.HasPrefix(low, "anchor-size(") ||
 			(set["min-content"] && strings.HasPrefix(low, "fit-content(")) {
-			return cssomGeneric(v), true
+			return cssomSum(cssomGeneric(v)), true
 		}
 		if f, ok := cssomNumber(low); ok {
 			if f == 0 {

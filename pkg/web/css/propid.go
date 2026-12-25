@@ -264,7 +264,9 @@ const (
 	propOldAlign
 	propOldFlex
 	propOldOrder
-	propCount // must remain <= 256 for [4]uint64 bitmask
+	propSpaces // white-space-collapse
+	propWraps  // text-wrap-mode
+	propCount  // must remain <= 256 for [4]uint64 bitmask
 )
 
 var _ [256 - int(propCount)]struct{}
@@ -437,6 +439,8 @@ var propByName = map[string]propID{
 	"clip":                       propClip,
 	"clip-path":                  propClipPath,
 	"white-space":                propWhiteSpace,
+	"white-space-collapse":       propSpaces,
+	"text-wrap-mode":             propWraps,
 	"text-overflow":              propTextOverflow,
 	"-webkit-line-clamp":         propLineClamp,
 	"-webkit-box-orient":         propOldOrient,
@@ -700,6 +704,9 @@ func preparseDecl(prop, val string) *declParsed {
 		propGridColumnStart, propGridColumnEnd,
 		propGridRowStart, propGridRowEnd:
 		dp.strVal = strings.TrimSpace(val)
+		if id != propGridTemplateCols && id != propGridTemplateRows && id != propGridTemplateAreas {
+			dp.strVal = GridLine(dp.strVal)
+		}
 	case propAspectRatio:
 		dp.numVal, dp.numOK = parseAspectRatio(val)
 	case propAppearance, propAccentColor, propCaretColor, propResize:
@@ -816,6 +823,69 @@ func ownDisplay(n *dom.Node, d string) string {
 		return "block"
 	}
 	return d
+}
+
+// spaceNames are the values of white-space by what becomes of spaces, and of
+// lines: wrap or nowrap.
+var spaceNames = map[string][2]string{
+	"normal": {"collapse", "wrap"}, "nowrap": {"collapse", "nowrap"}, "pre": {"preserve", "nowrap"}, "pre-wrap": {"preserve", "wrap"},
+	"pre-line": {"preserve-breaks", "wrap"}, "break-spaces": {"break-spaces", "wrap"},
+}
+
+// spaceParts takes white-space apart.
+func spaceParts(v string) (how, wrap string) {
+	low := strings.ToLower(strings.TrimSpace(v))
+	if p, ok := spaceNames[low]; ok {
+		return p[0], p[1]
+	}
+	how, wrap = "collapse", "wrap"
+	for _, w := range strings.Fields(low) {
+		switch w {
+		case "wrap", "nowrap":
+			wrap = w
+		case "collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces":
+			how = w
+		}
+	}
+	return how, wrap
+}
+
+// spaceName is what a Style says for both parts.
+func spaceName(how, wrap string) string {
+	if how != "collapse" && how != "preserve-breaks" {
+		how = "preserve"
+	}
+	for name, p := range spaceNames {
+		if p == [2]string{how, wrap} {
+			return name
+		}
+	}
+	return "nowrap"
+}
+
+// GridLine writes a line of a grid in the usual order: span, the number, the name.
+func GridLine(v string) string {
+	words := strings.Fields(v)
+	if len(words) < 2 || strings.ContainsAny(v, "(\\") {
+		if strings.EqualFold(v, "auto") {
+			return "auto"
+		}
+		return v
+	}
+	var span, number, name string
+	for _, w := range words {
+		if n, err := strconv.Atoi(w); err == nil {
+			number = strconv.Itoa(n)
+		} else if strings.EqualFold(w, "span") {
+			span = "span"
+		} else {
+			name = w
+		}
+	}
+	if span != "" && number == "1" && name != "" {
+		number = ""
+	}
+	return said(span, number, name)
 }
 
 func normalizeWhiteSpace(v string) string {

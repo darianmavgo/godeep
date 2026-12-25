@@ -1468,6 +1468,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				if i == 0 {
 					st.RowGap, st.HasRowGap = g, true
 				}
+			} else if strings.EqualFold(field, "normal") {
+				st.ColGap, st.HasColGap = Gap{}, false
 			}
 		}
 	}
@@ -1933,6 +1935,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.WhiteSpace = normalizeWhiteSpace(strVal(propWhiteSpace))
 		}
+	}
+	if has(propSpaces) || has(propWraps) {
+		how, wrap := spaceParts(st.WhiteSpace)
+		if has(propSpaces) {
+			how = strings.ToLower(strings.TrimSpace(strVal(propSpaces)))
+		}
+		if has(propWraps) {
+			wrap = strings.ToLower(strings.TrimSpace(strVal(propWraps)))
+		}
+		st.WhiteSpace = spaceName(how, wrap)
 	}
 	if has(propWidth) {
 		if l, ok := lenVal(propWidth); ok {
