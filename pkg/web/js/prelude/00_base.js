@@ -8,7 +8,7 @@
   const __raf = g.__raf;
   const __now = g.__now;
   const { __console, __host } = g;
-  const __caught = g.__caught;
+  const { __caught, __preview, __plain, __evalScript, __farReport } = g;
   const __webapi = g.__webapi;
   const engineGlobals = new Set(Object.getOwnPropertyNames(g)); // before the prelude adds any
   const define = (o, name, value) =>
@@ -41,31 +41,22 @@
   define(g, "parent", g);
 
   // console
+  const sourceOf = Function.prototype.call.bind(Function.prototype.toString), text0 = String;
   const fmt = (args) => args.map((a) => {
     if (typeof a === "string") return a;
-    if (a instanceof Error) {
-      const header = a.name + (a.message ? ": " + a.message : "");
-      const stack = String(a.stack || "");
-      if (stack.startsWith(header)) return stack;
-      // The stack has the name and message that the error was made with.
-      const at = stack.search(/^ +at /m);
-      return at < 0 ? header : header + "\n" + stack.slice(at);
-    }
-    if (a && typeof a === "object") {
-      if (a.nodeType) return "<" + (a.nodeName || "node").toLowerCase() + ">";
-      try { return JSON.stringify(a); } catch (e) { return String(a); }
-    }
-    return String(a);
+    if (typeof a === "function") return sourceOf(a);
+    return a && typeof a === "object" ? __preview(a) : text0(a);
   }).join(" ");
   _int.__fmt = fmt;
   // logged is the text that Chromium keeps of a call, for its log (V8's
   // V8ValueStringBuilder): an object is only its kind.
   const kindOf = Function.prototype.call.bind(Object.prototype.toString);
-  const boxes = [BigInt, Boolean, Number, String, Symbol], text0 = String, [aDate, aRegExp, anError] = [Date, RegExp, Error], isArray = Array.isArray;
+  const boxes = [BigInt, Boolean, Number, String, Symbol], [aDate, aRegExp, anError] = [Date, RegExp, Error], isArray = Array.isArray;
   const logged = (args) => args.map((a) => {
     let room = 10000;
     const within = [];
     const text = (v) => {
+      if (v && typeof v === "object" && __preview(v, true)) return "[object Object]"; // a proxy
       for (const Box of boxes) if (v instanceof Box) v = Box.prototype.valueOf.call(v);
       if (typeof v === "bigint") return v + "n";
       if (isArray(v)) {
@@ -129,11 +120,16 @@
   const uncaught = (info, e, before) => {
     __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])));
   };
-  _int.__reportError = (e) => {
+  _int.__reportError = (e, from) => {
     _int.__thrown++;
     const info = __caught(e);
+    if (from && info && !info[2]) { const at = __caught(from, true); if (at) info.splice(1, 3, at[1], at[2], at[3]); }
+    if (from && info) info[0] = "Uncaught " + (g.DOMException && e instanceof g.DOMException ? "" : __plain(e));
     if (!_int.__dispatchError(info, e)) uncaught(info, e, "Uncaught ");
   };
+  // __reportErrorOf reports what the function or listener f has thrown, which may
+  // be one of another page.
+  _int.__reportErrorOf = (f, e) => { if (!__farReport(f, e)) _int.__reportError(e); };
   const rejection = (type, promise, reason) =>
     !_int.__PromiseRejectionEvent || _int.__dispatchTo(g, new _int.__PromiseRejectionEvent(type, { promise, reason, cancelable: type === "unhandledrejection" }));
   _int.__reportRejection = (promise, reason) => {
@@ -141,7 +137,7 @@
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {
-    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportError(e); }
+    try { return fn.apply(thisArg, args); } catch (e) { _int.__reportErrorOf(fn, e); }
   };
   _int.__guard = guard;
 
@@ -149,21 +145,27 @@
   let nextTimer = 1;
   const timers = new Map();
   function setTimer(fn, ms, args, repeat) {
+    if (typeof ms === "bigint") throw new TypeError("Failed to execute '" + (repeat ? "setInterval" : "setTimeout") + "' on 'Window': Cannot convert a BigInt value to a number");
     if (_int.__gone) return 0; // the frame of this page is gone
-    if (typeof fn !== "function") { // a text to run
-      const op = repeat ? "setInterval" : "setTimeout", on = g.document ? "Window" : "WorkerGlobalScope", T = _int.__tt;
-      const src = T.text("TrustedScript", fn, "Failed to execute '" + op + "' on '" + on + "': ", on + " " + op);
-      if (__host && __host("timerText") === false || src === "") return 0;
-      fn = () => (0, eval)(T.trusted(src));
+    let src;
+    if (typeof fn !== "function") {
+      const op = repeat ? "setInterval" : "setTimeout", on = g.document ? "Window" : "WorkerGlobalScope";
+      src = _int.__tt.text("TrustedScript", fn, "Failed to execute '" + op + "' on '" + on + "': ", on + " " + op);
+    }
+    ms = Math.max(ms | 0, 0);
+    if (src !== undefined) {
+      if (__host && __host("timerText") === false || !src) return 0;
+      fn = () => __evalScript(src, "");
+      args = [];
     }
     const id = nextTimer++;
     timers.set(id, { fn, args, repeat });
-    __timer(id, Number(ms) || 0, repeat);
+    __timer(id, ms, repeat);
     return id;
   }
   define(g, "setTimeout", (fn, ms, ...args) => setTimer(fn, ms, args, false));
   define(g, "setInterval", (fn, ms, ...args) => setTimer(fn, ms, args, true));
-  const clear = (id) => { if (timers.delete(id)) __timer(id, -1); };
+  const clear = (id) => { if (timers.delete(id |= 0)) __timer(id, -1); };
   define(g, "clearTimeout", clear);
   define(g, "clearInterval", function clearInterval(id) { clear(id); });
   _int.__fireTimer = (id) => {
@@ -175,18 +177,20 @@
 
   // animation frames
   let nextFrame = 1;
-  let frames = new Map();
+  let frames = new Map(), firing = frames;
   define(g, "requestAnimationFrame", (fn) => {
     const id = nextFrame++;
     frames.set(id, fn);
     __raf(id);
     return id;
   });
-  define(g, "cancelAnimationFrame", (id) => { frames.delete(id); });
-  _int.__fireFrames = (now) => {
-    const list = frames;
-    frames = new Map();
-    for (const fn of list.values()) guard(fn, g, [now]);
+  define(g, "cancelAnimationFrame", (id) => { frames.delete(id |= 0); firing.delete(id); });
+  _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__autofocusDue) _int.__autofocusDue(); };
+  _int.__fireFrame = (id, now) => {
+    const fn = firing.get(id);
+    if (fn) guard(fn, g, [now]);
+  };
+  _int.__endFrames = () => {
     if (_int.__flushObservers) _int.__flushObservers();
   };
   define(g, "requestIdleCallback", (fn) => setTimer(() => fn(as("IdleDeadline", { didTimeout: false, timeRemaining: () => 50 })), 1, [], false));
@@ -233,7 +237,8 @@
 
   if (typeof g.reportError !== "function") define(g, "reportError", function (e) {
     if (arguments.length === 0) throw new TypeError("Failed to execute 'reportError' on 'Window': 1 argument required, but only 0 present.");
-    _int.__reportError(e);
+    if (this && this !== g && __farReport(this, e)) return;
+    _int.__reportError(e, new anError()); // which knows the place of the call
   });
 
   // ECMA-262 §21.4.4.18: Date.prototype.getTimezoneOffset() must reflect real

@@ -69,8 +69,8 @@ const places = {
 	for (const f of [() => setTimeout("ran.push('timer')", 0), () => eval("ran.push('eval')"), () => new Function("ran.push('function')")()]) try { f(); } catch (_) {}
 	setTimeout(good.createScript("ran.push('goodtimer')"), 0);
 	eval(good.createScript("ran.push('goodeval')"));
-	// an attribute in another namespace is no handler, and shows its own name
-	{ const e = make("p"); e.setAttributeNS("urn:x", "onclick", "ran.push('namespace')"); e.click(); if (e.onclick || !e.hasAttributeNS("urn:x", "onclick") || e.attributes[0].name !== "onclick") out.push("onclick in a namespace"); }
+	// the browser takes this for a handler too
+	{ const e = make("p"); for (const n of ["onclick", "onClick"]) try { e.setAttributeNS("urn:x", n, "ran.push('namespace')"); out.push(n + " in a namespace"); } catch (_) {} e.click(); }
 	if (box.matches("[onclick]")) out.push("box has a handler");
 	new Function(good.createScript("ran.push('goodfunction')"))();
 	await new Promise((r) => setTimeout(r, 300));

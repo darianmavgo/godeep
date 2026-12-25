@@ -84,7 +84,7 @@ func (f *mediaFile) block(n int64) ([]byte, error) {
 			return nil, errors.New("the server stopped sending parts of the file")
 		}
 		if len(res.Body) == 0 {
-			return nil, errors.New("the file is empty")
+			return nil, fmt.Errorf("the file is empty: %w", errNoMedia)
 		}
 		f.whole, f.size, f.url = res.Body, int64(len(res.Body)), res.URL
 		return f.whole, nil
@@ -209,6 +209,9 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	if err := f.open(); err != nil {
 		return err
 	}
+	if f.size == 0 {
+		return errNoMedia
+	}
 	head := make([]byte, min(f.size, 4096))
 	if _, err := f.ReadAt(head, 0); err != nil {
 		return err
@@ -245,7 +248,11 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 	}
 	index, err := open(f, f.size)
 	if err != nil {
-		return err
+		return notOpened(err)
+	}
+	cut := false
+	for _, t := range index.Tracks {
+		cut = !inFile(t, f.size) || cut
 	}
 	tracks, err := pl.playable(filled(index.Tracks))
 	if err != nil {
@@ -258,6 +265,7 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 		pl.bufs = append(pl.bufs, b)
 		parts = append(parts, &filePart{b: b, t: t})
 	}
+	pl.cut = cut
 	pl.duration = index.Duration
 	pl.mu.Unlock()
 	for ctx.Err() == nil {
@@ -310,6 +318,65 @@ func filled(tracks []*mp4.Track) (out []*mp4.Track) {
 	return out
 }
 
+// inFile leaves out what of t is behind the file's end, and reports whether
+// that was nothing.
+func inFile(t *mp4.Track, size int64) bool {
+	for i, s := range t.Samples {
+		if s.Offset < 0 || s.Size < 0 || s.Offset > size-int64(s.Size) {
+			t.Samples = t.Samples[:i]
+			return false
+		}
+	}
+	return true
+}
+
+// decodeError is that something of a stream of codec can't be decoded.
+type decodeError struct {
+	codec string
+	err   error
+}
+
+func (e *decodeError) Error() string { return e.err.Error() }
+func (e *decodeError) Unwrap() error { return e.err }
+
+// decodeMessage is the message of a MediaError for err, which came while
+// something played.
+func decodeMessage(err error) string {
+	var d *decodeError
+	if !errors.As(err, &d) {
+		return "PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: data source error"
+	}
+	if d.codec == "av01" {
+		return "PipelineStatus::PIPELINE_ERROR_DECODE: dav1d_get_picture() failed with error -22 on EOS"
+	}
+	return "PipelineStatus::PIPELINE_ERROR_DECODE: video decode error!"
+}
+
+// Why a file can't be played, as Chromium says it in MediaError.message.
+var (
+	errNoStreams = errors.New("PipelineStatus::DEMUXER_ERROR_NO_SUPPORTED_STREAMS: FFmpegDemuxer: no supported streams")
+	errNoMedia   = errors.New("PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed")
+)
+
+// notOpened is err, which came from opening a file, as one of those.
+func notOpened(err error) error {
+	if errors.Is(err, mp4.ErrCutIndex) {
+		return fmt.Errorf("%w: %w", errNoStreams, err)
+	}
+	return fmt.Errorf("%w: %w", errNoMedia, err)
+}
+
+// noFileMessage is the message of a MediaError for err, which came before
+// anything could play.
+func noFileMessage(err error) string {
+	for _, e := range []error{errNoStreams, errNoMedia} {
+		if errors.Is(err, e) {
+			return e.Error()
+		}
+	}
+	return "MEDIA_ELEMENT_ERROR: Format error"
+}
+
 // playable picks the first stream of each kind that can be decoded.
 func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 	var out []*mp4.Track
@@ -349,7 +416,8 @@ func (pl *mediaPlayer) playable(tracks []*mp4.Track) ([]*mp4.Track, error) {
 		out = append(out, t)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no stream in this file can be decoded (%s)", strings.Join(not, ", "))
+		pl.notes.add("no stream in this file can be decoded (%s)", strings.Join(not, ", "))
+		return nil, errNoStreams
 	}
 	return out, nil
 }
@@ -427,6 +495,7 @@ func (part *filePart) fill(f io.ReaderAt, pl *mediaPlayer, end time.Duration) (b
 func (pl *mediaPlayer) file(b []byte) error {
 	var bufs []*mediaBuffer
 	var length time.Duration
+	cut := false
 	if ogg := bytes.HasPrefix(b, []byte("OggS")); ogg || isFLAC(b) || isFrames(b) {
 		open := openFrames
 		if ogg {
@@ -436,7 +505,7 @@ func (pl *mediaPlayer) file(b []byte) error {
 		}
 		t, samples, err := open(b)
 		if err != nil {
-			return err
+			return notOpened(err)
 		}
 		if pl.page.barred(t.Codec) {
 			return fmt.Errorf("%s isn't supported", t.Codec)
@@ -444,7 +513,14 @@ func (pl *mediaPlayer) file(b []byte) error {
 		if _, _, _, err := openSound(t); err != nil {
 			return err
 		}
+		if len(samples) == 0 {
+			return errNoMedia
+		}
 		length = samples[len(samples)-1].end
+		if n := namedLength(b); n > length+100*time.Millisecond { // it is cut off
+			length, cut = n, true
+		}
+		mend(samples)
 		bufs = []*mediaBuffer{{pl: pl, audio: true, track: t, samples: samples}}
 	} else {
 		open := mp4.Open
@@ -455,7 +531,7 @@ func (pl *mediaPlayer) file(b []byte) error {
 		}
 		f, err := open(bytes.NewReader(b), int64(len(b)))
 		if err != nil {
-			return err
+			return notOpened(err)
 		}
 		tracks, err := pl.playable(filled(f.Tracks))
 		if err != nil {
@@ -465,11 +541,43 @@ func (pl *mediaPlayer) file(b []byte) error {
 		for _, t := range tracks {
 			bufs = append(bufs, &mediaBuffer{pl: pl, audio: t.Kind == "soun", track: t, samples: samplesOf(t, b, f.Duration, 0)})
 		}
+		var end time.Duration
+		for _, b := range bufs {
+			if n := len(b.samples); n > 0 {
+				end = max(end, b.samples[n-1].decode)
+			}
+		}
+		cut = length > end+time.Second // and not only because the last one is long
 	}
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
 	pl.bufs = bufs
-	pl.duration, pl.eos = length, true
+	pl.duration, pl.eos, pl.cut = length, true, cut
 	pl.wake.Broadcast()
 	return nil
+}
+
+// namedLength is how long the sound file b says it is, or 0.
+func namedLength(b []byte) time.Duration {
+	r, size := bytes.NewReader(b), int64(len(b))
+	switch {
+	case isFLAC(b):
+		if f, err := newFLAC(r, size); err == nil {
+			return f.length()
+		}
+	case isFrames(b):
+		if m, err := newFrames(r, size); err == nil && m.frames > 0 {
+			return m.when(m.frames*int64(m.perFrame) - int64(m.skip) - int64(m.pad))
+		}
+	}
+	return 0
+}
+
+// mend has the time of frames that are damaged, and so not in all, belong to
+// what is before them, or after them at the beginning: a player goes on there.
+func mend(all []mediaSample) {
+	all[0].lead = max(all[0].lead, all[0].show)
+	for i := 1; i < len(all); i++ {
+		all[i-1].end = max(all[i-1].end, all[i].decode)
+	}
 }

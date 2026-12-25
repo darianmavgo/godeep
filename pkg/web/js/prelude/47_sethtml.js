@@ -247,6 +247,7 @@
           mark(idOf(e)); // it waits for its end tag
           if (this.spends) __host("markup", "spend", idOf(e));
         }
+        for (let i = 0; i < has.length; i += 2) if (has[i] === "is") rawD("setIs", idOf(e), has[i + 1]);
         give(e, has);
         if (!p.inert && ns === "" && (tag.includes("-") || has.some((v, i) => i % 2 === 0 && v === "is"))) upgrade(e);
         const t = isTemplate(e);

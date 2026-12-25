@@ -581,7 +581,7 @@ func (p *Page) tabOn(focused *dom.Node, back bool, res *ClickResult) {
 	if next == focused {
 		return
 	}
-	p.keyFocus = true
+	p.ring.keys = true
 	p.dispatchFocus(focused, next)
 	if next != nil && layout.IsDate(next) {
 		at := 0
@@ -608,7 +608,7 @@ func (p *Page) tabInto(n *dom.Node, back bool) {
 	if first == nil {
 		return
 	}
-	f.page.keyFocus = true
+	f.page.ring.keys = true
 	f.page.dispatchFocus(nil, first)
 	f.focus = first
 	if first.Tag == "input" && hasCaret(first) {
@@ -637,6 +637,7 @@ func (p *Page) KeyInput(focused *dom.Node, ev KeyInputEvent) ClickResult {
 	if ev.Key != "Escape" {
 		p.usedHere()
 	}
+	p.keyed(ev)
 	if p.player != nil && p.keyPlayerMenu(ev, &res) {
 		res.Handled, res.Focus = true, focused
 		return res
@@ -818,6 +819,9 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		case fn := <-p.Runtime.Posted():
 			p.tellDownloads() // before the load event of what came
 			p.Runtime.RunPosted(fn)
+			if p.Runtime == nil { // it took this page away
+				return false, 0, false
+			}
 			more = time.Since(start) > tickBudget
 		default:
 			goto drained
@@ -1205,6 +1209,7 @@ func (p *Page) dispatchFocus(old, next *dom.Node) {
 		}
 	}
 	if p.Runtime == nil || p.JSDOM == nil {
+		p.userFocus()
 		p.setFocusState(next)
 		return
 	}

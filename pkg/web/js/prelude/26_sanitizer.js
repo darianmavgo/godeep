@@ -247,7 +247,9 @@
             : this.badAttrs && this.badAttrs.has(n) ? false
               : this.attrs && n.startsWith(" data-") ? this.data === true
                 : !this.attrs && !yes;
-        if (!keep) e.removeAttributeNode(a);
+        if (keep) continue;
+        e.removeAttributeNode(a);
+        if (n === is) _int.__noIs(e); // it is no such element then
       }
       if (this.urls === true) return;
       const { localName: name, namespaceURI: ns } = e;
@@ -265,6 +267,7 @@
     }
   }
   const template = nameOf(xhtml, "template");
+  const is = nameOf("", "is");
   let standard;
   const preset = () => {
     if (!standard) {

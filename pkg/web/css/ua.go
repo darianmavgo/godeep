@@ -43,7 +43,7 @@ button, input, select, textarea { display: inline-block; }
 slot { display: contents; }
 iframe { border: 2px inset #eeeeee; }
 input, textarea, select, button { font: 13.3333px Arial; line-height: normal; color: fieldtext; text-align: start; white-space: normal; word-break: normal; overflow-wrap: normal; text-indent: 0; }
-button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#767676, #858585); background-color: light-dark(#efefef, #6b6b6b); color: buttontext; text-align: center; }
+button, input[type="submit"], input[type="button"], input[type="reset"] { box-sizing: border-box; padding: 1px 6px; border: 2px outset light-dark(#000, #858585); background-color: light-dark(#f0f0f0, #6b6b6b); color: buttontext; text-align: center; }
 input::placeholder, textarea::placeholder { color: #757575; }
 input, textarea { cursor: text; }
 input:autofill { background-image: none !important; background-color: light-dark(#e8f0fe, rgba(70,90,126,0.4)) !important; color: fieldtext !important; }
@@ -58,7 +58,7 @@ input[type="checkbox"] { margin: 3px 3px 3px 4px; }
 input[type="radio"] { margin: 3px 3px 0 5px; }
 input[type="range"] { margin: 2px; }
 input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"], input[type="week"] { padding: 0 0 0 1px; font-family: monospace; }
-input[type="color"] { box-sizing: border-box; width: 50px; height: 27px; border: 1px solid #767676; padding: 1px 2px; background-color: #efefef; }
+input[type="color"] { box-sizing: border-box; width: 50px; height: 27px; border: 1px solid #000; padding: 1px 2px; background-color: #f0f0f0; }
 input[type="file"] { padding: 0; border: 0; background-color: transparent; color: inherit; }
 input::file-selector-button { box-sizing: border-box; appearance: auto; border: 2px outset #767676; padding: 1px 6px; margin-inline-end: 4px; background-color: #efefef; color: #000; white-space: pre; }
 input:disabled::file-selector-button { color: rgba(16, 16, 16, 0.3); background-color: rgba(239, 239, 239, 0.3); border-color: rgba(118, 118, 118, 0.3); }

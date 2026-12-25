@@ -57,11 +57,12 @@ type Isolate struct {
 	waiters      []waiter
 	re           regExpState
 	draining     bool
-	jobBase      *ignition.CallInfo // top of the stack when the current job began
-	jobPromise   *value.JSPromise   // settled by the current job, unless its function has one
-	rejected     []*value.JSPromise // rejected before a handler was attached
+	jobBase      *ignition.CallInfo     // top of the stack when the current job began
+	jobPromise   *value.JSPromise       // settled by the current job, unless its function has one
+	rejected     []*value.JSPromise     // rejected before a handler was attached
+	Owner        any                    // whoever runs the scripts, for ForHome
+	LateHandler  func(*value.JSPromise) // hears of a handler that came after the host was told
 	trackRejects bool
-	handledLate  []*value.JSPromise // got a handler after the host was told
 
 	cfg TierConfig
 	// privateOnNonExtensible is V8's --js-nonextensible-applies-to-private,

@@ -102,11 +102,12 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if layout.HasControls(target) {
 		_ = p.EnsureJS() // which works them, on a page without scripts too
 	}
-	p.keyFocus = false
+	p.ring.keys = false
 	if p.Runtime != nil && p.JSDOM != nil {
 		p.MouseMove(docX, docY)
 	}
 	p.press = press{held: true, target: target}
+	p.setActive(target)
 	if part, kept := p.playerPartAt(target, docX, docY); kept {
 		p.taken()
 		if target != currentFocus {
@@ -253,6 +254,7 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	}
 	p.MouseMove(docX, docY)
 	p.press = press{}
+	p.setActive(nil)
 	target := p.under(docX, docY)
 	if was.kept {
 		if was.player != nil {
@@ -310,6 +312,7 @@ func (p *Page) CancelPress() {
 	}
 	was := p.press
 	p.press = press{}
+	p.setActive(nil)
 	if was.frame != nil {
 		was.frame.page.CancelPress()
 	} else if was.kept {

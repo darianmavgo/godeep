@@ -287,19 +287,25 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 			b.WriteString(" " + p + `="` + xmlAttrEscaper.Replace(LongNS(n.NS)) + `"`)
 			known = append(known[:len(known):len(known)], p)
 		}
-		spaced := 0
+		spaces := 0
 		for _, k := range n.AttrNames() {
-			if space, name, ok := SplitKey(k); ok {
-				if space != "" { // no name of it says so: it gets a prefix of its own
-					spaced++
-					p := "ns" + strconv.Itoa(spaced)
-					b.WriteString(" xmlns:" + p + `="` + xmlAttrEscaper.Replace(space) + `"`)
-					name = p + ":" + name[strings.IndexByte(name, ':')+1:]
+			name := k
+			if space := n.AttrSpace(k); space != "" && space != xmlnsURI {
+				p, _, has := strings.Cut(k, ":")
+				switch {
+				case space == xmlNS:
+					p = "xml"
+				case !has: // no name of it says so
+					spaces++
+					p = "ns" + strconv.Itoa(spaces)
 				}
-				b.WriteString(" " + name + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
-				continue
+				if d := "xmlns:" + p; p != "xml" && !n.HasAttr(d) && !contains(known, d) {
+					b.WriteString(" " + d + `="` + xmlAttrEscaper.Replace(space) + `"`)
+					known = append(known[:len(known):len(known)], d)
+				}
+				name = p + ":" + k[strings.IndexByte(k, ':')+1:]
 			}
-			b.WriteString(" " + k + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
+			b.WriteString(" " + name + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
 			if strings.HasPrefix(k, "xmlns:") {
 				known = append(known[:len(known):len(known)], k)
 			} else if k == "xmlns" {
