@@ -143,6 +143,11 @@ type touch struct {
 
 // Hub has all databases.
 type Hub struct {
+	// Changed, if set, is told of what becomes of the databases of an origin: with a store
+	// that its entries are others, without that a database is there, gone or of another
+	// size. It is called with the hub locked. Set it before the first use.
+	Changed func(origin, name, store string)
+
 	mu    sync.Mutex
 	save  Saver
 	last  int
@@ -362,6 +367,7 @@ func (h *Hub) pump(d *database) {
 				continue
 			}
 			d.version, d.lastStore, d.stores = 0, 0, nil
+			h.tellChanged(d, nil)
 			o.tell("deleted", o.id, old)
 			continue
 		}
@@ -593,8 +599,31 @@ func (h *Hub) Commit(id int) error {
 			return errors.New("QuotaExceededError:" + err.Error())
 		}
 	}
+	if t.meta || len(t.touched) > 0 || len(t.dropped) > 0 {
+		h.tellChanged(d, t)
+	}
 	h.finish(t)
 	return nil
+}
+
+// tellChanged tells of d, and of the stores in which t has changed entries.
+func (h *Hub) tellChanged(d *database, t *tx) {
+	if h.Changed == nil {
+		return
+	}
+	for _, o := range d.stores {
+		if t == nil {
+			break
+		}
+		is := t.dropped[o.ID]
+		for k := range t.touched {
+			is = is || k.store == o.ID
+		}
+		if is {
+			h.Changed(d.origin, d.name, o.Name)
+		}
+	}
+	h.Changed(d.origin, d.name, "")
 }
 
 // Abort undoes what a transaction has done.
