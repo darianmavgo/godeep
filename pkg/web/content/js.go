@@ -741,6 +741,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
+	p.lookAround()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
@@ -1347,7 +1348,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	_ = p.Runtime.Settle(ctx, settle, wait)
+	if p.wallClock {
+		p.settleAlone(ctx, settle, wait)
+	} else {
+		_ = p.Runtime.Settle(ctx, settle, wait)
+	}
 	p.scriptsSettled()
 	return nil
 }
@@ -1579,7 +1584,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
-			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+			if (p.turn != nil || p.onLive != nil || p.wallClock) && time.Since(begun) > budget {
 				return now // the page may have more to do than its scripts
 			}
 		}
@@ -1990,6 +1995,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 // ---- js.Host implementation -------------------------------------------------
 
 func (p *Page) ensureBox() *layout.Box {
+	p.lookAround()
 	p.ApplyAsyncImages()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -2225,6 +2231,7 @@ func (p *Page) view() layout.View {
 // settleStyles brings the styles up to date for a script that asks for one of
 // what is in n, or any if n is nil, which takes a layout if they depend on it.
 func (p *Page) settleStyles(n *dom.Node) {
+	p.lookAround()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2280,6 +2287,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
+	p.lookAround()
 	w, h = p.viewportW, p.viewportH
 	if w <= 0 {
 		w = DefaultViewport
@@ -2364,8 +2372,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.URL, nil
 	case "pixelRatio":
 		return p.PixelRatio(), nil
+	case "screen":
+		return p.displayForScripts(), nil
 	case "matchMedia":
 		if len(a) > 1 {
+			p.lookAround()
+			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil

@@ -1075,8 +1075,12 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 	if repl, ok := e.replacedElem(n); ok {
 		var sh float64
 		hs := false
-		if st.Height.Unit != css.UnitAuto && st.Height.Unit != css.UnitPercent {
-			if v, vok := css.Resolve(st.Height, st.FontSize, 0); vok && v >= 0 {
+		around := -1.0
+		if st.Height.OfRoom() || st.MaxHeight.OfRoom() {
+			around = e.highAround(n)
+		}
+		if st.Height.Unit != css.UnitAuto && (!st.Height.OfRoom() || around >= 0) {
+			if v, vok := css.Resolve(st.Height, st.FontSize, around); vok && v >= 0 {
 				if st.BoxSizing == "border-box" {
 					v = math.Max(0, v-pad[0]-pad[2]-bw[0]-bw[2])
 				}
@@ -1084,8 +1088,12 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			}
 		}
 		iw, ih := replacedSize(n, repl, 0, sh, false, hs)
-		if st.MaxHeight.Unit != css.UnitAuto && st.MaxHeight.Unit != css.UnitPercent {
-			if mh, mok := css.Resolve(st.MaxHeight, st.FontSize, 0); mok && mh >= 0 && ih > mh && ih > 0 {
+		if st.MaxHeight.Unit != css.UnitAuto && (!st.MaxHeight.OfRoom() || around >= 0) {
+			mh, mok := css.Resolve(st.MaxHeight, st.FontSize, around)
+			if st.BoxSizing == "border-box" {
+				mh = max(0, mh-pad[0]-pad[2]-bw[0]-bw[2])
+			}
+			if mok && mh >= 0 && ih > mh && ih > 0 {
 				iw = iw * mh / ih
 			}
 		}
@@ -2209,6 +2217,9 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		if st.Display == "block" {
 			return
 		}
+		if forMeasure && (st.Height.OfRoom() || st.MaxHeight.OfRoom() || st.MinHeight.OfRoom()) {
+			cbH = e.highAround(n)
+		}
 		img := e.replaced[n]
 		w, h := replacedSize(n, img, 0, 0, false, false)
 		fluid := e.fluid(n, st)
@@ -2428,7 +2439,7 @@ func partOfRoom(st *css.Style) bool {
 // greatest one it may have. What isn't set follows in its shape (CSS 2, 10.4).
 func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length) bool) (float64, float64) {
 	limit := func(l css.Length, of, none float64) float64 {
-		if !given(l) || l.Unit == css.UnitPercent && of < 0 {
+		if l.Unit == css.UnitAuto || l.OfRoom() && of < 0 {
 			return none
 		}
 		if v, ok := css.Resolve(l, st.FontSize, of); ok && v >= 0 {
@@ -2436,7 +2447,13 @@ func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length)
 		}
 		return none
 	}
-	minW, maxW := limit(st.MinWidth, cbW, 0), limit(st.MaxWidth, cbW, math.Inf(1))
+	minW, maxW := 0.0, math.Inf(1)
+	if given(st.MinWidth) {
+		minW = limit(st.MinWidth, cbW, minW)
+	}
+	if given(st.MaxWidth) {
+		maxW = limit(st.MaxWidth, cbW, maxW)
+	}
 	minH, maxH := limit(st.MinHeight, cbH, 0), limit(st.MaxHeight, cbH, math.Inf(1))
 	maxW, maxH = max(maxW, minW), max(maxH, minH)
 	autoW, autoH := !given(st.Width), st.Height.Unit == css.UnitAuto
