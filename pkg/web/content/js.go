@@ -3324,6 +3324,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 					by = "xmlhttprequest"
 				}
 				blocked = fetch.CORSMessage(err, by, resolvedURL, initiatorOrigin)
+				p.addIssue(Issue{CORS: err, URL: resolvedURL, Origin: initiatorOrigin})
 			}
 			ans.end(failed)
 		})
