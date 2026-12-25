@@ -531,6 +531,61 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.attrChanged(n, k)
 		return nil, nil
+	case "setChecked":
+		n.SetChecked(arg(1) == true)
+		d.attrChanged(n, "checked")
+		return nil, nil
+	case "onInGroup": // the radio button that n turns off
+		return d.ID(n.OnInGroup()), nil
+	case "form":
+		return d.ID(n.Form()), nil
+	case "selectOf": // an option
+		return d.ID(dom.SelectOf(n)), nil
+	case "labels":
+		return d.idList(n.Labels()), nil
+	case "listed": // the fields in a fieldset
+		var l []*dom.Node
+		d.walk(n, func(c *dom.Node) bool {
+			if c.Listed() {
+				l = append(l, c)
+			}
+			return true
+		})
+		return d.idList(l), nil
+	case "controls": // of a form
+		return d.idList(n.Controls()), nil
+	case "called", "calledIn": // the fields of a form with a name or id, or else the pictures
+		name := toStr(arg(1))
+		l := n.Controls()
+		not := func(c *dom.Node) bool { return name == "" || c.Get("id") != name && c.Get("name") != name }
+		l = slices.DeleteFunc(l, not)
+		if len(l) == 0 && op == "called" {
+			n.Root().Walk(func(c *dom.Node) {
+				if c.Type == dom.TypeElement && c.NS == "" && c.Tag == "img" && !not(c) && c.Form() == n {
+					l = append(l, c)
+				}
+			})
+		}
+		return d.idList(l), nil
+	case "optionText":
+		return dom.OptionText(n), nil
+	case "options":
+		return d.idList(n.Options()), nil
+	case "chosen":
+		return d.idList(slices.DeleteFunc(n.Options(), func(o *dom.Node) bool { return !o.HasAttr("selected") })), nil
+	case "choose": // the option arg(1) of a select, or none
+		n.Choose(node(1))
+		d.attrChanged(n, "selected")
+		return nil, nil
+	case "startSelected":
+		n.Start(arg(1) == true)
+		return nil, nil
+	case "mixed":
+		return n.State&dom.Mixed != 0, nil
+	case "setSelected":
+		n.SetSelected(arg(1) == true)
+		d.attrChanged(n, "selected")
+		return nil, nil
 	case "markedText":
 		return n.MarkedText(), nil
 	case "setMarkedText":
@@ -597,10 +652,31 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "fieldValue": // of an input, without what doesn't fit its type
-		if host, ok := d.host.(interface{ FieldValue(*dom.Node) string }); ok && n != nil {
-			return host.FieldValue(n), nil
+		return forms.Value(n), nil
+	case "inputType":
+		return forms.Type(n), nil
+	case "fieldNumber": // as a number, or null
+		if v, ok := forms.AsNumber(n); ok {
+			return v, nil
 		}
-		return n.Get("value"), nil
+		return nil, nil
+	case "fieldDate": // in milliseconds since 1970, or null
+		if v, ok := forms.AsDate(n); ok {
+			return v, nil
+		}
+		return nil, nil
+	case "numberText": // the value for a number, or with true for a date
+		v := toFloat(arg(1))
+		return forms.NumberText(n, v, arg(2) == true), nil
+	case "step": // the value that many steps on, null for none, or false if the field has no steps
+		if forms.RangeOf(n).Any {
+			return false, nil
+		}
+		by := toFloat(arg(1))
+		if v, same := forms.Moved(n, by); !same {
+			return v, nil
+		}
+		return nil, nil
 	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
 		host, ok := d.host.(interface {
 			FieldSelection(*dom.Node) (from, to int, back bool)
@@ -650,6 +726,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "setAttr":
 		k := attrKey(n, toStr(arg(1)))
 		v := toStr(arg(2))
+		if together(n, k) {
+			d.give(n, k, v, true)
+			return nil, nil
+		}
 		if n.SetMarked(k, v, true) {
 			return nil, nil
 		}
@@ -675,10 +755,15 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
+		if together(n, k) {
+			d.give(n, k, "", false)
+			return nil, nil
+		}
 		if n.SetMarked(k, "", false) {
 			return nil, nil
 		}
@@ -689,6 +774,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"), token
@@ -1307,10 +1393,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		w, h := d.scrollSize(n)
 		return []any{w, h}, nil
 	case "flaws": // whether a control is checked, what is wrong with it, the message and a second line
-		if !forms.Checked(n) {
-			return []any{false, 0, "", ""}, nil
-		}
 		f := forms.Flaws(n)
+		if !forms.Checked(n) {
+			return []any{false, int(f), "", ""}, nil
+		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
 	case "setCustom":
@@ -1602,6 +1688,60 @@ func written(n *dom.Node) bool {
 }
 
 // attrChanged notes that attribute k of n has changed.
+// also does what else follows from a new or removed attribute k of n.
+func (d *DOM) also(n *dom.Node, k string) {
+	if n.NS != "" {
+		return
+	}
+	switch k {
+	case "name", "form":
+		if n.Tag == "input" {
+			n.JoinGroup()
+		}
+	case "disabled":
+		switch n.Tag {
+		case "option", "optgroup":
+			if !n.HasAttr(k) {
+				n.Freed()
+			}
+		}
+		switch n.Tag {
+		case "optgroup", "select", "fieldset": // and what is in it
+			n.Walk(func(c *dom.Node) {
+				if c.Listed() || c.Tag == "option" || c.Tag == "optgroup" {
+					c.MarkStyle(dom.StyleAttr)
+				}
+			})
+		}
+	}
+}
+
+func (d *DOM) give(n *dom.Node, k, v string, on bool) {
+	if k != "type" {
+		n.Give(k, v, on)
+	} else if forms.Retype(n, v, on) {
+		_, _ = d.call([]any{"setFieldSelection", d.ID(n), 0, 0, false})
+	}
+	d.attrChanged(n, k)
+}
+
+// together reports whether the attribute k of n also changes what other controls
+// hold, or what n does.
+func together(n *dom.Node, k string) bool {
+	if n.NS != "" {
+		return false
+	}
+	switch n.Tag {
+	case "input":
+		return k == "checked" || k == "type"
+	case "option":
+		return k == "selected"
+	case "select":
+		return k == "multiple" || k == "size"
+	}
+	return false
+}
+
 func (d *DOM) attrChanged(n *dom.Node, k string) {
 	if !d.shown(n) {
 		d.elsewhere(n)

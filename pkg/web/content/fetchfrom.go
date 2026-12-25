@@ -24,7 +24,8 @@ import (
 type fetchFrom struct {
 	doc         docInfo
 	tag         string // of the element
-	module      bool   // a module script
+	module      bool   // a module script,
+	kind        string // of the type that its import asks for: "", "json" or "text"
 	cors        bool   // it has the attribute crossorigin,
 	omit        bool   // without cookies, even to its own site
 	crossorigin string // with this value
