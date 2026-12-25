@@ -66,3 +66,62 @@ func TestTrees(t *testing.T) {
 		`DOM.getFrameOwner {"frameId":"x"}`,
 	)
 }
+
+const livePage = `<!DOCTYPE html><style>.q::before { content: "x" } .big { width: 50px; height: 50px; overflow: auto }</style>
+<body><div id="a"><p>one</p><p>two</p><p>three</p></div><div id="b"><i>x</i></div><div id="c"></div><div id="d"><b></b><b></b></div>
+<script>a = document.getElementById("a"); b = document.getElementById("b"); c = document.getElementById("c"); d = document.getElementById("d")</script>`
+
+// Each step changes one thing: the client is told of it as Chromium does.
+func TestLive(t *testing.T) {
+	like(t, "live", map[string]string{"/": livePage, "/in": `<p>in</p>`, "/in2": `<p>in2</p>`},
+		`run a.id = "early"; a.id = "a"`,
+		`DOM.enable`,
+		`DOM.getDocument`,
+		`DOM.requestChildNodes {"nodeId":5}`,
+		`run a.setAttribute("title", "t")`,
+		`run a.setAttribute("title", "t")`,
+		`run a.title = "u"`,
+		`run a.removeAttribute("title")`,
+		`run d.append(document.createElement("b"))`,
+		`run d.firstChild.remove()`,
+		`run c.textContent = "word"`,
+		`run c.textContent = ""`,
+		`DOM.requestChildNodes {"nodeId":6}`,
+		`run a.prepend(a.lastChild)`,
+		`run a.children[1].remove()`,
+		`run a.insertBefore(document.createElement("em"), a.children[1])`,
+		`run a.children[1].innerHTML = "<u>deep</u>"`,
+		`run a.append("  ")`,
+		`run a.lastChild.data = "now"`,
+		`run a.lastChild.data = " "`,
+		`run a.className = "q"`,
+		`run a.className = ""`,
+		`run c.attachShadow({mode: "open"})`,
+		`run c.shadowRoot.innerHTML = "<slot></slot>"`,
+		`DOM.getDocument {"depth":-1,"pierce":true}`,
+		`run c.append(document.createElement("s"))`,
+		`run b.className = "big"`,
+		`run b.innerHTML = "<div style='height: 200px'></div>"`,
+		`run document.body.append(document.createElement("template"))`,
+		`run document.head.append(document.createElement("title"))`,
+		`run document.title = "new"`,
+		`run a.remove()`,
+		`run c.append(a)`,
+		`DOM.disable`,
+		`run a.id = "z"`,
+	)
+}
+
+func TestLiveFrames(t *testing.T) {
+	like(t, "liveframes", map[string]string{"/": `<!DOCTYPE html><div id=b></div><script></script>`, "/in": `<p>in</p>`, "/in2": `<p>in2</p>`},
+		`DOM.enable`,
+		`DOM.getDocument {"depth":-1}`,
+		`load b.innerHTML = "<iframe src=/in></iframe>"`,
+		`DOM.getDocument {"depth":-1,"pierce":true}`,
+		`run frames[0].document.body.append("!")`,
+		`load b.firstChild.src = "/in2"`,
+		`DOM.getDocument {"depth":-1,"pierce":true}`,
+		`run frames[0].document.body.append("!")`,
+		`run b.firstChild.remove()`,
+	)
+}

@@ -78,7 +78,7 @@ func TestAnimation(t *testing.T) {
 		`Animation.getPlaybackRate`,
 		`run b.animate({width: ["1px", "9px"]}, 100); 0`,
 	}
-	ask := func(c client) string {
+	ask := func(c asker) string {
 		var b strings.Builder
 		ids, css, nodes := map[string]string{}, map[string]string{}, map[string]string{}
 		short := func(of map[string]string, letter string, v any) string {

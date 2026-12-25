@@ -232,7 +232,7 @@ func (a *accessibility) children(c *Call) (any, error) {
 	root, _ := c.Page.Accessibility()
 	id, _ := strconv.Atoi(in.ID)
 	var o *content.AXNode
-	each(root, func(k *content.AXNode) {
+	eachAX(root, func(k *content.AXNode) {
 		if o == nil && a.id(k) == id {
 			o = k
 		}
@@ -247,10 +247,10 @@ func (a *accessibility) children(c *Call) (any, error) {
 	return fields{"nodes": l}, nil
 }
 
-func each(o *content.AXNode, f func(*content.AXNode)) {
+func eachAX(o *content.AXNode, f func(*content.AXNode)) {
 	f(o)
 	for _, c := range o.Children {
-		each(c, f)
+		eachAX(c, f)
 	}
 }
 
@@ -273,7 +273,7 @@ func (a *accessibility) query(c *Call) (any, error) {
 	_, of := c.Page.Accessibility()
 	l := []fields{}
 	if o := of(n); o != nil {
-		each(o, func(k *content.AXNode) {
+		eachAX(o, func(k *content.AXNode) {
 			if k.Part == "line" {
 				return
 			}
@@ -293,7 +293,7 @@ func (a *accessibility) query(c *Call) (any, error) {
 
 // ---- how they are told -----------------------------------------------------
 
-func value(typ string, v any) fields { return fields{"type": typ, "value": v} }
+func axGiven(typ string, v any) fields { return fields{"type": typ, "value": v} }
 
 func roleOf(role string) (name, number fields) {
 	s, own, n := content.AXRole(role)
@@ -301,14 +301,14 @@ func roleOf(role string) (name, number fields) {
 	if own {
 		typ = "internalRole"
 	}
-	return value(typ, s), value("internalRole", n)
+	return axGiven(typ, s), axGiven("internalRole", n)
 }
 
 // none says that a node has no object.
 func (a *accessibility) none(n *dom.Node) fields {
 	role, number := roleOf("None")
 	return fields{"nodeId": "0", "ignored": true, "role": role, "chromeRole": number, "backendDOMNodeId": a.s.Nodes().Backend(n),
-		"ignoredReasons": []fields{{"name": "notRendered", "value": value("boolean", true)}}}
+		"ignoredReasons": []fields{{"name": "notRendered", "value": axGiven("boolean", true)}}}
 }
 
 func (a *accessibility) related(l []content.AXRelated) []fields {
@@ -357,12 +357,12 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 		if all {
 			role = o.Role
 			name, _, _ := o.Name()
-			f["name"] = value("computedString", name)
+			f["name"] = axGiven("computedString", name)
 		}
 		f["role"], f["chromeRole"] = roleOf(role)
 		why := []fields{}
 		for _, r := range o.Reasons {
-			v := value("boolean", true)
+			v := axGiven("boolean", true)
 			if r.By != nil {
 				v = fields{"type": "idref", "relatedNodes": a.related([]content.AXRelated{{Node: r.By}})}
 			}
@@ -384,7 +384,7 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 		props = append(props, fields{"name": s.Name, "value": v})
 	}
 	text, from, sources := o.Name()
-	name := value("computedString", text)
+	name := axGiven("computedString", text)
 	var said []fields
 	for _, s := range sources {
 		v := fields{"type": s.Type}
@@ -395,12 +395,12 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 			v["nativeSource"] = s.Native
 		}
 		if s.Text != nil {
-			v["value"] = value("computedString", *s.Text)
+			v["value"] = axGiven("computedString", *s.Text)
 		}
 		switch {
 		case len(s.Nodes) == 0:
 			if s.Said != nil {
-				v["attributeValue"] = value("string", *s.Said)
+				v["attributeValue"] = axGiven("string", *s.Said)
 			}
 		case s.Attribute != "":
 			v["attributeValue"] = fields{"type": "idrefList", "value": *s.Said, "relatedNodes": a.related(s.Nodes)}
@@ -423,14 +423,14 @@ func (a *accessibility) say(o *content.AXNode, all bool) fields {
 	}
 	f["name"], f["properties"] = name, props
 	if d := o.Description(from); d != "" {
-		f["description"] = value("computedString", d)
+		f["description"] = axGiven("computedString", d)
 	}
 	if v, ranged, ok := o.Number(); ranged {
 		if ok {
-			f["value"] = value("number", number(v))
+			f["value"] = axGiven("number", number(v))
 		}
 	} else if v := o.Value(); v != "" {
-		f["value"] = value("string", v)
+		f["value"] = axGiven("string", v)
 	}
 	return f
 }

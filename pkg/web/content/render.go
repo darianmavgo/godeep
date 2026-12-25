@@ -125,9 +125,12 @@ type Options struct {
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
 	onIssue             func(Issue)              // is told of each issue, for the page around a frame
+	Failure             error                    // that the page is there to explain: it is the browser's own
+	onSocket            func(SocketEvent)        // is told of the web sockets, in place of those that watch the page
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
+	request    string        // see Page.Request; for a frame
 	frameCount *atomic.Int32 // frames in the tab; nil for its page
 	joint      *joint        // as frameCount
 	onStep     func(*Page)   // see Page.step
@@ -481,6 +484,7 @@ type Page struct {
 	answer                                *fetch.Response // see Options.Answer
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
+	watchers                              map[any]func()  // see Watch
 	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
@@ -503,8 +507,12 @@ type Page struct {
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
 	onIssue                               func(Issue)              // has the issues instead, those of a frame
-	prepare                               func(*Page) error        // see Options.Prepare
-	manifest                              string                   // the web app manifest that was asked for, as its link has it
+	onSocket                              func(SocketEvent)        // see Options.onSocket
+	socketWatch                           socketWatch
+	Failure                               error             // see Options.Failure
+	prepare                               func(*Page) error // see Options.Prepare
+	request                               string            // see Request
+	manifest                              string            // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
 	onStep                                func(*Page)
@@ -934,7 +942,10 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		onIssue:             opt.onIssue,
+		onSocket:            opt.onSocket,
+		Failure:             opt.Failure,
 		prepare:             opt.Prepare,
+		request:             opt.requested(),
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,
 		secure:              secure,

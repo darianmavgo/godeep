@@ -153,7 +153,7 @@ func TestAccessibility(t *testing.T) {
 				t.Fatal(err)
 			}
 			at := site(t, map[string]string{"/": string(html)}) + "/"
-			ask := func(c client) string {
+			ask := func(c asker) string {
 				c.do("Accessibility.enable", "{}")
 				l := c.do("Accessibility.getFullAXTree", "{}")
 				return strings.ReplaceAll(axTree(t, l[len(l)-1]), at, "SITE/")
@@ -168,7 +168,7 @@ func TestAccessibilityCommands(t *testing.T) {
 	at := site(t, map[string]string{"/": `<!doctype html><title>Commands</title><main id=main><h1>Head <b id=b>bold</b></h1>
 <div id=gone hidden>Not here</div><div id=quiet aria-hidden=true><p id=in>Quiet</p></div><span id=plain>plain</span>
 <button>Save</button><p><button aria-label=Save>x</button></p></main>`}) + "/"
-	ask := func(c client) string {
+	ask := func(c asker) string {
 		var b strings.Builder
 		names := map[string]string{"0": "0"}
 		short := func(id string) string {
@@ -264,7 +264,7 @@ func TestAccessibilityCommands(t *testing.T) {
 
 // compare fails if ask gets something else here than from Chromium 162, whose answer
 // is in file.
-func compare(t *testing.T, file, at string, ask func(client) string) {
+func compare(t *testing.T, file, at string, ask func(asker) string) {
 	t.Helper()
 	if chromium := os.Getenv("DEVTOOLS_CHROMIUM"); chromium != "" {
 		if err := os.WriteFile(file, []byte(ask(newChromium(t, chromium, at))), 0o644); err != nil {

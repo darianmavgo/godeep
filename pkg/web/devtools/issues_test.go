@@ -38,7 +38,7 @@ func TestIssuesInFrames(t *testing.T) {
 	mux.Handle("/forms", page("", `<!doctype html><form><input autocomplete=""><label>one</label></form>`))
 	s := httptest.NewServer(mux)
 	defer s.Close()
-	ask := func(c client) string {
+	ask := func(c asker) string {
 		got := c.do("Network.enable", "") // without it Chromium doesn't tell of CORS
 		got = append(got, c.do("Audits.enable", "")...)
 		got = append(got, c.run("frames[3].ask()")...)

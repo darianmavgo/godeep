@@ -1,0 +1,430 @@
+package fetch
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// Watch tells the developer tools of a tab what its pages request, as it is sent
+// and answered. The requests made with a context of WithWatch belong to it.
+type Watch struct {
+	mu   sync.Mutex
+	next int
+	to   map[int]func(any)
+	some atomic.Bool // is there anyone
+
+	holder atomic.Pointer[Holder] // held.go
+	holds  atomic.Int64
+}
+
+// Listen has fn told of each step from now on: *Sent, *Answered, *Came and *Ended,
+// for each request in that order. fn runs on the goroutine of the request, must not
+// wait, and may keep but not change what it gets. stop ends it.
+func (w *Watch) Listen(fn func(step any)) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.to == nil {
+		w.to = map[int]func(any){}
+	}
+	w.next++
+	id := w.next
+	w.to[id] = fn
+	w.some.Store(true)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		delete(w.to, id)
+		w.some.Store(len(w.to) > 0)
+	}
+}
+
+func (w *Watch) tell(step any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, fn := range w.to {
+		fn(step)
+	}
+}
+
+// Sent is a request on its way, or one that needs none since the answer is kept.
+// A redirect makes another one with the same ID.
+type Sent struct {
+	ID       string
+	Document string // the ID of the request that brought the page it is for; its own for a page
+	Page     string // the address of that page
+	Kind     string // what for: a Dest, "document", "xhr", "preflight" or "" for a script's fetch
+	Method   string
+	URL      string
+	Header   http.Header // all of it if Wire, else what the page gave
+	Wire     bool
+	Body     []byte
+	From     string       // who asked, a Referrer
+	Stack    []StackFrame // of the script that asked, the innermost first
+	At       time.Time
+	Redirect *Answered // the answer that led here
+	Gesture  bool
+}
+
+// StackFrame is a function of a script that runs.
+type StackFrame struct {
+	Function, URL string
+	Line, Column  int  // from 1
+	Async         bool // it awaits what the ones before it do
+}
+
+// Answered is the head of an answer.
+type Answered struct {
+	ID         string
+	URL        string
+	Status     int
+	StatusText string
+	Header     http.Header // as it came, each name with all its values
+	Sent       http.Header // the request's as they were sent; nil if it wasn't
+	Protocol   string      // "h3", "h2", "http/1.1"
+	Kept       string      // "memory" or "disk": it came from there
+	Space      string      // the address space of the server, "" for the public one
+	At         time.Time
+	Timing     *Timing // nil if the answer never came to that
+	TLS        *tls.ConnectionState
+	Encoded    int // the length of the head as it came, over HTTP/1
+}
+
+// Came is a part of the body.
+type Came struct {
+	ID    string
+	Bytes int
+	At    time.Time
+}
+
+// Ended is the end of a request. Err is nil also for an answer such as 404.
+type Ended struct {
+	ID        string
+	Err       error
+	Body      []byte // decoded; nil if it is longer than what is kept
+	Whole     bool   // Body is all
+	WireBytes int    // with the head and the marks of chunks, over HTTP/1
+	At        time.Time
+}
+
+// watchKeeps is how much of one body the developer tools can show, as in Chromium.
+const watchKeeps = 20 << 20
+
+type (
+	watchKey    struct{}
+	documentKey struct{}
+	watchedKey  struct{}
+)
+
+// WithWatch has the requests made with ctx told to w.
+func WithWatch(ctx context.Context, w *Watch) context.Context {
+	return context.WithValue(ctx, watchKey{}, w)
+}
+
+// Watching reports whether somebody listens to what is requested with ctx.
+func Watching(ctx context.Context) bool {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	return w != nil && w.some.Load()
+}
+
+// WithDocument says for which page the requests made with ctx are: the one that
+// the request with that ID (Response.Request) has brought.
+func WithDocument(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, documentKey{}, id)
+}
+
+var watchedIDs atomic.Int64
+
+// watched is one request that a Watch is told of.
+type watched struct {
+	w        *Watch
+	id       string
+	document string
+	page     string
+	r        Request
+	times    timed
+	begun    time.Time
+
+	mu   sync.Mutex
+	sent bool
+	head bool // the last answer has been told
+	over bool
+	kept string
+	last *Answered
+	at   time.Time // of the last Sent
+	body []byte
+	size int
+}
+
+// watch begins to follow r; nil if nobody may ask for it. The ID is given also when
+// nobody listens yet: the page that comes is known by it.
+func (f *Fetcher) watch(ctx context.Context, r Request) *watched {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil || r.Own {
+		return nil
+	}
+	t := &watched{w: w, id: "1000." + strconv.FormatInt(watchedIDs.Add(1), 10), r: r, begun: time.Now()}
+	t.times.conns = &f.numbers
+	t.document, _ = ctx.Value(documentKey{}).(string)
+	if page, _, ok := TopLevel(ctx); ok && page != nil {
+		t.page = page.String()
+	}
+	if t.kind() == "document" {
+		t.document, t.page = t.id, r.URL
+	}
+	return t
+}
+
+func watchedOf(ctx context.Context) *watched {
+	t, _ := ctx.Value(watchedKey{}).(*watched)
+	return t
+}
+
+func (t *watched) kind() string {
+	mode, dest := strings.ToLower(strings.TrimSpace(t.r.Mode)), strings.ToLower(strings.TrimSpace(t.r.Dest))
+	switch {
+	case t.r.XHR:
+		return "xhr"
+	case dest == "" && (mode == "" || mode == "navigate"):
+		return "document"
+	case dest == "empty":
+		return ""
+	}
+	return dest
+}
+
+func (t *watched) on() bool { return t != nil && t.w.some.Load() }
+
+// goes is told before a request goes out, with everything that it has.
+func (t *watched) goes(r *http.Request) {
+	if !t.on() {
+		return
+	}
+	t.times.starts(time.Now())
+	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
+		return // see asks
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over {
+		return
+	}
+	s := t.step(r.Method, r.URL.String(), r.Header.Clone())
+	s.Wire = true
+	if t.sent {
+		s.Redirect = t.last
+	}
+	if r.Method != t.r.Method && !(t.r.Method == "" && r.Method == http.MethodGet) {
+		s.Body = nil // a redirect made a GET of it
+	}
+	t.sent, t.head, t.last, t.at = true, false, nil, s.At
+	t.w.tell(s)
+}
+
+func (t *watched) step(method, address string, h http.Header) *Sent {
+	if method == "" {
+		method = http.MethodGet
+	}
+	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
+		From: t.r.Referrer, Stack: t.r.Stack, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked}
+}
+
+// answered is told of the answer to r, before anything is taken from it.
+func (t *watched) answered(r *http.Request, resp *http.Response, kept string) {
+	if !t.on() || resp == nil {
+		return
+	}
+	a := answerOf(t.id, r, resp)
+	a.Kept = kept
+	a.Timing = t.times.done()
+	if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" && t.r.Method != http.MethodOptions {
+		t.preflight(r, a)
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.over {
+		t.last = a
+	}
+}
+
+func answerOf(id string, r *http.Request, resp *http.Response) *Answered {
+	_, text, _ := strings.Cut(resp.Status, " ")
+	if resp.ProtoMajor != 1 {
+		text = ""
+	}
+	return &Answered{TLS: resp.TLS, Encoded: headLength(resp), ID: id, URL: r.URL.String(), Status: resp.StatusCode, StatusText: text, Header: resp.Header.Clone(),
+		Sent: r.Header.Clone(), Protocol: normalizeHTTPProto(resp.Proto), At: time.Now()}
+}
+
+// headLength is how long the head of an answer over HTTP/1 is.
+func headLength(resp *http.Response) int {
+	if resp.ProtoMajor != 1 {
+		return 0
+	}
+	n := len("HTTP/1.1 \r\n\r\n") + len(resp.Status)
+	for name, l := range resp.Header {
+		for _, v := range l {
+			n += len(name) + len(": \r\n") + len(v)
+		}
+	}
+	for _, v := range resp.TransferEncoding { // Go takes it away
+		n += len("Transfer-Encoding: \r\n") + len(v)
+	}
+	return n
+}
+
+// preflight tells of the question that goes before a request to another origin, which
+// is a request of its own.
+func (t *watched) preflight(r *http.Request, a *Answered) {
+	s := t.step(r.Method, a.URL, a.Sent)
+	s.ID, s.Kind, s.Body, s.Wire, s.Gesture = t.id+".preflight", "preflight", nil, true, false
+	a.ID = s.ID
+	t.w.tell(s)
+	t.w.tell(a)
+	t.w.tell(&Ended{ID: s.ID, Whole: true, At: time.Now()})
+}
+
+// keeps is told that the answer needs no request.
+func (t *watched) keeps(where string) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.kept = "memory"
+	if strings.HasPrefix(where, "on disk") {
+		t.kept = "disk"
+	}
+}
+
+// heads tells of the last answer, once.
+func (t *watched) heads(res *Response) {
+	if t.head {
+		return
+	}
+	if !t.sent {
+		t.sent = true
+		s := t.step(t.r.Method, res.URL, t.r.Header.Clone())
+		t.at = s.At
+		t.w.tell(s)
+	}
+	a := t.last
+	if a == nil || a.URL != res.URL && t.kept != "" {
+		a = &Answered{Timing: keptTiming(t.begun), TLS: res.TLS, ID: t.id, URL: res.URL, Status: res.StatusCode, StatusText: res.StatusText, Header: res.Header.Clone(), Protocol: res.Protocol, Kept: t.kept, At: time.Now()}
+	}
+	if res.altered { // by who holds it
+		b := *a
+		b.Status, b.StatusText, b.Header = res.StatusCode, res.StatusText, res.Header.Clone()
+		a = &b
+	}
+	a.Space = res.local
+	t.head = true
+	t.w.tell(a)
+}
+
+// follow has r's answer told of as the page gets it.
+func (t *watched) follow(r Request) Request {
+	if t == nil {
+		return r
+	}
+	if head := r.OnHead; head != nil {
+		r.OnHead = func(res *Response) {
+			res.Request = t.id
+			if t.on() {
+				t.mu.Lock()
+				t.heads(res)
+				t.mu.Unlock()
+			}
+			head(res)
+		}
+	}
+	if body := r.OnBody; body != nil {
+		r.OnBody = func(b []byte) error {
+			if t.on() {
+				t.mu.Lock()
+				if t.size += len(b); t.size <= watchKeeps {
+					t.body = append(t.body, b...)
+				} else {
+					t.body = nil
+				}
+				t.mu.Unlock()
+				t.w.tell(&Came{ID: t.id, Bytes: len(b), At: time.Now()})
+			}
+			return body(b)
+		}
+	}
+	return r
+}
+
+// ends is told how r ended.
+func (t *watched) ends(res *Response, err error) {
+	if t == nil {
+		return
+	}
+	if res != nil {
+		res.Request = t.id
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.over {
+		return
+	}
+	t.over = true
+	if !t.w.some.Load() {
+		return
+	}
+	var status *StatusError
+	if errors.As(err, &status) && res != nil {
+		err = nil
+	}
+	if res != nil {
+		t.heads(res)
+	} else if !t.sent {
+		t.w.tell(t.step(t.r.Method, t.r.URL, t.r.Header.Clone()))
+	} else if t.last != nil && !t.head { // the answer is what is wrong
+		t.w.tell(t.last)
+	}
+	e := &Ended{ID: t.id, Err: err, At: time.Now()}
+	if !e.At.After(t.at) { // it took less than a tick of the clock, half a millisecond on Windows
+		e.At = t.at.Add(time.Microsecond) // without any time it counts as not ended
+	}
+	if err == nil && res != nil {
+		e.WireBytes = res.WireBytes
+		switch {
+		case t.size > 0:
+			e.Body, e.Whole = t.body, t.size <= watchKeeps
+		case len(res.Body) <= watchKeeps && !res.partial:
+			if e.Body, e.Whole = res.Body, true; len(res.Body) > 0 {
+				t.w.tell(&Came{ID: t.id, Bytes: len(res.Body), At: e.At})
+			}
+		}
+		if t.kept != "" {
+			e.WireBytes = 0
+		} else if a := t.last; a != nil && a.Timing != nil && a.Timing.got != nil {
+			e.WireBytes = int(a.Timing.got.Bytes())
+		}
+	}
+	t.body = nil
+	t.w.tell(e)
+}
+
+// Do executes an HTTP(S) request with custom headers and body.
+func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
+	t := f.watch(ctx, r)
+	if t == nil {
+		return f.do(ctx, r)
+	}
+	res, err := f.do(t.times.trace(context.WithValue(ctx, watchedKey{}, t)), t.follow(r))
+	t.ends(res, err)
+	return res, err
+}

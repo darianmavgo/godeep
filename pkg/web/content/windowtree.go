@@ -153,7 +153,7 @@ func (p *Page) windowIn(n *dom.Node) *tabWindow {
 }
 
 func (w *tabWindow) top() *tabWindow {
-	for w.parent != nil {
+	for w != nil && w.parent != nil {
 		w = w.parent
 	}
 	return w

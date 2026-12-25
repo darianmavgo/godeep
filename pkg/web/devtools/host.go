@@ -25,11 +25,29 @@ type Window struct {
 	SetBounds    func(Bounds) // of the inspected page, when docked
 	Close        func()
 	BringToFront func()
+	OffRecord    bool                 // it is an incognito window
 	Open         func(address string) // in a new tab
 	Copy         func(text string)
-	Inspects     func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
-	Loaded       func()                                   // the frontend can be shown
-	Save         func(name string, data []byte, ask bool) // keeps a file
+	// Zoom makes the tools larger (1), smaller (-1) or as they were (0), and
+	// ZoomFactor is how large they are; nil: 1. The page's goroutine asks.
+	Zoom       func(step int)
+	ZoomFactor func() float64
+	// Menu opens a menu at a point of the frontend's page, and answers with
+	// Frontend.MenuChose and then MenuShut, or only the latter.
+	Menu     func(x, y float64, items []MenuItem)
+	Inspects func(address string)                     // the page inspected, for the title "DevTools - ADDRESS"
+	Loaded   func()                                   // the frontend can be shown
+	Save     func(name string, data []byte, ask bool) // keeps a file
+}
+
+// MenuItem is an entry of a menu: an item, a checkbox, a separator or a subMenu.
+type MenuItem struct {
+	Type    string     `json:"type"`
+	ID      int        `json:"id"`
+	Label   string     `json:"label"`
+	Enabled *bool      `json:"enabled"` // nil: yes
+	Checked bool       `json:"checked"`
+	Items   []MenuItem `json:"subItems"`
 }
 
 // Frontend is the page of the developer tools, connected to a tab.
@@ -56,12 +74,12 @@ const hostScript = `(() => {
   globalThis.DevToolsHost = {
     sendMessageToEmbedder: (m) => { host("message", String(m)); },
     platform: () => %q,
-    zoomFactor: () => 1,
+    zoomFactor: () => host("zoomFactor", ""),
     copyText: (t) => { host("copy", String(t)); },
     isHostedMode: () => false,
     isolatedFileSystem: () => null,
     upgradeDraggedFileSystemPermissions() {},
-    showContextMenuAtPoint() {},
+    showContextMenuAtPoint: (x, y, items) => { host("menu", JSON.stringify({x, y, items})); },
   };
   globalThis.__devtoolsTell = (method, args) => { DevToolsAPI[method](...JSON.parse(args)); };
 })()`
@@ -116,6 +134,19 @@ func (f *Frontend) Close() error {
 	return f.Page.Close()
 }
 
+// Show goes to a panel, such as "console". Any goroutine may call it, as Pick.
+func (f *Frontend) Show(panel string) { f.tell("showPanel", panel) }
+
+// Pick has the person choose an element in the page, or no longer (Ctrl+Shift+C).
+func (f *Frontend) Pick() { f.tell("enterInspectElementMode") }
+
+// MenuChose says which item of the menu was chosen, and MenuShut that it is gone.
+func (f *Frontend) MenuChose(id int) { f.tell("contextMenuItemSelected", id) }
+func (f *Frontend) MenuShut()        { f.tell("contextMenuCleared") }
+
+// OwnMenus has the frontend draw its menus itself, for a window without Window.Menu's.
+func (f *Frontend) OwnMenus(yes bool) { f.tell("setUseSoftMenu", yes) }
+
 func (f *Frontend) kept() settings.Table[string] {
 	return settings.ForPackage[string](f.store, "godeep/pkg/web/devtools")
 }
@@ -139,6 +170,9 @@ func (f *Frontend) prepare(p *content.Page) error {
 
 // tell calls a method of the frontend's DevToolsAPI later, in order, from any goroutine.
 func (f *Frontend) tell(method string, args ...any) {
+	if args == nil {
+		args = []any{} // not null
+	}
 	b, err := json.Marshal(args)
 	if err != nil {
 		log.Printf("devtools: %s: %v", method, err)
@@ -191,6 +225,24 @@ func (f *Frontend) called(a []any) (any, error) {
 	case "copy":
 		if f.win.Copy != nil {
 			f.win.Copy(text)
+		}
+	case "zoomFactor":
+		if f.win.ZoomFactor == nil {
+			return 1.0, nil
+		}
+		return f.win.ZoomFactor(), nil
+	case "menu":
+		var m struct {
+			X, Y  float64
+			Items []MenuItem
+		}
+		if err := json.Unmarshal([]byte(text), &m); err != nil {
+			return nil, err
+		}
+		if f.win.Menu == nil || len(m.Items) == 0 {
+			f.MenuShut()
+		} else {
+			f.win.Menu(m.X, m.Y, m.Items)
 		}
 	case "message":
 		var m struct {
@@ -253,6 +305,10 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 		if f.win.Inspects != nil {
 			f.win.Inspects(str(0))
 		}
+	case "zoomIn", "zoomOut", "resetZoom":
+		if f.win.Zoom != nil {
+			f.win.Zoom(map[string]int{"zoomIn": 1, "zoomOut": -1}[method])
+		}
 	case "openInNewTab":
 		if u, err := url.Parse(str(0)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && f.win.Open != nil {
 			f.win.Open(u.String())
@@ -272,7 +328,8 @@ func (f *Frontend) message(method string, params []json.RawMessage) (answer any,
 	case "getSyncInformation":
 		return map[string]any{"isSyncActive": false, "arePreferencesSynced": false}, true
 	case "getHostConfig":
-		return map[string]any{"channel": "stable"}, true
+		// Of Chromium's themes Gomium has the default one, and that for incognito windows.
+		return map[string]any{"channel": "stable", "isOffTheRecord": f.win.OffRecord, "userColorSource": "baseline-default"}, true
 	case "requestFileSystems":
 		f.tell("fileSystemsLoaded", []any{})
 	case "loadNetworkResource":

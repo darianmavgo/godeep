@@ -308,26 +308,30 @@ func NewBlockIn(text string, origin Origin, in []Around) *Block {
 	for i := len(in) - 1; i >= 0; i-- {
 		a := in[i]
 		if a.Layer != "" {
-			for k := range b.rules {
-				if r := &b.rules[k]; r.Layer != "" {
-					r.Layer = a.Layer + "." + r.Layer
-				} else {
-					r.Layer = a.Layer
+			b.then(func(b *Block) {
+				for k := range b.rules {
+					if r := &b.rules[k]; r.Layer != "" {
+						r.Layer = a.Layer + "." + r.Layer
+					} else {
+						r.Layer = a.Layer
+					}
 				}
-			}
-			b.rules = append([]Rule{{Origin: origin, Layer: a.Layer}}, b.rules...)
+				b.rules = append([]Rule{{Origin: origin, Layer: a.Layer}}, b.rules...)
+			})
 			b.Text = "@layer " + a.Layer + " {" + b.Text + "\n}"
 		}
 		if a.Media == "" {
 			continue
 		}
-		for k := range b.rules {
-			if r := &b.rules[k]; r.Media != "" {
-				r.Media = a.Media + mediaWithin + r.Media
-			} else {
-				r.Media = a.Media
+		b.then(func(b *Block) {
+			for k := range b.rules {
+				if r := &b.rules[k]; r.Media != "" {
+					r.Media = a.Media + mediaWithin + r.Media
+				} else {
+					r.Media = a.Media
+				}
 			}
-		}
+		})
 		b.Text = "@media " + a.Media + " {" + b.Text + "\n}"
 	}
 	return b

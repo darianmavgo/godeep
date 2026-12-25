@@ -32,12 +32,22 @@ type Nodes struct {
 	pages map[*dom.Node]*content.Page // by their documents
 	parts map[partOf]*dom.Node
 
+	past    history // what the client has changed
+	steps   int     // of the command that runs
+	editing bool
+	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
+
+	waits, inside bool // Follow is to run, or runs
+
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]
 
 	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
 	OfObject func(objectID string) (*dom.Node, error)
+	// OnAttributes are told of an element that the client knows whose attributes have
+	// changed: CSS tells of its style attribute then.
+	OnAttributes []func(*dom.Node)
 }
 
 // partOf is a pseudo-element, tag (::before), of an element.
@@ -48,13 +58,20 @@ type partOf struct {
 
 // bound is a node that the client knows, and what it knows of it.
 type bound struct {
-	id    int
-	n     *dom.Node
-	in    map[*dom.Node]*bound // the tree it is in
-	asked bool                 // it has the children too
-	count int                  // or how many there are
-	kids  []*bound
-	other []*bound // the shadow tree, the document of a frame, the content of a template and pseudo-elements
+	id                     int
+	n                      *dom.Node
+	in                     map[*dom.Node]*bound // the tree it is in
+	asked                  bool                 // it has the children too
+	count                  int                  // or how many there are
+	kids                   []*bound
+	shadow, frame, content *bound   // its shadow tree, the document that it shows, what a template has
+	parts                  []*bound // its pseudo-elements
+
+	// What it was told of.
+	attrs []string
+	text  string
+	slots []backendNode
+	moves bool // it can be scrolled
 }
 
 // Nodes is what the client of s knows of the document.
@@ -277,7 +294,7 @@ func (t *Nodes) children(b *bound, depth int, pierce bool) {
 		return
 	}
 	if !b.asked {
-		t.s.Event("DOM.setChildNodes", map[string]any{"parentId": b.id, "nodes": t.kids(b.n, b, depth, pierce, b.in, nil)})
+		t.s.Event("DOM.setChildNodes", map[string]any{"parentId": b.id, "nodes": t.kids(b, b.n, depth, pierce, b.in, nil)})
 		return
 	}
 	if depth > 1 {
@@ -298,19 +315,18 @@ func (t *Nodes) bind(n *dom.Node, m map[*dom.Node]*bound) *bound {
 	return b
 }
 
-// unbind forgets b and all that is in it.
+// unbind forgets b and all that is in it. b may be nil.
 func (t *Nodes) unbind(b *bound) {
+	if b == nil || t.byID[b.id] != b {
+		return
+	}
 	delete(t.byID, b.id)
-	if b.in[b.n] == b {
-		delete(b.in, b.n)
+	delete(b.in, b.n)
+	for _, l := range [][]*bound{{b.shadow, b.frame, b.content}, b.parts, b.kids} {
+		for _, k := range l {
+			t.unbind(k)
+		}
 	}
-	for _, k := range b.kids {
-		t.unbind(k)
-	}
-	for _, k := range b.other {
-		t.unbind(k)
-	}
-	b.kids, b.other = nil, nil
 }
 
 // node is DOM.Node.
@@ -449,49 +465,54 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 	if pierce {
 		inside = depth
 	}
-	also := func(c *dom.Node, depth int) *node {
+	if b == nil {
+		b = &bound{} // nobody's
+	}
+	also := func(to **bound, c *dom.Node, depth int) *node {
 		sub := t.build(c, depth, pierce, m, flat)
-		if b != nil {
-			b.other = append(b.other, m[c])
-		}
+		*to = m[c]
 		return sub
 	}
 	push := false // the children come with it
 	switch n.Type {
 	case dom.TypeText, dom.TypeComment:
-		v.NodeValue = shortText(n.Text)
+		v.NodeValue, b.text = shortText(n.Text), n.Text
 	case dom.TypeElement:
 		v.LocalName, v.SVG = n.Tag, n.NS == "svg"
-		l := attributes(n)
-		v.Attributes = &l
+		b.attrs = attributes(n)
+		v.Attributes = &b.attrs
 		if tag := pseudoType[n.Tag]; tag != "" {
 			v.PseudoType = tag
 			break
 		}
 		if doc := t.frameDoc(n); doc != nil {
-			v.FrameID, v.Content = frameName(n), also(doc, inside)
+			v.FrameID, v.Content = frameName(n), also(&b.frame, doc, inside)
 		}
 		if n.Parent != nil && n.Parent.Type == dom.TypeDocument && t.Page(n) != nil {
 			v.FrameID = t.FrameIDOf(n.Parent)
 		}
 		if n.ShadowRoot != nil {
-			v.Shadows, push = []*node{also(n.ShadowRoot, inside)}, true
+			v.Shadows, push = []*node{also(&b.shadow, n.ShadowRoot, inside)}, true
 		}
 		push = push || n.NS == "" && n.Tag == "link"
 		if n.NS == "" && n.Tag == "template" && n.Content != nil {
-			v.Template, push = also(n.Content, 0), true
+			v.Template, push = also(&b.content, n.Content, 0), true
 		}
 		if n.IsXML() {
 			v.XMLVersion = ptr("1.0")
 		}
-		if slot := n.AssignedSlot(); slot != nil {
+		if slot := n.AssignedSlot(); slot != nil && !t.inside { // else the slot is told of it
 			v.Slot = ptr(t.short(slot))
 		}
+		b.parts = nil
 		for _, part := range t.pseudos(n) {
-			v.Pseudos, push = append(v.Pseudos, also(part, 0)), true
+			var is *bound
+			v.Pseudos, push = append(v.Pseudos, also(&is, part, 0)), true
+			b.parts = append(b.parts, is)
 		}
 		if n.NS == "" && n.Tag == "slot" && n.Root().ShadowHost != nil {
-			v.Distributed, push = ptr(t.distributed(n)), true
+			b.slots = t.distributed(n)
+			v.Distributed, push = &b.slots, true
 		}
 	case dom.TypeDocument:
 		v.DocumentURL, v.BaseURL, v.XMLVersion, v.Compat = ptr(""), ptr(""), ptr(""), "NoQuirksMode"
@@ -516,17 +537,16 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 	if holds(n) {
 		count := len(t.inner(n))
 		v.ChildCount = &count
-		if b != nil {
-			b.count = count
-			if push && depth == 0 {
-				depth = 1
-			}
+		b.count = count
+		if m != nil && push && depth == 0 {
+			depth = 1
 		}
-		if l := t.kids(n, b, depth, pierce, m, flat); len(l) > 0 || depth > 0 {
+		if l := t.kids(b, n, depth, pierce, m, flat); len(l) > 0 || depth > 0 {
 			v.Children = &l
 		}
 		if p := t.Page(n); p != nil {
-			v.Scrolls = p.Scrolls(n)
+			b.moves = p.Scrolls(n)
+			v.Scrolls = b.moves
 		}
 	}
 	return v
@@ -534,25 +554,22 @@ func (t *Nodes) build(n *dom.Node, depth int, pierce bool, m map[*dom.Node]*boun
 
 func ptr[T any](v T) *T { return &v }
 
-// kids describes the children of n, which is b in the tree m.
-func (t *Nodes) kids(n *dom.Node, b *bound, depth int, pierce bool, m map[*dom.Node]*bound, flat *[]*node) []*node {
+// kids describes the children of n. If m isn't nil, n is b in that tree.
+func (t *Nodes) kids(b *bound, n *dom.Node, depth int, pierce bool, m map[*dom.Node]*bound, flat *[]*node) []*node {
 	l := []*node{}
 	in := t.inner(n)
 	if depth == 0 {
 		// The only child comes along if it is text.
-		if b == nil || len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
+		if m == nil || len(n.Children) != 1 || n.Children[0].Type != dom.TypeText {
 			return l
 		}
 		in, depth = n.Children, 1
 	}
-	if b != nil {
-		b.asked, b.kids = true, nil
-	}
+	b.asked, b.kids = m != nil, nil
 	for _, c := range in {
 		v := t.build(c, depth-1, pierce, m, flat)
-		v.ParentID = new(int)
-		if b != nil {
-			*v.ParentID = b.id
+		v.ParentID = ptr(b.id)
+		if m != nil {
 			b.kids = append(b.kids, m[c])
 		}
 		if flat != nil {

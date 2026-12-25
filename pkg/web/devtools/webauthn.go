@@ -33,7 +33,7 @@ func newWebAuthn(s *Session) Part {
 				return nil, err
 			}
 			if w.on == nil {
-				return nil, errNotEnabled
+				return nil, errNoWebAuthn
 			}
 			w.on.mu.Lock()
 			defer w.on.mu.Unlock()
@@ -70,7 +70,7 @@ func newWebAuthn(s *Session) Part {
 	}
 }
 
-var errNotEnabled = &Error{Code: serverError, Message: "The Virtual Authenticator Environment has not been enabled for this session"}
+var errNoWebAuthn = &Error{Code: serverError, Message: "The Virtual Authenticator Environment has not been enabled for this session"}
 
 func (w *webAuthn) enable(c *Call) (any, error) {
 	if c.Page == nil {
@@ -113,7 +113,7 @@ func (w *webAuthn) add(c *Call) (any, error) {
 		return nil, err
 	}
 	if w.on == nil {
-		return nil, errNotEnabled
+		return nil, errNoWebAuthn
 	}
 	o := in.Options
 	u2f := o.Protocol == "u2f"

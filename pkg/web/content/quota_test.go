@@ -36,10 +36,10 @@ func TestRoomOfTheDisk(t *testing.T) {
 		t.Fatalf("room: %d of %d, %v", left, total, err)
 	}
 	var d diskRoom
-	if got := d.quota(t.Context(), st, "the quota", 5); got != siteQuota(total) {
+	if got := d.quota(t.Context(), st, "", "the quota", 5); got != siteQuota(total) {
 		t.Errorf("the quota is %d of %d", got, total)
 	}
-	if got := d.quota(t.Context(), st, "7", 5); got != 7<<20 {
+	if got := d.quota(t.Context(), st, "", "7", 5); got != 7<<20 {
 		t.Errorf("a lower limit: %d", got)
 	}
 	if d.take(t.Context(), st, left) {
