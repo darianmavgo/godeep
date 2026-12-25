@@ -722,11 +722,24 @@
     headers["content-type"] = obj.type;
     return received({ bytes, type: obj.type }, { status, statusText, headers, url: req.url.split("#")[0] });
   };
+  // checked is the answer to req if it is what its integrity says. The page gets
+  // it only after all of it has come.
+  const checked = async (req, by) => {
+    const wants = req._r.integrity;
+    req._r.integrity = "";
+    const resp = await doFetch(req, undefined, by);
+    const b = resp._body ? bodyBytes(await take(resp)) : new Uint8Array(0);
+    if (!host("integrity", wants, bytesToB64(b), req.url)) throw new TypeError("Failed to fetch");
+    if (resp._body) resp._body = { bytes: b, type: "" };
+    resp._used = false;
+    return resp;
+  };
   const doFetch = async (input, init, by = "fetch") => {
     const req = new Request(input, init);
     const sig = req._r.signal;
     if (sig && sig.aborted) throw abortReasonOf(sig);
     const url = req.url;
+    if (req._r.integrity) return checked(req, by);
     // A blob of another realm, a page's in its worker, is known to the host.
     if (url.startsWith("blob:") && req._r.blob || url.startsWith("data:")) {
       let b;
