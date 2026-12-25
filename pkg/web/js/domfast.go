@@ -172,6 +172,7 @@ func (d *DOM) Parsed(parent *dom.Node, kids []*dom.Node, add func() bool) {
 	}
 	d.invalidateIdx()
 	d.changedIn(parent)
+	d.came(kids)
 	end := 0
 	for i, k := range slices.Backward(parent.Children) {
 		if k == kids[len(kids)-1] {

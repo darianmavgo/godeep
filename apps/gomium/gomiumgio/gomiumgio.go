@@ -10,6 +10,7 @@
 package gomiumgio
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -104,6 +105,9 @@ type Options struct {
 	// NewWindow opens one more window of this browser on target. made, if it is
 	// set, is called with it before its first frame.
 	NewWindow func(target string, made func(*Window))
+	// CopiesPictures says that a clipboard.WriteCmd of the type image/png puts
+	// a picture in the clipboard. Not every system's window can do that.
+	CopiesPictures bool
 	// OpenFloat opens the small window of a video, over all others; nil: pages have
 	// no picture in picture.
 	OpenFloat func(*Floating)
@@ -149,6 +153,9 @@ type Tab struct {
 
 	icon  tabIcon
 	other tabOther
+
+	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
+	clips         clipReads
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
@@ -209,23 +216,26 @@ type Tab struct {
 	keeps               bool              // and the page it leaves can be kept
 	kept                map[int]*keptPage // by index in history
 
-	web           webState
-	signIn        signInWatch
-	find          findState
-	devtools      devToolsState
-	ac            autocompleteState
-	sug           suggesting
-	asked         questions
-	signs         signIns
-	savedAs       atomic.Pointer[string] // what came of saving a password
-	dialogs       pageDialogs
-	info          siteInfo // what its site may use
-	downloadToast downloadToastState
-	downloads     downloadLimits
-	popups        popupBar
-	behind        atomic.Bool // another tab is shown
-	shownAt       time.Time   // when it was last the one shown
-	unseenAt      time.Time   // when its scripts last ran behind another tab
+	web       webState
+	signIn    signInWatch
+	find      findState
+	devtools  devToolsState
+	ac        autocompleteState
+	sug       suggesting
+	asked     questions
+	signs     signIns
+	autos     autoSigns
+	signedAs  string                 // who the bubble names
+	savedAs   atomic.Pointer[string] // what came of saving a password
+	dialogs   pageDialogs
+	info      siteInfo // what its site may use
+	downloads downloadLimits
+	popups    popupBar
+	behind    atomic.Bool // another tab is shown
+	heardOf   tabSound
+	pinned    bool
+	shownAt   time.Time // when it was last the one shown
+	unseenAt  time.Time // when its scripts last ran behind another tab
 
 	err error
 
@@ -520,7 +530,7 @@ func (w *Tab) showPage(l loaded) {
 	}
 	if l.download != nil {
 		w.stay(l)
-		w.showDownloadToast(l.download)
+		w.downloaded(l.download)
 		w.onlyDownloaded()
 		return
 	}
@@ -588,26 +598,37 @@ func (w *Tab) frame(gtx layout.Context) {
 		w.content(gtx)
 		return
 	}
+	bare := !w.win.full.told.IsZero() // F11 hides the bars
 	above := func(bar layout.Widget) layout.FlexChild {
 		return layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			if bare {
+				return layout.Dimensions{}
+			}
 			d := bar(gtx)
 			w.viewY += d.Size.Y
 			return d
 		})
 	}
-	w.viewY = gtx.Dp(stripH)
+	if !bare {
+		w.viewY = gtx.Dp(stripH)
+	}
 	layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		above(w.topBar),
 		above(w.bookmarkBar),
-		above(w.findBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
-		layout.Rigid(w.downloadToastBar),
 		layout.Rigid(w.popupsBar),
 	)
+	w.findBubble(gtx)
 	w.questionOverlay(gtx)
 	w.saveOverlay(gtx)
+	w.autoOverlay(gtx)
 	w.infoOverlay(gtx)
+	if !bare {
+		w.loadsOverlay(gtx)
+		w.starOverlay(gtx)
+		w.accountOverlay(gtx)
+	}
 	w.dialogOverlay(gtx)
 	w.autocompleteOverlay(gtx)
 }
@@ -619,12 +640,12 @@ func (w *Tab) keys(gtx layout.Context) {
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.dialog() != nil
-	if (!inField || w.asked.shown != nil || w.info.open) && (!dialog || gtx.Focused(&w.bar)) {
+	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
 	// text field is focused.
-	free := !dialog && w.web.has() && !w.web.hasFocus() && !gtx.Focused(&w.bar) && !gtx.Focused(&w.find.input) && !gtx.Focused(&w.devtools.input)
+	free := !dialog && w.web.has() && !w.web.hasFocus() && !w.editing(gtx)
 	if free {
 		if w.web.freeKeys == nil {
 			w.web.freeKeys = append(chordFilters(nil), key.Filter{Optional: key.ModShift})
@@ -670,8 +691,21 @@ func (w *Tab) keys(gtx layout.Context) {
 				}
 				continue
 			}
+			if w.win.finder.open {
+				w.win.finder.open = false
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+				continue
+			}
+			if w.shutAccount(gtx) {
+				continue
+			}
 			if w.info.open {
 				w.info.open = false
+				continue
+			}
+			if w.win.starred.tab == w {
+				w.win.shutStar(true)
+				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 				continue
 			}
 			if w.web.away != nil { // only the page knows if it takes the key
@@ -685,18 +719,18 @@ func (w *Tab) keys(gtx layout.Context) {
 				w.typed = false
 				w.setAddress(w.address)
 				w.bar.SetCaret(w.bar.Len(), 0)
-			} else if w.web.page.TakesEscape() {
-				w.pageEscape()
-			} else if w.find.open {
+			} else if w.find.open && gtx.Focused(&w.find.input) {
 				w.CloseFind()
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+			} else if w.web.page.TakesEscape() {
+				w.pageEscape()
 			} else if w.devtools.open {
 				w.devtools.open = false
 				gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			} else if w.loading {
 				w.stopLoad()
-			} else if w.downloadToast.visible {
-				w.DismissDownloadToast()
+			} else if w.win.loads.open {
+				w.win.loads.shut()
 			} else if w.web.away != nil && !gtx.Focused(&w.bar) {
 				w.holdEvent(gtx, e, w.web.scrollY)
 			} else if w.web.has() && !gtx.Focused(&w.bar) {
@@ -759,14 +793,18 @@ func (w *Tab) buttons(gtx layout.Context) {
 		}
 	}
 	if w.starBtn.Clicked(gtx) {
-		w.ToggleBookmark()
+		if w.win.starred.tab == w {
+			w.win.shutStar(true)
+		} else {
+			w.star()
+		}
 	}
 	if w.zoomBtn.Clicked(gtx) {
 		w.ResetZoom()
 	}
-	if w.downloadToast.visible && w.downloadToast.closeBtn.Clicked(gtx) {
-		w.DismissDownloadToast()
-	}
+	w.serveClipboard(gtx)
+	w.loadsEvents(gtx)
+	w.accountEvents(gtx)
 }
 
 func (w *Tab) reload() {

@@ -106,13 +106,12 @@ preference.webkit.webprefs.fonts.math.Zyyy	none	the families are fixed for each 
 preference.webkit.webprefs.fonts.serif.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
 preference.webkit.webprefs.fonts.standard.Zyyy	none	the families are fixed for each platform in pkg/web/raster/families.go
 preference.intl.charset_default	none	English only; the header is request.accept_language
-preference.browser.hovercard.image_previews_enabled	none	tabs show no card
-preference.browser.hovercard.memory_usage_enabled	none	tabs show no card
+preference.browser.hovercard.image_previews_enabled	none	the card of a tab has no picture of the page
+preference.browser.hovercard.memory_usage_enabled	none	the card of a tab does not say how much memory it uses
 preference.download.default_directory	/Volumes/GODEEPDATA/Downloads	nothing asks where to save
 preference.download.prompt_for_download	=	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save, which comes to the same
 preference.gdata.disabled	=	only on ChromeOS; needs Google's servers or an account, which comes to the same
 preference.download_bubble.partial_view_enabled	none	the folder is GoDeep's (apps/sh/browse.go), and nothing asks where to save
-preference.credentials_enable_autosignin	none	no automatic sign-in: navigator.credentials isn't there
 preference.credentials_enable_automatic_passkey_upgrades	none	Gomium has no passkeys
 preference.automated_password_change_enabled	none	no password is changed by itself
 preference.password_manager.password_sharing_enabled	none	needs Google's servers or an account
@@ -263,7 +262,6 @@ site_permission.protected-media-identifier	none	no permission by site, and no qu
 site_permission.durable-storage	none	no permission by site, and no question to ask
 site_permission.background-sync	none	no permission by site, and no question to ask
 site_permission.autoplay	=	can't be chosen by site
-site_permission.sound	none	no permission by site, and no question to ask
 site_permission.subresource-filter	none	no permission by site, and no question to ask
 site_permission.legacy-cookie-access	none	no permission by site, and no question to ask
 site_permission.legacy-cookie-scope	none	no permission by site, and no question to ask
@@ -271,7 +269,6 @@ site_permission.protocol-handler	none	no permission by site, and no question to 
 site_permission.mixed-script	none	no permission by site, and no question to ask
 site_permission.bluetooth-guard	none	no permission by site, and no question to ask
 site_permission.sensors	none	no permission by site, and no question to ask
-site_permission.clipboard	none	no permission by site, and no question to ask
 site_permission.payment-handler	none	no permission by site, and no question to ask
 site_permission.usb-guard	none	no permission by site, and no question to ask
 site_permission.serial-guard	none	no permission by site, and no question to ask

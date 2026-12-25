@@ -44,15 +44,26 @@ func (p *Page) target(frag string) (n *dom.Node, top bool) {
 	return n, n == nil && strings.EqualFold(frag, "top")
 }
 
-// ScrollForFragment is how far down the window shows what frag means at its
-// top, and makes that match :target.
-func (p *Page) ScrollForFragment(frag string) (y float64, ok bool) {
-	n, top := p.target(frag)
+// markTarget makes what the fragment of the page's address means match :target.
+func (p *Page) markTarget() (n *dom.Node, top bool) {
+	n, top = p.target(p.Fragment())
+	p.setTarget(n)
+	return n, top
+}
+
+func (p *Page) setTarget(n *dom.Node) {
 	var is []*dom.Node
 	if n != nil {
 		is = []*dom.Node{n}
 	}
 	p.targeted = p.setState(dom.Target, p.targeted, is)
+}
+
+// ScrollForFragment is how far down the window shows what frag means at its
+// top, and makes that match :target.
+func (p *Page) ScrollForFragment(frag string) (y float64, ok bool) {
+	n, top := p.target(frag)
+	p.setTarget(n)
 	if n == nil {
 		return 0, top
 	}

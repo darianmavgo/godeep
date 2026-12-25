@@ -42,7 +42,7 @@ func readChosen(paths []string) (out []content.ChosenFile, err error) {
 		if err != nil {
 			return nil, errors.New("a chosen file can't be read") // the page is told no path
 		}
-		out = append(out, content.ChosenFile{Name: filepath.Base(path), Modified: st.ModTime().UnixMilli(), Data: data})
+		out = append(out, content.ChosenFile{Name: filepath.Base(path), Modified: st.ModTime().UnixMilli(), Data: data, Path: path})
 	}
 	return out, nil
 }

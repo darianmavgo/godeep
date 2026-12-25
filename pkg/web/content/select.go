@@ -320,19 +320,13 @@ func eachChild(n *dom.Node, at func(i int) bool, visit func(*dom.Node) bool) boo
 		return true
 	}
 	if n.Tag == "slot" {
-		if root := n.Root(); root != nil && root.ShadowHost != nil {
-			any := false
-			for _, c := range root.ShadowHost.Children {
-				if c.AssignedSlot() == n {
-					any = true
-					if !visit(c) {
-						return false
-					}
+		if in := n.AssignedNodes(); len(in) > 0 {
+			for _, c := range in {
+				if !visit(c) {
+					return false
 				}
 			}
-			if any {
-				return true
-			}
+			return true
 		}
 	}
 	for i, c := range n.Children {
@@ -799,4 +793,12 @@ func (p *Page) displayed(n *dom.Node) bool {
 		}
 	}
 	return true
+}
+
+// SelectBetween selects the text between two points of the document, such as a
+// match of the search in the page. It reports whether that changed anything.
+func (p *Page) SelectBetween(x0, y0, x1, y1 float64) bool {
+	a, _, _, ok := p.textUnder(x0+0.01, y0)
+	b, _, _, ok2 := p.textUnder(x1-0.01, y1)
+	return ok && ok2 && p.Select(a.n, a.off, b.n, b.off)
 }

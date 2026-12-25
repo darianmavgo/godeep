@@ -3,8 +3,11 @@ package settings
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ncruces/go-sqlite3"
@@ -61,6 +64,76 @@ func TestWebLogins(t *testing.T) {
 	for _, p := range []string{"first-secret", "second-secret", "other-secret", "nameless-secret"} {
 		if bytes.Contains(raw, []byte(p)) {
 			t.Error("the file shows a password")
+		}
+	}
+}
+
+func TestWebLoginEdit(t *testing.T) {
+	ctx := t.Context()
+	vol := memfs.New("GODEEPDATA")
+	st := Open(vol)
+	var all []WebLogin
+	for _, l := range [][4]string{{"https://a.example", "one", "secret-1", "note-1"}, {"https://a.example", "two", "secret-2", ""}, {"https://b.example", "one", "secret-3", "note-3"}} {
+		w := WebLogin{Note: l[3]}
+		w.Origin, w.Username, w.Password = l[0], l[1], l[2]
+		all = append(all, w)
+	}
+	if err := st.WebLoginsSave(ctx, append(all, WebLogin{})); err == nil {
+		t.Error("one without a password is saved")
+	}
+	if n, _ := st.WebLoginList(ctx); len(n) != 0 {
+		t.Error("some were saved, although one couldn't be")
+	}
+	if err := st.WebLoginsSave(ctx, all); err != nil {
+		t.Fatal(err)
+	}
+	is := func(want ...string) {
+		t.Helper()
+		l, err := st.WebLoginsAll(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, l := range l {
+			got = append(got, fmt.Sprint(strings.TrimPrefix(l.Origin, "https://"), " ", l.Username, " ", l.Password, " ", l.Note, " ", l.Asks))
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("they are %q, want %q", got, want)
+		}
+	}
+	if err := st.WebLoginsAsk(ctx, "https://a.example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.WebLoginAsksNot(ctx, "https://a.example", "two"); err != nil {
+		t.Fatal(err)
+	}
+	is("a.example one secret-1 note-1 true", "a.example two secret-2  false", "b.example one secret-3 note-3 false")
+	id := func(origin, user string) int64 {
+		l, _ := st.WebLoginList(ctx)
+		return l[slices.IndexFunc(l, func(l WebLogin) bool { return l.Origin == origin && l.Username == user })].ID
+	}
+	one := id("https://a.example", "one")
+	if err := st.WebLoginEdit(ctx, one, "two", "x", ""); !errors.Is(err, ErrLoginExists) {
+		t.Error("a user name that is taken:", err)
+	}
+	if err := st.WebLoginEdit(ctx, one, "three", "secret-4", "note-4"); err != nil {
+		t.Fatal(err)
+	}
+	is("a.example three secret-4 note-4 true", "a.example two secret-2  false", "b.example one secret-3 note-3 false")
+	all[1].Password = "secret-5" // as a page does it: the note stays
+	if err := errors.Join(st.WebLoginEdit(ctx, id("https://a.example", "two"), "two", "secret-2", "note-2"), st.WebLoginSave(ctx, all[1]),
+		st.WebLoginEdit(ctx, one, "three", "secret-4", ""), st.WebLoginDelete(ctx, id("https://b.example", "one"))); err != nil {
+		t.Fatal(err)
+	}
+	is("a.example three secret-4  true", "a.example two secret-5 note-2 false")
+	raw, err := fs.ReadFile(vol, File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"secret-", "note-"} {
+		if bytes.Contains(raw, []byte(s)) {
+			t.Errorf("the file shows a %s", s)
 		}
 	}
 }

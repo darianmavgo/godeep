@@ -224,6 +224,7 @@ type Page struct {
 	PendingNav        string
 	PendingNavReplace bool
 	PendingPost       *FormSubmission
+	sending           []*sending // to frames
 	PendingReload     bool
 	holdScroll        bool // see HoldsScroll
 	pendingNavPush    bool // PendingNav makes a new entry in any case
@@ -314,6 +315,8 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	passwords           Passwords
+	markup              map[int]*markupStream // what scripts stream into the page (sethtml.go)
+	markups             int
 	logins              logins
 	answered            atomic.Int64 // requests of scripts that went well
 	origin              string
@@ -383,6 +386,7 @@ type Page struct {
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
+	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since
@@ -1254,7 +1258,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	for _, it := range sheetItems {
 		if it.file != nil {
 			out.useSheet(it.node, it.file)
-		} else if it.inline != "" {
+		} else { // also without text: a script may give it some
 			if out.Base != nil {
 				clearInlineStylesheetReferrers(it.inline, out.Base, out.cssReferrers)
 			}

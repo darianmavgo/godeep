@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/io/event"
@@ -48,6 +49,8 @@ var permissionKinds = map[string]struct {
 	content.LoopbackNetwork: {"Access other apps and services on this device", "desktop", "Apps on device", "site_permission.loopback-network", false},
 	content.Microphone:      {"Use your microphones", "mic", "Microphone", "site_permission.media-stream-mic", true},
 	content.Camera:          {"Use your cameras", "videocam", "Camera", "site_permission.media-stream-camera", true},
+	content.ClipboardRead:   {"See text and images copied to the clipboard", "clipboard", "Clipboard", "site_permission.clipboard", false},
+	siteSound:               {"Play sound", "volumeup", "Sound", "site_permission.sound", false}, // never asked, chosen in a tab's menu
 	automaticDownloads:      {"Download multiple files", "download", "Automatic downloads", "site_permission.automatic-downloads", false},
 }
 
@@ -65,8 +68,9 @@ type question struct {
 // toldSites is what sites were told since the first window of a profile opened,
 // before what godeep.db has.
 type toldSites struct {
-	mu  sync.Mutex
-	own map[siteKind]settings.WebSiteSetting
+	mu      sync.Mutex
+	own     map[siteKind]settings.WebSiteSetting
+	changes atomic.Int64
 }
 
 // siteAnswers are the window's.
@@ -172,6 +176,7 @@ func (w *Window) tell(site string, kinds []string, answer string) {
 		}
 		told.own[k] = s
 		told.mu.Unlock()
+		told.changes.Add(1)
 		if st := w.opt.Store; st != nil {
 			w.keep("gomium-permission", func(ctx context.Context) { _ = st.WebSiteSettingPut(ctx, s) })
 		}
@@ -190,7 +195,8 @@ func (w *Tab) permissions() content.Permissions {
 			defer cancel()
 			return w.win.state(ctx, site, kind)
 		},
-		Using: w.using,
+		Using:     w.using,
+		Clipboard: w.readClipboard,
 	}
 }
 
@@ -376,9 +382,15 @@ func (w *Tab) bubble(gtx layout.Context, at *map[string]image.Rectangle, wide un
 	return w.bubbleAt(gtx, w.ac.anchorX, at, wide, draw)
 }
 
+// bubbleAt is bubble with its left side at x, if there is room.
 func (w *Tab) bubbleAt(gtx layout.Context, x int, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
+	return w.bubbleFrom(gtx, image.Pt(x, gtx.Dp(barH)+gtx.Dp(2)), at, wide, draw)
+}
+
+// bubbleFrom is bubble with its corner at from, if there is room.
+func (w *Tab) bubbleFrom(gtx layout.Context, from image.Point, at *map[string]image.Rectangle, wide unit.Dp, draw func(gtx layout.Context, width int, at map[string]image.Rectangle) int) image.Rectangle {
 	width := min(gtx.Dp(wide), gtx.Constraints.Max.X-gtx.Dp(8))
-	x, top := min(max(gtx.Dp(4), x), gtx.Constraints.Max.X-width-gtx.Dp(4)), gtx.Dp(barH)+gtx.Dp(2)
+	x, top := min(max(gtx.Dp(4), from.X), gtx.Constraints.Max.X-width-gtx.Dp(4)), from.Y
 	bg := w.pal.page
 	if !w.pal.light {
 		bg = w.pal.strip
@@ -396,7 +408,7 @@ func (w *Tab) bubbleAt(gtx layout.Context, x int, at *map[string]image.Rectangle
 	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
 	rrect(gtx, size.Sub(image.Pt(2, 2)), gtx.Dp(11), bg)
 	in.Pop()
-	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	defer clip.UniformRRect(image.Rectangle{Max: size}.Inset(1), gtx.Dp(11)).Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, at)
 	for {
 		if _, ok := gtx.Event(pointer.Filter{Target: at, Kinds: pointer.Press | pointer.Release | pointer.Move | pointer.Scroll,

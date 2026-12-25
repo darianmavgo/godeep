@@ -153,6 +153,8 @@ type filesApp struct {
 	peekImg   paint.ImageOp
 	peekSize  image.Point
 	peekFirst string // shown once the directory is listed
+
+	pick *filePick // it is a dialog to choose files (choosefiles.go)
 }
 
 func newFilesApp(env Env, at string, dk *desktop) func(*material.Theme, func()) GioApp {
@@ -165,7 +167,11 @@ func newFilesApp(env Env, at string, dk *desktop) func(*material.Theme, func()) 
 	}
 }
 
-func (a *filesApp) Closed() {}
+func (a *filesApp) Closed() {
+	if a.pick != nil {
+		a.pick.says(nil)
+	}
+}
 
 // Window is the app's window and its lifetime.
 func (a *filesApp) Window(ctx context.Context, p *proc.Proc, w *wm.Window) {
@@ -265,6 +271,9 @@ func (a *filesApp) reload() {
 	a.rows = rows
 	a.order()
 	a.side = buildSidebar(a.ctx, a.env)
+	if a.pick != nil {
+		a.side = slices.DeleteFunc(a.side, func(it sideItem) bool { return it.trash })
+	}
 	a.cur = min(a.cur, max(0, len(rows)-1))
 }
 
@@ -361,6 +370,9 @@ func (a *filesApp) read() ([]fileRow, error) {
 				r.dir = fi.IsDir()
 			}
 		}
+		if a.pick != nil && !r.dir && !a.pick.takes(n) {
+			continue
+		}
 		rows = append(rows, r)
 	}
 	return rows, nil
@@ -404,6 +416,10 @@ func (a *filesApp) chosenPaths() []string {
 }
 
 func (a *filesApp) open() {
+	if a.pick != nil {
+		a.choosePicked()
+		return
+	}
 	for _, r := range a.chosen() {
 		switch p := a.full(r.name); {
 		case a.at == inTrash:
@@ -548,6 +564,9 @@ func (a *filesApp) placeAll(ps []string, dir string, copyIt bool) {
 // Drop takes files dropped on the window: into the folder or place under
 // the pointer, else into the one shown.
 func (a *filesApp) Drop(d wm.Drop) bool {
+	if a.pick != nil {
+		return false
+	}
 	if len(d.Paths) == 0 {
 		return true
 	}
@@ -672,6 +691,18 @@ func (a *filesApp) keys(gtx layout.Context) {
 			continue
 		}
 		cmd := e.Modifiers.Contain(key.ModCommand)
+		if a.pick != nil { // it changes nothing
+			switch {
+			case e.Name == key.NameReturn:
+				a.open()
+				continue
+			case e.Name == key.NameEscape && a.peek == "":
+				a.cancelPick()
+				continue
+			case e.Name == key.NameDeleteBackward, e.Name == "C", e.Name == "V", e.Name == "N", e.Name == "A" && !a.pick.Several:
+				continue
+			}
+		}
 		switch e.Name {
 		case key.NameEscape:
 			switch {
@@ -701,7 +732,7 @@ func (a *filesApp) keys(gtx layout.Context) {
 			case cmd:
 				a.open()
 			default:
-				a.step(step, e.Modifiers.Contain(key.ModShift))
+				a.step(step, e.Modifiers.Contain(key.ModShift) && (a.pick == nil || a.pick.Several))
 			}
 		case key.NameDeleteBackward:
 			a.trash()
@@ -784,6 +815,9 @@ func (a *filesApp) pointer(gtx layout.Context) {
 				i = a.rowIn(at.Y)
 			}
 			if e.Buttons == pointer.ButtonSecondary {
+				if a.pick != nil {
+					continue
+				}
 				a.rightClick(i)
 				continue
 			}
@@ -795,6 +829,9 @@ func (a *filesApp) pointer(gtx layout.Context) {
 			twice := i == a.lastRow && e.Time-a.lastAt < 400*time.Millisecond
 			a.lastRow, a.lastAt = i, e.Time
 			name := a.rows[i].name
+			if a.pick != nil && !a.pick.Several {
+				e.Modifiers = 0
+			}
 			switch {
 			case e.Modifiers.Contain(key.ModCommand) || e.Modifiers.Contain(key.ModCtrl):
 				if a.sel[name] {
@@ -818,7 +855,7 @@ func (a *filesApp) pointer(gtx layout.Context) {
 			}
 		case pointer.Drag:
 			d := at.Sub(a.press)
-			if !a.pressed || d.X*d.X+d.Y*d.Y < 36*a.scale()*a.scale() {
+			if !a.pressed || a.pick != nil || d.X*d.X+d.Y*d.Y < 36*a.scale()*a.scale() {
 				continue
 			}
 			a.pressed, a.lastRow = false, -1 // the next press isn't a double click's second
@@ -1071,9 +1108,9 @@ func (a *filesApp) bar(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx, where...)
 				}),
 			}
-			switch a.at {
-			case "/":
-			case inTrash:
+			switch {
+			case a.pick != nil, a.at == "/":
+			case a.at == inTrash:
 				label := "Empty"
 				if len(a.sel) > 0 {
 					label = "Delete"
@@ -1169,6 +1206,9 @@ func (a *filesApp) body(gtx layout.Context) layout.Dimensions {
 
 // foot says what is going on or went wrong, under the card.
 func (a *filesApp) foot(gtx layout.Context) layout.Dimensions {
+	if a.pick != nil && !a.bad {
+		return a.pickFoot(gtx)
+	}
 	if a.note == "" {
 		return layout.Dimensions{}
 	}
@@ -1223,7 +1263,7 @@ func (a *filesApp) peekPane(gtx layout.Context) layout.Dimensions {
 	defer gioclip.Rect{Max: sz}.Push(gtx.Ops).Pop()
 	event.Op(gtx.Ops, &a.peekTag)
 	paint.Fill(gtx.Ops, panel.Look(a.th).Card)
-	canWall := a.peekSize.X > 0 && a.at != inTrash && a.at != "/" && isWallpaperAsset(a.peek)
+	canWall := a.pick == nil && a.peekSize.X > 0 && a.at != inTrash && a.at != "/" && isWallpaperAsset(a.peek)
 	if canWall {
 		for a.wallB.Clicked(gtx) {
 			a.setWallpaper(a.full(a.peek))

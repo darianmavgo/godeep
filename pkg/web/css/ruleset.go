@@ -44,7 +44,7 @@ func (idx *ruleIndex) add(c *crule) {
 		return // never matches
 	}
 	key := &parts[len(parts)-1]
-	bare := len(parts) == 1 && len(key.Attrs) == 0 && len(key.Pseudos) == 0
+	bare := len(parts) == 1 && len(key.Attrs) == 0 && len(key.Pseudos) == 0 && !key.NoNS
 	hasTag := key.Tag != "" && key.Tag != "*"
 	switch {
 	case key.ID != "":
@@ -197,6 +197,7 @@ func indexRules(rules []Rule) *RuleSet {
 			rs.backdrop.add(c)
 		case "selection":
 			rs.selection.add(c)
+		case "first-line", "first-letter": // not drawn yet
 		default:
 			rs.parts.add(c)
 		}
@@ -540,6 +541,10 @@ func (f *features) compound(c *Compound, u featUse, alone bool) {
 	}
 	for i := range c.Pseudos {
 		p := &c.Pseudos[i]
+		if p.Attr != nil {
+			f.attr[p.Attr.Name] |= u
+			f.addUnder("["+p.Attr.Name, u)
+		}
 		for _, a := range pseudoAttrs[p.Name] {
 			u := u
 			if a == "disabled" { // a fieldset's is for the fields in it
@@ -604,6 +609,9 @@ func (f *features) hasArg(c *Compound) {
 		f.attr[strings.ToLower(a.Name)] |= useSelf
 	}
 	for i := range c.Pseudos {
+		if a := c.Pseudos[i].Attr; a != nil {
+			f.attr[a.Name] |= useSelf
+		}
 		for _, a := range pseudoAttrs[c.Pseudos[i].Name] {
 			f.attr[a] |= useSelf
 		}

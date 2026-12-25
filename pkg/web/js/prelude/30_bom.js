@@ -1447,7 +1447,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -1987,39 +1987,16 @@
     for (const o of [FileReader, FileReader.prototype]) Object.defineProperty(o, name, { value: i, enumerable: true });
   }
   _int.__defineHandlers(FileReader.prototype, ["onloadstart", "onprogress", "onload", "onabort", "onerror", "onloadend"]);
+  let entriesFor = null; // what the next one gets, from __formData
   class FormData {
-    constructor(form, submitter) {
-      this._entries = [];
-      if (form && form.elements) {
-        for (const el of form.elements) {
-          if (!el || el.disabled) continue;
-          const name = el.getAttribute && el.getAttribute("name");
-          if (!name) continue;
-          const tag = el.localName;
-          if (tag === "input") {
-            const t = (el.getAttribute("type") || "text").toLowerCase();
-            if (t === "checkbox" || t === "radio") {
-              if (!el.checked) continue;
-              this._entries.push([name, el.hasAttribute("value") ? el.value : "on"]);
-            } else if (t === "submit" || t === "image") {
-              if (el === submitter) this._entries.push([name, el.value]);
-            } else if (t === "button" || t === "reset") {
-              continue;
-            } else if (t === "file") {
-              const l = Array.from(el.files);
-              for (const f of l.length ? l : [new File([], "", { type: "application/octet-stream" })]) this._entries.push([name, f]);
-            } else {
-              this._entries.push([name, el.value]);
-            }
-          } else if (tag === "button") {
-            if (el === submitter) this._entries.push([name, el.value]);
-          } else if (tag === "select") {
-            for (const o of el.selectedOptions) if (!o.disabled) this._entries.push([name, o.value]);
-          } else if (tag === "textarea") {
-            this._entries.push([name, el.value]);
-          }
-        }
-      }
+    constructor(form, submitter = null) {
+      this._entries = entriesFor || [];
+      if (entriesFor || form === undefined) return;
+      const what = "construct 'FormData'";
+      if (!(form instanceof g.HTMLFormElement)) throw new TypeError("Failed to " + what + ": parameter 1 is not of type 'HTMLFormElement'.");
+      if (submitter !== null) _int.__needSubmit(form, submitter, what);
+      this._entries = _int.__entries(form, submitter);
+      if (!this._entries) throw new DOMException("Failed to " + what + ": The form is constructing entry list.", "InvalidStateError");
     }
     append(k, v, filename) {
       if (v instanceof Blob) {
@@ -2045,6 +2022,7 @@
   define(g, "FileReader", FileReader);
   const formWalk = _int.__walks("FormData Iterator", (f) => f._entries);
   define(g, "FormData", FormData);
+  _int.__formData = (l) => { entriesFor = l; try { return new FormData(); } finally { entriesFor = null; } };
 
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
   // 40_streams.js, which takes these with it.
@@ -2588,10 +2566,10 @@
     static get [Symbol.species]() { return Array; }
   }
   define(g, "StyleSheetList", StyleSheetList);
-  define(_int, "__styleSheets", () => {
+  define(_int, "__styleSheets", (root = g.document) => {
     const list = new StyleSheetList();
     if (!g.document) return list;
-    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) {
+    for (const el of root.querySelectorAll("style,link[rel~='stylesheet']")) {
       const s = _int.__sheetFor(el);
       if (s) list.push(s);
     }

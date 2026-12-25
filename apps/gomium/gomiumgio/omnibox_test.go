@@ -83,48 +83,15 @@ func TestOmniboxHoverAndClickSelect(t *testing.T) {
 		t.Fatal("omnibox stayed hovered after the pointer left")
 	}
 
-	// A click on the icon of an unfocused omnibox also selects all.
+	// A click on what is before the address is not one on the address.
 	r.click(20, 400)
 	run()
 	run()
-	iconX := float32(box.Min.X + 17)
-	icon := 6 * time.Second
-	r.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Time: icon})
-	r.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Buttons: pointer.ButtonPrimary, Time: icon})
-	r.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Time: icon + 20*time.Millisecond})
+	r.click(float32(box.Min.X+17), textY)
 	run()
 	run()
-	if !r.router.Source().Focused(&tab.bar) {
-		t.Fatal("icon click did not focus the omnibox")
-	}
-	start, end = tab.bar.Selection()
-	if min(start, end) != 0 || max(start, end) != tab.bar.Len() {
-		t.Fatalf("icon click selected %d..%d of %d, want all", start, end, tab.bar.Len())
-	}
-
-	// A later click on the icon places the caret at the start.
-	again := 8 * time.Second
-	r.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Buttons: pointer.ButtonPrimary, Time: again})
-	r.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Time: again + 20*time.Millisecond})
-	run()
-	run()
-	start, end = tab.bar.Selection()
-	if start != 0 || end != 0 {
-		t.Fatalf("later icon click selected %d..%d, want caret at 0", start, end)
-	}
-
-	// Dragging from the icon selects from the start of the address.
-	pad := 10 * time.Second
-	r.router.Queue(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Position: f32.Pt(iconX, textY), Buttons: pointer.ButtonPrimary, Time: pad})
-	run()
-	r.router.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(textX, textY), Buttons: pointer.ButtonPrimary, Time: pad + 20*time.Millisecond})
-	run()
-	r.router.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: f32.Pt(textX, textY), Time: pad + 40*time.Millisecond})
-	run()
-	run()
-	start, end = tab.bar.Selection()
-	if min(start, end) != 0 || max(start, end) == 0 {
-		t.Fatalf("drag from the icon selected %d..%d, want a range from 0", start, end)
+	if !tab.info.open || r.router.Source().Focused(&tab.bar) {
+		t.Fatalf("a click on the icon: the list is open %v, the address has the focus %v", tab.info.open, r.router.Source().Focused(&tab.bar))
 	}
 
 	if tab.omni.right <= 0 || tab.omni.right >= box.Dx()-8 {

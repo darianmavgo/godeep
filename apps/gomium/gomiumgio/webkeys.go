@@ -143,6 +143,9 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ws.copied))})
 		ws.copied = ""
 	}
+	if b := w.copiedPicture.Swap(nil); b != nil {
+		gtx.Execute(clipboard.WriteCmd{Type: "image/png", Data: io.NopCloser(b)})
+	}
 	for len(ws.shortcuts) > 0 && ws.page != nil {
 		e := ws.shortcuts[0]
 		ws.shortcuts = ws.shortcuts[1:]
@@ -152,6 +155,10 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 
 func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 	ws := &w.web
+	if do := commandIn(shortcuts(), e); do != cmdNone { // Ctrl+Shift+A isn't Ctrl+A
+		w.command(gtx, do)
+		return
+	}
 	if e.Modifiers.Contain(key.ModShortcut) {
 		switch e.Name {
 		case "C", "X":
@@ -165,10 +172,6 @@ func (w *Tab) shortcut(gtx layout.Context, e key.Event) {
 			ws.dirtyPaint = true
 			return
 		}
-	}
-	if do := commandIn(shortcuts(), e); do != cmdNone {
-		w.command(gtx, do)
-		return
 	}
 	if slices.Contains([]key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NamePageUp, key.NamePageDown}, e.Name) {
 		ws.scrollKeys = append(ws.scrollKeys, e)
@@ -193,6 +196,17 @@ func isReserved(e key.Event) bool {
 }
 
 func isFunctionKey(n key.Name) bool { return len(n) > 1 && n[0] == 'F' && n[1] >= '1' && n[1] <= '9' }
+
+// editPage is Cut, Copy or Paste of the window's menu, for the page.
+func (w *Tab) editPage(gtx layout.Context, typ string) {
+	gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
+	if typ == "paste" {
+		gtx.Execute(clipboard.ReadCmd{Tag: &w.web.viewTag})
+		return
+	}
+	w.hover = "" // that is for a link under the mouse
+	w.copyOut(gtx, typ)
+}
 
 // toClipboard puts text on the clipboard; "" leaves it as it is. Any goroutine may
 // call it. Without Options.WriteClipboard the next frame does it.

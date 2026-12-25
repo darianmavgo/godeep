@@ -55,7 +55,9 @@ refresh sticks.
 
 The passwords of web sites aren't secrets in this sense: they are encrypted in
 `web_secrets`, with a key in `web_vault_keys` that Windows protects (DPAPI) and
-that no machine gives to another (`pkg/settings/weblogins.go`).
+that no machine gives to another (`pkg/settings/weblogins.go`). Their
+notes are encrypted the same way. A file that chrome://password-manager exports
+is plain text, as Chromium's is.
 
 The values are plain text in godeep.db and in the image, as the SSH host key
 already is: anyone who can read GODEEPDATA or the boot image can read them.
