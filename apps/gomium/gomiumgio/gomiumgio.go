@@ -50,6 +50,9 @@ type Options struct {
 	// Content-Disposition: attachment or binary MIME type) and returns the
 	// saved path.
 	SaveDownload func(ctx context.Context, filename string, data []byte) (savedPath string, err error)
+	// CreateDownload begins to save a file with nearly that name, for one that
+	// comes in parts. nil: it is kept in memory until SaveDownload has it.
+	CreateDownload func(ctx context.Context, filename string) (DownloadFile, error)
 	// ChooseFiles has the person choose files for a page's form; nil: nothing opens.
 	ChooseFiles content.ChooseFilesFunc
 	// Fetcher performs HTTP(S) requests with uTLS impersonation and cookies
@@ -233,7 +236,9 @@ type Tab struct {
 	signedAs  string                 // who the bubble names
 	savedAs   atomic.Pointer[string] // what came of saving a password
 	dialogs   pageDialogs
-	info      siteInfo // what its site may use
+	info      siteInfo  // what its site may use
+	stale     bool      // its page is to be loaded again if the load ends without one
+	goingAt   time.Time // when chrome://downloads shows again how far files are
 	downloads downloadLimits
 	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
@@ -509,6 +514,10 @@ func (w *Tab) stay(l loaded) {
 	} else {
 		w.setAddress(l.prevBar)
 	}
+	if w.stale {
+		w.stale = false
+		w.reload()
+	}
 }
 
 // focusWait is how long what is typed waits for a new page to focus a field.
@@ -538,11 +547,13 @@ func (w *Tab) showPage(l loaded) {
 	}
 	if l.download != nil {
 		w.stay(l)
-		w.downloaded(l.download)
+		if l.download.on == nil { // else tellSaved tells of it
+			w.downloaded(l.download)
+		}
 		w.onlyDownloaded()
 		return
 	}
-	w.before = nil
+	w.before, w.stale = nil, false
 	w.tellGone(w.mayKeep())
 	w.downloads.left()
 	w.usedPage()
@@ -819,6 +830,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
+	w.downloadsNow(gtx)
 	w.blockedEvents(gtx)
 }
 

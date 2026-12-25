@@ -30,7 +30,7 @@ func TestRowsOfTheNewTab(t *testing.T) {
 	} {
 		f := fetch.New()
 		f.SetMode(mode.Chromium().With("search.engine", c.engine).With("newtab.most_visited", c.visited).With("newtab.shortcuts", c.shortcuts))
-		p, _, err := loadBuiltInPage(t.Context(), HomeURL, 900, 700, f, nil, nil, hist, true, nil, nil, nil, nil, nil, false)
+		p, _, err := loadBuiltInPage(t.Context(), HomeURL, 900, 700, f, nil, nil, hist, true, nil, nil, nil, nil, nil, false, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

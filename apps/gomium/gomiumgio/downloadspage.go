@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"html/template"
 	"net/url"
@@ -11,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gioui.org/layout"
+	"gioui.org/op"
 
 	"godeep/pkg/settings"
 	"godeep/pkg/web/content"
@@ -21,7 +25,7 @@ import (
 // or couldn't, from web_downloads in godeep.db.
 const (
 	DownloadsURL  = "chrome://downloads"
-	downloadsDo   = DownloadsURL + "/" // and what: open, show, remove (with id), clear
+	downloadsDo   = DownloadsURL + "/" // and what: open, show, remove, retry, hold, cancel (with id), clear
 	downloadsMost = 1000
 )
 
@@ -58,17 +62,82 @@ type downloadRow struct {
 	Date, Name, Tag, From, URL, Find string
 	There                            bool
 	Open, Folder, Remove             template.URL
+
+	ID                  int64
+	Going               bool
+	Hold, Cancel, Retry template.URL
 }
 
-func downloadsPageHTML(list []settings.WebDownload, files *FileManager, now time.Time, light bool) string {
+// goingNow is what the page shows of a file on its way.
+type goingNow struct {
+	ID     int64  `json:"id"`
+	Says   string `json:"says"`
+	Part   int    `json:"part"` // of 100; -1: nobody knows
+	Paused bool   `json:"paused"`
+}
+
+func goingRows(all []*arrival, now time.Time) []goingNow {
+	rows := []goingNow{}
+	for _, t := range all {
+		p := t.progress(now)
+		g := goingNow{ID: t.id, Says: p.page(), Part: -1, Paused: p.paused}
+		if part := p.part(); part >= 0 {
+			g.Part = int(part * 100)
+		}
+		rows = append(rows, g)
+	}
+	return rows
+}
+
+// downloadsNow has chrome://downloads show how far the files on their way are.
+func (w *Tab) downloadsNow(gtx layout.Context) {
+	if w.currentURL() != DownloadsURL || !w.web.has() || gtx.Now.Before(w.goingAt) {
+		return
+	}
+	rows := goingRows(w.win.profile.arrivals.now(), gtx.Now)
+	if len(rows) == 0 {
+		return
+	}
+	gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(loadsPace)})
+	if !w.takeBack(0) {
+		return
+	}
+	w.goingAt = gtx.Now.Add(loadsPace)
+	js, _ := json.Marshal(rows)
+	_ = w.web.page.Eval("now("+string(js)+")", "downloads")
+	if w.web.page.ConsumeDOMChanged() {
+		w.web.dirtyLayout, w.web.dirtyPaint = true, true
+	}
+}
+
+func downloadsPageHTML(going []*arrival, list []settings.WebDownload, files *FileManager, now time.Time, light bool) string {
 	d := struct {
 		C                                           settingsColors
 		Search, File, Link, FolderIcon, Clear, Show string
 		None                                        template.URL
 		Items                                       []downloadRow
-	}{C: settingsPalette(light), Search: iconSearch, File: iconFile, Link: iconLink, FolderIcon: iconFolder, Clear: iconClear,
+		Now                                         []goingNow
+		Light                                       bool
+	}{Light: light, Now: goingRows(going, now), C: settingsPalette(light), Search: iconSearch, File: iconFile, Link: iconLink, FolderIcon: iconFolder, Clear: iconClear,
 		Show: folderLabel(), None: template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(noDownloads))}
 	last := ""
+	day := func(t time.Time) (date string) {
+		if day := dayOf(t, now); day != last {
+			date, last = day, day
+		}
+		return date
+	}
+	for _, t := range going {
+		do := func(what string) template.URL {
+			return template.URL(downloadsDo + what + "?id=" + strconv.FormatInt(t.id, 10))
+		}
+		f := t.of
+		r := downloadRow{ID: t.id, Going: true, There: true, Name: f.filename, From: f.from, Find: strings.ToLower(f.filename + " " + f.url), Hold: do("hold"), Cancel: do("cancel"), Date: day(f.start)}
+		if s := fetch.SchemeOf(f.url); s == "http" || s == "https" {
+			r.URL = f.url
+		}
+		d.Items = append(d.Items, r)
+	}
 	for _, f := range list {
 		do := func(what string) template.URL {
 			return template.URL(downloadsDo + what + "?id=" + strconv.FormatInt(f.ID, 10))
@@ -78,16 +147,20 @@ func downloadsPageHTML(list []settings.WebDownload, files *FileManager, now time
 			r.URL = f.URL
 		}
 		switch r.There = f.Failed == "" && (files == nil || files.Exists == nil || files.Exists(f.Path)); {
+		case f.Failed == whyCanceled:
+			r.Tag, r.Retry = whyCanceled, do("retry")
 		case f.Failed != "":
+			r.Retry = do("retry")
 			r.Tag = "Failed - " + f.Failed
 		case !r.There:
 			r.Tag = "Deleted"
 		case files != nil && files.Show != nil:
 			r.Folder = do("show")
 		}
-		if day := dayOf(f.Start, now); day != last {
-			r.Date, last = day, day
+		if r.URL == "" {
+			r.Retry = ""
 		}
+		r.Date = day(f.Start)
 		d.Items = append(d.Items, r)
 	}
 	var b strings.Builder
@@ -113,6 +186,17 @@ func dayOf(t, now time.Time) string {
 
 // downloadsDoes does what a control of chrome://downloads asks for.
 func (w *Tab) downloadsDoes(what string, q url.Values) {
+	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
+	if t := w.win.profile.arrivals.find(id); t != nil {
+		switch what {
+		case "hold":
+			t.pause(!t.progress(time.Now()).paused)
+			w.goingAt = time.Time{}
+		case "cancel":
+			t.cancel()
+		}
+		return
+	}
 	st := w.opt.Store
 	if st == nil {
 		return
@@ -120,7 +204,6 @@ func (w *Tab) downloadsDoes(what string, q url.Values) {
 	ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 	defer cancel()
 	list, err := st.WebDownloads(ctx, downloadsMost)
-	id, _ := strconv.ParseInt(q.Get("id"), 10, 64)
 	i := slices.IndexFunc(list, func(d settings.WebDownload) bool { return d.ID == id })
 	told := ""
 	switch {
@@ -139,6 +222,8 @@ func (w *Tab) downloadsDoes(what string, q url.Values) {
 				told += ", but it's still on your device"
 			}
 		}
+	case what == "retry":
+		w.tryAgain(content.WindowAsk{URL: list[i].URL})
 	case what == "open" || what == "show":
 		err = w.openFile(list[i].Name, list[i].Path, what == "show")
 	}
@@ -189,11 +274,7 @@ func (w *Tab) noteDownload(dl *downloadResult) {
 		}
 	}
 	w.win.keep("gomium-history", func(ctx context.Context) { _ = w.opt.Store.WebDownloadPut(ctx, d, time.Now()) })
-	for _, t := range w.win.tabs {
-		if t.currentURL() == DownloadsURL {
-			t.reload()
-		}
-	}
+	w.showAgain(DownloadsURL)
 }
 
 // ledBy is the origin to name as where a download comes from

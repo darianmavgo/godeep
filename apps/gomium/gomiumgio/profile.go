@@ -39,6 +39,7 @@ type Profile struct {
 	forgets          forgetting
 	marks            *marking
 	unlisted         unlisted
+	arrivals         arrivals
 	run              func(name string, fn func())
 	own              bool // the fetcher was made here
 
@@ -298,6 +299,7 @@ func (p *Profile) leave(ctx context.Context) {
 			return
 		}
 	}
+	p.arrivals.close(ctx)
 	p.forgets.end()
 	p.shared.Close()
 	if p.stopCache != nil {

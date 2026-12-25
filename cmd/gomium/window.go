@@ -41,6 +41,19 @@ func saveAs(mode fs.FileMode) func(context.Context, string, []byte) (string, err
 	}
 }
 
+// beginDownload begins one in the Downloads folder.
+func beginDownload(_ context.Context, name string) (gomiumgio.DownloadFile, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	f, err := beginIn(filepath.Join(home, "Downloads"), name)
+	if err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
 func window(opts *gomium.CLIOptions) {
 	go func() {
 		if err := runWindow(context.Background(), opts, hostStore(false)); err != nil {
@@ -164,8 +177,9 @@ func (b *browser) window(profile *gomiumgio.Profile, target string, made func(*g
 	// The colors of godeep's default style, kernel/wm/styles/godeep.gss.
 	th := panel.Theme(rgb(0x2b, 0x2d, 0x31), rgb(0xe8, 0xea, 0xed), rgb(0x00, 0xbc, 0xd7), nil, nil)
 	gopt := gomiumgio.Options{
-		ReadFile:     func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
-		SaveDownload: saveAs(0o644),
+		ReadFile:       func(_ context.Context, path string) ([]byte, error) { return os.ReadFile(path) },
+		SaveDownload:   saveAs(0o644),
+		CreateDownload: beginDownload,
 		ChooseFiles: func(ctx context.Context, ask content.FileAsk) ([]content.ChosenFile, error) {
 			return chooseFiles(ctx, handle.Load(), ask)
 		},

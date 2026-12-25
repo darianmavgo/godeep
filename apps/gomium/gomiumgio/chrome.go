@@ -298,6 +298,7 @@ var toolHints = map[string]string{
 	"account":      "Your Gomium",
 	"more":         "Customize and control Gomium",
 	"menudownload": "Downloads",
+	"downloading":  "1 download in progress",
 }
 
 func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
@@ -318,6 +319,9 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		}
 		if !on {
 			col = w.pal.off
+		}
+		if c == &w.win.loads.btn && w.win.loads.active(gtx) {
+			col = w.pal.accent
 		}
 		r, bg := image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), color.NRGBA{}
 		if m := &w.win.menu; hold != nil && m.of == hold && len(m.items) > 0 {
@@ -359,7 +363,13 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	if l := &w.win.loads; l.buttonShown(gtx) {
 		cx := width - gtx.Dp(23+2*toolPitch) - wider
 		end += gtx.Dp(toolPitch)
-		button(&l.btn, cx, "menudownload", true)
+		if n, part := l.going(gtx.Now); n > 0 {
+			button(&l.btn, cx, "downloading", true)
+			w.progressRing(gtx, image.Pt(cx, mid), part)
+			w.loadsBadge(gtx, image.Pt(cx, mid), n)
+		} else {
+			button(&l.btn, cx, "menudownload", true)
+		}
 		if l.active(gtx) { // PinnedActionToolbarButton's line under the icon
 			fillAt(gtx, w.pal.accent, image.Rect(cx-gtx.Dp(8), mid+gtx.Dp(14), cx+gtx.Dp(8), mid+gtx.Dp(16)))
 		}

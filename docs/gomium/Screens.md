@@ -48,8 +48,8 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 38 | Address bar | suggestions from the search engine | built, off | source |
 | 39 | Address bar | hints on buttons when the mouse rests on them | the same, also for what a page gives a title. Shapes in an SVG picture have that of the picture; form fields have no hint of their own | done |
 | 40 | Star | a bubble with name and folder after a click | the same, compared in real windows; "Choose another folder..." opens a list of them, not Chromium's editor | done |
-| 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
-| 42 | Downloads page | pause, resume, cancel, retry | none | source |
+| 41 | Downloads | a button in the toolbar with progress and a bubble | the same button with the ring and the number, the same list with bar, time left, pause, resume and cancel; a file that failed starts over (Chromium goes on where it ended, if the server can); no list of files that another window saved; no question when the last window closes during a download | partly |
+| 42 | Downloads page | pause, resume, cancel, retry | the same; "Retry" starts over | done |
 | 43 | Toolbar | side panel, extensions, pinned buttons | none | source |
 | 44 | Back and Forward | a list of pages when the button is held | the same: hold, pull down or right click; 12 pages, then the last one of each site before. Measured in Chromium, Gomium only drawn off screen | done |
 | 45 | New tab page | "Customize Chromium" with colours and pictures in a side panel | "Customize Gomium" | seen |

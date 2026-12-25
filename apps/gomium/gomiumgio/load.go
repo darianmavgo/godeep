@@ -37,7 +37,7 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		if isBookmarks(trimmed) {
 			st = w.win.saved
 		}
-		p, n, err := loadBuiltInPage(ctx, trimmed, view.w, view.h, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gomium-subresource"), w.seat, w.opt.Files, w.win.profile.allTold, w.win.incognito())
+		p, n, err := loadBuiltInPage(ctx, trimmed, view.w, view.h, f, st, fallbackBM, fallbackHist, w.pal.light, w.poke, w.spawnFor(ctx, "gomium-subresource"), w.seat, w.opt.Files, w.win.profile.allTold, w.win.incognito(), w.win.profile.arrivals.now)
 		return p, nil, n, trimmed, err
 	}
 	readLocal := os.ReadFile
@@ -136,6 +136,7 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 	f := w.webFetcher(ctx)
 	start := time.Now()
 	in := content.NewIncoming()
+	in.Files = true
 	in.OnHead = func() {
 		if ctx.Err() == nil {
 			w.answered.Store(true)
@@ -160,6 +161,9 @@ func (w *Tab) loadWeb(ctx, load context.Context, req fetch.Request, from content
 		finalURL = withFragment(res.URL, req.URL)
 	}
 	ct, cd := fetch.ContentType(res.Header), res.Header.Get("Content-Disposition")
+	if in.IsFile() {
+		return nil, w.transferred(ctx, in, res, req, from, finalURL, start), 0, finalURL, nil
+	}
 	if whole && isDownloadResponse(ct, cd, res.Body) {
 		return nil, w.saved(ctx, from, "", finalURL, res), len(res.Body), finalURL, nil
 	}

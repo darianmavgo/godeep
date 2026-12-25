@@ -1,16 +1,20 @@
 package sh
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"io/fs"
+	"math/rand/v2"
 	"net"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gioui.org/layout"
@@ -21,6 +25,7 @@ import (
 	"godeep/apps/sqliter"
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/proc"
+	"godeep/kernel/vfs"
 	"godeep/kernel/wm"
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
@@ -196,6 +201,9 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			ReadFile: read,
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
 				return saveGomiumDownload(dctx, env, filename, data)
+			},
+			CreateDownload: func(dctx context.Context, filename string) (gomiumgio.DownloadFile, error) {
+				return createGomiumDownload(dctx, env, filename)
 			},
 			ChooseFiles:    fileChooser(env),
 			Fetcher:        webFetcher,
@@ -387,24 +395,72 @@ func bindGomiumWebRTC(ctx context.Context, env Env, mgr *webrtc.Manager, pcID st
 }
 
 func saveGomiumDownload(ctx context.Context, env Env, filename string, data []byte) (string, error) {
-	clean := gomiumgio.SanitizeDownloadFilename(filename)
-	w, relDir, err := writable(ctx, env, "/Volumes/GODEEPDATA/Downloads")
-	basePrefix := "/Volumes/GODEEPDATA/Downloads"
+	f, err := createGomiumDownload(ctx, env, filename)
 	if err != nil {
-		w, relDir, err = writable(ctx, env, "ram:/Downloads")
-		basePrefix = "ram:/Downloads"
-		if err != nil {
-			return "", err
-		}
-	}
-	_ = w.Mkdir(relDir)
-
-	candidate := dedupeDownloadName(w, relDir, clean)
-	relPath := path.Join(relDir, candidate)
-	if err := w.WriteFile(relPath, data); err != nil {
 		return "", err
 	}
-	return basePrefix + "/" + candidate, nil
+	if _, err := f.Write(data); err != nil {
+		f.Drop()
+		return "", err
+	}
+	return f.Keep()
+}
+
+// gomiumDownload is a file in the folder for downloads that is still coming. Until
+// it is whole its name is as Chromium has it, so that nobody takes it for the file.
+type gomiumDownload struct {
+	vol       vfs.Writable
+	dir, base string // the folder on vol, and as a path of the shell
+	part      string // in dir
+	name      string // that it is to have
+	file      io.WriteCloser
+	buf       *bufio.Writer
+}
+
+// downloadNames is held from looking for a free name until a file has it.
+var downloadNames sync.Mutex
+
+func createGomiumDownload(ctx context.Context, env Env, filename string) (*gomiumDownload, error) {
+	d := &gomiumDownload{base: "/Volumes/GODEEPDATA/Downloads", name: gomiumgio.SanitizeDownloadFilename(filename)}
+	var err error
+	if d.vol, d.dir, err = writable(ctx, env, d.base); err != nil {
+		d.base = "ram:/Downloads"
+		if d.vol, d.dir, err = writable(ctx, env, d.base); err != nil {
+			return nil, err
+		}
+	}
+	_ = d.vol.Mkdir(d.dir)
+	downloadNames.Lock()
+	defer downloadNames.Unlock()
+	d.part = dedupeDownloadName(d.vol, d.dir, fmt.Sprintf("Unconfirmed %d.crdownload", rand.IntN(1e6)))
+	if d.file, err = d.vol.Create(path.Join(d.dir, d.part)); err != nil {
+		return nil, err
+	}
+	d.buf = bufio.NewWriterSize(d.file, 1<<20) // a volume may write each part for itself
+	return d, nil
+}
+
+func (d *gomiumDownload) Write(p []byte) (int, error) { return d.buf.Write(p) }
+
+// Keep gives the file its name, or one with a number if another has that.
+func (d *gomiumDownload) Keep() (string, error) {
+	if err := cmp.Or(d.buf.Flush(), d.file.Close()); err != nil {
+		_ = d.vol.Remove(path.Join(d.dir, d.part))
+		return "", err
+	}
+	downloadNames.Lock()
+	defer downloadNames.Unlock()
+	name := dedupeDownloadName(d.vol, d.dir, d.name)
+	if err := d.vol.Rename(path.Join(d.dir, d.part), path.Join(d.dir, name)); err != nil {
+		_ = d.vol.Remove(path.Join(d.dir, d.part))
+		return "", err
+	}
+	return d.base + "/" + name, nil
+}
+
+func (d *gomiumDownload) Drop() {
+	_ = d.file.Close()
+	_ = d.vol.Remove(path.Join(d.dir, d.part))
 }
 
 func dedupeDownloadName(f fs.FS, dir, filename string) string {

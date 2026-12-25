@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -70,6 +71,8 @@ type Window struct {
 	account   accountCard
 	searchAt  image.Rectangle // the button's place
 	loads     loadList
+	toldMu    sync.Mutex
+	told      []*downloadResult // for the list of downloads
 	starred   starBubble
 	zoomed    zoomBubble
 	shows     int // how often a tab was shown, see Tab.shown

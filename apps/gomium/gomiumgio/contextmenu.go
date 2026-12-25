@@ -277,9 +277,7 @@ func (w *Tab) saveOwn(a content.WindowAsk, picture bool) {
 	if picture {
 		header = http.Header{"Accept": {w.win.ensureFetcher().Mode().Get("request.accept.image")}}
 	}
-	w.getFile(a, fetch.Request{Cache: "force-cache", Header: header}, func(name, at string, res *fetch.Response) *downloadResult {
-		return w.store(w.ctx, name, at, res)
-	})
+	w.getFile(a, fetch.Request{Cache: "force-cache", Header: header}, false)
 }
 
 // savePicture saves img as a PNG file.
