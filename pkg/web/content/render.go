@@ -114,6 +114,7 @@ type Options struct {
 	IframeDepth         int                      // how many pages it is in
 	around              []string                 // their addresses
 	ancestors           []string                 // their origins, the nearest first
+	maker               *url.URL                 // see clientURL
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
 	frameCount          *atomic.Int32            // frames in the tab; nil for its page
@@ -461,6 +462,7 @@ type Page struct {
 	iframeDepth                           int
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
+	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
 	manifest                              string                   // the web app manifest that was asked for, as its link has it
@@ -877,6 +879,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		iframeDepth:         opt.IframeDepth,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
+		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),

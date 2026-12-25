@@ -455,6 +455,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		IframeDepth:    p.iframeDepth + 1,
 		around:         p.addresses(),
 		ancestors:      append([]string{own}, p.ancestors...),
+		maker:          p.clientURL(),
 		place:          p.windowIn(n),
 		onConsole:      p.showConsole,
 		frameCount:     p.frameCount,
