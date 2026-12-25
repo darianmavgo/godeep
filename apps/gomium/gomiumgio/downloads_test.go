@@ -168,7 +168,7 @@ func TestGomiumDownloadsAndViewersIntegration(t *testing.T) {
 	if tab.web.page != origPage {
 		t.Fatalf("failed download replaced current tab page")
 	}
-	if r := loads.rows[0]; !loads.open || r.name() != "fail.bin" || r.status(nil, time.Now()) != "Download error" {
+	if r := loads.rows[0]; !loads.open || r.name() != "fail.bin" || r.status(nil, time.Now()) != "Something went wrong" {
 		t.Errorf("a failed download: %q %q", r.name(), r.status(nil, time.Now()))
 	}
 	loads.shut()

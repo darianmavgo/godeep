@@ -62,6 +62,8 @@ func builtInURL(target string) string {
 		host = "newtab"
 	case scheme == "godeep" && (host == "go" || host == "shortcut" || host == "customize"):
 		host = "newtab/" + host
+	case scheme != "godeep" && host == "help": // chrome_url_rewrites, and about:help
+		host, tail = "settings", "/help"
 	}
 	if tail == "/" {
 		tail = ""
@@ -226,7 +228,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 			return HomeURL, false
 		}
 		w.downloadsDoes(what, q)
-		return DownloadsURL, what == "open" || what == "show"
+		return DownloadsURL, what != "clear" && what != "remove"
 	}
 	if what, ok := strings.CutPrefix(where, marksDo); ok {
 		if !isBookmarks(w.currentURL()) {
@@ -307,7 +309,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 
 // loadBuiltInPage builds a content.Page for the browser's own pages. The
 // page needs no network: its tiles have the icons that visits have left.
-func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager, sites func(context.Context) ([]settings.WebSiteSetting, error)) (*content.Page, int, error) {
+func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager, sites func(context.Context) ([]settings.WebSiteSetting, error), incognito bool, going func() []*arrival) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
 	query, isHistory := historyQuery(pageURL)
@@ -379,14 +381,22 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 				return nil, 0, err
 			}
 		}
-		markup = downloadsPageHTML(list, files, time.Now(), light)
+		var now []*arrival
+		if going != nil {
+			now = going()
+		}
+		markup = downloadsPageHTML(now, list, files, time.Now(), light)
 	case HomeURL:
+		if incognito {
+			markup = incognitoPageHTML(f.Cookies != nil && f.Cookies.BlocksThirdParty())
+			break
+		}
 		tiles, _ := startTiles(ctx, st, fallbackHist, f.Mode().Int("newtab.most_visited"))
 		p, _ := readSearch(ctx, st)
 		markup = startPageHTML(tiles, len(tiles) < f.Mode().Int("newtab.shortcuts"), light, searchHint(engineOf(f.Mode(), p)), func(page string) string {
 			return content.NewIcons(st).DataOf(ctx, page)
 		})
-	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL:
+	case SettingsURL, SearchEnginesURL, appearanceURL, startupURL, privacyURL, clearDataURL, autofillURL, cookiesURL, aboutURL:
 		p, err := readSearch(ctx, st)
 		if err != nil {
 			return nil, 0, err

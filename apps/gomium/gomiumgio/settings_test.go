@@ -66,6 +66,9 @@ const switches = `[...document.querySelectorAll("[role=switch], [role=radio]")].
 func TestSettingsPage(t *testing.T) {
 	st := settings.Open(memfs.New("GODEEPDATA"))
 	r := openWith(t, st, SettingsURL)
+	if got := r.eval("document.title"); got != "Settings" {
+		t.Errorf("the title is %q", got)
+	}
 	win := r.win
 	if got := r.eval(switches); got != "home mru" {
 		t.Fatalf("at first: %s", got)

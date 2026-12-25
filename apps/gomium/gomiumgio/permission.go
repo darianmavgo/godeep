@@ -102,17 +102,28 @@ func (p *Profile) told(ctx context.Context, site, kind string) settings.WebSiteS
 	p.sites.mu.Lock()
 	s, ok := p.sites.own[k]
 	p.sites.mu.Unlock()
-	if ok || p.store == nil {
+	if ok {
 		return s
 	}
-	all, err := p.store.WebSiteSettings(ctx)
-	if err != nil {
-		return settings.WebSiteSetting{}
+	if s, ok := storedAnswer(ctx, p.store, k); ok {
+		return s
 	}
-	if i := slices.IndexFunc(all, func(s settings.WebSiteSetting) bool { return s.Site == site && s.Kind == kind }); i >= 0 {
-		return all[i]
+	if s, _ := storedAnswer(ctx, p.below, k); s.Answer == "block" || slices.Contains(inherited, kind) {
+		return s
 	}
 	return settings.WebSiteSetting{}
+}
+
+func storedAnswer(ctx context.Context, st *settings.Store, k siteKind) (settings.WebSiteSetting, bool) {
+	if st == nil {
+		return settings.WebSiteSetting{}, false
+	}
+	all, err := st.WebSiteSettings(ctx)
+	i := slices.IndexFunc(all, func(s settings.WebSiteSetting) bool { return s.Site == k.site && s.Kind == k.kind })
+	if err != nil || i < 0 {
+		return settings.WebSiteSetting{}, false
+	}
+	return all[i], true
 }
 
 // state is what a site may, as navigator.permissions says it, but for what a

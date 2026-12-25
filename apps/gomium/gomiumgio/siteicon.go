@@ -47,11 +47,19 @@ func (ws *webState) icon() image.Image {
 
 // siteIcon draws the icon of t's site, or the globe, in a box of side px at at.
 func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
-	if name := ownIcon(t.web.url()); name != "" {
+	if name := w.pageIcon(t.web.url()); name != "" {
 		drawIcon(gtx, name, at.Add(image.Pt(px/2, px/2)), px, w.pal.icon)
 		return
 	}
 	w.drawSite(gtx, &t.icon, t.web.icon(), at, px)
+}
+
+// pageIcon is ownIcon as it is in w.
+func (w *Window) pageIcon(at string) string {
+	if name := ownIcon(at); name != "product" || !w.incognito() {
+		return name
+	}
+	return "incognito"
 }
 
 // ownIcon is the icon of one of Gomium's own pages

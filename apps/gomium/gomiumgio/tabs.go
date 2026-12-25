@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -70,7 +71,10 @@ type Window struct {
 	account   accountCard
 	searchAt  image.Rectangle // the button's place
 	loads     loadList
+	toldMu    sync.Mutex
+	told      []*downloadResult // for the list of downloads
 	starred   starBubble
+	zoomed    zoomBubble
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
@@ -79,6 +83,7 @@ type Window struct {
 	picks     map[*Tab]*widget.Clickable
 	closes    map[*Tab]*widget.Clickable
 
+	saved          *settings.Store // the person's; opt.Store is it too, but in an incognito window
 	bookmarks      []settings.WebBookmark
 	markRoot       *settings.WebBookmarkNode // nil without a store
 	quits          int                       // of the profile, that it has heeded
@@ -103,8 +108,12 @@ func New(th *material.Theme, opt Options, target string) *Window {
 		prof = (*Profiles)(nil).Use("", func() *fetch.Fetcher { return opt.Fetcher })
 	}
 	prof.start(opt)
+	saved := opt.Store
+	if prof.incognito {
+		opt.Store = prof.store
+	}
 	w := &Window{
-		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), profile: prof,
+		th: th, opt: opt, pal: pick(th), wake: make(chan struct{}, 1), profile: prof, saved: saved,
 		picks: map[*Tab]*widget.Clickable{}, closes: map[*Tab]*widget.Clickable{},
 		bookmarkSet: map[string]bool{},
 	}
@@ -118,11 +127,15 @@ func New(th *material.Theme, opt Options, target string) *Window {
 	w.windows.AllowPopups = opt.AllowPopups
 	w.windows.Shares(prof.shared)
 	w.icons = content.NewIcons(w.opt.Store)
+	if prof.incognito {
+		w.pal = darkPalette()
+		w.icons.ReadsToo(saved)
+	}
 	w.scores = engagement.New(opt.Store)
 	w.loadBrowserData()
 	w.watchMemory()
 	w.tabs = []*Tab{newTab(w, nil)}
-	if first, cur := w.firstTabs(); len(first) > 0 && prof.users <= 1 && isHomeURL(target) {
+	if first, cur := w.firstTabs(); len(first) > 0 && !prof.incognito && prof.users <= 1 && isHomeURL(target) {
 		w.tab().navigate(first[0], true)
 		for _, at := range first[1:] {
 			w.openTab(at, false)
@@ -220,7 +233,7 @@ func (w *Window) openWindowFrom(from content.Referral, target string) {
 		return
 	}
 	if !w.tab().handed(target) {
-		w.opt.NewWindow("", func(to *Window) { to.tab().navigateFrom(from, target, true) })
+		w.opt.NewWindow("", w.incognito(), func(to *Window) { to.tab().navigateFrom(from, target, true) })
 	}
 }
 
@@ -330,6 +343,7 @@ func (w *Window) Frame(gtx layout.Context) {
 		gtx.Execute(op.InvalidateCmd{At: at})
 	}
 	w.mayQuit()
+	w.showHanded()
 	w.departures(gtx)
 	w.menuEvents(gtx)
 	w.keys(gtx)
@@ -389,6 +403,8 @@ func (w *Window) keys(gtx layout.Context) {
 			w.newTab(gtx)
 		case do == cmdNewWindow:
 			w.newWindow()
+		case do == cmdNewIncognito:
+			w.newIncognito()
 		case do == cmdReopen:
 			w.reopen()
 		case do == cmdFullScreen:

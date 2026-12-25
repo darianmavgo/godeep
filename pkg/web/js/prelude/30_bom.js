@@ -799,7 +799,7 @@
       if (_int.__firstPage) __host("leads");
       if (!mayLead()) return;
       sync();
-      if (next.protocol === "javascript:") { host("navigate", next.href); return; }
+      if (next.protocol === "javascript:") { host("navigate", next.href, "asked"); return; } // also by the script of another page
       const type = how !== "auto" ? how : next.href === cur.href || loading() ? "replace" : "push";
       if (next.href.includes("#") && next.href.split("#")[0] === cur.href.split("#")[0]) { toFragment(type, next.href); return; }
       if (!leaves(type, next.href)) return;

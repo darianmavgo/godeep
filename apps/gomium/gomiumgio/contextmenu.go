@@ -116,6 +116,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		add(menuItem{label: "Open link in new &tab", act: open(m.Link)}, true)
 		if w.opt.NewWindow != nil {
 			add(menuItem{label: "Open link in new &window", icon: "openinnew", act: openWindow(m.Link)}, true)
+			add(menuItem{label: "Open link in inco&gnito window", icon: "incognito", act: func(layout.Context) { w.win.openIncognito(m.Link) }}, !w.win.incognito())
 		}
 		sep()
 		add(menuItem{label: "Save lin&k as...", act: save(m.Link)}, savable(m.Link))
@@ -276,9 +277,7 @@ func (w *Tab) saveOwn(a content.WindowAsk, picture bool) {
 	if picture {
 		header = http.Header{"Accept": {w.win.ensureFetcher().Mode().Get("request.accept.image")}}
 	}
-	w.getFile(a, fetch.Request{Cache: "force-cache", Header: header}, func(name, at string, res *fetch.Response) *downloadResult {
-		return w.store(w.ctx, name, at, res)
-	})
+	w.getFile(a, fetch.Request{Cache: "force-cache", Header: header}, false)
 }
 
 // savePicture saves img as a PNG file.

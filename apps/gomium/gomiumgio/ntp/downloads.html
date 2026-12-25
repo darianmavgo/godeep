@@ -12,8 +12,9 @@ svg{width:20px;height:20px;fill:{{.Dim}}}
 #bar .logo{flex:none;width:24px;height:24px;fill:{{.Text}}}
 main{padding:56px 24px 24px}
 h2,.item{box-sizing:border-box;width:80%;min-width:550px;max-width:680px}
-h2{margin:21px auto 6px;padding:8px 0 4px;font-size:14px;font-weight:400;letter-spacing:.25px}
-.item{display:flex;margin:6px auto;min-height:75px;border-radius:8px;background:{{.Off}}}
+h2{margin:21px auto 0;padding:8px 0 4px;font-size:14px;font-weight:400;letter-spacing:.25px}
+main>h2:not(:first-child){margin-top:27px}
+.item{position:relative;display:flex;margin:12px auto;min-height:75px;border-radius:8px;background:{{if $.Light}}#dde3ea{{else}}#333537{{end}}}
 .item.on{background:{{.Card}};box-shadow:0 1px 2px #0003,0 1px 3px 1px #0002}
 .item>svg{flex:none;width:32px;height:32px;margin:18px 24px}
 .item>div{flex:1;min-width:0;padding:18px 16px 16px 0}
@@ -21,11 +22,21 @@ h2{margin:21px auto 6px;padding:8px 0 4px;font-size:14px;font-weight:400;letter-
 .name>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .name a{color:{{.Accent}}}
 .item:not(.on) .name>span:first-child{text-decoration:line-through}
+.item:not(.on)>svg{opacity:.5}
+.item:not(.on) .name>*{color:{{if $.Light}}inherit{{else}}#9aa0a6{{end}}}
 .tag{flex:none;margin-left:12px;color:{{.Dim}}}
 .from{margin-top:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .item>.do{display:flex;flex:none;gap:12px;margin:12px 12px 0;padding:0}
 .do a{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:16px}
 .do a:hover{background:{{.Hover}}}
+.says{margin-top:16px}
+.bar{height:4px;margin:16px 0;border-radius:2px;background:{{.Page}};overflow:hidden}
+.bar i{display:block;height:4px;border-radius:2px;background:{{.Accent}}}
+.bar.any i{width:25%;animation:along 2s linear infinite}
+@keyframes along{from{margin-left:-25%}to{margin-left:100%}}
+.menu{position:absolute;right:12px;top:12px;z-index:2;min-width:128px;padding:8px 0;border-radius:4px;background:{{.Page}};box-shadow:0 1px 2px #0004,0 2px 6px 2px #0003}
+.do .menu a{display:block;width:auto;height:32px;padding:0 24px;border-radius:0;color:{{.Text}};font-size:12px;line-height:32px;text-decoration:none}
+.do .menu a:hover{background:{{.Hover}}}
 #none{display:flex;flex-direction:column;align-items:center;justify-content:center;height:calc(100vh - 54px);margin-bottom:-32px;color:{{.Dim}};font-size:16px;font-weight:500}
 #none img{height:144px;margin-bottom:32px}
 .button{box-sizing:border-box;display:inline-block;height:32px;padding:5px 16px;border:1px solid {{.Edge}};border-radius:16px;color:{{.Accent}};font-weight:500;text-decoration:none}
@@ -34,8 +45,8 @@ h2{margin:21px auto 6px;padding:8px 0 4px;font-size:14px;font-weight:400;letter-
 <div id="bar"><h1><svg class="logo" viewBox="0 0 24 24"><path d="M5.225 10.265A6.996 6.996 0 0 1 12 5h9.733a11.976 11.976 0 0 0-19.512.061l3.004 5.204zM22.898 7h-6.003a6.979 6.979 0 0 1 1.162 8.498l.008.004-4.872 8.438A11.98 11.98 0 0 0 22.898 7zm-9.009 11.735A6.964 6.964 0 0 1 5.944 15.5l-.004.002-4.87-8.435a11.98 11.98 0 0 0 9.812 16.877l3.007-5.21z"/><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"/></svg>Download history</h1><label><svg viewBox="0 -960 960 960"><path d="{{.Search}}"/></svg><input id="search" type="search" placeholder="Search download history" aria-label="Search download history" autofocus></label><div>{{if .Items}}<a class="button" id="clear" href="chrome://downloads/clear">Clear all</a>{{end}}</div></div>
 <main>
 {{range .Items}}{{with .Date}}<h2>{{.}}</h2>
-{{end}}<div class="item{{if .There}} on{{end}}" data-text="{{.Find}}"><svg viewBox="0 0 24 24"><path d="{{$.File}}"/></svg><div><div class="name">{{if .There}}<a href="{{.Open}}" title="{{.Name}}">{{.Name}}</a>{{else}}<span title="{{.Name}}">{{.Name}}</span><span class="tag">{{.Tag}}</span>{{end}}</div>{{with .From}}<div class="from">From {{.}}</div>{{end}}</div>
-<div class="do">{{with .URL}}<a class="link" href="#" data-url="{{.}}" title="Copy download link" aria-label="Copy download link"><svg viewBox="0 0 24 24"><path d="{{$.Link}}"/></svg></a>{{end}}{{if .Folder}}<a class="folder" href="{{.Folder}}" title="{{$.Show}}" aria-label="{{$.Show}}"><svg viewBox="0 0 24 24"><path d="{{$.FolderIcon}}"/></svg></a>{{end}}<a class="remove" href="{{.Remove}}" title="Delete from history" aria-label="Delete from history"><svg viewBox="0 0 24 24"><path d="{{$.Clear}}"/></svg></a></div></div>
+{{end}}<div class="item{{if .There}} on{{end}}" {{if .Going}} id="d{{.ID}}"{{end}} data-text="{{.Find}}"><svg viewBox="0 0 24 24"><path d="{{$.File}}"/></svg><div><div class="name">{{if .Going}}<span title="{{.Name}}">{{.Name}}</span>{{else if .There}}<a href="{{.Open}}" title="{{.Name}}">{{.Name}}</a>{{else}}<span title="{{.Name}}">{{.Name}}</span><span class="tag">{{.Tag}}</span>{{end}}</div><div class="from">{{with .From}}From {{.}}{{end}}</div>{{if .Going}}<div class="says"></div><div class="bar"><i></i></div>{{end}}</div>
+<div class="do">{{with .URL}}<a class="link" href="#" data-url="{{.}}" title="Copy download link" aria-label="Copy download link"><svg viewBox="0 0 24 24"><path d="{{$.Link}}"/></svg></a>{{end}}{{if .Folder}}<a class="folder" href="{{.Folder}}" title="{{$.Show}}" aria-label="{{$.Show}}"><svg viewBox="0 0 24 24"><path d="{{$.FolderIcon}}"/></svg></a>{{end}}{{if or .Going .Retry}}<a class="more" href="#" title="More actions" aria-label="More actions for {{.Name}}" aria-haspopup="menu"><svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg></a><div class="menu" role="menu" hidden>{{if .Going}}<a class="hold" role="menuitem" href="{{.Hold}}">Pause</a><a class="cancel" role="menuitem" href="{{.Cancel}}">Cancel</a>{{else}}<a class="retry" role="menuitem" href="{{.Retry}}">Retry</a>{{end}}</div>{{end}}{{if not .Going}}<a class="remove" href="{{.Remove}}" title="Delete from history" aria-label="Delete from history"><svg viewBox="0 0 24 24"><path d="{{$.Clear}}"/></svg></a>{{end}}</div></div>
 {{end}}<div id="none"{{if .Items}} hidden{{end}}><img alt="" src="{{.None}}"><span>Files you download appear here</span></div>
 </main>
 <script>
@@ -51,6 +62,27 @@ search.addEventListener("input", () => {
 	none.hidden = any;
 	none.lastChild.textContent = words.length ? "No search results found" : "Files you download appear here";
 });
+// now shows how far the files on their way are.
+function now(all) {
+	for (const g of all) {
+		const e = document.getElementById("d" + g.id);
+		if (!e) continue;
+		e.querySelector(".says").textContent = g.says;
+		e.querySelector(".hold").textContent = g.paused ? "Resume" : "Pause";
+		e.querySelector(".bar").classList.toggle("any", g.part < 0 && !g.paused);
+		e.querySelector(".bar i").style.width = g.part < 0 ? "" : g.part + "%";
+	}
+}
+now({{.Now}});
+const shut = () => { for (const m of document.querySelectorAll(".menu")) m.hidden = true; };
+for (const a of document.querySelectorAll(".more")) a.addEventListener("click", (e) => {
+	e.preventDefault();
+	const m = a.nextElementSibling, was = m.hidden;
+	shut();
+	m.hidden = !was;
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".more")) shut(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") shut(); });
 for (const a of document.querySelectorAll(".link")) a.addEventListener("click", (e) => {
 	e.preventDefault();
 	navigator.clipboard.writeText(a.dataset.url);

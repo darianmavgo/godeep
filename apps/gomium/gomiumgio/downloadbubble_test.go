@@ -79,7 +79,7 @@ func TestDownloadBubble(t *testing.T) {
 		t.Fatalf("the button: open %v, for a moment %v, %d files", l.open, l.peek, len(l.rows))
 	}
 	pass(time.Minute)
-	if got := l.rows[0].status(nil, r.now); !l.open || got != "Download error" {
+	if got := l.rows[0].status(nil, r.now); !l.open || got != "Something went wrong" {
 		t.Errorf("the failed one: %q", got)
 	}
 	click("file1.zip/folder")

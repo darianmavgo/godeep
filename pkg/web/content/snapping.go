@@ -51,7 +51,7 @@ func (p *Page) findSnapping() {
 		now := snap.Box{Rect: sn.Shows(w, h), Areas: sn.Areas}
 		now.Axes[0], now.Axes[1], now.Pair = sn.Style.SnapType.Axes()
 		if b != nil {
-			now.Most[0], now.Most[1] = b.ScrollRange()
+			now.Least, now.Most = b.ScrollLimits()
 		} else {
 			ew, eh, _ := p.boxIndex().ScrollSize(p.Doc.First("html"))
 			now.Most = [2]float64{max(0, ew-w), max(0, eh-h)}
@@ -96,7 +96,7 @@ func (p *Page) byHand(n *dom.Node) bool {
 }
 
 func sameSnapping(a, b *snap.Box) bool {
-	return a.Axes == b.Axes && a.Pair == b.Pair && a.Loose == b.Loose && a.Rect == b.Rect && a.Most == b.Most && a.Target == b.Target &&
+	return a.Axes == b.Axes && a.Pair == b.Pair && a.Loose == b.Loose && a.Rect == b.Rect && a.Least == b.Least && a.Most == b.Most && a.Target == b.Target &&
 		slices.EqualFunc(a.Areas, b.Areas, func(x, y snap.Area) bool { x.Focus = y.Focus; return x == y })
 }
 
@@ -349,7 +349,7 @@ func (p *Page) showFirst() {
 		if s.chosen[in] || scroller == nil || p.glideOf(in) != nil {
 			continue
 		}
-		at, most, ok := p.scrolledTo(in)
+		at, can, ok := p.scrolledTo(in)
 		x, y, w, h, okN := p.Rect(n)
 		if !ok || !okN {
 			continue
@@ -373,7 +373,7 @@ func (p *Page) showFirst() {
 			default:
 				to[i] += it[i] - see[i]
 			}
-			to[i] = p.whole(max(0, min(to[i], most[i])))
+			to[i] = p.whole(max(can[0][i], min(to[i], can[1][i])))
 		}
 		if to != at {
 			p.jump(in, to)

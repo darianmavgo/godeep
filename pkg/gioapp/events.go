@@ -26,8 +26,8 @@ type translator struct {
 	caret   bool // or just the caret
 }
 
-// wheelStepDp is how far one wheel click scrolls, in dp.
-const wheelStepDp = 40
+// WheelStep is how far one wheel click scrolls, in dp.
+const WheelStep = 40
 
 func (t *translator) when(e input.Event) time.Duration {
 	if t.start.IsZero() || e.Time.IsZero() {
@@ -102,7 +102,7 @@ func (t *translator) events(e input.Event) []event.Event {
 		pe := t.ptr(pointer.Scroll, e)
 		// DY > 0 is away from the user: the content moves down, Gio's
 		// scroll goes up (negative).
-		step := wheelStepDp * max(1, t.scale)
+		step := WheelStep * max(1, t.scale)
 		pe.Scroll = f32.Pt(float32(e.DX)*step, -float32(e.DY)*step)
 		return []event.Event{pe}
 	case input.KeyDown, input.KeyUp, input.KeyRepeat:

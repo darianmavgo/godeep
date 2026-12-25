@@ -29,6 +29,40 @@ func (b *Box) scrollport() bool {
 	return b.Clips() && b.Style.Overflow == "hidden" && b.Style.OverflowX != "clip" && b.Style.OverflowY != "clip"
 }
 
+// back reports whether b begins at its right, and at its bottom: what sticks out
+// there can't be seen, and what does at the other side can be scrolled to, with
+// positions below 0 (CSS Overflow 3, 2.2).
+func (b *Box) back() (x, y bool) {
+	st := b.Style
+	if st == nil || b.Anon || b.Node != nil && b.Node.Tag == "html" && b.Node.NS == "" {
+		return false, false // the window doesn't
+	}
+	if st.Display != "flex" && st.Display != "inline-flex" {
+		return st.RTL, false
+	}
+	turned := st.FlexWrap == "wrap-reverse"
+	switch st.FlexDirection { // which is turned round for text from the right
+	case "column":
+		return st.RTL != turned, false
+	case "column-reverse":
+		return st.RTL != turned, true
+	}
+	return st.FlexDirection == "row-reverse", turned
+}
+
+// ScrollLimits are the least and the greatest position that b can be scrolled to.
+func (b *Box) ScrollLimits() (lo, hi [2]float64) {
+	hi[0], hi[1] = b.ScrollRange()
+	x, y := b.back()
+	if x {
+		lo[0], hi[0] = 0-hi[0], 0
+	}
+	if y {
+		lo[1], hi[1] = 0-hi[1], 0
+	}
+	return lo, hi
+}
+
 // ScrollRange is how far what is in b can be moved.
 func (b *Box) ScrollRange() (x, y float64) {
 	w, h := b.scrollSize()
@@ -49,8 +83,8 @@ func (b *Box) ScrollTo(x, y float64) bool {
 	if !b.scrollport() {
 		return false
 	}
-	mx, my := b.ScrollRange()
-	x, y = max(0, min(x, mx)), max(0, min(y, my))
+	lo, hi := b.ScrollLimits()
+	x, y = max(lo[0], min(x, hi[0])), max(lo[1], min(y, hi[1]))
 	dx, dy := b.Scrolled[0]-x, b.Scrolled[1]-y
 	if dx == 0 && dy == 0 {
 		return false
@@ -113,14 +147,23 @@ func (b *Box) moveContents(dx, dy float64, abs, fixed bool) {
 func (b *Box) settle() {
 	from := [2]float64{b.X + b.BorderW[3] + b.Pad[3], b.Y + b.BorderW[0] + b.Pad[0]}
 	to := [2]float64{b.X + b.W - b.BorderW[1] - b.Pad[1], b.Y + b.H - b.BorderW[2] - b.Pad[2]}
+	backX, backY := b.back()
 	for i := range b.sticky {
 		s := &b.sticky[i]
 		c, st := s.box, s.box.Style
 		x := stick(c.X-c.stuck[0], c.W, from[0], to[0], st.Left, st.Right, st.FontSize)
 		y := stick(c.Y-c.stuck[1], c.H, from[1], to[1], st.Top, st.Bottom, st.FontSize)
-		if s.in == b { // and no further up or to the left than its margins let it
-			x = max(x, min(0, from[0]-b.Scrolled[0]+c.Margin[3]-(c.X-c.stuck[0])))
-			y = max(y, min(0, from[1]-b.Scrolled[1]+c.Margin[0]-(c.Y-c.stuck[1])))
+		if s.in == b { // and no further to where b begins than its margins let it
+			if backX {
+				x = min(x, max(0, to[0]-b.Scrolled[0]-c.Margin[1]-c.W-(c.X-c.stuck[0])))
+			} else {
+				x = max(x, min(0, from[0]-b.Scrolled[0]+c.Margin[3]-(c.X-c.stuck[0])))
+			}
+			if backY {
+				y = min(y, max(0, to[1]-b.Scrolled[1]-c.Margin[2]-c.H-(c.Y-c.stuck[1])))
+			} else {
+				y = max(y, min(0, from[1]-b.Scrolled[1]+c.Margin[0]-(c.Y-c.stuck[1])))
+			}
 		} else { // it stays in what holds it
 			p := s.in
 			x = max(min(0, p.X+p.BorderW[3]+p.Pad[3]+c.Margin[3]-(c.X-c.stuck[0])), min(x, max(0, p.X+p.W-p.BorderW[1]-p.Pad[1]-c.Margin[1]-c.W-(c.X-c.stuck[0]))))

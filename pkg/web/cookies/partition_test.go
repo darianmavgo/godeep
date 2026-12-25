@@ -3,10 +3,12 @@ package cookies
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/mode"
 )
 
 func TestPartitionKey(t *testing.T) {
@@ -91,4 +93,37 @@ func TestPartitionsAreSaved(t *testing.T) {
 	// A page that has no partition can't keep one.
 	j.SetCookiesInPartition(u, "", []*http.Cookie{{Name: "x", Value: "x", Secure: true, Partitioned: true}})
 	check(j, "", "plain")
+}
+
+// Without third-party cookies, only Partitioned ones are in other sites' pages.
+func TestThirdPartyCookies(t *testing.T) {
+	u, _ := url.Parse("https://widget.test/")
+	const other = "https://shop.test cross-site"
+	for _, c := range []struct {
+		how       string
+		incognito bool
+		blocked   bool
+	}{{"0", true, false}, {"1", false, true}, {"2", false, false}, {"2", true, true}} {
+		j := NewCookieJar()
+		if j.SetMode((*mode.Mode)(nil).With(thirdParty, c.how)); c.incognito {
+			j.Incognito()
+		}
+		j.SetCookies(u, []*http.Cookie{{Name: "own", Value: "1", Secure: true, SameSite: http.SameSiteNoneMode}})
+		j.SetCookiesInPartition(u, other, []*http.Cookie{
+			{Name: "third", Value: "1", Secure: true, SameSite: http.SameSiteNoneMode},
+			{Name: "part", Value: "1", Secure: true, SameSite: http.SameSiteNoneMode, Partitioned: true}})
+		want, own := "own=1; third=1; part=1", "own=1; third=1"
+		if c.blocked {
+			want, own = "part=1", "own=1"
+		}
+		if got := j.DocumentCookie(u, other); got != want || j.BlocksThirdParty() != c.blocked {
+			t.Errorf("%+v: %q in another site's page, want %q", c, got, want)
+		}
+		if got := j.DocumentCookie(u, PartitionKey(u, u, false)); got != own {
+			t.Errorf("%+v: %q in its own page, want %q", c, got, own)
+		}
+		if got := len(j.CookiesInPartition(u, other, false, false, http.MethodGet)); got != strings.Count(want, "=") {
+			t.Errorf("%+v: %d are sent", c, got)
+		}
+	}
 }

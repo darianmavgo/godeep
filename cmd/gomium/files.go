@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,45 @@ func saveIn(dir, name string, data []byte, mode fs.FileMode) (string, error) {
 		return to, err
 	}
 	return "", fs.ErrExist
+}
+
+// partFile is a download that is still coming, with another name until it is whole.
+type partFile struct {
+	*os.File
+	dir, name string // where it is to be
+}
+
+func beginIn(dir, name string) (*partFile, error) {
+	for {
+		f, err := os.OpenFile(filepath.Join(dir, fmt.Sprintf("Unconfirmed %d.crdownload", rand.IntN(1e6))), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &partFile{f, dir, name}, nil
+	}
+}
+
+func (f *partFile) Keep() (string, error) {
+	err := f.Close()
+	if err == nil {
+		var to string
+		if to, err = saveIn(f.dir, f.name, nil, 0o644); err == nil { // the name is taken now
+			if err = os.Rename(f.Name(), to); err == nil {
+				return to, nil
+			}
+			_ = os.Remove(to)
+		}
+	}
+	_ = os.Remove(f.Name())
+	return "", err
+}
+
+func (f *partFile) Drop() {
+	_ = f.Close()
+	_ = os.Remove(f.Name())
 }
 
 // extension is FilePath::Extension: that of a packed file has two parts, such as

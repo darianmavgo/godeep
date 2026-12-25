@@ -135,4 +135,7 @@ func (f *Fetcher) Prefer(key, value string) {
 	f.uaMu.Lock()
 	defer f.uaMu.Unlock()
 	f.mode = f.mode.With(key, value)
+	if f.Cookies != nil {
+		f.Cookies.SetMode(f.mode)
+	}
 }

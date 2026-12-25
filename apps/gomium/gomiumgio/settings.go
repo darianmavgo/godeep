@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/base64"
+	"fmt"
 	"html/template"
 	"net/url"
 	"slices"
@@ -44,6 +45,16 @@ const (
 	startupPages = "preference.session.startup_urls"
 )
 
+// thirdParty is CookieControlsMode: whether pages get cookies of other sites.
+const (
+	cookiesURL            = SettingsURL + "/cookies"
+	aboutURL              = SettingsURL + "/help"
+	helpURL               = "https://github.com/darianmavgo/godeep/tree/main/docs/gomium"
+	thirdParty            = "preference.profile.cookie_controls_mode"
+	thirdPartyNever       = "1"
+	thirdPartyInIncognito = "2" // blocked there only
+)
+
 // Values of onStartup: SessionStartupPref's.
 const (
 	startLast   = "1"
@@ -60,6 +71,7 @@ const (
 
 // Copied from Chromium (BSD-style license, The Chromium Authors).
 const (
+	iconProduct = "M5.225 10.265A6.996 6.996 0 0 1 12 5h9.733a11.976 11.976 0 0 0-19.512.061l3.004 5.204zM22.898 7h-6.003a6.979 6.979 0 0 1 1.162 8.498l.008.004-4.872 8.438A11.98 11.98 0 0 0 22.898 7zm-9.009 11.735A6.964 6.964 0 0 1 5.944 15.5l-.004.002-4.87-8.435a11.98 11.98 0 0 0 9.812 16.877l3.007-5.21zM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z" // in 24 by 24
 	iconPalette = "M480-96q-79 0-149-30t-122.5-82.5Q156-261 126-331T96-480q0-80 30.5-149.5t84-122Q264-804 335.5-834T488-864q78 0 146.5 27T754-763q51 47 80.5 110T864-518q0 96-67 163t-163 67h-68q-8 0-14 5t-6 13q0 15 15 25t15 53q0 37-27 66.5T480-96Zm0-384Zm-216 36q25 0 42.5-17.5T324-504q0-25-17.5-42.5T264-564q-25 0-42.5 17.5T204-504q0 25 17.5 42.5T264-444Zm120-144q25 0 42.5-17.5T444-648q0-25-17.5-42.5T384-708q-25 0-42.5 17.5T324-648q0 25 17.5 42.5T384-588Zm192 0q25 0 42.5-17.5T636-648q0-25-17.5-42.5T576-708q-25 0-42.5 17.5T516-648q0 25 17.5 42.5T576-588Zm120 144q25 0 42.5-17.5T756-504q0-25-17.5-42.5T696-564q-25 0-42.5 17.5T636-504q0 25 17.5 42.5T696-444ZM480-168q11 0 17.5-8.5T504-192q0-16-15-28t-15-50q0-38 26.5-64t64.5-26h69q66 0 112-46t46-112q0-115-88.5-194.5T488-792q-134 0-227 91t-93 221q0 130 91 221t221 91Z"
 	iconShield  = "M480-96q-135-33-223.5-153T168-515v-229l312-120 312 120v229q0 146-88.5 266T480-96Zm0-75q97-30 161.5-115.5T717-480H480v-307l-240 92v180q0 9 1 17.5t2 17.5h237v309Z"
 	iconLogins  = "M288-384q39.6 0 67.8-28.2Q384-440.4 384-480q0-39.6-28.2-67.8Q327.6-576 288-576q-39.6 0-67.8 28.2Q192-519.6 192-480q0 39.6 28.2 67.8Q248.4-384 288-384Zm0 144q-100 0-170-70T48-480q0-100 70-170t170-70q72 0 131 39t89 105h332q29.7 0 50.85 21.15Q912-533.7 912-504v192q0 29.7-21.15 50.85Q869.7-240 840-240H696q-29.7 0-50.85-21.15Q624-282.3 624-312v-72H508q-30 66-89 105t-131 39Zm166-216h242v144h48v-72q0-10.4 6.8-17.2 6.8-6.8 17.2-6.8 10.4 0 17.2 6.8 6.8 6.8 6.8 17.2v72h48v-192H454q-8-63-55.62-103.5Q350.77-648 288-648q-70 0-119 49t-49 119q0 70 49 119t119 49q62.77 0 110.38-40.5Q446-393 454-456Z"
@@ -101,7 +113,7 @@ func setTo(key, value string) template.URL {
 // isSettings reports whether at is one of the settings' pages.
 func isSettings(at string) bool {
 	at = builtInURL(at)
-	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || isSitePage(at)
+	return at == SettingsURL || at == SearchEnginesURL || at == appearanceURL || at == startupURL || at == privacyURL || at == clearDataURL || at == autofillURL || at == cookiesURL || at == aboutURL || isSitePage(at)
 }
 
 func settingsPalette(light bool) settingsColors {
@@ -115,7 +127,7 @@ const suggestOn = "preference.search.suggest_enabled"
 
 func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog template.HTML, told []settings.WebSiteSetting, kept []string, jar *cookies.CookieJar, icon func(page string) string) string {
 	of := at
-	if isSitePage(at) {
+	if isSitePage(at) || at == cookiesURL {
 		of = privacyURL
 	}
 	switch at {
@@ -140,6 +152,7 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 			d.Title = it[0]
 		}
 	}
+	d.Menu = append(d.Menu, settingsRow{Kind: "last", Name: "About Gomium", To: aboutURL, Icon: iconProduct, On: at == aboutURL})
 	add := func(r settingsRow) { d.Rows = append(d.Rows, r) }
 	toggle := func(key, id, name, sub string) {
 		add(settingsRow{Kind: "toggle", ID: id, Name: name, Sub: sub, On: m.Bool(key), To: setTo(key, strconv.FormatBool(!m.Bool(key)))})
@@ -158,6 +171,13 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		}
 	}
 	switch at {
+	case aboutURL:
+		d.Title = "About Gomium"
+		bits := 32 << (^uint(0) >> 63)
+		add(settingsRow{Kind: "product", Name: "Gomium", Icon: iconProduct})
+		add(settingsRow{Kind: "version", ID: "version", Name: fmt.Sprintf("Version %s (Developer Build) (%d-bit)", m.Get("browser_identity.version"), bits)})
+		add(settingsRow{Kind: "out", ID: "help", Name: "Get help with Gomium", To: helpURL})
+		add(settingsRow{Kind: "made", Name: "Gomium", Sub: "A port of Chromium to Go, part of GoDeep."})
 	case appearanceURL:
 		home := m.Get(homePage)
 		sub := "Disabled"
@@ -191,8 +211,34 @@ func settingsPageHTML(at string, m *mode.Mode, p searchPrefs, light bool, dialog
 		add(settingsRow{Kind: "open", ID: "passwords", Name: "Password Manager", Sub: "Saved passwords and whether to offer to save them", To: PasswordsURL})
 	case privacyURL:
 		add(settingsRow{Kind: "open", ID: "clear-data", Sign: "clear-data", Name: "Delete browsing data", Sub: "Delete history, cookies, cache, and more", To: clearDataURL})
+		sub := "Third-party cookies are allowed"
+		if m.Get(thirdParty) == thirdPartyNever {
+			sub = "Third-party cookies are blocked"
+		}
+		add(settingsRow{Kind: "open", ID: "third-party-cookies", Sign: "cookies", Name: "Third-party cookies", Sub: sub, To: cookiesURL})
 		add(settingsRow{Kind: "open", ID: "sites", Sign: "sites", Name: "Site settings", Sub: "Control what information websites can use and what content they can show you", To: sitesURL})
 		toggle(suggestOn, "suggest", "Improve search suggestions", "When you type in the address bar or search box, Gomium sends what you type to your default search engine to get better suggestions.")
+	case cookiesURL:
+		d.Title, d.Back = "Third-party cookies", privacyURL
+		add(settingsRow{Kind: "note", Name: "A site you visit can embed content from other sites, for example, images, ads, and text. Cookies set by these other sites are called third-party cookies."})
+		never := m.Get(thirdParty) == thirdPartyNever
+		says := func(rows ...[2]string) {
+			for _, r := range rows {
+				add(settingsRow{Kind: "note", In: true, Sign: r[0], Name: r[1]})
+			}
+		}
+		add(settingsRow{Kind: "radio", ID: "cookies-allow", Name: "Allow third-party cookies", On: !never, To: setTo(thirdParty, thirdPartyInIncognito)})
+		if !never {
+			says([2]string{"cookies", "Sites can use third-party cookies to personalize content and ads, and learn about actions you take on other sites"},
+				[2]string{"site-features", "Site features that rely on third-party cookies should work as expected"},
+				[2]string{"incognito", "When you're in Incognito mode, Gomium blocks sites from using third-party cookies"})
+		}
+		add(settingsRow{Kind: "radio", ID: "cookies-block", Name: "Block third-party cookies", On: never, To: setTo(thirdParty, thirdPartyNever)})
+		if never {
+			says([2]string{"cookies-off", "Sites can't use third-party cookies to personalize content and ads, and learn about actions you take on other sites"},
+				[2]string{"cookies", "Site features that rely on third-party cookies may not work"})
+		}
+		add(settingsRow{Kind: "open", ID: "all-sites", Name: "See all site data and permissions", To: allSitesURL})
 	case SearchEnginesURL:
 		now, list := engineOf(m, p), append(search.For(p.Country), p.Own...)
 		for _, key := range []string{now.Key, "duckduckgo"} {
@@ -280,7 +326,7 @@ func (w *Tab) setSetting(key, value string) {
 func (w *Tab) choose(key, value string) {
 	ctx, cancel := context.WithTimeout(w.ctx, 2*time.Second)
 	defer cancel()
-	if err := gomium.Choose(ctx, w.opt.Store, w.win.ensureFetcher().Mode().Name, key, value); err != nil {
+	if err := gomium.Choose(ctx, w.win.saved, w.win.ensureFetcher().Mode().Name, key, value); err != nil {
 		text := "Couldn't save the setting: " + err.Error()
 		if key == homePage || key == startupPages {
 			text = "Invalid URL"
@@ -367,7 +413,7 @@ func (w *Window) firstTabs() ([]string, int) {
 
 // tabsNow is what to keep, or false if nothing is.
 func (w *Window) tabsNow() (keptTabs, bool) {
-	if w.opt.Store == nil || w.ensureFetcher().Mode().Get(onStartup) != startLast {
+	if w.opt.Store == nil || w.incognito() || w.ensureFetcher().Mode().Get(onStartup) != startLast {
 		return keptTabs{}, false
 	}
 	now := keptTabs{Tabs: w.addresses()}

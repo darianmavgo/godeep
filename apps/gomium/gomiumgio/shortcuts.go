@@ -51,6 +51,7 @@ const (
 	cmdNextTab
 	cmdPreviousTab
 	cmdNewWindow
+	cmdNewIncognito
 	cmdReopen
 	cmdFullScreen
 	cmdCloseWindow
@@ -101,6 +102,7 @@ var macShortcuts = []keyCommand{
 	{cmdTabSearch, []chord{{cmd | shift, "A"}}},
 	{cmdFullScreen, []chord{{cmd | ctrl, "F"}}},
 	{cmdNewWindow, []chord{{cmd, "N"}}},
+	{cmdNewIncognito, []chord{{cmd | shift, "N"}}},
 	{cmdReopen, []chord{{cmd | shift, "T"}}},
 	{cmdCloseWindow, []chord{{cmd | shift, "W"}}},
 	{cmdNewTab, []chord{{cmd, "T"}}},
@@ -136,6 +138,7 @@ var otherShortcuts = []keyCommand{
 	{cmdDuplicate, []chord{{alt | shift, "D"}}},
 	{cmdFullScreen, []chord{{0, key.NameF11}}},
 	{cmdNewWindow, []chord{{ctrl, "N"}}},
+	{cmdNewIncognito, []chord{{ctrl | shift, "N"}}},
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
 	{cmdNewTab, []chord{{ctrl, "T"}}},
@@ -242,6 +245,10 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdBookmarkBar:
 		w.toggleBookmarkBar()
 	case cmdHistory:
+		if w.win.incognito() {
+			w.tellIncognito(aboutHistory)
+			return
+		}
 		w.navigate(HistoryURL, true)
 	case cmdFind:
 		w.OpenFind(gtx)
@@ -277,16 +284,20 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdForward:
 		w.goBack(1)
 	case cmdZoomIn:
-		w.ZoomIn()
+		w.zoomBy(w.ZoomIn)
 	case cmdZoomOut:
-		w.ZoomOut()
+		w.zoomBy(w.ZoomOut)
 	case cmdZoomReset:
-		w.ResetZoom()
+		w.zoomBy(w.ResetZoom)
 	case cmdHome:
 		w.navigate(w.win.home(), true)
 	case cmdDownloads:
 		w.win.showOwn(DownloadsURL)
 	case cmdClearData:
+		if w.win.incognito() {
+			w.tellIncognito(aboutClearing)
+			return
+		}
 		w.win.showOwn(clearDataURL)
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)

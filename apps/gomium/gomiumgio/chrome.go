@@ -1,7 +1,6 @@
 package gomiumgio
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 
@@ -52,6 +51,10 @@ func pick(th *material.Theme) palette {
 			ink: rgb(0x1f1f1f), icon: rgb(0x3c4043), dim: rgb(0x5f6368), off: rgb(0xababab), rule: rgb(0xe1e3e1), ruleStrong: rgb(0xc4c7c5),
 			head: rgb(0xedf2fa), accent: rgb(0x0b57d0), link: rgb(0x0b57d0), chosen: rgb(0xd3e3fd), code: house.Bad, body: rgb(0x202124)}
 	}
+	return darkPalette()
+}
+
+func darkPalette() palette {
 	return palette{
 		page: rgb(0x363840), bar: rgb(0x363840), strip: rgb(0x1c1e22), stripIdle: rgb(0x26282e), field: rgb(0x22242a), chip: rgb(0x363840),
 		ink: rgb(0xe8eaed), icon: rgb(0xdadbe5), dim: rgb(0xc2c3cc), off: rgb(0x74757e), rule: rgb(0x44474e), ruleStrong: rgb(0x5d5f68),
@@ -247,7 +250,7 @@ func (w *Window) tabButton(gtx layout.Context, t *Tab, active bool, sz image.Poi
 		return
 	}
 	if isHomeURL(t.currentURL()) {
-		drawIcon(gtx, "product", image.Pt(gtx.Dp(16), mid), gtx.Dp(16), w.pal.dim)
+		drawIcon(gtx, w.pageIcon(HomeURL), image.Pt(gtx.Dp(16), mid), gtx.Dp(16), w.pal.dim)
 		x = gtx.Dp(32)
 	}
 	col := w.pal.dim
@@ -295,6 +298,7 @@ var toolHints = map[string]string{
 	"account":      "Your Gomium",
 	"more":         "Customize and control Gomium",
 	"menudownload": "Downloads",
+	"downloading":  "1 download in progress",
 }
 
 func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
@@ -306,6 +310,7 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	corners.Pop()
 	hline(gtx, w.pal.rule, h-1, width)
 	mid := gtx.Dp(23)
+	hold := (*holdButton)(nil) // of the next button
 	button := func(c *widget.Clickable, cx int, name string, on bool) {
 		s := gtx.Dp(toolSize)
 		col := w.pal.icon
@@ -315,13 +320,26 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		if !on {
 			col = w.pal.off
 		}
-		w.win.iconButton(gtx, c, image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), name, 20, s/2, color.NRGBA{}, col, on)
+		if c == &w.win.loads.btn && w.win.loads.active(gtx) {
+			col = w.pal.accent
+		}
+		r, bg := image.Rect(0, 0, s, s).Add(image.Pt(cx-s/2, mid-s/2)), color.NRGBA{}
+		if m := &w.win.menu; hold != nil && m.of == hold && len(m.items) > 0 {
+			bg = over(w.pal.bar, w.pal.ink, 0x14)
+		}
+		w.win.iconButton(gtx, c, r, name, 20, s/2, bg, col, on)
+		if hold != nil {
+			hold.layout(gtx, r)
+			hold = nil
+		}
 		w.win.hint(c, toolHints[name])
 	}
+	hold = &w.backHold
 	button(&w.backBtn, gtx.Dp(23), "back", w.can(-1))
 	m := w.win.ensureFetcher().Mode()
 	next := unit.Dp(23 + toolPitch)
 	if m.Bool(showForward) {
+		hold = &w.fwdHold
 		button(&w.fwdBtn, gtx.Dp(next), "forward", w.can(1))
 		next += toolPitch
 	}
@@ -334,13 +352,24 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 		next += toolPitch
 		button(&w.homeBtn, gtx.Dp(next), "home", true)
 	}
-	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
-	end := gtx.Dp(fieldRight)
+	end, wider := gtx.Dp(fieldRight), 0
+	if w.win.incognito() {
+		wider = w.incognitoPill(gtx, width-gtx.Dp(45), mid) - gtx.Dp(28)
+		end += wider
+	} else {
+		button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
+	}
 	if l := &w.win.loads; l.buttonShown(gtx) {
-		cx := width - gtx.Dp(23+2*toolPitch)
+		cx := width - gtx.Dp(23+2*toolPitch) - wider
 		end += gtx.Dp(toolPitch)
-		button(&l.btn, cx, "menudownload", true)
+		if n, part := l.going(gtx.Now); n > 0 {
+			button(&l.btn, cx, "downloading", true)
+			w.progressRing(gtx, image.Pt(cx, mid), part)
+			w.loadsBadge(gtx, image.Pt(cx, mid), n)
+		} else {
+			button(&l.btn, cx, "menudownload", true)
+		}
 		if l.active(gtx) { // PinnedActionToolbarButton's line under the icon
 			fillAt(gtx, w.pal.accent, image.Rect(cx-gtx.Dp(8), mid+gtx.Dp(14), cx+gtx.Dp(8), mid+gtx.Dp(16)))
 		}
@@ -389,29 +418,10 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 		b := gtx.Dp(24)
 		w.win.iconButton(gtx, &w.starBtn, image.Rect(0, 0, b, b).Add(image.Pt(right-b, (sz.Y-b)/2)), name, 20, b/2, fillc, col, true)
 		w.win.hint(&w.starBtn, says)
-		right -= b + gtx.Dp(4)
+		right -= b + gtx.Dp(8)
 	}
+	right = w.zoomIcon(gtx, right, sz.Y)
 	right = w.blockedIcons(gtx, right, sz.Y)
-	pill := func(s string, col color.NRGBA, btn *widget.Clickable) {
-		m := op.Record(gtx.Ops)
-		pgtx := gtx
-		pgtx.Constraints = layout.Constraints{Max: sz}
-		var d layout.Dimensions
-		if btn != nil {
-			d = btn.Layout(pgtx, func(gtx layout.Context) layout.Dimensions { return w.pill(gtx, s, col) })
-		} else {
-			d = w.pill(pgtx, s, col)
-		}
-		call := m.Stop()
-		st := op.Offset(image.Pt(right-d.Size.X, (sz.Y-d.Size.Y)/2)).Push(gtx.Ops)
-		call.Add(gtx.Ops)
-		st.Pop()
-		right -= d.Size.X + gtx.Dp(6)
-	}
-	if pct := w.ZoomPercent(); pct != 100 {
-		pill(fmt.Sprintf("%d%%", pct), w.pal.accent, &w.zoomBtn)
-		w.win.hint(&w.zoomBtn, fmt.Sprintf("Zoom: %d%%", pct))
-	}
 
 	host, rest := w.shownAddress(focused)
 	w.omni.right = right

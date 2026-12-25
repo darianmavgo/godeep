@@ -22,6 +22,9 @@ type downloadResult struct {
 	from      string // see ledBy
 	why       string // what err is called there
 	start     time.Time
+
+	on    *arrival          // it is on its way, or was
+	again content.WindowAsk // how to get it once more; without an address: not at all
 }
 
 func parseMediaType(raw string) string {

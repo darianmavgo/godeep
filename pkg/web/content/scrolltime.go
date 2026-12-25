@@ -266,11 +266,15 @@ func (p *Page) alongLine(of *dom.Node, line css.Timeline, first, second css.Rang
 		i = 0
 	}
 	var at, room, port, top float64 // of what scrolls; top is where its inside begins
+	back := false                   // that is at the right, or at the bottom
 	if in != nil {
 		x, y := in.ScrollRange()
 		at, room = in.Scrolled[i], [2]float64{x, y}[i]
 		port = [2]float64{in.W - in.BorderW[1] - in.BorderW[3], in.H - in.BorderW[0] - in.BorderW[2]}[i]
 		top = [2]float64{in.X + in.BorderW[3], in.Y + in.BorderW[0]}[i] - at
+		if lo, _ := in.ScrollLimits(); lo[i] < 0 {
+			at, back = -at, true
+		}
 	} else {
 		w, h := p.lastBox.Extent()
 		at, port = [2]float64{p.scrollX, p.scrollY}[i], [2]float64{p.viewportW, p.viewportH}[i]
@@ -290,6 +294,9 @@ func (p *Page) alongLine(of *dom.Node, line css.Timeline, first, second css.Rang
 			return out
 		}
 		o, size := [2]float64{b.X, b.Y}[i]-top, [2]float64{b.W, b.H}[i]
+		if back {
+			o = port - o - size
+		}
 		near, last := o-port+px(line.Inset[1], port), o-px(line.Inset[0], port) // its start is at the far edge, and at the near one
 		phase = func(name string) (from, to float64) {
 			c0, c1 := min(near+size, last), max(near+size, last)

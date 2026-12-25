@@ -51,11 +51,19 @@ type Incoming struct {
 	left    []byte                // the start of a character
 	begun   bool                  // past the byte order mark
 	stop    context.CancelFunc    // ends Fetch
+	unlink  func() bool           // has Fetch go on when its context ends
+
+	// Files has Begin give an answer that isn't to be shown at once, for Rest.
+	Files bool
+	file  bool // it is one
+	taker chan func([]byte) error
+	takes func([]byte) error
+	done  <-chan struct{} // Fetch was ended
 }
 
 // NewIncoming returns an answer that has yet to come.
 func NewIncoming() *Incoming {
-	return &Incoming{more: make(chan struct{}, 1), made: time.Now()}
+	return &Incoming{more: make(chan struct{}, 1), taker: make(chan func([]byte) error, 1), made: time.Now()}
 }
 
 func (in *Incoming) tell() {
@@ -72,10 +80,13 @@ func (in *Incoming) Fetch(ctx context.Context, f *fetch.Fetcher, r fetch.Request
 }
 
 func (in *Incoming) fetch(ctx context.Context, r fetch.Request, do func(context.Context, fetch.Request) (*fetch.Response, error)) {
-	ctx, stop := context.WithCancel(ctx)
+	from := ctx
+	ctx, stop := context.WithCancel(context.WithoutCancel(from))
 	defer stop()
+	unlink := context.AfterFunc(from, stop)
+	defer unlink()
 	in.mu.Lock()
-	in.stop = stop
+	in.stop, in.unlink, in.done = stop, unlink, ctx.Done()
 	in.mu.Unlock()
 	r.OnHead, r.OnBody = in.onHead, in.onBody
 	in.end(do(ctx, r))
@@ -93,6 +104,11 @@ func (in *Incoming) onHead(r *fetch.Response) {
 
 func (in *Incoming) onBody(b []byte) error {
 	in.mu.Lock()
+	if in.file {
+		in.size += len(b)
+		in.mu.Unlock()
+		return in.pass(b)
+	}
 	defer in.mu.Unlock()
 	if in.size == 0 {
 		in.began = time.Now()
@@ -105,9 +121,56 @@ func (in *Incoming) onBody(b []byte) error {
 	return nil
 }
 
+// IsFile reports whether Begin gave an answer that is for Rest.
+func (in *Incoming) IsFile() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.file
+}
+
+// pass gives b to who takes the file, and waits for them.
+func (in *Incoming) pass(b []byte) error {
+	if in.takes == nil {
+		select {
+		case in.takes = <-in.taker:
+		case <-in.done:
+			return context.Canceled
+		}
+	}
+	return in.takes(b)
+}
+
+// Rest gives take the parts of an answer that Begin said isn't to be shown, all of
+// them, and returns when that has ended. It goes on when the context of Fetch ends;
+// ctx ends it. take is called on one goroutine at a time, and may wait.
+func (in *Incoming) Rest(ctx context.Context, take func([]byte) error) error {
+	in.mu.Lock()
+	if in.unlink != nil {
+		in.unlink()
+	}
+	start, stop := in.body, in.stop
+	in.body = nil
+	in.mu.Unlock()
+	defer context.AfterFunc(ctx, stop)()
+	if err := take(start); err != nil {
+		stop()
+		return err
+	}
+	in.taker <- take
+	for {
+		in.mu.Lock()
+		ended, err := in.ended, in.err
+		in.mu.Unlock()
+		if ended {
+			return cmp.Or(ctx.Err(), err)
+		}
+		<-in.more
+	}
+}
+
 func (in *Incoming) end(res *fetch.Response, err error) {
 	in.mu.Lock()
-	if res != nil && in.head != nil && !in.parted {
+	if res != nil && in.head != nil && !in.parted && !in.file {
 		whole := *res
 		whole.Body = in.body
 		res = &whole
@@ -129,7 +192,8 @@ func (in *Incoming) Stop() {
 
 // Begin waits for the answer. It returns all of it, or if it is a document that
 // goes on coming, whole is false and res is its head: Options.Incoming makes a page
-// of that. shown is asked whether such an answer is one to show.
+// of that. shown is asked whether such an answer is one to show. With Files, one
+// that isn't is given by Rest, and whole is false too.
 func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, start []byte) bool) (res *fetch.Response, whole bool, err error) {
 	for {
 		in.mu.Lock()
@@ -147,11 +211,16 @@ func (in *Incoming) Begin(ctx context.Context, shown func(head *fetch.Response, 
 			res.Body = bytes.Clone(in.body)
 			return &res, true, nil
 		default:
-			if left := time.Until(in.began.Add(wholeFor)); left > 0 {
+			if left := time.Until(in.began.Add(wholeFor)); left > 0 && !(in.Files && in.size > 1<<20) {
 				wait = time.After(left)
 				break
 			}
 			ct := fetch.ContentType(in.head.Header)
+			if in.Files && !shown(in.head, in.body) {
+				in.file = true
+				defer in.mu.Unlock()
+				return in.head, false, nil
+			}
 			if documentType(ct, in.body) != "text/html" || !shown(in.head, in.body) || !in.knowCharset(ct) {
 				break // it takes all of it
 			}
