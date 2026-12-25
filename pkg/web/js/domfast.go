@@ -54,6 +54,10 @@ func (d *DOM) arrivals(out []any, n *dom.Node, load, custom bool) []any {
 			if !load {
 				return
 			}
+		case "image":
+			if !load || e.NS != "svg" {
+				return
+			}
 		default:
 			if !custom || strings.IndexByte(e.Tag, '-') < 0 {
 				return

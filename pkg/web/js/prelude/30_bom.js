@@ -3352,7 +3352,7 @@
     }
     if (isA(v, "HTMLImageElement") && v.complete && v.getAttribute("src") && !v.naturalWidth) throw new DOMException("Failed to execute '" + name + "': The HTMLImageElement provided is in the 'broken' state.", "InvalidStateError");
     if (isA(v, "HTMLImageElement") || isA(v, "HTMLVideoElement")) return ["node", _int.__idOf(v)];
-    if (isA(v, "SVGImageElement")) return null;
+    if (isA(v, "SVGImageElement")) return host("imageGood", _int.__idOf(v)) ? ["node", _int.__idOf(v)] : null;
     throw new TypeError("Failed to execute '" + name + "': The provided value is not of type '(CSSImageValue or HTMLCanvasElement or HTMLImageElement or HTMLVideoElement or ImageBitmap or OffscreenCanvas or SVGImageElement or VideoFrame)'.");
   }
   // readable is v, what __canvas2d gave for a bitmap's pixels, unless it says

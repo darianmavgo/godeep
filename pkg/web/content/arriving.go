@@ -136,6 +136,10 @@ func (p *Page) startPiece(pc dom.Piece) {
 				}
 			case "img":
 				picture(n, p.choosePicture(n))
+			case "image":
+				if isSVGPicture(n) {
+					picture(n, svgPictureSrc(n))
+				}
 			case "video":
 				picture(n, strings.TrimSpace(n.Get("poster")))
 			}

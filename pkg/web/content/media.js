@@ -921,7 +921,7 @@
     const look = (now) => {
       if (!frames.has(id)) return;
       const s = state(this);
-      if (s[SHOWN] === from) { frames.set(id, requestAnimationFrame(look)); return; }
+      if (s[SHOWN] === from || this.readyState < 2) { frames.set(id, requestAnimationFrame(look)); return; }
       frames.delete(id);
       fn(now, { presentationTime: now, expectedDisplayTime: now, width: s[W], height: s[H], mediaTime: s[TIME], presentedFrames: s[SHOWN] });
     };
