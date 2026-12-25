@@ -46,6 +46,12 @@ func (t *Nodes) do(n *dom.Node, op string, args ...any) (any, error) {
 	return l[0], nil
 }
 
+// number is a number that a script gave.
+func number(v any) int {
+	f, _ := strconv.ParseFloat(fmt.Sprint(v), 64)
+	return int(f)
+}
+
 // step is something that was done and can be undone. A mark is where undo stops.
 type step struct {
 	undo, redo func() error
@@ -355,8 +361,7 @@ func (d *tree) setName(in edit) (any, error) {
 		return nil, err
 	}
 	p := d.t.Page(n)
-	num, _ := strconv.ParseFloat(fmt.Sprint(id), 64)
-	by := p.JSDOM.Node(int(num))
+	by := p.JSDOM.Node(number(id))
 	if by == nil {
 		return nil, errors.New("Not an element")
 	}

@@ -28,6 +28,13 @@
       return _int.__idOf(c);
     },
     show: (n) => { scrollIntoViewIfNeeded.call(n, true); },
+    // The element that n shows or commands, 0 if there is none.
+    related: (n, how) => {
+      const to = how === "PopoverTarget" ? n.popoverTargetElement : how === "InterestTarget" ? n.interestForElement : how === "CommandFor" ? n.commandForElement : null;
+      return to ? _int.__idOf(to) : 0;
+    },
+    popover: (n) => typeof n.popover === "string",
+    hold: (n, on, by) => { _int.__hold(n, on, el(by)); },
     focus: (n) => { focus.call(n); return active.call(own(n)) === n; },
   };
   // __inspect gives [what the operation gave, how it failed].

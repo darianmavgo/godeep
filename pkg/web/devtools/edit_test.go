@@ -98,3 +98,33 @@ func TestSearch(t *testing.T) {
 		`DOM.getSearchResults {"searchId": "none", "fromIndex": 0, "toIndex": 1}`,
 	)
 }
+
+func TestSmaller(t *testing.T) {
+	like(t, "smaller", map[string]string{"/": `<!DOCTYPE html><style>dialog,[popover]{overflow:visible}#c{container-type:inline-size;container-name:one}#s{container-type:size;height:50px;container-name:two one}#red{color:rgb(255, 0, 0)}</style><body><button id=b popovertarget=p>x</button><button id=cmd commandfor=d command=show-modal>y</button><div id=p popover>pop</div><dialog id=d>dia</dialog><div id=c><div id=in><div id=s><i id=red>r</i></div></div></div><p id=n>`},
+		`DOM.getDocument {"depth": -1, "pierce": true}`,
+		`DOM.getTopLayerElements`,
+		`DOM.getElementByRelation NODE #b {"relation": "PopoverTarget"}`,
+		`DOM.getElementByRelation NODE #cmd {"relation": "CommandFor"}`,
+		`DOM.getElementByRelation NODE #c {"relation": "PopoverTarget"}`,
+		`DOM.getElementByRelation {"nodeId": 1, "relation": "CommandFor"}`,
+		`run d.showModal()`,
+		`DOM.getTopLayerElements`,
+		`run d.close()`,
+		`DOM.getTopLayerElements`,
+		`DOM.forceShowPopover NODE #p {"enable": true}`,
+		`DOM.forceShowPopover NODE #c {"enable": true}`,
+		`run p.hidePopover()`,
+		`DOM.getTopLayerElements`,
+		`DOM.forceShowPopover NODE #p {"enable": false}`,
+		`run 0`,
+		`DOM.getTopLayerElements`,
+		`DOM.getContainerForNode NODE #red`,
+		`DOM.getContainerForNode NODE #red {"containerName": "one", "logicalAxes": "Inline"}`,
+		`DOM.getContainerForNode NODE #s {"physicalAxes": "Horizontal"}`,
+		`DOM.getContainerForNode NODE #s {"physicalAxes": "Vertical"}`,
+		`DOM.getContainerForNode NODE #c {"containerName": "none"}`,
+		`DOM.getNodesForSubtreeByStyle {"nodeId": 1, "computedStyles": [{"name": "color", "value": "rgb(255, 0, 0)"}, {"name": "container-type", "value": "size"}]}`,
+		`DOM.setInspectedNode NODE #red`,
+		`DOM.setFileInputFiles NODE #n {"files": []}`,
+	)
+}
