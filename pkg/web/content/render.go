@@ -52,6 +52,7 @@ type Options struct {
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
+	Answer         *fetch.Response                                                   // that answer, for Navigation Timing
 	Good           bool                                                              // the document is the answer 200 to a GET
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
@@ -422,19 +423,24 @@ type Page struct {
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
-	fontsAsked                            bool        // document.fonts.ready waits
-	fontsTold                             []fontNews  // what scripts have yet to be told
-	arrival                               http.Header // of the answer that brought the document
-	baseFrom                              *url.URL    // the base address without an element base
-	ports                                 *portHub    // see hub
+	fontsAsked                            bool            // document.fonts.ready waits
+	fontsTold                             []fontNews      // what scripts have yet to be told
+	arrival                               http.Header     // of the answer that brought the document
+	answer                                *fetch.Response // see Options.Answer
+	incoming                              *Incoming       // see Options.Incoming
+	baseFrom                              *url.URL        // the base address without an element base
+	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
-	self                                  *worker // that this page is the inside of
-	boss                                  *Page   // that hears of what happens in it, for a worker
+	self                                  *worker            // that this page is the inside of
+	boss                                  *Page              // that hears of what happens in it, for a worker
+	spec                                  *speculation       // nil without speculation rules
+	prefetched                            map[*dom.Node]bool // links that prefetchAlone started
+	aheadTurn                             *turn              // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
@@ -590,6 +596,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		markup := hopOpt.ShowAnswer(res.Header, docURL, res.Body)
+		hopOpt.Answer = res
 		page, loadErr := LoadHTMLWithOptions(ctx, docURL, markup, hopOpt)
 		if page != nil {
 			status := res.StatusCode
@@ -871,7 +878,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.OnUpdate != nil {
 		out.onUpdate = out.updated
 	}
-	out.load, out.arrival, out.cameWell = ctx, opt.Header, opt.Good
+	out.load, out.arrival, out.answer, out.incoming, out.cameWell = ctx, opt.Header, opt.Answer, opt.Incoming, opt.Good
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load
@@ -1101,6 +1108,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Overlap external <script src> prefetching with stylesheet fetching so
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if !hasJS {
+		out.prefetchAlone(doc)
+	}
 	if hasJS && !opt.SkipExternalScripts {
 		out.prefetchExternalScripts()
 		defer func() {
@@ -1254,7 +1264,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

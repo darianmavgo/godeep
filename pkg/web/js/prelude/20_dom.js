@@ -578,7 +578,9 @@
   // here already is there at once, and any other when the script has ended, so that
   // several changes are one.
   let rechosen = null; // those that wait for that, and the address each showed
+  const imageNow = (el) => (typeof __host === "function" ? __host("imageSrc", el[ID]) : null); // null: scripts without a page
   function repicture(el, showed) {
+    if (typeof __host !== "function") return; // scripts without a page
     if (otherDocuments && el.ownerDocument.defaultView === null) return;
     rechosen ??= new Map();
     const now = { was: rechosen.has(el) ? rechosen.get(el).was : showed ?? __host("imageSrc", el[ID]) };
@@ -1128,8 +1130,18 @@
     set innerHTML(v) {
       setHTML(this, v === null ? "" : String(v));
     }
-    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
-    setHTMLUnsafe(html) { unsafeHTML(this, html); }
+    setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
+    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
+    streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
+    streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
+    streamAppendHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAppendHTMLUnsafe", this, "beforeend", options, false); }
+    streamPrependHTML(options) { checkNode(this); return _int.__markupStream("streamPrependHTML", this, "afterbegin", options, true); }
+    streamPrependHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamPrependHTMLUnsafe", this, "afterbegin", options, false); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
     get activeElement() {
       for (let e = focused?.isConnected ? focused : null; e;) {
@@ -1223,6 +1235,8 @@
     setHTML(n, String(html));
     D("attachRoots", checkNode(n));
   }
+  _int.__plainHTML = (n, html) => setHTML(n, html);
+  _int.__attachRoots = (n) => D("attachRoots", checkNode(n));
   const hasDetails = /<details\b/i;
   function setHTML(n, html) {
     const who = watched(n, "childList");
@@ -1738,7 +1752,7 @@
       const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
       const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
       const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
-      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? __host("imageSrc", this[ID]) : null;
+      const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
       const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
       const own = owning;
       owning = false;
@@ -1754,7 +1768,7 @@
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
-      if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v);
+      setAttr(this, n, v);
     }
     removeAttribute(n) {
       n = String(n);
@@ -1762,7 +1776,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      const showed = this[LN] === "img" ? __host("imageSrc", this[ID]) : null;
+      const showed = this[LN] === "img" ? imageNow(this) : null;
       D("removeAttr", checkNode(this), n);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
@@ -1774,7 +1788,7 @@
       if (who) record("attributes", this, { attributeName: low, oldValue: old });
       if (def !== undefined && def.observed.has(low)) react(this, def.attribute, [low, old, null, null]);
     }
-    removeAttributeNS(ns, n) { removeAttr(this, n); }
+    removeAttributeNS(ns, n) { removeAttr(this, rawD("attrNS", checkNode(this), ns === null ? "" : String(ns), String(n))); }
     toggleAttribute(n, force) {
       const has = this.hasAttribute(n);
       if (force !== undefined) {
@@ -1884,30 +1898,30 @@
     webkitRequestFullscreen() { _int.__fullscreen(this, "webkit").catch(() => {}); }
     webkitRequestFullScreen() { this.webkitRequestFullscreen(); }
     getHTML() { return rawD("innerHTML", checkNode(this)); }
-    setHTML(html) { checkNode(this); setHTML(this, String(html)); }
-    setHTMLUnsafe(html) { unsafeHTML(this, html); }
-    appendHTML(html) { this.insertAdjacentHTML("beforeend", String(html)); }
-    appendHTMLUnsafe(html) { this.insertAdjacentHTML("beforeend", String(html)); }
-    prependHTML(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
-    prependHTMLUnsafe(html) { this.insertAdjacentHTML("afterbegin", String(html)); }
-    beforeHTML(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
-    beforeHTMLUnsafe(html) { this.insertAdjacentHTML("beforebegin", String(html)); }
-    afterHTML(html) { this.insertAdjacentHTML("afterend", String(html)); }
-    afterHTMLUnsafe(html) { this.insertAdjacentHTML("afterend", String(html)); }
-    replaceWithHTML(html) { this.outerHTML = String(html); }
-    replaceWithHTMLUnsafe(html) { this.outerHTML = String(html); }
-    streamHTML() { return new g.WritableStream(); }
-    streamHTMLUnsafe() { return new g.WritableStream(); }
-    streamAppendHTML() { return new g.WritableStream(); }
-    streamAppendHTMLUnsafe() { return new g.WritableStream(); }
-    streamPrependHTML() { return new g.WritableStream(); }
-    streamPrependHTMLUnsafe() { return new g.WritableStream(); }
-    streamBeforeHTML() { return new g.WritableStream(); }
-    streamBeforeHTMLUnsafe() { return new g.WritableStream(); }
-    streamAfterHTML() { return new g.WritableStream(); }
-    streamAfterHTMLUnsafe() { return new g.WritableStream(); }
-    streamReplaceWithHTML() { return new g.WritableStream(); }
-    streamReplaceWithHTMLUnsafe() { return new g.WritableStream(); }
+    setHTML(html, options) { checkNode(this); _int.__markup("setHTML", this, "", String(html), options, true); }
+    setHTMLUnsafe(html, options) { if (options === undefined) unsafeHTML(this, html); else { checkNode(this); _int.__markup("setHTMLUnsafe", this, "", String(html), options, false); } }
+    appendHTML(html, options) { checkNode(this); _int.__markup("appendHTML", this, "beforeend", String(html), options, true); }
+    appendHTMLUnsafe(html, options) { checkNode(this); _int.__markup("appendHTMLUnsafe", this, "beforeend", String(html), options, false); }
+    prependHTML(html, options) { checkNode(this); _int.__markup("prependHTML", this, "afterbegin", String(html), options, true); }
+    prependHTMLUnsafe(html, options) { checkNode(this); _int.__markup("prependHTMLUnsafe", this, "afterbegin", String(html), options, false); }
+    beforeHTML(html, options) { checkNode(this); _int.__markup("beforeHTML", this, "beforebegin", String(html), options, true); }
+    beforeHTMLUnsafe(html, options) { checkNode(this); _int.__markup("beforeHTMLUnsafe", this, "beforebegin", String(html), options, false); }
+    afterHTML(html, options) { checkNode(this); _int.__markup("afterHTML", this, "afterend", String(html), options, true); }
+    afterHTMLUnsafe(html, options) { checkNode(this); _int.__markup("afterHTMLUnsafe", this, "afterend", String(html), options, false); }
+    replaceWithHTML(html, options) { checkNode(this); _int.__markup("replaceWithHTML", this, "replace", String(html), options, true); }
+    replaceWithHTMLUnsafe(html, options) { checkNode(this); _int.__markup("replaceWithHTMLUnsafe", this, "replace", String(html), options, false); }
+    streamHTML(options) { checkNode(this); return _int.__markupStream("streamHTML", this, "", options, true); }
+    streamHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamHTMLUnsafe", this, "", options, false); }
+    streamAppendHTML(options) { checkNode(this); return _int.__markupStream("streamAppendHTML", this, "beforeend", options, true); }
+    streamAppendHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAppendHTMLUnsafe", this, "beforeend", options, false); }
+    streamPrependHTML(options) { checkNode(this); return _int.__markupStream("streamPrependHTML", this, "afterbegin", options, true); }
+    streamPrependHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamPrependHTMLUnsafe", this, "afterbegin", options, false); }
+    streamBeforeHTML(options) { checkNode(this); return _int.__markupStream("streamBeforeHTML", this, "beforebegin", options, true); }
+    streamBeforeHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamBeforeHTMLUnsafe", this, "beforebegin", options, false); }
+    streamAfterHTML(options) { checkNode(this); return _int.__markupStream("streamAfterHTML", this, "afterend", options, true); }
+    streamAfterHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamAfterHTMLUnsafe", this, "afterend", options, false); }
+    streamReplaceWithHTML(options) { checkNode(this); return _int.__markupStream("streamReplaceWithHTML", this, "replace", options, true); }
+    streamReplaceWithHTMLUnsafe(options) { checkNode(this); return _int.__markupStream("streamReplaceWithHTMLUnsafe", this, "replace", options, false); }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
@@ -2307,7 +2321,7 @@
     set(v) { forceAsync.delete(this); if (v) explicitSync.delete(this); else explicitSync.add(this); this.toggleAttribute("async", !!v); },
     configurable: true, enumerable: true,
   });
-  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap";
+  Script.supports = (t) => t === "classic" || t === "module" || t === "importmap" || t === "speculationrules";
   html("HTMLTemplateElement", ["template"]);
   defProp(g.HTMLTemplateElement.prototype, "content", { get() { otherDocuments = true; return wrap(rawD("content", checkNode(this))); } });
   html("HTMLSlotElement", ["slot"], [["name"]]);
@@ -2329,7 +2343,7 @@
     naturalWidth: { get() { return (__host("imageSize", this[ID]) || [0, 0])[0]; } },
     naturalHeight: { get() { return (__host("imageSize", this[ID]) || [0, 0])[1]; } },
     complete: { get() { return !this.getAttribute("src") && !this.getAttribute("srcset") || __host("imageSize", this[ID]) !== null; } },
-    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : __host("imageSrc", this[ID]); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
+    currentSrc: { get() { checkNode(this); const s = rechosen !== null && rechosen.has(this) ? rechosen.get(this).was : imageNow(this); try { return s ? new URL(s, this.baseURI).href : ""; } catch { return s; } } },
   });
   // decode: each promise waits for the microtask that looks at the picture, then
   // for the picture. Another address ends those that wait for the one before
@@ -3295,7 +3309,7 @@
     height: { get() { const v = parseInt(this.getAttribute("height"), 10); return isNaN(v) || v < 0 ? 150 : v; }, set(v) { setAttr(this, "height", v >>> 0); if (_int.__canvasResized) _int.__canvasResized(this); } },
   });
   // toDataURL/toBlob encode the canvas's real bitmap (pkg/web/js/canvas2d.go):
-  // image/jpeg when asked, image/png for every other type.
+  // image/jpeg and image/webp when asked, image/png for every other type.
   const canvasEncode = (c, type, q) => (_int.__canvasEncode ? _int.__canvasEncode(c, type, q) : null);
   Object.assign(Canvas.prototype, {
     getContext(kind, attrs) { return _int.__canvasContext ? _int.__canvasContext(this, kind, attrs) : null; },
