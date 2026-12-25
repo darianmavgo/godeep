@@ -317,7 +317,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, done func()) {
 // showFrame makes sub the page of f.
 func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 	f.page, f.live = sub, sub
-	sub.holder = holder{p, n}
+	sub.shownBy = shownBy{p, n}
 	sub.noJS = sub.noJS || f.src.noScripts
 	if sub.Runtime != nil {
 		if sub.place != nil {

@@ -19,8 +19,8 @@ type Display struct {
 // Area is a rectangle.
 type Area struct{ X, Y, W, H float64 }
 
-// holder is the page that a frame's page is in.
-type holder struct {
+// shownBy is the page that a frame's page is in.
+type shownBy struct {
 	page *Page
 	at   *dom.Node
 }
@@ -28,7 +28,7 @@ type holder struct {
 // lookAround brings what the page's window is up to date: if the page is in a frame, the
 // page around it may have changed the frame's size since its last layout.
 func (p *Page) lookAround() {
-	if out := p.holder.page; out != nil && !out.fitting && (out.stylesDirty || out.boxDirty || out.lastBox == nil) && out.frames[p.holder.at] != nil {
+	if out := p.shownBy.page; out != nil && !out.fitting && (out.stylesDirty || out.boxDirty || out.lastBox == nil) && out.frames[p.shownBy.at] != nil {
 		out.ensureBox()
 	}
 }
@@ -61,8 +61,8 @@ func (p *Page) displayForScripts() any {
 
 // onScreen is where the point (x, y) of the page's window is on the screen.
 func (p *Page) onScreen(x, y float64) (sx, sy float64) {
-	if out := p.holder.page; out != nil {
-		if fx, fy, _, _ := out.frameRect(p.holder.at); true {
+	if out := p.shownBy.page; out != nil {
+		if fx, fy, _, _ := out.frameRect(p.shownBy.at); true {
 			return out.onScreen(fx-out.scrollX+x, fy-out.scrollY+y)
 		}
 	}

@@ -364,7 +364,7 @@ type Page struct {
 	ratio               float64 // see SetPixelRatio
 	where               func() Display
 	display             Display // the last answer of where
-	holder              holder
+	shownBy             shownBy
 	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
