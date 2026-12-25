@@ -214,6 +214,7 @@ func (p *Page) readEvents(ctx context.Context, id int, req fetch.Request, referr
 			why := fmt.Sprintf("EventSource's response has a status %d or a MIME type that is not \"text/event-stream\". Aborting the connection.", e.Status)
 			if e.Status == 0 {
 				why = fetch.CORSMessage(err, "resource", req.URL, req.InitiatorOrigin)
+				p.addIssue(Issue{CORS: err, URL: req.URL, Origin: req.InitiatorOrigin})
 			}
 			p.AddConsole("error", why)
 			tell("__esError", true)

@@ -90,13 +90,16 @@ func (r *scripts) world() (*world, error) {
 		return nil, err
 	}
 	r.worlds++
-	r.w = &world{id: r.worlds, page: p, in: newInspector(p.Runtime), objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, bound: map[string]bool{}}
+	r.w = &world{id: r.worlds, page: p, in: newInspector(p.Runtime), objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, bound: map[string]func(string){}}
 	return r.w, nil
 }
 
 func (r *scripts) leave() {
 	if r.w != nil && r.w.stop != nil {
 		r.w.stop()
+	}
+	if r.w != nil {
+		clear(r.w.bound)
 	}
 	r.w = nil
 }
@@ -126,6 +129,12 @@ func (r *scripts) disable(*Call) (any, error) {
 		if r.w != nil && r.w.stop != nil {
 			r.w.stop()
 			r.w.stop = nil
+		}
+		if r.w != nil {
+			clear(r.w.objects)
+			clear(r.w.groups)
+			clear(r.w.bound)
+			r.w.last = value.Undefined()
 		}
 		r.s.Event("Runtime.executionContextsCleared", nil)
 	}
@@ -833,17 +842,20 @@ func (r *scripts) addBinding(c *Call) (any, error) {
 
 // bind gives scripts a function that tells the client what it is called with.
 func (r *scripts) bind(w *world, name string) {
-	if w.bound[name] {
+	if w.bound[name] != nil {
 		return
 	}
-	w.bound[name] = true
+	bound := w.bound // all that the page keeps of the session
+	bound[name] = func(s string) {
+		r.s.Event("Runtime.bindingCalled", map[string]any{"name": name, "payload": s, "executionContextId": w.id})
+	}
 	iso := w.in.Isolate
 	iso.SetGlobal(name, iso.NewFunction(name, 0, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) != 1 || a[0].Kind() != value.KindString {
 			return value.Undefined(), iso.ThrowError("Error", "Invalid arguments: should be exactly one string.")
 		}
-		if w.bound[name] && !r.s.over {
-			r.s.Event("Runtime.bindingCalled", map[string]any{"name": name, "payload": a[0].Str(), "executionContextId": w.id})
+		if tell := bound[name]; tell != nil {
+			tell(a[0].Str())
 		}
 		return value.Undefined(), nil
 	}))

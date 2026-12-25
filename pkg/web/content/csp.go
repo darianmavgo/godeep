@@ -117,14 +117,15 @@ func (p *Page) noteViolated(at place, blocked *fetch.Violation, seen []*fetch.Vi
 	if blocked == nil && len(seen) == 0 {
 		return nil
 	}
-	p.devtoolsMu.Lock()
-	defer p.devtoolsMu.Unlock()
 	if blocked != nil {
 		seen = append(seen, blocked)
 	}
 	for _, v := range seen {
 		v.File, v.Line, v.Col = at.file, at.line, at.col
+		p.addIssue(Issue{Violation: v})
 	}
+	p.devtoolsMu.Lock()
+	defer p.devtoolsMu.Unlock()
 	if len(p.violations) < 200 {
 		p.violations = append(p.violations, seen...)
 	}

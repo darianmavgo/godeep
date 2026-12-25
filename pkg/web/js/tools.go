@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"weak"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8"
@@ -29,7 +30,42 @@ type Message struct {
 	URL          string
 	Script       *v8.Script // nil: not known
 	Line, Column int        // from 0
-	promise      *value.JSPromise
+	promise      weak.Pointer[value.JSPromise]
+	held         []held // instead of Args while nobody watches
+}
+
+// held is a value that a message doesn't keep alive.
+type held struct {
+	v     value.Value // plain data
+	to    value.Weak
+	class string // of an object, told once it is gone
+}
+
+// hold has m let go of its objects: nothing is to live longer because it was logged
+// while the tools are closed.
+func (r *Runtime) hold(m *Message) {
+	in := v8.Inspector{Isolate: r.v8iso}
+	for _, v := range m.Args {
+		h := held{v: v}
+		if v.IsObject() && value.CanBeWeak(v) {
+			h = held{to: value.MakeWeak(v), class: in.ClassName(v)}
+		}
+		m.held = append(m.held, h)
+	}
+	m.Args = nil
+}
+
+// back gives m its values again, and the class of an object that is gone.
+func (m *Message) back() {
+	for _, h := range m.held {
+		if h.class != "" {
+			if h.v = h.to.Value(); !h.v.IsObject() {
+				h.v = value.FromString(h.class)
+			}
+		}
+		m.Args = append(m.Args, h.v)
+	}
+	m.held = nil
 }
 
 // Watcher is told of messages as they come.
@@ -46,6 +82,9 @@ const (
 // Watch has w told of what comes from now on. It returns what came before, and what
 // ends that.
 func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
+	for _, m := range r.said {
+		m.back()
+	}
 	r.watchers = append(r.watchers, w)
 	return append([]*Message(nil), r.said...), func() {
 		var l []*Watcher
@@ -54,7 +93,11 @@ func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
 				l = append(l, x)
 			}
 		}
-		r.watchers = l
+		if r.watchers = l; l == nil {
+			for _, m := range r.said {
+				r.hold(m)
+			}
+		}
 	}
 }
 
@@ -71,6 +114,9 @@ func (r *Runtime) say(m *Message) {
 	}
 	if len(r.said) >= keptMessages {
 		r.said = append(r.said[:0:0], r.said[len(r.said)-keptMessages+1:]...)
+	}
+	if len(r.watchers) == 0 {
+		r.hold(m)
 	}
 	r.said = append(r.said, m)
 	for _, w := range r.watchers {
@@ -158,7 +204,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 	if r.mute > 0 {
 		return
 	}
-	m := &Message{Text: "Uncaught", promise: p}
+	m := &Message{Text: "Uncaught"}
 	ctx, cancel := r.taskCtx()
 	defer cancel()
 	m.Whole = r.errorText(ctx, err)
@@ -179,6 +225,7 @@ func (r *Runtime) sayError(err error, p *value.JSPromise) {
 		m.Args = []value.Value{r.v8iso.MakeError("SyntaxError", se.Msg)}
 	}
 	if p != nil {
+		m.promise = weak.Make(p)
 		m.Text = "Uncaught (in promise)"
 		m.Whole = m.Text + strings.TrimPrefix(m.Whole, "Uncaught")
 	}
@@ -193,7 +240,7 @@ func (r *Runtime) NextFault() int { r.lastFault++; return r.lastFault }
 // handled tells of a rejection that got a handler late.
 func (r *Runtime) handled(p *value.JSPromise) {
 	for i, m := range r.said {
-		if m.promise == p {
+		if m.promise.Value() == p {
 			r.said = append(r.said[:i:i], r.said[i+1:]...)
 			for _, w := range r.watchers {
 				w.Revoked(m)

@@ -3,6 +3,7 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -291,4 +292,29 @@ func TestLog(t *testing.T) {
 	if l = p.events("Log.entryAdded"); len(l) != 1 || at(l[0], "entry.source") != "other" || at(l[0], "entry.level") != "warning" {
 		t.Error(l)
 	}
+}
+
+// TestClosed: with the tools closed nothing lives longer because it was logged.
+func TestClosed(t *testing.T) {
+	p := newProbe(t, `<body><script>let kept = {k: 1}; console.log(kept); console.log({gone: 1}, "text"); window.ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })())</script></body>`)
+	gone := func(when string) {
+		t.Helper()
+		for range 20 {
+			runtime.GC()
+			p.b.tick()
+			if s, _, err := p.b.page.Runtime.EvalText("String(ref.deref())", "test"); err == nil && s == "undefined" {
+				return
+			}
+		}
+		t.Error("a logged object is still there", when)
+	}
+	gone("before the tools were open")
+	p.call("Runtime.enable", "")
+	l := p.events("Runtime.consoleAPICalled")
+	if len(l) != 3 || at(l[0], "args.0.className") != "Object" || at(l[1], "args.0.value") != "Object" || at(l[1], "args.1.value") != "text" {
+		t.Error(l)
+	}
+	p.eval("ref = new WeakRef((() => { const o = {big: 1}; console.log(o); return o })()); 0", "")
+	p.s.Close()
+	gone("after the tools were closed")
 }

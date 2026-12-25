@@ -65,7 +65,7 @@ type world struct {
 	last    value.Value // what the console's last expression gave, $_
 	api     value.Value // the functions of the console
 	stop    func()
-	bound   map[string]bool
+	bound   map[string]func(payload string) // nil: taken back
 }
 
 type object struct {
@@ -94,12 +94,12 @@ func wrapAs(byVal, previewed bool) wrap {
 
 func newInspector(r *js.Runtime) *v8.Inspector {
 	in := &v8.Inspector{Isolate: r.V8()}
-	in.Client = func(v value.Value) (string, string) { return client(in, v) }
+	in.Client = func(v value.Value) (string, string) { return hostText(in, v) }
 	return in
 }
 
-// client is what blink says of its objects (thread_debugger_common_impl.cc).
-func client(in *v8.Inspector, v value.Value) (subtype, text string) {
+// hostText is what blink says of its objects (thread_debugger_common_impl.cc).
+func hostText(in *v8.Inspector, v value.Value) (subtype, text string) {
 	if v.Kind() != value.KindObject {
 		return "", ""
 	}
