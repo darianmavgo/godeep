@@ -95,7 +95,7 @@ func (p *Page) StylesCopied(n, c *dom.Node) {
 	for i := range min(len(n.Children), len(c.Children)) {
 		p.StylesCopied(n.Children[i], c.Children[i])
 	}
-	if n.Content != nil {
+	if n.Type == dom.TypeElement && n.Content != nil { // that of a document has itself
 		p.StylesCopied(n.Content, c.Content)
 	}
 	if n.ShadowRoot != nil {
