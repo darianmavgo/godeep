@@ -322,12 +322,7 @@ func TestParity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer out.Close()
-	to := open(t)
-	for _, l := range list {
-		if _, ok := have[l]; ok {
-			continue
-		}
-		o := tell(t, root, l, run == "", quiet, to)
+	keep := func(o outcome) {
 		b, err := json.Marshal(o)
 		if err != nil {
 			t.Fatal(err)
@@ -335,8 +330,28 @@ func TestParity(t *testing.T) {
 		if _, err := out.Write(append(b, '\n')); err != nil {
 			t.Fatal(err)
 		}
+		have[o.Test] = o
+	}
+	// now names the test that runs. If it is still there, that test ended the last run.
+	now := filepath.Join(os.Getenv("DEVTOOLS_OUT"), name+".now")
+	if b, err := os.ReadFile(now); err == nil && len(b) > 0 {
+		if _, ok := have[string(b)]; !ok {
+			keep(outcome{Test: string(b), Log: "it ended the browser"})
+		}
+	}
+	to := open(t)
+	for _, l := range list {
+		if _, ok := have[l]; ok {
+			continue
+		}
+		if err := os.WriteFile(now, []byte(l), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		o := tell(t, root, l, run == "", quiet, to)
+		keep(o)
 		if testing.Verbose() && len(list) < 20 {
 			t.Logf("%s, done %t\n%s", l, o.Done, o.Log)
 		}
 	}
+	_ = os.Remove(now)
 }
