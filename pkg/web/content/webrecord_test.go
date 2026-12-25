@@ -252,3 +252,50 @@ func TestMediaRecorderMP4(t *testing.T) {
 		}
 	}
 }
+
+// AV1 is written into WebM and MP4 where a page asks for it.
+func TestMediaRecorderAV1(t *testing.T) {
+	for _, c := range [][2]string{{"video/webm;codecs=AV1", "video/webm"}, {"video/mp4;codecs=av01.0.04M.08", "video/mp4"}} {
+		got := codecPage(t, recordTools+`
+			const said = [], parts = [], r = new MediaRecorder(c.captureStream(), { mimeType: "`+c[0]+`" }), done = watch(r, said, parts);
+			r.start(); await wait(300); r.stop(); await done;
+			clearInterval(drawing);
+			const can = ["video/x-matroska;codecs=av01.1.04M.08,opus", "video/mp4;codecs=av01", "video/mp4;codecs=av1", "video/mp4;codecs=av01.1.04M.08", "audio/webm;codecs=av1", "audio/mp4;codecs=av01"].map((t) => +MediaRecorder.isTypeSupported(t)).join("");
+			out = can + " " + r.mimeType + " " + new Uint8Array(await new Blob(parts).arrayBuffer()).toBase64();`, Options{})
+		file, ok := strings.CutPrefix(got, "110000 "+c[1]+";codecs=av01 ")
+		if !ok {
+			t.Fatalf("%.300s", got)
+		}
+		b, err := base64.StdEncoding.DecodeString(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var samples []mediaSample
+		if c[1] == "video/mp4" {
+			f, err := mp4.Open(bytes.NewReader(b), int64(len(b)))
+			if err != nil || len(f.Tracks) != 1 || f.Tracks[0].Codec != "av01" {
+				t.Fatal(err, len(b))
+			}
+			samples = samplesOf(f.Tracks[0], b, forever, 0)
+		} else {
+			st, err := openWebM(bytes.NewReader(b), int64(len(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.play(st.tracks())
+			if samples, err = readAll(st); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pictures := 0
+		d := newAV1Decoder(func(*yuv.Image) error { pictures++; return nil })
+		for _, s := range samples {
+			if err := d.DecodeAt(t.Context(), s.data, s.show); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if pictures < 3 || pictures != len(samples) {
+			t.Errorf("%s: %d pictures of %d samples", c[0], pictures, len(samples))
+		}
+	}
+}
