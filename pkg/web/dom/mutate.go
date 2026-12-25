@@ -29,7 +29,7 @@ func (doc *Node) inert() *Node {
 		return doc
 	}
 	if doc.Content == nil {
-		doc.Content = &Node{Type: TypeDocument}
+		doc.Content = &Node{Type: TypeDocument, NoScripts: true}
 		doc.Content.Content = doc.Content
 	}
 	return doc.Content

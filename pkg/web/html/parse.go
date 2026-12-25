@@ -545,6 +545,7 @@ func initialIM(p *parser) bool {
 		p.doc.AppendChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -597,6 +598,7 @@ func beforeHTMLIM(p *parser) bool {
 		p.doc.AppendChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	}
@@ -636,6 +638,7 @@ func beforeHeadIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -751,6 +754,7 @@ func inHeadIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -859,6 +863,7 @@ func afterHeadIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -1261,6 +1266,7 @@ func inBodyIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 	case ErrorToken:
 		// TODO: remove this divergence from the HTML5 spec.
@@ -1565,6 +1571,7 @@ func inTableIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -1635,6 +1642,7 @@ func inColumnGroupIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -1722,6 +1730,7 @@ func inTableBodyIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	}
@@ -1929,6 +1938,7 @@ func afterBodyIM(p *parser) bool {
 		p.oe[0].AppendChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	}
@@ -1943,6 +1953,7 @@ func inFramesetIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 	case TextToken:
 		// Ignore all text but whitespace.
@@ -1993,6 +2004,7 @@ func afterFramesetIM(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 	case TextToken:
 		// Ignore all text but whitespace.
@@ -2045,6 +2057,7 @@ func afterAfterBodyIM(p *parser) bool {
 		p.doc.AppendChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 		return true
 	case DoctypeToken:
@@ -2061,6 +2074,7 @@ func afterAfterFramesetIM(p *parser) bool {
 		p.doc.AppendChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 	case TextToken:
 		// Ignore all text but whitespace.
@@ -2109,6 +2123,7 @@ func parseForeignContent(p *parser) bool {
 		p.addChild(&Node{
 			Type: CommentNode,
 			Data: p.tok.Data,
+			Attr: p.tok.Attr,
 		})
 	case StartTagToken:
 		b := breakout[p.tok.Data]

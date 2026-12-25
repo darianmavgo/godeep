@@ -947,7 +947,7 @@
   };
   const asciiUpper = (s) => s.replace(/[a-z]+/g, (c) => c.toUpperCase());
   // isXMLName is Document::IsValidName.
-  const isXMLName = (s) => /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(s) || !/[\uf900-\ufffd]/.test(s) && /^[\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nl}_:\u02bb-\u02c1\u0559\u06e5\u06e6][\p{L}\p{Nl}\p{M}\p{Nd}_:.\xb7\u0387-]*$/u.test(s);
+  const isXMLName = (s) => /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(s) || !/[\uf900-\ufffd\u0132\u0133\u013f\u0140\u0149\u017f\u01c4-\u01cc\u01f1-\u01f3\u0e33\u0eb3\u0edc\u0edd\u1e9a\u2102-\u2115\u2119-\u211d\u2124\u2128\u212c\u212d\u212f-\u2139\u213c-\u213f\u2145-\u2149\u2160-\u217f\u3131-\u318e\u{1d400}-\u{1d7ff}\u{1ee00}-\u{1eeff}]/u.test(s) && /^[\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nl}_:\u02bb-\u02c1\u0559\u06e5\u06e6][\p{L}\p{Nl}\p{M}\p{Nd}_:.\xb7\u0387-]*$/u.test(s);
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
@@ -1222,7 +1222,13 @@
   // defProp defines a property as browsers do: pages may replace it.
   const defProp = (o, k, d) => Object.defineProperty(o, k, { enumerable: true, configurable: true, ...d });
   const defProps = (o, ds) => { for (const k of Object.keys(ds)) defProp(o, k, ds[k]); };
-  const mix = (C, m) => _int.__copyHidden(Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m)), m);
+  const mix = (C, m) => {
+    _int.__copyHidden(Object.defineProperties(C.prototype, Object.getOwnPropertyDescriptors(m)), m);
+    // A handler in markup doesn't see these of its element by name alone.
+    let hides = Object.getOwnPropertyDescriptor(C.prototype, Symbol.unscopables)?.value;
+    if (!hides) Object.defineProperty(C.prototype, Symbol.unscopables, { value: hides = Object.create(null), configurable: true });
+    for (const k of ["before", "after", "replaceWith", "remove", "prepend", "append", "replaceChildren"]) if (k in m) hides[k] = true;
+  };
 
   // ---- CharacterData ------------------------------------------------------
   // setData gives n the text v, in which put letters at from are in place of cut.
@@ -1230,6 +1236,7 @@
     const who = watched(n, "characterData"), old = who && n.data;
     if (rangeEnds.size) cutData(n, from, cut, put);
     D("setData", checkNode(n), v);
+    if (n[NT] === 7) instructed.delete(n);
     if (who) record("characterData", n, { oldValue: old });
   }
   const dataArgs = (op, a, n) => { if (a.length < n) throw new TypeError("Failed to execute '" + op + "' on 'CharacterData': " + n + " argument" + (n > 1 ? "s" : "") + " required, but only " + a.length + " present."); };
@@ -1387,10 +1394,71 @@
     constructor() { throw new TypeError("Illegal constructor"); }
   }
   define(g, "CDATASection", CDATASection);
+  // The attributes of a processing instruction are what its data says, if all
+  // of that reads as the attributes of an XML tag. Names with a colon don't,
+  // as their prefix isn't declared.
+  // The names are those of XML 1.0's fifth edition, as in libxml2.
+  const xmlName5 = /^[A-Z_a-z\xc0-\xd6\xd8-\xf6\xf8-\u02ff\u0370-\u037d\u037f-\u1fff\u200c\u200d\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\u{10000}-\u{effff}][-.0-9A-Z_a-z\xb7\xc0-\xd6\xd8-\xf6\xf8-\u037d\u037f-\u1fff\u200c\u200d\u203f\u2040\u2070-\u218f\u2c00-\u2fef\u3001-\ud7ff\uf900-\ufdcf\ufdf0-\ufffd\u{10000}-\u{effff}]*$/u;
+  const instructed = new WeakMap(); // the data that was read, and what it said
+  const entityOf = { lt: "<", gt: ">", amp: "&", quot: "\"", apos: "'" };
+  const instructions = (pi) => {
+    const data = pi.data, had = instructed.get(pi);
+    if (had !== undefined && had.data === data) return had.attrs;
+    const end = /[\t\n\r ]*\/?>/y, attrs = new Map(), step = /[\t\n\r ]+([^\t\n\r =]+)[\t\n\r ]*=[\t\n\r ]*(?:"([^"<]*)"|'([^'<]*)')/y;
+    const all = (" " + data).replace(/[\t\n\r ]+$/, "");
+    let ok = true;
+    // Chromium reads it as a tag's text, which a ">" ends.
+    while (ok && step.lastIndex < all.length && !(end.lastIndex = step.lastIndex, end.test(all))) {
+      const m = step.exec(all);
+      if (m === null || !xmlName5.test(m[1]) || attrs.has(m[1]) || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(m[0]) || !m[0].isWellFormed()) { ok = false; break; }
+      const v = (m[2] ?? m[3]).replace(/\r\n|[\t\n\r]/g, " ").replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|(\w+));|&/g, (s, n, x, e) => {
+        const c = n ? parseInt(n, 10) : x ? parseInt(x, 16) : 0;
+        if (e && Object.hasOwn(entityOf, e)) return entityOf[e];
+        if (c === 9 || c === 10 || c === 13 || c >= 32 && c < 0xd800 || c >= 0xe000 && c < 0xfffe || c >= 0x10000 && c <= 0x10ffff) return String.fromCodePoint(c);
+        ok = false;
+        return "";
+      });
+      attrs.set(m[1], v);
+    }
+    if (!ok) attrs.clear();
+    instructed.set(pi, { data, attrs });
+    return attrs;
+  };
+  const instruct = (pi, attrs) => {
+    const data = Array.from(attrs, ([k, v]) => k + "=\"" + v.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", "\"": "&quot;", "<": "&lt;", ">": "&gt;" })[c]) + "\"").join(" ");
+    setData(pi, data, Infinity, 0, 0); // the places of ranges stay, as in Chromium
+    instructed.set(pi, { data, attrs });
+  };
   class ProcessingInstruction extends CharacterData {
     constructor() { throw new TypeError("Illegal constructor"); }
     get target() { checkNode(this); return this[LN]; }
     get sheet() { checkNode(this); return null; }
+    getAttribute(name) { checkNode(this); return instructions(this).get(String(name)) ?? null; }
+    hasAttribute(name) { checkNode(this); return instructions(this).has(String(name)); }
+    setAttribute(name, value) {
+      checkNode(this);
+      name = String(name); value = String(value);
+      if (!/^[^\t\n\f\r \/>=\x00]+$/.test(name)) throw new DOMException("Failed to execute 'setAttribute' on 'ProcessingInstruction': Invalid attribute name: " + name, "InvalidCharacterError");
+      const attrs = new Map(instructions(this));
+      attrs.set(name, value);
+      instruct(this, attrs);
+    }
+    removeAttribute(name) {
+      checkNode(this);
+      const attrs = new Map(instructions(this));
+      if (attrs.delete(String(name))) instruct(this, attrs);
+    }
+    toggleAttribute(name, force) {
+      checkNode(this);
+      name = String(name);
+      if (!/^[^\t\n\f\r \/>=\x00]+$/.test(name)) throw new DOMException("Failed to execute 'toggleAttribute' on 'ProcessingInstruction': Invalid attribute name: " + name, "InvalidCharacterError");
+      const has = this.hasAttribute(name);
+      if (force === undefined ? has : !force) { this.removeAttribute(name); return false; }
+      if (!has) this.setAttribute(name, "");
+      return true;
+    }
+    hasAttributes() { checkNode(this); return instructions(this).size > 0; }
+    getAttributeNames() { checkNode(this); return [...instructions(this).keys()]; }
   }
   define(g, "ProcessingInstruction", ProcessingInstruction);
 
@@ -1975,7 +2043,7 @@
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (opens) _int.__opened(this, true);
       if ((tag === "body" || tag === "frameset") && ofWindow.has(low)) bodyRead(this, low, true);
-      if (who) record("attributes", this, { attributeName: low, oldValue: old });
+      if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
       if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
       if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
       if (relink) __host("resource", this[ID]);
@@ -2011,7 +2079,7 @@
       else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
-      if (who) record("attributes", this, { attributeName: low, oldValue: old });
+      if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
     }
     removeAttributeNS(ns, n) {
@@ -2071,7 +2139,7 @@
     }
     insertAdjacentElement(pos, el) { return beside(this, pos, el); }
     insertAdjacentText(pos, t) { beside(this, pos, g.document.createTextNode(t)); }
-    matches(s) { return call("matches", checkNode(this), String(s)); }
+    matches(s) { if (!arguments.length) throw new TypeError("Failed to execute 'matches' on 'Element': 1 argument required, but only 0 present."); return call("matches", checkNode(this), String(s)); }
     webkitMatchesSelector(s) { return this.matches(s); }
     msMatchesSelector(s) { return this.matches(s); }
     closest(s) { return wrap(call("closest", checkNode(this), String(s))); }
@@ -4630,11 +4698,13 @@
       return newAttr(null, this[NS] === "xml" ? n : asciiLower(n), "", null);
     }
     createEvent(type) {
-      const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, devicemotionevent: g.DeviceMotionEvent, deviceorientationevent: g.DeviceOrientationEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
-      const C = map[String(type).toLowerCase()];
+      type = String(type);
+      const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, devicemotionevent: g.DeviceMotionEvent, deviceorientationevent: g.DeviceOrientationEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, textevent: g.TextEvent, messageevent: MessageEvent, touchevent: TouchEvent };
+      // Chromium knows two more, by their exact names.
+      const C = type === "KeyboardEvents" ? KeyboardEvent : type === "TransitionEvent" ? g.TransitionEvent : map[String(type).toLowerCase()];
       if (String(type).toLowerCase() === "beforeunloadevent") { const e = _int.__beforeUnload(""); (_int.__uninitialized ??= new WeakSet()).add(e); return e; }
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
-      const e = new C("");
+      const e = C === g.TextEvent ? _int.__textEvent() : new C("");
       (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;
     }

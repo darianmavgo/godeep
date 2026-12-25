@@ -86,3 +86,18 @@ func TestAttributeNamespaces(t *testing.T) {
 		{`svg.removeAttributeNS(X, "href"); svg.setAttribute("xlink:href", "z"); svg.getAttributeNS(X, "href") + " " + svg.getAttributeNode("xlink:href").namespaceURI`, "null null"},
 	})
 }
+
+// TestInstructions is about the attributes of processing instructions, as
+// Chromium's ProcessingInstruction reads and writes them.
+func TestInstructions(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=d></div><i id=i><?t a="1"?><?xml v?><!--&amp;--><?u?w></i>`)
+	evals(t, p, [][2]string{
+		{`const pi = (s) => document.createProcessingInstruction("t", s), all = (s) => { const x = pi(s); return x.getAttributeNames().map((k) => k + "=" + x.getAttribute(k)).join() || String(x.hasAttributes()); }; [" a='1' b = \"&lt;&#65;'\"", "a=1", "a='1' a='2'", "a='1'b='2'", "a='<'", "a='&no;'", "x:a='1'", "", "a='1\t2'"].map(all).join(" ")`, "a=1,b=<A' false false false false false false false a=1 2"},
+		{`[...i.childNodes].map((n) => [n.nodeType, n.nodeName, n.data].join("|")).join() + i.innerHTML`, `7|t|a="1",8|#comment|?xml v?,8|#comment|&amp;,7|u|?w<?t a="1"?><!--?xml v?--><!--&amp;--><?u ?w?>`},
+		{`const x = pi("a='1'"); x.setAttribute("b", "<&\">"); x.toggleAttribute("c"); x.removeAttribute("a"); x.removeAttribute("z"); x.data + " " + x.toggleAttribute("c", true) + x.toggleAttribute("c") + x.hasAttribute("c")`, `b="&lt;&amp;&quot;&gt;" c="" truefalsefalse`},
+		{`try { x.setAttribute("a b", 1) } catch (e) { e.name }`, "InvalidCharacterError"},
+		{`var remove = "mine", r = []; d.setAttribute("onclick", "r.push(typeof remove, typeof this.remove, typeof matches)"); d.click(); r.join()`, "string,function,function"},
+		{`const e = document.createEvent("TextEvent"); e.initTextEvent("textInput", true, true, window, "a"); let no; try { new TextEvent("x") } catch (x) { no = x.message } [e instanceof UIEvent, e.type, e.data, no].join()`, "true,textInput,a,Failed to construct 'TextEvent': Illegal constructor"},
+		{`const o = new MutationObserver(() => {}); o.observe(d, { attributes: true }); d.setAttributeNS("urn:x", "n:lang", "1"); d.removeAttributeNS("urn:x", "lang"); o.takeRecords().map((r) => r.attributeName + r.attributeNamespace).join()`, "langurn:x,langurn:x"},
+	})
+}

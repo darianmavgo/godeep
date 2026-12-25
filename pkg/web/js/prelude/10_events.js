@@ -298,6 +298,15 @@
       this[X].data = String(data);
     },
   });
+  let texting = false;
+  more(sub("TextEvent", UIEvent, { data: "" }, null, () => { if (!texting) throw new TypeError("Illegal constructor"); }).prototype, {
+    initTextEvent(type, bubbles = false, cancelable = false, view = null, data = "undefined") {
+      if (this[X].dispatching) return;
+      this.initUIEvent(type, bubbles, cancelable, view, 0);
+      this[X].data = String(data);
+    },
+  });
+  _int.__textEvent = () => { texting = true; try { return new g.TextEvent(""); } finally { texting = false; } };
   const spots = { identifier: 0, target: null, screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, radiusX: 0, radiusY: 0, rotationAngle: 0, force: 0 };
   class Touch {
     constructor(init) {

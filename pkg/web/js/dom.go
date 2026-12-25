@@ -1097,7 +1097,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return d.ID(frag), nil
 	case "parseDocument": // html, whether its scripts are spent
-		doc, err := dom.ParseString(toStr(arg(0)))
+		doc, err := dom.ParseNoScript(toStr(arg(0))) // it has no window
 		if err != nil {
 			return nil, err
 		}
