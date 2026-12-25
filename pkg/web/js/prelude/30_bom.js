@@ -1030,20 +1030,27 @@
   // A window can be any number of device pixels wide, but these are whole
   // numbers (CSSOM View: long). Sites send them to servers that want such.
   const vpWidth = () => Math.round(vp()[0]), vpHeight = () => Math.round(vp()[1]);
+  // The screen and the window's place on it, in this order; a page that isn't in a
+  // window has a screen of its own size.
+  const place = (i) => {
+    const d = typeof __host === "function" ? __host("screen") : null;
+    if (d) return d[i];
+    return [vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), 0, 0, vpWidth(), vpHeight(), false][i];
+  };
   Object.defineProperties(g, {
     innerWidth: { get: () => vpWidth(), configurable: true },
     innerHeight: { get: () => vpHeight(), configurable: true },
-    outerWidth: { get: () => vpWidth(), configurable: true },
-    outerHeight: { get: () => vpHeight(), configurable: true },
+    outerWidth: { get: () => place(8), configurable: true },
+    outerHeight: { get: () => place(9), configurable: true },
     scrollX: { get: () => vp()[2], configurable: true },
     scrollY: { get: () => vp()[3], configurable: true },
     pageXOffset: { get: () => vp()[2], configurable: true },
     pageYOffset: { get: () => vp()[3], configurable: true },
     devicePixelRatio: { get: () => host("pixelRatio") || 1, configurable: true },
-    screenX: { get: () => 0, configurable: true },
-    screenY: { get: () => 0, configurable: true },
-    screenLeft: { get: () => 0, configurable: true },
-    screenTop: { get: () => 0, configurable: true },
+    screenX: { get: () => place(6), configurable: true },
+    screenY: { get: () => place(7), configurable: true },
+    screenLeft: { get: () => place(6), configurable: true },
+    screenTop: { get: () => place(7), configurable: true },
   });
   define(g, "scrollTo", (x, y) => {
     if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
@@ -1056,12 +1063,11 @@
     const [, , sx, sy] = vp();
     g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
   });
-  // Screen (CSSOM View Â§4.3): the output device is the page's viewport, so
-  // the screen and its available area are the viewport's size. Colour depth
+  // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
   class ScreenOrientation extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get type() { const [w, h] = vp(); return w >= h ? "landscape-primary" : "portrait-primary"; }
+    get type() { return place(0) >= place(1) ? "landscape-primary" : "portrait-primary"; }
     get angle() { return 0; }
     lock() { return Promise.reject(new DOMException("screen.orientation.lock() is not available on this device.", "NotSupportedError")); }
     unlock() {}
@@ -1069,15 +1075,15 @@
   _int.__defineHandlers(ScreenOrientation.prototype, ["onchange"]);
   class Screen extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
-    get width() { return vpWidth(); }
-    get height() { return vpHeight(); }
-    get availWidth() { return vpWidth(); }
-    get availHeight() { return vpHeight(); }
-    get availLeft() { return 0; }
-    get availTop() { return 0; }
+    get width() { return place(0); }
+    get height() { return place(1); }
+    get availWidth() { return place(4); }
+    get availHeight() { return place(5); }
+    get availLeft() { return place(2); }
+    get availTop() { return place(3); }
     get colorDepth() { return 24; }
     get pixelDepth() { return 24; }
-    get isExtended() { return false; }
+    get isExtended() { return place(10); }
     get orientation() { return screenOrientation; }
   }
   _int.__defineHandlers(Screen.prototype, ["onchange"]);
@@ -1319,8 +1325,10 @@
         platformVersion: h.platformVersion, uaFullVersion: h.uaFullVersion,
         fullVersionList: h.fullVersionList.map((b) => ({ ...b })),
       };
-      const out = { brands: this.brands, mobile: h.mobile, platform: h.platform };
-      for (const k of Array.from(hints || [], String)) if (k in all) out[k] = all[k];
+      const asked = new Set(Array.from(hints || [], String)), out = {}, own = { brands: this.brands, mobile: h.mobile, platform: h.platform };
+      for (const k of ["architecture", "bitness", "brands", "formFactors", "fullVersionList", "mobile", "model", "platform", "platformVersion", "uaFullVersion", "wow64"]) { // as V8 makes a dictionary
+        if (k in own) out[k] = own[k]; else if (asked.has(k)) out[k] = all[k];
+      }
       return Promise.resolve(out);
     }
     toJSON() { return { brands: this.brands, mobile: this.mobile, platform: this.platform }; }
@@ -1416,6 +1424,8 @@
   }
   _int.__defineHandlers(PermissionStatus.prototype, ["onchange"]);
   const permissionNames = new Set(["geolocation", "notifications", "push", "midi", "camera", "microphone", "background-fetch", "background-sync", "persistent-storage", "ambient-light-sensor", "accelerometer", "gyroscope", "magnetometer", "screen-wake-lock", "nfc", "display-capture", "payment-handler", "clipboard-read", "clipboard-write", "idle-detection", "periodic-background-sync", "system-wake-lock", "storage-access", "window-management", "local-fonts", "captured-surface-control", "speaker-selection", "keyboard-lock", "pointer-lock", "web-app-installation", "local-network-access", "local-network", "loopback-network"]);
+  // These have a name, and a feature behind them that is off.
+  const permissionsOff = { "ambient-light-sensor": "GenericSensorExtraClasses flag", nfc: "Web NFC", "speaker-selection": "The Speaker Selection API", "system-wake-lock": "System Wake Lock" };
   class Permissions {
     constructor() { throw new TypeError("Illegal constructor"); }
     query(desc) {
@@ -1425,6 +1435,8 @@
       if (!permissionNames.has(String(desc.name))) {
         return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': Failed to read the 'name' property from 'PermissionDescriptor': The provided value '" + desc.name + "' is not a valid enum value of type PermissionName."));
       }
+      const off = permissionsOff[String(desc.name)];
+      if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
       define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
@@ -1990,7 +2002,17 @@
       if (a.length === 0) throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
       return a.length >= 2 ? !!__cssom("supports", String(a[0]), String(a[1])) : !!__cssom("supports", String(a[0]));
     },
-    escape: (s) => String(s).replace(/([^\w-])/g, "\\$1"),
+    // CSSOM, "serialize an identifier".
+    escape(ident) {
+      if (!arguments.length) throw new TypeError("Failed to execute 'escape' on 'CSS': 1 argument required, but only 0 present.");
+      const s = String(ident);
+      if (s === "-") return "\\-";
+      return s.replace(/^-?\d|[\0-\x1f\x7f]|[^\w\x80-\uffff-]/g, (c) => {
+        if (c === "\0") return "\ufffd";
+        const last = c.slice(-1), code = last.charCodeAt(0);
+        return c.slice(0, -1) + "\\" + (code < 0x20 || code === 0x7f || last >= "0" && last <= "9" ? code.toString(16) + " " : last);
+      });
+    },
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
@@ -2224,10 +2246,10 @@
   }
   class MediaList {
     constructor(text) { define(this, "_t", String(text || "")); define(this, "_rule", null); }
-    get mediaText() { return this._t; }
+    get mediaText() { return mediaInfo(this._t)[1]; }
     set mediaText(v) { this._t = String(v ?? "").trim(); const r = this._rule; if (r) r._text = r._text.replace(/^(\s*@media\s*)[^{]*/i, (_, at) => at.trimEnd() + " " + this._t + " "); }
-    get length() { return this.mediaText ? this.mediaText.split(",").length : 0; }
-    item(i) { const m = this.mediaText.split(",")[i]; return m ? m.trim() : null; }
+    get length() { const t = this.mediaText; return t ? t.split(", ").length : 0; }
+    item(i) { return this.mediaText.split(", ")[i] || null; }
     toString() { return this.mediaText; }
   }
   const ruleBody = (t) => { const a = t.indexOf("{"); return a < 0 ? "" : t.slice(a + 1).replace(/\}\s*$/, "").trim(); };
@@ -3575,7 +3597,7 @@
     _encode(type, quality) {
       this._flush();
       this._gflush();
-      return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)), "toDataURL' on 'HTMLCanvasElement") : null;
+      return this._gid ? readable(c2d("encode", this._gid, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1), "toDataURL' on 'HTMLCanvasElement") : null;
     }
   }
   Object.defineProperty(CanvasRenderingContext2D.prototype, "canvas", {
@@ -3703,7 +3725,7 @@
     if (ctx) return ctx._encode(type, quality);
     const id = c2d("new", w, h);
     if (!id) return null;
-    try { return c2d("encode", id, String(type || "image/png"), quality === undefined ? -1 : num(quality)); } finally { c2d("free", id); }
+    try { return c2d("encode", id, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1); } finally { c2d("free", id); }
   });
   // __canvasResized: setting width or height resets the bitmap and the
   // context's state (HTML §4.12.5 "set bitmap dimensions").
@@ -4164,7 +4186,7 @@
     _encode(type, quality) {
       this._ensureFB();
       this._flush();
-      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), quality === undefined ? -1 : num(quality)) : null;
+      return this._gid ? c2d("encode", this._gid, String(type || "image/png"), typeof quality === "number" && quality >= 0 ? quality : -1) : null;
     }
     clear(mask) {
       const [w, h] = this._ensureFB();
@@ -5187,7 +5209,7 @@
   // sound by itself (pkg/web/content/autoplay.go). If not it is suspended until resume(),
   // or the start of a source, after the user has used the page: blink's
   // audio_context.cc.
-  const maySound = () => { const a = host("windowActive"); return !a || a.sound !== 0; };
+  const maySound = () => { const a = host("windowActive"); return !!a && a.sound !== 0; };
   const barred = (c) => { if (c._held && maySound()) c._held = false; return c._held; };
   const warnBarred = () => console.warn("The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture on the page. https://developer.chrome.com/blog/autoplay/#web_audio");
   const audioTask = (fn) => setTimeout(fn, 0);
@@ -5212,14 +5234,14 @@
   const audioClosed = (what) => Promise.reject(new DOMException(`Cannot ${what} a closed AudioContext.`, "InvalidStateError"));
   class AudioContext extends BaseAudioContext {
     constructor(opts = {}) {
-      super(Number(opts.sampleRate) || 48000, 2);
+      super(Number(opts.sampleRate) || host("soundRate") || 48000, 2);
       this._state = "suspended";
       this._played = 0;
       this._waits = [];
       this._held = true;
       this._byUser = false;
       if (!barred(this)) audioRuns(this);
-      this._baseLatency = 0.005;
+      this._baseLatency = 0.01; // the 10 ms that the system takes at a time
       this._outputLatency = 0.01;
       this._sinkId = "";
       this._playbackStats = { underrunCount: 0, underrunDuration: 0, averageLatency: 0, minimumLatency: 0, maximumLatency: 0, resetLatency() {} };
@@ -5508,15 +5530,13 @@
       mediaSession: { metadata: null, playbackState: "none", setActionHandler() {}, setPositionState() {} },
       scheduling: { isInputPending() { return false; } },
       bluetooth: { getAvailability() { return Promise.resolve(false); }, requestDevice() { return Promise.reject(new DOMException("Not supported", "NotFoundError")); } },
-      usb: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
-      hid: Object.assign(new EventTarget(), { getDevices() { return Promise.resolve([]); } }),
+      ..._int.__devices,
       serial: Object.assign(new EventTarget(), { getPorts() { return Promise.resolve([]); } }),
       gpu: { requestAdapter() { return Promise.resolve(null); }, getPreferredCanvasFormat() { return "bgra8unorm"; } },
       xr: Object.assign(new EventTarget(), { isSessionSupported() { return Promise.resolve(false); } }),
       keyboard: { getLayoutMap() { return Promise.resolve(new Map()); }, lock() { return Promise.resolve(); }, unlock() {} },
       virtualKeyboard: Object.assign(new EventTarget(), { boundingRect: new DOMRect(), overlaysContent: false, show() {}, hide() {} }),
       devicePosture: Object.assign(new EventTarget(), { type: "continuous", onchange: null }),
-      ink: { requestPresenter() { return Promise.reject(new DOMException("Not supported", "NotSupportedError")); } },
       login: { setStatus() { return Promise.resolve(); } },
       managed: Object.assign(new EventTarget(), { getManagedConfiguration() { return Promise.resolve({}); } }),
       presentation: { defaultRequest: null, receiver: null },

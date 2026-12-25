@@ -458,7 +458,9 @@ func (n *Node) SpendScripts(markup string) {
 			return
 		}
 		n.Spent = n.Spent || n.Tag == "script"
-		walk(n.Content)
+		if n.Type == TypeElement { // a document has the one that its templates use, and that has itself
+			walk(n.Content)
+		}
 		walk(n.ShadowRoot)
 		for _, c := range n.Children {
 			walk(c)

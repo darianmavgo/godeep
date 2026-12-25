@@ -22,6 +22,7 @@ import (
 	"unicode/utf16"
 	"weak"
 
+	"godeep/board/speakers"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/debuglog"
@@ -375,7 +376,7 @@ func isExecutableScript(n *dom.Node) bool {
 			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
 		}
 		return true
-	case "module", "importmap":
+	case "module", "importmap", "speculationrules":
 		return true
 	}
 	return false
@@ -741,6 +742,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 }
 
 func (p *Page) refreshStyles() {
+	p.lookAround()
 	p.checkSheets()
 	if p.styler == nil || p.sheets.dirty {
 		p.loadSheets()
@@ -1347,7 +1349,11 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 		return p.settleInTurn(ctx, settle)
 	}
 	settle, wait := settleTimes(settle)
-	_ = p.Runtime.Settle(ctx, settle, wait)
+	if p.wallClock {
+		p.settleAlone(ctx, settle, wait)
+	} else {
+		_ = p.Runtime.Settle(ctx, settle, wait)
+	}
 	p.scriptsSettled()
 	return nil
 }
@@ -1468,6 +1474,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
 		links = p.startLinks(p.Doc)
+		p.loadRules()
 		p.parsing = true
 	}) {
 		return false
@@ -1542,7 +1549,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				*list = (*list)[1:]
 				continue
 			}
-			if it.n.HasAttr("async") && !isImportMap(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
+			if it.n.HasAttr("async") && !isData(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
 				p.loadScript(it.n, p.scriptPrefetch[it.n], false, nil)
@@ -1579,7 +1586,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 			p.written = nil
 			*list = append(written, *list...)
-			if (p.turn != nil || p.onLive != nil) && time.Since(begun) > budget {
+			if (p.turn != nil || p.onLive != nil || p.wallClock) && time.Since(begun) > budget {
 				return now // the page may have more to do than its scripts
 			}
 		}
@@ -1616,6 +1623,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
+		p.tellSizes()
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
@@ -1630,7 +1638,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 // it is downloaded, with what it imports. nil: it can run now.
 func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-chan struct{} {
 	src := strings.TrimSpace(n.Get("src"))
-	if isImportMap(n) || src != "" && p.skipExternalScripts {
+	if isData(n) || src != "" && p.skipExternalScripts {
 		return nil
 	}
 	come := func(c <-chan struct{}) bool {
@@ -1697,7 +1705,7 @@ func (p *Page) scriptURL(src string) string {
 // afterParsing reports whether a script of the document runs only once all of
 // the document is there: one with defer, and a module.
 func afterParsing(s *dom.Node) bool {
-	if s.HasAttr("async") || isImportMap(s) {
+	if s.HasAttr("async") || isData(s) {
 		return false
 	}
 	if isModule(s) {
@@ -1862,6 +1870,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		p.addImportMap(s, fallbackName == madeByScript)
 		return
 	}
+	if isRules(s) {
+		p.addRules(s, fallbackName == madeByScript)
+		return
+	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
 
 	if n := strings.TrimSpace(s.Get("nonce")); n != "" {
@@ -1991,6 +2003,7 @@ func (p *Page) muteErrors(address string, from fetchFrom) {
 // ---- js.Host implementation -------------------------------------------------
 
 func (p *Page) ensureBox() *layout.Box {
+	p.lookAround()
 	p.ApplyAsyncImages()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
@@ -2226,6 +2239,7 @@ func (p *Page) view() layout.View {
 // settleStyles brings the styles up to date for a script that asks for one of
 // what is in n, or any if n is nil, which takes a layout if they depend on it.
 func (p *Page) settleStyles(n *dom.Node) {
+	p.lookAround()
 	if p.stylesDirty || p.Styles == nil {
 		p.RefreshStyles()
 	}
@@ -2281,6 +2295,7 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 
 // Viewport returns the viewport size and scroll offset.
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
+	p.lookAround()
 	w, h = p.viewportW, p.viewportH
 	if w <= 0 {
 		w = DefaultViewport
@@ -2365,8 +2380,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.URL, nil
 	case "pixelRatio":
 		return p.PixelRatio(), nil
+	case "screen":
+		return p.displayForScripts(), nil
 	case "matchMedia":
 		if len(a) > 1 {
+			p.lookAround()
+			p.findDisplay()
 			return p.screen().Matches(fmt.Sprint(a[1])), nil
 		}
 		return false, nil
@@ -2626,6 +2645,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.windowHost(op, a[1:]), nil
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
+	case "soundRate": // of the device that a page's sound goes to
+		return speakers.DeviceRate(), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
 		return len(a) > 2 && p.textAllowed(fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
 	case "timerText": // the text that a timer is to run
@@ -2672,6 +2693,23 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return "", nil
+	case "pictureNow":
+		n := p.JSDOM.Node(toIntAny(a[1]))
+		if n == nil {
+			return nil, nil
+		}
+		there := p.pictureNow(n)
+		if p.imageSrc(n) == "" {
+			return "", nil
+		}
+		return there, nil
+	case "pictureGone":
+		if n := p.JSDOM.Node(toIntAny(a[1])); n != nil {
+			p.clearPicture(n)
+		}
+		return nil, nil
+	case "imageGood":
+		return len(a) > 1 && p.picture(p.JSDOM.Node(toIntAny(a[1]))) != nil, nil
 	case "imageSize":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
@@ -2679,11 +2717,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 				return nil, nil
 			}
 			if img := p.picture(n); img != nil {
-				b := img.Bounds()
-				if d := float64(n.Density); d > 0 && n.Tag == "img" {
-					return []any{int(math.Round(float64(b.Dx()) / d)), int(math.Round(float64(b.Dy()) / d))}, nil
+				d := float64(n.Density)
+				if len(a) > 2 { // of the file
+					d = 1
 				}
-				return []any{b.Dx(), b.Dy()}, nil
+				w, h := skia.NaturalOf(img, d).Size()
+				if _, ok := img.(*skia.SVG); ok {
+					return []any{int(math.Round(w)), int(math.Round(h))}, nil
+				}
+				return []any{int(float32(w)), int(float32(h))}, nil
 			}
 			if src, ok := p.broken[weak.Make(n)]; ok && src == p.imageSrc(n) {
 				return []any{0, 0}, nil
@@ -2696,7 +2738,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
-				if isImportMap(n) && !written {
+				if isData(n) && !written {
 					p.executeScriptNode(n, "")
 				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
 					p.written = append(p.written, n)
@@ -3079,6 +3121,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.eventsHost(a[1:]), nil
 	case "lock":
 		return p.lockHost(a[1:]), nil
+	case "speculate":
+		p.speculate("now", nil)
+		return nil, nil
 	case "files":
 		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":
@@ -3614,7 +3659,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{came: came, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
