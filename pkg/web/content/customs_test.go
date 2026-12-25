@@ -1,6 +1,10 @@
 package content
 
 import (
+	"fmt"
+	"godeep/pkg/web/fetch"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -148,8 +152,53 @@ func TestOddAttributes(t *testing.T) {
 		{`[e.getAttribute("P:Big"), e.getAttributeNS("u:a", "Big"), e.getAttribute("X"), e.getAttributeNS("u:b", "x"), e.getAttributeNames().join()].join("|")`, "|1|2|4|P:Big,x,x,x"},
 		{`e.outerHTML + e.cloneNode().isEqualNode(e)`, `<div P:Big="1" x="2" x="3" x="4"></div>true`},
 		{`var second = e.attributes[2]; e.removeAttribute("x"); [e.getAttribute("x"), second === e.getAttributeNode("x"), second.value, second.ownerElement === e].join()`, "3,true,3,true"},
-		{`e.setAttribute("x", "5"); second.value = "6"; names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,6 x,,x,u:b,4"},
+		{`e.setAttribute("x", "5"); names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,5 x,,x,u:b,4"},
+		{`var f = () => 1; e.onclick = f; for (const k of ["id", "style", "onclick", "slot", "hidden"]) e.setAttributeNS("u:a", k, "color:red"); [e.id, e.style.color, e.onclick === f, e.slot, e.hidden, e.matches("[hidden]"), e.matches("[*|hidden]"), e.getAttribute("id")].join()`, ",,true,,false,false,true,color:red"},
+		{`e.id = "own"; var r = [e.id, e.getAttribute("id"), e.getAttributeNS("u:a", "id")].join(); for (const a of [...e.attributes]) if (!/^(x|P:Big)$/.test(a.name)) e.removeAttributeNode(a); r`, "own,color:red,color:red"},
 		{`e.removeAttributeNS("u:a", "x"); e.removeAttributeNS("u:a", "Big"); names()`, "x,,x,u:b,4"},
 		{`var h = document.createElementNS("http://www.w3.org/1999/xhtml", "a:b"); d.append(h, h.cloneNode()); d.getElementsByTagName("b").length + "," + d.getElementsByTagName("A:b").length`, "0,2"},
+	})
+}
+
+// TestXMLInFrame is about XML that is no page: in a frame it is a document
+// with its own elements, where a tab would show its source.
+func TestXMLInFrame(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/a.xml" {
+			w.Header().Set("Content-Type", "text/xml")
+			fmt.Fprint(w, `<foo a="1">Dummy <Bar/></foo>`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<!doctype html><iframe id=f src=/a.xml onload="d = f.contentDocument"></iframe>`)
+	}))
+	defer srv.Close()
+	p, err := Load(t.Context(), srv.URL, fetch.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	until(t, p, "the frame", func() bool { s, _ := p.EvalV8(t.Context(), "typeof d"); return s == "object" })
+	evals(t, p, [][2]string{
+		{`[d.contentType, d.documentElement.nodeName, d.documentElement.firstElementChild.localName, d.documentElement.namespaceURI, d.body, d.createElement("A").nodeName, d.documentElement.textContent].join("|")`, "text/xml|foo|Bar|||A|Dummy "},
+	})
+}
+
+// What a script says of its own events is converted as Blink's dictionaries have it.
+func TestEventInitTypes(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><form name=f title=1></form><form name=f></form><p id=p tabindex=9999999999></p><p id=q tabindex=" 7x"></p><script>var says = (f) => { try { return String(f()); } catch (e) { return e.name + ": " + e.message; } }, at = (a, b) => [a.compareDocumentPosition(b), b.compareDocumentPosition(a)].join();</script>`)
+	evals(t, p, [][2]string{
+		{`[new CloseEvent("x", { code: -1 }).code, new KeyboardEvent("x", { location: -1 }).location, new UIEvent("x", { detail: "12a" }).detail, new MouseEvent("x", { button: 65537, clientX: 1.5 }).button].join()`, "65535,4294967295,0,1"},
+		{`says(() => new KeyboardEvent("x", { view: document }))`, "TypeError: Failed to construct 'KeyboardEvent': Failed to read the 'view' property from 'UIEventInit': Failed to convert value to 'Window'."},
+		{`says(() => new MessageEvent("x", { source: document }))`, "TypeError: Failed to construct 'MessageEvent': The optional 'source' property is neither a Window nor MessagePort."},
+		{`says(() => new MessageEvent("x", { ports: null }))`, "TypeError: Failed to construct 'MessageEvent': Failed to read the 'ports' property from 'MessageEventInit': The provided value cannot be converted to a sequence."},
+		{`says(() => new MouseEvent("x", { view: window, relatedTarget: p, screenX: NaN }))`, "TypeError: Failed to construct 'MouseEvent': Failed to read the 'screenX' property from 'MouseEventInit': The provided double value is non-finite."},
+		{`says(() => document.createEvent("MouseEvent").initMouseEvent("", false, false, {}))`, "TypeError: Failed to execute 'initMouseEvent' on 'MouseEvent': parameter 4 is not of type 'Window'."},
+		{`var e = new KeyboardEvent("x", { modifierCapsLock: true, ctrlKey: true }); ["CapsLock", "NumLock", "Control", "Accel", "constructor"].map((k) => e.getModifierState(k)).join()`, "true,false,true,true,false"},
+		{`[p.tabIndex, q.tabIndex, window.f === window.f, document.f === document.f, document.f.length].join()`, "-1,7,true,true,2"},
+		{`var a = p.getAttributeNode("id"), b = p.getAttributeNode("tabindex"), c = document.createAttribute("c"); [at(a, b), at(p, a), at(document, a), at(q, a), at(a, a)].join(" ") + " " + (c.compareDocumentPosition(p) + p.compareDocumentPosition(c))`, "36,34 20,10 20,10 2,4 0,0 72"},
+		{`document.body.insertAdjacentHTML("beforeend", "<svg><a rel='x y'></a></svg><area rel=z><b id=named></b>"); var s = document.querySelector("svg a"), r = document.querySelector("area"), l = document.getElementsByTagName("b"); [s.relList.length, s.relList === s.relList, r.relList.contains("z"), "named" in l, "nope" in l, "0" in l].join()`, "2,true,true,true,false,true"},
+		{`document.designMode = "on"; var on = p.isContentEditable; document.designMode = "off"; [on, p.isContentEditable].join()`, "true,false"},
+		{`says(() => atob("!")) + says(() => atob())`, "InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.TypeError: Failed to execute 'atob' on 'Window': 1 argument required, but only 0 present."},
 	})
 }

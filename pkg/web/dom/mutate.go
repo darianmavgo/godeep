@@ -112,10 +112,10 @@ func (n *Node) HasAttr(key string) bool {
 	return false
 }
 
-// An attribute is kept under its name. One that this isn't possible for, as an
-// attribute of another namespace has that name already or an HTML element would
-// have no capitals in it, is kept under its name, a NUL and its namespace. Only
-// what goes by the namespace, or over all attributes, finds it.
+// An attribute is kept under its name. One that a script gave a namespace, or
+// capitals on an HTML element, is kept under its name, a NUL and its namespace.
+// Only what goes by the namespace, or over all attributes, finds it: it means
+// nothing to HTML, whatever it is called.
 
 // AttrName is the name of the attribute that is kept under key.
 func AttrName(key string) string {
@@ -125,7 +125,7 @@ func AttrName(key string) string {
 	return key
 }
 
-// OddAttr is the key for an attribute that can't be kept under its name.
+// OddAttr is the key for an attribute that isn't kept under its name.
 func OddAttr(name, uri string) string { return name + "\x00" + uri }
 
 // attrName is the name an attribute is kept under: only those of HTML elements
@@ -213,18 +213,6 @@ func (n *Node) RemoveAttr(key string) {
 		if k == key {
 			n.attrOrder = append(n.attrOrder[:i:i], n.attrOrder[i+1:]...)
 			break
-		}
-	}
-	// The next one of that name can be kept under it now.
-	for i, k := range n.attrOrder {
-		if len(k) > len(key) && k[len(key)] == 0 && k[:len(key)] == key {
-			uri := n.AttrSpace(k)
-			n.Attr[key] = n.Attr[k]
-			delete(n.Attr, k)
-			delete(n.attrNS, k)
-			n.attrOrder[i] = key
-			n.SetAttrSpace(key, uri)
-			return
 		}
 	}
 }

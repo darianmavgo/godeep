@@ -764,7 +764,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return nil, nil
 		}
 		again := false // the same text counts now, or no longer
-		if g, ok := d.host.(givenAttrs); ok && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
+		if g, ok := d.host.(givenAttrs); ok && strings.IndexByte(k, 0) < 0 && (k == "style" || k == "allow" && n.Tag == "iframe" || strings.HasPrefix(k, "on")) {
 			again = g.AttrGiven(n, k, v, arg(3) == true)
 		}
 		old, had := n.Attr[k]
@@ -1217,6 +1217,14 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.prefixes[weak.Make(n)] = toStr(arg(1))
 		return nil, nil
+	case "firstAttr": // the key of the first attribute of n that is called so
+		name := attrKey(n, toStr(arg(1)))
+		for _, k := range n.MarkedNames() {
+			if dom.AttrName(k) == name {
+				return k, nil
+			}
+		}
+		return name, nil
 	case "attrNS": // the full name of n's attribute with a namespace and local name, or ""
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.MarkedNames() {
