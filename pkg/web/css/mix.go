@@ -443,7 +443,7 @@ func shadowsMove(a, b []BoxShadow) bool {
 // filtersMove does so for filters.
 func filtersMove(a, b []Filter) bool {
 	for i := range min(len(a), len(b)) {
-		if a[i].Op != b[i].Op {
+		if a[i].Op != b[i].Op || a[i].URL != b[i].URL {
 			return false
 		}
 	}
@@ -489,7 +489,7 @@ func mixFilters(a, b []Filter, k float64) []Filter {
 			x, y = nothing(b[i]), b[i]
 		case i >= len(b):
 			x, y = a[i], nothing(a[i])
-		case a[i].Op != b[i].Op:
+		case a[i].Op != b[i].Op || a[i].URL != b[i].URL:
 			if k < 0.5 {
 				return a
 			}
@@ -497,7 +497,7 @@ func mixFilters(a, b []Filter, k float64) []Filter {
 		default:
 			x, y = a[i], b[i]
 		}
-		f := Filter{Op: y.Op, V: mixed(x.V, y.V, k), Shadow: mixShadow(x.Shadow, y.Shadow, k)}
+		f := Filter{Op: y.Op, URL: y.URL, V: mixed(x.V, y.V, k), Shadow: mixShadow(x.Shadow, y.Shadow, k)}
 		if f.Op != "hue-rotate" {
 			f.V = max(0, f.V)
 		}

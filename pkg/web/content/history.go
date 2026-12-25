@@ -19,9 +19,12 @@ type HistoryEntry struct {
 
 // NavEntry is what window.navigation knows of an entry besides: the key of its
 // place, which stays when a page takes the place of another, an id of its own,
-// and the state that a script gave it there, as text.
+// and the state that a script gave it there, as text. It has what the entry is to
+// be shown like, too.
 type NavEntry struct {
 	Key, ID, Nav string
+	Manual       bool       // history.scrollRestoration
+	Scrolled     [2]float64 // where a frame was scrolled to there
 }
 
 // NewID is a random UUID, for a key or an id.
@@ -74,6 +77,7 @@ const (
 	HistoryAt                           // the page is at its entry Key, whatever it was told
 	HistoryNav                          // Nav is the state of the entry
 	HistoryRestore                      // scroll to where the page was at the entry
+	HistoryManual                       // Manual is that of the entry
 )
 
 // TakeSteps are the page's steps since the last call.
@@ -83,6 +87,23 @@ func (p *Page) TakeSteps() []HistoryStep {
 	return steps
 }
 
+// ScrollsItself reports whether the page has come back to an entry whose script
+// restores the scroll position: its fragment says nothing then.
+func (p *Page) ScrollsItself() bool { return p.ScrollFree && p.cameBack() }
+
+// cameBack reports whether the page was at its entry before.
+func (p *Page) cameBack() bool {
+	return p.history != nil && (p.history.Type == "traverse" || p.history.Type == "reload")
+}
+
+// scrolledBefore is where the page was scrolled to at its entry.
+func (p *Page) scrolledBefore() (at [2]float64) {
+	if h := p.history; h != nil && h.At < len(h.Entries) {
+		at = h.Entries[h.At].Scrolled
+	}
+	return at
+}
+
 // historyNow is what the page's scripting knows of the history, nil if the page
 // has one of its own.
 func (p *Page) historyNow() any {
@@ -90,10 +111,10 @@ func (p *Page) historyNow() any {
 		return nil
 	}
 	h := *p.history
-	of := func(l []HistoryEntry) [][5]string {
-		out := make([][5]string, len(l))
+	of := func(l []HistoryEntry) [][6]string {
+		out := make([][6]string, len(l))
 		for i, e := range l {
-			out[i] = [5]string{e.URL, e.State, e.Key, e.ID, e.Nav}
+			out[i] = [6]string{e.URL, e.State, e.Key, e.ID, e.Nav, map[bool]string{false: "auto", true: "manual"}[e.Manual]}
 		}
 		return out
 	}
@@ -188,4 +209,9 @@ func (p *Page) GoToFragment(to string) (y *float64, ok bool) {
 		y = &at
 	}
 	return y, true
+}
+
+// manual is whether a script of the entry the page is at restores the scroll position.
+func (h *History) manual() bool {
+	return h != nil && h.At < len(h.Entries) && h.Entries[h.At].Manual
 }

@@ -29,6 +29,7 @@
   // The elements with an id, and some of those with a name, are properties of
   // the window (HTML, "Named access on the Window object").
   const named = Object.create(EventTarget.prototype);
+  const lists = new Map(); // the last of a name: it is the same one each time
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
@@ -43,11 +44,19 @@
       for (const el of list) {
         if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
       }
-      return list.length > 1 ? list : list[0];
+      if (list.length < 2) return list[0];
+      const was = lists.get(key);
+      if (was && was.length === list.length && was[0] === list[0] && was[was.length - 1] === list[list.length - 1]) return was;
+      lists.set(key, list);
+      return list;
     });
   }
   Object.setPrototypeOf(Window.prototype, named);
   try { Object.setPrototypeOf(g, Window.prototype); } catch (_) {}
+  if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
+    for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
+    _int.__fixProto(g, true);
+  }
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
     define(Window.prototype, m, EventTarget.prototype[m]);
   }
@@ -668,7 +677,7 @@
   const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
   // Each has a key and an id for window.navigation (26_navigation.js), and nav,
   // the state that this knows of it.
-  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav, rest: "auto" });
+  const histEntry = ([url, packed, key, id, nav, rest]) => ({ url, packed, key, id, nav, rest });
   const ids = () => ({ key: host("uuid"), id: host("uuid") });
   const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
@@ -811,6 +820,7 @@
       configurable: false,
     });
     const loc = Object.create(Location.prototype);
+    _int.__fixProto(loc);
     locationSetFromHistory.set(loc, (u) => {
       try { cur = parseURL(u); cur._raw = u; } catch (_) {}
     });
@@ -831,6 +841,7 @@
       hash: {
         get() { sync(); return cur.hash; },
         set(v) {
+          if (left()) return;
           sync();
           const s = String(v), next = new URL(curHref());
           next.hash = s;
@@ -931,7 +942,7 @@
     enumerable: true, configurable: true,
   });
 
-  let scrollRestorationMode = "auto"; // that of the entry the page is at
+  let scrollRestorationMode = histStack[histIdx]?.rest || "auto"; // that of the entry the page is at
   const restoration = (v) => { if (v !== scrollRestorationMode) host("scrollRestoration", scrollRestorationMode = v); };
   // mayBe is whether the page may say that it is at u.
   const mayBe = (u) => {
@@ -950,6 +961,7 @@
     return u.href;
   };
   const goTo = _int.__goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  let going = null; // the entry that a script's step leads to, until it is there
   const ownHistory = {
     length: () => { const own = tabHistory ? tabHistory.before + histStack.length + tabHistory.after : histStack.length; return host("historyLength", own) || Math.min(50, own); },
     state: historyState,
@@ -973,7 +985,15 @@
       if (went === true) return;
       // The page is there in a task of its own, not when go returns.
       if (typeof went === "number") delta = went;
-      _int.__task(() => _int.__traverse(histIdx + delta, false));
+      // Steps count from where the last one leads, and a push meanwhile doesn't
+      // matter to them, as in NavigationControllerImpl::GetIndexForOffset.
+      const from = going ? histStack.indexOf(going) : histIdx, to = histStack[from + delta];
+      if (!to) return;
+      going = to;
+      _int.__task(() => {
+        if (going === to) going = null;
+        _int.__traverse(histStack.indexOf(to), false);
+      });
     },
   };
   _int.__goes = (delta) => { _int.__traverse(histIdx + delta, false); };
@@ -988,8 +1008,8 @@
       const oldURL = g.location.href;
       leave();
       histIdx = i;
-      restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
+      restoration(entry.rest || "auto");
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
       const hashed = a[0] === b[0] && a[1] !== b[1];
@@ -1097,16 +1117,22 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
+  const scrollWindow = (x, y, how) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    return id;
+  };
+  _int.__scrollWindow = scrollWindow;
+  for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, name, "Window"); const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
+    return _int.__scrollOver(scrollWindow(x, y, how));
   });
-  define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
@@ -5138,7 +5164,7 @@
   define(g, "focus", () => {});
   define(g, "blur", () => {});
   define(g, "print", () => {});
-  define(g, "stop", () => { _int.__navigation.stop(); });
+  define(g, "stop", () => { _int.__navigation.stop(); host("stop"); });
 
   // ---- WebAssembly: the engine has it, but for what takes a Response ------
   // (v8_wasm_response_extensions.cc)
@@ -5216,8 +5242,8 @@
       registerProtocolHandler() {},
       unregisterProtocolHandler() {},
       requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
-      // As a Chromium without a module for protected video, and here also for
-      // org.w3.clearkey: nothing is decrypted.
+      // As a Chromium without a module for protected video. For org.w3.clearkey
+      // this gives way to content/encrypted.js.
       requestMediaKeySystemAccess(name, configs) {
         const no = (m) => Promise.reject(new TypeError("Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': " + m));
         if (arguments.length < 2) return no("2 arguments required, but only " + arguments.length + " present.");

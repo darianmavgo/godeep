@@ -82,6 +82,8 @@ type mediaHost struct {
 	bufs    map[int]*mediaBuffer
 	last    int             // the last id given out
 	refused map[string]bool // types that were told of
+	rings   map[int]*keyRing
+	ringOf  map[int]*keyRing // by element
 }
 
 // mediaSample is one coded picture or piece of sound.
@@ -93,6 +95,7 @@ type mediaSample struct {
 	key         bool
 	discard     time.Duration // of the decoded sound's end
 	data        []byte
+	crypt       *mp4.Crypt // nil: data isn't encrypted
 }
 
 // mediaBuffer is a SourceBuffer.
@@ -113,6 +116,7 @@ type mediaBuffer struct {
 	samples []mediaSample // by decode time
 	size    int
 	ranges  []time.Duration // cached: start, end, start, end...
+	lock    lock
 }
 
 // mediaPicture is a video's current frame as a replaced element's image. Its
@@ -160,7 +164,11 @@ type mediaPlayer struct {
 	long      float64       // that length, as it was said
 	live      []float64     // setLiveSeekableRange: from, to
 	broken    bool          // the element has an error
-	cut       bool          // the file ends before the time it names, which is played to
+	keys      *keyRing      // of the element's MediaKeys
+	met       []string      // of keys that streams need, to tell the page
+	toldShut  bool
+	sealed    bool // an encrypted MP4 file, which doesn't play
+	cut       bool // the file ends before the time it names, which is played to
 
 	// The clock: base at since, moving while running.
 	base    time.Duration
@@ -246,10 +254,14 @@ func (p *Page) startMedia() error {
 	if err != nil {
 		return err
 	}
+	encrypted, err := iso.EvalInternal(ctx, encryptedJS, "encrypted.js")
+	if err != nil {
+		return err
+	}
 	host := value.FromNative(func(_ context.Context, _ value.Value, args []value.Value) (value.Value, error) {
 		return p.mediaCall(h, args)
 	})
-	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, tracks, value.FromNative(func(context.Context, value.Value, []value.Value) (value.Value, error) {
+	h.handler, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, tracks, encrypted, value.FromNative(func(context.Context, value.Value, []value.Value) (value.Value, error) {
 		var b [16]byte
 		_, _ = rand.Read(b[:])
 		b[6], b[8] = b[6]&0x0f|0x40, b[8]&0x3f|0x80
@@ -262,7 +274,7 @@ func (p *Page) startMedia() error {
 		return err
 	}
 	p.mediaEls = h
-	p.Runtime.Added("HTMLMediaElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLTrackElement", "MediaError", "MediaSource",
+	p.Runtime.Added("HTMLMediaElement", "HTMLVideoElement", "HTMLAudioElement", "HTMLTrackElement", "MediaError", "MediaEncryptedEvent", "MediaKeyMessageEvent", "MediaKeySession", "MediaKeyStatusMap", "MediaKeySystemAccess", "MediaKeys", "MediaSource",
 		"MediaSourceHandle", "SourceBuffer", "SourceBufferList", "TextTrack", "TextTrackCue", "TextTrackCueList", "TextTrackList",
 		"TimeRanges", "VTTCue")
 	return nil
@@ -297,6 +309,10 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 	// Not only for media: images, scripts, style sheets and frames load them
 	// too.
 	switch args[0].Str() {
+	case "ring", "ring+", "ring-", "keys":
+		return value.FromNumber(float64(h.keyCall(args[0].Str(), int(num(1)), num, bytes))), nil
+	case "mayKeys":
+		return value.FromBool(!p.noKeys), nil
 	case "float": // [what, element]: float.js
 		if len(args) > 3 && (p.float != nil || p.openFloat != nil) {
 			return p.tellFloat(args[2].Str(), args[3]), nil
@@ -407,7 +423,7 @@ func (p *Page) mediaCall(h *mediaHost, args []value.Value) (value.Value, error) 
 		h.last++
 		pl := &mediaPlayer{id: id, node: p.JSDOM.Node(id), sound: p.sound, open: p.videoDecoder, noVP9: p.noVP9, spawn: p.spawn, delay: p.soundDelay, clock: p.soundClock, duration: -1, toldLength: -1,
 			rate: num(4), bends: on(5), volume: num(2), paused: true, page: p}
-		pl.sound = p.soundOf(pl)
+		pl.sound, pl.keys = p.soundOf(pl), h.ringOf[id]
 		if on(3) {
 			pl.volume = 0
 		}
@@ -909,7 +925,7 @@ func samplesOf(t *mp4.Track, b []byte, end, offset time.Duration) []mediaSample 
 			next = t.Samples[i+1].Decode
 		}
 		out = append(out, mediaSample{track: t, decode: s.Decode + offset, end: max(next, s.Decode) + offset, show: s.Show + offset,
-			key: s.Key, discard: s.Discard, data: b[s.Offset : s.Offset+int64(s.Size)]})
+			key: s.Key, discard: s.Discard, crypt: s.Crypt, data: b[s.Offset : s.Offset+int64(s.Size)]})
 	}
 	return out
 }
@@ -966,6 +982,7 @@ func (b *mediaBuffer) append(data []byte) error {
 			}
 			b.init = init
 			b.start(f.Tracks, f.Duration)
+			b.pl.meetBoxes(f.PSSH)
 		case "moof":
 			moof = box
 		case "mdat":
@@ -1008,6 +1025,10 @@ func (b *mediaBuffer) fragment(moof, mdat []byte) error {
 	if err != nil {
 		return err
 	}
+	if f.Err != nil {
+		return f.Err
+	}
+	b.pl.meetBoxes(f.FragmentPSSH)
 	first := forever
 	if b.group != nil {
 		for _, t := range f.Tracks {
@@ -1370,6 +1391,12 @@ func (pl *mediaPlayer) stockAt(t time.Duration) int {
 			return 0
 		}
 	}
+	if pl.lockedAt(t) {
+		if pl.loaded && !pl.seeking {
+			return 2 // the last picture is there
+		}
+		return 1
+	}
 	r := pl.buffered()
 	for i := 0; i < len(r); i += 2 {
 		if t < r[i]-gapAllowed || t >= r[i+1] {
@@ -1502,6 +1529,11 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 	}
 	resting := pl.resting
 	fed := pl.fed
+	met, waiting, sealed := pl.met, pl.waiting(), pl.sealed && pl.ready > 0
+	pl.met = nil
+	if sealed {
+		pl.sealed, pl.toldShut, pl.err = false, true, errSealedFile
+	}
 	pl.mu.Unlock()
 	if resting && pl.node != nil && pl.node.Get("poster") != "" {
 		shown = false // the poster stays until it plays
@@ -1523,6 +1555,12 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 		pl.begin()
 		pl.mu.Unlock()
 	}
+	for _, m := range met {
+		p.fireMedia(p.mediaEls, pl.id, "encrypted", m)
+	}
+	for range waiting {
+		fire("waitingforkey")
+	}
 	if (ready > 0 || lengthSet) && duration != pl.toldLength {
 		pl.toldLength = duration
 		fire("durationchange")
@@ -1532,6 +1570,12 @@ func (p *Page) stepMedia(pl *mediaPlayer, fire func(...string)) (active bool) {
 			fire("resize")
 		}
 		fire("loadedmetadata")
+		pl.mu.Lock()
+		waiting = pl.waiting()
+		pl.mu.Unlock()
+		for range waiting {
+			fire("waitingforkey")
+		}
 		return true
 	}
 	if shown && picture != pl.size {
@@ -1734,6 +1778,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 	for {
 		pl.mu.Lock()
 		var s mediaSample
+		var key []byte
 		for {
 			if pl.closed {
 				pl.mu.Unlock()
@@ -1773,7 +1818,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						i = -1 // what is there is of another time
 					}
 				}
-				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && (seek || b.samples[i].decode-b.samples[i].lead <= next+gapAllowed) {
+				if (seek || len(pl.frames) < ahead) && i >= 0 && i < len(b.samples) && !pl.locked(&b.samples[i]) && (seek || b.samples[i].decode-b.samples[i].lead <= next+gapAllowed) {
 					if seek || again {
 						if gen != pl.gen {
 							from = pl.base
@@ -1787,6 +1832,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 						}
 					}
 					s = b.samples[i]
+					key = pl.keyOf(&s)
 					break
 				}
 			}
@@ -1801,7 +1847,7 @@ func (pl *mediaPlayer) decode(ctx context.Context) {
 		}
 		track = s.track
 		var err error
-		if d == nil {
+		if s.data, err = s.opened(key); err == nil && d == nil {
 			by := "in software"
 			if track.Codec == "av01" {
 				d = newAV1Decoder(show)
@@ -2027,7 +2073,7 @@ func (s *soundStream) fillSome() bool {
 		// The one after the last, however short they are.
 		i = b.after(s.last + 1)
 	}
-	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed {
+	if i >= len(b.samples) || b.samples[i].decode > s.at+gapAllowed || pl.locked(&b.samples[i]) {
 		pl.mu.Unlock()
 		return s.quiet()
 	}
@@ -2044,15 +2090,25 @@ func (s *soundStream) fillSome() bool {
 		}
 		before = append(before, b.samples[max(0, i-s.warm):i]...)
 	}
+	key, keys := pl.keyOf(&f), make([][]byte, len(before))
+	for i := range before {
+		keys[i] = pl.keyOf(&before[i])
+	}
 	pl.mu.Unlock()
 	s.at, s.last = f.end, f.decode
 	if s.d == nil {
 		return s.quiet()
 	}
-	for _, b := range before {
-		_, _ = s.d.Decode(b.data)
+	for i, b := range before {
+		if data, err := b.opened(keys[i]); err == nil {
+			_, _ = s.d.Decode(data)
+		}
 	}
-	out, err := s.d.Decode(f.data)
+	var out [][]float32
+	data, err := f.opened(key)
+	if err == nil {
+		out, err = s.d.Decode(data)
+	}
 	if err != nil || len(out) == 0 { // maybe none yet, then the next follows
 		return s.quiet()
 	}

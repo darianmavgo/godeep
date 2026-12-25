@@ -73,7 +73,7 @@ func (ws *webState) followGoal() {
 		return
 	}
 	y, ok := g.y, true
-	if y > 0 && ws.page.ScrollFree {
+	if y > 0 && ws.page.ScrollFree || ws.page.ScrollsItself() {
 		ok = false
 	} else if y == 0 {
 		y, ok = ws.page.ScrollForFragment(g.frag)

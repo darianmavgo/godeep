@@ -1404,6 +1404,7 @@ func (w *Tab) scrollWebBy(deltaCSS float64) {
 	if !ws.has() || deltaCSS == 0 {
 		return
 	}
+	ws.page.StopGlide(nil)
 	next := ws.scrollY + deltaCSS
 	if next < 0 {
 		next = 0
@@ -1425,6 +1426,7 @@ func (w *Tab) smoothScrollWebTo(targetCSS float64) {
 	if !ws.has() {
 		return
 	}
+	ws.page.StopGlide(nil)
 	if targetCSS < 0 {
 		targetCSS = 0
 	}

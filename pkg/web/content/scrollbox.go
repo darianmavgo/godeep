@@ -19,6 +19,10 @@ type scrolling struct {
 	asked *float64    // where a script wants the window
 	jumps []*dom.Node // what scripts have scrolled since the last "scroll" events
 	ends  []scrollEnd // the "scrollend" events that are to come
+	glide []*glide    // what scripts scroll smoothly
+
+	glides int      // of times that a script asked for it
+	over   [][2]any // the arguments of the __glided that are to come
 
 	// What the wheel moves, until it has been still for a moment. nil is the
 	// window.
@@ -84,6 +88,7 @@ func (p *Page) scrollBox(n *dom.Node, x, y float64) bool {
 // ScrollElement scrolls what is in n so that x, y of it is at its top left.
 func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 	p.scroll.going = p.scroll.going && p.scroll.wheel != n
+	p.StopGlide(n)
 	if p.scrollBox(n, x, y) {
 		p.scroll.jumps = append(p.scroll.jumps, n)
 		p.frameDirty = true
@@ -104,6 +109,7 @@ func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
 
 // ScrollWindow is ScrollTo for a script: the window follows.
 func (p *Page) ScrollWindow(x, y float64) {
+	p.StopGlide(nil)
 	p.ScrollTo(x, y)
 	p.scroll.jumps = append(p.scroll.jumps, p.Doc)
 	y = p.scrollY
@@ -123,6 +129,7 @@ func (p *Page) ScrollAsked() (y float64, ok bool) {
 // events of what is still. It returns how long until the next of those, 0 for
 // none.
 func (p *Page) tellScrolled(now time.Time) time.Duration {
+	wait := p.stepGlides(now)
 	s := &p.scroll
 	tell, jumps := s.tell, s.jumps
 	s.tell, s.jumps = nil, nil
@@ -133,7 +140,9 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 	}
 	for _, n := range tell {
 		end := scrollEnd{of: n, at: now}
-		if !slices.Contains(jumps, n) {
+		if p.glideOf(n) != nil {
+			end.at = now.Add(time.Hour) // when it is there
+		} else if !slices.Contains(jumps, n) {
 			end.at = now.Add(scrollRest)
 		}
 		s.ends = append(slices.DeleteFunc(s.ends, func(e scrollEnd) bool { return e.of == n }), end)
@@ -145,7 +154,6 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
 	var over []scrollEnd
-	wait := time.Duration(0)
 	s.ends = slices.DeleteFunc(s.ends, func(e scrollEnd) bool {
 		if left := e.at.Sub(now); left > 0 {
 			wait = minWait(wait, left)
@@ -214,6 +222,7 @@ func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (pa
 // push scrolls what the wheel moves on by dx, dy.
 func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
 	s := &p.scroll
+	p.StopGlide(s.wheel)
 	b := p.boxIndex().Box(s.wheel)
 	_, byX, byY := b.Scrollable()
 	if !s.going {
