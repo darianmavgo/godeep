@@ -128,7 +128,7 @@ func TestClipboardBothWays(t *testing.T) {
 	bar(pointer.ButtonPrimary)
 	press("A")
 	press("C")
-	copied("address by key", srv.URL)
+	copied("address by key", srv.URL+"/") // as Chromium copies it
 	press("A")
 	press("V")
 	if got := w.bar.Text(); got != "from the terminal" {
