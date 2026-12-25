@@ -29,6 +29,7 @@
   // The elements with an id, and some of those with a name, are properties of
   // the window (HTML, "Named access on the Window object").
   const named = Object.create(EventTarget.prototype);
+  const lists = new Map(); // the last of a name: it is the same one each time
   if (typeof __namedProps === "function") {
     __namedProps(named, (key) => {
       const doc = g.document;
@@ -43,7 +44,11 @@
       for (const el of list) {
         if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
       }
-      return list.length > 1 ? list : list[0];
+      if (list.length < 2) return list[0];
+      const was = lists.get(key);
+      if (was && was.length === list.length && was[0] === list[0] && was[was.length - 1] === list[list.length - 1]) return was;
+      lists.set(key, list);
+      return list;
     });
   }
   Object.setPrototypeOf(Window.prototype, named);

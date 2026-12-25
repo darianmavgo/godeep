@@ -183,3 +183,21 @@ func TestXMLInFrame(t *testing.T) {
 		{`[d.contentType, d.documentElement.nodeName, d.documentElement.firstElementChild.localName, d.documentElement.namespaceURI, d.body, d.createElement("A").nodeName, d.documentElement.textContent].join("|")`, "text/xml|foo|Bar|||A|Dummy "},
 	})
 }
+
+// What a script says of its own events is converted as Blink's dictionaries have it.
+func TestEventInitTypes(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><form name=f title=1></form><form name=f></form><p id=p tabindex=9999999999></p><p id=q tabindex=" 7x"></p><script>var says = (f) => { try { return String(f()); } catch (e) { return e.name + ": " + e.message; } }, at = (a, b) => [a.compareDocumentPosition(b), b.compareDocumentPosition(a)].join();</script>`)
+	evals(t, p, [][2]string{
+		{`[new CloseEvent("x", { code: -1 }).code, new KeyboardEvent("x", { location: -1 }).location, new UIEvent("x", { detail: "12a" }).detail, new MouseEvent("x", { button: 65537, clientX: 1.5 }).button].join()`, "65535,4294967295,0,1"},
+		{`says(() => new KeyboardEvent("x", { view: document }))`, "TypeError: Failed to construct 'KeyboardEvent': Failed to read the 'view' property from 'UIEventInit': Failed to convert value to 'Window'."},
+		{`says(() => new MessageEvent("x", { source: document }))`, "TypeError: Failed to construct 'MessageEvent': The optional 'source' property is neither a Window nor MessagePort."},
+		{`says(() => new MessageEvent("x", { ports: null }))`, "TypeError: Failed to construct 'MessageEvent': Failed to read the 'ports' property from 'MessageEventInit': The provided value cannot be converted to a sequence."},
+		{`says(() => new MouseEvent("x", { view: window, relatedTarget: p, screenX: NaN }))`, "TypeError: Failed to construct 'MouseEvent': Failed to read the 'screenX' property from 'MouseEventInit': The provided double value is non-finite."},
+		{`says(() => document.createEvent("MouseEvent").initMouseEvent("", false, false, {}))`, "TypeError: Failed to execute 'initMouseEvent' on 'MouseEvent': parameter 4 is not of type 'Window'."},
+		{`var e = new KeyboardEvent("x", { modifierCapsLock: true, ctrlKey: true }); ["CapsLock", "NumLock", "Control", "Accel", "constructor"].map((k) => e.getModifierState(k)).join()`, "true,false,true,true,false"},
+		{`[p.tabIndex, q.tabIndex, window.f === window.f, document.f === document.f, document.f.length].join()`, "-1,7,true,true,2"},
+		{`var a = p.getAttributeNode("id"), b = p.getAttributeNode("tabindex"), c = document.createAttribute("c"); [at(a, b), at(p, a), at(document, a), at(q, a), at(a, a)].join(" ") + " " + (c.compareDocumentPosition(p) + p.compareDocumentPosition(c))`, "36,34 20,10 20,10 2,4 0,0 72"},
+		{`document.designMode = "on"; var on = p.isContentEditable; document.designMode = "off"; [on, p.isContentEditable].join()`, "true,false"},
+		{`says(() => atob("!")) + says(() => atob())`, "InvalidCharacterError: Failed to execute 'atob' on 'Window': The string to be decoded is not correctly encoded.TypeError: Failed to execute 'atob' on 'Window': 1 argument required, but only 0 present."},
+	})
+}

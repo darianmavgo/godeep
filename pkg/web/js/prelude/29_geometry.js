@@ -149,6 +149,14 @@
     throw new TypeError("The sequence must contain 6 elements for a 2D matrix or 16 elements for a 3D matrix.");
   };
 
+  // floats is what a typed array has, whose memory must be its own.
+  const floats = (a, name, bits) => {
+    const kind = "Float" + bits + "Array", wrong = (why) => new TypeError("Failed to execute 'from" + kind + "' on '" + name + "': " + why);
+    if (Object.prototype.toString.call(a) !== "[object " + kind + "]") throw wrong("parameter 1 is not of type '" + kind + "'.");
+    if (typeof SharedArrayBuffer === "function" && a.buffer instanceof SharedArrayBuffer) throw wrong("The provided " + kind + " value must not be shared.");
+    return Array.from(a);
+  };
+
   let of, put;
   class DOMMatrixReadOnly {
     #m; #plane;
@@ -166,8 +174,8 @@
       put = (o, m, plane) => { o.#m = m; o.#plane = plane; return o; };
     }
     static fromMatrix(o) { return build(DOMMatrixReadOnly, ...read(o)); }
-    static fromFloat32Array(a) { return build(DOMMatrixReadOnly, ...listed(Array.from(a))); }
-    static fromFloat64Array(a) { return build(DOMMatrixReadOnly, ...listed(Array.from(a))); }
+    static fromFloat32Array(a) { return build(DOMMatrixReadOnly, ...listed(floats(a, "DOMMatrixReadOnly", 32))); }
+    static fromFloat64Array(a) { return build(DOMMatrixReadOnly, ...listed(floats(a, "DOMMatrixReadOnly", 64))); }
     get is2D() { return this.#plane; }
     get isIdentity() { return this.#m.every((v, i) => v === same[i]); }
     toString() {
@@ -198,8 +206,8 @@
 
   class DOMMatrix extends DOMMatrixReadOnly {
     static fromMatrix(o) { return build(DOMMatrix, ...read(o)); }
-    static fromFloat32Array(a) { return build(DOMMatrix, ...listed(Array.from(a))); }
-    static fromFloat64Array(a) { return build(DOMMatrix, ...listed(Array.from(a))); }
+    static fromFloat32Array(a) { return build(DOMMatrix, ...listed(floats(a, "DOMMatrix", 32))); }
+    static fromFloat64Array(a) { return build(DOMMatrix, ...listed(floats(a, "DOMMatrix", 64))); }
     multiplySelf(o) { return after(this, ...read(o)); }
     preMultiplySelf(o) { const [m, plane] = read(o), [a, was] = of(this); return put(this, times(m, a), was && plane); }
     translateSelf(x, y, z) { z = num(z, 0); return after(this, moved(num(x, 0), num(y, 0), z), z === 0); }

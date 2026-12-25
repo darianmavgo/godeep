@@ -2,10 +2,10 @@
 // files before haven't got them: mostly old ones, which many pages still use.
 "use strict";
 (function () {
-  const g = globalThis;
+  const g = globalThis, _int = g.__internal;
   if (!g.document) return;
   const { Element, URL } = g;
-  const get = Element.prototype.getAttribute, set = Element.prototype.setAttribute, remove = Element.prototype.removeAttribute, has = Element.prototype.hasAttribute;
+  const get = function (a) { return _int.__attrOf(this, a); }, set = Element.prototype.setAttribute, remove = Element.prototype.removeAttribute, has = function (a) { return _int.__attrOf(this, a) !== null; };
   // whole reads an integer as HTML does, or gives null.
   const whole = (s) => {
     const m = s === null ? null : /^[\t\n\f\r ]*([+-]?\d+)/.exec(s);

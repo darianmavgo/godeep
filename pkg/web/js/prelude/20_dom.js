@@ -360,6 +360,14 @@
   // What the lists do for scripts by themselves goes past the public methods: a
   // page can put its own in their place, which ask the list again.
   const attrOf = (e, name) => rawD("getAttr", checkNode(e), name);
+  // whole reads an integer as HTML does, or gives null.
+  const whole = _int.__whole = (s) => {
+    const m = s === null ? null : /^[\t\n\f\r ]*([+-]?\d+)/.exec(s);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return n > 2147483647 || n < -2147483648 ? null : n + 0;
+  };
+  _int.__attrOf = attrOf;
   _int.__plainAttr = (e, name) => (e[ID] ? rawD("getAttr", e[ID], name) : e.getAttribute(name)); // of no namespace
   const called = (e, name) => attrOf(e, "id") === name || e[NS] === "" && attrOf(e, "name") === name;
   const namedIn = (list, name) => {
@@ -1160,6 +1168,7 @@
     cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); if (prefixes !== null) prefixesOf(this, c, deep); if (this[NT] === 9 && ex(this).blank) ex(c).blank = true; return c; }
     contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, farThis(o) ? _int.__farID(o) : idOf(o)); }
     compareDocumentPosition(o) {
+      if (o instanceof Attr) return attrPlace(this, o);
       if (farThis(o)) {
         const id = _int.__farID(o);
         if (id) return rawD("compare", checkNode(this), id);
@@ -1228,7 +1237,7 @@
   const takeOut = _int.__takeOut = (p, n) => ownTake.call(p, n);
   const putFor = (p, n, old) => ownReplace.call(p, n, old);
   function newText(s) { return ownText.call(this || g.document, s); }
-  const newFragment = () => ownFragment.call(g.document);
+  const newFragment = (d = g.document) => ownFragment.call(d);
   const { set: ownSetText } = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
   const setText = (n, v) => ownSetText.call(n, v);
   const drop = _int.__drop = (n) => { const p = n && n.parentNode; if (p) takeOut(p, n); };
@@ -1940,7 +1949,10 @@
     hasChildNodes() { return false; }
     getRootNode() { return this; }
     contains(o) { return o === this; }
-    compareDocumentPosition(o) { return o === this ? 0 : 37; }
+    compareDocumentPosition(o) {
+      if (!(o instanceof Node)) throw new TypeError("Failed to execute 'compareDocumentPosition' on 'Node': parameter 1 is not of type 'Node'.");
+      return attrPlace(this, o);
+    }
     isEqualNode(o) { return o instanceof Attr && o.name === this.name && o.namespaceURI === this.namespaceURI && o.value === this.value; }
     cloneNode() { return newAttr(null, this.#name, this.value, this.#ns); }
     normalize() {}
@@ -1952,6 +1964,24 @@
     replaceChild() { throw noChild("replaceChild"); }
     removeChild() { throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError"); }
   }
+  // attrPlace is where b is as seen from a, one of which is an attribute, as
+  // Node::compareDocumentPosition has it. Those that are in no tree together
+  // have any order that stays.
+  const ranks = new WeakMap();
+  let lastRank = 0;
+  const rank = (n) => { let r = ranks.get(n); if (!r) ranks.set(n, r = ++lastRank); return r; };
+  const attrPlace = (a, b) => {
+    if (a === b) return 0;
+    const x = a instanceof Attr ? a.ownerElement : a, y = b instanceof Attr ? b.ownerElement : b;
+    if (x === y && x) {
+      if (x === a) return 20;
+      if (y === b) return 10;
+      for (const n of x.attributes) if (n === a) return 36; else if (n === b) return 34;
+    }
+    const at = x && y ? x.compareDocumentPosition(y) : 1;
+    if (at & 1) return rank(a) < rank(b) ? 37 : 35;
+    return at & 16 && x !== a ? 4 : at & 8 && y !== b ? 2 : at;
+  };
   for (const k of ["_on", "_key"]) Object.defineProperty(Attr.prototype, k, { enumerable: false });
   define(g, "Attr", Attr);
   const newAttr = (el, name, value, ns) => { attrKey = true; try { return new Attr(true, el, name, value, ns); } finally { attrKey = false; } };
@@ -2765,8 +2795,8 @@
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
     get tabIndex() {
-      const v = parseInt(attrOf(this, "tabindex"), 10), n = this.localName;
-      if (!isNaN(v)) return v + 0;
+      const v = whole(attrOf(this, "tabindex")), n = this.localName;
+      if (v !== null) return v;
       return /^(a|area|audio|button|frame|iframe|input|object|select|textarea|video)$/.test(n) || n === "summary" && isSummary(this) ? 0 : -1;
     }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
@@ -4040,7 +4070,7 @@
 
     focus(options = undefined) { checkNode(this); focusOn(this, options); }
     blur() { blurIt(this); }
-    get tabIndex() { const v = parseInt(attrOf(this, "tabindex"), 10); return isNaN(v) ? this.localName === "a" ? 0 : -1 : v + 0; }
+    get tabIndex() { return whole(attrOf(this, "tabindex")) ?? (this.localName === "a" ? 0 : -1); }
     set tabIndex(v) { setAttr(this, "tabindex", v); }
   }
   _int.__defineHandlers(SVGElement.prototype, _int.__handlerNames);
@@ -4075,7 +4105,7 @@
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
-    get tabIndex() { const n = parseInt(attrOf(this, "tabindex"), 10); return Number.isNaN(n) ? (this.localName === "a" && rawD("hasAttr", checkNode(this), "href") ? 0 : -1) : n + 0; }
+    get tabIndex() { return whole(attrOf(this, "tabindex")) ?? (this.localName === "a" && rawD("hasAttr", checkNode(this), "href") ? 0 : -1); }
     set tabIndex(v) { this.setAttribute("tabindex", String(v | 0)); }
     get nonce() { return attrOf(this, "nonce") || ""; }
     set nonce(v) { this.setAttribute("nonce", String(v)); }
@@ -4666,7 +4696,7 @@
     }
     // _take is deleteContents (del), cloneContents (copy) or extractContents.
     _take(del, copy) {
-      const frag = copy ? newFragment() : null;
+      const from = this.startContainer, frag = copy ? newFragment(from.nodeType === 9 ? from : from.ownerDocument || undefined) : null;
       if (this.collapsed) return frag;
       const sc = this.startContainer, so = this.startOffset, ec = this.endContainer, eo = this.endOffset;
       const cut = (n, from, to, into) => {
@@ -4731,6 +4761,8 @@
       const part = (n) => { while (n && isText(n)) n = n.parentNode; return n; };
       if (part(this.startContainer) !== part(this.endContainer)) throw rangeError("InvalidStateError", "Failed to execute 'surroundContents' on 'Range': The Range has partially selected a non-Text node.");
       if ([9, 10, 11].includes(parent.nodeType)) throw rangeError("InvalidNodeTypeError", "Failed to execute 'surroundContents' on 'Range': The node provided is of type '" + parent.nodeName + "'.");
+      const at = this.startContainer;
+      if (at.nodeType === 8 || at.nodeType === 7) throw rangeError("HierarchyRequestError", "Failed to execute 'surroundContents' on 'Range': Nodes of type '" + parent.nodeName + "' may not be inserted inside nodes of type '" + at.nodeName + "'.");
       const f = this.extractContents();
       while (parent.firstChild) takeOut(parent, parent.firstChild);
       this.insertNode(parent);
@@ -5236,11 +5268,23 @@
   // made as the names come: properties of its own cost the others nothing. What a
   // document has anyway stays, though in Chromium the element goes first.
   const page = g.document, allNamed = parentNode.querySelectorAll;
+  const namedLists = new Map();
+  // exposed is IsExposed of HTMLObjectElement and HTMLEmbedElement.
+  const exposed = (e) => {
+    for (let p = e.parentElement; p; p = p.parentElement) if (p.localName === "object" && exposed(p)) return false;
+    return e.localName === "embed" || !allNamed.call(e, "object,embed").length;
+  };
   const docNamed = (key) => {
     const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
     const l = [...allNamed.call(page, ["form", "img", "iframe", "embed", "object"].map((t) => t + "[name" + q).join() + ",object[id" + q + ",img[name][id" + q)]
-      .filter((e) => e.localName !== "img" || attrOf(e, "name"));
-    if (l.length > 1) return new HTMLCollection(l);
+      .filter((e) => e.localName === "img" ? attrOf(e, "name") : e.localName !== "object" && e.localName !== "embed" || exposed(e));
+    if (l.length > 1) {
+      const was = namedLists.get(key);
+      if (was && was.length === l.length && l.every((e, i) => was[i] === e)) return was;
+      const list = new HTMLCollection(l);
+      namedLists.set(key, list);
+      return list;
+    }
     return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
   };
   _int.__detached = () => {
