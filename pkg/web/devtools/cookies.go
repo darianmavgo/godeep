@@ -17,20 +17,20 @@ import (
 // them for all cookies of the profile (storage_handler.cc).
 
 func init() {
-	Extend("Network", func(s *Session) Commands {
+	Join("Network", func(s *Session) Part {
 		c := &cookieTable{s}
-		return Commands{
+		return Part{Commands: Commands{
 			"getCookies":          c.some,
 			"getAllCookies":       c.all,
 			"setCookie":           c.set,
 			"setCookies":          c.setAll,
 			"deleteCookies":       c.delete,
 			"clearBrowserCookies": c.clear,
-		}
+		}}
 	})
-	Extend("Storage", func(s *Session) Commands {
+	Join("Storage", func(s *Session) Part {
 		c := &cookieTable{s}
-		return Commands{"getCookies": c.all, "setCookies": c.setAll, "clearCookies": c.clear}
+		return Part{Commands: Commands{"getCookies": c.all, "setCookies": c.setAll, "clearCookies": c.clear}}
 	})
 }
 

@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"time"
 )
 
@@ -45,7 +46,14 @@ func Use(t *http.Transport, s Settings) {
 		conf.NextProtos = []string{"h2", "http/1.1"}
 		ctx, cancel := context.WithTimeout(ctx, cmp.Or(t.TLSHandshakeTimeout, 30*time.Second))
 		defer cancel()
+		trace := httptrace.ContextClientTrace(ctx)
+		if trace != nil && trace.TLSHandshakeStart != nil {
+			trace.TLSHandshakeStart()
+		}
 		secure, state, _, err := s.Secure(ctx, c, conf)
+		if trace != nil && trace.TLSHandshakeDone != nil {
+			trace.TLSHandshakeDone(state, err)
+		}
 		if err != nil {
 			_ = c.Close()
 			return nil, err
