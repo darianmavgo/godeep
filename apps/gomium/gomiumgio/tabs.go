@@ -47,6 +47,7 @@ type Window struct {
 	searching  *searchPrefs // see engine; nil until something is searched for
 	token      string       // see suggestToken
 	tokenEnds  time.Time
+	early      fetch.Ahead        // results of searches
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64
@@ -65,7 +66,8 @@ type Window struct {
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]
-	plusRect  image.Rectangle // the + button in the strip, from the last frame
+	wanted    atomic.Pointer[Tab] // askShow
+	plusRect  image.Rectangle     // the + button in the strip, from the last frame
 	picks     map[*Tab]*widget.Clickable
 	closes    map[*Tab]*widget.Clickable
 
@@ -289,6 +291,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	w.renderers()
 	w.sweep(gtx.Now)
 	w.serveScripts()
+	w.showWanted()
 	w.tidyKept()
 	for i, t := range w.tabs {
 		if i != w.cur {

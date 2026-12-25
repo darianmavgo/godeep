@@ -22,6 +22,7 @@ import (
 	"unicode/utf16"
 	"weak"
 
+	"godeep/board/speakers"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/debuglog"
@@ -375,7 +376,7 @@ func isExecutableScript(n *dom.Node) bool {
 			return strings.EqualFold(strings.TrimSpace(n.Get("for")), "window") && (event == "onload" || event == "onload()")
 		}
 		return true
-	case "module", "importmap":
+	case "module", "importmap", "speculationrules":
 		return true
 	}
 	return false
@@ -756,6 +757,9 @@ func (p *Page) refreshStyles() {
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
+	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
+		return p.motions.of[mover{mv.Node, ""}] == nil
+	})
 	if p.startMotions(res.Moves) {
 		more := p.styler.Update(p.Doc)
 		p.Styles = p.styler.Styles
@@ -784,6 +788,7 @@ func (p *Page) refreshStyles() {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
+		p.underStale = p.underStale || turned
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
 		p.redraw(res.Drawn)
@@ -1473,6 +1478,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		load = p.loading()
 		_, _ = p.Runtime.Call("__setReadyState", "loading")
 		links = p.startLinks(p.Doc)
+		p.loadRules()
 		p.parsing = true
 	}) {
 		return false
@@ -1547,7 +1553,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				*list = (*list)[1:]
 				continue
 			}
-			if it.n.HasAttr("async") && !isImportMap(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
+			if it.n.HasAttr("async") && !isData(it.n) && strings.TrimSpace(it.n.Get("src")) != "" && !p.skipExternalScripts {
 				*list = (*list)[1:]
 				_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(it.n))
 				p.loadScript(it.n, p.scriptPrefetch[it.n], false, nil)
@@ -1620,6 +1626,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
+		p.tellSizes()
 		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
 		p.passwordNotes()
@@ -1634,7 +1641,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 // it is downloaded, with what it imports. nil: it can run now.
 func (p *Page) scriptToCome(ctx context.Context, n *dom.Node, name string) <-chan struct{} {
 	src := strings.TrimSpace(n.Get("src"))
-	if isImportMap(n) || src != "" && p.skipExternalScripts {
+	if isData(n) || src != "" && p.skipExternalScripts {
 		return nil
 	}
 	come := func(c <-chan struct{}) bool {
@@ -1701,7 +1708,7 @@ func (p *Page) scriptURL(src string) string {
 // afterParsing reports whether a script of the document runs only once all of
 // the document is there: one with defer, and a module.
 func afterParsing(s *dom.Node) bool {
-	if s.HasAttr("async") || isImportMap(s) {
+	if s.HasAttr("async") || isData(s) {
 		return false
 	}
 	if isModule(s) {
@@ -1864,6 +1871,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
 		p.addImportMap(s, fallbackName == madeByScript)
+		return
+	}
+	if isRules(s) {
+		p.addRules(s, fallbackName == madeByScript)
 		return
 	}
 	_, _ = p.Runtime.Call("__markStarted", p.JSDOM.ID(s))
@@ -2035,7 +2046,7 @@ func (p *Page) layoutPage(w float64) {
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
-	p.refit = true
+	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
@@ -2315,6 +2326,10 @@ func (p *Page) Changed() {
 	p.boxDirty = true
 	p.frameDirty = true
 }
+
+// NodeRemoved is told when a node is taken out of its place: what the mouse is
+// over may be gone.
+func (p *Page) NodeRemoved() { p.overLast() }
 
 // TextChanged is Changed for an element or shadow root n in which only text is
 // another.
@@ -2637,6 +2652,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.windowHost(op, a[1:]), nil
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
+	case "soundRate": // of the device that a page's sound goes to
+		return speakers.DeviceRate(), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
 		return len(a) > 2 && p.textAllowed(fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
 	case "timerText": // the text that a timer is to run
@@ -2728,7 +2745,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
-				if isImportMap(n) && !written {
+				if isData(n) && !written {
 					p.executeScriptNode(n, "")
 				} else if written && p.parsing && (srcAttr != "" || len(p.written) > 0) {
 					p.written = append(p.written, n)
@@ -2762,7 +2779,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.opensBody()
 		}
 		return nil, nil
-	case "written": // the end of what document.write has written
+	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		if p.URL == aboutBlank && p.holder != nil {
+			to, _, _ := strings.Cut(p.holder.URL, "#")
+			p.URL = to
+			return to, nil
+		}
+		return nil, nil
+	case "written": // the end of what document.write has written → whether no script is to come
+		if p.Runtime.InOrderPending() == 0 {
+			return true, nil
+		}
 		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
 		return nil, nil
 	case "bubble":
@@ -3111,6 +3138,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return p.eventsHost(a[1:]), nil
 	case "lock":
 		return p.lockHost(a[1:]), nil
+	case "speculate":
+		p.speculate("now", nil)
+		return nil, nil
 	case "files":
 		return p.filesHost(a[1:]), nil
 	case "mediaEnumerate":
@@ -3664,7 +3694,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{came: came, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header

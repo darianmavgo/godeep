@@ -3,6 +3,7 @@ package content
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -91,17 +92,22 @@ func TestAudioDecoder(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		frames, power := 0, 0.0
+		frames, power, last, skip, format := 0, 0.0, 0, 0, "f32-planar"
+		if name == "opus" { // without what its encoder began with, and as Chromium's decoder has it
+			skip, format = int(binary.LittleEndian.Uint16(s.track.Config[10:])), "f32"
+		}
 		var chunks []string
 		for _, b := range s.samples {
 			out, err := d.Decode(b.data)
 			if err != nil {
 				t.Fatal(name, err)
 			}
-			frames += len(out[0])
-			for _, v := range out[0] {
+			last = frames // the time goes on, whatever the chunks say
+			frames += len(out[0]) - skip
+			for _, v := range out[0][skip:] {
 				power += float64(v) * float64(v)
 			}
+			skip = 0
 			chunks = append(chunks, base64.StdEncoding.EncodeToString(b.data))
 		}
 		list, _ := json.Marshal(chunks)
@@ -122,7 +128,7 @@ func TestAudioDecoder(t *testing.T) {
 			await d.flush();
 			out = [can, frames, rate, format, power.toFixed(1), d.decodeQueueSize, times.at(-1), d.state].join();`,
 			name, s.track.Rate, s.track.Channels, base64.StdEncoding.EncodeToString(s.track.Config), list), Options{Fetcher: withAAC()})
-		want := fmt.Sprintf("true,%d,%d,f32-planar,%.1f,0,%d,configured", frames, int(decodedRate(d, rate)), power, (len(s.samples)-1)*1000)
+		want := fmt.Sprintf("true,%d,%d,%s,%.1f,0,%d,configured", frames, int(decodedRate(d, rate)), format, power, int(float64(last)*1e6/decodedRate(d, rate)))
 		if got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}

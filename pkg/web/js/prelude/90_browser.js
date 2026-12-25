@@ -195,6 +195,19 @@
     delete _int.__iframeFns;
   }
   _int.__markNative = note;
+  // Classes that the host defines later, by name.
+  _int.__markClasses = (...names) => {
+    for (const n of names) {
+      const C = Object.getOwnPropertyDescriptor(g, n)?.value;
+      if (typeof C !== "function") continue;
+      note(C, n);
+      for (const o of [C, C.prototype]) for (const k of Reflect.ownKeys(o)) {
+        if (k === "constructor") continue;
+        const d = Object.getOwnPropertyDescriptor(o, k);
+        for (const f of [d.value, d.get, d.set]) if (typeof f === "function") note(f, f.name);
+      }
+    }
+  };
   delete _int.__define;
   delete _int.__defineHandlers;
   delete _int.__handlerNames;

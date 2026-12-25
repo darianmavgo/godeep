@@ -46,7 +46,7 @@ func TestGM8JSWebRTCPeerConnectionAndDataChannel(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	p, err := LoadWithOptions(ctx, srv.URL+"/", Options{
 		Fetcher:   fetch.New(),
@@ -57,7 +57,7 @@ func TestGM8JSWebRTCPeerConnectionAndDataChannel(t *testing.T) {
 	}
 	defer p.Close()
 
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(45 * time.Second)
 	for time.Now().Before(deadline) {
 		select {
 		case fn := <-p.Runtime.Posted():

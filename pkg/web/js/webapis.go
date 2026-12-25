@@ -13,6 +13,7 @@ import (
 //
 //	__webapi("cpus")                 runtime.NumCPU() (HTML §8.9.1.7)
 //	__webapi("tzOffset", ms)         minutes west of UTC from time.Local (with DST)
+//	__webapi("medias", q)            the queries of a list, serialized
 //	__webapi("media", q, vw, vh)     [matches, serialized media] for a
 //	                                 MediaQueryList when the page host has
 //	                                 no answer of its own (no dark mode known:
@@ -36,6 +37,14 @@ func (r *Runtime) initWebAPIHost() {
 			}
 			_, offSec := time.UnixMilli(int64(ms)).In(time.Local).Zone()
 			return -offSec / 60, nil
+		case "medias":
+			out := []any{}
+			if len(a) > 1 {
+				for _, q := range css.MediaQueries(toStr(a[1])) {
+					out = append(out, q)
+				}
+			}
+			return out, nil
 		case "media":
 			var q string
 			var vw, vh float64

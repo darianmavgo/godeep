@@ -104,6 +104,8 @@ type frameStream struct {
 	frame     float64 // the usual length of one, in bytes
 	frames    int64   // how many there are, if the file says
 	bytes     int64   // and how long they are together
+	skip, pad int     // how many samples of the decoded sound aren't the recording's, before and after it
+	info0     int64   // where the encoder's notes are, if something else comes before them
 	toc       []byte  // for each hundredth of the time, the 256th of the bytes
 	at        int64
 	pos       int64 // samples before at
@@ -127,6 +129,7 @@ func newFrames(r io.ReaderAt, size int64) (*frameStream, error) {
 		}
 		m.at = min(m.at+int64(n), size)
 	}
+	head := m.at
 	h, frame, err := m.find()
 	if err == io.EOF {
 		return nil, errNoFrames
@@ -139,6 +142,9 @@ func newFrames(r io.ReaderAt, size int64) (*frameStream, error) {
 		m.header = readADTSHeader
 	} else if isMP3Info(h, frame) { // it has the file's length, and no sound
 		m.info(h, frame)
+		if m.at > head {
+			m.info0 = m.at
+		}
 		m.at += int64(h.size)
 	}
 	m.begin = m.at
@@ -193,6 +199,19 @@ func (m *frameStream) info(h soundHeader, frame []byte) {
 	m.frames, m.bytes = number(1), number(2)
 	if flags&4 != 0 && len(b) >= 100 {
 		m.toc = append([]byte(nil), b[:100]...)
+	}
+	if flags&4 != 0 && len(b) >= 100 {
+		b = b[100:]
+	}
+	if flags&8 != 0 && len(b) >= 4 { // the quality
+		b = b[4:]
+	}
+	if len(b) >= 24 {
+		switch string(b[:4]) {
+		case "LAME", "Lavf", "Lavc": // the decoder adds 529
+			m.skip = int(b[21])<<4 + int(b[22])>>4 + 529
+			m.pad = max(0, int(b[22]&15)<<8+int(b[23])-529)
+		}
 	}
 	if m.bytes <= 0 || m.bytes > m.size-m.at {
 		m.bytes = m.size - m.at

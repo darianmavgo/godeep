@@ -103,6 +103,7 @@ const (
 	unseenTick  = time.Second
 	unseenLong  = 5 * time.Minute
 	unseenTick2 = time.Minute
+	unseenFloat = 15 * time.Millisecond // its video is seen
 )
 
 // runUnseen runs the scripts of a tab behind the one shown: they may be waiting
@@ -123,6 +124,9 @@ func (w *Tab) runUnseen(gtx layout.Context) {
 	linked, every := w.seat.Linked(), unseenTick
 	if !linked && gtx.Now.Sub(w.shownAt) > unseenLong && !ws.page.HasMedia() {
 		every = unseenTick2
+	}
+	if ws.page.Floating() {
+		linked, every = true, unseenFloat
 	}
 	if due := w.unseenAt.Add(every); gtx.Now.Before(due) && ws.page.Hidden() && !(linked && (ws.page.Waits() || w.seat.Mail())) {
 		gtx.Execute(op.InvalidateCmd{At: due})

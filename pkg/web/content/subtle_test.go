@@ -22,6 +22,7 @@ func runWith(t *testing.T, f *fetch.Fetcher, u, body string) string {
 	}
 	t.Cleanup(func() { p.Close() })
 	for end := time.Now().Add(60 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		p.Tick() // its timers, if loading it didn't last until the end
 		if v, err := p.EvalConsole(`document.title === "done"`); err == nil && v == "true" {
 			break
 		}

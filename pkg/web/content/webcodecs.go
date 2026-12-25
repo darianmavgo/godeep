@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -36,6 +37,7 @@ type codecJob struct {
 	codec codecConfig
 	data  []byte
 	piece piece // for a recorder
+	enc   *encodeJob
 }
 
 type codecQueue struct {
@@ -113,6 +115,12 @@ func (p *Page) startCodecs() error {
 	if err != nil {
 		return err
 	}
+	if setup, err = iso.EvalInternal(ctx, webencodeJS, "webencode.js"); err != nil {
+		return err
+	}
+	if _, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, page}); err != nil {
+		return err
+	}
 	if setup, err = iso.EvalInternal(ctx, webimageJS, "webimage.js"); err != nil {
 		return err
 	}
@@ -133,7 +141,14 @@ func (p *Page) startCodecs() error {
 		return err
 	}
 	_, err = iso.Call(ctx, setup, value.Undefined(), []value.Value{host, h.handler, page})
-	p.Runtime.Added("AudioData", "AudioDecoder", "BlobEvent", "CanvasCaptureMediaStreamTrack", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "MediaRecorder", "VideoColorSpace", "VideoDecoder", "VideoFrame")
+	if err == nil {
+		err = p.startAudio(ctx, h.handler, page)
+	}
+	if err == nil {
+		err = p.startFloat(ctx, h.handler, page)
+	}
+	p.Runtime.Added("AnalyserNode", "AudioBuffer", "AudioBufferSourceNode", "AudioContext", "AudioDestinationNode", "AudioListener", "AudioNode", "AudioParam", "AudioPlaybackStats", "AudioProcessingEvent", "AudioScheduledSourceNode", "AudioSinkInfo", "AudioParamMap", "AudioWorklet", "AudioWorkletNode", "Worklet", "BaseAudioContext", "BiquadFilterNode", "ChannelMergerNode", "ChannelSplitterNode", "ConstantSourceNode", "ConvolverNode", "DelayNode", "DynamicsCompressorNode", "GainNode", "IIRFilterNode", "MediaElementAudioSourceNode", "MediaStreamAudioDestinationNode", "MediaStreamAudioSourceNode", "OfflineAudioCompletionEvent", "OfflineAudioContext", "OscillatorNode", "PannerNode", "PeriodicWave", "ScriptProcessorNode", "StereoPannerNode", "WaveShaperNode",
+		"AudioData", "AudioDecoder", "AudioEncoder", "BlobEvent", "CanvasCaptureMediaStreamTrack", "EncodedAudioChunk", "EncodedVideoChunk", "ImageDecoder", "ImageTrack", "ImageTrackList", "MediaRecorder", "PictureInPictureEvent", "PictureInPictureWindow", "VideoColorSpace", "VideoDecoder", "VideoEncoder", "VideoFrame")
 	return err
 }
 
@@ -170,8 +185,17 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 	switch what := args[0].Str(); what {
 	case "file type": // [type] -> whether pictures of it can be read
 		return value.FromBool(len(args) > 2 && pictureKind(args[2].Str()) != "")
-	case "sound": // [codec] -> whether there is a decoder for it
-		return value.FromBool(len(args) > 2 && p.soundCodec(args[2].Str()) != "")
+	case "sound": // [codec] -> 0 if that names nothing, 1 for what isn't decoded, or 2
+		if len(args) < 3 {
+			return none
+		}
+		switch c := args[2].Str(); {
+		case p.soundCodec(c) != "" || iamfName.MatchString(c): // Chromium says yes to that, and fails
+			return value.FromNumber(2)
+		case soundNames[c]:
+			return value.FromNumber(1)
+		}
+		return value.FromNumber(0)
 	case "configure": // [sound or video, codec, description, rate, channels]
 		if len(args) < 5 {
 			return none
@@ -237,6 +261,8 @@ func (p *Page) codecCall(h *codecHost, args []value.Value) value.Value {
 			video, sound := p.captureMedia(pl)
 			return value.FromArray(value.NewArray([]value.Value{value.FromString(video), value.FromString(sound)}, p.Runtime.V8().ArrayProto()))
 		}
+	case "encode video", "encode sound", "encode picture", "encode samples", "encode flush":
+		p.encodeCall(h, what, id, args[2:])
 	case "stop":
 		if q != nil {
 			q.cancel()
@@ -347,6 +373,18 @@ func (p *Page) workCodec(ctx context.Context, h *codecHost, id int, q *codecQueu
 	}
 }
 
+// soundNames are those that Chromium knows besides (media/base/mime_util_internal.cc).
+var soundNames = map[string]bool{}
+
+func init() {
+	for _, c := range strings.Fields("mp4a.66 mp4a.67 mp4a.68 mp4a.40.2 mp4a.40.02 mp4a.40.5 mp4a.40.05 mp4a.40.29 mp4a.40.42 " +
+		"ac-3 mp4a.a5 mp4a.A5 ec-3 mp4a.a6 mp4a.A6 dtsc mp4a.a9 mp4a.A9 dtse mp4a.ac mp4a.AC dtsx mp4a.b2 mp4a.B2 ac-4 mp4a.ae mp4a.AE") {
+		soundNames[c] = true
+	}
+}
+
+var iamfName = regexp.MustCompile(`^iamf\.\d{3}\.\d{3}\.(Opus|mp4a\.40\.2|fLaC|ipcm)$`)
+
 // soundCodec is the kind of the sound that WebCodecs calls c, "" if nothing
 // here decodes it.
 func (p *Page) soundCodec(c string) string {
@@ -355,11 +393,11 @@ func (p *Page) soundCodec(c string) string {
 		return low
 	}
 	switch {
-	case c == "opus", c == "vorbis", c == "flac":
-		return c
-	case isMP3Name(c):
+	case c == "Opus", c == "fLaC", c == "vorbis", c == "opus", c == "flac":
+		return strings.ToLower(c)
+	case c == "mp3", c == "mp4a.69", c == "mp4a.6B":
 		return "mp3"
-	case strings.HasPrefix(c, "mp4a.") && p.mediaCodec(c) && !p.barred(c):
+	case soundNames[c] && strings.HasPrefix(c, "mp4a.") && p.mediaCodec(c) && !p.barred(c):
 		return "aac"
 	}
 	return ""
@@ -373,6 +411,14 @@ type rawSound struct {
 	rate  float64
 	order []int // where the decoder has the channels, in the order of AudioData
 	adts  bool
+
+	// Sound goes on from the first chunk's time, whatever the others say
+	// (media/base/audio_discard_helper.cc).
+	track *mp4.Track // what d is for, nil if it needs nothing
+	begun bool
+	base  float64 // microseconds
+	made  int     // frames since then
+	skip  int     // frames that are left out: what an Opus encoder began with
 }
 
 // rawOut is what one chunk gave.
@@ -388,6 +434,9 @@ func openRawSound(c codecConfig, say func(...any)) (*rawSound, error) {
 	switch c.codec {
 	case "opus":
 		t.Codec = "Opus"
+		if h := c.description; len(h) >= 19 && int(h[9]) != c.channels {
+			return nil, errors.New("opus: a description for other channels")
+		}
 	case "vorbis":
 		t.Codec = "vorb"
 	case "flac":
@@ -400,11 +449,12 @@ func openRawSound(c codecConfig, say func(...any)) (*rawSound, error) {
 		}
 		t.Codec = "mp4a"
 	case "":
-		return nil, errors.New("Unsupported config.")
+		return nil, errors.New("no decoder for it")
 	default:
 		return r, nil
 	}
 	var err error
+	r.track = t
 	r.d, r.rate, _, err = openSound(t)
 	switch d := r.d.(type) {
 	case *flacDecoder:
@@ -418,7 +468,7 @@ func openRawSound(c codecConfig, say func(...any)) (*rawSound, error) {
 		r.order = fromCentre
 	}
 	if err != nil {
-		return nil, errors.New("Unsupported configuration. Check isConfigSupported() prior to calling configure().")
+		return nil, err
 	}
 	return r, nil
 }
@@ -428,13 +478,54 @@ func openRawSound(c codecConfig, say func(...any)) (*rawSound, error) {
 // there is no subwoofer.
 var fromCentre = []int{1, 2, 0, 5, 3, 4}
 
-func (r *rawSound) flush(context.Context) error { return nil }
-func (r *rawSound) close()                      {}
+// flush has the next chunk begin anew.
+func (r *rawSound) flush(context.Context) error {
+	if r.track != nil && r.begun {
+		d, _, _, err := openSound(r.track)
+		if err != nil {
+			return err
+		}
+		if f, ok := d.(*flacDecoder); ok {
+			f.plain = true
+		}
+		r.d = d
+	}
+	r.begun = false
+	return nil
+}
+
+func (r *rawSound) close() {}
+
+// timed is when the next frames are for, and leaves out those of out that nobody
+// is to hear.
+func (r *rawSound) timed(out *rawOut) float64 {
+	now := func() float64 { return r.base + math.Trunc(float64(r.made)*1e6/float64(out.rate)) }
+	if n := min(r.skip, out.frames); n > 0 {
+		r.skip -= n
+		if now() < 0 {
+			r.made += n
+		}
+		out.data = out.data[n*len(out.data)/out.frames:]
+		out.frames -= n
+	}
+	at := now()
+	r.made += out.frames
+	return at
+}
 
 func (r *rawSound) decode(_ context.Context, j codecJob) error {
+	if !r.begun {
+		r.begun, r.base, r.made, r.skip = true, j.n, 0, 0
+		if h := r.c.description; r.c.codec == "opus" && len(h) >= 19 {
+			r.skip = int(binary.LittleEndian.Uint16(h[10:]))
+		}
+	}
 	out, err := r.sound(j.data)
-	if err == nil && out.frames > 0 {
-		r.say("output", out.data, out.format, out.rate, out.channels, out.frames)
+	if err != nil || out.frames == 0 {
+		return err
+	}
+	if at := r.timed(&out); out.frames > 0 {
+		r.say("output", out.data, at, out.format, out.rate, out.channels, out.frames)
 	}
 	return err
 }
@@ -478,6 +569,15 @@ func (r *rawSound) sound(b []byte) (rawOut, error) {
 	out := rawOut{format: "f32-planar", rate: int(decodedRate(r.d, r.rate)), channels: len(pcm)}
 	if len(pcm) > 0 {
 		out.frames = len(pcm[0])
+	}
+	if _, ok := r.d.(*opusDecoder); ok { // Chromium's has the channels in turn
+		out.format = "f32"
+		for i := range out.frames {
+			for _, c := range pcm {
+				out.data = binary.LittleEndian.AppendUint32(out.data, math.Float32bits(c[i]))
+			}
+		}
+		return out, nil
 	}
 	for _, c := range pcm {
 		for _, v := range c {

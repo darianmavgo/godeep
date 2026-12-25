@@ -232,7 +232,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 			return !n.HasAttr("checked") && n.OnInGroup() == nil
 		}
 		return n.Tag == "input" && forms.Type(n) == "checkbox" && n.State&dom.Mixed != 0 || n.Tag == "progress" && !n.HasAttr("value")
-	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "target", "valid", "invalid":
+	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "picture-in-picture", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
 	case "playing", "seeking", "buffering":
 		return n.State&stateOf[p.Name] != 0
@@ -320,7 +320,7 @@ func isOff(n *dom.Node) bool {
 
 func isMedia(n *dom.Node) bool { return (n.Tag == "video" || n.Tag == "audio") && n.NS == "" }
 
-var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "target": dom.Target,
+var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "picture-in-picture": dom.Floats, "target": dom.Target,
 	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched,
 	"playing": dom.Plays, "paused": dom.Plays, "seeking": dom.Seeks, "buffering": dom.Buffers, "muted": dom.Mutes | dom.Loud}
 

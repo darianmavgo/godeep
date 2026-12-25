@@ -26,7 +26,8 @@ const recordTools = `
 // A canvas and silence are recorded, and the file has them.
 func TestMediaRecorder(t *testing.T) {
 	got := codecPage(t, recordTools+`
-		const said = [], parts = [], track = c.captureStream().getTracks()[0], sound = new AudioContext().createMediaStreamDestination().stream.getTracks()[0];
+		const said = [], parts = [], track = c.captureStream().getTracks()[0], ac = new AudioContext(), to = ac.createMediaStreamDestination(), sound = to.stream.getTracks()[0];
+		const quiet = new ConstantSourceNode(ac, { offset: 0 }); quiet.connect(to); quiet.start(); // without a source no sound comes, and no start
 		const r = new MediaRecorder(new MediaStream([track, sound])), done = watch(r, said, parts);
 		r.start(); said.push(r.state); await wait(500); r.pause(); await wait(100); r.resume(); await wait(100); r.stop(); said.push(r.state); await done;
 		clearInterval(drawing);

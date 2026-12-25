@@ -79,7 +79,7 @@ func TestQuirksModeFormMarginBottom(t *testing.T) {
 		t.Fatal(err)
 	}
 	order := 0
-	qRules := Parse(UserAgent, OriginUA, &order)
+	qRules := Parse(UserAgent+QuirkySheet, OriginUA, &order)
 	qStyles := NewRuleSet(qRules).Apply(quirksDoc)
 	f1 := quirksDoc.ByID("f1")
 	f2 := quirksDoc.ByID("f2")

@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +26,13 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
 
@@ -52,6 +55,7 @@ type Options struct {
 	Window         *Window                                                           // optional: which of the browser's windows the page is for
 	History        *History                                                          // the tab's history around the page; nil if it has one of its own
 	Header         http.Header                                                       // of the answer that brought the document
+	Answer         *fetch.Response                                                   // that answer, for Navigation Timing
 	Good           bool                                                              // the document is the answer 200 to a GET
 	Charset        string                                                            // what the document was decoded from, "" for UTF-8
 	view           *ownView                                                          // for a document that shows a file (ShowAnswer)
@@ -64,6 +68,8 @@ type Options struct {
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
+	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
+	noFloat        bool                                                              // the page around it doesn't let it have one
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -254,6 +260,11 @@ type Page struct {
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
+	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
+	openFloat           func(*Float) bool          // Options.Float
+	noFloat             bool
+	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
+	floatJS             value.Value
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
@@ -365,6 +376,8 @@ type Page struct {
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since
+	underStale          bool        // and since lookUnder
+	underNew            bool        // it found something else under the mouse
 	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
@@ -416,19 +429,24 @@ type Page struct {
 	shifts                                shifts
 	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
-	fontsAsked                            bool        // document.fonts.ready waits
-	fontsTold                             []fontNews  // what scripts have yet to be told
-	arrival                               http.Header // of the answer that brought the document
-	baseFrom                              *url.URL    // the base address without an element base
-	ports                                 *portHub    // see hub
+	fontsAsked                            bool            // document.fonts.ready waits
+	fontsTold                             []fontNews      // what scripts have yet to be told
+	arrival                               http.Header     // of the answer that brought the document
+	answer                                *fetch.Response // see Options.Answer
+	incoming                              *Incoming       // see Options.Incoming
+	baseFrom                              *url.URL        // the base address without an element base
+	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
 	charset                               string       // the document's encoding, "" for UTF-8
 	idbWaits                              map[int]bool // transactions that have not started
 	workers                               map[int]*worker
 	lastWorker                            int
-	self                                  *worker // that this page is the inside of
-	boss                                  *Page   // that hears of what happens in it, for a worker
+	self                                  *worker            // that this page is the inside of
+	boss                                  *Page              // that hears of what happens in it, for a worker
+	spec                                  *speculation       // nil without speculation rules
+	prefetched                            map[*dom.Node]bool // links that prefetchAlone started
+	aheadTurn                             *turn              // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
 	around                                []string
@@ -520,7 +538,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return nil, err
 	}
 	if abs == "about:blank" {
-		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
 	if f == nil {
@@ -584,6 +602,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.ReferrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		markup := hopOpt.ShowAnswer(res.Header, docURL, res.Body)
+		hopOpt.Answer = res
 		page, loadErr := LoadHTMLWithOptions(ctx, docURL, markup, hopOpt)
 		if page != nil {
 			status := res.StatusCode
@@ -746,6 +765,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
 	}
+	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
+		doc.Mode = html.ModeNoQuirks
+	}
 	doc.AttachShadowRoots()
 	base := u
 	if opt.base != nil {
@@ -822,6 +844,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
+		openFloat:           opt.Float,
+		noFloat:             opt.noFloat,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
@@ -864,7 +888,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if opt.OnUpdate != nil {
 		out.onUpdate = out.updated
 	}
-	out.load, out.arrival, out.cameWell = ctx, opt.Header, opt.Good
+	out.load, out.arrival, out.answer, out.incoming, out.cameWell = ctx, opt.Header, opt.Answer, opt.Incoming, opt.Good
 	if opt.Load != nil {
 		load, stop := context.WithCancel(ctx)
 		out.load = load
@@ -978,7 +1002,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
@@ -1094,6 +1118,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Overlap external <script src> prefetching with stylesheet fetching so
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if !hasJS {
+		out.prefetchAlone(doc)
+	}
 	if hasJS && !opt.SkipExternalScripts {
 		out.prefetchExternalScripts()
 		defer func() {
@@ -1247,7 +1274,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
+	needsJS := hasJS || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

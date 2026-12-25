@@ -397,8 +397,9 @@
   // old ancestor the pointer left, pointerover/mouseover on the new target
   // and pointerenter/mouseenter on each new ancestor, outermost first.
   // All pointer events come before the mouse events, and say that no button
-  // changed.
-  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init) => {
+  // changed. With gone, what the pointer was over was taken out of the page:
+  // oldEl, which it was in, hears of no pointerout.
+  define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
     const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
@@ -407,7 +408,7 @@
       if (kind === "pointer") { which.button = button; which.which = button + 1; }
       const send = (el, what, other, bubbles, at = init) => sendTimed(el, userEvent(kind, kind + what, Object.assign({}, at, which, { bubbles, cancelable: bubbles, composed: bubbles, relatedTarget: other || null })));
       if (oldEl) {
-        send(oldEl, "out", newEl, true, was);
+        if (!gone) send(oldEl, "out", newEl, true, was);
         for (const n of left) send(n, "leave", newEl, false);
       }
       if (newEl) {
@@ -642,14 +643,13 @@
     const isProto = proto !== g && typeof proto.constructor === "function";
     for (const name of names) {
       const type = name.slice(2);
-      Object.defineProperty(proto, name, {
-        configurable: true, enumerable: true,
-        get() {
+      const d = {
+        get [name]() {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) attrHandler(this, type);
           return (this[H] && this[H][type]) || null;
         },
-        set(fn) {
+        set [name](fn) {
           if (isProto && (!(this instanceof proto.constructor) || Object.prototype.hasOwnProperty.call(this, "constructor"))) throw new TypeError("Illegal invocation");
           if (this.nodeType === 1) { // the attribute's text no longer counts
             const src = this.getAttribute(name);
@@ -679,7 +679,8 @@
             });
           }
         },
-      });
+      };
+      Object.defineProperty(proto, name, Object.getOwnPropertyDescriptor(d, name));
     }
   });
   // No ontouchstart, as in Chrome without a touch screen: pages take it for a
@@ -687,35 +688,55 @@
   define(_int, "__handlerNames", ("abort auxclick beforecopy beforecut beforeinput beforematch beforepaste beforetoggle beforexrselect blur cancel canplay canplaythrough change click close command contentvisibilityautostatechange contextlost contextmenu contextrestored copy cuechange cut dblclick drag dragend dragenter dragleave dragover dragstart drop durationchange emptied ended error focus focusin focusout formdata fullscreenchange fullscreenerror input installresult invalid keydown keypress keyup load loadeddata loadedmetadata loadstart mousedown mouseenter mouseleave mousemove mouseout mouseover mouseup mousewheel paste pause play playing pointercancel pointerdown pointerenter pointerleave pointermove pointerout pointerover pointerrawupdate pointerup progress ratechange reset resize scroll scrollend scrollsnapchange scrollsnapchanging search securitypolicyviolation seeked seeking select selectionchange selectstart slotchange stalled submit suspend timeupdate toggle volumechange waiting wheel animationcancel animationstart animationend animationiteration transitionstart transitionend transitionrun transitioncancel gotpointercapture lostpointercapture webkitanimationend webkitanimationiteration webkitanimationstart webkitfullscreenchange webkitfullscreenerror webkittransitionend")
     .split(" ").map((n) => "on" + n));
 
-  // AbortController / AbortSignal
+  // AbortController / AbortSignal. What runs when a signal is aborted runs in the
+  // order of the DOM's standard: first the algorithms of the browser itself
+  // (__onAbort), then the event; and all that of a signal before that of those
+  // that any() made of it.
+  const abortedNow = (s) => {
+    const l = s._algorithms;
+    s._algorithms = null;
+    if (l) for (const fn of [...l]) if (l.has(fn)) fn();
+    _int.__dispatchTo(s, new Event("abort"));
+  };
+  const abortSignal = (s, reason) => {
+    if (s._aborted) return;
+    s._aborted = true;
+    s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
+    const follow = [];
+    for (const d of s._leads || []) if (!d._aborted) { d._aborted = true; d._reason = s._reason; follow.push(d); }
+    abortedNow(s);
+    follow.forEach(abortedNow);
+  };
   class AbortSignal extends EventTarget {
-    constructor() { super(); this._aborted = false; this._reason = undefined; }
+    constructor() { super(); this._aborted = false; this._reason = undefined; Object.defineProperties(this, { _algorithms: { value: null, writable: true }, _leads: { value: null, writable: true }, _from: { value: null, writable: true } }); }
     get aborted() { return this._aborted; }
     get reason() { return this._reason; }
     throwIfAborted() { if (this._aborted) throw this._reason; }
-    static abort(reason) { const c = new AbortController(); c.abort(reason); return c.signal; }
-    static timeout(ms) { const c = new AbortController(); setTimeout(() => c.abort(new DOMException("signal timed out", "TimeoutError")), ms); return c.signal; }
+    static abort(reason) { const s = new AbortSignal(); s._aborted = true; s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason; return s; }
+    static timeout(ms) { const s = new AbortSignal(); setTimeout(() => abortSignal(s, new DOMException("signal timed out", "TimeoutError")), ms); return s; }
     static any(signals) {
-      const c = new AbortController();
-      for (const s of signals) {
-        if (!s) continue;
-        if (s.aborted) { c.abort(s.reason); break; }
-        s.addEventListener("abort", () => c.abort(s.reason), { once: true });
+      const s = new AbortSignal(), all = [...signals].filter(Boolean), done = all.find((x) => x._aborted);
+      if (done) { s._aborted = true; s._reason = done._reason; return s; }
+      s._from = new Set();
+      for (const x of all) for (const from of x._from || [x]) { // those that a controller aborts
+        s._from.add(from);
+        (from._leads || (from._leads = new Set())).add(s);
       }
-      return c.signal;
+      return s;
     }
   }
   _int.__defineHandlers(AbortSignal.prototype, ["onabort"]);
+  // __onAbort has fn run when s is aborted, before scripts hear of it. It returns
+  // what takes that back.
+  _int.__onAbort = (s, fn) => {
+    if (s._aborted) return () => {};
+    (s._algorithms || (s._algorithms = new Set())).add(fn);
+    return () => { if (s._algorithms) s._algorithms.delete(fn); };
+  };
   class AbortController {
     constructor() { this._signal = new AbortSignal(); }
     get signal() { return this._signal; }
-    abort(reason) {
-      const s = this._signal;
-      if (s._aborted) return;
-      s._aborted = true;
-      s._reason = reason === undefined ? new DOMException("signal is aborted without reason", "AbortError") : reason;
-      _int.__dispatchTo(s, new Event("abort"));
-    }
+    abort(reason) { abortSignal(this._signal, reason); }
   }
   define(g, "AbortSignal", AbortSignal);
   define(g, "AbortController", AbortController);
