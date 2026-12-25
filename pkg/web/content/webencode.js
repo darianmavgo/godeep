@@ -1,4 +1,4 @@
-// WebCodecs: VideoEncoder and AudioEncoder, which write VP8 and Opus with
+// WebCodecs: VideoEncoder and AudioEncoder, which write VP8, VP9 and Opus with
 // webencode.go. Evaluated after webvideo.js as (codec, sound, page). The queue
 // is that of Chromium's encoder_base.cc: what scripts can see of it is the same.
 (function (codec, sound, page) {
@@ -206,7 +206,7 @@
     const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
     return clamp(Math.floor((2e6 * clamp(Math.trunc(c.framerate ?? 30), 1, 300) * clamp(c.width * c.height, 1, 64e6)) / (1280 * 720 * 30)), 10000, 4294967295);
   };
-  // The colours that a frame has as VP8.
+  // The colours that a frame has when it is written.
   const colorsFor = (d) => {
     const c = d.colors;
     if (!["RGBA", "RGBX", "BGRA", "BGRX"].includes(d.format)) return Object.values(c).some((v) => v !== null) ? c : { fullRange: false, matrix: "smpte170m", primaries: "smpte170m", transfer: "smpte170m" };
@@ -215,7 +215,7 @@
     return { ...c, matrix: wide ? "bt2020-ncl" : c.primaries === "smpte170m" || c.primaries === "bt470bg" ? "smpte170m" : "bt709" };
   };
   const formatOf = (type, dict, ...all) => (v, bad) => ({ format: reader(inner(bad), v, dict)("format", oneOf(type, ...all)) ?? all[0] });
-  const quantizer = (dict) => (v, bad) => { reader(inner(bad), v, dict)("quantizer", u16); };
+  const quantizer = (dict) => (v, bad) => reader(inner(bad), v, dict)("quantizer", u16);
   encoderClass("VideoEncoder", {
     name: "VideoFrame", takes: framesOf,
     read: (where, config) => {
@@ -261,35 +261,43 @@
       return "";
     },
     refused: (c) => {
-      const [is, can] = codec("encoder", 0, c.codec);
+      const [is, can, profile, depth, chroma] = codec("encoder", 0, c.codec);
       if (c.hardwareAcceleration === "prefer-hardware" || !can && is !== "vp8") return "Encoder creation error.";
-      if (c.bitrateMode === "quantizer") return "Unsupported configuration parameters. (VP8 doesn't support per-frame quantizer)";
+      const only = (what, which) => `Unsupported configuration parameters. (Only ${what} is supported with VP9 profiles ${which}.)`;
+      if (is === "vp9") {
+        if (profile % 2 === 0 && chroma !== 420) return only("4:2:0 subsampling", "0 and 2");
+        if (profile % 2 && chroma !== 444) return only("4:4:4 subsampling", "1 and 3");
+        if (profile < 2 && depth !== 8) return only("8-bit depth", "0 and 1");
+        if (profile > 1 && depth !== 10) return only("10-bit depth", "2 and 3");
+      } else if (c.bitrateMode === "quantizer") return "Unsupported configuration parameters. (VP8 doesn't support per-frame quantizer)";
       if (c.width > 16383 || c.height > 16383 || c.width * c.height > 1 << 27) return "Encoder initialization error.";
       return can ? "" : "Encoder creation error.";
     },
     keeps: (a, b) => a.codec === b.codec && a.hardwareAcceleration === b.hardwareAcceleration && (a.scalabilityMode === "manual") === (b.scalabilityMode === "manual"),
-    configure: (id, c, fresh) => codec("encode video", id, fresh, c.width, c.height, Math.min(c.bitrate ?? usualBits(c), 2147483647), c.framerate ?? 30, layers[c.scalabilityMode] ?? 1),
+    configure: (id, c, fresh) => {
+      const [is, , , depth, chroma] = codec("encoder", 0, c.codec);
+      codec("encode video", id, fresh, c.width, c.height, Math.min(c.bitrate ?? usualBits(c), 2147483647), c.framerate ?? 30, layers[c.scalabilityMode] ?? 1, is === "vp9", chroma === 444, depth);
+    },
     options: (where, v) => {
       const get = reader(where, v, "VideoEncoderEncodeOptions");
       const none = v === null || v === undefined;
-      if (none) return false;
+      if (none) return {};
       get("av1", quantizer("VideoEncoderEncodeOptionsForAv1"));
       get("avc", quantizer("VideoEncoderEncodeOptionsForAvc"));
       get("hevc", quantizer("VideoEncoderEncodeOptionsForHevc"));
       const key = get("keyFrame", bool) ?? false;
-      get("vp9", quantizer("VideoEncoderEncodeOptionsForVp9"));
-      return key;
+      return { key, vp9: get("vp9", quantizer("VideoEncoderEncodeOptionsForVp9")) };
     },
     fits: (where, self, { d }) => {
       const turn = d.turn + (d.flip ? 4 : 0);
       if ((self.turn ??= turn) !== turn) throw err("DataError", `${where}: Encoding frames with different orientations is not allowed. You must either reorient the frames or reconfigure the encoder.`);
     },
-    encode: (id, self, { d, at, args }, key) => {
+    encode: (id, self, { d, at, args }, { key = false, vp9 }) => {
       const colors = colorsFor(d), now = JSON.stringify([colors, d.turn, d.flip]);
       if (self.now !== now) key = true;
       self.now = now;
       self.waits.push({ at, duration: d.duration, colors, turn: d.turn, flip: d.flip });
-      codec("encode picture", id, key, colors.matrix ?? "bt709", colors.fullRange === true, ...args);
+      codec("encode picture", id, key, colors.matrix ?? "bt709", colors.fullRange === true, self.config.bitrateMode === "quantizer" ? vp9 ?? 128 : -1, ...args);
     },
     output: (self, [data, key, layer]) => {
       const { at, duration, colors, turn, flip } = self.waits.shift(), c = self.config, meta = {};
