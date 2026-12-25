@@ -36,6 +36,7 @@ type names struct {
 	site    string
 	backend map[string]string // to B1
 	frames  map[string]string // to F1
+	nodes   map[string]string // to N1, after a step "load": until then they are the same
 }
 
 func (l *names) short(of map[string]string, letter, v string) string {
@@ -47,6 +48,9 @@ func (l *names) short(of map[string]string, letter, v string) string {
 
 func (l *names) back(params string) string {
 	for v, k := range l.backend {
+		params = strings.ReplaceAll(params, `"`+k+`"`, v)
+	}
+	for v, k := range l.nodes {
 		params = strings.ReplaceAll(params, `"`+k+`"`, v)
 	}
 	for v, k := range l.frames {
@@ -78,6 +82,10 @@ func (l *names) plain(t *testing.T, m string) string {
 				case "frameId":
 					v[k] = l.short(l.frames, "F", id)
 				default:
+					if n, ok := v[k].(json.Number); ok && l.nodes != nil && n != "0" && strings.HasSuffix(strings.ToLower(k), "id") {
+						v[k] = l.short(l.nodes, "N", id)
+						continue
+					}
 					walk(v[k])
 				}
 			}
@@ -112,7 +120,8 @@ func sortedKeys(m map[string]any) []string {
 	return l
 }
 
-// like runs steps in a page of the site: "Domain.method PARAMS", or "run SCRIPT".
+// like runs steps in a page of the site: "Domain.method PARAMS", "run SCRIPT"
+// or, for one whose messages come as time will have it, "load SCRIPT": they aren't compared.
 func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	at := site(t, pages)
 	say := func(c client) string {
@@ -122,9 +131,13 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 			fmt.Fprintf(&b, "=== %s\n", step)
 			what, rest, _ := strings.Cut(step, " ")
 			var got []string
-			if what == "run" {
+			switch what {
+			case "run":
 				got = c.run(rest)
-			} else {
+			case "load":
+				c.run(rest)
+				l.backend, l.nodes = map[string]string{}, map[string]string{}
+			default:
 				got = c.do(what, l.back(rest))
 			}
 			for _, m := range got {
@@ -143,23 +156,19 @@ func like(t *testing.T, name string, pages map[string]string, steps ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-	got := strings.Split(say(newOwn(t, at+"/")), "\n")
-	step := ""
-	for i := 0; i < max(len(got), len(want)); i++ {
-		g, w := "nothing", "nothing"
-		if i < len(got) {
-			g = got[i]
-		}
-		if i < len(want) {
-			w = want[i]
-		}
-		if strings.HasPrefix(w, "===") {
-			step = w
-		}
-		if g != w {
-			around := func(l []string) string { return strings.Join(l[min(len(l), max(0, i-12)):min(len(l), i+12)], "\n") }
-			t.Fatalf("%s: line %d of %s: %s, want %s\n--- got\n%s\n--- want\n%s", step, i+1, file, g, w, around(got), around(want))
+	want := strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "=== ")
+	got := strings.Split(say(newOwn(t, at+"/")), "=== ")
+	if len(got) != len(want) {
+		t.Fatalf("%s is of other steps", file)
+	}
+	for i := range got {
+		if g, w := strings.Split(got[i], "\n"), strings.Split(want[i], "\n"); got[i] != want[i] {
+			at := 0
+			for at < len(g) && at < len(w) && g[at] == w[at] {
+				at++
+			}
+			around := func(l []string) string { return strings.Join(l[min(len(l), max(0, at-12)):min(len(l), at+12)], "\n") }
+			t.Errorf("%s: line %d\n--- got\n%s\n--- want\n%s", w[0], at, around(g), around(w))
 		}
 	}
 }
@@ -199,6 +208,9 @@ func (o *own) do(method, params string) []string {
 }
 
 func (o *own) run(script string) []string {
+	if err := o.b.page.EnsureJS(); err != nil {
+		o.t.Fatal(err)
+	}
 	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
 		o.t.Fatal(err)
 	}

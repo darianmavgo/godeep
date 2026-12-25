@@ -100,3 +100,23 @@ func (p *Page) windowScrolls() (x, y bool) {
 	}
 	return x, y
 }
+
+// Watch has fn called when the page may have become another: its tree, its styles or
+// what its frames show. fn is called often and on the goroutine that has the page, in the
+// middle of its work, so it must only note that. Each key has one fn; nil ends it.
+func (p *Page) Watch(key any, fn func()) {
+	if fn == nil {
+		delete(p.watchers, key)
+		return
+	}
+	if p.watchers == nil {
+		p.watchers = map[any]func(){}
+	}
+	p.watchers[key] = fn
+}
+
+func (p *Page) tellWatchers() {
+	for _, fn := range p.watchers {
+		fn()
+	}
+}

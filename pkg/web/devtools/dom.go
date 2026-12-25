@@ -42,7 +42,8 @@ func newTree(s *Session) Part {
 			"getFrameOwner":                   d.frameOwner,
 			"requestNode":                     d.ofObject,
 		},
-		Page: d.page,
+		Page:  d.page,
+		Close: d.t.unwatch,
 	}
 }
 
@@ -73,6 +74,7 @@ func (d *tree) disable(*Call) (any, error) {
 		return nil, errOff
 	}
 	d.t.on, d.t.white = false, false
+	d.t.unwatch()
 	d.t.forget()
 	return nil, nil
 }
@@ -105,6 +107,7 @@ func (d *tree) document(c *Call) (any, error) {
 		return nil, errNoDocument
 	}
 	d.t.forget()
+	d.t.watch()
 	return map[string]any{"root": d.t.build(c.Page.Doc, in.or(2), in.Pierce, d.t.doc, nil)}, nil
 }
 
@@ -120,6 +123,7 @@ func (d *tree) flat(c *Call) (any, error) {
 		return nil, errNoDocument
 	}
 	d.t.forget()
+	d.t.watch()
 	l := []*node{}
 	root := d.t.build(c.Page.Doc, in.or(whole), in.Pierce, d.t.doc, &l)
 	return map[string]any{"nodes": append(l, root)}, nil
