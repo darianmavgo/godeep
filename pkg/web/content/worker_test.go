@@ -100,3 +100,43 @@ postMessage([say(() => new Request("a.js?x=1", { cache: "reload" }).url), say(()
 		t.Errorf("got %v %v, want %s", v, err, want)
 	}
 }
+
+// TestWorkerThroughEmptyFrame has a frame without an address share the origin of
+// its page: what it makes blob: addresses of runs as a worker.
+func TestWorkerThroughEmptyFrame(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><body><iframe id=s sandbox=allow-scripts srcdoc="<script>parent.postMessage(origin+' '+URL.createObjectURL(new Blob([])).slice(0,10),'*')</script>"></iframe><script>
+var got = [], boxed = "";
+onmessage = (e) => { boxed = e.data; };
+const blob = (w) => new w.Blob(["postMessage('runs')"]);
+const run = (n, make) => new Promise((r) => { let w; const say = (x) => { got.push(n + " " + x); r(); };
+	try { w = make(); } catch (e) { say(e); return; } w.onmessage = (e) => say(e.data); w.onerror = () => say("error"); });
+const f = document.createElement("iframe"); document.body.append(f); const w = f.contentWindow;
+(async () => {
+	got.push(w.origin === origin && w.location.origin === "null");
+	await run("theirs", () => new Worker(w.URL.createObjectURL(blob(w))));
+	await run("our blob", () => new Worker(w.URL.createObjectURL(blob(window))));
+	await run("their Worker", () => new w.Worker(URL.createObjectURL(blob(window))));
+	await run("revoked", () => { const u = URL.createObjectURL(blob(window)); URL.revokeObjectURL(u); return new Worker(u); });
+	got.push("end");
+})();</script>`))
+	}))
+	defer srv.Close()
+	p, err := LoadWithOptions(t.Context(), srv.URL+"/", Options{ViewportWidth: 800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	const want = "true|theirs runs|our blob runs|their Worker runs|revoked error|end|null blob:null/"
+	var v any
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if v, err = p.EvalV8(t.Context(), `got.concat(boxed).join("|")`); err != nil || v == want {
+			break
+		}
+		p.Tick() // the frames have their turns
+	}
+	if err != nil || v != want {
+		t.Errorf("got %v %v\nwant %s", v, err, want)
+	}
+}

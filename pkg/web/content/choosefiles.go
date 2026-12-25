@@ -69,33 +69,6 @@ func (p *Page) chooseFiles(n *dom.Node) {
 	})
 }
 
-// chosenFiles is what the file field n holds.
-func (p *Page) chosenFiles(name string, n *dom.Node) (out []formEntry) {
-	if p.Runtime != nil && p.JSDOM != nil {
-		id := p.JSDOM.ID(n)
-		v, _ := p.Runtime.Call("__fieldFiles", id)
-		list, _ := v.([]any)
-		for i, f := range list {
-			f, _ := f.([]any)
-			if len(f) < 3 {
-				continue
-			}
-			value, _ := f[0].(string)
-			kind, _ := f[1].(string)
-			if kind == "" {
-				kind = "application/octet-stream"
-			}
-			buf := p.Runtime.V8().NewArrayBuffer(make([]byte, toIntAny(f[2])))
-			_, _ = p.Runtime.Call("__fieldFile", id, i, buf)
-			out = append(out, formEntry{name: name, value: value, file: &formFile{kind: kind, data: bufferBytes(buf)}})
-		}
-	}
-	if out == nil {
-		out = []formEntry{{name: name, file: &formFile{kind: "application/octet-stream"}}}
-	}
-	return out
-}
-
 // askFor is what the accept attribute of a field asks for, in the words of
 // Chromium's FileSelectHelper::GetFileTypesFromAcceptType.
 func askFor(accept string) (ask FileAsk) {

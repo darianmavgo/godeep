@@ -65,13 +65,14 @@
   Event.NONE = 0; Event.CAPTURING_PHASE = 1; Event.AT_TARGET = 2; Event.BUBBLING_PHASE = 3;
   for (const k of ["NONE", "CAPTURING_PHASE", "AT_TARGET", "BUBBLING_PHASE"]) Event.prototype[k] = Event[k];
 
-  const sub = (name, Base, fields, post) => {
+  const sub = (name, Base, fields, post, check) => {
     const names = Object.keys(fields);
     const C = class extends Base {
       constructor(type, init = {}) {
-        super(type, init);
-        const s = this[X];
         init ??= {};
+        super(type, init);
+        if (check) check(init, "Failed to construct '" + name + "': ", arguments.length);
+        const s = this[X];
         for (let i = 0; i < names.length; i++) {
           const k = names[i], d = fields[k], v = init[k];
           s[k] = v === undefined ? (Array.isArray(d) ? [] : d) : typeof d === "object" || typeof v === typeof d ? v
@@ -360,7 +361,13 @@
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
   sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
   sub("ClipboardEvent", Event, { clipboardData: null });
-  sub("SubmitEvent", Event, { submitter: null });
+  sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
+    if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
+    if (!(init.formData instanceof g.FormData)) throw new TypeError(what + "Failed to read the 'formData' property from 'FormDataEventInit': " + (init.formData === undefined ? "Required member is undefined." : "Failed to convert value to 'FormData'."));
+  });
+  sub("SubmitEvent", Event, { submitter: null }, null, (init, what) => {
+    if (init.submitter != null && !(init.submitter instanceof g.HTMLElement)) throw new TypeError(what + "Failed to read the 'submitter' property from 'SubmitEventInit': Failed to convert value to 'HTMLElement'.");
+  });
   sub("CloseEvent", Event, { wasClean: false, code: 0, reason: "" });
   sub("SecurityPolicyViolationEvent", Event, { blockedURI: "", violatedDirective: "", documentURI: "", referrer: "", effectiveDirective: "", originalPolicy: "", sourceFile: "", sample: "", disposition: "enforce", statusCode: 0, lineNumber: 0, columnNumber: 0 });
   sub("MediaQueryListEvent", Event, { media: "", matches: false });
@@ -584,6 +591,7 @@
     return ok;
   };
   define(_int, "__scripted", scripted);
+  define(_int, "__pathOf", (ev) => ev[X].was);
 
   // __dispatchTo sends an event of the browser itself. It reports whether
   // nobody has cancelled it.
@@ -604,7 +612,7 @@
     const path = [target];
     for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
     const across = _int.__across(path, x.relatedTarget ?? null);
-    x.path = path;
+    x.path = x.was = path; // was stays for what comes after the dispatch
     x.across = across;
     if (across?.none) { // it comes from inside of target
       x.dispatching = false; x.path = x.across = null;

@@ -15,12 +15,53 @@ import (
 type Image struct {
 	Width, Height int
 	Depth         int
-	Stride        int // both planes'
+	Stride        int // the luma's; the chroma's is ChromaStride
 	Y, CbCr       []byte
+	Wide, Tall    bool  // the chroma has all columns, all rows: 4:4:4 with both
+	RGB           bool  // Y is green, Cb blue and Cr red
 	Full          bool  // samples use the whole range, not 16 to 235
 	Matrix        uint8 // ISO/IEC 23091-2: 1 BT.709, 5 and 6 BT.601, 9 BT.2020; 0 and 2: not said
 	At            time.Duration
 	lent          bool // by NewImage
+}
+
+// ChromaStride is the bytes from a row of chroma to the next.
+func (im *Image) ChromaStride() int {
+	if im.Wide {
+		return 2 * im.Stride
+	}
+	return im.Stride
+}
+
+// ChromaColumns is how many pairs of chroma samples a row has.
+func (im *Image) ChromaColumns() int {
+	if im.Wide {
+		return im.Width
+	}
+	return (im.Width + 1) / 2
+}
+
+// Make gives im room for samples of this kind, which it may have already.
+func (im *Image) Make(width, height, depth int, wide, tall bool) {
+	im.Width, im.Height, im.Depth, im.Wide, im.Tall = width, height, depth, wide, tall
+	im.Stride = (width + 1) &^ 1
+	if depth > 8 {
+		im.Stride *= 2
+	}
+	if n := im.Stride * height; len(im.Y) != n {
+		im.Y = make([]byte, n)
+	}
+	if n := im.ChromaStride() * im.ChromaRows(); len(im.CbCr) != n {
+		im.CbCr = make([]byte, n)
+	}
+}
+
+// ChromaRows is how many rows of chroma there are.
+func (im *Image) ChromaRows() int {
+	if im.Tall {
+		return im.Height
+	}
+	return (im.Height + 1) / 2
 }
 
 var spare sync.Pool // of *Image that were given back
@@ -199,7 +240,7 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 	if im.Depth > 8 {
 		bytes, high = 2, 1
 	}
-	if !turned && im.Depth <= 8 {
+	if !turned && im.Depth <= 8 && !im.Wide && !im.Tall && !im.RGB {
 		// Each row of the target is made of one that blends two of the source,
 		// ready but for the colour. Two more samples on each side spare the
 		// loop a look at where it is.
@@ -253,36 +294,53 @@ func (t *Table) Draw(dst []byte, stride int, r image.Rectangle, im *Image, rotat
 	}
 	xs := walk(r.Dx(), stepX, size.X, rotation == 90 || rotation == 180, 0, r.Dx())
 	luma, chroma := im.Y[high:], im.CbCr[high:]
-	lines := int32(im.Stride)
+	lines, colors := int32(im.Stride), int32(im.ChromaStride())
+	sx, sy := int32(1), int32(1)
+	if im.Wide {
+		sx = 0
+	}
+	if im.Tall {
+		sy = 0
+	}
+	// color is a pixel's, l its luma in 16.16.
+	color := func(l int32, cb, cr byte) (b, g, r byte) {
+		if im.RGB {
+			own := func(v byte) byte { return clamp((int32(v)<<8 - t.black) * t.luma) }
+			return own(cb), clamp(l), own(cr)
+		}
+		return clamp(l + t.cbB[cb]), clamp(l + t.cbG[cb] + t.crG[cr]), clamp(l + t.crR[cr])
+	}
 	for i, v := range ys {
 		o := (r.Min.Y+y0+i)*stride + 4*r.Min.X
 		row := dst[o : o+4*r.Dx()]
 		if !turned {
 			above, below := luma[v.at*lines:], luma[v.next*lines:]
-			pairs := chroma[v.at/2*lines:]
+			pairs := chroma[v.at>>sy*colors:]
 			for x, u := range xs {
 				a, b := u.at*bytes, u.next*bytes
 				top := int32(above[a])<<8 + (int32(above[b])-int32(above[a]))*u.frac
 				bottom := int32(below[a])<<8 + (int32(below[b])-int32(below[a]))*u.frac
 				l := (top + (bottom-top)*v.frac>>8 - t.black) * t.luma
-				c := u.at / 2 * 2 * bytes
+				c := u.at >> sx * 2 * bytes
 				cb, cr := pairs[c], pairs[c+bytes]
 				p := row[4*x : 4*x+4 : 4*x+4]
-				p[blue&3], p[1], p[red&3], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+				p[3] = 255
+				p[blue&3], p[1], p[red&3] = color(l, cb, cr)
 			}
 			continue
 		}
 		a, b := v.at*bytes, v.next*bytes
-		cx := v.at / 2 * 2 * bytes
+		cx := v.at >> sx * 2 * bytes
 		for x, u := range xs {
 			above, below := u.at*lines, u.next*lines
 			top := int32(luma[above+a])<<8 + (int32(luma[above+b])-int32(luma[above+a]))*v.frac
 			bottom := int32(luma[below+a])<<8 + (int32(luma[below+b])-int32(luma[below+a]))*v.frac
 			l := (top + (bottom-top)*u.frac>>8 - t.black) * t.luma
-			c := u.at/2*lines + cx
+			c := u.at>>sy*colors + cx
 			cb, cr := chroma[c], chroma[c+bytes]
 			p := row[4*x : 4*x+4 : 4*x+4]
-			p[blue&3], p[1], p[red&3], p[3] = clamp(l+t.cbB[cb]), clamp(l+t.cbG[cb]+t.crG[cr]), clamp(l+t.crR[cr]), 255
+			p[3] = 255
+			p[blue&3], p[1], p[red&3] = color(l, cb, cr)
 		}
 	}
 }

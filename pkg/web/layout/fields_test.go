@@ -50,7 +50,7 @@ func TestRangeValue(t *testing.T) {
 		{"value=300", 100, 1},
 		{"min=10 max=20 value=14 step=5", 15, 0.5},
 		{"max=1 value=0.25 step=any", 0.25, 0.25},
-		{"max=10 step=4 value=10", 8, 0.8},
+		{"min=0 max=10 step=4 value=10", 8, 0.8},
 		{"min=5 max=5", 5, 0},
 	} {
 		v, part := RangeValue(field(t, `<input id=x type=range `+c.attrs+`>`))

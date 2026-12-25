@@ -182,6 +182,7 @@ func (n *Node) Remove() {
 	if i < 0 {
 		return
 	}
+	defer n.goes()()
 	p := n.Parent
 	// A fresh slice, so callers ranging over the old one are not disturbed.
 	p.Children = append(p.Children[:i:i], p.Children[i+1:]...)
@@ -363,6 +364,7 @@ func (n *Node) insert(child, ref *Node) {
 		a.Adopt(doc)
 	}
 	n.MarkStyle(StyleKids)
+	came(added)
 }
 
 // Adopt makes doc the owner of n's subtree.
@@ -392,7 +394,7 @@ func (n *Node) ReplaceChildren(frag *Node) {
 
 // Clone copies n, and its descendants when deep is set. The copy is detached.
 func (n *Node) Clone(deep bool) *Node {
-	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent}
+	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent, State: n.State & Mixed}
 	if n.Attr != nil {
 		c.Attr = map[string]string{}
 		for _, k := range n.AttrNames() {
@@ -400,6 +402,10 @@ func (n *Node) Clone(deep bool) *Node {
 		}
 	}
 	c.marked = maps.Clone(n.marked)
+	if n.html("option") { // its choice is not copied
+		c.ResetLive()
+		c.ruled = false
+	}
 	if n.Type == TypeElement && n.Content != nil {
 		c.Content = &Node{Type: TypeFragment, Owner: n.Owner.inert()}
 		if deep {
@@ -425,6 +431,9 @@ func (n *Node) Clone(deep bool) *Node {
 			for _, k := range c.Children {
 				k.Adopt(c)
 			}
+		}
+		if n.html("select") {
+			c.settle(false)
 		}
 	}
 	return c
