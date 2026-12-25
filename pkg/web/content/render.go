@@ -241,6 +241,7 @@ type Page struct {
 	URLDirty          bool
 	history           *History // of the tab
 	steps             []HistoryStep
+	atAddress         bool        // a javascript address is at work: the page opens its document itself
 	ScrollFree        bool        // a script restores the scroll position itself
 	targeted          []*dom.Node // what matches :target
 	DevToolsRev       uint64
@@ -1054,6 +1055,11 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if out.loadsLater(n, src) {
 					break
 				}
+				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
+			}
+		case "image":
+			if src := svgPictureSrc(n); src != "" && isSVGPicture(n) {
 				imgItems = append(imgItems, imgItem{node: n, src: src})
 				line = append(line, queued{n: n})
 			}

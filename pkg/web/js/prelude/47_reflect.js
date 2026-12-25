@@ -66,7 +66,7 @@
   const sent = ["application/x-www-form-urlencoded", "multipart/form-data", "text/plain"];
   add("HTMLFormElement", [["enctype", "word", "enctype", sent, sent[0]], ["encoding", "word", "enctype", sent, sent[0]], ["method", "word", "method", ["get", "post", "dialog"], "get"]]);
   const cors = ["crossOrigin", "named", "crossorigin", { "": "anonymous", anonymous: "anonymous", "use-credentials": "use-credentials" }, null, "anonymous"];
-  for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement"]) add(n, [cors]);
+  for (const n of ["HTMLImageElement", "HTMLLinkElement", "HTMLScriptElement", "HTMLMediaElement", "SVGImageElement"]) add(n, [cors]);
   add("HTMLAnchorElement", texts("charset coords name rev shape hrefTranslate"));
   add("HTMLAreaElement", [...texts("alt coords shape target download ping rel"), ["noHref", "bool"]]);
   add("HTMLBRElement", [["clear"]]);

@@ -20,6 +20,8 @@
   _int.__aim = g.__aim;
   _int.__near = g.__near;
   _int.__isFar = g.__isFar;
+  _int.__packFar = g.__packFar;
+  _int.__inModule = g.__inModule;
   _int.__caught = __caught;
   _int.__checkpoint = __checkpoint;
   _int.__farCall = g.__farCall;

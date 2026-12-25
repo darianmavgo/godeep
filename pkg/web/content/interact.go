@@ -514,6 +514,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				return res
 			}
 			if isJavaScript(rawHref) {
+				if !p.NewTab && p.elsewhere(cur, "", rawHref, nil) {
+					return res
+				}
 				p.RunAddress(rawHref, false)
 				if p.ConsumeDOMChanged() {
 					res.Changed = true
@@ -1348,7 +1351,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		at = post.URL
 	}
 	if isJavaScript(at) {
-		if p.Runtime != nil {
+		if p.EnsureJS() == nil && !p.elsewhere(form, target, at, nil) {
 			p.Runtime.Post(func() { p.RunAddress(at, false) })
 		}
 		return

@@ -829,7 +829,7 @@ func svgHasDrawableShapes(n *dom.Node) bool {
 			continue
 		}
 		switch strings.ToLower(c.Tag) {
-		case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use":
+		case "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "use", "image":
 			return true
 		case "defs", "symbol", "clippath", "mask", "title", "desc", "metadata", "style":
 			continue
@@ -879,7 +879,7 @@ func svgOwnStyle(text string, st *css.Style) string {
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
 // styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style, own func(n *dom.Node) string) string {
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style, own func(n *dom.Node) string, picture func(n *dom.Node) string) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -1018,7 +1018,16 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				}
 			}
 
+			shows := ""
+			if isSVGPicture(cur) {
+				if shows = picture(cur); shows != "" {
+					attr("href", shows)
+				}
+			}
 			for _, k := range slices.Sorted(maps.Keys(cur.Attr)) {
+				if shows != "" && (k == "href" || k == "xlink:href") {
+					continue
+				}
 				if k == "transform" && cur != n && st != nil && st.Transform != "" {
 					continue
 				}
@@ -1082,8 +1091,13 @@ var svgSeed = maphash.MakeSeed()
 
 // hashSVG hashes an svg's markup and the styles of it without building it, and reports whether it
 // has a <use>, whose target is elsewhere.
-func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bool) {
+func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style, picture func(n *dom.Node) image.Image) (hash uint64, uses bool) {
 	hash = maphash.String(svgSeed, n.Tag) + maphash.String(svgSeed, n.Text)*3
+	if isSVGPicture(n) {
+		if img := picture(n); img != nil {
+			hash += maphash.Comparable(svgSeed, img) * 43
+		}
+	}
 	for k, v := range n.Attr {
 		hash += maphash.String(svgSeed, k)*31 ^ maphash.String(svgSeed, v)
 	}
@@ -1107,7 +1121,7 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bo
 	}
 	uses = n.Tag == "use"
 	for _, c := range n.Children {
-		h, u := hashSVG(c, styles)
+		h, u := hashSVG(c, styles, picture)
 		hash = hash*1099511628211 + h
 		uses = uses || u
 	}
@@ -1218,7 +1232,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 			targetH = p.viewportH
 		}
 	}
-	hash, uses := hashSVG(n, p.Styles)
+	hash, uses := hashSVG(n, p.Styles, p.svgPicture)
 	seen := svgState{hash: hash, color: curColor, w: targetW, h: targetH}
 	if seen.slow = p.svgCache[n].slow; p.svgCache[n] == seen && !uses {
 		return false, uses
@@ -1227,9 +1241,24 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if uses {
 		of = defs()
 	}
-	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath, p.InlineStyle)
+	var pictures map[string]image.Image
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath, p.InlineStyle, func(n *dom.Node) string {
+		img := p.svgPicture(n)
+		if img == nil {
+			return ""
+		}
+		if pictures == nil {
+			pictures = map[string]image.Image{}
+		}
+		name := fmt.Sprintf("picture:%d", len(pictures))
+		pictures[name] = img
+		return name
+	})
 	if uses {
 		seen.hash = maphash.String(svgSeed, markup)
+		for name, img := range pictures {
+			seen.hash += maphash.String(svgSeed, name) ^ maphash.Comparable(svgSeed, img)
+		}
 		if p.svgCache[n] == seen {
 			return false, uses
 		}
@@ -1243,9 +1272,9 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	var err error
 	begun := time.Now()
 	if old != nil {
-		img, err = old.Redrawn([]byte(markup), curColor)
+		img, err = old.Redrawn([]byte(markup), curColor, pictures)
 	} else {
-		img, err = p.fonts.NewSVG([]byte(markup), curColor, targetW, targetH)
+		img, err = p.fonts.NewSVG([]byte(markup), curColor, targetW, targetH, pictures)
 	}
 	if err != nil {
 		return false, uses
@@ -2849,12 +2878,25 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return nil, nil
 	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
-		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil {
+		if at, _, _ := strings.Cut(p.URL, "#"); at == aboutBlank && p.holder != nil && !p.atAddress {
 			to, _, _ := strings.Cut(p.holder.URL, "#")
 			p.URL = to
 			return to, nil
 		}
 		return nil, nil
+	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
+		if p.holder != nil {
+			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.load != nil {
+				if f.page == nil { // what hears of it may use the page at once
+					p.liveTo.Store(true)
+					p.onLive = nil
+					p.holder.showFrame(p.heldIn, f, p)
+				}
+				f.tellLoad()
+				return true, nil
+			}
+		}
+		return false, nil
 	case "written": // the end of what document.write has written → whether no script is to come
 		if p.Runtime.InOrderPending() == 0 {
 			return true, nil
@@ -2909,6 +2951,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 					}
 				case "img":
 					p.loadScriptImage(n, len(a) > 2)
+				case "image":
+					if isSVGPicture(n) {
+						p.loadScriptImage(n, len(a) > 2)
+					}
 				case "meta":
 					p.addPolicy(n)
 				case "base":
@@ -3678,6 +3724,10 @@ func noFrameScripts(n *dom.Node) bool {
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
 func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
+	if isJavaScript(strings.TrimSpace(src)) {
+		p.runInFrame(n, src, fireLoad)
+		return
+	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.leadsAnew() // this comes after what its scripts have asked for
 	}

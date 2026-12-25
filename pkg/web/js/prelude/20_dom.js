@@ -730,6 +730,7 @@
       else __host("resource", el[ID]);
     });
   }
+  const isHref = (el, name) => el[NS] === "svg" && (name === "href" || name === "xlink:href"); // of an <image> in a drawing
   const repictureIn = (pic) => { for (const k of kidsOf(pic)) if (k[LN] === "img") repicture(k); };
   const corsState = (v) => v === null ? 0 : v.toLowerCase() === "use-credentials" ? 2 : 1;
   const policies = new Set(["no-referrer", "no-referrer-when-downgrade", "origin", "origin-when-cross-origin", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "unsafe-url"]);
@@ -2277,7 +2278,7 @@
     const old = who || mine ? rawD("getAttr", checkNode(this), n) : null;
     const relink = (tag === "link" && (low === "href" || low === "rel") || tag === "base" && low === "href") && this.getAttribute(n) !== v;
     const was = tag === "iframe" && low === "src" ? this.getAttribute(n) : null;
-    const askedAs = tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
+    const askedAs = tag === "image" ? isHref(this, low) ? imageNow(this) : null : tag !== "img" ? null : low === "crossorigin" || low === "referrerpolicy" ? this.getAttribute(n) : low === "src" || low === "srcset" ? imageNow(this) : null;
     const opens = tag === "details" && low === "open" && !this.hasAttribute(n);
     const own = owning;
     owning = false;
@@ -2294,6 +2295,7 @@
     if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
     if (relink) __host("resource", this[ID]);
     else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
+    else if (tag === "image" && isHref(this, low)) repicture(this, askedAs);
     else if (tag === "script" && low === "src" && v !== "") startLate(this);
     if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
     if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
@@ -2361,7 +2363,7 @@
       const old = rawD("getAttr", checkNode(this), n);
       if (old === null) return;
       const who = watched(this, "attributes");
-      const showed = this[LN] === "img" ? imageNow(this) : null;
+      const showed = this[LN] === "img" || this[LN] === "image" ? imageNow(this) : null;
       const handles = low.charCodeAt(0) === 111 && low.charCodeAt(1) === 110;
       if (handles) _int.__attrHandler(this, low, false);
       D("removeAttr", checkNode(this), n);
@@ -2370,7 +2372,7 @@
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
       if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
-      if ((this[LN] === "img" && (low === "src" || low === "srcset"))) repicture(this, showed);
+      if (this[LN] === "img" && (low === "src" || low === "srcset") || this[LN] === "image" && isHref(this, low)) repicture(this, showed);
       else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
       if (low === "loading" && (this[LN] === "img" || this[LN] === "iframe")) __host("loading", this[ID]);
@@ -4096,7 +4098,7 @@
     const rawHref = el.getAttribute("href").trim();
     if (!rawHref) return true;
     if (/^javascript:/i.test(rawHref)) {
-      if (!_int.__noScripts) __host("navigate", rawHref);
+      if (!_int.__noScripts && __host("follow", idOf(el), rawHref) !== true) __host("navigate", rawHref);
       return true;
     }
     const to = typeof el.href === "string" ? el.href : new g.URL(rawHref, el.baseURI).href, user = !!ev && ev.isTrusted;
@@ -4225,6 +4227,7 @@
     linearGradient: g.SVGLinearGradientElement, radialGradient: g.SVGRadialGradientElement, svg: SVGSVGElement, path: g.SVGPathElement, g: g.SVGGElement, rect: g.SVGRectElement, circle: g.SVGCircleElement, use: g.SVGUseElement, text: g.SVGTextElement,
     polygon: g.SVGPolygonElement, line: g.SVGLineElement, ellipse: g.SVGEllipseElement, polyline: g.SVGPolylineElement, defs: g.SVGDefsElement, image: g.SVGImageElement,
     foreignObject: g.SVGForeignObjectElement, symbol: g.SVGSymbolElement, tspan: g.SVGTSpanElement, textPath: g.SVGTextPathElement };
+  Object.defineProperty(g.SVGImageElement.prototype, "decode", { value: { decode() { return Img.prototype.decode.call(this); } }.decode, writable: true, enumerable: true, configurable: true });
   // Those of filters and animations: feGaussianBlur is an SVGFEGaussianBlurElement.
   for (const [Base, names] of [["SVGElement", "filter primitives: feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence mpath=MPath"],
     ["SVGComponentTransferFunctionElement", "of feComponentTransfer: feFuncR feFuncG feFuncB feFuncA"], ["SVGAnimationElement", "animations: animate animateMotion animateTransform set"]]) {
@@ -5613,19 +5616,22 @@
   _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
   _int.__documentComplete = () => {
     _int.__readyState = "complete";
+    const was = _int.__loadFires;
     _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
-    _int.__loadFires = false;
+    _int.__loadFires = was;
   };
   _int.__documentLoad = () => {
     _int.__loadFires = true;
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
+    const told = typeof __host === "function" && __host("frameLoad") === true; // the page around it hears of it now
     _int.__pageTurns("pageshow", false);
     _int.__loadFires = false;
+    return told;
   };
   _int.__leaveHeard = () => { if (typeof __host === "function") __host("leaveHeard"); };
   // __askLeave tells the page that it is about to be left, and reports whether it
