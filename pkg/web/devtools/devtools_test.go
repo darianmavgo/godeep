@@ -88,6 +88,9 @@ func newTab(t *testing.T, address string) *tab {
 // site is a server with the pages by their paths.
 func site(t *testing.T, pages map[string]string) string {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/slow") {
+			time.Sleep(time.Second)
+		}
 		text, ok := pages[r.URL.Path]
 		if !ok {
 			http.NotFound(w, r)
@@ -173,7 +176,7 @@ func TestFrontend(t *testing.T) {
 		}
 		return true
 	})
-	end := time.Now().Add(2 * time.Second)
+	end := time.Now().Add(time.Second)
 	until("time", func() bool { return time.Now().After(end) })
 	shot(t, f.Page, "frontend")
 	for _, c := range f.Page.ConsoleSnapshot() {

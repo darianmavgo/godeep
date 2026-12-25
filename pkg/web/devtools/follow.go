@@ -136,8 +136,12 @@ func (t *Nodes) gone(b *bound) {
 	b.each(t.gone)
 }
 
-// sameFrame reports whether b shows the document that the client knows of it.
+// sameFrame reports whether b shows the document that the client knows of it, or
+// is about to show another: Follow is called again then.
 func (t *Nodes) sameFrame(b *bound) bool {
+	if p := t.Page(b.n); b.frame != nil && p != nil && p.FrameArrives(b.n) {
+		return true
+	}
 	doc := t.frameDoc(b.n)
 	return b.frame == nil && doc == nil || b.frame != nil && b.frame.n == doc
 }

@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1194 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1195 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1489,7 +1489,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | Audits domain (Issues panel) | 2026-12-25 09:35 | n/a | n/a | Issues for content security policy, CORS, quirks mode and Chromium's form checks, tested on local pages (TestIssues); mixed content is written but not tested: needs an https page on a host that isn't loopback. Left: cookies, COEP/CORP, deprecations, style sheet loading, issues of frames, a look at the panel itself |
 | Chromium's own developer tools page, and the protocol it talks | 2026-12-25 09:24 | n/a | n/a | Chromium 162's page opens in Gomium and talks to a page over the DevTools protocol (host tests with a local server); Page and Runtime are begun, the other domains and the window's docking are left |
-| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Top layer, forced popovers, containers, files for a file field, search by style and related elements, besides tree, live changes, box model, editing and search: the messages of Chromium 162 in the compared steps (testdata, asked of a local Chromium build). Left: event listeners and breakpoints (they need Runtime's objects), user-agent shadow trees, getRelayoutBoundary, getAnchorElement, resolveNode. Full content and js suites not run with it yet; no -race here. |
+| DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | A frame that goes to another address is told of once, not twice. The tree, live changes, box model, editing with undo, search, top layer, popovers, containers and files work as in Chromium 162. Left: user-agent shadow trees, a loading frame's first empty document, resolveNode, getRelayoutBoundary, getAnchorElement, breadcrumbs shown as a plain list. |
+| DOMDebugger domain (breakpoints on changes, events and requests) | 2026-12-25 10:41 | n/a | n/a | Breakpoints on changes of the tree, on listeners and on requests are kept and noticed; answers are the same as Chromium 162's. The pause waits for the Debugger domain (Session.Pause and PauseNext). Left: getEventListeners (needs Runtime's objects), Trusted Types violations, instrumentation breakpoints. Host tests only. |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
 
 ## `pkg/web/dom`

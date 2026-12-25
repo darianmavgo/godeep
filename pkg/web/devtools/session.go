@@ -141,6 +141,11 @@ type Session struct {
 	nodes  *Nodes
 	over   bool
 
+	// Pause has the script that runs pause now and returns when it goes on; PauseNext has it
+	// pause at its next statement. reason and data are those of Debugger.paused. Debugger
+	// sets both while it is enabled.
+	Pause, PauseNext func(reason string, data map[string]any)
+
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool
 }

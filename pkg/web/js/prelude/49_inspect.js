@@ -5,6 +5,7 @@
   const g = globalThis, _int = g.__internal;
   if (!g.document || !g.Node) return;
   const { Node, Element, Document, document } = g;
+  const __host = g.__host;
   const { insertBefore, removeChild, replaceChild } = Node.prototype;
   const { setAttribute, removeAttribute, scrollIntoViewIfNeeded, getAttributeNames, getAttribute } = Element.prototype;
   const { createElement, createProcessingInstruction } = Document.prototype;
@@ -37,6 +38,11 @@
     hold: (n, on, by) => { _int.__hold(n, on, el(by)); },
     focus: (n) => { focus.call(n); return active.call(own(n)) === n; },
   };
+  // __breakEvents says whether Go is asked before a listener is called: it may have the script pause.
+  const { toString } = Object.prototype;
+  _int.__breakEvents = (on) => _int.__breaks(on ? (type, target) => {
+    __host("willHear", type, target.nodeType ? target.nodeName : toString.call(target).slice(8, -1));
+  } : null);
   // __inspect gives [what the operation gave, how it failed].
   _int.__inspect = (op, id, ...a) => {
     try { return [ops[op](el(id), ...a), ""]; } catch (e) {
