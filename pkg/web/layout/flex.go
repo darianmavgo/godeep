@@ -63,7 +63,21 @@ func (e *engine) flexItem(n *dom.Node, contentW float64) flexItem {
 		f.base = contentW
 		return f
 	} else {
-		if f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr; e.style(n.Parent).OldBox {
+		if st.MaxWidth.Unit != css.UnitAuto || st.MinWidth.Unit != css.UnitAuto { // they don't count for how much it shrinks
+			free := *e.style(n)
+			free.MaxWidth, free.MinWidth = css.Length{Unit: css.UnitAuto}, css.Length{Unit: css.UnitAuto}
+			key := e.widthKey(n, contentW, false)
+			key.loose = true
+			v, known := e.intrCache[key]
+			if !known {
+				e.with(n, &free, func() { v = asked{e.intrinsicBorderBoxWidthUncached(n, contentW), contentW} })
+				e.intrCache[key] = v
+			}
+			f.base = v.w + ml + mr
+		} else {
+			f.base = e.intrinsicBorderBoxWidth(n, contentW) + ml + mr
+		}
+		if e.style(n.Parent).OldBox {
 			f.base = min(f.base, contentW)
 		}
 	}

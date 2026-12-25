@@ -229,6 +229,7 @@ func newEngine(doc *dom.Node, styles map[*dom.Node]*css.Style, replaced map[*dom
 }
 
 type intrKey struct {
+	loose bool // without its own min-width and max-width
 	inner bool // see part
 	min   bool // min-content
 	free  bool // without the width that node is given

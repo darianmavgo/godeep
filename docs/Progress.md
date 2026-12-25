@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1015 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
+1016 capabilities of 164 drivers and subsystems: 267 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1495,6 +1495,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | caret of an empty field | 2026-12-24 04:38 | n/a |  | It is as high as a line in the font of the field, whatever font the placeholder needs, as in Chrome. Tested on the PC only. |
 | empty-cells | 2026-12-24 04:52 |  |  | Cells with nothing in them are hidden where the page asks; the same cells as in Chromium. Not run on GoDeep yet |
 | field-sizing | 2026-12-24 05:24 |  |  | Form fields as wide and high as their text; 15 sizes equal to Chromium's. Not run on GoDeep yet |
+| flex items shrink by their own size, before their limits | 2026-12-24 19:56 | n/a | n/a | An item with max-width or min-width shrinks by the size its content asks for, as Chromium does; before it was counted at its limit, so its neighbours came out too wide. Chromium's flex-base-size test passes. Host only, not run on Parallels or the Mac. Left: pictures in columns whose height is stretched keep their width. |
 | flex row sizes | 2026-12-23 01:34 |  | 2026-12-23 01:48 | Items of a row take their widths by the standard's steps: flex grows them past a width, minimum and maximum widths hold, and nothing shrinks below its longest word. BBC's search field fills its row. Columns don't shrink their items yet. On the M1 Pro with 6227396f GitHub's latest-commit row is whole and YouTube search looks right. ecstuning.com's header links wrap onto two lines there with 41455116; cause not looked into |
 | flex-basis in columns | 2026-12-24 05:39 |  |  | Columns without a height go by their items' flex-basis, and flex: 1 is a basis of 0%; 11 containers sized as in Chromium. Not run on GoDeep yet |
 | float/clear, atomic inline-block/flex, Grid/Flexbox, Media L4, opacity | 2026-12-20 22:16 |  |  | Systemic pkg/web rendering upgrades verified against live Chrome (godev webref): Wikipedia pixdiff dropped 35.74% -> 20.94% (-41.4% relative, largest box 109,120px -> 1,242px, full 3-column Vector 2022 + floated infobox); GitHub height error cut 88.3% (+1148px -> +134px, full 2-column repo split); added CSS Media L4 not/or/calc(), float/clear + line wrapping, atomic inline-block/flex/table/grid + button/input, Flexbox margin:auto/align-self/contents, Grid multi-row areas/minmax/min-content, and paint opacity propagation; 3x pkg/web + apps/gomium tests, nofakes, go vet, and applem1 image build pass |
