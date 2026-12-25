@@ -217,11 +217,18 @@ func certificateState(state *tls.ConnectionState, chain []*x509.Certificate, qui
 // SecurityDetails is Network.SecurityDetails of the connection that r came over, or
 // nil if it had no certificate.
 func SecurityDetails(r *fetch.Response) map[string]any {
-	if r == nil || r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+	if r == nil {
 		return nil
 	}
-	c := r.TLS.PeerCertificates[0]
-	m := connectionState(r.TLS, r.Protocol == "h3")
+	return securityDetails(r.TLS, r.Protocol)
+}
+
+func securityDetails(s *tls.ConnectionState, protocol string) map[string]any {
+	if s == nil || len(s.PeerCertificates) == 0 {
+		return nil
+	}
+	c := s.PeerCertificates[0]
+	m := connectionState(s, protocol == "h3")
 	names := append([]string{}, c.DNSNames...)
 	for _, ip := range c.IPAddresses {
 		names = append(names, ip.String())
@@ -230,7 +237,7 @@ func SecurityDetails(r *fetch.Response) map[string]any {
 	m["subjectName"], m["issuer"] = c.Subject.CommonName, c.Issuer.CommonName
 	m["validFrom"], m["validTo"] = c.NotBefore.Unix(), c.NotAfter.Unix()
 	m["signedCertificateTimestampList"], m["certificateTransparencyCompliance"] = []any{}, "unknown"
-	m["encryptedClientHello"] = r.TLS.ECHAccepted
+	m["encryptedClientHello"] = s.ECHAccepted
 	return m
 }
 

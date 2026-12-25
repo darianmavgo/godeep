@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1202 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1203 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1497,6 +1497,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
 | Network domain: WebSockets | 2026-12-25 09:51 |  |  | WebSocket events of the Network panel: opening, messages, failures and closing are told as Chromium 162 told them for the same local page, and Chromium's texts say why a socket failed. What goes over the wire is the same with and without the tools. Left: the stack has only its first place; compression isn't asked for, and the handshake's headers and their order aren't Chromium's yet. |
 | Network panel: requests, headers as sent, redirects, bodies | 2026-12-25 09:40 | n/a | n/a | The Network panel of Chromium 162 shows each request of a tab with the request and response headers as they went over the wire. TestNetwork compares them with what a local server got; TestToolsNetwork clicks a request in Gomium's window and reads its headers. Left: timing, blocked cookies, throttling, initiators, and headers of the list that don't show their names. |
+| Network panel: timing, connections and sizes | 2026-12-25 10:25 |  |  | Each request tells its phases (waiting, DNS, connecting, TLS, sending, answer), its connection, the server's address, its certificate and its size with headers; on a local page connections, phases and sizes equal those measured in Chromium 162 (TestTiming), and no byte that is sent changes (TestWatchSendsTheSame). Left: compressed header sizes over HTTP/2 and HTTP/3, phases of a new QUIC connection, service worker times, the address of kept answers; Windows' clock gives Go steps of half a millisecond |
 | Security domain | 2026-12-25 09:51 |  |  | Security panel: the state of the page and its certificate are told as Chromium 162 told them for the same local pages, with TLS 1.3, TLS 1.2 and a certificate that nobody vouches for. No program can turn certificate checks off: such commands are refused. Left: mixed content that was only shown, and what the connection was when it ended at its certificate. |
 
 ## `pkg/web/dom`

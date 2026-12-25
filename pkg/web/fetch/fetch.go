@@ -200,6 +200,7 @@ type Fetcher struct {
 	// was opened at that time, which navigator.webdriver tells. Nil: never.
 	Automated func(since time.Time) bool
 	mode      *mode.Mode // SetMode
+	numbers   numbers    // of connections, for the developer tools
 	uaMu      sync.RWMutex
 	Now       func() time.Time
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
