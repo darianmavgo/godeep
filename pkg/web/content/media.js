@@ -520,27 +520,37 @@
     looks(el, e);
     select(el, all);
   }
-  // stream shows what is captured (capture.go): it is there at once, has no end
-  // and can't be sought in. The picture is put in the element by its setter.
+  // stream shows what is captured (capture.go): it is there with its first picture,
+  // or at once if it is only heard, has no end and can't be sought in. The picture is put in the element by its setter.
   function stream(el, e, run) {
     const all = el.srcObject.getTracks().filter((t) => t._source), video = el.srcObject.getVideoTracks().find((t) => t._source);
     if (!all.length) { e.net = 0; free(e); return; }
-    const { width = 0, height = 0 } = video ? video.getSettings() : {}, began = performance.now();
+    let width = 0, height = 0, began = performance.now(), ready = 0;
     const ended = () => !all.some((t) => t.readyState === "live");
     let at = 0;
     e.src = ""; e.net = 2;
     tell(el, "loadstart");
     e.stream = () => {
-      if (!ended()) at = (performance.now() - began) / 1000;
-      return [at, !e.wants, false, ended(), 4, Infinity, width, height, video ? media("captured", video._source) : 0, 0];
+      if (ready && !ended()) at = (performance.now() - began) / 1000;
+      return [at, !e.wants, false, ended(), ready, ready ? Infinity : NaN, width, height, video ? media("captured", video._source) : 0, 0];
     };
     for (const t of all) t.addEventListener("ended", () => { if (e.run === run && ended()) tell(el, "ended"); });
-    for (const type of ["durationchange", ...(width ? ["resize"] : []), "loadedmetadata", "loadeddata", "canplay", "canplaythrough"]) tell(el, type);
-    free(e);
-    task(() => {
-      if (e.run !== run) return;
-      if (e.wants) { tell(el, "playing"); settle(e); } else if (el.hasAttribute("autoplay")) play(el).catch(() => {});
-    });
+    const begin = () => {
+      if (ready || e.run !== run) return;
+      ready = 4; began = performance.now();
+      if (video) ({ width = 0, height = 0 } = video.getSettings());
+      for (const type of ["durationchange", ...(width ? ["resize"] : []), "loadedmetadata", "loadeddata", "canplay"]) tell(el, type);
+      free(e);
+      task(() => {
+        if (e.run !== run) return;
+        if (e.wants) { looks(el, e); fire(el, "playing"); settle(e); }
+      });
+      tell(el, "canplaythrough");
+      // A muted video that isn't on the page doesn't begin by itself.
+      task(() => { if (e.run === run && !e.wants && el.hasAttribute("autoplay") && (el.isConnected || !video || !el.muted)) play(el).catch(() => {}); });
+    };
+    e.begin = begin;
+    if (!video || media("captured", video._source) > 0) begin();
   }
   // The page's load event waits until an element has something to show, or
   // can't, as in Chrome.
@@ -812,7 +822,7 @@
       task(say);
       playing.add(el);
     }
-    if (e.stream) { if (paused) tell(el, "playing"); return Promise.resolve(); }
+    if (e.stream && was[READY]) { if (paused) tell(el, "playing"); return Promise.resolve(); }
     if (!paused && was[READY] > 2 && !e.plays.length && !e.due) return Promise.resolve();
     return new Promise((ok, no) => { e.plays.push([ok, no]); });
   }
@@ -1079,6 +1089,7 @@
       const live = !!g.MediaStream && el.srcObject instanceof MediaStream || el.duration === Infinity && el.readyState > 0;
       return JSON.stringify({ src: e.src, loop: el.loop, error: !!e.error, live, pipe: !!e.far || urls.has(e.src) || revoked.has(e.src), net: e.net, pictures: el instanceof HTMLVideoElement && el.videoWidth > 0 });
     }
+    if (type === "use" && msg === "frame") { const e = of(el); if (e.stream) e.begin(); return; }
     if (type === "use") { use(el, msg); return; }
     if (type === "session") { if (msg === "pause") el.pause(); else if (el.paused) el.play().catch(() => {}); return; }
     if (type === "encrypted") { locks.encrypted(el, msg, seen(el, of(el), "x") !== "x"); return; }

@@ -4111,7 +4111,8 @@
         let vtId = "";
         if (v && typeof v.getVideoTracks === "function") {
           const vts = v.getVideoTracks();
-          if (vts && vts.length > 0 && vts[0] && vts[0].id) vtId = String(vts[0].id);
+          const t = vts && vts.length > 0 ? vts[0] : null;
+          if (t) vtId = String(t._source ?? t.id ?? ""); // a clone has another id
         }
         try { if (typeof __host === "function") __host("mediaAttach", idOf(this), vtId); } catch (_) {}
       },
