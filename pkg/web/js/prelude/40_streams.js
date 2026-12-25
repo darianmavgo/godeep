@@ -601,6 +601,7 @@
       Object.assign(c._r, this._r, { headers: headersFrom(this._r.headers, this._r.headers._h.guard) });
       c._body = body;
       if (leads.has(this)) leads.set(c, leads.get(this));
+      if (origins.has(this)) origins.set(c, origins.get(this));
       return c;
     }
   }
@@ -610,6 +611,7 @@
     _int.__copyHidden(Object.defineProperties(C.prototype, all), Body.prototype);
   }
   const leads = new WeakMap(); // where a redirect goes that wasn't followed, which only the browser may know
+  const origins = new WeakMap(); // where an opaque answer is from, and which pages its server lets have it, as little for scripts
   // received is the response to a request of this page.
   const received = (body, r) => {
     const resp = new Response();
@@ -637,6 +639,7 @@
     if (type === "opaque" || type === "opaqueredirect") {
       const r = received(null, { status: 0, headers: {}, url: type === "opaque" ? "" : p.url, type });
       if (type === "opaqueredirect" && finalURL) leads.set(r, { status, to: finalURL });
+      if (type === "opaque" && headers[":from"]) origins.set(r, { from: headers[":from"], corp: headers[":corp"], creds: !!headers[":creds"] });
       p.resolve(r);
       return;
     }
@@ -684,7 +687,7 @@
     });
     return { id, promise };
   };
-  Object.assign(_int.__bodies, { leads, expected });
+  Object.assign(_int.__bodies, { leads, origins, expected });
   const dataURL = (url) => {
     const m = /^data:([^,]*?)(;\s*base64)?,([^#]*)/i.exec(url);
     if (!m) return null;

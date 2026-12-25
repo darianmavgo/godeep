@@ -2,6 +2,7 @@ package wasm
 
 import (
 	"container/list"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -64,6 +65,42 @@ type MemoryInstance struct {
 	ownerModuleEngine ModuleEngine
 
 	expBuffer experimental.LinearMemory
+
+	// waits has the waiting threads in place of waiters, see experimental.Waits.
+	waits experimental.Waits
+}
+
+// SetWaits implements experimental.SharedMemory.
+func (m *MemoryInstance) SetWaits(w experimental.Waits) { m.waits = w }
+
+// Waits implements experimental.SharedMemory.
+func (m *MemoryInstance) Waits() experimental.Waits { return m.waits }
+
+// AtomicSwap implements experimental.SharedMemory. The interpreter's atomic
+// instructions hold Mux, those of compiled modules are the processor's.
+func (m *MemoryInstance) AtomicSwap(offset, size uint32, old, new uint64) uint64 {
+	if !m.hasSize(offset, uint64(size)) || offset%size != 0 {
+		return 0
+	}
+	m.Mux.Lock()
+	defer m.Mux.Unlock()
+	if size == 8 {
+		p := (*uint64)(unsafe.Pointer(&m.Buffer[offset]))
+		for {
+			if now := atomic.LoadUint64(p); now != old || atomic.CompareAndSwapUint64(p, old, new) {
+				return now
+			}
+		}
+	}
+	p := (*uint32)(unsafe.Pointer(&m.Buffer[offset&^3]))
+	shift, mask := offset%4*8, uint32(uint64(1)<<(size*8)-1)
+	for {
+		word := atomic.LoadUint32(p)
+		now := word >> shift & mask
+		if now != uint32(old)&mask || atomic.CompareAndSwapUint32(p, word, word&^(mask<<shift)|uint32(new)&mask<<shift) {
+			return uint64(now)
+		}
+	}
 }
 
 // NewMemoryInstance creates a new instance based on the parameters in the SectionIDMemory.
@@ -375,7 +412,10 @@ func (m *MemoryInstance) writeUint64Le(offset uint32, v uint64) bool {
 }
 
 // Wait32 suspends the caller until the offset is notified by a different agent.
-func (m *MemoryInstance) Wait32(offset uint32, exp uint32, timeout int64, reader func(mem *MemoryInstance, offset uint32) uint32) uint64 {
+func (m *MemoryInstance) Wait32(ctx context.Context, offset uint32, exp uint32, timeout int64, reader func(mem *MemoryInstance, offset uint32) uint32) uint64 {
+	if m.waits != nil {
+		return m.waits.Wait(ctx, offset, timeout, func() bool { return reader(m, offset) == exp })
+	}
 	w := m.getWaiters(offset)
 	w.mux.Lock()
 
@@ -389,7 +429,10 @@ func (m *MemoryInstance) Wait32(offset uint32, exp uint32, timeout int64, reader
 }
 
 // Wait64 suspends the caller until the offset is notified by a different agent.
-func (m *MemoryInstance) Wait64(offset uint32, exp uint64, timeout int64, reader func(mem *MemoryInstance, offset uint32) uint64) uint64 {
+func (m *MemoryInstance) Wait64(ctx context.Context, offset uint32, exp uint64, timeout int64, reader func(mem *MemoryInstance, offset uint32) uint64) uint64 {
+	if m.waits != nil {
+		return m.waits.Wait(ctx, offset, timeout, func() bool { return reader(m, offset) == exp })
+	}
 	w := m.getWaiters(offset)
 	w.mux.Lock()
 
@@ -451,7 +494,10 @@ func (m *MemoryInstance) getWaiters(offset uint32) *waiters {
 }
 
 // Notify wakes up at most count waiters at the given offset.
-func (m *MemoryInstance) Notify(offset uint32, count uint32) uint32 {
+func (m *MemoryInstance) Notify(ctx context.Context, offset uint32, count uint32) uint32 {
+	if m.waits != nil {
+		return m.waits.Notify(ctx, offset, count)
+	}
 	wAny, ok := m.waiters.Load(offset)
 	if !ok {
 		return 0

@@ -800,7 +800,7 @@
         a.hash = "";
         const rest = b.hash;
         b.hash = "";
-        if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
+        if (rest && a.href === b.href && /^http/.test(b.protocol)) { _int.__windowIn(el).location.href = b.href + rest; return; } // a place in the same document
       } catch {}
     }
     if (__host("resource", el[ID]) === true) _int.__task(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); });
@@ -3299,6 +3299,7 @@
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
   const iframeETs = new WeakMap();
+  const iframeBlanks = new WeakMap(); // what blankWin made
   function iframeDocOpen() { return this; }
   function iframeDocWrite(htmlStr) { const b = this.body; htmlStr = T.text("TrustedHTML", htmlStr, "Failed to execute 'write' on 'Document': ", "Document write"); if (b) if (b[ID]) setHTML(b, b.innerHTML + htmlStr); else b.innerHTML += htmlStr; }
   function iframeDocClose() {}
@@ -3311,6 +3312,8 @@
     if (typeof __host === "function" && el) {
       if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
+    targetWin = iframeBlanks.get(el) || targetWin;
+    if (_int.__resting(targetWin)) return; // nothing in that empty page can listen
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
@@ -3334,7 +3337,7 @@
     const state = __host("frameState", idOf(el));
     if (state === "own") return ensureIframeWin(el).document;
     if (state === "other") throw new g.DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-    if (__host("frameBlank", idOf(el)) === true) return ensureIframeWin(el).document;
+    if (__host("frameBlank", idOf(el)) === true || __host("frameEmpty", idOf(el)) === true) return ensureIframeWin(el).document;
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
@@ -3486,13 +3489,28 @@
     let w = iframeWins.get(el);
     if (!w) {
       const away = !ours && __host("frameState", idOf(el)) === "other";
-      const blank = away ? null : blankWin(el);
-      const post = _int.__nativeAs({ postMessage(message) { postTo(blank, el, arguments); } }.postMessage, "postMessage");
+      const blank = away ? null : {};
+      const post = _int.__nativeAs({ postMessage(message) { postTo(w, el, arguments); } }.postMessage, "postMessage");
       w = _int.__front(blank || farFrameWin(el), { __proto__: null, postMessage: post }, __host("farChild", idOf(el)));
       iframeWins.set(el, w);
+      if (!away && !ours) rest(el, w);
     }
     return w;
   }
+  // rest has the window w of the iframe el wait for a script that wants more of
+  // it than what any window has: the empty page that is in el while its own is on
+  // the way costs as much as another page.
+  function rest(el, w) {
+    const few = { get closed() { return !el.isConnected; }, length: 0, get parent() { return el.isConnected ? g : null; }, get top() { return el.isConnected ? g.top : null; } };
+    for (const k of ["window", "self", "frames"]) few[k] = w;
+    _int.__rest(w, few, () => {
+      const id = idOf(el), state = __host("frameState", id);
+      if (state === "own") return;
+      if (state === "other") _int.__aim(w, farFrameWin(el));
+      else if (__host("frameBlank", id) !== true && __host("frameEmpty", id) !== true) _int.__aim(w, blankWin(el));
+    });
+  }
+  _int.__restFrame = (id) => { const el = wrap(id), w = iframeWins.get(el); iframeDocs.delete(el); if (w) rest(el, w); };
   // farFrameWin is the window of a frame that shows another site.
   function farFrameWin(el) {
     return _int.__farWindow({
@@ -3512,7 +3530,8 @@
     // Scripts may have kept the window of a frame that was taken away. If it is
     // put back it gets another.
     if (!el.isConnected) { iframeWins.delete(el); return; }
-    _int.__aim(iframeWins.get(el), lostWin(el));
+    const w = iframeWins.get(el);
+    if (w) rest(el, w);
   };
   // What puts a node somewhere, and the node that goes to a frame.
   _int.__puts = () => ["appendChild", "insertBefore", "replaceChild"].map((k) => Node.prototype[k])
@@ -3525,21 +3544,6 @@
   };
   // __stale: a script of the page around this one has changed the node id.
   _int.__stale = (id) => { domGen++; ownStale(id); ownStale(rawD("parentNode", id)); allStale(deepLists); allStale(classLists); };
-  // lostWin is the window of a frame whose page is gone: a blank one once it
-  // is asked for again.
-  function lostWin(el) {
-    const blank = () => {
-      const w = blankWin(el);
-      _int.__aim(iframeWins.get(el), w);
-      return w;
-    };
-    const w = { closed: true, parent: null, top: null, opener: null, frameElement: el, length: 0 };
-    for (const k of ["document", "location", "addEventListener", "removeEventListener", "dispatchEvent"]) {
-      Object.defineProperty(w, k, { get: () => blank()[k], configurable: true });
-    }
-    for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
-    return w;
-  }
   // frameLocation is the address of a frame whose document scripts can't use,
   // or don't have yet. They can send it somewhere else all the same.
   const frameLocations = new WeakMap();
@@ -3568,6 +3572,7 @@
       const et = new EventTarget();
       w = Object.create(g);
       iframeETs.set(w, et);
+      iframeBlanks.set(el, w);
       w.parent = g;
       define(w, "top", g);
       define(w, "frameElement", el);
@@ -3591,13 +3596,17 @@
       const id = checkNode(this);
       return !this.isConnected || __host("frameState", id) === "other" ? null : ensureIframeDoc(this);
     }, configurable: true });
+  // What a script puts in place of contentWindow is only for scripts: it may ask
+  // the original for the window, and be asked for it again without end.
+  const windowIn = (el) => {
+    const id = checkNode(el);
+    if (!rawD("isConnected", id)) return null;
+    if (!__host("frameState", id)) __host("frameBlank", id);
+    return ensureIframeWin(el);
+  };
+  _int.__windowIn = (el) => (el[LN] === "iframe" ? windowIn(el) : undefined);
   defProp(Iframe.prototype, "contentWindow", {
-    get() {
-      const id = checkNode(this);
-      if (!this.isConnected) return null;
-      if (!__host("frameState", id)) __host("frameBlank", id);
-      return ensureIframeWin(this);
-    }, configurable: true });
+    get() { return windowIn(this); }, configurable: true });
   wants(html("HTMLEmbedElement", ["embed"], [["src", "url"], ["type"], ["width"], ["height"]]), "src", "TrustedScriptURL");
   html("HTMLObjectElement", ["object"], [["data", "url"], ["type"], ["name"], ["width"], ["height"], ["useMap", "", "usemap"]]);
   html("HTMLMapElement", ["map"], [["name"]]);
@@ -5571,7 +5580,7 @@
       namedLists.set(key, list);
       return list;
     }
-    return l.length && l[0].localName === "iframe" ? l[0].contentWindow : l[0];
+    return l.length && l[0].localName === "iframe" ? _int.__windowIn(l[0]) : l[0];
   };
   _int.__detached = () => {
     _int.__gone = true;
@@ -5827,7 +5836,7 @@
   };
   _int.__deliverIframeMessage = (id, dataJSON, origin) => {
     const el = wrap(id);
-    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
+    _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? _int.__windowIn(el) : null }));
   };
   _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);

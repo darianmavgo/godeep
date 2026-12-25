@@ -43,8 +43,16 @@ type agentWait struct {
 
 var (
 	waitMu      sync.Mutex
-	sharedWaits = map[*value.JSArrayBuffer][]*agentWait{}
+	sharedWaits = map[any][]*agentWait{}
 )
+
+// waitKey is what those who wait in the same memory have in common.
+func waitKey(b *value.JSArrayBuffer) any {
+	if b.Block != nil {
+		return b.Block
+	}
+	return b
+}
 
 func signal(ch chan struct{}) {
 	select {
@@ -55,7 +63,7 @@ func signal(ch chan struct{}) {
 
 func addAsync(iso *Isolate, w waiter) {
 	waitMu.Lock()
-	sharedWaits[w.buf] = append(sharedWaits[w.buf], &agentWait{at: w.at, iso: iso, async: w})
+	sharedWaits[waitKey(w.buf)] = append(sharedWaits[waitKey(w.buf)], &agentWait{at: w.at, iso: iso, async: w})
 	waitMu.Unlock()
 }
 
@@ -80,7 +88,7 @@ func dropIsolateWaits(iso *Isolate) {
 
 func dropAsync(w waiter) {
 	waitMu.Lock()
-	list := sharedWaits[w.buf]
+	list := sharedWaits[waitKey(w.buf)]
 	left := list[:0]
 	for _, a := range list {
 		if a.async.id == w.id && a.iso != nil {
@@ -89,9 +97,9 @@ func dropAsync(w waiter) {
 		left = append(left, a)
 	}
 	if len(left) == 0 {
-		delete(sharedWaits, w.buf)
+		delete(sharedWaits, waitKey(w.buf))
 	} else {
-		sharedWaits[w.buf] = left
+		sharedWaits[waitKey(w.buf)] = left
 	}
 	waitMu.Unlock()
 }
@@ -99,8 +107,13 @@ func dropAsync(w waiter) {
 func notifyShared(iso *Isolate, ctx Ctx, buf *value.JSArrayBuffer, at int, n float64) int {
 	buf.Lock()
 	defer buf.Unlock()
+	return wake(iso, ctx, waitKey(buf), at, n)
+}
+
+// wake wakes up to n of those who wait at the place at of key, which is locked.
+func wake(iso *Isolate, ctx Ctx, key any, at int, n float64) int {
 	waitMu.Lock()
-	list := sharedWaits[buf]
+	list := sharedWaits[key]
 	woken := 0
 	left := list[:0]
 	for _, a := range list {
@@ -127,9 +140,9 @@ func notifyShared(iso *Isolate, ctx Ctx, buf *value.JSArrayBuffer, at int, n flo
 		signal(a.iso.wake)
 	}
 	if len(left) == 0 {
-		delete(sharedWaits, buf)
+		delete(sharedWaits, key)
 	} else {
-		sharedWaits[buf] = left
+		sharedWaits[key] = left
 	}
 	waitMu.Unlock()
 	return woken
@@ -168,39 +181,48 @@ func (iso *Isolate) settleShared(ctx Ctx) {
 }
 
 func waitShared(ctx Ctx, iso *Isolate, ta *value.JSTypedArray, i int, v V, t float64) (V, error) {
-	buf := ta.Buffer
+	d := time.Duration(-1)
+	if ms := math.Max(t, 0); ms < 1e12 {
+		d = time.Duration(ms * float64(time.Millisecond))
+	}
 	at := ta.ByteOffset + i*ta.BytesPerElement
+	said, err := waitAt(ctx, ta.Buffer, waitKey(ta.Buffer), at, d, func() bool { return sharedBits(ta, i) == toBits(ta, v) })
+	return str(said), err
+}
+
+// waitAt waits at the place at of key, for d or, if that is negative, until it is
+// woken, if same still says that the value there is the one that the script knows.
+func waitAt(ctx Ctx, lock sync.Locker, key any, at int, d time.Duration, same func() bool) (string, error) {
 	wake := make(chan struct{})
-	buf.Lock()
-	same := sharedBits(ta, i) == toBits(ta, v)
-	if !same {
-		buf.Unlock()
-		return str("not-equal"), nil
+	lock.Lock()
+	if !same() {
+		lock.Unlock()
+		return "not-equal", nil
 	}
 	waitMu.Lock()
-	sharedWaits[buf] = append(sharedWaits[buf], &agentWait{at: at, wake: wake})
+	sharedWaits[key] = append(sharedWaits[key], &agentWait{at: at, wake: wake})
 	waitMu.Unlock()
-	buf.Unlock()
-	// notify takes the buffer lock before it looks for waiters, so a notify
-	// that lands between the value check and the registration cannot be missed.
+	lock.Unlock()
+	// notify takes the lock before it looks for waiters, so a notify that lands
+	// between the value check and the registration cannot be missed.
 
 	var timeout <-chan time.Time
-	if !math.IsInf(t, 1) {
-		tm := time.NewTimer(time.Duration(math.Max(t, 0) * float64(time.Millisecond)))
+	if d >= 0 {
+		tm := time.NewTimer(d)
 		defer tm.Stop()
 		timeout = tm.C
 	}
 	select {
 	case <-wake:
-		return str("ok"), nil
+		return "ok", nil
 	case <-timeout:
-		if !forgetSync(buf, wake) { // notify has counted this one
-			return str("ok"), nil
+		if !forgetSync(key, wake) { // notify has counted this one
+			return "ok", nil
 		}
-		return str("timed-out"), nil
+		return "timed-out", nil
 	case <-ctx.Done():
-		forgetSync(buf, wake)
-		return V{}, ctx.Err()
+		forgetSync(key, wake)
+		return "", ctx.Err()
 	}
 }
 
@@ -220,10 +242,10 @@ func newBig(s string) (*big.Int, bool) {
 }
 
 // forgetSync reports whether the waiter was still there.
-func forgetSync(buf *value.JSArrayBuffer, wake chan struct{}) (found bool) {
+func forgetSync(key any, wake chan struct{}) (found bool) {
 	waitMu.Lock()
 	defer waitMu.Unlock()
-	list := sharedWaits[buf]
+	list := sharedWaits[key]
 	left := list[:0]
 	for _, a := range list {
 		if a.wake == wake {
@@ -233,9 +255,9 @@ func forgetSync(buf *value.JSArrayBuffer, wake chan struct{}) (found bool) {
 		left = append(left, a)
 	}
 	if len(left) == 0 {
-		delete(sharedWaits, buf)
+		delete(sharedWaits, key)
 	} else {
-		sharedWaits[buf] = left
+		sharedWaits[key] = left
 	}
 	return found
 }
