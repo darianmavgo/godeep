@@ -48,3 +48,16 @@ func (p *Page) taken() {
 		p.onFocus()
 	}
 }
+
+// tookFocus tells the pages around this one that a script here has given
+// something the focus: the frame is what has it there. It reports whether there
+// are such pages, whose scripts can use this one.
+func (p *Page) tookFocus() bool {
+	up := p.holder
+	if up == nil || up.Runtime == nil || up.JSDOM == nil {
+		return false
+	}
+	_, _ = up.Runtime.Call("__frameTook", up.JSDOM.ID(p.heldIn))
+	up.tookFocus()
+	return true
+}

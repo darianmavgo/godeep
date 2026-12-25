@@ -44,7 +44,7 @@ func TestStarBubble(t *testing.T) {
 			t.Errorf("%s: open %v, %s; want %s", what, b.tab != nil, got, want)
 		}
 	}
-	bar := win.markRoot.Children[0].Title
+	others := win.markRoot.Children[1].Title
 	click := func(name string) {
 		t.Helper()
 		at := b.at[name]
@@ -60,7 +60,7 @@ func TestStarBubble(t *testing.T) {
 
 	title := win.tab().title()
 	starAt()
-	check("the star", true, bar+": "+title+" /a")
+	check("the star", true, others+": "+title+" /a")
 	if got := b.name.SelectedText(); !b.fresh || got != title {
 		t.Errorf("new %v, marked %q", b.fresh, got)
 	}
@@ -70,7 +70,7 @@ func TestStarBubble(t *testing.T) {
 	if b.tab == nil {
 		t.Fatal("the menu closed the bubble")
 	}
-	check("before Done", true, bar+": "+title+" /a")
+	check("before Done", true, others+": "+title+" /a")
 	click("done")
 	check("Done", false, "Folder 0: Mine /a")
 
@@ -98,11 +98,11 @@ func TestStarBubble(t *testing.T) {
 	starAt()
 	r.click(300, 600)
 	r.run()
-	check("a click beside it", false, bar+": "+title+" /a")
+	check("a click beside it", false, others+": "+title+" /a")
 	starAt()
 	win.openTab(srv.URL+"/b", true)
 	r.run()
-	check("another tab", false, bar+": "+title+" /a")
+	check("another tab", false, others+": "+title+" /a")
 	r.press("D", key.ModShortcut)
 	win.tab().navigate(HomeURL, true)
 	r.run()

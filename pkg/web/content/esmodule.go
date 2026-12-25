@@ -1,6 +1,7 @@
 package content
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/v8/ast"
@@ -32,6 +34,20 @@ type moduleFile struct {
 	policy  string // the referrer policy of what it imports
 	origin  string // the headers it was asked for with
 	referer string
+	at      string // where it came from, after any redirect
+}
+
+// moduleText reads b as UTF-8, which all modules are.
+func moduleText(b []byte) string {
+	b = bytes.TrimPrefix(b, []byte("\ufeff"))
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	var s strings.Builder
+	for _, r := range string(b) { // which gives U+FFFD for what isn't
+		s.WriteRune(r)
+	}
+	return s.String()
 }
 
 func moduleKey(url, kind string) string { return url + "\x00" + kind }
@@ -202,8 +218,8 @@ func (w *moduleWalk) file(address, kind, by, policy string) *moduleFile {
 			from.doc.url = w.base
 		}
 		b, meta, err := w.p.fetchSubresourceWithMeta(w.ctx, address, "script", from, "*/*", "", "", false)
-		f.policy, f.origin, f.referer = cmp.Or(meta.ReferrerPolicy, policy), meta.Origin, meta.Referer
-		f.src, f.err, f.dur = string(b), err, time.Since(start)
+		f.policy, f.origin, f.referer, f.at = cmp.Or(meta.ReferrerPolicy, policy), meta.Origin, meta.Referer, cmp.Or(meta.URL, address)
+		f.src, f.err, f.dur = moduleText(b), err, time.Since(start)
 		if err == nil && kind == "" {
 			f.imports = importsOf(f.src)
 		}
@@ -259,7 +275,14 @@ func (p *Page) ensureModuleLoader() {
 			}
 			select {
 			case <-f.done:
-				return p.moduleLoaded(address, f)
+				src, err := p.moduleLoaded(address, f)
+				if u, bad := url.Parse(f.at); kind == "css" && err == nil && bad == nil {
+					if p.cssReferrers == nil {
+						p.cssReferrers = map[string]cssReferrer{}
+					}
+					src = rewriteStylesheetURLs(strings.ReplaceAll(src, "\x00", "\ufffd"), u, f.policy, p.cssReferrers)
+				}
+				return src, err
 			default: // another one failed first
 				return "", failed
 			}

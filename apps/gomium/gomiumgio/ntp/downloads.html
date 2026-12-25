@@ -1,12 +1,15 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Downloads</title><style>
+<html><head><meta charset="utf-8"><title>Download history</title><style>
 {{with .C}}body{margin:0;min-height:100vh;background:{{.Page}};color:{{.Text}};font:13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
 #bar{position:fixed;z-index:1;left:0;right:0;top:0;display:flex;align-items:center;height:56px;background:{{.Page}}}
-#bar h1{flex:1 1 0;margin:0;padding-left:24px;font-size:22px;font-weight:500}
-#bar label{display:flex;align-items:center;box-sizing:border-box;flex:0 1 680px;height:40px;padding:0 12px;gap:12px;border-radius:20px;background:{{.Field}}}
-#bar input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:{{.Text}};font:inherit}
-#bar div{flex:1 1 0;padding-right:16px;text-align:right}
+#bar h1{display:flex;flex:1 0 0;align-items:center;margin:0;padding:0 12px 0 21px;gap:22px;font-size:22px;font-weight:500;letter-spacing:.25px;white-space:nowrap}
+#bar label{display:flex;align-items:center;box-sizing:border-box;flex:0 1 692px;height:36px;padding:0 12px 0 10px;gap:4px;border-radius:18px;background:{{.Field}}}
+#bar label:focus-within{outline:2px solid {{.Accent}};outline-offset:2px}
+#bar input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:{{.Text}};font:500 12px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+#bar input::placeholder{color:{{.Dim}}}
+#bar div{flex:1 0 0;padding:0 12px;text-align:right}
 svg{width:20px;height:20px;fill:{{.Dim}}}
+#bar .logo{flex:none;width:24px;height:24px;fill:{{.Text}}}
 main{padding:56px 24px 24px}
 h2,.item{box-sizing:border-box;width:80%;min-width:550px;max-width:680px}
 h2{margin:21px auto 6px;padding:8px 0 4px;font-size:14px;font-weight:400;letter-spacing:.25px}
@@ -23,12 +26,12 @@ h2{margin:21px auto 6px;padding:8px 0 4px;font-size:14px;font-weight:400;letter-
 .item>.do{display:flex;flex:none;gap:12px;margin:12px 12px 0;padding:0}
 .do a{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:16px}
 .do a:hover{background:{{.Hover}}}
-#none{display:flex;flex-direction:column;align-items:center;justify-content:center;height:calc(100vh - 80px);color:{{.Dim}};font-size:16px;font-weight:500}
+#none{display:flex;flex-direction:column;align-items:center;justify-content:center;height:calc(100vh - 54px);margin-bottom:-32px;color:{{.Dim}};font-size:16px;font-weight:500}
 #none img{height:144px;margin-bottom:32px}
 .button{box-sizing:border-box;display:inline-block;height:32px;padding:5px 16px;border:1px solid {{.Edge}};border-radius:16px;color:{{.Accent}};font-weight:500;text-decoration:none}
 [hidden]{display:none!important}
 {{end}}</style></head><body>
-<div id="bar"><h1>Downloads</h1><label><svg viewBox="0 -960 960 960"><path d="{{.Search}}"/></svg><input id="search" type="search" placeholder="Search download history" aria-label="Search download history" autofocus></label><div>{{if .Items}}<a class="button" id="clear" href="chrome://downloads/clear">Clear all</a>{{end}}</div></div>
+<div id="bar"><h1><svg class="logo" viewBox="0 0 24 24"><path d="M5.225 10.265A6.996 6.996 0 0 1 12 5h9.733a11.976 11.976 0 0 0-19.512.061l3.004 5.204zM22.898 7h-6.003a6.979 6.979 0 0 1 1.162 8.498l.008.004-4.872 8.438A11.98 11.98 0 0 0 22.898 7zm-9.009 11.735A6.964 6.964 0 0 1 5.944 15.5l-.004.002-4.87-8.435a11.98 11.98 0 0 0 9.812 16.877l3.007-5.21z"/><path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z"/></svg>Download history</h1><label><svg viewBox="0 -960 960 960"><path d="{{.Search}}"/></svg><input id="search" type="search" placeholder="Search download history" aria-label="Search download history" autofocus></label><div>{{if .Items}}<a class="button" id="clear" href="chrome://downloads/clear">Clear all</a>{{end}}</div></div>
 <main>
 {{range .Items}}{{with .Date}}<h2>{{.}}</h2>
 {{end}}<div class="item{{if .There}} on{{end}}" data-text="{{.Find}}"><svg viewBox="0 0 24 24"><path d="{{$.File}}"/></svg><div><div class="name">{{if .There}}<a href="{{.Open}}" title="{{.Name}}">{{.Name}}</a>{{else}}<span title="{{.Name}}">{{.Name}}</span><span class="tag">{{.Tag}}</span>{{end}}</div>{{with .From}}<div class="from">From {{.}}</div>{{end}}</div>
