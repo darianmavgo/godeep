@@ -86,3 +86,70 @@ func TestAttributeNamespaces(t *testing.T) {
 		{`svg.removeAttributeNS(X, "href"); svg.setAttribute("xlink:href", "z"); svg.getAttributeNS(X, "href") + " " + svg.getAttributeNode("xlink:href").namespaceURI`, "null null"},
 	})
 }
+
+// TestInstructions is about the attributes of processing instructions, as
+// Chromium's ProcessingInstruction reads and writes them.
+func TestInstructions(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=d></div><i id=i><?t a="1"?><?xml v?><!--&amp;--><?u?w></i>`)
+	evals(t, p, [][2]string{
+		{`const pi = (s) => document.createProcessingInstruction("t", s), all = (s) => { const x = pi(s); return x.getAttributeNames().map((k) => k + "=" + x.getAttribute(k)).join() || String(x.hasAttributes()); }; [" a='1' b = \"&lt;&#65;'\"", "a=1", "a='1' a='2'", "a='1'b='2'", "a='<'", "a='&no;'", "x:a='1'", "", "a='1\t2'"].map(all).join(" ")`, "a=1,b=<A' false false false false false false false a=1 2"},
+		{`[...i.childNodes].map((n) => [n.nodeType, n.nodeName, n.data].join("|")).join() + i.innerHTML`, `7|t|a="1",8|#comment|?xml v?,8|#comment|&amp;,7|u|?w<?t a="1"?><!--?xml v?--><!--&amp;--><?u ?w?>`},
+		{`const x = pi("a='1'"); x.setAttribute("b", "<&\">"); x.toggleAttribute("c"); x.removeAttribute("a"); x.removeAttribute("z"); x.data + " " + x.toggleAttribute("c", true) + x.toggleAttribute("c") + x.hasAttribute("c")`, `b="&lt;&amp;&quot;&gt;" c="" truefalsefalse`},
+		{`try { x.setAttribute("a b", 1) } catch (e) { e.name }`, "InvalidCharacterError"},
+		{`var remove = "mine", r = []; d.setAttribute("onclick", "r.push(typeof remove, typeof this.remove, typeof matches)"); d.click(); r.join()`, "string,function,function"},
+		{`const e = document.createEvent("TextEvent"); e.initTextEvent("textInput", true, true, window, "a"); let no; try { new TextEvent("x") } catch (x) { no = x.message } [e instanceof UIEvent, e.type, e.data, no].join()`, "true,textInput,a,Failed to construct 'TextEvent': Illegal constructor"},
+		{`const o = new MutationObserver(() => {}); o.observe(d, { attributes: true }); d.setAttributeNS("urn:x", "n:lang", "1"); d.removeAttributeNS("urn:x", "lang"); o.takeRecords().map((r) => r.attributeName + r.attributeNamespace).join()`, "langurn:x,langurn:x"},
+	})
+}
+
+// TestListenerRules is about when listeners, and promises between them, run,
+// and what a click then does, as in Chromium's EventDispatcher.
+func TestListenerRules(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><body style="margin:0"><button id=b style="display:block;width:100px;height:100px"></button>
+<a href="#x"><button id=in type=button style="display:block;width:100px;height:100px"></button></a><label><input id=c type=checkbox><button id=lb type=button></button></label>
+<script>var r = [];
+for (const n of [1, 2]) b.addEventListener("click", () => { r.push(n); Promise.resolve().then(() => r.push("m" + n)); });
+document.addEventListener("click", () => { r.push(3); });</script>`)
+	p.Click(50, 50, nil)
+	evals(t, p, [][2]string{
+		{`r.join()`, "1,m1,2,m2,3"},
+		{`r = []; b.click(); r.join()`, "1,2,3"},
+		{`const e = new EventTarget(); r = []; e.addEventListener("x", () => r.push("up")); e.addEventListener("x", () => r.push("down"), true); e.dispatchEvent(new Event("x")); r.join()`, "up,down"},
+		{`r = []; b.addEventListener("x", () => r.push("up")); b.addEventListener("x", () => r.push("down"), true); b.dispatchEvent(new Event("x")); r.join()`, "down,up"},
+		{`lb.click(); c.checked`, "false"},
+		{`location.hash`, ""},
+		{`r = []; b.addEventListener("DOMActivate", (ev) => r.push(ev.type, ev.bubbles, event === ev), { once: true }); b.click(); r.push(typeof event); r.join()`, "1,2,3,DOMActivate,true,true,undefined"},
+		{`c.onclick = (ev) => { c.type = "date"; ev.preventDefault(); }; c.click(); c.checked`, "true"},
+	})
+	p.Click(50, 150, nil)
+	evals(t, p, [][2]string{{`location.hash`, "#x"}, {`location.hash = ""; document.getElementById("in").click(); location.hash`, "#x"}})
+}
+
+// TestEnterShadow: the pointer enters what an element is shown in, also the
+// slot and the host of a shadow tree, and the document.
+func TestEnterShadow(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><style>body{margin:0}div,x-a{display:block}</style><x-a id=a><div id=light style="height:40px">light</div></x-a><div id=z style="height:60px">z</div>
+<script>var r = [], tree = a.attachShadow({mode: "closed"}); tree.innerHTML = "<div id=in style='padding:20px'><slot id=sl></slot></div>";
+for (const n of [document, document.body, a, tree.firstChild, tree.firstChild.firstChild, light, z]) for (const type of ["mouseenter", "mouseleave"])
+  n.addEventListener(type, (e) => { if (e.eventPhase === 2) r.push(type[5] + (n.id || n.nodeName)); });</script>`)
+	p.MouseMove(20, 30)
+	evals(t, p, [][2]string{{`r.join()`, "e#document,eBODY,ea,ein,esl,elight"}})
+	p.MouseMove(20, 100)
+	evals(t, p, [][2]string{{`r.slice(6).join()`, "llight,lsl,lin,la,ez"}})
+}
+
+// TestOddAttributes is about attributes whose names have capitals on an HTML
+// element, or that another attribute has too.
+func TestOddAttributes(t *testing.T) {
+	p := loadHTML(t, `<!doctype html><div id=d></div><script>var e = document.createElement("div"), names = () => [...e.attributes].map((a) => [a.name, a.prefix, a.localName, a.namespaceURI, a.value].join()).join(" ");</script>`)
+	evals(t, p, [][2]string{
+		{`e.setAttributeNS("u:a", "P:Big", "1"); e.setAttribute("x", "2"); e.setAttributeNS("u:a", "x", "3"); e.setAttributeNS("u:b", "x", "4"); names()`,
+			"P:Big,P,Big,u:a,1 x,,x,,2 x,,x,u:a,3 x,,x,u:b,4"},
+		{`[e.getAttribute("P:Big"), e.getAttributeNS("u:a", "Big"), e.getAttribute("X"), e.getAttributeNS("u:b", "x"), e.getAttributeNames().join()].join("|")`, "|1|2|4|P:Big,x,x,x"},
+		{`e.outerHTML + e.cloneNode().isEqualNode(e)`, `<div P:Big="1" x="2" x="3" x="4"></div>true`},
+		{`var second = e.attributes[2]; e.removeAttribute("x"); [e.getAttribute("x"), second === e.getAttributeNode("x"), second.value, second.ownerElement === e].join()`, "3,true,3,true"},
+		{`e.setAttribute("x", "5"); second.value = "6"; names()`, "P:Big,P,Big,u:a,1 x,,x,u:a,6 x,,x,u:b,4"},
+		{`e.removeAttributeNS("u:a", "x"); e.removeAttributeNS("u:a", "Big"); names()`, "x,,x,u:b,4"},
+		{`var h = document.createElementNS("http://www.w3.org/1999/xhtml", "a:b"); d.append(h, h.cloneNode()); d.getElementsByTagName("b").length + "," + d.getElementsByTagName("A:b").length`, "0,2"},
+	})
+}

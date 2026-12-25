@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"weak"
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
@@ -74,7 +75,8 @@ type DOM struct {
 	nodes    nodeTable
 	selCache map[string][]css.Selector
 	xpaths   map[string]*xpath.Expr
-	writers  map[*dom.Node]*dom.Stream // of the documents that scripts write
+	writers  map[*dom.Node]*dom.Stream         // of the documents that scripts write
+	prefixes map[weak.Pointer[dom.Node]]string // of elements of HTML, SVG and MathML that have one
 
 	idxValid bool
 	idxSize  int // elements in the last index
@@ -769,7 +771,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if had && old == v && !again {
 			return nil, nil
 		}
-		if !had && (strings.IndexByte(k, ':') > 0 || k == "xmlns") {
+		if !had && strings.IndexByte(k, 0) < 0 && (strings.IndexByte(k, ':') > 0 || k == "xmlns") {
 			defer n.SetAttrSpace(k, "") // setAttributeNS says otherwise after it
 		}
 		renamed := d.renames(n, k)
@@ -1126,7 +1128,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return d.ID(frag), nil
 	case "parseDocument": // html, whether its scripts are spent
-		doc, err := dom.ParseString(toStr(arg(0)))
+		doc, err := dom.ParseNoScript(toStr(arg(0))) // it has no window
 		if err != nil {
 			return nil, err
 		}
@@ -1201,12 +1203,18 @@ func (d *DOM) call(a []any) (res any, err error) {
 			return uri, nil
 		}
 		return nil, nil
+	case "setPrefix":
+		if d.prefixes == nil {
+			d.prefixes = map[weak.Pointer[dom.Node]]string{}
+		}
+		d.prefixes[weak.Make(n)] = toStr(arg(1))
+		return nil, nil
 	case "attrNS": // the full name of n's attribute with a namespace and local name, or ""
 		uri, local := toStr(arg(1)), toStr(arg(2))
 		for _, k := range n.MarkedNames() {
-			name := k
+			name := dom.AttrName(k)
 			if uri != "" {
-				name = k[strings.IndexByte(k, ':')+1:]
+				name = name[strings.IndexByte(name, ':')+1:]
 			}
 			if name == local && n.AttrSpace(k) == uri {
 				return k, nil
@@ -1344,13 +1352,19 @@ func (d *DOM) call(a []any) (res any, err error) {
 		var out []*dom.Node
 		foreign := false
 		add := func(e *dom.Node) bool {
-			if e.NS == "" && e.Tag == tag || e.NS != "" && e.Tag == name || tag == "*" {
+			own := e.Tag
+			if len(d.prefixes) > 0 {
+				if p := d.prefixes[weak.Make(e)]; p != "" {
+					own = p + ":" + own
+				}
+			}
+			if e.NS == "" && own == tag || e.NS != "" && own == name || tag == "*" {
 				out = append(out, e)
 				foreign = foreign || e.NS != ""
 			}
 			return true
 		}
-		if tag == name && tag != "*" && d.useIdx(n) {
+		if tag == name && tag != "*" && len(d.prefixes) == 0 && d.useIdx(n) {
 			for _, e := range d.byTag[tag] {
 				if n == d.doc || isDescendant(e, n) {
 					add(e)
@@ -1869,8 +1883,8 @@ func (d *DOM) overflow(n *dom.Node) string {
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.
 func attrKey(n *dom.Node, k string) string {
-	if n != nil && n.NS == "" {
-		return strings.ToLower(k)
+	if n != nil && n.NS == "" && strings.IndexByte(k, 0) < 0 {
+		return asciiLower(k)
 	}
 	return k
 }
