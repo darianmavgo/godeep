@@ -728,6 +728,15 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		}
 	case "animation-timing-function", "transition-timing-function":
 		val = strings.ReplaceAll(strings.ReplaceAll(val, "step-end", "steps(1)"), "step-start", "steps(1, start)")
+		list := splitTopCommas(val)
+		for i, one := range list {
+			if one = strings.TrimSpace(one); strings.HasPrefix(one, "steps(") {
+				one = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(one, ")"), ", end"), ", jump-end")
+				one = strings.Replace(one, ", jump-start", ", start", 1) + ")"
+			}
+			list[i] = one
+		}
+		val = strings.Join(list, ", ")
 	case "font-family":
 		val = familyText(val)
 	case "word-break", "min-width", "min-height", "max-width", "max-height":

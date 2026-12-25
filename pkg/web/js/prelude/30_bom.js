@@ -2356,7 +2356,8 @@
       define(this, "_within", null);
     }
     get type() { return this._type; }
-    get cssText() { return this._parts ? this._parts[4] : this._text; }
+    get cssText() { return this._says(); }
+    _says() { return this._parts ? this._parts[4] : this._text; }
     set cssText(_) {}
     get parentRule() { return this._within; }
     get parentStyleSheet() { return this._sheet; }
@@ -2387,8 +2388,7 @@
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }
     get styleMap() { return _int.__styleMap(this); }
-    get cssText() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
-    set cssText(_) {}
+    _says() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
   }
   class CSSGroupingRule extends CSSRule {
     get cssRules() {
@@ -2414,8 +2414,7 @@
       this._rebuild();
     }
     // As Blink's AppendCSSTextForItems writes it.
-    get cssText() { return this._head + " {\n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
-    set cssText(_) {}
+    _says() { return this._head + " {\n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
     get _head() { return rulePrelude(this._text); }
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
@@ -2472,8 +2471,7 @@
       define(this, "media", m);
       return m;
     }
-    get cssText() { return this._parts[4]; }
-    set cssText(_) {}
+    _says() { return this._parts[4]; }
     get styleSheet() {
       if (!this._sheet) return this._made || null;
       const at = host("sheet", "imported", this._sheet._id, this._sheet.cssRules.indexOf(this));
@@ -2489,19 +2487,58 @@
     constructor(t = "") { super(t, 5); }
     get style() { return ruleStyle(this); }
   }
+  // keysOf is the selector of a keyframe as Chromium writes it, "" for a bad one.
+  const keysOf = (t) => {
+    const out = [];
+    for (let k of t.split(",")) {
+      k = k.trim().toLowerCase();
+      const v = k === "from" ? 0 : k === "to" ? 100 : /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?%$/.test(k) ? parseFloat(k) : NaN;
+      if (!(v >= 0 && v <= 100)) return "";
+      out.push(v + "%");
+    }
+    return out.join(", ");
+  };
   class CSSKeyframeRule extends CSSRule {
     constructor(t = "") { super(t, 8); }
-    get keyText() { return rulePrelude(this._text).split(",").map((k) => { k = k.trim().toLowerCase(); return k === "from" ? "0%" : k === "to" ? "100%" : k; }).join(", "); }
+    get keyText() { return keysOf(rulePrelude(this._text)); }
+    set keyText(v) {
+      const k = keysOf(String(v));
+      if (!k) throw new g.DOMException("Failed to set the 'keyText' property on 'CSSKeyframeRule': The key '" + v + "' is invalid and cannot be parsed", "SyntaxError");
+      this._set(k + " { " + ruleBody(this._text) + " }");
+    }
     get style() { return ruleStyle(this); }
+    _says() { const s = this.style.cssText; return this.keyText + " { " + (s ? s + " " : "") + "}"; }
   }
   class CSSKeyframesRule extends CSSRule {
-    constructor(t = "") { super(t, 7); }
-    get name() { return rulePrelude(this._text).replace(/^@[\w-]+\s*/, ""); }
-    get cssRules() {
-      const list = new CSSRuleList();
-      for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) list.push(new CSSKeyframeRule(t));
-      return list;
+    constructor(t = "") {
+      super(t, 7);
+      const at = (k) => typeof k === "string" && /^\d+$/.test(k);
+      const self = new Proxy(this, { get: (o, k, by) => (at(k) ? self.cssRules[k] : Reflect.get(o, k, by)), has: (o, k) => (at(k) ? k in self.cssRules : k in o) });
+      return self;
     }
+    get name() { return host("sheet", "frames", 0, rulePrelude(this._text)) || ""; }
+    set name(v) { this._set(/^@[\w-]+/.exec(this._text)[0] + ' "' + String(v).replace(/["\\]/g, "\\$&") + '" { ' + ruleBody(this._text) + " }"); }
+    get cssRules() {
+      if (!this._list) {
+        define(this, "_list", new CSSRuleList());
+        for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) this._add(t);
+      }
+      return this._list;
+    }
+    get length() { return this.cssRules.length; }
+    _add(t) {
+      if (!t.endsWith("}") || !keysOf(rulePrelude(t))) return false;
+      const r = new CSSKeyframeRule(rulePrelude(t) + " { " + (host("sheet", "plain", 0, ruleBody(t)) || "") + " }");
+      r._sheet = this._sheet; r._within = this;
+      this._list.push(r);
+      return true;
+    }
+    _find(key) { key = keysOf(String(key)); return key ? this.cssRules.findLastIndex((r) => r.keyText === key) : -1; }
+    appendRule(rule) { const t = (this.cssRules, host("sheet", "split", 0, String(rule)) || []); if (t.length === 1 && this._add(t[0])) this._rebuild(); }
+    deleteRule(key) { const i = this._find(key); if (i < 0) return; this._list.splice(i, 1)[0]._within = null; this._rebuild(); }
+    findRule(key) { const i = this._find(key); return i < 0 ? null : this._list[i]; }
+    _says() { return (/^@-webkit-/i.test(this._text) ? "@-webkit-keyframes " : "@keyframes ") + g.CSS.escape(this.name) + " { \n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
+    _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   const ruleKinds = {
     media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,

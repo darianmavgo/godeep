@@ -372,9 +372,9 @@
       Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: String(url), storageArea });
     },
   });
-  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'AnimationEventInit': The provided double value is non-finite."); });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
-  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'TransitionEventInit': The provided double value is non-finite."); });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
     if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");

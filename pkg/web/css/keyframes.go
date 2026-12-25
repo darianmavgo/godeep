@@ -74,8 +74,49 @@ func (k *keyframes) sets(prop string) bool {
 	})
 }
 
+// KeyframesName is the name in the prelude of @keyframes: an identifier, or any
+// string but an empty one. ok is false if the rule isn't one.
+func KeyframesName(prelude string) (name string, ok bool) {
+	s := strings.TrimSpace(prelude)
+	if s == "" {
+		return "", false
+	}
+	if s[0] == '"' || s[0] == '\'' {
+		end := skipString(s, 0)
+		if end != len(s) || s[end-1] != s[0] || end < 3 {
+			return "", false
+		}
+		return unescape(s[1 : end-1]), true
+	}
+	p := &selParser{s: s}
+	if name = p.ident(); name == "" || p.i < len(s) {
+		return "", false
+	}
+	switch strings.ToLower(name) {
+	case "none", "initial", "inherit", "unset", "revert", "revert-layer", "revert-rule", "default":
+		return "", false
+	}
+	return name, true
+}
+
+// PlainBody is the body of a rule without its important declarations.
+func PlainBody(body string) string {
+	if !strings.Contains(body, "!") {
+		return body
+	}
+	var out []string
+	for _, d := range splitSemi(body) {
+		if i := strings.LastIndexByte(d, '!'); i >= 0 && strings.EqualFold(strings.TrimSpace(d[i+1:]), "important") {
+			continue
+		}
+		out = append(out, strings.TrimSpace(d))
+	}
+	return strings.Join(out, "; ")
+}
+
 func parseKeyframes(name, body string, order *int) *keyframes {
-	k := &keyframes{name: strings.Trim(strings.TrimSpace(name), `"'`)}
+	name, _ = KeyframesName(name)
+	k := &keyframes{name: name}
 	for i := 0; i < len(body); {
 		j := strings.IndexByte(body[i:], '{')
 		if j < 0 {
@@ -159,20 +200,21 @@ type Step struct {
 
 // Frames are the keyframes of the animation name, or nil if there are none.
 func (st Step) Frames(name string) []Frame {
-	return st.framesOf(name, func() *keyframes {
-		var from *keyframes
-		for _, of := range []*Styler{st.s, st.s.outer, st.rec.shadow} { // :host may use what is inside
-			if of == nil || from != nil {
-				continue
-			}
-			for _, c := range of.rs.frames { // the last one counts
-				if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
-					from = c.r.frames
-				}
+	return st.framesOf(name, func() *keyframes { return st.keyframes(name) })
+}
+
+func (st Step) keyframes(name string) (from *keyframes) {
+	for _, of := range []*Styler{st.s, st.s.outer, st.rec.shadow} { // :host may use what is inside
+		if of == nil || from != nil {
+			continue
+		}
+		for _, c := range of.rs.frames { // the last one counts
+			if c.r.frames.name == name && (c.media < 0 || of.mediaOn[c.media]) {
+				from = c.r.frames
 			}
 		}
-		return from
-	})
+	}
+	return from
 }
 
 // FramesOf are those of k.

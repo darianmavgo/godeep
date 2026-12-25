@@ -97,6 +97,7 @@ type Runtime struct {
 	timerDepth int // that of the timer that runs
 	timerSeq   int
 	rafs       []int
+	frames     int // how many have come
 	posted     chan func()
 	over       overflow // of PostAll
 	onPost     func()
@@ -737,6 +738,9 @@ func (r *Runtime) After(d time.Duration, fn func()) {
 	heap.Push(&r.timers, &timer{id: -1, seq: r.timerSeq, due: r.clock.Now() + max(d, 0), fn: fn})
 }
 
+// Frames is how many frames have come.
+func (r *Runtime) Frames() int { return r.frames }
+
 // Frame runs pending animation-frame callbacks.
 func (r *Runtime) Frame() bool {
 	if len(r.rafs) == 0 {
@@ -744,6 +748,7 @@ func (r *Runtime) Frame() bool {
 	}
 	ids, now := r.rafs, r.NowMS()
 	r.rafs = nil
+	r.frames++
 	r.task(func() {
 		r.call("__startFrames")
 		for _, id := range ids {
