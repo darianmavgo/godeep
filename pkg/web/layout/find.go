@@ -278,16 +278,8 @@ func shownIn(n *dom.Node) []*dom.Node {
 		return n.ShadowRoot.Children
 	}
 	if n.Tag == "slot" {
-		if host := n.Root().ShadowHost; host != nil {
-			var in []*dom.Node
-			for _, c := range host.Children {
-				if c.AssignedSlot() == n {
-					in = append(in, c)
-				}
-			}
-			if len(in) > 0 {
-				return in
-			}
+		if in := n.AssignedNodes(); len(in) > 0 {
+			return in
 		}
 	}
 	return n.Children

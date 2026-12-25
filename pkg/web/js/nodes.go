@@ -149,6 +149,14 @@ func (d *DOM) registerWrappers() {
 		}
 		return value.Value{}, nil
 	})
+	// __farID returns an id here for a node of another page, or 0.
+	iso.RegisterHostFunc("__farID", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		id := 0
+		if len(a) > 0 {
+			id = d.ID(d.behind(ctx, a[0]))
+		}
+		return value.FromInt64(int64(id)), nil
+	})
 	// __take makes a node of a frame one of this page.
 	iso.RegisterHostFunc("__take", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 && len(d.bridges) > 0 {

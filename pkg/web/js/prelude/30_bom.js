@@ -2480,10 +2480,10 @@
     static get [Symbol.species]() { return Array; }
   }
   define(g, "StyleSheetList", StyleSheetList);
-  define(_int, "__styleSheets", () => {
+  define(_int, "__styleSheets", (root = g.document) => {
     const list = new StyleSheetList();
     if (!g.document) return list;
-    for (const el of g.document.querySelectorAll("style,link[rel~='stylesheet']")) {
+    for (const el of root.querySelectorAll("style,link[rel~='stylesheet']")) {
       const s = _int.__sheetFor(el);
       if (s) list.push(s);
     }

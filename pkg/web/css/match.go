@@ -124,6 +124,9 @@ func matchCompound(c *Compound, n, scope *dom.Node) bool {
 	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag && (n.NS == "" || !strings.EqualFold(c.Tag, dom.Local(n.Tag))) {
 		return false
 	}
+	if c.NoNS && n.NS != dom.NSNone {
+		return false
+	}
 	if c.ID != "" && n.Get("id") != c.ID {
 		return false
 	}
@@ -174,7 +177,7 @@ func matchAttr(a *AttrSel, n *dom.Node) bool {
 	case "=":
 		return got == want
 	case "~=":
-		return want != "" && contains(strings.Fields(got), want)
+		return want != "" && contains(strings.FieldsFunc(got, func(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' && r != '\v' }), want)
 	case "|=":
 		return got == want || strings.HasPrefix(got, want+"-")
 	case "^=":
@@ -220,6 +223,18 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 			return rec.s.hasAny(p.Args, n)
 		}
 		return matchHas(p.Args, n)
+	case anyNS:
+		if matchAttr(p.Attr, n) {
+			return true
+		}
+		for name := range n.Attr {
+			if at := strings.LastIndexByte(name, ':'); at >= 0 && strings.EqualFold(name[at+1:], p.Attr.Name) {
+				a := *p.Attr
+				a.Name = name
+				return matchAttr(&a, n)
+			}
+		}
+		return false
 	case "dir":
 		return directionOf(n) == p.Words[0]
 	case "lang":

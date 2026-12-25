@@ -22,6 +22,10 @@ const (
 	TypeFragment
 )
 
+// CDATA is the Tag of a TypeText node that is a CDATA section of XML. A
+// TypeComment node with a Tag is a processing instruction with that target.
+const CDATA = "#cdata-section"
+
 // Node is an element, character data, a doctype, a fragment, or the document.
 type Node struct {
 	Type Type
@@ -75,6 +79,9 @@ type Node struct {
 	Suggested string
 	// Date is what the person has typed into the parts of a date or time field.
 	Date *DateEdit
+	// Manual is set in a shadow tree whose slots a script fills, in such a slot
+	// and in what it has put there.
+	Manual *Manual
 	// Chosen is what a file field says that it holds, "" for nothing.
 	Chosen string
 	// Script is what package js keeps about the node.
@@ -278,7 +285,16 @@ func shallow(doc, parent *Node, n *html.Node) *Node {
 	case html.CommentNode:
 		return &Node{Type: TypeComment, Text: n.Data, Parent: parent, Owner: doc}
 	case html.DoctypeNode:
-		return &Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}
+		var public, system string
+		for _, a := range n.Attr {
+			switch a.Key {
+			case "public":
+				public = a.Val
+			case "system":
+				system = a.Val
+			}
+		}
+		return (&Node{Type: TypeDoctype, Tag: n.Data, Parent: parent, Owner: doc}).doctype(public, system)
 	default:
 		return nil
 	}

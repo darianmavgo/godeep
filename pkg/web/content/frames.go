@@ -24,23 +24,24 @@ import (
 // frame is the document in an <iframe>: a page of its own, which its element
 // shows like a picture. It belongs to whoever has the page around it.
 type frame struct {
-	src     frameSource
-	page    *Page // nil until it can be shown, and if nothing of it can be seen
-	live    *Page // what page was set to
-	cancel  context.CancelFunc
-	asked   bool                 // it is loading
-	loaded  atomic.Pointer[Page] // on its way to page
-	gone    atomic.Bool
-	counted *atomic.Int32 // Page.frameCount, while it counts there
-	ticked  time.Time
-	focus   *dom.Node
-	bridge  *js.Bridge     // to the scripts of the page around it, if they may
-	used    bool           // those have asked for it
-	spoke   bool           // it has sent a message
-	early   []earlyMessage // the messages for it from then until it has a page
-	before  use            // of the page that was there before
-	name    *frameName
-	signed  *SignIn // sent from its page: the next one shows whether it worked
+	anchored *Page // the page that has been scrolled to its fragment
+	src      frameSource
+	page     *Page // nil until it can be shown, and if nothing of it can be seen
+	live     *Page // what page was set to
+	cancel   context.CancelFunc
+	asked    bool                 // it is loading
+	loaded   atomic.Pointer[Page] // on its way to page
+	gone     atomic.Bool
+	counted  *atomic.Int32 // Page.frameCount, while it counts there
+	ticked   time.Time
+	focus    *dom.Node
+	bridge   *js.Bridge     // to the scripts of the page around it, if they may
+	used     bool           // those have asked for it
+	spoke    bool           // it has sent a message
+	early    []earlyMessage // the messages for it from then until it has a page
+	before   use            // of the page that was there before
+	name     *frameName
+	signed   *SignIn // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
@@ -648,6 +649,12 @@ func (f *frame) layout() {
 	page := f.page // its scripts can end it
 	box := page.LayoutBox(page.viewportW, f.focus)
 	_, h := box.Extent()
+	if frag := page.Fragment(); frag != "" && !page.parsing && f.anchored != page {
+		f.anchored = page
+		if y, ok := page.ScrollForFragment(frag); ok {
+			page.scrollY = y
+		}
+	}
 	if y, ok := page.ScrollAsked(); ok {
 		page.scrollY = y
 	}
