@@ -238,12 +238,10 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdFind:
 		w.OpenFind(gtx)
 	case cmdFindNext, cmdFindPrevious:
-		switch {
-		case !w.find.open:
-			w.OpenFind(gtx)
-		case do == cmdFindNext:
+		w.OpenFind(gtx)
+		if do == cmdFindNext {
 			w.FindStep(1)
-		default:
+		} else {
 			w.FindStep(-1)
 		}
 	case cmdReload:

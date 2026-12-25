@@ -10,13 +10,13 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 |---|---|---|---|---|
 | 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | the same; left out are running the network diagnostics of Windows or macOS, and the game while offline | done |
 | 2 | Error page | the title of the tab is the site's name | the same | done |
-| 3 | Find | a small bubble at the top right over the page | a grey bar over the whole width, which moves the page down, in a typewriter font | seen |
-| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | "Find", "0 / 0" | seen |
-| 5 | History | side menu, search field, days as headings, one card for each day | a list of cards with the text "in godeep.db" | seen |
-| 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | none | seen |
-| 7 | History | title "History" | "Gomium — History" | seen |
-| 8 | Bookmarks | folders at the left, search field, list, menu | a list of cards | seen |
-| 9 | Bookmarks | folders, order by hand, edit, import and export | none | source |
+| 3 | Find | a small bubble at the top right over the page | the same; left out: it doesn't slide in, and its buttons have no tooltips | done |
+| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | the same, and black on yellow and orange in the page | done |
+| 5 | History | side menu, search field, days as headings, one card for each day | the same; left out are "Tabs from other devices" (no sync), "Sort by groups" and the picture beside the title. An address has one row, at its last visit, where Chromium has one for each day | done |
+| 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | the same, also "More from this site" and the star that deletes a bookmark. The colours in light are from Chromium's source, not measured | done |
+| 7 | History | title "History" | the same | done |
+| 8 | Bookmarks | folders at the left, search field, list, menu | the same; left out are what Gomium lacks (Incognito, tab groups, split view), "Help center" and the picture beside the title | done |
+| 9 | Bookmarks | folders, order by hand (dragging, cut and paste), edit, export and Undo; no import | source |
 | 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
 | 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
 | 12 | Dialogs | `prompt` asks | the same | done |
@@ -54,7 +54,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 44 | Back and Forward | a list of pages when the button is held | none | source |
 | 45 | New tab page | "Customize Chromium" with colours and pictures in a side panel | "Customize Gomium" | seen |
 | 46 | New tab page | the shortcuts can be dragged into another order | none | source |
-| 47 | Bookmarks bar | folders, dragging, "All Bookmarks", a menu of its own | none | source |
+| 47 | Bookmarks bar | folders; no dragging, no "All Bookmarks", no menu of its own | source |
 | 48 | Settings | a search field, and 13 more pages | none; four pages | seen |
 | 49 | Settings, privacy | Privacy Guide, Safety Check, cookies, security | none | seen |
 | 50 | Site settings | a page for each permission and each site | none | seen |

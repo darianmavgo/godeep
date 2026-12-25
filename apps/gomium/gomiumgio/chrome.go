@@ -504,7 +504,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 			{label: "&Delete browsing data...", keys: keysFor(cmdClearData), act: func(layout.Context) { w.showOwn(clearDataURL) }},
 			{label: "Zoom in", keys: keysFor(cmdZoomIn), line: true, act: func(layout.Context) { t.ZoomIn() }},
 			{label: "Zoom out", keys: keysFor(cmdZoomOut), act: func(layout.Context) { t.ZoomOut() }},
-			{label: "Find…", keys: keysFor(cmdFind), line: true, act: t.OpenFind},
+			{label: "&Find...", keys: keysFor(cmdFind), line: true, act: t.OpenFind},
 			{label: "Developer tools", keys: keysFor(cmdDevTools), act: t.ToggleDevTools},
 			{label: "Settings", keys: keysFor(cmdSettings), line: true, act: func(layout.Context) { w.openTab(SettingsURL, true) }},
 		}
