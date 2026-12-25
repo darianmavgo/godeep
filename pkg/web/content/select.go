@@ -684,8 +684,19 @@ func (p *Page) blockAt(at point) [2]point {
 	return out
 }
 
+// inline reports whether n is part of a line. What is in a flex box or a grid
+// is not: each is a box by itself.
 func (p *Page) inline(n *dom.Node) bool {
 	st := p.Styles[n]
+	if st != nil && st.Display != "contents" && n.Tag != "br" {
+		in := n.Parent
+		for in != nil && p.Styles[in] != nil && p.Styles[in].Display == "contents" {
+			in = in.Parent
+		}
+		if in != nil && p.Styles[in] != nil && (strings.HasSuffix(p.Styles[in].Display, "flex") || strings.HasSuffix(p.Styles[in].Display, "grid")) {
+			return false
+		}
+	}
 	return st != nil && (strings.HasPrefix(st.Display, "inline") || st.Display == "contents" || strings.HasPrefix(st.Display, "ruby"))
 }
 
