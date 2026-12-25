@@ -4,12 +4,12 @@ import (
 	"image"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -23,19 +23,26 @@ import (
 // The menus of the window, as views::MenuController has them.
 
 type menuItem struct {
-	label string            // & is before its letter
-	keys  string            // the shortcut, as Windows has it
-	icon  string            // of chromeicons.go
-	site  string            // the address whose site's icon it has
-	line  bool              // a line above it
-	off   bool              // it does nothing now
-	check bool              // it can have a tick
-	on    bool              // it has it
-	own   bool              // the label has a page's words, which keep their case
-	title bool              // a heading over the next ones
-	zoom  bool              // the row with the zoom and the full screen
-	sub   func() []menuItem // it opens these beside it
-	act   func(gtx layout.Context)
+	label string   // & is before its letter
+	keys  string   // the shortcut, as Windows has it
+	icon  string   // of chromeicons.go
+	site  string   // the address whose site's icon it has
+	line  bool     // a line above it
+	off   bool     // it does nothing now
+	check bool     // it can have a tick
+	on    bool     // it has it
+	own   bool     // the label has a page's words, which keep their case
+	title bool     // a heading over the next ones
+	zoom  bool     // the row with the zoom and the full screen
+	part  menuPart // where it is in the menu under ⋮
+	tall  bool     // the first row there
+	also  string   // other words that find it, with commas
+
+	second string   // what is found has a second line,
+	bold   [][2]int // and parts of the label in bold
+
+	sub func() []menuItem // it opens these beside it
+	act func(gtx layout.Context)
 }
 
 // dead is whether nothing happens when it is chosen.
@@ -63,17 +70,24 @@ type menuState struct {
 	scroll  int // how far a menu that is taller than the window is moved
 	reveal  bool
 	zoomBtn [3]widget.Clickable // smaller, larger, full screen
+
+	cards bool       // it is that under ⋮ (appmenulook.go)
+	all   []menuItem // of which, while something is searched for, items has not all
+	found bool       // items is what was found
+	input widget.Editor
+	wipe  widget.Clickable
 }
 
 const (
 	subMenuDelay   = 400 * time.Millisecond // MenuConfig::show_delay
 	subMenuOverlap = unit.Dp(3)             // submenu_horizontal_overlap
-	menuPad        = unit.Dp(8)
+	overRow        = 0x1c                   // the alpha of the row under the mouse
+	menuPad        = unit.Dp(13)
 )
 
 func (m *menuState) show(at image.Point, w unit.Dp, items []menuItem) {
 	m.fill(items)
-	m.at, m.w, m.still = at, w, nil
+	m.at, m.w, m.still, m.cards = at, w, nil, false
 }
 
 func (m *menuState) fill(items []menuItem) {
@@ -197,11 +211,11 @@ func (w *Window) menuEvents(gtx layout.Context) {
 		if w.finder.open {
 			w.finder.open = false
 		} else {
-			w.finder.show()
+			w.showFinder()
 		}
 	}
 	if t.menuBtn.Clicked(gtx) {
-		w.menu.show(image.Pt(-gtx.Dp(8), gtx.Dp(stripH+barH-4)), 0, w.appMenu())
+		w.showApp(gtx)
 		w.menu.still = func() bool { return w.tab() == t }
 	}
 	m := &w.menu
@@ -210,7 +224,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 	}
 	shut := func() { // before what the item does, which may give the focus to something else
 		m.shut()
-		if gtx.Focused(&m.scrim) {
+		if gtx.Focused(&m.scrim) || m.cards && gtx.Focused(&m.input) {
 			gtx.Execute(key.FocusCmd{Tag: &w.tab().web.viewTag})
 		}
 	}
@@ -218,7 +232,8 @@ func (w *Window) menuEvents(gtx layout.Context) {
 		shut()
 		return
 	}
-	if m.still != nil && !gtx.Focused(&m.scrim) {
+	inField := m.cards && gtx.Focused(&m.input)
+	if m.still != nil && !gtx.Focused(&m.scrim) && !inField {
 		gtx.Execute(key.FocusCmd{Tag: &m.scrim}) // what is typed isn't for the page now
 	}
 	take := func(l *menuState, i int) {
@@ -229,6 +244,9 @@ func (w *Window) menuEvents(gtx layout.Context) {
 		}
 		shut()
 		it.act(gtx)
+	}
+	if m.cards {
+		w.appFieldEvents(gtx, func(i int) { take(m, i) }, shut)
 	}
 	mods := key.ModShift | key.ModCtrl | key.ModAlt | key.ModCommand | key.ModSuper
 	for len(m.items) > 0 {
@@ -245,7 +263,7 @@ func (w *Window) menuEvents(gtx layout.Context) {
 				return
 			}
 		case key.Event:
-			if e.State != key.Press {
+			if e.State != key.Press || inField {
 				continue
 			}
 			l := m.last()
@@ -361,36 +379,42 @@ func (w *Window) layoutMenu(gtx layout.Context) {
 	all := clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops)
 	event.Op(gtx.Ops, &m.scrim)
 	all.Pop()
-	w.layoutLevel(gtx, m, nil)
+	if !m.cards {
+		w.layoutLevel(gtx, m, nil)
+		return
+	}
+	w.layoutCards(gtx, m)
+	if m.child != nil {
+		w.layoutLevel(gtx, m.child, m)
+	}
 }
 
 func (w *Window) layoutLevel(gtx layout.Context, m, parent *menuState) {
-	row, pad, line, side, box := gtx.Dp(32), gtx.Dp(menuPad), gtx.Dp(17), gtx.Dp(20), gtx.Dp(16)
-	left, keys, text, zooms := side, 0, 0, 0
+	row, pad, line, side, gap, box := gtx.Dp(28), gtx.Dp(menuPad), gtx.Dp(17), gtx.Dp(22), gtx.Dp(14), gtx.Dp(16)
+	if parent != nil && w.menu.cards {
+		row, side, gap = gtx.Dp(appRowH), gtx.Dp(20), gtx.Dp(12)
+	}
+	left, keys, text := side, 0, 0
 	sz := image.Pt(0, 2*pad)
 	for _, it := range m.items {
 		if it.keys != "" {
-			keys = max(keys, w.labelWidth(gtx, keysText(it.keys), 13)+gtx.Dp(16))
+			keys = max(keys, w.labelWidth(gtx, keysText(it.keys), 12)+gtx.Dp(16))
 		}
 		if it.sub != nil {
 			keys = max(keys, box+gtx.Dp(8))
 		}
 		if it.check || it.icon != "" || it.site != "" {
-			left = side + box + gtx.Dp(8)
+			left = side + box + gap
 		}
 		label, _ := mnemonic(it.label)
-		wide := w.labelWidth(gtx, label, 13)
-		if it.zoom {
-			zooms = wide + gtx.Dp(16+zoomBtnW+zoomTextW+zoomBtnW+zoomFullW) - side
-		}
-		text = max(text, wide)
+		text = max(text, w.labelWidth(gtx, label, 12))
 		sz.Y += row
 		if it.line {
 			sz.Y += line
 		}
 	}
 	if sz.X = gtx.Dp(m.w); m.w == 0 {
-		sz.X = left + max(text+keys, zooms) + side
+		sz.X = left + text + keys + side + gtx.Dp(8)
 	}
 	room := gtx.Constraints.Max
 	sz.X = min(sz.X, room.X)
@@ -419,15 +443,9 @@ func (w *Window) layoutLevel(gtx layout.Context, m, parent *menuState) {
 	m.area = image.Rectangle{Min: at, Max: at.Add(sz)}
 
 	place := op.Offset(at).Push(gtx.Ops)
-	rrect(gtx, sz, gtx.Dp(8), w.pal.ruleStrong)
-	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
-	bg := w.pal.strip
-	if w.pal.light {
-		bg = w.pal.page
-	}
-	rrect(gtx, sz.Sub(image.Pt(2, 2)), gtx.Dp(7), bg)
-	in.Pop()
-	inside := clip.Rect{Max: sz}.Push(gtx.Ops)
+	softShadow(gtx, sz, gtx.Dp(appRound))
+	rrect(gtx, sz, gtx.Dp(appRound), w.appColors().bg)
+	inside := clip.UniformRRect(image.Rectangle{Max: sz}, gtx.Dp(appRound)).Push(gtx.Ops)
 	y, right := pad-m.scroll, sz.X-side
 	for i, it := range m.items {
 		if it.line {
@@ -450,23 +468,21 @@ func (w *Window) layoutLevel(gtx layout.Context, m, parent *menuState) {
 		igtx := gtx
 		igtx.Constraints = layout.Exact(image.Pt(sz.X, row))
 		label, _ := mnemonic(it.label)
-		if it.zoom {
-			w.labelMid(gtx, label, 13, w.pal.ink, image.Rect(left, 0, right, row))
-			drawIcon(gtx, it.icon, image.Pt(side+box/2, row/2), box, w.pal.dim)
-			w.zoomRow(igtx, m)
+		if it.title {
+			in := op.Offset(image.Pt(side, row/2-gtx.Dp(8))).Push(gtx.Ops)
+			w.weighed(gtx, label, 12, font.Medium, w.pal.ink)
+			in.Pop()
 			st.Pop()
 			continue
 		}
 		m.clicks[i].Layout(igtx, func(gtx layout.Context) layout.Dimensions {
 			ink, dim := w.pal.ink, w.pal.dim
-			if it.title {
-				ink = dim
-			} else if it.off {
+			if it.off {
 				ink = withAlpha(ink, 0x61) // 38 %
 				dim = ink
 			}
 			if m.hot == i && !it.dead() {
-				fill(gtx, withAlpha(w.pal.ink, 0x16), gtx.Constraints.Max)
+				fill(gtx, over(w.appColors().bg, w.pal.ink, overRow), gtx.Constraints.Max)
 			}
 			mid := image.Pt(side+box/2, row/2)
 			switch {
@@ -477,12 +493,12 @@ func (w *Window) layoutLevel(gtx layout.Context, m, parent *menuState) {
 			case it.site != "":
 				w.drawSite(gtx, &m.icons[i], w.barIcon(it.site), image.Pt(side, (row-box)/2), box)
 			}
-			w.labelMid(gtx, label, 13, ink, image.Rect(left, 0, right-keys+gtx.Dp(8), row))
+			w.labelMid(gtx, label, 12, ink, image.Rect(left, 0, right-keys+gtx.Dp(8), row))
 			if it.sub != nil {
 				drawIcon(gtx, "arrow", image.Pt(right-box/2, row/2), box, dim)
 			} else if it.keys != "" {
-				keys := w.labelWidth(gtx, keysText(it.keys), 13)
-				w.labelMid(gtx, keysText(it.keys), 13, dim, image.Rect(right-keys, 0, right, row))
+				keys := w.labelWidth(gtx, keysText(it.keys), 12)
+				w.labelMid(gtx, keysText(it.keys), 12, dim, image.Rect(right-keys, 0, right, row))
 			}
 			return layout.Dimensions{Size: gtx.Constraints.Max}
 		})
@@ -496,43 +512,4 @@ func (w *Window) layoutLevel(gtx layout.Context, m, parent *menuState) {
 	if m.child != nil {
 		w.layoutLevel(gtx, m.child, m)
 	}
-}
-
-// The parts of the row with the zoom (AppMenu::ZoomView).
-const (
-	zoomBtnW  = unit.Dp(16 + 2*15)
-	zoomTextW = unit.Dp(34)
-	zoomFullW = unit.Dp(16 + 38)
-)
-
-func (w *Window) zoomRow(gtx layout.Context, m *menuState) {
-	size := gtx.Constraints.Max
-	t := w.tab()
-	steps, now := w.zoomSteps(), t.Zoom()
-	x := size.X - gtx.Dp(zoomBtnW+zoomTextW+zoomBtnW+zoomFullW)
-	button := func(i int, icon string, wide unit.Dp, on bool) {
-		r := image.Rect(x, 0, x+gtx.Dp(wide), size.Y)
-		x = r.Max.X
-		col := w.pal.ink
-		if !on {
-			col = withAlpha(col, 0x61)
-		}
-		defer op.Offset(r.Min).Push(gtx.Ops).Pop()
-		gtx := gtx
-		gtx.Constraints = layout.Exact(r.Size())
-		m.zoomBtn[i].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-			if on && m.zoomBtn[i].Hovered() {
-				fill(gtx, withAlpha(w.pal.ink, 0x16), r.Size())
-			}
-			drawIcon(gtx, icon, r.Size().Div(2), gtx.Dp(16), col)
-			return layout.Dimensions{Size: r.Size()}
-		})
-	}
-	button(0, "remove", zoomBtnW, now > steps[0]+0.001)
-	text := strconv.Itoa(t.ZoomPercent()) + "%"
-	wide := gtx.Dp(zoomTextW)
-	w.labelMid(gtx, text, 13, w.pal.ink, image.Rect(x+wide-w.labelWidth(gtx, text, 13)-gtx.Dp(2), 0, x+wide, size.Y))
-	x += wide
-	button(1, "add", zoomBtnW, now < steps[len(steps)-1]-0.001)
-	button(2, "fullscreen", zoomFullW, w.opt.Fullscreen != nil)
 }

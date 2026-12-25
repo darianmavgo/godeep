@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -26,8 +27,9 @@ import (
 
 const (
 	starFolders = 5 // recently used ones that are offered by themselves
-	starW       = unit.Dp(448)
-	starPicture = unit.Dp(112)
+	starW       = unit.Dp(450)
+	starPicture = unit.Dp(100)
+	starRight   = unit.Dp(12) // from the star to the end of the address bar
 )
 
 // starBubble is a window's.
@@ -86,14 +88,14 @@ func (w *Window) shutStar(keep bool) {
 	if !keep || w.markRoot == nil {
 		return
 	}
-	title, folder, id := b.name.Text(), b.folder, b.id
+	title, folder, id, at := b.name.Text(), b.folder, b.id, b.url
 	m, in, _ := w.markRoot.Find(id)
-	if m == nil || m.Title == title && in.ID == folder {
+	if m == nil || m.URL != at || m.Title == title && in.ID == folder {
 		return
 	}
 	_ = w.editMarks(func(root *settings.WebBookmarkNode) error {
 		m, in, i := root.Find(id)
-		if m == nil {
+		if m == nil || m.URL != at {
 			return errNoMark
 		}
 		m.Title = title
@@ -106,8 +108,12 @@ func (w *Window) shutStar(keep bool) {
 	w.syncMarks()
 }
 
-// newMarksFolder is where a new bookmark goes: where the last one was put.
+// newMarksFolder is where a new bookmark goes: where the last one was put, and
+// the first one among the others (GetParentForNewNodes).
 func newMarksFolder(root *settings.WebBookmarkNode) *settings.WebBookmarkNode {
+	if others, _, _ := root.Find(settings.OtherBookmarks); others != nil && len(root.Marks()) == 0 {
+		return others
+	}
 	return recentFolders(root)[0]
 }
 
@@ -224,7 +230,7 @@ func (w *Tab) starOverlay(gtx layout.Context) {
 			break
 		}
 		o := w.omni.rect
-		button := image.Rect(o.Max.X-gtx.Dp(8+24), o.Min.Y, o.Max.X-gtx.Dp(8), o.Max.Y) // it closes it by itself
+		button := image.Rect(o.Max.X-gtx.Dp(starRight+24), o.Min.Y, o.Max.X-gtx.Dp(starRight), o.Max.Y) // it closes it by itself
 		if e, ok := ev.(pointer.Event); ok && !menu && !e.Position.Round().In(b.area) && !e.Position.Round().In(button) {
 			w.win.shutStar(true)
 			return
@@ -240,33 +246,34 @@ func (w *Tab) starOverlay(gtx layout.Context) {
 
 func (w *Tab) starInside(gtx layout.Context, width int, at map[string]image.Rectangle) int {
 	b := &w.win.starred
-	pad := gtx.Dp(16)
+	pad := gtx.Dp(21)
 	pic := gtx.Dp(starPicture)
 	box := image.Rect(pad, pad, pad+pic, pad+pic)
 	st := op.Offset(box.Min).Push(gtx.Ops)
-	rrect(gtx, box.Size(), gtx.Dp(8), w.pal.ruleStrong)
-	in := op.Offset(image.Pt(1, 1)).Push(gtx.Ops)
-	rrect(gtx, box.Size().Sub(image.Pt(2, 2)), gtx.Dp(8)-1, w.pal.page)
-	in.Pop()
+	back := w.pal.page
+	if !w.pal.light {
+		back = rgb(0)
+	}
+	rrect(gtx, box.Size(), gtx.Dp(8), back)
 	w.win.drawSite(gtx, &b.icon, w.web.icon(), image.Pt((pic-gtx.Dp(16))/2, (pic-gtx.Dp(16))/2), gtx.Dp(16))
 	st.Pop()
 
-	x := box.Max.X + pad
+	x := box.Max.X + gtx.Dp(28)
 	title := "Edit bookmark"
 	if b.fresh {
 		title = "Bookmark added"
 	}
-	y := pad
+	y := gtx.Dp(18)
 	btn := gtx.Dp(28)
-	w.win.labelMid(gtx, title, 16, w.pal.ink, image.Rect(x, y, width-pad-btn, y+btn))
-	at["close"] = image.Rect(width-gtx.Dp(10)-btn, y, width-gtx.Dp(10), y+btn)
+	w.win.labelMidIn(gtx, medium, title, 15, w.pal.ink, image.Rect(x, y, width-pad-btn, y+btn))
+	at["close"] = image.Rect(width-gtx.Dp(14)-btn, y, width-gtx.Dp(14), y+btn)
 	w.win.iconButton(gtx, &b.closeBtn, at["close"], "close", 16, btn/2, color.NRGBA{}, w.pal.icon, true)
-	y += btn + gtx.Dp(12)
+	y = gtx.Dp(61)
 
-	fieldX := x + max(w.win.labelWidth(gtx, "Name", 13), w.win.labelWidth(gtx, "Folder", 13)) + gtx.Dp(16)
+	fieldX := x + max(w.win.labelWidth(gtx, "Name", 12), w.win.labelWidth(gtx, "Folder", 12)) + gtx.Dp(16)
 	h := gtx.Dp(36)
 	row := func(label string) image.Rectangle {
-		w.win.labelMid(gtx, label, 13, w.pal.ink, image.Rect(x, y, fieldX, y+h))
+		w.win.labelMid(gtx, label, 12, w.pal.ink, image.Rect(x, y, fieldX, y+h))
 		r := image.Rect(fieldX, y, width-pad, y+h)
 		y += h + gtx.Dp(12)
 		return r
@@ -286,21 +293,23 @@ func (w *Tab) starInside(gtx layout.Context, width int, at map[string]image.Rect
 			}
 			w.outlined(gtx, r.Size(), line, thick)
 			if b.sel.Hovered() {
-				rrect(gtx, r.Size(), gtx.Dp(8), withAlpha(w.pal.ink, 0x12))
+				in := op.Offset(image.Pt(thick, thick)).Push(gtx.Ops)
+				rrect(gtx, r.Size().Sub(image.Pt(2*thick, 2*thick)), gtx.Dp(8)-thick, w.win.shade(0x14))
+				in.Pop()
 			}
 			name := ""
 			if n, _, _ := w.win.markRoot.Find(b.folder); n != nil {
 				name = n.Title
 			}
-			w.win.labelMid(gtx, name, 13, w.pal.ink, image.Rect(gtx.Dp(10), 0, r.Dx()-gtx.Dp(32), h))
-			drawIcon(gtx, "arrowdown", image.Pt(r.Dx()-gtx.Dp(18), h/2), gtx.Dp(16), w.pal.icon)
+			w.win.labelMid(gtx, name, 12, w.pal.ink, image.Rect(gtx.Dp(11), 0, r.Dx()-gtx.Dp(32), h))
+			drawIcon(gtx, "dropdown", image.Pt(r.Dx()-gtx.Dp(17), h/2), gtx.Dp(16), w.pal.icon)
 			return layout.Dimensions{Size: r.Size()}
 		})
 	}()
 
-	y += gtx.Dp(4)
+	y += gtx.Dp(12)
 	bg, ink := w.tonal()
-	wide := func(s string) int { return w.win.labelWidth(gtx, s, 13) + gtx.Dp(32) }
+	wide := func(s string) int { return max(gtx.Dp(80), w.win.weighedWidth(gtx, s, 13, font.Medium)+gtx.Dp(32)) }
 	first, second := wide("Done"), wide("Remove")
 	right := width - pad
 	done, remove := image.Rect(right-first-gtx.Dp(8)-second, y, right-gtx.Dp(8)-second, y+h), image.Rect(right-second, y, right, y+h)
@@ -315,9 +324,10 @@ func (w *Tab) starInside(gtx layout.Context, width int, at map[string]image.Rect
 
 // outlined draws the box of a field.
 func (w *Tab) outlined(gtx layout.Context, size image.Point, line color.NRGBA, thick int) {
+	bg, _ := w.bubbleColors()
 	rrect(gtx, size, gtx.Dp(8), line)
 	defer op.Offset(image.Pt(thick, thick)).Push(gtx.Ops).Pop()
-	rrect(gtx, size.Sub(image.Pt(2*thick, 2*thick)), gtx.Dp(8)-thick, w.pal.page)
+	rrect(gtx, size.Sub(image.Pt(2*thick, 2*thick)), gtx.Dp(8)-thick, bg)
 }
 
 // lineField draws a field for one line of text at r.
@@ -329,12 +339,13 @@ func (w *Tab) lineField(gtx layout.Context, field *widget.Editor, r image.Rectan
 	}
 	w.outlined(gtx, r.Size(), line, thick)
 	gtx.Constraints = layout.Exact(r.Size())
-	layout.Inset{Left: 10, Right: 10}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+	layout.Inset{Left: 11, Right: 10, Top: 2 * textDrop}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 			gtx.Constraints.Min.Y = 0
 			e := material.Editor(w.th, field, "")
-			e.Font, e.TextSize = prose, 13
-			e.Color, e.SelectionColor = w.pal.ink, withAlpha(w.pal.accent, 0x60)
+			e.Font, e.TextSize = prose, 12
+			e.Color = w.pal.ink
+			e.SelectionColor, _ = w.tonal()
 			return e.Layout(gtx)
 		})
 	})

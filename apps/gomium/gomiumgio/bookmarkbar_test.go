@@ -59,6 +59,7 @@ func TestBookmarkBar(t *testing.T) {
 	}
 	win.tab().ToggleBookmark()
 	win.toggleBookmark(srv.URL+"/two", "A second page with a name that is longer than the bar has room for")
+	marksInBar(t, win)
 	r.run()
 	if shown() {
 		t.Error("the bar is there on a page")
