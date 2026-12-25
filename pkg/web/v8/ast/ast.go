@@ -5,6 +5,7 @@ package ast
 type Program struct {
 	Body   []Stmt
 	Strict bool
+	Async  bool // see Options.Repl
 	Src    string
 	Scope  *Scope
 	// Fn describes the top level as if it were a function (what it uses).

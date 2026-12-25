@@ -20,6 +20,7 @@ func (r *Runtime) initUncaught() {
 		r.After(0, func() { // a task of its own
 			r.task(func() {
 				if p.Self != nil {
+					r.handled(p)
 					r.callInternal("__rejectionHandled", p.Self.Self(), p.Result)
 					r.microtasks()
 				}

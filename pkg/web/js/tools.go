@@ -1,0 +1,270 @@
+package js
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// What developer tools hear of the scripts (V8's V8ConsoleMessage).
+
+// Message is a call of console, or an error that nothing has caught.
+type Message struct {
+	Type   string        // of Runtime.consoleAPICalled; "" for an error
+	Args   []value.Value // for an error what was thrown
+	Time   time.Time
+	Frames []v8.Frame // the functions that ran, the innermost first
+
+	// Of an error:
+	ID           int
+	Text         string // "Uncaught", or "Uncaught (in promise)"
+	Whole        string // with what was thrown
+	URL          string
+	Script       *v8.Script // nil: not known
+	Line, Column int        // from 0
+	promise      *value.JSPromise
+}
+
+// Watcher is told of messages as they come.
+type Watcher struct {
+	Said    func(*Message)
+	Revoked func(*Message) // an error that got a handler after all
+}
+
+const (
+	keptMessages = 1000 // for a watcher that comes later
+	allFrames    = 200
+)
+
+// Watch has w told of what comes from now on. It returns what came before, and what
+// ends that.
+func (r *Runtime) Watch(w *Watcher) (before []*Message, stop func()) {
+	r.watchers = append(r.watchers, w)
+	return append([]*Message(nil), r.said...), func() {
+		var l []*Watcher
+		for _, x := range r.watchers {
+			if x != w {
+				l = append(l, x)
+			}
+		}
+		r.watchers = l
+	}
+}
+
+// ForgetMessages is for a console that was cleared.
+func (r *Runtime) ForgetMessages() { r.said = nil }
+
+func (r *Runtime) say(m *Message) {
+	if r.mute > 0 {
+		return
+	}
+	m.Time = time.Now()
+	if m.Type == "clear" {
+		r.said = nil
+	}
+	if len(r.said) >= keptMessages {
+		r.said = append(r.said[:0:0], r.said[len(r.said)-keptMessages+1:]...)
+	}
+	r.said = append(r.said, m)
+	for _, w := range r.watchers {
+		w.Said(m)
+	}
+}
+
+// Mute has what fn does tell nobody of errors and messages.
+func (r *Runtime) Mute(fn func()) {
+	r.mute++
+	defer func() { r.mute-- }()
+	fn()
+}
+
+// framesFor are those that a message of that type is kept with: all if somebody
+// watches, else where it comes from.
+func (r *Runtime) framesFor(kind string) []v8.Frame {
+	if len(r.watchers) > 0 || kind == "trace" {
+		return r.v8iso.PageFrames(allFrames)
+	}
+	return r.v8iso.PageFrames(1)
+}
+
+// initSaid registers __console(level, text, log, type, args): what the prelude's
+// console says, and without a type what the browser does.
+func (r *Runtime) initSaid() {
+	r.v8iso.RegisterHostFunc("__console", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if r.mute > 0 {
+			return value.Value{}, nil
+		}
+		text := func(i int) (string, bool) {
+			if i >= len(a) || a[i].IsNullish() {
+				return "", false
+			}
+			return a[i].ToString(), true
+		}
+		level, ok := text(0)
+		if !ok {
+			level = "log"
+		}
+		msg, _ := text(1)
+		log, ok := text(2)
+		if !ok {
+			log = msg
+		}
+		kind, ok := text(3)
+		if !ok {
+			if r.Notice != nil {
+				r.Notice(level, msg)
+			} else {
+				r.console(level, msg, log)
+			}
+			return value.Value{}, nil
+		}
+		var args []value.Value
+		if len(a) > 4 && a[4].Kind() == value.KindArray {
+			args = append(args, a[4].Arr().Elements...)
+		}
+		switch kind {
+		case "exception":
+			if len(args) > 0 {
+				r.sayError(r.v8iso.Caught(args[0]), nil)
+			}
+		case "rejection":
+			if len(args) > 1 {
+				var p *value.JSPromise
+				if args[1].Kind() == value.KindObject {
+					p = args[1].Obj().PromiseData()
+				}
+				r.sayError(&ignition.JSException{Val: args[0]}, p)
+			}
+		default:
+			r.say(&Message{Type: kind, Args: args, Frames: r.framesFor(kind)})
+			if kind == "clear" {
+				return value.Value{}, nil
+			}
+		}
+		r.console(level, msg, log)
+		return value.Value{}, nil
+	})
+}
+
+// sayError tells of err, which nothing has caught; p is set for a rejection.
+func (r *Runtime) sayError(err error, p *value.JSPromise) {
+	if r.mute > 0 {
+		return
+	}
+	m := &Message{Text: "Uncaught", promise: p}
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	m.Whole = r.errorText(ctx, err)
+	m.Script, m.Line, m.Column, m.Frames = r.v8iso.Fault(err)
+	name, _, _ := r.v8iso.Where(err)
+	if m.URL = name; m.Script != nil {
+		m.URL = r.URLOf(m.Script)
+	}
+	real, _ := r.v8iso.Thrown(err)
+	var je *ignition.JSException
+	var se *ast.SyntaxError
+	switch {
+	case r.muted(name):
+		m.Whole, m.Script, m.Line, m.Column, m.Frames, m.URL = "Script error.", nil, 0, 0, nil, name
+	case errors.As(real, &je):
+		m.Args = []value.Value{je.Val}
+	case errors.As(err, &se):
+		m.Args = []value.Value{r.v8iso.MakeError("SyntaxError", se.Msg)}
+	}
+	if p != nil {
+		m.Text = "Uncaught (in promise)"
+		m.Whole = m.Text + strings.TrimPrefix(m.Whole, "Uncaught")
+	}
+	r.lastFault++
+	m.ID = r.lastFault
+	r.say(m)
+}
+
+// NextFault is a new number for an error that a tool is told of.
+func (r *Runtime) NextFault() int { r.lastFault++; return r.lastFault }
+
+// handled tells of a rejection that got a handler late.
+func (r *Runtime) handled(p *value.JSPromise) {
+	for i, m := range r.said {
+		if m.promise == p {
+			r.said = append(r.said[:i:i], r.said[i+1:]...)
+			for _, w := range r.watchers {
+				w.Revoked(m)
+			}
+			return
+		}
+	}
+}
+
+// URLOf is the address of the script s, that of the document for one inside it, and ""
+// for a text that was run.
+func (r *Runtime) URLOf(s *v8.Script) string {
+	if s == nil {
+		return ""
+	}
+	if strings.HasPrefix(s.Name, "inline-") {
+		return r.DocumentURL
+	}
+	return s.Name
+}
+
+// Do runs fn as a task of the page, with a context for the scripts in it, and what
+// waits for the end of a script after it if after is set.
+func (r *Runtime) Do(after bool, limit time.Duration, fn func(ctx context.Context)) {
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	if limit > 0 {
+		var end context.CancelFunc
+		ctx, end = context.WithTimeout(ctx, limit)
+		defer end()
+	}
+	r.task(func() {
+		fn(ctx)
+		if after {
+			r.microtasks()
+		}
+	})
+}
+
+// NodeValue is n as scripts have it.
+func (r *Runtime) NodeValue(ctx context.Context, n *dom.Node) (value.Value, error) {
+	if n == nil || r.dom == nil {
+		return value.Null(), nil
+	}
+	return r.internal(ctx, "__wrap", value.Smi(int32(r.dom.ID(n))))
+}
+
+// NodeOf is the node that v is, or nil.
+func NodeOf(v value.Value) *dom.Node {
+	if v.Kind() != value.KindObject || v.Obj() == nil {
+		return nil
+	}
+	n, _ := v.Obj().Data.(*dom.Node)
+	return n
+}
+
+// NodeName is n's nodeName, but an element's as it is written.
+func NodeName(n *dom.Node) (name string, doctype bool) {
+	switch nodeType(n) {
+	case 1, 7:
+		return n.Tag, false
+	case 3:
+		return "#text", false
+	case 4:
+		return "#cdata-section", false
+	case 8:
+		return "#comment", false
+	case 9:
+		return "#document", false
+	case 10:
+		return n.Tag, true
+	}
+	return "#document-fragment", false
+}

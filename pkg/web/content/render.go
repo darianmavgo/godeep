@@ -115,14 +115,15 @@ type Options struct {
 	above               func() bool // for a frame: see Page.heard
 	ruled, given        bool
 	onUsed              func(origin string)
-	leaveHeard          *atomic.Bool             // see Page.leaveHeard
-	Opaque              bool                     // a sandbox whose origin is no other's
-	IframeDepth         int                      // how many pages it is in
-	around              []string                 // their addresses
-	ancestors           []string                 // their origins, the nearest first
-	maker               *url.URL                 // see clientURL
-	place               *tabWindow               // that the page is in, nil for one of its own
-	onConsole           func(level, text string) // is told of each line of the console
+	leaveHeard          *atomic.Bool                          // see Page.leaveHeard
+	Opaque              bool                                  // a sandbox whose origin is no other's
+	IframeDepth         int                                   // how many pages it is in
+	around              []string                              // their addresses
+	ancestors           []string                              // their origins, the nearest first
+	maker               *url.URL                              // see clientURL
+	place               *tabWindow                            // that the page is in, nil for one of its own
+	onConsole           func(level, text, source string)      // is told of each line of the console
+	onNote              func(source, level, text, url string) // is told of each of the browser's own
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
 	// do: a page of the browser itself gets its functions there. Frames don't have it.
 	Prepare    func(*Page) error
@@ -193,6 +194,11 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
+	notes       []ConsoleEntry // what the browser itself says (see WatchNotes)
+	notesGone   int
+	noteWatch   map[int]func(ConsoleEntry)
+	noteWatches int
+
 	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
 	heldIn            *dom.Node
 	shownIn           [9]float64 // where that was, and what of it could be seen
@@ -497,9 +503,10 @@ type Page struct {
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
-	onConsole                             func(level, text string) // is told of each line of the console
-	prepare                               func(*Page) error        // see Options.Prepare
-	manifest                              string                   // the web app manifest that was asked for, as its link has it
+	onConsole                             func(level, text, source string)      // is told of each line of the console
+	onNote                                func(source, level, text, url string) // is told of each of the browser's own
+	prepare                               func(*Page) error                     // see Options.Prepare
+	manifest                              string                                // the web app manifest that was asked for, as its link has it
 	frameCount                            *atomic.Int32
 	joint                                 *joint
 	onStep                                func(*Page)
@@ -927,6 +934,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
+		onNote:              opt.onNote,
 		prepare:             opt.Prepare,
 		frameCount:          cmp.Or(opt.frameCount, new(atomic.Int32)),
 		opaque:              opt.Opaque,

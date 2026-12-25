@@ -116,9 +116,9 @@ func (p *Page) Leads(to string) bool {
 	}
 	switch s {
 	case "data":
-		p.AddConsole("error", "Not allowed to navigate top frame to data URL: "+to)
+		p.AddNote(FromSecurity, "error", "Not allowed to navigate top frame to data URL: "+to)
 	case "", "file", "about", "blob", "view-source", "chrome", "godeep", "javascript":
-		p.AddConsole("error", "Not allowed to load local resource: "+to)
+		p.AddNote(FromSecurity, "error", "Not allowed to load local resource: "+to)
 	default:
 		p.AddConsole("error", "Failed to launch '"+to+"' because the scheme does not have a registered handler.")
 	}

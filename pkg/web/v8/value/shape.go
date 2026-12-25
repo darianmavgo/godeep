@@ -791,3 +791,14 @@ func (s *Shape) HasEnum() bool {
 
 // MayHaveIndex is a quick test: without it, HasIndex is false.
 func (s *Shape) MayHaveIndex() bool { return s.indexKeys }
+
+// AllKeys are the keys of all properties, those that scripts don't get to see too.
+func (s *Shape) AllKeys() []string {
+	l := make([]string, 0, len(s.entries))
+	for i := range s.entries {
+		if e := &s.entries[i]; e.flags&deletedProp == 0 {
+			l = append(l, e.key)
+		}
+	}
+	return l
+}

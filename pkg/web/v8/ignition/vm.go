@@ -1675,7 +1675,7 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		}
 	}
 	for _, l := range ba.Lex {
-		if cells[l.Name] != nil {
+		if x := cells[l.Name]; x != nil && !(x.Repl && ba.opts.Repl) {
 			return redeclared(h, l.Name)
 		}
 		if i := g.Shape.Lookup(l.Name); i >= 0 && g.Shape.Flags(i)&value.Configurable == 0 {
@@ -1694,7 +1694,11 @@ func declareVars(ctx Ctx, h Host, f *frame) error {
 		}
 	}
 	for _, l := range ba.Lex {
-		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const}
+		if x := cells[l.Name]; x != nil { // functions of the earlier script use the new one
+			x.V, x.Const = value.Hole(), l.Const
+			continue
+		}
+		cells[l.Name] = &value.Cell{V: value.Hole(), Const: l.Const, Repl: ba.opts.Repl}
 	}
 	if len(ba.Lex) > 0 {
 		g.Touch() // the new names hide global properties that code may have cached

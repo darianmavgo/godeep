@@ -43,6 +43,9 @@ type ConsoleEntry struct {
 	Time  int64  `json:"time_ms"`
 	Level string `json:"level"` // "log", "info", "warn", "error", "debug", "eval", "result"
 	Text  string `json:"text"`
+	// Source is the part of the browser that says it, "" for a script (see AddNote).
+	Source string `json:"source,omitempty"`
+	URL    string `json:"url,omitempty"` // what it is about, for a note
 }
 
 // NetworkEntry records one HTTP/resource/fetch request performed for the page.
@@ -82,40 +85,46 @@ func previewText(s string, maxLen int) string {
 	return s[:maxLen] + "…(truncated)"
 }
 
-// AddConsole appends a console entry and bumps DevToolsRev.
-func (p *Page) AddConsole(level, text string) { p.addConsole(level, text, text) }
+// AddConsole appends what the browser says to the console and bumps DevToolsRev.
+func (p *Page) AddConsole(level, text string) { p.note(FromOther, level, text, text) }
 
-// addConsole is AddConsole with another text for the log; without a text for
-// the developer tools there is only that.
-func (p *Page) addConsole(level, text, log string) {
+// addConsole adds what a script says. It has another text for the log; without a text
+// for the developer tools there is only that.
+func (p *Page) addConsole(level, text, log string) { p.note("", level, text, log) }
+
+func (p *Page) note(source, level, text, log string) {
 	if p == nil {
 		return
 	}
 	if p.boss != nil || p.hosts != nil {
-		p.tells().addConsole(level, text, log)
+		p.tells().note(source, level, text, log)
 		return
 	}
 	p.logConsole(level, log)
 	if text == "" && log != "" {
 		return
 	}
-	p.showConsole(level, text)
+	if source != "" && level != "eval" && level != "result" {
+		p.showNote(source, level, text, "")
+	}
+	p.showConsole(level, text, source)
 }
 
 // showConsole adds a line to the console of the developer tools, and to that of
 // the page around a frame, which has the lines of all its frames.
-func (p *Page) showConsole(level, text string) {
+func (p *Page) showConsole(level, text, source string) {
 	if p.onConsole != nil {
-		p.onConsole(level, text)
+		p.onConsole(level, text, source)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
 	p.nextConsoleID++
 	p.Console = append(p.Console, ConsoleEntry{
-		ID:    p.nextConsoleID,
-		Time:  time.Now().UnixMilli(),
-		Level: level,
-		Text:  text,
+		ID:     p.nextConsoleID,
+		Time:   time.Now().UnixMilli(),
+		Level:  level,
+		Text:   text,
+		Source: source,
 	})
 	if len(p.Console) > maxConsoleEntries {
 		p.Console = append([]ConsoleEntry(nil), p.Console[len(p.Console)-maxConsoleEntries:]...)
@@ -134,6 +143,9 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if p.boss != nil || p.hosts != nil {
 		p.tells().AddNetwork(e)
 		return
+	}
+	if e.Status >= 400 {
+		p.showNote(FromNetwork, "error", fmt.Sprintf("Failed to load resource: the server responded with a status of %d (%s)", e.Status, http.StatusText(e.Status)), e.URL)
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -504,6 +516,7 @@ func (p *Page) EnsureJS() error {
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}
+	rt.Notice = p.AddConsole
 	p.Runtime = rt
 	p.JSDOM = js.BindDOM(rt, p.Doc, p)
 	rt.Near = p.near
@@ -1890,7 +1903,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 						Kind:       "script",
 						Method:     "GET",
 						URL:        resolved,
-						Status:     0,
+						Status:     statusOf(err),
 						DurationMS: dur.Milliseconds(),
 						Error:      err.Error(),
 					})
@@ -2020,7 +2033,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 				Kind:       "script",
 				Method:     "GET",
 				URL:        resolved,
-				Status:     0,
+				Status:     statusOf(err),
 				DurationMS: dur.Milliseconds(),
 				Error:      err.Error(),
 				Origin:     scriptOrigin,
@@ -3107,7 +3120,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		if err != nil {
 			sum := sha256.Sum256(b)
-			p.AddConsole("error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
+			p.AddNote(FromSecurity, "error", "Failed to find a valid digest in the 'integrity' attribute for resource '"+fmt.Sprint(a[3])+"' with computed SHA-256 integrity '"+base64.StdEncoding.EncodeToString(sum[:])+"'. The resource has been blocked.")
 		}
 		return err == nil, nil
 	case "fetch", "fetchNow":

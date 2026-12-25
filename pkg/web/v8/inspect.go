@@ -1,0 +1,991 @@
+package v8
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"weak"
+
+	"godeep/pkg/web/v8/ast"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// What developer tools see of values and scripts, as V8's inspector has it
+// (src/inspector/value-mirror.cc and src/runtime/runtime-debug.cc).
+
+// Inspector looks into the values of an Isolate.
+type Inspector struct {
+	*Isolate
+	// Client, if set, knows the objects of the host: their subtype, "" for others,
+	// and their description, "" for the usual one.
+	Client func(v V) (subtype, description string)
+
+	describing []*value.Object
+}
+
+// Hidden is the Data of the objects that stand for something in a script that is
+// no value: a scope, or an entry of a Map. Kind is as in "internal#scope".
+type Hidden struct {
+	Kind string
+	Text string
+	Of   V // the object that has the properties, if it isn't the one with the Hidden
+}
+
+// Location is a place in a script, from 0.
+type Location struct{ Script, Line, Column int }
+
+// Inner is one of the properties that scripts can't see, such as [[Prototype]].
+type Inner struct {
+	Name  string
+	Value V
+	At    *Location // instead of Value
+}
+
+// Property is one that scripts can see, or a private one.
+type Property struct {
+	Name   string
+	Symbol V // undefined unless it has one for a name
+
+	HasValue, HasGet, HasSet           bool
+	Value, Get, Set                    V
+	Writable, Configurable, Enumerable bool
+	Own, Index                         bool
+	Synthetic                          bool // Value is what a getter of the host said
+	Err                                error
+}
+
+// PropertiesOf is which properties are wanted.
+type PropertiesOf struct {
+	Own        bool // not those of prototypes
+	Accessors  bool // no others
+	NotIndexed bool
+}
+
+// ClassName is the name of v's constructor.
+func (in *Inspector) ClassName(v V) string {
+	switch v.Kind() {
+	case value.KindArray, value.KindFunction, value.KindObject:
+	default:
+		return ""
+	}
+	o := v.Object(in.shapes)
+	if p := o.ProxyData(); p != nil && p.Host {
+		at, err := ignition.GetProto(in.curCtx(), in.Isolate, v)
+		if err != nil || !at.IsObject() {
+			return "Object"
+		}
+		o = at.Object(in.shapes)
+	} else if p != nil {
+		if p.Far != nil {
+			return "Object"
+		}
+		if v.IsCallable() {
+			return "Function"
+		}
+		return "Object"
+	}
+	if h, ok := o.Data.(*Hidden); ok && (h.Kind == "scopeList" || h.Kind == "privateMethodList") {
+		return "Array"
+	}
+	if n, ok := o.Data.(*value.Namespace); ok && n != nil {
+		return "Module"
+	}
+	// The constructor that made it, though scripts may have changed the property since.
+	for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+		if d := p.GetOwnDescriptor("constructor"); d != nil && d.Value.Kind() == value.KindFunction {
+			if n := d.Value.Fn().Name; n != "" {
+				return n
+			}
+		}
+		if p == o {
+			continue
+		}
+		if d := p.GetOwnDescriptor(value.SymToStringTag.Key); d != nil && d.Value.Kind() == value.KindString && d.Value.Str() != "" {
+			return d.Value.Str()
+		}
+	}
+	switch {
+	case v.Kind() == value.KindArray:
+		return "Array"
+	case v.Kind() == value.KindFunction:
+		return "Function"
+	}
+	return "Object"
+}
+
+// Describe is the subtype and the description of an object that is no function.
+func (in *Inspector) Describe(ctx Ctx, v V) (subtype, text string) {
+	if v.Kind() == value.KindNull {
+		return "null", "null"
+	}
+	o := v.Object(in.shapes)
+	if in.Client != nil {
+		if sub, text := in.Client(v); sub != "" {
+			switch {
+			case text != "":
+			case sub == "error":
+				text = in.errorText(ctx, v)
+			case sub == "array":
+				if n, err := ignition.GetV(ctx, in.Isolate, v, "length"); err == nil && n.Kind() == value.KindSmi {
+					return sub, in.counted(v, int(n.ToNumber()))
+				}
+				sub, text = "", in.ClassName(v)
+			default:
+				sub, text = "", in.ClassName(v)
+			}
+			return sub, text
+		}
+	}
+	if v.Kind() == value.KindArray {
+		return "array", in.counted(v, v.Arr().Len())
+	}
+	if p := o.ProxyData(); p != nil && !p.Host {
+		if p.Far != nil {
+			return "", "Object"
+		}
+		if p.Target.IsObject() {
+			return "proxy", "Proxy(" + in.ClassName(p.Target) + ")"
+		}
+		return "proxy", "Proxy"
+	}
+	if o.IsError {
+		return "error", in.errorText(ctx, v)
+	}
+	switch d := o.Data.(type) {
+	case *value.Namespace:
+		if d.Deferred {
+			return "deferredmodule", in.ClassName(v)
+		}
+	case *value.JSRegExp:
+		return "regexp", "/" + d.Pattern + "/" + flagsInOrder(d.Flags)
+	case *value.JSDate:
+		return "date", in.asText(ctx, "Date", v)
+	case *value.JSPromise:
+		return "promise", in.ClassName(v)
+	case *value.JSMap:
+		return "map", in.counted(v, d.Len())
+	case *value.JSSet:
+		return "set", in.counted(v, (*value.JSMap)(d).Len())
+	case *value.JSWeakMap:
+		return "weakmap", in.ClassName(v)
+	case *value.JSWeakSet:
+		return "weakset", in.ClassName(v)
+	case *collIter:
+		return "iterator", in.ClassName(v)
+	case *ignition.Generator:
+		return "generator", in.ClassName(v)
+	case *value.JSTypedArray:
+		return "typedarray", in.counted(v, d.Len())
+	case *value.JSArrayBuffer:
+		return "arraybuffer", in.counted(v, len(d.Data))
+	case *value.JSDataView:
+		n, _ := d.Bounds()
+		return "dataview", in.counted(v, n)
+	case *wasmMemory:
+		n := 0
+		if b, err := ignition.GetV(ctx, in.Isolate, v, "buffer"); err == nil && b.Kind() == value.KindObject && b.Obj().ArrayBufferData() != nil {
+			n = len(b.Obj().ArrayBufferData().Data) / 65536
+		}
+		return "webassemblymemory", in.counted(v, n)
+	case *Hidden:
+		switch d.Kind {
+		case "scopeList", "privateMethodList":
+			n, _ := o.Get("length")
+			return "internal#" + d.Kind, d.Text + "[" + n.ToString() + "]"
+		case "entry":
+			return "internal#entry", in.entryText(ctx, o)
+		}
+		return "internal#" + d.Kind, d.Text
+	}
+	if n, ok := in.ArrayLike(v); ok {
+		return "array", in.counted(v, n)
+	}
+	return "", in.ClassName(v)
+}
+
+func (in *Inspector) counted(v V, n int) string {
+	return in.ClassName(v) + "(" + strconv.Itoa(n) + ")"
+}
+
+// asText is what toString of the constructor class says of v.
+func (in *Inspector) asText(ctx Ctx, class string, v V) string {
+	if c, ok := in.global.Get(class); ok && c.IsObject() {
+		if p, ok := c.Object(in.shapes).Get("prototype"); ok && p.Kind() == value.KindObject {
+			if f, ok := p.Obj().Get("toString"); ok && f.IsCallable() && in.OfHost(f) {
+				if s, err := in.Call(ctx, f, v, nil); err == nil && s.Kind() == value.KindString {
+					return s.Str()
+				}
+			}
+		}
+	}
+	return class
+}
+
+func flagsInOrder(f string) string {
+	var b strings.Builder
+	for _, c := range "dgilmsuvy" {
+		if strings.ContainsRune(f, c) {
+			b.WriteRune(c)
+		}
+	}
+	return b.String()
+}
+
+// ArrayLike says how long v is if it is arguments or an object like an array: with
+// functions splice, and a length of its own that isn't enumerable.
+func (in *Inspector) ArrayLike(v V) (n int, ok bool) {
+	if v.Kind() == value.KindArray {
+		return v.Arr().Len(), true
+	}
+	if v.Kind() != value.KindObject || v.Obj().ProxyData() != nil {
+		return 0, false
+	}
+	o := v.Obj()
+	if h, ok := o.Data.(*Hidden); ok && !strings.HasSuffix(h.Kind, "List") {
+		return 0, false
+	}
+	if !o.IsArguments {
+		var f V
+		for p := o; p != nil && p.ProxyData() == nil; p = p.Proto {
+			if d := p.GetOwnDescriptor("splice"); d != nil {
+				f = d.Value
+				break
+			}
+		}
+		if f.Kind() != value.KindFunction {
+			return 0, false
+		}
+	}
+	d := o.GetOwnDescriptor("length")
+	if d == nil || d.IsAccessor() || d.Enumerable && !o.IsArguments {
+		return 0, false
+	}
+	if d.Value.Kind() != value.KindSmi || d.Value.ToNumber() < 0 {
+		return 0, false
+	}
+	return int(d.Value.ToNumber()), true
+}
+
+// OfHost says whether f is no function of the page's scripts.
+func (in *Inspector) OfHost(f V) bool {
+	if f.Kind() != value.KindFunction {
+		return false
+	}
+	if f.Fn().Bound != nil {
+		return false
+	}
+	b, ok := f.Fn().Bytecode.(*ignition.BytecodeArray)
+	return !ok || b.Src() == nil || b.Src().Internal
+}
+
+// ofError is what an error has under key, unless a getter of a script is to say.
+func (in *Inspector) ofError(ctx Ctx, v V, key string) (string, bool) {
+	for o := v.Object(in.shapes); o != nil && o.ProxyData() == nil; o = o.Proto {
+		d := o.GetOwnDescriptor(key)
+		if d == nil {
+			continue
+		}
+		x := d.Value
+		if d.IsAccessor() {
+			if !in.OfHost(d.Get) {
+				return "", false
+			}
+			var err error
+			if x, err = in.Call(ctx, d.Get, v, nil); err != nil {
+				return "", false
+			}
+		}
+		if x.Kind() != value.KindString {
+			return "", false
+		}
+		return x.Str(), true
+	}
+	return "", false
+}
+
+func (in *Inspector) errorText(ctx Ctx, v V) string {
+	text := in.ClassName(v)
+	if n, ok := in.ofError(ctx, v, "name"); ok && n != "" && n != "Error" {
+		text = n
+	}
+	if m, ok := in.ofError(ctx, v, "message"); ok && m != "" {
+		text += ": " + m
+	}
+	if s, ok := in.ofError(ctx, v, "stack"); ok {
+		if i := strings.Index(s, "\n    at "); i >= 0 {
+			text += s[i:]
+		}
+	}
+	return text
+}
+
+// Short leaves out the middle or the end of a text that is too long for a preview.
+func Short(s string, middle bool) string {
+	const room = 100
+	if len(s) <= room {
+		return s
+	}
+	u := value.UTF16(s)
+	switch {
+	case len(u) <= room:
+		return s
+	case middle:
+		return value.DecodeUTF16(u[:room/2]) + "…" + value.DecodeUTF16(u[len(u)-room/2+1:])
+	}
+	return value.DecodeUTF16(u[:room-1]) + "…"
+}
+
+// entryText is "key => value" of an entry.
+func (in *Inspector) entryText(ctx Ctx, o *value.Object) string {
+	if slices.Contains(in.describing, o) {
+		return in.ClassName(value.FromObject(o))
+	}
+	in.describing = append(in.describing, o)
+	defer func() { in.describing = in.describing[:len(in.describing)-1] }()
+	text := func(key string) (string, bool) {
+		v, ok := o.Get(key)
+		if !ok {
+			return "", false
+		}
+		if v.Kind() == value.KindString {
+			return `"` + Short(v.Str(), true) + `"`, true
+		}
+		return in.Text(ctx, v), true
+	}
+	key, two := text("key")
+	val, _ := text("value")
+	if two {
+		return "{" + key + " => " + val + "}"
+	}
+	return val
+}
+
+// Text is the description of any value.
+func (in *Inspector) Text(ctx Ctx, v V) string {
+	switch v.Kind() {
+	case value.KindString:
+		return v.Str()
+	case value.KindBigInt:
+		s := v.ToString()
+		if len(s) > 99 {
+			s = s[:50] + "…" + s[len(s)-49:]
+		}
+		return s + "n"
+	case value.KindSmi, value.KindNumber:
+		if n := v.ToNumber(); n == 0 && 1/n < 0 {
+			return "-0"
+		}
+		return v.ToString()
+	case value.KindSymbol:
+		return "Symbol(" + v.Sym().Desc + ")"
+	case value.KindFunction:
+		return in.FunctionText(v.Fn())
+	case value.KindArray, value.KindObject:
+		_, s := in.Describe(ctx, v)
+		return s
+	}
+	return v.ToString()
+}
+
+// FunctionText is what toString says of f.
+func (in *Inspector) FunctionText(f *value.Function) string {
+	if f.Builtin {
+		return in.builtinSource(f)
+	}
+	return functionSource(f)
+}
+
+// Properties are those of v and of its prototypes, those of v first. Getters of the
+// host are asked for their values; no script of the page runs.
+func (in *Inspector) Properties(ctx Ctx, v V, of PropertiesOf) ([]Property, error) {
+	var out []Property
+	seen := map[string]bool{}
+	from := v
+	if v.Kind() == value.KindObject {
+		if h, ok := v.Obj().Data.(*Hidden); ok {
+			if h.Of.IsObject() {
+				from = h.Of
+			}
+			if h.Kind == "scopeList" || h.Kind == "privateMethodList" {
+				seen["length"] = true
+			}
+		}
+	}
+	own := true
+	for at := from; at.IsObject(); own = false {
+		if !own && of.Own {
+			break
+		}
+		o := at.Object(in.shapes)
+		if ofPage(o) {
+			break
+		}
+		keys, err := ignition.OwnKeys(ctx, in.Isolate, at)
+		if err != nil {
+			return out, err
+		}
+		type one struct {
+			key  string
+			desc *ignition.Desc
+			err  error
+		}
+		var first, rest []one
+		for _, k := range keys {
+			if seen[k] {
+				continue
+			}
+			_, index := value.ParseIndex(k)
+			if index && of.NotIndexed {
+				continue
+			}
+			seen[k] = true
+			d, err := ignition.GetOwn(ctx, in.Isolate, at, k)
+			if err == nil && d == nil {
+				continue
+			}
+			// Then come the ones for in would find, and the others last.
+			if index || err == nil && d.Enumerable && !value.IsSymbolKey(k) {
+				first = append(first, one{k, d, err})
+			} else {
+				rest = append(rest, one{k, d, err})
+			}
+		}
+		for _, x := range append(first, rest...) {
+			p := Property{Name: x.key, Own: own, Err: x.err}
+			_, p.Index = value.ParseIndex(x.key)
+			if value.IsSymbolKey(x.key) {
+				p.Symbol = ignition.KeyValue(in.Isolate, x.key)
+				p.Name = p.Symbol.ToString()
+			}
+			accessor := false
+			if d := x.desc; d != nil {
+				p.Configurable, p.Enumerable, p.Writable = d.Configurable, d.Enumerable, d.Writable
+				if accessor = d.IsAccessor(); accessor {
+					p.HasGet, p.Get, p.HasSet, p.Set = true, d.Get, true, d.Set
+					if in.OfHost(d.Get) && x.key != "__proto__" && !in.observable(o, x.key) {
+						if got, err := in.Call(ctx, d.Get, from, nil); err == nil {
+							if pr := promiseOf(got); pr != nil && pr.State == value.PromiseRejected {
+								pr.Handled = true
+							} else {
+								p.HasValue, p.Value, p.HasGet, p.HasSet, p.Synthetic = true, got, false, false, true
+							}
+						}
+					}
+				} else {
+					p.HasValue, p.Value = true, d.Value
+				}
+			}
+			if of.Accessors && !accessor {
+				continue
+			}
+			out = append(out, p)
+		}
+		if at, err = ignition.GetProto(ctx, in.Isolate, at); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
+// ofPage says whether o is a Proxy of the page, whose functions tools don't call.
+func ofPage(o *value.Object) bool {
+	p := o.ProxyData()
+	return p != nil && p.Far == nil && !p.Host
+}
+
+func promiseOf(v V) *value.JSPromise {
+	if v.Kind() != value.KindObject {
+		return nil
+	}
+	return v.Obj().PromiseData()
+}
+
+// observable says whether to ask for the property changes something: the body of
+// a Request or Response is made when somebody wants it.
+func (in *Inspector) observable(o *value.Object, key string) bool {
+	if key != "body" {
+		return false
+	}
+	n := in.ClassName(value.FromObject(o))
+	return n == "Request" || n == "Response"
+}
+
+// Private are the fields and accessors with a # that v has.
+func (in *Inspector) Private(v V, accessors bool) (out []Property) {
+	in.eachPrivate(v, func(name string, x V, method bool) {
+		switch {
+		case method:
+		case x.Kind() == value.KindAccessor:
+			a := x.Acc()
+			out = append(out, Property{Name: name, Own: true, HasGet: a.Get.IsCallable(), Get: a.Get, HasSet: a.Set.IsCallable(), Set: a.Set})
+		case !accessors:
+			out = append(out, Property{Name: name, Own: true, HasValue: true, Value: x})
+		}
+	})
+	return out
+}
+
+func (in *Inspector) eachPrivate(v V, each func(name string, x V, method bool)) {
+	o := v.Object(in.shapes)
+	if v.Kind() == value.KindFunction && v.Fn().Props == nil || o == nil || o.Shape == nil || o.ProxyData() != nil {
+		return
+	}
+	for _, k := range o.Shape.AllKeys() {
+		name, ok := value.PrivateName(k)
+		if !ok {
+			continue
+		}
+		i := o.Shape.Lookup(k)
+		each(name, o.Slots[i], o.Slots[i].Kind() == value.KindFunction && o.Shape.Flags(i)&value.Writable == 0)
+	}
+}
+
+func (in *Inspector) hidden(kind, text string) *value.Object {
+	o := value.NewObject(in.shapes, nil)
+	o.Data = &Hidden{Kind: kind, Text: text}
+	return o
+}
+
+func (in *Inspector) list(kind, text string, l []V) V {
+	o := in.hidden(kind, text)
+	for i, v := range l {
+		o.Set(strconv.Itoa(i), v)
+	}
+	o.Define("length", value.Smi(int32(len(l))), value.Writable)
+	return value.FromObject(o)
+}
+
+// Entry is one of a collection.
+type Entry struct {
+	Key    V
+	HasKey bool
+	Value  V
+}
+
+// Entries are those of a collection, or what is left for an iterator of one. ok is
+// false for other objects. There are no more than most of them, if that isn't 0.
+func (in *Inspector) Entries(v V, most int) (l []Entry, more, ok bool) {
+	if v.Kind() != value.KindObject {
+		return nil, false, false
+	}
+	add := func(e Entry) bool {
+		if most > 0 && len(l) == most {
+			more = true
+			return false
+		}
+		l = append(l, e)
+		return true
+	}
+	walk := func(it *value.MapIter, kind iterKind, set bool) {
+		for {
+			k, x, ok := it.Next()
+			if !ok {
+				return
+			}
+			e := Entry{Value: x}
+			switch {
+			case kind == iterEntries && set:
+				e = Entry{Key: k, HasKey: true, Value: k}
+			case kind == iterEntries:
+				e = Entry{Key: k, HasKey: true, Value: x}
+			case set || kind == iterKeys:
+				e.Value = k
+			}
+			if !add(e) {
+				return
+			}
+		}
+	}
+	switch d := v.Obj().Data.(type) {
+	case *value.JSMap:
+		walk(d.Iter(), iterEntries, false)
+	case *value.JSSet:
+		walk((*value.JSMap)(d).Iter(), iterValues, true)
+	case *collIter:
+		if d.it != nil {
+			at := *d.it
+			walk(&at, d.kind, d.set)
+		}
+	case *value.JSWeakMap, *value.JSWeakSet:
+		// Their entries are with the keys; nothing knows all of those.
+	default:
+		return nil, false, false
+	}
+	return l, more, true
+}
+
+// Inside are the properties that only tools see.
+func (in *Inspector) Inside(ctx Ctx, v V) (l []Inner) {
+	add := func(name string, x V) { l = append(l, Inner{Name: "[[" + name + "]]", Value: x}) }
+	text := func(name, s string) { add(name, value.FromString(s)) }
+	o := v.Object(in.shapes)
+	if o == nil {
+		return nil
+	}
+	var fn *value.Function
+	if v.Kind() == value.KindFunction {
+		fn = v.Fn()
+		if at := in.LocationOf(fn); at != nil {
+			l = append(l, Inner{Name: "[[FunctionLocation]]", At: at})
+		}
+		if fn.IsGenerator {
+			add("IsGenerator", value.FromBool(true))
+		}
+	}
+	gen, _ := o.Data.(*ignition.Generator)
+	if gen != nil {
+		if f, pc := gen.At(); f != nil {
+			if at := in.locate(f, pc); at != nil {
+				l = append(l, Inner{Name: "[[GeneratorLocation]]", At: at})
+			}
+		}
+	}
+	h, _ := o.Data.(*Hidden)
+	if p := o.ProxyData(); p == nil && o.Proto != nil && h == nil {
+		add("Prototype", o.Proto.Self())
+	}
+	switch d := o.Data.(type) {
+	case *value.JSProxy:
+		if d.Far != nil || d.Host {
+			break
+		}
+		handler, target := d.Handler, d.Target
+		if d.Revoked {
+			handler, target = value.Null(), value.Null()
+		}
+		add("Handler", handler)
+		add("Target", target)
+		add("IsRevoked", value.FromBool(d.Revoked))
+	case *value.JSPromise:
+		text("PromiseState", [...]string{"pending", "fulfilled", "rejected"}[d.State])
+		if d.State == value.PromisePending {
+			add("PromiseResult", value.Undefined())
+		} else {
+			add("PromiseResult", d.Result)
+		}
+	case *V:
+		add("PrimitiveValue", *d)
+	case *weakRef:
+		add("WeakRefTarget", d.to.Value())
+	case *value.JSArrayBuffer:
+		view := func(name string, size int) {
+			if len(d.Data)%size == 0 {
+				if c, ok := in.global.Get(name); ok && c.IsCallable() {
+					if a, err := in.Construct(ctx, c, []V{v}, c); err == nil {
+						add(name, a)
+					}
+				}
+			}
+		}
+		if d.Detached {
+			add("IsDetached", value.FromBool(true))
+			break
+		}
+		view("Int8Array", 1)
+		view("Uint8Array", 1)
+		view("Int16Array", 2)
+		view("Int32Array", 4)
+		add("ArrayBufferByteLength", value.FromInt64(int64(len(d.Data))))
+		text("ArrayBufferData", fmt.Sprintf("%p", d))
+	case *collIter:
+		add("IteratorHasMore", value.FromBool(in.hasMore(d)))
+		add("IteratorIndex", value.FromInt64(int64(in.passed(d))))
+		text("IteratorKind", [...]string{iterKeys: "keys", iterValues: "values", iterEntries: "entries"}[d.kind])
+	}
+	if gen != nil {
+		text("GeneratorState", gen.State())
+		if f := gen.Function(); f != nil {
+			add("GeneratorFunction", value.FromFunc(f))
+			add("GeneratorReceiver", gen.This())
+		}
+	}
+	if fn != nil && fn.Bound != nil {
+		add("TargetFunction", fn.Bound.Target)
+		add("BoundThis", fn.Bound.This)
+		add("BoundArgs", value.FromArray(value.NewArray(slices.Clone(fn.Bound.Args), in.arrProto)))
+	}
+	if es, _, ok := in.Entries(v, 0); ok {
+		var vals []V
+		for _, e := range es {
+			x := in.hidden("entry", "")
+			if e.HasKey {
+				x.Set("key", e.Key)
+			}
+			x.Set("value", e.Value)
+			vals = append(vals, value.FromObject(x))
+		}
+		add("Entries", value.FromArray(value.NewArray(vals, nil)))
+	}
+	if fn != nil && fn.Bytecode != nil && !in.OfHost(v) {
+		add("Scopes", in.scopes(fn.ClosureEnv, true))
+	}
+	var methods []V
+	in.eachPrivate(v, func(name string, x V, method bool) {
+		if method {
+			m := in.hidden("privateMethod", in.FunctionText(x.Fn()))
+			m.Set("name", value.FromString(name))
+			m.Set("value", x)
+			methods = append(methods, value.FromObject(m))
+		}
+	})
+	if len(methods) > 0 {
+		add("PrivateMethods", in.list("privateMethodList", "PrivateMethods", methods))
+	}
+	return l
+}
+
+func (in *Inspector) hasMore(d *collIter) bool {
+	if d.it == nil {
+		return false
+	}
+	at := *d.it
+	_, _, ok := at.Next()
+	return ok
+}
+
+func (in *Inspector) passed(d *collIter) int {
+	if d.it == nil {
+		return 0
+	}
+	return d.it.Passed()
+}
+
+// Scope is one that a function sees.
+type Scope struct {
+	Type   string // global, local, with, closure, catch, block, script, eval or module
+	Name   string // of the function that has it
+	Object V      // what is in it: for with and global the object itself, else a copy
+	env    *value.Env
+}
+
+var scopeTitles = map[string]string{"global": "Global", "local": "Local", "with": "With Block", "closure": "Closure",
+	"catch": "Catch", "block": "Block", "script": "Script", "eval": "Eval", "module": "Module"}
+
+// ScopesOf are the scopes from env on, the innermost first.
+func (in *Inspector) ScopesOf(env *value.Env) (l []Scope) {
+	for e := env; e != nil; e = e.Parent {
+		if e.With != nil {
+			l = append(l, Scope{Type: "with", Object: *e.With, env: e})
+			continue
+		}
+		if e.Info == nil {
+			continue
+		}
+		o := value.NewObject(in.shapes, nil)
+		n := 0
+		put := func(name string, v V) {
+			if name == "" || name[0] == '.' || name[0] == '*' || name[0] == '#' {
+				return
+			}
+			v = v.Deref()
+			if v.Kind() == value.KindHole {
+				return
+			}
+			o.Set(name, v)
+			n++
+		}
+		for i, name := range e.Info.Names {
+			if i < len(e.Slots) {
+				put(name, e.Slots[i])
+			}
+		}
+		for name, v := range e.Dyn {
+			put(name, v)
+		}
+		if n == 0 {
+			continue
+		}
+		s := Scope{Type: "block", Name: e.Info.Of, Object: value.FromObject(o), env: e}
+		switch e.Info.Kind {
+		case value.FunctionScope:
+			s.Type = "closure"
+		case value.CatchScope:
+			s.Type = "catch"
+		case value.ModuleScope:
+			s.Type, s.Name = "module", ""
+		case value.EvalScope:
+			s.Type = "eval"
+		}
+		l = append(l, s)
+	}
+	if len(in.cells) > 0 {
+		o := value.NewObject(in.shapes, nil)
+		n := 0
+		for _, name := range in.LexicalNames() {
+			if v := in.cells[name].V; v.Kind() != value.KindHole {
+				o.Set(name, v)
+				n++
+			}
+		}
+		if n > 0 {
+			l = append(l, Scope{Type: "script", Object: value.FromObject(o)})
+		}
+	}
+	return append(l, Scope{Type: "global", Object: in.global.Self()})
+}
+
+func (in *Inspector) scopes(env *value.Env, _ bool) V {
+	var l []V
+	for _, s := range in.ScopesOf(env) {
+		text := scopeTitles[s.Type]
+		if s.Name != "" {
+			text += " (" + s.Name + ")"
+		}
+		o := in.hidden("scope", text)
+		o.Data.(*Hidden).Of = s.Object
+		l = append(l, value.FromObject(o))
+	}
+	return in.list("scopeList", "Scopes", l)
+}
+
+// LexicalNames are those of the let, const and class of scripts, which are no
+// properties of the global object, in order.
+func (in *Inspector) LexicalNames() []string {
+	var l []string
+	for name := range in.cells {
+		l = append(l, name)
+	}
+	slices.Sort(l)
+	return l
+}
+
+// Script is one that has run, or is about to.
+type Script = ignition.Source
+
+// numbered gives src its number and keeps it for Scripts as long as it is in use.
+func (iso *Isolate) numbered(src *Script) {
+	if src.ID != 0 {
+		return
+	}
+	iso.lastScript++
+	src.ID = iso.lastScript
+	if len(iso.sources) == cap(iso.sources) {
+		iso.sources = slices.DeleteFunc(iso.sources, func(p weak.Pointer[Script]) bool { return p.Value() == nil })
+	}
+	iso.sources = append(iso.sources, weak.Make(src))
+}
+
+// Scripts are those of the page that are in use, in the order they came.
+func (iso *Isolate) Scripts() (l []*Script) {
+	for _, p := range iso.sources {
+		if s := p.Value(); s != nil && !s.Internal {
+			l = append(l, s)
+		}
+	}
+	return l
+}
+
+// Script is the one with that number, or nil.
+func (iso *Isolate) Script(id int) *Script {
+	for _, p := range iso.sources {
+		if s := p.Value(); s != nil && s.ID == id {
+			return s
+		}
+	}
+	return nil
+}
+
+func (in *Inspector) locate(f *value.Function, pc int) *Location {
+	b, ok := f.Bytecode.(*ignition.BytecodeArray)
+	if !ok || b.Src() == nil || b.Src().Internal {
+		return nil
+	}
+	_, _, line, col := position(b, pc)
+	return &Location{b.Src().ID, line - 1, col - 1}
+}
+
+// LocationOf is where f begins, at its parameters, or nil if it is of no script.
+func (in *Inspector) LocationOf(f *value.Function) *Location {
+	b, ok := f.Bytecode.(*ignition.BytecodeArray)
+	if !ok || b.Src() == nil || b.Src().Internal {
+		return nil
+	}
+	at := b.Start()
+	if !f.IsArrow && !f.IsClass {
+		if i := strings.IndexByte(f.Source(), '('); i >= 0 {
+			at += i
+		}
+	}
+	line, col := b.Src().Line(min(at, len(b.Src().Text)))
+	return &Location{b.Src().ID, line - 1, col - 1}
+}
+
+// Frame is a function that runs.
+type Frame struct {
+	Function     string
+	Script       *Script
+	Line, Column int // from 0
+}
+
+func (iso *Isolate) framesOf(sites []callSite) (l []Frame) {
+	for i := range sites {
+		s := &sites[i]
+		b := s.ba()
+		if b == nil || b.Src() == nil {
+			continue
+		}
+		name := s.name()
+		if name == "" {
+			name = s.inferred()
+		}
+		_, _, line, col := s.position()
+		l = append(l, Frame{name, b.Src(), line - 1, col - 1})
+	}
+	return l
+}
+
+// PageFrames are the functions of the page's scripts that run now, the innermost first.
+func (iso *Isolate) PageFrames(most int) []Frame { return iso.framesOf(iso.captureRunning(most)) }
+
+// captureRunning is capture without the functions that wait for this job.
+func (iso *Isolate) captureRunning(most int) (l []callSite) {
+	for c := iso.top; c != nil && len(l) < most; c = c.Up {
+		if c.Fn == nil || c.Fn.Bytecode == nil || iso.hiddenFrame(c.Fn) {
+			continue
+		}
+		l = append(l, callSite{fn: c.Fn, pc: c.PC, this: c.This, ctor: c.Ctor, index: -1})
+	}
+	return l
+}
+
+// Fault is where err comes from: the script, or nil, the line and column from 0, and
+// the functions that ran, which are only known of an Error.
+func (iso *Isolate) Fault(err error) (src *Script, line, col int, frames []Frame) {
+	err, iso = iso.Thrown(err)
+	var se *ast.SyntaxError
+	if errors.As(err, &se) {
+		return nil, se.Line - 1, max(se.Col-1, 0), nil
+	}
+	var je *ignition.JSException
+	if !errors.As(err, &je) {
+		return nil, 0, 0, nil
+	}
+	if o := je.Val.Obj(); je.Val.Kind() == value.KindObject && o != nil {
+		if t := traceOf(o); t != nil {
+			var sites []callSite
+			for _, s := range t.sites {
+				if s.fn != nil && s.fn.Bytecode != nil && !s.async && !iso.hiddenFrame(s.fn) {
+					sites = append(sites, s)
+				}
+			}
+			frames = iso.framesOf(sites)
+		}
+	}
+	if b := je.Code; b != nil && b.Src() != nil && !b.Src().Internal {
+		_, _, line, col = position(b, je.PC)
+		return b.Src(), line - 1, col - 1, frames
+	}
+	if len(frames) > 0 {
+		return frames[0].Script, frames[0].Line, frames[0].Column, frames
+	}
+	if je.At != nil {
+		return nil, je.At.Line - 1, je.At.Col - 1, nil
+	}
+	return nil, 0, 0, nil
+}
+
+// Context is that of the latest call: for what tools ask between two.
+func (iso *Isolate) Context() Ctx { return iso.curCtx() }

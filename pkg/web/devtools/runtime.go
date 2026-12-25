@@ -1,0 +1,996 @@
+package devtools
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/value"
+)
+
+// Runtime: what runs in the page's scripts, their values, and what they say
+// (V8's v8-runtime-agent-impl.cc and v8-console-message.cc).
+
+func init() { Register("Runtime", newRuntime) }
+
+type scripts struct {
+	s        *Session
+	on       bool
+	w        *world // of the page shown; nil until it is needed
+	worlds   int    // counts them
+	objects  int
+	nodes    []*dom.Node // $0 to $4
+	compiled map[int]*v8.Code
+	bindings []string
+}
+
+func newRuntime(s *Session) Part {
+	r := &scripts{s: s, compiled: map[int]*v8.Code{}}
+	s.run = r
+	none := func(*Call) (any, error) { return nil, nil }
+	return Part{
+		Commands: Commands{
+			"enable":                          r.enable,
+			"disable":                         r.disable,
+			"runIfWaitingForDebugger":         none,
+			"evaluate":                        r.evaluate,
+			"callFunctionOn":                  r.callFunctionOn,
+			"awaitPromise":                    r.awaitPromise,
+			"getProperties":                   r.getProperties,
+			"releaseObject":                   r.releaseObject,
+			"releaseObjectGroup":              r.releaseGroup,
+			"globalLexicalScopeNames":         r.lexicalNames,
+			"compileScript":                   r.compile,
+			"runScript":                       r.runScript,
+			"discardConsoleEntries":           r.discard,
+			"getIsolateId":                    r.isolateID,
+			"getHeapUsage":                    r.heap,
+			"getExceptionDetails":             r.details,
+			"addBinding":                      r.addBinding,
+			"removeBinding":                   r.removeBinding,
+			"setCustomObjectFormatterEnabled": r.needsOn,
+			"setMaxCallStackSizeToCapture":    r.needsOn,
+			"setAsyncCallStackDepth":          none,
+		},
+		Page:  r.page,
+		Close: r.leave,
+	}
+}
+
+var errOff = errors.New("Runtime agent is not enabled")
+
+func (r *scripts) needsOn(*Call) (any, error) {
+	if !r.on {
+		return nil, errOff
+	}
+	return nil, nil
+}
+
+// world is that of the page shown.
+func (r *scripts) world() (*world, error) {
+	p := r.s.page
+	if p == nil {
+		return nil, errors.New("Cannot find default execution context")
+	}
+	if r.w != nil {
+		return r.w, nil
+	}
+	if err := p.EnsureJS(); err != nil {
+		return nil, err
+	}
+	r.worlds++
+	r.w = &world{id: r.worlds, page: p, in: newInspector(p.Runtime), objects: map[int]object{}, groups: map[string][]int{}, next: &r.objects, bound: map[string]bool{}}
+	return r.w, nil
+}
+
+func (r *scripts) leave() {
+	if r.w != nil && r.w.stop != nil {
+		r.w.stop()
+	}
+	r.w = nil
+}
+
+func (r *scripts) page(*content.Page) {
+	r.leave()
+	clear(r.compiled)
+	r.nodes = nil
+	if r.on {
+		r.s.Event("Runtime.executionContextsCleared", nil)
+		r.begin()
+	}
+}
+
+func (r *scripts) enable(*Call) (any, error) {
+	if !r.on {
+		r.on = true
+		r.begin()
+	}
+	return nil, nil
+}
+
+func (r *scripts) disable(*Call) (any, error) {
+	if r.on {
+		r.on, r.bindings = false, nil
+		clear(r.compiled)
+		if r.w != nil && r.w.stop != nil {
+			r.w.stop()
+			r.w.stop = nil
+		}
+		r.s.Event("Runtime.executionContextsCleared", nil)
+	}
+	return nil, nil
+}
+
+// begin tells of the page's world, and of what its scripts have said.
+func (r *scripts) begin() {
+	w, err := r.world()
+	if err != nil {
+		return
+	}
+	f := r.s.frame()
+	r.s.Event("Runtime.executionContextCreated", map[string]any{"context": map[string]any{
+		"id": w.id, "origin": f.SecurityOrigin, "name": "", "uniqueId": r.unique(w),
+		"auxData": map[string]any{"isDefault": true, "type": "default", "frameId": f.ID},
+	}})
+	for _, name := range r.bindings {
+		r.bind(w, name)
+	}
+	before, stop := w.page.Runtime.Watch(&js.Watcher{
+		Said: func(m *js.Message) { r.said(w, m, true) },
+		Revoked: func(m *js.Message) {
+			r.s.Event("Runtime.exceptionRevoked", map[string]any{"reason": "Handler added to rejected promise", "exceptionId": m.ID})
+		},
+	})
+	w.stop = stop
+	for _, m := range before {
+		r.said(w, m, false)
+	}
+}
+
+func (r *scripts) unique(w *world) string { return r.s.LoaderID() + "." + strconv.Itoa(w.id) }
+
+func ms(t time.Time) float64 { return float64(t.UnixMicro()) / 1000 }
+
+// said tells of what a script has said, or of an error.
+func (r *scripts) said(w *world, m *js.Message, previewed bool) {
+	rt := w.page.Runtime
+	rt.Mute(func() {
+		if m.Type == "" {
+			d := &exceptionDetails{ID: m.ID, Text: m.Text, Line: max(m.Line, 0), Column: max(m.Column, 0), URL: m.URL, Stack: trace(rt, m.Frames), World: w.id}
+			if m.Script != nil {
+				d.Script = strconv.Itoa(m.Script.ID)
+			}
+			if len(m.Args) > 0 {
+				d.Exception, _ = w.remote(m.Args[0], "console", wrapAs(false, previewed))
+			} else {
+				d.Text = m.Whole
+			}
+			r.s.Event("Runtime.exceptionThrown", map[string]any{"timestamp": ms(m.Time), "exceptionDetails": d})
+			return
+		}
+		args := []*RemoteObject{}
+		if m.Type == "table" && previewed && len(m.Args) > 0 && m.Args[0].IsObject() {
+			var columns []string
+			if len(m.Args) > 1 {
+				switch c := m.Args[1]; c.Kind() {
+				case value.KindString:
+					columns = []string{c.Str()}
+				case value.KindArray:
+					for _, x := range c.Arr().Elements {
+						if x.Kind() == value.KindString {
+							columns = append(columns, x.Str())
+						}
+					}
+				}
+			}
+			if a, err := w.table(m.Args[0], columns); err == nil {
+				args = append(args, a)
+			}
+		} else {
+			for _, v := range m.Args {
+				a, err := w.remote(v, "console", wrapAs(false, previewed))
+				if err != nil {
+					break
+				}
+				args = append(args, a)
+			}
+		}
+		e := map[string]any{"type": m.Type, "args": args, "executionContextId": w.id, "timestamp": ms(m.Time)}
+		if t := trace(rt, m.Frames); t != nil {
+			e["stackTrace"] = t
+		}
+		r.s.Event("Runtime.consoleAPICalled", e)
+	})
+}
+
+// in finds the world that a command names.
+func (r *scripts) in(id *int, unique *string) (*world, error) {
+	w, err := r.world()
+	switch {
+	case id != nil && unique != nil:
+		return nil, &Error{Code: invalidParams, Message: "contextId and uniqueContextId are mutually exclusive"}
+	case err != nil:
+		return nil, err
+	case id != nil && *id != w.id:
+		return nil, errors.New("Cannot find context with specified id")
+	case unique != nil && *unique != r.unique(w):
+		return nil, &Error{Code: invalidParams, Message: "uniqueContextId not found"}
+	}
+	return w, nil
+}
+
+// object finds the value with an id.
+func (r *scripts) object(id string) (*world, object, error) {
+	of, n, err := cutID(id)
+	if err != nil {
+		return nil, object{}, err
+	}
+	if r.w == nil || r.w.id != of {
+		return nil, object{}, errors.New("Cannot find context with specified id")
+	}
+	o, ok := r.w.objects[n]
+	if !ok {
+		return nil, object{}, errors.New("Could not find object with given id")
+	}
+	return r.w, o, nil
+}
+
+// answer is the result of a command that has run a script.
+type answer struct {
+	Result    *RemoteObject     `json:"result"`
+	Exception *exceptionDetails `json:"exceptionDetails,omitempty"`
+}
+
+// wrapped answers with v, or with err, which a script threw.
+func (r *scripts) wrapped(w *world, v value.Value, err error, group string, as wrap) (any, error) {
+	if err != nil {
+		o, d, e := w.thrown(err, group)
+		if e != nil {
+			return nil, e
+		}
+		return answer{o, d}, nil
+	}
+	o, err := w.remote(v, group, as)
+	if err != nil {
+		return nil, err
+	}
+	if group == "console" {
+		w.last = v
+	}
+	return answer{Result: o}, nil
+}
+
+// settle answers c once v, a promise, has settled. pick says which value it is.
+func (r *scripts) settle(c *Call, w *world, v value.Value, group string, as wrap, typed bool) {
+	done := c.Later()
+	iso := w.in.Isolate
+	tell := func(result any, err error) (value.Value, error) { done(result, err); return value.Undefined(), nil }
+	iso.AttachPromiseHandlers(v, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		x := first(a)
+		if typed && x.Kind() == value.KindArray {
+			x = first(x.Arr().Elements)
+		}
+		return tell(r.wrapped(w, x, nil, group, as))
+	}, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		x := first(a)
+		o, d, err := w.thrown(iso.Caught(x), group)
+		if err != nil {
+			return tell(nil, err)
+		}
+		if !typed {
+			d.Text = "Uncaught (in promise)"
+			if x.Kind() == value.KindObject && x.Obj().IsError {
+				s, _, _ := strings.Cut(o.Description, "\n    at ")
+				d.Text += " " + s
+			}
+		}
+		return tell(answer{o, d}, nil)
+	})
+}
+
+func first(a []value.Value) value.Value {
+	if len(a) == 0 {
+		return value.Undefined()
+	}
+	return a[0]
+}
+
+// do runs a script for the person at the tools, then the callbacks that wait, and
+// then the rest, which tells of the outcome.
+func (w *world) do(silent bool, limit time.Duration, run func(ctx context.Context), rest func()) error {
+	return w.page.ForTools(func(rt *js.Runtime) {
+		all := func() {
+			rt.Do(true, limit, run)
+			rt.Do(true, 0, func(context.Context) { rest() })
+		}
+		if silent {
+			rt.Mute(all)
+		} else {
+			all()
+		}
+	})
+}
+
+type how struct {
+	Group   *string `json:"objectGroup"`
+	Silent  bool    `json:"silent"`
+	ByValue bool    `json:"returnByValue"`
+	Preview bool    `json:"generatePreview"`
+	Await   bool    `json:"awaitPromise"`
+	Pure    bool    `json:"throwOnSideEffect"`
+	API     bool    `json:"includeCommandLineAPI"`
+	Unique  *string `json:"uniqueContextId"`
+}
+
+func (h *how) group() string {
+	if h.Group == nil {
+		return ""
+	}
+	return *h.Group
+}
+
+func (r *scripts) evaluate(c *Call) (result any, err error) {
+	var in struct {
+		how
+		Expression string  `json:"expression"`
+		World      *int    `json:"contextId"`
+		Timeout    float64 `json:"timeout"`
+		Repl       bool    `json:"replMode"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, err := r.in(in.World, in.Unique)
+	if err != nil {
+		return nil, err
+	}
+	var v value.Value
+	var failed error
+	later, as := false, wrapAs(in.ByValue, in.Preview)
+	e := w.do(in.Silent || in.Pure, time.Duration(in.Timeout*float64(time.Millisecond)), func(ctx context.Context) {
+		if in.API {
+			defer r.lend(ctx, w)()
+		}
+		if in.Pure {
+			v, failed = w.in.Pure(ctx, in.Expression, "")
+			return
+		}
+		var code *v8.Code
+		if code, failed = w.in.CompileAt(in.Expression, "", in.Repl); failed == nil {
+			v, later, failed = w.in.RunCode(ctx, code)
+		}
+	}, func() {
+		if failed == nil && (later || in.Await && !in.Pure) {
+			r.settle(c, w, v, in.group(), as, later)
+			return
+		}
+		result, err = r.wrapped(w, v, failed, in.group(), as)
+	})
+	if e != nil {
+		return nil, e
+	}
+	return result, err
+}
+
+func (r *scripts) callFunctionOn(c *Call) (result any, err error) {
+	var in struct {
+		how
+		Function string         `json:"functionDeclaration"`
+		Object   *string        `json:"objectId"`
+		World    *int           `json:"executionContextId"`
+		Args     []callArgument `json:"arguments"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, has := range []bool{in.Object != nil, in.World != nil, in.Unique != nil} {
+		if has {
+			n++
+		}
+	}
+	if n > 1 {
+		return nil, &Error{Code: invalidParams, Message: "ObjectId, executionContextId and uniqueContextId must mutually exclude each other"}
+	}
+	if n < 1 {
+		return nil, &Error{Code: invalidParams, Message: "Either objectId or executionContextId or uniqueContextId must be specified"}
+	}
+	var w *world
+	var this value.Value
+	group := in.group()
+	if in.Object != nil {
+		var o object
+		if w, o, err = r.object(*in.Object); err != nil {
+			return nil, err
+		}
+		if this = o.v; in.Group == nil {
+			group = o.group
+		}
+	} else {
+		if w, err = r.in(in.World, in.Unique); err != nil {
+			return nil, err
+		}
+		this = w.in.Global().Self()
+	}
+	var v value.Value
+	var failed error
+	notFunction := false
+	as := wrapAs(in.ByValue, in.Preview)
+	e := w.do(in.Silent || in.Pure, 0, func(ctx context.Context) {
+		var args []value.Value
+		for _, a := range in.Args {
+			var x value.Value
+			if x, err = r.argument(ctx, w, a); err != nil {
+				return
+			}
+			args = append(args, x)
+		}
+		var code *v8.Code
+		if code, failed = w.in.CompileAt("("+in.Function+")", "", false); failed != nil {
+			return
+		}
+		var f value.Value
+		if in.Pure { // only a function: to say which one it is changes nothing
+			failed = w.in.Changes()
+			return
+		}
+		if f, _, failed = w.in.RunCode(ctx, code); failed != nil {
+			as = idOnly
+			return
+		}
+		if notFunction = !f.IsCallable(); !notFunction {
+			v, failed = w.in.Call(ctx, f, this, args)
+		}
+	}, func() {
+		switch {
+		case err != nil:
+		case notFunction:
+			err = errors.New("Given expression does not evaluate to a function")
+		case failed == nil && in.Await:
+			r.settle(c, w, v, group, as, false)
+		default:
+			result, err = r.wrapped(w, v, failed, group, as)
+		}
+	})
+	if e != nil {
+		return nil, e
+	}
+	return result, err
+}
+
+type callArgument struct {
+	Value          json.RawMessage `json:"value"`
+	Unserializable *string         `json:"unserializableValue"`
+	Object         *string         `json:"objectId"`
+}
+
+func (r *scripts) argument(ctx context.Context, w *world, a callArgument) (value.Value, error) {
+	src := ""
+	switch {
+	case a.Object != nil:
+		of, n, err := cutID(*a.Object)
+		if err != nil {
+			return value.Value{}, err
+		}
+		if of != w.id {
+			return value.Value{}, errors.New("Argument should belong to the same JavaScript world as target object")
+		}
+		o, ok := w.objects[n]
+		if !ok {
+			return value.Value{}, errors.New("Could not find object with given id")
+		}
+		return o.v, nil
+	case a.Unserializable != nil:
+		if src = *a.Unserializable; src == "NaN" || src == "Infinity" || src == "-Infinity" {
+			src = `Number("` + src + `")`
+		}
+	case len(a.Value) > 0:
+		src = "(" + string(a.Value) + ")"
+	default:
+		return value.Undefined(), nil
+	}
+	v, err := w.in.EvalOnce(ctx, src)
+	if err != nil {
+		return v, errors.New("Couldn't parse value object in call argument")
+	}
+	return v, nil
+}
+
+func (r *scripts) awaitPromise(c *Call) (any, error) {
+	var in struct {
+		how
+		Promise string `json:"promiseObjectId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, o, err := r.object(in.Promise)
+	if err != nil {
+		return nil, err
+	}
+	if o.v.Kind() != value.KindObject || o.v.Obj().PromiseData() == nil {
+		return nil, errors.New("Could not find promise with given id")
+	}
+	return nil, w.do(false, 0, func(context.Context) {
+		r.settle(c, w, o.v, o.group, wrapAs(in.ByValue, in.Preview), false)
+	}, func() {})
+}
+
+type property struct {
+	Name         string        `json:"name"`
+	Value        *RemoteObject `json:"value,omitempty"`
+	Writable     *bool         `json:"writable,omitempty"`
+	Get          *RemoteObject `json:"get,omitempty"`
+	Set          *RemoteObject `json:"set,omitempty"`
+	Configurable *bool         `json:"configurable,omitempty"`
+	Enumerable   *bool         `json:"enumerable,omitempty"`
+	Thrown       bool          `json:"wasThrown,omitempty"`
+	Own          bool          `json:"isOwn,omitempty"`
+	Symbol       *RemoteObject `json:"symbol,omitempty"`
+}
+
+func (r *scripts) getProperties(c *Call) (result any, err error) {
+	var in struct {
+		Object     string `json:"objectId"`
+		Own        bool   `json:"ownProperties"`
+		Accessors  bool   `json:"accessorPropertiesOnly"`
+		Preview    bool   `json:"generatePreview"`
+		NotIndexed bool   `json:"nonIndexedPropertiesOnly"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, o, err := r.object(in.Object)
+	if err != nil {
+		return nil, err
+	}
+	if !o.v.IsObject() {
+		return nil, errors.New("Value with given id is not an object")
+	}
+	e := w.do(true, 0, func(ctx context.Context) {
+		as := wrapAs(false, in.Preview)
+		tell := func(v value.Value, as wrap) *RemoteObject {
+			x, e := w.remote(v, o.group, as)
+			if e != nil && err == nil {
+				err = e
+			}
+			return x
+		}
+		all, failed := w.in.Properties(ctx, o.v, v8.PropertiesOf{Own: in.Own, Accessors: in.Accessors, NotIndexed: in.NotIndexed})
+		out := map[string]any{"result": []property{}}
+		result = out
+		if failed != nil {
+			var d *exceptionDetails
+			if _, d, err = w.thrown(failed, o.group); err == nil {
+				out["exceptionDetails"] = d
+			}
+			return
+		}
+		l := make([]property, 0, len(all))
+		for i := range all {
+			x := &all[i]
+			p := property{Name: x.Name, Configurable: &x.Configurable, Enumerable: &x.Enumerable, Own: x.Own}
+			if x.HasValue {
+				p.Value, p.Writable = tell(x.Value, as), &x.Writable
+			}
+			if x.HasGet {
+				p.Get = tell(x.Get, as)
+			}
+			if x.HasSet {
+				p.Set = tell(x.Set, as)
+			}
+			if x.Symbol.Kind() == value.KindSymbol {
+				p.Symbol = tell(x.Symbol, as)
+			}
+			if x.Err != nil {
+				if p.Value, _, _ = w.thrown(x.Err, o.group); p.Value != nil {
+					p.Thrown = true
+				}
+			}
+			l = append(l, p)
+		}
+		out["result"] = l
+		if !in.Accessors {
+			var inner []property
+			for _, x := range w.in.Inside(ctx, o.v) {
+				p := property{Name: x.Name}
+				if x.At != nil {
+					at, _ := json.Marshal(map[string]any{"scriptId": strconv.Itoa(x.At.Script), "lineNumber": x.At.Line, "columnNumber": x.At.Column})
+					p.Value = &RemoteObject{Type: "object", Subtype: "internal#location", Value: at, Description: "Object"}
+				} else {
+					p.Value = tell(x.Value, idOnly)
+				}
+				inner = append(inner, p)
+			}
+			if inner != nil {
+				out["internalProperties"] = inner
+			}
+		}
+		var private []property
+		for _, x := range w.in.Private(o.v, in.Accessors) {
+			p := property{Name: x.Name}
+			if x.HasValue {
+				p.Value = tell(x.Value, idOnly)
+			}
+			if x.HasGet {
+				p.Get = tell(x.Get, idOnly)
+			}
+			if x.HasSet {
+				p.Set = tell(x.Set, idOnly)
+			}
+			private = append(private, p)
+		}
+		if private != nil {
+			out["privateProperties"] = private
+		}
+	}, func() {})
+	if e != nil {
+		err = e
+	}
+	return result, err
+}
+
+func (r *scripts) releaseObject(c *Call) (any, error) {
+	var in struct {
+		Object string `json:"objectId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, _, err := r.object(in.Object)
+	if err != nil {
+		return nil, err
+	}
+	_, n, _ := cutID(in.Object)
+	delete(w.objects, n)
+	return nil, nil
+}
+
+func (r *scripts) releaseGroup(c *Call) (any, error) {
+	var in struct {
+		Group string `json:"objectGroup"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if r.w != nil {
+		r.w.release(in.Group)
+	}
+	return nil, nil
+}
+
+func (r *scripts) lexicalNames(c *Call) (any, error) {
+	var in struct {
+		World *int `json:"executionContextId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, err := r.in(in.World, nil)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"names": append([]string{}, w.in.LexicalNames()...)}, nil
+}
+
+func (r *scripts) compile(c *Call) (result any, err error) {
+	var in struct {
+		Expression string `json:"expression"`
+		URL        string `json:"sourceURL"`
+		Persist    bool   `json:"persistScript"`
+		World      *int   `json:"executionContextId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if !r.on {
+		return nil, errOff
+	}
+	w, err := r.in(in.World, nil)
+	if err != nil {
+		return nil, err
+	}
+	code, failed := w.in.CompileAt(in.Expression, in.URL, false)
+	if failed != nil {
+		_, d, err := w.thrown(failed, "")
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"exceptionDetails": d}, nil
+	}
+	if !in.Persist {
+		return nil, nil
+	}
+	id := code.Script().ID
+	r.compiled[id] = code
+	return map[string]any{"scriptId": strconv.Itoa(id)}, nil
+}
+
+func (r *scripts) runScript(c *Call) (result any, err error) {
+	var in struct {
+		how
+		Script string `json:"scriptId"`
+		World  *int   `json:"executionContextId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if !r.on {
+		return nil, errOff
+	}
+	id, _ := strconv.Atoi(in.Script)
+	code := r.compiled[id]
+	if code == nil {
+		return nil, errors.New("No script with given id")
+	}
+	w, err := r.in(in.World, nil)
+	if err != nil {
+		return nil, err
+	}
+	delete(r.compiled, id)
+	var v value.Value
+	var failed error
+	as := wrapAs(in.ByValue, in.Preview)
+	e := w.do(in.Silent, 0, func(ctx context.Context) {
+		if in.API {
+			defer r.lend(ctx, w)()
+		}
+		v, _, failed = w.in.RunCode(ctx, code)
+	}, func() {
+		if failed == nil && in.Await {
+			r.settle(c, w, v, in.group(), as, false)
+			return
+		}
+		result, err = r.wrapped(w, v, failed, in.group(), as)
+	})
+	if e != nil {
+		err = e
+	}
+	return result, err
+}
+
+func (r *scripts) discard(*Call) (any, error) {
+	if r.s.page != nil && r.s.page.Runtime != nil {
+		r.s.page.Runtime.ForgetMessages()
+	}
+	return nil, nil
+}
+
+func (r *scripts) isolateID(*Call) (any, error) {
+	w, err := r.world()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": strings.TrimPrefix(fmt.Sprintf("%p", w.in.Isolate), "0x")}, nil
+}
+
+// heap tells of the memory of all of Gomium: pages have none of their own.
+func (r *scripts) heap(*Call) (any, error) {
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	return map[string]any{"usedSize": m.HeapAlloc, "totalSize": m.HeapSys, "embedderHeapUsedSize": 0, "backingStorageSize": 0}, nil
+}
+
+func (r *scripts) details(c *Call) (any, error) {
+	var in struct {
+		Error string `json:"errorObjectId"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	w, o, err := r.object(in.Error)
+	if err != nil {
+		return nil, err
+	}
+	if o.v.Kind() != value.KindObject || !o.v.Obj().IsError {
+		return nil, errors.New("errorObjectId is not a JS error object")
+	}
+	x, d, err := w.thrown(w.in.Caught(o.v), o.group)
+	if err != nil {
+		return nil, err
+	}
+	s, _, _ := strings.Cut(x.Description, "\n    at ")
+	d.Text = "Uncaught " + s
+	return map[string]any{"exceptionDetails": d}, nil
+}
+
+func (r *scripts) addBinding(c *Call) (any, error) {
+	var in struct {
+		Name  string  `json:"name"`
+		World *int    `json:"executionContextId"`
+		In    *string `json:"executionContextName"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.World != nil && in.In != nil {
+		return nil, &Error{Code: invalidParams, Message: "executionContextName is mutually exclusive with executionContextId"}
+	}
+	w, err := r.world()
+	if err != nil {
+		return nil, err
+	}
+	if in.World != nil && *in.World != w.id {
+		return nil, &Error{Code: invalidParams, Message: "Cannot find execution context with given executionContextId"}
+	}
+	if in.World == nil && !slices.Contains(r.bindings, in.Name) {
+		r.bindings = append(r.bindings, in.Name)
+	}
+	r.bind(w, in.Name)
+	return nil, nil
+}
+
+// bind gives scripts a function that tells the client what it is called with.
+func (r *scripts) bind(w *world, name string) {
+	if w.bound[name] {
+		return
+	}
+	w.bound[name] = true
+	iso := w.in.Isolate
+	iso.SetGlobal(name, iso.NewFunction(name, 0, func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) != 1 || a[0].Kind() != value.KindString {
+			return value.Undefined(), iso.ThrowError("Error", "Invalid arguments: should be exactly one string.")
+		}
+		if w.bound[name] && !r.s.over {
+			r.s.Event("Runtime.bindingCalled", map[string]any{"name": name, "payload": a[0].Str(), "executionContextId": w.id})
+		}
+		return value.Undefined(), nil
+	}))
+}
+
+func (r *scripts) removeBinding(c *Call) (any, error) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	r.bindings = slices.DeleteFunc(r.bindings, func(s string) bool { return s == in.Name })
+	if r.w != nil {
+		delete(r.w.bound, in.Name)
+	}
+	return nil, nil
+}
+
+//go:embed console.js
+var consoleAPI string
+
+// lend gives scripts the functions of the console, such as $ and copy, but for the
+// names that the page has taken. The function it returns takes them back.
+func (r *scripts) lend(ctx context.Context, w *world) func() {
+	iso := w.in.Isolate
+	if !w.api.IsObject() {
+		make, err := iso.EvalInternal(ctx, consoleAPI, "devtools-console")
+		if err != nil {
+			return func() {}
+		}
+		host := iso.NewFunction("", 0, func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+			return r.asked(ctx, w, a), nil
+		})
+		if w.api, err = iso.Call(ctx, make, value.Undefined(), []value.Value{host}); err != nil {
+			return func() {}
+		}
+	}
+	g := iso.Global()
+	var lent []string
+	api := w.api.Obj()
+	for _, name := range api.OwnKeys(true) {
+		if _, has := g.Get(name); has || iso.Cells()[name] != nil {
+			continue
+		}
+		d := *api.GetOwnDescriptor(name)
+		if len(name) == 2 && name[0] == '$' && name != "$$" && name != "$x" { // $_ and $0 to $4 are values
+			v, _ := iso.Call(ctx, d.Value, value.Undefined(), nil)
+			d.Value = v
+		}
+		d.Enumerable, d.Configurable, d.Writable = false, true, true
+		g.DefineProperty(name, d)
+		lent = append(lent, name)
+	}
+	g.Moved()
+	return func() {
+		for _, name := range lent {
+			// One that the script has given a value since is the page's.
+			if d := g.GetOwnDescriptor(name); d != nil && !d.Enumerable && !d.IsAccessor() {
+				g.Delete(name)
+			}
+		}
+		g.Moved()
+	}
+}
+
+// asked is what a function of the console wants of the browser.
+func (r *scripts) asked(ctx context.Context, w *world, a []value.Value) value.Value {
+	if len(a) == 0 {
+		return value.Undefined()
+	}
+	arg := func(i int) value.Value {
+		if i < len(a) {
+			return a[i]
+		}
+		return value.Undefined()
+	}
+	switch what := a[0].ToString(); what {
+	case "last":
+		return w.last
+	case "node":
+		if i := int(arg(1).ToNumber()); i < len(r.nodes) {
+			v, _ := w.page.Runtime.NodeValue(ctx, r.nodes[i])
+			return v
+		}
+	case "inspect", "copy", "queryObjects":
+		if !r.on {
+			break
+		}
+		o, err := w.remote(arg(1), "", idOnly)
+		if err != nil {
+			break
+		}
+		hints := map[string]any{}
+		switch {
+		case what == "copy":
+			hints["copyToClipboard"] = true
+		case what == "queryObjects":
+			hints["queryObjects"] = true
+		case arg(2).Truthy():
+			hints["omitFocus"] = true
+		}
+		r.s.Event("Runtime.inspectRequested", map[string]any{"object": o, "hints": hints, "executionContextId": w.id})
+	}
+	return value.Undefined()
+}
+
+// InspectNode makes n what $0 is in the console.
+func (s *Session) InspectNode(n *dom.Node) {
+	r := s.run
+	r.nodes = append([]*dom.Node{n}, r.nodes[:min(len(r.nodes), 4)]...)
+}
+
+// NodeObject is n as a value of the page's scripts, for commands such as
+// DOM.resolveNode. The object belongs to the group.
+func (s *Session) NodeObject(n *dom.Node, group string) (o *RemoteObject, err error) {
+	w, err := s.run.world()
+	if err != nil {
+		return nil, err
+	}
+	w.page.Runtime.Do(false, 0, func(ctx context.Context) {
+		var v value.Value
+		if v, err = w.page.Runtime.NodeValue(ctx, n); err == nil {
+			o, err = w.remote(v, group, idOnly)
+		}
+	})
+	return o, err
+}
+
+// ObjectNode is the node that has the object's id, or an error as Chromium's.
+func (s *Session) ObjectNode(id string) (*dom.Node, error) {
+	_, o, err := s.run.object(id)
+	if err != nil {
+		return nil, err
+	}
+	n := js.NodeOf(o.v)
+	if n == nil {
+		return nil, errors.New("Object id doesn't reference a Node")
+	}
+	return n, nil
+}
+
+// ObjectValue is the value with the object's id, and the page's engine.
+func (s *Session) ObjectValue(id string) (value.Value, *v8.Inspector, error) {
+	w, o, err := s.run.object(id)
+	if err != nil {
+		return value.Value{}, nil, err
+	}
+	return o.v, w.in, nil
+}

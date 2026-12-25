@@ -1,0 +1,573 @@
+package devtools
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8"
+	"godeep/pkg/web/v8/ignition"
+	"godeep/pkg/web/v8/value"
+)
+
+// What the protocol tells of the values of scripts (V8's injected-script.cc and
+// value-mirror.cc).
+
+// RemoteObject is a value of a script. One that isn't plain data has an id, by which
+// later commands name it.
+type RemoteObject struct {
+	Type           string          `json:"type"`
+	Subtype        string          `json:"subtype,omitempty"`
+	ClassName      string          `json:"className,omitempty"`
+	Value          json.RawMessage `json:"value,omitempty"`
+	Unserializable string          `json:"unserializableValue,omitempty"`
+	Description    string          `json:"description,omitempty"`
+	ObjectID       string          `json:"objectId,omitempty"`
+	Preview        *preview        `json:"preview,omitempty"`
+}
+
+type preview struct {
+	Type        string            `json:"type"`
+	Subtype     string            `json:"subtype,omitempty"`
+	Description string            `json:"description"`
+	Overflow    bool              `json:"overflow"`
+	Properties  []propertyPreview `json:"properties"`
+	Entries     *[]entryPreview   `json:"entries,omitempty"`
+}
+
+type propertyPreview struct {
+	Name         string   `json:"name"`
+	Type         string   `json:"type"`
+	Value        *string  `json:"value,omitempty"`
+	ValuePreview *preview `json:"valuePreview,omitempty"`
+	Subtype      string   `json:"subtype,omitempty"`
+}
+
+type entryPreview struct {
+	Key   *preview `json:"key,omitempty"`
+	Value *preview `json:"value"`
+}
+
+// world is where the scripts of a page run, for one session.
+type world struct {
+	id      int
+	page    *content.Page
+	in      *v8.Inspector
+	objects map[int]object
+	groups  map[string][]int
+	next    *int        // counts the objects of the session
+	last    value.Value // what the console's last expression gave, $_
+	api     value.Value // the functions of the console
+	stop    func()
+	bound   map[string]bool
+}
+
+type object struct {
+	v     value.Value
+	group string
+}
+
+// How a value is told.
+type wrap int
+
+const (
+	idOnly wrap = iota
+	withPreview
+	byValue
+)
+
+func wrapAs(byVal, previewed bool) wrap {
+	switch {
+	case byVal:
+		return byValue
+	case previewed:
+		return withPreview
+	}
+	return idOnly
+}
+
+func newInspector(r *js.Runtime) *v8.Inspector {
+	in := &v8.Inspector{Isolate: r.V8()}
+	in.Client = func(v value.Value) (string, string) { return client(in, v) }
+	return in
+}
+
+// client is what blink says of its objects (thread_debugger_common_impl.cc).
+func client(in *v8.Inspector, v value.Value) (subtype, text string) {
+	if v.Kind() != value.KindObject {
+		return "", ""
+	}
+	if n := js.NodeOf(v); n != nil {
+		return "node", nodeText(n)
+	}
+	o := v.Obj()
+	if o.IsError && in.ClassName(v) == "DOMException" {
+		return "error", ""
+	}
+	class := in.ClassName(v)
+	switch class {
+	case "NodeList", "RadioNodeList", "DOMTokenList", "HTMLCollection", "HTMLOptionsCollection", "HTMLFormControlsCollection", "HTMLAllCollection":
+		return "array", ""
+	case "Blob", "File":
+		return "blob", class
+	case "TrustedHTML", "TrustedScript", "TrustedScriptURL":
+		if s, err := ignition.ToStr(in.Context(), in.Isolate, v); err == nil {
+			return "trustedtype", s
+		}
+	}
+	return "", ""
+}
+
+func nodeText(n *dom.Node) string {
+	switch name, doctype := js.NodeName(n); {
+	case doctype:
+		return "<!DOCTYPE " + name + ">"
+	case strings.HasPrefix(name, "#"):
+		return name
+	default:
+		s := n.Tag
+		if id := n.Get("id"); id != "" {
+			s += "#" + id
+		}
+		for _, c := range n.Classes() {
+			s += "." + c
+		}
+		return s
+	}
+}
+
+func text(s string) json.RawMessage {
+	b, _ := json.Marshal(s)
+	return b
+}
+
+func typeName(v value.Value) string {
+	switch v.Kind() {
+	case value.KindArray, value.KindObject:
+		if v.IsCallable() {
+			return "function"
+		}
+		return "object"
+	}
+	return v.Typeof()
+}
+
+// remote tells of v, which goes in the group.
+func (w *world) remote(v value.Value, group string, as wrap) (*RemoteObject, error) {
+	r := &RemoteObject{Type: typeName(v)}
+	switch v.Kind() {
+	case value.KindUndefined:
+		return r, nil
+	case value.KindNull:
+		r.Subtype, r.Value = "null", json.RawMessage("null")
+		return r, nil
+	case value.KindBool:
+		r.Value = json.RawMessage(v.ToString())
+		return r, nil
+	case value.KindString:
+		r.Value = text(v.Str())
+		return r, nil
+	case value.KindNumber, value.KindSmi:
+		r.Description = w.in.Text(w.in.Context(), v)
+		if n := v.ToNumber(); math.IsNaN(n) || math.IsInf(n, 0) || n == 0 && math.Signbit(n) {
+			r.Unserializable = r.Description
+		} else {
+			r.Value = json.RawMessage(r.Description)
+			if !json.Valid(r.Value) {
+				r.Value, _ = json.Marshal(n)
+			}
+		}
+		return r, nil
+	case value.KindBigInt:
+		r.Unserializable, r.Description = v.ToString()+"n", w.in.Text(w.in.Context(), v)
+		return r, nil
+	case value.KindSymbol:
+		if as == byValue {
+			return nil, errors.New("Object couldn't be returned by value")
+		}
+		r.Description, r.ObjectID = w.in.Text(w.in.Context(), v), w.bind(v, group)
+		return r, nil
+	}
+	if as == byValue {
+		b, err := w.json(v, 1000)
+		if err != nil {
+			return nil, err
+		}
+		r.Value = b
+		return r, nil
+	}
+	r.ClassName = w.in.ClassName(v)
+	if r.Type == "function" {
+		if v.Kind() == value.KindFunction {
+			r.Description = w.in.FunctionText(v.Fn())
+		} else if r.Subtype, r.Description = w.in.Describe(w.in.Context(), v); r.Subtype == "array" {
+			r.Type = "object" // document.all
+		} else {
+			r.Subtype = ""
+		}
+	} else {
+		r.Subtype, r.Description = w.in.Describe(w.in.Context(), v)
+		if as == withPreview {
+			names, indices := 5, 100
+			r.Preview = w.preview(v, r.Subtype, r.Description, false, false, &names, &indices)
+		}
+	}
+	r.ObjectID = w.bind(v, group)
+	return r, nil
+}
+
+func (w *world) bind(v value.Value, group string) string {
+	*w.next++
+	n := *w.next
+	w.objects[n] = object{v, group}
+	if group != "" {
+		w.groups[group] = append(w.groups[group], n)
+	}
+	return fmt.Sprintf("1.%d.%d", w.id, n)
+}
+
+func (w *world) release(group string) {
+	if group == "console" {
+		w.last = value.Undefined()
+	}
+	for _, n := range w.groups[group] {
+		delete(w.objects, n)
+	}
+	delete(w.groups, group)
+}
+
+func cutID(id string) (world, n int, err error) {
+	p := strings.Split(id, ".")
+	if len(p) == 3 {
+		world, _ = strconv.Atoi(p[1])
+		n, _ = strconv.Atoi(p[2])
+	}
+	if world == 0 || n == 0 {
+		return 0, 0, errors.New("Invalid remote object id")
+	}
+	return world, n, nil
+}
+
+// json is v by value, which may run its getters.
+func (w *world) json(v value.Value, deep int) (json.RawMessage, error) {
+	if deep <= 0 {
+		return nil, errors.New("Object reference chain is too long")
+	}
+	ctx := w.in.Context()
+	switch v.Kind() {
+	case value.KindUndefined, value.KindNull:
+		return json.RawMessage("null"), nil
+	case value.KindBool:
+		return json.RawMessage(v.ToString()), nil
+	case value.KindNumber, value.KindSmi:
+		n := v.ToNumber()
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return json.RawMessage("null"), nil
+		}
+		return json.Marshal(n)
+	case value.KindString:
+		return text(v.Str()), nil
+	case value.KindArray:
+		b := []byte{'['}
+		for i := range v.Arr().Len() {
+			x, err := ignition.GetIdx(ctx, w.in.Isolate, v, i)
+			if err != nil {
+				return nil, &Error{Code: internalError, Message: "Internal error"}
+			}
+			e, err := w.json(x, deep-1)
+			if err != nil {
+				return nil, err
+			}
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(b, e...)
+		}
+		return append(b, ']'), nil
+	case value.KindObject, value.KindFunction:
+		keys, err := ignition.OwnKeys(ctx, w.in.Isolate, v)
+		if err != nil {
+			return nil, &Error{Code: internalError, Message: "Internal error"}
+		}
+		b := []byte{'{'}
+		for _, k := range keys {
+			if value.IsSymbolKey(k) {
+				continue
+			}
+			d, err := ignition.GetOwn(ctx, w.in.Isolate, v, k)
+			if err == nil && (d == nil || !d.Enumerable) {
+				continue
+			}
+			var x value.Value
+			if err == nil {
+				x, err = ignition.GetV(ctx, w.in.Isolate, v, k)
+			}
+			if err != nil {
+				return nil, &Error{Code: internalError, Message: "Internal error"}
+			}
+			if x.Kind() == value.KindUndefined {
+				continue
+			}
+			e, err := w.json(x, deep-1)
+			if err != nil {
+				return nil, err
+			}
+			if len(b) > 1 {
+				b = append(b, ',')
+			}
+			b = append(append(append(b, text(k)...), ':'), e...)
+		}
+		return append(b, '}'), nil
+	}
+	return nil, errors.New("Object couldn't be returned by value")
+}
+
+func (w *world) propertyPreview(name string, v value.Value) propertyPreview {
+	p := propertyPreview{Name: name, Type: typeName(v)}
+	s := ""
+	switch v.Kind() {
+	case value.KindNull:
+		p.Subtype, s = "null", "null"
+	case value.KindString:
+		s = v8.Short(v.Str(), true)
+	case value.KindArray, value.KindObject, value.KindFunction:
+		if p.Type == "function" {
+			break
+		}
+		p.Subtype, s = w.in.Describe(w.in.Context(), v)
+		s = v8.Short(s, p.Subtype == "regexp")
+	case value.KindBigInt:
+		s = v8.Short(w.in.Text(w.in.Context(), v), true)
+	default:
+		s = v8.Short(w.in.Text(w.in.Context(), v), false)
+	}
+	p.Value = &s
+	return p
+}
+
+// entryPreview is the preview of a key or a value in a collection.
+func (w *world) entryPreview(v value.Value, names, indices *int) *preview {
+	p := &preview{Type: typeName(v), Properties: []propertyPreview{}}
+	switch {
+	case v.Kind() == value.KindNull:
+		p.Subtype, p.Description = "null", "null"
+	case p.Type == "function", !v.IsObject():
+		p.Description = w.in.Text(w.in.Context(), v)
+		if v.Kind() == value.KindString {
+			p.Description = v8.Short(p.Description, true)
+		}
+	default:
+		sub, s := w.in.Describe(w.in.Context(), v)
+		return w.preview(v, sub, s, true, false, names, indices)
+	}
+	return p
+}
+
+// innerShown are the internal properties that previews have, by the kind of object.
+var innerShown = map[string]bool{"[[PrimitiveValue]]": true, "[[PromiseState]]": true, "[[PromiseResult]]": true,
+	"[[GeneratorState]]": true, "[[WeakRefTarget]]": true, "[[ModuleStatus]]": true}
+
+func (w *world) preview(v value.Value, subtype, description string, forEntry, forTable bool, names, indices *int) *preview {
+	p := &preview{Type: "object", Subtype: subtype, Description: description, Properties: []propertyPreview{}}
+	ctx := w.in.Context()
+	take := func(limit *int) bool {
+		if *limit == 0 {
+			p.Overflow = true
+			return false
+		}
+		*limit--
+		return true
+	}
+	for v.Kind() == value.KindObject && subtype == "proxy" {
+		d := v.Obj().ProxyData()
+		if d == nil || d.Host {
+			break
+		}
+		v = d.Target
+	}
+	if !v.IsObject() {
+		return p
+	}
+	for _, x := range w.in.Inside(ctx, v) {
+		if innerShown[x.Name] {
+			if !take(names) {
+				break
+			}
+			p.Properties = append(p.Properties, w.propertyPreview(x.Name, x.Value))
+		}
+	}
+	for _, x := range w.in.Private(v, false) {
+		if !take(names) {
+			break
+		}
+		if x.HasValue {
+			p.Properties = append(p.Properties, w.propertyPreview(x.Name, x.Value))
+		} else {
+			p.Properties = append(p.Properties, propertyPreview{Name: x.Name, Type: "accessor"})
+		}
+	}
+	hide, skip := "", 0
+	if _, ok := w.in.ArrayLike(v); ok {
+		hide = "length"
+	} else if s, ok := stringOf(v); ok {
+		hide, skip = "length", len(value.UTF16(s))+1
+	} else if w.in.Client != nil {
+		if sub, _ := w.in.Client(v); sub == "array" {
+			hide = "length"
+		}
+	}
+	all, _ := w.in.Properties(ctx, v, v8.PropertiesOf{})
+	for i := range all {
+		x := &all[i]
+		if x.Err != nil || !x.HasValue && !x.Get.IsCallable() || !x.Own && !x.Synthetic || x.Name == "constructor" || x.Name == hide {
+			continue
+		}
+		limit := names
+		if x.Index {
+			if skip > 0 {
+				if skip--; skip > 0 {
+					continue
+				}
+			}
+			limit = indices
+		}
+		if !take(limit) {
+			break
+		}
+		if !x.HasValue {
+			p.Properties = append(p.Properties, propertyPreview{Name: x.Name, Type: "accessor"})
+			continue
+		}
+		pp := w.propertyPreview(x.Name, x.Value)
+		if forTable && x.Value.IsObject() && pp.Type == "object" {
+			most, too := 1000, 1000
+			sub, s := w.in.Describe(ctx, x.Value)
+			pp.ValuePreview = w.preview(x.Value, sub, s, false, false, &most, &too)
+		}
+		p.Properties = append(p.Properties, pp)
+	}
+	l, more, _ := w.in.Entries(v, 5)
+	p.Overflow = p.Overflow || more
+	switch {
+	case len(l) == 0:
+	case forEntry:
+		p.Overflow = true
+	default:
+		es := []entryPreview{}
+		for _, e := range l {
+			x := entryPreview{Value: w.entryPreview(e.Value, names, indices)}
+			if e.HasKey {
+				x.Key = w.entryPreview(e.Key, names, indices)
+			}
+			es = append(es, x)
+		}
+		p.Entries = &es
+	}
+	return p
+}
+
+// stringOf is the text in a String object.
+func stringOf(v value.Value) (string, bool) {
+	if v.Kind() == value.KindObject {
+		if p, ok := v.Obj().Data.(*value.Value); ok && p.Kind() == value.KindString {
+			return p.Str(), true
+		}
+	}
+	return "", false
+}
+
+// table is what console.table is told with: previews of the rows, with only the
+// columns if there are any.
+func (w *world) table(v value.Value, columns []string) (*RemoteObject, error) {
+	r, err := w.remote(v, "console", idOnly)
+	if err != nil || r.Type != "object" {
+		return r, err
+	}
+	names, indices := 1000, 1000
+	r.Preview = w.preview(v, r.Subtype, r.Description, false, true, &names, &indices)
+	if len(columns) == 0 {
+		return r, nil
+	}
+	for _, row := range r.Preview.Properties {
+		if row.ValuePreview == nil {
+			continue
+		}
+		l := []propertyPreview{}
+		seen := map[string]bool{}
+		for _, c := range columns {
+			for _, x := range row.ValuePreview.Properties {
+				if x.Name == c && !seen[c] {
+					seen[c] = true
+					l = append(l, x)
+				}
+			}
+		}
+		row.ValuePreview.Properties = l
+	}
+	return r, nil
+}
+
+type callFrame struct {
+	Function string `json:"functionName"`
+	Script   string `json:"scriptId"`
+	URL      string `json:"url"`
+	Line     int    `json:"lineNumber"`
+	Column   int    `json:"columnNumber"`
+}
+
+type stackTrace struct {
+	Frames []callFrame `json:"callFrames"`
+}
+
+func trace(r *js.Runtime, l []v8.Frame) *stackTrace {
+	if len(l) == 0 {
+		return nil
+	}
+	t := &stackTrace{}
+	for _, f := range l {
+		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), r.URLOf(f.Script), f.Line, f.Column})
+	}
+	return t
+}
+
+type exceptionDetails struct {
+	ID        int           `json:"exceptionId"`
+	Text      string        `json:"text"`
+	Line      int           `json:"lineNumber"`
+	Column    int           `json:"columnNumber"`
+	Script    string        `json:"scriptId,omitempty"`
+	URL       string        `json:"url,omitempty"`
+	Stack     *stackTrace   `json:"stackTrace,omitempty"`
+	Exception *RemoteObject `json:"exception,omitempty"`
+	World     int           `json:"executionContextId,omitempty"`
+}
+
+// thrown tells of an exception as evaluate does: what was thrown, and its details.
+func (w *world) thrown(err error, group string) (*RemoteObject, *exceptionDetails, error) {
+	real, _ := w.in.Thrown(err)
+	var je *ignition.JSException
+	if !errors.As(real, &je) {
+		return nil, nil, errors.New("Execution was terminated")
+	}
+	as := withPreview
+	if je.Val.Kind() == value.KindObject && je.Val.Obj().IsError {
+		as = idOnly
+	}
+	r, e := w.remote(je.Val, group, as)
+	if e != nil {
+		return nil, nil, e
+	}
+	src, line, col, frames := w.in.Fault(err)
+	d := &exceptionDetails{ID: w.page.Runtime.NextFault(), Text: "Uncaught", Line: max(line, 0), Column: max(col, 0), Stack: trace(w.page.Runtime, frames)}
+	if src != nil {
+		d.Script = strconv.Itoa(src.ID)
+	}
+	d.Exception, e = w.remote(je.Val, group, as)
+	return r, d, e
+}

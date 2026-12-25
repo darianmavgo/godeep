@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"weak"
 
 	"godeep/pkg/web/v8/ast"
 	"godeep/pkg/web/v8/collate"
@@ -128,6 +129,8 @@ type Isolate struct {
 	modules      map[string]*module // by URL, and type if not JavaScript
 	asyncModules int                // counts modules as they become async
 	metas        map[*ignition.Source]*value.Object
+	sources      []weak.Pointer[ignition.Source] // see Scripts
+	lastScript   int
 	Console      []string
 	OSRCount     int
 	LoopEntries  int // how often a running loop went on in Turboshaft code

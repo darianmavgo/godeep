@@ -81,30 +81,46 @@
     };
     try { return text(a); } catch (_) { return ""; }
   }).join(" ");
-  const say = (level, a, otherwise) => {
-    if (a.length) __console(level, fmt(a), logged(a)); else if (otherwise) __console(level, otherwise);
+  // Each call has Chromium's type for the developer tools, and its level for the log.
+  const say = (type, level, a, otherwise) => {
+    if (a.length) __console(level, fmt(a), logged(a), type, a); else if (otherwise) __console(level, otherwise, otherwise, type, [otherwise]);
   };
+  const line = (type, level, text, more) => {
+    const a = [text, ...more];
+    __console(level, fmt(a), logged(a), type, a);
+  };
+  // labelOf is the label of a counter or a timer: one that can't be a string is not reported.
+  const labelOf = (a) => a.length === 0 || a[0] === undefined ? "default" : text0(a[0]);
   const counts = new Map(), timesStart = new Map();
   define(g, "console", {
-    log: (...a) => say("log", a),
-    info: (...a) => say("info", a),
-    debug: (...a) => say("debug", a),
-    warn: (...a) => say("warn", a),
-    error: (...a) => say("error", a),
-    trace: (...a) => say("debug", a, "console.trace"),
-    dir: (...a) => say("log", a),
-    table: (...a) => say("log", a),
-    group: (...a) => say("log", a, "console.group"),
-    groupCollapsed: (...a) => say("log", a, "console.groupCollapsed"),
-    groupEnd: (...a) => __console("log", null, a.length ? logged(a) : "console.groupEnd"),
-    clear() {},
-    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert"); },
-    count: (l = "default") => { const n = (counts.get(l) || 0) + 1; counts.set(l, n); __console("log", l + ": " + n); },
-    countReset: (l = "default") => counts.delete(l),
-    time: (l = "default") => timesStart.set(l, __now()),
-    timeEnd: (l = "default") => { __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"); timesStart.delete(l); },
-    timeLog: (l = "default") => __console("log", l + ": " + (__now() - (timesStart.get(l) || 0)) + " ms"),
-    dirxml: (...a) => say("log", a),
+    log: (...a) => say("log", "log", a),
+    info: (...a) => say("info", "info", a),
+    debug: (...a) => say("debug", "debug", a),
+    warn: (...a) => say("warning", "warn", a),
+    error: (...a) => say("error", "error", a),
+    trace: (...a) => say("trace", "debug", a, "console.trace"),
+    dir: (...a) => say("dir", "log", a),
+    table: (...a) => say("table", "log", a),
+    group: (...a) => say("startGroup", "log", a, "console.group"),
+    groupCollapsed: (...a) => say("startGroupCollapsed", "log", a, "console.groupCollapsed"),
+    groupEnd: (...a) => { if (!a.length) a = ["console.groupEnd"]; __console("log", null, logged(a), "endGroup", a); },
+    clear: (...a) => { if (!a.length) a = ["console.clear"]; __console("log", null, null, "clear", a); },
+    assert: (c, ...a) => { if (!c) __console("error", "Assertion failed: " + fmt(a), a.length ? logged(a) : "console.assert", "assert", a.length ? a : ["console.assert"]); },
+    count: (...a) => { const l = labelOf(a), n = (counts.get(l) || 0) + 1; counts.set(l, n); line("count", "debug", l + ": " + n, []); },
+    countReset: (...a) => { const l = labelOf(a); if (!counts.delete(l)) line("warning", "warn", "Count for '" + l + "' does not exist", []); },
+    time: (...a) => { const l = labelOf(a); if (timesStart.has(l)) line("warning", "warn", "Timer '" + l + "' already exists", []); else timesStart.set(l, __now()); },
+    timeEnd: (...a) => {
+      const l = labelOf(a), from = timesStart.get(l);
+      if (from === undefined) return line("warning", "warn", "Timer '" + l + "' does not exist", []);
+      timesStart.delete(l);
+      line("timeEnd", "debug", l + ": " + (__now() - from) + " ms", []);
+    },
+    timeLog: (...a) => {
+      const l = labelOf(a), from = timesStart.get(l);
+      if (from === undefined) return line("warning", "warn", "Timer '" + l + "' does not exist", []);
+      line("log", "log", l + ": " + (__now() - from) + " ms", a.slice(1));
+    },
+    dirxml: (...a) => say("dirxml", "log", a),
     // These are for recordings of the developer tools; without one they do nothing.
     timeStamp() {},
     profile() {},
@@ -133,8 +149,8 @@
   };
   _int.__thrown = 0; // errors that nothing has caught
   // uncaught is what V8 says of e, for the log.
-  const uncaught = (info, e, before) => {
-    __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])));
+  const uncaught = (info, e, before, promise) => {
+    __console("error", before + fmt([e]), before + (info ? info[0].replace(/^Uncaught /, "") : logged([e])), promise ? "rejection" : "exception", [e, promise]);
   };
   _int.__reportError = (e, from) => {
     _int.__thrown++;
@@ -149,7 +165,7 @@
   const rejection = (type, promise, reason) =>
     !_int.__PromiseRejectionEvent || _int.__dispatchTo(g, new _int.__PromiseRejectionEvent(type, { promise, reason, cancelable: type === "unhandledrejection" }));
   _int.__reportRejection = (promise, reason) => {
-    if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ");
+    if (rejection("unhandledrejection", promise, reason)) uncaught(__caught(reason, true), reason, "Uncaught (in promise) ", promise);
   };
   _int.__rejectionHandled = (promise, reason) => { rejection("rejectionhandled", promise, reason); };
   const guard = (fn, thisArg, args) => {

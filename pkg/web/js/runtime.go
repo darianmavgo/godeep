@@ -79,8 +79,15 @@ type Runtime struct {
 	clock    Clock
 	virtual  *VirtualClock
 	console  Console
+	said     []*Message // see Watch
+	watchers []*Watcher
+	mute     int
 	insecure bool
 	shares   *Shares
+
+	// Notice, if set, is told instead of Console of what the browser itself says.
+	Notice    func(level, text string)
+	lastFault int
 
 	// Threw, if set, is told of each error that nothing has caught.
 	Threw func(Thrown)
@@ -561,6 +568,14 @@ func (r *Runtime) microtasks() {
 	r.rejections()
 }
 
+func (r *Runtime) notice(level, text string) {
+	if r.Notice != nil {
+		r.Notice(level, text)
+		return
+	}
+	r.console(level, text, "")
+}
+
 func (r *Runtime) report(err error) {
 	if r.ctx != nil && r.ctx.Err() != nil {
 		return // the page has been left
@@ -568,16 +583,17 @@ func (r *Runtime) report(err error) {
 	r.errs = append(r.errs, err)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		r.console("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.", "")
+		r.notice("warning", "A script ran for longer than "+r.TaskTimeout.String()+" and was stopped.")
 		return
 	case errors.Is(err, context.Canceled):
-		r.console("warning", "A script was stopped.", "")
+		r.notice("warning", "A script was stopped.")
 		return
 	}
 	r.thrown("error", err)
 	if r.dispatchUncaught(err) {
 		return
 	}
+	r.sayError(err, nil)
 	msg := "Uncaught " + strings.TrimPrefix(err.Error(), "Uncaught ")
 	var je *ignition.JSException
 	if real, _ := r.v8iso.Thrown(err); errors.As(real, &je) && je.Val.Kind() == value.KindObject && je.Val.Obj() != nil {
@@ -678,21 +694,7 @@ func (r *Runtime) registerCore() {
 	r.Register("__now", func(a []any) (any, error) {
 		return r.NowMS(), nil
 	})
-	r.Register("__console", func(a []any) (any, error) {
-		level, msg, log := "log", "", ""
-		if len(a) > 0 {
-			level = fmt.Sprint(a[0])
-		}
-		if len(a) > 1 && a[1] != nil {
-			msg = fmt.Sprint(a[1])
-			log = msg
-		}
-		if len(a) > 2 {
-			log = fmt.Sprint(a[2])
-		}
-		r.console(level, msg, log)
-		return nil, nil
-	})
+	r.initSaid()
 }
 
 // Timers that deepTimer others led to wait at least deepDelay, as in Blink

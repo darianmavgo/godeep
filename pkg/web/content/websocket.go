@@ -171,7 +171,7 @@ func (p *Page) openSocket(id int, address string, protocols []string) {
 		}
 		p.AddNetwork(e)
 		if err != nil {
-			p.AddConsole("error", fmt.Sprintf("WebSocket connection to '%s' failed: %v", address, err))
+			p.AddNote(FromNetwork, "error", fmt.Sprintf("WebSocket connection to '%s' failed: %v", address, err))
 			tell(true, "__wsClose", 1006, "", false, true)
 			return
 		}

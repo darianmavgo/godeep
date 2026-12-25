@@ -20,6 +20,7 @@ type Options struct {
 	ExperimentalRegexp bool     // V8's experimental regexp l flag
 	NestLimit          int      // parser nesting; 0 means 3000
 	Hide               bool     // a host script: properties with names such as _x are hidden
+	Repl               bool     // typed at a console: await is allowed, and makes Program.Async true
 }
 
 // CheckRegExp, when set, reports an error in a regular expression literal.
@@ -55,10 +56,13 @@ func parse(src string, opt Options, module *Module) (prog *Program, err error) {
 		p.lex.html = false
 		p.fn.async = true
 	}
+	if opt.Repl {
+		p.repl, p.fn.async = true, true
+	}
 	p.next()
 	prog = &Program{Src: src, Module: module}
 	prog.Body = p.body(TokEOF)
-	prog.Strict = p.fn.strict
+	prog.Strict, prog.Async = p.fn.strict, p.async
 	resolve(prog, opt, p)
 	return prog, nil
 }
@@ -148,6 +152,7 @@ type parser struct {
 	nestLimit          int
 	noIn               bool
 	module             *Module // nil in a script
+	repl, async        bool    // see Options.Repl
 	awaitAt            int     // the last place where await was read as a name, plus one; 0 if none
 	eval               bool    // eval code
 	names              int     // about how many names were read
@@ -352,6 +357,9 @@ func (p *parser) directivePrologue(end TokenKind) []Stmt {
 func (p *parser) awaits() {
 	if p.module != nil && p.fn.up == nil {
 		p.module.Async = true
+	}
+	if p.repl && p.fn.up == nil {
+		p.async = true
 	}
 }
 

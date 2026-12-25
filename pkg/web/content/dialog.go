@@ -90,7 +90,7 @@ func (p *Page) dialog(kind, message, text string) DialogAnswer {
 		return DialogAnswer{}
 	}
 	if d.forbidden {
-		p.AddConsole("error", "Ignored call to '"+kind+"()'. The document is sandboxed, and the 'allow-modals' keyword is not set.")
+		p.AddNote(FromSecurity, "error", "Ignored call to '"+kind+"()'. The document is sandboxed, and the 'allow-modals' keyword is not set.")
 		return DialogAnswer{}
 	}
 	if event := d.ending.Load(); event != nil {

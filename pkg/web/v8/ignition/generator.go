@@ -428,3 +428,34 @@ func AsyncFromSync(h Host, it, next V) V {
 	})
 	return value.FromObject(o)
 }
+
+// At is where the generator goes on, for tools: its function and the instruction.
+// The function is nil once it has ended.
+func (g *Generator) At() (*value.Function, int) {
+	if g.f == nil {
+		return nil, 0
+	}
+	return g.f.info.Fn, max(g.f.pc-1, 0)
+}
+
+// Function is what made the generator, or nil once it has ended.
+func (g *Generator) Function() *value.Function { f, _ := g.At(); return f }
+
+// This is the receiver of the generator's function.
+func (g *Generator) This() V {
+	if g.f == nil {
+		return V{}
+	}
+	return g.f.info.This
+}
+
+// State is what V8 calls the generator's state.
+func (g *Generator) State() string {
+	switch g.state {
+	case genDone:
+		return "closed"
+	case genRunning:
+		return "running"
+	}
+	return "suspended"
+}

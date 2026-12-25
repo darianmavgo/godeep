@@ -119,6 +119,7 @@ const (
 	invalidRequest = -32600
 	notFound       = -32601
 	invalidParams  = -32602
+	internalError  = -32603
 	serverError    = -32000
 )
 
@@ -138,6 +139,7 @@ type Session struct {
 	send   func(message []byte)
 	page   *content.Page
 	parts  map[string]Part
+	run    *scripts // the part for Runtime
 	over   bool
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
@@ -241,7 +243,7 @@ func (s *Session) Receive(message []byte) {
 		var result any
 		var err error
 		if !s.guard(m.Method, func() { result, err = do(c) }) {
-			result, err = nil, &Error{Code: -32603, Message: "Internal error"}
+			result, err = nil, &Error{Code: internalError, Message: "Internal error"}
 			c.later = false
 		}
 		if !c.later {
@@ -280,7 +282,7 @@ func (s *Session) write(m map[string]any) {
 		if m["id"] == nil {
 			return
 		}
-		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: -32603, Message: "Internal error"}})
+		b, _ = json.Marshal(map[string]any{"id": m["id"], "error": &Error{Code: internalError, Message: "Internal error"}})
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
