@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -256,7 +257,9 @@ func chromeLog(ctx context.Context, o logOptions, want string, s *logSite) ([]de
 	cmd := exec.CommandContext(ctx, o.chrome, "--headless=new", "--mute-audio", "--user-data-dir="+file("profile"), "--no-first-run",
 		"--no-default-browser-check", "--ignore-certificate-errors-spki-list="+pin, "--window-size=1280,800", "--disable-extensions",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--remote-debugging-port=0",
-		"--host-resolver-rules=MAP * "+hosts+" , EXCLUDE localhost , EXCLUDE 127.0.0.1",
+		// A relay of WebRTC isn't this server: Chromium 162's network service ends
+		// itself over an address that isn't the one it was told.
+		"--host-resolver-rules=MAP *-turn.* ~NOTFOUND , MAP *:443 "+hosts+" , MAP *:80 "+hosts+" , MAP * ~NOTFOUND , EXCLUDE localhost , EXCLUDE 127.0.0.1",
 		"--enable-logging", "--v=0", "--log-file="+file("chrome.log"),
 		"--log-net-log="+file("net.json"), "--net-log-capture-mode="+capture,
 		"--trace-startup=-*,devtools.timeline,blink.user_timing,v8", "--trace-startup-duration=0",
@@ -292,6 +295,9 @@ func chromeLog(ctx context.Context, o logOptions, want string, s *logSite) ([]de
 	case <-ended:
 	case <-time.After(45 * time.Second):
 		return nil, stop()
+	}
+	if b, err := os.ReadFile(file("chrome.log")); err == nil && bytes.Contains(b, []byte("Network service crashed")) {
+		return nil, errors.New("Chrome's network service crashed, and its log began anew")
 	}
 	events, browser, err := readLogs(dir, false, tools.storage)
 	if err != nil {
