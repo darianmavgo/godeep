@@ -16,10 +16,10 @@ import (
 
 func init() { Register("Emulation", newEmulation) }
 
-// Emulator is what a Target has too if it is a window: that keeps the device for the
+// DeviceKeeper is what a Target has too if it is a window: that keeps the device for the
 // pages to come, shows the page as Page.ShownScale and Page.ViewSize say, and forgets it
 // with nil. The session tells the page itself.
-type Emulator interface{ Emulate(*content.Emulation) }
+type DeviceKeeper interface{ Emulate(*content.Emulation) }
 
 type emulation struct {
 	s        *Session
@@ -116,7 +116,7 @@ func (e *emulation) apply() {
 }
 
 func (e *emulation) tell(n *content.Emulation) {
-	if w, ok := e.s.target.(Emulator); ok {
+	if w, ok := e.s.target.(DeviceKeeper); ok {
 		w.Emulate(n)
 	}
 	if p := e.s.page; p != nil {

@@ -40,8 +40,10 @@ func TestTasks(t *testing.T) {
 	s.Set(r)
 	end := p.Task()
 	in.Task()()
+	p.Task()() // nothing is done in it
+	p.Now(r, "x", Details, nil)
 	end()
-	if l := r.Take(); len(l) != 1 || l[0].Name != "RunTask" || in.Frame(r) != "F.1" || in.Process != p.Process {
+	if l := r.Take(); len(l) != 2 || l[1].Name != "RunTask" || in.Frame(r) != "F.1" || in.Process != p.Process {
 		t.Errorf("%+v, frame %s", l, in.Frame(r))
 	}
 }
