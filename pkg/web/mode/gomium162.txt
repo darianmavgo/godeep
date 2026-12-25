@@ -122,7 +122,6 @@ preference.profile.password_dismiss_compromised_alert	none	Gomium has no passwor
 preference.password_manager.biometric_authentication_filling	=	Gomium has no password manager, which comes to the same
 preference.webkit.webprefs.encrypted_media_enabled	none	Gomium plays no protected media
 preference.intl.app_locale	en-US	English only
-preference.net.network_prediction_options	=	the default is followed: pages say what to fetch before
 preference.signin.allowed_on_next_startup	none	needs Google's servers or an account
 preference.dns_over_https.mode	off	it asks the system's DNS server
 preference.dns_over_https.templates	none	Gomium asks the system's DNS server
@@ -148,6 +147,7 @@ preference.enable_do_not_track	=	never sent, which is the default; there is no s
 preference.universal_optout.enabled	=	never sent, which is the default; there is no switch
 preference.search.suggest_enabled	false	nothing typed is sent before Enter; suggestions come from history and bookmarks
 search.warmup	-	nothing is asked of the search engine before Enter
+search.ahead	false	nothing is asked of the search engine before Enter
 preference.url_keyed_anonymized_data_collection.enabled	=	needs Google's servers or an account, which comes to the same
 preference.price_tracking.email_notifications_enabled	=	needs Google's servers or an account, which comes to the same
 preference.browser.enable_spellchecking	none	Gomium checks no spelling

@@ -129,6 +129,10 @@ key	request.priority.suggest_typed	used	components/omnibox/browser/remote_sugges
 request.priority.suggest_typed	u=0, i
 key	request.priority.suggest_ahead	used	components/omnibox/browser/remote_suggestions_service.cc	-	suggestions for before anything is typed, asked for with the page, as measured
 request.priority.suggest_ahead	u=4, i
+key	request.priority.search_ahead	used	chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_request.cc	StartPrefetchRequest	results of what is typed, asked for before Enter (net::MEDIUM)
+request.priority.search_ahead	u=1, i
+key	request.priority.search_pressed	used	chrome/browser/preloading/prefetch/search_prefetch/search_prefetch_request.cc	StartPrefetchRequest	results of a suggestion that is pressed or was gone to (net::HIGHEST)
+request.priority.search_pressed	u=0, i
 key	request.search_capabilities	used	components/contextual_tasks/public/features.h	-	Chrome-Search-Capabilities-Version, which Google's sites get: the version of Chromium's panel for searching with AI, which Gomium doesn't have (docs/os/NotChromium.md); never where it uses its own name; "-" is none
 request.search_capabilities	1.6
 request.priority.fetch	u=1, i
@@ -313,6 +317,14 @@ key	suggestions.delay_ms	used	components/omnibox/browser/omnibox_field_trial.cc	
 suggestions.delay_ms	100
 key	search.warmup	used	chrome/browser/chrome_content_browser_client.cc	GetPrewarmUrl	the page that a tab asks for when the address bar is first used, if the search engine is of the same origin; - is none
 search.warmup	https://www.google.com/search/warmup.html
+key	search.ahead	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	kSearchPrefetchServicePrefetching	whether the results of a search are asked for before Enter: if the engine marks what is typed as likely, or when the mouse is held down or an arrow key leads to a suggestion (for engines that want that)
+search.ahead	true
+key	search.ahead_keep_ms	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchCachingLimit	how long such a page can be used
+search.ahead_keep_ms	60000
+key	search.ahead_most	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchMaxAttemptsPerCachingDuration	so many of them in that time
+search.ahead_most	7
+key	search.ahead_pause_ms	used	chrome/browser/preloading/prefetch/search_prefetch/field_trial_settings.cc	SearchPrefetchErrorBackoffDuration	none is asked for so long after one has failed
+search.ahead_pause_ms	60000
 key	newtab.shortcuts	used	components/ntp_tiles/constants.cc	kMaxNumCustomLinks	
 newtab.shortcuts	10
 key	newtab.most_visited	used	components/ntp_tiles/constants.cc	kMaxNumMostVisited	pages shown until the person has shortcuts of their own
@@ -491,7 +503,7 @@ key	preference.webkit.webprefs.encrypted_media_enabled	not used yet	chrome/brows
 preference.webkit.webprefs.encrypted_media_enabled	true
 key	preference.intl.app_locale	not used yet	chrome/browser/browser_process_impl.cc	-	English only; the header is request.accept_language
 preference.intl.app_locale	
-key	preference.net.network_prediction_options	not used yet	chrome/browser/preloading/preloading_prefs.cc	-	1: standard. the default is followed: pages say what to fetch before
+key	preference.net.network_prediction_options	used	chrome/browser/preloading/preloading_prefs.cc	-	1: standard, 2: off, so that no search is asked for ahead
 preference.net.network_prediction_options	1
 key	preference.signin.allowed_on_next_startup	not used yet	chrome/browser/signin/account_consistency_mode_manager.cc	-	needs Google's servers or an account
 preference.signin.allowed_on_next_startup	true
@@ -914,6 +926,7 @@ limits.video_buffer_megabytes	150
 mode	native	chromium162	As Gomium was before it had modes: Chrome 136 on a Mac, and values of its own
 preference.search.suggest_enabled	false
 search.warmup	-
+search.ahead	false
 limits.site_files_megabytes	1024
 limits.cache_storage_megabytes	256
 history.days	forever

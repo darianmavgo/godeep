@@ -180,12 +180,14 @@ func (w *Tab) handleAutocompleteKeys(gtx layout.Context) {
 			} else {
 				w.ac.selected = (w.ac.selected + 1) % n
 			}
+			w.aheadPressed(w.ac.selected)
 		case key.NameUpArrow:
 			if w.ac.selected <= 0 {
 				w.ac.selected = n - 1
 			} else {
 				w.ac.selected--
 			}
+			w.aheadPressed(w.ac.selected)
 		case key.NameEscape:
 			w.ac.dismiss()
 			return
@@ -206,6 +208,9 @@ func (w *Tab) handleAutocompleteClicks(gtx layout.Context) {
 			w.navigate(dest, true)
 			gtx.Execute(key.FocusCmd{Tag: &w.web.viewTag})
 			return
+		}
+		if w.ac.clicks[i].Pressed() {
+			w.aheadPressed(i)
 		}
 		if w.ac.clicks[i].Hovered() || w.ac.clicks[i].Pressed() {
 			anyHovered = true

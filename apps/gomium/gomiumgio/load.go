@@ -69,6 +69,8 @@ func (w *Tab) loadTarget(ctx, load context.Context, target string, from content.
 		if from.Origin != "" {
 			ask.Mode, ask.Dest, ask.InitiatorOrigin, ask.Referrer = "navigate", "document", from.Origin, from.Referrer
 			ask.Unasked = from.Alone
+		} else if view.cache == "" && !source {
+			ask.Ahead = w.win.early.take(engine, norm, time.Duration(f.Mode().Int("search.ahead_keep_ms"))*time.Millisecond)
 		}
 		load = fetch.WithScreen(load, fetch.Screen{Width: view.w, Height: view.h, Ratio: view.scale, Dark: true, Calm: css.ReducedMotion()}) // as pageOptions
 		if source {

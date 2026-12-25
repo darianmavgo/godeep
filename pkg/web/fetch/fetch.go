@@ -83,6 +83,9 @@ type Request struct {
 	// during the call. An error of OnBody ends the request. Do's result is as
 	// without them but for a Body over keep bytes, which is missing. For an
 	// answer that is kept already, or a failure before it, they are not called.
+	// Ahead, if set, gives the answer if it was asked for before. A nil one, or an
+	// error, has the request made.
+	Ahead  func(context.Context) (*Response, error)
 	OnHead func(*Response)
 	OnBody func([]byte) error
 	keep   int64       // for the cache
@@ -398,6 +401,10 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				site = fetchSiteValue(initU, r2.URL)
 			}
 			applyNavigationHeaders(r2.Header, meta.dest, site, !meta.unasked, r2.URL, m)
+			if meta.priority != "" {
+				r2.Header.Del("Priority")
+				applyPriority(r2.Header, meta.priority, r2.URL, m)
+			}
 			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
 				r2.Header.Del("Origin")
 				if r2.Body == nil {
@@ -758,6 +765,21 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
+	}
+	if r.Ahead != nil {
+		if had, err := r.Ahead(ctx); had != nil && err == nil {
+			res := *had
+			res.URL = u.String()
+			if r.OnHead != nil && r.OnBody != nil {
+				told := res
+				told.Body = nil
+				r.OnHead(&told)
+				if err := r.OnBody(res.Body); err != nil {
+					return nil, err
+				}
+			}
+			return &res, nil
+		}
 	}
 	res, err := f.doCached(ctx, r, method, u)
 	if res != nil && res.FromCache {
