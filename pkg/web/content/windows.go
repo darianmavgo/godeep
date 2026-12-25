@@ -577,6 +577,9 @@ func (p *Page) saves(n *dom.Node, to string) bool {
 		p.Console = append(p.Console, ConsoleEntry{Level: "error", Text: "Download is disallowed. The frame initiating or instantiating the download is sandboxed, but the flag 'allow-downloads' is not set. See https://www.chromestatus.com/feature/5706745674465280 for more details."})
 		return true
 	}
+	if name := n.Get("download"); p.leads(to, n, nil, nil, &name) {
+		return true
+	}
 	ask := WindowAsk{Do: WindowDownload, Window: p.win.top(), URL: to, From: p.Referral(to, n), Name: n.Get("download")}
 	if u.Scheme == "blob" && p.fetcher != nil {
 		if ask.Blob, err = p.fetcher.Do(p.ctxOrBG(), fetch.Request{Method: "GET", URL: to, InitiatorOrigin: p.initiator()}); err != nil {

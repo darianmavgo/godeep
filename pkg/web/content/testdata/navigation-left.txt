@@ -1,0 +1,45 @@
+A navigate 
+A beforeunload
+after reload()
+A pagehide
+A vis
+onload reload
+B navigate 
+B beforeunload
+after navigate()
+B pagehide
+B vis
+onload navigate
+after back()
+C beforeunload
+C navigate 
+C pagehide
+C vis
+onload back_forward
+D navigate 
+D beforeunload
+after location
+D pagehide
+D vis
+onload navigate
+E navigate 
+E beforeunload
+inner committed rejected InvalidStateError: navigate() cannot be called during unload or beforeunload.
+inner finished rejected InvalidStateError: navigate() cannot be called during unload or beforeunload.
+E pagehide
+E vis
+onload navigate
+F navigate 
+F beforeunload
+F pagehide
+F vis
+onload navigate
+false  -1 4 about:blank
+G beforeunload
+G navigate 
+G pagehide
+G vis
+onload back_forward
+http://127.0.0.1:8137/navigation0.html?2 4
+["","","",-1,false]  0 false
+end

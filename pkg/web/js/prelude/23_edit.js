@@ -719,9 +719,9 @@
   for (const k of Object.keys(looks)) commands[k.toLowerCase()] = (h, v) => (looks[k].attr || looks[k].style ? v !== "" && dress(h, k, v, true) : dress(h, k, undefined, true));
   const clip = { copy: true, cut: true };
   const anywhere = /^(stylewithcss|usecss|defaultparagraphseparator|enable)/;
-  const field = () => { const e = _int.__inField && doc.activeElement; return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
+  const field = () => { const e = _int.__inField && _int.__focusedOrBody(); return e && /^(input|textarea)$/.test(e.localName) ? e : null; };
   const target = () => {
-    const e = doc.activeElement; // what it said may have been replaced
+    const e = _int.__focusedOrBody(); // what it said may have been replaced
     if (e && selection.rangeCount && !selection.focusNode.isConnected) _int.__focusedArea(e);
     return selection.rangeCount ? hostOf(selection.focusNode) : null;
   };
@@ -830,7 +830,7 @@
   _int.__picked = (told) => {
     _int.__inField = false;
     const host = told ? null : hostOf(selection.focusNode);
-    if (host && host !== doc.activeElement && host !== doc.body) host.focus({ preventScroll: true });
+    if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
   // modify moves the selection as a key would.
