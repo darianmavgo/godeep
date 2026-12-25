@@ -22,7 +22,7 @@ type wrapPoint struct {
 // last line would be a single short word.
 func prettyStarts(atoms []atom, first, limit, font float64, most int) (starts []int) {
 	for i := range atoms {
-		if a := &atoms[i]; a.kind == atomFloat || a.kind == atomWord && a.wrap && a.st.WordBreak == "break-all" {
+		if a := &atoms[i]; a.kind == atomFloat || a.kind == atomWord && a.wrap && (a.st.WordBreak == "break-all" || a.st.LineBreak == "anywhere") {
 			return nil
 		}
 	}

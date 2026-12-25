@@ -199,6 +199,10 @@ func TestAutomaticSignInOff(t *testing.T) {
 	}
 	r.do(ask)
 	r.until("the answer", func() bool { return r.eval(`got`) == "null" })
+	r.do(strings.Replace(ask, "silent", "optional", 1))
+	r.until("the question", r.asks)
+	r.pushes("Sign in")
+	r.until("the answer", func() bool { return r.eval(`got`) == "ann" })
 	r.win.tab().navigate(passwordsPrefs, true)
 	r.run()
 	if got := r.eval(`auto.ariaChecked`); got != "false" {
@@ -207,6 +211,13 @@ func TestAutomaticSignInOff(t *testing.T) {
 	r.do(`auto.click(); 1`)
 	if r.value(autoSignIn) != "true" {
 		t.Error("the setting can't be turned on")
+	}
+	r.win.tab().navigate(srv.URL+"/", true)
+	r.run()
+	r.do(strings.Replace(ask, "silent", "optional", 1))
+	r.until("the answer without a question", func() bool { return r.eval(`got`) == "ann" })
+	if r.asks() {
+		t.Error("it asks")
 	}
 }
 

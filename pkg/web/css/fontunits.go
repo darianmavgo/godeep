@@ -95,12 +95,12 @@ func fontUnit(s string) string {
 	}
 	n := 0
 	for n < len(s) && isIdent(s[n]) {
-		if n++; n > 3 {
+		if n++; n > 4 {
 			return ""
 		}
 	}
 	switch u := strings.ToLower(s[:n]); u {
-	case "ch", "ex", "cap", "ic", "lh", "rlh":
+	case "ch", "ex", "cap", "ic", "lh", "rlh", "rch", "rex", "rcap", "ric":
 		return u
 	}
 	return ""
@@ -171,10 +171,22 @@ func (u *fontUnits) toPx(v string, font, line *Style, root bool) string {
 			of = font.FontSize
 		case "lh":
 			of = u.line(line)
-		case "rlh":
-			of = u.line(line)
+		case "rlh", "rch", "rex", "rcap", "ric": // zoomText has made the number larger already
+			font, line := font, line
 			if u != nil && u.root != nil && !root {
-				of, u.byRoot = u.line(u.root), true
+				font, line, u.byRoot = u.root, u.root, true
+			}
+			switch unit {
+			case "rlh":
+				of = u.line(line) / line.Zoomed()
+			case "rch":
+				of = u.of(font).Zero / font.Zoomed()
+			case "rex":
+				of = u.of(font).X / font.Zoomed()
+			case "rcap":
+				of = u.of(font).Cap / font.Zoomed()
+			case "ric":
+				of = font.FontSize / font.Zoomed()
 			}
 		}
 		b.WriteString(v[at:start])
@@ -225,7 +237,7 @@ func (s *Styler) FontsChanged() bool {
 func (u *fontUnits) rooted(st *Style) bool {
 	old := u.root
 	u.root = st
-	if !u.byRoot || old == nil || u.line(old) == u.line(st) {
+	if !u.byRoot || old == nil || u.line(old) == u.line(st) && u.of(old) == u.of(st) && old.zoomed == st.zoomed {
 		return false
 	}
 	u.gen++

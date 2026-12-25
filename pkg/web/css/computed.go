@@ -21,10 +21,8 @@ type Used struct {
 
 var sideNames = [4]string{"top", "right", "bottom", "left"}
 
-// Computed is the value getComputedStyle gives for a property (CSSOM 9), with
-// used the element's box, nil if it has none. It is "" for a property Gomium
-// doesn't know.
-func (st *Style) Computed(prop string, used *Used) string {
+// zoomedText is Computed with the lengths as they are used.
+func (st *Style) zoomedText(prop string, used *Used) string {
 	if strings.HasPrefix(prop, "--") {
 		return strings.TrimSpace(resolveVars(st.Vars.Get(prop), st.Vars, 0))
 	}
@@ -42,9 +40,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return st.Display
 	case "color":
-		return cssColor(st.Color)
+		return st.ink()
 	case "background-color":
-		return cssColor(st.Background)
+		return st.colorText(propBackgroundColor, st.Background)
 	case "background-image":
 		return picturesText(st.BG, st)
 	case "text-decoration-line":
@@ -53,27 +51,27 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Decoration.Style, "solid")
 	case "text-decoration-color":
 		if st.Decoration.HasColor {
-			return cssColor(st.Decoration.Color)
+			return st.colorText(propDecorationColor, st.Decoration.Color)
 		}
-		return cssColor(st.Color)
+		return st.ink()
 	case "text-decoration-thickness":
 		return st.length(st.Decoration.Thick, -1, "auto")
 	case "text-decoration":
 		out := decorationText(st.Decoration.Lines)
-		if v := st.Computed("text-decoration-thickness", nil); v != "auto" {
+		if v := st.zoomedText("text-decoration-thickness", nil); v != "auto" {
 			out += " " + v
 		}
 		if st.Decoration.Style != "" && st.Decoration.Style != "solid" {
 			out += " " + st.Decoration.Style
 		}
 		if st.Decoration.HasColor {
-			out += " " + cssColor(st.Decoration.Color)
+			out += " " + st.colorText(propDecorationColor, st.Decoration.Color)
 		}
 		return out
 	case "text-underline-offset":
 		return st.length(st.UnderlineOffset, -1, "auto")
 	case "box-shadow":
-		return boxShadowText(st.BoxShadows, cssColor(st.Color))
+		return boxShadowText(st.BoxShadows, st.ink())
 	case "background-position":
 		return layerTexts(st.BG, "0% 0%", func(l *BGLayer) string { return l.positionText(st, true) + " " + l.positionText(st, false) })
 	case "background-position-x":
@@ -118,14 +116,17 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return strings.Join(out, ", ")
 	case "text-fill-color":
-		return cssColor(st.Ink())
+		if !st.HasFill {
+			return st.ink()
+		}
+		return st.colorText(propTextFill, st.TextFill)
 	case "text-stroke-width":
 		return cssNumber(st.TextStroke.Width) + "px"
 	case "text-stroke-color":
 		if st.TextStroke.HasColor {
-			return cssColor(st.TextStroke.Color)
+			return st.colorText(propTextStrokeColor, st.TextStroke.Color)
 		}
-		return cssColor(st.Color)
+		return st.ink()
 	case "empty-cells":
 		if st.HideEmpty {
 			return "hide"
@@ -153,10 +154,10 @@ func (st *Style) Computed(prop string, used *Used) string {
 	case "fill", "stroke":
 		v := st.SVG.Get(prop)
 		if v == "currentcolor" {
-			return cssColor(st.Color)
+			return st.ink()
 		}
-		if c, _, ok := ParseColor(v); ok {
-			return cssColor(c)
+		if c, ok := st.colorOf(v); ok {
+			return c
 		}
 		if prop == "fill" {
 			return or(v, "rgb(0, 0, 0)")
@@ -221,9 +222,9 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return st.intrinsicText(0)
 	case "caret-color":
 		if !st.HasCaret {
-			return cssColor(st.Color)
+			return st.ink()
 		}
-		return cssColor(st.Caret)
+		return st.colorText(propCaretColor, st.Caret)
 	case "pointer-events":
 		return or(st.PointerEvents, "auto")
 
@@ -253,6 +254,8 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return st.WhiteSpace
 	case "overflow-wrap", "word-wrap":
 		return or(st.OverflowWrap, "normal")
+	case "line-break":
+		return or(st.LineBreak, "auto")
 	case "word-break":
 		return or(st.WordBreak, "normal")
 	case "letter-spacing":
@@ -361,14 +364,14 @@ func (st *Style) Computed(prop string, used *Used) string {
 		return or(st.Outline.Style, "none")
 	case "outline-width":
 		if st.Outline.Style == "" && st.Outline.Width == 0 {
-			return "3px"
+			return cssPx(3 * st.Zoomed())
 		}
 		return cssPx(st.Outline.Width)
 	case "outline-color":
 		if st.Outline.Color.A == 0 && !st.Outline.Clear {
-			return cssColor(st.Color)
+			return st.ink()
 		}
-		return cssColor(st.Outline.Color)
+		return st.colorText(propOutlineColor, st.Outline.Color)
 	case "outline-offset":
 		return cssPx(st.Outline.Offset)
 	case "appearance":
@@ -494,7 +497,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		var v [4]string
 		for i, name := range names {
-			v[i] = st.Computed(fmt.Sprintf(format, name), used)
+			v[i] = st.zoomedText(fmt.Sprintf(format, name), used)
 		}
 		return fourSides(v)
 	case "corner-top-left-shape":
@@ -564,7 +567,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		}
 		return st.ColGap.text()
 	case "gap":
-		row, col := st.Computed("row-gap", nil), st.Computed("column-gap", nil)
+		row, col := st.zoomedText("row-gap", nil), st.zoomedText("column-gap", nil)
 		if row == col {
 			return row
 		}
@@ -607,7 +610,7 @@ func (st *Style) Computed(prop string, used *Used) string {
 		case "border-" + name + "-style":
 			return st.BorderStyles[i].String()
 		case "border-" + name + "-color":
-			return cssColor(st.BorderColors[i])
+			return st.colorText(borderColorProps[i], st.BorderColors[i])
 		}
 	}
 	return ""

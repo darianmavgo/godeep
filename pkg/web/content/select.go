@@ -719,6 +719,9 @@ func (p *Page) shownText(from, to point, picked bool) string {
 		}
 		switch d := st.Display; {
 		case n.Tag == "br":
+			if picked && (n.NS != "" || d == "contents" || !p.displayed(n) || !p.pickable(n)) {
+				return
+			}
 			if !end {
 				flush()
 				out.WriteByte('\n')
@@ -742,7 +745,14 @@ func (p *Page) shownText(from, to point, picked bool) string {
 		leave: func(n *dom.Node) { edge(n, true) },
 		text: func(n *dom.Node, a, b int) {
 			st := style(n.Parent)
-			if st == nil || !p.displayed(n.Parent) || st.Visibility == "hidden" || st.Visibility == "collapse" || picked && st.UserSelect == "none" {
+			if st == nil || !p.displayed(n.Parent) || st.Visibility == "hidden" || st.Visibility == "collapse" {
+				return
+			}
+			if picked && !p.pickable(n.Parent) {
+				if space && begun && breaks == 0 && strings.TrimSpace(n.Text) != "" { // it is between two others
+					out.WriteByte(' ')
+					space = false
+				}
 				return
 			}
 			s := cut(n.Text, a, b)
@@ -769,10 +779,23 @@ func (p *Page) shownText(from, to point, picked bool) string {
 			}
 		},
 	})
-	if picked && space && begun {
+	if picked && space && begun && (to.n.Type == dom.TypeText || to.off < len(to.n.Children)) {
 		out.WriteByte(' ')
 	}
 	return out.String()
+}
+
+// pickable reports whether what is in n can be selected.
+func (p *Page) pickable(n *dom.Node) bool {
+	if st := p.Styles[n]; st != nil && st.UserSelect == "none" {
+		return false
+	}
+	for ; n != nil; n = n.Up() {
+		if st := p.Styles[n]; n.Type == dom.TypeElement && (n.HasAttr("inert") || st != nil && st.Contain&css.SeenNever != 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // nextCell reports whether another cell follows n in its row.

@@ -1002,7 +1002,15 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					}
 					return ""
 				}
-				if vb := findUseVB(cur); vb != "" {
+				vb := findUseVB(cur)
+				if vb == "" && styles[n].Zoomed() != 1 { // what is in it grows, too
+					w, werr := strconv.ParseFloat(cur.Get("width"), 64)
+					h, herr := strconv.ParseFloat(cur.Get("height"), 64)
+					if werr == nil && herr == nil {
+						vb = fmt.Sprintf("0 0 %g %g", w, h)
+					}
+				}
+				if vb != "" {
 					b.WriteString(` viewBox="`)
 					b.WriteString(vb)
 					b.WriteByte('"')

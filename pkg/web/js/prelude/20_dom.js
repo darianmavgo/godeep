@@ -1602,18 +1602,13 @@
   // Chromium's serialization live in Go (__cssom, pkg/web/js/cssom.go); the
   // declarations live in the style attribute, so layout sees every change.
   const styleCamel = __cssom("props");
-  // The longhands, and the shorthands between, that a shorthand sets.
-  const shorthands = {
-    __proto__: null, margin: /^margin-(top|right|bottom|left)$/, padding: /^padding-(top|right|bottom|left)$/, inset: /^(top|right|bottom|left)$/,
-    font: /^(font-(style|variant.*|weight|stretch|size|size-adjust|family|kerning|feature-settings|variation-settings|optical-sizing)|line-height)$/,
-    border: /^border-((top|right|bottom|left)(-(width|style|color))?|width|style|color|image.*)$/, "border-width": /^border-\w+-width$/, "border-style": /^border-\w+-style$/, "border-color": /^border-\w+-color$/,
-    "border-top": /^border-top-(width|style|color)$/, "border-right": /^border-right-(width|style|color)$/, "border-bottom": /^border-bottom-(width|style|color)$/, "border-left": /^border-left-(width|style|color)$/,
-    "border-radius": /^border-\w+-\w+-radius$/, "border-image": /^border-image-/, background: /^background-(color|image|repeat|attachment|position.*|size|origin|clip)$/,
-    flex: /^flex-(grow|shrink|basis)$/, "flex-flow": /^flex-(direction|wrap)$/, overflow: /^overflow-[xy]$/, gap: /^(row|column)-gap$/, columns: /^column-(count|width)$/,
-    "list-style": /^list-style-/, animation: /^animation-/, transition: /^transition-/, outline: /^outline-(width|style|color)$/, "text-decoration": /^text-decoration-(line|style|color|thickness)$/,
-    "grid-area": /^grid-(row|column)(-start|-end)?$/, "grid-row": /^grid-row-(start|end)$/, "grid-column": /^grid-column-(start|end)$/, "grid-template": /^grid-template-/,
-  };
-  const covers = (short, name) => !!shorthands[short] && shorthands[short].test(name);
+  // The parts of each shorthand, and for each part how many has each shorthand that it is of.
+  const shorthands = new Map(), partOf = new Map();
+  for (let l = __cssom("shorthands"), i = 0; i < l.length; i += 2) {
+    const parts = l[i + 1].split(" ");
+    shorthands.set(l[i], parts);
+    if (parts.length > 1) for (const p of parts) { if (!partOf.has(p)) partOf.set(p, []); partOf.get(p).push(l[i], parts.length); }
+  }
   const styleNames = new Map(); // IDL attribute name -> dashed property
   for (const c of styleCamel) {
     const d = c.replace(/[A-Z]/g, (x) => "-" + x.toLowerCase()).replace(/^webkit-/, "-webkit-");
@@ -1630,25 +1625,58 @@
     if (typeof n === "string" && p && canons.size < 2000) canons.set(n, p);
     return p;
   };
-  const declText = (d) => {
+  // declText is the text of declarations; attribute says that it is for the attribute.
+  const declText = (d, attribute) => {
+    const had = new Map();
+    let whole = false; // whether a shorthand may say some of it
+    for (let i = 0; i < d.length && !whole; i++) {
+      if (d[i][3]) whole = true;
+      const of = partOf.get(d[i][0]);
+      if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
+    }
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
   };
+  // A side of a box by its place on the page and by the direction of the text are
+  // two properties for one thing: what is set last must stand last.
+  const sides = new Map();
+  const styleSide = (p) => {
+    let s = sides.get(p);
+    if (s === undefined) { s = findStyleSide(p); if (sides.size < 2000) sides.set(p, s); }
+    return s;
+  };
+  const findStyleSide = (p) => {
+    const m = /^(margin|padding|border|scroll-margin|scroll-padding|inset)-(top|right|bottom|left|(?:block|inline)-(?:start|end))(-\w+)?$/.exec(p);
+    if (m) return m[1] + (m[3] || "");
+    if (/^(top|right|bottom|left)$/.test(p)) return "inset";
+    return /^(min-|max-)?(width|height|inline-size|block-size)$/.test(p) ? p.replace(/(width|height|inline-size|block-size)$/, "size") : "";
+  };
+  const byText = /block|inline/;
   // ownStyle sets the attribute to what element.style is now, which no policy is
   // against.
   let owning = false;
   const ownStyle = (el, s) => { owning = true; try { setAttr(el, "style", s); } finally { owning = false; } };
   _int.__ownStyle = ownStyle;
   class CSSStyleDeclaration {
-    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); }
+    constructor(el) { define(this, "_el", el || null); define(this, "_text", ""); define(this, "_cache", null); define(this, "_old", null); }
+    // _quirks reports whether the element is in a document without <!DOCTYPE html>,
+    // where 100 is 100px and ff0000 is a color.
+    _quirks() {
+      if (this._old === null) {
+        const doc = this._el && this._el.ownerDocument;
+        this._old = !!(doc && doc[ID] && rawD("mode", doc[ID]) === 3);
+      }
+      return this._old;
+    }
     _src() { return this._el ? this._el[ID] ? rawD("inlineStyle", this._el[ID]) : this._el.getAttribute("style") || "" : this._text; }
     // _decls are the declarations, for reading only: a change is made in a copy
     // of the list and with new declarations.
     _decls() {
       const s = this._src(), c = this._cache;
       if (c && c.src === s) return c.decls;
-      const decls = s ? __cssom("parse", s) : [];
+      const decls = s ? __cssom("parse", s, this._quirks()) : [];
       this._cache = { src: s, decls };
       return decls;
     }
@@ -1658,13 +1686,13 @@
       return -1;
     }
     _write(d) {
-      const s = declText(d);
+      const s = declText(d, true);
       if (this._el) ownStyle(this._el, s); else this._text = s;
       this._cache = { src: s, decls: d };
     }
     get cssText() { return declText(this._decls()); }
     set cssText(v) {
-      const d = __cssom("parse", v === null ? "" : String(v));
+      const d = __cssom("parse", v === null ? "" : String(v), this._quirks());
       if (!d.length && this._el) { ownStyle(this._el, ""); this._cache = null; return; }
       this._write(d);
     }
@@ -1675,9 +1703,24 @@
       const p = styleProp(n);
       if (!p) return "";
       const i = this._at(p);
-      return i >= 0 ? this._decls()[i][1] : longhandFromShorthand(this, p);
+      if (i >= 0) return this._decls()[i][1];
+      const all = shorthands.has(p) && this._parts(p);
+      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
     }
-    getPropertyPriority(n) { const p = styleProp(n); const d = p && this._decls().find((x) => x[0] === p); return d ? d[2] : ""; }
+    // _parts are the declarations of what a shorthand sets, if there are all.
+    _parts(p) {
+      const l = this._decls(), out = [];
+      if (l.length) for (const n of shorthands.get(p)) { const e = l.find((x) => x[0] === n); if (!e) return null; out.push(e); }
+      return out.length ? out : null;
+    }
+    getPropertyPriority(n) {
+      const p = styleProp(n);
+      if (!p) return "";
+      const i = this._at(p);
+      if (i >= 0) return this._decls()[i][2];
+      const all = shorthands.has(p) && this._parts(p);
+      return all && all.every((e) => e[2]) ? "important" : "";
+    }
     setProperty(n, v, prio = "") {
       const p = styleProp(n);
       if (!p) return;
@@ -1685,58 +1728,37 @@
       if (v === "") { this.removeProperty(p); return; } // also --x, which " " leaves empty
       prio = String(prio === undefined || prio === null ? "" : prio).toLowerCase();
       if (prio !== "" && prio !== "important") return;
-      const val = __cssom("value", p, v);
+      const val = __cssom("value", p, v, this._quirks());
       if (val === null || val === undefined) return; // invalid: ignored, as in browsers
-      const i = this._at(p), e = [p, val, prio];
-      let d = this._decls().slice();
-      if (i >= 0 && !d.some((x, k) => k > i && covers(x[0], p))) d[i] = e;
-      else { // the last one wins
-        if (i >= 0) d.splice(i, 1);
-        d.push(e);
+      const d = this._decls().slice(), parts = shorthands.has(p) ? __cssom("parts", p, val) : null;
+      if (parts && parts.length) for (let i = 0, none = !d.length, first = d.findIndex((x) => x[0] === parts[0]), last = first >= 0 && first + parts.length / 4 === d.length; i < parts.length; i += 4) {
+        const e = [parts[i], parts[i + 1], prio, parts[i + 2], parts[i + 3]];
+        const at = first < 0 ? -1 : first + i / 4;
+        if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      if (shorthands[p]) d = d.filter((x) => !covers(p, x[0]));
+      else this._put(d, [p, val, prio, "", ""]);
       this._write(d);
+    }
+    // _put sets one in d, in its place if nothing after it is about the same.
+    _put(d, e) {
+      const i = d.findIndex((x) => x[0] === e[0]);
+      if (i < 0) { d.push(e); return; }
+      const side = i + 1 < d.length && styleSide(e[0]);
+      if (side) for (let k = i + 1; k < d.length; k++) if (byText.test(d[k][0]) !== byText.test(e[0]) && styleSide(d[k][0]) === side) { d.splice(i, 1); d.push(e); return; }
+      d[i] = e;
     }
     removeProperty(n) {
       const p = styleProp(n);
       if (!p) return "";
-      const i = this._at(p), all = this._decls();
-      const d = all.filter((x, k) => k !== i && !covers(p, x[0]));
-      if (d.length === all.length) return "";
-      this._write(d);
-      return i < 0 ? "" : all[i][1];
+      const all = this._decls(), parts = shorthands.get(p), was = this.getPropertyValue(p);
+      const d = all.filter((x) => x[0] !== p && !(parts && parts.includes(x[0])));
+      if (d.length !== all.length) this._write(d);
+      return was;
     }
     get cssFloat() { return this.getPropertyValue("float"); }
     set cssFloat(v) { this.setProperty("float", v); }
     [Symbol.iterator]() { return this._decls().map((d) => d[0])[Symbol.iterator](); }
   }
-  // Longhands read through a set box shorthand (margin: 1px 2px gives
-  // marginLeft 2px), as Chromium's CSSOM does.
-  const boxSides = { top: 0, right: 1, bottom: 2, left: 3 };
-  const longhandFromShorthand = (st, p) => {
-    let m = /^(margin|padding|inset|border)-(top|right|bottom|left)(-width|-style|-color)?$/.exec(p);
-    let short, idx;
-    if (m) {
-      if (m[1] === "border" && !m[3]) return "";
-      if (m[1] !== "border" && m[3]) return "";
-      short = m[1] === "border" ? "border" + m[3] : m[1];
-      idx = boxSides[m[2]];
-    } else if (p === "top" || p === "right" || p === "bottom" || p === "left") {
-      short = "inset"; idx = boxSides[p];
-    } else if ((m = /^(overflow)-(x|y)$|^(row|column)-gap$/.exec(p))) {
-      short = m[1] ? "overflow" : "gap";
-      idx = m[1] ? (m[2] === "x" ? 0 : 1) : (m[3] === "row" ? 0 : 1);
-      const d = st._decls().find((x) => x[0] === short);
-      if (!d) return "";
-      const w = d[1].split(/ (?![^(]*\))/);
-      return w[Math.min(idx, w.length - 1)];
-    } else return "";
-    const d = st._decls().find((x) => x[0] === short);
-    if (!d) return "";
-    const w = d[1].split(/ (?![^(]*\))/);
-    const pick = [[0, 0, 0, 0], [0, 1, 0, 1], [0, 1, 2, 1], [0, 1, 2, 3]][w.length - 1];
-    return pick ? w[pick[idx]] : "";
-  };
   // CSS properties as IDL attributes (camelCase, webkitCase, WebkitCase and
   // dashed names) via a Proxy on the prototype chain: 'boxShadow' in style
   // is true exactly for the properties Chromium exposes.
@@ -2526,7 +2548,6 @@
       let shown = options?.focusVisible;
       if (shown !== undefined) shown = !!shown;
       const still = !!options?.preventScroll, to = focusArea(el);
-      if (to && to === focused) setFocused(to, shown);
       if (!to || to === focused) return;
       stays = true;
       moveFocus(to, shown);
@@ -2608,8 +2629,8 @@
       this.replaceChildren(f);
     }
     get outerText() { return this.innerText; }
-    get offsetWidth() { return Math.round(rawD("rect", checkNode(this))[2]); }
-    get offsetHeight() { return Math.round(rawD("rect", checkNode(this))[3]); }
+    get offsetWidth() { return Math.round(rawD("size", checkNode(this))[2]); }
+    get offsetHeight() { return Math.round(rawD("size", checkNode(this))[3]); }
     get offsetTop() { return Math.round(rawD("offset", checkNode(this))[1]); }
     get offsetLeft() { return Math.round(rawD("offset", checkNode(this))[0]); }
     get offsetParent() { return wrap(rawD("offset", checkNode(this))[2]); }
@@ -3452,7 +3473,7 @@
     const news = (el, select) => {
       const e = ex(el);
       if (select && !e.selectNews) { e.selectNews = true; _int.__task(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }); }
-      if (!e.caretNews) { e.caretNews = true; _int.__task(() => { e.caretNews = false; _int.__dispatchTo(el, new g.Event("selectionchange", { bubbles: true })); }); }
+      if (!e.caretNews) { e.caretNews = true; _int.__task(() => { e.caretNews = false; _int.__dispatchTo(el.getRootNode().host ? g.document : el, new g.Event("selectionchange", { bubbles: true })); }); }
     };
     const set = "Failed to set the '";
     defProps(C.prototype, {
@@ -4215,7 +4236,9 @@
     return null;
   }
   const rangeError = (name, msg) => new DOMException(msg, name);
-  let selected = null, backward = false; // see Selection
+  // The selection is a range, and for one with its ends in different trees (one in
+  // a shadow tree) also where they are, each as a range without a length.
+  let selected = null, backward = false, directed = false, across = null; // see Selection
   class AbstractRange {
     #sc; #so; #ec; #eo; #ref = null; #kept = false;
     constructor(sc, so, ec, eo) {
@@ -4233,7 +4256,7 @@
       }
       this.#sc = sc; this.#so = so; this.#ec = ec; this.#eo = eo;
     }
-    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) pick(this, backward); }
+    _put(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) { if (inPage(sc)) pick(this, backward); else pick(null, false); } }
     // _move is _put for a tree that is about to change.
     _move(sc, so, ec, eo) { this.#set(sc, so, ec, eo); if (this === selected) repick = true; }
     // _live makes it one that follows changes. Until it is put somewhere it is at
@@ -4378,7 +4401,48 @@
       shift([id], (c, k) => (c === n && k > i ? [n, k + 1] : undefined));
     } else comes(kid, n, ref);
   }
-  const showPicked = () => { if (selected) pick(selected, backward); };
+  const showPicked = () => { if (selected) pick(selected, backward, false, across); };
+  const inPage = (n) => n.isConnected && (n.ownerDocument || n) === g.document;
+  // outward is the place of a point in the trees around its own, that first. What
+  // is in a shadow tree comes before what its host holds.
+  const outward = (n, o) => {
+    const out = [[n, o]];
+    for (let h = n.getRootNode().host; h; h = h.getRootNode().host) out.push([h, -1]);
+    return out;
+  };
+  const compareAcross = (a, ao, b, bo) => {
+    const other = outward(b, bo);
+    for (const [n, o] of outward(a, ao)) {
+      const root = n.getRootNode(), at = other.find(([m]) => m.getRootNode() === root);
+      if (at) return comparePoints(n, o, at[0], at[1]);
+    }
+    return 0;
+  };
+  const spot = (n, o) => { const r = new Range(); r._put(n, o, n, o); return r; };
+  // pickEnds selects from a to f, in whatever trees of the page they are.
+  const pickEnds = (a, ao, f, fo) => {
+    const r = new Range(), back = compareAcross(a, ao, f, fo) > 0, to = back ? a : f, at = back ? ao : fo;
+    const same = a.getRootNode() === f.getRootNode();
+    if (!same) r._put(to, at, to, at);
+    else if (back) r._put(f, fo, a, ao);
+    else r._put(a, ao, f, fo);
+    directed = true;
+    pick(r, back, false, same ? null : { anchor: spot(a, ao), focus: spot(f, fo) });
+  };
+  // strays is for the range of the selection, one end of which a script has put in
+  // another tree: the selection keeps its other end.
+  const strays = (r, start, n, o) => {
+    if (r !== selected || !inPage(n)) return false;
+    const was = across ? (backward === start ? across.focus : across.anchor) : null;
+    const m = was ? was.startContainer : start ? r.endContainer : r.startContainer, k = was ? was.startOffset : start ? r.endOffset : r.startOffset;
+    if (m.getRootNode() === n.getRootNode()) return false;
+    const [a, ao, f, fo] = start ? [n, o, m, k] : [m, k, n, o];
+    if (compareAcross(a, ao, f, fo) > 0) return false;
+    selected = null;
+    r._put(n, o, n, o);
+    pick(r, false, false, { anchor: spot(a, ao), focus: spot(f, fo) });
+    return true;
+  };
   class Range extends NodeRange {
     constructor() {
       super(g.document, 0, g.document, 0);
@@ -4403,11 +4467,13 @@
     }
     setStart(n, o) {
       o = this._check("setStart", n, o);
+      if (strays(this, true, n, o)) return;
       if (n.getRootNode() !== this.endContainer.getRootNode() || comparePoints(n, o, this.endContainer, this.endOffset) > 0) this._put(n, o, n, o);
       else this._put(n, o, this.endContainer, this.endOffset);
     }
     setEnd(n, o) {
       o = this._check("setEnd", n, o);
+      if (strays(this, false, n, o)) return;
       if (n.getRootNode() !== this.startContainer.getRootNode() || comparePoints(n, o, this.startContainer, this.startOffset) < 0) this._put(n, o, n, o);
       else this._put(this.startContainer, this.startOffset, n, o);
     }
@@ -4579,62 +4645,107 @@
     constructor() { throw new TypeError("Illegal constructor"); }
     get rangeCount() { return selected ? 1 : 0; }
     get isCollapsed() { return !selected || selected.collapsed; }
-    get type() { return !selected ? "None" : selected.collapsed ? "Caret" : "Range"; }
-    get direction() { return !selected || selected.collapsed ? "none" : backward ? "backward" : "forward"; }
+    get type() { return !selected ? "None" : selected.collapsed && !across ? "Caret" : "Range"; }
+    get direction() { return !selected || !directed || selected.collapsed && !across ? "none" : backward ? "backward" : "forward"; }
     get anchorNode() { return selected && (backward ? selected.endContainer : selected.startContainer); }
     get anchorOffset() { return selected ? (backward ? selected.endOffset : selected.startOffset) : 0; }
     get focusNode() { return selected && (backward ? selected.startContainer : selected.endContainer); }
     get focusOffset() { return selected ? (backward ? selected.startOffset : selected.endOffset) : 0; }
+    get baseNode() { return this.anchorNode; }
+    get baseOffset() { return this.anchorOffset; }
+    get extentNode() { return this.focusNode; }
+    get extentOffset() { return this.focusOffset; }
     getRangeAt(i) {
       if (!selected || i >>> 0) throw rangeError("IndexSizeError", "Failed to execute 'getRangeAt' on 'Selection': " + (i >>> 0) + " is not a valid index.");
       return selected;
     }
     addRange(r) {
       if (!(r instanceof Range)) throw new TypeError("Failed to execute 'addRange' on 'Selection': parameter 1 is not of type 'Range'.");
-      if (!selected && r.startContainer.getRootNode() === g.document) pick(r, false);
+      if (selected || (r.startContainer.ownerDocument || r.startContainer) !== g.document) return;
+      if (!r.startContainer.isConnected) { console.warn("addRange(): The given range isn't in document."); return; }
+      directed = false;
+      pick(r, false);
     }
     removeRange(r) {
-      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': The given range isn't in document.");
+      if (!(r instanceof Range)) throw new TypeError("Failed to execute 'removeRange' on 'Selection': parameter 1 is not of type 'Range'.");
+      if (r !== selected) throw rangeError("NotFoundError", "Failed to execute 'removeRange' on 'Selection': Range not found.");
       pick(null, false);
+    }
+    getComposedRanges(options = {}) {
+      if (!selected) return [];
+      const roots = [...options?.shadowRoots ?? []];
+      for (const r of roots) if (!(r instanceof ShadowRoot)) throw new TypeError("Failed to execute 'getComposedRanges' on 'Selection': Failed to read the 'shadowRoots' property from 'GetComposedRangesOptions': Failed to convert value to 'ShadowRoot'.");
+      const seen = (root) => roots.some((r) => { for (; r; r = r.host?.getRootNode()) if (r === root) return true; return false; });
+      const out = (n, o, end) => {
+        for (let root; (root = n.getRootNode()).host && !seen(root);) { n = root.host.parentNode; o = nodeIndexInParent(root.host) + end; }
+        return [n, o];
+      };
+      const [a, f] = across ? (backward ? [across.focus, across.anchor] : [across.anchor, across.focus]) : [selected, selected];
+      const [sc, so] = out(a.startContainer, a.startOffset, 0), [ec, eo] = out(f.endContainer, f.endOffset, 1);
+      return [new StaticRange({ startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo })];
     }
     removeAllRanges() { if (selected) pick(null, false); }
     empty() { this.removeAllRanges(); }
     collapse(n, o = 0) {
-      if (!n) { this.removeAllRanges(); return; }
-      const r = new Range();
-      r.setStart(n, o);
-      r.collapse(true);
-      if (n.getRootNode() === g.document) pick(r, false);
+      if (n === null || n === undefined) { this.removeAllRanges(); return; }
+      o = this._place("collapse", n, o);
+      if (inPage(n)) pick(spot(n, o), false);
     }
     setPosition(n, o) { this.collapse(n, o); }
-    collapseToStart() { this._must("collapseToStart"); this.collapse(selected.startContainer, selected.startOffset); }
-    collapseToEnd() { this._must("collapseToEnd"); this.collapse(selected.endContainer, selected.endOffset); }
-    _must(op) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': This Selection object doesn't have any Ranges."); }
-    extend(n, o = 0) { this._must("extend"); this.setBaseAndExtent(this.anchorNode, this.anchorOffset, n, o); }
-    setBaseAndExtent(a, ao, f, fo) {
-      if (!a || !f) { this.removeAllRanges(); return; }
-      const r = new Range(), back = comparePoints(f, fo, a, ao) < 0;
-      if (back) { r.setStart(f, fo); r.setEnd(a, ao); } else { r.setStart(a, ao); r.setEnd(f, fo); }
-      if (a.getRootNode() === g.document && f.getRootNode() === g.document) pick(r, back);
+    collapseToStart() { this._must("collapseToStart", "there is no selection."); this.collapse(selected.startContainer, selected.startOffset); }
+    collapseToEnd() { this._must("collapseToEnd", "there is no selection."); this.collapse(selected.endContainer, selected.endOffset); }
+    _must(op, why) { if (!selected) throw rangeError("InvalidStateError", "Failed to execute '" + op + "' on 'Selection': " + why); }
+    // _place is o as an offset in n, if there is such a place.
+    _place(op, n, o, i = 1) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute '" + op + "' on 'Selection': parameter " + i + " is not of type 'Node'.");
+      if (n.nodeType === 10) throw rangeError("InvalidNodeTypeError", "Failed to execute '" + op + "' on 'Selection': The node provided is of type '" + n.nodeName + "'.");
+      o >>>= 0;
+      if (o > nodeLength(n)) throw rangeError("IndexSizeError", "Failed to execute '" + op + "' on 'Selection': " + (typeof n.data === "string" ? "The offset " + o + " is larger than the node's length (" + nodeLength(n) + ")." : "There is no child at offset " + o + "."));
+      return o;
     }
-    selectAllChildren(n) { this.setBaseAndExtent(n, 0, n, n.childNodes.length); }
+    extend(n, o = 0) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'extend' on 'Selection': parameter 1 is not of type 'Node'.");
+      if (!inPage(n)) return;
+      this._must("extend", "This Selection object doesn't have any Ranges.");
+      o = this._place("extend", n, o);
+      const at = across?.anchor, a = at ? at.startContainer : this.anchorNode, ao = at ? at.startOffset : this.anchorOffset;
+      directed = true;
+      if (a.getRootNode() === n.getRootNode()) pickEnds(a, ao, n, o); else pick(spot(n, o), false);
+    }
+    setBaseAndExtent(a, ao, f, fo) {
+      if (a === null || a === undefined) { this.removeAllRanges(); return; }
+      ao = this._place("setBaseAndExtent", a, ao);
+      if (f === null || f === undefined) { f = a; fo = ao; } else fo = this._place("setBaseAndExtent", f, fo, 3);
+      if (inPage(a) && inPage(f)) pickEnds(a, ao, f, fo);
+    }
+    selectAllChildren(n) {
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'selectAllChildren' on 'Selection': parameter 1 is not of type 'Node'.");
+      this.setBaseAndExtent(n, 0, n, n.childNodes.length);
+    }
     containsNode(n, partly) {
-      if (!selected || n.getRootNode() !== g.document) return false;
-      return partly ? selected.intersectsNode(n) : n.parentNode !== null && selected.comparePoint(n.parentNode, nodeIndexInParent(n)) === 0 && selected.comparePoint(n.parentNode, nodeIndexInParent(n) + 1) === 0;
+      if (!(n instanceof Node)) throw new TypeError("Failed to execute 'containsNode' on 'Selection': parameter 1 is not of type 'Node'.");
+      const p = n.parentNode;
+      if (!selected || !p || p.getRootNode() !== selected.startContainer.getRootNode()) return false;
+      const i = nodeIndexInParent(n), { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = selected;
+      if (comparePoints(p, i, sc, so) >= 0 && comparePoints(p, i + 1, ec, eo) <= 0) return true;
+      return (!!partly || isText(n)) && comparePoints(p, i, ec, eo) <= 0 && comparePoints(p, i + 1, sc, so) >= 0;
     }
     deleteFromDocument() { if (selected) selected.deleteContents(); }
-    toString() { return selected && !selected.collapsed ? rawD("selectedText", 0) : ""; }
+    toString() { return selected && (across || !selected.collapsed) ? rawD("selectedText", 0) : ""; }
   }
-  Object.defineProperty(Selection.prototype, "_must", { enumerable: false });
+  for (const k of ["_must", "_place"]) Object.defineProperty(Selection.prototype, k, { enumerable: false });
   Object.defineProperty(Selection.prototype, Symbol.toStringTag, { value: "Selection", configurable: true });
   define(g, "Selection", Selection);
-  let selectionNews = false;
-  function pick(r, back, told) {
+  let selectionNews = false, lastPicked = "";
+  function pick(r, back, told, ends = null) {
     selected = r;
     backward = back;
-    if (told !== true) r ? rawD("select", idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset) : rawD("select", 0, 0, 0, 0);
+    across = ends;
+    const at = !r ? [0, 0, 0, 0] : ends ? [idOf(ends.anchor.startContainer), ends.anchor.startOffset, idOf(ends.focus.startContainer), ends.focus.startOffset] :
+      [idOf(selection.anchorNode), selection.anchorOffset, idOf(selection.focusNode), selection.focusOffset];
+    if (told !== true) rawD("select", ...at);
     if (r) _int.__picked(told);
-    if (selectionNews) return;
+    if (lastPicked === (lastPicked = at.join()) || selectionNews) return;
     selectionNews = true;
     _int.__task(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); });
   }
@@ -4645,6 +4756,7 @@
     if (!a || !f) { pick(null, false, true); return; }
     const back = comparePoints(f, fo, a, ao) < 0, r = new Range();
     back ? r._put(f, fo, a, ao) : r._put(a, ao, f, fo);
+    directed = true;
     pick(r, back, true);
   };
   // A press on n begins a selection, if scripts don't keep it.
@@ -4884,7 +4996,7 @@
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { return pointedAll(this, x, y); }
-    getSelection() { return g.getSelection(); }
+    getSelection() { return this === g.document ? selection : null; }
     exitFullscreen() { return _int.__exitFullscreen(); }
     exitPointerLock() {}
     open(...a) {

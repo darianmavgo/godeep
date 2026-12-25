@@ -392,6 +392,12 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		}
 		return
 	}
+	if names := varShorthands[prop]; names != nil && parseWide(val) != notWide {
+		for _, name := range names {
+			emit(name, val, imp, order, out)
+		}
+		return
+	}
 	if names := varShorthands[prop]; names != nil && (strings.Contains(val, "var(") || inRoom(val)) {
 		emitWhole(prop, names, val, imp, order, out)
 		return
@@ -483,21 +489,25 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 	case "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
 		"width", "height", "min-width", "max-width", "min-height", "max-height",
-		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "background-position-x", "background-position-y", "mask-image", "mask-size", "mask-repeat", "mask-position-x", "mask-position-y", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "background-attachment", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
+		"display", "color", "background-color", "background-image", "background-size", "background-repeat", "mask-image", "mask-size", "mask-repeat", "mask-origin", "mask-clip", "mask-composite", "background-origin", "background-clip", "background-attachment", "-webkit-text-fill-color", "box-shadow", "opacity", "visibility", "pointer-events", "user-select", "transform", "transform-origin", "translate", "rotate", "scale",
 		"box-sizing", "position", "float", "clear", "z-index", "isolation", "overflow-x", "overflow-y", "overscroll-behavior", "overscroll-behavior-y", "scroll-margin", "scroll-margin-top", "scroll-padding", "scroll-padding-top", "overflow-anchor", "text-shadow", "filter", "backdrop-filter", "outline-width", "outline-style", "outline-color", "outline-offset", "view-transition-name", "will-change", "mix-blend-mode", "top", "right", "bottom", "left",
 		"flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "flex-grow", "flex-shrink", "flex-basis", "order",
-		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
+		"gap", "column-gap", "row-gap", "column-count", "column-width", "column-span", "break-inside", "tab-size", "zoom", "counter-reset", "counter-increment", "counter-set", "quotes", "word-spacing", "font-variant-caps", "text-box",
 		"grid-template-columns", "grid-template-areas", "grid-column-start", "grid-column-end", "aspect-ratio", "object-fit", "object-position", "text-indent", "text-wrap-style", "container-type", "container-name", "contain", "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "appearance", "-webkit-appearance", "accent-color", "caret-color", "resize", "content",
 		"font-size", "font-weight", "font-style", "font-family",
 		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat",
 		"perspective", "perspective-origin", "transform-style", "backface-visibility",
 		"column-rule-width", "column-rule-style", "column-rule-color", "text-align-last", "cursor", "shape-outside", "shape-margin", "-webkit-text-stroke-width", "-webkit-text-stroke-color", "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "box-decoration-break",
-		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space", "text-overflow", "-webkit-line-clamp", "-webkit-box-orient", "-webkit-box-direction", "-webkit-box-pack", "-webkit-box-align", "-webkit-box-flex", "-webkit-box-ordinal-group", "overflow-wrap", "word-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
+		"direction", "unicode-bidi", "text-align", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-decoration-skip-ink", "clip", "clip-path", "line-height", "white-space-collapse", "text-wrap-mode", "text-overflow", "-webkit-line-clamp", "-webkit-box-orient", "-webkit-box-direction", "-webkit-box-pack", "-webkit-box-align", "-webkit-box-flex", "-webkit-box-ordinal-group", "overflow-wrap", "word-break", "line-break", "letter-spacing", "text-transform", "list-style-type", "list-style-position", "vertical-align", "color-scheme",
 		"table-layout", "border-collapse", "border-spacing", "caption-side", "empty-cells", "field-sizing", "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "fill-rule",
 		"align-content", "grid-auto-flow", "grid-auto-columns", "grid-auto-rows",
 		"justify-items", "justify-self", "grid-template-rows", "grid-row-start", "grid-row-end",
 		"border-top-color", "border-right-color", "border-bottom-color", "border-left-color":
 		emit(prop, val, imp, order, out)
+	case "background-position-x", "background-position-y", "mask-position-x", "mask-position-y":
+		emit(prop, fromSides(val, prop[len(prop)-1] == 'x'), imp, order, out)
+	case "scroll-margin-block-start", "scroll-padding-block-start":
+		emit(strings.Replace(prop, "block-start", "top", 1), val, imp, order, out)
 	case "-webkit-transform", "-webkit-transform-origin":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "container":
@@ -510,22 +520,33 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			kind = "normal"
 		}
 		emit("container-type", kind, imp, order, out)
-	case "text-wrap", "text-wrap-mode":
-		style := "auto"
+	case "white-space":
+		emit(prop, val, imp, order, out)
+		if strings.Contains(val, "var(") {
+			emitWhole(prop, []string{"white-space-collapse", "text-wrap-mode"}, val, imp, order, out)
+			return
+		}
+		how, wrap := val, val
+		if parseWide(val) == notWide {
+			how, wrap = spaceParts(val)
+		}
+		emit("white-space-collapse", how, imp, order, out)
+		emit("text-wrap-mode", wrap, imp, order, out)
+	case "text-wrap":
+		mode, style := "wrap", "auto"
 		for _, w := range strings.Fields(strings.ToLower(val)) {
 			switch w {
 			case "nowrap":
-				emit("white-space", "nowrap", imp, order, out)
+				mode = w
 			case "balance", "pretty", "stable":
 				style = w
 			}
 		}
-		if parseWide(val) != notWide || strings.Contains(val, "var(") {
-			style = val
+		if parseWide(val) != notWide {
+			mode, style = val, val
 		}
-		if prop == "text-wrap" {
-			emit("text-wrap-style", style, imp, order, out)
-		}
+		emit("text-wrap-mode", mode, imp, order, out)
+		emit("text-wrap-style", style, imp, order, out)
 	case "word-wrap":
 		emit("overflow-wrap", val, imp, order, out)
 	case "border-color":
@@ -608,6 +629,11 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit("flex-basis", "auto", imp, order, out)
 		default:
 			fields := tokenize(val)
+			if len(fields) > 1 {
+				if _, err := strconv.ParseFloat(fields[0], 64); err != nil && !isMathFunc(fields[0]) {
+					fields = append(fields[1:len(fields):len(fields)], fields[0]) // the basis may come first
+				}
+			}
 			switch len(fields) {
 			case 1:
 				if f, err := strconv.ParseFloat(fields[0], 64); err == nil && f >= 0 {
@@ -716,6 +742,7 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 			emit(names[i], v, imp, order, out)
 		}
 	case "columns", "-webkit-columns":
+		val, _, _ = strings.Cut(val, "/")          // after it is column-height
 		emit("column-count", val, imp, order, out) // each takes its own from it
 		emit("column-width", val, imp, order, out)
 	case "list-style":
@@ -761,8 +788,10 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		expandBackground(val, imp, order, out)
 	case "mask", "-webkit-mask":
 		expandMask(val, imp, order, out)
-	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-position-x", "-webkit-mask-position-y", "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite", "-webkit-background-clip", "-webkit-background-origin", "-webkit-background-size":
+	case "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-repeat", "-webkit-mask-origin", "-webkit-mask-clip", "-webkit-mask-composite", "-webkit-background-clip", "-webkit-background-origin", "-webkit-background-size":
 		emit(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
+	case "-webkit-mask-position-x", "-webkit-mask-position-y":
+		expand(strings.TrimPrefix(prop, "-webkit-"), val, imp, order, out)
 	case "background-position", "mask-position", "-webkit-mask-position":
 		of := strings.TrimPrefix(prop, "-webkit-")
 		emit(of+"-x", val, imp, order, out)
@@ -884,6 +913,25 @@ func expand(prop, val string, imp bool, order *int, out *[]Decl) {
 		"border-inline-start-style", "border-inline-end-style", "border-block-start-style", "border-block-end-style":
 		expandBorderStyle(prop, val, imp, order, out)
 	}
+}
+
+// fromSides are places on one axis as bgPosition reads them, which takes a side
+// and a length for one of two axes only if the other is said, too.
+func fromSides(val string, x bool) string {
+	if !strings.Contains(val, " ") || strings.Contains(val, "var(") {
+		return val
+	}
+	layers := splitTopCommas(val)
+	for i, l := range layers {
+		if f := tokenize(l); len(f) == 2 {
+			if x {
+				layers[i] = l + " top"
+			} else {
+				layers[i] = l + " left"
+			}
+		}
+	}
+	return strings.Join(layers, ", ")
 }
 
 func parseBorderShorthand(val string) (width, col, style string) {
@@ -1278,6 +1326,10 @@ func gridRowSizes(s string) string {
 	sized := true // the row of areas before
 	between := func(part string) {
 		for _, w := range tokenize(part) {
+			if strings.HasPrefix(w, "[") && sized && len(out) > 0 && strings.HasPrefix(out[len(out)-1], "[") {
+				out[len(out)-1] = strings.TrimSuffix(out[len(out)-1], "]") + " " + w[1:] // one line has all its names together
+				continue
+			}
 			if !sized && !strings.HasPrefix(w, "[") {
 				sized = true
 			} else if !sized { // the names of the line after it
