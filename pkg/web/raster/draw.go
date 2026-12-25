@@ -59,15 +59,17 @@ func fillPixels(dst *image.NRGBA, x0, y0, x1, y1 int, c color.NRGBA) {
 	a := int(c.A)
 	inv := 256 - a
 	ra, ga, ba := (int(c.R)*a+127)/255, (int(c.G)*a+127)/255, (int(c.B)*a+127)/255
-	for y := y0; y < y1; y++ {
-		row := dst.Pix[dst.PixOffset(x0, y):dst.PixOffset(x1, y)]
-		for i := 0; i < len(row); i += 4 {
-			row[i] = uint8(ra + int(row[i])*inv>>8)
-			row[i+1] = uint8(ga + int(row[i+1])*inv>>8)
-			row[i+2] = uint8(ba + int(row[i+2])*inv>>8)
-			row[i+3] = 255
+	inStrips(y0, y1, 4*(x1-x0), func(y0, y1 int) {
+		for y := y0; y < y1; y++ {
+			row := dst.Pix[dst.PixOffset(x0, y):dst.PixOffset(x1, y)]
+			for i := 0; i < len(row); i += 4 {
+				row[i] = uint8(ra + int(row[i])*inv>>8)
+				row[i+1] = uint8(ga + int(row[i+1])*inv>>8)
+				row[i+2] = uint8(ba + int(row[i+2])*inv>>8)
+				row[i+3] = 255
+			}
 		}
-	}
+	})
 }
 
 // over is c, as solid as a of 255, over d. It rounds as Skia does: c times a to

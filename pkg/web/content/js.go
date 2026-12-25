@@ -757,6 +757,9 @@ func (p *Page) refreshStyles() {
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
+	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
+		return p.motions.of[mover{mv.Node, ""}] == nil
+	})
 	if p.startMotions(res.Moves) {
 		more := p.styler.Update(p.Doc)
 		p.Styles = p.styler.Styles
@@ -785,6 +788,7 @@ func (p *Page) refreshStyles() {
 		// Only paint changed (a background, an opacity), or what is around it
 		// is laid out: keep the layout.
 		rebindBoxStyles(p.lastBox, p.Styles)
+		p.underStale = p.underStale || turned
 		p.retransform(res.Turned)
 		p.recolor(res.Recolored)
 		p.redraw(res.Drawn)
@@ -2042,7 +2046,7 @@ func (p *Page) layoutPage(w float64) {
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
-	p.refit = true
+	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
 	p.placeMenu()
@@ -2322,6 +2326,10 @@ func (p *Page) Changed() {
 	p.boxDirty = true
 	p.frameDirty = true
 }
+
+// NodeRemoved is told when a node is taken out of its place: what the mouse is
+// over may be gone.
+func (p *Page) NodeRemoved() { p.overLast() }
 
 // TextChanged is Changed for an element or shadow root n in which only text is
 // another.
