@@ -94,6 +94,7 @@ type RuleSet struct {
 	counts                                                               map[string]*numeral // the @counter-style rules
 	tries                                                                map[string][]Decl   // of the @position-try rules
 	feat                                                                 features
+	layerMedia                                                           bool // the order of layers may depend on the media
 	darkMode                                                             bool
 	room                                                                 bool // a length is in parts of a container
 	darkModeSet                                                          bool
@@ -108,7 +109,7 @@ func NewRuleSet(rules []Rule) *RuleSet {
 }
 
 func indexRules(rules []Rule) *RuleSet {
-	rs := &RuleSet{rules: rules, layers: placeLayers(rules)}
+	rs := &RuleSet{rules: rules, layers: placeLayers(rules, nil)}
 	mediaIdx := map[string]int32{}
 	compiled := make([]crule, len(rules))
 	for i := range rules {
@@ -123,6 +124,7 @@ func indexRules(rules []Rule) *RuleSet {
 			}
 		}
 		if r.Media != "" {
+			rs.layerMedia = rs.layerMedia || r.Layer != ""
 			m, ok := mediaIdx[r.Media]
 			if !ok {
 				m = int32(len(rs.media))
@@ -201,6 +203,13 @@ func indexRules(rules []Rule) *RuleSet {
 		}
 	}
 	return rs
+}
+
+// placeOn is placeLayers for a page that is shown on on.
+func (rs *RuleSet) placeOn(on *Screen) {
+	if rs.layerMedia {
+		rs.layers = placeLayers(rs.rules, on)
+	}
 }
 
 // SetDarkMode overrides prefers-color-scheme evaluation for this RuleSet.

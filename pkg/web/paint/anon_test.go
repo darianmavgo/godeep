@@ -60,3 +60,29 @@ func TestSVGEdgesAndDensity(t *testing.T) {
 		t.Errorf("%d pixels differ from the same svg drawn at 40 px", diff)
 	}
 }
+
+// TestTextInFlexBoxIsNotCutToItsLine: the anonymous item around the text of a
+// flex box that hides what overflows doesn't hide anything itself, so letters
+// may be taller than their line, up to the edge of the flex box.
+func TestTextInFlexBoxIsNotCutToItsLine(t *testing.T) {
+	low := func(overflow string) (n int) {
+		p, err := content.LoadHTML(t.Context(), "https://example.test/", `<!doctype html><style>body{margin:0;background:#fff}
+			a{display:flex;overflow:`+overflow+`;padding:20px;font:30px/10px Go Mono}</style><a>ggg</a>`, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewNRGBA(image.Rect(0, 0, 200, 60))
+		p.RenderViewport(img, 1, nil)
+		for y := 31; y < 50; y++ {
+			for x := range 200 {
+				if img.NRGBAAt(x, y).R < 128 {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	if hidden, visible := low("hidden"), low("visible"); visible == 0 || hidden != visible {
+		t.Errorf("%d dark pixels below the line with overflow:hidden, %d with visible", hidden, visible)
+	}
+}

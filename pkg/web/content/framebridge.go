@@ -113,6 +113,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	}
 	sub.URL = "about:blank"
 	f.page = sub
+	sub.shownBy = shownBy{p, n}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}

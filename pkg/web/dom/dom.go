@@ -84,6 +84,9 @@ type Node struct {
 	Manual *Manual
 	// Chosen is what a file field says that it holds, "" for nothing.
 	Chosen string
+	// Is is the name of the custom element that this built-in one is meant to
+	// be; nil if its is attribute says so, which counts until a script changes it.
+	Is *string
 	// Script is what package js keeps about the node.
 	Script any
 
@@ -161,6 +164,27 @@ const (
 	WithControls // a video whose controls the person wants to see
 	NoControls   // one whose controls the person wants hidden
 )
+
+// IsValue is the name that n got with is="", or from a script when it was
+// made, or "".
+func (n *Node) IsValue() string {
+	if n.Is != nil {
+		return *n.Is
+	}
+	return n.Attr["is"]
+}
+
+// CustomName reports whether an element with this tag may be a custom one.
+func CustomName(tag string) bool {
+	if strings.IndexByte(tag, '-') < 1 || tag[0] < 'a' || tag[0] > 'z' {
+		return false
+	}
+	switch tag {
+	case "annotation-xml", "color-profile", "font-face", "font-face-src", "font-face-uri", "font-face-format", "font-face-name", "missing-glyph":
+		return false
+	}
+	return true
+}
 
 // StyleMark is a set of changes to a node since its style was last computed.
 type StyleMark uint8

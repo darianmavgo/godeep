@@ -139,6 +139,8 @@ type Options struct {
 	// PixelRatio is how many pixels of the screen make a CSS px, which scripts,
 	// media queries and pictures in several sizes go by; 0 is 1.
 	PixelRatio float64
+	// Where, if not nil, tells of the screen that the page is on. Any goroutine may ask.
+	Where func() Display
 	// Load, made from the context of the load, ends the loading of what the
 	// document names (its sheets, scripts, pictures and frames) while the page
 	// lives on: the stop button. Nil: only the end of the page ends it.
@@ -367,6 +369,10 @@ type Page struct {
 	lastFocused         *dom.Node
 	viewportW           float64
 	ratio               float64 // see SetPixelRatio
+	where               func() Display
+	display             Display // the last answer of where
+	shownBy             shownBy
+	resized             bool // its scripts are still to hear of a new size
 	viewportH           float64
 	scrollX             float64
 	scrollY             float64
@@ -825,6 +831,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		asker:               asker,
 		viewportW:           vw,
 		ratio:               opt.PixelRatio,
+		where:               opt.Where,
 		viewportH:           vh,
 		skipExternalScripts: opt.SkipExternalScripts,
 		wallClock:           opt.WallClock,
@@ -970,7 +977,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio()).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})

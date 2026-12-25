@@ -21,6 +21,7 @@ import (
 	"godeep/apps/sqliter"
 	"godeep/drivers/apple/macaudio"
 	"godeep/kernel/proc"
+	"godeep/kernel/wm"
 	webcookies "godeep/pkg/web/cookies"
 	webfetch "godeep/pkg/web/fetch"
 	"godeep/pkg/web/webrtc"
@@ -167,6 +168,7 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 		app.Window = gomiumgio.New(th, gomiumgio.Options{
 			Fullscreen: &gomiumgio.Fullscreen{Set: app.setFull, On: app.isFull},
 			Frame:      &gomiumgio.Frame{Room: app.barRoom, Free: app.barFree},
+			Place:      app.place,
 			OpenFile: func(target string) bool {
 				db, ok := sqliterTarget(context.Background(), env, target)
 				if ok {
@@ -252,6 +254,7 @@ type screenWindow interface {
 	FrameTimes() (frames int, drawing, presenting time.Duration)
 	SetOwnBar(ctx context.Context, free image.Rectangle) error
 	OwnBarRoom(ctx context.Context) (left, right int, err error)
+	Place(ctx context.Context) (wm.Place, error)
 }
 
 // OnScreen gives it the window, before the first frame.
@@ -274,6 +277,14 @@ func (a *gomiumApp) barRoom(layout.Context) (left, right int) {
 		left, right, _ = a.win.OwnBarRoom(a.ctx)
 	}
 	return left, right
+}
+
+func (a *gomiumApp) place() (gomiumgio.Place, bool) {
+	if a.win == nil {
+		return gomiumgio.Place{}, false
+	}
+	p, err := a.win.Place(a.ctx)
+	return gomiumgio.Place(p), err == nil
 }
 
 func (a *gomiumApp) setFull(on bool) {

@@ -54,6 +54,9 @@ func (n *Node) write(b *strings.Builder) {
 		b.WriteString("<!DOCTYPE " + n.Tag + ">")
 	case TypeElement:
 		b.WriteString("<" + n.Tag)
+		if n.Is != nil && *n.Is != "" && !n.HasAttr("is") {
+			b.WriteString(` is="` + attrEscaper.Replace(*n.Is) + `"`)
+		}
 		for _, k := range n.MarkedNames() {
 			v, _ := n.Marked(k)
 			b.WriteString(" " + k + `="` + attrEscaper.Replace(v) + `"`)

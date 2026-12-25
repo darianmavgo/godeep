@@ -23,7 +23,7 @@ const progressBase = "TargetMyMacProgress"
 var progressPart = regexp.MustCompile(`^docs/` + progressBase + `(\.[0-9]+)?\.log$`)
 
 func init() {
-	addArgs("progress", "progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] | ls [DRIVER] | platforms | platform set CAPABILITY [--godeep yes|partial|no] [--notes TEXT] | message | commit [--trailer LINE] | md [--check] | --check [REV] [--staged]: the progress table (docs/progress.db, docs/Progress.md)", progressCmd)
+	addArgs("progress", "progress set DRIVER CAPABILITY [--started T] [--parallels T] [--native T] [--notes TEXT] | ls [DRIVER] | platforms | platform set CAPABILITY [--godeep yes|partial|no] [--native YYYY-MM-DD|none] [--notes TEXT] | message | commit [--trailer LINE] | md [--check] | --check [REV] [--staged]: the progress table (docs/progress.db, docs/Progress.md)", progressCmd)
 }
 
 func progressCmd(r *Run, args []string) error {

@@ -392,7 +392,7 @@ func (n *Node) ReplaceChildren(frag *Node) {
 
 // Clone copies n, and its descendants when deep is set. The copy is detached.
 func (n *Node) Clone(deep bool) *Node {
-	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent}
+	c := &Node{Type: n.Type, Tag: n.Tag, NS: n.NS, Text: n.Text, Owner: n.Owner, Spent: n.Spent, Is: n.Is}
 	if n.Attr != nil {
 		c.Attr = map[string]string{}
 		for _, k := range n.AttrNames() {
