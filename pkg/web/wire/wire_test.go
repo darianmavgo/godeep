@@ -123,6 +123,7 @@ func TestCancelAndSlow(t *testing.T) {
 			case "/never":
 				w.(http.Flusher).Flush()
 				<-r.Context().Done()
+				panic(http.ErrAbortHandler) // with a proper end the client can still see that one
 			}
 		})
 		var all sync.WaitGroup
@@ -467,7 +468,7 @@ func TestFirstFrames(t *testing.T) {
 		first := make(chan struct{})
 		send := func(priority, long string) {
 			r, _ := http.NewRequestWithContext(ctx, "GET", "http://site.test/p?q", nil)
-			r.Header = http.Header{"User-Agent": {"G"}, "Accept": {"*/*"}, "Priority": {priority}, "Cookie": {"a=1; b=2"}, "Sec-Ch-Ua-Platform": {"P"}, "Sec-Ch-Ua": {"U"}, "Sec-Fetch-Mode": {"cors"}}
+			r.Header = http.Header{"User-Agent": {"G"}, "Accept": {"*/*"}, "Priority": {priority}, "Cookie": {"a=1; b=2"}, "Sec-Ch-Ua-Platform": {"P"}, "Sec-Ch-Ua": {"U"}, "Sec-Ch-Ua-Mobile": {"M"}, "Sec-Fetch-Mode": {"cors"}}
 			if long != "" {
 				r.Header.Set("X-Long", long)
 			}
@@ -506,13 +507,13 @@ func TestFirstFrames(t *testing.T) {
 		here.Close()
 		there.Close()
 		const rest = " :method=GET :authority=site.test :scheme=http :path=/p?q sec-ch-ua-platform=P"
-		const end = " user-agent=G sec-ch-ua=U accept=*/* sec-fetch-mode=cors cookie=a=1 cookie=b=2 priority="
+		const end = " user-agent=G sec-ch-ua=U sec-ch-ua-mobile=M accept=*/* sec-fetch-mode=cors cookie=a=1 cookie=b=2 priority="
 		want := []string{
 			"SETTINGS 1=65536 2=0 4=6291456 6=262144",
 			"WINDOW 0 15663105",
 			"HEADERS 1 dep=0 ex=true w=256" + rest + end + "u=0, i",
 			"HEADERS 3 dep=1 ex=true w=220" + rest + end + "u=1, i",
-			"HEADERS 5 dep=1 ex=true w=147" + rest + " x-long" + end + "i",
+			"HEADERS 5 dep=1 ex=true w=147" + rest + strings.Replace(end, " sec-ch-ua=U", " x-long sec-ch-ua=U", 1) + "i",
 			"HEADERS 7 dep=1 ex=true w=256" + rest + end + "u=0",
 		}
 		if !slices.Equal(got, want) {

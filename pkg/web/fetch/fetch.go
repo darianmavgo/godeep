@@ -20,9 +20,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/quic-go/quic-go"
+
 	"godeep/pkg/web/cookies"
 	"godeep/pkg/web/debuglog"
 	"godeep/pkg/web/mode"
+	webtls "godeep/pkg/web/tls"
 	"godeep/pkg/web/wire"
 )
 
@@ -80,6 +83,9 @@ type Request struct {
 	// during the call. An error of OnBody ends the request. Do's result is as
 	// without them but for a Body over keep bytes, which is missing. For an
 	// answer that is kept already, or a failure before it, they are not called.
+	// Ahead, if set, gives the answer if it was asked for before. A nil one, or an
+	// error, has the request made.
+	Ahead  func(context.Context) (*Response, error)
 	OnHead func(*Response)
 	OnBody func([]byte) error
 	keep   int64       // for the cache
@@ -137,6 +143,7 @@ type reqMeta struct {
 	asks       bool      // a 304 is for the cache
 	crossing   *crossing // nil for navigations and what no page asked for
 	turn       func(*url.URL, string) bool
+	allow      func(*url.URL) error
 	passed     bool
 	hops       *hops
 }
@@ -153,6 +160,8 @@ type Response struct {
 	local      string // the address space it came from, if not the public one
 	Protocol   string // "h3", "h2", "http/1.1"
 	WireBytes  int    // compressed wire size when known, else len(Body)
+	Redirects  int    // that led here
+	Crossed    bool   // one of them to another origin
 	Type       string // what the page that asked may read: "basic", "cors", "opaque" or "opaqueredirect"; "" for others
 	Leads      string // where an "opaqueredirect" goes, which the page may not read
 }
@@ -217,6 +226,7 @@ type Fetcher struct {
 	altSvc      *altSvcCache
 	h3Once      sync.Once
 	h3RT        http.RoundTripper
+	h3TLS       func(where string) func(*tls.QUICConfig) quic.TLSConn // nil for that of Go
 	quic        quicPool
 	hstsOnce    sync.Once
 	hstsStore   *HSTSStore
@@ -225,6 +235,7 @@ type Fetcher struct {
 	permits     permits
 	blobs       blobs
 	hosts       hosts
+	sessions    webtls.Sessions
 }
 
 func (f *Fetcher) hsts() *HSTSStore {
@@ -305,8 +316,11 @@ func (f *Fetcher) buildClient() *http.Client {
 	for space, t := range ask {
 		t.DialContext = f.only(space, dial)
 	}
+	wired := false
 	if m.Get("connection.sender") == "chromium" {
 		if s, err := wire.Of(m); err == nil {
+			f.keepSessions(&s)
+			wired = true
 			wire.Use(tr, s)
 			wire.Use(local, s)
 			for _, t := range ask {
@@ -315,7 +329,7 @@ func (f *Fetcher) buildClient() *http.Client {
 		} // a table that was changed to nonsense leaves Go's own way
 	}
 	f.built = &http.Client{
-		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr}, apart{local}, map[string]http.RoundTripper{"local": apart{ask["local"]}, "loopback": apart{ask["loopback"]}}})},
+		Transport: &wrappedTransport{base: tr, fn: f.wrapRoundTrip(spaced{f, apart{tr, wired}, apart{local, wired}, map[string]http.RoundTripper{"local": apart{ask["local"], wired}, "loopback": apart{ask["loopback"], wired}}})},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if most := f.Mode().Int("request.max_redirects"); len(via) > most {
 				return fmt.Errorf("%w: more than %d", ErrRedirects, most)
@@ -335,7 +349,13 @@ func (f *Fetcher) buildClient() *http.Client {
 			} else {
 				req.Header.Del("Referer")
 			}
-			if meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta); meta.turn != nil && meta.turn(req.URL, req.Method) {
+			meta, _ := req.Context().Value(reqMetaKey{}).(reqMeta)
+			if meta.allow != nil && meta.crossing == nil { // else the crossing asks
+				if err := meta.allow(req.URL); err != nil {
+					return err
+				}
+			}
+			if meta.turn != nil && meta.turn(req.URL, req.Method) {
 				return http.ErrUseLastResponse
 			}
 			return nil
@@ -390,7 +410,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			if initU != nil {
 				site = fetchSiteValue(initU, r2.URL)
 			}
+			if meta.forRule() {
+				setDefault(r2.Header, "Accept", m.Get("request.accept.speculation"))
+			}
 			applyNavigationHeaders(r2.Header, meta.dest, site, !meta.unasked, r2.URL, m)
+			if meta.priority != "" {
+				r2.Header.Del("Priority")
+				applyPriority(r2.Header, meta.priority, r2.URL, m)
+			}
 			if r2.Method == http.MethodGet || r2.Method == http.MethodHead {
 				r2.Header.Del("Origin")
 				if r2.Body == nil {
@@ -406,7 +433,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 				r2.Header.Del("Upgrade-Insecure-Requests")
 			}
 			dest := strings.TrimSpace(meta.dest)
-			if dest == "" || dest == "eventsource" {
+			if dest == "" || dest == "eventsource" || dest == "prefetch" {
 				dest = "empty"
 			}
 			r2.Header.Set("Sec-Fetch-Dest", dest)
@@ -415,7 +442,14 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			} else {
 				r2.Header.Set("Sec-Fetch-Site", "none")
 			}
-			if !meta.hasExplicitAccept && !meta.own {
+			if meta.dest == "prefetch" {
+				r2.Header.Set("Sec-Purpose", "prefetch")
+				r2.Header.Set("Accept", m.Get("request.accept.prefetch"))
+				if mode == "cors" {
+					r2.Header.Set("Accept", m.Get("request.accept.prefetch_cors"))
+				}
+				dest = "prefetch"
+			} else if !meta.hasExplicitAccept && !meta.own {
 				r2.Header.Set("Accept", "*/*")
 			}
 			applyPriority(r2.Header, cmp.Or(meta.priority, dest), r2.URL, m)
@@ -438,7 +472,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 			}
 		}
 
-		if meta.thirdParty(r2.Context(), r2.URL, initU) {
+		if !isWorker(meta.dest) && meta.thirdParty(r2.Context(), r2.URL, initU) { // a worker's script is asked for with credentials: same-origin
 			r2.Header.Set("Sec-Fetch-Storage-Access", "active") // cookies of other sites aren't blocked
 		} else {
 			r2.Header.Del("Sec-Fetch-Storage-Access")
@@ -495,6 +529,11 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		toldHow := Trustworthy(r2.URL) && !isWorker(meta.dest)
 		wants, screen := f.hintsWith(r2.Context(), r2.URL, meta)
 		applyClientHints(r2.Header, toldHow && !meta.own, m, wants, screen)
+		if meta.forRule() {
+			for _, n := range tastes {
+				r2.Header.Del(n)
+			}
+		}
 
 		if resp := f.keptMove(meta.hops, r2); resp != nil {
 			if meta.crossing != nil {
@@ -513,7 +552,7 @@ func (f *Fetcher) wrapRoundTrip(rt http.RoundTripper) roundTripFunc {
 		var resp *http.Response
 		var err error
 		usedH3 := false
-		if secure && f.Dial == nil && f.shouldTryH3(r2) {
+		if secure && f.shouldTryH3(r2) {
 			resp, usedH3, err = f.sendRacing(rt, r2)
 		} else {
 			resp, err = sendAgain(rt, r2)
@@ -621,7 +660,7 @@ func (f *Fetcher) client() *http.Client {
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(apart{base})}
+		f.Client.Transport = &wrappedTransport{base: base, fn: f.wrapRoundTrip(apart{RoundTripper: base})}
 		f.wrappedClient = f.Client
 	}
 	return f.Client
@@ -752,6 +791,21 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("fetch: unsupported scheme %q", u.Scheme)
 	}
+	if r.Ahead != nil {
+		if had, err := r.Ahead(ctx); had != nil && err == nil {
+			res := *had
+			res.URL = u.String()
+			if r.OnHead != nil && r.OnBody != nil {
+				told := res
+				told.Body = nil
+				r.OnHead(&told)
+				if err := r.OnBody(res.Body); err != nil {
+					return nil, err
+				}
+			}
+			return &res, nil
+		}
+	}
 	res, err := f.doCached(ctx, r, method, u)
 	if res != nil && res.FromCache {
 		if res.local == "" {
@@ -806,6 +860,7 @@ func (f *Fetcher) doHTTP(ctx context.Context, r Request, method string, u *url.U
 		crossing:          newCrossing(r, mode),
 		asks:              r.asks != nil,
 		turn:              r.Turn,
+		allow:             r.Allow,
 		passed:            r.Passed,
 		hops:              r.hops,
 	}
@@ -1012,4 +1067,24 @@ func effectivePort(u *url.URL) string {
 		return "443"
 	}
 	return ""
+}
+
+// keepSessions has all connections share what servers gave for the next one.
+func (f *Fetcher) keepSessions(s *wire.Settings) {
+	if s.Sessions != nil {
+		s.Sessions = &f.sessions
+	}
+}
+
+// Secure makes a TLS connection for a WebSocket, with the mode's hello.
+func (f *Fetcher) Secure(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) {
+	var s wire.Settings
+	if m := f.Mode(); m.Get("connection.sender") == "chromium" {
+		s, _ = wire.Of(m) // a table that was changed to nonsense leaves Go's own way
+		f.keepSessions(&s)
+	}
+	conf = conf.Clone()
+	conf.NextProtos = []string{"http/1.1"}
+	t, _, _, err := s.Secure(ctx, c, conf)
+	return t, err
 }

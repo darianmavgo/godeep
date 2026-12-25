@@ -10,8 +10,8 @@ import (
 )
 
 // Use has t send its requests as Chromium does. Names and certificates of
-// servers are checked by crypto/tls as t.TLSClientConfig says, which is Go's
-// own strict default if it is nil. Requests over https that go through a proxy
+// servers are checked as t.TLSClientConfig says, which is Go's own strict
+// default if it is nil. Requests over https that go through a proxy
 // keep Go's form: there net/http makes the TLS connection itself.
 func Use(t *http.Transport, s Settings) {
 	s.Configure(t)
@@ -43,14 +43,13 @@ func Use(t *http.Transport, s Settings) {
 			conf.ServerName = host
 		}
 		conf.NextProtos = []string{"h2", "http/1.1"}
-		secure := tls.Client(c, conf)
 		ctx, cancel := context.WithTimeout(ctx, cmp.Or(t.TLSHandshakeTimeout, 30*time.Second))
 		defer cancel()
-		if err := secure.HandshakeContext(ctx); err != nil {
+		secure, state, _, err := s.Secure(ctx, c, conf)
+		if err != nil {
 			_ = c.Close()
 			return nil, err
 		}
-		state := secure.ConnectionState()
 		if state.NegotiatedProtocol == "h2" {
 			return known{HTTP2(secure, s), state}, nil
 		}

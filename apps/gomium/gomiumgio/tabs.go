@@ -47,6 +47,7 @@ type Window struct {
 	searching  *searchPrefs // see engine; nil until something is searched for
 	token      string       // see suggestToken
 	tokenEnds  time.Time
+	early      fetch.Ahead        // results of searches
 	zooms      map[string]float64 // by host, see Zoom
 	zoomOf     *mode.Mode         // whose steps zoomLevels are
 	zoomLevels []float64

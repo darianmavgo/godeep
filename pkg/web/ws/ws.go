@@ -57,6 +57,7 @@ type DialOptions struct {
 	Header          http.Header
 	Protocols       []string
 	TLSConfig       *tls.Config
+	Secure          func(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) // instead of crypto/tls
 	MaxMessageBytes int64
 	Dial            func(ctx context.Context, network, addr string) (net.Conn, error) // instead of a net.Dialer
 }
@@ -125,8 +126,15 @@ func Dial(ctx context.Context, rawURL string, opts DialOptions) (*Conn, error) {
 		if tlsCfg.ServerName == "" {
 			tlsCfg.ServerName = u.Hostname()
 		}
-		tc := tls.Client(raw, tlsCfg)
-		if err := tc.HandshakeContext(ctx); err != nil {
+		secure := opts.Secure
+		if secure == nil {
+			secure = func(ctx context.Context, c net.Conn, conf *tls.Config) (net.Conn, error) {
+				t := tls.Client(c, conf)
+				return t, t.HandshakeContext(ctx)
+			}
+		}
+		tc, err := secure(ctx, raw, tlsCfg)
+		if err != nil {
 			_ = raw.Close()
 			return nil, fmt.Errorf("ws: dial %s: %w", dialAddr, err)
 		}

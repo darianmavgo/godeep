@@ -53,7 +53,8 @@ func TestWholeWidth(t *testing.T) {
 	}
 }
 
-// What a query asks for that this browser doesn't know is not so, as in Chrome.
+// What a query asks for that this browser doesn't know is not so, as in Chrome:
+// Chromium 162 has inverted-colors only behind a flag.
 func TestMediaFeaturesOfTheScreen(t *testing.T) {
 	on := Screen{W: 1000, H: 700, Ratio: 1}
 	for q, want := range map[string]bool{
