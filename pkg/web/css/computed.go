@@ -357,9 +357,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		}
 		return or(st.OverflowX, "visible")
 	case "filter":
-		return filterText(st.Filters)
+		return FilterText(st.Filters)
 	case "backdrop-filter":
-		return filterText(st.Backdrop)
+		return FilterText(st.Backdrop)
 	case "text-shadow":
 		return shadowText(st.TextShadows)
 	case "outline-style":

@@ -73,6 +73,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 		id   string
 		mask bool
 		m    svgMatrix
+		// of a filter:
+		by *SVGFilter
+		of int     // which element it is of
+		op float64 // how solid the result is drawn
 	}
 	type svgShape struct {
 		tag         string
@@ -112,6 +116,8 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 	defs := map[string]*svgDef{}
 	var defFrames []defFrame
 	defsDepth := 0
+	elements := 0
+	filters := map[string]*dom.Node{}
 	grads := map[string]*svgGradient{}
 	var curGrad *svgGradient
 	var sheet svgSheet
@@ -183,6 +189,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 				el.Parent.Children = append(el.Parent.Children, el)
 			}
 			path = append(path, el)
+			elements++
+			if id := attrs["id"]; tag == "filter" && id != "" && filters[id] == nil {
+				filters[id] = el
+			}
 			sheet.apply(el, attrs)
 			// Also extract inline style fill/stop-color/opacity.
 			if st := attrs["style"]; st != "" {
@@ -255,8 +265,12 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			for i, name := range [2]string{"clip-path", "mask"} {
 				if c := attrs[name]; strings.HasPrefix(c, "url(") {
 					ref, _, _ := strings.Cut(c[4:], ")")
-					next.cuts = append(slices.Clip(next.cuts), svgCut{strings.TrimPrefix(strings.Trim(ref, `"' `), "#"), i == 1, next.m})
+					next.cuts = append(slices.Clip(next.cuts), svgCut{id: strings.TrimPrefix(strings.Trim(ref, `"' `), "#"), mask: i == 1, m: next.m})
 				}
+			}
+			if c := attrs["filter"]; c != "" && !strings.EqualFold(c, "none") {
+				next.cuts = append(slices.Clip(next.cuts), svgCut{id: c, m: next.m, of: elements, op: next.op})
+				next.op = 1
 			}
 			outW, outH := cmp.Or(vbW, max(targetW, 0), w), cmp.Or(vbH, max(targetH, 0), h)
 			inner := tag == "svg" && sawSVG && outW > 0 && outH > 0
@@ -661,6 +675,86 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			DrawText(img, face, txt, px, py, fillCol)
 		}
 	}
+	// boxOf is what the outlines of shapes take in the units of m.
+	boxOf := func(shapes []svgShape, m svgMatrix) (box [4]float64, any bool) {
+		back, ok := m.inverse()
+		if !ok {
+			return box, false
+		}
+		box = [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
+		for _, sh := range shapes {
+			attrs := svgPercent(sh.attrs, unitsW, unitsH)
+			var b [4]float64
+			switch sh.tag {
+			case "image":
+				b = [4]float64{parseSVGLen(attrs["x"]), parseSVGLen(attrs["y"]), 0, 0}
+				b[2], b[3] = b[0]+parseSVGLen(attrs["width"]), b[1]+parseSVGLen(attrs["height"])
+			case "text":
+				if svgFonts == nil {
+					svgFonts = NewFonts()
+				}
+				face := svgFonts.Face(sh.fontFamily, sh.fontSize, sh.fontWeight, sh.italic)
+				w := face.Measure(strings.Join(strings.Fields(*sh.text), " "))
+				x, y := parseSVGLen(attrs["x"])+parseSVGLen(attrs["dx"]), parseSVGLen(attrs["y"])+parseSVGLen(attrs["dy"])
+				switch sh.textAnchor {
+				case "middle":
+					x -= w / 2
+				case "end":
+					x -= w
+				}
+				b = [4]float64{x, y - face.Ascent, x + w, y + face.Descent}
+			default:
+				subs := svgOutline(sh.tag, attrs, 4)
+				if len(subs) == 0 {
+					continue
+				}
+				b = bounds(subs)
+				b[2], b[3] = b[0]+b[2], b[1]+b[3]
+			}
+			to := back.mul(sh.m)
+			for _, c := range [4][2]float64{{b[0], b[1]}, {b[2], b[1]}, {b[0], b[3]}, {b[2], b[3]}} {
+				x, y := to.at(c[0], c[1])
+				box, any = [4]float64{min(box[0], x), min(box[1], y), max(box[2], x), max(box[3], y)}, true
+			}
+		}
+		return box, any
+	}
+	// filtered draws in dst what the filter of cut makes of shapes, which draw draws.
+	filtered := func(dst *image.NRGBA, shapes []svgShape, cut svgCut, draw func(on *image.NRGBA)) {
+		box, any := boxOf(shapes, cut.m)
+		if !any {
+			return
+		}
+		list := css.ParseFilters(cut.id)
+		by := make([]*SVGFilter, len(list))
+		m := page.mul(cut.m)
+		k := max(math.Hypot(m[0], m[1]), math.Hypot(m[2], m[3]))
+		reach := 0.0
+		for i, f := range list {
+			if f.Op != "url" {
+				reach += f.Reach()
+			} else if n := filters[strings.TrimPrefix(f.URL, "#")]; n != nil {
+				by[i] = NewSVGFilter(n)
+				reach += by[i].Reach(box[2]-box[0], box[3]-box[1])
+			}
+		}
+		on := image.NewNRGBA(dst.Rect.Inset(-min(int(math.Ceil(reach*k)), 512)))
+		draw(on)
+		s := sheetOf(on)
+		for i, f := range list {
+			if by[i] != nil {
+				by[i].apply(s, m, box, unitsW, unitsH, currentColor)
+			} else if f.Op != "url" {
+				s.Filter(f, k, false)
+			}
+		}
+		out := s.Picture()
+		mask := image.Image(nil)
+		if cut.op < 1 {
+			mask = image.NewUniform(color.Alpha{A: uint8(math.Round(clamp01(cut.op) * 255))})
+		}
+		xdraw.DrawMask(dst, dst.Rect, out, dst.Rect.Min, mask, image.Point{}, xdraw.Over)
+	}
 	// paint draws shapes in dst, through their cuts from the one at level on.
 	var paint func(dst *image.NRGBA, shapes []svgShape, level, depth int)
 	paint = func(dst *image.NRGBA, shapes []svgShape, level, depth int) {
@@ -673,6 +767,10 @@ func decodeSVG(b []byte, currentColor color.NRGBA, targetW, targetH, zoom float6
 			// What one of them cuts is drawn apart, then through it.
 			cut, from := shapes[i].cuts[level], i
 			for ; i < len(shapes) && len(shapes[i].cuts) > level && shapes[i].cuts[level] == cut; i++ {
+			}
+			if cut.of != 0 {
+				filtered(dst, shapes[from:i], cut, func(on *image.NRGBA) { paint(on, shapes[from:i], level+1, depth) })
+				continue
 			}
 			outline, known := clips[cut.id]
 			if cut.mask {

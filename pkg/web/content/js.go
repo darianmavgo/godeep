@@ -887,6 +887,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		b.WriteString(strings.ReplaceAll(value, `"`, "&quot;"))
 		b.WriteByte('"')
 	}
+	var filters []css.Filter
 	// look writes what st, the style of cur, sets apart from what it inherits.
 	look := func(cur *dom.Node, st, above *css.Style) {
 		var from *css.SVGStyle
@@ -905,6 +906,10 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		})
 		if cur != n && st.Opacity != 1 {
 			attr("opacity", strconv.FormatFloat(st.Opacity, 'g', -1, 64))
+		}
+		if cur != n && st.Filters != nil {
+			attr("filter", strings.ReplaceAll(css.FilterText(st.Filters), `"`, "'"))
+			filters = append(filters, st.Filters...)
 		}
 	}
 	// user is the <use> that shows an <svg> or a <symbol>, which goes by its size.
@@ -1024,6 +1029,9 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 				if k == "opacity" && st != nil && st.Opacity != 1 && cur != n {
 					continue // a rule or an animation says otherwise
 				}
+				if k == "filter" && st != nil && cur != n {
+					continue // written below
+				}
 				if user != nil && tag == "svg" && (k == "width" || k == "height") {
 					continue // written above
 				}
@@ -1066,7 +1074,27 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 		}
 	}
 	write(n, 0, nil, nil)
-	return b.String()
+	// Filters can stand in another drawing.
+	root := n
+	for root.Parent != nil {
+		root = root.Parent
+	}
+	out, had := b.String(), map[string]bool{}
+	for _, f := range filters {
+		id, ok := strings.CutPrefix(f.URL, "#")
+		if !ok || had[id] || n.ByID(id) != nil {
+			continue
+		}
+		had[id] = true
+		if by := root.ByID(id); by != nil && by.Tag == "filter" {
+			b.Reset()
+			write(by, 0, nil, nil)
+			if end := strings.LastIndex(out, "</"); end >= 0 {
+				out = out[:end] + "<defs>" + b.String() + "</defs>" + out[end:]
+			}
+		}
+	}
+	return out
 }
 
 // svgState is what the picture made of an inline <svg> depends on.
@@ -1096,6 +1124,9 @@ func hashSVG(n *dom.Node, styles map[*dom.Node]*css.Style) (hash uint64, uses bo
 		c := st.Color
 		hash = hash*31 + uint64(c.R)<<24 + uint64(c.G)<<16 + uint64(c.B)<<8 + uint64(c.A)
 		hash = hash*31 + math.Float64bits(st.Opacity)
+		if st.Filters != nil {
+			hash = hash*31 + maphash.String(svgSeed, css.FilterText(st.Filters))
+		}
 		if svgTag(n.Tag) == "text" {
 			hash = hash*31 + math.Float64bits(st.FontSize) + uint64(st.FontWeight)
 			hash = hash*31 + maphash.String(svgSeed, st.FontFamily)*3 + maphash.String(svgSeed, st.FontStyle)
