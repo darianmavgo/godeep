@@ -745,7 +745,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 func (p *Page) refreshStyles() {
 	p.lookAround()
 	p.checkSheets()
-	if p.styler == nil || p.sheets.dirty {
+	if p.styler == nil || p.sheets.dirty || p.sheets.quirky != quirky(p.Doc) {
 		p.loadSheets()
 	}
 	p.useScreen()
@@ -2895,8 +2895,10 @@ func (p *Page) hostCall(a []any) (any, error) {
 						p.loadManifest(n)
 						p.loadLink(n)
 					}
-				case "img":
-					p.loadScriptImage(n, len(a) > 2)
+				case "img", "input":
+					if n.IsPicture() {
+						p.loadScriptImage(n, len(a) > 2)
+					}
 				case "base":
 					if p.baseFrom != nil {
 						p.readBase(p.baseFrom)

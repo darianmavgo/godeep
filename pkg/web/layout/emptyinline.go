@@ -223,7 +223,7 @@ func (e *engine) boxless(o, in *Inline) bool {
 	}
 	for _, c := range e.composedChildren(o.Node) {
 		if c.Type == dom.TypeElement && c.Tag != "br" {
-			if d := e.style(c); d.Display != "inline" && d.Display != "none" && d.Display != "contents" || replacedTag(c.Tag) {
+			if d := e.style(c); d.Display != "inline" && d.Display != "none" && d.Display != "contents" || isReplaced(c) {
 				return false // a box on the line gives it one
 			}
 		}

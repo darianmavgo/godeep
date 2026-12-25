@@ -94,7 +94,7 @@ func (e *engine) fluid(n *dom.Node, st *css.Style) bool {
 	if st.Width.Unit != css.UnitAuto {
 		return false
 	}
-	if n.Tag == "img" {
+	if n.IsPicture() {
 		p, ok := e.replaced[n].(interface{ Sized() bool })
 		return ok && st.Height.Unit == css.UnitAuto && !p.Sized()
 	}

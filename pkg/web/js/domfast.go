@@ -54,6 +54,14 @@ func (d *DOM) arrivals(out []any, n *dom.Node, load, custom bool) []any {
 			if !load {
 				return
 			}
+		case "input":
+			if !load || !e.IsPicture() {
+				return
+			}
+		case "option", "selectedcontent": // see showChoices in the prelude
+			if !load || !d.filled.any {
+				return
+			}
 		default:
 			if !custom || strings.IndexByte(e.Tag, '-') < 0 {
 				return

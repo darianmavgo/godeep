@@ -120,6 +120,12 @@ type Own struct {
 // IsField reports whether n is a custom element that takes part in forms.
 func (n *Node) IsField() bool { return n.Own != nil && n.Own.Field }
 
+// IsPicture reports whether n shows the picture its src names: an img, or an
+// input that is a button with one.
+func (n *Node) IsPicture() bool {
+	return n.Tag == "img" || n.Tag == "input" && n.NS == "" && strings.EqualFold(n.Get("type"), "image")
+}
+
 // OfOwn is n.Own, made if there is none.
 func (n *Node) OfOwn() *Own {
 	if n.Own == nil {

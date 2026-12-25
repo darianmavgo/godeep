@@ -141,7 +141,7 @@ func (e *engine) layoutAgain(b *Box, h, room float64) {
 // plainBlock reports whether b can get lower and nothing in it changes.
 func plainBlock(b *Box) bool {
 	st := b.Style
-	if n := b.Node; n.Tag == "button" || n.Tag == "input" || n.Tag == "textarea" || IsMenu(n) || replacedTag(n.Tag) ||
+	if n := b.Node; n.Tag == "button" || n.Tag == "input" || n.Tag == "textarea" || IsMenu(n) || isReplaced(n) ||
 		st.Display != "block" && st.Display != "list-item" && st.Display != "inline-block" {
 		return false
 	}

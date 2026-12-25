@@ -947,7 +947,7 @@ func (p *Page) ApplyAsyncImages() bool {
 				if p.picture(n) != nil {
 					continue // JS or an <img> claimed it meanwhile
 				}
-			} else if n.Tag == "img" && p.imageSrc(n) != j.ref {
+			} else if n.IsPicture() && p.imageSrc(n) != j.ref {
 				continue // JS changed the src; js.go loads the new one
 			}
 			p.setPicture(n, j.img)

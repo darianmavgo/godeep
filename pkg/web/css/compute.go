@@ -633,7 +633,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "img" {
+		if n.IsPicture() {
 			imgHints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) })
 		}
 		if n.Tag == "iframe" {

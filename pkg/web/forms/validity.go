@@ -105,7 +105,7 @@ func Checked(n *dom.Node) bool {
 		case "hidden", "reset", "button":
 			return false
 		}
-		if n.HasAttr("readonly") && takesReadOnly(n) {
+		if n.HasAttr("readonly") { // of any type
 			return false
 		}
 	case "button":
@@ -235,11 +235,11 @@ func Flaws(n *dom.Node) (f Flaw) {
 	}
 	switch t {
 	case "email":
-		if _, bad := wrongAddress(n, v); bad {
+		if _, bad := wrongAddress(n, Clean(n)); bad {
 			f |= TypeMismatch
 		}
 	case "url":
-		if u, err := url.Parse(strings.TrimSpace(v)); err != nil || u.Scheme == "" || u.Host == "" && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ftp" || u.Scheme == "ws" || u.Scheme == "wss") {
+		if u, err := parseURL(strings.TrimSpace(v)); err != nil || u.Scheme == "" || u.Host == "" && (u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "ftp" || u.Scheme == "ws" || u.Scheme == "wss") {
 			f |= TypeMismatch
 		}
 	}
@@ -287,7 +287,36 @@ func emptyChoice(sel *dom.Node) bool {
 	if !first {
 		return false
 	}
-	return menu && dom.OptionValue(o) == "" && o.Parent == sel
+	return menu && dom.OptionValue(o) == "" && firstItem(sel) == o
+}
+
+// parseURL is url.Parse, but a host may have spaces, as in Chromium.
+func parseURL(v string) (*url.URL, error) {
+	if scheme, rest, ok := strings.Cut(v, "://"); ok {
+		v = scheme + "://" + strings.ReplaceAll(rest, " ", "-")
+	}
+	return url.Parse(v)
+}
+
+// firstItem is the first option, group or line in a select.
+func firstItem(n *dom.Node) *dom.Node {
+	for _, c := range n.Children {
+		if c.Type != dom.TypeElement {
+			continue
+		}
+		if c.NS == "" {
+			switch c.Tag {
+			case "option", "optgroup", "hr":
+				return c
+			case "select", "datalist":
+				continue
+			}
+		}
+		if f := firstItem(c); f != nil {
+			return f
+		}
+	}
+	return nil
 }
 
 // groupChosen reports whether a radio button of the group of n is on, or none
@@ -343,7 +372,7 @@ func wordChar(c rune) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 func badLocal(c rune) bool  { return !wordChar(c) && !strings.ContainsRune(localSigns, c) }
-func badDomain(c rune) bool { return !wordChar(c) && c != '.' && c != '-' && c < 0x80 }
+func badDomain(c rune) bool { return !wordChar(c) && c != '.' && c != '-' }
 
 func isAddress(s string) bool {
 	local, domain, ok := strings.Cut(s, "@")
@@ -496,7 +525,7 @@ func showDate(t, v string) string {
 }
 
 func wrongAddressText(n *dom.Node, v string) string {
-	a, _ := wrongAddress(n, v)
+	a, _ := wrongAddress(n, Clean(n))
 	local, domain, ok := strings.Cut(a, "@")
 	first := func(s string, bad func(rune) bool) string {
 		for _, c := range s {

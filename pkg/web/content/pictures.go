@@ -135,7 +135,7 @@ func (p *Page) forgetReadable() {
 func (p *Page) canvasSource(id int) (image.Image, bool) {
 	n := p.JSDOM.Node(id)
 	img := p.picture(n)
-	if img != nil && n.Tag == "img" && (p.imageSrc(n) == "" || p.isChanging(n)) {
+	if img != nil && n.IsPicture() && (p.imageSrc(n) == "" || p.isChanging(n)) {
 		img = nil // shown until the new one comes, but no longer its picture
 	}
 	if img == nil {

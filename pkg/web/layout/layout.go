@@ -723,7 +723,7 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	switch {
 	case IsMenu(n):
 		contentH = e.layoutMenu(b, n, st, contentX, contentY, contentW, specH, heightSet)
-	case n.Tag == "input" || n.Tag == "textarea":
+	case (n.Tag == "input" || n.Tag == "textarea") && !n.IsPicture():
 		contentH = e.layoutInput(b, n, st, contentX, contentY, contentW, specH, heightSet)
 	case isGauge(n): // what is in it is for browsers without them
 	case tbl != nil:
@@ -1641,8 +1641,11 @@ func replacedTag(tag string) bool {
 	return tag == "img" || tag == "canvas" || tag == "video" || tag == "svg" || tag == "audio" || tag == "iframe"
 }
 
+// isReplaced reports whether n is a picture or something like one.
+func isReplaced(n *dom.Node) bool { return replacedTag(n.Tag) || n.IsPicture() }
+
 func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
-	if !replacedTag(n.Tag) || e.showsAlt(n) {
+	if !isReplaced(n) || e.showsAlt(n) {
 		return nil, false
 	}
 	return e.replaced[n], true
@@ -1652,7 +1655,7 @@ func (e *engine) replacedElem(n *dom.Node) (image.Image, bool) {
 func styledRatio(n *dom.Node, st *css.Style, img image.Image) float64 {
 	if st.AspectAuto && n.Tag != "iframe" {
 		w, h := intrinsic(n, img)
-		if n.Tag == "img" && img != nil {
+		if n.IsPicture() && img != nil {
 			if skia.NaturalOf(img, float64(n.Density)).Ratio > 0 {
 				return 0
 			}
@@ -1688,7 +1691,7 @@ func replacedSize(n *dom.Node, st *css.Style, img image.Image, specW, specH floa
 		}
 		return specW, specH
 	}
-	if n.Tag == "img" && img != nil {
+	if n.IsPicture() && img != nil {
 		return pictureSize(skia.NaturalOf(img, float64(n.Density)), specW, specH, wSet, hSet)
 	}
 	iw, ih := intrinsic(n, img)
@@ -1753,7 +1756,7 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 	if img != nil {
 		b := img.Bounds()
 		iw, ih = float64(b.Dx()), float64(b.Dy())
-		if n.Tag == "img" {
+		if n.IsPicture() {
 			iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 		}
 	}
@@ -1789,7 +1792,7 @@ func intrinsic(n *dom.Node, img image.Image) (float64, float64) {
 		return iw, ih
 	}
 	switch {
-	case n.Tag == "img" && img != nil && iw > 0 && ih > 0:
+	case n.IsPicture() && img != nil && iw > 0 && ih > 0:
 		return iw, ih // the attributes are its width and height in CSS
 	case aok && bok:
 		return aw, ah
@@ -2113,7 +2116,7 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	case "block", "flex", "grid", "table", "list-item":
 		return true
 	}
-	return replacedTag(n.Tag) && (tablePart(st.Display) || st.Display == "table-caption") && !e.isTablePart(n)
+	return isReplaced(n) && (tablePart(st.Display) || st.Display == "table-caption") && !e.isTablePart(n)
 }
 
 // isTablePart reports whether n is a row, a cell, a group of rows or a caption, which has
@@ -2123,7 +2126,7 @@ func (e *engine) isTablePart(n *dom.Node) bool {
 		return false
 	}
 	d := e.style(n).Display
-	return (tablePart(d) || d == "table-caption") && (d == "table-cell" || !replacedTag(n.Tag)) // a picture isn't a row
+	return (tablePart(d) || d == "table-caption") && (d == "table-cell" || !isReplaced(n)) // a picture isn't a row
 }
 
 func resolveSides(sides [4]css.Length, font, cbW float64) [4]float64 {
@@ -2290,7 +2293,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		side = 0
 	}
 	framedPicture := false // it's laid out as a box
-	if replacedTag(n.Tag) && !e.showsAlt(n) {
+	if isReplaced(n) && !e.showsAlt(n) {
 		if st.Display == "block" {
 			return
 		}
