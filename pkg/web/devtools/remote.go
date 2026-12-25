@@ -521,15 +521,15 @@ type callFrame struct {
 	Column   int    `json:"columnNumber"`
 }
 
-type stackTrace struct {
+type callStack struct {
 	Frames []callFrame `json:"callFrames"`
 }
 
-func trace(r *js.Runtime, l []v8.Frame) *stackTrace {
+func trace(r *js.Runtime, l []v8.Frame) *callStack {
 	if len(l) == 0 {
 		return nil
 	}
-	t := &stackTrace{}
+	t := &callStack{}
 	for _, f := range l {
 		t.Frames = append(t.Frames, callFrame{f.Function, strconv.Itoa(f.Script.ID), r.URLOf(f.Script), f.Line, f.Column})
 	}
@@ -543,7 +543,7 @@ type exceptionDetails struct {
 	Column    int           `json:"columnNumber"`
 	Script    string        `json:"scriptId,omitempty"`
 	URL       string        `json:"url,omitempty"`
-	Stack     *stackTrace   `json:"stackTrace,omitempty"`
+	Stack     *callStack    `json:"stackTrace,omitempty"`
 	Exception *RemoteObject `json:"exception,omitempty"`
 	World     int           `json:"executionContextId,omitempty"`
 }

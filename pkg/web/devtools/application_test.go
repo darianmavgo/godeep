@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -217,29 +218,44 @@ func TestApplicationPanel(t *testing.T) {
 			f.Page.Tick()
 		}
 	}
-	// open shows an item of the tree: script finds the element el by its text and acts on it.
-	open := func(name, key string) {
+	// open shows an item of the tree, found by its text. One under another is looked for
+	// there: each kind of storage has an item with the page's address.
+	open := func(under, name, key string) {
 		t.Helper()
 		until(name)
-		if _, _, err := f.Page.Runtime.EvalText(`(() => { const find = (n) => { if (n.shadowRoot) { const r = find(n.shadowRoot); if (r) return r; }
-			if (n.tagName === "LI" && n.textContent.trim().startsWith(`+"`"+name+"`"+`)) return n;
-			for (const c of n.children || []) { const r = find(c); if (r) return r; } return null; };
-			const li = find(document.body); if (!li) return "none";
+		script := `(() => { const find = (n, name) => { if (n.shadowRoot) { const r = find(n.shadowRoot, name); if (r) return r; }
+			if (n.tagName === "LI" && n.textContent.trim().startsWith(name)) return n;
+			for (const c of n.children || []) { const r = find(c, name); if (r) return r; } return null; };
+			const under = ` + strconv.Quote(under) + `;
+			const parent = under && find(document.body, under); if (under && !parent?.nextElementSibling) return "none";
+			const li = find(under ? parent.nextElementSibling : document.body, ` + strconv.Quote(name) + `); if (!li) return "none";
 			li.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 })); li.focus();
-			li.dispatchEvent(new KeyboardEvent("keydown", { key: `+"`"+key+"`"+`, bubbles: true, cancelable: true })); })()`, "test"); err != nil {
-			t.Fatal(err)
+			li.dispatchEvent(new KeyboardEvent("keydown", { key: ` + "`" + key + "`" + `, bubbles: true, cancelable: true })); return "opened"; })()`
+		for end := time.Now().Add(20 * time.Second); ; time.Sleep(2 * time.Millisecond) {
+			got, _, err := f.Page.Runtime.EvalText(script, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(got, "opened") {
+				return
+			}
+			if time.Now().After(end) {
+				t.Fatalf("no %q under %q in\n%s", name, under, text())
+			}
+			b.tick()
+			f.Page.Tick()
 		}
 	}
-	open("Storage", "Enter")
+	open("", "Storage", "Enter")
 	until("storage quota")
 	until("Clear selected")
 	shot(t, f.Page, "application-storage")
-	open("Cookies", "ArrowRight")
-	open(s.URL, "Enter")
+	open("", "Cookies", "ArrowRight")
+	open("Cookies", s.URL, "Enter")
 	until("biscuit")
 	shot(t, f.Page, "application-cookies")
-	open("Local storage", "ArrowRight")
-	open(s.URL, "Enter")
+	open("", "Local storage", "ArrowRight")
+	open("Local storage", s.URL, "Enter")
 	until("books")
 	if _, _, err := b.page.Runtime.EvalText(`localStorage.setItem("lid", "on the jar")`, "test"); err != nil {
 		t.Fatal(err)
