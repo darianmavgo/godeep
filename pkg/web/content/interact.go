@@ -508,7 +508,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			if strings.HasPrefix(rawHref, "#") {
 				if y, ok := p.goToFragment(rawHref[1:], cur); ok {
-					res.ScrollTo = &y
+					res.ScrollTo = p.showAt(y)
 					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
 				return res
@@ -528,7 +528,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
 					if y, ok := p.goToFragment(frag, cur); ok {
-						res.ScrollTo = &y
+						res.ScrollTo = p.showAt(y)
 						p.focusFragment(frag, currentFocus, &res)
 					}
 					return res
@@ -802,6 +802,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 	left = minWait(left, p.tellLogins())
 	p.lookForIcon()
 	if p.Runtime == nil { // a page without scripts
+		left = minWait(left, p.tellScrolled(time.Now()))
 		p.moving.stale = p.moving.stale || imgs
 		left = minWait(left, p.stepMoving())
 		return imgs || !p.motions.shown && p.moving.moved, left, false
@@ -1379,9 +1380,11 @@ func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
 	p.dontSend(nil, frame)
 	s := &sending{form, frame}
 	p.sending = append(p.sending, s)
+	p.holdLoad(1) // the frame is loading from now on, as in Chromium
 	p.Runtime.Post(func() {
 		if i := slices.Index(p.sending, s); i >= 0 {
 			p.sending = slices.Delete(p.sending, i, i+1)
+			defer p.holdLoad(-1)
 			send()
 		}
 	})
@@ -1389,7 +1392,11 @@ func (p *Page) sendSoon(form, frame *dom.Node, send func()) {
 
 // dontSend forgets what was to be sent from form, or to frame.
 func (p *Page) dontSend(form, frame *dom.Node) {
-	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return s.form == form || s.frame == frame })
+	n := len(p.sending)
+	p.sending = slices.DeleteFunc(p.sending, func(s *sending) bool { return form != nil && s.form == form || frame != nil && s.frame == frame })
+	if n -= len(p.sending); n > 0 {
+		p.Runtime.Post(func() { p.holdLoad(-n) })
+	}
 }
 
 // postForm is form if it is sent with post, which a navigate event shows.
@@ -1415,17 +1422,29 @@ func (p *Page) resetForm(form *dom.Node) {
 	for top.Parent != nil {
 		top = top.Parent
 	}
+	var chosen []*dom.Node
 	top.Walk(func(n *dom.Node) {
 		switch {
 		case n.Type != dom.TypeElement || forms.Form(n) != form:
 		case n.Tag == "select":
 			n.ResetOptions()
+			chosen = append(chosen, n)
 		case n.Tag == "input" || n.Tag == "textarea":
 			n.ResetLive()
 		}
 	})
 	p.closeBubble()
 	p.Changed()
+	for _, n := range chosen {
+		p.showChosen(n)
+	}
+}
+
+// showChosen has the selectedcontents of a select show what is chosen now.
+func (p *Page) showChosen(sel *dom.Node) {
+	if p.Runtime != nil && p.JSDOM != nil && p.JSDOM.Shows() {
+		_, _ = p.Runtime.Call("__chosen", p.JSDOM.ID(sel))
+	}
 }
 
 func (p *Page) labelTarget(label *dom.Node) *dom.Node {
@@ -1542,7 +1561,7 @@ func inputType(n *dom.Node) string {
 }
 
 func isEditableNode(n *dom.Node) bool {
-	if n == nil || n.Type != dom.TypeElement || n.HasAttr("disabled") {
+	if n == nil || n.Type != dom.TypeElement || forms.Disabled(n) {
 		return false
 	}
 	if n.Tag == "textarea" {

@@ -36,13 +36,13 @@
       if (!doc || /[\0-\x1f]/.test(key)) return undefined;
       if (/^(0|[1-9]\d{0,8})$/.test(key)) {
         const el = frameEls()[key];
-        if (el) return el.contentWindow;
+        if (el) return _int.__windowIn(el);
       }
       const q = "=\"" + key.replace(/["\\]/g, "\\$&") + "\"]";
       const list = doc.querySelectorAll("[id" + q + ",embed[name" + q + ",form[name" + q + ",iframe[name" + q + ",img[name" + q + ",object[name" + q);
       if (!list.length) return undefined;
       for (const el of list) {
-        if (el.localName === "iframe" && el.getAttribute("name") === key) return el.contentWindow;
+        if (el.localName === "iframe" && el.getAttribute("name") === key) return _int.__windowIn(el);
       }
       if (list.length < 2) return list[0];
       const was = lists.get(key);
@@ -53,6 +53,10 @@
   }
   Object.setPrototypeOf(Window.prototype, named);
   try { Object.setPrototypeOf(g, Window.prototype); } catch (_) {}
+  if (host("worker", "inside") !== true) { // 42_worker.js has the global object of a worker
+    for (const o of [Window.prototype, named, EventTarget.prototype]) _int.__fixProto(o);
+    _int.__fixProto(g, true);
+  }
   for (const m of ["addEventListener", "removeEventListener", "dispatchEvent"]) {
     define(Window.prototype, m, EventTarget.prototype[m]);
   }
@@ -63,7 +67,7 @@
   ]));
   define(g, "Window", Window);
   define(g, "isSecureContext", true);
-  define(g, "crossOriginIsolated", false);
+  define(g, "crossOriginIsolated", g.__isolated === true);
 
   // ---- URLSearchParams & URL ----------------------------------------------
   // As Chromium's core/url/url_search_params.cc has them.
@@ -673,7 +677,7 @@
   const initialURL = srcdoc ? "about:srcdoc" : hostURL || "about:blank";
   // Each has a key and an id for window.navigation (26_navigation.js), and nav,
   // the state that this knows of it.
-  const histEntry = ([url, packed, key, id, nav]) => ({ url, packed, key, id, nav, rest: "auto" });
+  const histEntry = ([url, packed, key, id, nav, rest]) => ({ url, packed, key, id, nav, rest });
   const ids = () => ({ key: host("uuid"), id: host("uuid") });
   const histStack = tabHistory ? tabHistory.entries.map(histEntry) : [{ state: null, url: initialURL, ...ids() }];
   let histIdx = tabHistory ? tabHistory.at : 0;
@@ -792,6 +796,7 @@
     // lead goes to next. how is "push", "replace", or "auto" for what a page's
     // own address and its loading make of it.
     const lead = _int.__lead = (next, how) => {
+      if (_int.__firstPage) __host("leads");
       if (!mayLead()) return;
       sync();
       if (next.protocol === "javascript:") { host("navigate", next.href, "asked"); return; } // also by the script of another page
@@ -816,6 +821,7 @@
       configurable: false,
     });
     const loc = Object.create(Location.prototype);
+    _int.__fixProto(loc);
     locationSetFromHistory.set(loc, (u) => {
       try { cur = parseURL(u); cur._raw = u; } catch (_) {}
     });
@@ -836,11 +842,14 @@
       hash: {
         get() { sync(); return cur.hash; },
         set(v) {
+          if (left()) return;
           sync();
           const s = String(v), next = new URL(curHref());
           next.hash = s;
           const nextHash = next.hash;
-          if (cur.hash === nextHash || !mayLead()) return;
+          if (cur.hash === nextHash) return;
+          if (_int.__firstPage) __host("leads");
+          if (!mayLead()) return;
           toFragment(loading() ? "replace" : "push", next.href + (nextHash ? "" : "#")); // emptied, it stays
         },
         enumerable: true,
@@ -936,7 +945,7 @@
     enumerable: true, configurable: true,
   });
 
-  let scrollRestorationMode = "auto"; // that of the entry the page is at
+  let scrollRestorationMode = histStack[histIdx]?.rest || "auto"; // that of the entry the page is at
   const restoration = (v) => { if (v !== scrollRestorationMode) host("scrollRestoration", scrollRestorationMode = v); };
   // mayBe is whether the page may say that it is at u.
   const mayBe = (u) => {
@@ -955,6 +964,7 @@
     return u.href;
   };
   const goTo = _int.__goTo = (url) => { const setH = locationSetFromHistory.get(g.location); if (setH) setH(url); };
+  let going = null; // the entry that a script's step leads to, until it is there
   const ownHistory = {
     length: () => { const own = tabHistory ? tabHistory.before + histStack.length + tabHistory.after : histStack.length; return host("historyLength", own) || Math.min(50, own); },
     state: historyState,
@@ -978,7 +988,15 @@
       if (went === true) return;
       // The page is there in a task of its own, not when go returns.
       if (typeof went === "number") delta = went;
-      _int.__task(() => _int.__traverse(histIdx + delta, false));
+      // Steps count from where the last one leads, and a push meanwhile doesn't
+      // matter to them, as in NavigationControllerImpl::GetIndexForOffset.
+      const from = going ? histStack.indexOf(going) : histIdx, to = histStack[from + delta];
+      if (!to) return;
+      going = to;
+      _int.__task(() => {
+        if (going === to) going = null;
+        _int.__traverse(histStack.indexOf(to), false);
+      });
     },
   };
   _int.__goes = (delta) => { _int.__traverse(histIdx + delta, false); };
@@ -993,8 +1011,8 @@
       const oldURL = g.location.href;
       leave();
       histIdx = i;
-      restoration(entry.rest || "auto");
       host("historyAt", entry.url, entry.key);
+      restoration(entry.rest || "auto");
       goTo(entry.url);
       const [a, b] = [oldURL.split("#"), entry.url.split("#")];
       const hashed = a[0] === b[0] && a[1] !== b[1];
@@ -1015,6 +1033,25 @@
   _int.__traverseAway = (key, url, user) => { _int.__navigation.begin({ type: "traverse", url, kind: "document", key, user, commit() {} }); };
   const packedEntry = (e) => histEntry(e);
   const left = () => _int.__gone === true; // the frame shows another page, or is no longer in its own
+  // The first page that a frame loads takes over the window of the empty page
+  // before it, if the two are of one origin (Chromium's ShouldReuseDOMWindow):
+  // what scripts have put there stays. __windowBegins is called in an empty page,
+  // __windowKept when it goes, and __keepWindow in the page after it.
+  let begun = null;
+  const handlers = () => Object.getOwnPropertyNames(g).filter((k) => k.startsWith("on"));
+  _int.__windowBegins = () => { _int.__firstPage = true; begun = new Set(Object.getOwnPropertyNames(g)); };
+  _int.__windowKept = () => {
+    if (!begun) return null;
+    const own = Object.getOwnPropertyNames(g).filter((k) => !begun.has(k)).map((k) => [k, g[k]]);
+    const on = handlers().filter((k) => typeof g[k] === "function").map((k) => [k, g[k]]);
+    const heard = _int.__listenersOf(g).filter(([type, cb]) => !on.some((o) => o[0] === "on" + type));
+    return own.length + on.length + heard.length ? [own, on, heard] : null;
+  };
+  _int.__keepWindow = ([own, on, heard]) => {
+    for (const [k, v] of own) if (!Object.hasOwn(g, k)) g[k] = v;
+    for (const [k, v] of on) g[k] = v;
+    for (const [type, cb, capture, once, passive] of heard) g.addEventListener(type, cb, { capture, once, passive });
+  };
   _int.__takenOut = () => { _int.__gone = true; _int.__navigation.detach(); };
   _int.__navigation.open({
     left,
@@ -1102,16 +1139,27 @@
     screenLeft: { get: () => place(6), configurable: true },
     screenTop: { get: () => place(7), configurable: true },
   });
-  define(g, "scrollTo", (x, y) => {
-    if (x && typeof x === "object") { const v = vp(); y = x.top ?? v[3]; x = x.left ?? v[2]; }
-    if (typeof __dom === "function") __dom("scrollTo", Number(x) || 0, Number(y) || 0);
+  const scrollWindow = (x, y, how, ways) => {
+    const id = typeof __dom === "function" ? __dom("scrollTo", Number(x) || 0, Number(y) || 0, how, ways) : 0;
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
+    return id;
+  };
+  _int.__scrollWindow = scrollWindow;
+  for (const name of ["scrollTo", "scroll"]) define(g, name, (x, y) => {
+    let how = "auto", ways = "xy";
+    if (x && typeof x === "object") {
+      how = _int.__scrollHow(x, name, "Window");
+      const v = vp();
+      ways = (x.left == null ? "" : "x") + (x.top == null ? "" : "y"); // for scroll snapping
+      y = x.top ?? v[3]; x = x.left ?? v[2];
+    }
+    return _int.__scrollOver(scrollWindow(x, y, how, ways));
   });
-  define(g, "scroll", g.scrollTo);
   define(g, "scrollBy", (x, y) => {
-    if (x && typeof x === "object") { y = x.top || 0; x = x.left || 0; }
+    let how = "auto";
+    if (x && typeof x === "object") { how = _int.__scrollHow(x, "scrollBy", "Window"); y = x.top || 0; x = x.left || 0; }
     const [, , sx, sy] = vp();
-    g.scrollTo(sx + (Number(x) || 0), sy + (Number(y) || 0));
+    return _int.__scrollOver(scrollWindow(sx + (Number(x) || 0), sy + (Number(y) || 0), how, "by"));
   });
   // Screen (CSSOM View Â§4.3): place has it. Colour depth
   // is 24 (8 bits per channel), as the spec requires for sRGB displays.
@@ -1144,14 +1192,15 @@
 
   // VisualViewport (CSSOM View Â§7): no pinch zoom, so the visual viewport
   // is the layout viewport at scale 1, offset (0, 0), scrolled with it.
+  const hostDom = typeof __dom === "function" ? __dom : undefined, seen = () => hostDom && hostDom("viewport", 1) || vp(); // without scroll bars
   class VisualViewport extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     get offsetLeft() { return 0; }
     get offsetTop() { return 0; }
     get pageLeft() { return vp()[2]; }
     get pageTop() { return vp()[3]; }
-    get width() { return vp()[0]; }
-    get height() { return vp()[1]; }
+    get width() { return seen()[0]; }
+    get height() { return seen()[1]; }
     get scale() { return 1; }
   }
   _int.__defineHandlers(VisualViewport.prototype, ["onresize", "onscroll", "onscrollend"]);
@@ -2388,7 +2437,8 @@
       define(this, "_within", null);
     }
     get type() { return this._type; }
-    get cssText() { return this._parts ? this._parts[4] : this._text; }
+    get cssText() { return this._says(); }
+    _says() { return this._parts ? this._parts[4] : this._text; }
     set cssText(_) {}
     get parentRule() { return this._within; }
     get parentStyleSheet() { return this._sheet; }
@@ -2419,8 +2469,7 @@
     get style() { return ruleStyle(this); }
     set style(v) { this.style.cssText = v; }
     get styleMap() { return _int.__styleMap(this); }
-    get cssText() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
-    set cssText(_) {}
+    _says() { const s = this.style.cssText; return this.selectorText + " { " + (s ? s + " " : "") + "}"; }
   }
   class CSSGroupingRule extends CSSRule {
     get cssRules() {
@@ -2446,8 +2495,7 @@
       this._rebuild();
     }
     // As Blink's AppendCSSTextForItems writes it.
-    get cssText() { return this._head + " {\n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
-    set cssText(_) {}
+    _says() { return this._head + " {\n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
     get _head() { return rulePrelude(this._text); }
     _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
@@ -2504,8 +2552,7 @@
       define(this, "media", m);
       return m;
     }
-    get cssText() { return this._parts[4]; }
-    set cssText(_) {}
+    _says() { return this._parts[4]; }
     get styleSheet() {
       if (!this._sheet) return this._made || null;
       const at = host("sheet", "imported", this._sheet._id, this._sheet.cssRules.indexOf(this));
@@ -2521,19 +2568,58 @@
     constructor(t = "") { super(t, 5); }
     get style() { return ruleStyle(this); }
   }
+  // keysOf is the selector of a keyframe as Chromium writes it, "" for a bad one.
+  const keysOf = (t) => {
+    const out = [];
+    for (let k of t.split(",")) {
+      k = k.trim().toLowerCase();
+      const v = k === "from" ? 0 : k === "to" ? 100 : /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?%$/.test(k) ? parseFloat(k) : NaN;
+      if (!(v >= 0 && v <= 100)) return "";
+      out.push(v + "%");
+    }
+    return out.join(", ");
+  };
   class CSSKeyframeRule extends CSSRule {
     constructor(t = "") { super(t, 8); }
-    get keyText() { return rulePrelude(this._text).split(",").map((k) => { k = k.trim().toLowerCase(); return k === "from" ? "0%" : k === "to" ? "100%" : k; }).join(", "); }
+    get keyText() { return keysOf(rulePrelude(this._text)); }
+    set keyText(v) {
+      const k = keysOf(String(v));
+      if (!k) throw new g.DOMException("Failed to set the 'keyText' property on 'CSSKeyframeRule': The key '" + v + "' is invalid and cannot be parsed", "SyntaxError");
+      this._set(k + " { " + ruleBody(this._text) + " }");
+    }
     get style() { return ruleStyle(this); }
+    _says() { const s = this.style.cssText; return this.keyText + " { " + (s ? s + " " : "") + "}"; }
   }
   class CSSKeyframesRule extends CSSRule {
-    constructor(t = "") { super(t, 7); }
-    get name() { return rulePrelude(this._text).replace(/^@[\w-]+\s*/, ""); }
-    get cssRules() {
-      const list = new CSSRuleList();
-      for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) list.push(new CSSKeyframeRule(t));
-      return list;
+    constructor(t = "") {
+      super(t, 7);
+      const at = (k) => typeof k === "string" && /^\d+$/.test(k);
+      const self = new Proxy(this, { get: (o, k, by) => (at(k) ? self.cssRules[k] : Reflect.get(o, k, by)), has: (o, k) => (at(k) ? k in self.cssRules : k in o) });
+      return self;
     }
+    get name() { return host("sheet", "frames", 0, rulePrelude(this._text)) || ""; }
+    set name(v) { this._set(/^@[\w-]+/.exec(this._text)[0] + ' "' + String(v).replace(/["\\]/g, "\\$&") + '" { ' + ruleBody(this._text) + " }"); }
+    get cssRules() {
+      if (!this._list) {
+        define(this, "_list", new CSSRuleList());
+        for (const t of host("sheet", "split", 0, ruleBody(this._text)) || []) this._add(t);
+      }
+      return this._list;
+    }
+    get length() { return this.cssRules.length; }
+    _add(t) {
+      if (!t.endsWith("}") || !keysOf(rulePrelude(t))) return false;
+      const r = new CSSKeyframeRule(rulePrelude(t) + " { " + (host("sheet", "plain", 0, ruleBody(t)) || "") + " }");
+      r._sheet = this._sheet; r._within = this;
+      this._list.push(r);
+      return true;
+    }
+    _find(key) { key = keysOf(String(key)); return key ? this.cssRules.findLastIndex((r) => r.keyText === key) : -1; }
+    appendRule(rule) { const t = (this.cssRules, host("sheet", "split", 0, String(rule)) || []); if (t.length === 1 && this._add(t[0])) this._rebuild(); }
+    deleteRule(key) { const i = this._find(key); if (i < 0) return; this._list.splice(i, 1)[0]._within = null; this._rebuild(); }
+    findRule(key) { const i = this._find(key); return i < 0 ? null : this._list[i]; }
+    _says() { return (/^@-webkit-/i.test(this._text) ? "@-webkit-keyframes " : "@keyframes ") + g.CSS.escape(this.name) + " { \n" + Array.from(this.cssRules, (r) => "  " + r.cssText + "\n").join("") + "}"; }
+    _rebuild() { this._set(rulePrelude(this._text) + " { " + this._list.map((r) => r._text).join(" ") + " }"); }
   }
   const ruleKinds = {
     media: CSSMediaRule, supports: CSSSupportsRule, container: CSSContainerRule, layer: CSSLayerBlockRule, import: CSSImportRule, property: CSSPropertyRule,
@@ -5105,7 +5191,7 @@
   define(g, "focus", () => {});
   define(g, "blur", () => {});
   define(g, "print", () => {});
-  define(g, "stop", () => { _int.__navigation.stop(); });
+  define(g, "stop", () => { _int.__navigation.stop(); host("stop"); });
 
   // ---- WebAssembly: the engine has it, but for what takes a Response ------
   // (v8_wasm_response_extensions.cc)
@@ -5183,8 +5269,8 @@
       registerProtocolHandler() {},
       unregisterProtocolHandler() {},
       requestMIDIAccess() { return Promise.reject(new DOMException("Web MIDI not supported", "NotSupportedError")); },
-      // As a Chromium without a module for protected video, and here also for
-      // org.w3.clearkey: nothing is decrypted.
+      // As a Chromium without a module for protected video. For org.w3.clearkey
+      // this gives way to content/encrypted.js.
       requestMediaKeySystemAccess(name, configs) {
         const no = (m) => Promise.reject(new TypeError("Failed to execute 'requestMediaKeySystemAccess' on 'Navigator': " + m));
         if (arguments.length < 2) return no("2 arguments required, but only " + arguments.length + " present.");
@@ -5344,7 +5430,7 @@
     "GeolocationPosition GeolocationPositionError GravitySensor Gyroscope HIDConnectionEvent HIDDevice HIDInputReportEvent HTMLCameraElement " +
     "HTMLDirectoryElement HTMLFormControlsCollection HTMLFrameElement HTMLFrameSetElement HTMLGeolocationElement HTMLInstallElement HTMLMarqueeElement " +
     "HTMLMenuBarElement HTMLMenuItemCheckboxElement HTMLMenuItemElement HTMLMenuItemRadioElement HTMLMenuListElement HTMLMicrophoneElement " +
-    "HTMLOptionsCollection HTMLParamElement HTMLSelectedContentElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
+    "HTMLOptionsCollection HTMLParamElement HTMLSubMenuElement HTMLUserMediaElement Highlight HighlightRegistry IDBCursor " +
     "IDBCursorWithValue IDBDatabase IDBFactory IDBIndex IDBObjectStore IDBOpenDBRequest IDBRecord IDBRequest IDBTransaction IDBVersionChangeEvent " +
     "IdentityCredential IdentityCredentialError IdentityProvider IdleDeadline IdleDetector ImageBitmapRenderingContext " +
     "ImageCapture ImageTrack ImageTrackList InputDeviceCapabilities InputDeviceInfo InstallResultEvent IntegrityViolationReportBody " +

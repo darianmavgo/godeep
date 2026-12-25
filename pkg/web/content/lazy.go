@@ -99,6 +99,14 @@ func (p *Page) lazyChanged(n *dom.Node) {
 	}
 }
 
+// notLazy has the iframe n not wait for its address any more: it goes to another.
+func (p *Page) notLazy(n *dom.Node) {
+	if l, ok := p.lazy.of.find(n); ok && !l.started {
+		delete(p.lazy.of.m, nodeKey(n))
+		p.lazy.waiting--
+	}
+}
+
 // lookForLazy loads what has come near the window, if the layout is as it
 // should be. It tells whether something still waits.
 func (p *Page) lookForLazy() bool {

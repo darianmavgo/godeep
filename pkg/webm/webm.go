@@ -384,6 +384,7 @@ type rawSample struct {
 	laceIndex     int
 	laceCount     int
 	key           bool
+	crypt         *mp4.Crypt
 }
 
 type trackBuilder struct {
@@ -392,12 +393,14 @@ type trackBuilder struct {
 	defaultDuration uint64 // nanoseconds
 	byteRate        int    // of sound as numbers, whose size says how long it is
 	samples         []rawSample
+	sealed          []byte // the key's id, if the frames are encrypted
 }
 
 type parser struct {
 	timestampScale uint64
 	infoDuration   float64
 	hasDuration    bool
+	strict         bool // what the frames are packed in and nobody here knows is an error
 	tracks         []*trackBuilder
 	byNum          map[uint64]*trackBuilder
 	totalSamples   int
@@ -519,6 +522,7 @@ func (p *parser) parseTrackEntry(b []byte) error {
 		rate       int
 		channels   int
 		depth      int
+		sealed     []byte
 	)
 	err := eachChild(b, func(id uint32, body []byte) error {
 		switch id {
@@ -546,6 +550,14 @@ func (p *parser) parseTrackEntry(b []byte) error {
 				return err
 			}
 			delay = time.Duration(min(v, uint64(time.Hour)))
+		case idContentEncodings:
+			key, err := keyOf(body)
+			if err != nil && p.strict {
+				return err
+			}
+			if sealed = key; sealed == nil && err == nil {
+				sealed = []byte{}
+			}
 		case idCodecID:
 			codecID = readString(body)
 		case idCodecPrivate:
@@ -628,6 +640,7 @@ func (p *parser) parseTrackEntry(b []byte) error {
 	}
 	tb.track.Codec = mapCodecID(codecID)
 	tb.track.Delay = delay
+	tb.sealed, tb.track.Sealed, tb.track.KeyID = sealed, sealed != nil, sealed
 	tb.track.Config = codecPriv
 	if tb.track.Codec == "pcm" {
 		tb.track.Config = waveFormat(codecID, rate, channels, depth)
@@ -867,7 +880,7 @@ func (p *parser) parseBlock(br *bufReader, start, end int64, clusterTS uint64, i
 		if frameSize < 0 || frameSize > 64<<20 {
 			return nil, 0, fmt.Errorf("webm: invalid frame size %d", frameSize)
 		}
-		if err := p.addSample(tb, rawSample{
+		if err := p.addSample(br, tb, rawSample{
 			offset:    start + int64(pos),
 			size:      int(frameSize),
 			ticks:     ticks,
@@ -968,7 +981,7 @@ func (p *parser) parseBlock(br *bufReader, start, end int64, clusterTS uint64, i
 
 	off := start + int64(pos)
 	for i, sz := range sizes {
-		if err := p.addSample(tb, rawSample{
+		if err := p.addSample(br, tb, rawSample{
 			offset:    off,
 			size:      sz,
 			ticks:     ticks,
@@ -983,11 +996,25 @@ func (p *parser) parseBlock(br *bufReader, start, end int64, clusterTS uint64, i
 	return tb, numFrames, nil
 }
 
-func (p *parser) addSample(tb *trackBuilder, s rawSample) error {
+func (p *parser) addSample(br *bufReader, tb *trackBuilder, s rawSample) error {
 	if p.totalSamples >= maxSamples {
 		return errors.New("webm: too many samples")
 	}
 	p.totalSamples++
+	if tb.sealed != nil {
+		head := []byte(nil)
+		if s.size > 0 {
+			var err error
+			if head, err = br.peek(s.offset, min(s.size, 10+4*255)); err != nil {
+				return err
+			}
+		}
+		c, n, err := unseal(tb.sealed, head, s.size)
+		if err != nil {
+			return err
+		}
+		s.crypt, s.offset, s.size = c, s.offset+int64(n), s.size-n
+	}
 	tb.samples = append(tb.samples, s)
 	return nil
 }
@@ -1031,7 +1058,7 @@ func (tb *trackBuilder) sample(rs rawSample, scale uint64) (mp4.Sample, time.Dur
 	if tb.byteRate > 0 {
 		length := time.Duration(float64(rs.size) / float64(tb.byteRate) * 1e9)
 		pts += length * time.Duration(rs.laceIndex)
-		return mp4.Sample{Offset: rs.offset, Size: rs.size, Decode: pts, Show: pts, Key: true}, pts + length
+		return mp4.Sample{Offset: rs.offset, Size: rs.size, Decode: pts, Show: pts, Key: true, Crypt: rs.crypt}, pts + length
 	}
 	if rs.laceCount > 1 && rs.laceIndex > 0 {
 		var step time.Duration
@@ -1054,6 +1081,7 @@ func (tb *trackBuilder) sample(rs rawSample, scale uint64) (mp4.Sample, time.Dur
 		Decode:  pts,
 		Show:    pts,
 		Discard: rs.discard,
+		Crypt:   rs.crypt,
 		Key:     rs.key && (rs.laceIndex == 0 || tb.track.Kind == "soun"),
 	}, end
 }

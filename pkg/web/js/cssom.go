@@ -523,6 +523,11 @@ func init() {
 		}
 	}
 	cssomReg(cssomRepeat(cssomKeywords("auto", "none", "pan-x", "pan-left", "pan-right", "pan-y", "pan-up", "pan-down", "pinch-zoom", "manipulation"), 1, 3, false), "touch-action")
+	cssomReg(cssomRepeat(cssomKeywords("none", "start", "center", "end"), 1, 2, true), "scroll-snap-align")
+	cssomReg(func(v string) (string, bool) {
+		t, ok := css.ParseSnapType(v)
+		return t.String(), ok
+	}, "scroll-snap-type")
 	cssomReg(cssomFontStyle, "font-style")
 	cssomReg(cssomFontWeight, "font-weight")
 	cssomReg(cssomInteger(true, false), "z-index")
@@ -1270,6 +1275,10 @@ func cssomSupportsSelector(sel string) bool {
 	}
 	if i := strings.Index(sel, "::"); i >= 0 {
 		pe := strings.ToLower(sel[i+2:])
+		if strings.HasPrefix(pe, "-webkit-scrollbar") {
+			_, err := css.ParseSelectors(sel)
+			return err == nil
+		}
 		if p := strings.IndexByte(pe, '('); p >= 0 {
 			pe = pe[:p]
 		}

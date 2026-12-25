@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -264,6 +265,7 @@ func (pl *mediaPlayer) load(ctx context.Context, f *mediaFile) error {
 		b := &mediaBuffer{pl: pl, audio: t.Kind == "soun", track: t}
 		pl.bufs = append(pl.bufs, b)
 		parts = append(parts, &filePart{b: b, t: t})
+		pl.sealed = pl.sealed || t.Sealed
 	}
 	pl.cut = cut
 	pl.duration = index.Duration
@@ -343,6 +345,9 @@ func (e *decodeError) Unwrap() error { return e.err }
 // something played.
 func decodeMessage(err error) string {
 	var d *decodeError
+	if err == errSealedFile {
+		return err.Error()
+	}
 	if !errors.As(err, &d) {
 		return "PipelineStatus::PIPELINE_ERROR_READ: FFmpegDemuxer: data source error"
 	}
@@ -496,6 +501,7 @@ func (pl *mediaPlayer) file(b []byte) error {
 	var bufs []*mediaBuffer
 	var length time.Duration
 	cut := false
+	var met []*mp4.Track
 	if ogg := bytes.HasPrefix(b, []byte("OggS")); ogg || isFLAC(b) || isFrames(b) {
 		open := openFrames
 		if ogg {
@@ -538,6 +544,7 @@ func (pl *mediaPlayer) file(b []byte) error {
 			return err
 		}
 		length = f.Duration
+		met = tracks
 		for _, t := range tracks {
 			bufs = append(bufs, &mediaBuffer{pl: pl, audio: t.Kind == "soun", track: t, samples: samplesOf(t, b, f.Duration, 0)})
 		}
@@ -552,6 +559,8 @@ func (pl *mediaPlayer) file(b []byte) error {
 	pl.mu.Lock()
 	defer pl.mu.Unlock()
 	pl.bufs = bufs
+	pl.meetKeys(met)
+	pl.sealed = !webm.IsEBML(b) && slices.ContainsFunc(met, func(t *mp4.Track) bool { return t.Sealed })
 	pl.duration, pl.eos, pl.cut = length, true, cut
 	pl.wake.Broadcast()
 	return nil

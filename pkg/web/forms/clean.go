@@ -49,12 +49,13 @@ func Clean(n *dom.Node) string {
 	case "url":
 		return strings.Trim(oneLine(v), " \t\f")
 	case "email":
+		typed := n.State&dom.Typed != 0 || !n.Holds("value")
 		if !n.HasAttr("multiple") {
-			return plainAddress(oneLine(v))
+			return plainAddress(oneLine(v), typed)
 		}
 		l := strings.Split(oneLine(v), ",")
 		for i := range l {
-			l[i] = plainAddress(l[i])
+			l[i] = plainAddress(l[i], typed)
 		}
 		return strings.Join(l, ",")
 	case "text", "search", "tel", "password":
@@ -78,11 +79,11 @@ func Slid(n *dom.Node) *big.Rat {
 }
 
 // plainAddress is an email address without spaces around it and with its host
-// in ASCII, if it is one then.
-func plainAddress(v string) string {
+// in ASCII, if it is one then and was typed or in the markup: what a script sets stays.
+func plainAddress(v string, typed bool) string {
 	v = strings.Trim(v, " \t\f")
 	local, host, ok := strings.Cut(v, "@")
-	if !ok || strings.IndexFunc(host, func(c rune) bool { return c >= 0x80 }) < 0 {
+	if !ok || !typed || strings.IndexFunc(host, func(c rune) bool { return c >= 0x80 }) < 0 {
 		return v
 	}
 	if s, err := hosts.ToASCII(host); err == nil && isAddress(local+"@"+s) {

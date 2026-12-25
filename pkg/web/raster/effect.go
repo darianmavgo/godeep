@@ -146,6 +146,16 @@ func (s *Sheet) Blur(sigma float64, edge bool) {
 		s.Pix = small.enlarge(s.Rect, float64(k), float64(k), s.Rect.Min.X, s.Rect.Min.Y, edge).Pix
 		return
 	}
+	s.blurLines(sigma, false, edge)
+	s.blurLines(sigma, true, edge)
+}
+
+// blurLines blurs the rows of s, or its columns.
+func (s *Sheet) blurLines(sigma float64, down, edge bool) {
+	w, h := s.Rect.Dx(), s.Rect.Dy()
+	if sigma < 0.1 || w == 0 || h == 0 {
+		return
+	}
 	var kernel []uint32
 	n := int(math.Ceil(3 * sigma))
 	sum := 0.0
@@ -181,8 +191,11 @@ func (s *Sheet) Blur(sigma float64, edge bool) {
 			to[0], to[1], to[2], to[3] = uint8((r+32768)>>16), uint8((g+32768)>>16), uint8((b+32768)>>16), uint8((a+32768)>>16)
 		}
 	}
-	for y := range h {
-		along(4*y*w, 4, w)
+	if !down {
+		for y := range h {
+			along(4*y*w, 4, w)
+		}
+		return
 	}
 	for x := range w {
 		along(4*x, 4*w, h)

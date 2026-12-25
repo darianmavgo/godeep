@@ -28,12 +28,16 @@ type Animation struct {
 	Alternate       bool    // every other time goes the other way
 	Before, After   bool    // it shows before it begins, and after its end
 	Paused          bool
+	EndDelay        time.Duration // of scripts, as Start is: how much of the times has gone by as it begins
+	Start           float64
 	Adds            bool // its values go on top of what is there (animation-composition)
 
 	Line     Timeline // what it follows
 	From, To RangeEnd // where on it, unless that is the time
 	Auto     bool     // it has no duration of its own
 }
+
+const forever = time.Duration(math.MaxInt64)
 
 // Whole is how long a takes with all its times, math.MaxInt64 if it has no end.
 func (a *Animation) Whole() time.Duration {
@@ -43,7 +47,7 @@ func (a *Animation) Whole() time.Duration {
 	if d := float64(a.Duration) * a.Count; d < float64(1000*time.Hour) {
 		return time.Duration(d)
 	}
-	return math.MaxInt64
+	return forever
 }
 
 // Transition is a property that goes from one value to another over time.

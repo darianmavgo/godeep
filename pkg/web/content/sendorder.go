@@ -56,7 +56,7 @@ func (p *Page) lineUp(q []queued) {
 		}
 	}
 	for _, n := range rest {
-		add(n, n.Tag != "img" && n.Tag != "video") // there may be many, which wait for places
+		add(n, !n.IsPicture() && n.Tag != "video") // there may be many, which wait for places
 	}
 }
 
@@ -74,7 +74,7 @@ func (p *Page) matters(n *dom.Node) bool {
 	case "script_deferred", "style_unused":
 		return false
 	case "":
-		picture := n.Tag == "img" || n.Tag == "video" || n.Tag == "link" && hasWord(n.Get("rel"), "preload") && n.Get("as") == "image"
+		picture := n.IsPicture() || n.Tag == "video" || n.Tag == "link" && hasWord(n.Get("rel"), "preload") && n.Get("as") == "image"
 		return !picture
 	}
 	return true

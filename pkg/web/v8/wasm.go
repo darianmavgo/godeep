@@ -62,6 +62,8 @@ type wasmStore struct {
 	refOf map[V]uint64
 	limit int
 
+	threads  bool  // there is a shared memory
+	blocks   map[*value.Block]*SharedMemory
 	depth    int   // calls of modules that are going on
 	pending  error // what a script threw, on its way through a module
 	panicked any
@@ -106,6 +108,7 @@ type wasmMemory struct {
 	limits wasmbin.Limits
 	self   *value.Object
 	buf    *value.Object // the current buffer, or nil
+	shared *SharedMemory // of limits.Shared
 }
 
 type wasmTable struct {
@@ -490,7 +493,7 @@ func (iso *Isolate) callWasm(ctx Ctx, f *wasmFunc, a []V) (V, error) {
 		}
 		stack[i] = x
 	}
-	if err := iso.enterWasm(ctx, func() error { return call.CallWithStack(ctx, stack) }); err != nil {
+	if err := iso.enterWasm(ctx, func(ctx Ctx) error { return call.CallWithStack(ctx, stack) }); err != nil {
 		return V{}, err
 	}
 	switch len(f.t.Results) {
@@ -510,10 +513,13 @@ func (iso *Isolate) callWasm(ctx Ctx, f *wasmFunc, a []V) (V, error) {
 }
 
 // enterWasm has a module run in f, and turns its error into JavaScript's.
-func (iso *Isolate) enterWasm(ctx Ctx, f func() error) error {
+func (iso *Isolate) enterWasm(ctx Ctx, f func(Ctx) error) error {
+	if iso.wasm.threads {
+		ctx = context.WithValue(ctx, waiting{}, iso)
+	}
 	w := iso.wasm
 	w.depth++
-	err := f()
+	err := f(ctx)
 	w.depth--
 	w.fresh()
 	if err == nil {
@@ -749,14 +755,14 @@ func (w *wasmStore) newMemory(ctx Ctx, l wasmbin.Limits) (m *wasmMemory, err err
 	if err != nil {
 		return nil, err
 	}
-	return &wasmMemory{wasmAt: wasmAt{mod, "m"}, mem: mod.ExportedMemory("m"), limits: l}, nil
+	return w.memory(wasmAt{mod, "m"}, l), nil
 }
 
 // buffer returns the ArrayBuffer of m, which is the module's own memory.
 func (iso *Isolate) wasmBuffer(m *wasmMemory, resizable bool) *value.Object {
 	if m.buf != nil {
 		b := m.buf.ArrayBufferData()
-		if b.Growable == resizable {
+		if b.Growable == resizable && (!b.Shared || len(b.Data) == int(m.mem.Size())) { // another thread may have made it grow
 			return m.buf
 		}
 		if !b.Shared {
@@ -776,6 +782,7 @@ func (iso *Isolate) wasmBuffer(m *wasmMemory, resizable bool) *value.Object {
 	b.Resize = func(n int) error { return iso.resizeWasm(m, n) }
 	o.Data = b
 	if b.Shared {
+		b.Block = &m.shared.block
 		o.Proto = iso.sabProto
 		o.NoExt = !resizable
 	}
@@ -1112,7 +1119,7 @@ func (iso *Isolate) instantiate(ctx Ctx, name string, m *wasmModule, imports V) 
 	}
 	broken := func(err error) (V, error) {
 		if w.pending != nil || w.panicked != nil {
-			return V{}, iso.enterWasm(ctx, func() error { return err })
+			return V{}, iso.enterWasm(ctx, func(Ctx) error { return err })
 		}
 		msg := err.Error()
 		if strings.Contains(msg, "wasm error: ") || errors.As(err, new(*sys.ExitError)) {
@@ -1246,7 +1253,7 @@ func (iso *Isolate) instantiate(ctx Ctx, name string, m *wasmModule, imports V) 
 			v = iso.wasmObject("Table", &(*p).(*wasmTable).self, *p)
 		case wasmbin.Memory:
 			if *p == nil {
-				*p = &wasmMemory{wasmAt: at, mem: mod.ExportedMemory(e.Name), limits: d.Limits}
+				*p = iso.wasm.memory(at, d.Limits)
 			}
 			v = iso.wasmObject("Memory", &(*p).(*wasmMemory).self, *p)
 		case wasmbin.Global:

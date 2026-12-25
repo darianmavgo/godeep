@@ -15,6 +15,7 @@ func (p *Page) withTop(ctx context.Context) context.Context {
 	if p.upgrades.Load() {
 		ctx = fetch.WithUpgrades(ctx)
 	}
+	ctx = p.isolation.embedding(ctx, p.initiator())
 	return fetch.WithTopLevel(p.withClient(ctx), p.top, p.crossSiteFrame)
 }
 

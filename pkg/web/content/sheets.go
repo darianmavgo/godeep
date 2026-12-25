@@ -43,6 +43,7 @@ type sheets struct {
 	made     map[int]*sheet         // by the number the script gave it
 	adopted  map[*dom.Node][]*sheet // by document or shadow root
 	ua       *css.Block
+	quirky   bool                // ua is for quirks mode
 	fonts    map[*css.Block]bool // whose @font-face rules are declared
 	dirty    bool
 	gen      int
@@ -212,12 +213,14 @@ func (s *sheet) list() []string {
 // loadSheets gives the styler the rules of all stylesheets.
 func (p *Page) loadSheets() {
 	s := &p.sheets
-	if p.styler == nil {
+	if q := quirky(p.Doc); p.styler == nil || q != s.quirky { // document.write changes the mode
 		ua := css.UserAgent
-		if quirky(p.Doc) {
+		if s.quirky = q; q {
 			ua += css.QuirkySheet
 		}
 		s.ua = css.NewBlock(ua, css.OriginUA)
+	}
+	if p.styler == nil {
 		for _, sh := range s.of {
 			sh.forget()
 		}
@@ -266,6 +269,9 @@ func (p *Page) loadSheets() {
 		add(sh)
 	}
 	p.styler.SetSheets(p.Doc, blocks)
+	for who := range p.motions.moving { // the keyframes may be others
+		p.styler.Tick(who.n)
+	}
 	s.dirty = false
 }
 
@@ -319,6 +325,14 @@ func (p *Page) handleSheet(a []any) any {
 	s := &p.sheets
 	if op == "split" { // [split, 0, text]: the rules in the text of a group
 		return ruleList(knownRules(fmt.Sprint(a[2])))
+	}
+	if op == "frames" { // [frames, 0, prelude]: the name in it
+		_, name, _ := strings.Cut(strings.ReplaceAll(fmt.Sprint(a[2]), "keyframes", "\x00"), "\x00")
+		name, _ = css.KeyframesName(name)
+		return name
+	}
+	if op == "plain" { // [plain, 0, body]: without the important declarations, which keyframes don't have
+		return css.PlainBody(fmt.Sprint(a[2]))
 	}
 	if op == "import" { // [import, 0, text]
 		return importText(fmt.Sprint(a[2]))

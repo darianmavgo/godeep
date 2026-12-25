@@ -37,7 +37,7 @@ func parseWide(v string) wideKeyword {
 var initials = map[propID]string{
 	propFontSize: "medium", propFontWeight: "normal", propFontStyle: "normal", propFontFamily: Initial().FontFamily,
 	propLineHeight: "normal", propColor: "canvastext", propColorScheme: "normal", propTextAlign: "start", propTextAlignLast: "auto", propCursor: "auto", propTextStrokeWidth: "0px", propTextStrokeColor: "currentcolor", propTextEmphasisStyle: "none", propTextEmphasisColor: "currentcolor", propTextEmphasisPosition: "over", propDirection: "ltr",
-	propWhiteSpace: "normal", propSpaces: "collapse", propWraps: "wrap", propOverflowWrap: "normal", propWordBreak: "normal", propLineBreak: "auto", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal", propFontAxes: "normal", propFontOptical: "auto", propFontWide: "normal",
+	propWhiteSpace: "normal", propSpaces: "collapse", propWraps: "wrap", propOverflowWrap: "normal", propWordBreak: "normal", propLineBreak: "auto", propLetterSpacing: "0px", propTextTransform: "none", propAccentColor: "auto", propCaretColor: "auto", propTextShadow: "none", propListStyleType: "disc", propListStylePosition: "outside", propListStyleImage: "none", propTabSize: "8", propUnderlineOffset: "auto", propSkipInk: "auto", propQuotes: "auto", propWordSpacing: "0px", propTextIndent: "0px", propTextWrapStyle: "auto", propFontVariantCaps: "normal", propFontNumeric: "normal", propFontLigatures: "normal", propFontFeatures: "normal", propFontAxes: "normal", propFontOptical: "auto", propFontWide: "normal",
 	propVisibility: "visible", propPointerEvents: "auto", propUserSelect: "auto",
 	propBorderCollapse: "separate", propBorderSpacing: "0px", propCaptionSide: "top", propEmptyCells: "show",
 	propFill: "#000000", propStroke: "none", propStrokeWidth: "1px", propFillOpacity: "1", propStrokeOpacity: "1",
@@ -70,7 +70,7 @@ var wideShorthands = func() map[string][]string {
 	}
 	m["overflow"] = []string{"overflow-x", "overflow-y"}
 	m["columns"] = []string{"column-count", "column-width"}
-	m["list-style"] = []string{"list-style-type", "list-style-position"}
+	m["list-style"] = []string{"list-style-type", "list-style-position", "list-style-image"}
 	m["outline"] = []string{"outline-width", "outline-style", "outline-color"}
 	m["text-decoration"] = decorationProps
 	border := []string{}
@@ -102,6 +102,18 @@ func inheritProp(st, from *Style, id propID) {
 		st.KeepScroll = from.KeepScroll
 	case propMaskComposite:
 		st.MaskOp = from.MaskOp
+	case propScrollMarginTop, propScrollMarginRight, propScrollMarginBottom, propScrollMarginLeft:
+		st.ScrollMargin[id-propScrollMarginTop] = from.ScrollMargin[id-propScrollMarginTop]
+	case propScrollPadTop, propScrollPadRight, propScrollPadBottom, propScrollPadLeft:
+		st.ScrollPad[id-propScrollPadTop] = from.ScrollPad[id-propScrollPadTop]
+	case propSnapType:
+		st.SnapType = from.SnapType
+	case propSnapAlign:
+		st.SnapAlign = from.SnapAlign
+	case propScrollFirst:
+		st.ScrollFirst = from.ScrollFirst
+	case propSnapStop:
+		st.SnapStop = from.SnapStop
 	case propOpacity:
 		st.Opacity = from.Opacity
 	case propDisplay:

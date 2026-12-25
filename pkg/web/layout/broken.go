@@ -10,23 +10,41 @@ import (
 // BrokenIcon is the size of the picture that stands for one that failed.
 const BrokenIcon = 16
 
+// altOf is the text for n's picture. A button always has one.
+func altOf(n *dom.Node) string {
+	if n.Tag != "input" {
+		return n.Get("alt")
+	}
+	for _, a := range [...]string{"alt", "title", "value"} {
+		if n.HasAttr(a) {
+			return n.Get(a)
+		}
+	}
+	return "Submit"
+}
+
+// noPicture reports whether n has none to wait for.
+func noPicture(n *dom.Node) bool {
+	return n.State&dom.Broken != 0 || n.Tag == "input" && strings.TrimSpace(n.Get("src")) == ""
+}
+
 // showsAlt reports whether the img n is laid out as its text: its picture
 // failed, and it has a text or no size.
 func (e *engine) showsAlt(n *dom.Node) bool {
-	if n.Tag != "img" || n.State&dom.Broken == 0 {
+	if !n.IsPicture() || !noPicture(n) || e.contentPic(n) != nil {
 		return false
 	}
 	st := e.style(n)
 	if n.HasAttr("alt") && n.Get("alt") == "" && st.Width.Unit == css.UnitAuto && st.Height.Unit == css.UnitAuto {
 		return false // there is nothing to see of it
 	}
-	return n.Get("alt") != "" || st.Width.Unit == css.UnitAuto || st.Height.Unit == css.UnitAuto
+	return altOf(n) != "" || st.Width.Unit == css.UnitAuto || st.Height.Unit == css.UnitAuto
 }
 
 // altText is what is in such an img: an icon with the text beside it. One
 // with an empty text has an empty box.
 func (e *engine) altText(n *dom.Node) []*dom.Node {
-	alt := n.Get("alt")
+	alt := altOf(n)
 	if in := e.pseudoAlt[n]; in != nil {
 		return []*dom.Node{in}
 	}

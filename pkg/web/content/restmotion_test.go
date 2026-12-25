@@ -32,7 +32,7 @@ div { animation: 100s linear -50s both paused; height: 10px }
 		{`getComputedStyle(gone).display + getComputedStyle(on).display`, "noneblock"},
 		{`getComputedStyle(both).width + getComputedStyle(both).getPropertyValue("--w")`, "50px150px"},
 		{`(() => { const a = js.animate({ maxWidth: ["none", "20px"], objectPosition: ["0% 0%", "100% 50%"], y: ["10px", "20px"] }, { duration: 100, composite: "add" }); a.pause(); a.currentTime = 40;
-			const s = getComputedStyle(js), was = [s.maxWidth, s.objectPosition, s.y].join(); a.cancel(); return was + "," + [s.objectPosition, s.y].join() })()`, "none,40% 20%,14px,50% 50%,0px"},
+			const s = getComputedStyle(js), was = [s.maxWidth, s.objectPosition, s.y].join(); a.cancel(); return was + "," + [s.objectPosition, s.y].join() })()`, "none,90% 70%,14px,50% 50%,0px"},
 	} {
 		if got := eval(t, p, `String(`+c[0]+`)`); got != c[1] {
 			t.Errorf("%s is %q, want %q", c[0], got, c[1])

@@ -19,6 +19,7 @@ import (
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
+	"godeep/pkg/web/v8/value"
 )
 
 // frame is the document in an <iframe>: a page of its own, which its element
@@ -44,7 +45,10 @@ type frame struct {
 	early    []earlyMessage // the messages for it from then until it has a page
 	before   use            // of the page that was there before
 	name     *frameName
-	signed   *SignIn // sent from its page: the next one shows whether it worked
+	first    bool        // it shows the empty page that it began with
+	led      bool        // scripts have sent it elsewhere from there
+	kept     value.Value // of the window of that one
+	signed   *SignIn     // sent from its page: the next one shows whether it worked
 }
 
 // frameName is a frame's window.name. It outlives the pages in the frame.
@@ -272,8 +276,19 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	if f := p.frames[n]; f != nil {
 		unfinished = f.asked || f.page != nil && !f.page.loaded
 	}
+	var kept value.Value
+	if f := p.frames[n]; f != nil && f.page != nil {
+		if f.first && f.bridge != nil && p.ownFrame(n, src) {
+			page := f.page
+			page.Tick() // the messages and timers that wait
+			if p.frames[n] == f && f.page == page {
+				kept = f.bridge.Kept()
+			}
+		}
+	}
 	if f := p.frames[n]; f != nil && f.page != nil {
 		f.page.Leave(false)
+		name.trail.leaves(f.page)
 	}
 	if name.trail.lands(address, src.origin, unfinished) {
 		p.joint.push(jointStep{p, n, was, was + 1})
@@ -293,7 +308,7 @@ func (p *Page) openFrame(n *dom.Node, src frameSource, load, done func()) {
 	p.noticeSandbox(n, src)
 	at, _ := url.Parse(src.url)
 	ctx, cancel := context.WithCancel(fetch.WithTopLevel(p.withTop(p.ctxOrBG()), p.top, p.crossSiteFrame || !fetch.SameSite(p.top, at)))
-	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load}
+	f := &frame{src: src, cancel: cancel, asked: true, before: before, name: name, load: load, kept: kept}
 	if p.frames == nil {
 		p.frames = map[*dom.Node]*frame{}
 	}
@@ -363,8 +378,15 @@ func (p *Page) showFrame(n *dom.Node, f *frame, sub *Page) {
 		if f.bridge == nil {
 			_, _ = p.Runtime.Call("__farFrame", p.JSDOM.ID(n))
 		}
+	} else if f.kept.IsObject() { // someone may listen for its load event, though it has no scripts
+		if p.connectFrame(n, f); f.bridge != nil {
+			defer func() { _, _ = sub.Runtime.Call("__documentLoad") }()
+		}
+	} else if p.Runtime != nil && p.JSDOM != nil {
+		_, _ = p.Runtime.Call("__restFrame", p.JSDOM.ID(n)) // connected once a script wants more
 	}
 	sub.SetHidden(p.hidden) // which may have changed since it began to load
+	sub.setUnshown(p.isUnshown(n))
 	sub.setAway(p.frameAway(n))
 	p.boxDirty, p.frameDirty = true, true
 	for _, m := range f.early {
@@ -493,6 +515,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Hidden:         p.hidden,
 		quiet:          p.quietAway(n, f),
 		away:           p.frameAway(n),
+		unshownFrame:   p.isUnshown(n),
 		name:           f.name,
 		History:        f.name.trail.history(),
 		Visit:          f.name.trail.visit(),
@@ -517,17 +540,20 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		Fullscreen: p.canFull && p.mayFull(n, f),
 		Float:      p.openFloat,
 		noFloat:    p.noFloat || !allows(n.Get("allow"), "picture-in-picture", p.origin, f.src.origin, true),
+		noKeys:     p.noKeys || !allows(n.Get("allow"), "encrypted-media", p.origin, f.src.origin, !p.opaque && !sandboxed(n) && f.src.origin == p.origin),
 		onFull: func(on bool) bool {
 			rt.Post(func() { _, _ = rt.Call("__frameFull", id, on) })
 			return p.fullSize != sizeUnknown
 		},
 		frameAllow:  n.Get("allow"),
+		boundPopups: p.boundPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups-to-escape-sandbox"),
 		noPopups:    p.noPopups || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-popups"),
 		noDownloads: p.noDownloads || n.HasAttr("sandbox") && !hasWord(strings.ToLower(n.Get("sandbox")), "allow-downloads"),
 		dialogs:     dialogs{p.dialogs.tabDialogs, p.dialogs.forbidden || modalsForbidden(n), p.dialogs.from},
 		lead:        max(p.lead, sandboxLead(n)),
 		base:        f.src.base,
 		policies:    inherited,
+		isolation:   p.isolationIn(n, f.src.origin),
 		origin:      f.src.origin,
 		AsyncImages: p.onUpdate != nil,
 		Motion:      p.motions.shown,
@@ -668,6 +694,7 @@ func (p *Page) fitFrames() {
 		}
 		w, h := p.frameSize(n)
 		if f.page != nil {
+			f.page.setUnshown(p.isUnshown(n))
 			f.page.setAway(p.frameAway(n))
 		}
 		switch {
@@ -695,10 +722,13 @@ func (p *Page) fitFrames() {
 func (f *frame) layout() {
 	page := f.page // its scripts can end it
 	box := page.LayoutBox(page.viewportW, f.focus)
-	_, h := box.Extent()
-	if frag := page.Fragment(); frag != "" && !page.parsing && f.anchored != page {
+	w, h := box.Extent()
+	if frag := page.Fragment(); (frag != "" || page.cameBack()) && !page.parsing && f.anchored != page {
 		f.anchored = page
-		if y, ok := page.ScrollForFragment(frag); ok {
+		if at := page.scrolledBefore(); page.ScrollsItself() {
+		} else if page.cameBack() && at != [2]float64{} {
+			page.scrollX, page.scrollY = min(at[0], max(0, w-page.viewportW)), at[1]
+		} else if y, ok := page.ScrollForFragment(frag); ok {
 			page.scrollY = y
 		}
 	}
@@ -800,7 +830,7 @@ func (p *Page) postFrame(n *dom.Node, post *FormSubmission) {
 // frameLoaded returns what tells scripts that n has loaded.
 func (p *Page) frameLoaded(n *dom.Node) func() {
 	return func() {
-		if p.inDocument(n) {
+		if p.inDocument(n) && !p.dropped {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
 	}

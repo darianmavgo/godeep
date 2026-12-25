@@ -4213,7 +4213,7 @@ func (ce *callEngine) callNativeFunc(ctx context.Context, m *wasm.ModuleInstance
 				if int(offset) > len(memoryInst.Buffer)-4 {
 					panic(wasmruntime.ErrRuntimeOutOfBoundsMemoryAccess)
 				}
-				ce.pushValue(memoryInst.Wait32(offset, uint32(exp), timeout, func(mem *wasm.MemoryInstance, offset uint32) uint32 {
+				ce.pushValue(memoryInst.Wait32(ctx, offset, uint32(exp), timeout, func(mem *wasm.MemoryInstance, offset uint32) uint32 {
 					mem.Mux.Lock()
 					defer mem.Mux.Unlock()
 					value, _ := mem.ReadUint32Le(offset)
@@ -4226,7 +4226,7 @@ func (ce *callEngine) callNativeFunc(ctx context.Context, m *wasm.ModuleInstance
 				if int(offset) > len(memoryInst.Buffer)-8 {
 					panic(wasmruntime.ErrRuntimeOutOfBoundsMemoryAccess)
 				}
-				ce.pushValue(memoryInst.Wait64(offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint64 {
+				ce.pushValue(memoryInst.Wait64(ctx, offset, exp, timeout, func(mem *wasm.MemoryInstance, offset uint32) uint64 {
 					mem.Mux.Lock()
 					defer mem.Mux.Unlock()
 					value, _ := mem.ReadUint64Le(offset)
@@ -4244,7 +4244,7 @@ func (ce *callEngine) callNativeFunc(ctx context.Context, m *wasm.ModuleInstance
 			if offset >= memoryInst.Size() {
 				panic(wasmruntime.ErrRuntimeOutOfBoundsMemoryAccess)
 			}
-			res := memoryInst.Notify(offset, uint32(count))
+			res := memoryInst.Notify(ctx, offset, uint32(count))
 			ce.pushValue(uint64(res))
 			frame.pc++
 		case operationKindAtomicFence:

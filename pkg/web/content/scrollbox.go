@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
@@ -19,6 +20,17 @@ type scrolling struct {
 	asked *float64    // where a script wants the window
 	jumps []*dom.Node // what scripts have scrolled since the last "scroll" events
 	ends  []scrollEnd // the "scrollend" events that are to come
+	glide []*glide    // what scripts scroll smoothly
+
+	glides int      // of times that a script asked for it
+	over   [][2]any // the arguments of the __glided that are to come
+
+	snaps   map[*dom.Node]*snapping // the document is for the window
+	resnaps bool                    // it is being found out what snaps
+	chosen  map[*dom.Node]bool      // what a script or the user has scrolled
+	snapped []snapEvent             // that are due
+	nudged  *dom.Node               // what the user scrolls in steps
+	nudge   [2]float64              // the last of them
 
 	// What the wheel moves, until it has been still for a moment. nil is the
 	// window.
@@ -31,8 +43,9 @@ type scrolling struct {
 // scrollEnd is when the scrolling of a box, or of the document, is over unless
 // it goes on.
 type scrollEnd struct {
-	of *dom.Node
-	at time.Time
+	of   *dom.Node
+	at   time.Time
+	hand bool // the user scrolls it
 }
 
 // scrollRest is how long what the user scrolls must be still before it has ended.
@@ -84,6 +97,8 @@ func (p *Page) scrollBox(n *dom.Node, x, y float64) bool {
 // ScrollElement scrolls what is in n so that x, y of it is at its top left.
 func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 	p.scroll.going = p.scroll.going && p.scroll.wheel != n
+	p.StopGlide(n)
+	p.chosenBy(n)
 	if p.scrollBox(n, x, y) {
 		p.scroll.jumps = append(p.scroll.jumps, n)
 		p.frameDirty = true
@@ -92,7 +107,7 @@ func (p *Page) ScrollElement(n *dom.Node, x, y float64) {
 
 // ScrollOffset is how far what is in n is scrolled.
 func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
-	if _, ok := p.scroll.at[n]; !ok {
+	if _, ok := p.scroll.at[n]; !ok && !p.maySnap() { // a layout can't have moved it
 		return 0, 0
 	}
 	b := p.boxIndex().Box(n) // it may have less in it now, or be hidden
@@ -104,6 +119,8 @@ func (p *Page) ScrollOffset(n *dom.Node) (x, y float64) {
 
 // ScrollWindow is ScrollTo for a script: the window follows.
 func (p *Page) ScrollWindow(x, y float64) {
+	p.StopGlide(nil)
+	p.chosenBy(p.Doc)
 	p.ScrollTo(x, y)
 	p.scroll.jumps = append(p.scroll.jumps, p.Doc)
 	y = p.scrollY
@@ -123,6 +140,10 @@ func (p *Page) ScrollAsked() (y float64, ok bool) {
 // events of what is still. It returns how long until the next of those, 0 for
 // none.
 func (p *Page) tellScrolled(now time.Time) time.Duration {
+	if css.SnapSeen() && (p.stylesDirty || p.boxDirty || p.lastBox == nil) {
+		p.ensureBox() // what it was snapped to may have moved
+	}
+	wait := p.stepGlides(now)
 	s := &p.scroll
 	tell, jumps := s.tell, s.jumps
 	s.tell, s.jumps = nil, nil
@@ -130,22 +151,32 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		p.tickScrolled = at
 		p.seen.closed = true
 		tell = append([]*dom.Node{p.Doc}, tell...)
+		if !slices.Contains(jumps, p.Doc) {
+			p.chosenBy(p.Doc)
+		}
 	}
 	for _, n := range tell {
 		end := scrollEnd{of: n, at: now}
-		if !slices.Contains(jumps, n) {
-			end.at = now.Add(scrollRest)
+		if p.glideOf(n) != nil {
+			end.at = now.Add(time.Hour) // when it is there
+		} else if !slices.Contains(jumps, n) {
+			end.at, end.hand = now.Add(scrollRest), true
+			if sn := s.snaps[n]; sn != nil {
+				if at, _, ok := p.scrolledTo(n); ok {
+					_, target, _ := p.restOf(sn, p.handWay(n, at))
+					p.tellSnapping(n, sn, target)
+				}
+			}
 		}
 		s.ends = append(slices.DeleteFunc(s.ends, func(e scrollEnd) bool { return e.of == n }), end)
 	}
 	for _, n := range tell {
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "scroll", n == p.Doc)
+		p.tellScroller(n, "scroll")
 	}
-	if len(tell) > 0 {
+	if len(tell) > 0 && p.Runtime != nil {
 		_, _ = p.Runtime.Call("__scheduleObserverCheck")
 	}
 	var over []scrollEnd
-	wait := time.Duration(0)
 	s.ends = slices.DeleteFunc(s.ends, func(e scrollEnd) bool {
 		if left := e.at.Sub(now); left > 0 {
 			wait = minWait(wait, left)
@@ -154,10 +185,32 @@ func (p *Page) tellScrolled(now time.Time) time.Duration {
 		over = append(over, e)
 		return true
 	})
+	over = slices.DeleteFunc(over, func(e scrollEnd) bool {
+		if e.hand && p.letGo(e.of) {
+			wait = minWait(wait, 16*time.Millisecond)
+			return true
+		}
+		if sn := s.snaps[e.of]; sn != nil {
+			p.tellSnapped(e.of, sn)
+			if sn.late {
+				p.snapAgain(e.of, sn)
+				wait = minWait(wait, 16*time.Millisecond)
+			}
+		}
+		return false
+	})
+	p.sendSnapEvents()
 	for _, e := range over {
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(e.of), "scrollend", e.of == p.Doc)
+		p.tellScroller(e.of, "scrollend")
 	}
 	return wait
+}
+
+// tellScroller sends the event kind to n, a box or the document.
+func (p *Page) tellScroller(n *dom.Node, kind string) {
+	if p.Runtime != nil {
+		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), kind, n == p.Doc)
+	}
 }
 
 // ScrollerAt is the element that a wheel over a point of the document scrolls
@@ -214,6 +267,8 @@ func (p *Page) Wheel(docX, docY, dx, dy float64, smooth bool, now time.Time) (pa
 // push scrolls what the wheel moves on by dx, dy.
 func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
 	s := &p.scroll
+	p.StopGlide(s.wheel)
+	p.chosenBy(s.wheel)
 	b := p.boxIndex().Box(s.wheel)
 	_, byX, byY := b.Scrollable()
 	if !s.going {
@@ -226,7 +281,11 @@ func (p *Page) push(dx, dy float64, smooth bool) (part image.Rectangle) {
 	if byY {
 		s.goal[1] = max(0, min(my, s.goal[1]+dy))
 	}
-	s.going = true
+	if s.going = true; smooth {
+		p.Nudged(s.wheel, dx, dy)
+	} else if s.nudged == s.wheel {
+		s.nudged = nil // a trackpad says itself where it ends
+	}
 	part, _ = p.StepWheel(map[bool]float64{true: 0.35, false: 1}[smooth])
 	return part
 }
@@ -317,7 +376,7 @@ func (p *Page) ScrollBarOf(n *dom.Node) (bar ScrollBar, ok bool) {
 	if my <= 0 || tall < 30 {
 		return bar, false
 	}
-	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
+	bar = ScrollBar{Of: n, X: x + w - b.BorderW[1] + b.Bar[1], Top: top, H: tall, At: b.Scrolled[1], Range: my, X0: x, Y0: y, Y1: y + h}
 	bar.ThumbH = max(20, tall*tall/(tall+my))
 	bar.Thumb = top + (tall-bar.ThumbH)*bar.At/my
 	return bar, true

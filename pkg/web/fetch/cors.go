@@ -53,14 +53,15 @@ type crossing struct {
 	tainted     bool     // the origin is no longer told
 	opaque      bool     // it ended at a redirect that wasn't followed
 	leads       string   // to this address
+	embedder    string   // the policy of the page
 }
 
-func newCrossing(r Request, mode string) *crossing {
+func newCrossing(ctx context.Context, r Request, mode string) *crossing {
 	if r.InitiatorOrigin == "" || mode != "cors" && mode != "no-cors" && mode != "same-origin" {
 		return nil
 	}
 	c := &crossing{origin: strings.TrimSpace(r.InitiatorOrigin), mode: mode, credentials: r.credentials(),
-		redirect: r.Redirect, allow: r.Allow, unsafe: unsafeHeaders(r.Header)}
+		redirect: r.Redirect, allow: r.Allow, unsafe: unsafeHeaders(r.Header), embedder: embedderOf(ctx).policy}
 	if r.Dest == "eventsource" {
 		c.unsafe = nil // all of them are the browser's own
 	}
@@ -81,6 +82,9 @@ func (r Request) credentials() string {
 // sends reports whether cookies go with the hop, and are taken from its
 // answer.
 func (c *crossing) sends() bool {
+	if c.mode == "no-cors" && c.embedder == Credentialless && c.last != nil && Origin(c.last) != c.origin {
+		return false
+	}
 	return c.credentials == "include" || c.credentials == "same-origin" && !c.crossed
 }
 
@@ -125,6 +129,11 @@ func (c *crossing) answered(res *http.Response) error {
 	if c.mode == "cors" && c.crossed {
 		if err := CheckCORSResponse(c.sent(), c.sends(), res.Header); err != nil {
 			return refusedAt(err, c.last, false)
+		}
+	}
+	if c.mode == "no-cors" {
+		if err := CheckResource(res.Header, c.last, c.origin, c.embedder, false, c.sends()); err != nil {
+			return err
 		}
 	}
 	switch res.StatusCode {

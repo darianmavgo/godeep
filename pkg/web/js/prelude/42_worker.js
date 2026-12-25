@@ -11,6 +11,11 @@
   const engineGlobals = _int.__engineGlobals;
   const evalScript = g.__evalScript;
   const wasmModule = g.__wasmModule;
+  // sharing(x, keep) gives a number for a SharedArrayBuffer or a shared
+  // WebAssembly.Memory, 0 if this page may not share it, and sharing(number)
+  // another object for it. A number is good for once, unless keep.
+  const sharing = g.__sharing;
+  let toMany = false; // the message goes to a BroadcastChannel
   const __host = g.__host;
   const host = (...a) => (typeof __host === "function" ? __host(...a) : null);
   const { bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
@@ -81,7 +86,12 @@
           return ["Z", packed.slice(1)];
         }
       }
-      if (_int.__isShared(x) || x instanceof WebAssembly.Memory && _int.__isShared(x.buffer)) throw new DOMException(what + "SharedArrayBuffer transfer requires self.crossOriginIsolated.", "DataCloneError");
+      if (_int.__isShared(x) && !ArrayBuffer.isView(x) || x instanceof WebAssembly.Memory && _int.__isShared(x.buffer)) {
+        const id = stored ? 0 : sharing(x, toMany);
+        if (!id) throw new DOMException(what + (stored ? "A SharedArrayBuffer can not be serialized for storage." : "SharedArrayBuffer transfer requires self.crossOriginIsolated."), "DataCloneError");
+        seen.set(x, seen.size);
+        return ["Y", id];
+      }
       if (isBuffer(x)) {
         seen.set(x, seen.size);
         if (x.detached) throw new DOMException(what + "An ArrayBuffer is detached and could not be cloned.", "DataCloneError");
@@ -207,6 +217,7 @@
           return out;
         }
         case "S": out = new Set(); seen.push(out); for (const v of t[1]) out.add(walk(v)); return out;
+        case "Y": out = sharing(t[1]); break;
         case "Z": out = got(t[1])[0]; break;
         case "D": out = new Date(walk(t[1])); break;
         case "R": out = new RegExp(t[1], t[2]); break;
@@ -527,7 +538,9 @@
       const what = "Failed to execute 'postMessage' on 'BroadcastChannel': ";
       if (!arguments.length) throw new TypeError(what + "1 argument required, but only 0 present.");
       if (this.#closed) throw new DOMException(what + "Channel is closed", "InvalidStateError");
-      const m = sent(what, message, undefined, true);
+      let m;
+      toMany = true;
+      try { m = sent(what, message, undefined, true); } finally { toMany = false; }
       for (const c of Array.from(channels)) if (c !== this) c._hear(this.#name, m, g.location.origin);
       host("bcPost", this.#name, m);
     }
@@ -700,6 +713,7 @@
     const WorkerLocation = illegal("WorkerLocation"), WorkerNavigator = illegal("WorkerNavigator");
     for (const [n, C] of Object.entries({ WorkerGlobalScope, [Kind]: Scope, WorkerLocation, WorkerNavigator })) define(g, n, C);
     Object.setPrototypeOf(g, Scope.prototype);
+    for (let o = g; o && o !== Object.prototype; o = Object.getPrototypeOf(o)) _int.__fixProto(o);
     const native = (f, n) => { if (_int.__markNative) _int.__markNative(f, n); return f; };
     const reader = (o, k, get) => {
       Object.defineProperty(get, "name", { value: "get " + k, configurable: true });

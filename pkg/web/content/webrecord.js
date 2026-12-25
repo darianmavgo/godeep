@@ -121,15 +121,16 @@
   };
   const audioRate = (bps) => clamp("audio", bps, LOW_AUDIO, HIGH_AUDIO), videoRate = (bps) => clamp("video", bps, LOW_VIDEO, Infinity);
   // parse gives a type's container and codecs, or null for what can't be
-  // written: there is an encoder for VP8 and one for Opus.
+  // written: there are encoders for VP8, VP9 and Opus.
   const parse = (type) => {
     if (type === "") return { container: "", codecs: [] };
     const container = type.split(";", 1)[0].trim().toLowerCase();
-    const m = /^(video|audio)\/(webm|x-matroska|matroska)$/.exec(container);
+    const m = /^(video|audio)\/(webm|x-matroska|matroska|mp4)$/.exec(container);
     if (!m) return null;
     const list = /;\s*codecs\s*=\s*(?:"([^"]*)"|([^;]*))/i.exec(type);
-    const codecs = (list ? list[1] ?? list[2] : "").split(",").map((c) => c.trim().toLowerCase().split(".", 1)[0]).filter(Boolean);
-    const known = m[1] === "video" ? ["vp8", "opus", "pcm"] : ["opus", "pcm"];
+    const mp4 = m[2] === "mp4"; // its names are taken as they are
+    const codecs = (list ? list[1] ?? list[2] : "").split(",").map((c) => mp4 ? c.trim() : c.trim().toLowerCase().split(".", 1)[0]).filter(Boolean);
+    const known = [...(m[1] !== "video" ? [] : mp4 ? ["vp9"] : ["vp8", "vp9"]), ...(mp4 ? ["opus"] : ["opus", "pcm"])];
     return codecs.every((c) => known.includes(c)) ? { container, codecs } : null;
   };
   const bits = (v) => Math.min(Number(v) >>> 0, 0x7fffffff);
@@ -202,14 +203,14 @@
       }
       const see = video.find((t) => t.readyState === "live"), hear = audio.find((t) => t.readyState === "live");
       if (!see && !hear || see && this.#is.container.startsWith("audio")) throw err("NotSupportedError", `${where}: There was an error starting the MediaRecorder.`);
-      const { codecs } = this.#is, pcm = codecs.includes("pcm") && !codecs.includes("opus");
+      const { codecs } = this.#is, pcm = codecs.includes("pcm") && !codecs.includes("opus"), mp4 = this.#is.container.endsWith("mp4"), vp9 = codecs.includes("vp9") || mp4;
       const container = this.#is.container || (see ? "video/webm" : "audio/webm");
       const run = { id: newID(), tracks: [see, hear].filter(Boolean), all: tracks, begun: false, first: 0, error: null,
-        type: `${container};codecs=${[...(see ? ["vp8"] : []), ...(hear ? [pcm ? "pcm" : "opus"] : [])].join()}` };
+        type: `${container};codecs=${[...(see ? [vp9 ? "vp9" : "vp8"] : []), ...(hear ? [pcm ? "pcm" : "opus"] : [])].join()}` };
       this.#run = run;
       this.#state = "recording";
       sound.open.set(run.id, (...m) => this.#hear(run, ...m));
-      codec("record", run.id, see ? see._source || "-" : "", hear ? hear._source || "-" : "", pcm ? 1 : 0, this.#mode === "constant" ? 1 : 0, this.#video, this.#audio, slice, ...this.#keys);
+      codec("record", run.id, see ? see._source || "-" : "", hear ? hear._source || "-" : "", pcm ? 1 : 0, this.#mode === "constant" ? 1 : 0, this.#video, this.#audio, slice, ...this.#keys, vp9, mp4);
       recording.add(this);
     }
     stop() { if (this.#state !== "inactive") this.#end(null); }

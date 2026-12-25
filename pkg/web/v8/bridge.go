@@ -168,7 +168,10 @@ func (iso *Isolate) Thrown(err error) (error, *Isolate) {
 func (iso *Isolate) callOn(ctx Ctx, f, this V, args []V) (V, error) {
 	at := this
 	if w := FrontOf(at); w != nil {
-		at = w.at
+		var err error
+		if at, err = w.real(ctx); err != nil {
+			return value.Undefined(), err
+		}
 	}
 	if at.Kind() == value.KindObject && f.Kind() == value.KindFunction {
 		if p := at.Obj().ProxyData(); p != nil {
@@ -475,6 +478,7 @@ type Front struct {
 	at   V
 	over *value.Object // its properties come before those of what it stands for
 	Tag  int           // the number of the window in its tab, or 0
+	wake V             // see Rest
 }
 
 // NewFront makes an object that stands for at.
@@ -501,8 +505,46 @@ func FrontOf(v V) *Front {
 	return f
 }
 
+// behind is what v stands for, if it is a Front or an object of another page.
+func behind(v V) V {
+	for range 8 {
+		if v.Kind() != value.KindObject || v.Obj().ProxyData() == nil {
+			break
+		}
+		switch f := v.Obj().ProxyData().Far.(type) {
+		case *far:
+			v = f.real
+		case *Front:
+			v = f.at
+		default:
+			return v
+		}
+	}
+	return v
+}
+
 // Aim makes it stand for at.
-func (f *Front) Aim(at V) { f.at = at }
+func (f *Front) Aim(at V) { f.at, f.wake = at, value.Undefined() }
+
+// Rest makes it stand for at, a plain object with the little that can be told
+// without what it is to stand for. The function wake is called when a script
+// wants more, and aims it.
+func (f *Front) Rest(at, wake V) { f.at, f.wake = at, wake }
+
+// Rests reports whether no script has wanted more yet.
+func (f *Front) Rests() bool { return f.wake.IsCallable() }
+
+// real is what it stands for.
+func (f *Front) real(ctx Ctx) (V, error) {
+	if f.wake.IsCallable() {
+		wake := f.wake
+		f.wake = value.Undefined()
+		if _, err := f.iso.Call(ctx, wake, value.Undefined(), nil); err != nil {
+			return f.at, err
+		}
+	}
+	return f.at, nil
+}
 
 func (f *Front) recv(v V) V {
 	if v == f.self {
@@ -517,32 +559,78 @@ func (f *Front) Get(ctx Ctx, key string, recv V) (V, error) {
 			return v, nil
 		}
 	}
-	return ignition.Get(ctx, f.iso, f.at, key, f.recv(recv))
+	if f.wake.IsCallable() && f.at.Obj().HasOwn(key) {
+		return ignition.Get(ctx, f.iso, f.at, key, f.at)
+	}
+	at, err := f.real(ctx)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return ignition.Get(ctx, f.iso, at, key, f.recv(recv))
 }
 
 func (f *Front) Set(ctx Ctx, key string, val, recv V) (bool, error) {
-	return ignition.Set(ctx, f.iso, f.at, key, val, f.recv(recv))
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.Set(ctx, f.iso, at, key, val, f.recv(recv))
 }
 
-func (f *Front) Has(ctx Ctx, key string) (bool, error) { return ignition.Has(ctx, f.iso, f.at, key) }
+func (f *Front) Has(ctx Ctx, key string) (bool, error) {
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.Has(ctx, f.iso, at, key)
+}
 
 func (f *Front) Delete(ctx Ctx, key string) (bool, error) {
-	return ignition.Delete(ctx, f.iso, f.at, key)
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.Delete(ctx, f.iso, at, key)
 }
 
 func (f *Front) GetOwn(ctx Ctx, key string) (*Desc, error) {
-	return ignition.GetOwn(ctx, f.iso, f.at, key)
+	at, err := f.real(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ignition.GetOwn(ctx, f.iso, at, key)
 }
 
 func (f *Front) Define(ctx Ctx, key string, d Desc) (bool, error) {
-	return ignition.DefineOwn(ctx, f.iso, f.at, key, d)
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.DefineOwn(ctx, f.iso, at, key, d)
 }
 
-func (f *Front) OwnKeys(ctx Ctx) ([]string, error) { return ignition.OwnKeys(ctx, f.iso, f.at) }
-func (f *Front) Proto(ctx Ctx) (V, error)          { return ignition.GetProto(ctx, f.iso, f.at) }
+func (f *Front) OwnKeys(ctx Ctx) ([]string, error) {
+	at, err := f.real(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ignition.OwnKeys(ctx, f.iso, at)
+}
+
+func (f *Front) Proto(ctx Ctx) (V, error) {
+	at, err := f.real(ctx)
+	if err != nil {
+		return value.Undefined(), err
+	}
+	return ignition.GetProto(ctx, f.iso, at)
+}
 
 func (f *Front) SetProto(ctx Ctx, p V) (bool, error) {
-	return ignition.SetProto(ctx, f.iso, f.at, p)
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.SetProto(ctx, f.iso, at, p)
 }
 
 func (f *Front) IsExtensible(ctx Ctx) (bool, error) {
@@ -550,7 +638,11 @@ func (f *Front) IsExtensible(ctx Ctx) (bool, error) {
 }
 
 func (f *Front) PreventExtensions(ctx Ctx) (bool, error) {
-	return ignition.PreventExtensions(ctx, f.iso, f.at)
+	at, err := f.real(ctx)
+	if err != nil {
+		return false, err
+	}
+	return ignition.PreventExtensions(ctx, f.iso, at)
 }
 
 func (f *Front) Call(ctx Ctx, this V, args []V) (V, error) {

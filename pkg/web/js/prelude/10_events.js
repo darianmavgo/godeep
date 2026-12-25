@@ -438,6 +438,9 @@
       Object.assign(this[X], { data, origin: String(origin), lastEventId: String(lastEventId), source, ports: Array.from(ports) });
     },
   });
+  let snaps = false;
+  sub("SnapEvent", Event, { snapTargetBlock: null, snapTargetInline: null }, null, () => { if (!snaps) throw new TypeError("Illegal constructor"); });
+  _int.__newSnapEvent = (type, init) => { snaps = true; try { return new g.SnapEvent(type, init); } finally { snaps = false; } };
   sub("ProgressEvent", Event, { lengthComputable: false, loaded: 0, total: 0 });
   sub("HashChangeEvent", Event, { oldURL: "", newURL: "" });
   sub("PopStateEvent", Event, { state: null, hasUAVisualTransition: false });
@@ -466,9 +469,9 @@
       Object.assign(this[X], { key: text(key), oldValue: text(oldValue), newValue: text(newValue), url: String(url), storageArea });
     },
   });
-  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("AnimationEvent", Event, { animationName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'AnimationEventInit': The provided double value is non-finite."); });
   sub("AnimationPlaybackEvent", Event, { currentTime: null, timelineTime: null });
-  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null });
+  sub("TransitionEvent", Event, { propertyName: "", elapsedTime: 0, pseudoElement: "", pseudoTarget: null, animation: null }, null, (init, what) => { if (init.elapsedTime !== undefined && !Number.isFinite(+init.elapsedTime)) throw new TypeError(what + "Failed to read the 'elapsedTime' property from 'TransitionEventInit': The provided double value is non-finite."); });
   sub("ClipboardEvent", Event, { clipboardData: null });
   sub("FormDataEvent", Event, { formData: null }, null, (init, what, n) => {
     if (n < 2) throw new TypeError(what + "2 arguments required, but only " + n + " present.");
@@ -559,6 +562,7 @@
     }
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
+  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).

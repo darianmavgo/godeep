@@ -10,6 +10,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
+	snaps "godeep/pkg/web/snap"
 )
 
 // BoxShadow represents one parsed CSS box-shadow layer.
@@ -38,9 +39,13 @@ type Style struct {
 	MaskOp                  string      // how masks are put together: add, subtract, intersect or exclude
 	TextFill                color.NRGBA // what text is painted with, if HasFill
 	HasFill                 bool
-	KeepScroll              bool   // overscroll-behavior: the page doesn't scroll on when it is at its end
-	NoAnchor                bool   // overflow-anchor: none: the window doesn't stay at it when what is above it grows
-	ScrollMargin, ScrollPad Length // the space above the element, and in it, when it is scrolled to
+	KeepScroll              bool      // overscroll-behavior: the page doesn't scroll on when it is at its end
+	NoAnchor                bool      // overflow-anchor: none: the window doesn't stay at it when what is above it grows
+	ScrollMargin, ScrollPad [4]Length // the space around the element, and in it, when it is scrolled to
+	SnapType                SnapType
+	SnapAlign               [2]snaps.Align // block and inline
+	SnapStop                bool           // scroll-snap-stop: always
+	ScrollFirst             bool           // scroll-initial-target: nearest
 	BoxShadows              []BoxShadow
 	TextShadows             []BoxShadow
 	Decoration              Decoration
@@ -123,6 +128,10 @@ type Style struct {
 	Accent               color.NRGBA // of check boxes, sliders and the like, if it has one
 	Caret                color.NRGBA // if HasCaret, else it has the text's color
 	HasCaret             bool
+	Bars                 Bars       // those that the page styled itself
+	BarRoom              [4]float64 // what they take of BorderWidth, in a style of Barred
+	Unbarred             *Style     // what that was made of
+	barred               *barredAs
 	Resize               string    // none: the corner of a textarea can't be dragged
 	Overflow             string    // visible, hidden (also for auto and scroll)
 	OverflowX, OverflowY string    // as they are written, or empty
@@ -197,6 +206,7 @@ type Style struct {
 	Vars *Vars // inherited custom properties
 
 	Motion *Motion // nil if nothing of it takes time
+	seldom []*Rule // of the element, those that declare such properties
 	// animated are the declarations of Step.With.
 	animated []Decl
 	Lines    *Lines // that animations can follow, nil if it names none
@@ -204,6 +214,8 @@ type Style struct {
 	Content        string
 	HasContent     bool
 	ContentParts   []ContentPart // if it isn't only text
+	ContentPics    []BGLayer     // the pictures in ContentParts
+	ListPic        []BGLayer     // the picture that stands for a bullet, one at most
 	Counters       *Counters
 	Quotes         []string // nil: “ ” and ‘ ’
 	TableLayout    string   // fixed, or empty for auto
@@ -234,7 +246,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 	}
 	return a.Display == b.Display &&
 		a.FlowRoot == b.FlowRoot && a.OldBox == b.OldBox && a.BoxSizing == b.BoxSizing &&
-		a.Position == b.Position &&
+		a.Position == b.Position && a.SnapType == b.SnapType && a.SnapAlign == b.SnapAlign && a.SnapStop == b.SnapStop && a.ScrollFirst == b.ScrollFirst && a.ScrollMargin == b.ScrollMargin && a.ScrollPad == b.ScrollPad &&
 		a.Float == b.Float && a.Clear == b.Clear &&
 		a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom && a.Left == b.Left &&
 		a.Width == b.Width && a.Height == b.Height &&
@@ -245,7 +257,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.FieldByText == b.FieldByText &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && sameLayers(a.ListPic, b.ListPic) && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && a.Bars == b.Bars && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.AlignUnsafe == b.AlignUnsafe && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -401,6 +413,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		Numerals:        parent.Numerals,
 		tries:           parent.tries,
 		ListInside:      parent.ListInside,
+		ListPic:         parent.ListPic,
 		TabSize:         parent.TabSize,
 		Quotes:          parent.Quotes,
 		TextShadows:     parent.TextShadows,
@@ -453,7 +466,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 
 	var wins [propCount]winner
-	var mask [4]uint64
+	var mask propMask
 	var customWins map[string]winner
 	var others otherSides
 
@@ -525,7 +538,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if place = r.place; r.Layer == "" {
 			place = unlayered
 		}
-		near = r.near
+		if near = r.near; r.moves {
+			st.seldom = append(st.seldom, r)
+		}
 		for i := range r.Decls {
 			consider(&r.Decls[i], r.Origin, r.Spec, r.base+r.Decls[i].Order)
 		}
@@ -633,7 +648,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				}
 			}
 		}
-		if n.Tag == "img" {
+		if n.IsPicture() {
 			imgHints(n, func(prop, val string) { consider(&Decl{Prop: prop, Value: val}, OriginAuthor, [3]int{0, 0, 0}, -2) })
 		}
 		if n.Tag == "iframe" {
@@ -674,7 +689,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			if n.Quirks() {
 				inline = Quirky(inline, true)
 			}
-			decls := parseDecls(inline, &ord)
+			decls, rest := parseRule(inline, &ord)
+			if own := (&Rule{Decls: decls, Rest: rest, Origin: OriginAuthor, Spec: [3]int{0xffff, 0, 0}, place: unlayered}); own.hasSeldom() {
+				st.seldom = append(st.seldom, own)
+			}
 			for i := range decls {
 				// Inline style beats every selector, however many ids it has.
 				consider(&decls[i], OriginAuthor, [3]int{0xffff, 0, 0}, decls[i].Order)
@@ -921,7 +939,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if st.RTL {
 		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
 			{propBorderLeftWidth, propBorderRightWidth}, {propBorderLeftStyle, propBorderRightStyle}, {propBorderLeftColor, propBorderRightColor},
-			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR}} {
+			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR},
+			{propScrollMarginLeft, propScrollMarginRight}, {propScrollPadLeft, propScrollPadRight}} {
 			others.turn(&wins, &mask, side[0], side[1])
 		}
 	}
@@ -1168,6 +1187,14 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else if l, ok := parseLen(v); ok && l.Unit != UnitAuto && l.Unit != UnitPercent {
 			if px, ok := Resolve(l, st.FontSize, 0); ok && px >= 0 {
 				st.TabSize = Length{Value: px, Unit: UnitPx}
+			}
+		}
+	}
+	if has(propListStyleImage) {
+		st.ListPic = nil
+		for _, w := range tokenize(strVal(propListStyleImage)) {
+			if strings.HasSuffix(w, ")") && !strings.HasPrefix(strings.ToLower(w), "symbols(") {
+				st.ListPic = imageLayers(w, st.UsedDarkScheme, on)
 			}
 		}
 	}
@@ -1788,7 +1815,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				if len(parts) == 1 && parts[0].Kind == ContentText {
 					st.Content = parts[0].Text
 				} else {
-					st.ContentParts = parts
+					st.ContentParts, st.ContentPics = parts, st.contentPics(parts, on)
 				}
 			}
 		}
@@ -1893,15 +1920,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		f := strings.Fields(strings.ToLower(strVal(propOverscroll)))
 		st.KeepScroll = len(f) > 0 && (f[len(f)-1] == "contain" || f[len(f)-1] == "none")
 	}
-	for id, to := range map[propID]*Length{propScrollMargin: &st.ScrollMargin, propScrollPad: &st.ScrollPad} {
-		if has(id) {
-			if f := strings.Fields(strVal(id)); len(f) > 0 { // the first is the top
-				if l, ok := parseLen(f[0]); ok {
-					*to = l
-				}
-			}
-		}
-	}
+	st.setSnap(has, strVal)
 	if has(propTextFill) {
 		if c, current, ok := parsePlainColor(strVal(propTextFill), st.UsedDarkScheme, st.Color); ok {
 			st.TextFill, st.HasFill = c, !current

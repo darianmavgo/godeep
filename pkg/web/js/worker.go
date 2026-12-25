@@ -30,6 +30,23 @@ func (r *Runtime) initWorkerHost() {
 		b := a[1].Obj().ArrayBufferData()
 		return value.FromBool(b != nil && b.Resize != nil), nil
 	})
+	r.v8iso.RegisterHostFunc("__sharing", func(ctx context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		if len(a) == 0 {
+			return value.Smi(0), nil
+		}
+		if !a[0].IsObject() {
+			s := r.shares.take(int(a[0].ToNumber()))
+			if s == nil {
+				return value.Value{}, &ignition.JSException{Val: r.v8iso.MakeError("Error", "not here")}
+			}
+			return r.v8iso.Receive(ctx, s)
+		}
+		s := r.v8iso.Share(a[0])
+		if s == nil || r.shares == nil {
+			return value.Smi(0), nil
+		}
+		return value.Smi(int32(r.shares.put(s, len(a) > 1 && a[1].Truthy()))), nil
+	})
 	r.v8iso.RegisterHostFunc("__codeFilter", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
 		if len(a) > 0 {
 			r.v8iso.CodeFilter = a[0]

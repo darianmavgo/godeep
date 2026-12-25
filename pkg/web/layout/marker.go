@@ -8,6 +8,7 @@ import (
 
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
+	skia "godeep/pkg/web/raster"
 )
 
 // The marker of a list item is its bullet or number.
@@ -16,26 +17,52 @@ import (
 func (e *engine) markerStyle(n *dom.Node, st *css.Style) *css.Style {
 	m := st.Marker
 	if m == nil {
-		if st.ListType == "none" {
+		if st.ListType == "none" && listPic(st) == nil {
 			return nil
 		}
 		m = css.Anonymous(st, "inline")
-	} else if st.ListType == "none" && !m.HasContent {
+	} else if st.ListType == "none" && !m.HasContent && listPic(st) == nil {
 		return nil
 	}
 	cp := *m
 	cp.Display, cp.Position, cp.Float = "inline", "static", "none"
 	cp.TextTransform, cp.WhiteSpace = "", "pre"
-	if !cp.HasContent && strings.HasPrefix(st.ListType, "disclosure") {
+	if !cp.HasContent && listPic(st) == nil && strings.HasPrefix(st.ListType, "disclosure") {
 		cp.Display = "inline-block"
 	}
 	return &cp
 }
 
+// listPic is the picture that stands for the bullet of a list item, nil if it has
+// none or it can't be had.
+func listPic(st *css.Style) *css.BGLayer {
+	if len(st.ListPic) == 0 || st.ListPic[0].Img == nil {
+		return nil
+	}
+	return &st.ListPic[0]
+}
+
+// markerPicture is the picture that is the marker of a list item with the style st,
+// how large it is and how far it is from the text.
+func markerPicture(st, mst *css.Style) (l *css.BGLayer, w, h, gap float64) {
+	gap = 7
+	if l = listPic(st); mst.HasContent {
+		gap = 0
+		if l = mst.Stands(); l == nil || l.Img == nil {
+			return nil, 0, 0, 0
+		}
+	}
+	if l == nil {
+		return nil, 0, 0, 0
+	}
+	w, h = skia.NaturalOf(l.Img, float64(pixels(l))).Size()
+	return l, w, h, gap
+}
+
 // markerText is what a marker says, "" for one that is drawn.
 func (e *engine) markerText(n *dom.Node, st, mst *css.Style) string {
 	if mst.HasContent {
-		return e.content(n, "::marker", mst)
+		return strings.Join(e.content(n, "::marker", mst), "")
 	}
 	kind := st.ListType
 	switch kind {
@@ -139,6 +166,13 @@ func (e *engine) markerInside(n *dom.Node, st *css.Style) *dom.Node {
 	if mst == nil {
 		return nil
 	}
+	if l, _, _, gap := markerPicture(st, mst); l != nil {
+		m := e.pseudoNode(n, "::marker", css.Anonymous(mst, "inline"), &e.pseudoMarker)
+		pst := css.Anonymous(mst, "inline")
+		pst.Margin[1] = css.Length{Unit: css.UnitPx, Value: gap}
+		m.Children = []*dom.Node{e.pictureNode(m, l, pst)}
+		return m
+	}
 	mst.Content = e.markerText(n, st, mst)
 	mst.ContentParts = nil
 	if mst.Content == "" && !mst.HasContent {
@@ -160,18 +194,28 @@ func (e *engine) markerInside(n *dom.Node, st *css.Style) *dom.Node {
 }
 
 // marker puts the marker of the list item b beside its first line, and
-// returns the height that it needs itself. Sizes and distances are Blink's.
-func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float64 {
+// returns the height that it needs itself, and how far it moved what is in b down to
+// have room above its line. Sizes and distances are Blink's.
+func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) (needs, moved float64) {
 	mst := e.markerStyle(n, st)
 	if mst == nil {
-		return 0
+		return 0, 0
 	}
+	pic, picW, picH, gap := markerPicture(st, mst)
 	text := e.markerText(n, st, mst)
-	if text == "" && mst.HasContent {
-		return 0
+	if text == "" && mst.HasContent && pic == nil {
+		return 0, 0
 	}
 	high, up, _ := e.strut(mst)
+	if picH > up {
+		high, up = high-up+picH, picH
+	}
 	base, ok := lineBaseline(b, false)
+	if ok && pic != nil && y+up > base {
+		moved = y + up - base
+		shiftBoxContents(b, 0, moved)
+		base += moved
+	}
 	if ok {
 		high = 0
 	} else {
@@ -180,7 +224,10 @@ func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float6
 	face := e.styleFace(mst)
 	mst.Display, mst.Float = "block", "left" // out of the way of what is in b
 	m := &Box{Style: mst, Node: &dom.Node{Type: dom.TypeElement, Tag: "::marker", Parent: n}}
-	if text != "" {
+	if pic != nil {
+		m.W, m.H, m.Image = picW, picH, pic.Img
+		m.X, m.Y = x-picW-gap, base-picH
+	} else if text != "" {
 		m.W, m.H = face.Measure(text), face.Ascent+face.Descent
 		m.X, m.Y = x-m.W, base-face.Ascent
 		m.Lines = []Line{{Y: m.Y, H: m.H, Baseline: base, Runs: []Run{{Text: text, X: m.X, W: m.W, Face: face, Color: mst.Ink(), Node: m.Node}}}}
@@ -204,7 +251,7 @@ func (e *engine) marker(b *Box, n *dom.Node, st *css.Style, x, y float64) float6
 		shiftBox(m, to-m.X, 0)
 	}
 	b.Children = append(b.Children, m)
-	return high
+	return high, moved
 }
 
 // bulletPlace is the size of a bullet and how far it is below the top of the
