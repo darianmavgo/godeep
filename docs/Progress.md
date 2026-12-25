@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1094 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1095 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1236,6 +1236,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Video and audio files in the page | 2026-12-23 19:13 |  | 2026-12-23 19:28 | On the Mac selftest TestPageFiles passes (1080p60 film: 80 to 86 pictures, 7 left out), and a web MP4 and MP3 play, pause and seek in the page. <video src> and <audio src> play in the page from web and local pages in place of the separate player: MP4, MP3 and WebM (VP9 or AV1), read in 1 MB parts so films of any length start and seek at once; a failed file goes back to the play button and says why in the console; scripts can't fetch file URLs, as in Chromium. WAV and Vorbis have their own row |
 | Video at other speeds | 2026-12-24 07:29 | n/a |  | The sound of a video keeps its pitch at speeds other than 1 (WSOLA, as Chromium does it: stretch.go; preservesPitch turns it off), and is in step within 30 ms after a change of speed. Before, it was resampled and got higher or lower. A playbackRate outside 0.0625 to 16 is refused as in Chrome. Not heard on real speakers or on the Mac |
 | Video drawn on several cores | 2026-12-23 23:08 |  |  | Each picture is drawn in strips on up to 6 cores, straight to the page's pixel order; a new one has only the video painted again, also one in a line of text; no pictures left out at the start; 1080p to 2560x1440 took 28 ms on the PC and now takes 5; not measured on the Mac |
+| Video errors, cut-off files and the next source | 2026-12-25 01:09 |  |  | play() asked for before a source failed now holds for the next source, as in Chromium 162: the video stayed paused. Cut-off or damaged WebM, MP4, MP3 and FLAC files play as far as they go, and one FLAC no longer hangs; MediaError texts, the rejection of play(), the pause after an error, media fragments with an end, resize for sound in a video element, endOfStream errors. About 100 cases compared with Chromium 162; left: a FLAC with no whole frame, damaged AV1 that dav1d refuses, two append messages. Not tried on the Mac |
 | Viewport resize dispatches matchMedia change and window resize | 2026-12-22 11:23 |  |  | Wired Page.SetViewport to update css.SetViewport and call __notifyResize (firing matchMedia change listeners and window resize event + flushing canvases) so responsive sites like Facebook mount/redraw desktop layouts on window resize/fullscreen; all pkg/web/content and pkg/web/js tests pass |
 | WAV and Vorbis sound | 2026-12-23 19:53 |  | 2026-12-23 21:02 | Mac, 8a9dcf01: selftest TestPageFiles plays beep.wav and beep.ogg for 4 s each. |
 | WHATWG bare-origin trailing-slash URL normalization | 2026-12-22 07:50 |  |  | Normalized bare http/https origin docURLs to trailing slash in LoadWithOptions; verified via webref diff https://example.com (netdiff 1 -> 0 divergences). |
