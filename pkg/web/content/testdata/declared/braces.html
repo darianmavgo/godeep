@@ -1,0 +1,7 @@
+<!doctype html><div id=t></div><pre id=o></pre><script>
+const e=document.getElementById("t"),out=[];
+for(const v of ["{}","{a:b}","{a:b;c:d}","{ a : b ; }","{","}","a{b}c","{a:!important}","(;)","[!]","{(}","'{'","a\\{b","{}{}","var(--y,{a})","{a} !important","x;y","a}","{a;!}","  {  a  }  "]){
+ e.style.cssText="";e.style.setProperty("--x",v);const one=JSON.stringify(e.style.getPropertyValue("--x"));const c=JSON.stringify(getComputedStyle(e).getPropertyValue("--x"));
+ e.style.cssText="--x:"+v;out.push(v+" => "+one+" "+c+" | "+JSON.stringify(e.style.cssText)+" "+CSS.supports("--x",v)+" "+CSS.supports("(--x:"+v+")"));}
+document.getElementById("o").textContent=out.join("\n");
+</script>

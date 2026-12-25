@@ -770,7 +770,7 @@
   const fromText = (p, text) => {
     const t = text.trim();
     if (p.startsWith("--")) return t && typeof __cssom("value", p, t) === "string" ? wide.test(lower(t)) ? [raw([t])] : valuesIn(p, t) : null;
-    const v = __cssom("value", p, t);
+    const v = __cssom("kept", p, t);
     if (typeof v !== "string") return null;
     if (about(p).short) return [unsupported(p, text)];
     if (substituted.test(t)) return valuesIn(p, t);
@@ -857,8 +857,10 @@
     if (type === "color") return lower(v) === "currentcolor" ? word("currentcolor") : null;
     return /^(url|string|transform-)/.test(type) ? null : single(v);
   };
+  // kept is the value of a declaration, with calculations as they were written.
+  const kept = (d, p) => d._decls?.().find((e) => e[0] === p)?.[5] ?? d.getPropertyValue(p);
   const read = (m, p) => {
-    const d = m.decl(), text = d.getPropertyValue(p);
+    const d = m.decl(), text = kept(d, p);
     if (text === "" && !(p.startsWith("--") && names(d).includes(p))) return [];
     const was = lately.get(d)?.get(p);
     if (was && was[0] === text) return was[1].map(again);
@@ -874,7 +876,7 @@
     d.setProperty(p, text);
     let all = lately.get(d);
     if (!all) lately.set(d, all = new Map());
-    all.set(p, [d.getPropertyValue(p), values]);
+    all.set(p, [kept(d, p), values]);
   };
   const pairs = Object.create(Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]())), {
     next: { value: function next() { const r = of(this); return r.i < r.of.length ? { value: r.of[r.i++], done: false } : { value: undefined, done: true }; }, writable: true, enumerable: true, configurable: true },

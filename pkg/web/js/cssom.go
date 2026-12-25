@@ -82,7 +82,9 @@ func (r *Runtime) initCSSOMHost() {
 //	__cssom("canon", name)        canonical dashed property, or "" if unknown
 //	__cssom("value", name, v)     the serialized value, or null if invalid. With true after
 //	                              it, and after what "parse" has, as in quirks mode
-//	__cssom("parse", cssText)     [[name, value, "important"|"", of, whole], ...], shorthands taken apart
+//	__cssom("kept", name, v)      "value" with calculations as they were written
+//	__cssom("parse", cssText)     [[name, value, "important"|"", of, whole], ...], shorthands taken apart. What "kept"
+//	                              gives comes after it, if that is another value
 //	__cssom("shorthands")         name, "part part", name, ...
 //	__cssom("parts", name, v)     name, value, of, whole of each part, or nothing
 //	__cssom("whole", name, ...)   the shorthand of its parts, five arguments for each as "parse" gives them
@@ -129,6 +131,16 @@ func cssomCall(a []any) (any, error) {
 			return nil, nil
 		}
 		return v, nil
+	case "kept":
+		text := arg(2)
+		if arg(3) == "true" {
+			text = css.QuirkyValue(arg(1), text)
+		}
+		v, ok := cssomKept(arg(1), text)
+		if !ok {
+			return nil, nil
+		}
+		return v, nil
 	case "parse":
 		text := arg(1)
 		if arg(2) == "true" {
@@ -137,7 +149,11 @@ func cssomCall(a []any) (any, error) {
 		ds := cssomParse(text)
 		out := make([]any, len(ds))
 		for i, d := range ds {
-			out[i] = []any{d.name, d.value, d.prio, d.of, d.whole}
+			one := []any{d.name, d.value, d.prio, d.of, d.whole}
+			if d.kept != "" {
+				one = append(one, d.kept)
+			}
+			out[i] = one
 		}
 		return out, nil
 	case "typed":
@@ -180,7 +196,7 @@ func cssomCall(a []any) (any, error) {
 			i = 2
 		}
 		for ; i+4 < len(a); i += 5 {
-			decls = append(decls, cssomDecl{arg(i), arg(i + 1), arg(i + 2), arg(i + 3), arg(i + 4)})
+			decls = append(decls, cssomDecl{arg(i), arg(i + 1), arg(i + 2), arg(i + 3), arg(i + 4), ""})
 		}
 		if op != "whole" {
 			return cssomText(decls, op == "attribute"), nil
@@ -225,7 +241,9 @@ var cssomEpub = map[string]string{
 
 // cssomDecl is a property of a style. If its value waits for the variables in a
 // shorthand, whole is what of was given.
-type cssomDecl struct{ name, value, prio, of, whole string }
+// cssomDecl is a declaration. kept is its value as cssomKept has it, if that is
+// another.
+type cssomDecl struct{ name, value, prio, of, whole, kept string }
 
 // cssomParse parses a declaration block (a style attribute or cssText) as
 // Chromium does: invalid declarations are dropped, aliases resolve to their
@@ -247,16 +265,20 @@ func cssomParse(text string) []cssomDecl {
 		if v, ok := cssomCutImportant(val); ok {
 			val, prio = v, "important"
 		}
-		v, ok := cssomValue(name, val)
+		kept, ok := cssomKept(name, val)
 		if !ok {
 			continue
 		}
+		v := cssomShown(name, kept)
 		parts := cssomTakeApart(name, v)
 		if parts == nil {
-			parts = []cssomPart{{name: name, value: v}}
+			if parts = []cssomPart{{name: name, value: v}}; kept != v {
+				out = cssomPut(out, cssomDecl{name, v, prio, "", "", kept})
+				continue
+			}
 		}
 		for _, p := range parts {
-			out = cssomPut(out, cssomDecl{p.name, p.value, prio, p.of, p.whole})
+			out = cssomPut(out, cssomDecl{p.name, p.value, prio, p.of, p.whole, ""})
 		}
 	}
 	return out
@@ -361,13 +383,31 @@ var cssomWide = map[string]bool{"inherit": true, "initial": true, "unset": true,
 // cssomValue validates v for the dashed property name and returns it
 // serialized the way Chromium's CSSStyleDeclaration returns it.
 func cssomValue(name, v string) (string, bool) {
+	kept, ok := cssomKept(name, v)
+	return cssomShown(name, kept), ok
+}
+
+// cssomShown is the text of a declared value with its calculations simplified.
+func cssomShown(name, kept string) string {
+	if strings.IndexByte(kept, '(') < 0 || strings.HasPrefix(name, "--") {
+		return kept
+	}
+	if low := strings.ToLower(kept); strings.Contains(low, "var(") || strings.Contains(low, "env(") || strings.Contains(low, "attr(") {
+		return kept
+	}
+	return css.CalcText(kept)
+}
+
+// cssomKept is cssomValue with the calculations as they were written, which CSS
+// Typed OM gives to scripts.
+func cssomKept(name, v string) (string, bool) {
 	canon := cssomCanon(name)
 	if canon == "" {
 		return "", false
 	}
 	v = strings.TrimSpace(v)
 	if strings.HasPrefix(canon, "--") {
-		if !cssomWellFormed(v) {
+		if !css.WellFormed(v) {
 			return "", false
 		}
 		return v, true
@@ -785,7 +825,7 @@ func cssomLength(neg bool, keywords ...string) cssomChecker {
 		}
 		if cssomIsMath(low) || strings.HasPrefix(low, "anchor(") || strings.HasPrefix(low, "anchor-size(") ||
 			(set["min-content"] && strings.HasPrefix(low, "fit-content(")) {
-			return cssomSum(cssomGeneric(v)), true
+			return cssomGeneric(v), true
 		}
 		if f, ok := cssomNumber(low); ok {
 			if f == 0 {
@@ -1066,7 +1106,7 @@ func cssomSupportsDecl(prop, value string) bool {
 		return false
 	}
 	if strings.HasPrefix(prop, "--") {
-		return len(prop) > 2 && cssomWellFormed(value)
+		return len(prop) > 2 && css.WellFormed(value)
 	}
 	_, ok := cssomValue(prop, value)
 	return ok
@@ -1156,7 +1196,8 @@ func cssomInParens(s string) (result bool, end int, ok bool) {
 				val = v
 			}
 			if strings.HasPrefix(prop, "--") {
-				return len(prop) > 2 && cssomWellFormed(val), close + 1, true
+				val, _ = cssomCutImportant(val)
+				return len(prop) > 2 && css.WellFormed(val), close + 1, true
 			}
 			return cssomCanon(prop) != "" && cssomSupportsDecl(strings.ToLower(prop), val), close + 1, true
 		}

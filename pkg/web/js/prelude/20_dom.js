@@ -1634,7 +1634,7 @@
       const of = partOf.get(d[i][0]);
       if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
     }
-    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d.map((e) => e.slice(0, 5))));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
@@ -1705,7 +1705,7 @@
       const i = this._at(p);
       if (i >= 0) return this._decls()[i][1];
       const all = shorthands.has(p) && this._parts(p);
-      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
+      return all ? __cssom("whole", p, ...[].concat(...all.map((e) => e.slice(0, 5)))) : "";
     }
     // _parts are the declarations of what a shorthand sets, if there are all.
     _parts(p) {
@@ -1736,7 +1736,10 @@
         const at = first < 0 ? -1 : first + i / 4;
         if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      else this._put(d, [p, val, prio, "", ""]);
+      else {
+        const kept = val.includes("(") && !p.startsWith("--") ? __cssom("kept", p, v, this._quirks()) : val;
+        this._put(d, kept === val ? [p, val, prio, "", ""] : [p, val, prio, "", "", kept]);
+      }
       this._write(d);
     }
     // _put sets one in d, in its place if nothing after it is about the same.
