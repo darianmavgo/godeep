@@ -18,7 +18,7 @@ func TestClassesAsChromium(t *testing.T) {
 	// These still differ. Classes that are missing are missing on
 	// purpose: a page would take an empty class for one that works.
 	differ := map[string]bool{}
-	for _, n := range strings.Fields("CSSRuleList FeaturePolicy HTMLAllCollection Highlight SnapEvent StyleSheetList") {
+	for _, n := range strings.Fields("CSSRuleList FeaturePolicy Highlight SnapEvent StyleSheetList") {
 		differ[n] = true
 	}
 	p, err := LoadHTML(t.Context(), "https://example.test/", "<!doctype html><script>1</script><body>", nil)

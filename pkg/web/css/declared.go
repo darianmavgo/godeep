@@ -54,7 +54,27 @@ var written = map[string]bool{
 	"align-items": true, "justify-items": true, "align-self": true, "justify-self": true, "isolation": true, "aspect-ratio": true, "font-family": true,
 	"animation-timing-function": true, "animation-iteration-count": true, "animation-direction": true,
 	"animation-fill-mode": true, "animation-play-state": true, "transition-timing-function": true, "-webkit-line-clamp": true,
+	"transition-property": true, "transition-duration": true, "transition-delay": true, "animation-name": true, "animation-duration": true, "animation-delay": true,
+	"justify-content": true, "align-content": true, "text-decoration-thickness": true, "text-decoration-style": true,
 }
+
+// vague are the values of properties for which a Style says the same as for
+// others, those in words, that are looked for in the declaration then.
+var vague = map[string]struct{ said, words string }{
+	"white-space":           {"pre-wrap", "break-spaces"},
+	"float":                 {"left right", "inline-start inline-end"},
+	"min-width":             {"auto", "min-content max-content fit-content stretch"},
+	"min-height":            {"auto", "min-content max-content fit-content stretch"},
+	"max-width":             {"none", "min-content max-content fit-content stretch"},
+	"max-height":            {"none", "min-content max-content fit-content stretch"},
+	"word-break":            {"normal", "auto-phrase"},
+	"flex-basis":            {"max-content", "content"},
+	"background-repeat":     {"repeat", "round space"},
+	"mask-repeat":           {"repeat", "round space"},
+	"background-attachment": {"scroll", "local"},
+}
+
+func hasWord(words, w string) bool { return w != "" && slices.Contains(strings.Fields(words), w) }
 
 // restSides are shorthands of properties that no Style has, with their longhands.
 var restSides = map[string][]string{
@@ -84,7 +104,7 @@ var restNames = map[string]string{
 
 // keepRest puts a declaration that no Style has a place for into out.
 func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
-	if _, ok := propByName[prop]; ok && restSides[prop] == nil {
+	if _, ok := propByName[prop]; ok && restSides[prop] == nil && prop != "text-box" {
 		return // it is among the others, as most are
 	}
 	add := func(name, v string) {
@@ -106,6 +126,37 @@ func keepRest(prop, val string, imp bool, order int, out *[]Decl) {
 				add(name, part[i])
 			}
 		}
+		return
+	}
+	if prop == "font-synthesis" {
+		for _, name := range [...]string{"weight", "style", "small-caps"} {
+			v := "none"
+			if parseWide(val) != notWide || strings.Contains(val, "var(") {
+				v = val
+			} else if hasWord(strings.ToLower(val), name) {
+				v = "auto"
+			}
+			add(prop+"-"+name, v)
+		}
+		return
+	}
+	if prop == "text-box" {
+		trim, edge := "trim-both", ""
+		for _, w := range strings.Fields(strings.ToLower(val)) {
+			switch w {
+			case "none", "trim-start", "trim-end", "trim-both":
+				trim = w
+			case "normal":
+				trim, edge = "none", ""
+			default:
+				edge = said(edge, w)
+			}
+		}
+		if edge = or(edge, "auto"); parseWide(val) != notWide || strings.Contains(val, "var(") {
+			trim, edge = val, val
+		}
+		add("text-box-trim", trim)
+		add("text-box-edge", edge)
 		return
 	}
 	if prop == "offset" {
@@ -397,8 +448,12 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 	if _, ok := computedProps[prop]; !ok {
 		if name := restNames[prop]; name != "" {
 			prop = name
-		} else if name := strings.TrimPrefix(prop, "-webkit-"); computedProps[name].initial != "" {
+		} else if name := aliases[prop]; name != "" {
 			prop = name
+		} else if prop != "css-float" && ValueText != nil {
+			if _, ok := ValueText(prop, "inherit"); !ok {
+				return ""
+			}
 		}
 	}
 	if one, two, ok := physical(prop, st.RTL); ok {
@@ -410,8 +465,19 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 		}
 		return v
 	}
-	if !written[prop] {
+	if !written[prop] || strings.HasPrefix(prop, "animation-") && strings.Contains(st.Motion.computed(prop), "auto") {
 		if v := st.Computed(prop, used); v != "" {
+			if prop == "text-decoration-color" && !st.Decoration.HasColor {
+				return s.wrote(n, part, st, prop, computedProps[prop])
+			}
+			if of := vague[prop]; hasWord(of.said, v) {
+				if w := s.wrote(n, part, st, prop, computedProps[prop]); hasWord(of.words, w) {
+					return w
+				}
+			}
+			if prop == "content" && strings.Contains(v, "attr(") {
+				return contentValue(st.ContentParts, n.Get)
+			}
 			if one := computedProps[prop].initial; strings.HasPrefix(prop, "animation-") && strings.Trim(strings.ReplaceAll(v, one, ""), ", ") == "" {
 				return one
 			}
@@ -442,7 +508,7 @@ func (s *Styler) Computed(n *dom.Node, part string, st *Style, prop string, used
 	}
 	v := s.wrote(n, part, st, prop, info)
 	if prop == "transition-behavior" && v == info.initial {
-		v += strings.Repeat(", "+v, strings.Count(st.Computed("transition-property", nil), ","))
+		v += strings.Repeat(", "+v, strings.Count(s.Computed(n, part, st, "transition-property", nil), ","))
 	}
 	if prop == "perspective-origin" && used != nil {
 		x, y := positionIn(v, used.W, used.H)
@@ -521,7 +587,7 @@ func (st *Style) initialOf(p computedProp) string {
 var namesKept = map[string]bool{
 	"anchor-name": true, "anchor-scope": true, "position-anchor": true, "view-transition-name": true, "view-transition-class": true,
 	"counter-reset": true, "counter-increment": true, "counter-set": true, "font-family": true, "font-palette": true, "quotes": true,
-	"position-try-fallbacks": true, "timeline-trigger-name": true, "trigger-scope": true, "d": true, "offset-path": true, "will-change": true,
+	"position-try-fallbacks": true, "transition-property": true, "animation-name": true, "grid-template-columns": true, "grid-template-rows": true, "timeline-trigger-name": true, "trigger-scope": true, "d": true, "offset-path": true, "will-change": true,
 }
 
 // valueOf is the computed value for one that was declared.
@@ -537,6 +603,9 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		return val + " 0deg", true
 	}
 	if prop == "aspect-ratio" {
+		if w, h, ok := strings.Cut(val, "/"); ok {
+			return strings.TrimSpace(w) + " / " + strings.TrimSpace(h), true
+		}
 		if last := val[strings.LastIndexByte(val, ' ')+1:]; !strings.Contains(val, "/") && numberLen(last) == len(last) && last != "" {
 			return val + " / 1", true
 		}
@@ -564,6 +633,51 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 		return val, true
 	}
 	val = st.wordsOf(val, namesKept[prop])
+	switch prop {
+	case "cursor":
+		val = strings.TrimPrefix(val, "-webkit-")
+	case "stroke-dasharray":
+		val = strings.Join(strings.FieldsFunc(val, func(r rune) bool { return r == ' ' || r == ',' }), ", ")
+	case "align-items", "justify-items", "align-self", "justify-self", "align-content", "justify-content":
+		val = strings.Replace(strings.TrimPrefix(val, "unsafe "), "flex-", "flow-", 1)
+		if val == "first baseline" {
+			val = "baseline"
+		}
+	case "clip":
+		if in, ok := strings.CutPrefix(val, "rect("); ok {
+			val = "rect(" + withUnits(strings.Join(strings.FieldsFunc(strings.TrimSuffix(in, ")"), func(r rune) bool { return r == ' ' || r == ',' }), ", ")) + ")"
+		}
+	case "translate":
+		val = withUnits(val)
+		for strings.HasSuffix(val, " 0px") {
+			val = strings.TrimSuffix(val, " 0px")
+		}
+	case "transition-property":
+		names := splitTopCommas(val)
+		for i, name := range names {
+			if name = strings.TrimSpace(name); !strings.HasPrefix(name, "--") {
+				name = Unaliased(strings.ToLower(name))
+			}
+			names[i] = name
+		}
+		val = strings.Join(names, ", ")
+	case "scroll-snap-type":
+		val = strings.TrimSuffix(val, " proximity")
+	case "scrollbar-color":
+		val = strings.ReplaceAll(val, "transparent", "rgba(0, 0, 0, 0)")
+	case "text-size-adjust":
+		if val == "none" {
+			val = "100%"
+		}
+	case "animation-timing-function", "transition-timing-function":
+		val = strings.ReplaceAll(strings.ReplaceAll(val, "step-end", "steps(1)"), "step-start", "steps(1, start)")
+	case "font-family":
+		val = familyText(val)
+	case "word-break", "min-width", "min-height", "max-width", "max-height":
+		if val = strings.TrimPrefix(val, "-webkit-"); val == "fill-available" {
+			val = "stretch"
+		}
+	}
 	if zeroLengths[prop] || strings.HasPrefix(prop, "scroll-margin") || strings.HasPrefix(prop, "scroll-padding") {
 		val = withUnits(val)
 	}
@@ -571,7 +685,7 @@ func (st *Style) valueOf(prop, val string) (string, bool) {
 }
 
 // zeroLengths are properties whose numbers are all lengths, so that 0 is 0px.
-var zeroLengths = map[string]bool{"clip-path": true, "shape-outside": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
+var zeroLengths = map[string]bool{"grid-template-columns": true, "grid-template-rows": true, "grid-auto-columns": true, "grid-auto-rows": true, "clip-path": true, "shape-outside": true, "shape-margin": true, "offset-position": true, "offset-anchor": true, "border-spacing": true}
 
 // withUnits writes each word 0 as 0px.
 func withUnits(val string) string {
@@ -667,7 +781,7 @@ func (st *Style) word(w string, names bool) string {
 			}
 		}
 		if l, ok := parseLen(w); ok && l.Unit != UnitPercent && l.Unit != UnitAuto && l.Unit != UnitNumber {
-			if px, ok := Resolve(l, st.FontSize, 0); ok {
+			if px, ok := st.px(l, 0); ok {
 				return cssPx(px)
 			}
 		}
@@ -774,15 +888,18 @@ func layerTexts(layers []BGLayer, initial string, text func(l *BGLayer) string) 
 	return strings.Join(out, ", ")
 }
 
-func (b *BGPlace) positionText(across bool) string {
+func (b *BGPlace) positionText(st *Style, across bool) string {
 	l, far, side := b.Y, b.Bottom, "bottom "
 	if across {
 		l, far, side = b.X, b.Right, "right "
 	}
 	if l.Unit == UnitAuto {
+		if far {
+			return "100%"
+		}
 		return "0%"
 	}
-	if !far {
+	if l = st.inPx(l); !far {
 		return l.text()
 	}
 	if l.Unit == UnitPercent {
@@ -794,18 +911,19 @@ func (b *BGPlace) positionText(across bool) string {
 	return side + l.text()
 }
 
-func (b *BGPlace) sizeText() string {
+func (b *BGPlace) sizeText(st *Style) string {
+	w, h := st.inPx(b.W), st.inPx(b.H)
 	switch {
 	case b.Fit != "":
 		return b.Fit
 	case b.W.Unit == UnitAuto && b.H.Unit == UnitAuto:
 		return "auto"
 	case b.H.Unit == UnitAuto:
-		return b.W.text() + " auto"
+		return w.text() + " auto"
 	case b.W.Unit == UnitAuto:
-		return "auto " + b.H.text()
+		return "auto " + h.text()
 	}
-	return b.W.text() + " " + b.H.text()
+	return w.text() + " " + h.text()
 }
 
 func (b *BGPlace) repeatText() string {

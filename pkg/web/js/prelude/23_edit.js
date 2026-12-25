@@ -476,14 +476,15 @@
   };
   const insert = (host, s, quiet) => edit(host, "insertText", s, () => typed(host, s), { quiet });
   const paste = (host, s, html) => {
-    const data = new g.DataTransfer();
-    data.setData("text/plain", s);
+    const data = _int.__transfer("readable", s);
     const ev = new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data });
-    if (!_int.__dispatchTo(host, ev)) return true;
+    const go = _int.__dispatchTo(host, ev);
+    _int.__transferDone(data);
+    if (!go) return true;
     return edit(host, "insertFromPaste", null, () => {
       cutSelected(host);
       s.replace(/\r\n?/g, "\n").split("\n").forEach((l, i) => { if (i) paragraph(host); if (l) typed(host, l); });
-    }, { extra: { dataTransfer: data } });
+    }, { extra: { dataTransfer: _int.__transfer("readable", s) } });
   };
 
   // ---- How text looks -----------------------------------------------------
@@ -727,11 +728,11 @@
   // __userClip tells of what the user copies, cuts or pastes. It gives "own " and
   // what a script has put there instead, or "".
   _int.__userClip = (id, type, text) => {
-    const data = new g.DataTransfer();
-    if (type === "paste") data.setData("text/plain", text);
+    const data = type === "paste" ? _int.__transfer("readable", text) : _int.__transfer("writable");
     const on = (id && wrap(id)) || elementOf(selection.focusNode) || doc.body || doc.documentElement;
     const ev = new g.ClipboardEvent(type, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
-    return _int.__dispatchTo(on, ev) ? "" : "own " + (type === "paste" ? "" : data.getData("text/plain"));
+    const go = _int.__dispatchTo(on, ev), put = _int.__transferDone(data);
+    return go ? "" : "own " + (type === "paste" ? "" : put);
   };
   method("execCommand", function execCommand(name, ui, value) {
     if (this !== doc) return false;
@@ -740,10 +741,10 @@
     value = value === undefined || value === null ? "" : String(value);
     if (name in clip) {
       const e = field(), s = e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(selection);
-      const data = new g.DataTransfer();
+      const data = _int.__transfer("writable");
       const on = e || elementOf(selection.focusNode) || doc.body;
       const ev = new g.ClipboardEvent(name, { bubbles: true, cancelable: true, composed: true, clipboardData: data });
-      const own = !_int.__dispatchTo(on, ev), text = own ? data.getData("text/plain") : s;
+      const own = !_int.__dispatchTo(on, ev), put = _int.__transferDone(data), text = own ? put : s;
       if (text === "" && !own) return false;
       g.navigator.clipboard.writeText(text).catch(() => {});
       if (name === "cut" && !own) { const h = e ? null : target(); if (e) rawD("fieldCommand", idOf(e), "delete", ""); else if (h) erase(h, "left", "deleteByCut", true); }

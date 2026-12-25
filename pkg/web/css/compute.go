@@ -119,6 +119,7 @@ type Style struct {
 	Overflow             string    // visible, hidden (also for auto and scroll)
 	OverflowX, OverflowY string    // as they are written, or empty
 	FlowRoot             bool      // display is flow-root; Display says block
+	OldBox               bool      // display is -webkit-box or -webkit-inline-box; Display says flex
 	ScrollY              bool      // overflow-y is auto or scroll
 	TextOverflow         string    // clip, ellipsis
 	ListType             string    // of the marker of a list item; "" is disc
@@ -205,10 +206,12 @@ type Style struct {
 	SVG            *SVGStyle // nil when nothing is set
 	Before         *Style
 	HeightFits     bool   // the height is auto, but goes by the content also between two edges
+	HeightFills    bool   // the height is stretch: all there is, where that is known
 	Behind         *Style // of the ::backdrop of an element in the top layer
 	After          *Style
 	Marker         *Style // ::marker, when a rule sets it
 	Placeholder    *Style // ::placeholder, when a rule sets it: only its color is used
+	FieldParts     *Parts // of a field, when a rule of the page sets one or the browser's look is off
 	Selected       *Style // ::selection, when a rule sets it for the element or one it is in: only its colors are used
 }
 
@@ -222,7 +225,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		return false
 	}
 	return a.Display == b.Display &&
-		a.FlowRoot == b.FlowRoot && a.BoxSizing == b.BoxSizing &&
+		a.FlowRoot == b.FlowRoot && a.OldBox == b.OldBox && a.BoxSizing == b.BoxSizing &&
 		a.Position == b.Position &&
 		a.Float == b.Float && a.Clear == b.Clear &&
 		a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom && a.Left == b.Left &&
@@ -234,7 +237,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.FieldByText == b.FieldByText &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.AlignUnsafe == b.AlignUnsafe && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -249,7 +252,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
-		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After)
+		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After) && a.FieldParts.equal(b.FieldParts, (*Style).LayoutEqual)
 }
 
 // Initial is the root style before the user-agent sheet (medium font, black).
@@ -909,14 +912,23 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		} else {
 			st.Display = normalizeDisplay(strVal(propDisplay))
 		}
+		if pseudoElem == "" {
+			st.Display = ownDisplay(n, st.Display)
+		}
 		if st.FlowRoot = st.Display == "flow-root"; st.FlowRoot {
 			st.Display = "block"
 		}
-		if st.Display == "-webkit-box" {
-			// Used for nothing but -webkit-line-clamp any more.
-			st.Display = "block"
-			if has(propLineClamp) {
+		if st.OldBox = strings.HasPrefix(st.Display, "-webkit-"); st.OldBox {
+			down := has(propOldOrient) && (isOldWord(strVal(propOldOrient), "vertical") || isOldWord(strVal(propOldOrient), "block-axis"))
+			if down && has(propLineClamp) {
 				st.LineClamp, _ = strconv.Atoi(strings.TrimSpace(strVal(propLineClamp)))
+			}
+			inline := ""
+			if st.Display == "-webkit-inline-box" {
+				inline = "inline-"
+			}
+			if st.Display = inline + "flex"; st.LineClamp > 0 {
+				st.Display, st.OldBox = inline+"block", false
 			}
 		}
 	}
@@ -1097,10 +1109,10 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propZIndex) {
 		w := wins[propZIndex]
 		if !w.parsed.hasVar && w.parsed.numOK {
-			st.ZIndex = int(w.parsed.numVal)
+			st.ZIndex = int(max(math.MinInt32, min(w.parsed.numVal, math.MaxInt32)))
 			st.HasZIndex = true
 		} else if zi, ok := plainNumber(strVal(propZIndex)); ok {
-			st.ZIndex = int(math.Round(zi))
+			st.ZIndex = int(max(math.MinInt32, min(math.Round(zi), math.MaxInt32)))
 			st.HasZIndex = true
 		}
 	}
@@ -1309,6 +1321,26 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.Order = int(math.Round(ord))
 		}
 	}
+	if st.OldBox {
+		st.oldBox(func(id propID) string {
+			if !has(id) {
+				return ""
+			}
+			return strVal(id)
+		})
+	}
+	if parent != nil && parent.OldBox {
+		grow := 0.0
+		if has(propOldFlex) {
+			grow, _ = plainNumber(strVal(propOldFlex))
+		}
+		st.FlexGrow, st.FlexShrink, st.FlexBasis = max(0, grow), max(0, grow), Length{}
+		if st.Order = 0; has(propOldOrder) {
+			if n, ok := plainNumber(strVal(propOldOrder)); ok {
+				st.Order = int(max(1, min(n, math.MaxInt32))) - 1
+			}
+		}
+	}
 	if has(propVisibility) {
 		w := wins[propVisibility]
 		if !w.parsed.hasVar {
@@ -1372,7 +1404,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 		} else {
 			switch pe := strings.ToLower(strings.TrimSpace(strVal(propPointerEvents))); pe {
-			case "none", "auto":
+			case "none", "auto", "all":
 				st.PointerEvents = pe
 			}
 		}
@@ -1780,18 +1812,18 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			width, _, _ = outlineParts(strVal(propOutlineWidth))
 		}
 		st.Outline.Width = on.borderWidth(width, st.FontSize)
+		st.Outline.Style = "none"
 		if has(propOutlineStyle) {
 			_, st.Outline.Style, _ = outlineParts(strVal(propOutlineStyle))
 		}
 		st.Outline.Color = st.Color
-		if st.Outline.Style == "auto" {
-			st.Outline.Color, st.Outline.Width = focusRing, max(st.Outline.Width, 2)
-		}
 	}
 	if has(propOutlineColor) {
 		_, _, v := outlineParts(strVal(propOutlineColor))
-		if c, current, ok := ParseColor(v); ok && !current {
-			st.Outline.Color = c
+		if strings.EqualFold(v, "-webkit-focus-ring-color") {
+			st.Outline.Color = focusRing
+		} else if c, current, ok := ParseColor(v); ok && !current {
+			st.Outline.Color, st.Outline.Clear = c, c.A == 0
 		}
 	}
 	if has(propTextDecoration) {
@@ -1925,7 +1957,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		if l, ok := lenVal(propHeight); ok && !l.ByContent() {
 			st.Height = l
 		} else if ok {
-			st.HeightFits = true
+			st.HeightFits, st.HeightFills = true, l.Unit == UnitStretch
 		}
 	}
 	if has(propMinWidth) {
@@ -2341,15 +2373,21 @@ func resolveWeight(s string, parent int) int {
 	case "bold":
 		return 700
 	case "bolder":
-		if parent >= 600 {
-			return 900
-		}
-		return 700
-	case "lighter":
-		if parent <= 500 {
-			return 300
+		switch {
+		case parent >= 600:
+			return max(parent, 900)
+		case parent >= 350:
+			return 700
 		}
 		return 400
+	case "lighter":
+		switch {
+		case parent < 550:
+			return min(parent, 100)
+		case parent < 750:
+			return 400
+		}
+		return 700
 	default:
 		v, err := strconv.Atoi(strings.TrimSpace(s))
 		if err != nil {

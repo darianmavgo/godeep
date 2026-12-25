@@ -30,10 +30,6 @@
   for (const name of ["HTMLAnchorElement", "HTMLLinkElement", "HTMLAreaElement", "HTMLFormElement", "SVGAElement"]) setter(name, "relList", { set(v) { this.relList.value = v; } }.set);
   setter("CSSKeyframesRule", "name", { set(v) { this._text = this._text.replace(/^(\s*@[\w-]+\s*)[^{]*/, (_, at) => at + v + " "); } }.set);
   for (const name of ["CSSMediaRule", "CSSImportRule", "CSSStyleSheet", "StyleSheet"]) setter(name, "media", { set(v) { this.media.mediaText = v; } }.set);
-  setter("HTMLInputElement", "files", { set(v) {
-    if (v === null || v === undefined) return;
-    if (!(v instanceof FileList) && !(Array.isArray(v) && v.item)) throw new TypeError("Failed to set the 'files' property on 'HTMLInputElement': Failed to convert value to 'FileList'.");
-  } }.set);
   let standalone = false;
   const xml = Object.getOwnPropertyDescriptor(g.Document.prototype, "xmlStandalone");
   if (xml && !xml.set) Object.defineProperty(g.Document.prototype, "xmlStandalone", { get: { get() { return standalone; } }.get, set: { set(v) { standalone = !!v; } }.set, enumerable: true, configurable: true });

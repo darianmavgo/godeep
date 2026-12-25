@@ -65,7 +65,7 @@ func TestServiceWorkerOutlivesPage(t *testing.T) {
 	var running sync.WaitGroup
 	bus := NewBroadcastBus()
 	bus.Outlive(t.Context(), func(fn func(context.Context)) { running.Go(func() { fn(t.Context()) }) })
-	bus.home.idle = 300 * time.Millisecond
+	bus.home.idle = time.Minute // the pages may take their time
 	eval := func(p *Page, js string) string { s, _ := p.EvalV8(t.Context(), js); return s }
 	open := func() *Page {
 		p, err := LoadWithOptions(t.Context(), srv.URL+"/page", Options{Fetcher: fetch.New(), WallClock: true, Broadcast: bus})
@@ -110,6 +110,9 @@ func TestServiceWorkerOutlivesPage(t *testing.T) {
 		return h.regs[0].active.w
 	}
 	first := worker()
+	first.mu.Lock()
+	bus.home.idle = 300 * time.Millisecond // from its next event on
+	first.mu.Unlock()
 	eval(p, `get("/long").then((s) => { document.title = s; }); 0`)
 	title(p, "long")
 	time.Sleep(450 * time.Millisecond) // longer than it may be idle

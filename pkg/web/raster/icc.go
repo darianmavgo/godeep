@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"sync"
+
+	"godeep/pkg/jxl"
 )
 
 // Pictures can say what their numbers mean, in an ICC profile. Those that
@@ -17,9 +19,12 @@ import (
 
 const maxICC = 4 << 20
 
-// iccOf is the profile in a JPEG, PNG or WebP file, or nil.
+// iccOf is the profile in a JPEG, PNG, WebP or JPEG XL file, or nil.
 func iccOf(b []byte) []byte {
 	switch {
+	case jxl.Is(b):
+		c, _ := jxl.Read(b)
+		return c.ICC
 	case len(b) > 3 && b[0] == 0xff && b[1] == 0xd8:
 		return iccOfJPEG(b)
 	case bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")):

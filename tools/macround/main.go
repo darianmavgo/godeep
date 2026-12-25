@@ -30,7 +30,8 @@ const usage = `usage: macround COMMAND
   status                         version, unused time so far, windows, last pages
   idle [-for 15m]                wait until nobody has used the Mac for that long
   build COMMIT [HAS...]          export COMMIT, build the Mac image and godeep.exe
-  test COMMIT BASE [PACKAGE...]  nofakes, vet, and the tests of what differs from BASE
+  test COMMIT BASE [-run TESTS] [PACKAGE...]
+                                 nofakes, vet, and the tests of what differs from BASE
   check [-run TESTS] PACKAGE...   tests of the working tree
   backup NAME                    godeep.db to bin/deploy/backup-NAME, checked
   install COMMIT -backup NAME [-for 15m | -now "the owner's words"]
@@ -117,7 +118,7 @@ func run(ctx context.Context, args []string) error {
 			return err
 		}
 		defer leave()
-		return test(ctx, rest[0], rest[1], rest[2:])
+		return test(ctx, rest[0], rest[1], *only, rest[2:])
 	case "check":
 		if err := need(1); err != nil {
 			return err

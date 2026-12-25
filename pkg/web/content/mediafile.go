@@ -182,7 +182,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 		u = fetch.Upgraded(u)
 		abs = u.String()
 	}
-	if err := p.subresourceAllowed(from, dest, u, false); err != nil {
+	if err := p.subresourceAllowed(from, dest, u, nil); err != nil {
 		return nil, err
 	}
 	if u, err = p.secured(u, dest); err != nil {
@@ -199,7 +199,7 @@ func (p *Page) mediaGetter(ref string, from fetchFrom, dest string) (func(contex
 		}
 		return p.do(ctx, fetch.Request{Method: http.MethodGet, URL: abs, Header: h,
 			Credentials: credentials, InitiatorOrigin: origin, Mode: mode, Dest: dest, MaxLength: most,
-			Allow: func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) }})
+			Allow: func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, u) }})
 	}, nil
 }
 

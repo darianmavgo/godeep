@@ -1613,6 +1613,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
 		_, _ = p.Runtime.Call("__domReady")
+		p.passwordNotes()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -1713,6 +1714,7 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.passwordNotes()
 		p.loadEnded = true
 		p.lookForIcon()
 	}
@@ -2243,7 +2245,12 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
 	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
-	if v, ok := css.ComputedShorthand(strings.ToLower(prop), say); ok {
+	prop = strings.ToLower(prop)
+	if v, ok := css.OldComputed(prop, say); ok {
+		return v
+	}
+	prop = css.Unaliased(prop)
+	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v
 	}
 	return say(prop)
@@ -2842,7 +2849,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if csp.Upgrades() {
 			u = fetch.Upgraded(u)
 		}
-		if err := p.connectAllowed(csp, u, false); err != nil {
+		if err := p.connectAllowed(csp, u, nil); err != nil {
 			p.Runtime.Post(func() {
 				if len(a) < 15 || a[14] != "xmlhttprequest" {
 					p.tellViolations()
@@ -2975,7 +2982,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u) },
 			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
