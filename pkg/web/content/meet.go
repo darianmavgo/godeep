@@ -248,6 +248,19 @@ func svgTurn(top *dom.Node, st *css.Style) (css.Matrix, bool) {
 	return css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}), true
 }
 
+// LengthToPx is what the length v is in pixels for n, with percentages of of.
+func (p *Page) LengthToPx(n *dom.Node, v string, of float64) (float64, bool) {
+	p.settleStyles(n)
+	if p.styler == nil {
+		return 0, false
+	}
+	st := p.Styles[n]
+	for up := n.Parent; st == nil && up != nil; up = up.Parent {
+		st = p.Styles[up]
+	}
+	return p.styler.ToPx(v, st, of)
+}
+
 // SVGTurn is that for the part n, as a, b, c, d, e and f.
 func (p *Page) SVGTurn(n *dom.Node) (t [6]float64, ok bool) {
 	p.settleStyles(n)
