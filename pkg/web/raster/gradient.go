@@ -73,8 +73,7 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 	first, last := g.Stops[0].At, g.Stops[n-1].At
 	long := last - first
 	flat := n == 1 || g.Repeat && long <= 0
-	near := 0 // the stop before the last pixel, which the next one is close to
-	at := func(t float64) premul {
+	at := func(t float64, hint *int) premul { // hint is the stop before the last pixel, which this one is close to
 		if flat || t != t {
 			return colors[n-1]
 		}
@@ -90,12 +89,14 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 		if t >= last {
 			return colors[n-1]
 		}
+		near := *hint
 		for near > 0 && g.Stops[near].At > t {
 			near--
 		}
 		for near+2 < n && g.Stops[near+1].At <= t {
 			near++
 		}
+		*hint = near
 		p, q := g.Stops[near].At, g.Stops[near+1].At
 		k := 0.0
 		if q > p {
@@ -129,88 +130,93 @@ func FillGradient(dst *image.NRGBA, x, y, w, h float64, radii Radii, g Gradient,
 
 	radii = radii.Fit(w, h)
 	round := radii.Max() > 0.5
-	row := make([]premul, x1-x0)
 	line := !g.Radial && !g.Round
 	same := line && math.Abs(dx)*w < 1e-6 // along each row
 	const no = math.MinInt
-	done := no // the row whose colors row has
-	for py := y0; py < y1; py++ {
-		cy := float64(py) + 0.5
-		m0, m1, mid := x0, x1, 1.0
-		if round {
-			m0, m1, mid = rowMiddle(cy, x, y, x+w, y+h, radii)
-			m0, m1 = max(m0, x0), min(m1, x1)
-		}
-		if same || flat {
-			c := at(along(x+w/2, cy))
-			for i := range row {
-				row[i] = c
+	inStrips(y0, y1, 4*(x1-x0), func(y0, y1 int) {
+		row := make([]premul, x1-x0)
+		near, done := 0, no // done is the row whose colors row has
+		for py := y0; py < y1; py++ {
+			cy := float64(py) + 0.5
+			m0, m1, mid := x0, x1, 1.0
+			if round {
+				m0, m1, mid = rowMiddle(cy, x, y, x+w, y+h, radii)
+				m0, m1 = max(m0, x0), min(m1, x1)
 			}
-		} else if done == no || !line || math.Abs(dy)*h >= 1e-6 {
-			for i := range row {
-				row[i] = at(along(float64(x0+i)+0.5, cy))
+			if same || flat {
+				c := at(along(x+w/2, cy), &near)
+				if c[3] <= 0 {
+					continue
+				}
+				for i := range row {
+					row[i] = c
+				}
+			} else if done == no || !line || math.Abs(dy)*h >= 1e-6 {
+				for i := range row {
+					row[i] = at(along(float64(x0+i)+0.5, cy), &near)
+				}
+				done = py
 			}
-			done = py
-		}
-		pix := dst.Pix[dst.PixOffset(x0, py):][:4*(x1-x0)]
-		tones := &noTones
-		if n > 1 {
-			tones = &ditherTones[py&7]
-		}
-		var eight [8]color.NRGBA // the pixels of a row of one solid color
-		even := (same || flat) && row[0][3] >= 255
-		if even {
-			for i := range eight {
-				eight[i] = row[0].dithered(tones[i]).color()
+			pix := dst.Pix[dst.PixOffset(x0, py):][:4*(x1-x0)]
+			tones := &noTones
+			if n > 1 {
+				tones = &ditherTones[py&7]
 			}
-		}
-		if even && !round {
-			for i := range min(8, x1-x0) {
-				c := &eight[(x0+i)&7]
-				to := pix[4*i:][:4]
-				to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
-			}
-			for done := 32; done < len(pix); done *= 2 {
-				copy(pix[done:], pix[:done])
-			}
-			continue
-		}
-		for px := x0; px < x1; px++ {
-			cov := mid
-			if round && (px < m0 || px >= m1) {
-				cov = roundedRectCoverage(float64(px)+0.5, cy, x, y, x+w, y+h, radii)
-			}
-			if cov <= 0 {
-				continue
-			}
-			to := pix[4*(px-x0):][:4:4]
-			if even && cov >= 1 {
-				c := &eight[px&7]
-				to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
-				continue
-			}
-			if c, d := &row[px-x0], tones[px&7]+0.5; cov >= 1 && c[3] >= 255 {
-				to[0], to[1], to[2], to[3] = uint8(c[0]+d), uint8(c[1]+d), uint8(c[2]+d), 255
-				continue
-			}
-			c := row[px-x0].dithered(tones[px&7])
-			if cov < 1 {
-				for k := range c {
-					c[k] *= cov
+			var eight [8]color.NRGBA // the pixels of a row of one solid color
+			even := (same || flat) && row[0][3] >= 255
+			if even {
+				for i := range eight {
+					eight[i] = row[0].dithered(tones[i]).color()
 				}
 			}
-			if to[3] != 255 {
-				if c := c.color(); c.A > 0 {
-					blendPixel(dst, px, py, c)
+			if even && !round {
+				for i := range min(8, x1-x0) {
+					c := &eight[(x0+i)&7]
+					to := pix[4*i:][:4]
+					to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
+				}
+				for done := 32; done < len(pix); done *= 2 {
+					copy(pix[done:], pix[:done])
 				}
 				continue
 			}
-			left := 1 - c[3]/255
-			to[0] = uint8(c[0] + float64(to[0])*left + 0.5)
-			to[1] = uint8(c[1] + float64(to[1])*left + 0.5)
-			to[2] = uint8(c[2] + float64(to[2])*left + 0.5)
+			for px := x0; px < x1; px++ {
+				cov := mid
+				if round && (px < m0 || px >= m1) {
+					cov = roundedRectCoverage(float64(px)+0.5, cy, x, y, x+w, y+h, radii)
+				}
+				if cov <= 0 {
+					continue
+				}
+				to := pix[4*(px-x0):][:4:4]
+				if even && cov >= 1 {
+					c := &eight[px&7]
+					to[0], to[1], to[2], to[3] = c.R, c.G, c.B, 255
+					continue
+				}
+				if c, d := &row[px-x0], tones[px&7]+0.5; cov >= 1 && c[3] >= 255 {
+					to[0], to[1], to[2], to[3] = uint8(c[0]+d), uint8(c[1]+d), uint8(c[2]+d), 255
+					continue
+				}
+				c := row[px-x0].dithered(tones[px&7])
+				if cov < 1 {
+					for k := range c {
+						c[k] *= cov
+					}
+				}
+				if to[3] != 255 {
+					if c := c.color(); c.A > 0 {
+						blendPixel(dst, px, py, c)
+					}
+					continue
+				}
+				left := 1 - c[3]/255
+				to[0] = uint8(c[0] + float64(to[0])*left + 0.5)
+				to[1] = uint8(c[1] + float64(to[1])*left + 0.5)
+				to[2] = uint8(c[2] + float64(to[2])*left + 0.5)
+			}
 		}
-	}
+	})
 }
 
 // ditherTones is how much lighter or darker a pixel is than its color, by where
