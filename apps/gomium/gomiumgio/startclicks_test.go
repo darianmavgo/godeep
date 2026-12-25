@@ -156,29 +156,20 @@ func TestStartPageClicks(t *testing.T) {
 	}
 	item := func(label string) {
 		t.Helper()
-		m := &win.menu
-		y := m.at.Y + 8
-		for _, it := range m.items {
-			if it.line {
-				y += 17
-			}
-			if it.label == label {
-				right := m.at.X
-				if right < 0 {
-					right += size.X
-				} else {
-					right += int(m.w)
-				}
-				r.click(float32(right-int(m.w)+30), float32(y+16))
+		m := win.menu.last()
+		for i, it := range m.items {
+			if name, _ := mnemonic(it.label); name == label {
+				sub := it.sub != nil
+				at := m.rows[i].Min.Add(m.rows[i].Size().Div(2))
+				r.click(float32(at.X), float32(at.Y))
 				run()
 				settle(t, win)
 				run()
-				if len(win.menu.items) != 0 {
-					t.Errorf("%s left the menu open", label)
+				if len(win.menu.items) != 0 != sub {
+					t.Errorf("%s: the menu is open: %v", label, !sub)
 				}
 				return
 			}
-			y += 32
 		}
 		t.Fatalf("no item %q", label)
 	}
@@ -195,11 +186,12 @@ func TestStartPageClicks(t *testing.T) {
 		t.Error("a click outside left the menu open")
 	}
 	menu("more", 1241, 63)
-	item("New &tab")
+	item("New tab")
 	if win.Tabs() != 2 {
 		t.Fatalf("New tab made %d tabs", win.Tabs())
 	}
 	menu("more", 1241, 63)
+	item("More tools")
 	item("Developer tools")
 	if !win.tab().devtools.open {
 		t.Error("Developer tools did not open")
