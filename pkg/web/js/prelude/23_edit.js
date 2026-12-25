@@ -847,7 +847,7 @@
     insertparagraph: one("insertParagraph", paragraph),
     insertlinebreak: one("insertLineBreak", lineBreak),
     insertimage: one("", (h, v) => { const i = doc.createElement("img"); i.setAttribute("src", v); insertHTML(h, i.outerHTML); }),
-    inserthorizontalrule: one("", (h) => insertHTML(h, "<hr>")),
+    inserthorizontalrule: one("", (h, v) => { const r = doc.createElement("hr"); if (v) r.id = v; insertHTML(h, r.outerHTML); }),
     insertorderedlist: one("insertOrderedList", (h) => makeList(h, "ol")),
     insertunorderedlist: one("insertUnorderedList", (h) => makeList(h, "ul")),
     delete: (h) => erase(h, "left", "deleteContentBackward", true),
@@ -977,7 +977,7 @@
 
   // ---- The editable elements themselves -----------------------------------
   const E = g.HTMLElement.prototype;
-  Object.defineProperty(E, "isContentEditable", { get() { const h = hostOf(this); return !!h && (!contexts.has(h) || hostOf(h, true) !== null); }, enumerable: true, configurable: true });
+  Object.defineProperty(E, "isContentEditable", { get() { if (design && this.ownerDocument === doc && this.isConnected) return true; const h = hostOf(this); return !!h && (!contexts.has(h) || hostOf(h, true) !== null); }, enumerable: true, configurable: true });
   Object.defineProperty(E, "contentEditable", {
     get() { const v = this.getAttribute("contenteditable"); if (v === null) return "inherit"; const l = v.toLowerCase(); return l === "" || l === "true" ? "true" : l === "false" || l === "plaintext-only" ? l : "inherit"; },
     set(v) {
