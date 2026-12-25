@@ -903,7 +903,7 @@ func (s *Styler) compute(n *dom.Node, rec *record, parent *Style, fresh bool) *S
 				}
 			}
 		}
-		if n.Tag == "img" || n.Tag == "video" || n.Tag == "iframe" {
+		if sized(n) {
 			for i, a := range [7]string{"width", "height", "frameborder", "border", "hspace", "vspace", "align"} {
 				if v := n.Get(a); v != "" {
 					h = (h ^ maphash.String(nameSeed, v)) * (uint64(2*i) + 0x100000001b3)

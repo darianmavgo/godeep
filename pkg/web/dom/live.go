@@ -124,3 +124,23 @@ func (n *Node) unfill() {
 		n.MarkStyle(StyleAttr)
 	}
 }
+
+// LiveValue reports whether the person or a script has given n its value.
+func (n *Node) LiveValue() bool {
+	_, ok := n.marked["value"]
+	return ok
+}
+
+// DropLive makes the control hold what the markup says for name.
+func (n *Node) DropLive(name string) {
+	m, ok := n.marked[name]
+	if !ok {
+		return
+	}
+	delete(n.marked, name)
+	if m == nil {
+		n.RemoveAttr(name)
+	} else {
+		n.SetAttr(name, *m)
+	}
+}

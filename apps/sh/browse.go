@@ -188,15 +188,18 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 			SaveDownload: func(dctx context.Context, filename string, data []byte) (string, error) {
 				return saveGomiumDownload(dctx, env, filename, data)
 			},
-			Fetcher:      webFetcher,
-			Profile:      profile,
-			Store:        st,
-			Sound:        sound,
-			SoundDelay:   macaudio.Delay,
-			VideoDecoder: pageVideoDecoder(env),
-			NoVP9:        !vp9,
-			MediaLog:     mediaLog(env),
-			Media:        pageDevices{env},
+			ChooseFiles:    fileChooser(env),
+			Fetcher:        webFetcher,
+			Profile:        profile,
+			Store:          st,
+			Sound:          sound,
+			SoundDelay:     macaudio.Delay,
+			VideoDecoder:   pageVideoDecoder(env),
+			NoVP9:          !vp9,
+			MediaKeys:      env.MediaKeys,
+			WriteClipboard: func(text string) { _ = copyClipboard(context.Background(), env, "", []byte(text)) },
+			MediaLog:       mediaLog(env),
+			Media:          pageDevices{env},
 			BindWebRTC: func(bctx context.Context, mgr *webrtc.Manager, pcID string) error {
 				return bindGomiumWebRTC(bctx, env, mgr, pcID)
 			},
@@ -239,7 +242,7 @@ func gomiumFiles(env Env) *gomiumgio.FileManager {
 		}
 		st, err := fs.Stat(vol, rel)
 		return err == nil && !st.IsDir()
-	}}
+	}, Delete: func(p string) error { return deleteFile(context.Background(), env, p) }}
 	if env.desk != nil {
 		f.Show = func(p string) error {
 			proc.Kthread("gomium-files", func() { env.desk.openFiles(context.Background(), p) })

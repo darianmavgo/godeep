@@ -43,6 +43,7 @@ const (
 	cmdDownloads
 	cmdClearData
 	cmdSettings
+	cmdTabSearch
 	// Those of the window, of which no page hears (IsReservedCommandOrKey).
 	cmdNewTab
 	cmdCloseTab
@@ -50,6 +51,7 @@ const (
 	cmdPreviousTab
 	cmdNewWindow
 	cmdReopen
+	cmdFullScreen
 	cmdCloseWindow
 )
 
@@ -95,6 +97,8 @@ var macShortcuts = []keyCommand{
 	{cmdDownloads, []chord{{cmd | shift, "J"}, {cmd | alt, "L"}}},
 	{cmdClearData, []chord{{cmd | shift, key.NameDeleteBackward}}},
 	{cmdSettings, []chord{{cmd, ","}}},
+	{cmdTabSearch, []chord{{cmd | shift, "A"}}},
+	{cmdFullScreen, []chord{{cmd | ctrl, "F"}}},
 	{cmdNewWindow, []chord{{cmd, "N"}}},
 	{cmdReopen, []chord{{cmd | shift, "T"}}},
 	{cmdCloseWindow, []chord{{cmd | shift, "W"}}},
@@ -127,6 +131,8 @@ var otherShortcuts = []keyCommand{
 	{cmdHome, []chord{{alt, key.NameHome}}},
 	{cmdDownloads, []chord{{ctrl, "J"}}},
 	{cmdClearData, []chord{{ctrl | shift, key.NameDeleteForward}}},
+	{cmdTabSearch, []chord{{ctrl | shift, "A"}}},
+	{cmdFullScreen, []chord{{0, key.NameF11}}},
 	{cmdNewWindow, []chord{{ctrl, "N"}}},
 	{cmdReopen, []chord{{ctrl | shift, "T"}}},
 	{cmdCloseWindow, []chord{{ctrl | shift, "W"}}},
@@ -202,12 +208,12 @@ func keysIn(table []keyCommand, do command) string {
 // editing reports whether one of the window's own text fields has the focus,
 // where some keys move the caret.
 func (w *Tab) editing(gtx layout.Context) bool {
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input)
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input)
 }
 
 // commandFilters are the keys that do something in the tab.
 func (w *Tab) commandFilters(gtx layout.Context) []event.Filter {
-	fs := commandKeys(cmdAddress, cmdSettings)
+	fs := commandKeys(cmdAddress, cmdTabSearch)
 	if onMac && w.editing(gtx) {
 		fs = slices.DeleteFunc(fs, func(f event.Filter) bool {
 			n := f.(key.Filter).Name
@@ -228,7 +234,7 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		gtx.Execute(key.FocusCmd{Tag: &w.bar})
 		w.bar.SetCaret(w.bar.Len(), 0)
 	case cmdBookmark:
-		w.ToggleBookmark()
+		w.star()
 	case cmdBookmarks:
 		w.navigate(BookmarksURL, true)
 	case cmdBookmarkBar:
@@ -238,12 +244,10 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdFind:
 		w.OpenFind(gtx)
 	case cmdFindNext, cmdFindPrevious:
-		switch {
-		case !w.find.open:
-			w.OpenFind(gtx)
-		case do == cmdFindNext:
+		w.OpenFind(gtx)
+		if do == cmdFindNext {
 			w.FindStep(1)
-		default:
+		} else {
 			w.FindStep(-1)
 		}
 	case cmdReload:
@@ -284,5 +288,7 @@ func (w *Tab) command(gtx layout.Context, do command) {
 		w.win.showOwn(clearDataURL)
 	case cmdSettings:
 		w.win.openTab(SettingsURL, true)
+	case cmdTabSearch:
+		w.win.finder.show()
 	}
 }

@@ -10,55 +10,59 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 |---|---|---|---|---|
 | 1 | Error page | "This site can't be reached", the reason, advice, ERR_ code, Reload and Details, in the page's font | the same; left out are running the network diagnostics of Windows or macOS, and the game while offline | done |
 | 2 | Error page | the title of the tab is the site's name | the same | done |
-| 3 | Find | a small bubble at the top right over the page | a grey bar over the whole width, which moves the page down, in a typewriter font | seen |
-| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | "Find", "0 / 0" | seen |
-| 5 | History | side menu, search field, days as headings, one card for each day | a list of cards with the text "in godeep.db" | seen |
-| 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | none | seen |
-| 7 | History | title "History" | "Gomium — History" | seen |
-| 8 | Bookmarks | folders at the left, search field, list, menu | a list of cards | seen |
-| 9 | Bookmarks | folders, order by hand, edit, import and export | none | source |
+| 3 | Find | a small bubble at the top right over the page | the same; left out: it doesn't slide in, and its buttons have no tooltips | done |
+| 4 | Find | number of hits, line, arrows and cross in Chromium's look and icons | the same, and black on yellow and orange in the page | done |
+| 5 | History | side menu, search field, days as headings, one card for each day | the same; left out are "Tabs from other devices" (no sync), "Sort by groups" and the picture beside the title. An address has one row, at its last visit, where Chromium has one for each day | done |
+| 6 | History | site icons, a box to tick and a menu for each row, delete the ticked | the same, also "More from this site" and the star that deletes a bookmark. The colours in light are from Chromium's source, not measured | done |
+| 7 | History | title "History" | the same | done |
+| 8 | Bookmarks | folders at the left, search field, list, menu | the same; left out are what Gomium lacks (Incognito, tab groups, split view), "Help center" and the picture beside the title | done |
+| 9 | Bookmarks | folders, order by hand (dragging, cut and paste), edit, export and Undo; no import | source |
 | 10 | Dialogs | `alert` shows a dialog and waits | the same | done |
 | 11 | Dialogs | `confirm` asks | the same; OK is refused while a program uses the mouse or the keyboard | done |
 | 12 | Dialogs | `prompt` asks | the same | done |
-| 13 | App menu | an icon before each entry | none | seen |
+| 13 | App menu | an icon before each entry | the same; not compared with a picture of Chromium | done |
 | 14 | App menu | New Incognito window | none | source |
-| 15 | App menu | the profile and passwords and autofill | none | source |
-| 16 | App menu | History, Bookmarks and lists open submenus | plain entries; Reopen closed tab stands beside them | seen |
+| 15 | App menu | the profile and passwords and autofill | the page for passwords; the profile and its autofill are missing | partly |
+| 16 | App menu | History, Bookmarks and lists open submenus | the same; no reading list, no "Bookmark all tabs", no import | done |
 | 17 | App menu | tab groups | none | source |
 | 18 | App menu | Extensions | none | source |
-| 19 | App menu | Zoom in one row: minus, percent, plus, full screen | two entries | seen |
+| 19 | App menu | Zoom in one row: minus, percent, plus, full screen | the same, full screen with F11 too; the row can not be reached with the arrow keys | done |
 | 20 | App menu | Print | none | source |
 | 21 | App menu | Search with Google Lens, Translate | none | source |
-| 22 | App menu | Find and edit with cut, copy, paste | Find alone | seen |
-| 23 | App menu | Cast, save and share | none | source |
-| 24 | App menu | More tools | Developer tools alone | seen |
+| 22 | App menu | Find and edit with cut, copy, paste | the same, for the page only | done |
+| 23 | App menu | Cast, save and share | save the page, copy its address | source |
+| 24 | App menu | More tools | tab search and developer tools | source |
 | 25 | App menu | Help, About | none | source |
 | 26 | App menu | Exit | none | source |
-| 27 | Profile button | a card with the picture, the account and the profiles | a menu with sign-in, bookmarks and history | seen |
+| 27 | Profile button | a card with the picture, the account and the profiles | a card with the picture, a button to sign in to Google and the passwords. Left out is what Gomium has not: more profiles, guests, an account of the browser | done |
 | 28 | Developer tools | elements, sources, network, performance, storage and more, docked at the right | console and a list of requests, below | seen |
-| 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | none | source |
-| 30 | Tabs | a loudspeaker on a tab that plays, and mute | none | source |
-| 31 | Tabs | pinned tabs | none | source |
+| 29 | Tabs | a card with title, site and picture when the mouse rests on a tab | the same without the picture (a Mac has none in Chromium either) and without the memory used | done |
+| 30 | Tabs | a loudspeaker on a tab that plays, and mute | the same; "Mute site" in the menu of the tab is kept for the site | done |
+| 31 | Tabs | pinned tabs | the same; they are not opened again at the next start | done |
 | 32 | Tabs | groups with names and colours | none | source |
 | 33 | Tabs | dragging a tab out into a window of its own | none | source |
-| 34 | Tab search | a panel with a search field, icons and recently closed tabs | a menu with titles | source |
-| 35 | Address bar | an icon for the site's settings on pages of the web | a magnifying glass on an error page too | seen |
-| 36 | Address bar | "Chromium" and its icon before chrome:// pages | a magnifying glass | source |
+| 34 | Tab search | a panel with a search field, icons and recently closed tabs | the same, with the tabs of this window only; whether the closed ones are folded is forgotten with the window | done |
+| 35 | Address bar | an icon for the site's settings, or "Not secure", "File"; a magnifying glass only while one types and on a new tab | the same, and a click on it says how the page came. Pictures over http: on an https: page don't change it yet | done |
+| 36 | Address bar | "Chromium" and its icon before chrome:// pages | the same with "Gomium" | done |
 | 37 | Address bar | the address completes itself while typing | only rows below | source |
 | 38 | Address bar | suggestions from the search engine | built, off | source |
-| 39 | Address bar | hints on buttons when the mouse rests on them | none | source |
-| 40 | Star | a bubble with name and folder after a click | a short message | source |
-| 41 | Downloads | a button in the toolbar with progress and a bubble | a short message at the edge | source |
+| 39 | Address bar | hints on buttons when the mouse rests on them | the same, also for what a page gives a title. Shapes in an SVG picture have that of the picture; form fields have no hint of their own | done |
+| 40 | Star | a bubble with name and folder after a click | the same; "Choose another folder..." opens a list of them, not Chromium's editor | done |
+| 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
 | 42 | Downloads page | pause, resume, cancel, retry | none | source |
 | 43 | Toolbar | side panel, extensions, pinned buttons | none | source |
 | 44 | Back and Forward | a list of pages when the button is held | none | source |
 | 45 | New tab page | "Customize Chromium" with colours and pictures in a side panel | "Customize Gomium" | seen |
 | 46 | New tab page | the shortcuts can be dragged into another order | none | source |
-| 47 | Bookmarks bar | folders, dragging, "All Bookmarks", a menu of its own | none | source |
+| 47 | Bookmarks bar | folders; no dragging, no "All Bookmarks", no menu of its own | source |
 | 48 | Settings | a search field, and 13 more pages | none; four pages | seen |
 | 49 | Settings, privacy | Privacy Guide, Safety Check, cookies, security | none | seen |
 | 50 | Site settings | a page for each permission and each site | none | seen |
-| 51 | Right-click menu of a page | entries for windows, printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
+| 51 | Right-click menu of a page | entries for printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
+| 51a | Right-click menu of a link | "Open link in new window", and Shift with a click | the same | done |
+| 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | none; goes with row 14 | source |
+| 51c | Right-click menu of a link | "Open link in split view", "Create QR code for this link" | none | source |
+| 51d | Right-click menu of a picture | "Copy image", for a video "Copy video frame" | on Windows; GoDeep needs a clipboard for pictures first | source |
 | 52 | Address of a page on the way | a line with the address of a link at the bottom left | the same | done |
 | 53 | Printing | print preview | none | source |
 | 54 | Zoom | a bubble with percent and Reset | a button in the address bar | source |

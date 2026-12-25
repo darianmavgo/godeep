@@ -42,7 +42,7 @@ func (b *Box) scrollSize() (w, h float64) {
 			}
 			if c.Anon {
 				walk(c, own)
-			} else if c.Style == nil || c.Style.Overflow == "" || c.Style.Overflow == "visible" {
+			} else if c.Style == nil || c.Style.Overflow == "" || c.Style.Overflow == "visible" || p == b && b.givesOverflow(c) {
 				walk(c, false)
 			}
 		}
@@ -73,4 +73,11 @@ func (b *Box) scrollSize() (w, h float64) {
 	right, bottom = math.Inf(-1), math.Inf(-1)
 	walk(b, true)
 	return max(inW, right-x0+b.Scrolled[0]), max(inH, bottom-y0+b.Scrolled[1])
+}
+
+// givesOverflow reports whether the overflow of c, in the root element b, is the window's: CSS
+// Overflow 3.3.
+func (b *Box) givesOverflow(c *Box) bool {
+	return b.Node != nil && b.Node.Tag == "html" && b.Node.NS == "" && c.Node != nil && c.Node.Tag == "body" && c.Node.NS == "" &&
+		(b.Style == nil || b.Style.Overflow == "" || b.Style.Overflow == "visible")
 }

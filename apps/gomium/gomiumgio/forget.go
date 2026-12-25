@@ -24,7 +24,20 @@ type forgetting struct {
 	stop   context.CancelFunc
 
 	mu   sync.Mutex
-	gone [][2]int64 // what was visited from the one to the other, in Unix seconds, too
+	gone [][2]int64       // what was visited from the one to the other, in Unix seconds, too
+	last map[string]int64 // and the addresses' visits up to then
+}
+
+// drop notes that the visits to urls up to now are forgotten.
+func (g *forgetting) drop(urls []string, now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.last == nil {
+		g.last = map[string]int64{}
+	}
+	for _, u := range urls {
+		g.last[u] = now.Unix()
+	}
 }
 
 // cut notes that what was visited from one time to the other is forgotten.
@@ -38,10 +51,13 @@ func (g *forgetting) cut(from, to time.Time) {
 	g.gone = append(g.gone, [2]int64{first, to.Unix()})
 }
 
-func (g *forgetting) isGone(visited int64) bool {
+func (g *forgetting) isGone(h settings.WebHistoryEntry) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return slices.ContainsFunc(g.gone, func(s [2]int64) bool { return s[0] <= visited && visited <= s[1] })
+	if at, ok := g.last[h.URL]; ok && h.VisitedAt <= at {
+		return true
+	}
+	return slices.ContainsFunc(g.gone, func(s [2]int64) bool { return s[0] <= h.VisitedAt && h.VisitedAt <= s[1] })
 }
 
 func (g *forgetting) start(f *fetch.Fetcher, st *settings.Store, run func(string, func(context.Context))) {
@@ -106,6 +122,6 @@ func (w *Window) recentHistory() []settings.WebHistoryEntry {
 	for n := len(w.historyEntries); n > 0 && w.historyEntries[n-1].VisitedAt < before; n-- {
 		w.historyEntries = w.historyEntries[:n-1] // the latest is first
 	}
-	w.historyEntries = slices.DeleteFunc(w.historyEntries, func(h settings.WebHistoryEntry) bool { return w.profile.forgets.isGone(h.VisitedAt) })
+	w.historyEntries = slices.DeleteFunc(w.historyEntries, w.profile.forgets.isGone)
 	return w.historyEntries
 }

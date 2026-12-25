@@ -7,7 +7,6 @@ import (
 	"errors"
 	"html/template"
 	"net/url"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,6 +47,11 @@ type FileManager struct {
 	Exists func(path string) bool
 	// Show opens the file's folder.
 	Show func(path string) error
+	// Delete deletes a file that the person chose; nil: they can't here.
+	Delete func(path string) error
+	// SaveOwn is Options.SaveDownload for a file that nobody else on the machine
+	// may read; nil: SaveDownload saves those too.
+	SaveOwn func(ctx context.Context, filename string, data []byte) (string, error)
 }
 
 type downloadRow struct {
@@ -63,10 +67,7 @@ func downloadsPageHTML(list []settings.WebDownload, files *FileManager, now time
 		None                                        template.URL
 		Items                                       []downloadRow
 	}{C: settingsPalette(light), Search: iconSearch, File: iconFile, Link: iconLink, FolderIcon: iconFolder, Clear: iconClear,
-		Show: "Show in folder", None: template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(noDownloads))}
-	if runtime.GOOS == "darwin" {
-		d.Show = "Show in Finder"
-	}
+		Show: folderLabel(), None: template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(noDownloads))}
 	last := ""
 	for _, f := range list {
 		do := func(what string) template.URL {
@@ -126,21 +127,20 @@ func (w *Tab) downloadsDoes(what string, q url.Values) {
 	case err != nil:
 	case what == "clear":
 		if err = st.WebDownloadForget(ctx, 0); err == nil {
+			w.win.profile.unlisted.add(func(*loadRow) bool { return true })
 			told = "Cleared all"
 		}
 	case i < 0:
 	case what == "remove":
 		if err = st.WebDownloadForget(ctx, id); err == nil {
+			f := list[i]
+			w.win.profile.unlisted.add(func(r *loadRow) bool { return r.url == f.URL && r.name() == f.Name && r.path == f.Path })
 			if told = "Deleted " + list[i].Name + " from download history"; list[i].Failed == "" {
 				told += ", but it's still on your device"
 			}
 		}
-	case what == "open" && ownFileType(list[i].Name):
-		w.win.openTab(list[i].Path, true)
 	case what == "open" || what == "show":
-		if f := w.opt.Files; f != nil && f.Show != nil {
-			err = f.Show(list[i].Path)
-		}
+		err = w.openFile(list[i].Name, list[i].Path, what == "show")
 	}
 	if err != nil {
 		told = err.Error()
@@ -148,6 +148,16 @@ func (w *Tab) downloadsDoes(what string, q url.Values) {
 	if told != "" {
 		w.showActionToast(told, 4*time.Second)
 	}
+}
+
+// openFile opens a saved file, or its folder.
+func (w *Tab) openFile(name, path string, folder bool) error {
+	if !folder && ownFileType(name) {
+		w.win.openTab(path, true)
+	} else if f := w.opt.Files; f != nil && f.Show != nil {
+		return f.Show(path)
+	}
+	return nil
 }
 
 // ownFileType reports whether the browser shows such a file itself. Others are

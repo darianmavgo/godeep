@@ -68,6 +68,11 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	open := func(to string) func(layout.Context) {
 		return func(layout.Context) { w.win.openTabFrom(m.From, to, false) }
 	}
+	// The site isn't told more of the page than by a tab, and the window has no
+	// way back to it, as with rel=noopener.
+	openWindow := func(to string) func(layout.Context) {
+		return func(layout.Context) { w.win.openWindowFrom(m.From, to) }
+	}
 	save := func(to string) func(layout.Context) {
 		return func(layout.Context) {
 			var ask content.WindowAsk
@@ -76,6 +81,13 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 				return content.ClickResult{}
 			}, func(content.ClickResult) { w.saveOwn(ask, m.Media == "image" && to == m.Src) })
 		}
+	}
+	copyPicture := func(layout.Context) {
+		var img image.Image
+		w.script(func(*content.Page, *dom.Node) content.ClickResult {
+			img, _ = m.Picture()
+			return content.ClickResult{}
+		}, func(content.ClickResult) { w.copyPicture(img) })
 	}
 	savePicture := func(layout.Context) {
 		var img image.Image
@@ -102,6 +114,9 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	}
 	if m.Link != "" {
 		add(menuItem{label: "Open link in new &tab", act: open(m.Link)}, true)
+		if w.opt.NewWindow != nil {
+			add(menuItem{label: "Open link in new &window", act: openWindow(m.Link)}, true)
+		}
 		sep()
 		add(menuItem{label: "Save lin&k as...", act: save(m.Link)}, savable(m.Link))
 		if strings.HasPrefix(m.Link, "mailto:") {
@@ -122,14 +137,23 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 	case "image":
 		add(menuItem{label: "Open &image in new tab", act: open(m.Src)}, !isBuiltInURL(m.Src))
 		add(menuItem{label: "Sa&ve image as...", act: save(m.Src)}, m.Shown)
+		if w.opt.CopiesPictures {
+			add(menuItem{label: "Cop&y image", act: copyPicture}, m.Shown)
+		}
 		add(menuItem{label: "C&opy image address", act: copied(m.Src)}, true)
 	case "canvas":
 		add(menuItem{label: "Sa&ve image as...", act: savePicture}, m.Shown)
+		if w.opt.CopiesPictures {
+			add(menuItem{label: "Cop&y image", act: copyPicture}, m.Shown)
+		}
 	case "video":
 		loops()
 		add(menuItem{label: "&Open video in new tab", act: open(m.Src)}, m.CanSave)
 		add(menuItem{label: "Save video &frame as...", act: savePicture}, m.Shown)
 		add(menuItem{label: "Sa&ve video as...", act: save(m.Src)}, m.CanSave)
+		if w.opt.CopiesPictures {
+			add(menuItem{label: "Cop&y video frame", act: copyPicture}, m.Shown)
+		}
 		add(menuItem{label: "C&opy video address", act: copied(m.Src)}, m.Src != "" && fetch.SchemeOf(m.Src) != "blob")
 	case "audio":
 		loops()
@@ -269,6 +293,20 @@ func (w *Tab) savePicture(img image.Image, name string) {
 			return
 		}
 		w.tell(w.store(w.ctx, name, "", &fetch.Response{Header: http.Header{"Content-Type": {"image/png"}}, Body: b.Bytes()}))
+	})
+}
+
+// copyPicture puts img in the clipboard, at one of the next frames.
+func (w *Tab) copyPicture(img image.Image) {
+	if img == nil {
+		return
+	}
+	w.opt.Go("gomium-copy", func() {
+		var b bytes.Buffer
+		if png.Encode(&b, img) == nil {
+			w.copiedPicture.Store(&b)
+			w.poke()
+		}
 	})
 }
 

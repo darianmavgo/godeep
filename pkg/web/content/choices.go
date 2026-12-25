@@ -72,10 +72,10 @@ func (p *Page) chooseMore(sel, opt *dom.Node, upTo bool, res *ClickResult) {
 			from = to
 		}
 		for i, o := range opts {
-			o.SetLive("selected", "", i >= min(from, to) && i <= max(from, to) && !layout.Disabled(o))
+			o.Pick(i >= min(from, to) && i <= max(from, to) && !layout.Disabled(o))
 		}
 	} else {
-		opt.SetLive("selected", "", !opt.HasAttr("selected"))
+		opt.Pick(!opt.HasAttr("selected"))
 	}
 	p.Changed()
 	res.Changed = true

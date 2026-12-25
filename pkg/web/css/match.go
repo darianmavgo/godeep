@@ -124,6 +124,9 @@ func matchCompound(c *Compound, n, scope *dom.Node) bool {
 	if c.Tag != "" && c.Tag != "*" && c.Tag != n.Tag && (n.NS == "" || !strings.EqualFold(c.Tag, dom.Local(n.Tag))) {
 		return false
 	}
+	if c.NoNS && n.NS != dom.NSNone {
+		return false
+	}
 	if c.ID != "" && n.Get("id") != c.ID {
 		return false
 	}
@@ -174,7 +177,7 @@ func matchAttr(a *AttrSel, n *dom.Node) bool {
 	case "=":
 		return got == want
 	case "~=":
-		return want != "" && contains(strings.Fields(got), want)
+		return want != "" && contains(strings.FieldsFunc(got, func(r rune) bool { return r == ' ' || r >= '\t' && r <= '\r' && r != '\v' }), want)
 	case "|=":
 		return got == want || strings.HasPrefix(got, want+"-")
 	case "^=":
@@ -220,11 +223,31 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 			return rec.s.hasAny(p.Args, n)
 		}
 		return matchHas(p.Args, n)
+	case anyNS:
+		if matchAttr(p.Attr, n) {
+			return true
+		}
+		for name := range n.Attr {
+			if at := strings.LastIndexByte(name, ':'); at >= 0 && strings.EqualFold(name[at+1:], p.Attr.Name) {
+				a := *p.Attr
+				a.Name = name
+				return matchAttr(&a, n)
+			}
+		}
+		return false
 	case "dir":
 		return directionOf(n) == p.Words[0]
 	case "lang":
 		return inLanguage(n, p.Words)
-	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "indeterminate", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "picture-in-picture", "target", "valid", "invalid":
+	case "indeterminate":
+		if n.NS != "" {
+			return false
+		}
+		if n.Tag == "input" && forms.Type(n) == "radio" {
+			return !n.HasAttr("checked") && n.OnInGroup() == nil
+		}
+		return n.Tag == "input" && forms.Type(n) == "checkbox" && n.State&dom.Mixed != 0 || n.Tag == "progress" && !n.HasAttr("value")
+	case "autofill", "-webkit-autofill", "hover", "active", "focus", "focus-visible", "focus-within", "modal", "popover-open", "fullscreen", "-webkit-full-screen", "picture-in-picture", "target", "valid", "invalid":
 		return n.State&stateOf[p.Name] != 0
 	case "playing", "seeking", "buffering":
 		return n.State&stateOf[p.Name] != 0
@@ -271,9 +294,9 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":
-		return isControl(n.Tag) && matchesDisabled(n)
+		return isControl(n.Tag) && n.NS == "" && isOff(n)
 	case "enabled":
-		return isControl(n.Tag) && !matchesDisabled(n)
+		return isControl(n.Tag) && n.NS == "" && !isOff(n)
 	case "placeholder-shown":
 		if n.Tag == "input" {
 			return n.Get("placeholder") != "" && n.Get("value") == "" && n.Suggested == ""
@@ -289,6 +312,25 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	}
 	// :visited, :volume-locked and others parse but never match.
 	return false
+}
+
+func isOff(n *dom.Node) bool {
+	switch n.Tag {
+	case "option":
+		sel := dom.SelectOf(n)
+		return dom.OptionOff(n) || sel != nil && forms.Disabled(sel)
+	case "optgroup":
+		if n.HasAttr("disabled") {
+			return true
+		}
+		for up := n.Parent; up != nil; up = up.Parent {
+			if up.Tag == "select" {
+				return forms.Disabled(up)
+			}
+		}
+		return false
+	}
+	return forms.Disabled(n)
 }
 
 func isMedia(n *dom.Node) bool { return (n.Tag == "video" || n.Tag == "audio") && n.NS == "" }
@@ -314,47 +356,13 @@ func ranged(n *dom.Node) bool {
 // Disabled reports whether the field n is off: by itself, or by the fieldset or
 // the optgroup that it is in.
 func Disabled(n *dom.Node) bool {
-	if n.HasAttr("disabled") {
-		return true
-	}
 	switch n.Tag {
 	case "optgroup":
-		return false
+		return n.HasAttr("disabled")
 	case "option":
-		return n.Parent != nil && n.Parent.Tag == "optgroup" && n.Parent.HasAttr("disabled")
+		return dom.OptionOff(n)
 	}
-	for in, f := n, n.Parent; f != nil; in, f = f, f.Parent {
-		if f.Tag == "fieldset" && f.HasAttr("disabled") && in != firstLegend(f) {
-			return true
-		}
-	}
-	return false
-}
-
-// matchesDisabled is Disabled, but options are also off with their list.
-func matchesDisabled(n *dom.Node) bool {
-	if Disabled(n) {
-		return true
-	}
-	if n.Tag != "option" && n.Tag != "optgroup" {
-		return false
-	}
-	for p := n.Parent; p != nil; p = p.Parent {
-		if p.Tag == "select" {
-			return Disabled(p)
-		}
-	}
-	return false
-}
-
-// firstLegend is the one whose controls stay on in a fieldset that is off.
-func firstLegend(f *dom.Node) *dom.Node {
-	for _, c := range f.Children {
-		if c.Tag == "legend" {
-			return c
-		}
-	}
-	return nil
+	return forms.Disabled(n)
 }
 
 func isControl(tag string) bool {
