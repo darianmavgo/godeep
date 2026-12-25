@@ -76,3 +76,40 @@ func CORSMessage(err error, kind, from, origin string) string {
 	}
 	return "Access to " + name + " at '" + at + "' " + moved + "from origin '" + origin + "' has been " + ErrCORS.Error() + ": " + why
 }
+
+// Status is the reason as the DevTools protocol names it (Network.CorsErrorStatus),
+// with what the server sent or didn't allow. It goes by the texts of corsf.
+func (e *CORSError) Status() (code, parameter string) {
+	for _, c := range []struct{ start, code, before, after string }{
+		{"Cross origin requests are not allowed", "DisallowedByMode", "", ""},
+		{"Redirect location", "RedirectContainsCredentials", "location '", "' contains"},
+		{"Method ", "MethodDisallowedByPreflightResponse", "Method ", " is not allowed"},
+		{"Request header field", "HeaderDisallowedByPreflightResponse", "field ", " is not allowed"},
+		{"It does not have HTTP ok status", "PreflightInvalidStatus", "", ""},
+		{"Redirect is not allowed", "PreflightDisallowedRedirect", "", ""},
+		{"No 'Access-Control-Allow-Origin'", "MissingAllowOriginHeader", "", ""},
+		{"The value of the 'Access-Control-Allow-Origin'", "WildcardOriginNotAllowed", "", ""},
+		{"The 'Access-Control-Allow-Origin' header has a value", "AllowOriginMismatch", "a value '", "' that is"},
+		{"The 'Access-Control-Allow-Origin' header contains multiple", "MultipleAllowOriginValues", "values '", "', but"},
+		{"The 'Access-Control-Allow-Origin' header contains the invalid", "InvalidAllowOriginValue", "value '", "'."},
+		{"The value of the 'Access-Control-Allow-Credentials'", "InvalidAllowCredentials", "response is '", "' which"},
+	} {
+		if !strings.HasPrefix(e.Reason, c.start) {
+			continue
+		}
+		if code = c.code; e.Preflight {
+			switch code {
+			case "MissingAllowOriginHeader", "WildcardOriginNotAllowed", "AllowOriginMismatch", "MultipleAllowOriginValues", "InvalidAllowOriginValue", "InvalidAllowCredentials":
+				code = "Preflight" + code
+			}
+		}
+		if c.before != "" {
+			_, rest, _ := strings.Cut(e.Reason, c.before)
+			if i := strings.LastIndex(rest, c.after); i >= 0 {
+				parameter = rest[:i]
+			}
+		}
+		return code, parameter
+	}
+	return "InvalidResponse", ""
+}

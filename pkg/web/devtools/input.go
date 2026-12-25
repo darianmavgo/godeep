@@ -1,0 +1,358 @@
+package devtools
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+	"unicode/utf16"
+
+	"godeep/pkg/web/content"
+	"godeep/pkg/web/dom"
+)
+
+// Input: the mouse and the keyboard, as a client wants them (Chromium's
+// content/browser/devtools/protocol/input_handler.cc). Touch, dragging and
+// composing aren't there yet.
+
+func init() { Register("Input", newInput) }
+
+// Hands is what a Target has too if it is a window: that knows what has the focus,
+// and goes where a click leads. Without it the session does both.
+type Hands interface {
+	// Act has fn give the page an event, on the goroutine that has the page, does
+	// what the result asks for as if the user had done it with those keys held,
+	// and then calls done, also if there is no page (any more).
+	Act(held content.Held, fn func(p *content.Page, focused *dom.Node) content.ClickResult, done func())
+	// IgnoreInput has the window drop what the user does to the page, or no longer.
+	IgnoreInput(ignore bool)
+}
+
+type input struct {
+	s        *Session
+	focused  *dom.Node // without Hands
+	script   *dom.Node // what FocusedByScript last said
+	ignoring bool
+}
+
+func newInput(s *Session) Part {
+	in := &input{s: s}
+	return Part{
+		Commands: Commands{
+			"dispatchMouseEvent":   in.mouse,
+			"dispatchKeyEvent":     in.key,
+			"insertText":           in.insert,
+			"setIgnoreInputEvents": in.ignore,
+		},
+		Page:  func(*content.Page) { in.focused, in.script = nil, nil },
+		Close: func() { in.drop(false) },
+	}
+}
+
+func (in *input) ignore(c *Call) (any, error) {
+	var a struct {
+		Ignore bool `json:"ignore"`
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	in.drop(a.Ignore)
+	return nil, nil
+}
+
+func (in *input) drop(ignore bool) {
+	if h, ok := in.s.target.(Hands); ok && in.ignoring != ignore {
+		h.IgnoreInput(ignore)
+	}
+	in.ignoring = ignore
+}
+
+// act has fn give the page an event, and answers c once that is done.
+func (in *input) act(c *Call, held content.Held, fn func(p *content.Page, focused *dom.Node) content.ClickResult) (any, error) {
+	if c.Page == nil {
+		return nil, &Error{Code: -32603, Message: "Internal error"}
+	}
+	if h, ok := in.s.target.(Hands); ok {
+		answer := c.Later()
+		h.Act(held, fn, func() { answer(nil, nil) })
+		return nil, nil
+	}
+	p := c.Page
+	in.follow(p)
+	res := fn(p, in.focused)
+	if res.Blur {
+		in.focused = nil
+	} else if res.Focus != nil {
+		in.focused = res.Focus
+	}
+	in.follow(p)
+	if res.ScrollTo != nil {
+		_, _, x, _ := p.Viewport()
+		p.ScrollTo(x, *res.ScrollTo)
+	}
+	if res.Navigate != "" && p.Leads(res.Navigate) {
+		in.s.target.Navigate(res.Navigate)
+	}
+	return nil, nil
+}
+
+// follow takes the focus to where a script has put it.
+func (in *input) follow(p *content.Page) {
+	if n := p.FocusedByScript(); n != in.script {
+		in.script, in.focused = n, n
+	}
+}
+
+func heldOf(modifiers int) content.Held {
+	return content.Held{Alt: modifiers&1 != 0, Ctrl: modifiers&2 != 0, Meta: modifiers&4 != 0, Shift: modifiers&8 != 0}
+}
+
+func invalid(format string, a ...any) error {
+	return &Error{Code: invalidParams, Message: fmt.Sprintf(format, a...)}
+}
+
+func float32s(l ...float64) bool {
+	for _, v := range l {
+		if math.IsNaN(v) || math.Abs(v) > math.MaxFloat32 {
+			return false
+		}
+	}
+	return true
+}
+
+type pointerProps struct {
+	Force      float64 `json:"force"`
+	Tangential float64 `json:"tangentialPressure"`
+	TiltX      float64 `json:"tiltX"`
+	TiltY      float64 `json:"tiltY"`
+	Twist      int     `json:"twist"`
+}
+
+func (p pointerProps) check() error {
+	switch {
+	case p.Force < 0 || p.Force > 1:
+		return invalid("'force' should be in the range of [0,1]")
+	case p.Tangential < -1 || p.Tangential > 1:
+		return invalid("'tangential_pressure' should be in the range of [-1,1]")
+	case p.TiltX < -90 || p.TiltX > 90:
+		return invalid("'tilt_x' should be in the range of [-90,90]")
+	case p.TiltY < -90 || p.TiltY > 90:
+		return invalid("'tilt_y' should be in the range of [-90,90]")
+	case p.Twist < 0 || p.Twist > 359:
+		return invalid("'twist' should be in the range of [0,359]")
+	}
+	return nil
+}
+
+// need says which of the parameters that a command must have is missing.
+func need(c *Call, names ...string) error {
+	var m map[string]json.RawMessage
+	_ = json.Unmarshal(c.Params, &m)
+	for _, name := range names {
+		if _, ok := m[name]; !ok {
+			return &Error{Code: invalidParams, Message: "Invalid parameters", Data: "Failed to deserialize params." + name + " - BINDINGS: mandatory field missing"}
+		}
+	}
+	return nil
+}
+
+func (in *input) mouse(c *Call) (any, error) {
+	var a struct {
+		Type      string
+		X, Y      float64
+		Modifiers int
+		Button    string
+		DeltaX    *float64
+		DeltaY    *float64
+		pointerProps
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "type", "x", "y"); err != nil {
+		return nil, err
+	}
+	switch a.Type {
+	case "mousePressed", "mouseReleased", "mouseMoved", "mouseWheel":
+	default:
+		return nil, invalid("Unexpected event type '%s'", a.Type)
+	}
+	switch a.Button {
+	case "", "none", "left", "middle", "right", "back", "forward":
+	default:
+		return nil, invalid("Invalid mouse button")
+	}
+	if !float32s(a.X, a.Y) {
+		return nil, invalid("Invalid coordinates")
+	}
+	if a.Type == "mouseWheel" {
+		if a.DeltaX == nil || a.DeltaY == nil {
+			return nil, invalid("'deltaX' and 'deltaY' are expected for mouseWheel event")
+		}
+		if !float32s(*a.DeltaX, *a.DeltaY) {
+			return nil, invalid("Wheel deltas exceed the supported range")
+		}
+	} else if err := a.check(); err != nil {
+		return nil, err
+	}
+	held := heldOf(a.Modifiers)
+	other := map[string]int{"middle": content.MiddleButton, "right": content.RightButton}[a.Button]
+	return in.act(c, held, func(p *content.Page, focused *dom.Node) (res content.ClickResult) {
+		_, _, left, top := p.Viewport()
+		x, y := a.X+left, a.Y+top
+		p.Held = held
+		switch a.Type {
+		case "mouseMoved":
+			res.Changed = p.MouseMove(x, y)
+		case "mouseWheel":
+			return wheel(p, x, y, *a.DeltaX, *a.DeltaY)
+		case "mousePressed":
+			if a.Button == "left" {
+				p.Extend, p.NewTab = held.Shift, held.Shift || held.Ctrl
+				return p.Press(x, y, focused)
+			} else if other != 0 {
+				return p.PressOther(x, y, other, focused)
+			}
+		case "mouseReleased":
+			if a.Button == "left" {
+				p.NewTab = held.Shift || held.Ctrl
+				return p.Release(x, y, focused)
+			} else if other != 0 {
+				return p.ReleaseOther(x, y, other, focused)
+			}
+		}
+		return res
+	})
+}
+
+// wheel turns the wheel at a point of the document, which scrolls what is there
+// unless a script keeps it from that.
+func wheel(p *content.Page, x, y, dx, dy float64) content.ClickResult {
+	res := p.WheelEvent(x, y, dx, dy, false)
+	if !res.Default {
+		return res
+	}
+	res.Changed = true
+	if _, took := p.Wheel(x, y, dx, dy, false, time.Now()); took {
+		return res
+	}
+	w, h, left, top := p.Viewport()
+	if box := p.LayoutBox(w, nil); box != nil {
+		wide, high := box.Extent()
+		if toX, toY := max(0, min(left+dx, wide-w)), max(0, min(top+dy, high-h)); toX != left || toY != top {
+			p.ScrollWindow(toX, toY)
+		}
+	}
+	return res
+}
+
+// byCode are the keys that a client may name by their Windows code only.
+var byCode = map[int]string{8: "Backspace", 9: "Tab", 13: "Enter", 16: "Shift", 17: "Control", 18: "Alt", 27: "Escape", 32: " ",
+	33: "PageUp", 34: "PageDown", 35: "End", 36: "Home", 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 45: "Insert", 46: "Delete"}
+
+// editing are the commands of the protocol and of Ctrl with a letter that a page
+// does by itself, by what KeyInputEvent.Key calls them. The clipboard is the window's.
+var editing = map[string]string{"selectall": "SelectAll", "undo": "Undo", "redo": "Redo", "ctrl+a": "SelectAll", "ctrl+z": "Undo", "ctrl+y": "Redo"}
+
+func (in *input) key(c *Call) (any, error) {
+	var a struct {
+		Type           string
+		Modifiers      int
+		Text           string
+		UnmodifiedText string
+		Key            string
+		Code           *int `json:"windowsVirtualKeyCode"`
+		Native         *int `json:"nativeVirtualKeyCode"`
+		AutoRepeat     bool
+		Commands       []string
+	}
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "type"); err != nil {
+		return nil, err
+	}
+	switch a.Type {
+	case "keyDown", "keyUp", "rawKeyDown", "char":
+	default:
+		return nil, invalid("Unexpected event type '%s'", a.Type)
+	}
+	const most = 4 // UTF-16 units with the 0 at the end (WebKeyboardEvent::kTextLengthCap)
+	switch {
+	case len(utf16.Encode([]rune(a.Text))) >= most:
+		return nil, invalid("Invalid 'text' parameter")
+	case len(utf16.Encode([]rune(a.UnmodifiedText))) >= most:
+		return nil, invalid("Invalid 'unmodifiedText' parameter")
+	case a.Code != nil && (*a.Code < 0 || *a.Code > 0xFFFF):
+		return nil, invalid("Invalid 'windowsVirtualKeyCode' parameter")
+	case a.Native != nil && *a.Native < 0:
+		return nil, invalid("Invalid 'nativeVirtualKeyCode' parameter")
+	}
+	name := a.Key
+	if name == "" && a.Code != nil {
+		name = byCode[*a.Code]
+	}
+	text := a.Text
+	if text == "\r" || text == "\n" {
+		name, text = "Enter", "\r"
+	}
+	held := heldOf(a.Modifiers)
+	ev := content.KeyInputEvent{Shift: held.Shift, Word: held.Ctrl, Again: a.AutoRepeat, Held: held, Down: true}
+	named := len([]rune(name)) > 1
+	if named {
+		ev.Key = name
+	} else {
+		ev.Text, ev.Name = text, name
+		if ev.Text == "" {
+			ev.Text = name
+		}
+	}
+	command := ""
+	for _, name := range a.Commands {
+		command = editing[strings.ToLower(name)]
+	}
+	if held.Ctrl && !held.Alt && command == "" {
+		if command = editing["ctrl+"+strings.ToLower(name)]; held.Shift && command == "Undo" {
+			command = "Redo"
+		}
+	}
+	return in.act(c, held, func(p *content.Page, focused *dom.Node) content.ClickResult {
+		p.Held = held
+		typing := p.Typing(focused)
+		switch {
+		case a.Type == "keyUp":
+			return p.KeyUp(focused, ev)
+		case a.Type == "char": // the page has heard of the key: this is what it types
+			if ev.Told = true; text == "" || !typing && name != "Enter" {
+				return content.ClickResult{}
+			}
+		case command != "" && typing:
+			ev.Key, ev.Text, ev.Name = command, "", name
+			return p.KeyInput(focused, ev)
+		case named && name != "Enter" && !held.Alt && !held.Meta:
+		case text == "" || (held.Ctrl || held.Alt || held.Meta) && name != "Enter": // a key that types nothing
+			return p.Shortcut(focused, ev)
+		}
+		if typing {
+			return p.KeyInput(focused, ev)
+		}
+		return p.KeyDown(focused, ev)
+	})
+}
+
+func (in *input) insert(c *Call) (any, error) {
+	var a struct{ Text string }
+	if err := c.Bind(&a); err != nil {
+		return nil, err
+	}
+	if err := need(c, "text"); err != nil {
+		return nil, err
+	}
+	return in.act(c, content.Held{}, func(p *content.Page, focused *dom.Node) content.ClickResult {
+		if a.Text == "" || !p.Typing(focused) {
+			return content.ClickResult{}
+		}
+		return p.KeyInput(focused, content.KeyInputEvent{Text: a.Text, Told: true, Down: true})
+	})
+}

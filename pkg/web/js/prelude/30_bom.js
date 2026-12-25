@@ -2154,6 +2154,7 @@
     [Symbol.toStringTag]: "CSS",
   });
   Object.defineProperty(g.CSS, Symbol.toStringTag, { enumerable: false, writable: false });
+  Object.defineProperty(g.CSS, "highlights", Object.getOwnPropertyDescriptor({ get highlights() { return _int.__highlights; } }, "highlights"));
   _int.__setFrameElement = (el) => { _int.__frame = el; };
   // What getComputedStyle returns: a CSSStyleDeclaration that is read from
   // the element each time and can't be changed.
