@@ -261,11 +261,14 @@ func (w *Tab) omniboxInput(gtx layout.Context, sz image.Point) {
 // stays until they press Enter or Escape, as in Chrome.
 func (w *Tab) setAddress(s string) {
 	w.address = s
-	if w.typed || w.bar.Text() == s {
+	if w.typed {
+		return
+	}
+	w.barWas = s // also for what the editor has still to tell
+	if w.bar.Text() == s {
 		return
 	}
 	w.bar.SetText(s)
-	w.barWas = s
 	if w.omni.focused { // ready to be typed over
 		w.bar.SetCaret(w.bar.Len(), 0)
 	}

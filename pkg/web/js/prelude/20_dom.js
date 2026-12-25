@@ -17,6 +17,7 @@
   let encoded = null;
   const charset = () => (encoded ??= typeof __host === "function" && __host("charset") || "UTF-8");
   const inQuery = (url) => (charset() === "UTF-8" || !/\?[^#]*[^\0-\x7f]/.test(url) ? url : __host("encodeQuery", url));
+  _int.__inQuery = (url) => inQuery(url);
   let unseen = false;
   let domGen = 1;
   let cacheGen = 0;
@@ -748,7 +749,7 @@
         if (rest && a.href === b.href && /^http/.test(b.protocol)) { el.contentWindow.location.href = b.href + rest; return; } // a place in the same document
       } catch {}
     }
-    if (__host("resource", el[ID]) === true) g.setTimeout(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); }, 0);
+    if (__host("resource", el[ID]) === true) _int.__task(() => { if (el.isConnected) _int.__dispatchTo(el, new Event("load")); });
   }
   // arrived does what elements that got into the page have to do. els has
   // the id, tag and namespace of each, from index i on.
@@ -2667,7 +2668,6 @@
       let shown = options?.focusVisible;
       if (shown !== undefined) shown = !!shown;
       const still = !!options?.preventScroll, to = focusArea(el);
-      if (to && to === focused) setFocused(to, shown);
       if (!to || to === focused) return;
       stays = true;
       moveFocus(to, shown);
@@ -3613,8 +3613,8 @@
     };
     const news = (el, select) => {
       const e = ex(el);
-      if (select && !e.selectNews) { e.selectNews = true; g.setTimeout(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }, 0); }
-      if (!e.caretNews) { e.caretNews = true; g.setTimeout(() => { e.caretNews = false; _int.__dispatchTo(el.getRootNode().host ? g.document : el, new g.Event("selectionchange", { bubbles: true })); }, 0); }
+      if (select && !e.selectNews) { e.selectNews = true; _int.__task(() => { e.selectNews = false; _int.__dispatchTo(el, new g.Event("select", { bubbles: true })); }); }
+      if (!e.caretNews) { e.caretNews = true; _int.__task(() => { e.caretNews = false; _int.__dispatchTo(el.getRootNode().host ? g.document : el, new g.Event("selectionchange", { bubbles: true })); }); }
     };
     const set = "Failed to set the '";
     defProps(C.prototype, {
@@ -4027,7 +4027,7 @@
         for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
         blob = new g.Blob([u8], { type: r[0] });
       }
-      setTimeout(() => cb(blob), 0);
+      _int.__task(() => cb(blob));
     },
     transferControlToOffscreen() { throw new DOMException("not supported", "NotSupportedError"); },
   });
@@ -4914,7 +4914,7 @@
     if (r) _int.__picked(told);
     if (lastPicked === (lastPicked = at.join()) || selectionNews) return;
     selectionNews = true;
-    g.setTimeout(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); }, 0);
+    _int.__task(() => { selectionNews = false; _int.__dispatchTo(g.document, new g.Event("selectionchange")); });
   }
   const selection = Object.create(Selection.prototype);
   define(g, "getSelection", () => selection);

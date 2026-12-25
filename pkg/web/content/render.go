@@ -405,9 +405,11 @@ type Page struct {
 	scrollY             float64
 	skipExternalScripts bool
 	wallClock           bool
-	opaque              bool                 // a sandbox whose origin is no other's
-	secure              bool                 // a secure context (isSecureContext)
-	noJS                bool                 // a sandbox without scripts
+	opaque              bool // a sandbox whose origin is no other's
+	secure              bool // a secure context (isSecureContext)
+	noJS                bool // a sandbox without scripts
+	scriptsForbidden    bool // by the person (sitekinds.go)
+	scriptsRefused      bool
 	parsing             bool                 // the scripts of the document run
 	held                []heldPart           // what follows the script that the parser waits for
 	heldSheets          map[*dom.Node]*sheet // in there
@@ -767,6 +769,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		opt.base, opt.origin = opt.Window.blank()
 	}
 	policies := opt.documentPolicies(u)
+	forbidden := opt.siteAsks(u, false).told(JavaScript) == "denied"
+	opt.NoJS = opt.NoJS || forbidden
 	var a *arriving
 	if opt.Incoming != nil {
 		a = &arriving{in: opt.Incoming, parse: dom.NewStream(!opt.NoJS), sheets: map[*dom.Node]*sheetFetch{}}
@@ -808,14 +812,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 			origin = ""
 		}
 	}
-	ask := opt.asks
 	secure := !opt.insecure && (opt.IframeDepth > 0 || fetch.SecureContext(pageURL) || pageURL == "about:blank" && opt.Window != nil && opt.Window.openedBySecure())
-	if opt.IframeDepth == 0 {
-		ask = &asks{Permissions: opt.Permissions, safe: secure}
-		if (u.Scheme == "https" || u.Scheme == "http") && !opt.Opaque {
-			ask.site = fetch.Origin(u)
-		}
-	}
+	ask := opt.siteAsks(u, secure)
 	ctx = ask.withAsk(ctx)
 	ctx, asker := f.WithDocumentHints(ctx, u, opt.Header, opt.IframeDepth > 0, opt.frameAllow,
 		fetch.Screen{Width: vw, Height: vh, Ratio: opt.PixelRatio, Dark: opt.DarkMode || css.DarkMode(), Calm: css.ReducedMotion()})
@@ -899,7 +897,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.joint.page = out
 	}
 	out.srcdoc = opt.srcdoc
-	out.asks = ask
+	out.asks, out.noJS, out.scriptsForbidden = ask, forbidden, forbidden
 	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
 	out.given = opt.given
@@ -1149,6 +1147,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	// Overlap external <script src> prefetching with stylesheet fetching so
 	// scripts do not wait behind a sequential stylesheet RTT waterfall.
 	hasJS := !opt.NoJS && hasExecutableScripts(doc)
+	if forbidden && hasExecutableScripts(doc) {
+		out.refuseScript()
+	}
 	if !hasJS {
 		out.prefetchAlone(out.atHead)
 		out.prefetchAlone(doc)

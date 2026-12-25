@@ -56,6 +56,7 @@ type siteInfo struct {
 	btn, sign widget.Clickable
 	closeBtn  widget.Clickable
 	reset     widget.Clickable
+	more      widget.Clickable           // Site settings
 	shut      time.Time                  // when a press beside it closed it
 	at        map[string]image.Rectangle // the buttons, by name, in the tab
 
@@ -178,7 +179,7 @@ func (w *Tab) showInfo() {
 func (w *Tab) readInfo() {
 	i, a := &w.info, &w.win.answers
 	i.rows = nil
-	for _, kind := range []string{content.Camera, content.Microphone, content.LocalNetwork, content.LoopbackNetwork, automaticDownloads} {
+	for _, kind := range []string{content.Camera, content.Microphone, content.ClipboardRead, content.LocalNetwork, content.LoopbackNetwork, automaticDownloads} {
 		k := siteKind{i.site, kind}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		s := w.win.profile.told(ctx, i.site, kind)
@@ -231,6 +232,11 @@ func (w *Tab) infoShown(gtx layout.Context) bool {
 			return true
 		}
 	}
+	if i.more.Clicked(gtx) {
+		i.open = false
+		w.win.showOwn(string(siteTo(i.site)))
+		return false
+	}
 	if i.reset.Clicked(gtx) && !w.win.driven() {
 		for _, r := range i.rows {
 			w.win.tell(i.site, []string{r.kind}, "reset")
@@ -273,8 +279,18 @@ func (w *Tab) infoOverlay(gtx layout.Context) {
 			y += w.wrapped(gtx, more, 12, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
 		}
 		y += gtx.Dp(12)
+		// The way to the site's page in the settings ends the list.
+		last := func(y int) int {
+			r := image.Rect(0, y, width, y+gtx.Dp(40))
+			w.hoverRow(gtx, &i.more, r, func(gtx layout.Context) {
+				drawIcon(gtx, "settings", image.Pt(pad+gtx.Dp(10), r.Dy()/2), gtx.Dp(20), w.pal.icon)
+				w.win.labelMid(gtx, "Site settings", 13, w.pal.ink, image.Rect(pad+gtx.Dp(28), 0, width-pad, r.Dy()))
+			})
+			at["Site settings"] = r
+			return r.Max.Y + gtx.Dp(8)
+		}
 		if len(i.rows) == 0 {
-			return y + w.wrapped(gtx, "No permissions set", 13, image.Pt(pad, y), width-2*pad) + pad
+			return last(y + w.wrapped(gtx, "No permissions set", 13, image.Pt(pad, y), width-2*pad) + gtx.Dp(12))
 		}
 		for _, r := range i.rows {
 			k := permissionKinds[r.kind]
@@ -295,7 +311,7 @@ func (w *Tab) infoOverlay(gtx layout.Context) {
 		b := image.Rect(pad, y, pad+w.win.labelWidth(gtx, name, 13)+2*pad, y+gtx.Dp(36))
 		w.textButton(gtx, &i.reset, b, name, bg, ink)
 		at["Reset"] = b
-		return b.Max.Y + pad
+		return last(b.Max.Y + gtx.Dp(12))
 	})
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: i, Kinds: pointer.Press})

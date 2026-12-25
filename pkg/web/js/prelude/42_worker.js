@@ -16,7 +16,7 @@
   const { bytesToB64, b64ToBytes, objectURLs } = _int.__bytes;
   const { setTimeout, URL, Blob, File, MessageEvent, Event, EventTarget, DOMException, ImageData, ArrayBuffer, TextDecoder } = g;
   const tagOf = (x) => Object.prototype.toString.call(x).slice(8, -1);
-  const task = (fn) => setTimeout(fn, 0);
+  const task = (fn) => _int.__task(fn);
 
   // What pkg/web/content/media.js has for MediaSourceHandles: is, why one can't
   // be sent, send, which gives a text for it, and make.

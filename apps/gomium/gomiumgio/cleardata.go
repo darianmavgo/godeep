@@ -63,7 +63,8 @@ func clearFrom(span time.Duration, now time.Time) time.Time {
 // clearDone is a deletion that has ended.
 type clearDone struct {
 	text  string
-	sites bool // what is kept of all sites went
+	sites bool   // what is kept of all sites went
+	again string // the page that shows what there is now, if it is still there
 }
 
 var (
@@ -289,6 +290,9 @@ func (w *Tab) showCleared() {
 		}
 	}
 	w.showActionToast(done.text, 3*time.Second)
+	if done.again != "" && done.again == w.currentURL() {
+		w.navigate(done.again, false)
+	}
 	if builtInURL(w.currentURL()) == clearDataURL {
 		w.navigate(privacyURL, false)
 	}

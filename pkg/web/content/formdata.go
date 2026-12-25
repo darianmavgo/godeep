@@ -134,7 +134,7 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 		if err != nil {
 			return "", nil
 		}
-		u.RawQuery = vals.Encode(charset)
+		u.RawQuery, u.ForceQuery = vals.Encode(charset), true // also if nothing is sent
 		return u.String(), nil
 	}
 	from := p.Referral(abs, form)

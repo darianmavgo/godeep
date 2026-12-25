@@ -85,3 +85,19 @@ func TestSiteChip(t *testing.T) {
 		t.Error("so does that of the new tab page")
 	}
 }
+
+// What is typed and gone to is the address of the page from then on, though it
+// reads the same.
+func TestChipOfTypedAddress(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), SettingsURL)
+	defer r.win.Closed()
+	w := r.win.tab()
+	r.click(500, float32(stripH+barH/2))
+	r.run()
+	r.router.Queue(key.EditEvent{Range: key.Range{End: 1000}, Text: privacyURL}, // both before the next frame
+		key.Event{Name: key.NameReturn, State: key.Press}, key.Event{Name: key.NameReturn, State: key.Release})
+	r.run()
+	if w.typed || w.currentURL() != privacyURL {
+		t.Errorf("still being typed: %t, at %s", w.typed, w.currentURL())
+	}
+}

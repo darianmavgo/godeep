@@ -57,7 +57,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 47 | Bookmarks bar | folders; no dragging, no "All Bookmarks", no menu of its own | source |
 | 48 | Settings | a search field, and 13 more pages | none; four pages | seen |
 | 49 | Settings, privacy | Privacy Guide, Safety Check, cookies, security | none | seen |
-| 50 | Site settings | a page for each permission and each site | none | seen |
+| 50 | Site settings | about 40 permissions, a page for each and for each site, "Recent activity", "Add a site" | the same for the 9 that Gomium has, compared in real windows on 2026-12-25; no search on the pages, no patterns such as [*.]example.com | partly |
 | 51 | Right-click menu of a page | entries for printing, casting, reading mode, translating, spelling and more | missing, listed in SettingsMap.md | source |
 | 51a | Right-click menu of a link | "Open link in new window", and Shift with a click | the same | done |
 | 51b | Right-click menu of a link | "Open link in Incognito window", with the window itself | none; goes with row 14 | source |

@@ -181,7 +181,7 @@
   let started = false;
   const mail = [];
   const deliver = ([view, m]) => _int.__dispatchTo(container, _int.__unpack(m, { origin: g.location.origin, source: workerOf(JSON.parse(view)) }));
-  const start = () => { started = true; for (const m of mail.splice(0)) g.setTimeout(() => deliver(m), 0); };
+  const start = () => { started = true; for (const m of mail.splice(0)) _int.__task(() => deliver(m)); };
   const refuse = (what, why, kind) => Promise.reject(kind ? new DOMException(what + why, kind) : new TypeError(what + why));
   class ServiceWorkerContainer extends EventTarget {
     constructor() { guard(); super(); }
