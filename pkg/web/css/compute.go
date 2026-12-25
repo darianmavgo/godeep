@@ -27,9 +27,10 @@ type Style struct {
 	on                      *Screen // what it was computed for; not a part of what it says
 	Display                 string
 	Color                   color.NRGBA
-	bodyColor               *color.NRGBA // of the body around, in quirks mode, for tables
-	ColorScheme             string       // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
-	UsedDarkScheme          bool         // resolved used color-scheme: true when dark
+	Shades                  map[propID]*shade // the colors that aren't one of the old ones, as they were written
+	bodyColor               *color.NRGBA      // of the body around, in quirks mode, for tables
+	ColorScheme             string            // CSS color-scheme (e.g. "normal", "light", "dark", "light dark")
+	UsedDarkScheme          bool              // resolved used color-scheme: true when dark
 	Background              color.NRGBA
 	HasBG                   bool
 	BG                      []BGLayer // the pictures over the color
@@ -51,6 +52,8 @@ type Style struct {
 	Outline                 Outline
 	Opacity                 float64
 
+	zoomed        float64 // see Zoomed; 0 for 1
+	ownZoom       float64 // the property zoom, 0 if nothing says it
 	FontSize      float64
 	FontWeight    int
 	FontStyle     string // normal or italic
@@ -70,6 +73,7 @@ type Style struct {
 	WhiteSpace    string // normal, nowrap, pre, pre-wrap, pre-line
 	TabSize       Length // a number is spaces, auto 8 of them
 	OverflowWrap  string // normal, break-word, anywhere
+	LineBreak     string // "" for auto, loose, normal, strict, anywhere, after-white-space
 	WordBreak     string // normal, break-all, keep-all, break-word
 	LetterSpacing float64
 	WordSpacing   float64
@@ -110,6 +114,7 @@ type Style struct {
 	MinWidth, MaxWidth   Length
 	MinHeight, MaxHeight Length
 	AspectRatio          float64     // width / height when > 0
+	AspectAuto           bool        // a picture's own shape goes before that
 	ObjectFit            string      // fill, cover, contain, none, scale-down
 	ObjectPosition       string      // as written, "" is the middle
 	Appearance           string      // none: a form field is drawn by the page
@@ -240,7 +245,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.FontStyle == b.FontStyle && a.FontFamily == b.FontFamily &&
 		a.TextAlign == b.TextAlign && a.VerticalAlign == b.VerticalAlign && a.WhiteSpace == b.WhiteSpace && a.TabSize == b.TabSize && a.LineHeight == b.LineHeight &&
 		a.TableLayout == b.TableLayout && a.BorderCollapse == b.BorderCollapse && a.BorderSpacing == b.BorderSpacing && a.CaptionBottom == b.CaptionBottom && a.HideEmpty == b.HideEmpty && a.FieldByText == b.FieldByText &&
-		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
+		a.OverflowWrap == b.OverflowWrap && a.WordBreak == b.WordBreak && a.LineBreak == b.LineBreak && a.LetterSpacing == b.LetterSpacing && a.WordSpacing == b.WordSpacing && a.TextIndent == b.TextIndent && a.IndentHangs == b.IndentHangs && a.IndentEach == b.IndentEach && a.ContainerType == b.ContainerType && a.Contain == b.Contain && a.ContainSize == b.ContainSize && a.ContainerName == b.ContainerName && a.TextWrap == b.TextWrap && a.SmallCaps == b.SmallCaps && a.FontNumeric == b.FontNumeric && a.FontLigatures == b.FontLigatures && a.FontFeatures == b.FontFeatures && a.FontAxes == b.FontAxes && a.RTL == b.RTL && a.Bidi == b.Bidi && a.TrimOver == b.TrimOver && a.TrimUnder == b.TrimUnder && a.TextTransform == b.TextTransform && a.ListType == b.ListType && a.ListInside == b.ListInside && a.Marker.LayoutEqual(b.Marker) && a.HeightFits == b.HeightFits && a.HeightFills == b.HeightFills && (a.Behind == nil) == (b.Behind == nil) && a.Behind.LayoutEqual(b.Behind) && a.TextOverflow == b.TextOverflow && a.Overflow == b.Overflow && (a.Filters == nil) == (b.Filters == nil) && a.Masked() == b.Masked() && (a.Backdrop == nil) == (b.Backdrop == nil) && a.ScrollY == b.ScrollY && a.LineClamp == b.LineClamp &&
 		a.FlexDirection == b.FlexDirection && a.FlexWrap == b.FlexWrap &&
 		a.JustifyContent == b.JustifyContent && a.JustifyItems == b.JustifyItems && a.JustifySelf == b.JustifySelf &&
 		a.AlignContent == b.AlignContent && a.AlignUnsafe == b.AlignUnsafe && a.GridAutoFlow == b.GridAutoFlow && a.GridAutoCols == b.GridAutoCols && a.GridAutoRows == b.GridAutoRows &&
@@ -252,7 +257,7 @@ func (a *Style) LayoutEqual(b *Style) bool {
 		a.GridTemplateAreas == b.GridTemplateAreas &&
 		a.GridColumnStart == b.GridColumnStart && a.GridColumnEnd == b.GridColumnEnd &&
 		a.GridRowStart == b.GridRowStart && a.GridRowEnd == b.GridRowEnd &&
-		a.AspectRatio == b.AspectRatio && a.Appearance == b.Appearance &&
+		a.zoomed == b.zoomed && a.ownZoom == b.ownZoom && a.AspectRatio == b.AspectRatio && a.AspectAuto == b.AspectAuto && a.Appearance == b.Appearance &&
 		a.Transform == b.Transform && a.TransformOrigin == b.TransformOrigin && sameSpace(a.Space, b.Space) && a.Visibility == b.Visibility &&
 		a.Content == b.Content && a.HasContent == b.HasContent && slices.Equal(a.ContentParts, b.ContentParts) && a.Counters.equal(b.Counters) && slices.Equal(a.Quotes, b.Quotes) &&
 		a.Before.LayoutEqual(b.Before) && a.After.LayoutEqual(b.After) && a.FieldParts.equal(b.FieldParts, (*Style).LayoutEqual)
@@ -353,10 +358,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		on:              on,
 		Display:         "inline",
 		Color:           parent.Color,
+		Shades:          parent.inkOnly(),
 		bodyColor:       parent.bodyColor,
 		ColorScheme:     parent.ColorScheme,
 		UsedDarkScheme:  parent.UsedDarkScheme,
 		Opacity:         1,
+		zoomed:          parent.zoomed,
 		FontSize:        parent.FontSize,
 		FontWeight:      parent.FontWeight,
 		FontStyle:       parent.FontStyle,
@@ -374,6 +381,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		WhiteSpace:      parent.WhiteSpace,
 		OverflowWrap:    parent.OverflowWrap,
 		WordBreak:       parent.WordBreak,
+		LineBreak:       parent.LineBreak,
 		LetterSpacing:   parent.LetterSpacing,
 		WordSpacing:     parent.WordSpacing,
 		TextIndent:      parent.TextIndent,
@@ -447,6 +455,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	var wins [propCount]winner
 	var mask [4]uint64
 	var customWins map[string]winner
+	var others otherSides
 
 	place := uint16(unlayered) // of the layer of what is considered
 	near := uint16(0)          // of the rule
@@ -481,7 +490,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		word := dp.id >> 6
 		bit := uint64(1) << (dp.id & 63)
 		w := &wins[dp.id]
-		if (mask[word]&bit) != 0 && !w.beatenBy(key, near, order) {
+		was := mask[word]&bit != 0
+		beaten := was && !w.beatenBy(key, near, order)
+		if beaten && w.parsed.inline == dp.inline {
 			return
 		}
 		if dp.hasRem && rootFont != RootFontSize || dp.hasView {
@@ -496,8 +507,18 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			}
 			dp, val = rd.parsed, rd.val
 		}
-		*w = winner{key: key, near: near, order: order, val: val, parsed: dp}
-		mask[word] |= bit
+		won := winner{key: key, near: near, order: order, val: val, parsed: dp}
+		if was && w.parsed.inline != dp.inline {
+			lost := *w
+			if beaten {
+				lost = won
+			}
+			others.put(dp.id, lost, beaten)
+		}
+		if !beaten {
+			*w = won
+			mask[word] |= bit
+		}
 	}
 
 	for _, r := range matched {
@@ -795,6 +816,29 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 		return l, ok
 	}
+	if has(propZoom) {
+		st.ownZoom = parseZoom(expand(wins[propZoom].val), parent.FontSize/parent.Zoomed())
+	} else if slices.Contains(inherits, propZoom) {
+		st.ownZoom = parent.ownZoom
+	}
+	z := st.ownZoom
+	if n.NS == "svg" && n.Tag != "svg" && z <= 0 { // the drawing that it is in grows as a whole
+		z = 1 / parent.Zoomed()
+	}
+	if z > 0 && z != 1 {
+		st.zoom(z)
+		parent = parent.zoomedBy(z)
+		font, line = parent, parent
+	}
+	zoomed := st.Zoomed()
+	if zoomed != 1 {
+		for word := range mask {
+			for left := mask[word]; left != 0; left &= left - 1 {
+				id := propID(word<<6 + bits.TrailingZeros64(left))
+				on.zoomWinner(id, &wins[id], zoomed)
+			}
+		}
+	}
 	// Resolve CSS color-scheme before evaluating colors so light-dark() and
 	// dark CanvasText defaults match Chromium/Blink.
 	if has(propColorScheme) {
@@ -833,7 +877,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		for _, side := range [...][2]propID{{propMarginLeft, propMarginRight}, {propPaddingLeft, propPaddingRight}, {propLeft, propRight},
 			{propBorderLeftWidth, propBorderRightWidth}, {propBorderLeftStyle, propBorderRightStyle}, {propBorderLeftColor, propBorderRightColor},
 			{propRadiusTL, propRadiusTR}, {propRadiusBL, propRadiusBR}} {
-			turnSides(&wins, &mask, side[0], side[1])
+			others.turn(&wins, &mask, side[0], side[1])
 		}
 	}
 	if has(propFontSize) {
@@ -886,8 +930,13 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propColor) {
 		if c, current, ok := colVal(propColor); ok && !current {
 			st.Color = c
+			sh := st.shade(strVal(propColor))
+			if delete(st.Shades, propColor); sh != nil {
+				st.Shades = map[propID]*shade{propColor: sh}
+			}
 		} else if parent.bodyColor != nil && strVal(propColor) == "-internal-quirk-inherit" {
 			st.Color = *parent.bodyColor
+			st.Shades = nil
 		}
 	}
 	if n.Tag == "body" && pseudoElem == "" && n.Quirks() {
@@ -1065,6 +1114,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	}
 	if has(propListStylePosition) {
 		st.ListInside = slices.Contains(strings.Fields(strings.ToLower(strVal(propListStylePosition))), "inside")
+	}
+	if has(propLineBreak) {
+		if st.LineBreak = strings.ToLower(strings.TrimSpace(strVal(propLineBreak))); st.LineBreak == "auto" {
+			st.LineBreak = ""
+		}
 	}
 	if has(propWordBreak) {
 		switch v := strings.ToLower(strings.TrimSpace(strVal(propWordBreak))); v {
@@ -1478,6 +1532,8 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 				if i == 0 {
 					st.RowGap, st.HasRowGap = g, true
 				}
+			} else if strings.EqualFold(field, "normal") {
+				st.ColGap, st.HasColGap = Gap{}, false
 			}
 		}
 	}
@@ -1513,7 +1569,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propColumnRuleStyle) {
 		rule := &st.ColumnRule
 		rule.Style = strings.ToLower(ofLine("column-rule-style", strVal(propColumnRuleStyle)))
-		rule.Width, rule.Color = 3, st.Color
+		rule.Width, rule.Color = 3*zoomed, st.Color
 		if has(propColumnRuleWidth) {
 			switch v := strings.ToLower(ofLine("column-rule-width", strVal(propColumnRuleWidth))); v {
 			case "thin":
@@ -1657,8 +1713,11 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		w := wins[propAspectRatio]
 		if !w.parsed.hasVar && w.parsed.numOK {
 			st.AspectRatio = w.parsed.numVal
-		} else if r, ok := parseAspectRatio(strVal(propAspectRatio)); ok {
-			st.AspectRatio = r
+		} else {
+			text, auto := cutAuto(strVal(propAspectRatio))
+			if r, ok := parseAspectRatio(text); ok {
+				st.AspectRatio, st.AspectAuto = r, auto
+			}
 		}
 	}
 	if has(propContent) {
@@ -1814,6 +1873,9 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			width, _, _ = outlineParts(strVal(propOutlineWidth))
 		}
 		st.Outline.Width = on.borderWidth(width, st.FontSize)
+		if width == "medium" && zoomed != 1 {
+			st.Outline.Width = on.wholeWidth(3 * zoomed)
+		}
 		st.Outline.Style = "none"
 		if has(propOutlineStyle) {
 			_, st.Outline.Style, _ = outlineParts(strVal(propOutlineStyle))
@@ -1950,6 +2012,16 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 			st.WhiteSpace = normalizeWhiteSpace(strVal(propWhiteSpace))
 		}
 	}
+	if has(propSpaces) || has(propWraps) {
+		how, wrap := spaceParts(st.WhiteSpace)
+		if has(propSpaces) {
+			how = strings.ToLower(strings.TrimSpace(strVal(propSpaces)))
+		}
+		if has(propWraps) {
+			wrap = strings.ToLower(strings.TrimSpace(strVal(propWraps)))
+		}
+		st.WhiteSpace = spaceName(how, wrap)
+	}
 	if has(propWidth) {
 		if l, ok := lenVal(propWidth); ok {
 			st.Width = l
@@ -2008,8 +2080,7 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	st.BorderColors = [4]color.NRGBA{st.BorderColor, st.BorderColor, st.BorderColor, st.BorderColor}
-	bcProps := [4]propID{propBorderTopColor, propBorderRightColor, propBorderBottomColor, propBorderLeftColor}
-	for i, pid := range bcProps {
+	for i, pid := range borderColorProps {
 		own := own
 		if has(pid) {
 			if c, current, ok := colVal(pid); ok {
@@ -2029,11 +2100,32 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 	if has(propBorderTopColor) {
 		st.BorderColor = st.BorderColors[0]
 	}
+	st.computeShades(func(id propID) string {
+		if has(id) {
+			return strVal(id)
+		}
+		if slices.Contains(borderColorProps[:], id) && has(propBorderColor) {
+			return strVal(propBorderColor)
+		}
+		return ""
+	})
 	for _, id := range inherits {
 		inheritProp(st, parent, id)
 	}
 	st.setOverflow()
+	if strings.HasPrefix(st.Display, "table-") && (st.Float == "left" || st.Float == "right" || st.Position == "absolute" || st.Position == "fixed") {
+		st.Display = "block" // it isn't in a table
+	}
 	return st
+}
+
+// cutAuto is an aspect-ratio without the word auto, and whether that was there.
+func cutAuto(s string) (string, bool) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if rest, ok := strings.CutPrefix(s, "auto"); ok {
+		return rest, true
+	}
+	return strings.CutSuffix(s, "auto")
 }
 
 func parseAspectRatio(s string) (float64, bool) {
@@ -2186,7 +2278,7 @@ func parseBackgroundURL(s string) string {
 // Parts reports whether a word that is too long for its line is parted, and
 // whether it counts as that narrow where the least width of a box is asked for.
 func (st *Style) Parts() (parted, narrow bool) {
-	narrow = st.OverflowWrap == "anywhere" || st.WordBreak == "break-word" || st.WordBreak == "break-all"
+	narrow = st.OverflowWrap == "anywhere" || st.WordBreak == "break-word" || st.WordBreak == "break-all" || st.LineBreak == "anywhere"
 	return narrow || st.OverflowWrap == "break-word", narrow
 }
 

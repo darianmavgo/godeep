@@ -2,8 +2,6 @@ package gomiumgio
 
 import (
 	"image"
-	"io"
-	"strings"
 
 	"gioui.org/io/clipboard"
 	"gioui.org/io/key"
@@ -31,7 +29,7 @@ func (w *Tab) addressMenu(gtx layout.Context, at image.Point) {
 		w.typed = true
 	}
 	copyOut := func(gtx layout.Context) {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(w.bar.SelectedText()))})
+		copyText(gtx, w.bar.SelectedText())
 	}
 	items := []menuItem{
 		{label: "Cu&t", keys: "Ctrl+X", off: !marked, act: func(gtx layout.Context) { copyOut(gtx); drop() }},

@@ -26,6 +26,7 @@ var varShorthands = func() map[string][]string {
 		"place-content": {"align-content", "justify-content"},
 		"place-items":   {"align-items", "justify-items"},
 		"place-self":    {"align-self", "justify-self"},
+		"text-wrap":     {"text-wrap-mode", "text-wrap-style"},
 	}
 	for _, s := range []string{"border", "border-top", "border-right", "border-bottom", "border-left"} {
 		m[s] = wideShorthands[s]
