@@ -56,7 +56,7 @@
   const answer = (work, done, failed) => {
     let v, bad = null;
     try { v = work(); } catch (e) { bad = e; }
-    setTimeout(() => { if (bad) call(failed, [bad]); else call(done, v === undefined ? [] : [v]); }, 0);
+    _int.__task(() => { if (bad) call(failed, [bad]); else call(done, v === undefined ? [] : [v]); });
   };
   const flagsOf = (v, what, of) => {
     if (v === undefined || v === null) return {};
@@ -206,14 +206,14 @@
       need(arguments, 1, what, of);
       const done = callback(arguments, 0, what, of, true), failed = callback(arguments, 1, what, of);
       if (r.waits) {
-        if (failed) setTimeout(() => call(failed, [failure("InvalidStateError")]), 0);
+        if (failed) _int.__task(() => call(failed, [failure("InvalidStateError")]));
         return;
       }
       const first = !r.asked;
       r.asked = r.waits = true;
       let entries = [], bad = r.bad || null;
       try { if (first) entries = list(r.e); } catch (e) { bad = r.bad = e; }
-      setTimeout(() => { r.waits = false; if (bad) call(failed, [bad]); else call(done, [entries]); }, 0);
+      _int.__task(() => { r.waits = false; if (bad) call(failed, [bad]); else call(done, [entries]); });
     }
   }
   class FileEntry extends Entry {

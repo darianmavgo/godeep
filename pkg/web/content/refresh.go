@@ -77,6 +77,7 @@ func (p *Page) goOnByItself() time.Duration {
 		return left
 	}
 	r.at = time.Time{}
+	p.leadsAnew()
 	if at, _, _ := strings.Cut(p.URL, "#"); r.url == at {
 		p.PendingReload = true
 	} else {

@@ -172,7 +172,7 @@ func (p *Page) moveTo(next string) {
 	if p.win != nil {
 		p.win.moved(p)
 	}
-	if u, err := url.Parse(next); err == nil {
+	if u, err := url.Parse(next); err == nil && u.Scheme != "about" {
 		p.readBase(u)
 	}
 	p.URLDirty = true

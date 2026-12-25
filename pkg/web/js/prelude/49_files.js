@@ -295,7 +295,7 @@
   if (storage) {
     const { getDirectory } = { async getDirectory() {
       ask("root", "");
-      await new Promise((done) => setTimeout(done, 0)); // the page goes on loading meanwhile
+      await new Promise((done) => _int.__task(done)); // the page goes on loading meanwhile
       return handle("", true);
     } };
     if (_int.__markNative) _int.__markNative(getDirectory, "getDirectory");

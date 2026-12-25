@@ -494,7 +494,7 @@
     });
     tell(e);
     if (room() && !pending) { kinds.resource.list.push(e); return; }
-    if (!pending) { pending = true; setTimeout(bufferFull, 0); }
+    if (!pending) { pending = true; _int.__task(bufferFull); }
     second.push(e);
   };
   _int.__resource = (url, facts) => _int.addResourceTiming(url, JSON.parse(facts));
@@ -567,7 +567,7 @@
       if (frameAsked) return;
       frameAsked = true;
       const then = () => { frameAsked = false; shownNow(); };
-      if (g.document.hidden) setTimeout(then, 0); else requestAnimationFrame(() => setTimeout(then, 0));
+      if (g.document.hidden) _int.__task(then); else requestAnimationFrame(() => _int.__task(then));
     };
   };
   // Each source has the id of its node and eight numbers.
