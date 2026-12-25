@@ -80,6 +80,7 @@ type Runtime struct {
 	virtual  *VirtualClock
 	console  Console
 	insecure bool
+	shares   *Shares
 
 	// Threw, if set, is told of each error that nothing has caught.
 	Threw func(Thrown)
@@ -150,6 +151,7 @@ type Options struct {
 	Console  Console      // nil: discard
 	Engine   *v8.Settings // nil: the engine's defaults
 	Insecure bool         // not a secure context, which lacks much
+	Shares   *Shares      // what scripts share memory with; nil: self.crossOriginIsolated is false
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -164,6 +166,7 @@ func New(opt Options) (*Runtime, error) {
 		cancel:      cancel,
 		console:     opt.Console,
 		insecure:    opt.Insecure,
+		shares:      opt.Shares,
 		posted:      make(chan func(), 256),
 		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,
@@ -192,6 +195,7 @@ func New(opt Options) (*Runtime, error) {
 		r.share.Size = r.size
 	}
 	r.registerCore()
+	r.v8iso.Global().Set("__isolated", value.FromBool(opt.Shares != nil)) // for the prelude, which takes it away
 	r.initCryptoHost()
 	r.initCSSOMHost()
 	r.initCanvasHost()

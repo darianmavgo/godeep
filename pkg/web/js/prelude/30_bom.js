@@ -58,7 +58,7 @@
   ]));
   define(g, "Window", Window);
   define(g, "isSecureContext", true);
-  define(g, "crossOriginIsolated", false);
+  define(g, "crossOriginIsolated", g.__isolated === true);
 
   // ---- URLSearchParams & URL ----------------------------------------------
   // As Chromium's core/url/url_search_params.cc has them.

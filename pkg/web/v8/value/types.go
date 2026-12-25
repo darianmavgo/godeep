@@ -95,20 +95,41 @@ type JSArrayBuffer struct {
 	Growable      bool
 	MaxByteLength int
 	Resize        func(n int) error // of one that a WebAssembly memory has, which can't be detached
+	Block         *Block            // the memory of a shared one that others are a view of too
 	mu            sync.Mutex        // held while a shared buffer's bytes are read or written
 }
+
+// Block is a shared WebAssembly memory, which each thread has buffers of its own for.
+type Block struct {
+	mu sync.Mutex
+	// Load and Swap are atomic to WebAssembly. They are for the size bytes at an
+	// address. Swap changes them if they are old, and returns what they were.
+	Load func(at, size int) uint64
+	Swap func(at, size int, old, new uint64) uint64
+}
+
+func (b *Block) Lock()   { b.mu.Lock() }
+func (b *Block) Unlock() { b.mu.Unlock() }
 
 // Lock holds a shared buffer still for one access. Other buffers need no lock.
 func (b *JSArrayBuffer) Lock() {
 	if b != nil && b.Shared {
-		b.mu.Lock()
+		if b.Block != nil {
+			b.Block.mu.Lock()
+		} else {
+			b.mu.Lock()
+		}
 	}
 }
 
 // Unlock releases a lock taken by Lock.
 func (b *JSArrayBuffer) Unlock() {
 	if b != nil && b.Shared {
-		b.mu.Unlock()
+		if b.Block != nil {
+			b.Block.mu.Unlock()
+		} else {
+			b.mu.Unlock()
+		}
 	}
 }
 
@@ -171,6 +192,25 @@ func (ta *JSTypedArray) Update(i int, f func(old Value) (v Value, set bool)) Val
 	old := ta.get(i)
 	if old.Kind() == KindUndefined {
 		return old
+	}
+	if ta.Buffer.Block != nil {
+		var bits [8]byte
+		one := JSTypedArray{Kind: ta.Kind, Buffer: &JSArrayBuffer{Data: bits[:]}, Length: 1, BytesPerElement: ta.BytesPerElement}
+		at, n := ta.ByteOffset+i*ta.BytesPerElement, ta.BytesPerElement
+		for was := ta.Buffer.Block.Load(at, n); ; {
+			binary.LittleEndian.PutUint64(bits[:], was)
+			old = one.get(0)
+			v, set := f(old)
+			if !set {
+				return old
+			}
+			one.set(0, v)
+			now := ta.Buffer.Block.Swap(at, n, was, binary.LittleEndian.Uint64(bits[:]))
+			if now == was {
+				return old
+			}
+			was = now
+		}
 	}
 	if v, set := f(old); set {
 		ta.set(i, v)

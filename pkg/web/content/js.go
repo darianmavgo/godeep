@@ -494,6 +494,7 @@ func (p *Page) EnsureJS() error {
 		OnPost:   p.onUpdate,
 		Console:  p.addConsole,
 		Insecure: !p.secure,
+		Shares:   p.isolation.shares(p.origin),
 	})
 	if err != nil {
 		return err
@@ -3880,7 +3881,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				source.charset, source.view = o.Charset, o.view
 			}
 		}
-		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
+		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...) || p.refusesEmbedding(res.Header, finalURL) != nil
 		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}

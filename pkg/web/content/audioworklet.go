@@ -40,7 +40,7 @@ func (c *audioContext) worklet() *audioWorklet {
 	s := &audioWorklet{of: weak.Make(c), rate: c.g.Rate(), page: p}
 	p.lastWorker++
 	id := p.lastWorker
-	s.w = &worker{module: true, url: p.URL, hub: p.hub(), users: map[*Page]int{p: id}, audio: s}
+	s.w = &worker{module: true, url: p.URL, hub: p.hub(), users: map[*Page]int{p: id}, audio: s, isolation: p.isolation}
 	s.w.ctx, s.w.cancel = context.WithCancel(fetch.WithWorker(p.ctxOrBG()))
 	if p.workers == nil {
 		p.workers = map[int]*worker{}
