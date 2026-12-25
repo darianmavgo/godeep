@@ -32,8 +32,10 @@ type Nodes struct {
 	pages map[*dom.Node]*content.Page // by their documents
 	parts map[partOf]*dom.Node
 
-	past    history // what the client has changed
-	steps   int     // of the command that runs
+	past    history     // what the client has changed
+	held    []*dom.Node // popovers that are open for the client
+	over    []*dom.Node // the top layer that it was told of
+	steps   int         // of the command that runs
 	editing bool
 	moved   *dom.Node // by the step that was just done: it is that one that is told to have moved
 
@@ -42,6 +44,9 @@ type Nodes struct {
 	lastBackend int
 	backend     map[weak.Pointer[dom.Node]]int
 	byBackend   map[int]weak.Pointer[dom.Node]
+
+	// Inspected are the nodes that are $0 to $4 in the console.
+	Inspected []*dom.Node
 
 	// OfObject is the node that a remote object of Runtime stands for. Runtime sets it.
 	OfObject func(objectID string) (*dom.Node, error)

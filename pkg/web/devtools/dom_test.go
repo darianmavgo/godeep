@@ -1,6 +1,12 @@
 package devtools
 
-import "testing"
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
 
 const plainPage = `<!DOCTYPE html><html lang="en"><head><title>One</title><link rel="x" href="y"></head>
 <body class="a b"> <!-- note --> <h1 id="top" CLASS="b c">Head <b>bold</b></h1>
@@ -124,4 +130,41 @@ func TestLiveFrames(t *testing.T) {
 		`run frames[0].document.body.append("!")`,
 		`run b.firstChild.remove()`,
 	)
+}
+
+// A frame whose document comes after the client got the tree goes and comes anew with
+// it, in that order. So does Chromium's, which tells of it before the document is parsed.
+func TestLateFrame(t *testing.T) {
+	o := newOwn(t, site(t, map[string]string{"/": `<!DOCTYPE html><div id=b></div><script></script>`, "/slow": `<p>in</p>`, "/slow2": `<p>in2</p>`})+"/")
+	for i, script := range []string{`b.innerHTML = "<iframe src=/slow></iframe>"`, `b.firstChild.src = "/slow2"`, `b.firstChild.src = "/slow"`} {
+		o.begin(script)
+		o.do("DOM.getDocument", `{"depth":-1,"pierce":true}`)
+		n := o.b.page.Doc.First("iframe")
+		was, in := o.s.Nodes().Known(n), o.s.Nodes().Known(n.Parent)
+		var got []string
+		for _, m := range o.late() {
+			var v struct {
+				Method string
+				Params struct {
+					Parent int `json:"parentNodeId"`
+					ID     int `json:"nodeId"`
+					Node   struct {
+						ID  int `json:"nodeId"`
+						Doc struct {
+							URL string `json:"documentURL"`
+						} `json:"contentDocument"`
+					}
+				}
+			}
+			if err := json.Unmarshal([]byte(m), &v); err != nil {
+				t.Fatal(err)
+			}
+			p := v.Params
+			got = append(got, fmt.Sprint(v.Method, " ", p.Parent == in, p.ID == was, p.Node.ID == o.s.Nodes().Known(n), strings.TrimPrefix(p.Node.Doc.URL, strings.TrimSuffix(o.b.page.URL, "/"))))
+		}
+		want := []string{"DOM.childNodeRemoved true true false", "DOM.childNodeInserted true false true/slow" + []string{"", "2", ""}[i]}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s:\n got %q\nwant %q", script, got, want)
+		}
+	}
 }

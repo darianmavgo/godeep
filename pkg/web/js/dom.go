@@ -100,6 +100,11 @@ type DOM struct {
 	filled  shownState
 
 	slots dom.SlotChanges // since a script was last told
+
+	// Before is told of what a script is about to do to n: "insert" something into it, "remove"
+	// it or change an "attr" of it; and of "data", its text, when that has changed. It is
+	// for breakpoints, and nil without one.
+	Before func(what string, n *dom.Node)
 }
 
 // learn adds the ids and names of the elements below n to d.names.
@@ -451,6 +456,9 @@ func (d *DOM) call(a []any) (res any, err error) {
 	}
 	node := func(i int) *dom.Node { return d.Node(toInt(arg(i))) }
 	n := node(0)
+	if d.Before != nil && n != nil {
+		defer d.before(op, n, node(1), a)()
+	}
 	switch op {
 	case "doc":
 		return d.ID(d.doc), nil

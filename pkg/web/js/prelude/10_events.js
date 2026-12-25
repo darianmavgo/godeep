@@ -562,7 +562,9 @@
     }
   });
   define(_int, "__hears", (o) => { for (const list of o[L] ? o[L].values() : []) if (list.length) return true; return false; });
-  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.map((l) => [type, l.cb, l.capture, l.once, l.passive])));
+  // __ownHeard says that what is heard so far is for the browser itself.
+  define(_int, "__ownHeard", () => { for (const o of [g, g.document]) for (const list of o?.[L]?.values() ?? []) for (const l of list) l.own = true; });
+  define(_int, "__listenersOf", (o) => [...(o[L] || [])].flatMap(([type, list]) => list.filter((l) => !l.own).map((l) => [type, l.cb, l.capture, l.once, l.passive])));
   define(_int, "__dropListeners", (o) => { for (const list of o[L] ? o[L].values() : []) for (const l of list.splice(0)) l.removed = true; });
   // Chromium has done away with unload: a page hears it only if its header
   // Permissions-Policy asks for that (__mayUnload).
@@ -591,7 +593,7 @@
       if (list.some((l) => l.cb === cb && l.capture === capture)) return;
       // The window doesn't wait for listeners that hear of all its scrolling.
       const passive = o.passive !== undefined ? !!o.passive : scrolls[type] === true && (self === g || self.nodeType === 9 || self === g.document?.documentElement || self === g.document?.body);
-      const entry = { cb, capture, once: !!o.once, passive, removed: false };
+      const entry = { cb, capture, once: !!o.once, passive, removed: false, own: false };
       list.push(entry);
       if (type === "wheel" || type === "mousewheel") _int.__wheelHeard?.(self);
       if (type === "click" || type === "mousedown" || type === "mouseup") _int.__mouseHeard?.(self);
@@ -689,6 +691,9 @@
 
   // invokeType calls the listeners of target that are for capturing, or those
   // that are not, or all of them (null), and reports whether there is one.
+  // breaks is what the developer tools want to know before a listener is called.
+  let breaks = null;
+  _int.__breaks = (f) => { breaks = f; };
   function invokeType(target, ev, phase, capture) {
     let found = false;
     if (_int.__gone) return false; // a frame that is no longer there
@@ -710,6 +715,7 @@
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
+        if (breaks !== null && !l.own) breaks(ev[X].type, target);
         const was = now;
         if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
         else {

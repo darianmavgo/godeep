@@ -273,12 +273,35 @@ type own struct {
 func newOwn(t *testing.T, address string) *own {
 	o := &own{t: t, b: newTab(t, address)}
 	o.b.page.ShowMotion()
-	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
-		o.b.tick()
-	}
+	o.settle(300 * time.Millisecond)
 	o.s = NewSession(o.b, func(m []byte) { o.got = append(o.got, string(m)) })
 	return o
 }
+
+// settle waits that long and for some turns of the page, which a busy machine may not
+// have given by then, and then until all frames have loaded what they are to show.
+func (o *own) settle(least time.Duration) {
+	for begun, turns := time.Now(), 1; ; time.Sleep(2 * time.Millisecond) {
+		o.b.tick()
+		if turns++; turns <= 5 || time.Since(begun) < least {
+			continue
+		}
+		if o.b.page != nil && o.b.page.EnsureJS() == nil {
+			if s, _, err := o.b.page.Runtime.EvalText(allLoaded, "test"); err == nil && s == "true" {
+				break
+			}
+		}
+		if time.Since(begun) > 20*time.Second {
+			o.t.Fatal("the frames don't load")
+		}
+	}
+	o.b.tick()
+}
+
+const allLoaded = `String([...document.querySelectorAll("iframe")].every((f) => {
+	const d = f.contentDocument;
+	return d && d.readyState === "complete" && (f.srcdoc ? d.URL === "about:srcdoc" : !f.src || d.URL === f.src);
+}))`
 
 func (o *own) take() []string {
 	l := o.got
@@ -296,7 +319,8 @@ func (o *own) do(method, params string) []string {
 	return o.take()
 }
 
-func (o *own) run(script string) []string {
+// begin runs a script and doesn't wait for the pages below /slow, as late does.
+func (o *own) begin(script string) {
 	if err := o.b.page.EnsureJS(); err != nil {
 		o.t.Fatal(err)
 	}
@@ -306,6 +330,22 @@ func (o *own) run(script string) []string {
 	for end := time.Now().Add(100 * time.Millisecond); time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 		o.b.tick()
 	}
+	o.take()
+}
+
+func (o *own) late() []string {
+	o.settle(100 * time.Millisecond)
+	return o.take()
+}
+
+func (o *own) run(script string) []string {
+	if err := o.b.page.EnsureJS(); err != nil {
+		o.t.Fatal(err)
+	}
+	if _, _, err := o.b.page.Runtime.EvalText(script, "test"); err != nil {
+		o.t.Fatal(err)
+	}
+	o.settle(100 * time.Millisecond)
 	return o.take()
 }
 
