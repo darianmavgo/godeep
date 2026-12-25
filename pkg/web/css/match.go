@@ -271,9 +271,9 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":
-		return isControl(n.Tag) && n.HasAttr("disabled")
+		return isControl(n.Tag) && matchesDisabled(n)
 	case "enabled":
-		return isControl(n.Tag) && !n.HasAttr("disabled")
+		return isControl(n.Tag) && !matchesDisabled(n)
 	case "placeholder-shown":
 		if n.Tag == "input" {
 			return n.Get("placeholder") != "" && n.Get("value") == "" && n.Suggested == ""
@@ -309,6 +309,52 @@ func ranged(n *dom.Node) bool {
 		return n.Get("min") != "" || n.Get("max") != ""
 	}
 	return false
+}
+
+// Disabled reports whether the field n is off: by itself, or by the fieldset or
+// the optgroup that it is in.
+func Disabled(n *dom.Node) bool {
+	if n.HasAttr("disabled") {
+		return true
+	}
+	switch n.Tag {
+	case "optgroup":
+		return false
+	case "option":
+		return n.Parent != nil && n.Parent.Tag == "optgroup" && n.Parent.HasAttr("disabled")
+	}
+	for in, f := n, n.Parent; f != nil; in, f = f, f.Parent {
+		if f.Tag == "fieldset" && f.HasAttr("disabled") && in != firstLegend(f) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesDisabled is Disabled, but options are also off with their list.
+func matchesDisabled(n *dom.Node) bool {
+	if Disabled(n) {
+		return true
+	}
+	if n.Tag != "option" && n.Tag != "optgroup" {
+		return false
+	}
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Tag == "select" {
+			return Disabled(p)
+		}
+	}
+	return false
+}
+
+// firstLegend is the one whose controls stay on in a fieldset that is off.
+func firstLegend(f *dom.Node) *dom.Node {
+	for _, c := range f.Children {
+		if c.Tag == "legend" {
+			return c
+		}
+	}
+	return nil
 }
 
 func isControl(tag string) bool {

@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
@@ -171,7 +172,7 @@ func (p *Page) parseLogin(all []*dom.Node, sent bool) (l loginForm) {
 	if first == nil {
 		var pw, seen []*dom.Node
 		for _, n := range all {
-			if !p.logins.secret[n] || disabledField(n) || n.HasAttr("readonly") && n.State&dom.Typed == 0 || sent && nodeValue(n) == "" ||
+			if !p.logins.secret[n] || css.Disabled(n) || n.HasAttr("readonly") && n.State&dom.Typed == 0 || sent && nodeValue(n) == "" ||
 				kind(n) == "one-time-code" || strings.HasPrefix(kind(n), "cc-") || noPassword.MatchString(n.Get("name")+" "+n.Get("id")) {
 				continue
 			}
@@ -208,7 +209,7 @@ func (p *Page) parseLogin(all []*dom.Node, sent bool) (l loginForm) {
 	if l.user == nil { // the last one before it, if possible one that shows
 		var other *dom.Node
 		for _, n := range all[:slices.Index(all, first)] {
-			if p.logins.secret[n] || disabledField(n) || forms.Type(n) == "search" || sent && nodeValue(n) == "" {
+			if p.logins.secret[n] || css.Disabled(n) || forms.Type(n) == "search" || sent && nodeValue(n) == "" {
 				continue
 			}
 			if p.seenField(n) {
@@ -289,7 +290,7 @@ func (p *Page) tellLogins() (wait time.Duration) {
 			l.filled = map[*dom.Node]bool{}
 		}
 		l.filled[f.pass] = true
-		if nodeValue(f.pass) != "" || f.pass.HasAttr("readonly") || disabledField(f.pass) {
+		if nodeValue(f.pass) != "" || f.pass.HasAttr("readonly") || css.Disabled(f.pass) {
 			continue
 		}
 		with := l.known[0]
@@ -309,7 +310,7 @@ func (p *Page) tellLogins() (wait time.Duration) {
 // suggest shows text in a field, and has it there once the person has touched
 // the page.
 func (p *Page) suggest(n *dom.Node, text string) {
-	if n == nil || text == "" || n.HasAttr("readonly") || disabledField(n) {
+	if n == nil || text == "" || n.HasAttr("readonly") || css.Disabled(n) {
 		return
 	}
 	if p.logins.touched {
@@ -549,7 +550,7 @@ func (p *Page) offerLogins(n *dom.Node, typed bool) bool {
 				n    *dom.Node
 				text string
 			}{{f.user, k.Username}, {f.pass, k.Password}} {
-				if to.n != nil && p.within(to.n) && !to.n.HasAttr("readonly") && !disabledField(to.n) {
+				if to.n != nil && p.within(to.n) && !to.n.HasAttr("readonly") && !css.Disabled(to.n) {
 					p.fillField(to.n, to.text)
 				}
 			}

@@ -1,0 +1,33 @@
+0 /navigation0.html navigation0.htmltrue 0 replace  1 1 
+bu
+ph
+onload
+reload /navigation0.html navigation0.htmltrue 0 reload navigation0.html 1 1 1
+true
+onload
+nav /navigation2.html navigation0.htmlfalse,navigation2.htmltrue 1 push navigation0.html 2 2 
+hash /navigation2.html#x navigation0.htmlfalse,navigation2.htmltrue,navigation2.html#xtrue 2 push navigation0.html 3 3 
+back /navigation2.html navigation0.htmlfalse,navigation2.htmltrue,navigation2.html#xtrue 1 push navigation0.html 3 3 
+onload
+back2 /navigation0.html navigation0.htmltrue,navigation2.htmlfalse,navigation2.html#xfalse 0 traverse navigation2.html 3 3 1
+true
+onload
+go 2 /navigation2.html#x navigation0.htmlfalse,navigation2.htmltrue,navigation2.html#xtrue 2 traverse navigation0.html 3 3 
+onload
+to /navigation0.html navigation0.htmltrue,navigation2.htmlfalse,navigation2.html#xfalse 0 traverse navigation2.html#x 3 3 1
+onload
+replace /navigation2.html navigation2.html?rtrue,navigation2.htmlfalse,navigation2.html#xfalse 0 replace navigation0.html 3 3 
+onload
+src /navigation0.html navigation2.html?rfalse,navigation0.html?strue 1 push navigation2.html?r 2 2 
+3
+onload
+over both /navigation2.html navigation2.html?rtrue,navigation0.html?sfalse 0 traverse navigation2.html?r 3 3 
+at 
+onload
+forward /navigation0.html navigation2.html?rfalse,navigation0.html?strue 1 traverse navigation2.html?r 3 3 
+?top 1
+onload
+srcdoc srcdoc navigation2.html?rfalse,navigation0.html?sfalse,about:srcdoctrue 2 push navigation0.html?s 4 4 
+onload
+back from it /navigation0.html navigation2.html?rfalse,navigation0.html?strue,about:srcdocfalse 1 traverse about:srcdoc 4 4 
+end

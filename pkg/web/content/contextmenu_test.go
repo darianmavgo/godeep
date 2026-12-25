@@ -26,7 +26,7 @@ func TestContextMenuOf(t *testing.T) {
 	defer srv.Close()
 	p, err := LoadHTMLWithOptions(t.Context(), srv.URL+"/", `<!doctype html><body style="margin:0"><style>video, audio, iframe { display: block; width: 300px; height: 100px; border: 0 }</style>
 		<video id=v src="vp8.webm"></video><audio id=a controls loop src="beep.wav"></audio><video id=s src="beep.wav" controls></video><video id=n></video><video id=x src="none.webm"></video>
-		<iframe id=f src="frame.html"></iframe>`, Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 700, WallClock: true})
+		<iframe id=f src="frame.html" onload="frameLoaded = true"></iframe>`, Options{Fetcher: withAAC(), ViewportWidth: 800, ViewportHeight: 700, WallClock: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestContextMenuOf(t *testing.T) {
 	for end := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		p.Tick()
 		p.LayoutBox(800, nil)
-		ready, _ := p.EvalV8(t.Context(), `v.readyState > 1 && a.readyState > 1 && s.readyState > 1 && !!x.error && !!globalThis.loads`)
+		ready, _ := p.EvalV8(t.Context(), `v.readyState > 1 && a.readyState > 1 && s.readyState > 1 && !!x.error && !!globalThis.frameLoaded`)
 		if ready == "true" {
 			break
 		}

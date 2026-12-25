@@ -122,7 +122,9 @@ func (w *Tab) showKept(k *keptPage, i int) {
 	w.mark()
 	w.at = i
 	w.referral(false)
+	w.comes = "back_forward"
 	k.past = w.past()
+	w.comes = ""
 	w.begin()
 	w.cancel()
 	w.cancel, w.stopLoad = k.cancel, func() {}
