@@ -15,6 +15,8 @@ type openMenu struct {
 	sel   *dom.Node
 	hot   *dom.Node // the marked option
 	first int       // the first row in view
+	at    *dom.Node // for a list of accounts: the field it is at
+	pick  func(row *dom.Node)
 	*layout.Menu
 }
 
@@ -58,8 +60,12 @@ func (p *Page) placeMenu() {
 	if m == nil {
 		return
 	}
-	b := layout.FindBox(p.lastBox, m.sel)
-	if b == nil || b.Style == nil || m.sel.HasAttr("disabled") {
+	at := m.sel
+	if m.at != nil {
+		at = m.at
+	}
+	b := layout.FindBox(p.lastBox, at)
+	if b == nil || b.Style == nil || at.HasAttr("disabled") {
 		p.menu = nil
 		return
 	}
@@ -67,7 +73,7 @@ func (p *Page) placeMenu() {
 	if vh <= 0 {
 		vh = css.DefaultViewportH
 	}
-	y := b.Y + layout.NewIndex(p.lastBox).ShownAt(m.sel, p.view())
+	y := b.Y + layout.NewIndex(p.lastBox).ShownAt(at, p.view())
 	m.Menu = layout.NewMenu(m.sel, b.Style, p.fonts, b.X, y, b.W, b.H, p.scrollY, p.scrollY+vh, m.first, m.hot)
 	p.lastBox.Children = append(p.lastBox.Children, m.Box)
 	layout.Stack(p.lastBox)
@@ -99,10 +105,13 @@ func (p *Page) clickMenu(x, y float64) (res ClickResult) {
 	if in && (row == nil || layout.Disabled(row)) {
 		return res
 	}
-	sel := p.menu.sel
+	sel, pick := p.menu.sel, p.menu.pick
 	p.CloseMenu()
 	res.Changed = true
-	if in {
+	if in && pick != nil {
+		pick(row)
+		p.consumePending(&res)
+	} else if in {
 		p.choose(sel, row, &res)
 	}
 	return res
@@ -201,9 +210,14 @@ func (p *Page) keySelect(sel *dom.Node, ev KeyInputEvent, res *ClickResult) {
 		next = len(opts) - 1
 	case "Enter":
 		if open {
-			hot := p.menu.hot
+			hot, pick := p.menu.hot, p.menu.pick
 			p.CloseMenu()
 			res.Changed = true
+			if pick != nil {
+				pick(hot)
+				p.consumePending(res)
+				return
+			}
 			if hot != nil {
 				p.choose(sel, hot, res)
 			}

@@ -138,3 +138,6 @@ func closes(step string) bool {
 }
 
 var pointerAt = regexp.MustCompile(`"Pointer": \{\s*"X": -?\d+,\s*"Y": -?\d+\s*\}`)
+
+// gomiumLog is the name of a debug log in /ram, one for each start of Gomium.
+var gomiumLog = regexp.MustCompile(`\bgomium-log[-0-9]*\.txt\b`)

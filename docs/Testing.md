@@ -46,7 +46,7 @@ To know when reading the differences: Chromium runs without a window and says so
 
 ### Forms
 
-`go test -tags signin -v -count=1 -run TestFormsHere ./tools/modecheck` serves 29 forms on this computer, with every kind of field, and has Chromium 162 and Gomium as chromium162 fill them in with single keys and clicks and send them. What arrives is compared, field by field and byte by byte. It fails as long as anything differs, and lists it; `-args -save DIR` keeps the pictures and `result.txt`. `TestFormsLive` does the same once with two public pages made for trying forms, httpbin.org and selenium.dev, and keeps the traffic as above. The dates are typed in the order year, month, day, as this computer has them. `-args -form NAME` tries one form only. The colour and drop-down pop-ups are not opened, and a file is given to Chromium without its dialog.
+`go test -tags signin -v -count=1 -run TestFormsHere ./tools/modecheck` serves 32 forms on this computer, with every kind of field, and has Chromium 162 and Gomium as chromium162 fill them in with single keys and clicks and send them. What arrives is compared, field by field and byte by byte. It fails as long as anything differs, and lists it; `-args -save DIR` keeps the pictures and `result.txt`. `TestFormsLive` does the same once with two public pages made for trying forms, httpbin.org and selenium.dev, and keeps the traffic as above. The dates are typed in the order year, month, day, as this computer has them. `-args -form NAME` tries one form only. The colour and drop-down pop-ups are not opened, and a file is given to both without a dialog (Windows' own is tried by `TestDialog` in `cmd/gomium`, on a desktop that nobody sees).
 
 ## No fake hardware
 
