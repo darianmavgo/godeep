@@ -472,3 +472,55 @@ func TestToolsKept(t *testing.T) {
 		t.Errorf("after one that is too small the window opens as %+v", at)
 	}
 }
+
+// The line between the page and the tools moves with the mouse, over the page too, and
+// is where it was left when they open again.
+func TestToolsDivider(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>x</title><h1>x")
+	tab := r.win.tab()
+	settled := func() {
+		for range 60 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled()
+	drag := func(by float32) (before, after int) {
+		t.Helper()
+		before = tab.viewSize.X
+		x, y := float32(tab.viewX+before)+1, float32(tab.viewY+400)
+		r.pointer(pointer.Move, x, y, 0)
+		r.run()
+		r.pointer(pointer.Press, x, y, pointer.ButtonPrimary)
+		r.run()
+		for i := range 10 {
+			r.pointer(pointer.Move, x+by*float32(i+1)/10, y, pointer.ButtonPrimary)
+			r.run()
+		}
+		r.pointer(pointer.Release, x+by, y, 0)
+		settled()
+		return before, tab.viewSize.X
+	}
+	for _, by := range []int{-150, 100} {
+		if before, after := drag(float32(by)); after < before+by-3 || after > before+by+3 {
+			t.Errorf("dragged by %d the page goes from %d to %d", by, before, after)
+		}
+	}
+	if got := r.eval("String(innerWidth)"); got != strconv.Itoa(tab.viewSize.X) {
+		t.Errorf("the page has %s px, not %d", got, tab.viewSize.X)
+	}
+	if got := r.eval("String(getSelection())"); got != "" {
+		t.Errorf("the page has %q selected", got)
+	}
+	left := tab.viewSize.X
+	r.press(key.NameF12, 0)
+	settled()
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled()
+	if tab.viewSize.X != left {
+		t.Errorf("opened again the tools leave the page %d px, not %d", tab.viewSize.X, left)
+	}
+}
