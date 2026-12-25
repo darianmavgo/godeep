@@ -118,7 +118,7 @@ func (c *conn1) request(head []byte) []byte {
 		}
 		hs = append(hs, field{name, "keep-alive"})
 	}
-	c.order.arrange(hs)
+	hs = c.order.arrange(hs)
 	out := make([]byte, 0, len(head)+32)
 	out = append(append(out, lines[0]...), "\r\n"...)
 	for _, h := range hs {

@@ -22,11 +22,10 @@ func parseDoctype(s string) (n *Node, quirks bool) {
 		space = len(s)
 	}
 	n.Data = s[:space]
-	// The comparison to "html" is case-sensitive.
+	n.Data = strings.ToLower(n.Data)
 	if n.Data != "html" {
 		quirks = true
 	}
-	n.Data = strings.ToLower(n.Data)
 	s = strings.TrimLeft(s[space:], whitespace)
 
 	if len(s) < 6 {

@@ -398,7 +398,6 @@ func (w *Tab) awayPicture(gtx layout.Context, size image.Point, scale, viewCSSH 
 		drawAt(gtx, ws.cacheOp, ws.cacheSize, ws.cacheScrollY-top)
 		w.awayVideos(gtx, top)
 		w.paintFindHighlights(gtx, size, scale)
-		w.paintWebClickFeedback(gtx, size, scale)
 		w.paintRing(gtx, size, scale)
 	}
 	w.paintInnerBar(gtx, size, scale)

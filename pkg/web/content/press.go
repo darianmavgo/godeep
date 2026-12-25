@@ -121,6 +121,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if p.Runtime != nil && p.JSDOM != nil {
 		v, _ := p.Runtime.Call("__interactDown", p.JSDOM.ID(target), p.mouseInitJSON(target, docX, docY, 1, 0, 0.5), p.mouseInitJSON(target, docX, docY, 1, clicks, 0.5))
 		p.press.downPrevented = v == true
+		p.pressedOn(target)
 	}
 	if p.ConsumeDOMChanged() {
 		res.Changed = true

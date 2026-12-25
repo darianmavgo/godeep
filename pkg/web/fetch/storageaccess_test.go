@@ -27,6 +27,8 @@ func TestStorageAccessAndUser(t *testing.T) {
 		{"its own picture", Request{Mode: "no-cors", Dest: "image", InitiatorOrigin: srv.URL}, here, false, "", ""},
 		{"its own picture in another site's page", Request{Mode: "no-cors", Dest: "image", InitiatorOrigin: srv.URL}, page, true, "active", ""},
 		{"a request without cookies", Request{Mode: "cors", InitiatorOrigin: other, Credentials: "same-origin"}, page, false, "", ""},
+		{"a worker's script", Request{Mode: "same-origin", Dest: "worker", InitiatorOrigin: srv.URL}, page, true, "", ""},
+		{"a service worker's script", Request{Mode: "same-origin", Dest: "serviceworker", InitiatorOrigin: srv.URL}, page, true, "", ""},
 		{"a frame", Request{Mode: "navigate", Dest: "iframe", InitiatorOrigin: other}, page, false, "active", ""},
 		{"a click", Request{Mode: "navigate", Dest: "document", InitiatorOrigin: other}, here, false, "", "?1"},
 		{"a script", Request{Mode: "navigate", Dest: "document", InitiatorOrigin: other, Unasked: true}, here, false, "", ""},
@@ -36,6 +38,9 @@ func TestStorageAccessAndUser(t *testing.T) {
 		_, _ = New().Do(WithTopLevel(t.Context(), c.top, c.cross), c.req) // one of them has no permission, which is fine
 		if a, b := got.Get("Sec-Fetch-Storage-Access"), got.Get("Sec-Fetch-User"); a != c.storage || b != c.user {
 			t.Errorf("%s: storage access %q, user %q; want %q, %q", c.name, a, b, c.storage, c.user)
+		}
+		if a := got.Get("Sec-Ch-Ua"); (a == "") != strings.HasSuffix(c.req.Dest, "worker") {
+			t.Errorf("%s: sec-ch-ua %q", c.name, a)
 		}
 	}
 }

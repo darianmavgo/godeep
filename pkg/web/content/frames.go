@@ -79,11 +79,12 @@ type frameSource struct {
 	header                      http.Header
 	origin                      string
 	noScripts                   bool
-	charset                     string    // what markup was decoded from
-	incoming                    *Incoming // where the markup comes from, if it is still coming in
-	came                        *arrived  // see Page.came
-	referrer                    string    // what it was asked for with
-	inherits                    bool      // it is markup of the page around it, and so of its origin
+	charset                     string          // what markup was decoded from
+	incoming                    *Incoming       // where the markup comes from, if it is still coming in
+	came                        *arrived        // see Page.came
+	answer                      *fetch.Response // that brought it
+	referrer                    string          // what it was asked for with
+	inherits                    bool            // it is markup of the page around it, and so of its origin
 }
 
 // What a page in a tab has of frames, those in frames too, is limits.frames of the
@@ -416,6 +417,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 	}
 	opt := Options{
 		came:           src.came,
+		Answer:         src.answer,
 		srcdoc:         n.Get("srcdoc") != "",
 		control:        control,
 		Load:           p.loading(),
