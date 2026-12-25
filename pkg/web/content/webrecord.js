@@ -141,6 +141,7 @@
     #stream; #type; #is; #video; #audio; #all; #mode; #state = "inactive"; #keys;
     #run = null; // what start began: { id, tracks, begun, parts, first }
     #events = [];
+    #runs = []; // those that have not said that they ended: one is heard after the other
     static { MediaRecorder.watch = (r, what, how) => r.#changed(what, how); }
     constructor(stream, options = undefined) {
       const where = "Failed to construct 'MediaRecorder'";
@@ -207,9 +208,10 @@
       if (!see && !hear || see && this.#is.container.startsWith("audio")) throw err("NotSupportedError", `${where}: There was an error starting the MediaRecorder.`);
       const { codecs, video: kind } = this.#is, pcm = codecs.includes("pcm") && !codecs.includes("opus"), mp4 = this.#is.container.endsWith("mp4");
       const container = this.#is.container || (see ? "video/webm" : "audio/webm");
-      const run = { id: newID(), tracks: [see, hear].filter(Boolean), all: tracks, begun: false, first: 0, error: null,
+      const run = { id: newID(), tracks: [see, hear].filter(Boolean), all: tracks, begun: false, first: 0, error: null, held: [],
         type: `${container};codecs=${[...(see ? [kind] : []), ...(hear ? [pcm ? "pcm" : "opus"] : [])].join()}` };
       this.#run = run;
+      this.#runs.push(run);
       this.#state = "recording";
       sound.open.set(run.id, (...m) => this.#hear(run, ...m));
       codec("record", run.id, see ? see._source || "-" : "", hear ? hear._source || "-" : "", pcm ? 1 : 0, this.#mode === "constant" ? 1 : 0, this.#video, this.#audio, slice, ...this.#keys, kind, mp4);
@@ -233,6 +235,7 @@
     // What the host says: that there is data, that this is all until now, and
     // that it was the last.
     #hear(run, what, bytes) {
+      if (this.#runs[0] !== run) { run.held.push([what, bytes]); return; }
       if (!run.begun) {
         run.begun = true;
         this.#type = run.type;
@@ -247,6 +250,9 @@
       this.#tell(new Event("stop"));
       sound.open.delete(run.id);
       codec("stop", run.id);
+      this.#runs.shift();
+      const next = this.#runs[0];
+      for (const m of next ? next.held.splice(0) : []) this.#hear(next, ...m);
     }
     #tell(e) {
       if (this.#events.push(e) === 1) task(() => { for (const e of this.#events.splice(0)) page.dispatchTo(this, e); });

@@ -145,6 +145,14 @@ func TestMediaRecorderErrors(t *testing.T) {
 			r.start(0); r.requestData(); c.width = w + 1; x.fillRect(0, 0, 5, 5); await wait(30); r.pause(); r.stop(); r.stop(); r.start(); r.stop(); await done;
 			log.push(said.filter((v) => !v.startsWith("data")).join());
 		}
+		// Begun again at once, each time is told in full before the next.
+		{
+			const s = c.captureStream(), said = [], q = new MediaRecorder(s);
+			const done = new Promise((ok) => { for (const k of ["start", "dataavailable", "stop"]) q.addEventListener(k, () => { if (said.push(k) === 30) ok(); }); });
+			for (let i = 0; i < 10; i++) { q.start(); q.stop(); }
+			await done;
+			if (said.join() !== Array(10).fill("start,dataavailable,stop").join()) throw new Error("runs: " + said);
+		}
 		// Its track taken away: before a picture was recorded, and after.
 		for (const drawn of [false, true]) {
 			const s = c.captureStream(), t = s.getTracks()[0], said = [], q = new MediaRecorder(s), done = watch(q, said, []);
