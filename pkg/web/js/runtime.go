@@ -80,6 +80,7 @@ type Runtime struct {
 	virtual  *VirtualClock
 	console  Console
 	insecure bool
+	shares   *Shares
 
 	// Threw, if set, is told of each error that nothing has caught.
 	Threw func(Thrown)
@@ -97,6 +98,7 @@ type Runtime struct {
 	timerDepth int // that of the timer that runs
 	timerSeq   int
 	rafs       []int
+	frames     int // how many have come
 	posted     chan func()
 	over       overflow // of PostAll
 	onPost     func()
@@ -150,6 +152,7 @@ type Options struct {
 	Console  Console      // nil: discard
 	Engine   *v8.Settings // nil: the engine's defaults
 	Insecure bool         // not a secure context, which lacks much
+	Shares   *Shares      // what scripts share memory with; nil: self.crossOriginIsolated is false
 }
 
 // New starts a runtime backed by a fresh pure-Go V8 Isolate.
@@ -164,6 +167,7 @@ func New(opt Options) (*Runtime, error) {
 		cancel:      cancel,
 		console:     opt.Console,
 		insecure:    opt.Insecure,
+		shares:      opt.Shares,
 		posted:      make(chan func(), 256),
 		onPost:      opt.OnPost,
 		TaskTimeout: 20 * time.Second,
@@ -192,6 +196,7 @@ func New(opt Options) (*Runtime, error) {
 		r.share.Size = r.size
 	}
 	r.registerCore()
+	r.v8iso.Global().Set("__isolated", value.FromBool(opt.Shares != nil)) // for the prelude, which takes it away
 	r.initCryptoHost()
 	r.initCSSOMHost()
 	r.initCanvasHost()
@@ -739,6 +744,9 @@ func (r *Runtime) After(d time.Duration, fn func()) {
 	heap.Push(&r.timers, &timer{id: -1, seq: r.timerSeq, due: r.clock.Now() + max(d, 0), fn: fn})
 }
 
+// Frames is how many frames have come.
+func (r *Runtime) Frames() int { return r.frames }
+
 // Frame runs pending animation-frame callbacks.
 func (r *Runtime) Frame() bool {
 	if len(r.rafs) == 0 {
@@ -746,6 +754,7 @@ func (r *Runtime) Frame() bool {
 	}
 	ids, now := r.rafs, r.NowMS()
 	r.rafs = nil
+	r.frames++
 	r.task(func() {
 		r.call("__startFrames")
 		for _, id := range ids {

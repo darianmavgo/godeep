@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,8 @@ var webvideoJS string
 type videoName struct {
 	codec   string // vp8, vp9, av1, avc, hevc or theora
 	profile int
+	depth   int   // of VP9
+	chroma  int   // of VP9: 420, 422 or 444
 	colors  []int // primaries, transfer, matrix and range (ISO/IEC 23091-2), nil: not said
 }
 
@@ -79,6 +82,13 @@ func parseVideoName(c string) (n videoName, ok bool) {
 		}
 		n.codec, n.profile = "vp9", nums[1]
 		level, depth := nums[2], nums[3]
+		n.depth, n.chroma = depth, 420
+		if n.profile&1 == 1 {
+			n.chroma = 422
+			if len(f) > 4 {
+				n.chroma = [4]int{420, 420, 422, 444}[min(nums[4], 3)]
+			}
+		}
 		return n, n.profile <= 3 && level >= 10 && level <= 62 && (level%10 <= 1 || level == 52 || level == 62) &&
 			(depth == 8 || depth == 10 || depth == 12) && (len(f) < 5 || nums[4] <= 3) && colorsAt(5)
 	case "av01":
@@ -123,12 +133,36 @@ func parseVideoName(c string) (n videoName, ok bool) {
 		level := v & 0xff
 		return videoName{codec: "avc"}, err == nil && (level == 9 || level >= 10 && level <= 62 && level%10 <= 3 && level%10 <= level/10)
 	case "hvc1", "hev1":
-		return videoName{codec: "hevc"}, len(f) >= 4 && len(f) <= 10
+		return videoName{codec: "hevc"}, hevcName(f)
 	}
 	if dolbyName.MatchString(c) {
 		return videoName{codec: "dolby"}, true
 	}
 	return n, false
+}
+
+// hevcName is whether the parts f of a name say a profile, a tier and a level
+// of HEVC, by ISO/IEC 14496-15's annex E, as Chromium reads them.
+func hevcName(f []string) bool {
+	if len(f) < 4 || len(f) > 10 || f[1] == "" || f[3] == "" || f[3][0] != 'L' && f[3][0] != 'H' {
+		return false
+	}
+	if c := f[1][0]; c >= 'A' && c <= 'C' {
+		f = slices.Clone(f)
+		f[1] = f[1][1:]
+	}
+	profile, err1 := strconv.ParseUint(f[1], 10, 32)
+	fits, err2 := strconv.ParseUint(f[2], 16, 32)
+	level, err3 := strconv.ParseUint(f[3][1:], 10, 32)
+	if err1 != nil || err2 != nil || err3 != nil || profile > 31 || level > 255 || (profile == 0 || profile > 11) && fits&0xffe == 0 {
+		return false
+	}
+	for _, b := range f[4:] {
+		if v, err := strconv.ParseUint(b, 16, 32); err != nil || v > 255 {
+			return false
+		}
+	}
+	return true
 }
 
 var dolbyName = regexp.MustCompile(`^dv(h1|he|a1|av)\.0[0-9]\.(0[1-9]|1[0-3])$`)
@@ -538,12 +572,13 @@ func (p *Page) videoCall(what string, args []value.Value) value.Value {
 			out = append(out, value.FromNumber(float64(v)))
 		}
 		return array(out...)
-	case "encoder": // [name] -> the kind of video that means, "" if not one, and whether it can be written
+	case "encoder": // [name] -> the kind of video that means, "" if not one, whether it can be written, and VP9's profile, depth and chroma
 		_, n, known := p.videoCodec(args[0].Str())
 		if !known {
 			n.codec = ""
 		}
-		return array(value.FromString(n.codec), value.FromBool(n.codec == "vp8" && !p.barred(args[0].Str())))
+		return array(value.FromString(n.codec), value.FromBool((n.codec == "vp8" || n.codec == "vp9") && !p.barred(args[0].Str())),
+			value.FromNumber(float64(n.profile)), value.FromNumber(float64(n.depth)), value.FromNumber(float64(n.chroma)))
 	case "key": // [name, bytes]
 		if len(args) > 1 {
 			n, _ := parseVideoName(args[0].Str())

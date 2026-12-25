@@ -53,6 +53,7 @@
     const res = rawD(op, id, a, b, c);
     if (repick) { repick = false; showPicked(); }
     if (shadowed) { slotsDue = true; deliverSoon(); }
+    if (shows && op !== "setData" && op !== "classOp" && op !== "adopt") noteChoices(op === "setAttr" || op === "removeAttr");
     if (_int.__scheduleObserverCheck) _int.__scheduleObserverCheck();
     return res;
   };
@@ -87,12 +88,42 @@
   _int.__scriptText = (id) => scriptText(wrap(id));
   // T.parsed says that the scripts in n are as the parser made them.
   T.parsed = (n) => { if (isScriptEl(n)) scriptTexts.delete(n); else if (n.querySelectorAll) for (const s of n.querySelectorAll("script")) scriptTexts.delete(s); };
-  const D = (op, id, a, b, c) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c));
+  const D = (op, id, a, b, c, d) => (MUT_OPS.has(op) ? change(op, id, a, b, c) : rawD(op, id, a, b, c, d));
+  // A selectedcontent shows a copy of the chosen option of the select around it
+  // (shown.go): at once after most changes, and by a microtask after others.
+  let shows = false, choicesDue = null;
+  define(_int, "__shows", () => { shows = true; });
+  const noteChoices = (attr) => {
+    const [now, later] = rawD("choices", attr, movesNow);
+    if (now.length) (choicesDue ??= []).push(...now);
+    for (const id of later) { const sel = wrap(id); soon(() => { if (rawD("choicePending", sel[ID])) showChoice(sel[ID]); }); }
+  };
+  const showChoices = () => { const l = choicesDue; choicesDue = null; for (const id of new Set(l)) showChoice(id); };
+  // showChoice fills what shows the option of the select id; only if that is another
+  // text for changed.
+  const showChoice = (id, changed = false) => {
+    const l = shows ? rawD("showing", id) : null;
+    if (!l) return;
+    const begun = begin();
+    try {
+      for (const to of wrapList(l)) {
+        if (changed && rawD("chosen", id).some((o) => rawD("contains", to[ID], o))) continue; // the parser isn't done with that
+        const copy = wrapList(rawD("choiceCopy", id));
+        if (changed) { const old = kidsOf(to); if (old.length === copy.length && old.every((n, i) => alike(n, copy[i]))) continue; }
+        for (const n of copy) upgradeCopy(n);
+        gather(to, () => {
+          for (const n of kidsOf(to)) takeOut(to, n);
+          for (const n of copy) putIn(to, n, null);
+        });
+      }
+    } finally { finish(begun); }
+  };
+  define(_int, "__chosen", (id) => showChoice(id));
   // __versionOf is how often the document with this id has changed since the
   // first question, for the iterators of 23_xpath.js.
   _int.__versionOf = (id) => (versions ||= new Map()).get(id) || 0;
   define(_int, "__bumpDomGen", () => { domGen++; });
-  const call = (op, id, a, b, c) => { try { return D(op, id, a, b, c); } catch (e) { _int.__rethrow(e); } };
+  const call = (op, id, a, b, c, d) => { try { return D(op, id, a, b, c, d); } catch (e) { _int.__rethrow(e); } };
   const ID = _int.__secret("id");
   const wrapperOf = g.__wrapper, setWrapper = g.__setWrapper, holdNodes = g.__holdNodes, weak = g.__weak, there = g.__there;
   // The mouse button is down; its pointerdown was canceled, which leaves out
@@ -821,6 +852,11 @@
     let moved = false; // a script may have taken a later element out again
     for (; i < els.length; i += 3) {
       const id = els[i], extended = els[i + 1][0] === "=", t = tagOf(els[i + 1]);
+      if (!extended && (t === "option" || t === "selectedcontent")) {
+        if (choicesDue !== null) showChoices();
+        else if (moved) { const s = wrap(id).closest("select"); if (s && rawD("choicePending", s[ID])) showChoice(s[ID]); }
+        continue;
+      }
       if (!extended && t !== "script" && !t.includes("-")) {
         if ((!moved || wrap(id).isConnected) && __host("resource", id, true) === true) {
           _int.__dispatchTo(wrap(id), new Event("load"));
@@ -1163,6 +1199,7 @@
         if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
       if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
+      if (choicesDue !== null) showChoices();
       finish(begun);
       return c;
     }
@@ -1218,6 +1255,7 @@
         if (frag) for (const k of fragKids) connected(k); else connected(n);
       }
       if (formClasses) { if (!oldWasConnected && old !== n) settleIn(old, true); settleIn(frag ? this : n, false); }
+      if (choicesDue !== null) showChoices();
       finish(begun);
       return old;
     }
@@ -1672,6 +1710,7 @@
     else upgradeCopy(n);
     if (formClasses) settleIn(n, false);
     if (n[LN] === "script") startLate(n);
+    if (choicesDue !== null) showChoices();
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -2248,45 +2287,62 @@
   const scrollArgs = (x, y, name) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null, scrollHow(x, name, "Element")] : [x, y, "auto"]);
   // scrollBox scrolls what is in el. null leaves it as it is that way. It returns
   // how far there is yet to go, and the id, if that is smooth.
-  const scrollBox = (el, x, y, how = "auto") => {
+  const scrollBox = (el, x, y, how = "auto", by) => {
     const id = checkNode(el);
+    const ways = by || (x === null ? "" : "x") + (y === null ? "" : "y"); // for scroll snapping
     if (x === null || y === null) {
       const at = scrollAt(el);
       x ??= at[0]; y ??= at[1];
     }
-    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how)];
-    if (!still(el)) return call("scrollElement", id, num(x), num(y), how);
+    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how, ways)];
+    if (!still(el)) return call("scrollElement", id, num(x), num(y), how, ways);
   };
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
   const intoView = (el, block, inline, ifNeeded, focus, how) => {
-    const by = (how, a, b, lo, hi, across) => {
-      if (ifNeeded && a >= lo && b <= hi) return 0;
-      if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
+    // a, b: with scroll-margin, which counts only for what can be seen in full.
+    const by = (how, a, b, before, after, lo, hi, across) => {
+      const all = a >= lo && b <= hi || a <= lo && b >= hi;
+      if (ifNeeded && all) return 0;
+      if (focus && b - after > lo && a + before < hi) { if (across) return 0; how = "nearest"; }
       if (how === "start") return a - lo;
       if (how === "end") return b - hi;
       if (how === "center") return (a + b - lo - hi) / 2;
-      if (a >= lo && b <= hi || a < lo && b > hi) return 0;
+      if (all) return 0;
       return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
     };
     const root = g.document.documentElement, view = g.document.scrollingElement;
     const ids = [];
     let ax = 0, ay = 0; // what the boxes that scroll smoothly will have moved it by
-    const rect = () => { const r = el.getBoundingClientRect(); return { left: r.left - ax, right: r.right - ax, top: r.top - ay, bottom: r.bottom - ay }; };
+    const none = [0, 0, 0, 0], margin = call("scrollRoom", el[ID], false) || none;
+    const cut = [0, 0, 0, 0]; // what the boxes that scroll hide of it, from the top on
+    const rect = () => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left - ax + cut[3] - margin[3], right: r.right - ax - cut[1] + margin[1], top: r.top - ay + cut[0] - margin[0], bottom: r.bottom - ay - cut[2] + margin[2] };
+    };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
-      const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
-      if (!dx && !dy) continue;
-      const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
-      if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      const pad = call("scrollRoom", p[ID], true) || none;
+      const dx = by(inline, r.left, r.right, margin[3], margin[1], x + pad[3], x + p.clientWidth - pad[1], true);
+      const dy = by(block, r.top, r.bottom, margin[0], margin[2], y + pad[0], y + p.clientHeight - pad[2]);
+      if (dx || dy || call("snaps", p[ID])) {
+        const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
+        if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
+      }
+      const n = rect(), a = n.left + margin[3], b = n.right - margin[1], c = n.top + margin[0], d = n.bottom - margin[2], w = x + p.clientWidth, h = y + p.clientHeight;
+      if (b > x && a < w && d > y && c < h) {
+        cut[0] += Math.max(0, y - c); cut[1] += Math.max(0, b - w);
+        cut[2] += Math.max(0, d - h); cut[3] += Math.max(0, x - a);
+      }
     }
     const r = rect(), v = call("viewport");
-    const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
-    if (dx || dy) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how));
+    const pad = root && call("scrollRoom", root[ID], true) || none;
+    const dx = by(inline, r.left, r.right, margin[3], margin[1], pad[3], v[0] - pad[1], true), dy = by(block, r.top, r.bottom, margin[0], margin[2], pad[0], v[1] - pad[2]);
+    if (dx || dy || call("snaps", g.document[ID])) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how, "xy"));
     return scrollOver(...ids);
   };
 
@@ -2329,13 +2385,14 @@
     if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
     if (onMedia !== null && (plays(this) || tag === "track")) onMedia(this, "=" + low, v);
     if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
-    if (relink) __host("resource", this[ID]);
+    if (relink || tag === "input" && (low === "src" || low === "type") && this[NS] === "" && this.type === "image") __host("resource", this[ID]);
     else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
     else if (tag === "image" && isHref(this, low)) repicture(this, askedAs);
     else if (tag === "script" && low === "src" && v !== "") startLate(this);
     if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
     if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
     if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+    if (choicesDue !== null) showChoices();
   };
   // adjacent is insertAdjacentHTML without the check. options is what a policy says of the parser.
   const adjacent = function (pos, html, options) {
@@ -2409,7 +2466,7 @@
       if (explicit !== null) explicit.get(this)?.delete(low);
       if (low === "open" && this[LN] === "details") _int.__opened(this, false);
       if (attrNodes) attrGone(this, low, old);
-      if (low === "href" && this[LN] === "base") __host("resource", this[ID]);
+      if (low === "href" && this[LN] === "base" || low === "src" && this[LN] === "input" && this.type === "image") __host("resource", this[ID]);
       if (this[LN] === "img" && (low === "src" || low === "srcset") || this[LN] === "image" && isHref(this, low)) repicture(this, showed);
       else if ((this[LN] === "img" || this[LN] === "source") && this[NS] === "") rechoose(this, this[LN], low, old, null);
       if (this[LN] === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, null);
@@ -2417,6 +2474,7 @@
       if (who) record("attributes", this, { attributeName: localNow(low), attributeNamespace: nsNow, oldValue: old });
       if (def !== undefined && def.observed.has(localNow(low))) react(this, def.attribute, [localNow(low), old, null, nsNow]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
+      if (choicesDue !== null) showChoices();
     }
     removeAttributeNS(ns, n) {
       const k = keyNS(this, ns, n);
@@ -2502,7 +2560,7 @@
     scrollBy(x, y) {
       if (!arguments.length) return scrollOver();
       const [l, t] = scrollAt(this), [dx, dy, how] = scrollArgs(x, y, "scrollBy");
-      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how)?.[2]);
+      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how, "by")?.[2]);
     }
     scrollIntoView(how) {
       const o = how !== null && typeof how === "object" ? how : { block: how === false ? "end" : "start" };
@@ -3240,6 +3298,7 @@
   const iframeDocs = new WeakMap();
   const iframeWins = new WeakMap();
   const iframeETs = new WeakMap();
+  const iframeBlanks = new WeakMap(); // what blankWin made
   function iframeDocOpen() { return this; }
   function iframeDocWrite(htmlStr) { const b = this.body; htmlStr = T.text("TrustedHTML", htmlStr, "Failed to execute 'write' on 'Document': ", "Document write"); if (b) if (b[ID]) setHTML(b, b.innerHTML + htmlStr); else b.innerHTML += htmlStr; }
   function iframeDocClose() {}
@@ -3252,6 +3311,8 @@
     if (typeof __host === "function" && el) {
       if (__host("framePost", idOf(el), _int.__pack(m.what, message, m.transfer), m.to) === true) return;
     }
+    targetWin = iframeBlanks.get(el) || targetWin;
+    if (_int.__resting(targetWin)) return; // nothing in that empty page can listen
     const ev = new MessageEvent("message", { data: message, origin: g.location ? g.location.origin : "", source: g });
     g.queueMicrotask(() => _int.__dispatchTo(iframeETs.get(targetWin) || targetWin, ev));
   }
@@ -3275,7 +3336,7 @@
     const state = __host("frameState", idOf(el));
     if (state === "own") return ensureIframeWin(el).document;
     if (state === "other") throw new g.DOMException("Blocked a frame with origin \"" + g.location.origin + "\" from accessing a cross-origin frame.", "SecurityError");
-    if (__host("frameBlank", idOf(el)) === true) return ensureIframeWin(el).document;
+    if (__host("frameBlank", idOf(el)) === true || __host("frameEmpty", idOf(el)) === true) return ensureIframeWin(el).document;
     let d = iframeDocs.get(el);
     if (!d) {
       const markup = el.getAttribute("srcdoc") || "<!doctype html><html><head></head><body></body></html>";
@@ -3427,13 +3488,28 @@
     let w = iframeWins.get(el);
     if (!w) {
       const away = !ours && __host("frameState", idOf(el)) === "other";
-      const blank = away ? null : blankWin(el);
-      const post = _int.__nativeAs({ postMessage(message) { postTo(blank, el, arguments); } }.postMessage, "postMessage");
+      const blank = away ? null : {};
+      const post = _int.__nativeAs({ postMessage(message) { postTo(w, el, arguments); } }.postMessage, "postMessage");
       w = _int.__front(blank || farFrameWin(el), { __proto__: null, postMessage: post }, __host("farChild", idOf(el)));
       iframeWins.set(el, w);
+      if (!away && !ours) rest(el, w);
     }
     return w;
   }
+  // rest has the window w of the iframe el wait for a script that wants more of
+  // it than what any window has: the empty page that is in el while its own is on
+  // the way costs as much as another page.
+  function rest(el, w) {
+    const few = { get closed() { return !el.isConnected; }, length: 0, get parent() { return el.isConnected ? g : null; }, get top() { return el.isConnected ? g.top : null; } };
+    for (const k of ["window", "self", "frames"]) few[k] = w;
+    _int.__rest(w, few, () => {
+      const id = idOf(el), state = __host("frameState", id);
+      if (state === "own") return;
+      if (state === "other") _int.__aim(w, farFrameWin(el));
+      else if (__host("frameBlank", id) !== true && __host("frameEmpty", id) !== true) _int.__aim(w, blankWin(el));
+    });
+  }
+  _int.__restFrame = (id) => { const el = wrap(id), w = iframeWins.get(el); iframeDocs.delete(el); if (w) rest(el, w); };
   // farFrameWin is the window of a frame that shows another site.
   function farFrameWin(el) {
     return _int.__farWindow({
@@ -3453,7 +3529,8 @@
     // Scripts may have kept the window of a frame that was taken away. If it is
     // put back it gets another.
     if (!el.isConnected) { iframeWins.delete(el); return; }
-    _int.__aim(iframeWins.get(el), lostWin(el));
+    const w = iframeWins.get(el);
+    if (w) rest(el, w);
   };
   // What puts a node somewhere, and the node that goes to a frame.
   _int.__puts = () => ["appendChild", "insertBefore", "replaceChild"].map((k) => Node.prototype[k])
@@ -3466,21 +3543,6 @@
   };
   // __stale: a script of the page around this one has changed the node id.
   _int.__stale = (id) => { domGen++; ownStale(id); ownStale(rawD("parentNode", id)); allStale(deepLists); allStale(classLists); };
-  // lostWin is the window of a frame whose page is gone: a blank one once it
-  // is asked for again.
-  function lostWin(el) {
-    const blank = () => {
-      const w = blankWin(el);
-      _int.__aim(iframeWins.get(el), w);
-      return w;
-    };
-    const w = { closed: true, parent: null, top: null, opener: null, frameElement: el, length: 0 };
-    for (const k of ["document", "location", "addEventListener", "removeEventListener", "dispatchEvent"]) {
-      Object.defineProperty(w, k, { get: () => blank()[k], configurable: true });
-    }
-    for (const k of ["window", "self", "frames"]) Object.defineProperty(w, k, { get: () => ensureIframeWin(el), configurable: true });
-    return w;
-  }
   // frameLocation is the address of a frame whose document scripts can't use,
   // or don't have yet. They can send it somewhere else all the same.
   const frameLocations = new WeakMap();
@@ -3509,6 +3571,7 @@
       const et = new EventTarget();
       w = Object.create(g);
       iframeETs.set(w, et);
+      iframeBlanks.set(el, w);
       w.parent = g;
       define(w, "top", g);
       define(w, "frameElement", el);
@@ -3554,6 +3617,8 @@
   } });
   defProp(g.HTMLLabelElement.prototype, "form", { get() { const c = this.control; return c && !/^(meter|progress)$/.test(c[LN]) ? (c[DEF]?.form ? formOf(c) : c.form) : null; } });
   html("HTMLFieldSetElement", ["fieldset"], [["disabled", "bool"], ["name"]]);
+  html("HTMLSelectedContentElement", ["selectedcontent"], []);
+  shows = rawD("shows", 0);
   html("HTMLLegendElement", ["legend"], [["align"]]);
   defProp(g.HTMLLegendElement.prototype, "form", { get() { checkNode(this); const p = this.parentNode; return p && p[LN] === "fieldset" && p[NS] === "" ? formOf(p) : null; } });
   html("HTMLMarqueeElement", ["marquee"]);
@@ -3673,14 +3738,16 @@
   // change events.
   _int.__clicked = (path, ev) => {
     if (!(ev instanceof MouseEvent)) return null;
+    let inPopover = false; // what is clicked is in a popover inside el
     for (const el of path) {
       if (el.nodeType !== 1 || !/^(input|a|area|button|label|select|textarea|summary)$/.test(el.localName)) {
         if (!ev.bubbles) return null;
+        inPopover ||= el.nodeType === 1 && el.hasAttribute("popover");
         continue;
       }
       if (ev.isTrusted && off(el)) return null; // what a person does; a script's event works
       const t = el.localName === "input" ? (el.getAttribute("type") || "").toLowerCase() : "", box = t === "checkbox";
-      if (_int.__invokes && _int.__invokes(el)) return Object.assign((canceled) => { if (!canceled) _int.__invoke(el); }, { late: true });
+      if (_int.__invokes && !box && t !== "radio") return inPopover ? null : Object.assign((canceled) => { if (!canceled && _int.__invokes(el)) _int.__invoke(el); }, { late: true }); // as the listeners have left it
       if (!box && t !== "radio" || ev.button !== 0) return null;
       const was = isLive(el, "checked"), mixed = isMixed(el);
       const other = box ? null : wrap(rawD("onInGroup", el[ID]));
@@ -3858,11 +3925,8 @@
   // How wide and high the picture is that a form is sent with; others have none.
   const sideMember = (k) => ({
     get() {
-      const id = checkNode(this);
-      if (this.type !== "image") return 0;
-      if (!this.isConnected) return Math.max(0, wholeOf(attrOf(this, k)) ?? 0);
-      const v = parseFloat(rawD("computed", id, k));
-      return v ? Math.round(v) : 0;
+      checkNode(this);
+      return this.type === "image" ? Math.trunc(sideOf(this, k, k === "width" ? 0 : 1)) : 0;
     },
     set(v) { v >>>= 0; setAttr(this, k, String(v < 2147483648 ? v : 0)); },
   });
@@ -3937,7 +4001,7 @@
   });
   // Which option is chosen follows from rules (dom/choice.go).
   const chosen = (s) => wrapList(rawD("chosen", checkNode(s)));
-  const choose = (s, o) => { D("choose", s[ID], o ? o[ID] : 0); allStale(deepLists); };
+  const choose = (s, o) => { D("choose", s[ID], o ? o[ID] : 0); allStale(deepLists); if (shows) showChoice(s[ID]); };
   defProps(Select.prototype, {
     options: { get() { return optionsOf(this); } },
     selectedOptions: { get() { const l = liveList(this, HTMLCollection.prototype, "chosen"); byProxy.get(l).stale(); return l; } }, // the person may have chosen since
@@ -4006,13 +4070,19 @@
   });
   const Option = html("HTMLOptionElement", ["option"], [["disabled", "bool"]]);
   const optionText = (o) => rawD("optionText", o[ID]);
-  const optionValue = (o) => attrOf(o, "value") ?? optionText(o);
+  const plainAttr = (o, k) => { const v = attrOf(o, k); return v !== null && rawD("attrNS", o[ID], "", k) ? v : null; }; // one in no namespace
+  const optionValue = (o) => plainAttr(o, "value") ?? optionText(o);
   defProps(Option.prototype, {
     value: { get() { checkNode(this); return optionValue(this); }, set(v) { setAttr(this, "value", v); } },
     text: { get() { return optionText(checkNode(this) && this); }, set(v) { setText(this, v); } },
-    label: { get() { return attrOf(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
+    label: { get() { return plainAttr(checkNode(this) && this, "label") ?? optionText(this); }, set(v) { setAttr(this, "label", v); } },
     form: { get() { const s = wrap(rawD("selectOf", checkNode(this))); return s && formOf(s); } },
-    selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) { D("setSelected", checkNode(this), !!v); allStale(deepLists); } },
+    selected: { get() { checkNode(this); return isLive(this, "selected"); }, set(v) {
+        const was = shows && isLive(this, "selected");
+        D("setSelected", checkNode(this), !!v);
+        allStale(deepLists);
+        if (shows && was !== !!v) { const s = rawD("selectOf", this[ID]); if (s) showChoice(s); }
+      } },
     defaultSelected: { get() { return rawD("hasAttr", checkNode(this), "selected"); }, set(v) { this.toggleAttribute("selected", !!v); } },
     index: { get() { const s = rawD("selectOf", checkNode(this)); return s ? rawD("options", s).indexOf(this[ID]) : 0; } },
   });
@@ -4042,7 +4112,7 @@
   // field that had the name when it was last asked for.
   legacy.form = _int.__legacy("HTMLFormElement", (f) => controlsOf(f).length, (f, i) => controlsOf(f)[i], undefined, (f, name) => {
     const all = rawD("called", f[ID], name), x = ex(f);
-    if (all.length > 1) return liveList(f, RadioNodeList.prototype, "called", name);
+    if (all.length > 1) return liveList(f, RadioNodeList.prototype, wrap(all[0])[LN] === "img" ? "calledPictures" : "called", name);
     if (all.length) all[0] = wrap(all[0]);
     if (all.length) { (x.past ||= new Map()).set(name, all[0]); return all[0]; }
     const old = x.past && x.past.get(name);
@@ -4066,6 +4136,7 @@
     for (const e of Array.from(controlsOf(form))) if (e[LN] === "output" && ex(e).usual != null) { e.textContent = ex(e).usual; ex(e).usual = null; }
     for (const e of form.getRootNode().querySelectorAll("select,input")) if (e.form === form) { if (e.localName !== "select") { if (ex(e).files) setFiles(e, _int.__fileList([])); } }
     __host("resetForm", form[ID]);
+    allStale(deepLists);
     if (!formClasses) return;
     const those = Array.from(controlsOf(form)).filter((e) => e[DEF]?.formResetCallback), tell = () => { const begun = begin(); for (const e of those) react(e, e[DEF].formResetCallback, []); finish(begun); };
     if (later) g.queueMicrotask(tell); else tell();
@@ -4094,7 +4165,7 @@
     for (const el of ev.bubbles ? _int.__pathOf(ev) : [target]) { // as it was before scripts changed the page
       if (el.nodeType !== 1) continue;
       if (activate(el, busy, ev)) return;
-      busy ||= /^(details|iframe|embed|button|input)$/.test(el.localName) && el[NS] === "" || /^(img|object)$/.test(el.localName) && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
+      busy ||= /^(details|iframe|embed|button|label)$/.test(el.localName) && el[NS] === "" || el.localName === "input" && el.type !== "hidden" || el.localName === "img" && el.hasAttribute("usemap") || /^(audio|video)$/.test(el.localName) && el.hasAttribute("controls");
     }
   });
   // activate reports whether el takes the click, so that nothing around does.
@@ -4106,28 +4177,27 @@
       if (t === "submit" || t === "image") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        if (f && typeof f.requestSubmit === "function") { f.requestSubmit(el); return true; }
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && f[LN] === "form") resetForm(f, true);
-      } else if (t === "file") __host("chooseFiles", idOf(el));
-      else if (t === "button") return !!_int.__invokes?.(el); // a link around it is followed
-      return true; // __clicked did it for a checkbox
+        if (f && f[LN] === "form") { resetForm(f, true); return true; }
+      } else if (t === "file") { __host("chooseFiles", idOf(el)); return true; }
+      return t === "checkbox" || t === "radio"; // __clicked did it; what does nothing leaves the click to a link around it
     }
     if (tag === "button") {
       const t = el.type;
-      if (t === "button" || !formOf(el)) return !!_int.__invokes?.(el); // as above
+      if (t === "button" || !formOf(el)) return false; // as above
       if (t === "submit") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && typeof f.requestSubmit === "function") f.requestSubmit(el);
+        if (f && typeof f.requestSubmit === "function") { f.requestSubmit(el); return true; }
       } else if (t === "reset") {
         const formAttr = el.getAttribute("form");
         const f = formAttr ? g.document.getElementById(formAttr) : el.closest("form");
-        if (f && f[LN] === "form") resetForm(f, true);
+        if (f && f[LN] === "form") { resetForm(f, true); return true; }
       }
-      return true;
+      return false;
     }
     if (tag === "label") {
       const c = busy ? null : el.control;
@@ -4177,7 +4247,8 @@
         let vtId = "";
         if (v && typeof v.getVideoTracks === "function") {
           const vts = v.getVideoTracks();
-          if (vts && vts.length > 0 && vts[0] && vts[0].id) vtId = String(vts[0].id);
+          const t = vts && vts.length > 0 ? vts[0] : null;
+          if (t) vtId = String(t._source ?? t.id ?? ""); // a clone has another id
         }
         try { if (typeof __host === "function") __host("mediaAttach", idOf(this), vtId); } catch (_) {}
       },
@@ -5531,6 +5602,10 @@
   // __came: the parser has added n nodes in the one with this id, the last of them
   // before the one at end.
   _int.__came = (id, n, end) => {
+    came(id, n, end);
+    if (shows) for (const sel of rawD("choicesParsed", id)) showChoice(sel, true);
+  };
+  const came = (id, n, end) => {
     if (shadowed) { slotsDue = true; deliverSoon(); }
     if (!observing && !registry.size) return;
     const kids = kidsOf(wrap(id)), added = kids.slice(end - n, end);
@@ -5565,6 +5640,7 @@
   _int.__grew = (id, old) => {
     const text = wrap(id);
     if (watched(text, "characterData")) record("characterData", text, { oldValue: old });
+    if (shows) for (const sel of rawD("choicesParsed", id)) showChoice(sel, true);
   };
 
   // Event path: node → parent → … → document → window.
@@ -5719,14 +5795,16 @@
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
-  // __motion tells the page of a transition or an animation.
-  _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
-    const el = wrap(id);
-    if (!el) return;
+  _int.__snapEvent = (id, typ, block, inline, bubbles) => {
+    const el = wrap(id), of = (n) => { n = n ? wrap(n) : null; while (n && n.getRootNode() !== el.getRootNode() && n.getRootNode().host) n = n.getRootNode().host; return n; };
+    if (el) _int.__dispatchTo(el, _int.__newSnapEvent(typ, { bubbles, snapTargetBlock: of(block), snapTargetInline: of(inline) }));
+  };
+  // __motionOf is the event of a transition or an animation.
+  _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {
     const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
-    _int.__dispatchTo(el, type.startsWith("transition")
+    return type.startsWith("transition")
       ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
-      : new AnimationEvent(type, Object.assign(init, { animationName: name })));
+      : new AnimationEvent(type, Object.assign(init, { animationName: name }));
   };
   _int.__motionHeard = () => __host("motionHeard");
   _int.__wheelHeard = (o) => {

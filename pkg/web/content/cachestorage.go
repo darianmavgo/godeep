@@ -3,11 +3,14 @@ package content
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"godeep/pkg/settings"
+	"godeep/pkg/web/fetch"
 )
 
 // The caches that scripts keep (caches, W3C CacheStorage). A profile's pages and
@@ -162,6 +165,12 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		}
 		b.WriteByte(']')
 		return b.String()
+	case "allowed": // see ResponseBlockedByCrossOriginResourcePolicy
+		for _, e := range c.entries {
+			if e.id == num(3) {
+				return p.mayHave(e)
+			}
+		}
 	case "body":
 		for _, e := range c.entries {
 			if e.id == num(3) {
@@ -193,4 +202,29 @@ func (p *Page) cacheHost(h *swHub, op string, str func(int) string, num func(int
 		return true
 	}
 	return nil
+}
+
+// mayHave reports whether p's embedder policy lets it have the cached answer e of
+// another site, which was kept with where it is from.
+func (p *Page) mayHave(e *cacheEntry) bool {
+	if p.isolation.embedder == "" {
+		return true
+	}
+	var m struct {
+		O struct {
+			From  string `json:"from"`
+			Corp  string `json:"corp"`
+			Creds bool   `json:"creds"`
+		} `json:"o"`
+	}
+	_ = json.Unmarshal([]byte(e.meta), &m)
+	u, err := url.Parse(m.O.From)
+	if err != nil {
+		return false
+	}
+	h := http.Header{}
+	if m.O.Corp != "" {
+		h.Set("Cross-Origin-Resource-Policy", m.O.Corp)
+	}
+	return fetch.CheckResource(h, u, p.origin, p.isolation.embedder, false, m.O.Creds) == nil
 }

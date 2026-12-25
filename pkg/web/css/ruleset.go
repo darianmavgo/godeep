@@ -83,23 +83,23 @@ func eachClass(attr string, fn func(string)) {
 // RuleSet holds a page's rules, indexed for matching, and what a change to
 // the document can affect (see features).
 type RuleSet struct {
-	rules                                                                       []Rule
-	declared                                                                    map[string][]declared // see declIndex
-	main, before, after, placeholder, marker, backdrop, selection, parts, lines ruleIndex
-	foreign                                                                     foreign
-	layers                                                                      []string            // from the weakest on
-	media                                                                       []string            // distinct @media queries
-	frames                                                                      []*crule            // the @keyframes rules
-	registers                                                                   []*crule            // the @property rules
-	props                                                                       map[string]Property // of those that count, see pickProps
-	sheetProps                                                                  map[string]Property // those before Styler.Register
-	counts                                                                      map[string]*numeral // the @counter-style rules
-	tries                                                                       map[string][]Decl   // of the @position-try rules
-	feat                                                                        features
-	layerMedia                                                                  bool // the order of layers may depend on the media
-	darkMode                                                                    bool
-	room                                                                        bool // a length is in parts of a container
-	darkModeSet                                                                 bool
+	rules                                                                             []Rule
+	declared                                                                          map[string][]declared // see declIndex
+	main, before, after, placeholder, marker, backdrop, selection, parts, lines, bars ruleIndex
+	foreign                                                                           foreign
+	layers                                                                            []string            // from the weakest on
+	media                                                                             []string            // distinct @media queries
+	frames                                                                            []*crule            // the @keyframes rules
+	registers                                                                         []*crule            // the @property rules
+	props                                                                             map[string]Property // of those that count, see pickProps
+	sheetProps                                                                        map[string]Property // those before Styler.Register
+	counts                                                                            map[string]*numeral // the @counter-style rules
+	tries                                                                             map[string][]Decl   // of the @position-try rules
+	feat                                                                              features
+	layerMedia                                                                        bool // the order of layers may depend on the media
+	darkMode                                                                          bool
+	room                                                                              bool // a length is in parts of a container
+	darkModeSet                                                                       bool
 }
 
 // NewRuleSet builds an indexed RuleSet from rules.
@@ -199,6 +199,10 @@ func indexRules(rules []Rule) *RuleSet {
 		case "first-line", "first-letter": // not drawn yet, but scripts can ask
 			rs.lines.add(c)
 		default:
+			if name, _, _ := strings.Cut(r.Sel.PseudoElem, ":"); barParts[name] {
+				rs.bars.add(c)
+				continue
+			}
 			rs.parts.add(c)
 		}
 	}

@@ -35,7 +35,7 @@ func BrokenIcon() image.Image { return brokenIcons()[0] }
 // the frame that an img of a fixed size has then.
 func (p painter) broken(b *layout.Box) {
 	x, y := b.X, b.Y
-	if b.Node.Tag == "img" {
+	if b.Node.IsPicture() {
 		const inset = 2 // the frame and a pixel inside it
 		if b.Node.State&dom.Broken == 0 || b.Image != nil || len(b.Children) > 0 || len(b.Lines) > 0 || b.ContentW < layout.BrokenIcon+inset || b.ContentH < layout.BrokenIcon+inset {
 			return

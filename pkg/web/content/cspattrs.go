@@ -184,7 +184,7 @@ func (p *Page) askedAt(el *dom.Node) place {
 		return place{}
 	}
 	made := el != nil && p.fromParser(el)
-	if el != nil && el.Tag == "img" && !made {
+	if el != nil && el.IsPicture() && !made {
 		return place{} // pictures are asked for once the script is through
 	}
 	if p.Runtime != nil && !made {

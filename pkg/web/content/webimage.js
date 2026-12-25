@@ -139,7 +139,7 @@
     get complete() { return this.#complete; }
     get completed() { return this.#completed.promise; }
     get tracks() { return this.#tracks.list; }
-    async decode(options) {
+    async decode(options = undefined) {
       const get = reader("Failed to execute 'decode' on 'ImageDecoder'", options, "ImageDecodeOptions");
       get("completeFramesOnly", Boolean); // what isn't complete never comes from here
       const frame = get("frameIndex", u32) ?? 0;

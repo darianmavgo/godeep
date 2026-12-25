@@ -12,7 +12,7 @@
   const host = (...a) => (typeof __host === "function" ? __host("sw", ...a) : null);
   const { bytesToB64, b64ToBytes } = _int.__bytes;
   delete _int.__bytes;
-  const { take, bodyUsed, headersFrom, leads, expected } = _int.__bodies;
+  const { take, bodyUsed, headersFrom, leads, origins, expected } = _int.__bodies;
   delete _int.__bodies;
   const { EventTarget, Event, MessageEvent, DOMException, URL, Headers, Request, Response } = g;
   const X = _int.__event;
@@ -275,7 +275,9 @@
     return !req || o.ignoreVary ? all : all.filter((e) => fits(req, new Headers(e.of.q.headers), new Headers(e.of.r.headers)));
   };
   const stored = (id, e) => {
+    if (e.of.o && !cacheOp("allowed", id, e.id)) throw new TypeError("Failed Cross-Origin-Resource-Policy check.");
     const { headers, body, ...r } = e.of.r, resp = new Response();
+    if (e.of.o) origins.set(resp, e.of.o);
     Object.assign(resp._r, r, { headers: headersFrom(headers, "response") });
     if (body) resp._body = { bytes: b64ToBytes(cacheOp("body", id, e.id) || ""), type: "" };
     return resp;
@@ -295,6 +297,7 @@
     const meta = {
       q: { url: req.url, headers: Array.from(req.headers), mode: req.mode, credentials: req.credentials, redirect: req.redirect },
       r: { status: s.status, statusText: s.statusText, headers: Array.from(s.headers), type: s.type, url: s.url, redirected: s.redirected, body: had },
+      o: origins.get(res),
     };
     return () => {
       const old = find(id, req, {}).map((e) => e.id);

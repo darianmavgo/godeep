@@ -6,6 +6,7 @@ import (
 
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/js"
+	"godeep/pkg/web/v8/value"
 )
 
 // ownFrame reports whether the scripts of p may use what is in the iframe n if
@@ -50,6 +51,10 @@ func (p *Page) bridgeTo(n *dom.Node, f *frame, sub *Page) {
 	}
 	f.bridge = br
 	sub.holder, sub.heldIn = p, n
+	if f.kept.IsObject() {
+		br.Keep(f.kept)
+		f.kept = value.Undefined()
+	}
 }
 
 func (f *frame) unbridge() {
@@ -98,6 +103,15 @@ func (p *Page) blankFrame(n *dom.Node) bool {
 	return (blankOf(n) != "" || isJavaScript(strings.TrimSpace(n.Get("src")))) && n.Get("srcdoc") == "" && p.emptyFrame(n, p.nameOf(n))
 }
 
+// waitingFrame gives the iframe n, whose page is still being fetched, the empty
+// page that a frame begins with. It reports whether scripts can use what n has.
+func (p *Page) waitingFrame(n *dom.Node) bool {
+	if f := p.frames[n]; f != nil {
+		return f.bridge != nil
+	}
+	return !p.shut[n] && p.emptyFrame(n, p.nameOf(n))
+}
+
 // blankOf is the address of the empty page that the attribute src of the iframe
 // n asks for, which may have a query and a fragment, or "".
 func blankOf(n *dom.Node) string {
@@ -137,6 +151,9 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 		f.close()
 		delete(p.frames, n)
 		return false
+	}
+	if f.first = len(name.trail.steps) == 0; f.first {
+		_, _ = sub.Runtime.Call("__windowBegins")
 	}
 	p.boxDirty, p.frameDirty = true, true
 	return true

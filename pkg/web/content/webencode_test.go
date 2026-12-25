@@ -112,7 +112,7 @@ func TestSplitColors(t *testing.T) {
 	for _, m := range []string{"bt709", "smpte170m", "bt2020-ncl"} {
 		for _, full := range []bool{false, true} {
 			b := make([]byte, 24)
-			splitColors([3]plane{{b, 8, 8, 1}, {b[8:], 8, 8, 1}, {b[16:], 8, 8, 1}}, pic, m, full)
+			splitColors([3]plane[uint8]{{b, 8, 8, 1}, {b[8:], 8, 8, 1}, {b[16:], 8, 8, 1}}, pic, m, full)
 			back := frameSamples{format: "I444", b: b, planes: [][2]int{{0, 8}, {8, 8}, {16, 8}}, r: pic.Rect, matrix: m, full: full}.picture(false)
 			near := 5
 			if !full { // libyuv's way back isn't exact
@@ -188,4 +188,65 @@ func FuzzSoundEncoder(f *testing.F) {
 			}
 		}
 	})
+}
+
+// VP9 of each profile, with a fixed quantizer, in layers and after a change of
+// size.
+func TestVP9Encoder(t *testing.T) {
+	for _, c := range []struct{ config, input, want string }{
+		{`codec: "vp09.00.10.08"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "vp09.00.10.08", scalabilityMode: "L1T3"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "vp09.00.10.08", bitrateMode: "quantizer"`, "RGBA", "key delta delta key | I420 I420 I420 I420"},
+		{`codec: "vp09.01.10.08.03"`, "RGBA", "key delta delta key | I444 I444 I444 I444"},
+		{`codec: "vp09.02.10.10"`, "RGBA", "key delta delta key | I420P10 I420P10 I420P10 I420P10"},
+		{`codec: "vp09.03.10.10.03"`, "RGBA", "key delta delta key | I444P10 I444P10 I444P10 I444P10"},
+	} {
+		got := codecPage(t, `
+			const kinds = [], formats = [], bad = [];
+			const e = new VideoEncoder({ error: (e) => bad.push(e.message), output: (c, m) => {
+				kinds.push(c.type);
+				if (m.decoderConfig) d.configure(m.decoderConfig);
+				d.decode(c);
+			} });
+			const d = new VideoDecoder({ error: (e) => bad.push(e.message), output: async (f) => {
+				formats.push(f.format);
+				const r = f.visibleRect, b = new Uint8Array(4 * r.width * r.height), at = 4 * (r.width * (r.height >> 1) + (r.width >> 1));
+				f.copyTo(b, { format: "RGBA" }).then(() => {
+					if ([200, 40, 90].some((v, i) => Math.abs(b[at + i] - v) > 9)) bad.push(b.slice(at, at + 4).join());
+					f.close();
+				});
+			} });
+			const { supported } = await VideoEncoder.isConfigSupported({ width: 99, height: 50, `+c.config+` });
+			if (!supported) bad.push("not supported");
+			e.configure({ width: 99, height: 50, `+c.config+` });
+			for (let n = 0; n < 4; n++) {
+				const b = new Uint8Array(4 * 99 * 50);
+				for (let i = 0; i < b.length; i += 4) b.set([200, 40, 90, 255], i);
+				const f = new VideoFrame(b, { format: "`+c.input+`", codedWidth: 99, codedHeight: 50, timestamp: n * 1000 });
+				if (n === 3) e.configure({ width: 120, height: 70, `+c.config+` });
+				e.encode(f, { vp9: { quantizer: 40 } });
+				f.close();
+			}
+			await e.flush();
+			await d.flush();
+			await new Promise((r) => setTimeout(r, 20));
+			out = [...kinds, "|", ...formats, ...bad].join(" ");`, Options{})
+		if got != c.want {
+			t.Errorf("%s: %q, not %q", c.config, got, c.want)
+		}
+	}
+	got := codecPage(t, `
+		const all = [];
+		for (const codec of ["vp09.01.10.08", "vp09.02.10.12", "vp09.02.10.08", "vp09.00.10.10", "vp9"]) await new Promise((r) => {
+			new VideoEncoder({ output() {}, error: (e) => { all.push(e.name + " " + e.message); r(); } }).configure({ codec, width: 9, height: 9 });
+		});
+		out = all.join("\n");`, Options{})
+	want := `OperationError Unsupported configuration parameters. (Only 4:4:4 subsampling is supported with VP9 profiles 1 and 3.)
+OperationError Unsupported configuration parameters. (Only 10-bit depth is supported with VP9 profiles 2 and 3.)
+OperationError Unsupported configuration parameters. (Only 10-bit depth is supported with VP9 profiles 2 and 3.)
+OperationError Unsupported configuration parameters. (Only 8-bit depth is supported with VP9 profiles 0 and 1.)
+NotSupportedError Unsupported codec type.`
+	if got != want {
+		t.Errorf("%s\nwant\n%s", got, want)
+	}
 }

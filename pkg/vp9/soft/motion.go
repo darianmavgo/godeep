@@ -36,12 +36,8 @@ func (b *info) both() bool { return b.ref[1] > 0 }
 
 func (b *info) has(ref int8) bool { return b.ref[0] == ref || b.ref[1] == ref }
 
-// interModes reads how a block is predicted from other pictures.
-func (t *tile[T]) interModes(at, w, h int, above, left *info) {
-	e, f, b := t.e, t.f, &t.b
-	t.references(above, left)
-
-	places := &near[sizeOf(w, h)]
+// modeContext is what the two nearest blocks say of a block's mode.
+func (t *tile[T]) modeContext(at int, places *[8][2]int8) int {
 	ctx := 0
 	for _, p := range places[:2] {
 		if c := t.neighbour(at, p); c != nil {
@@ -55,7 +51,16 @@ func (t *tile[T]) interModes(at, w, h int, above, left *info) {
 			}
 		}
 	}
-	ctx = int([19]uint8{2, 3, 4, 1, 3, 0, 0, 0, 0, 5, 5, 0, 5, 0, 0, 0, 0, 0, 6}[ctx])
+	return int([19]uint8{2, 3, 4, 1, 3, 0, 0, 0, 0, 5, 5, 0, 5, 0, 0, 0, 0, 0, 6}[ctx])
+}
+
+// interModes reads how a block is predicted from other pictures.
+func (t *tile[T]) interModes(at, w, h int, above, left *info) {
+	e, f, b := t.e, t.f, &t.b
+	t.references(above, left)
+
+	places := &near[sizeOf(w, h)]
+	ctx := t.modeContext(at, places)
 
 	mode := func() uint8 {
 		v := t.r.symbol(treeInter, f.Probs.InterMode[ctx][:])
