@@ -184,13 +184,17 @@ func (w *Tab) openTools(panel string, then func(*devtools.Frontend)) {
 	opt := tab.pageOptions(ctx, ctx, view, w.win.ensureFetcher(), nil)
 	opt.Icons, opt.Passwords, opt.Permissions, opt.DarkMode = nil, nil, content.Permissions{}, !w.pal.light
 	win := devtools.Window{
+		OffRecord:    w.win.incognito(),
 		SetDocked:    func(on bool) { t.tell(func(layout.Context) { t.dock(on) }) },
 		SetBounds:    func(b devtools.Bounds) { t.tell(func(layout.Context) { t.bounds = b }) },
 		Close:        func() { t.tell(func(layout.Context) { w.closeTools(true) }) },
 		BringToFront: func() { t.tell(func(layout.Context) { t.focus = true; t.raise() }) },
 		Open:         func(address string) { t.tell(func(layout.Context) { w.win.openTab(address, true) }) },
 		Copy:         tab.toClipboard,
-		Inspects:     func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
+		Menu: func(x, y float64, items []devtools.MenuItem) {
+			t.tell(func(layout.Context) { t.menu(x, y, items) })
+		},
+		Inspects: func(address string) { t.tell(func(layout.Context) { t.at.Store(address); t.tab.poke() }) },
 		Save: func(name string, data []byte, _ bool) {
 			if w.opt.SaveDownload == nil {
 				return

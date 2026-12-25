@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 
 	"godeep/fs/memfs"
@@ -258,5 +259,82 @@ func TestToolsDockSides(t *testing.T) {
 	}
 	if n := r.win.Tabs(); n != 1 {
 		t.Errorf("%d tabs", n)
+	}
+}
+
+// A right click in the tools opens the menu they ask for, in the browser's look, and
+// they hear what was chosen.
+func TestToolsMenu(t *testing.T) {
+	r := openWith(t, settings.Open(memfs.New("GODEEPDATA")), "data:text/html,<title>x</title><h1>x")
+	tab := r.win.tab()
+	r.press(key.NameF12, 0)
+	r.toolsSay("Elements", "Styles")
+	settled := func() {
+		for range 40 {
+			r.frame(16*time.Millisecond, r.win.Frame)
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	tools := func(js string) string {
+		t.Helper()
+		got, _, err := tab.tools.tab.WebPage().Runtime.EvalText(js, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := tools(`document.documentElement.className`); !strings.Contains(got, "baseline-default") {
+		t.Errorf("the tools don't have the colors of Chromium's default theme: %q", got)
+	}
+	// It notes what the frontend is told, before the frontend itself hears it.
+	tools(`globalThis.told = []; for (const n of ["contextMenuItemSelected", "contextMenuCleared"]) {
+		const was = DevToolsAPI[n]; DevToolsAPI[n] = function(...a) { told.push(n + a.join()); return was.apply(this, a); }; } ""`)
+	var x, y float32
+	at := tools(`(() => { const find = (n) => { if (n.nodeType === 1 && n.id === "tab-console") return n.getBoundingClientRect();
+		for (const c of [...(n.shadowRoot ? n.shadowRoot.childNodes : []), ...n.childNodes]) { const f = find(c); if (f) return f; } };
+		const b = find(document.body); return b ? (b.x + b.width/2) + " " + (b.y + b.height/2) : ""; })()`)
+	if n, _ := fmt.Sscan(at, &x, &y); n != 2 {
+		t.Fatal("the tools have no tab for the console")
+	}
+	x, y = x+float32(tab.tools.tab.viewX), y+float32(tab.tools.tab.viewY)
+	open := func() {
+		t.Helper()
+		r.pointer(pointer.Move, x, y, 0)
+		r.pointer(pointer.Press, x, y, pointer.ButtonSecondary)
+		r.pointer(pointer.Release, x, y, 0)
+		settled()
+		if len(r.win.menu.items) == 0 {
+			t.Fatal("no menu")
+		}
+	}
+	open()
+	shot(t, r.win, "tools-rightclick", image.Pt(1264, 892))
+	var labels []string
+	pick := -1
+	for i, it := range r.win.menu.items {
+		labels = append(labels, it.label)
+		if pick < 0 && !it.dead() && it.sub == nil {
+			pick = i
+		}
+	}
+	t.Log(labels)
+	if pick < 0 {
+		t.Fatalf("nothing to choose in %q", labels)
+	}
+	r.press(key.NameEscape, 0)
+	settled()
+	if got := tools(`told.join(" ")`); got != "contextMenuCleared" {
+		t.Errorf("after Escape the tools heard %q", got)
+	}
+	tools(`told.length = 0; ""`)
+	open()
+	row := r.win.menu.rows[pick]
+	r.click(float32(row.Min.X+20), float32(row.Min.Y+row.Dy()/2))
+	settled()
+	if got := tools(`told.join(" ")`); !strings.HasPrefix(got, "contextMenuItemSelected") || !strings.HasSuffix(got, " contextMenuCleared") {
+		t.Errorf("after the choice the tools heard %q", got)
+	}
+	if len(r.win.menu.items) != 0 {
+		t.Error("the menu is still open")
 	}
 }
