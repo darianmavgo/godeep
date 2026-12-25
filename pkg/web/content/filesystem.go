@@ -408,6 +408,9 @@ func (p *Page) filesCall(a []any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !p.opaque && p.origin != "" {
+		p.broadcast.sites.use(p.storageKey())
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	at := str(1)

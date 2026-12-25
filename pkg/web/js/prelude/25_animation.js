@@ -531,6 +531,7 @@
         if (effect._of) effect._of.effect = null;
         this.#effect = effect; effect._of = this;
       }
+      if (spy && !(this instanceof CSSAnimation || this instanceof CSSTransition)) spied(this, true);
     }
     get id() { return this.#id; }
     set id(v) { this.#id = String(v); }
@@ -779,6 +780,7 @@
       this.#told = this.#telling = false;
       if (this.#effect) this.#effect._detach();
       this._drop(true);
+      if (spy) spied(this);
     }
     persist() { if (this.#replace === "persisted") return; this.#replace = "persisted"; this._send(); }
     commitStyles() {
@@ -877,6 +879,10 @@
     // ---- the host shows it
     // _send tells the host how it goes on.
     _send() {
+      this.#pass();
+      if (spy) spied(this);
+    }
+    #pass() {
       const e = this.#effect, t = this._now();
       clearTimeout(this.#timer);
       if (this.#replace === "removed") return;
@@ -900,8 +906,8 @@
     // #alone waits for the end of what the host doesn't know of.
     #alone(t) {
       if (t === null || this.#wait || this.#start === null || this.#hold !== null || this.#rate === 0) return;
-      const left = this.#rate > 0 ? (this.#end() - t) / this.#rate : t / -this.#rate;
-      if (left < 2 ** 31) this.#timer = setTimeout(() => { due.add(this); wantFrame(); }, Math.max(0, left));
+      const left = (this.#rate > 0 ? (this.#end() - t) / this.#rate : t / -this.#rate) / host("motionPace");
+      if (left >= 0 && left < 2 ** 31) this.#timer = setTimeout(() => { due.add(this); wantFrame(); }, Math.max(0, left));
     }
     #hand(t, on, done, line) {
       known.set(this._id, this);
@@ -967,13 +973,73 @@
           c.paused = !row[6];
           if (c.own.has("state")) return;
           if (c.paused) this.#pause(); else if (this.#state() === "paused") this.#play(false);
+          if (spy) spied(this);
         }
       } finally { c.syncing = false; }
     }
     // _drop takes it from the host. One of CSS is over then, or cancelled.
     _drop(cancelled) { if (this.#sent || this._keeps() || cancelled && this._id < 0) { this.#sent = false; host("animateDrop", this._id, !!cancelled); } if (this._id > 0) known.delete(this._id); }
     _forget() { this.#sent = false; }
+
+    // ---- for the developer tools
+    // _unit is what they call the times of it in: what follows scrolling takes 16 µs
+    // for each px.
+    _unit() { const l = this._lined() ? this._line() : null; return l ? (l[5] - l[4]) * 0.016 / 100 : 1; }
+    // _row is what they show of it (motionInfo in motionspy.go).
+    _row() {
+      const e = this.#effect, kind = this instanceof CSSAnimation ? 1 : this instanceof CSSTransition ? 2 : 0, lined = this._lined();
+      let effect = null, line = null;
+      if (e) {
+        const t = e._t;
+        effect = [ms(t.delay), ms(t.endDelay), t.iterationStart, t.iterations === Infinity ? -1 : t.iterations, e._all().each, t.direction, t.fill === "auto" ? "none" : t.fill, t.easing,
+          e.target ? _int.__idOf(e.target) : 0, e.pseudoElement || "", kind === 2 ? [] : e._frames(true).map((f) => [f.computedOffset ?? 0, f.easing])];
+      }
+      if (lined) {
+        const l = lines.get(this._tl), r = host("timelineAt", ...spec(this._tl, this.#from, this.#to)), of = this._tl.source;
+        line = [of ? _int.__idOf(of) : 0, l.view && l.of ? _int.__idOf(l.of) : 0, across(l), r && r[0] ? r[4] : null, r && r[0] ? r[5] : null];
+      }
+      return [this._id, kind, this.#id || (kind ? this._name : ""), kind ? this._name : "", this.#state(), this.#wait !== "", this.#rate, this.#begun(), this._now() === null ? null : this._now() * this._unit(), effect, line];
+    }
+    _steer(what, v, w) {
+      const c = this.#clock(), s = this.#begun(), far = c === null || s === null ? null : c - s, stood = this.#state() === "paused";
+      switch (what) {
+        case "time": { const t = stood || c === null ? this._now() : far; return t === null ? t : t * this._unit(); }
+        case "pause":
+          if (stood) return;
+          this.pause();
+          if ((c === null ? this._now() : far) !== null) this.#go(c === null ? this._now() : far);
+          return;
+        case "play": if (stood) { this.#play(false); if (this.#css) this.#css.own.add("state"); this._send(); } return;
+        case "seek":
+          if (!stood) this.play();
+          this.#go(Math.min(v / this._unit(), this.#end()));
+          return;
+        case "timing": this.#effect.updateTiming({ duration: v, delay: w });
+      }
+    }
+    #go(t) {
+      if (this.#align) { this.#start = this.#begun(); this.#align = false; }
+      this.#seek(t);
+      if (this.#wait === "pause") { this.#hold = t; this.#arrive(); this.#start = null; this.#settled(); }
+      this.#update(true);
+      this._send();
+    }
   }
+  let spy = false; // the developer tools want to hear of all animations
+  const watched = new Map(); // those they know, by id
+  const spied = (a, made) => { watched.set(a._id, a); host("motionSpied", a._row(), !!made); };
+  _int.__motionSpy = (on) => {
+    watched.clear();
+    spy = false;
+    if (!on) return null;
+    const l = list(null, true);
+    spy = true;
+    for (const a of l) watched.set(a._id, a);
+    return l.filter((a) => a.effect.target.getRootNode() === g.document).map((a) => a._row());
+  };
+  _int.__motionSteer = (id, what, v, w) => { const a = watched.get(id); return a ? a._steer(what, v, w) ?? null : null; };
+  // __motionPace is called when their time goes at another pace.
+  _int.__motionPace = () => { for (const a of known.values()) a._send(); };
   _int.__defineHandlers(Animation.prototype, ["onfinish", "oncancel", "onremove"]);
 
   const facts = (row) => ({ duration: row[8], delay: row[9], iterations: row[10] < 0 ? Infinity : row[10], direction: row[11], fill: row[12], easing: row[13] });
@@ -986,7 +1052,9 @@
     e._t = Object.assign({}, plain, facts(row));
     e._adds(row[14]);
     e._css = true;
-    return new C(making, e)._ofCSS(row);
+    const a = new C(making, e)._ofCSS(row);
+    if (spy) spied(a, true);
+    return a;
   };
 
   const list = (node, below) => {
@@ -1004,6 +1072,11 @@
   // has been taken away.
   _int.__animated = (id, how, rows) => {
     const a = known.get(id);
+    if (how === "new") { // that the developer tools want to know of
+      const row = !a && host("motion", id);
+      if (row) spied(makeCSS(row[3] === 2 ? CSSTransition : CSSAnimation, row));
+      return;
+    }
     if (!a) return;
     if (how === "end" || how === "there" || how === "back") { due.add(a); wantFrame(); } else if (how === "line") { waiting.add(a); wantFrame(); } else if (how === "cancel") {
       known.delete(id);

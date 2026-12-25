@@ -12,7 +12,7 @@ import (
 )
 
 // issues are the codes and details of the issues that c was told of.
-func (c *client) issues() (l []string) {
+func (c *talker) issues() (l []string) {
 	for _, e := range c.events {
 		var m struct {
 			Method string
@@ -68,7 +68,7 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 	}))
 	defer at.Close()
 	b := newTab(t, at.URL+"/")
-	c := newClient(t, b)
+	c := newTalker(t, b)
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if b.tick(); c.eval("document.title") == "done" {
 			break
@@ -79,7 +79,7 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 	}
 	c.ask("Audits.enable", "{}")
 	cors := func(url, code, parameter string) string {
-		return `CorsIssue {"corsErrorStatus":{"corsError":"` + code + `","failedParameter":"` + parameter + `"},"initiatorOrigin":"` + at.URL + `","isWarning":false,"request":{"url":"` + url + `"}}`
+		return `CorsIssue {"clientSecurityState":{"initiatorIPAddressSpace":"Loopback","initiatorIsSecureContext":true,"localNetworkAccessRequestPolicy":"PermissionBlock"},"corsErrorStatus":{"corsError":"` + code + `","failedParameter":"` + parameter + `"},"initiatorOrigin":"` + at.URL + `/","isWarning":false,"request":{"url":"` + url + `"}}`
 	}
 	got := c.issues()
 	for _, want := range []string{
@@ -111,12 +111,12 @@ fetch("`+other.URL+`/none").catch(done); fetch("`+other.URL+`/wrong").catch(done
 		t.Error(got)
 	}
 	want := []string{
-		`{"errorType":"FormLabelHasNeitherForNorNestedInputError"}`,
+		`{"errorType":"FormLabelHasNeitherForNorNestedInputError","violatingNodeAttribute":""}`,
 		`{"errorType":"FormInputAssignedAutocompleteValueToIdOrNameAttributeError","violatingNodeAttribute":"name"}`,
 		`{"errorType":"FormAutocompleteAttributeEmptyError","violatingNodeAttribute":"autocomplete"}`,
 		`{"errorType":"FormInputHasWrongButWellIntendedAutocompleteValueError","violatingNodeAttribute":"autocomplete"}`,
 		`{"errorType":"FormAriaLabelledByToNonExistingIdError","violatingNodeAttribute":"aria-labelledby"}`,
-		`{"errorType":"FormEmptyIdAndNameAttributesForInputError"}`,
+		`{"errorType":"FormEmptyIdAndNameAttributesForInputError","violatingNodeAttribute":""}`,
 		`{"errorType":"FormDuplicateIdForInputError","violatingNodeAttribute":"id"}`,
 		`{"errorType":"FormDuplicateIdForInputError","violatingNodeAttribute":"id"}`,
 		`{"errorType":"FormLabelForNameError","violatingNodeAttribute":"for"}`,

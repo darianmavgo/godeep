@@ -263,6 +263,17 @@ func (h *Hub) NextKey(id, store int) (float64, error) {
 	return max(1, o.Next), nil
 }
 
+// Generator is the key generator's next number, for who only looks.
+func (h *Hub) Generator(id, store int) (float64, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, o, err := h.use(id, store, false)
+	if err != nil {
+		return 0, err
+	}
+	return max(1, o.Next), nil
+}
+
 // Seen moves the key generator past a number that was used as a key.
 func (h *Hub) Seen(id, store int, n float64) error {
 	h.mu.Lock()

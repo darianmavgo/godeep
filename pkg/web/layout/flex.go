@@ -409,7 +409,8 @@ func justify(boxes []*Box, how string, freeX, freeY float64) {
 // stretch makes a box higher that was laid out with the height of its
 // content, and places the content of a flex box anew.
 func (e *engine) stretch(b *Box, by float64) {
-	if by > 0 && columnOfParts(b) {
+	// What a box with contain: size holds had no part in its height until now.
+	if by > 0 && (columnOfParts(b) || !b.Anon && b.Node != nil && b.Style != nil && b.Style.Contains(css.ContainSize)) {
 		e.setHeight(b, b.H+by, -1)
 		return
 	}
@@ -534,6 +535,9 @@ func (e *engine) moreRoom(c *Box, st *css.Style, by, room float64) {
 func columnOfParts(b *Box) bool {
 	if b.Anon || b.Style == nil || b.Node == nil || !strings.HasSuffix(b.Style.Display, "flex") || !strings.HasPrefix(b.Style.FlexDirection, "column") {
 		return false
+	}
+	if b.Style.Contains(css.ContainSize) && len(b.Children) > 0 { // it was not as high as what is in it
+		return true
 	}
 	return slices.ContainsFunc(b.Children, func(c *Box) bool {
 		if c.Anon || c.Style == nil || outOfFlow(c.Style) {

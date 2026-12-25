@@ -122,7 +122,7 @@ func (p *Page) noteViolated(at place, blocked *fetch.Violation, seen []*fetch.Vi
 	}
 	for _, v := range seen {
 		v.File, v.Line, v.Col = at.file, at.line, at.col
-		p.addIssue(Issue{Violation: v})
+		p.addIssue(Issue{Violation: v, Node: at.node})
 	}
 	p.devtoolsMu.Lock()
 	defer p.devtoolsMu.Unlock()
@@ -237,7 +237,7 @@ func (p *Page) inlineAllowed(el *dom.Node, directive, text string, dynamic bool)
 	if el != nil {
 		nonce = strings.TrimSpace(el.Get("nonce"))
 	}
-	return p.violated(p.askedAt(el))(policies.AllowInline(directive, nonce, text, dynamic)) == nil
+	return p.violated(p.askedAt(el).of(el))(policies.AllowInline(directive, nonce, text, dynamic)) == nil
 }
 
 // mayRun is inlineAllowed for the text of a script, without noting a violation.

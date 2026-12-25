@@ -131,13 +131,17 @@ func (p *Page) advance(run *motion, due bool) {
 	run.turns++
 	token := run.turns
 	again := func(wait time.Duration) {
+		wait, ok := p.motionWait(wait)
+		if !ok {
+			return
+		}
 		p.Runtime.After(wait, func() {
 			if m.run[k] == run && run.turns == token {
 				p.advance(run, true)
 			}
 		})
 	}
-	at, back := run.at(p.Runtime.TaskNow()), run.rate < 0
+	at, back := run.at(p.motionNow()), run.rate < 0
 	from, to := activeSpan(&run.a)
 	last := to // of its own time
 	if run.script != nil {
@@ -292,7 +296,7 @@ func (p *Page) pause(m *motion, on bool) {
 	if on == m.paused {
 		return
 	}
-	now := p.Runtime.TaskNow()
+	now := p.motionNow()
 	if on {
 		m.held, m.paused = m.local(now), true
 	} else {
@@ -312,7 +316,7 @@ func (m *motion) goFrom(now, local time.Duration) {
 // startMotion begins run now.
 func (p *Page) startMotion(run *motion) {
 	run.as = run.key
-	run.start, run.rate, run.frames = p.Runtime.TaskNow(), 1, p.Runtime.Frames()
+	run.start, run.rate, run.frames = p.motionNow(), 1, p.Runtime.Frames()
 	if !run.key.animation {
 		run.a = css.Animation{Duration: run.takes, Delay: run.delay, Count: 1, Ease: run.ease, Before: true}
 	}
@@ -320,13 +324,18 @@ func (p *Page) startMotion(run *motion) {
 		run.born = p.motions.born + 1
 	}
 	p.putMotion(run)
+	if p.motions.spy != nil && !run.quiet {
+		p.motions.seq++
+		run.id = -p.motions.seq
+		p.motions.tell(p, run.id, "new")
+	}
 	p.advance(run, false)
 }
 
 // fresh reports whether no frame has come since run began: for scripts it still
 // waits for that.
 func (p *Page) fresh(run *motion) bool {
-	return run.frames == p.Runtime.Frames() && !run.own && p.Runtime.TaskNow()-run.start < motionFrame && run.script == nil
+	return run.frames == p.Runtime.Frames() && !run.own && p.motionNow()-run.start < motionFrame && run.script == nil
 }
 
 // stopMotion ends k before its time, if it is under way.
@@ -348,7 +357,7 @@ func (p *Page) stopMotion(k motionKey) {
 	if k = run.as; run.phase == phaseNone || run.phase == phaseAfter || !k.ofCSS() {
 		return
 	}
-	local := run.local(p.Runtime.TaskNow())
+	local := run.local(p.motionNow())
 	if k.animation {
 		p.motionEvent(k, "animationcancel", local.Seconds())
 		return
@@ -372,12 +381,29 @@ func (p *Page) motionsTold(flush bool) any {
 	if flush && (p.stylesDirty || p.Styles == nil) {
 		p.RefreshStyles()
 	}
-	var out []any
+	var out, rest []any
+	var made []*motion
 	for _, one := range m.said {
-		out = append(out, one)
+		row, _ := one.([]any)
+		switch id, _ := row[0].(int); {
+		case m.spy == nil:
+			out = append(out, one)
+		case row[1] == "new":
+			if run := m.byID(id); run != nil {
+				made = append(made, run)
+			}
+		case row[1] == "cancel":
+			out = append(out, one)
+		default:
+			rest = append(rest, one)
+		}
+	}
+	sortMotions(made)
+	for _, run := range made {
+		out = append(out, []any{run.id, "new"})
 	}
 	m.said = nil
-	return out
+	return append(out, rest...)
 }
 
 // styled is the animation of the styles that run is, nil if it is none.
@@ -412,6 +438,10 @@ func (p *Page) motionRow(run *motion) []any {
 		adds = "add"
 	}
 	ms := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
+	fresh, at := p.fresh(run), 0.0 // it begins with the frame to come
+	if !fresh {
+		at = ms(run.local(p.motionNow()))
+	}
 	count, way, fill := a.Count, "normal", "none"
 	if math.IsInf(count, 1) {
 		count = -1
@@ -432,7 +462,7 @@ func (p *Page) motionRow(run *motion) []any {
 	case a.After:
 		fill = "forwards"
 	}
-	return []any{run.id, p.JSDOM.ID(k.n), k.pseudo, kind, k.name, ms(run.local(p.Runtime.TaskNow())), !paused, p.fresh(run), ms(a.Duration), ms(a.Delay), count, way, fill, ease, adds}
+	return []any{run.id, p.JSDOM.ID(k.n), k.pseudo, kind, k.name, at, !paused, fresh, ms(a.Duration), ms(a.Delay), count, way, fill, ease, adds}
 }
 
 // motionFrames are the keyframes of run, one of CSS, as the prelude reads them.

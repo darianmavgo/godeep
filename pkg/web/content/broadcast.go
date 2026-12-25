@@ -18,6 +18,7 @@ type BroadcastBus struct {
 	home   *swHome            // where those run
 	ports  *portHub           // message ports and shared workers
 	stores []*storageWatcher  // see WatchStorage
+	sites  siteWatch          // see WatchSites
 
 	// Allowed says whether the person has allowed a site one of Permissions'
 	// kinds. It is for workers that no page has, which can't ask; nil allows

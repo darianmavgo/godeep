@@ -49,6 +49,7 @@ type Options struct {
 	Passwords      Passwords                                                         // the saved ones, to fill in forms with; nil: none are, and none are saved
 	Store          *settings.Store                                                   // optional persistent profile store for origin localStorage
 	insecure       bool                                                              // in a page that is no secure context, or itself none
+	passkeys       *passkeys                                                         // of the page around it
 	srcdoc         bool                                                              // it is the markup of an iframe
 	blank          bool                                                              // it is the empty page of an iframe without an address
 	mime           string                                                            // of a file that isn't a page, for scripts
@@ -123,6 +124,7 @@ type Options struct {
 	maker               *url.URL                 // see clientURL
 	place               *tabWindow               // that the page is in, nil for one of its own
 	onConsole           func(level, text string) // is told of each line of the console
+	onIssue             func(Issue)              // is told of each issue, for the page around a frame
 	Failure             error                    // that the page is there to explain: it is the browser's own
 	onSocket            func(SocketEvent)        // is told of the web sockets, in place of those that watch the page
 	// Prepare, if set, runs in the page's empty script engine before its own scripts
@@ -337,6 +339,7 @@ type Page struct {
 	fetcher             *fetch.Fetcher
 	store               *settings.Store
 	passwords           Passwords
+	passkeys            *passkeys
 	markup              map[int]*markupStream // what scripts stream into the page (sethtml.go)
 	markups             int
 	logins              logins
@@ -503,6 +506,7 @@ type Page struct {
 	maker                                 *url.URL // where the page around it came from
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
+	onIssue                               func(Issue)              // has the issues instead, those of a frame
 	onSocket                              func(SocketEvent)        // see Options.onSocket
 	socketWatch                           socketWatch
 	Failure                               error             // see Options.Failure
@@ -879,6 +883,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		fetcher:             f,
 		store:               opt.Store,
 		passwords:           opt.Passwords,
+		passkeys:            cmp.Or(opt.passkeys, &passkeys{}),
 		logins:              logins{look: true, after: opt.signed, tell: opt.onSigned},
 		sessionStorage:      opt.SessionStorage,
 		broadcast:           opt.Broadcast,
@@ -936,6 +941,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		maker:               opt.maker,
 		place:               opt.place,
 		onConsole:           opt.onConsole,
+		onIssue:             opt.onIssue,
 		onSocket:            opt.onSocket,
 		Failure:             opt.Failure,
 		prepare:             opt.Prepare,

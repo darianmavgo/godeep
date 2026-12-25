@@ -52,19 +52,24 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 	if !m.shown || len(m.run) == 0 {
 		return nil, 0
 	}
-	now := p.Runtime.TaskNow()
-	since := now - m.last
+	now := p.motionNow()
+	since := p.Runtime.TaskNow() - m.last
+	later := func(d float64) {
+		if d, ok := p.motionWait(time.Duration(d)); ok {
+			wait = minWait(wait, max(time.Millisecond, d))
+		}
+	}
 	for who, runs := range m.of {
 		moves, ends := false, false
 		for _, run := range runs {
 			at, rate := run.at(now), run.rate
 			switch {
-			case run.paused || rate > 0 && at >= run.takes || rate < 0 && at < 0:
+			case run.paused || p.MotionRate() == 0 || rate > 0 && at >= run.takes || rate < 0 && at < 0:
 			case at >= run.takes:
-				wait = minWait(wait, max(time.Millisecond, time.Duration(float64(at-run.takes)/-rate)))
+				later(float64(at-run.takes) / -rate)
 			case at < 0:
 				if rate > 0 {
-					wait = minWait(wait, max(time.Millisecond, time.Duration(float64(-at)/rate)))
+					later(float64(-at) / rate)
 				}
 			default:
 				moves = true
@@ -75,7 +80,7 @@ func (p *Page) inMotion() (movers []mover, wait time.Duration) {
 			continue
 		}
 		if !p.rendered(who) {
-			p.forget(who, now)
+			p.forget(who, p.Runtime.TaskNow())
 			continue
 		}
 		if !moves {
