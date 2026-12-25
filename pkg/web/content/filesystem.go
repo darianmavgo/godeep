@@ -62,13 +62,16 @@ type fileHub struct {
 	sites map[string]*siteFiles
 }
 
-func (h *fileHub) site(p *Page) (*siteFiles, error) {
+func (h *fileHub) site(p *Page) (*siteFiles, error) { return h.siteOf(p, p.storageKey()) }
+
+// siteOf has the files of any site of p's profile.
+func (h *fileHub) siteOf(p *Page, key string) (*siteFiles, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if s := h.sites[p.storageKey()]; s != nil {
+	if s := h.sites[key]; s != nil {
 		return s, nil
 	}
-	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: p.storageKey(), disk: &h.disk, most: p.fetcher.Mode().Get("limits.site_files_megabytes"), files: map[string]*siteFile{}}
+	s := &siteFiles{store: p.store, ctx: context.WithoutCancel(p.ctxOrBG()), name: key, disk: &h.disk, most: p.fetcher.Mode().Get("limits.site_files_megabytes"), files: map[string]*siteFile{}}
 	if s.store != nil {
 		list, err := s.store.WebFiles(s.ctx, s.name)
 		if err != nil {
@@ -81,7 +84,7 @@ func (h *fileHub) site(p *Page) (*siteFiles, error) {
 	if h.sites == nil {
 		h.sites = map[string]*siteFiles{}
 	}
-	h.sites[p.storageKey()] = s
+	h.sites[key] = s
 	return s, nil
 }
 
@@ -235,7 +238,7 @@ func (s *siteFiles) room(f *siteFile, n int64) bool {
 			all += o.size
 		}
 	}
-	return (n <= f.size || all <= s.disk.quota(s.ctx, s.store, s.most, maxSiteFiles)) && s.disk.take(s.ctx, s.store, n-f.size)
+	return (n <= f.size || all <= s.disk.quota(s.ctx, s.store, s.name, s.most, maxSiteFiles)) && s.disk.take(s.ctx, s.store, n-f.size)
 }
 
 // resize makes f n bytes long, with zeros after what it had.

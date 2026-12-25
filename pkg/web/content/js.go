@@ -2589,6 +2589,11 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return strings.Join(parts, "; "), nil
 	case "storageUsage":
 		return p.storageUsage(), nil
+	case "storageQuota": // that the developer tools have set, if any
+		if n, set := p.swHub().files.disk.override(p.storageKey()); set {
+			return float64(n), nil
+		}
+		return nil, nil
 	case "cookies":
 		at := ""
 		if len(a) > 1 {
@@ -3229,8 +3234,15 @@ func (p *Page) hostCall(a []any) (any, error) {
 				}
 			}
 		}
+		var stack []fetch.StackFrame
+		if fetch.Watching(p.ctxOrBG()) {
+			for _, s := range p.Runtime.StackFrames(200) {
+				stack = append(stack, fetch.StackFrame(s))
+			}
+		}
 		if a[0] == "fetchNow" {
 			return p.fetchNow(fetch.Request{
+				Stack:  stack,
 				Method: method, URL: u.String(), Header: reqHeader, Body: bodyBytes, Credentials: creds, Redirect: redirect,
 				InitiatorOrigin: initiatorOrigin, Mode: fetchMode, Dest: "empty", XHR: true,
 			}), nil
@@ -3295,6 +3307,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				do = func(ctx context.Context, _ fetch.Request) (*fetch.Response, error) { return early.wait(ctx) }
 			}
 			res, err := do(steps.watch(fetchCtx), fetch.Request{
+				Stack:           stack,
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,

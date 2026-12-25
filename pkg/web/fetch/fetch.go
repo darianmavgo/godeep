@@ -43,6 +43,7 @@ const DefaultUserAgent = "Gomium/0.2 (pure Go)"
 
 // Request describes an HTTP(S) request (GET, POST, PUT, PATCH, DELETE, etc.).
 type Request struct {
+	Stack           []StackFrame // of the script that asks, for the developer tools; see Watching
 	Method          string
 	URL             string
 	Header          http.Header
