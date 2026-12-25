@@ -144,10 +144,10 @@ func (p *Page) animated(st css.Step) *css.Style {
 			was := m.run[k]
 			p.stopMotion(k)
 			from, part := st.Shown, 1.0
-			if css.Same(t.Prop, from, st.New) {
+			if css.Same(t.Prop, from, st.New, t.Discrete) {
 				continue
 			}
-			if was != nil && css.Same(t.Prop, was.from, st.New) { // back to where it came from
+			if was != nil && css.Same(t.Prop, was.from, st.New, t.Discrete) { // back to where it came from
 				part = math.Abs(was.far(now)*was.part + 1 - was.part)
 				t.Duration = time.Duration(float64(t.Duration) * part).Round(time.Microsecond)
 				if t.Delay < 0 {

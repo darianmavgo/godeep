@@ -1957,12 +1957,12 @@ func computeStyle(n *dom.Node, parent *Style, matched []*Rule, pseudoElem string
 		}
 	}
 	if has(propMinHeight) {
-		if l, ok := lenVal(propMinHeight); ok && !l.ByContent() {
+		if l, ok := lenVal(propMinHeight); ok {
 			st.MinHeight = l
 		}
 	}
 	if has(propMaxHeight) {
-		if l, ok := lenVal(propMaxHeight); ok && !l.ByContent() {
+		if l, ok := lenVal(propMaxHeight); ok {
 			st.MaxHeight = l
 		}
 	}

@@ -46,3 +46,16 @@ func TestMovesStayApart(t *testing.T) {
 		t.Errorf("%q, want %q", st.Transform, want)
 	}
 }
+
+func TestCountersText(t *testing.T) {
+	var none *Counters
+	c := &Counters{Reset: []CounterOp{{"a", 0}, {"B", -2}}, Add: []CounterOp{{"x", 5}}}
+	for prop, want := range map[string]string{"counter-reset": "a 0 B -2", "counter-increment": "x 5", "counter-set": "none"} {
+		if got := c.text(prop); got != want {
+			t.Errorf("%s is %s, want %s", prop, got, want)
+		}
+		if got := none.text(prop); got != "none" {
+			t.Errorf("without counters, %s is %s", prop, got)
+		}
+	}
+}

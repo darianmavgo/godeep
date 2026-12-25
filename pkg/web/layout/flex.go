@@ -629,6 +629,10 @@ func upTo(b *Box, by, h float64) float64 {
 	if by <= 0 || b.Anon || st == nil || st.MaxHeight.Unit == css.UnitAuto {
 		return by
 	}
+	if st.MaxHeight.ByContent() {
+		_, most := heightLimits(b, h)
+		return min(by, max(0, most-b.H))
+	}
 	most, ok := css.Resolve(st.MaxHeight, st.FontSize, h)
 	if !ok {
 		return by

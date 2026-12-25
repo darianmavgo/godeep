@@ -14,6 +14,7 @@ var movingRest = []string{
 	"perspective-origin", "tab-size", "offset-distance", "zoom", "shape-outside", "shape-margin", "column-width",
 	"column-count", "column-rule-width", "column-rule-color", "caret-color", "accent-color", "-webkit-text-fill-color", "-webkit-text-stroke-color",
 	"-webkit-text-stroke-width", "text-emphasis-color", "scroll-margin-top", "scroll-padding-top", "display", "content-visibility",
+	"counter-reset", "counter-increment", "counter-set",
 }
 
 // RestTransition is a transition of a property whose values are mixed as text.
@@ -41,6 +42,13 @@ func (st Step) RestTransitions() (out []RestTransition) {
 					return "none"
 				}
 				return st.said(prop, style.Clip.written)
+			case "shape-outside":
+				if style.ShapeOutside == "" {
+					return "none"
+				}
+				return ShapeText(prop, st.said(prop, style.ShapeOutside), true)
+			case "counter-reset", "counter-increment", "counter-set":
+				return style.Counters.text(prop)
 			case "aspect-ratio":
 				return strconv.FormatFloat(style.AspectRatio, 'f', -1, 64)
 			}
@@ -97,6 +105,9 @@ func (st Step) mixRest(prop, a, b string, k float64, whole bool) (string, bool) 
 	if prop == "display" || byWord(prop) {
 		return "", false
 	}
+	if shape := prop == "clip-path" || prop == "shape-outside"; shape && strings.Contains(a+b, "-side") {
+		return "", false // how far the sides are isn't a length
+	}
 	if prop == "aspect-ratio" {
 		x, ok := ratio(a)
 		y, fine := ratio(b)
@@ -134,4 +145,26 @@ func (f Frame) computed(st Step, prop string) string {
 		f.said[prop] = v
 	}
 	return v
+}
+
+// text is one of the properties of c, which may be nil.
+func (c *Counters) text(prop string) string {
+	var ops []CounterOp
+	switch {
+	case c == nil:
+	case prop == "counter-reset":
+		ops = c.Reset
+	case prop == "counter-increment":
+		ops = c.Add
+	case prop == "counter-set":
+		ops = c.Set
+	}
+	if len(ops) == 0 {
+		return "none"
+	}
+	out := make([]string, len(ops))
+	for i, op := range ops {
+		out[i] = op.Name + " " + strconv.Itoa(op.Value)
+	}
+	return strings.Join(out, " ")
 }

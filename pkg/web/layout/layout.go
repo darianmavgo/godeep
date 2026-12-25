@@ -784,7 +784,19 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 	if heightSet && (specH > contentH || !growsWithContent(st)) {
 		contentH = specH
 	}
-	if st.MaxHeight.Unit != css.UnitAuto {
+	// byContent is a limit that goes by what is in the box, or fills the one around it.
+	byContent := func(l css.Length) float64 {
+		if l.Unit == css.UnitStretch {
+			if cbH < 0 {
+				return contentH
+			}
+			return max(0, cbH-b.Margin[0]-b.Margin[2]-pad[0]-pad[2]-bw[0]-bw[2])
+		}
+		return natural
+	}
+	if st.MaxHeight.ByContent() {
+		contentH = min(contentH, byContent(st.MaxHeight))
+	} else if st.MaxHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MaxHeight, font, cbH); ok && mh >= 0 {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]
@@ -794,7 +806,9 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 		}
 	}
-	if st.MinHeight.Unit != css.UnitAuto {
+	if st.MinHeight.ByContent() {
+		contentH = max(contentH, byContent(st.MinHeight))
+	} else if st.MinHeight.Unit != css.UnitAuto {
 		if mh, ok := css.Resolve(st.MinHeight, font, cbH); ok {
 			if st.BoxSizing == "border-box" {
 				mh -= pad[0] + pad[2] + bw[0] + bw[2]

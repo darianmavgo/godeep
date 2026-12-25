@@ -296,11 +296,11 @@ func oneAfter(a, b string) string {
 }
 
 // Same reports whether the property prop doesn't change from a to b, or does
-// so at once.
-func Same(prop string, a, b *Style) bool {
+// so at once, which discrete says is a change too.
+func Same(prop string, a, b *Style, discrete bool) bool {
 	for i := range animatables {
 		if p := &animatables[i]; p.name == prop {
-			return !p.moved(a, b)
+			return !p.moved(a, b) && !(discrete && p.other != nil && p.other(a, b))
 		}
 	}
 	return true
