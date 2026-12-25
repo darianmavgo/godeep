@@ -134,7 +134,7 @@ func (p *Page) formRequest(form, submitter *dom.Node) (to string, post *FormSubm
 		if err != nil {
 			return "", nil
 		}
-		u.RawQuery = vals.Encode(charset)
+		u.RawQuery, u.ForceQuery = vals.Encode(charset), true // also if nothing is sent
 		return u.String(), nil
 	}
 	from := p.Referral(abs, form)
@@ -234,7 +234,9 @@ func (p *Page) controlValues(form, submitter *dom.Node) (out formEntries, fields
 		switch n.Tag {
 		case "input", "textarea", "button", "select":
 		default:
-			return
+			if !n.IsField() {
+				return
+			}
 		}
 		if forms.Form(n) != form || forms.Disabled(n) {
 			return
@@ -245,6 +247,11 @@ func (p *Page) controlValues(form, submitter *dom.Node) (out formEntries, fields
 			}
 		}
 		name := n.Get("name")
+		if n.IsField() {
+			fields[len(out)] = n
+			add(name, "")
+			return
+		}
 		if n.Tag == "input" && forms.Type(n) == "image" && n == submitter {
 			if name != "" {
 				name += "."

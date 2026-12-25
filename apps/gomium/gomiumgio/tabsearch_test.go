@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/io/key"
+	"gioui.org/io/pointer"
 
 	"godeep/fs/memfs"
 	"godeep/pkg/settings"
@@ -52,7 +53,7 @@ func TestTabSearch(t *testing.T) {
 	f := &win.finder
 	names := func() (out []string) {
 		for _, it := range f.items {
-			out = append(out, it.head+it.title)
+			out = append(out, it.head+it.title+it.none)
 		}
 		return out
 	}
@@ -71,21 +72,28 @@ func TestTabSearch(t *testing.T) {
 		}
 	}
 	show()
-	is("Open Tabs", "/three", "/one", "/two", "Recently Closed", "/gone")
-	if f.sel != 1 {
+	is("Recently visited", "/three", "/one", "/two", "Recently closed", "/gone")
+	if f.sel != -1 {
 		t.Errorf("row %d is chosen", f.sel)
 	}
-	r.press(key.NameUpArrow, 0) // over the end, and over the title
-	r.run()
-	if f.sel != 5 {
-		t.Errorf("up from the first is %d", f.sel)
+	keys := func(names ...key.Name) {
+		for _, n := range names {
+			r.press(n, 0)
+			r.run()
+		}
 	}
-	r.press(key.NameDownArrow, 0)
-	r.run()
-	r.press(key.NameDownArrow, 0)
-	r.run()
-	r.press(key.NameReturn, 0)
-	r.run()
+	if keys(key.NameReturn); !f.open {
+		t.Error("Enter in the field leaves")
+	}
+	if keys(key.NameUpArrow); f.sel != 5 {
+		t.Errorf("up from the field is %d", f.sel)
+	}
+	if keys(key.NameDownArrow); f.sel != -1 {
+		t.Errorf("down from the last is %d", f.sel)
+	}
+	keys(key.NameDownArrow, key.NameLeftArrow)
+	is("Recently visited", "Recently closed", "/gone")
+	keys(key.NameRightArrow, key.NameDownArrow, key.NameDownArrow, key.NameReturn)
 	if f.open || win.tab().title() != "/one" {
 		t.Errorf("open %v, on %s", f.open, win.tab().title())
 	}
@@ -93,10 +101,11 @@ func TestTabSearch(t *testing.T) {
 	show()
 	r.router.Queue(key.EditEvent{Text: "o"})
 	r.run()
-	is("Open Tabs", "/one", "/two", "Recently Closed", "/gone")
+	is("Recently visited", "/one", "/two", "Recently closed", "/gone")
 	r.router.Queue(key.EditEvent{Text: "zz"})
 	r.run()
-	if is(); f.sel != -1 {
+	is("No results")
+	if keys(key.NameDownArrow); f.sel != -1 {
 		t.Errorf("row %d of none is chosen", f.sel)
 	}
 	r.press(key.NameEscape, 0)
@@ -118,23 +127,35 @@ func TestTabSearch(t *testing.T) {
 	if !f.open {
 		t.Fatal("the button doesn't open it")
 	}
-	click(image.Pt(f.at["Recently Closed"].Max.X-40, middle("Recently Closed").Y))
-	is("Open Tabs", "/two", "/three", "/one", "Recently Closed")
-	click(image.Pt(f.at["/two"].Max.X-32, middle("/two").Y))
-	if is("Open Tabs", "/three", "/one", "Recently Closed"); len(win.tabs) != 2 || !f.open {
+	click(middle("Recently closed"))
+	is("Recently visited", "/two", "/three", "/one", "Recently closed")
+	r.pointer(pointer.Move, float32(middle("/two").X), float32(middle("/two").Y), 0)
+	r.run()
+	click(image.Pt(f.at["/two"].Max.X-20, middle("/two").Y))
+	if is("Recently visited", "/three", "/one", "Recently closed"); len(win.tabs) != 2 || !f.open {
 		t.Errorf("%d tabs, open %v", len(win.tabs), f.open)
 	}
-	click(button)
+	click(middle("close"))
 	if f.open {
-		t.Error("the button doesn't close it")
+		t.Error("× leaves it open")
 	}
 	click(button)
-	click(image.Pt(f.at["Recently Closed"].Max.X-40, middle("Recently Closed").Y))
+	is("Recently visited", "/three", "/one", "Recently closed") // it is kept
+	click(middle("Recently closed"))
 	click(middle("/gone"))
 	if f.open || win.tab().title() != "/gone" {
 		t.Errorf("open %v, on %s", f.open, win.tab().title())
 	}
+	win.openTab(srv.URL+"/four", true)
+	r.run()
 	click(button)
+	is("Recently visited", "/gone", "/one", "/three", "Recently closed", "/two")
+	click(middle("more Recently visited"))
+	r.pick("Show all")
+	is("Recently visited", "/gone", "/one", "/three", "/four", "Recently closed", "/two")
+	if !r.gtx().Focused(&f.input) {
+		t.Error("the field has lost the focus")
+	}
 	click(image.Pt(900, 600))
 	if f.open {
 		t.Error("a click beside it leaves it open")

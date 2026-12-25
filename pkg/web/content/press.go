@@ -102,7 +102,7 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 	if layout.HasControls(target) {
 		_ = p.EnsureJS() // which works them, on a page without scripts too
 	}
-	p.keyFocus = false
+	p.ring.keys = false
 	if p.Runtime != nil && p.JSDOM != nil {
 		p.MouseMove(docX, docY)
 	}
@@ -292,10 +292,14 @@ func (p *Page) Release(docX, docY float64, currentFocus *dom.Node) (res ClickRes
 	if p.ConsumeDOMChanged() {
 		res.Changed = true
 	}
-	if p.consumePending(&res) || prevented || was.took || was.slider != nil || was.sized != nil || clicked == nil {
+	leads := p.consumePending(&res)
+	if prevented || was.took || was.slider != nil || was.sized != nil || clicked == nil || leads && p.NewTab {
 		return res
 	}
 	done := p.activate(clicked, docX, docY, currentFocus, was.downPrevented)
+	if leads && done.Navigate == "" && done.Post == nil { // else the link comes after what its script asked for
+		done.Navigate, done.From, done.Post = res.Navigate, res.From, res.Post
+	}
 	if scripts && p.sel.clicks == 2 && done.Navigate == "" {
 		_, _ = p.Runtime.Call("__interactDouble", p.JSDOM.ID(clicked), p.mouseInitJSON(clicked, docX, docY, 0, 2, 0))
 		done.Changed = p.ConsumeDOMChanged() || done.Changed

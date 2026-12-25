@@ -364,8 +364,10 @@ func (wf *webFace) add(name string, key fontKey) {
 		}
 		return s
 	}
+	// The best rule counts even if its file can't be had: the text then goes to
+	// the next family, not to this one's other weights.
 	for _, w := range wf.fs.web {
-		if w.Family == name && w.state != webFailed {
+		if w.Family == name {
 			best = min(best, score(w))
 		}
 	}

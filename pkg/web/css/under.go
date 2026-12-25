@@ -2,6 +2,7 @@ package css
 
 import (
 	"slices"
+	"strings"
 
 	"godeep/pkg/web/dom"
 )
@@ -110,6 +111,14 @@ type was struct {
 	class string
 	attrs []nameValue // the others
 	state dom.State
+	named string // the states of its own
+}
+
+func statesOf(n *dom.Node) string {
+	if n.Own == nil {
+		return ""
+	}
+	return strings.Join(n.Own.States, "\x00")
 }
 
 type nameValue struct{ name, value string }
@@ -117,7 +126,7 @@ type nameValue struct{ name, value string }
 // remember fills w for n as it is.
 func (s *Styler) remember(n *dom.Node, w *was) {
 	f := &s.rs.feat
-	w.class, w.state, w.attrs = "", n.State, nil
+	w.class, w.state, w.attrs, w.named = "", n.State, nil, statesOf(n)
 	for k, v := range n.Attr {
 		if k == "class" {
 			w.class = v
@@ -183,7 +192,11 @@ func (s *Styler) renamed(n *dom.Node, w *was) bool {
 			attr(k, v)
 		}
 	}
-	f.eachState(n, n.State^w.state, func(sc *stateCompound) {
+	changed := n.State ^ w.state
+	if statesOf(n) != w.named {
+		changed |= dom.Named
+	}
+	f.eachState(n, changed, func(sc *stateCompound) {
 		if sc.u&useBelow != 0 {
 			of = append(of, &sc.of)
 		}

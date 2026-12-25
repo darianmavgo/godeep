@@ -97,11 +97,12 @@ func historyPageHTML(list []settings.WebHistoryEntry, query string, more bool, s
 	d := struct {
 		C           historyColors
 		Product     string
+		Search      string
 		Query       string
 		Whole, Full bool
 		Icons       []template.URL
 		Days        []historyDay
-	}{C: historyPalette(light), Product: "Gomium", Query: query, Whole: query == "" && !more, Full: more}
+	}{C: historyPalette(light), Product: "Gomium", Search: iconSearch, Query: query, Whole: query == "" && !more, Full: more}
 	globe := "data:image/png;base64," + base64.StdEncoding.EncodeToString(map[bool][]byte{true: globePNG, false: globeDarkPNG}[light])
 	icons := map[string]string{} // by address of the icon
 	for _, h := range list {

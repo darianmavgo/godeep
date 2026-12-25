@@ -112,9 +112,9 @@ func (w *Tab) muteItem() menuItem {
 	site := siteOf(w.currentURL())
 	ctx, cancel := context.WithTimeout(w.ctx, time.Second)
 	defer cancel()
-	label, answer := "Mute site", "block"
+	label, answer, icon := "Mute site", "block", "volumeoff"
 	if site != "" && w.win.profile.state(ctx, site, siteSound) == "denied" {
-		label, answer = "Unmute site", "allow"
+		label, answer, icon = "Unmute site", "allow", "volumeup"
 	}
-	return menuItem{label: label, off: site == "", act: func(layout.Context) { w.win.tell(site, []string{siteSound}, answer) }}
+	return menuItem{label: label, icon: icon, off: site == "", act: func(layout.Context) { w.win.tell(site, []string{siteSound}, answer) }}
 }

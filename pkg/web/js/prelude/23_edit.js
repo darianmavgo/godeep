@@ -79,13 +79,13 @@
   const put = (parent, n, ref) => {
     if (n.nodeType === 11) { for (const c of Array.from(n.childNodes)) put(parent, c, ref); return; }
     const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: parent, ref: ref || null };
-    parent.insertBefore(n, ref || null);
+    _int.__putIn(parent, n, ref || null);
     note(op);
   };
-  const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; op.from.removeChild(n); note(op); };
+  const drop = (n) => { if (!n.parentNode) return; const op = { n, from: n.parentNode, fromRef: n.nextSibling, to: null }; _int.__takeOut(op.from, n); note(op); };
   const write = (t, at, count, s) => { if (!count && !s) return; const was = t.data; t.replaceData(at, count, s); note({ text: t, was, now: t.data }); };
   const attr = (el, name, v) => { const was = el.getAttribute(name); if (was === v) return; v === null ? el.removeAttribute(name) : setAttr(el, name, v); note({ el, name, was, now: v }); };
-  const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) n.parentNode.removeChild(n); } else if (parent !== n && !n.contains(parent)) parent.insertBefore(n, ref && ref.parentNode === parent ? ref : null); };
+  const place = (n, parent, ref) => { if (!parent) { if (n.parentNode) _int.__takeOut(n.parentNode, n); } else if (parent !== n && !n.contains(parent)) _int.__putIn(parent, n, ref && ref.parentNode === parent ? ref : null); };
   const turn = (op, back) => {
     if (op.text) op.text.data = back ? op.was : op.now;
     else if (op.el) { const v = back ? op.was : op.now; v === null ? op.el.removeAttribute(op.name) : setAttr(op.el, op.name, v); }
@@ -616,25 +616,61 @@
   };
 
   // ---- Blocks -------------------------------------------------------------
-  // linesIn are the blocks of the lines that are selected.
-  const linesIn = (host, made) => {
+  // linesIn are the blocks of the lines that are selected, but not those in what
+  // passes, which stay as they are. One that has no block of its own gets one.
+  const linesIn = (host, made, passes) => {
     const out = [], r = selection.getRangeAt(0).cloneRange(), all = Array.from(r._nodes()).filter((n) => shows(n));
     if (!all.length) all.push(at(r.startContainer, r.startOffset) || r.startContainer);
     for (const n of all) {
       if (!host.contains(n)) continue;
       let b = n === host ? host : blockOf(n, host);
+      if (passes?.(b)) continue;
       if (n === host || b === host) { b = lineIn(host, n === host ? null : n); if (made) made.add(b); }
       if (!out.includes(b)) out.push(b);
     }
     return out;
   };
+  // joinLists puts what is in the lists of the same kind next to l into it.
+  const joinLists = (l) => {
+    for (let p; (p = l.previousSibling) && p.localName === l.localName && p.isContentEditable;) { const w = where(); while (l.firstChild) put(p, l.firstChild, null); drop(l); back(w); l = p; }
+    for (let n; (n = l.nextSibling) && n.localName === l.localName && n.isContentEditable;) { const w = where(); while (n.firstChild) put(l, n.firstChild, null); drop(n); back(w); }
+    return l;
+  };
+  // switchList makes the items, which follow each other in a list, a list of the
+  // other kind; what is before and after them stays in one of the old kind.
+  const switchList = (items, tag) => {
+    const l = items[0].parentNode, w = where(), before = items[0].previousElementSibling, after = items[items.length - 1].nextElementSibling;
+    if (!before && !after) return joinLists(rename(l, tag));
+    const n = doc.createElement(tag);
+    if (!before) put(l.parentNode, n, l);
+    else {
+      put(l.parentNode, n, l.nextSibling);
+      if (after) {
+        const rest = doc.createElement(l.localName);
+        put(l.parentNode, rest, n.nextSibling);
+        while (items[items.length - 1].nextSibling) put(rest, items[items.length - 1].nextSibling, null);
+      }
+    }
+    for (const li of items) put(n, li, null);
+    back(w);
+    return joinLists(n);
+  };
   const makeList = (host, tag) => {
     const made = new Set(), lines = linesIn(host, made), items = lines.map((b) => { const li = b.closest("li"); return li && host.contains(li) && li !== host ? li : null; });
     if (items.every((li) => li && li.parentNode.localName === tag)) { for (const li of items) outOfList(li, true); return; }
+    if (items.every((li) => li)) {
+      const all = [...new Set(items)];
+      for (let i = 0, j; i < all.length; i = j) {
+        for (j = i + 1; j < all.length && all[j].parentNode === all[i].parentNode && all[j - 1].nextElementSibling === all[j];) j++;
+        if (all[i].parentNode.localName !== tag) switchList(all.slice(i, j), tag);
+      }
+      return;
+    }
     let l = null;
     lines.forEach((b, i) => {
       const w = where();
-      if (items[i]) { if (items[i].parentNode.localName !== tag) l = rename(items[i].parentNode, tag); return; }
+      if (items[i]) { l = items[i].parentNode.localName !== tag ? switchList([items[i]], tag) : joinLists(items[i].parentNode); return; }
+      if (/^(td|th)$/.test(b.localName)) l = null;
       const li = doc.createElement("li");
       const prev = b.previousElementSibling;
       if (!l && prev && prev.localName === tag && !b.previousSibling.data) l = prev;
@@ -644,6 +680,7 @@
       back(w.map((v) => (v === b ? li : v)));
       if (!selection.rangeCount || !host.contains(selection.focusNode)) start(li);
     });
+    if (l && l.isConnected) joinLists(l);
   };
   const indent = (host) => {
     const margin = "margin: 0 0 0 40px; border: none; padding: 0px;";
@@ -651,8 +688,15 @@
     for (const b of linesIn(host)) {
       const w = where(), li = b.closest("li");
       if (li && host.contains(li) && li !== host) {
-        const l = li.parentNode, p = li.previousElementSibling;
-        if (p && list(p)) put(p, li, null); else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
+        const l = li.parentNode, p = li.previousElementSibling, next = li.nextElementSibling;
+        if (p && list(p)) put(p, li, null);
+        else if (next && next.localName === l.localName) put(next, li, next.firstChild);
+        else { const n = doc.createElement(l.localName); put(l, n, li); put(n, li, null); }
+      } else if (/^(td|th)$/.test(b.localName)) {
+        q = doc.createElement("blockquote");
+        ownStyle(q, margin);
+        while (b.firstChild) put(q, b.firstChild, null);
+        put(b, q, null);
       } else {
         if (!q || q.nextElementSibling !== b) { q = doc.createElement("blockquote"); ownStyle(q, margin); put(b.parentNode, q, b); }
         put(q, b, null);
@@ -661,11 +705,13 @@
     }
   };
   const outdent = (host) => {
-    for (const b of linesIn(host)) {
+    const inside = (b, what) => { const e = b.closest(what); return e && e !== host && host.contains(e); };
+    for (const b of linesIn(host, null, (b) => !inside(b, "li") && !inside(b, "blockquote"))) {
       const w = where(), li = b.closest("li"), q = b.closest("blockquote");
       if (li && host.contains(li) && li !== host) { outOfList(li, true); continue; }
       if (q && host.contains(q) && q !== host) { alone(b, q); unwrap(q); back(w); }
     }
+    return true;
   };
   const insertHTML = (host, html) => {
     cutSelected(host);
@@ -708,7 +754,12 @@
   };
 
   // ---- Commands -----------------------------------------------------------
-  const align = (v) => (host) => { for (const b of linesIn(host)) { const s = b.getAttribute("style"); const rest = (s || "").split(";").map((x) => x.trim()).filter((x) => x && !/^text-align\s*:/i.test(x)); attr(b, "style", rest.concat("text-align: " + v).join("; ") + ";"); } };
+  // aligned is where the lines of a block are, whatever says so.
+  const aligned = (b) => {
+    const s = g.getComputedStyle(b), a = s.textAlign.replace("-webkit-", ""), first = s.direction === "rtl" ? "right" : "left";
+    return a === "start" || a === "auto" ? first : a === "end" ? (first === "left" ? "right" : "left") : a;
+  };
+  const align = (v) => (host) => { for (const b of linesIn(host, null, (b) => aligned(b) === v)) { const s = b.getAttribute("style"); const rest = (s || "").split(";").map((x) => x.trim()).filter((x) => x && !/^text-align\s*:/i.test(x)); attr(b, "style", rest.concat("text-align: " + v).join("; ") + ";"); } return true; };
   const one = (kind, f) => (host, v) => edit(host, kind, null, () => f(host, v), { quiet: true });
   const commands = {
     inserttext: (h, v) => { v = v.replace(/\r\n?/g, "\n"); if (v.includes("\n")) { v.split("\n").forEach((l, i) => { if (i) edit(h, "insertText", null, () => paragraph(h), { quiet: true }); if (l) insert(h, l, true); }); return true; } return v !== "" ? insert(h, v, true) : erase(h, "here", "insertText", true); },
@@ -860,7 +911,9 @@
     }
   };
   // The caret is in what has got the focus, at its start if it wasn't there.
-  _int.__focusedArea = (el) => { _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
+  const typeable = (el) => el.localName === "textarea" || el.localName === "input" && /^(email|number|password|search|tel|text|url)$/.test(el.type);
+  // In a field to type in it is of the field's own, and just before the field for others.
+  _int.__focusedArea = (el) => { if (typeable(el) && el.getRootNode() === doc) caret(el.parentNode, indexOf(el)); _int.__inField = /^(input|textarea)$/.test(el.localName); if (hostOf(el) === el && !(selection.rangeCount && el.contains(selection.focusNode))) el.localName === "canvas" ? selection.removeAllRanges() : caret(...first(el)); };
 
   // A script that puts the caret in what is edited gives it the focus.
   _int.__picked = (told) => {
@@ -869,11 +922,26 @@
     if (host && host !== _int.__focusedOrBody() && host !== doc.body) host.focus({ preventScroll: true });
   };
 
+  // leftwards reports whether what comes next is on the left: for characters where
+  // the text around the focus is written that way, and else in such a block.
+  const ofRTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/, strong = /[\p{L}\u0590-\u08ff]/u;
+  const leftwards = (by, root) => {
+    const n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, root), s = g.getComputedStyle(block);
+    if (by === "character" && isText(n)) {
+      const c = [n.data[o], n.data[o - 1]].find((c) => c && strong.test(c));
+      if (c) return ofRTL.test(c);
+    }
+    if (s.unicodeBidi === "plaintext") { const c = strong.exec(block.textContent); if (c) return ofRTL.test(c[0]); }
+    return s.direction === "rtl";
+  };
   // modify moves the selection as a key would.
   g.Selection.prototype.modify = function modify(alter, direction, granularity) {
     if (!selection.rangeCount) return;
     const root = hostOf(selection.focusNode) || doc.body;
-    const back_ = /^(backward|left)$/.test(String(direction).toLowerCase());
+    direction = String(direction).toLowerCase();
+    if (!/^(extend|move)$/i.test(alter) || !/^(forward|backward|left|right)$/.test(direction)) return;
+    const across = direction === "left" || direction === "right";
+    const back_ = /^(backward|left)$/.test(direction) !== (across && leftwards(String(granularity).toLowerCase(), root));
     const how = { character: ["left", "right"], word: ["wordleft", "wordright"], line: ["up", "down"], lineboundary: ["home", "end"], sentence: ["paragraphstart", "paragraphend"], paragraph: ["up", "down"], sentenceboundary: ["paragraphstart", "paragraphend"], paragraphboundary: ["paragraphstart", "paragraphend"], documentboundary: ["top", "bottom"] }[String(granularity).toLowerCase()];
     if (!how) return;
     move(root, how[back_ ? 0 : 1], String(alter).toLowerCase() === "extend");

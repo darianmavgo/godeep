@@ -2,8 +2,8 @@ package gomiumgio
 
 import (
 	"image"
-	"image/color"
 
+	"gioui.org/font"
 	"gioui.org/io/event"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
@@ -20,9 +20,12 @@ import (
 const (
 	accountW      = unit.Dp(328)
 	accountMargin = unit.Dp(12)
-	accountRowH   = unit.Dp(40)
-	accountFace   = unit.Dp(68) // kIdentityInfoImageSize
+	accountRowH   = unit.Dp(28)
+	accountFace   = unit.Dp(56)
 )
+
+// signInURL is where a person signs in to Google.
+const signInURL = "https://accounts.google.com/"
 
 type accountCard struct {
 	tab         *Tab // nil: it is not shown
@@ -54,7 +57,7 @@ func (w *Tab) accountOverlay(gtx layout.Context) {
 	switch {
 	case c.signIn.Clicked(gtx):
 		c.tab = nil
-		w.win.openTab("https://accounts.google.com/", true)
+		w.win.openTab(signInURL, true)
 		return
 	case c.pws.Clicked(gtx):
 		c.tab = nil
@@ -81,22 +84,26 @@ func (w *Tab) accountOverlay(gtx layout.Context) {
 
 func (w *Tab) accountInside(gtx layout.Context, width int, at map[string]image.Rectangle) int {
 	c, m := &w.win.account, gtx.Dp(accountMargin)
-	middle := func(s string, size unit.Sp, col color.NRGBA, y, high int) {
-		x := (width - w.win.labelWidth(gtx, s, size)) / 2
-		w.win.labelMid(gtx, s, size, col, image.Rect(max(m, x), y, width-m, y+high))
-	}
 	face, high := gtx.Dp(accountFace), gtx.Dp(36)
-	box := image.Rect(m, m, width-m, m+gtx.Dp(24+8+20+12+28)+face+high)
+	box := image.Rect(m, m, width-m, m+gtx.Dp(125)+high)
+	card, round := w.win.shade(0x0c), w.pal.page
+	if !w.pal.light {
+		card, round = rgb(0x2d3138), rgb(0x1d1e23)
+	}
 	st := op.Offset(box.Min).Push(gtx.Ops)
-	rrect(gtx, box.Size(), gtx.Dp(16), w.win.shade(0x14))
+	rrect(gtx, box.Size(), gtx.Dp(8), card)
 	st.Pop()
-	y := box.Min.Y + gtx.Dp(24)
-	drawIcon(gtx, "account", image.Pt(width/2, y+face/2), face, w.pal.icon)
-	y += face + gtx.Dp(8)
-	middle("Your Gomium", 14, w.pal.ink, y, gtx.Dp(20))
-	y += gtx.Dp(20 + 12)
+	y := m + gtx.Dp(12)
+	st = op.Offset(image.Pt((width-face)/2, y)).Push(gtx.Ops)
+	rrect(gtx, image.Pt(face, face), face/2, round)
+	st.Pop()
+	drawIcon(gtx, "account", image.Pt(width/2, y+face/2), gtx.Dp(28), w.pal.icon)
+	name, mid := "Your Gomium", gtx.Dp(99)
+	x := (width - w.win.weighedWidth(gtx, name, 13, font.Medium)) / 2
+	w.win.labelMidIn(gtx, medium, name, 13, w.pal.ink, image.Rect(max(m, x), mid-gtx.Dp(10), width-m, mid+gtx.Dp(10)))
+	y = mid + gtx.Dp(10+12)
 	says := "Sign in to Google"
-	wide := w.win.labelWidth(gtx, says, 13) + gtx.Dp(32)
+	wide := w.win.weighedWidth(gtx, says, 13, font.Medium) + gtx.Dp(32)
 	at["sign in"] = image.Rect((width-wide)/2, y, (width+wide)/2, y+high)
 	w.textButton(gtx, &c.signIn, at["sign in"], says, w.pal.accent, w.pal.onAccent())
 
@@ -104,11 +111,10 @@ func (w *Tab) accountInside(gtx layout.Context, width int, at map[string]image.R
 	row := gtx.Dp(accountRowH)
 	at["passwords"] = image.Rect(0, y, width, y+row)
 	w.hoverRow(gtx, &c.pws, at["passwords"], func(gtx layout.Context) {
-		x := gtx.Dp(16 + 12)
-		drawIcon(gtx, "password", image.Pt(x+gtx.Dp(10), row/2), gtx.Dp(20), w.pal.icon)
-		w.win.labelMid(gtx, "Passwords and autofill", 13, w.pal.ink, image.Rect(x+gtx.Dp(20+12), 0, width-m, row))
+		drawIcon(gtx, "passwords", image.Pt(gtx.Dp(37), row/2), gtx.Dp(16), w.pal.icon)
+		w.win.labelMid(gtx, "Passwords and autofill", 12, w.pal.ink, image.Rect(gtx.Dp(57), 0, width-m, row))
 	})
-	return y + row + gtx.Dp(8)
+	return y + row + gtx.Dp(10)
 }
 
 // shutAccount closes the card for Escape, and reports whether it was there.

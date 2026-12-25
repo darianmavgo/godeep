@@ -2,6 +2,7 @@ package gomiumgio
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -22,32 +23,72 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
+
+	"godeep/pkg/settings"
 )
 
-// The panel that finds a tab among those that are open or were closed
-// (chrome/browser/resources/tab_search).
+// The panel that finds a tab among those that are open or were closed, at the
+// window's left edge (chrome/browser/resources/organizer_panel). Groups of tabs
+// and tabs of other devices are missing.
 const (
 	searchW       = unit.Dp(320)
-	searchFieldH  = unit.Dp(60)
-	searchRowH    = unit.Dp(48)
-	searchLeast   = 5.5 // rows, however low the window is
-	searchClosed  = 8   // closed tabs shown while nothing is typed
+	searchTopH    = unit.Dp(40) // with ×
+	searchFieldY  = unit.Dp(44)
+	searchFieldH  = unit.Dp(36)
+	searchListY   = unit.Dp(92)
+	searchHeadH   = unit.Dp(38)
+	searchRowH    = unit.Dp(52)
+	searchLineH   = unit.Dp(17)
+	searchNoneH   = unit.Dp(32)
+	searchSome    = 3 // rows of a part, until all are wanted
 	searchLongest = 400
 )
 
+// The two parts of the list.
+const (
+	partVisited = iota
+	partClosed
+)
+
+var partNames = [2]string{"Recently visited", "Recently closed"}
+
 type tabFinder struct {
-	open   bool
-	begun  bool // it has had the focus
-	input  widget.Editor
-	folded bool // the closed tabs are
-	fold   widget.Clickable
-	list   widget.List
-	items  []foundItem
-	sel    int // in items, -1: none
-	rows   map[any]*foundRow
-	tag    bool
-	at     map[string]image.Rectangle // for tests, below the tab strip
-	area   image.Rectangle
+	open  bool
+	begun bool // it has had the focus
+	input widget.Editor
+	parts [2]finderPart
+	fold  [2]widget.Clickable
+	more  [2]widget.Clickable
+	shut  widget.Clickable
+	items []foundItem
+	sel   int // in items, -1: the field
+	rows  map[any]*foundRow
+	tag   bool
+	wheel bool
+	from  int                        // how far the list is scrolled
+	at    map[string]image.Rectangle // for tests, in the window
+	area  image.Rectangle
+}
+
+// finderPart is how a person left a part of the list. It is kept.
+type finderPart struct {
+	Folded bool `json:"folded,omitempty"`
+	All    bool `json:"all,omitempty"`
+}
+
+func finderParts(st *settings.Store) settings.Table[[2]finderPart] {
+	return settings.ForPackage[[2]finderPart](st, "godeep/apps/gomium/gomiumgio")
+}
+
+const finderKey = "tab_search"
+
+func (w *Window) keepParts() {
+	if w.opt.Store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = finderParts(w.opt.Store).Put(ctx, finderKey, w.finder.parts)
 }
 
 // foundRow is what a row keeps from one picture to the next.
@@ -56,9 +97,14 @@ type foundRow struct {
 	icon       tabIcon
 }
 
-// foundItem is a row: the title of a part, a tab, or a closed one.
+// foundItem is a row: the title of a part, a tab, a closed one, or what says that
+// there is none.
 type foundItem struct {
 	head  string
+	none  string
+	part  int
+	line  bool   // a line is over it
+	sound string // the icon
 	title string
 	host  string
 	at    string
@@ -165,91 +211,105 @@ func foundTabs(q string, all []foundItem) []foundItem {
 	return out
 }
 
-// find fills the list, and says which row is the first to choose.
-func (f *tabFinder) find(gtx layout.Context, w *Window) (first int) {
+// find fills the list.
+func (f *tabFinder) find(gtx layout.Context, w *Window) {
 	q := f.input.Text()
-	var open, loud, closed []foundItem
+	var all [2][]foundItem
 	seen := map[string]bool{}
-	for i, t := range w.tabs {
+	here := w.tab()
+	for _, t := range w.tabs {
 		at := t.currentURL()
 		seen[at] = true
 		when := t.shownAt
-		if i == w.cur || when.IsZero() {
+		if t == here && !t.came.IsZero() {
+			when = t.came
+		}
+		if when.IsZero() {
 			when = gtx.Now
 		}
-		open = append(open, foundItem{title: t.title(), host: foundHost(at), at: at, when: when, tab: t})
+		all[partVisited] = append(all[partVisited], foundItem{title: t.title(), host: foundHost(at), at: at, when: when, tab: t, sound: t.soundIcon(gtx)})
 	}
-	// The one before this one comes first; this one is the last to want.
-	slices.SortStableFunc(open, func(a, b foundItem) int {
-		if here := w.tab(); a.tab == here || b.tab == here {
-			if a.tab == here {
-				return 1
-			}
-			return -1
+	// Those with sound first, and this one is the last to want.
+	rank := func(it foundItem) int {
+		switch {
+		case it.sound != "":
+			return 0
+		case it.tab == here:
+			return 2
 		}
-		return cmp.Compare(b.tab.shown, a.tab.shown)
+		return 1
+	}
+	slices.SortStableFunc(all[partVisited], func(a, b foundItem) int {
+		return cmp.Or(rank(a)-rank(b), cmp.Compare(b.tab.shown, a.tab.shown))
 	})
-	next := open[0].tab
-	if q == "" {
-		var quiet []foundItem
-		for _, it := range open {
-			if it.tab.soundIcon(gtx) != "" {
-				loud = append(loud, it)
-			} else {
-				quiet = append(quiet, it)
-			}
-		}
-		open = quiet
-	}
 	for _, e := range slices.Backward(w.profile.recentlyClosed()) {
 		for k, c := range e.tabs {
 			if at := c.history[c.at]; !seen[at] && !isHomeURL(at) {
 				seen[at] = true
-				closed = append(closed, foundItem{title: c.name(), host: foundHost(at), at: at, when: e.gone, entry: [2]int{e.id, k}})
+				all[partClosed] = append(all[partClosed], foundItem{title: c.name(), host: foundHost(at), at: at, when: e.gone, entry: [2]int{e.id, k}})
 			}
 		}
 	}
-	open, closed = foundTabs(q, open), foundTabs(q, closed)
-	if q == "" {
-		closed = closed[:min(len(closed), searchClosed)]
-	}
 	f.items = f.items[:0]
-	for _, part := range []struct {
-		name string
-		in   []foundItem
-	}{{"Audio & Video", loud}, {"Open Tabs", open}, {"Recently Closed", closed}} {
-		if len(part.in) == 0 {
+	for p, items := range all {
+		items = foundTabs(q, items)
+		if q != "" && len(items) == 0 {
 			continue
 		}
-		f.items = append(f.items, foundItem{head: part.name})
-		if part.name != "Recently Closed" || !f.folded {
-			f.items = append(f.items, part.in...)
+		f.items = append(f.items, foundItem{head: partNames[p], part: p, line: len(f.items) > 0})
+		switch {
+		case q != "":
+			f.items = append(f.items, items...)
+		case f.parts[p].Folded:
+		case len(items) == 0:
+			f.items = append(f.items, foundItem{none: "No recently closed tabs"})
+		case f.parts[p].All:
+			f.items = append(f.items, items...)
+		default:
+			f.items = append(f.items, someOf(items)...)
 		}
 	}
-	if q == "" {
-		return max(1, slices.IndexFunc(f.items, func(it foundItem) bool { return it.tab == next }))
+	if len(f.items) == 0 {
+		f.items = append(f.items, foundItem{none: "No results"})
 	}
-	return 1
 }
 
-// step goes to the next row to choose, over the titles and the ends.
+// someOf is getFilteredItems_: three, or four if some of them have sound.
+func someOf(items []foundItem) []foundItem {
+	loud := 0
+	for loud < len(items) && loud <= searchSome && items[loud].sound != "" {
+		loud++
+	}
+	if loud > 0 {
+		return items[:min(len(items), searchSome+1)]
+	}
+	return items[:min(len(items), searchSome)]
+}
+
+// step goes to the next row, and over the ends through the field.
 func (f *tabFinder) step(by int) {
-	n := len(f.items)
-	for range n {
-		if f.sel = ((f.sel+by)%n + n) % n; f.items[f.sel].head == "" {
+	n := len(f.items) + 1
+	for {
+		if f.sel = (f.sel+1+by+n)%n - 1; f.sel < 0 || f.items[f.sel].none == "" {
 			return
 		}
 	}
-	f.sel = -1
 }
 
-func (f *tabFinder) show() {
+func (w *Window) showFinder() {
+	f := &w.finder
 	if f.open {
 		return
 	}
-	*f = tabFinder{open: true, sel: -1, rows: map[any]*foundRow{}, folded: f.folded}
+	*f = tabFinder{open: true, sel: -1, rows: map[any]*foundRow{}, parts: f.parts}
+	if w.opt.Store != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if p, ok, err := finderParts(w.opt.Store).Get(ctx, finderKey); ok && err == nil {
+			f.parts = p
+		}
+	}
 	f.input.SingleLine, f.input.Submit, f.input.MaxLen = true, true, searchLongest
-	f.list.Axis = layout.Vertical
 }
 
 // take shows the tab of a row, or opens the closed one again.
@@ -263,6 +323,12 @@ func (w *Window) take(gtx layout.Context, it foundItem) {
 	gtx.Execute(key.FocusCmd{Tag: &w.tab().web.viewTag})
 }
 
+// foldPart shows or hides a part's rows.
+func (w *Window) foldPart(p int) {
+	w.finder.parts[p].Folded = !w.finder.parts[p].Folded
+	w.keepParts()
+}
+
 // finderEvents does what was typed and clicked, and reports whether the panel
 // is still there.
 func (w *Window) finderEvents(gtx layout.Context) bool {
@@ -270,67 +336,92 @@ func (w *Window) finderEvents(gtx layout.Context) bool {
 	if !f.begun {
 		f.begun = true
 		gtx.Execute(key.FocusCmd{Tag: &f.input})
-		f.sel = f.find(gtx, w)
+		f.find(gtx, w)
 	}
 	for {
 		ev, ok := gtx.Event(pointer.Filter{Target: &f.tag, Kinds: pointer.Press})
 		if !ok {
 			break
 		}
-		if e, ok := ev.(pointer.Event); ok && !e.Position.Round().In(f.area) && !e.Position.Round().In(w.searchAt) {
+		if e, ok := ev.(pointer.Event); ok && !e.Position.Round().In(f.area) && len(w.menu.items) == 0 {
 			f.open = false // the press is still what it is there
 			return false
 		}
 	}
 	for {
-		var filters []event.Filter
-		for _, n := range []key.Name{key.NameUpArrow, key.NameDownArrow, key.NameHome, key.NameEnd, key.NameReturn, key.NameEnter} {
-			filters = append(filters, key.Filter{Focus: &f.input, Name: n})
-		}
-		for _, n := range []key.Name{"N", "P"} {
-			filters = append(filters, key.Filter{Focus: &f.input, Name: n, Required: key.ModCtrl})
+		filters := []event.Filter{key.Filter{Focus: &f.input, Name: key.NameUpArrow}, key.Filter{Focus: &f.input, Name: key.NameDownArrow}}
+		if f.sel >= 0 {
+			for _, n := range []key.Name{key.NameLeftArrow, key.NameRightArrow, key.NameReturn, key.NameEnter} {
+				filters = append(filters, key.Filter{Focus: &f.input, Name: n})
+			}
 		}
 		ev, ok := gtx.Event(filters...)
 		if !ok {
 			break
 		}
 		e, ok := ev.(key.Event)
-		if !ok || e.State != key.Press || f.sel < 0 {
+		if !ok || e.State != key.Press {
 			continue
 		}
-		switch e.Name {
-		case key.NameUpArrow, "P":
-			f.step(-1)
-		case key.NameDownArrow, "N":
-			f.step(1)
-		case key.NameHome:
-			f.sel = -1
-			f.step(1)
-		case key.NameEnd:
-			f.sel = 0
-			f.step(-1)
-		default:
-			w.take(gtx, f.items[f.sel])
-			return false
+		var it foundItem
+		if f.sel >= 0 {
+			it = f.items[f.sel]
 		}
+		switch e.Name {
+		case key.NameUpArrow:
+			f.step(-1)
+		case key.NameDownArrow:
+			f.step(1)
+		case key.NameLeftArrow, key.NameRightArrow:
+			if it.head != "" && f.input.Len() == 0 && f.parts[it.part].Folded == (e.Name == key.NameRightArrow) {
+				w.foldPart(it.part)
+			}
+		default:
+			if it.head == "" {
+				w.take(gtx, it)
+				return false
+			}
+			if f.input.Len() == 0 {
+				w.foldPart(it.part)
+			}
+		}
+		f.find(gtx, w)
 		f.follow(gtx)
 	}
-	typed := false
 	for {
 		ev, ok := f.input.Update(gtx)
 		if !ok {
 			break
 		}
 		if _, ok := ev.(widget.ChangeEvent); ok {
-			typed = true
+			f.sel, f.from = -1, 0
 		}
 	}
-	if f.fold.Clicked(gtx) {
-		f.folded = !f.folded
+	for {
+		ev, ok := gtx.Event(pointer.Filter{Target: &f.wheel, Kinds: pointer.Scroll, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}})
+		if !ok {
+			break
+		}
+		if e, ok := ev.(pointer.Event); ok {
+			f.from += int(e.Scroll.Y)
+		}
+	}
+	if f.shut.Clicked(gtx) {
+		f.open = false
+		gtx.Execute(key.FocusCmd{Tag: &w.tab().web.viewTag})
+		return false
+	}
+	for p := range f.fold {
+		if f.more[p].Clicked(gtx) {
+			w.partMenu(p)
+		}
+		if f.fold[p].Clicked(gtx) && f.input.Len() == 0 {
+			w.foldPart(p)
+		}
 	}
 	for _, it := range f.items {
 		r := f.rows[it.id()]
-		if it.head != "" || r == nil {
+		if it.head != "" || it.none != "" || r == nil {
 			continue
 		}
 		if shut := r.shut.Clicked(gtx); shut && it.tab != nil {
@@ -346,39 +437,69 @@ func (w *Window) finderEvents(gtx layout.Context) bool {
 			return false
 		}
 	}
-	first := f.find(gtx, w)
-	switch n := len(f.items); {
-	case typed:
-		f.sel, f.list.Position = first, layout.Position{}
-		if n == 0 {
-			f.sel = -1
-		}
-	case f.sel >= n:
-		f.sel = 0
-		f.step(-1)
-	case f.sel >= 0 && f.items[f.sel].head != "":
-		f.step(1)
+	f.find(gtx, w)
+	if f.sel >= len(f.items) || f.sel >= 0 && f.items[f.sel].none != "" {
+		f.sel = -1
 	}
 	return true
 }
 
-// follow scrolls the list to the chosen row.
-func (f *tabFinder) follow(gtx layout.Context) {
-	p, row := &f.list.Position, gtx.Dp(searchRowH)
-	high := f.at["list"].Dy()
-	top := (f.sel - 1) * row // with the title over the first
-	if f.items[max(0, f.sel-1)].head == "" {
-		top = f.sel * row
+// partMenu is what ⋮ beside a part's name opens.
+func (w *Window) partMenu(p int) {
+	f := &w.finder
+	show := func(all bool) func(layout.Context) {
+		return func(gtx layout.Context) {
+			f.parts[p].All = all
+			w.keepParts()
+			gtx.Execute(key.FocusCmd{Tag: &f.input})
+		}
 	}
-	if now := p.First*row + p.Offset; top < now {
-		p.First, p.Offset = top/row, top%row
-	} else if low := (f.sel+1)*row - high; low > now {
-		p.First, p.Offset = low/row, low%row
-	}
-	p.BeforeEnd = true
+	at := f.at["more "+partNames[p]]
+	w.menu.show(image.Pt(at.Min.X, at.Max.Y), 0, []menuItem{
+		{label: "Show most recent", check: true, on: !f.parts[p].All, act: show(false)},
+		{label: "Show all", check: true, on: f.parts[p].All, act: show(true)},
+	})
 }
 
-// layoutFinder draws the panel under its button.
+// high is how high a row is, with the line over it.
+func (it *foundItem) high(gtx layout.Context) int {
+	h := gtx.Dp(searchRowH)
+	switch {
+	case it.none != "":
+		h = gtx.Dp(searchNoneH)
+	case it.head != "":
+		h = gtx.Dp(searchHeadH)
+	}
+	if it.line {
+		h += gtx.Dp(searchLineH)
+	}
+	return h
+}
+
+// follow scrolls the list to the chosen row.
+func (f *tabFinder) follow(gtx layout.Context) {
+	if f.sel < 0 {
+		f.from = 0
+		return
+	}
+	y := 0
+	for i := range f.sel {
+		y += f.items[i].high(gtx)
+	}
+	f.from = min(f.from, y)
+	f.from = max(f.from, y+f.items[f.sel].high(gtx)-(f.area.Dy()-gtx.Dp(searchListY)))
+}
+
+// finderColors are those of the panel: behind it, of the field and lines, and of
+// what isn't a title.
+func (w *Window) finderColors() (bg, field, line, dim color.NRGBA) {
+	if w.pal.light {
+		return rgb(0xf3f6fc), rgb(0xffffff), rgb(0xd3e3fd), rgb(0x474747)
+	}
+	return rgb(0x272b31), rgb(0x363840), rgb(0x363840), rgb(0xc2c3cc)
+}
+
+// layoutFinder draws the panel over the window's left side.
 func (w *Window) layoutFinder(gtx layout.Context) {
 	f := &w.finder
 	if !f.open || !w.finderEvents(gtx) {
@@ -389,132 +510,189 @@ func (w *Window) layoutFinder(gtx layout.Context) {
 		defer pointer.PassOp{}.Push(gtx.Ops).Pop()
 		event.Op(gtx.Ops, &f.tag)
 	}()
-	at := image.Pt(w.searchAt.Min.X, w.searchAt.Max.Y+gtx.Dp(2))
-	f.area = w.tab().bubbleFrom(gtx, at, &f.at, searchW, func(gtx layout.Context, width int, in map[string]image.Rectangle) int {
-		return w.finderInside(gtx, width, gtx.Constraints.Max.Y-at.Y-gtx.Dp(8), in)
-	})
-}
+	size := image.Pt(min(gtx.Dp(searchW), gtx.Constraints.Max.X), gtx.Constraints.Max.Y)
+	f.area, f.at = image.Rectangle{Max: size}, map[string]image.Rectangle{}
+	bg, fieldBG, line, dim := w.finderColors()
+	softShadow(gtx, size, gtx.Dp(8))
+	defer clip.RRect{Rect: f.area, NE: gtx.Dp(8), SE: gtx.Dp(8)}.Push(gtx.Ops).Pop()
+	fill(gtx, bg, size)
+	event.Op(gtx.Ops, f) // what is under it hears nothing
+	for {
+		if _, ok := gtx.Event(pointer.Filter{Target: f, Kinds: pointer.Press | pointer.Release | pointer.Move | pointer.Scroll,
+			ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}, ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20}}); !ok {
+			break
+		}
+	}
+	pointer.CursorDefault.Add(gtx.Ops)
 
-func (w *Window) finderInside(gtx layout.Context, width, room int, at map[string]image.Rectangle) int {
-	f := &w.finder
-	side, high, row := gtx.Dp(20), gtx.Dp(searchFieldH), gtx.Dp(searchRowH)
-	drawIcon(gtx, "search", image.Pt(side+gtx.Dp(10), high/2), gtx.Dp(20), w.pal.icon)
-	field := image.Rect(side+gtx.Dp(20+12), 0, width-side, high)
-	at["field"] = field
+	d := gtx.Dp(32)
+	f.at["close"] = image.Rect(size.X-gtx.Dp(4)-d, gtx.Dp(4), size.X-gtx.Dp(4), gtx.Dp(4)+d)
+	w.iconButton(gtx, &f.shut, f.at["close"], "close", 20, d/2, color.NRGBA{}, dim, true)
+	w.hint(&f.shut, "Close")
+
+	field := image.Rect(gtx.Dp(12), gtx.Dp(searchFieldY), size.X-gtx.Dp(12), gtx.Dp(searchFieldY+searchFieldH))
+	f.at["field"] = field
+	if gtx.Focused(&f.input) && f.sel < 0 {
+		ring := field.Inset(-gtx.Dp(3))
+		w.roundAt(gtx, ring, w.pal.accent)
+		w.roundAt(gtx, ring.Inset(max(1, gtx.Dp(1.5))), fieldBG)
+	} else {
+		w.roundAt(gtx, field, fieldBG)
+	}
+	drawIcon(gtx, "search", image.Pt(gtx.Dp(30), (field.Min.Y+field.Max.Y)/2), gtx.Dp(20), w.pal.icon)
+	text := field
+	text.Min.X, text.Max.X = gtx.Dp(50), size.X-gtx.Dp(28)
 	if f.input.Len() == 0 {
-		w.labelMid(gtx, "Search Tabs", 12, w.pal.dim, field)
-		keys := keysFor(cmdTabSearch)
-		end := field
-		end.Min.X = field.Max.X - w.labelWidth(gtx, keys, 12)
-		w.labelMid(gtx, keys, 12, w.pal.dim, end)
+		w.labelMid(gtx, "Search Tabs", 12, w.pal.ink, text)
+		keys := keysText(keysFor(cmdTabSearch))
+		end := text
+		end.Min.X = text.Max.X - w.labelWidth(gtx, keys, 13)
+		w.labelMid(gtx, keys, 13, dim, end)
 	}
 	func() {
-		defer clip.Rect(field).Push(gtx.Ops).Pop()
+		defer clip.Rect(text).Push(gtx.Ops).Pop()
 		gtx := gtx
-		gtx.Constraints = layout.Constraints{Min: image.Pt(field.Dx(), 0), Max: field.Size()}
+		gtx.Constraints = layout.Constraints{Min: image.Pt(text.Dx(), 0), Max: text.Size()}
 		e := material.Editor(w.th, &f.input, "")
 		e.Font, e.TextSize = prose, 12
 		e.Color, e.SelectionColor = w.pal.ink, withAlpha(w.pal.accent, 0x60)
 		m := op.Record(gtx.Ops)
 		d := e.Layout(gtx)
 		call := m.Stop()
-		defer op.Offset(image.Pt(field.Min.X, (high-d.Size.Y)/2)).Push(gtx.Ops).Pop()
+		defer op.Offset(image.Pt(text.Min.X, text.Min.Y+(text.Dy()-d.Size.Y)/2)).Push(gtx.Ops).Pop()
 		call.Add(gtx.Ops)
 	}()
-	hline(gtx, w.pal.rule, high, width)
-	y := high + 1
-	if len(f.items) == 0 {
-		says := "No Results Found"
-		gone := gtx.Dp(12 + 16 + 12)
-		x := (width - w.labelWidth(gtx, says, 12)) / 2
-		w.labelMid(gtx, says, 12, w.pal.ink, image.Rect(x, y, width, y+gone))
-		return y + gone
+
+	list := image.Rect(0, gtx.Dp(searchListY), size.X, size.Y)
+	tall := 0
+	for i := range f.items {
+		tall += f.items[i].high(gtx)
 	}
-	tall := min(len(f.items)*row, max(room-y, int(searchLeast*float32(row))))
-	at["list"] = image.Rect(0, y, width, y+tall)
-	defer op.Offset(image.Pt(0, y)).Push(gtx.Ops).Pop()
-	gtx.Constraints = layout.Exact(image.Pt(width, tall))
-	style := material.List(w.th, &f.list)
-	style.AnchorStrategy = material.Overlay
-	style.Layout(gtx, len(f.items), func(gtx layout.Context, i int) layout.Dimensions {
-		size := image.Pt(width, row)
-		gtx.Constraints = layout.Exact(size)
-		box := image.Rectangle{Max: size}.Add(image.Pt(0, y+(i-f.list.Position.First)*row-f.list.Position.Offset))
-		if it := f.items[i]; it.head != "" {
-			at[it.head] = box
-			w.finderHead(gtx, it.head, size)
-		} else {
-			at[it.title] = box
-			w.finderRow(gtx, it, size, i == f.sel)
+	f.from = max(0, min(f.from, tall-list.Dy()))
+	defer clip.Rect(list).Push(gtx.Ops).Pop()
+	y := list.Min.Y - f.from
+	for i, it := range f.items {
+		r := image.Rect(gtx.Dp(8), y, size.X-gtx.Dp(8), y+it.high(gtx))
+		y = r.Max.Y
+		if it.line {
+			mid := r.Min.Y + gtx.Dp(8)
+			fillAt(gtx, line, image.Rect(r.Min.X+gtx.Dp(8), mid, r.Max.X-gtx.Dp(8), mid+max(1, gtx.Dp(1))))
+			r.Min.Y += gtx.Dp(searchLineH)
 		}
-		return layout.Dimensions{Size: size}
-	})
-	return y + tall
+		f.at[it.head+it.title+it.none] = r
+		switch {
+		case it.none != "":
+			w.labelMid(gtx, it.none, 12, dim, r.Add(image.Pt(gtx.Dp(16), 0)))
+		case it.head != "":
+			w.finderHead(gtx, it, r, i == f.sel)
+		default:
+			w.finderRow(gtx, it, r, i == f.sel)
+		}
+	}
+	if hidden := tall - list.Dy(); hidden > 0 {
+		bar := max(gtx.Dp(24), list.Dy()*list.Dy()/tall)
+		top := list.Min.Y + (list.Dy()-bar)*f.from/hidden
+		w.roundAt(gtx, image.Rect(size.X-gtx.Dp(6.5), top, size.X-gtx.Dp(1.5), top+bar), over(bg, w.pal.ink, 0x61))
+	}
+	defer pointer.PassOp{}.Push(gtx.Ops).Pop()
+	event.Op(gtx.Ops, &f.wheel)
 }
 
-func (w *Window) finderHead(gtx layout.Context, name string, size image.Point) {
-	side := gtx.Dp(20)
-	w.labelMid(gtx, name, 12, w.pal.dim, image.Rect(side, 0, size.X-side, size.Y))
-	if name != "Recently Closed" {
-		return
-	}
-	icon, says, d := "findup", "Collapse recently closed", gtx.Dp(24)
-	if w.finder.folded {
-		icon, says = "finddown", "Expand recently closed"
-	}
-	r := image.Rect(size.X-gtx.Dp(28)-d, (size.Y-d)/2, size.X-gtx.Dp(28), (size.Y+d)/2)
-	w.iconButton(gtx, &w.finder.fold, r, icon, 16, d/2, color.NRGBA{}, w.pal.icon, true)
-	w.hint(&w.finder.fold, says)
+// roundAt is r with round ends.
+func (w *Window) roundAt(gtx layout.Context, r image.Rectangle, c color.NRGBA) {
+	defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+	rrect(gtx, r.Size(), min(r.Dx(), r.Dy())/2, c)
 }
 
-func (w *Window) finderRow(gtx layout.Context, it foundItem, size image.Point, chosen bool) {
+// finderShade is what is under a row that the mouse or the keys are on.
+func (w *Window) finderShade(gtx layout.Context, size image.Point, on bool) {
+	if on {
+		bg, _, _, _ := w.finderColors()
+		rrect(gtx, size, gtx.Dp(8), over(bg, w.pal.ink, 0x13))
+	}
+}
+
+func (w *Window) finderHead(gtx layout.Context, it foundItem, r image.Rectangle, chosen bool) {
+	f, size, p := &w.finder, r.Size(), it.part
+	_, _, _, dim := w.finderColors()
+	still := f.input.Len() > 0 // nothing to fold while something is searched for
+	d, mid := gtx.Dp(32), size.Y/2
+	func() {
+		defer op.Offset(r.Min).Push(gtx.Ops).Pop()
+		gtx := gtx
+		gtx.Constraints = layout.Exact(size)
+		f.fold[p].Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			w.finderShade(gtx, size, !still && (chosen || f.fold[p].Hovered() || f.more[p].Hovered()))
+			w.marked(gtx, op.Offset(image.Pt(gtx.Dp(12), mid-gtx.Dp(8))), it.head, 12, font.Medium, dim, nil, size.X-gtx.Dp(80))
+			if !still {
+				icon, says := "findup", "Collapse"
+				if f.parts[p].Folded {
+					icon, says = "finddown", "Expand"
+				}
+				drawIcon(gtx, icon, image.Pt(size.X-gtx.Dp(20), mid), gtx.Dp(20), dim)
+				w.hint(&f.fold[p], says)
+			}
+			return layout.Dimensions{Size: size}
+		})
+	}()
+	if !still && !f.parts[p].Folded {
+		end := r.Max.X - gtx.Dp(36)
+		more := image.Rect(end-d, r.Min.Y+mid-d/2, end, r.Min.Y+mid+d/2)
+		f.at["more "+it.head] = more
+		w.iconButton(gtx, &f.more[p], more, "more", 16, d/2, color.NRGBA{}, dim, true)
+		w.hint(&f.more[p], "Options")
+	}
+}
+
+func (w *Window) finderRow(gtx layout.Context, it foundItem, at image.Rectangle, chosen bool) {
 	r := w.finder.rows[it.id()]
 	if r == nil {
 		r = &foundRow{}
 		w.finder.rows[it.id()] = r
 	}
-	side, d := gtx.Dp(20), gtx.Dp(24)
-	over := r.pick.Hovered() || r.shut.Hovered()
-	end := size.X - side
-	shut := image.Rect(end-d, (size.Y-d)/2, end, (size.Y+d)/2)
-	if it.tab != nil && (over || chosen) {
-		end = shut.Min.X - gtx.Dp(2)
+	_, _, _, dim := w.finderColors()
+	size, d := at.Size(), gtx.Dp(32)
+	on := chosen || r.pick.Hovered() || r.shut.Hovered()
+	shuts := it.tab != nil && on
+	end := size.X - gtx.Dp(8)
+	if shuts || it.sound != "" {
+		end = size.X - gtx.Dp(4) - d
 	}
-	r.pick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		if chosen {
-			fill(gtx, w.shade(0x24), size)
-		} else if over {
-			fill(gtx, w.shade(0x1a), size)
-		}
-		box, pic := gtx.Dp(40), gtx.Dp(16)
-		st := op.Offset(image.Pt(side, (size.Y-box)/2)).Push(gtx.Ops)
-		rrect(gtx, image.Pt(box, box), gtx.Dp(8), w.shade(0x14))
-		st.Pop()
-		mid := image.Pt(side+box/2, size.Y/2)
-		switch at := mid.Sub(image.Pt(pic/2, pic/2)); {
-		case isHomeURL(it.at):
-			drawIcon(gtx, "product", mid, pic, w.pal.dim)
-		case it.tab != nil:
-			w.drawSite(gtx, &r.icon, it.tab.web.icon(), at, pic)
-		default:
-			w.drawSite(gtx, &r.icon, w.barIcon(it.at), at, pic)
-		}
-		x := side + box + gtx.Dp(16)
-		last := end
-		if it.tab != nil {
-			if icon := it.tab.soundIcon(gtx); icon != "" {
-				last -= pic + gtx.Dp(12)
-				wide := min(last-x, w.marked(gtx, op.Offset(image.Pt(-1<<20, 0)), it.title, 12, font.Medium, w.pal.ink, it.bold[0], 1<<20))
-				drawIcon(gtx, icon, image.Pt(x+wide+gtx.Dp(3+4)+pic/2, gtx.Dp(16)), pic, w.pal.accent)
+	func() {
+		defer op.Offset(at.Min).Push(gtx.Ops).Pop()
+		gtx := gtx
+		gtx.Constraints = layout.Exact(size)
+		r.pick.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+			w.finderShade(gtx, size, on)
+			pic, mid := gtx.Dp(16), image.Pt(gtx.Dp(8+14), size.Y/2)
+			switch corner := mid.Sub(image.Pt(pic/2, pic/2)); {
+			case ownIcon(it.at) != "":
+				drawIcon(gtx, ownIcon(it.at), mid, pic, w.pal.ink)
+			case it.tab != nil:
+				w.drawSite(gtx, &r.icon, it.tab.web.icon(), corner, pic)
+			default:
+				w.drawSite(gtx, &r.icon, w.barIcon(it.at), corner, pic)
 			}
-		}
-		w.marked(gtx, op.Offset(image.Pt(x, gtx.Dp(8))), it.title, 12, font.Medium, w.pal.ink, it.bold[0], last-x)
-		w.marked(gtx, op.Offset(image.Pt(x, gtx.Dp(25))), it.host+" • "+ago(gtx.Now.Sub(it.when)), 11, font.Normal, w.pal.dim, it.bold[1], end-x)
-		return layout.Dimensions{Size: size}
-	})
-	if it.tab != nil && (over || chosen) {
-		w.iconButton(gtx, &r.shut, shut, "close", 16, d/2, color.NRGBA{}, w.pal.icon, true)
-		w.hint(&r.shut, "Close Tab")
+			says := ago(gtx.Now.Sub(it.when))
+			switch it.sound {
+			case "volumeup":
+				says = "Currently playing"
+			case "volumeoff":
+				says = "Audio muted"
+			}
+			x := gtx.Dp(42)
+			w.marked(gtx, op.Offset(image.Pt(x, gtx.Dp(9))), it.title, 13, font.Medium, w.pal.ink, it.bold[0], end-x)
+			w.marked(gtx, op.Offset(image.Pt(x, gtx.Dp(31))), says, 11, font.Normal, dim, nil, end-x)
+			if it.sound != "" && !shuts {
+				drawIcon(gtx, it.sound, image.Pt(size.X-gtx.Dp(20), size.Y/2), pic, dim)
+			}
+			return layout.Dimensions{Size: size}
+		})
+	}()
+	if shuts {
+		mid := at.Min.Y + size.Y/2
+		w.iconButton(gtx, &r.shut, image.Rect(at.Max.X-gtx.Dp(4)-d, mid-d/2, at.Max.X-gtx.Dp(4), mid+d/2), "close", 16, d/2, color.NRGBA{}, dim, true)
+		w.hint(&r.shut, "Close tab")
 	}
 }
 
@@ -525,8 +703,14 @@ func (w *Window) shade(a uint8) color.NRGBA {
 	if !w.pal.light {
 		bg = w.pal.strip
 	}
+	return over(bg, w.pal.ink, a)
+}
+
+// over is what ink with this alpha makes of bg when their numbers are mixed, as
+// in Chromium; Gio mixes light, and gets something brighter.
+func over(bg, ink color.NRGBA, a uint8) color.NRGBA {
 	mix := func(b, i uint8) uint8 { return uint8((int(b)*(255-int(a)) + int(i)*int(a)) / 255) }
-	return color.NRGBA{mix(bg.R, w.pal.ink.R), mix(bg.G, w.pal.ink.G), mix(bg.B, w.pal.ink.B), 255}
+	return color.NRGBA{mix(bg.R, ink.R), mix(bg.G, ink.G), mix(bg.B, ink.B), 255}
 }
 
 // marked draws s on one line, … at its end if it is wider than room, with the

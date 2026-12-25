@@ -37,6 +37,10 @@ type Profile struct {
 	run              func(name string, fn func())
 	own              bool // the fetcher was made here
 
+	winMu   sync.Mutex
+	windows map[*Window]bool // that are open
+	quits   int              // how often all were told to close
+
 	floatMu sync.Mutex
 	float   *content.Float // the last picture in picture
 
@@ -110,6 +114,50 @@ func (p *Profile) start(opt Options) {
 			})
 		})
 	})
+}
+
+// add notes a window, and gone that it is closed.
+func (p *Profile) add(w *Window) {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	if p.windows == nil {
+		p.windows = map[*Window]bool{}
+	}
+	p.windows[w], w.quits = true, p.quits
+}
+
+func (p *Profile) gone(w *Window) {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	delete(p.windows, w)
+}
+
+// quit closes all windows ("Exit"), each in its own next frame. One whose page
+// asks the person first stays until they agree.
+func (p *Profile) quit() {
+	p.winMu.Lock()
+	defer p.winMu.Unlock()
+	p.quits++
+	for w := range p.windows {
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// mayQuit does what quit asks for.
+func (w *Window) mayQuit() {
+	w.profile.winMu.Lock()
+	n := w.profile.quits
+	w.profile.winMu.Unlock()
+	if n == w.quits {
+		return
+	}
+	w.quits = n
+	if w.opt.Close != nil && w.MayClose() {
+		w.opt.Close()
+	}
 }
 
 // Unused is for a window that did not open after all.

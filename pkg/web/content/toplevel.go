@@ -21,17 +21,23 @@ func (p *Page) withTop(ctx context.Context) context.Context {
 // withClient is ctx for a request made by p, which may not get at local
 // addresses unless p came from one itself.
 func (p *Page) withClient(ctx context.Context) context.Context {
-	u := p.documentURL()
-	if u != nil {
+	return fetch.WithClient(ctx, p.clientURL())
+}
+
+// clientURL is where p came from. A document without an address of its own,
+// such as about:blank, a data: or a blob: one, came from where the page that made it did,
+// also if a sandbox takes its origin away.
+func (p *Page) clientURL() *url.URL {
+	if u := p.documentURL(); u != nil {
 		switch u.Scheme {
 		case "http", "https", "file", "godeep", "chrome":
-			return fetch.WithClient(ctx, u)
+			return u
 		}
 	}
 	if from, err := url.Parse(p.origin); err == nil && from.Host != "" { // of the page that made p
-		return fetch.WithClient(ctx, from)
+		return from
 	}
-	return fetch.WithClient(ctx, nil)
+	return p.maker
 }
 
 // partition is the partition of the Partitioned cookies for u in p.

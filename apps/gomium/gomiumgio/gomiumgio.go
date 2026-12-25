@@ -141,9 +141,10 @@ func rgb(c uint32) color.NRGBA {
 // Tables and tools are in the theme's face; the window is in Roboto, which is
 // Chromium's own where the system has no typeface for windows.
 var (
-	sans  = font.Font{}
-	mono  = font.Font{}
-	prose = font.Font{Typeface: "Roboto"}
+	sans   = font.Font{}
+	mono   = font.Font{}
+	prose  = font.Font{Typeface: "Roboto"}
+	medium = font.Font{Typeface: "Roboto", Weight: font.Medium}
 )
 
 // Tab is one tab's state: its page, history and loads.
@@ -159,7 +160,8 @@ type Tab struct {
 
 	viewY    int // where in the window the page begins
 	viewSize image.Point
-	shown    int // when it was shown last, by Window.shows
+	shown    int       // when it was shown last, by Window.shows
+	came     time.Time // when it became the one shown
 
 	win  *Window
 	seat *content.Window // the tab as scripts of others know it
@@ -230,7 +232,7 @@ type Tab struct {
 	dialogs   pageDialogs
 	info      siteInfo // what its site may use
 	downloads downloadLimits
-	popups    popupBar
+	blocked   blockedSigns
 	behind    atomic.Bool // another tab is shown
 	heardOf   tabSound
 	pinned    bool
@@ -407,7 +409,7 @@ func (w *Tab) navigate(target string, push bool) {
 	ctx, load := w.begin()
 	w.seq++
 	seq := w.seq
-	w.popups.asks = nil // before the next page asks
+	w.blocked.clear() // before the next page asks
 	w.sug.end()
 	w.sug.rows, w.sug.before = nil, false
 	w.ac.dismiss()
@@ -617,7 +619,6 @@ func (w *Tab) frame(gtx layout.Context) {
 		above(w.bookmarkBar),
 		layout.Flexed(1, w.content),
 		layout.Rigid(w.devToolsDrawer),
-		layout.Rigid(w.popupsBar),
 	)
 	w.findBubble(gtx)
 	w.questionOverlay(gtx)
@@ -625,6 +626,7 @@ func (w *Tab) frame(gtx layout.Context) {
 	w.autoOverlay(gtx)
 	w.infoOverlay(gtx)
 	if !bare {
+		w.blockedOverlay(gtx)
 		w.loadsOverlay(gtx)
 		w.starOverlay(gtx)
 		w.accountOverlay(gtx)
@@ -805,6 +807,7 @@ func (w *Tab) buttons(gtx layout.Context) {
 	w.serveClipboard(gtx)
 	w.loadsEvents(gtx)
 	w.accountEvents(gtx)
+	w.blockedEvents(gtx)
 }
 
 func (w *Tab) reload() {

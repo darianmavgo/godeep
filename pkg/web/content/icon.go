@@ -41,9 +41,10 @@ type siteIcon struct {
 
 const (
 	iconAge      = 7 * 24 * time.Hour
-	iconBytes    = 8 << 20 // of all icons in the store
-	oneIconBytes = 1 << 20 // a longer one is shown, but not kept
-	iconsKept    = 500     // in memory
+	iconBytes    = 8 << 20  // of all icons in the store
+	oneIconBytes = 1 << 20  // a longer one is shown, but not kept
+	iconsKept    = 500      // in memory
+	dataIconMost = 32 << 10 // of a data: address that a page is remembered with
 )
 
 // NewIcons keeps icons in st, or in memory alone if st is nil.
@@ -59,7 +60,14 @@ func (ic *Icons) find(ctx context.Context, address string, now time.Time) (siteI
 	k, ok := ic.kept[address]
 	missing := ic.missing[address]
 	ic.mu.Unlock()
-	if !ok && ic.store != nil {
+	if data := dataAddress(address); data && !ok {
+		if b, err := fetch.DataBytes(address); err == nil {
+			if img, score, err := readIcon(b); err == nil {
+				k = siteIcon{img, score, now}
+				ic.hold(address, k)
+			}
+		}
+	} else if !ok && ic.store != nil {
 		if e, found, err := ic.cache().Get(ctx, address); err == nil && found {
 			if img, score, err := readIcon(e.Value); err == nil {
 				k = siteIcon{img, score, e.Updated}
@@ -117,24 +125,34 @@ func (ic *Icons) DataOf(ctx context.Context, page string) string {
 	if k.img == nil {
 		return ""
 	}
-	e, ok, err := ic.cache().Get(ctx, address)
-	if err != nil || !ok {
+	var b []byte
+	var err error
+	if dataAddress(address) {
+		b, err = fetch.DataBytes(address)
+	} else {
+		e, ok, failed := ic.cache().Get(ctx, address)
+		if !ok {
+			return ""
+		}
+		b, err = e.Value, failed
+	}
+	if err != nil {
 		return ""
 	}
-	kind := http.DetectContentType(e.Value)
+	kind := http.DetectContentType(b)
 	if !strings.HasPrefix(kind, "image/") {
 		kind = "image/svg+xml"
-		if skia.ICOSizes(e.Value) != nil {
+		if skia.ICOSizes(b) != nil {
 			kind = "image/x-icon"
 		}
 	}
-	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(e.Value)
+	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
 
 // note has the store know that page has the icon at address, for as long as the
 // history has the page.
 func (ic *Icons) note(ctx context.Context, page, address string) {
-	if ic.store == nil || strings.HasPrefix(address, "data:") {
+	if ic.store == nil || dataAddress(address) && len(address) > dataIconMost {
 		return
 	}
 	k := [2]string{page, address}
@@ -149,6 +167,8 @@ func (ic *Icons) note(ctx context.Context, page, address string) {
 		_ = ic.store.WebIconPage(ctx, page, address)
 	}
 }
+
+func dataAddress(address string) bool { return strings.HasPrefix(address, "data:") }
 
 func readIcon(b []byte) (image.Image, float64, error) {
 	img, format, err := skia.Decode(b)
@@ -333,7 +353,8 @@ func (p *Page) iconClock() time.Time {
 
 func (p *Page) loadIcon(ctx context.Context, address string, from fetchFrom) siteIcon {
 	kept, enough := p.icons.find(ctx, address, p.iconClock())
-	if enough {
+	if enough && !dataAddress(address) { // the page's policy may be against it
+
 		return kept
 	}
 	// The page's service worker answers for its own site alone: icons are kept

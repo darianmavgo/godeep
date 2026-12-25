@@ -567,10 +567,11 @@ func (m *ruleMatch) isType(r *valueRule, t *valuePart) bool {
 		if t.kind == 'n' || t.kind == 's' || t.kind == 'd' {
 			return false
 		}
-		if t.kind == 'f' {
+		text := m.text[t.from:t.to]
+		if t.kind == 'f' && strings.Contains(strings.ToLower(text), "sibling-") { // which css works out only once there is an element
 			return m.whole(m.g.types["color-function"], []valuePart{*t})
 		}
-		_, ok := cssomColor(m.text[t.from:t.to])
+		_, ok := cssomColor(text)
 		return ok
 	}
 	panic("value grammar: no type <" + r.word + ">")

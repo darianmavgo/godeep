@@ -1,10 +1,9 @@
 // Media playback: MediaSource, and HTMLMediaElement on the player in media.go.
 // Evaluated after the prelude as (media) => {...}; media is the host function.
-(function (media, tracks, uuid) {
+(function (media, tracks, uuid, task) {
   const g = globalThis;
   const ids = new WeakMap();
   const idOf = (el) => { let id = ids.get(el); if (!id) ids.set(el, (id = media("id", el))); return id; };
-  const task = (fn) => setTimeout(fn, 0);
   let send = (t, ev) => t.dispatchEvent(ev); // until trust has a way to send events as the browser's own
   const fire = (t, type) => send(t, new Event(type, { cancelable: t.nodeType === 1 }));
   const queue = (t, type) => task(() => fire(t, type));
@@ -190,7 +189,7 @@
           fill(p.ms.activeSourceBuffers, list(p.ms.sourceBuffers).filter((b) => priv.get(b).active));
           queue(p.ms.activeSourceBuffers, "addsourcebuffer");
         }
-        return e && (() => ended(p.ms, s, "decode", String(e.message || e)));
+        return e && (() => ended(p.ms, s, "decode", `PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=${this.appendWindowStart} append_window_end=${this.appendWindowEnd === Infinity ? "inf" : this.appendWindowEnd}`));
       });
     }
     abort() {
@@ -236,7 +235,7 @@
     p.state = "ended";
     queue(ms, "sourceended");
     media("eos", p.id, true, !!why);
-    if (why) p.fail(why === "network" ? 2 : 3, msg || "endOfStream: " + why);
+    if (why || !p.active.length) p.fail(why === "network" ? 2 : 3, msg || "");
   };
   const usable = (ms) => {
     const p = priv.get(ms);
@@ -403,7 +402,15 @@
     media("unblob", 0, u);
   };
 
-  class MediaError { constructor(code, message) { this.code = code; this.message = message; } }
+  const errors = new WeakMap();
+  const errorOf = (e) => { const i = errors.get(e); if (!i) throw new TypeError("Illegal invocation"); return i; };
+  class MediaError {
+    constructor() { throw new TypeError("Failed to construct 'MediaError': Illegal constructor"); }
+    get code() { return errorOf(this).code; }
+    get message() { return errorOf(this).message; }
+  }
+  for (const k of ["code", "message"]) Object.defineProperty(MediaError.prototype, k, { enumerable: true });
+  const mediaError = (code, message) => { const e = Object.create(MediaError.prototype); errors.set(e, { code, message }); return e; };
   Object.assign(MediaError, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
   Object.assign(MediaError.prototype, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
   def("MediaError", MediaError);
@@ -434,22 +441,37 @@
   const fail = (el, code, msg) => {
     const e = of(el);
     if (e.error) return;
+    const on = !el.paused;
     if (code === 4 && e.kids && e.at) { // the next source, if there is one
       const s = e.at;
       close(el, e);
+      e.wants = on; // what was asked for goes on with that one
       const gen = e.gen, bad = s; // a load takes it back
       task(() => { if (e.gen === gen) fire(bad, "error"); });
       after(el, e);
       return;
     }
-    e.error = new MediaError(code, msg); e.net = code === 4 ? 3 : 1;
+    e.error = mediaError(code, seen(el, e, msg)); e.net = code === 4 ? 3 : 1;
     media("broke", idOf(el));
-    // What failed no longer plays, and its controls say so.
-    if (code === 4) close(el, e);
-    else if (state(el)[READY] > 1) media("pause", idOf(el));
-    tell(el, "error");
+    if (code === 4) { close(el, e); e.wants = on; }
+    const gen = e.gen, l = e.plays;
+    task(() => { if (e.gen === gen) failed(el, e); });
     free(e);
-    if (code === 4) { const gen = e.gen; task(() => { if (e.gen === gen) settle(e, err("NotSupportedError", msg)); }); }
+    if (code === 4) { e.plays = []; task(() => { for (const [, no] of l) no(err("NotSupportedError", NONE)); }); }
+  };
+  const FORMAT = "MEDIA_ELEMENT_ERROR: Format error"; // not even fetched
+  const NONE = "Failed to load because no supported source was found.";
+  // failed tells of an error. What failed no longer plays then, as in Chromium.
+  const failed = (el, e) => {
+    const x = e.error;
+    looks(el, e);
+    fire(el, "error");
+    if (x && e.error === x && !el.paused) pause(el, byCall);
+  };
+  // seen is what of msg a page may know: nothing of another site's file.
+  const seen = (el, e, msg) => {
+    if (!e.src || /^(blob|data):/i.test(e.src) || urls.has(e.src) || el.hasAttribute("crossorigin") && msg !== FORMAT) return msg;
+    try { return new URL(e.src).origin === ownOrigin() ? msg : ""; } catch (_) { return msg; }
   };
   const M = HTMLMediaElement.prototype, V = HTMLVideoElement.prototype;
   const drawn = new Set(); // whose subtitles are about to be drawn anew
@@ -545,8 +567,10 @@
       e.net = 2;
       tell(el, "loadstart");
       const u = src === "" ? null : address(src);
-      if (u === null) { fail(el, 4, src === "" ? "the src attribute is empty" : "src isn't an address"); return; }
+      if (u === null) { fail(el, 4, src === "" ? "MEDIA_ELEMENT_ERROR: Empty src attribute" : "MEDIA_ELEMENT_ERROR: Media load rejected by URL safety check"); return; }
       e.src = u;
+      const mime = /^data:([^;,]+)/i.exec(u);
+      if (mime && !el.canPlayType(mime[1])) { fail(el, 4, "MEDIA_ELEMENT_ERROR: Unable to load URL due to content type"); return; }
       open(el);
     });
   }
@@ -577,15 +601,27 @@
       attempt(el, e, nextSource(e.at && e.at.parentNode === el ? e.at.nextSibling : el.firstChild));
     });
   }
+  // until pauses, once, where the address says that it ends.
+  const until = (el, e) => {
+    clearTimeout(e.soon);
+    if (!(e.until > 0) || el.paused) return;
+    const left = (e.until - el.currentTime) / e.rate;
+    if (left <= 0) { e.until = NaN; pause(el, byCall); return; }
+    const run = e.run;
+    if (left < 0.3) e.soon = setTimeout(() => { if (e.run === run) until(el, e); }, left * 1000);
+  };
   const how = (el) => (el.getAttribute("preload") || "").toLowerCase();
-  // begins is where a media fragment (#t=4 or #t=1:20,1:30) has it begin.
-  const begins = (src) => {
-    let t = 0;
+  // part is where a media fragment (#t=4 or #t=1:20,1:30) has it begin and pause.
+  const part = (src) => {
+    let t = [0, NaN];
     for (const f of src.split("#").slice(1).join("#").split("&")) {
       let v;
       try { v = decodeURIComponent(f); } catch (_) { continue; }
-      const m = /^t=(?:npt:)?(?:(?:(\d+):)?([0-5]\d):)?(\d+(?:\.\d*)?)(?:,|$)/.exec(v);
-      if (m) t = +(m[1] || 0) * 3600 + +(m[2] || 0) * 60 + +m[3];
+      const m = /^t=(?:npt:)?(?:(?:(\d+):)?([0-5]\d):)?(\d+(?:\.\d*)?)?(?:,(?:(?:(\d+):)?([0-5]\d):)?(\d+(?:\.\d*)?))?$/.exec(v);
+      const at = (h, min, s) => +(h || 0) * 3600 + +(min || 0) * 60 + +s;
+      if (!m || m[3] === undefined && (m[2] !== undefined || m[6] === undefined)) continue;
+      const from = m[3] === undefined ? 0 : at(m[1], m[2], m[3]), to = m[6] === undefined ? NaN : at(m[4], m[5], m[6]);
+      if (!(to <= from)) t = [from, to];
     }
     return t;
   };
@@ -597,15 +633,17 @@
       e.net = 1; tell(el, "suspend"); free(e);
       return;
     }
-    if (!handle && revoked.has(src)) { fail(el, 4, "the address was revoked"); return; } // known at once, as in Chromium
+    if (!handle && revoked.has(src)) { fail(el, 4, "MEDIA_ELEMENT_ERROR: Media load rejected by URL safety check"); return; } // known at once, as in Chromium
     const run = ++e.run, rest = !auto && how(el) !== "auto" && el.isConnected;
     e.later = null;
     e.live = true; e.net = 2; e.file = false;
-    if (!e.start) e.start = begins(src);
+    const [from, to] = part(src);
+    if (!e.start) e.start = from;
+    e.until = to;
     const sid = media("open", idOf(el), e.vol, el.muted, e.rate, !!e.bends);
     if (e.texts) media("wait", idOf(el), true);
     if (e.wants) { e.wants = false; media("play", idOf(el)); }
-    const bad = (x) => { if (e.run === run) fail(el, 4, String(x && x.message || x)); };
+    const bad = () => { if (e.run === run) fail(el, 4, FORMAT); };
     if (handle) {
       e.far = true;
       task(() => {
@@ -622,34 +660,50 @@
         const p = priv.get(ms);
         if (p.state !== "closed") { fail(el, 4, "the MediaSource plays elsewhere"); return; }
         e.ms = ms; p.id = sid; p.el = el; p.state = "open";
-        p.fail = (code, msg) => { if (state(el)[READY]) broke(el, code, msg); else task(() => { if (e.run === run) broke(el, code, msg); }); };
+        p.fail = (code, msg) => {
+          if (state(el)[READY]) { broke(el, code, msg); return; }
+          // What the buffers know already is told first.
+          let left = p.active.length && p.active.length === p.all.length ? 20 : 0;
+          if (left) media("broke", idOf(el));
+          const go = () => {
+            if (e.run !== run) return;
+            if (left-- > 0 && !state(el)[READY]) setTimeout(go, 10); else broke(el, code, msg);
+          };
+          task(go);
+        };
         free(e);
         fire(ms, "sourceopen");
       });
       return;
     }
     if (!/^(blob|data):/i.test(src)) {
-      try { media("load", sid, src, rest); e.file = true; } catch (x) { task(() => bad(x)); }
+      try { media("load", sid, src, rest); e.file = true; } catch (x) { task(bad); }
       return;
     }
     fetch(src).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.arrayBuffer(); }).then((b) => {
       if (e.run !== run) return;
-      media("file", sid, b);
+      try { media("file", sid, b); } catch (x) { fail(el, 4, x.message); return; }
       loaded(el, e);
     }).catch(bad);
   }
   // broke is that a MediaSource says that it can't go on. Before anything is
   // known of what plays, it is as if it can't.
-  const broke = (el, code, msg) => { if (state(el)[READY]) fail(el, code, msg); else failNow(el, msg); };
+  const broke = (el, code, msg) => {
+    if (state(el)[READY]) fail(el, code, msg || `PipelineStatus::CHUNK_DEMUXER_ERROR_EOS_STATUS_${code === 2 ? "NETWORK" : "DECODE"}_ERROR`);
+    else failNow(el, msg || "PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: MediaSource endOfStream before demuxer initialization completes (before HAVE_METADATA) is treated as an error. This may also occur as consequence of other MediaSource errors before HAVE_METADATA.");
+  };
   // failNow is fail in a task of its own.
   function failNow(el, msg) {
     const e = of(el);
     if (e.error) return;
     if (e.kids) { fail(el, 4, msg); return; }
-    e.error = new MediaError(4, msg); e.net = 3;
+    const on = !el.paused, l = e.plays;
+    e.error = mediaError(4, msg); e.net = 3; e.plays = [];
     close(el, e);
-    fire(el, "error");
-    settle(e, err("NotSupportedError", msg));
+    e.wants = on;
+    free(e);
+    failed(el, e);
+    for (const [, no] of l) no(err("NotSupportedError", NONE));
   }
   // ready has el begin to look for what to play, or go on with it.
   const ready = (el) => { const e = of(el); if (e.net === 0 && !e.live) select(el); return e; };
@@ -719,7 +773,9 @@
     if (e.live) media("pause", idOf(el)); else e.wants = false;
     tell(el, "timeupdate"); tell(el, "pause");
     looks(el, e);
-    settle(e, err("AbortError", "The play() request was interrupted" + why));
+    const l = e.plays;
+    e.plays = [];
+    if (l.length) task(() => { for (const [, no] of l) no(err("AbortError", "The play() request was interrupted" + why)); });
   };
 
   Object.assign(M, {
@@ -738,7 +794,7 @@
   });
   function play(el) {
     const e = of(el);
-    if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", e.error.message));
+    if (e.error && e.error.code === 4) return Promise.reject(err("NotSupportedError", "The element has no supported sources."));
     const was = state(el), paused = el.paused;
     if (e.live) media("play", idOf(el)); else e.wants = true;
     if (e.later) { e.net = 2; e.later(); }
@@ -1053,10 +1109,10 @@
         if (e.file) loaded(el, e);
         begin1(el, e);
         break;
-      case "playing": e.tell?.(); e.from = el.currentTime; e.home ||= el.isConnected; playing.add(el); texts.from(el, false); break; // "play" comes first
+      case "playing": until(el, e); e.tell?.(); e.from = el.currentTime; e.home ||= el.isConnected; playing.add(el); texts.from(el, false); break; // "play" comes first
       case "waiting": case "pause": case "ended": stopped(el, e); texts.march(el); break;
       case "seeking": stopped(el, e, el.loop && el.currentTime <= e.from ? el.duration : e.last); texts.from(el, true); break;
-      case "timeupdate": e.last = el.currentTime; texts.march(el); break;
+      case "timeupdate": until(el, e); e.last = el.currentTime; texts.march(el); break;
       case "loadeddata": free(e); break;
       case "seeked": if (!el.paused) e.from = el.currentTime; texts.from(el, true); break;
     }

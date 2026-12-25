@@ -24,6 +24,22 @@ ON ITS OWN PAGES (no web site)
   [ ] wasmstop (this program's): "wasmstop: PASS" within 40 s; else it stays off
   [ ] settings ls names the same identity after two starts; no new "this server is"
 
+ONLY IN VERSIONS WITH 35944c52 (the app menu and pages)
+  [ ] the three-dots menu opens; typing "book" in it finds the bookmarks
+  [ ] a click on the star; a click on the profile button
+  [ ] history (Cmd+H or Ctrl+H, whichever it has here) in a window narrower than
+      1023 px: its menu button opens the side list
+  [ ] chrome://downloads opens
+      (no pictures of the owner's bookmarks, history or profile in shared places)
+
+ONLY IN VERSIONS WITH d1414ae3 (site settings; build its Mac kernel first)
+  [ ] chrome://settings/content shows recent activity; a permission's page; Add a site
+  [ ] SRV's own page there: Reset permissions and Delete data (only SRV's, never a
+      site of the owner's)
+  [ ] a local page that opens a pop-up by itself: "Pop-up blocked" slides out beside the
+      icon for about 3 s; a click opens the bubble
+  [ ] an address typed, then Enter: the chip before it is the page's, no magnifier
+
 KEYS (quietly, and only while nobody listens to something)
   [ ] mute, quieter, louder, held; also over a full-screen window; the tap is heard
   [ ] brightness shows its bar

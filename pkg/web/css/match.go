@@ -1,6 +1,7 @@
 package css
 
 import (
+	"slices"
 	"strings"
 
 	"godeep/pkg/web/dom"
@@ -205,9 +206,11 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "only-of-type":
 		return nth(n, 0, 1, true, false) && nth(n, 0, 1, true, true)
 	case "nth-child":
-		return nth(n, p.A, p.B, false, false)
+		return nthOf(n, p, scope, false)
 	case "nth-last-child":
-		return nth(n, p.A, p.B, false, true)
+		return nthOf(n, p, scope, true)
+	case "state":
+		return n.Own != nil && slices.Contains(n.Own.States, p.Words[0])
 	case "nth-of-type":
 		return nth(n, p.A, p.B, true, false)
 	case "nth-last-of-type":
@@ -290,13 +293,13 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 	case "part":
 		return matchPart(p, n)
 	case "defined":
-		return n.State&dom.Defined != 0 || !strings.Contains(n.Tag, "-") || n.NS != ""
+		return n.State&dom.Defined != 0 || n.NS != "" || !dom.CustomName(n.Tag) && !n.HasIs()
 	case "open":
 		return (n.Tag == "details" || n.Tag == "dialog") && n.HasAttr("open")
 	case "disabled":
-		return isControl(n.Tag) && n.NS == "" && isOff(n)
+		return (isControl(n.Tag) || n.IsField()) && n.NS == "" && isOff(n)
 	case "enabled":
-		return isControl(n.Tag) && n.NS == "" && !isOff(n)
+		return (isControl(n.Tag) || n.IsField()) && n.NS == "" && !isOff(n)
 	case "placeholder-shown":
 		if n.Tag == "input" {
 			return n.Get("placeholder") != "" && n.Get("value") == "" && n.Suggested == ""
@@ -335,7 +338,7 @@ func isOff(n *dom.Node) bool {
 
 func isMedia(n *dom.Node) bool { return (n.Tag == "video" || n.Tag == "audio") && n.NS == "" }
 
-var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "picture-in-picture": dom.Floats, "target": dom.Target,
+var stateOf = map[string]dom.State{"autofill": dom.Autofilled, "-webkit-autofill": dom.Autofilled, "hover": dom.Hover, "active": dom.Active, "focus": dom.Focus, "focus-visible": dom.FocusVisible, "focus-within": dom.FocusWithin, "indeterminate": dom.Mixed, "modal": dom.Modal | dom.Full, "popover-open": dom.Popped, "fullscreen": dom.Full, "-webkit-full-screen": dom.Full, "defined": dom.Defined, "picture-in-picture": dom.Floats, "target": dom.Target, "state": dom.Named,
 	"valid": dom.Valid, "invalid": dom.Invalid, "user-valid": dom.Valid | dom.Touched, "user-invalid": dom.Invalid | dom.Touched,
 	"playing": dom.Plays, "paused": dom.Plays, "seeking": dom.Seeks, "buffering": dom.Buffers, "muted": dom.Mutes | dom.Loud}
 
@@ -375,6 +378,31 @@ func isControl(tag string) bool {
 
 // nth reports whether n's 1-based position among its siblings is a*k+b for
 // some k >= 0, counting only its own type and from the end when asked.
+// nthOf is nth among the siblings that the selectors of p match, if it has some.
+func nthOf(n *dom.Node, p *Pseudo, scope *dom.Node, fromEnd bool) bool {
+	if len(p.Args) == 0 {
+		return nth(n, p.A, p.B, false, fromEnd)
+	}
+	if !MatchAnyScope(p.Args, n, scope) {
+		return false
+	}
+	pos := 1
+	if n.Parent != nil {
+		before := !fromEnd
+		for _, c := range n.Parent.Children {
+			if c == n {
+				before = !before
+			} else if before && c.Type == dom.TypeElement && MatchAnyScope(p.Args, c, scope) {
+				pos++
+			}
+		}
+	}
+	if p.A == 0 {
+		return pos == p.B
+	}
+	return (pos-p.B)%p.A == 0 && (pos-p.B)/p.A >= 0
+}
+
 func nth(n *dom.Node, a, b int, sameType, fromEnd bool) bool {
 	pos := 1
 	if n.Parent != nil {

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"image"
 	"image/png"
+	"net/url"
 	"sync"
 
 	"gioui.org/layout"
@@ -46,7 +47,24 @@ func (ws *webState) icon() image.Image {
 
 // siteIcon draws the icon of t's site, or the globe, in a box of side px at at.
 func (w *Window) siteIcon(gtx layout.Context, t *Tab, at image.Point, px int) {
+	if name := ownIcon(t.web.url()); name != "" {
+		drawIcon(gtx, name, at.Add(image.Pt(px/2, px/2)), px, w.pal.icon)
+		return
+	}
 	w.drawSite(gtx, &t.icon, t.web.icon(), at, px)
+}
+
+// ownIcon is the icon of one of Gomium's own pages
+// (ChromeWebUIControllerFactory::GetFaviconResourceBytes), or "".
+func ownIcon(at string) string {
+	if !isBuiltInURL(at) {
+		return ""
+	}
+	u, err := url.Parse(builtInURL(at))
+	if err != nil || u.Scheme != "chrome" {
+		return ""
+	}
+	return map[string]string{"history": "history", "bookmarks": "starred", "downloads": "download", "settings": "settings", "password-manager": "passwords", "newtab": "product"}[u.Host]
 }
 
 // drawSite draws img, or the globe if there is none; kept has it as it was

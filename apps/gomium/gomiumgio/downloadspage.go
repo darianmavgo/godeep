@@ -92,7 +92,7 @@ func downloadsPageHTML(list []settings.WebDownload, files *FileManager, now time
 	}
 	var b strings.Builder
 	if err := downloadsTemplate.Execute(&b, d); err != nil {
-		return "<!doctype html><title>Downloads</title><p>" + template.HTMLEscapeString(err.Error())
+		return "<!doctype html><title>Download history</title><p>" + template.HTMLEscapeString(err.Error())
 	}
 	return b.String()
 }

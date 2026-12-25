@@ -1,6 +1,7 @@
 package gomiumgio
 
 import (
+	"image"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,11 +43,20 @@ func TestSecurityPopupBlocked(t *testing.T) {
 	b := s.open(t, s.profile(), "https://app.test/")
 	b.title("App null")
 	b.never("a pop-up without a click", func() bool { return b.win.Tabs() > 1 })
-	if got := b.win.tab().popups.text(); got != "Pop-up blocked: bank.test" {
-		t.Errorf("the window says %q", got)
+	press := func(r image.Rectangle) {
+		t.Helper()
+		b.frame()
+		b.r.click(float32(r.Min.X+r.Dx()/2), float32(r.Min.Y+r.Dy()/2)+float32(stripH))
+		b.frame()
+		b.frame()
+	}
+	signs := &b.win.tab().blocked
+	if len(signs.asks) != 1 || signs.asks[0].URL != "https://bank.test/" || signs.at[1].Empty() {
+		t.Fatalf("the window has %v", signs.asks)
 	}
 	// The user can still have it.
-	b.r.click(float32(b.r.size.X)-50, float32(b.r.size.Y)-16)
+	press(signs.at[1])
+	press(signs.buttons["link0"])
 	b.tabs(2)
 	b.title("Other")
 	if b.win.tab().seat.Opener() != nil {

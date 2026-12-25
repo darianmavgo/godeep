@@ -237,10 +237,10 @@ func (w *Tab) omniboxFill(focused bool) color.NRGBA {
 	if focused || !w.omni.hovered {
 		return c
 	}
-	// Chrome darkens the unfocused omnibox a little under the pointer.
-	ink := w.pal.ink
-	mix := func(a, b uint8) uint8 { return uint8((int(a)*11 + int(b)) / 12) }
-	return color.NRGBA{R: mix(c.R, ink.R), G: mix(c.G, ink.G), B: mix(c.B, ink.B), A: 0xff}
+	if !w.pal.light {
+		return rgb(0x282a30) // as measured
+	}
+	return over(c, w.pal.ink, 0x15)
 }
 
 // omniboxInput covers the whole pill so padding and the search icon take
@@ -261,11 +261,14 @@ func (w *Tab) omniboxInput(gtx layout.Context, sz image.Point) {
 // stays until they press Enter or Escape, as in Chrome.
 func (w *Tab) setAddress(s string) {
 	w.address = s
-	if w.typed || w.bar.Text() == s {
+	if w.typed {
+		return
+	}
+	w.barWas = s // also for what the editor has still to tell
+	if w.bar.Text() == s {
 		return
 	}
 	w.bar.SetText(s)
-	w.barWas = s
 	if w.omni.focused { // ready to be typed over
 		w.bar.SetCaret(w.bar.Len(), 0)
 	}

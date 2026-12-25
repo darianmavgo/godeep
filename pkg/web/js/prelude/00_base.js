@@ -165,7 +165,17 @@
   const clear = (id) => { if (timers.delete(id |= 0)) __timer(id, -1); };
   define(g, "clearTimeout", clear);
   define(g, "clearInterval", function clearInterval(id) { clear(id); });
+  // __task calls fn in a task of the browser's own, as soon as may be: how many
+  // timers led to it doesn't matter, as it does to setTimeout.
+  let nextTask = -2;
+  const tasks = new Map();
+  _int.__task = (fn) => {
+    if (_int.__gone) return;
+    tasks.set(nextTask, fn);
+    __timer(nextTask--, 0, false);
+  };
   _int.__fireTimer = (id) => {
+    if (id < 0) { const fn = tasks.get(id); tasks.delete(id); guard(fn, g, []); return; }
     const t = timers.get(id);
     if (!t) return;
     if (!t.repeat) timers.delete(id);
@@ -182,7 +192,7 @@
     return id;
   });
   define(g, "cancelAnimationFrame", (id) => { frames.delete(id |= 0); firing.delete(id); });
-  _int.__startFrames = () => { firing = frames; frames = new Map(); };
+  _int.__startFrames = () => { firing = frames; frames = new Map(); if (_int.__autofocusDue) _int.__autofocusDue(); };
   _int.__fireFrame = (id, now) => {
     const fn = firing.get(id);
     if (fn) guard(fn, g, [now]);

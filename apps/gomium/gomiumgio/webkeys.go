@@ -140,7 +140,7 @@ func (w *Tab) runShortcuts(gtx layout.Context) {
 		ws.copied = *s
 	}
 	if ws.copied != "" {
-		gtx.Execute(clipboard.WriteCmd{Type: "application/text", Data: io.NopCloser(strings.NewReader(ws.copied))})
+		copyText(gtx, ws.copied)
 		ws.copied = ""
 	}
 	if b := w.copiedPicture.Swap(nil); b != nil {

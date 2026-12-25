@@ -6,6 +6,7 @@ import (
 	"image/color"
 
 	"gioui.org/f32"
+	"gioui.org/font"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 	"gioui.org/io/system"
@@ -66,8 +67,12 @@ func (p palette) onAccent() color.NRGBA {
 }
 
 func (w *Window) label(gtx layout.Context, s string, size unit.Sp, c color.NRGBA) layout.Dimensions {
+	return w.labelIn(gtx, prose, s, size, c)
+}
+
+func (w *Window) labelIn(gtx layout.Context, face font.Font, s string, size unit.Sp, c color.NRGBA) layout.Dimensions {
 	l := material.Label(w.th, size, s)
-	l.Font, l.Color, l.MaxLines = prose, c, 1
+	l.Font, l.Color, l.MaxLines = face, c, 1
 	gtx.Constraints.Min = image.Point{}
 	return l.Layout(gtx)
 }
@@ -78,10 +83,14 @@ const textDrop = unit.Dp(1)
 
 // labelMid draws s on one line, clipped to r and centered in its height.
 func (w *Window) labelMid(gtx layout.Context, s string, size unit.Sp, c color.NRGBA, r image.Rectangle) {
+	w.labelMidIn(gtx, prose, s, size, c, r)
+}
+
+func (w *Window) labelMidIn(gtx layout.Context, face font.Font, s string, size unit.Sp, c color.NRGBA, r image.Rectangle) {
 	defer clip.Rect(r).Push(gtx.Ops).Pop()
 	gtx.Constraints = layout.Constraints{Max: image.Pt(1<<20, r.Dy())}
 	m := op.Record(gtx.Ops)
-	d := w.label(gtx, s, size, c)
+	d := w.labelIn(gtx, face, s, size, c)
 	call := m.Stop()
 	defer op.Offset(image.Pt(r.Min.X, r.Min.Y+(r.Dy()-d.Size.Y)/2+gtx.Dp(textDrop))).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
@@ -104,7 +113,11 @@ func (w *Window) iconButton(gtx layout.Context, c *widget.Clickable, r image.Rec
 			rrect(gtx, r.Size(), rad, bg)
 		}
 		if enabled && c.Hovered() {
-			rrect(gtx, r.Size(), rad, withAlpha(w.pal.ink, 0x18))
+			under := bg
+			if bg.A < 255 {
+				under = w.pal.page
+			}
+			rrect(gtx, r.Size(), rad, over(under, w.pal.ink, 0x14))
 		}
 		if enabled {
 			pointer.CursorPointer.Add(gtx.Ops)
@@ -367,17 +380,18 @@ func (w *Tab) field(gtx layout.Context, sz image.Point) {
 	}
 
 	// From the right: the bookmark star and, for a table, its rows.
-	right := sz.X - gtx.Dp(8)
+	right := sz.X - gtx.Dp(starRight)
 	if u := w.currentURL(); u != "" && !isBuiltInURL(u) {
 		name, col, says := "star", w.pal.icon, "Bookmark this tab"
 		if w.IsBookmarked() {
 			name, col, says = "starred", w.pal.accent, "Edit bookmark for this tab"
 		}
 		b := gtx.Dp(24)
-		w.win.iconButton(gtx, &w.starBtn, image.Rect(0, 0, b, b).Add(image.Pt(right-b, (sz.Y-b)/2)), name, 16, b/2, color.NRGBA{}, col, true)
+		w.win.iconButton(gtx, &w.starBtn, image.Rect(0, 0, b, b).Add(image.Pt(right-b, (sz.Y-b)/2)), name, 20, b/2, fillc, col, true)
 		w.win.hint(&w.starBtn, says)
 		right -= b + gtx.Dp(4)
 	}
+	right = w.blockedIcons(gtx, right, sz.Y)
 	pill := func(s string, col color.NRGBA, btn *widget.Clickable) {
 		m := op.Record(gtx.Ops)
 		pgtx := gtx
