@@ -1,0 +1,265 @@
+package devtools
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/base64"
+	"errors"
+	"image"
+	"image/jpeg"
+	"image/png"
+	"math"
+	"mime"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+
+	"godeep/pkg/web/fetch"
+)
+
+// The commands of Page that aren't about where the tab is (InspectorPageAgent and
+// PageHandler).
+
+func init() { Extend("Page", newPageMore) }
+
+type pageMore struct {
+	s     *Session
+	next  int
+	first map[string]func() // ends a script for new documents, by its identifier
+}
+
+func newPageMore(s *Session) Commands {
+	p := &pageMore{s: s, first: map[string]func(){}}
+	return Commands{
+		"getResourceTree":                     p.tree,
+		"getResourceContent":                  p.content,
+		"searchInResource":                    p.search,
+		"getLayoutMetrics":                    p.metrics,
+		"captureScreenshot":                   p.picture,
+		"addScriptToEvaluateOnNewDocument":    p.add,
+		"removeScriptToEvaluateOnNewDocument": p.remove,
+	}
+}
+
+// kinds are the protocol's types of what content.NetworkEntry has, and what such a
+// file is if its address doesn't say.
+var kinds = map[string][2]string{
+	"document": {"Document", "text/html"}, "script": {"Script", "text/javascript"}, "stylesheet": {"Stylesheet", "text/css"},
+	"image": {"Image", "image/png"}, "font": {"Font", "font/woff2"},
+}
+
+func (p *pageMore) tree(*Call) (any, error) {
+	files, seen := []any{}, map[string]bool{}
+	if p.s.page != nil {
+		for _, e := range p.s.page.NetworkSnapshot() {
+			kind, ok := kinds[e.Kind]
+			address, _, _ := strings.Cut(e.URL, "#")
+			if !ok || e.Kind == "document" || seen[address] {
+				continue
+			}
+			seen[address] = true
+			f := map[string]any{"url": address, "type": kind[0], "mimeType": kind[1], "contentSize": e.Bytes}
+			if u, err := url.Parse(address); err == nil && (e.Kind == "image" || e.Kind == "font") {
+				t, _, _ := mime.ParseMediaType(mime.TypeByExtension(path.Ext(u.Path)))
+				f["mimeType"] = cmp.Or(t, kind[1])
+			}
+			if e.Error != "" || e.Status >= 400 {
+				f["failed"] = true
+			}
+			files = append(files, f)
+		}
+	}
+	return map[string]any{"frameTree": map[string]any{"frame": p.s.frame(), "resources": files}}, nil
+}
+
+// load gives done the text of a file of the page: the kept one, as the page has it.
+func (p *pageMore) load(c *Call, frame, address string, done func(text string, plain bool) (any, error)) (any, error) {
+	page := p.s.pageOf(frame)
+	if page == nil {
+		return nil, &Error{Code: serverError, Message: "No frame for given id found"}
+	}
+	resource := "Other"
+	switch u, _, _ := strings.Cut(page.URL, "#"); {
+	case u == address:
+		resource = "Document"
+	default:
+		for _, e := range page.NetworkSnapshot() {
+			if at, _, _ := strings.Cut(e.URL, "#"); at == address && kinds[e.Kind][0] != "" {
+				resource = kinds[e.Kind][0]
+			}
+		}
+	}
+	u, err := url.Parse(address)
+	if err != nil || resource == "Other" {
+		return nil, &Error{Code: serverError, Message: "No resource with given URL found"}
+	}
+	answer := c.Later()
+	if err := page.LoadForTools(u, "force-cache", "include", func(res *fetch.Response, err error) {
+		if res == nil {
+			answer(nil, errors.New("Content unavailable. Resource was not cached"))
+			return
+		}
+		kind := res.Header.Get("Content-Type")
+		if !textual(resource, kind) {
+			answer(done(base64.StdEncoding.EncodeToString(res.Body), false))
+			return
+		}
+		answer(done(page.Decoded(kind, res.Body), true))
+	}); err != nil {
+		answer(nil, errors.New("Content unavailable. Resource was not cached"))
+	}
+	return nil, nil
+}
+
+func (p *pageMore) content(c *Call) (any, error) {
+	var in struct {
+		FrameID string `json:"frameId"`
+		URL     string `json:"url"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	return p.load(c, in.FrameID, in.URL, func(text string, plain bool) (any, error) {
+		return map[string]any{"content": text, "base64Encoded": !plain}, nil
+	})
+}
+
+func (p *pageMore) search(c *Call) (any, error) {
+	var in struct {
+		FrameID string `json:"frameId"`
+		URL     string `json:"url"`
+		searchFor
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	return p.load(c, in.FrameID, in.URL, func(text string, plain bool) (any, error) { return in.in(text) })
+}
+
+func (p *pageMore) metrics(c *Call) (any, error) {
+	if c.Page == nil {
+		return nil, errNoPage
+	}
+	w, h, x, y := c.Page.Viewport()
+	all, tall := c.Page.Extent()
+	ratio := c.Page.PixelRatio()
+	layout := func(k float64) map[string]any {
+		return map[string]any{"pageX": math.Floor(x * k), "pageY": math.Floor(y * k), "clientWidth": math.Ceil(w * k), "clientHeight": math.Ceil(h * k)}
+	}
+	visual := func(k float64) map[string]any {
+		return map[string]any{"offsetX": 0, "offsetY": 0, "pageX": x, "pageY": y, "clientWidth": w * k, "clientHeight": h * k, "scale": 1, "zoom": 1}
+	}
+	size := func(k float64) map[string]any {
+		return map[string]any{"x": 0, "y": 0, "width": math.Floor(all * k), "height": math.Floor(tall * k)}
+	}
+	return map[string]any{
+		"layoutViewport": layout(ratio), "visualViewport": visual(ratio), "contentSize": size(ratio),
+		"cssLayoutViewport": layout(1), "cssVisualViewport": visual(1), "cssContentSize": size(1),
+	}, nil
+}
+
+var errNoPage = &Error{Code: -32603, Message: "Internal error"}
+
+// The longest side of a picture and how many pixels it may have.
+const (
+	pictureSide = 16384
+	pictureArea = 100 << 20
+)
+
+func (p *pageMore) picture(c *Call) (any, error) {
+	in := struct {
+		Format  string                                        `json:"format"`
+		Quality *int                                          `json:"quality"`
+		Clip    *struct{ X, Y, Width, Height, Scale float64 } `json:"clip"`
+		Beyond  bool                                          `json:"captureBeyondViewport"`
+	}{Format: "png"}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if c.Page == nil {
+		return nil, errNoPage
+	}
+	w, h, x, y := c.Page.Viewport()
+	scale, tooLarge := c.Page.PixelRatio(), error(invalid("Screenshot clip dimensions are too large"))
+	switch {
+	case in.Clip != nil && in.Clip.Width == 0:
+		return nil, errors.New("Cannot take screenshot with 0 width.")
+	case in.Clip != nil && in.Clip.Height == 0:
+		return nil, errors.New("Cannot take screenshot with 0 height.")
+	case in.Clip != nil && in.Clip.Scale == 0:
+		return nil, errors.New("Cannot take screenshot with 0 scale.")
+	case in.Clip != nil:
+		if !in.Beyond { // the clip is of what is in view
+			in.Clip.X, in.Clip.Y = in.Clip.X+x, in.Clip.Y+y
+		}
+		x, y, w, h, scale = in.Clip.X, in.Clip.Y, in.Clip.Width, in.Clip.Height, scale*in.Clip.Scale
+	case in.Beyond:
+		x, y = 0, 0
+		w, h = c.Page.Extent()
+		tooLarge = errors.New("Page is too large.")
+	}
+	if a, b := w*scale, h*scale; !(a > 0 && b > 0 && a <= pictureSide && b <= pictureSide && a*b <= pictureArea) {
+		return nil, tooLarge
+	}
+	quality := 80
+	if in.Quality != nil {
+		quality = *in.Quality
+	}
+	if quality < 0 || quality > 100 {
+		return nil, invalid("Quality must be in range 0..100")
+	}
+	answer := c.Later()
+	c.Page.Picture(x, y, w, h, scale, func(img *image.NRGBA) { answer(encoded(img, in.Format, quality)) })
+	return nil, nil
+}
+
+func encoded(img *image.NRGBA, format string, quality int) (any, error) {
+	var b bytes.Buffer
+	var err error
+	switch format {
+	case "png":
+		err = png.Encode(&b, img)
+	case "jpeg":
+		err = jpeg.Encode(&b, img, &jpeg.Options{Quality: max(1, quality)})
+	default:
+		return nil, invalid("Invalid image format")
+	}
+	if err != nil {
+		return nil, errors.New("Unable to capture screenshot")
+	}
+	return map[string]any{"data": base64.StdEncoding.EncodeToString(b.Bytes())}, nil
+}
+
+func (p *pageMore) add(c *Call) (any, error) {
+	var in struct {
+		Source string `json:"source"`
+		World  string `json:"worldName"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	if in.World != "" { // in the page's own it would be seen
+		return nil, errors.New("Gomium has no isolated worlds yet")
+	}
+	p.next++
+	id := strconv.Itoa(p.next)
+	p.first[id] = p.s.target.Watch().First(in.Source)
+	return map[string]any{"identifier": id}, nil
+}
+
+func (p *pageMore) remove(c *Call) (any, error) {
+	var in struct {
+		Identifier string `json:"identifier"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	stop := p.first[in.Identifier]
+	if stop == nil {
+		return nil, errors.New("Script not found")
+	}
+	stop()
+	delete(p.first, in.Identifier)
+	return nil, nil
+}

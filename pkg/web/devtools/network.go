@@ -30,6 +30,7 @@ type network struct {
 	mu   sync.Mutex // requests end on goroutines of their own
 	open map[string]*request
 	kept []*request // with a body, the oldest first
+	past func()     // ends "Disable cache"; nil: it's off
 	size int        // of these
 }
 
@@ -55,6 +56,9 @@ func newNetwork(s *Session) Part {
 			"getResponseBody":      n.body,
 			"getRequestPostData":   n.posted,
 			"searchInResponseBody": n.search,
+			"setCacheDisabled":     n.noCache,
+			"replayXHR":            n.replay,
+			"loadNetworkResource":  n.load,
 		},
 		Close: n.close,
 	}
@@ -72,9 +76,101 @@ func (n *network) close() {
 		n.stop()
 		n.stop = nil
 	}
+	n.fresh(false)
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.open, n.kept, n.size = map[string]*request{}, nil, 0
+}
+
+func (n *network) fresh(yes bool) {
+	switch {
+	case yes && n.past == nil:
+		n.past = n.s.target.Watch().PastCache()
+	case !yes && n.past != nil:
+		n.past()
+		n.past = nil
+	}
+}
+
+func (n *network) noCache(c *Call) (any, error) {
+	var in struct {
+		CacheDisabled bool `json:"cacheDisabled"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	n.fresh(in.CacheDisabled)
+	return nil, nil
+}
+
+// replay sends an XMLHttpRequest again.
+func (n *network) replay(c *Call) (any, error) {
+	r, err := n.find(c)
+	if err != nil || r.sent.Kind != "xhr" {
+		return nil, &Error{Code: serverError, Message: "Given id does not correspond to XHR"}
+	}
+	if c.Page == nil || r.sent.Document != n.s.LoaderID() {
+		return nil, &Error{Code: serverError, Message: "Document is already detached"}
+	}
+	c.Page.SendAgain(r.sent.Again())
+	return nil, nil
+}
+
+// load is for what the frontend itself needs, such as source maps.
+func (n *network) load(c *Call) (any, error) {
+	var in struct {
+		FrameID *string `json:"frameId"`
+		URL     string  `json:"url"`
+		Options struct {
+			DisableCache       bool `json:"disableCache"`
+			IncludeCredentials bool `json:"includeCredentials"`
+		} `json:"options"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(in.URL)
+	switch {
+	case err != nil || u.Scheme == "":
+		return nil, invalid("The url must be valid")
+	case u.Scheme != "http" && u.Scheme != "https":
+		return nil, invalid("Unsupported URL scheme")
+	case in.FrameID == nil:
+		return nil, invalid("Parameter frameId must be provided for frame targets")
+	}
+	p := n.s.pageOf(*in.FrameID)
+	if p == nil {
+		return nil, invalid("Frame not found")
+	}
+	cache, credentials := "", "same-origin"
+	if in.Options.DisableCache {
+		cache = "reload"
+	}
+	if in.Options.IncludeCredentials {
+		credentials = "include"
+	}
+	answer := c.Later()
+	if err := p.LoadForTools(u, cache, credentials, func(res *fetch.Response, err error) {
+		out := map[string]any{"success": err == nil}
+		if err != nil {
+			out["netErrorName"] = errorText(err)
+			out["netError"] = -2 // net::ERR_FAILED; the name says which one it is
+		}
+		if res != nil {
+			out["httpStatusCode"], out["headers"] = res.StatusCode, joined(res.Header, spelling(res.Protocol))
+			if err != nil && res.StatusCode >= 400 { // it's an answer all the same
+				delete(out, "netErrorName")
+				delete(out, "netError")
+			}
+		}
+		if err == nil {
+			out["stream"] = n.s.stream(res.Body)
+		}
+		answer(map[string]any{"resource": out}, nil)
+	}); err != nil {
+		answer(nil, &Error{Code: serverError, Message: "CSP violation"})
+	}
+	return nil, nil
 }
 
 // resourceType is the protocol's Network.ResourceType.
@@ -438,11 +534,7 @@ func (n *network) posted(c *Call) (any, error) {
 }
 
 func (n *network) search(c *Call) (any, error) {
-	var in struct {
-		Query         string `json:"query"`
-		CaseSensitive bool   `json:"caseSensitive"`
-		IsRegex       bool   `json:"isRegex"`
-	}
+	var in searchFor
 	r, err := n.find(c)
 	if err == nil {
 		err = c.Bind(&in)
@@ -454,10 +546,21 @@ func (n *network) search(c *Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := []any{}
 	if !plain {
-		return map[string]any{"result": found}, nil
+		return map[string]any{"result": []any{}}, nil
 	}
+	return in.in(text)
+}
+
+type searchFor struct {
+	Query         string `json:"query"`
+	CaseSensitive bool   `json:"caseSensitive"`
+	IsRegex       bool   `json:"isRegex"`
+}
+
+// in finds the lines of text.
+func (in searchFor) in(text string) (any, error) {
+	found := []any{}
 	if !in.IsRegex {
 		in.Query = regexp.QuoteMeta(in.Query)
 	}

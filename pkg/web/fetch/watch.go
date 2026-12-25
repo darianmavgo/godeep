@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,7 +18,46 @@ type Watch struct {
 	mu   sync.Mutex
 	next int
 	to   map[int]func(any)
-	some atomic.Bool // is there anyone
+	some atomic.Bool  // is there anyone
+	past atomic.Int32 // see PastCache
+
+	first []*string // see First
+}
+
+// First has each document from now on run source before its own scripts, until stop
+// is called.
+func (w *Watch) First(source string) (stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s := &source
+	w.first = append(w.first[:len(w.first):len(w.first)], s)
+	return func() {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.first = slices.DeleteFunc(slices.Clone(w.first), func(o *string) bool { return o == s })
+	}
+}
+
+// FirstScripts are those that a document that is loaded with ctx runs first.
+func FirstScripts(ctx context.Context) []string {
+	w, _ := ctx.Value(watchKey{}).(*Watch)
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var l []string
+	for _, s := range w.first {
+		l = append(l, *s)
+	}
+	return l
+}
+
+// PastCache has the requests go past what is kept, as if each asked for that with
+// the cache mode "reload", until stop is called: "Disable cache" of the tools.
+func (w *Watch) PastCache() (stop func()) {
+	w.past.Add(1)
+	return sync.OnceFunc(func() { w.past.Add(-1) })
 }
 
 // Listen has fn told of each step from now on: *Sent, *Answered, *Came and *Ended,
@@ -66,6 +106,14 @@ type Sent struct {
 	At       time.Time
 	Redirect *Answered // the answer that led here
 	Gesture  bool
+	asked    Request
+}
+
+// Again is the request as the page made it, to be made once more.
+func (s *Sent) Again() Request {
+	r := s.asked
+	r.Header, r.OnHead, r.OnBody, r.Begun = r.Header.Clone(), nil, nil, time.Time{}
+	return r
 }
 
 // StackFrame is a function of a script that runs.
@@ -224,7 +272,7 @@ func (t *watched) step(method, address string, h http.Header) *Sent {
 		method = http.MethodGet
 	}
 	return &Sent{ID: t.id, Document: t.document, Page: t.page, Kind: t.kind(), Method: method, URL: address, Header: h, Body: t.r.Body,
-		From: t.r.Referrer, Stack: t.r.Stack, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked}
+		From: t.r.Referrer, Stack: t.r.Stack, At: time.Now(), Gesture: t.kind() == "document" && !t.r.Unasked, asked: t.r}
 }
 
 // answered is told of the answer to r, before anything is taken from it.
@@ -387,6 +435,9 @@ func (f *Fetcher) Do(ctx context.Context, r Request) (*Response, error) {
 	t := watch(ctx, r)
 	if t == nil {
 		return f.do(ctx, r)
+	}
+	if t.w.past.Load() > 0 && !strings.EqualFold(r.Cache, "only-if-cached") { // InspectorNetworkAgent::PrepareRequest
+		r.Cache = "reload"
 	}
 	res, err := f.do(context.WithValue(ctx, watchedKey{}, t), t.follow(r))
 	t.ends(res, err)

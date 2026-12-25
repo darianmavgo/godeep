@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1203 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1204 capabilities of 173 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1496,7 +1496,8 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | DOM domain (Elements tree) | 2026-12-25 09:47 | n/a | n/a | Tree, live changes, box model, content quads, hit test, editing with undo and redo, and search give the messages of Chromium 162 in the compared steps (testdata, asked of a local Chromium build). Left: event listeners and breakpoints, user-agent shadow trees, setFileInputFiles, top layer. Full content and js suites not run with it yet; no -race here. |
 | Emulation (device toolbar) | 2026-12-25 09:40 |  |  | The requests of a tab can carry the name, languages and client hints of an emulated device (fetch.Identity); without one they are byte for byte as before (test against the code before). The protocol's Emulation domain and the page's side are next |
 | Input domain | 2026-12-25 09:30 | n/a | n/a | DevTools protocol Input: mouse, wheel, keys and insertText work on the page with Chromium's checks and errors; TestInput on a local page. Left: the window has to implement devtools.Hands; touch, drag, composition and gestures; keypress for a lone char event; not compared with a running Chromium |
-| Network panel: requests, headers as sent, redirects, bodies | 2026-12-25 09:40 | n/a | n/a | The Network panel names the script line behind a fetch or an XMLHttpRequest, and a request that takes less than a tick of the clock no longer stays Pending. TestNetwork compares headers with what a local server got; TestToolsNetwork clicks a request in Gomium's window. Left: timing, blocked cookies, throttling, the scripts behind images and other elements. |
+| Network panel: requests, headers as sent, redirects, bodies | 2026-12-25 09:40 | n/a | n/a | Disable cache and Replay XHR work. The panel names the script line behind a fetch or an XMLHttpRequest. TestNetwork compares headers with what a local server got; TestToolsNetwork clicks a request in Gomium's window. Left: timing, blocked cookies, throttling, the scripts behind images and other elements. |
+| Page and IO: files, screenshots, source maps, scripts for new documents | 2026-12-25 10:40 | n/a | n/a | The panels get a page's files and their text, search in them, screenshots (view, whole page, a part), layout sizes, source maps (of other sites too) and scripts that run first in new documents. TestPageAndNetwork, with a local server. Left: files of frames, isolated worlds, webp pictures, screencast, the MIME type of a file as its server said it. |
 | Storage overview | 2026-12-25 10:27 | n/a |  | The Storage view of the Application panel: what a site uses by kind, the quota and a quota of one's own, and Clear site data, as storage_handler.cc of Chromium 162 does it (TestStorageOverview, TestApplicationPanel). Left: storage buckets, trust tokens, and the events for indexedDB and caches. |
 
 ## `pkg/web/dom`

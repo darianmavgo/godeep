@@ -156,6 +156,7 @@ type Session struct {
 	parts  map[string]Part
 	nodes  *Nodes
 	over   bool
+	files  streams
 
 	mu     sync.Mutex // for send: messages go one at a time, in order
 	closed bool

@@ -583,6 +583,11 @@ func (p *Page) EnsureJS() error {
 			return err
 		}
 	}
+	for _, src := range fetch.FirstScripts(p.ctxOrBG()) { // of the developer tools
+		if err := rt.Eval(src, ""); err != nil {
+			p.AddConsole("error", err.Error())
+		}
+	}
 	// From here on: the engine's own start is not to be cut off, and a load that
 	// was stopped before has no script to end.
 	if load := p.loading(); load.Err() == nil {
