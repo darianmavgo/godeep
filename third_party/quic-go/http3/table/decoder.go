@@ -10,10 +10,10 @@ import (
 type Decoder struct {
 	mu      sync.Mutex
 	t       entries
-	more    chan struct{} // closed when there are more entries
-	waiting uint64        // streams that wait for entries
-	blocked uint64        // so many may
-	known   uint64        // of so many entries the other side knows that they came
+	more    chan struct{}    // closed when there are more entries
+	waiting map[*uint64]bool // how many entries those need that wait
+	blocked uint64           // so many may
+	known   uint64           // of so many entries the other side knows that they came
 	out     []byte
 	wake    chan struct{}
 }
@@ -21,7 +21,7 @@ type Decoder struct {
 // NewDecoder has a table of at most room bytes, for which blocked streams may
 // wait: what the settings said.
 func NewDecoder(room, blocked uint64) *Decoder {
-	return &Decoder{t: entries{most: room}, blocked: blocked, more: make(chan struct{}), wake: make(chan struct{}, 1)}
+	return &Decoder{t: entries{most: room}, blocked: blocked, more: make(chan struct{}), waiting: map[*uint64]bool{}, wake: make(chan struct{}, 1)}
 }
 
 // Answers are those for the decoder's stream since the last call.
@@ -185,10 +185,18 @@ func (d *Decoder) Decode(stream int64, p []byte, limit int, done <-chan struct{}
 		base = need - delta - 1
 	}
 	if need > d.t.count() {
-		if d.waiting >= d.blocked {
+		// Who has its entries and only didn't wake up yet doesn't wait.
+		n := uint64(0)
+		for w := range d.waiting {
+			if *w > d.t.count() {
+				n++
+			}
+		}
+		if n >= d.blocked {
 			return nil, errWaiting
 		}
-		d.waiting++
+		d.waiting[&need] = true
+		defer delete(d.waiting, &need)
 		for need > d.t.count() {
 			more := d.more
 			d.mu.Unlock()
@@ -200,11 +208,9 @@ func (d *Decoder) Decode(stream int64, p []byte, limit int, done <-chan struct{}
 			}
 			d.mu.Lock()
 			if stopped {
-				d.waiting--
 				return nil, ErrStopped
 			}
 		}
-		d.waiting--
 	}
 
 	var fields []Field

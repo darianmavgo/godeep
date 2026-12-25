@@ -78,13 +78,16 @@ type side struct {
 	done    chan struct{} // closed when nothing waits
 }
 
-// send has b written by a goroutine, and gives it a moment: usually it is in
+// send has what take gives written by a goroutine, and gives it a moment: usually it is in
 // the next packet then.
-func (s *side) send(b []byte) {
+// take is called in the order in which it is sent.
+func (s *side) send(take func() []byte) {
+	s.mx.Lock()
+	b := take()
 	if len(b) == 0 {
+		s.mx.Unlock()
 		return
 	}
-	s.mx.Lock()
 	s.waiting = append(append(s.waiting, s.first...), b...)
 	s.first = nil
 	if !s.busy {
@@ -167,7 +170,7 @@ func (t *styled) begin(control *quic.SendStream, more []byte) error {
 		t.encoder = &side{str: enc, first: []byte{streamTypeQPACKEncoderStream}}
 	}
 	close(t.begun)
-	t.control.send(more)
+	t.control.send(func() []byte { return more })
 	return nil
 }
 
@@ -196,7 +199,8 @@ func (t *styled) priority(id quic.StreamID, h http.Header) {
 	}
 	b := quicvarint.Append(nil, framePriorityOfRequest)
 	b = quicvarint.Append(b, uint64(quicvarint.Len(uint64(id))+len(v)))
-	t.control.send(append(quicvarint.Append(b, uint64(id)), v...))
+	b = append(quicvarint.Append(b, uint64(id)), v...)
+	t.control.send(func() []byte { return b })
 }
 
 // encode gives a request's headers, after the entries that they name are on
@@ -209,7 +213,7 @@ func (t *styled) encode(id quic.StreamID, fs []qpack.HeaderField) []byte {
 	}
 	b := t.enc.Encode(int64(id), fs, waiting)
 	if ok {
-		t.encoder.send(t.enc.Instructions())
+		t.encoder.send(t.enc.Instructions)
 	}
 	return b
 }
@@ -237,7 +241,7 @@ func (t *styled) decode(id quic.StreamID, block []byte, limit int, gone <-chan s
 
 func (t *styled) answer() {
 	if t.ready() {
-		t.decoder.send(t.dec.Answers())
+		t.decoder.send(t.dec.Answers)
 	}
 }
 

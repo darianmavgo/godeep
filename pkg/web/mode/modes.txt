@@ -256,6 +256,14 @@ key	http3.idle_seconds	used	net/quic/quic_context.h	kIdleConnectionTimeout	a con
 http3.idle_seconds	30
 key	http3.max_header_list	used	net/quic/quic_chromium_client_session.cc	kQuicMaxHeaderListSize	the largest headers of an answer over HTTP/3, in bytes, which servers are told
 http3.max_header_list	262144
+key	http3.table_bytes	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultQpackMaxDynamicTableCapacity	how much of the headers before both sides keep, to name them by a number after that (QPACK); 0 is none
+http3.table_bytes	65536
+key	http3.table_streams	used	net/third_party/quiche/src/quiche/quic/core/http/http_constants.h	kDefaultMaximumBlockedStreams	so many answers may wait for that table
+http3.table_streams	100
+key	http3.reserved	used	net/third_party/quiche/src/quiche/quic/core/http/quic_send_control_stream.cc	MaybeSendSettingsFrame	whether a setting and a frame without a meaning are sent, with numbers by chance
+http3.reserved	true
+key	http3.priority_frames	used	net/third_party/quiche/src/quiche/quic/core/http/quic_spdy_stream.cc	MaybeSendPriorityUpdateFrame	whether the priority of a request is told in a frame before it, too
+http3.priority_frames	true
 key	http3.hello_extensions	used	net/third_party/quiche/src/quiche/quic/core/tls_client_handshaker.cc	TlsClientHandshaker::CryptoConnect	which there are over QUIC, as measured, with tls.hello BoringSSL; QUIC's own parameters come with them, and the order is by chance
 http3.hello_extensions	server_name encrypted_client_hello supported_groups alpn signature_algorithms key_share psk_key_exchange_modes supported_versions compress_certificate application_settings trust_anchors server_padding
 key	network_quality.effective_type	partly	third_party/blink/renderer/modules/netinfo/network_information.cc	EffectiveConnectionType	navigator.connection; Chromium measures these three, Gomium doesn't

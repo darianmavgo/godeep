@@ -271,6 +271,10 @@ func (f *Fetcher) http3Transport() http.RoundTripper {
 		}
 		if m := f.Mode(); m.Get("connection.sender") == "chromium" {
 			t.MaxResponseHeaderBytes = m.Int("http3.max_header_list")
+			t.Style = http3.Style{
+				TableRoom: uint64(m.Int("http3.table_bytes")), TableStreams: uint64(m.Int("http3.table_streams")),
+				Reserved: m.Bool("http3.reserved"), Priorities: m.Bool("http3.priority_frames"),
+			}
 			t.EnableDatagrams, t.QUICConfig.EnableDatagrams = true, true
 			if s, err := wire.Of(m); err == nil {
 				f.keepSessions(&s)

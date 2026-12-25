@@ -15,10 +15,12 @@ Changed places say "godeep".
 - `MaxPacketBufferSize` is 1472 instead of 1452, and `MaxActiveConnectionIDs` 5
   instead of 4: both are told to the server, and are Chromium 162's.
 
-Without the first two everything is as upstream. This copy has to follow the fixes
+Without `TLSClient`, `Arrange` and `Style` everything is as upstream. This copy has to follow the fixes
 of quic-go (`docs/SecurityAuditLog.md`).
 
-What Chromium 162 says in HTTP/3's SETTINGS and this doesn't: a table for QPACK
-(65536 bytes, 100 blocked streams), which the decoder of `github.com/quic-go/qpack`
-can't do, and a random setting. Of the transport parameters, Google's connection
-options (0x7128) are left out.
+- `http3/table` is QPACK with its table (RFC 9204), as quiche encodes, and
+  `http3/style.go` (`Transport.Style`) uses it: with it the client keeps a table, sends a
+  setting and a frame without a meaning, and tells priorities in frames of their own.
+  Without a `Style` the headers go through `github.com/quic-go/qpack` as upstream.
+
+Of the transport parameters, Google's connection options (0x7128) are left out.

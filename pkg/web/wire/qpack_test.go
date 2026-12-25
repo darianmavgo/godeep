@@ -193,7 +193,14 @@ func TestTableSaves(t *testing.T) {
 func TestTableStops(t *testing.T) {
 	d := table.NewDecoder(1000, 1)
 	done, end := make(chan struct{}), make(chan error)
-	go func() { _, err := d.Decode(0, []byte{2, 0, 0x80}, 100, done); end <- err }()
+	go func() {
+		for { // the loop below may have the place for a moment
+			if _, err := d.Decode(0, []byte{2, 0, 0x80}, 100, done); err == nil || err == table.ErrStopped {
+				end <- err
+				return
+			}
+		}
+	}()
 	for {
 		// The one place is taken as soon as the other waits.
 		closed := make(chan struct{})
