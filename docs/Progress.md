@@ -1471,6 +1471,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | documents with templates | 2026-12-24 22:05 |  |  | DOMParser and Document.parseHTMLUnsafe on markup with a template and a script no longer end the browser: marking the scripts as ones that don't run followed the document of the templates, which has itself, without end. Checked by a host test of pkg/web/dom. |
+| markup set into SVG and MathML elements | 2026-12-25 06:51 |  |  | innerHTML, insertAdjacentHTML and contextual fragments in an element of SVG or MathML make elements of that kind, as Chromium 162 (host tests; not seen on Parallels or the Mac). |
 
 ## `pkg/web/fetch`
 
