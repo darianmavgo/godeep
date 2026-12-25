@@ -13,6 +13,7 @@ const textOfArea = "#text"
 func (n *Node) SetLive(name, v string, on bool) {
 	if name == "value" {
 		n.unfill()
+		n.Date = nil
 	}
 	if _, ok := n.marked[name]; !ok {
 		if n.marked == nil {
@@ -93,6 +94,7 @@ func (n *Node) SetMarkedText(v string) bool { return n.SetMarked(textOfArea, v, 
 // ResetLive makes the control hold what the markup says.
 func (n *Node) ResetLive() {
 	n.unfill()
+	n.Date = nil
 	was := n.marked
 	n.marked = nil
 	for name, m := range was {

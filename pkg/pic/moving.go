@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/gen2brain/gav1d/avif"
+
+	"godeep/pkg/jxl"
 )
 
 // Forever is the Repeat of a picture that moves without an end.
@@ -51,7 +53,7 @@ type part struct {
 // Bytes is about how much memory m takes.
 func (m *Moving) Bytes() int { return m.bytes }
 
-// DecodeMoving reads the pictures of a GIF, WebP, PNG or AVIF file. It is nil
+// DecodeMoving reads the pictures of a GIF, WebP, PNG, AVIF or JPEG XL file. It is nil
 // if there are less than two, and for all other files.
 func DecodeMoving(b []byte) (m *Moving) {
 	defer func() {
@@ -68,6 +70,8 @@ func DecodeMoving(b []byte) (m *Moving) {
 		m = movingPNG(b)
 	case len(b) > 12 && string(b[4:12]) == "ftypavis":
 		m = movingAVIF(b)
+	case jxl.Is(b):
+		m = movingJXL(b)
 	}
 	if m == nil || len(m.parts) < 2 || !fits(m.Size) {
 		return nil
@@ -106,6 +110,28 @@ func movingAVIF(b []byte) *Moving {
 		m.bytes += 4 * m.Size.X * m.Size.Y
 		m.add(part{at: image.Rectangle{Max: m.Size}, decode: func() (image.Image, error) { return img, nil }},
 			time.Duration(math.Round(min(all.Delay[i], 1e6)*1e6))*time.Microsecond)
+	}
+	return m
+}
+
+// movingJXL is like movingAVIF.
+func movingJXL(b []byte) *Moving {
+	c, err := jxl.Read(b)
+	if err != nil || !c.Moves || !fits(image.Pt(c.Width, c.Height)) {
+		return nil
+	}
+	m := &Moving{Size: image.Pt(c.Width, c.Height), Repeat: c.Loops - 1}
+	if c.Loops == 0 {
+		m.Repeat = Forever
+	}
+	_, err = jxl.Each(b, func(f jxl.Frame) bool {
+		if m.bytes += len(f.Image.Pix); m.bytes > mostAVIF {
+			return false
+		}
+		return m.add(part{at: image.Rectangle{Max: m.Size}, decode: func() (image.Image, error) { return f.Image, nil }}, f.Time)
+	})
+	if err != nil || m.bytes > mostAVIF {
+		return nil
 	}
 	return m
 }

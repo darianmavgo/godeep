@@ -77,6 +77,12 @@ type Violation struct {
 	Blocked    string // an address, "inline" or "eval"
 	Policy     string
 	ReportOnly bool
+	Quiet      bool // the console says nothing of it: whoever asked gets an exception
+
+	// The script and where in it, or the place in the document, that asked for
+	// what was blocked. Counted from 1; Line 0: not known.
+	File      string
+	Line, Col int
 
 	sources       []string // of the directive Effective
 	address, hash string   // what was blocked: where it is, or what the text has for a hash
@@ -120,20 +126,30 @@ func (c *CSP) sources(directive string) (list []string, name string, ok bool) {
 type CSPUse struct {
 	Directive  string
 	URL        *url.URL
-	Redirected bool   // URL is where a redirect led
-	Nonce      string // of the element
-	Integrity  string // likewise
-	Dynamic    bool   // a script made the element, not the parser
+	Redirected bool     // URL is where a redirect led
+	First      *url.URL // then: where it was asked for, if that is known
+	Nonce      string   // of the element
+	Integrity  string   // likewise
+	Dynamic    bool     // a script made the element, not the parser
 }
 
 // Allow asks the policies for the use of an address. blocked is nil if it may
 // be used; seen is what the policies that only report have against it.
 func (cs CSPs) Allow(u CSPUse) (blocked *Violation, seen []*Violation) {
-	blocked, seen = cs.ask(u.Directive, violationAddress(u), func(c *CSP, list []string) bool { return c.allows(u, list) })
+	what := violationAddress(u)
+	if u.URL != nil && len(cs) > 0 && (u.Directive == "frame-src" || u.Directive == "object-src") {
+		if to, err := url.Parse(what); err == nil && to.Host != "" && Origin(to) != Origin(cs[0].self) {
+			what = Origin(to)
+		}
+	}
+	blocked, seen = cs.ask(u.Directive, what, func(c *CSP, list []string) bool { return c.allows(u, list) })
 	if blocked != nil || seen != nil {
 		for _, v := range append(seen[:len(seen):len(seen)], blocked) {
 			if v != nil && u.URL != nil {
 				v.address = u.URL.String()
+				if u.Directive == "frame-src" && what == Origin(u.URL) { // another site's
+					v.address = what + "/"
+				}
 			}
 		}
 	}
@@ -165,7 +181,9 @@ func violationAddress(u CSPUse) string {
 	if s := u.URL.Scheme; s != "http" && s != "https" && s != "ws" && s != "wss" {
 		return u.URL.Scheme
 	}
-	if u.Redirected {
+	if u.Redirected && u.First != nil { // as Chromium reports it
+		u.URL = u.First
+	} else if u.Redirected {
 		return Origin(u.URL)
 	}
 	v := *u.URL
@@ -329,7 +347,7 @@ func portOf(u *url.URL) string {
 
 // AllowInline asks for text in the document itself: of a script or style element
 // (script-src-elem, style-src-elem), or of an event attribute or a javascript:
-// address (script-src-attr). dynamic: a script made the element, not the parser.
+// address (script-src-attr), or of an attribute style (style-src-attr). dynamic: a script made the element, not the parser.
 func (cs CSPs) AllowInline(directive, nonce, text string, dynamic bool) (blocked *Violation, seen []*Violation) {
 	defer func() {
 		if blocked == nil && seen == nil {
@@ -343,7 +361,7 @@ func (cs CSPs) AllowInline(directive, nonce, text string, dynamic bool) (blocked
 		}
 	}()
 	return cs.ask(directive, "inline", func(_ *CSP, list []string) bool {
-		attr := directive == "script-src-attr"
+		attr := strings.HasSuffix(directive, "-attr")
 		if !attr && hasNonce(list, nonce) || dynamic && directive == "script-src-elem" && hasSource(list, "'strict-dynamic'") {
 			return true
 		}

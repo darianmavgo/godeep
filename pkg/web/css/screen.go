@@ -1,6 +1,7 @@
 package css
 
 import (
+	"godeep/pkg/web/dom"
 	"math"
 	"strconv"
 	"strings"
@@ -17,6 +18,21 @@ type Screen struct {
 	// such monospace text, in px: Chromium's default_font_size and
 	// default_fixed_font_size. 0: 16 and 13.
 	Text, Fixed int
+	// Inline says what the attributes style of a page are worth, whose policy may be
+	// against them. nil: what they say.
+	Inline Inliner
+}
+
+// Inliner knows the declarations that an element has itself.
+type Inliner interface {
+	InlineStyle(n *dom.Node) string
+}
+
+func (s *Screen) inline(n *dom.Node) string {
+	if s == nil || s.Inline == nil {
+		return n.Get("style")
+	}
+	return s.Inline.InlineStyle(n)
 }
 
 // Size is the window's, or a usual one if that is not known.
@@ -195,7 +211,7 @@ func resolution(s string) (float64, bool) {
 // pictureTypes are the types that an image-set can offer.
 var pictureTypes = map[string]bool{
 	"image/png": true, "image/apng": true, "image/jpeg": true, "image/jpg": true, "image/gif": true, "image/webp": true,
-	"image/avif": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"image/avif": true, "image/jxl": true, "image/svg+xml": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
 }
 
 // imageSet is the picture that v, an image-set(), has for a screen with ratio

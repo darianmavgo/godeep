@@ -56,12 +56,20 @@ func (s V8Summary) Format() string {
 // AllowEval says whether scripts may make code of strings.
 func (r *Runtime) AllowEval(on bool) { r.v8iso.SetDisallowCodegenFromStrings(!on) }
 
+// OnEvalRefused has told called whenever a script couldn't.
+func (r *Runtime) OnEvalRefused(told func()) { r.v8iso.CodegenRefused = told }
+
+// Where is the place in the page's scripts that runs now, from 1. ok is false if
+// none does. Only the page's goroutine may ask.
+func (r *Runtime) Where() (file string, line, col int, ok bool) { return r.v8iso.ScriptPlace() }
+
 func (r *Runtime) initV8Host(cfg v8.TierConfig) {
 	r.v8iso = v8.NewIsolate(cfg)
 	r.v8iso.SetCanBlock(false)
 	r.bindV8Console()
 	r.initBridge()
 	r.initBuiltins()
+	r.initFields()
 	r.initUncaught()
 	r.initBase64()
 	_ = r.Register("__v8", func(args []any) (any, error) {
@@ -351,7 +359,7 @@ func goToV8Value(iso *v8.Isolate, v any) value.Value {
 	case float32:
 		return value.FromNumber(float64(x))
 	case float64:
-		if math.Trunc(x) == x && x >= math.MinInt32 && x <= math.MaxInt32 {
+		if math.Trunc(x) == x && (x != 0 || !math.Signbit(x)) && x >= math.MinInt32 && x <= math.MaxInt32 {
 			return value.Smi(int32(x))
 		}
 		return value.FromNumber(x)

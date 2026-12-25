@@ -20,7 +20,7 @@ func TestPictureFile(t *testing.T) {
 		`<img srcset="x,y.png 1x,z.png 2x">`:                                                        "x,y.png",
 		`<img srcset="b.png huge, c.png 1x">`:                                                       "c.png",
 		`<picture><source srcset=n.png media="(max-width:900px)"><source srcset=w.png media="(max-width:1200px)"><img src=a.png></picture>`: "w.png",
-		`<picture><source srcset=j.jxl type="image/jxl"><source srcset=v.avif type="image/avif"><img src=a.png></picture>`:                  "v.avif",
+		`<picture><source srcset=j.jxl type="image/jxl"><source srcset=v.avif type="image/avif"><img src=a.png></picture>`:                  "j.jxl",
 		`<picture><source media=print srcset=p.png><img src=a.png></picture>`:                                                               "a.png",
 		`<picture><img src=a.png><source srcset=late.png></picture>`:                                                                        "a.png",
 	} {

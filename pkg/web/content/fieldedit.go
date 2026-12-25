@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/forms"
 	"godeep/pkg/web/layout"
 )
 
@@ -387,6 +388,11 @@ func (p *Page) changeOf(n *dom.Node, ev KeyInputEvent) (c change, ok bool) {
 			return c, false
 		}
 		t := ev.Text
+		if n.Tag == "input" && inputType(n) == "number" {
+			if t = forms.Typeable(t); t == "" {
+				return c, false
+			}
+		}
 		if n.Tag == "input" {
 			t = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(t)
 		} else {

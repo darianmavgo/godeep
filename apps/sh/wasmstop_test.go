@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"godeep/kernel/proc"
 	"godeep/pkg/settings"
 	"godeep/pkg/web/v8"
 )
@@ -42,7 +43,10 @@ func TestWasmStopSwitch(t *testing.T) {
 
 func TestWasmStopTest(t *testing.T) {
 	env, _, out := settingsEnv(t)
-	if err := wasmstopCmd(t.Context(), env, nil, []string{"test"}); err != nil {
+	p := proc.NewTable().Spawn(t.Context(), 0, proc.Spec{Name: "wasmstop", Main: func(ctx context.Context, p *proc.Proc) error {
+		return wasmstopCmd(ctx, env, p, []string{"test"})
+	}})
+	if err := p.Wait(t.Context()); err != nil {
 		t.Error(err)
 	}
 	t.Log(out.String())

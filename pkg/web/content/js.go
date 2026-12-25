@@ -481,8 +481,13 @@ func (p *Page) EnsureJS() error {
 			engine = &s
 		}
 	}
+	var start time.Time
+	if p.came != nil {
+		start = p.came.begun
+	}
 	rt, err := js.New(js.Options{
 		Context:  p.ctxOrBG(),
+		Start:    start,
 		Engine:   engine,
 		Virtual:  !p.wallClock,
 		OnPost:   p.onUpdate,
@@ -555,8 +560,8 @@ func (p *Page) EnsureJS() error {
 		_, _ = rt.Call("__timeVisible", "visible", 0)
 	}
 	p.tellArrival(p.arrival)
-	rt.OnLong = func(begun, took time.Duration) {
-		_, _ = rt.Call("__longTask", float64(begun)/float64(time.Millisecond), float64(took)/float64(time.Millisecond))
+	rt.OnLong = func(begun, took float64) {
+		_, _ = rt.Call("__longTask", begun, took)
 	}
 	if err := errors.Join(p.startMedia(), p.startCodecs()); err != nil {
 		rt.Close()
@@ -866,7 +871,7 @@ func svgOwnStyle(text string, st *css.Style) string {
 
 // serializeSVGWithUses writes n as a document of its own, with what the page's
 // styles make of its shapes. beneath is css.Styler.Beneath, for what a <use> shows.
-func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style) string {
+func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*dom.Node]*css.Style, beneath func(n *dom.Node, parent *css.Style) *css.Style, own func(n *dom.Node) string) string {
 	var b strings.Builder
 	attr := func(name, value string) {
 		b.WriteByte(' ')
@@ -1011,7 +1016,7 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 					continue // written below
 				}
 				if k == "style" && st != nil {
-					attr(k, svgOwnStyle(cur.Attr[k], st))
+					attr(k, svgOwnStyle(own(cur), st))
 					continue
 				}
 				if st == nil || !css.SVGAttr(k) || st.SVG.Get(k) == "" { // nothing is styled in what isn't shown
@@ -1021,13 +1026,8 @@ func serializeSVGWithUses(n *dom.Node, defs map[string]*dom.Node, styles map[*do
 			if st != nil {
 				look(cur, st, above)
 				if cur != n && st.Transform != "" {
-					w, h := viewBoxSize(n)
-					if m, ok := st.TransformMatrix(w, h); ok {
-						x, y := 0.0, 0.0 // unless it says so, it turns about the corner of the drawing
-						if st.TransformOrigin != "" {
-							x, y = st.Origin(w, h)
-						}
-						attr("transform", css.Matrix{A: 1, D: 1, E: x, F: y}.Mul(m).Mul(css.Matrix{A: 1, D: 1, E: -x, F: -y}).String())
+					if m, ok := svgTurn(n, st); ok {
+						attr("transform", m.String())
 					}
 				}
 				if svgTag(cur.Tag) == "text" {
@@ -1211,7 +1211,7 @@ func (p *Page) drawSVG(n *dom.Node, again bool, defs func() map[string]*dom.Node
 	if uses {
 		of = defs()
 	}
-	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath)
+	markup := serializeSVGWithUses(n, of, p.Styles, p.styler.Beneath, p.InlineStyle)
 	if uses {
 		seen.hash = maphash.String(svgSeed, markup)
 		if p.svgCache[n] == seen {
@@ -1494,7 +1494,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		done := links
 		links = nil
 		for _, n := range done {
-			p.linkDone(n, p.sheets.of[n] != nil)
+			p.linkDone(n, p.styleOK(n) && (n.Tag == "style" || p.sheets.of[n] != nil))
 		}
 	}
 	startFrames := func() {
@@ -1615,7 +1615,9 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 		}
 		tellLinks()
 		p.logLoad("DOMContentLoaded")
+		p.tellArrival(p.arrival) // all of it is there
 		_, _ = p.Runtime.Call("__domReady")
+		p.passwordNotes()
 		startFrames()
 
 		p.holdLoad(-1)
@@ -1716,6 +1718,8 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		p.passwordNotes()
+		p.noticeMeta()
 		p.loadEnded = true
 		p.lookForIcon()
 	}
@@ -2246,7 +2250,12 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
 	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
-	if v, ok := css.ComputedShorthand(strings.ToLower(prop), say); ok {
+	prop = strings.ToLower(prop)
+	if v, ok := css.OldComputed(prop, say); ok {
+		return v
+	}
+	prop = css.Unaliased(prop)
+	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v
 	}
 	return say(prop)
@@ -2459,6 +2468,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			l = append(l, o)
 		}
 		return l, nil
+	case "lookInFrames": // the observers in frames whose scripts these can use have their turn
+		for _, f := range p.frames {
+			if f.bridge != nil && f.page != nil && f.page.Runtime != nil {
+				_, _ = f.page.Runtime.Call("__scheduleObserverCheck")
+				_, _ = f.page.Runtime.Call("__flushObservers")
+			}
+		}
+		return nil, nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -2609,7 +2626,9 @@ func (p *Page) hostCall(a []any) (any, error) {
 	case "windowOpen", "windowOpener", "windowName", "windowClosed", "windowAt", "windowPost", "windowGo", "windowLead", "windowShow", "windowWrite", "windowActive":
 		return p.windowHost(op, a[1:]), nil
 	case "inlineAllowed": // an event attribute, or a javascript: address
-		return len(a) > 2 && p.inlineAllowed(nil, fmt.Sprint(a[1]), fmt.Sprint(a[2]), false), nil
+		return len(a) > 2 && p.textAllowed(fmt.Sprint(a[1]), fmt.Sprint(a[2])), nil
+	case "timerText": // the text that a timer is to run
+		return p.evalMay(false), nil
 	case "codegen": // the browser's own scripts make a function of a string
 		if len(a) > 1 {
 			p.Runtime.AllowEval(toBoolAny(a[1]) || p.evalAllowed)
@@ -2736,7 +2755,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			if n != nil {
 				switch n.Tag {
 				case "style":
-					p.setSheet(n, p.styleText(n))
+					p.changeStyle(n, p.styleText(n))
 				case "link":
 					if isConnected(n) {
 						p.loadManifest(n)
@@ -2845,7 +2864,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 		if csp.Upgrades() {
 			u = fetch.Upgraded(u)
 		}
-		if err := p.connectAllowed(csp, u, false); err != nil {
+		at := p.askedAt(nil)
+		if err := p.connectAllowed(csp, u, nil, at); err != nil {
 			p.Runtime.Post(func() {
 				if len(a) < 15 || a[14] != "xmlhttprequest" {
 					p.tellViolations()
@@ -2934,7 +2954,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return nil, nil
 		}
 		rt.Begin()
-		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.timingOf(resolvedURL, res) }}
+		steps := &steps{}
+		ans := &answer{rt: rt, id: id, creds: creds == "include", keep: keep, page: p, room: make(chan struct{}, 1), facts: func(res *fetch.Response) map[string]any { return p.stepsOf(steps, p.timingOf(resolvedURL, res)) }}
 		if p.answers == nil {
 			p.answers = map[int]*answer{}
 		}
@@ -2963,7 +2984,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				p.fetchMu.Unlock()
 			}()
 			streamed := false
-			res, err := p.do(fetchCtx, fetch.Request{
+			res, err := p.do(steps.watch(fetchCtx), fetch.Request{
 				Method:          method,
 				URL:             resolvedURL,
 				Header:          reqHeader,
@@ -2978,7 +2999,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 				Priority:        priority,
 				OnHead:          func(r *fetch.Response) { streamed = true; ans.head(r) },
 				OnBody:          func(b []byte) error { return ans.body(fetchCtx, b) },
-				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, true) },
+				Allow:           func(to *url.URL) error { return p.connectAllowed(csp, to, u, at) },
 			})
 			var bad *fetch.StatusError // an answer, whatever its status, is not a failure
 			failed := err != nil && (res == nil || !errors.As(err, &bad))
@@ -3421,7 +3442,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	if unsafe != nil {
 		p.AddConsole("error", unsafe.Error())
 	}
-	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}) != nil || unsafe != nil {
+	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
 		p.Runtime.Post(func() { p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad) })
 		return
 	}
@@ -3446,7 +3467,8 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if ref := referrer; ref != "" {
 			reqHeader.Set("Referer", ref)
 		}
-		came, in := &arrived{client: newClientID()}, NewIncoming()
+		in := NewIncoming()
+		came := newArrived(in, start)
 		in.most = p.fetcher.MaxBody()
 		req := fetch.Request{
 			Method:          http.MethodGet,
@@ -3466,7 +3488,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			}
 		}
 		p.spawn(func(context.Context) {
-			in.fetch(ctx, req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
+			in.fetch(came.steps.watch(ctx), req, func(ctx context.Context, r fetch.Request) (*fetch.Response, error) { return p.open(ctx, r, came) })
 		})
 		in.url = targetURL
 		res, whole, err := in.Begin(ctx, func(head *fetch.Response, _ []byte) bool {
@@ -3482,7 +3504,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			err = nil // the site's own page about it
 		}
 		if err != nil || res == nil {
-			p.timed(targetURL, n.Tag, start, res)
+			p.timed(targetURL, n.Tag, start, res, came.steps)
 			errMsg := ""
 			if err != nil {
 				errMsg = err.Error()
@@ -3514,7 +3536,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			if err != nil {
 				e.Error = err.Error()
 			}
-			p.timed(targetURL, n.Tag, start, res)
+			p.timed(targetURL, n.Tag, start, res, came.steps)
 			p.AddNetwork(e)
 		}
 		if whole {
@@ -3539,7 +3561,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			source.referrerPolicy = res.Header.Get("Referrer-Policy")
 		}
 		refused := refusesFrame(res.Header, finalURL, parentOrigin, above...)
-		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}) != nil {
+		if to, err := url.Parse(finalURL); err != nil || finalURL != targetURL && p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: to, Redirected: true}, place{}) != nil {
 			refused = true
 		}
 		if refused {

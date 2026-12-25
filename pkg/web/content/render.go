@@ -161,7 +161,10 @@ type Result struct {
 // Page is a loaded document: its DOM, the computed styles of every element,
 // decoded images/canvases, and optional live JavaScript runtime.
 type Page struct {
-	URL               string // after redirects
+	holder            *Page // the page that shows this one in heldIn, if their scripts can use each other
+	heldIn            *dom.Node
+	shownIn           [9]float64 // where that was, and what of it could be seen
+	URL               string     // after redirects
 	Doc               *dom.Node
 	Base              *url.URL
 	Styles            map[*dom.Node]*css.Style
@@ -256,9 +259,11 @@ type Page struct {
 	webFonts            []webFontSrc                   // the @font-face rules, by their number in fonts
 	scriptFonts         map[int]*scriptFont            // FontFace objects, by their key
 	fontMu              sync.Mutex
-	fontsIn             []func() // the fonts that came, to take on the page's goroutine; guarded by fontMu
-	onUpdate            func()   // calls updated; nil without Options.OnUpdate
-	update              func()   // Options.OnUpdate
+	fontsIn             []func()             // the fonts that came, to take on the page's goroutine; guarded by fontMu
+	passwordsSeen       byNode[bool]         // see passwordNotes
+	fontFiles           map[string]*fontFile // by address; guarded by fontMu
+	onUpdate            func()               // calls updated; nil without Options.OnUpdate
+	update              func()               // Options.OnUpdate
 	bindWebRTC          func(ctx context.Context, mgr *webrtc.Manager, pcID string) error
 	media               MediaProvider
 	captures            captures // of media
@@ -314,6 +319,7 @@ type Page struct {
 	scriptNonce         string             // of the last script with one: the modules it imports have it too
 	violations          []*fetch.Violation // to tell the page of; guarded by devtoolsMu
 	styleSeen           byNode[styleCheck]
+	attrs               givenTo
 	scroll              scrolling
 	lazy                lazyLoads
 	frames              map[*dom.Node]*frame // what the iframes show
@@ -361,6 +367,7 @@ type Page struct {
 	heldSheets          map[*dom.Node]*sheet // in there
 	arriving            *arriving            // the parser, until all of the document has come
 	scanned             scanned
+	turns               map[*dom.Node]*turn // see lineUp
 	icons               *Icons
 	icon                iconState
 	opensBody           func() // openBody, once scripts run
@@ -369,6 +376,7 @@ type Page struct {
 	leaving []*frame           // of iframes that a script has taken out, until it is safe to close them
 	area    area               // the caret in what is edited of the page
 	bubble  *bubble            // what is wrong with a field
+	imageAt [2]int             // where in it the picture that sends a form was clicked
 	entered struct {           // a field that the person writes in, with its text before
 		n    *dom.Node
 		text string
@@ -386,7 +394,7 @@ type Page struct {
 	downloads                             []download // that the scripts have yet to be told of
 	seen                                  seen
 	shifts                                shifts
-	openTimes                             map[string]bool // the downloads that the scripts were told of, and whether their times may be
+	told                                  map[string]toldOf // the downloads that the scripts were told of
 	fontsComing                           int
 	fontsAsked                            bool        // document.fonts.ready waits
 	fontsTold                             []fontNews  // what scripts have yet to be told
@@ -518,6 +526,9 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 			hopOpt.Referrer = navReferrer
 		}
 		start := time.Now()
+		came := newArrived(NewIncoming(), start)
+		hopOpt.came = came
+		ask := came.steps.watch(ask)
 		var res *fetch.Response
 		if navOrigin != "" {
 			res, err = f.Do(ask, fetch.Request{
@@ -533,6 +544,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		} else {
 			res, err = f.Do(ask, fetch.Request{Method: http.MethodGet, URL: abs, Cache: opt.Cache})
 		}
+		came.in.end(res, err)
 		dur := time.Since(start)
 		var se *fetch.StatusError
 		if err != nil && !(errors.As(err, &se) && res != nil && len(res.Body) > 0) {
@@ -835,6 +847,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.turn = func(do func()) bool { return opt.turn(out, do) }
 	}
 	out.readPolicies(policies, u)
+	out.noticeHeaders(opt.Header)
+	out.checkAttrs(doc)
+	out.noticeParsed(doc)
 	out.readBase(base)
 	if a != nil {
 		a.base = base
@@ -879,6 +894,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	var preloadItems []preloadItem
 	var staticIframes []*dom.Node
 	var preconnectHrefs []string
+	var line []queued
 	scriptSrcSet := map[string]bool{}
 	replaced := out.Replaced
 	out.lazy.on = opt.AsyncImages && !opt.NoJS
@@ -899,10 +915,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		}
 		switch n.Tag {
 		case "style":
-			if shadow > 0 || isNonScreenMedia(strings.TrimSpace(n.Get("media"))) {
+			if isNonScreenMedia(strings.TrimSpace(n.Get("media"))) || shadow > 0 && !importsIn(out.styleText(n)) {
 				break
 			}
-			sheetItems = append(sheetItems, sheetItem{node: n, inline: out.styleText(n)})
+			if text := out.styleText(n); importsIn(text) {
+				sheetItems = append(sheetItems, sheetItem{node: n, file: out.styleFetch(n, text)})
+			} else {
+				sheetItems = append(sheetItems, sheetItem{node: n, inline: text})
+			}
 		case "link":
 			out.scanned.scan(n, false)
 			out.loadManifest(n)
@@ -916,6 +936,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					break
 				}
 				sheetItems = append(sheetItems, sheetItem{node: n, file: &sheetFetch{href: href}})
+				line = append(line, queued{n: n})
 			} else if hasWord(rel, "preload") {
 				media := strings.TrimSpace(n.Get("media"))
 				if isNonScreenMedia(media) || strings.TrimSpace(media) != "" && !out.screen().Matches(media) {
@@ -928,6 +949,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
+					line = append(line, queued{n: n})
 				}
 			} else if href != "" && (hasWord(rel, "preconnect") || hasWord(rel, "dns-prefetch")) {
 				if resolved, err := out.Resolve(href); err == nil {
@@ -941,11 +963,13 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 					break
 				}
 				imgItems = append(imgItems, imgItem{node: n, src: src})
+				line = append(line, queued{n: n})
 			}
 		case "video":
 			if poster := strings.TrimSpace(n.Get("poster")); poster != "" {
 				out.scanned.scan(n, true)
 				imgItems = append(imgItems, imgItem{node: n, src: poster})
+				line = append(line, queued{n: n})
 			}
 		case "iframe":
 			if strings.TrimSpace(n.Get("src")) != "" || n.Get("srcdoc") != "" {
@@ -957,6 +981,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				if resolved, err := out.Resolve(src); err == nil {
 					scriptSrcSet[resolved] = true
 				}
+				line = append(line, queued{n: n})
 			}
 		}
 		for _, c := range n.Children {
@@ -971,13 +996,14 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		f.Preconnect(fetch.WithAsk(out.withClient(ctx), nil), preconnectHrefs, func(fn func(context.Context)) { out.spawn(fn) })
 	}
 
+	out.lineUp(line)
 	sheetHrefSet := map[string]bool{}
 	var files []*sheetFetch
 	for _, it := range sheetItems {
 		if it.file != nil {
 			it.file.from = out.from(it.node)
 			files = append(files, it.file)
-			if resolved, err := out.Resolve(it.file.href); err == nil {
+			if resolved, err := out.Resolve(it.file.href); err == nil && !it.file.inline {
 				sheetHrefSet[resolved] = true
 			}
 		}
@@ -1046,7 +1072,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 
 	// Synchronous images download alongside stylesheets, and so do preloads,
 	// which nothing waits for;
-	// async images start once the styles are known, together with background images.
+	// async images start next, and background images once the styles are known.
 	var wg sync.WaitGroup
 	if !opt.AsyncImages && len(imgJobs) > 0 {
 		wg.Add(1)
@@ -1103,6 +1129,22 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				}
 			})
 		})
+	}
+	out.endLine()
+	// Pictures don't wait for the styles, only those that are in them.
+	shown := make(chan struct{})
+	if opt.AsyncImages {
+		var update func()
+		if opt.OnUpdate != nil {
+			update = func() {
+				select {
+				case <-shown:
+					opt.OnUpdate()
+				default: // the first layout takes what is there
+				}
+			}
+		}
+		out.startAsyncImages(out.load, imgJobs, update)
 	}
 	var engine chan struct{} // the scripts' engine starts while the sheets come
 	if hasJS && opt.OnLive != nil && opt.AsyncImages && len(files) > 0 {
@@ -1166,10 +1208,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	out.RefreshStyles()
 	if opt.AsyncImages {
 		// Images download while scripts run and after the page is shown.
-		if a != nil {
-			imgJobs = append(imgJobs, a.images...)
-		}
-		out.startAsyncImages(out.load, append(imgJobs, out.backgroundImageJobs()...), opt.OnUpdate)
+		close(shown)
+		out.startAsyncImages(out.load, out.backgroundImageJobs(), opt.OnUpdate)
 	} else {
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
@@ -1288,6 +1328,7 @@ type subresourceMeta struct {
 	Referer        string
 	Origin         string
 	ReferrerPolicy string
+	Mismatch       bool // it isn't what the attribute integrity says
 }
 
 func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride string) ([]byte, error) {
@@ -1298,7 +1339,7 @@ func (p *Page) fetchSubresourceWithReferrer(ctx context.Context, ref, dest strin
 // fetchSubresourceWithMeta runs on any goroutine: see fetchFrom.
 func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, from fetchFrom, accept string, referrerOverride, referrerPolicyOverride string, forceCORS bool) ([]byte, subresourceMeta, error) {
 	if strings.HasPrefix(ref, "data:") {
-		if err := p.subresourceAllowed(from, dest, &url.URL{Scheme: "data"}, false); err != nil {
+		if err := p.subresourceAllowed(from, dest, &url.URL{Scheme: "data"}, nil); err != nil {
 			return nil, subresourceMeta{}, err
 		}
 		b, err := decodeData(ref)
@@ -1323,7 +1364,7 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "image" { // as in Chromium, before its policy has its say
 		abs, _ = p.secured(abs, dest)
 	}
-	if err := p.subresourceAllowed(from, dest, abs, false); err != nil {
+	if err := p.subresourceAllowed(from, dest, abs, nil); err != nil {
 		return nil, meta, err
 	}
 	if abs, err = p.secured(abs, dest); err != nil {
@@ -1360,7 +1401,9 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		hdr.Set("Origin", p.origin)
 		meta.Origin = p.origin
 	}
-	begun := time.Now()
+	begun, steps := time.Now(), &steps{}
+	ctx = steps.watch(from.turn.wait(ctx))
+	defer from.turn.end()
 	res, err := p.do(ctx, fetch.Request{
 		Method:          http.MethodGet,
 		URL:             abs.String(),
@@ -1371,9 +1414,10 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 		Dest:            dest,
 		Priority:        from.priority,
 		Begun:           from.begun,
-		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, true) },
+		Allow:           func(to *url.URL) error { return p.subresourceAllowed(from, dest, to, abs) },
 	})
-	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res)
+	steps.blocking = from.blocking
+	p.timed(meta.URL, initiatorOf(from.tag, dest, referrerOverride != ""), begun, res, steps)
 	if res != nil {
 		if res.StatusCode != 0 {
 			meta.Status = res.StatusCode
@@ -1397,8 +1441,19 @@ func (p *Page) fetchSubresourceWithMeta(ctx context.Context, ref, dest string, f
 	if dest == "script" && res.Header != nil && !runnable(res.Header, from.module) {
 		return nil, meta, fmt.Errorf("script %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
 	}
+	if dest == "style" && res.Header != nil && (abs.Scheme == "http" || abs.Scheme == "https") {
+		final, uerr := url.Parse(res.URL)
+		ok, refused := usableStyle(res.Header, from.doc.quirks, uerr == nil && p.sameOrigin(final))
+		if refused {
+			return nil, meta, fmt.Errorf("style sheet %s: refused, its type is %q", abs, fetch.ContentType(res.Header))
+		}
+		if !ok {
+			res.Body = nil // it counts as an empty one
+		}
+	}
 	if from.integrity != "" {
 		if sriErr := fetch.VerifySRI(from.integrity, res.Body); sriErr != nil {
+			meta.Mismatch = true
 			return nil, meta, sriErr
 		}
 	}

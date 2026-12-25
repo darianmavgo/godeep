@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,9 @@ func Type(n *dom.Node) string {
 func Value(n *dom.Node) string {
 	if n.Tag == "textarea" && !n.HasAttr("value") {
 		return n.TextContent()
+	}
+	if n.Tag == "input" {
+		return Clean(n)
 	}
 	return n.Get("value")
 }
@@ -180,6 +184,9 @@ func Flaws(n *dom.Node) (f Flaw) {
 	if n.Tag == "input" {
 		t = Type(n)
 	}
+	if v == "" && badlyTyped(n, t) {
+		f |= BadInput
+	}
 	if n.HasAttr("required") {
 		switch t {
 		case "checkbox":
@@ -224,10 +231,7 @@ func Flaws(n *dom.Node) (f Flaw) {
 			f |= TypeMismatch
 		}
 	case "number":
-		x, ok := number(v)
-		if !ok {
-			return f | BadInput
-		}
+		x, _ := number(v)
 		lo, hasLo := number(n.Get("min"))
 		if hasLo && x < lo {
 			f |= RangeUnderflow
@@ -247,6 +251,15 @@ func Flaws(n *dom.Node) (f Flaw) {
 		}
 	}
 	return f
+}
+
+// badlyTyped reports whether the person has left something in n, of type t,
+// that is no value.
+func badlyTyped(n *dom.Node, t string) bool {
+	if t == "number" {
+		return n.State&dom.Typed != 0 && n.Get("value") != ""
+	}
+	return n.Date != nil && slices.ContainsFunc(n.Date.Parts, func(v int) bool { return v >= 0 })
 }
 
 func number(s string) (float64, bool) {
@@ -399,6 +412,8 @@ func Message(n *dom.Node, f Flaw) (text, sub string) {
 		return plain(x)
 	}
 	switch {
+	case f&BadInput != 0 && dated:
+		return "Please enter a valid value. The field is incomplete or has an invalid date.", ""
 	case f&BadInput != 0:
 		return "Please enter a number.", ""
 	case f&ValueMissing != 0:

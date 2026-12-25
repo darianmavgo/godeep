@@ -35,7 +35,7 @@ b.addEventListener("click", () => { const t = performance.now(); while (performa
 		{`first.map((e) => [e.name, e.entryType, e.interactionId > 0, e.target === b, e instanceof PerformanceEventTiming]).join()`, "pointerdown,first-input,true,true,true"},
 		{`performance.getEntriesByType("first-input").length + "" + performance.interactionCount + performance.eventCounts.get("click") + performance.eventCounts.size`, "11136"},
 		{`(() => { const c = seen.find((e) => e.name === "click"); return [c.duration >= 40, c.duration % 8, c.processingEnd - c.processingStart >= 40, c.interactionId === first[0].interactionId, Object.keys(c.toJSON()).join()] + "" })()`,
-			"true,0,true,true,name,entryType,startTime,duration,processingStart,processingEnd,cancelable,interactionId"},
-		{`PerformanceObserver.supportedEntryTypes.join()`, "element,event,first-input,largest-contentful-paint,layout-shift,longtask,mark,measure,navigation,paint,resource,visibility-state"},
+			"true,0,true,true,name,entryType,startTime,duration,navigationId,interactionId,processingStart,processingEnd,cancelable"},
+		{`PerformanceObserver.supportedEntryTypes.join()`, "element,event,first-input,interaction-contentful-paint,largest-contentful-paint,layout-shift,long-animation-frame,longtask,mark,measure,navigation,paint,resource,soft-navigation,visibility-state"},
 	})
 }

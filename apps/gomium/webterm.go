@@ -60,6 +60,7 @@ type WebTermOptions struct {
 	NoDB        bool
 	REPL        bool
 	AsyncImages bool   // load pictures beside the scripts, as the window does
+	Motion      bool   // animations move, as in a window
 	Mode        string // of the browser; "": the one chosen
 	Help        bool
 }
@@ -335,6 +336,35 @@ func (s *WebSession) Eval(script string) (string, error) {
 	return s.page.EvalConsole(script)
 }
 
+// Key presses a key and lets it go, as the window does.
+func (s *WebSession) Key(ctx context.Context, ev content.KeyInputEvent) error {
+	p := s.page
+	if p == nil {
+		return errors.New("no page loaded")
+	}
+	if p.Typing(s.focused) || p.TakesArrows(s.focused) {
+		return s.handleClickResult(ctx, p.KeyInput(s.focused, ev))
+	}
+	ev.Down = true
+	err := s.handleClickResult(ctx, p.KeyDown(s.focused, ev))
+	if s.page == p { // the key hasn't led to another one
+		err = errors.Join(err, s.handleClickResult(ctx, p.KeyUp(s.focused, ev)))
+	}
+	return err
+}
+
+// ClickAt clicks at a place in the document while the keys held are down.
+func (s *WebSession) ClickAt(ctx context.Context, x, y float64, held content.Held) error {
+	p := s.page
+	if p == nil {
+		return errors.New("no page loaded")
+	}
+	p.Held = held
+	res := p.Click(x, y, s.focused)
+	p.Held = content.Held{}
+	return s.handleClickResult(ctx, res)
+}
+
 // Close releases the current page's JS runtime and sockets.
 func (s *WebSession) Close() {
 	if s.page != nil {
@@ -467,6 +497,9 @@ func (s *WebSession) Tick(ctx context.Context, dur time.Duration) (changes int) 
 	}
 	deadline := time.Now().Add(dur)
 	for {
+		if s.opt.Motion {
+			s.page.ShowMotion()
+		}
 		dirty, nextWait, wantsFrame := s.page.Tick()
 		if dirty {
 			changes++

@@ -52,7 +52,7 @@ func (r *Runtime) initBridge() {
 
 // initBuiltins gives the prelude __markBuiltin(f, key) and
 // __markBuiltins(depth, ...roots), for "[native code]", and
-// __listMembers(...interfaces), which makes what they have enumerable.
+// __finishClasses(engine), which gives interfaces their names and makes what they have enumerable.
 func (r *Runtime) initBuiltins() {
 	// __secret makes a symbol for properties that pages don't see.
 	r.v8iso.RegisterHostFunc("__secret", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
@@ -85,13 +85,32 @@ func (r *Runtime) initBuiltins() {
 		}
 		return value.Undefined(), nil
 	})
-	r.v8iso.RegisterHostFunc("__listMembers", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
-		for _, v := range a {
-			if v.Kind() != value.KindFunction {
-				v.Object(nil).List(func(key string) bool { return key == "constructor" || strings.HasPrefix(key, "_") })
-			} else if f := v.Fn(); f.Props != nil { // else it has nothing but what isn't listed
-				f.Props.List(unlisted)
+	// __finishClasses gives every interface that the prelude wrote its name as
+	// Symbol.toStringTag; engine is a Set of those of the language. Web IDL: the
+	// members of an interface are enumerable, and so are its static ones.
+	r.v8iso.RegisterHostFunc("__finishClasses", func(_ context.Context, _ value.Value, a []value.Value) (value.Value, error) {
+		var engine *value.JSMap
+		if len(a) > 0 && a[0].Kind() == value.KindObject {
+			engine = a[0].Obj().SetData()
+		}
+		g := r.v8iso.Global()
+		for _, name := range g.OwnKeys(true) {
+			if name == "" || name[0] < 'A' || name[0] > 'Z' || engine != nil && engine.Has(value.FromString(name)) {
+				continue
 			}
+			v, get := g.Peek(name)
+			if get != nil || v.Kind() != value.KindFunction {
+				continue
+			}
+			p, get := r.v8iso.Own(v.Fn()).Peek("prototype")
+			if get != nil || p.Kind() != value.KindObject {
+				continue
+			}
+			if tag := value.SymToStringTag.Key; !p.Obj().HasOwn(tag) {
+				p.Obj().Define(tag, value.FromString(name), value.Configurable)
+			}
+			p.Obj().List(func(key string) bool { return key == "constructor" || strings.HasPrefix(key, "_") })
+			v.Fn().Props.List(unlisted)
 		}
 		return value.Undefined(), nil
 	})

@@ -231,7 +231,7 @@ func (fs *Fonts) faceLocked(key fontKey) *Face {
 	}
 	if strings.HasPrefix(key.family, webPrefix) {
 		wf, ascent, descent, gap := fs.newWebFaceLocked(key)
-		f := &Face{Face: wf, Size: key.size, Ascent: ascent, Descent: descent, LineGap: gap, fonts: fs, key: key, hasASCII: true}
+		f := &Face{Face: wf, Size: key.size, Ascent: ascent, Descent: descent, LineGap: gap, Widest: wf.widest, fonts: fs, key: key, hasASCII: true}
 		for r := range rune(len(f.asciiAdv)) {
 			g, missing := wf.find(r)
 			if missing != nil {

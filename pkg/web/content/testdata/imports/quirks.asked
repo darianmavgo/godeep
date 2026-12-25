@@ -1,0 +1,7 @@
+127.0.0.1:PORT/i.css | ref=http://127.0.0.1:PORT/quirks.html origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/none.css?i3 | ref=http://127.0.0.1:PORT/i.css origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/plain.txt?i1 | ref=http://127.0.0.1:PORT/i.css origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/plain.txt?q1 | ref=http://127.0.0.1:PORT/quirks.html origin= site=same-origin mode=no-cors
+127.0.0.1:PORT/sniff.txt?i4 | ref=http://127.0.0.1:PORT/i.css origin= site=same-origin mode=no-cors
+localhost:PORT/plain.txt?i2 | ref=http://127.0.0.1:PORT/ origin= site=cross-site mode=no-cors
+localhost:PORT/plain.txt?q2 | ref=http://127.0.0.1:PORT/ origin= site=cross-site mode=no-cors

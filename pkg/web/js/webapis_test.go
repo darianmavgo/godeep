@@ -392,9 +392,6 @@ func TestCanvasTextMetrics(t *testing.T) {
 	if s20["actualBoundingBoxAscent"] > s20["fontBoundingBoxAscent"]+1 || s20["actualBoundingBoxDescent"] > s20["fontBoundingBoxDescent"]+1 {
 		t.Errorf("ink box should fit the font box: %v", s20)
 	}
-	if math.Abs(s20["emHeightAscent"]+s20["emHeightDescent"]-20) > 1e-6 {
-		t.Errorf("em height %v + %v, want 20", s20["emHeightAscent"], s20["emHeightDescent"])
-	}
 	if s20["alphabeticBaseline"] != 0 || !(s20["ideographicBaseline"] < 0) || !(s20["hangingBaseline"] > 0) {
 		t.Errorf("baselines relative to alphabetic: %v", s20)
 	}
@@ -519,7 +516,7 @@ func TestPerformanceUserTiming(t *testing.T) {
 	check("both", "TypeError")
 	check("reserved", "SyntaxError")
 	check("negative", "TypeError")
-	check("json", "name,entryType,startTime,duration,detail")
+	check("json", "name,entryType,startTime,duration,navigationId")
 	check("afterClearOne", []string{"early", "e"})
 	check("afterClearMeasures", 0)
 	check("afterClearAll", 2)

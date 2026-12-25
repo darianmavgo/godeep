@@ -1,0 +1,59 @@
+# The attributes that objects of a class keep as values of their own, with = if a
+# page can set them, and the functions that differ from object to object, with the
+# number of arguments they name. As in Chromium 162 the class has them (fields.go).
+AnalyserNode fftSize= maxDecibels= minDecibels= smoothingTimeConstant=
+Animation id=
+AudioBuffer duration length numberOfChannels sampleRate
+AudioBufferSourceNode buffer= detune loop= loopEnd= loopStart= playbackRate
+AudioDestinationNode maxChannelCount
+AudioListener setPosition()3 setOrientation()6 forwardX forwardY forwardZ positionX positionY positionZ upX upY upZ
+AudioNode channelCount= channelCountMode= channelInterpretation= context numberOfInputs numberOfOutputs
+AudioParam automationRate= defaultValue maxValue minValue value=
+AudioScheduledSourceNode onended=
+BarProp visible
+BatteryManager charging chargingTime dischargingTime level onchargingchange= onchargingtimechange= ondischargingtimechange= onlevelchange=
+BiquadFilterNode Q detune frequency gain type=
+CaretPosition getClientRect()0 offset offsetNode
+ConstantSourceNode offset
+ConvolverNode buffer= normalize=
+DelayNode delayTime
+DevicePosture onchange= type
+DocumentPictureInPicture window
+DynamicsCompressorNode attack knee ratio reduction release threshold
+ElementInternals form setFormValue()1 setValidity()1 shadowRoot states
+FontFaceSet onloading= onloadingdone= onloadingerror= ready size status
+GainNode gain
+Highlight priority= type=
+IntersectionObserver delay root rootMargin scrollMargin thresholds trackVisibility
+MediaDevices ondevicechange=
+MediaSession metadata= playbackState=
+MediaStream id
+MimeType description enabledPlugin suffixes type
+MutationRecord addedNodes attributeName attributeNamespace nextSibling oldValue previousSibling removedNodes target type
+NodeIterator filter referenceNode root whatToShow
+Notification badge body data dir icon lang onclick= onclose= onerror= onshow= requireInteraction silent tag title
+OscillatorNode detune frequency type=
+PannerNode distanceModel= orientationX orientationY orientationZ panningModel= positionX positionY positionZ
+Plugin description filename length name
+RTCDataChannel binaryType= label readyState
+RTCIceCandidate candidate sdpMLineIndex sdpMid
+RTCPeerConnection connectionState iceConnectionState iceGatheringState localDescription remoteDescription signalingState
+RTCRtpTransceiver currentDirection mid receiver sender stopped
+RTCSessionDescription sdp= type=
+ScriptProcessorNode bufferSize onaudioprocess=
+SpeechSynthesis onvoiceschanged= paused pending speaking
+StereoPannerNode pan
+TreeWalker currentNode= filter root whatToShow
+TrustedTypePolicy createHTML()1 createScript()1 createScriptURL()1 name
+TrustedTypePolicyFactory defaultPolicy emptyHTML emptyScript
+UserActivation hasBeenActive isActive
+VideoPlaybackQuality corruptedVideoFrames creationTime droppedVideoFrames totalVideoFrames
+ViewTransition finished ready skipTransition()0 updateCallbackDone
+Viewport segments
+VirtualKeyboard boundingRect overlaysContent=
+WaveShaperNode curve= oversample=
+XPathExpression evaluate()1
+XPathResult booleanValue iterateNext()0 numberValue resultType singleNodeValue snapshotItem()1 snapshotLength stringValue
+IdleDeadline didTimeout timeRemaining()0
+AudioWorklet addModule()1
+IIRFilterNode getFrequencyResponse()3

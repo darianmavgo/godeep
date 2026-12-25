@@ -48,11 +48,15 @@ func fetchOf(n *dom.Node) (linkFetch, bool) {
 // loadLink downloads what the link n names, without holding up scripts, and
 // tells them when it is there.
 func (p *Page) loadLink(n *dom.Node) {
+	if n.Line == 0 && n.Col == 0 { // the parser's have had theirs
+		p.noticePreload(n)
+	}
 	l, ok := fetchOf(n)
 	if !ok || p.fetcher == nil || p.Runtime == nil || p.JSDOM == nil {
 		return
 	}
 	ctx, from, rt := p.loading(), p.from(n), p.Runtime
+	s := &sheetFetch{href: l.href, from: from}
 	rt.Begin()
 	if l.sheet {
 		p.holdLoad(1)
@@ -61,6 +65,17 @@ func (p *Page) loadLink(n *dom.Node) {
 		start := time.Now()
 		b, meta, err := p.fetchSubresourceWithMeta(ctx, l.href, l.dest, from, l.accept, "", "", l.cors)
 		dur := time.Since(start)
+		if err == nil && l.sheet {
+			s.text, s.readable, s.policy = sheetText(b), meta.URL == "" || meta.Readable, meta.ReferrerPolicy
+			at := meta.URL
+			if at == "" {
+				at = l.href
+			}
+			if u, uerr := url.Parse(at); uerr == nil && u.Scheme != "" {
+				s.url = u
+			}
+			p.fetchSheetImports(ctx, s)
+		}
 		rt.Post(func() {
 			defer rt.Done()
 			if l.sheet {
@@ -90,22 +105,19 @@ func (p *Page) loadLink(n *dom.Node) {
 			if !ok || now != l {
 				return // it names something else by now
 			}
-			if err == nil && l.sheet && isConnected(n) {
-				txt := sheetText(b)
-				if u, uerr := url.Parse(meta.URL); uerr == nil && u.Scheme != "" {
-					if p.cssReferrers == nil {
-						p.cssReferrers = map[string]cssReferrer{}
-					}
-					txt = rewriteStylesheetURLs(txt, u, meta.ReferrerPolicy, p.cssReferrers)
-				}
-				p.setSheet(n, txt).opaque = meta.URL != "" && !meta.Readable
+			ok = err == nil
+			if ok && l.sheet && isConnected(n) {
+				sh := p.setSheet(n, p.cssOf(s))
+				sh.opaque = !s.readable
+				p.takeImports(sh, s)
+				ok = !sh.failed
 			}
-			p.linkDone(n, err == nil)
+			p.linkDone(n, ok)
 		})
 	})
 }
 
-// linkDone tells scripts that what the link n names has loaded or failed.
+// linkDone tells scripts that what the link n names, or the style n, has loaded or failed.
 func (p *Page) linkDone(n *dom.Node, ok bool) {
 	event := "load"
 	if !ok {
@@ -120,6 +132,14 @@ func (p *Page) linkDone(n *dom.Node, ok bool) {
 func (p *Page) startLinks(in *dom.Node) []*dom.Node {
 	var done []*dom.Node
 	in.Walk(func(n *dom.Node) {
+		if n.Type == dom.TypeElement && n.Tag == "style" && n.NS == "" {
+			if isNonScreenMedia(n.Get("media")) && importsIn(p.styleText(n)) {
+				p.changeStyle(n, p.styleText(n))
+			} else {
+				done = append(done, n)
+			}
+			return
+		}
 		if n.Type != dom.TypeElement || n.Tag != "link" || !hasWord(n.Get("rel"), "stylesheet") || strings.TrimSpace(n.Get("href")) == "" {
 			return
 		}

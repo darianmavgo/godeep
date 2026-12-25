@@ -176,9 +176,9 @@
     const c = contexts.get(host);
     const at = (...a) => spots(() => tell(host, "beforeinput", ...a));
     if (pasted) {
-      const data = new g.DataTransfer();
-      data.setData("text/plain", text);
-      if (_int.__dispatchTo(host, new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data }))) at("insertFromPaste", null, { dataTransfer: data });
+      const data = _int.__transfer("readable", text), go = _int.__dispatchTo(host, new g.ClipboardEvent("paste", { bubbles: true, cancelable: true, composed: true, clipboardData: data }));
+      _int.__transferDone(data);
+      if (go) at("insertFromPaste", null, { dataTransfer: _int.__transfer("readable", text) });
       return true;
     }
     if (word && (key === "Backspace" || key === "Delete")) key = "word" + key;

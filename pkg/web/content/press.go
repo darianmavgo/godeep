@@ -159,6 +159,9 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			focus(cur)
 			p.pressField(cur, docX, docY, extend)
 			p.offerLogins(cur, cur.State&dom.Autofilled == 0)
+			if layout.IsDate(cur) {
+				p.pressDate(cur, docX)
+			}
 			res.Changed = true
 			return res
 		case isRange(cur):
@@ -182,7 +185,11 @@ func (p *Page) Press(docX, docY float64, currentFocus *dom.Node) (res ClickResul
 			if layout.IsMenu(sel) {
 				p.openMenu(sel)
 			} else if cur.Tag == "option" && !layout.Disabled(cur) {
-				p.choose(sel, cur, &res)
+				if sel.HasAttr("multiple") && (p.Held.Ctrl || p.Held.Meta || extend || p.Held.Shift) {
+					p.chooseMore(sel, cur, extend || p.Held.Shift, &res)
+				} else {
+					p.choose(sel, cur, &res)
+				}
 			}
 			return res
 		case takesFocus(cur) && (host == nil || cur.Tag == "button"): // a link in what is edited doesn't
@@ -406,8 +413,19 @@ func (p *Page) sliderWay(n *dom.Node) (from, way float64, ok bool) {
 	if !ok || b == nil {
 		return 0, 0, false
 	}
-	way = b.ContentW - layout.SliderThumb
-	return x + p.scrollX + (w-b.W)/2 + b.BorderW[3] + b.Pad[3] + layout.SliderThumb/2, way, way > 0
+	track, thumb := layout.SliderParts(b)
+	way = track.W - thumb.W
+	return x + p.scrollX + (w-b.W)/2 + track.X - b.X + thumb.W/2, way, way > 0
+}
+
+// thumbWide is how wide the thumb of the slider n is.
+func (p *Page) thumbWide(n *dom.Node) float64 {
+	b := p.boxIndex().Box(n)
+	if b == nil {
+		return layout.SliderThumb
+	}
+	_, thumb := layout.SliderParts(b)
+	return thumb.W
 }
 
 // grabSlider has the slider n follow the mouse from docX on. Away from its
@@ -416,7 +434,7 @@ func (p *Page) grabSlider(n *dom.Node, docX float64) {
 	p.press.slider, p.press.before = n, nodeValue(n)
 	if from, way, ok := p.sliderWay(n); ok {
 		_, part := layout.RangeValue(n)
-		if off := docX - (from + part*way); math.Abs(off) <= layout.SliderThumb/2 {
+		if off := docX - (from + part*way); math.Abs(off) <= p.thumbWide(n)/2 {
 			p.press.grab = off
 		}
 	}

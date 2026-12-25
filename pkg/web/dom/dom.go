@@ -17,7 +17,7 @@ const (
 	TypeDocument Type = iota
 	TypeElement
 	TypeText
-	TypeComment
+	TypeComment // with a Tag it is a processing instruction
 	TypeDoctype
 	TypeFragment
 )
@@ -55,8 +55,9 @@ type Node struct {
 	// Top is the place of the element in the top layer, over all that isn't in
 	// it; 0 is out of it.
 	Top int32
-	// Line and Col are where the text of a script begins in its document, from
-	// 0. A script that did not come with the document has 0 too.
+	// Line and Col are where the start tag of a script, or of another element that a
+	// policy may be against, ends in its document, from 0. One that did not come
+	// with the document has 0 too.
 	Line, Col int32
 	// Opener is what showed the popover, and Scrolled how far down the page of
 	// a document is: both matter for what is placed by an anchor.
@@ -72,11 +73,21 @@ type Node struct {
 	// Suggested is what a field shows filled in although it isn't yet: neither
 	// scripts nor what the form sends have it (content/logins.go).
 	Suggested string
+	// Date is what the person has typed into the parts of a date or time field.
+	Date *DateEdit
 	// Script is what package js keeps about the node.
 	Script any
 
 	attrOrder []string
 	marked    map[string]*string // what SetLive has replaced; nil for no attribute
+}
+
+// DateEdit is the parts of a date or time field, -1 for those left empty, and
+// which of them the keys go to.
+type DateEdit struct {
+	Parts []int
+	At    int
+	Typed string // what was typed into that part since it was reached
 }
 
 // Media is what the controls of a video or sound show. A new one is made for

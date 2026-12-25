@@ -36,6 +36,7 @@ type Box struct {
 	abs         []*absChild // the elements out of the flow that are placed in it
 	CaretX      float64
 	Button      float64     // how wide the button of a file field is
+	ButtonIn    [2]float64  // how far its text is below its top, and how high it is, if the page gives it a style
 	MediaFace   *skia.Face  // of the time in the controls of a video or sound
 	CueFonts    *skia.Fonts // a video's, for its subtitles
 	Legend      *Box        // the one in the top border of a fieldset
@@ -77,6 +78,7 @@ type Box struct {
 	from     *call   // how it was laid out
 	known    *memory // of the root
 	leans    [2]lean // what its first and last lines said of where it stands
+	empties  []spot  // inline elements that aren't on a line, since that would have nothing on it
 }
 
 // Line is one line box. Y is the top of the line in document coordinates.
@@ -272,6 +274,7 @@ type engine struct {
 	held         []*absChild           // those met on the line being put together
 	inside       *dom.Node             // the positioned inline element whose content is being collected
 	clamp        *int                  // lines left in the nearest box with -webkit-line-clamp
+	definite     bool                  // the height of the box around is known, for margins
 	stands       map[*dom.Node]upright // what standing has worked out
 	subs         map[*dom.Node]*subgrid
 	fill         *dom.Node // the form field that is about to be made as wide as what holds it
@@ -482,6 +485,10 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		}
 	}
 
+	if st.HeightFills && cbH >= 0 {
+		specH, heightSet = max(0, cbH-mt-mb-pad[0]-pad[2]-bw[0]-bw[2]), true
+	}
+
 	repl, isRepl := e.replacedElem(n)
 	if isRepl {
 		contentW, specH = replacedSize(n, repl, contentW, specH, widthSet, heightSet)
@@ -492,6 +499,10 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		widthSet, heightSet = true, true
 	}
 
+	self := ""
+	if !item {
+		self = e.selfPlace(n, st)
+	}
 	if !widthSet {
 		if mlAuto {
 			ml = 0
@@ -509,16 +520,16 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 			}
 			widthSet = true
 		} else if !fill && (n.Tag == "button" || n.Tag == "select") {
-			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
-			if intr > 0 && intr < contentW {
-				contentW = intr
-			}
+			chrome := pad[1] + pad[3] + bw[1] + bw[3]
+			contentW = max(0, e.shrunk(n, contentW+chrome, cbW)-chrome)
 			widthSet = true
 		} else if !widthSet && (st.Float == "left" || st.Float == "right") {
-			intr := e.intrinsicBorderBoxWidth(n, cbW) - pad[1] - pad[3] - bw[1] - bw[3]
-			if intr < contentW {
-				contentW = intr
-			}
+			chrome := pad[1] + pad[3] + bw[1] + bw[3]
+			contentW = max(0, e.shrunk(n, contentW+chrome, cbW)-chrome)
+			widthSet = true
+		} else if !fill && tbl == nil && self != "" {
+			chrome := pad[1] + pad[3] + bw[1] + bw[3]
+			contentW = max(0, e.shrunk(n, contentW+chrome, cbW)-chrome)
 			widthSet = true
 		}
 	}
@@ -599,7 +610,14 @@ func (e *engine) layoutBlockIn(n *dom.Node, x, y, cbW, cbH float64) *Box {
 		case mrAuto && leftover > 0:
 			mr = leftover
 		case !mlAuto && !mrAuto:
+			how := aligned(self, leftover)
 			switch side := e.sideOf(n, st); {
+			case how == "center":
+				ml += leftover / 2
+			case how == "flex-end":
+				ml += leftover
+			case how != "" && !(how == "flex-start" || how == "baseline"):
+			case how != "":
 			case side == "center":
 				ml += max(leftover, 0) / 2
 			case side == "right" || side == "" && e.fromRight(n, st):
@@ -902,9 +920,7 @@ func (e *engine) layoutInput(b *Box, n *dom.Node, st *css.Style, contentX, conte
 	if n.Tag == "input" && heightSet && specH > strutH {
 		lineY = contentY + (specH-strutH)*0.5
 	}
-	if n.Tag == "input" {
-		b.base = lineY + strutA
-	}
+	b.base = lineY + strutA
 	if isBtn {
 		if display != "" && contentW > 0 {
 			w := face.Measure(display)
@@ -1143,7 +1159,7 @@ func (e *engine) intrinsicBorderBoxWidthUncached(n *dom.Node, cbW float64) float
 			line = 0
 			continue
 		}
-		line += max(e.intrinsicInlineWidth(seg.inlines, cbW)+e.indent(seg.inlines, st, cbW), 0)
+		line += max(e.intrinsicInlineWidth(seg.inlines, cbW)+e.indent(seg.inlines, st, 0), 0)
 		maxW = max(maxW, line)
 	}
 	if inColumns(st) {
@@ -1574,6 +1590,10 @@ func shiftBoxContents(b *Box, dx, dy float64) {
 	if b.base != 0 {
 		b.base += dy
 	}
+	for i := range b.empties {
+		b.empties[i].x += dx
+		b.empties[i].y += dy
+	}
 	for _, c := range b.Children {
 		shiftBox(c, dx, dy)
 	}
@@ -1585,17 +1605,7 @@ func shiftBox(b *Box, dx, dy float64) {
 	}
 	b.X += dx
 	b.Y += dy
-	if b.Focused {
-		b.CaretX += dx
-		b.CaretY += dy
-	}
-	shiftLines(b.Lines, dx, dy)
-	if b.base != 0 {
-		b.base += dy
-	}
-	for _, c := range b.Children {
-		shiftBox(c, dx, dy)
-	}
+	shiftBoxContents(b, dx, dy)
 }
 
 func replacedTag(tag string) bool {
@@ -1893,7 +1903,7 @@ func (e *engine) partition(n *dom.Node) []segment {
 func (e *engine) partitionUncached(n *dom.Node) []segment {
 	hasBlock := false
 	for _, c := range e.composedChildren(n) {
-		if e.isBlock(c) || e.containsBlock(c) || c.Type == dom.TypeElement && tablePart(e.style(c).Display) {
+		if e.isBlock(c) || e.containsBlock(c) || e.isTablePart(c) {
 			hasBlock = true
 			break
 		}
@@ -1902,8 +1912,10 @@ func (e *engine) partitionUncached(n *dom.Node) []segment {
 	var inl []*dom.Node
 	space := func(c *dom.Node) bool { return c.Type == dom.TypeText && strings.TrimSpace(c.Text) == "" }
 	flush := func() {
-		for hasBlock && len(inl) > 0 && space(inl[len(inl)-1]) {
-			inl = inl[:len(inl)-1]
+		for i := len(inl) - 1; hasBlock && i >= 0 && (space(inl[i]) || isEdge(inl[i])); i-- {
+			if space(inl[i]) {
+				inl = slices.Delete(inl, i, i+1)
+			}
 		}
 		if len(inl) == 0 {
 			return
@@ -1916,7 +1928,7 @@ func (e *engine) partitionUncached(n *dom.Node) []segment {
 		closedDetails := parent.Type == dom.TypeElement && parent.Tag == "details" && !parent.HasAttr("open")
 		var parts []*dom.Node // of a table that isn't there
 		for _, c := range append(slices.Clip(e.composedChildren(parent)), nil) {
-			if c != nil && c.Type == dom.TypeElement && tablePart(e.style(c).Display) && !outOfFlow(e.style(c)) {
+			if e.isTablePart(c) && !outOfFlow(e.style(c)) {
 				if len(parts) == 0 {
 					flush()
 				}
@@ -1946,10 +1958,16 @@ func (e *engine) partitionUncached(n *dom.Node) []segment {
 				continue
 			}
 			if c.Type == dom.TypeElement && e.containsBlock(c) {
+				if e.style(c).Display == "contents" {
+					addChildren(c)
+					continue
+				}
+				inl = append(inl, edgeNode(c, beginTag))
 				addChildren(c)
+				inl = append(inl, edgeNode(c, endTag))
 				continue
 			}
-			if hasBlock && len(inl) == 0 && space(c) {
+			if hasBlock && onlyEdges(inl) && space(c) {
 				continue // next to a block it shows nothing
 			}
 			inl = append(inl, c)
@@ -1976,6 +1994,9 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	if outOfFlow(st) {
 		return false // it stands on the line, and takes no room there
 	}
+	if n.Tag == "br" {
+		return false // whatever its style says
+	}
 	if st.Float == "left" || st.Float == "right" {
 		return true
 	}
@@ -1983,7 +2004,17 @@ func (e *engine) isBlock(n *dom.Node) bool {
 	case "block", "flex", "grid", "table", "list-item", "table-caption":
 		return true
 	}
-	return false
+	return replacedTag(n.Tag) && tablePart(st.Display) && !e.isTablePart(n)
+}
+
+// isTablePart reports whether n is a row, a cell or a group of rows, which has
+// to be in a table.
+func (e *engine) isTablePart(n *dom.Node) bool {
+	if n == nil || n.Type != dom.TypeElement || n.Tag == "br" {
+		return false
+	}
+	d := e.style(n).Display
+	return tablePart(d) && (d == "table-cell" || !replacedTag(n.Tag)) // a picture isn't a row
 }
 
 func resolveSides(sides [4]css.Length, font, cbW float64) [4]float64 {
@@ -2082,6 +2113,31 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if n.Type != dom.TypeElement {
 		return
 	}
+	if isEdge(n) {
+		room := cbW
+		if forMeasure {
+			room = 0
+		}
+		margin, inner := e.edgeSides(n, room)
+		of, u := n.Parent, upright{}
+		st := e.style(of)
+		if !forMeasure && !e.quirks {
+			u = e.standing(of)
+		}
+		add := func(w float64, n *dom.Node) {
+			*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), advance: w, node: n, upright: u})
+		}
+		if n.Tag == endTag {
+			add(inner, of)
+		}
+		if margin != 0 {
+			add(margin, parent(of))
+		}
+		if n.Tag == beginTag {
+			add(inner, of)
+		}
+		return
+	}
 	st := e.style(n)
 	if st.Display == "none" {
 		return
@@ -2089,7 +2145,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	if n.Tag == "input" && strings.EqualFold(n.Get("type"), "hidden") {
 		return
 	}
-	if outOfFlow(st) {
+	if outOfFlow(st) && n.Tag != "br" {
 		if !forMeasure {
 			e.held = append(e.held, &absChild{node: n, box: &Box{Node: n, Style: st}, at: len(*out), inside: e.inside})
 		}
@@ -2097,8 +2153,8 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	if n.Tag == "br" {
 		a := atom{kind: atomBreak, st: st, node: n}
-		if !forMeasure {
-			a.upright = e.standing(n)
+		if !forMeasure { // it stands like the text around it, whatever its style says
+			a.face, a.upright = e.styleFace(e.style(parent(n))), e.standing(parent(n))
 		}
 		*out = append(*out, a)
 		return
@@ -2159,14 +2215,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 			room := max(0, cbW-m[1]-m[3])
 			w, h = room, h*room/w
 		}
-		if given(st.MaxWidth) {
-			if mw, ok := css.Resolve(st.MaxWidth, st.FontSize, cbW); ok && mw > 0 && w > mw {
-				if st.Height.Unit == css.UnitAuto && w > 0 {
-					h = h * mw / w
-				}
-				w = mw
-			}
-		}
+		w, h = pictureLimits(st, w, h, cbW, cbH, given)
 		m := resolveSides(st.Margin, st.FontSize, side)
 		framedPicture = framed(st) || HasControls(n) || n.Tag == "video" || n.State&dom.Broken != 0
 		if !framedPicture {
@@ -2191,12 +2240,28 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		}
 		slotW := cbW
 		if st.Width.Unit == css.UnitAuto && !(framedPicture && e.fluid(n, st)) {
-			iw := e.intrinsicBorderBoxWidth(n, cbW) + ml + mr
-			if iw < slotW {
-				slotW = iw
-			}
+			slotW = max(0, e.shrunk(n, cbW-ml-mr, cbW)+ml+mr)
 		}
-		child := e.layoutBlock(n, 0, 0, slotW, cbH)
+		if (isField(n) || n.Tag == "button") && partOfRoom(st) && st.Margin[1].Unit != css.UnitAuto && st.Margin[3].Unit != css.UnitAuto {
+			slotW = cbW // it knows its width
+		}
+		as := st
+		if slotW != cbW && !isTable(st) && !framedPicture && !isField(n) && n.Tag != "button" && (slotW > cbW || partOfRoom(st)) {
+			// Parts of the room are parts of cbW all the same.
+			cp := *st
+			cp.Width = css.Length{Unit: css.UnitPx, Value: max(0, slotW-ml-mr)}
+			if st.BoxSizing != "border-box" {
+				pad := resolveSides(st.Padding, st.FontSize, cbW)
+				cp.Width.Value = max(0, cp.Width.Value-pad[1]-pad[3]-st.BorderWidth[1]-st.BorderWidth[3])
+			}
+			as, slotW = &cp, cbW
+		}
+		var child *Box
+		if as == st {
+			child = e.layoutBlock(n, 0, 0, slotW, cbH)
+		} else {
+			child = e.layoutAs(n, as, 0, 0, slotW, cbH)
+		}
 		if child != nil {
 			w := child.Margin[3] + child.W + child.Margin[1]
 			h := child.Margin[0] + child.H + child.Margin[2]
@@ -2213,6 +2278,10 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	marL, _ := css.Resolve(st.Margin[3], st.FontSize, side)
 	padR, _ := css.Resolve(st.Padding[1], st.FontSize, side)
 	marR, _ := css.Resolve(st.Margin[1], st.FontSize, side)
+	frame := [2]float64{st.BorderWidth[3], st.BorderWidth[1]}
+	if st.Display == "contents" { // it has no box
+		padL, marL, padR, marR, frame = 0, 0, 0, 0, [2]float64{}
+	}
 	// The margin is around the element, so it belongs to the parent's box.
 	gap := func(w float64, n *dom.Node, clone int8) {
 		if w == 0 && clone == 0 {
@@ -2221,7 +2290,7 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		face := e.styleFace(st)
 		a := atom{kind: atomGap, st: st, face: face, advance: w, node: n, clone: clone}
 		if clone > 0 {
-			a.tail = padR + st.BorderWidth[1]
+			a.tail = padR + frame[1]
 		}
 		if !forMeasure && !e.quirks {
 			a.upright = e.standing(n)
@@ -2230,11 +2299,12 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 	}
 	first := len(*out)
 	clone := int8(0)
-	if st.Cloned && padL+padR+st.BorderWidth[1]+st.BorderWidth[3] > 0 {
+	if st.Cloned && padL+padR+frame[0]+frame[1] > 0 {
 		clone = 1
 	}
 	gap(marL, parent(n), 0)
-	gap(padL+st.BorderWidth[3], n, clone)
+	margin := len(*out)
+	gap(padL+frame[0], n, clone)
 	before := len(*out)
 	inside := e.inside
 	if holdsAbsolute(st) {
@@ -2244,11 +2314,15 @@ func (e *engine) collectOne(n *dom.Node, cbW, cbH float64, forMeasure bool, out 
 		e.collectOne(c, cbW, cbH, forMeasure, out)
 	}
 	e.inside = inside
-	gap(padR+st.BorderWidth[1], n, -clone)
-	gap(marR, parent(n), 0)
-	if len(*out) == before && before == first && !forMeasure && !e.quirks { // it has a place, though there is nothing in it
-		*out = append(*out, atom{kind: atomGap, st: st, face: e.styleFace(st), node: n, upright: e.standing(n)})
+	gap(padR+frame[1], n, -clone)
+	if st.Display != "contents" && before == margin && !forMeasure && hollow((*out)[before:]) { // it has a place, though there is nothing in it
+		a := atom{kind: atomGap, st: st, face: e.styleFace(st), node: n}
+		if !e.quirks {
+			a.upright = e.standing(n)
+		}
+		*out = append(*out, a)
 	}
+	gap(marR, parent(n), 0)
 	if d := relativeOffset(st, cbW, cbH); d != [2]float64{} && !forMeasure {
 		for i := first; i < len(*out); i++ {
 			a := &(*out)[i]
@@ -2307,4 +2381,69 @@ func materialIconGlyph(name string) (string, bool) {
 func growsWithContent(st *css.Style) bool {
 	return strings.HasPrefix(st.Display, "table") || st.Display == "inline-table" ||
 		st.Height.Unit == css.UnitAuto && st.AspectRatio > 0 && st.Overflow != "hidden"
+}
+
+// hollow reports whether there is nothing among atoms that says where the
+// element around them is.
+func hollow(atoms []atom) bool {
+	for i := range atoms {
+		if k := atoms[i].kind; k != atomSpace && k != atomFloat && k != atomChance {
+			return false
+		}
+	}
+	return true
+}
+
+// partOfRoom reports whether the padding or a limit of the width is a part of
+// the room.
+func partOfRoom(st *css.Style) bool {
+	return st.Padding[1].OfRoom() || st.Padding[3].OfRoom() || st.Margin[1].OfRoom() || st.Margin[3].OfRoom() || st.MinWidth.OfRoom() || st.MaxWidth.OfRoom()
+}
+
+// pictureLimits keeps the size of a picture on a line in the least and the
+// greatest one it may have. What isn't set follows in its shape (CSS 2, 10.4).
+func pictureLimits(st *css.Style, w, h, cbW, cbH float64, given func(css.Length) bool) (float64, float64) {
+	limit := func(l css.Length, of, none float64) float64 {
+		if !given(l) || l.Unit == css.UnitPercent && of < 0 {
+			return none
+		}
+		if v, ok := css.Resolve(l, st.FontSize, of); ok && v >= 0 {
+			return v
+		}
+		return none
+	}
+	minW, maxW := limit(st.MinWidth, cbW, 0), limit(st.MaxWidth, cbW, math.Inf(1))
+	minH, maxH := limit(st.MinHeight, cbH, 0), limit(st.MaxHeight, cbH, math.Inf(1))
+	maxW, maxH = max(maxW, minW), max(maxH, minH)
+	autoW, autoH := !given(st.Width), st.Height.Unit == css.UnitAuto
+	fitW := func(v float64) float64 { return min(max(v, minW), maxW) }
+	fitH := func(v float64) float64 { return min(max(v, minH), maxH) }
+	if w <= 0 || h <= 0 || !autoW && !autoH {
+		return fitW(w), fitH(h)
+	}
+	shape := h / w
+	switch {
+	case !autoW:
+		w = fitW(w)
+		return w, fitH(w * shape)
+	case !autoH:
+		h = fitH(h)
+		return fitW(h / shape), h
+	}
+	wide, high, small, low := w > maxW, h > maxH, w < minW, h < minH
+	switch {
+	case wide && high && maxW/w > maxH/h:
+		return max(minW, maxH/shape), maxH
+	case wide && !low:
+		return maxW, max(maxW*shape, minH)
+	case small && low && minW/w <= minH/h:
+		return min(maxW, minH/shape), minH
+	case small && !high:
+		return minW, min(minW*shape, maxH)
+	case high && !small:
+		return max(maxH/shape, minW), maxH
+	case low && !wide:
+		return min(minH/shape, maxW), minH
+	}
+	return fitW(w), fitH(h)
 }
