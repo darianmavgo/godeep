@@ -78,7 +78,7 @@ func newPCM(b []byte) (*pcmDecoder, error) {
 	if kind == 0xfffe && len(b) >= 26 {
 		kind = le.Uint16(b[24:])
 	}
-	if d.channels < 1 || d.channels > 8 || d.rate < 1000 || d.rate > 384000 {
+	if d.channels < 1 || d.channels > 32 || d.rate < 1000 || d.rate > 384000 {
 		return nil, fmt.Errorf("a WAV file with %d channels at %d Hz isn't supported", d.channels, d.rate)
 	}
 	switch [2]int{int(kind), bits} {

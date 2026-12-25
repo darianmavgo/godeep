@@ -161,6 +161,14 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 	if opts != nil && opts.MuteAudio {
 		sound = nil
 	}
+	var float func(*gomiumgio.Floating)
+	if env.desk != nil {
+		float = func(f *gomiumgio.Floating) {
+			if env.desk.openFloating(f) != nil {
+				f.Closed()
+			}
+		}
+	}
 	built := false
 	err = open(context.Background(), "Gomium", func(th *material.Theme, close func()) GioApp {
 		built = true
@@ -199,7 +207,9 @@ func openGomiumWindow(ctx context.Context, env Env, target string, opts *gomium.
 				again.DebugLog = "" // that is about this window
 				proc.Kthread("gomium-window", func() { _ = openGomiumWindow(context.Background(), env, target, &again, open, made) })
 			},
-			Files: gomiumFiles(env),
+			OpenFloat: float,
+			Raise:     app.raise,
+			Files:     gomiumFiles(env),
 			OnCustomize: func() {
 				proc.Kthread("gomium-settings", func() { _ = open(context.Background(), settingsTitle, newSettingsApp(env, "appearance", "")) })
 			},
@@ -256,6 +266,7 @@ type screenWindow interface {
 	FrameTimes() (frames int, drawing, presenting time.Duration)
 	SetOwnBar(ctx context.Context, free image.Rectangle) error
 	OwnBarRoom(ctx context.Context) (left, right int, err error)
+	Raise(ctx context.Context) error
 	Place(ctx context.Context) (wm.Place, error)
 }
 
@@ -279,6 +290,38 @@ func (a *gomiumApp) barRoom(layout.Context) (left, right int) {
 		left, right, _ = a.win.OwnBarRoom(a.ctx)
 	}
 	return left, right
+}
+
+func (a *gomiumApp) raise() {
+	if a.win != nil {
+		_ = a.win.Raise(a.ctx)
+	}
+}
+
+// floatingApp is the small window with a video of a page on the desktop.
+type floatingApp struct {
+	*gomiumgio.Floating
+	close func()
+}
+
+func (a *floatingApp) Window(ctx context.Context, _ *proc.Proc, win *wm.Window) {
+	a.Uses = func(r []image.Rectangle) { _ = win.SetUses(ctx, r) }
+}
+
+func (a *floatingApp) Frame(gtx layout.Context) {
+	if a.Gone() {
+		a.close()
+		return
+	}
+	a.Floating.Frame(gtx)
+}
+
+func (dk *desktop) openFloating(f *gomiumgio.Floating) error {
+	w, h := f.Size()
+	minW, minH := f.MinSize()
+	return dk.openGioIn(f.Title(), func(ctx context.Context, scale int) (*wm.Window, error) {
+		return dk.m.NewOver(ctx, f.Title(), int(w)*scale, int(h)*scale, f.Shape(), image.Pt(int(minW), int(minH)).Mul(scale))
+	}, func(_ *material.Theme, close func()) GioApp { return &floatingApp{f, close} })
 }
 
 func (a *gomiumApp) place() (gomiumgio.Place, bool) {

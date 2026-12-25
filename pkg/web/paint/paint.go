@@ -449,7 +449,7 @@ func (p painter) straight(b *layout.Box) {
 		p.withLegend(b, func(b *layout.Box) { p.border(b, ownRad) })
 		p.between(b)
 		p.fileButton(b)
-		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 {
+		if b.Image != nil && b.ContentW > 0 && b.ContentH > 0 && !p.floated(b) {
 			x0, y0, x1, y1 := p.onPixels(b.X+b.BorderW[3]+b.Pad[3], b.Y+b.BorderW[0]+b.Pad[0], b.ContentW, b.ContentH)
 			imgRad := ownRad.Inner(b.BorderW)
 			p.object(b.Style, b.Node, x0, y0, x1, y1, b.Image, imgRad)

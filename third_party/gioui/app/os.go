@@ -54,6 +54,8 @@ type Config struct {
 	decoHeight unit.Dp
 	// systemButtons is of the SystemButtons option.
 	systemButtons unit.Dp
+	// aside is of the Aside option.
+	aside image.Point
 }
 
 // ConfigEvent is sent whenever the configuration of a Window changes.

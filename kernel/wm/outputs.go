@@ -164,7 +164,7 @@ func (m *Manager) topOn(ws int) *Window {
 	var sticky *Window
 	for i := len(m.wins) - 1; i >= 0; i-- {
 		w := m.wins[i]
-		if w.hidden || w.closed {
+		if w.hidden || w.closed || w.over.on {
 			continue
 		}
 		if w.ws == ws {

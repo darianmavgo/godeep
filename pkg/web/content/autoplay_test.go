@@ -42,7 +42,9 @@ func TestAutoplay(t *testing.T) {
 		const said = [], v = document.getElementById("v"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 		const play = () => v.play().then(() => said.push("plays"), (e) => said.push(e.name));
 		const go = async () => {
-			said.push(new AudioContext().state);
+			const c = new AudioContext();
+			await sleep(50); // it begins later, if it may
+			said.push(c.state);
 			await play(); v.pause();
 			v.muted = true;
 			await play();

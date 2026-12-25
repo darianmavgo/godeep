@@ -213,6 +213,9 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
 	}
+	if w.opt.OpenFloat != nil {
+		o.Float = w.float
+	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
 	}

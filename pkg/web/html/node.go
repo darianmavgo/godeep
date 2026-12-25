@@ -27,6 +27,16 @@ const (
 	scopeMarkerNode
 )
 
+// Mode is how a document wants to be laid out, by its doctype.
+type Mode uint8
+
+const (
+	ModeUnknown   Mode = iota // nothing of it is parsed yet
+	ModeNoQuirks              // as the standards say
+	ModeLimited               // but for the height of lines
+	ModeQuirks                // as the browsers of the nineties did
+)
+
 // Section 12.2.4.3 says "The markers are inserted when entering applet,
 // object, marquee, template, td, th, and caption elements, and are used
 // to prevent formatting from "leaking" into applet, object, marquee,
@@ -61,6 +71,9 @@ type Node struct {
 	Copy   any
 	CopyIn *Node
 	Copied int
+
+	// Mode is of a document.
+	Mode Mode
 
 	// Line and Col are where the text of a script of the document begins, or
 	// the start tag with an attribute for an event ends: the

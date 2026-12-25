@@ -16,6 +16,7 @@ import (
 	"godeep/pkg/web/fetch"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8/value"
 )
 
 // worker is a Worker or a SharedWorker: a runtime of its own on a goroutine of
@@ -40,6 +41,8 @@ type worker struct {
 	users  map[*Page]int // the pages that have it, and its id there
 	ended  bool
 	closed bool // by its own script; of its goroutine only
+
+	audio *audioWorklet // of an AudioWorklet only
 
 	// Of a service worker only.
 	sw        *swVersion
@@ -117,6 +120,9 @@ func (p *Page) startWorker(s workerSource) int {
 		sub.csp = p.csp
 	}
 	req := fetch.Request{Method: http.MethodGet, URL: s.url, Mode: "same-origin", Dest: "worker", InitiatorOrigin: p.initiator(), Header: http.Header{}, Begun: time.Now()}
+	if strings.HasPrefix(s.url, "blob:") && !p.fetcher.HasBlob(s.url) {
+		req.Begun = time.Time{} // revoked before this, be it in the same tick of the clock
+	}
 	if w.shared {
 		req.Dest = "sharedworker"
 	}
@@ -150,7 +156,6 @@ func (p *Page) startWorker(s workerSource) int {
 			var err error
 			if src, err = w.fetch(host, req); err != nil {
 				if w.ctx.Err() == nil {
-					host.AddConsole("error", fmt.Sprintf("Failed to load the worker script %s: %v", s.url, err))
 					host.logWorker("not loaded", s.url, err.Error())
 				}
 				w.each(func(p *Page, id int) { p.post(func() { p.workerFailed(id) }) })
@@ -261,6 +266,18 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 	if gone {
 		return nil
 	}
+	if w.audio != nil {
+		rt.Unlock()
+		tools := value.FromObject(value.NewObject(rt.V8().Shapes(), nil))
+		if _, err := rt.Call("__becomeWorker", "worklet", tools); err != nil {
+			return err
+		}
+		if err := w.audio.begin(sub, tools); err != nil {
+			return err
+		}
+		sub.ensureModuleLoader()
+		return w.loop(sub, loaded)
+	}
 	kind, typ := "dedicated", "classic"
 	if w.shared {
 		kind = "shared"
@@ -291,6 +308,12 @@ func (w *worker) run(sub *Page, src string, loaded func()) error {
 		w.sw.fetches = on == true
 		w.swHub.mu.Unlock()
 	}
+	return w.loop(sub, loaded)
+}
+
+// loop runs the tasks of w once its script has run.
+func (w *worker) loop(sub *Page, loaded func()) error {
+	rt := sub.Runtime
 	w.mu.Lock()
 	early := w.early
 	w.sub, w.early = sub, nil
@@ -456,6 +479,10 @@ func (p *Page) workerHost(a []any) (any, error) {
 		p.AddConsole("error", fmt.Sprintf("%s (%s:%d)", str(1), str(2), num(3)))
 
 	// The rest is asked inside a worker.
+	case "gripe": // a worklet's
+		if w := p.self; w != nil {
+			w.each(func(p *Page, _ int) { p.AddConsole("error", fmt.Sprintf("%s (%s:%d)", str(1), str(2), num(3))) })
+		}
 	case "tell":
 		if w := p.self; w != nil {
 			m := str(1)

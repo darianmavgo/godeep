@@ -2503,6 +2503,8 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "origin":
+		return p.initiator(), nil
 	case "hasParent":
 		return p.parentPostMessage != nil, nil
 	case "parentPostMessage":
@@ -2781,7 +2783,17 @@ func (p *Page) hostCall(a []any) (any, error) {
 			p.opensBody()
 		}
 		return nil, nil
-	case "written": // the end of what document.write has written
+	case "opened": // document.open: an empty frame has the address of the page that opened it from now on
+		if p.URL == aboutBlank && p.holder != nil {
+			to, _, _ := strings.Cut(p.holder.URL, "#")
+			p.URL = to
+			return to, nil
+		}
+		return nil, nil
+	case "written": // the end of what document.write has written → whether no script is to come
+		if p.Runtime.InOrderPending() == 0 {
+			return true, nil
+		}
 		p.Runtime.ReserveInOrder()(func() { p.Runtime.Post(func() { _, _ = p.Runtime.Call("__writtenDone") }) })
 		return nil, nil
 	case "bubble":

@@ -73,7 +73,7 @@ func (e *engine) setHeight(b *Box, h, room float64) {
 	if b.Anon || b.Style == nil || b.Node == nil {
 		return
 	}
-	if partsOff(b, by) {
+	if partsOff(b, by) || e.old && deepParts(b) {
 		e.layoutAgain(b, h, room)
 		return
 	}

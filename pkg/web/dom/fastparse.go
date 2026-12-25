@@ -145,7 +145,10 @@ func fastParseHTML(s string) (*Node, bool) {
 				}
 				dt := arena.alloc()
 				dt.Type = TypeDoctype
-				dt.Tag = strings.ToLower(strings.TrimSpace(s[i+9 : i+9+gt]))
+				if dt.Tag = strings.ToLower(strings.TrimSpace(s[i+9 : i+9+gt])); dt.Tag != "html" || len(stack) > 1 || doc.Mode != 0 || sawHTML {
+					return nil, false
+				}
+				doc.Mode = html.ModeNoQuirks
 				dt.Parent = stack[len(stack)-1]
 				dt.Owner = doc
 				stack[len(stack)-1].Children = append(stack[len(stack)-1].Children, dt)
@@ -321,6 +324,9 @@ func fastParseHTML(s string) (*Node, bool) {
 
 	if !sawHTML || !sawBody || len(stack) != 1 {
 		return nil, false
+	}
+	if doc.Mode == 0 {
+		doc.Mode = html.ModeQuirks
 	}
 	return doc, true
 }
