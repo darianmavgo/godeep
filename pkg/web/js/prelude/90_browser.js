@@ -55,7 +55,7 @@
   }
 
   // ---- window.chrome (Chromium only) ---------------------------------------
-  if (nav && nav.userAgentData && nav.userAgentData.brands.some((b) => b.brand === "Chromium") && !own.call(g, "chrome")) {
+  if (nav && _int.__ownData && _int.__ownData.brands.some((b) => b.brand === "Chromium") && !own.call(g, "chrome")) {
     const t0 = Date.now() / 1000;
     const app = {
       isInstalled: false,

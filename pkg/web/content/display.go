@@ -36,10 +36,16 @@ func (p *Page) lookAround() {
 // findDisplay asks the window where it is, and reports whether the size of the screen is
 // another than before.
 func (p *Page) findDisplay() (changed bool) {
-	if p.where == nil {
+	if p.where == nil && !p.emu.metrics() {
 		return false
 	}
-	was, now := p.display.Screen, p.where()
+	was, now := p.display.Screen, Display{}
+	if p.where != nil {
+		now = p.where()
+	}
+	if p.emu.metrics() {
+		now = p.onDeviceDisplay(now)
+	}
 	if now.Screen.W <= 0 { // the window is about to close, or not there yet
 		return false
 	}

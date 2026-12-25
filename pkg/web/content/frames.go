@@ -478,6 +478,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		ViewportWidth:  w,
 		ViewportHeight: h,
 		PixelRatio:     p.PixelRatio(),
+		Emulation:      p.emu.Emulation,
 		Where:          p.whereFrame(),
 		Fetcher:        p.fetcher,
 		asks:           p.asks.of(p, n, f),

@@ -183,6 +183,9 @@ func (p *Page) SetViewport(w, h float64) {
 	if p == nil || w <= 0 || h <= 0 {
 		return
 	}
+	if p.onDevice() {
+		w, h = p.sizeFor(w, h)
+	}
 	p.setSize(w, h)
 	p.tellResized()
 }
@@ -216,6 +219,15 @@ func (p *Page) tellResized() {
 // SetPixelRatio tells the page how many pixels of the screen make a CSS pixel,
 // which it is painted at.
 func (p *Page) SetPixelRatio(r float64) {
+	if p != nil && p.onDevice() && r > 0 {
+		if s := p.shownAs.Load(); s != nil {
+			r /= s.scale
+		}
+		p.emu.givenRatio = r
+		if p.emu.Ratio > 0 {
+			return
+		}
+	}
 	if p == nil || r <= 0 || math.Abs(p.PixelRatio()-r) < 1e-6 {
 		return
 	}
@@ -240,7 +252,7 @@ func (p *Page) PixelRatio() float64 {
 // screen is what the page's media queries ask about.
 func (p *Page) screen() css.Screen {
 	m := p.fetcher.Mode()
-	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p,
+	return css.Screen{W: p.viewportW, H: p.viewportH, WholeW: p.display.Screen.W, WholeH: p.display.Screen.H, Ratio: p.PixelRatio(), Dark: p.DarkMode(), Inline: p, As: p.emu.media,
 		Text: m.Int("preference.webkit.webprefs.default_font_size"), Fixed: m.Int("preference.webkit.webprefs.default_fixed_font_size")}
 }
 
@@ -256,6 +268,12 @@ func (p *Page) LayoutBox(width float64, focused *dom.Node) *layout.Box {
 	p.ApplyAsyncImages()
 	p.FlushCanvases()
 	p.workView()
+	if p.onDevice() {
+		if p.boxDirty || p.stylesDirty || p.lastBox == nil {
+			p.setSize(p.sizeFor(p.viewportW, p.viewportH))
+		}
+		width = p.viewportW
+	}
 	for round := range 2 { // what follows scrolling is seen where it has got to
 		if p.stylesDirty || p.Styles == nil {
 			p.RefreshStyles()

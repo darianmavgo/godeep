@@ -696,6 +696,11 @@ func (p *Page) DarkMode() bool {
 	if p == nil {
 		return false
 	}
+	if p.emu.media != nil {
+		if v := p.emu.media.Is["prefers-color-scheme"]; v != "" {
+			return v == "dark"
+		}
+	}
 	if p.darkModeSet {
 		return p.darkMode
 	}
@@ -2156,6 +2161,7 @@ func (p *Page) layoutPage(w float64) {
 
 // laidOut does what the page needs after a layout.
 func (p *Page) laidOut() {
+	p.fitDevice(p.lastBox)
 	p.refit, p.underStale = true, true
 	p.scrollBoxes(p.lastBox)
 	p.fitFrames()
@@ -2444,6 +2450,9 @@ func (p *Page) standsAlone(n *dom.Node, st *css.Style) bool {
 func (p *Page) Viewport() (w, h, scrollX, scrollY float64) {
 	p.lookAround()
 	w, h = p.viewportW, p.viewportH
+	if p.onDevice() {
+		w, h = math.Round(p.emu.fit.w/p.emu.fit.least), math.Round(p.emu.fit.h/p.emu.fit.least)
+	}
 	if w <= 0 {
 		w = DefaultViewport
 	}
@@ -2541,12 +2550,20 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		return false, nil
 	case "userAgent":
-		if p.fetcher != nil {
+		if p.fetcher != nil { // what a device says instead comes with "device"
 			if ua := p.fetcher.GetUserAgent(); ua != "" {
 				return ua, nil
 			}
 		}
 		return fetch.ResolveUserAgent("chrome"), nil
+	case "device":
+		return p.deviceForScripts(), nil
+	case "pageScale":
+		if p.onDevice() {
+			s := float32(p.emu.fit.scale)
+			return []any{float64(s), float64(float32(p.emu.fit.w) / s), float64(float32(p.emu.fit.h) / s)}, nil
+		}
+		return nil, nil
 	case "mode":
 		return p.modeForScripts(), nil
 	case "webdriver":

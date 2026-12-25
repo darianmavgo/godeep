@@ -26,6 +26,15 @@ type Screen struct {
 	// Inline says what the attributes style of a page are worth, whose policy may be
 	// against them. nil: what they say.
 	Inline Inliner
+	// As is an emulated device; nil: none.
+	As *Device
+}
+
+// Device is what a device says to media queries that is another one than this.
+type Device struct {
+	Type    string            // the media type instead of screen
+	Is      map[string]string // the values of features, by their names
+	Overlay bool              // scroll bars lie over the content whatever the page wants
 }
 
 // Inliner knows the declarations that an element has itself.
