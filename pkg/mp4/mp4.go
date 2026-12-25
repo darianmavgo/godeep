@@ -16,6 +16,12 @@ import (
 type File struct {
 	Duration time.Duration
 	Tracks   []*Track
+
+	// PSSH are the boxes for key systems (pssh) as they are, one behind the
+	// other: those of the index, and those of the fragments.
+	PSSH, FragmentPSSH []byte
+	// Err is why the fragments end before the file does, if one is damaged.
+	Err error
 }
 
 // Track is one picture or sound stream.
@@ -38,11 +44,17 @@ type Track struct {
 
 	Samples []Sample
 
+	// Sealed is that samples are encrypted: those that are have a Crypt.
+	Sealed bool
+	KeyID  []byte // of the key, if the container says it for all of them
+
 	timescale uint32
 	shift     int64 // of the presentation times, by an edit list
 	trackID   uint32
 	rawStsd   []byte
-	decodeEnd int64 // running decode time in timescale ticks for fragments
+	seals     []sealing // of samples in no group, by description
+	groups    []sealing // that the fragments can refer to
+	decodeEnd int64     // running decode time in timescale ticks for fragments
 }
 
 // Sample is one picture or piece of sound.
@@ -53,6 +65,7 @@ type Sample struct {
 	Show    time.Duration // when to present it
 	Key     bool          // decoding may begin here
 	Discard time.Duration // how much of the decoded sound's end isn't to be heard, if the file says
+	Crypt   *Crypt        // nil: it isn't encrypted
 }
 
 const maxSamples = 10_000_000
@@ -155,7 +168,8 @@ func Open(r io.ReaderAt, size int64) (*File, error) {
 				if n, err := r.ReadAt(b, at+head); n < len(b) {
 					return nil, err
 				}
-				if err := f.readMoof(b, at, trex); err != nil {
+				if err := f.readMoof(r, b, at, trex); err != nil {
+					f.Err = err
 					at = size // as above
 					break
 				}
@@ -188,6 +202,8 @@ func index(b []byte) (*File, map[uint32]trexDefaults, bool, error) {
 				return err
 			}
 			f.Tracks = append(f.Tracks, t)
+		case "pssh":
+			f.PSSH = appendBox(f.PSSH, kind, body)
 		case "mvex":
 			fragmented = true
 			if trex == nil {
@@ -332,6 +348,13 @@ func (t *Track) table(b []byte) error {
 		if tables[kind] == nil {
 			tables[kind] = body
 		}
+		if kind == "sgpd" {
+			g, err := readGroups(body)
+			if g != nil {
+				t.groups = g
+			}
+			return err
+		}
 		return nil
 	}); err != nil {
 		return err
@@ -451,11 +474,12 @@ func (t *Track) entry(b []byte) error {
 		return errors.New("mp4: no sample description")
 	}
 	t.rawStsd = append([]byte(nil), b...)
-	kind, body, _, err := box(b[8:])
+	kind, body, others, err := box(b[8:])
 	if err != nil {
 		return err
 	}
 	t.Codec = kind
+	defer t.descriptions(others)
 	var inner []byte
 	if t.Kind == "vide" {
 		if len(body) < 78 {
@@ -480,11 +504,19 @@ func (t *Track) entry(b []byte) error {
 		}
 		inner = body[skip:]
 	}
+	var sealed error
 	var find func(kind string, body []byte) error
 	find = func(kind string, body []byte) error {
 		switch kind {
 		case "avcC", "hvcC", "vpcC", "av1C":
 			t.Config = body
+		case "sinf":
+			seal, codec, err := protection(body)
+			t.seals = []sealing{seal}
+			if sealed = err; t.Codec == "encv" || t.Codec == "enca" { // else the configuration said it
+				t.Codec = codec
+			}
+			t.Sealed = seal.on
 		case "wave":
 			return each(body, find)
 		case "dOps": // as in the other containers, which have the numbers the other way round
@@ -509,7 +541,7 @@ func (t *Track) entry(b []byte) error {
 	if err := each(inner, find); err != nil && t.Config == nil {
 		return err
 	}
-	return nil
+	return sealed
 }
 
 // specific finds the decoder's configuration in an ES descriptor (ISO/IEC

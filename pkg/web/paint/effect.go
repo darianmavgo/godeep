@@ -133,7 +133,8 @@ func spread(fs []css.Filter) (d float64) {
 // focusRing paints the ring of outline: auto as Chrome does: a dark one on the
 // edge of b, whatever its width, with a white one around it.
 func (p painter) focusRing(b *layout.Box, o css.Outline) {
-	d := o.Offset - min(1, b.BorderW[0], b.BorderW[1], b.BorderW[2], b.BorderW[3])
+	line := b.Line()
+	d := o.Offset - min(1, line[0], line[1], line[2], line[3])
 	rad := skia.Round(3)
 	switch own := styleRadii(b.Style, b.W, b.H); {
 	case own.Max() > 0:

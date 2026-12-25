@@ -47,6 +47,7 @@ type Rule struct {
 	scopes []*scoping       // the @scope rules around it, outermost first
 	early  *Compound        // with scopes: what an element has to be whatever its root is
 	traced Selector         // stands for Sel in features then
+	moves  bool             // it declares some of the seldom
 	near   uint16           // how close the root of the scope is, of a rule that matched
 }
 

@@ -184,6 +184,9 @@ func (p *Page) canvasSource(id int) (image.Image, bool) {
 	if m, ok := img.(*mediaPicture); ok {
 		return img, m.pl.foreign == nil || !m.pl.foreign()
 	}
+	if n.Tag == "video" && p.captures.shownIn(n) {
+		return img, true // of a stream that scripts have, which has nothing of other sites
+	}
 	p.readable.mu.Lock()
 	defer p.readable.mu.Unlock()
 	_, ok := p.readable.m[img]

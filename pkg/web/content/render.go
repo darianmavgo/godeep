@@ -73,6 +73,7 @@ type Options struct {
 	Fullscreen     bool                                                              // the window can show an element on the full screen
 	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
 	noFloat        bool                                                              // the page around it doesn't let it have one
+	noKeys         bool                                                              // nor MediaKeys
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -277,6 +278,7 @@ type Page struct {
 	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
 	openFloat           func(*Float) bool          // Options.Float
 	noFloat             bool
+	noKeys              bool
 	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
 	floatJS             value.Value
 	soundDelay          time.Duration
@@ -858,6 +860,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		broadcast:           opt.Broadcast,
 		win:                 opt.Window,
 		history:             opt.History,
+		ScrollFree:          opt.History.manual(),
 		joint:               cmp.Or(opt.joint, new(joint)),
 		onStep:              opt.onStep,
 		ports:               opt.ports,
@@ -882,6 +885,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		canFull:             opt.Fullscreen,
 		openFloat:           opt.Float,
 		noFloat:             opt.noFloat,
+		noKeys:              opt.noKeys,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		mediaKeys:           opt.MediaKeys,

@@ -47,6 +47,10 @@ func KnownRule(rule string) bool {
 		if len(rule) > 10 && strings.EqualFold(rule[:10], "@container") {
 			return knownContainer(rule[10:headEnd(rule)])
 		}
+		if i := strings.Index(rule[:min(len(rule), 18)], "keyframes"); i == 1 || i == 9 && strings.EqualFold(rule[:9], "@-webkit-") {
+			_, ok := KeyframesName(rule[i+9 : headEnd(rule)])
+			return ok && headEnd(rule) < len(rule) && rule[headEnd(rule)] == '{'
+		}
 		return true
 	}
 	for i := 0; i < len(rule); i++ {

@@ -2269,20 +2269,37 @@
     const v = call("viewport");
     return [v[2], v[3]];
   };
-  const scrollArgs = (x, y) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null] : [x, y]);
-  // scrollBox scrolls what is in el. null leaves it as it is that way.
-  const scrollBox = (el, x, y) => {
+  // scrollHow is the behavior that the options o of the method name have.
+  const scrollHow = _int.__scrollHow = (o, name, of) => {
+    let v = o.behavior;
+    if (v === undefined) return "auto";
+    if (!["auto", "instant", "smooth"].includes(v = String(v))) throw new TypeError("Failed to execute '" + name + "' on '" + of + "': Failed to read the 'behavior' property from 'ScrollOptions': The provided value '" + v + "' is not a valid enum value of type ScrollBehavior.");
+    return v;
+  };
+  // What a method that scrolls resolves with, once the smooth scrolls ids are over.
+  const glides = new Map();
+  _int.__glided = (id, cut) => { const f = glides.get(id); glides.delete(id); if (f) f(cut); };
+  const scrollOver = _int.__scrollOver = (...ids) => {
+    ids = ids.filter((id) => id > 0);
+    if (!ids.length) return Promise.resolve({ interrupted: false });
+    return Promise.all(ids.map((id) => new Promise((r) => { glides.set(id, r); }))).then((l) => ({ interrupted: l.includes(true) }));
+  };
+  const scrollArgs = (x, y, name) => (x !== null && typeof x === "object" ? [x.left ?? null, x.top ?? null, scrollHow(x, name, "Element")] : [x, y, "auto"]);
+  // scrollBox scrolls what is in el. null leaves it as it is that way. It returns
+  // how far there is yet to go, and the id, if that is smooth.
+  const scrollBox = (el, x, y, how = "auto") => {
     const id = checkNode(el);
     if (x === null || y === null) {
       const at = scrollAt(el);
       x ??= at[0]; y ??= at[1];
     }
-    if (isWindow(el)) g.scrollTo(num(x), num(y)); else if (!still(el)) call("scrollElement", id, num(x), num(y));
+    if (isWindow(el)) return [0, 0, _int.__scrollWindow(num(x), num(y), how)];
+    if (!still(el)) return call("scrollElement", id, num(x), num(y), how);
   };
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
   // down, as CreateScrollIntoViewParams and Element::UpdateSelectionOnFocus have it.
-  const intoView = (el, block, inline, ifNeeded, focus) => {
+  const intoView = (el, block, inline, ifNeeded, focus, how) => {
     const by = (how, a, b, lo, hi, across) => {
       if (ifNeeded && a >= lo && b <= hi) return 0;
       if (focus && b > lo && a < hi) { if (across) return 0; how = "nearest"; }
@@ -2293,17 +2310,23 @@
       return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
     };
     const root = g.document.documentElement, view = g.document.scrollingElement;
+    const ids = [];
+    let ax = 0, ay = 0; // what the boxes that scroll smoothly will have moved it by
+    const rect = () => { const r = el.getBoundingClientRect(); return { left: r.left - ax, right: r.right - ax, top: r.top - ay, bottom: r.bottom - ay }; };
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
       if (p.nodeType !== 1 || p === root || p === view) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
-      const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
+      const r = rect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
       const dx = by(inline, r.left, r.right, x, x + p.clientWidth, true), dy = by(block, r.top, r.bottom, y, y + p.clientHeight);
-      if (dx || dy) p.scrollBy(dx, dy);
+      if (!dx && !dy) continue;
+      const at = scrollAt(p), left = scrollBox(p, at[0] + dx, at[1] + dy, how);
+      if (left) { ax += left[0]; ay += left[1]; ids.push(left[2]); }
     }
-    const r = el.getBoundingClientRect(), v = call("viewport");
+    const r = rect(), v = call("viewport");
     const dx = by(inline, r.left, r.right, 0, v[0], true), dy = by(block, r.top, r.bottom, 0, v[1]);
-    if (dx || dy) g.scrollTo(v[2] + dx, v[3] + dy);
+    if (dx || dy) ids.push(_int.__scrollWindow(v[2] + dx, v[3] + dy, how));
+    return scrollOver(...ids);
   };
 
   // checkedAttr is what the attribute that a script calls n of el gets for v.
@@ -2515,16 +2538,16 @@
     set scrollTop(v) { scrollBox(this, null, v); }
     get scrollLeft() { return scrollAt(this)[0]; }
     set scrollLeft(v) { scrollBox(this, v, null); }
-    scrollTo(x, y) { if (arguments.length) scrollBox(this, ...scrollArgs(x, y)); }
-    scroll(x, y) { if (arguments.length) scrollBox(this, ...scrollArgs(x, y)); }
+    scrollTo(x, y) { return scrollOver(arguments.length && scrollBox(this, ...scrollArgs(x, y, "scrollTo"))?.[2]); }
+    scroll(x, y) { return scrollOver(arguments.length && scrollBox(this, ...scrollArgs(x, y, "scroll"))?.[2]); }
     scrollBy(x, y) {
-      if (!arguments.length) return;
-      const [l, t] = scrollAt(this), [dx, dy] = scrollArgs(x, y);
-      scrollBox(this, l + num(dx), t + num(dy));
+      if (!arguments.length) return scrollOver();
+      const [l, t] = scrollAt(this), [dx, dy, how] = scrollArgs(x, y, "scrollBy");
+      return scrollOver(scrollBox(this, l + num(dx), t + num(dy), how)?.[2]);
     }
     scrollIntoView(how) {
       const o = how !== null && typeof how === "object" ? how : { block: how === false ? "end" : "start" };
-      intoView(this, o.block || "start", o.inline || "nearest");
+      return intoView(this, o.block || "start", o.inline || "nearest", false, false, scrollHow(o, "scrollIntoView", "Element"));
     }
     scrollIntoViewIfNeeded(center) { intoView(this, center === false ? "nearest" : "center", "nearest", true); }
     attachShadow(init) {
@@ -4198,7 +4221,8 @@
         let vtId = "";
         if (v && typeof v.getVideoTracks === "function") {
           const vts = v.getVideoTracks();
-          if (vts && vts.length > 0 && vts[0] && vts[0].id) vtId = String(vts[0].id);
+          const t = vts && vts.length > 0 ? vts[0] : null;
+          if (t) vtId = String(t._source ?? t.id ?? ""); // a clone has another id
         }
         try { if (typeof __host === "function") __host("mediaAttach", idOf(this), vtId); } catch (_) {}
       },
@@ -5745,14 +5769,12 @@
     if (typ === "load" || typ === "error") _int.__decoded(el);
     if (el) _int.__dispatchTo(el, new Event(typ, { bubbles: !!bubbles }));
   };
-  // __motion tells the page of a transition or an animation.
-  _int.__motion = (id, type, name, elapsedTime, pseudoElement) => {
-    const el = wrap(id);
-    if (!el) return;
+  // __motionOf is the event of a transition or an animation.
+  _int.__motionOf = (type, name, elapsedTime, pseudoElement) => {
     const init = { bubbles: true, cancelable: type === "transitionend", elapsedTime, pseudoElement };
-    _int.__dispatchTo(el, type.startsWith("transition")
+    return type.startsWith("transition")
       ? new TransitionEvent(type, Object.assign(init, { propertyName: name }))
-      : new AnimationEvent(type, Object.assign(init, { animationName: name })));
+      : new AnimationEvent(type, Object.assign(init, { animationName: name }));
   };
   _int.__motionHeard = () => __host("motionHeard");
   _int.__wheelHeard = (o) => {

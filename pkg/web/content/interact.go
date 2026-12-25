@@ -508,7 +508,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			}
 			if strings.HasPrefix(rawHref, "#") {
 				if y, ok := p.goToFragment(rawHref[1:], cur); ok {
-					res.ScrollTo = &y
+					res.ScrollTo = p.showAt(y)
 					p.focusFragment(rawHref[1:], currentFocus, &res)
 				}
 				return res
@@ -528,7 +528,7 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				// Check same-document hash jump.
 				if frag, same := sameDocFragment(p.URL, abs); same {
 					if y, ok := p.goToFragment(frag, cur); ok {
-						res.ScrollTo = &y
+						res.ScrollTo = p.showAt(y)
 						p.focusFragment(frag, currentFocus, &res)
 					}
 					return res
