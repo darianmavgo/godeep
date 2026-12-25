@@ -660,6 +660,15 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // A script element that had nothing to run when it came into the page runs when
+  // it gets an address or a text (HTML, "prepare the script element"). The parser's
+  // own wait for their turn.
+  const hasScript = (e) => rawD("hasAttr", e[ID], "src") || rawD("text", e[ID]) !== "";
+  function startLate(e) {
+    if (started.has(e) || typeof __host !== "function" || !rawD("connected", e[ID]) || !hasScript(e)) return;
+    if (otherDocuments && e.ownerDocument.defaultView === null) return;
+    if (__host("mayStart", e[ID]) === true) connected(e);
+  }
   // The changes after which a picture chooses its file again, and loads it (HTML,
   // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
   // here already is there at once, and any other when the script has ended, so that
@@ -774,11 +783,11 @@
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
       if (t === "script" && !extended) {
-        if (!started.has(e)) {
+        if (!started.has(e) && hasScript(e)) {
           started.add(e);
           const mine = turn;
           turn = null;
-          try { __host("script", id, inOrderScript(e), _int.__isWritten(e)); } finally { turn = mine; }
+          try { if (__host("script", id, inOrderScript(e), _int.__isWritten(e)) === false) started.delete(e); } finally { turn = mine; }
           moved = true;
         }
         continue;
@@ -1050,6 +1059,7 @@
         const added = kidsOf(this);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
+      if (t === 1 && this[LN] === "script") startLate(this);
     }
     appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
@@ -1090,7 +1100,7 @@
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
         if (typeof res !== "number") arrived(res, 1);
-        if (this[LN] === "script" && !started.has(this)) connected(this);
+        if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
       if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
       finish(begun);
@@ -1515,6 +1525,7 @@
     if (inPage) for (const c of kidsOf(n)) connected(c);
     else upgradeCopy(n);
     if (formClasses) settleIn(n, false);
+    if (n[LN] === "script") startLate(n);
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -2087,6 +2098,7 @@
       if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
       if (relink) __host("resource", this[ID]);
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
+      else if (tag === "script" && low === "src" && v !== "") startLate(this);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);

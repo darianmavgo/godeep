@@ -482,6 +482,7 @@ type Page struct {
 	load                                  context.Context            // see loading
 	shown                                 bool                       // the load has returned
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
+	parserScripts                         map[*dom.Node]bool         // those of the document that wait for their turn; runScripts
 	scriptImports                         map[*dom.Node]*moduleWalk  // of modules, as above
 	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
 	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
@@ -899,6 +900,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.joint.page = out
 	}
 	out.srcdoc, out.blank = opt.srcdoc, opt.blank
+	out.noJS = opt.NoJS
 	out.asks = ask
 	out.dialogs = out.dialogsOf(&opt, u)
 	out.logLoad("document")
@@ -1314,7 +1316,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		out.fetchImagesSync(ctx, out.backgroundImageJobs())
 	}
 
-	needsJS := hasJS || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || len(staticIframes) > 0 || autofocuses(doc) || autoplays(doc)))
+	// Frames need the engine too, also those of a page that may have no scripts,
+	// which then runs none (p.noJS).
+	needsJS := hasJS || len(staticIframes) > 0 || (!opt.NoJS && (namesRules(opt.Header, opt.IframeDepth) || autofocuses(doc) || autoplays(doc)))
 	if a != nil && !needsJS {
 		out.onLive = opt.OnLive
 		var ok bool

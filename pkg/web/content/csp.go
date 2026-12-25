@@ -39,7 +39,7 @@ func (opt *Options) documentPolicies(u *url.URL) fetch.CSPs {
 // elements meta of its head. They count for what comes after them.
 func (p *Page) readPolicies(policies fetch.CSPs, u *url.URL) {
 	if flags, ok := policies.Sandbox(); ok {
-		p.noJS = !hasWord(strings.ToLower(flags), "allow-scripts")
+		p.noJS = p.noJS || !hasWord(strings.ToLower(flags), "allow-scripts")
 	}
 	first := len(policies)
 	at := map[*dom.Node]int{}

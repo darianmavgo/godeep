@@ -1342,7 +1342,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 	}
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
-		if isExecutableScript(n) {
+		if isExecutableScript(n) && !p.noJS {
 			scripts = append(scripts, n)
 		}
 	})
@@ -1354,6 +1354,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	defer p.take(func() { p.parserScripts = nil })
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
@@ -1467,6 +1468,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				early = append(early, item{n: s})
 				continue
 			}
+			p.parserScripts[s] = true
 			it := item{s, fmt.Sprintf("script#%d", count)}
 			count++
 			if afterParsing(s) {
@@ -1476,7 +1478,12 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 		}
 	}
-	add(scripts)
+	if !p.take(func() {
+		p.parserScripts = map[*dom.Node]bool{}
+		add(scripts)
+	}) {
+		return false
+	}
 	var frames []*dom.Node
 	if len(staticIframes) > 0 {
 		frames = staticIframes[0]
@@ -1485,7 +1492,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	var links []*dom.Node
 	if !p.take(func() {
 		load = p.loading()
-		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		_, _ = p.Runtime.Call("__setReadyState", "loading", p.noJS)
 		if p.atHead != nil {
 			p.startLinks(p.atHead)
 		}
@@ -1883,6 +1890,10 @@ func (p *Page) loadInlineModule(n *dom.Node, name string, complete func(func()))
 func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
+	}
+	delete(p.parserScripts, s)
+	if !s.HasAttr("src") && s.TextContent() == "" {
+		return // it runs once a script gives it an address or a text
 	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
@@ -2770,9 +2781,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "mayStart": // whether the script element is not for the parser to run
+		return len(a) > 1 && !p.parserScripts[p.JSDOM.Node(toIntAny(a[1]))], nil
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
+			if !isExecutableScript(n) {
+				return false, nil // it may be one later
+			}
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
