@@ -22,6 +22,10 @@ const (
 	TypeFragment
 )
 
+// CDATA is the Tag of a TypeText node that is a CDATA section of XML. A
+// TypeComment node with a Tag is a processing instruction with that target.
+const CDATA = "#cdata-section"
+
 // Node is an element, character data, a doctype, a fragment, or the document.
 type Node struct {
 	Type Type

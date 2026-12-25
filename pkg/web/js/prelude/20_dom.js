@@ -679,7 +679,7 @@
   });
 
   // ---- Node ---------------------------------------------------------------
-  const names = { 3: "#text", 8: "#comment", 9: "#document", 11: "#document-fragment" };
+  const names = { 3: "#text", 4: "#cdata-section", 8: "#comment", 9: "#document", 11: "#document-fragment" };
   const checkNode = (o) => {
     if (!o || !o[ID]) throw new TypeError("Illegal invocation");
     return o[ID];
@@ -696,7 +696,7 @@
   const alike = (a, b) => {
     for (const todo = [[a, b]]; todo.length;) {
       [a, b] = todo.pop();
-      if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) return false;
+      if (a.nodeType !== b.nodeType || (a.nodeType === 1 ? a.localName !== b.localName : a.nodeName !== b.nodeName)) return false;
       if (a.nodeValue !== b.nodeValue) return false;
       if (a.nodeType === 10 && (a.publicId !== b.publicId || a.systemId !== b.systemId)) return false;
       if (a.nodeType !== 1 && a.nodeType !== 9 && a.nodeType !== 11) continue;
@@ -716,18 +716,31 @@
     return true;
   };
   _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
+  const hasData = (t) => t === 3 || t === 8 || t === 7 || t === 4;
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
   // nearElement is where the search for the namespaces of n begins.
   const nearElement = (n) => (n[NT] === 1 ? n : n[NT] === 9 ? n.documentElement : n[NT] === 10 || n[NT] === 11 ? null : n.parentElement);
   let anyXML = false; // whether a document was made from XML
+  let prefixes = null; // of the elements of HTML, SVG and MathML that a script gave one
+  const prefixesOf = (n, c, deep) => {
+    const p = prefixes.get(n);
+    if (p) prefixes.set(c, p);
+    if (deep) for (n = n.firstChild, c = c.firstChild; n && c; n = n.nextSibling, c = c.nextSibling) prefixesOf(n, c, true);
+  };
+  const asciiUpper = (s) => s.replace(/[a-z]+/g, (c) => c.toUpperCase());
+  // isXMLName is Document::IsValidName.
+  const isXMLName = (s) => /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(s) || !/[\uf900-\ufffd]/.test(s) && /^[\p{Ll}\p{Lu}\p{Lt}\p{Lo}\p{Nl}_:\u02bb-\u02c1\u0559\u06e5\u06e6][\p{L}\p{Nl}\p{M}\p{Nd}_:.\xb7\u0387-]*$/u.test(s);
   class Node extends EventTarget {
     get nodeType() { checkNode(this); return this[NT]; }
     get nodeName() {
       checkNode(this);
       const t = this[NT], tag = this[LN], ns = this[NS];
-      if (t === 1) return ns === "" && !(anyXML && this.ownerDocument[NS] === "xml") ? tag.toUpperCase() : tag;
-      if (t === 10) return tag;
+      if (t === 1) {
+        const p = prefixes !== null && prefixes.get(this), full = p ? p + ":" + tag : tag;
+        return ns === "" && !(anyXML && this.ownerDocument[NS] === "xml") ? asciiUpper(full) : full;
+      }
+      if (t === 10 || t === 7) return tag;
       return names[t];
     }
     get baseURI() { checkNode(this); return document.baseURI; }
@@ -748,13 +761,13 @@
     hasChildNodes() { return rawD("count", checkNode(this)) > 0; }
     get isConnected() { return rawD("isConnected", checkNode(this)); }
     getRootNode(opt) { checkNode(this); let n = this; for (let p = n.parentNode || opt && opt.composed && n._host; p; p = n.parentNode || opt && opt.composed && n._host) n = p; return n; }
-    get nodeValue() { const id = checkNode(this); const t = this[NT]; return t === 3 || t === 8 ? rawD("data", id) : null; }
-    set nodeValue(v) { checkNode(this); const t = this[NT]; if (t === 3 || t === 8) this.data = v; }
+    get nodeValue() { const id = checkNode(this); return hasData(this[NT]) ? rawD("data", id) : null; }
+    set nodeValue(v) { checkNode(this); if (hasData(this[NT])) this.data = v; }
     get textContent() {
       const id = checkNode(this);
       const t = this[NT];
       if (t === 9 || t === 10) return null;
-      if (t === 3 || t === 8) return rawD("data", id);
+      if (hasData(t)) return rawD("data", id);
       syncCache();
       if (textCache.has(id)) return textCache.get(id);
       const v = rawD("text", id);
@@ -763,7 +776,7 @@
     }
     set textContent(v) {
       const t = this.nodeType;
-      if (t === 3 || t === 8) { this.data = v; return; }
+      if (hasData(t)) { this.data = v; return; }
       if (t === 9 || t === 10) return;
       const who = watched(this, "childList");
       const removed = who && kidsOf(this);
@@ -780,6 +793,7 @@
       if (farThis(this)) return this.insertBefore(c, ref);
       checkNode(this);
       if (c instanceof Attr) throw noChild("insertBefore");
+      if (farThis(c) && c.nodeType === 9) throw new DOMException("Failed to execute 'insertBefore' on 'Node': Nodes of type '#document' may not be inserted inside nodes of type '" + this.nodeName + "'.", "HierarchyRequestError");
       need(take(c), "insertBefore");
       let who = null, added, prevSib, oldWho = null, oldParent, oldPrev, oldNext;
       if (observing) {
@@ -814,6 +828,7 @@
       if (farThis(this)) return this.removeChild(c);
       checkNode(this);
       if (farThis(c)) { const there = _int.__movedTo(this); if (there) return there.removeChild(c); }
+      if (farThis(c)) throw new DOMException("Failed to execute 'removeChild' on 'Node': The node to be removed is not a child of this node.", "NotFoundError");
       need(c, "removeChild");
       if (rawD("parent", c[ID]) !== this[ID]) throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError");
       const wasConnected = c[NT] === 1 && registry.size > 0 && rawD("connected", c[ID]);
@@ -830,6 +845,7 @@
       checkNode(this);
       if (n instanceof Attr) throw noChild("replaceChild");
       need(take(n), "replaceChild"); need(old, "replaceChild");
+      if (hasData(this[NT]) || this[NT] === 10) throw new DOMException("Failed to execute 'replaceChild' on 'Node': This node type does not support this method.", "HierarchyRequestError");
       const frag = n.nodeType === 11;
       const fragKids = frag ? kidsOf(n) : null;
       const who = watched(this, "childList");
@@ -852,7 +868,7 @@
       finish(begun);
       return old;
     }
-    cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); return c; }
+    cloneNode(deep = false) { if (farThis(this)) return this.cloneNode(deep); const c = wrap(rawD("clone", checkNode(this), !!deep)); upgradeCopy(c); if (prefixes !== null) prefixesOf(this, c, deep); if (this[NT] === 9 && ex(this).blank) ex(c).blank = true; return c; }
     contains(o) { const id = checkNode(this); return o != null && rawD("contains", id, farThis(o) ? _int.__farID(o) : idOf(o)); }
     compareDocumentPosition(o) {
       if (farThis(o)) {
@@ -875,8 +891,10 @@
           let n = c.nextSibling;
           while (n && n.nodeType === 3) {
             const at = c.length, x = n.nextSibling;
-            c.appendData(n.data);
-            if (rangeEnds.size) joined(n, c, at);
+            if (n.data !== "") {
+              c.appendData(n.data);
+              if (rangeEnds.size) joined(n, c, at);
+            }
             this.removeChild(n);
             n = x;
           }
@@ -892,7 +910,7 @@
       for (; e; e = e.parentElement) {
         if (e.namespaceURI !== null && e.prefix === prefix) return e.namespaceURI;
         const v = e.getAttribute(prefix === null ? "xmlns" : "xmlns:" + prefix);
-        if (v !== null && e.ownerDocument[NS] === "xml") return v || null;
+        if (v !== null && (e.ownerDocument[NS] === "xml" || attrNamed(e, prefix === null ? "xmlns" : "xmlns:" + prefix)?.namespaceURI)) return v || null;
       }
       return null;
     }
@@ -1041,6 +1059,7 @@
     constructor() { return made(g.document.createDocumentFragment(), new.target); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
+      if (sid === "") return null;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
       const res = wrap(rawD("byId", checkNode(this), sid));
@@ -1111,6 +1130,7 @@
   define(g, "CDATASection", CDATASection);
   class ProcessingInstruction extends CharacterData {
     constructor() { throw new TypeError("Illegal constructor"); }
+    get target() { checkNode(this); return this[LN]; }
   }
   define(g, "ProcessingInstruction", ProcessingInstruction);
 
@@ -1472,8 +1492,8 @@
     _on(el, value) { this.#on = el; if (!el) this.#value = value; }
     get ownerElement() { return this.#on; }
     get name() { return this.#name; }
-    get localName() { return this.#name.slice(this.#name.indexOf(":") + 1); }
-    get prefix() { const i = this.#name.indexOf(":"); return i > 0 ? this.#name.slice(0, i) : null; }
+    get localName() { return this.#ns === null ? this.#name : this.#name.slice(this.#name.indexOf(":") + 1); }
+    get prefix() { const i = this.#ns === null ? 0 : this.#name.indexOf(":"); return i > 0 ? this.#name.slice(0, i) : null; }
     get namespaceURI() { return this.#ns; }
     get specified() { return true; }
     get value() { return this.#on ? attrOf(this.#on, this.#name) ?? "" : this.#value; }
@@ -1501,6 +1521,9 @@
     isEqualNode(o) { return o instanceof Attr && o.name === this.name && o.namespaceURI === this.namespaceURI && o.value === this.value; }
     cloneNode() { return newAttr(null, this.#name, this.value, this.#ns); }
     normalize() {}
+    lookupNamespaceURI(p) { return this.#on ? this.#on.lookupNamespaceURI(p) : null; }
+    lookupPrefix(ns) { return this.#on ? this.#on.lookupPrefix(ns) : null; }
+    isDefaultNamespace(ns) { return this.lookupNamespaceURI(null) === (ns == null || ns === "" ? null : String(ns)); }
     insertBefore() { throw noChild("insertBefore"); }
     replaceChild() { throw noChild("replaceChild"); }
     removeChild() { throw new DOMException("The node to be removed is not a child of this node.", "NotFoundError"); }
@@ -1652,9 +1675,9 @@
 
   class Element extends Node {
     get tagName() { return this.nodeName; }
-    get localName() { checkNode(this); const n = this[LN]; return this[NS] === "" ? n : n.slice(n.indexOf(":") + 1); }
+    get localName() { checkNode(this); const n = this[LN], ns = this[NS]; return ns === "" || ns === "none" ? n : n.slice(n.indexOf(":") + 1); }
     get namespaceURI() { return nsURI(rawD("info", checkNode(this))[2]); }
-    get prefix() { checkNode(this); const n = this[LN], i = this[NS] === "" ? 0 : n.indexOf(":"); return i > 0 ? n.slice(0, i) : null; }
+    get prefix() { checkNode(this); const p = prefixes !== null && prefixes.get(this); if (p) return p; const n = this[LN], ns = this[NS], i = ns === "" || ns === "none" ? 0 : n.indexOf(":"); return i > 0 ? n.slice(0, i) : null; }
     get id() { return this.getAttribute("id") || ""; }
     set id(v) { setAttr(this, "id", v); }
     get className() { return this.getAttribute("class") || ""; }
@@ -1700,7 +1723,7 @@
     }
     setAttributeNS(ns, n, v) {
       if (ns && onMedia !== null && plays(this)) { const f = onMedia; onMedia = null; try { return this.setAttributeNS(ns, n, v); } finally { onMedia = f; } }
-      if (this.ownerDocument[NS] === "xml") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v);
+      if (this.ownerDocument[NS] === "xml" || ns === "http://www.w3.org/2000/xmlns/") return setAttr(this, n, v); setAttr(this, String(n).replace(/^.*:/, ""), v);
     }
     removeAttribute(n) {
       n = String(n);
@@ -3270,6 +3293,8 @@
         if (ns !== "") return Element.prototype;
         return (classes[tag] || (tag.includes("-") ? HTMLElementBase : (/^(article|section|nav|aside|header|footer|main|address|figure|figcaption|summary|b|i|u|s|em|strong|small|code|kbd|samp|var|sub|sup|mark|abbr|cite|dfn|bdi|bdo|ruby|rt|rp|wbr|center|hgroup|search|tt|big|strike|nobr|acronym|noembed|noframes|plaintext)$/.test(tag) ? HTMLElementBase : g.HTMLUnknownElement))).prototype;
       case 3: return Text.prototype;
+      case 4: return CDATASection.prototype;
+      case 7: return ProcessingInstruction.prototype;
       case 8: return Comment.prototype;
       case 9: return ns === "xml" ? XMLDocument.prototype : HTMLDocument.prototype;
       case 10: return DocumentType.prototype;
@@ -3602,7 +3627,7 @@
     if (!n) return;
     if (op === "remove" || op === "adopt") { leaves(n, n.parentNode); return; }
     if (op === "setText" || op === "setInnerHTML") {
-      if (n[NT] !== 3 && n[NT] !== 8) {
+      if (!hasData(n[NT])) {
         for (const ref of walks) { const it = ref.deref(); if (it) for (let c = n.firstChild; c; c = c.nextSibling) iterates(it, c); }
         const inside = endsIn(n);
         shift(inside, (c, k) => (inside.has(idOf(c)) && (k || c !== n) ? [n, 0] : undefined));
@@ -3772,6 +3797,7 @@
       const was = this.collapsed;
       let ref = isText(sc) ? sc : sc.childNodes[this.startOffset] || null;
       const parent = ref ? ref.parentNode : sc;
+      if (parent instanceof Attr) throw noChild("insertBefore");
       if (idOf(n)) call("mayInsert", idOf(parent), idOf(n), idOf(ref));
       const so = this.startOffset;
       if (isText(sc)) {
@@ -3919,10 +3945,59 @@
   const boxed = _int.__boxed = (how, what, on) => {
     if (__host("opaque")) throw new DOMException("Failed to " + how + " the '" + what + "' property from '" + on + "': The document is sandboxed and lacks the 'allow-same-origin' flag.", "SecurityError");
   };
+  const asciiLower = (s) => (/[A-Z]/.test(s) ? s.replace(/[A-Z]+/g, (c) => c.toLowerCase()) : s);
+  const badName = (how, why) => new DOMException("Failed to execute '" + how + "' on 'Document': " + why, "InvalidCharacterError");
+  // nameParts is [prefix or null, local name] of what a script calls an element or
+  // an attribute with a namespace, by the rules of Document::ParseQualifiedName and
+  // HasValidNamespaceForElements in Chromium.
+  const nameParts = (how, ns, name, element) => {
+    if (name === "") throw badName(how, "The qualified name provided is empty.");
+    const about = "The qualified name provided ('" + name + "') ", i = name.indexOf(":");
+    const prefix = i < 0 ? null : name.slice(0, i), local = name.slice(i + 1);
+    if (prefix === "") throw badName(how, about + "has an empty namespace prefix.");
+    let bad = prefix !== null && /[\0\t\n\f\r \/>]/.exec(prefix);
+    if (!bad && local === "") throw badName(how, about + "has an empty local name.");
+    if (!bad) {
+      if (!element) bad = /[\0\t\n\f\r \/=>]/.exec(local);
+      else if (/^[A-Za-z]/.test(local)) bad = /[\0\t\n\f\r \/>]/.exec(local);
+      else bad = /^[^:_\x80-\uffff]/.exec(local) || /[^-.:\w\x80-\uffff]/.exec(local);
+    }
+    if (bad) throw badName(how, about + "contains the invalid character '" + bad[0] + "'.");
+    const xmlns = "http://www.w3.org/2000/xmlns/";
+    const fits = !(prefix !== null && ns === null) && !(prefix === "xml" && ns !== "http://www.w3.org/XML/1998/namespace") && (prefix === "xmlns" || prefix === null && local === "xmlns") === (ns === xmlns);
+    if (!fits) throw new DOMException("Failed to execute '" + how + "' on 'Document': The namespace URI provided ('" + (ns ?? "") + "') is not valid for the qualified name provided ('" + name + "').", "NamespaceError");
+    return [prefix, local];
+  };
+  const checkImpl = (o) => { if (!o || !o[IMPL]) throw new TypeError("Illegal invocation"); return o[IMPL][ID]; };
+  class DOMImplementation {
+    constructor() { throw new TypeError("Illegal constructor"); }
+    createHTMLDocument(title) { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head></head><body></body></html>")); ex(d).blank = true; if (title !== undefined) d.head.appendChild(d.createElement("title")).appendChild(d.createTextNode(title)); return d; }
+    createDocument(ns, name, type) {
+      anyXML = true;
+      const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
+      ex(d).blank = true;
+      const root = name === null || name === "" ? null : d.createElementNS(ns, name);
+      if (type != null) {
+        if (!(take(type) instanceof DocumentType)) throw new TypeError("Failed to execute 'createDocument' on 'DOMImplementation': parameter 3 is not of type 'DocumentType'.");
+        d.appendChild(type);
+      }
+      if (root) d.appendChild(root);
+      return d;
+    }
+    createDocumentType(name, pub, sys) {
+      name = String(name);
+      if (/[\0\t\n\f\r >]/.test(name)) throw new DOMException("Failed to execute 'createDocumentType' on 'DOMImplementation': The provided doctype name ('" + name + "') contains an invalid character.", "InvalidCharacterError");
+      return wrap(rawD("newDoctype", checkImpl(this), name, String(pub), String(sys)));
+    }
+    hasFeature() { return true; }
+  }
+  define(g, "DOMImplementation", DOMImplementation);
   class Document extends Node {
     constructor() {
       anyXML = true;
-      return Object.setPrototypeOf(otherDocument(rawD("newXML", "application/xml")), new.target.prototype);
+      const d = Object.setPrototypeOf(otherDocument(rawD("newXML", "application/xml")), new.target.prototype);
+      ex(d).blank = true;
+      return d;
     }
     get documentElement() { return wrap(rawD("elements", checkNode(this))[0] || 0); }
     get head() { const h = this.documentElement; return h ? h.querySelector("head") : null; }
@@ -3936,7 +4011,7 @@
       let low = validTagNames.get(tag);
       if (low === undefined) {
         if (!/^(?:[A-Za-z][^\t\n\f\r />\x00]*|[:_\x80-\uffff][-.:\w\x80-\uffff]*)$/.test(tag)) throw new DOMException("The tag name provided ('" + tag + "') is not a valid name.", "InvalidCharacterError");
-        low = tag.toLowerCase();
+        low = asciiLower(tag);
         if (validTagNames.size < 256) validTagNames.set(tag, low);
       }
       if (this[NS] === "xml") return wrap(rawD("createNS", this[LN] === "application/xhtml+xml" ? HTML_NS : "", tag, this[ID]));
@@ -3951,22 +4026,37 @@
       return el;
     }
     createElementNS(ns, qname, opts) {
-      const local = String(qname).replace(/^.*:/, ""), xml = this[NS] === "xml";
-      if (ns === HTML_NS && !xml) return this.createElement(local, opts);
-      return wrap(rawD("createNS", ns === null ? "" : String(ns), ns === HTML_NS || ns === SVG_NS || ns === MATH_NS ? local : String(qname), this[ID]));
+      ns = ns == null || ns === "" ? null : String(ns);
+      qname = String(qname);
+      const [prefix, local] = nameParts("createElementNS", ns, qname, true), short = ns === HTML_NS || ns === SVG_NS || ns === MATH_NS;
+      if (opts !== undefined && !/^(?:[A-Za-z][^\t\n\f\r />\x00]*|[:_\x80-\uffff][-.:\w\x80-\uffff]*)$/.test(qname)) throw badName("createElementNS", "The tag name provided ('" + qname + "') is not a valid name.");
+      const plain = ns === HTML_NS && this[NS] !== "xml" && local === asciiLower(local);
+      const el = plain ? this.createElement(local, opts) : wrap(rawD("createNS", ns ?? "", short ? local : qname, this[ID]));
+      if (short && prefix !== null) (prefixes ??= new WeakMap()).set(el, prefix);
+      return el;
     }
     createTextNode(s) { return wrapKnown(rawD("createText", String(s), this[ID]), 3, "", ""); }
     createComment(s) { return wrapKnown(rawD("createComment", String(s), this[ID]), 8, "", ""); }
-    createCDATASection(s) { return this.createTextNode(s); }
-    createProcessingInstruction(t, s) { return this.createComment("?" + t + " " + s + "?"); }
+    createCDATASection(s) {
+      s = String(s);
+      if (this[NS] !== "xml") throw new DOMException("Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "NotSupportedError");
+      if (s.includes("]]>")) throw badName("createCDATASection", "String cannot contain ']]>' since that is the end delimiter of a CData section.");
+      return wrap(rawD("createCDATA", s, this[ID]));
+    }
+    createProcessingInstruction(t, s) {
+      t = String(t); s = String(s);
+      if (!isXMLName(t)) throw badName("createProcessingInstruction", "The target provided ('" + t + "') is not a valid name.");
+      if (s.includes("?>")) throw badName("createProcessingInstruction", "The data provided ('" + s + "') contains '?>'.");
+      return wrap(rawD("createPI", s, this[ID], t));
+    }
     createDocumentFragment() { return wrapKnown(rawD("createFragment", checkNode(this)), 11, "", ""); }
     createAttribute(n) {
       n = String(n);
       if (!/^[^\t\n\f\r \/>=\x00]+$/.test(n)) throw new DOMException("Failed to execute 'createAttribute' on 'Document': The localName provided ('" + n + "') contains an invalid character.", "InvalidCharacterError");
-      return newAttr(null, this[NS] === "xml" ? n : n.toLowerCase(), "", null);
+      return newAttr(null, this[NS] === "xml" ? n : asciiLower(n), "", null);
     }
     createEvent(type) {
-      const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
+      const map = { event: Event, events: Event, htmlevents: Event, svgevents: Event, customevent: CustomEvent, compositionevent: CompositionEvent, devicemotionevent: g.DeviceMotionEvent, deviceorientationevent: g.DeviceOrientationEvent, dragevent: DragEvent, hashchangeevent: HashChangeEvent, storageevent: StorageEvent, uievent: UIEvent, uievents: UIEvent, mouseevent: MouseEvent, mouseevents: MouseEvent, keyboardevent: KeyboardEvent, focusevent: FocusEvent, messageevent: MessageEvent, errorevent: ErrorEvent, touchevent: TouchEvent };
       const C = map[String(type).toLowerCase()];
       if (String(type).toLowerCase() === "beforeunloadevent") return _int.__beforeUnload("");
       if (!C) throw new DOMException("The provided event type ('" + type + "') is invalid.", "NotSupportedError");
@@ -3974,11 +4064,12 @@
       (_int.__uninitialized ??= new WeakSet()).add(e);
       return e;
     }
-    createRange() { return new Range(); }
+    createRange() { const r = new Range(); if (this !== g.document) r._put(this, 0, this, 0); return r; }
     createTreeWalker(root, what, filter) { return walk(TreeWalker, isNode(root, "createTreeWalker"), what, filter); }
     createNodeIterator(root, what, filter) { return walk(NodeIterator, isNode(root, "createNodeIterator"), what, filter); }
     getElementById(id) {
       const sid = String(id), key = this[ID] + "\0" + sid;
+      if (sid === "") return null;
       syncCache();
       if (byIdCache.has(key)) return byIdCache.get(key);
       const res = wrap(rawD("byId", checkNode(this), sid));
@@ -3987,6 +4078,7 @@
     }
     getElementsByName(n) { return this.querySelectorAll("[name=\"" + String(n).replace(/"/g, "\\\"") + "\"]"); }
     importNode(n, deep) {
+      if (n instanceof Attr) return newAttr(null, n.name, n.value, n.namespaceURI);
       if (farThis(n) && n.nodeType !== 9) n = take(n.cloneNode(!!deep));
       need(n, "importNode");
       if (n[NT] === 9) throw new DOMException("Failed to execute 'importNode' on 'Document': The node provided is a document, which may not be imported.", "NotSupportedError");
@@ -4059,25 +4151,9 @@
     get scrollingElement() { return this.documentElement; }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
-      if (this[IMPL]) return this[IMPL];
-      const made = {
-        createHTMLDocument: (title) => { const d = otherDocument(call("parseDocument", "<!DOCTYPE html><html><head><title></title></head><body></body></html>")); ex(d).blank = true; if (title !== undefined) d.title = title; return d; },
-        createDocument: (ns, name, type) => {
-          anyXML = true;
-          const d = otherDocument(rawD("newXML", ns === HTML_NS ? "application/xhtml+xml" : ns === SVG_NS ? "image/svg+xml" : "application/xml"));
-          ex(d).blank = true;
-          if (type && type[ID]) d.appendChild(type);
-          if (name !== null && name !== undefined && name !== "") d.appendChild(d.createElementNS(ns, name));
-          return d;
-        },
-        createDocumentType: (name, pub, sys) => {
-          name = String(name);
-          if (/[\0\t\n\f\r >]/.test(name)) throw new DOMException("Failed to execute 'createDocumentType' on 'DOMImplementation': The provided doctype name ('" + name + "') contains an invalid character.", "InvalidCharacterError");
-          return wrap(rawD("newDoctype", this[ID], name, String(pub), String(sys)));
-        },
-        hasFeature: () => true,
-      };
-      return this[IMPL] = _int.__only(made, "DOMImplementation");
+      let i = this[IMPL];
+      if (!i) { i = this[IMPL] = Object.create(DOMImplementation.prototype); i[IMPL] = this; }
+      return i;
     }
     elementFromPoint(x, y) { return pointed(this, x, y); }
     elementsFromPoint(x, y) { const e = this.elementFromPoint(x, y); const out = []; for (let n = e; n; n = n.parentElement) out.push(n); return out; }
@@ -4105,7 +4181,12 @@
     captureEvents() {}
     releaseEvents() {}
     clear() {}
-    createAttributeNS(ns, name) { return newAttr(null, String(name), "", ns == null || ns === "" ? null : String(ns)); }
+    createAttributeNS(ns, name) {
+      ns = ns == null || ns === "" ? null : String(ns);
+      name = String(name);
+      nameParts("createAttributeNS", ns, name, false);
+      return newAttr(null, name, "", ns);
+    }
     createExpression(expr) { return _int.__as("XPathExpression", { evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); } }); }
     createNSResolver(n) { return n; }
     evaluate() { return _int.__as("XPathResult", { resultType: 0, numberValue: 0, stringValue: "", booleanValue: false, singleNodeValue: null, snapshotLength: 0, iterateNext() { return null; }, snapshotItem() { return null; } }); }

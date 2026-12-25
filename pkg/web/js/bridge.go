@@ -397,14 +397,11 @@ func (b *Bridge) come(ctx context.Context, n *dom.Node) {
 	}
 }
 
-// moved returns what a node that adopt has given to the frame is there, if the
+// moved returns what a node that adopt has given to the frame, by itself or with
+// the one that it is in, is there, if the
 // outer page hasn't taken it back. It keeps its place, as it may be the one
 // that another is put before.
 func (b *Bridge) moved(ctx context.Context, v value.Value) (value.Value, bool) {
-	there, err := b.outer.r.internal(ctx, "__movedTo", v)
-	if err != nil || !there.IsObject() {
-		return v, false
-	}
 	idv, err := b.outer.r.internal(ctx, "__idOf", v)
 	if err != nil || !idv.IsNumeric() {
 		return v, false

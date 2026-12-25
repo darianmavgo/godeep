@@ -169,7 +169,7 @@ func ParseXML(s, mime string) *Node {
 				doc.Text = string(t.Inst)
 				break
 			}
-			at.Children = append(at.Children, &Node{Type: TypeComment, Text: "?" + t.Target + " " + string(t.Inst) + "?", Parent: at, Owner: doc})
+			at.Children = append(at.Children, &Node{Type: TypeComment, Tag: t.Target, Text: string(t.Inst), Parent: at, Owner: doc})
 		case xml.Directive:
 			if f := strings.Fields(string(t)); len(f) > 1 && f[0] == "DOCTYPE" && at == doc {
 				d := NewDoctype(doc, "", "", "")
@@ -259,12 +259,16 @@ func (n *Node) InnerXML() string {
 func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 	switch n.Type {
 	case TypeText:
-		b.WriteString(xmlTextEscaper.Replace(n.Text))
-	case TypeComment:
-		if t := n.Text; len(t) > 1 && t[0] == '?' && t[len(t)-1] == '?' {
-			b.WriteString("<" + t + ">")
+		if n.Tag == CDATA {
+			b.WriteString("<![CDATA[" + n.Text + "]]>")
 		} else {
-			b.WriteString("<!--" + t + "-->")
+			b.WriteString(xmlTextEscaper.Replace(n.Text))
+		}
+	case TypeComment:
+		if n.Tag != "" {
+			b.WriteString("<?" + n.Tag + " " + n.Text + "?>")
+		} else {
+			b.WriteString("<!--" + n.Text + "-->")
 		}
 	case TypeDoctype:
 		b.WriteString(n.markup())

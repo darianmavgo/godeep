@@ -417,7 +417,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if n == nil {
 			return nil, errors.New("no such node")
 		}
-		return []any{nodeTypes[n.Type], n.Tag, n.NS}, nil
+		return []any{nodeType(n), n.Tag, n.NS}, nil
 	case "doctype": // [name, public name, system name]
 		return []any{n.Tag, n.Attr["public"], n.Attr["system"]}, nil
 	case "newDoctype":
@@ -722,7 +722,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return out, nil
 	case "create":
-		el := dom.NewElement(d.owner(node(1)), strings.ToLower(toStr(arg(0))))
+		el := dom.NewElement(d.owner(node(1)), asciiLower(toStr(arg(0))))
 		return d.ID(el), nil
 	case "createNS":
 		el := dom.NewElement(d.owner(node(2)), toStr(arg(1)))
@@ -732,6 +732,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.ID(&dom.Node{Type: dom.TypeText, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createComment":
 		return d.ID(&dom.Node{Type: dom.TypeComment, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+	case "createPI": // with a target
+		return d.ID(&dom.Node{Type: dom.TypeComment, Tag: toStr(arg(2)), Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
+	case "createCDATA":
+		return d.ID(&dom.Node{Type: dom.TypeText, Tag: dom.CDATA, Text: toStr(arg(0)), Owner: d.owner(node(1))}), nil
 	case "createFragment":
 		return d.ID(&dom.Node{Type: dom.TypeFragment, Owner: d.owner(node(0))}), nil
 	case "shadow": // [id, mode, whether it is the page's own markup, clonable] of a shadow root that no script made
@@ -1043,7 +1047,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return d.idList(tableParts(op, n)), nil
 	case "byTag": // a list, in another list if not all are HTML elements
 		name := toStr(arg(1))
-		tag := strings.ToLower(name)
+		tag := asciiLower(name)
 		var out []*dom.Node
 		foreign := false
 		add := func(e *dom.Node) bool {
@@ -1459,6 +1463,27 @@ func (d *DOM) textChanged(n *dom.Node) {
 		return
 	}
 	d.changedIn(n)
+}
+
+// asciiLower is s with A to Z made small and other letters left alone.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		return r
+	}, s)
+}
+
+// nodeType is what scripts see as the nodeType of n.
+func nodeType(n *dom.Node) int {
+	switch {
+	case n.Type == dom.TypeComment && n.Tag != "":
+		return 7
+	case n.Type == dom.TypeText && n.Tag == dom.CDATA:
+		return 4
+	}
+	return nodeTypes[n.Type]
 }
 
 // written reports whether n is text or a comment.
