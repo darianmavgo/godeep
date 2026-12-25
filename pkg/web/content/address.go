@@ -48,21 +48,20 @@ func (p *Page) RunAddress(address string, byUser bool) {
 // runInFrame runs the javascript address in the page that the iframe n shows, an
 // empty one if it has none yet, and shows the text that comes out. fireLoad
 // tells that n has loaded.
-func (p *Page) runInFrame(n *dom.Node, address string, fireLoad loadTeller) {
+func (p *Page) runInFrame(n *dom.Node, address string, fireLoad func()) {
 	if p.frames[n] == nil {
 		p.emptyFrame(n, p.nameOf(n))
 	}
 	f := p.frames[n]
 	p.Runtime.Post(func() {
 		if f == nil || p.frames[n] != f || f.page == nil || f.bridge == nil {
-			fireLoad(true)
+			fireLoad()
 			return
 		}
-		f.src.loads = func() { fireLoad(true) } // for the document that it writes
+		f.load = fireLoad // for the document that it writes
 		f.page.RunAddress(address, false)
-		if open, _ := f.page.Runtime.Call("__isOpen"); f.src.loads != nil && open != true { // else document.close tells of it
-			f.src.loads = nil
-			fireLoad(true)
+		if open, _ := f.page.Runtime.Call("__isOpen"); open != true { // else document.close tells of it
+			f.tellLoad()
 		}
 	})
 }

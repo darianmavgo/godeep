@@ -139,7 +139,7 @@ func (p *Page) AddNetwork(e NetworkEntry) {
 	if e.Referer == "" && e.Kind != "document" && e.Kind != "websocket" {
 		if d := p.docSeen(); d.base != nil {
 			if u, err := url.Parse(e.URL); err == nil {
-				e.Referer = d.referrerFor(d.base.ResolveReference(u))
+				e.Referer = d.referrerFor(fetch.Resolve(d.base, u))
 			}
 		}
 	}
@@ -735,7 +735,7 @@ func (p *Page) fitContainers(root *layout.Box) bool {
 	at := layout.BoxesOf(root, p.styler.Containers())
 	return p.styler.Fit(func(n *dom.Node) (w, h float64, ok bool) {
 		b := at[n]
-		if b == nil {
+		if b == nil || b.Style != nil && !css.HoldsSize(b.Style.Display) {
 			return 0, 0, false
 		}
 		return b.ContentW, b.ContentH, true
@@ -1342,7 +1342,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 	}
 	var scripts []*dom.Node
 	p.wholeDoc(func(n *dom.Node) {
-		if isExecutableScript(n) {
+		if isExecutableScript(n) && !p.noJS {
 			scripts = append(scripts, n)
 		}
 	})
@@ -1354,6 +1354,7 @@ func (p *Page) runDocumentScripts(ctx context.Context, live func(*Page) func(fun
 			p.take(func() { p.scriptPrefetch = nil })
 		}()
 	}
+	defer p.take(func() { p.parserScripts = nil })
 	if !p.runScripts(ctx, scripts, staticIframes...) {
 		return ctx.Err()
 	}
@@ -1394,6 +1395,9 @@ func (p *Page) settleInTurn(ctx context.Context, settle time.Duration) error {
 		if !p.turn(func() {
 			s.Hidden = p.hidden
 			done, sleep, err = s.Step(ctx, tickBudget)
+			// Whoever has the page around it runs its tasks from then on, and may be left
+			// and kept for Back.
+			done = done || p.wallClock && p.loadEnded && p.Live()
 		}) || err != nil {
 			return ctx.Err()
 		}
@@ -1467,6 +1471,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 				early = append(early, item{n: s})
 				continue
 			}
+			p.parserScripts[s] = true
 			it := item{s, fmt.Sprintf("script#%d", count)}
 			count++
 			if afterParsing(s) {
@@ -1476,7 +1481,12 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 			}
 		}
 	}
-	add(scripts)
+	if !p.take(func() {
+		p.parserScripts = map[*dom.Node]bool{}
+		add(scripts)
+	}) {
+		return false
+	}
 	var frames []*dom.Node
 	if len(staticIframes) > 0 {
 		frames = staticIframes[0]
@@ -1485,7 +1495,7 @@ func (p *Page) runScripts(ctx context.Context, scripts []*dom.Node, staticIframe
 	var links []*dom.Node
 	if !p.take(func() {
 		load = p.loading()
-		_, _ = p.Runtime.Call("__setReadyState", "loading")
+		_, _ = p.Runtime.Call("__setReadyState", "loading", p.noJS)
 		if p.atHead != nil {
 			p.startLinks(p.atHead)
 		}
@@ -1713,7 +1723,7 @@ func isModule(n *dom.Node) bool {
 // scriptURL is the address of the script that src names.
 func (p *Page) scriptURL(src string) string {
 	if u, err := url.Parse(src); err == nil && p.Base != nil {
-		return p.Base.ResolveReference(u).String()
+		return fetch.Resolve(p.Base, u).String()
 	}
 	return src
 }
@@ -1743,6 +1753,9 @@ func (p *Page) holdLoad(n int) {
 		p.tellDownloads()
 		p.logLoad("load")
 		_, _ = p.Runtime.Call("__loadDone")
+		if p.onLoad != nil {
+			p.onLoad()
+		}
 		p.passwordNotes()
 		p.noticeMeta()
 		p.loadEnded = true
@@ -1783,7 +1796,7 @@ func (p *Page) loadScript(n *dom.Node, sf *scriptFetch, dynamic bool, complete f
 		resolved := srcAttr
 		if base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				resolved = base.ResolveReference(u).String()
+				resolved = fetch.Resolve(base, u).String()
 			}
 		}
 		if module != nil && err == nil {
@@ -1884,6 +1897,10 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 	if p.Runtime == nil || s == nil {
 		return
 	}
+	delete(p.parserScripts, s)
+	if !s.HasAttr("src") && s.TextContent() == "" {
+		return // it runs once a script gives it an address or a text
+	}
 	p.ensureModuleLoader() // for import() in classic scripts
 	if isImportMap(s) {
 		p.addImportMap(s, fallbackName == madeByScript)
@@ -1914,7 +1931,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		var scriptOrigin, scriptReferer string
 		if p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				abs := p.Base.ResolveReference(u)
+				abs := fetch.Resolve(p.Base, u)
 				resolved = abs.String()
 				scriptReferer = p.referrerFor(abs)
 				sameOrig := p.sameOrigin(abs)
@@ -1975,7 +1992,7 @@ func (p *Page) executeScriptNode(s *dom.Node, fallbackName string) {
 		modURL := name
 		if srcAttr != "" && p.Base != nil {
 			if u, perr := url.Parse(srcAttr); perr == nil {
-				modURL = p.Base.ResolveReference(u).String()
+				modURL = fetch.Resolve(p.Base, u).String()
 			}
 		}
 		if err := p.executeESModule(code, modURL); err != nil {
@@ -2282,15 +2299,19 @@ func (p *Page) settleStyles(n *dom.Node) {
 // n.
 func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	p.settleStyles(n)
-	st := p.Styles[n].Part(pseudo)
+	var st *css.Style
+	if p.styler != nil {
+		st = p.styler.PartStyle(n, pseudo)
+	}
 	if st == nil {
-		if prop == "content" {
-			return "none"
-		}
 		st = css.Initial()
 	}
+	pseudo = strings.TrimLeft(pseudo, ":")
+	if (pseudo == "before" || pseudo == "after") && !st.HasContent && prop == "content" {
+		return "none"
+	}
 	var used *css.Used
-	if pn := p.boxIndex().Pseudo(n, pseudo); pn != nil {
+	if pn := p.boxIndex().Pseudo(n, "::"+pseudo); pn != nil {
 		b := p.boxIndex().Box(pn)
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
@@ -2770,9 +2791,14 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
+	case "mayStart": // whether the script element is not for the parser to run
+		return len(a) > 1 && !p.parserScripts[p.JSDOM.Node(toIntAny(a[1]))], nil
 	case "script":
 		if len(a) > 1 {
 			n := p.JSDOM.Node(toIntAny(a[1]))
+			if !isExecutableScript(n) {
+				return false, nil // it may be one later
+			}
 			if isExecutableScript(n) && !n.Spent && !p.noJS {
 				srcAttr := strings.TrimSpace(n.Get("src"))
 				written := len(a) > 3 && toBoolAny(a[3])
@@ -2819,15 +2845,13 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "frameLoad": // the window of a frame has had its load event → whether the frame gets its own now
 		if p.holder != nil {
-			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.src.loads != nil {
-				loads := f.src.loads
-				f.src.loads = nil
+			if f := p.holder.frames[p.heldIn]; f != nil && (f.page == p || f.page == nil) && f.bridge != nil && f.load != nil {
 				if f.page == nil { // what hears of it may use the page at once
 					p.liveTo.Store(true)
 					p.onLive = nil
 					p.holder.showFrame(p.heldIn, f, p)
 				}
-				loads()
+				f.tellLoad()
 				return true, nil
 			}
 		}
@@ -2975,7 +2999,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			return true, nil
 		}
 		if p.Base != nil {
-			u = p.Base.ResolveReference(u)
+			u = fetch.Resolve(p.Base, u)
 		}
 		if u.Scheme == "file" { // as in Chromium, not even from a file
 			p.Runtime.Post(func() {
@@ -2989,11 +3013,12 @@ func (p *Page) hostCall(a []any) (any, error) {
 		}
 		at := p.askedAt(nil)
 		if err := p.connectAllowed(csp, u, nil, at); err != nil {
+			tell := p.sayViolations()
+			if len(a) < 15 || a[14] != "xmlhttprequest" && a[14] != "beacon" {
+				p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
+			}
 			p.Runtime.Post(func() {
-				if len(a) < 15 || a[14] != "xmlhttprequest" {
-					p.tellViolations()
-					p.AddConsole("error", "Fetch API cannot load "+u.String()+". Refused to connect because it violates the document's Content Security Policy.")
-				}
+				tell()
 				_, _ = p.Runtime.Call("__fetchDone", id, false, 0, "", "", "Failed to fetch")
 			})
 			return true, nil
@@ -3168,7 +3193,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 		return nil, nil
 	case "idna":
 		if s, ok := a[1].(string); ok {
-			if name, err := hostNames.ToASCII(s); err == nil && name != "" {
+			if name, err := fetch.HostName(s); err == nil && name != "" {
 				return name, nil
 			}
 		}
@@ -3387,7 +3412,7 @@ func (p *Page) hostCall(a []any) (any, error) {
 			}
 		}
 		return nil, nil
-	case "animate", "timelineAt", "animateDrop", "animateCSS", "animations":
+	case "animate", "timelineNow", "timelineAt", "animateDrop", "animateCSS", "animations":
 		return p.animateHost(op, a[1:]), nil
 	case "dialog":
 		if len(a) < 4 {
@@ -3603,17 +3628,20 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 	}
 	// Nothing else may keep n until it has loaded: its id alone would not. One
 	// that has been taken out of the page has no document that could load.
-	var over func()
-	// The window's load comes after those of its frames.
-	if !p.loaded && !isLazy(n) {
-		p.holdLoad(1)
-		over = func() { p.holdLoad(-1) }
-	}
-	fireLoad := tellLoad(func() {
+	fireLoad := func() {
 		if n.ShadowRootNode().Type == dom.TypeDocument {
 			_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(n), "load", false)
 		}
-	}, over)
+	}
+	// The window's load comes after those of its frames.
+	if !p.loaded && !isLazy(n) {
+		fire := fireLoad
+		p.holdLoad(1)
+		fireLoad = func() {
+			fire()
+			p.holdLoad(-1)
+		}
+	}
 	if srcdoc := n.Get("srcdoc"); srcdoc != "" {
 		p.showSrcdoc(n, fireLoad)
 		return
@@ -3624,33 +3652,10 @@ func (p *Page) handleIframeResource(n *dom.Node) {
 
 // showSrcdoc shows what the attribute srcdoc of the iframe n has, and calls
 // fireLoad then.
-func (p *Page) showSrcdoc(n *dom.Node, fireLoad loadTeller) {
+func (p *Page) showSrcdoc(n *dom.Node, fireLoad func()) {
 	rt := p.Runtime
 	rt.Begin()
-	p.openFrame(n, frameSource{loads: fireLoad.now, url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, func() {
-		defer rt.Done()
-		fireLoad(true)
-	})
-}
-
-// A loadTeller tells the scripts of a page that a frame in it has loaded, if it
-// hasn't yet. With over, nothing of that load is to come: then the page's own
-// load may go on.
-type loadTeller func(over bool)
-
-func (t loadTeller) now() { t(false) }
-
-func tellLoad(fire, over func()) loadTeller {
-	return func(end bool) {
-		if do := fire; do != nil {
-			fire = nil
-			do()
-		}
-		if do := over; end && do != nil {
-			over = nil
-			do()
-		}
-	}
+	p.openFrame(n, frameSource{url: p.URL, base: p.Base, markup: n.Get("srcdoc"), referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, fireLoad, rt.Done)
 }
 
 // noFrameScripts reports whether the sandbox of n forbids scripts.
@@ -3660,7 +3665,7 @@ func noFrameScripts(n *dom.Node) bool {
 
 // fetchFrame loads the document at src into the iframe n, or the answer to
 // post, and calls fireLoad then.
-func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad loadTeller) {
+func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubmission, fireLoad func()) {
 	if isJavaScript(strings.TrimSpace(src)) {
 		p.runInFrame(n, src, fireLoad)
 		return
@@ -3671,7 +3676,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	low := strings.ToLower(src)
 	if src == "" || strings.HasPrefix(low, "about:") || strings.HasPrefix(low, "javascript:") || p.fetcher == nil {
 		p.leaveBlank(n)
-		p.Runtime.Post(func() { fireLoad(true) })
+		p.Runtime.Post(fireLoad)
 		return
 	}
 	if fetch.SchemeOf(src) == "data" {
@@ -3679,14 +3684,14 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	u, err := url.Parse(src)
 	if err != nil {
-		p.Runtime.Post(func() { fireLoad(true) })
+		p.Runtime.Post(fireLoad)
 		return
 	}
 	if p.Base != nil {
-		u = p.Base.ResolveReference(u)
+		u = fetch.Resolve(p.Base, u)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "blob" && u.Scheme != "data" {
-		p.Runtime.Post(func() { fireLoad(true) })
+		p.Runtime.Post(fireLoad)
 		return
 	}
 	csp := p.policiesFor(n)
@@ -3699,7 +3704,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 	}
 	if p.allowed(csp, fetch.CSPUse{Directive: "frame-src", URL: u}, p.askedAt(n)) != nil || unsafe != nil {
 		p.Runtime.Post(func() {
-			p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, func() { fireLoad(true) })
+			p.openFrame(n, frameSource{url: u.String(), origin: "null", noScripts: true}, fireLoad, func() {})
 		})
 		return
 	}
@@ -3777,7 +3782,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 				})
 				p.closeFrame(n)
 				p.shutFrame(n)
-				fireLoad(true)
+				fireLoad()
 			})
 			return
 		}
@@ -3799,7 +3804,7 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 		if whole {
 			rt.Post(func() { tell(dur, len(res.Body), nil) })
 		}
-		source := frameSource{loads: fireLoad.now, came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
+		source := frameSource{came: came, answer: res, referrer: referrer, url: finalURL, origin: iframeOrigin}
 		xml := IsPage(XMLType(res.Header, nil), string(res.Body))
 		if ct := strings.ToLower(fetch.ContentType(res.Header)); ct == "" || xml || strings.Contains(ct, "html") {
 			source.header = res.Header
@@ -3828,20 +3833,21 @@ func (p *Page) fetchFrame(n *dom.Node, src string, from Referral, post *FormSubm
 			refused = true
 		}
 		if refused {
-			source.markup, source.incoming, source.loads = "", nil, nil
+			source.markup, source.incoming = "", nil
 			in.Stop()
 		}
 		rt.Post(func() {
 			source.noScripts = noFrameScripts(n)
 			p.openFrame(n, source, func() {
+				if refused {
+					p.shutFrame(n)
+				}
+				fireLoad()
+			}, func() {
 				defer rt.Done()
 				if !whole {
 					tell(in.Ended())
 				}
-				if refused {
-					p.shutFrame(n)
-				}
-				fireLoad(true)
 			})
 		})
 	})

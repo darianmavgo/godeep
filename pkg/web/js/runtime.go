@@ -290,6 +290,10 @@ func (r *Runtime) TaskNow() time.Duration {
 	return r.clock.Now()
 }
 
+// TaskMS is TaskNow as a time for scripts: that of document.timeline, which
+// stands still while a task runs.
+func (r *Runtime) TaskMS() float64 { return r.ms(r.TaskNow()) }
+
 // NowMS is performance.now().
 func (r *Runtime) NowMS() float64 { return r.ms(r.clock.Now()) }
 

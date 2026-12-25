@@ -827,7 +827,19 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 			}
 			more = time.Since(start) > tickBudget
 		default:
-			goto drained
+			if !p.turned {
+				goto drained
+			}
+			// A frame that loads has more to do in a moment. It loads in many small
+			// steps, and this page may be busy for long before its next turn.
+			p.turned = false
+			select {
+			case fn := <-p.Runtime.Posted():
+				p.Runtime.RunPosted(fn)
+				more = time.Since(start) > tickBudget
+			case <-time.After(2 * time.Millisecond):
+				goto drained
+			}
 		}
 	}
 drained:

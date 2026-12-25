@@ -106,7 +106,7 @@ func (p *Page) emptyFrame(n *dom.Node, name *frameName) bool {
 	}
 	f := &frame{src: frameSource{url: p.URL, base: p.Base, markup: "<html><head></head><body></body></html>", referrer: p.referrerFor(p.documentURL()), origin: p.origin, inherits: true, noScripts: noFrameScripts(n)}, used: true, name: name}
 	opt := p.frameOptions(n, f, 300, 150)
-	opt.Settle = 0
+	opt.Settle, opt.blank = 0, true
 	sub, err := LoadHTMLWithOptions(p.withTop(p.ctxOrBG()), f.src.url, f.src.markup, opt)
 	if err != nil || sub == nil {
 		return false

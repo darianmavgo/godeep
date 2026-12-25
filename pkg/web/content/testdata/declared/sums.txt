@@ -1,0 +1,8 @@
+width calc(1px + 2em) => width: calc(2em + 1px); | calc(1px + 2em)
+width calc(1px + 50%) => width: calc(50% + 1px); | calc(1px + 50%)
+width calc(1px - 2em) => width: calc(-2em + 1px); | calc(1px - 2em)
+margin calc(1px + 2em) 3px => margin: calc(2em + 1px) 3px; | calc(2em + 1px) 3px
+--x calc(1px + 2em) => --x: calc(1px + 2em); | calc(1px + 2em)
+width calc(1px + 0em) => width: calc(0em + 1px); | calc(1px + 0em)
+width min(3px + 1em, 2px) => width: min(1em + 3px, 2px); | min(3px + 1em, 2px)
+transform translate(calc(1px + 2em)) => transform: translate(calc(2em + 1px)); | translate(calc(2em + 1px), 0px)

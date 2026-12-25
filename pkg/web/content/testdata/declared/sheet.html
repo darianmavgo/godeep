@@ -1,0 +1,19 @@
+<!doctype html><style id=s>
+#a{--x:{a:b;c:d};--y:1}
+#b{--x:{};--y:2}
+#c{--x:a{b;c}d;--y:3}
+#d{--x:{a!important};--y:4}
+#e{--x:{a} !important;--y:5}
+#f{--x:[a;b];--y:6}
+#g{--x:a;b;--y:7}
+#h{color:{a};--y:8}
+#i{--x:a !important b;--y:9}
+#j{--x:{a:b} ;& p{--z:1}--y:10}
+#k{--x:a}b;--y:11}
+#l{--x: ;--y:12}
+#m{--x:!important;--y:13}
+</style><div id=t></div><pre id=o></pre><script>
+const out=[];
+for(const r of document.getElementById("s").sheet.cssRules){const i=r.selectorText.slice(1);const t=document.querySelector("div");t.id=i;const c=getComputedStyle(t);out.push(r.cssText.replace(/\n/g,"~")+" => "+JSON.stringify([c.getPropertyValue("--x"),c.getPropertyValue("--y"),r.style&&r.style.getPropertyPriority("--x")]));}
+document.getElementById("o").textContent=out.join("\n");
+</script>

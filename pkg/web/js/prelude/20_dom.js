@@ -661,6 +661,15 @@
     if (node[NT] !== 1 && node[NT] !== 11) return;
     arrived(rawD("arrivals", node[ID], registry.size > 0), 0);
   }
+  // A script element that had nothing to run when it came into the page runs when
+  // it gets an address or a text (HTML, "prepare the script element"). The parser's
+  // own wait for their turn.
+  const hasScript = (e) => rawD("hasAttr", e[ID], "src") || rawD("text", e[ID]) !== "";
+  function startLate(e) {
+    if (started.has(e) || typeof __host !== "function" || !rawD("connected", e[ID]) || !hasScript(e)) return;
+    if (otherDocuments && e.ownerDocument.defaultView === null) return;
+    if (__host("mayStart", e[ID]) === true) connected(e);
+  }
   // The changes after which a picture chooses its file again, and loads it (HTML,
   // "relevant mutations"; HTMLImageElement and HTMLSourceElement). A file that is
   // here already is there at once, and any other when the script has ended, so that
@@ -775,11 +784,11 @@
       const e = wrapKnown(id, 1, t, els[i + 2]);
       if (moved && !e.isConnected) continue;
       if (t === "script" && !extended) {
-        if (!started.has(e)) {
+        if (!started.has(e) && hasScript(e)) {
           started.add(e);
           const mine = turn;
           turn = null;
-          try { __host("script", id, inOrderScript(e), _int.__isWritten(e)); } finally { turn = mine; }
+          try { if (__host("script", id, inOrderScript(e), _int.__isWritten(e)) === false) started.delete(e); } finally { turn = mine; }
           moved = true;
         }
         continue;
@@ -1051,6 +1060,7 @@
         const added = kidsOf(this);
         if (removed.length || added.length) record("childList", this, { removedNodes: removed, addedNodes: added });
       }
+      if (t === 1 && this[LN] === "script") startLate(this);
     }
     appendChild(c) { return putIn(this, c, null); }
     insertBefore(c, ref) {
@@ -1091,7 +1101,7 @@
       if (who && added.length) record("childList", this, { addedNodes: added, previousSibling: prevSib, nextSibling: ref || null });
       if (flags & 2) {
         if (typeof res !== "number") arrived(res, 1);
-        if (this[LN] === "script" && !started.has(this)) connected(this);
+        if (this[LN] === "script") startLate(this);
       } else if (m) joinedThere(m.els);
       if (formClasses) settleIn(c[NT] === 11 ? this : c, false);
       finish(begun);
@@ -1516,6 +1526,7 @@
     if (inPage) for (const c of kidsOf(n)) connected(c);
     else upgradeCopy(n);
     if (formClasses) settleIn(n, false);
+    if (n[LN] === "script") startLate(n);
     finish(begun);
   }
   // left calls disconnectedCallback for the custom elements in els, which
@@ -1647,7 +1658,7 @@
       const of = partOf.get(d[i][0]);
       if (of) for (let k = 0; k < of.length; k += 2) { const n = (had.get(of[k]) || 0) + 1; had.set(of[k], n); if (n === of[k + 1]) whole = true; }
     }
-    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d));
+    if (whole) return __cssom(attribute ? "attribute" : "text", ...[].concat(...d.map((e) => e.slice(0, 5))));
     let s = "";
     for (let i = 0; i < d.length; i++) { const e = d[i]; s += (i ? " " : "") + e[0] + ": " + e[1] + (e[2] ? " !important;" : ";"); }
     return s;
@@ -1718,7 +1729,7 @@
       const i = this._at(p);
       if (i >= 0) return this._decls()[i][1];
       const all = shorthands.has(p) && this._parts(p);
-      return all ? __cssom("whole", p, ...[].concat(...all)) : "";
+      return all ? __cssom("whole", p, ...[].concat(...all.map((e) => e.slice(0, 5)))) : "";
     }
     // _parts are the declarations of what a shorthand sets, if there are all.
     _parts(p) {
@@ -1749,7 +1760,10 @@
         const at = first < 0 ? -1 : first + i / 4;
         if (none) d.push(e); else if (last && d[at] && d[at][0] === e[0]) d[at] = e; else this._put(d, e);
       }
-      else this._put(d, [p, val, prio, "", ""]);
+      else {
+        const kept = val.includes("(") && !p.startsWith("--") ? __cssom("kept", p, v, this._quirks()) : val;
+        this._put(d, kept === val ? [p, val, prio, "", ""] : [p, val, prio, "", "", kept]);
+      }
       this._write(d);
     }
     // _put sets one in d, in its place if nothing after it is about the same.
@@ -2088,6 +2102,7 @@
       if (mine) react(this, def.attribute, [localNow(low), old, v, nsNow]);
       if (relink) __host("resource", this[ID]);
       else if ((tag === "img" || tag === "source") && this[NS] === "") rechoose(this, tag, low, askedAs, v);
+      else if (tag === "script" && low === "src" && v !== "") startLate(this);
       if (tag === "iframe" && (low === "src" || low === "srcdoc")) frameGoes(this, low, was);
       if (low === "loading" && (tag === "img" || tag === "iframe")) __host("loading", this[ID]);
       if (formClasses && (low === "form" || low === "disabled" || low === "id")) fieldAttr(this, low);
@@ -2276,7 +2291,7 @@
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
     convertRectFromNode(r) { return r || new DOMRect(); }
-    computedStyleMap() { return new Map(); }
+    computedStyleMap() { checkNode(this); return _int.__computedMap(this, idOf(this)); }
     pseudo() { return null; }
     getBoxQuads() { return []; }
     startViewTransition(cb) { const p = Promise.resolve().then(() => (typeof cb === "function" ? cb() : undefined)); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
@@ -2731,7 +2746,7 @@
   defProps(HTMLElement.prototype, {
     translate: { configurable: true, enumerable: true, get() { const v = this.getAttribute("translate"); return v === null ? true : v.toLowerCase() !== "no"; }, set(v) { setAttr(this, "translate", v ? "yes" : "no"); } },
     popover: { configurable: true, enumerable: true, get() { return this.getAttribute("popover"); }, set(v) { if (v === null) removeAttr(this, "popover"); else setAttr(this, "popover", String(v)); } },
-    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return new Map(); } },
+    attributeStyleMap: { configurable: true, enumerable: true, get() { checkNode(this); return _int.__styleMap(this); } },
     editContext: { configurable: true, enumerable: true, get() { checkNode(this); return null; }, set() { checkNode(this); } },
   });
 
@@ -3916,6 +3931,7 @@
   // SVG: one class with the common geometry methods.
 
   class SVGElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }
     get ownerSVGElement() { return this.closest("svg"); }
@@ -3954,6 +3970,7 @@
     }
   }
   class MathMLElement extends Element {
+    get attributeStyleMap() { checkNode(this); return _int.__styleMap(this); }
     get style() { const e = ex(this); return e.style || (e.style = new CSSStyleDeclaration(this)); }
     set style(v) { this.style.cssText = v; }
     get dataset() { const e = ex(this); return e.dataset || (e.dataset = dataset(this)); }

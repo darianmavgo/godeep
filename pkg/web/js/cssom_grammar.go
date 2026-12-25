@@ -857,3 +857,13 @@ func sumKind(ts []valuePart) byte {
 	}
 	return addKinds(total, product)
 }
+
+// takesType reports whether v is one value of a type, such as "length".
+func takesType(typ, v string) bool {
+	parts, ok := valueParts(v)
+	if !ok || len(parts) == 0 {
+		return false
+	}
+	m := &ruleMatch{g: valueGrammars(), text: v}
+	return m.whole(&valueRule{op: 't', word: typ, lo: math.Inf(-1), hi: math.Inf(1)}, parts)
+}

@@ -479,6 +479,7 @@ func (nowhere) Rect(*dom.Node) (x, y, w, h float64, ok bool)  { return }
 func (nowhere) ElementAt(x, y float64) *dom.Node              { return nil }
 func (nowhere) TextRects(*dom.Node, int, int) []float64       { return nil }
 func (nowhere) ComputedStyle(*dom.Node, string) string        { return "" }
+func (nowhere) ComputedValue(*dom.Node, string) string        { return "" }
 func (nowhere) ComputedPart(*dom.Node, string, string) string { return "" }
 func (nowhere) Viewport() (w, h, scrollX, scrollY float64)    { return }
 func (nowhere) ScrollTo(x, y float64)                         {}

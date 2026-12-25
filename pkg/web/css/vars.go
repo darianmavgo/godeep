@@ -80,8 +80,9 @@ func (v *Vars) With(own map[string]string) *Vars {
 
 // expand puts values in place of the var() of the properties an element
 // declares over v. Those that need themselves, or something that isn't there,
-// become "", so that var() takes its fallback.
-func (v *Vars) expand(own map[string]string) {
+// become "", so that var() takes its fallback. settle, if there is one, makes of
+// each value what others see.
+func (v *Vars) expand(own map[string]string, settle func(name, val string) string) {
 	const (
 		busy = iota + 1
 		done
@@ -117,7 +118,17 @@ func (v *Vars) expand(own map[string]string) {
 		} else if val == "" {
 			val = " "
 		}
+		if settle != nil {
+			val = settle(name, val)
+		}
 		own[name], state[name] = val, done
+	}
+	if settle != nil {
+		for name, val := range own {
+			if !strings.Contains(val, "var(") {
+				own[name] = settle(name, val)
+			}
+		}
 	}
 	for name, val := range own {
 		if strings.Contains(val, "var(") {
