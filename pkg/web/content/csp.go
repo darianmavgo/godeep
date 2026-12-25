@@ -193,7 +193,7 @@ func (p *Page) hintAllowed(from fetchFrom, u, first *url.URL) error {
 			return blocked == nil
 		}) {
 			use.Directive = "default-src"
-			if err := p.allowed(fetch.CSPs{one}, use); err != nil {
+			if err := p.allowed(fetch.CSPs{one}, use, from.at); err != nil {
 				return err
 			}
 		}

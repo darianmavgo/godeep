@@ -42,7 +42,7 @@ func (p *Page) addRules(s *dom.Node, dynamic bool) {
 		return
 	}
 	code := s.TextContent()
-	if policies := p.policiesFor(s); len(policies) > 0 && p.violated(policies.AllowRules(nonceOf(s), code, dynamic)) != nil {
+	if policies := p.policiesFor(s); len(policies) > 0 && p.violated(p.askedAt(s))(policies.AllowRules(nonceOf(s), code, dynamic)) != nil {
 		return
 	}
 	p.takeRules(p.JSDOM.ID(s), code, "")
