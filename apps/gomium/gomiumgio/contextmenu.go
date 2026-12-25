@@ -30,7 +30,7 @@ import (
 // openContextMenu opens the menu for m at a place in the page's view.
 func (w *Tab) openContextMenu(m *content.ContextMenu, at image.Point) {
 	page := w.web.page
-	still := func() bool { return w.win.tab() == w && w.web.page == page }
+	still := func() bool { return (w.win.tab() == w || w.win.tab() == w.toolsOf) && w.web.page == page }
 	items := w.contextItems(m)
 	for i := range items {
 		act := items[i].act
@@ -41,7 +41,7 @@ func (w *Tab) openContextMenu(m *content.ContextMenu, at image.Point) {
 			}
 		}
 	}
-	w.win.menu.show(at.Add(image.Pt(0, w.viewY)), 0, items)
+	w.win.menu.show(at.Add(image.Pt(w.viewX, w.viewY)), 0, items)
 	w.win.menu.still = still
 	w.poke()
 }
@@ -211,9 +211,7 @@ func (w *Tab) contextItems(m *content.ContextMenu) (items []menuItem) {
 		add(menuItem{label: "Reload &frame", act: do(m.ReloadFrame)}, true)
 	}
 	add(menuItem{label: "I&nspect", act: func(gtx layout.Context) {
-		if !w.devtools.open {
-			w.ToggleDevTools(gtx)
-		}
+		w.openTools("", nil)
 	}}, true)
 	return items
 }
@@ -311,8 +309,8 @@ func (w *Tab) copyPicture(img image.Image) {
 
 // repost gives the page a right click that has closed a menu.
 func (w *Tab) repost(gtx layout.Context, at image.Point, mods key.Modifiers) {
-	y := at.Y - w.viewY
-	if w.web.page == nil || w.web.viewW <= 0 || y < 0 || at.X >= w.viewSize.X || y >= w.viewSize.Y {
+	x, y := at.X-w.viewX, at.Y-w.viewY
+	if w.web.page == nil || w.web.viewW <= 0 || x < 0 || y < 0 || x >= w.viewSize.X || y >= w.viewSize.Y {
 		return
 	}
 	k := float64(w.viewSize.X) / w.web.viewW
@@ -321,11 +319,11 @@ func (w *Tab) repost(gtx layout.Context, at image.Point, mods key.Modifiers) {
 		if kind == pointer.Press {
 			e.Buttons = pointer.ButtonSecondary
 		}
-		e.Position.X, e.Position.Y = float32(at.X), float32(y)
+		e.Position.X, e.Position.Y = float32(x), float32(y)
 		if w.web.away != nil {
 			w.holdEvent(gtx, e, w.web.scrollY)
 		} else {
-			w.otherButton(e, float64(at.X)/k, float64(y)/k+w.web.scrollY)
+			w.otherButton(e, float64(x)/k, float64(y)/k+w.web.scrollY)
 		}
 	}
 }

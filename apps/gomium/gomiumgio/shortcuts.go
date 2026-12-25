@@ -34,6 +34,7 @@ const (
 	cmdSource
 	cmdDevTools
 	cmdInspect
+	cmdConsole
 	cmdBack
 	cmdForward
 	cmdZoomIn
@@ -89,7 +90,8 @@ var macShortcuts = []keyCommand{
 	{cmdSave, []chord{{cmd, "S"}}},
 	{cmdSource, []chord{{cmd | alt, "U"}}},
 	{cmdDevTools, []chord{{cmd | alt, "I"}, {0, key.NameF12}}},
-	{cmdInspect, []chord{{cmd | alt, "J"}, {cmd | alt, "C"}, {cmd | shift, "C"}}},
+	{cmdInspect, []chord{{cmd | alt, "C"}, {cmd | shift, "C"}}},
+	{cmdConsole, []chord{{cmd | alt, "J"}}},
 	{cmdBack, []chord{{cmd, "["}, {cmd, key.NameLeftArrow}}},
 	{cmdForward, []chord{{cmd, "]"}, {cmd, key.NameRightArrow}}},
 	{cmdZoomIn, []chord{{cmd, "+"}, {cmd | shift, "+"}, {cmd, "="}, {cmd | shift, "="}}},
@@ -125,7 +127,8 @@ var otherShortcuts = []keyCommand{
 	{cmdSave, []chord{{ctrl, "S"}}},
 	{cmdSource, []chord{{ctrl, "U"}}},
 	{cmdDevTools, []chord{{ctrl | shift, "I"}, {0, key.NameF12}}},
-	{cmdInspect, []chord{{ctrl | shift, "J"}, {ctrl | shift, "C"}}},
+	{cmdInspect, []chord{{ctrl | shift, "C"}}},
+	{cmdConsole, []chord{{ctrl | shift, "J"}}},
 	{cmdBack, []chord{{alt, key.NameLeftArrow}}},
 	{cmdForward, []chord{{alt, key.NameRightArrow}}},
 	{cmdZoomIn, []chord{{ctrl, "+"}, {ctrl | shift, "+"}, {ctrl, "="}, {ctrl | shift, "="}}},
@@ -213,7 +216,10 @@ func keysIn(table []keyCommand, do command) string {
 // editing reports whether one of the window's own text fields has the focus,
 // where some keys move the caret.
 func (w *Tab) editing(gtx layout.Context) bool {
-	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input)
+	if w.toolsOf != nil {
+		return w.toolsOf.editing(gtx)
+	}
+	return gtx.Focused(&w.bar) || gtx.Focused(&w.find.input) || gtx.Focused(&w.devtools.input) || gtx.Focused(&w.win.finder.input) || w.toolsHaveKeys(gtx)
 }
 
 // commandFilters are the keys that do something in the tab.
@@ -234,6 +240,10 @@ func (w *Tab) commandOf(gtx layout.Context, e key.Event) {
 }
 
 func (w *Tab) command(gtx layout.Context, do command) {
+	if w.toolsOf != nil { // what the developer tools have no use for is the browser's
+		w.toolsOf.command(gtx, do)
+		return
+	}
 	switch do {
 	case cmdAddress:
 		gtx.Execute(key.FocusCmd{Tag: &w.bar})
@@ -274,11 +284,11 @@ func (w *Tab) command(gtx layout.Context, do command) {
 	case cmdSource:
 		w.viewSource()
 	case cmdDevTools:
-		w.ToggleDevTools(gtx)
+		w.toggleTools()
 	case cmdInspect:
-		if !w.devtools.open {
-			w.ToggleDevTools(gtx)
-		}
+		w.openTools("", nil)
+	case cmdConsole: // the old one, until that of the developer tools has the page's messages
+		w.ToggleDevTools(gtx)
 	case cmdBack:
 		w.goBack(-1)
 	case cmdForward:

@@ -336,6 +336,7 @@ func (w *Window) Frame(gtx layout.Context) {
 	for i, t := range w.tabs {
 		if i != w.cur {
 			t.dialogBehind()
+			t.do(func() { t.unseenTools(gtx) })
 			t.do(func() { t.runUnseen(gtx) })
 		}
 	}

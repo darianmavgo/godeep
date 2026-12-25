@@ -162,7 +162,8 @@ type Tab struct {
 	copiedPicture atomic.Pointer[bytes.Buffer] // a PNG for the clipboard
 	clips         clipReads
 
-	viewY    int // where in the window the page begins
+	viewX    int // where in the window the page begins
+	viewY    int
 	viewSize image.Point
 	shown    int       // when it was shown last, by Window.shows
 	came     time.Time // when it became the one shown
@@ -228,6 +229,9 @@ type Tab struct {
 	signIn    signInWatch
 	find      findState
 	devtools  devToolsState
+	tools     *toolsView   // its developer tools, if they are open
+	toolsOf   *Tab         // this is the page of that one's developer tools
+	parting   []*toolsView // closed, and the page may have something of theirs yet
 	ac        autocompleteState
 	sug       suggesting
 	asked     questions
@@ -292,6 +296,7 @@ func newTab(win *Window, seat *content.Window) *Tab {
 
 // close stops the tab's loads and releases any live JS runtime.
 func (w *Tab) close() {
+	w.closeTools(false)
 	w.closeDialog(false, "")
 	w.tellGone(false)
 	w.seat.Closed()
@@ -606,10 +611,11 @@ func (w *Tab) showPage(l loaded) {
 func (w *Tab) frame(gtx layout.Context) {
 	w.shownAt = gtx.Now
 	w.takeBack(0)
+	w.serveTools()
 	w.keys(gtx)
 	w.buttons(gtx)
 	paint.Fill(gtx.Ops, w.pal.page)
-	w.viewY = 0
+	w.viewX, w.viewY = 0, 0
 	if w.modal() {
 		w.web.full = false // the page has left it already
 	}
@@ -662,7 +668,7 @@ func (w *Tab) keys(gtx layout.Context) {
 	// Escape in a focused page text field is the field's (it blurs it).
 	// That of a dialog is the dialog's, like every key but those of the window.
 	dialog := w.modal()
-	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) {
+	if (!inField || w.asked.shown != nil || w.info.open || w.win.finder.open || w.win.account.tab == w) && (!dialog || gtx.Focused(&w.bar)) && !w.toolsHaveKeys(gtx) {
 		filters = append(filters, key.Filter{Name: key.NameEscape})
 	}
 	// Allow keyboard scrolling immediately when a web page is shown and no
@@ -858,6 +864,12 @@ func gap(dp unit.Dp) layout.Widget {
 func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	size := gtx.Constraints.Max
 	defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+	w.withTools(gtx, w.pageContent)
+	return layout.Dimensions{Size: size}
+}
+
+// pageContent shows the page, or why there is none.
+func (w *Tab) pageContent(gtx layout.Context) {
 	w.measured(gtx)
 	defer w.hungDialog(gtx)
 	switch code, ok := lost(w.err); {
@@ -868,8 +880,7 @@ func (w *Tab) content(gtx layout.Context) layout.Dimensions {
 	case w.web.has():
 		w.webView(gtx)
 	}
-	w.viewSize = size
-	return layout.Dimensions{Size: size}
+	w.viewSize = gtx.Constraints.Max
 }
 
 func (w *Tab) message(gtx layout.Context, title, detail string) {

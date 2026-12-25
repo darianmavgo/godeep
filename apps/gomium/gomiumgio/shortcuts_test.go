@@ -95,7 +95,7 @@ func TestShortcutsFromAField(t *testing.T) {
 		t.Fatal("the field has no focus")
 	}
 	do(cmdDevTools)
-	if !w.devtools.open {
+	if w.tools == nil {
 		t.Error("no developer tools")
 	}
 	do(cmdDevTools)
