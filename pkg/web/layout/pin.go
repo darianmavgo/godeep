@@ -13,6 +13,10 @@ type View struct {
 	Still  bool    // sticky boxes are where the layout has them
 	Scale  float64 // the pixels of a unit, if what is contained is to start at a whole one
 
+	// Part finds what of the drawing n, which is w by h, is at a point of it, nil
+	// if there is nothing. HitTest asks it.
+	Part func(n *dom.Node, x, y, w, h float64) *dom.Node
+
 	base    *Place // the inside of the turned box that is looked in
 	baseOff float64
 	baseOut bool // the point isn't in it

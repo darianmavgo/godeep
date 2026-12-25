@@ -1,8 +1,6 @@
 package gomiumgio
 
 import (
-	"fmt"
-	"image"
 	"mime"
 	"net/url"
 	pathpkg "path"
@@ -10,15 +8,8 @@ import (
 	"time"
 	"unicode"
 
-	"gioui.org/font"
-	"gioui.org/layout"
-	"gioui.org/unit"
-	"gioui.org/widget"
-
 	"godeep/pkg/web/content"
 )
-
-const downloadToastH = unit.Dp(34)
 
 type downloadResult struct {
 	filename string
@@ -31,114 +22,6 @@ type downloadResult struct {
 	from      string // see ledBy
 	why       string // what err is called there
 	start     time.Time
-}
-
-type downloadToastState struct {
-	visible  bool
-	isError  bool
-	filename string
-	size     int
-	path     string
-	message  string
-	closeBtn widget.Clickable
-}
-
-// DownloadToastMessage returns the currently visible download toast text, or
-// "" when no download toast is shown.
-func (w *Tab) DownloadToastMessage() string {
-	if !w.downloadToast.visible {
-		return ""
-	}
-	return w.downloadToast.message
-}
-
-// DismissDownloadToast hides the download toast bar.
-func (w *Tab) DismissDownloadToast() {
-	w.downloadToast.visible = false
-}
-
-func formatDownloadToast(res *downloadResult) (msg string, isErr bool) {
-	if res == nil {
-		return "", false
-	}
-	if res.err != nil {
-		return fmt.Sprintf("Download failed (%s): %v", res.filename, res.err), true
-	}
-	return fmt.Sprintf("Saved %s (%s) -> %s", res.filename, bytesize(res.size), res.path), false
-}
-
-func (w *Tab) showDownloadToast(res *downloadResult) {
-	if res == nil {
-		return
-	}
-	w.noteDownload(res)
-	msg, isErr := formatDownloadToast(res)
-	w.downloadToast.visible = true
-	w.downloadToast.isError = isErr
-	w.downloadToast.filename = res.filename
-	w.downloadToast.size = res.size
-	w.downloadToast.path = res.path
-	w.downloadToast.message = msg
-}
-
-func (w *Tab) downloadToastBar(gtx layout.Context) layout.Dimensions {
-	if !w.downloadToast.visible {
-		return layout.Dimensions{}
-	}
-	h := gtx.Dp(downloadToastH)
-	sz := image.Pt(gtx.Constraints.Max.X, h)
-	gtx.Constraints = layout.Exact(sz)
-
-	bg := w.pal.head
-	accent := w.pal.accent
-	badge := "↓"
-	if w.downloadToast.isError {
-		accent = w.pal.code
-		badge = "!"
-	}
-
-	fill(gtx, bg, sz)
-	hline(gtx, w.pal.rule, 0, sz.X)
-	fillAt(gtx, accent, image.Rect(0, 0, gtx.Dp(3), h))
-
-	return layout.Inset{Left: 12, Right: 8}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				badgeSz := image.Pt(gtx.Dp(20), gtx.Dp(20))
-				w.rounded(gtx, badgeSz, withAlpha(accent, 0x33))
-				bgtx := gtx
-				bgtx.Constraints = layout.Exact(badgeSz)
-				return layout.Center.Layout(bgtx, func(gtx layout.Context) layout.Dimensions {
-					return w.text(gtx, badge, mono, 12, accent, font.Bold)
-				})
-			}),
-			layout.Rigid(gap(8)),
-			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-				gtx.Constraints.Min.Y = h
-				return layout.W.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					col := w.pal.ink
-					if w.downloadToast.isError {
-						col = w.pal.code
-					}
-					return w.text(gtx, w.downloadToast.message, mono, 12, col, font.Normal)
-				})
-			}),
-			layout.Rigid(gap(8)),
-			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return w.downloadToast.closeBtn.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-					bs := image.Pt(gtx.Dp(22), gtx.Dp(22))
-					if w.downloadToast.closeBtn.Hovered() {
-						rrect(gtx, bs, gtx.Dp(4), withAlpha(w.pal.ink, 0x20))
-					}
-					cgtx := gtx
-					cgtx.Constraints = layout.Exact(bs)
-					return layout.Center.Layout(cgtx, func(gtx layout.Context) layout.Dimensions {
-						return w.text(gtx, "×", sans, 14, w.pal.dim, font.Normal)
-					})
-				})
-			}),
-		)
-	})
 }
 
 func parseMediaType(raw string) string {

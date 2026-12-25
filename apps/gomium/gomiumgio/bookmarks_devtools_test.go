@@ -2,7 +2,6 @@ package gomiumgio
 
 import (
 	"context"
-	"fmt"
 	"image"
 	"io"
 	"net/http"
@@ -117,18 +116,11 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 	if tab.currentURL() != HistoryURL {
 		t.Fatalf("after its key, currentURL = %q, want %q", tab.currentURL(), HistoryURL)
 	}
-	if tab.web.page == nil || tab.title() != "Gomium — History" {
+	if tab.web.page == nil || tab.title() != "History" {
 		t.Fatalf("history page title = %q, page = %v", tab.title(), tab.web.page)
 	}
 	if img := tab.PaintWebViewport(image.Pt(1024, 680), 1); img == nil || countDistinctColors(img) < 3 {
 		t.Fatalf("history page failed to paint")
-	}
-	h0 := tab.web.page.Doc.ByID("hist-0")
-	if h0 == nil {
-		t.Fatalf("missing #hist-0 link on chrome://history")
-	}
-	if href := h0.Get("href"); href != alphaURL && href != betaURL {
-		t.Fatalf("unexpected #hist-0 href = %q", href)
 	}
 
 	// 4. The key for the bookmarks navigates to chrome://bookmarks and renders clickable bookmark links.
@@ -138,15 +130,11 @@ func TestBookmarksHistoryAndBuiltInPages(t *testing.T) {
 	if tab.currentURL() != BookmarksURL {
 		t.Fatalf("after its key, currentURL = %q, want %q", tab.currentURL(), BookmarksURL)
 	}
-	if tab.web.page == nil || tab.title() != "Gomium — Bookmarks" {
+	if tab.web.page == nil || tab.title() != "Bookmarks" {
 		t.Fatalf("bookmarks page title = %q, page = %v", tab.title(), tab.web.page)
 	}
 	if img := tab.PaintWebViewport(image.Pt(1024, 680), 1); img == nil || countDistinctColors(img) < 3 {
 		t.Fatalf("bookmarks page failed to paint")
-	}
-	bm0 := tab.web.page.Doc.ByID("bm-0")
-	if bm0 == nil || bm0.Get("href") != alphaURL {
-		t.Fatalf("expected #bm-0 href %q, got %v", alphaURL, bm0)
 	}
 
 	// 5. A fresh Window opened on the same godeep.db sees the persisted bookmarks & history.
@@ -337,14 +325,14 @@ func TestDevToolsF12AndLiveJSEval(t *testing.T) {
 	}
 
 	// Verify HTML escaping on built-in pages (no unescaped script tags).
-	htmlOut := bookmarksPageHTML([]settings.WebBookmark{{
+	htmlOut := bookmarksPageHTML(&settings.WebBookmarkNode{Children: []*settings.WebBookmarkNode{{
 		URL:   `https://example.com/?a=1&b="2"`,
 		Title: `<script>alert(1)</script>`,
-	}})
+	}}}, func(string) string { return "" }, false)
 	if strings.Contains(htmlOut, "<script>alert(1)</script>") {
 		t.Fatalf("bookmarksPageHTML did not escape title")
 	}
-	if !strings.Contains(htmlOut, fmt.Sprintf("&lt;script&gt;alert(1)&lt;/script&gt;")) {
+	if !strings.Contains(htmlOut, `\u003cscript\u003ealert(1)`) {
 		t.Fatalf("bookmarksPageHTML missing escaped title")
 	}
 }

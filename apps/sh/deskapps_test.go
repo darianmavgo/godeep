@@ -21,6 +21,7 @@ import (
 
 	"godeep/kernel/wm"
 	"godeep/pkg/settings"
+	"godeep/pkg/web/content"
 )
 
 // appDriver runs a Gio app through Gio's own event router, without a
@@ -186,6 +187,83 @@ func TestFilesWindow(t *testing.T) {
 	d.key(key.NameReturn, 0)
 	if !strings.Contains(names(), "New") || a.renaming != "" {
 		t.Errorf("a new folder: %q %s", names(), a.note)
+	}
+}
+
+// The Files window as the dialog that a page's file field opens.
+func TestChooseFiles(t *testing.T) {
+	_, env, _, ram := filesEnv(t)
+	put(t, ram, "in/logins.csv", "a,b")
+	put(t, ram, "in/plan.txt", "x")
+	put(t, ram, "in/deep/More.CSV", "c,d")
+	open := func(ask content.FileAsk) (*filesApp, *appDriver, *bool) {
+		closed := new(bool)
+		k := &filePick{FileAsk: ask, answer: make(chan []string, 1)}
+		a := newFilePick(env, "/ram/in", nil, k)(gioTheme(deskTheme(t), nil, nil), func() { *closed = true }).(*filesApp)
+		d := &appDriver{t: t, app: a, size: image.Pt(860, 560)}
+		d.frame()
+		return a, d, closed
+	}
+	names := func(a *filesApp) string {
+		var out []string
+		for _, r := range a.rows {
+			out = append(out, r.name)
+		}
+		return strings.Join(out, " ")
+	}
+	const x, top = fSideW + fPad + 60, fBarH + fHeadH
+	row := func(i int) int { return top + i*fRowH + fRowH/2 }
+	csv := content.FileAsk{About: "CSV Files", Ends: []string{"csv"}}
+
+	a, d, closed := open(csv)
+	if names(a) != "deep logins.csv" {
+		t.Errorf("it lists %q", names(a))
+	}
+	d.shot("choose")
+	d.click(x, row(1), 0)
+	d.key(key.NameDeleteBackward, key.ModCommand) // changes nothing
+	if !has(ram, "in/logins.csv", "a,b") {
+		t.Fatal("the dialog deletes files")
+	}
+	d.now += time.Second
+	d.click(x, row(0), 0)
+	d.click(x, row(0), 0)
+	if a.at != "/ram/in/deep" || *closed {
+		t.Fatalf("the folder: at %s, closed %v", a.at, *closed)
+	}
+	d.click(x, row(0), 0)
+	d.key(key.NameReturn, 0)
+	got := <-a.pick.answer
+	if !*closed || len(got) != 1 {
+		t.Fatalf("chosen: %q, closed %v", got, *closed)
+	}
+	files, err := readChosen(t.Context(), env, got)
+	if err != nil || len(files) != 1 || files[0].Name != "More.CSV" || string(files[0].Data) != "c,d" {
+		t.Errorf("read: %d, %v", len(files), err)
+	}
+	if err := deleteFile(t.Context(), env, files[0].Path); err != nil || has(ram, "in/deep/More.CSV", "c,d") {
+		t.Error("deleted:", err)
+	}
+
+	for _, several := range []bool{false, true} {
+		a, d, _ = open(content.FileAsk{Several: several})
+		d.click(x, row(1), 0)
+		d.now += time.Second
+		d.click(x, row(2), key.ModCommand)
+		if n := len(a.sel); (n == 2) != several {
+			t.Errorf("several %v: %d are chosen", several, n)
+		}
+	}
+
+	a, d, closed = open(csv)
+	d.key(key.NameEscape, 0)
+	if got := <-a.pick.answer; got != nil || !*closed {
+		t.Errorf("Esc: %q, closed %v", got, *closed)
+	}
+	a, _, _ = open(csv)
+	a.Closed()
+	if got := <-a.pick.answer; got != nil {
+		t.Errorf("closed: %q", got)
 	}
 }
 

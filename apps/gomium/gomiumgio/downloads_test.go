@@ -7,7 +7,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -140,7 +139,7 @@ func TestGomiumDownloadsAndViewersIntegration(t *testing.T) {
 	}
 	origPage := tab.web.page
 
-	// 1. Trigger a file download: current tab must NOT be blanked out, toast must appear.
+	// 1. Trigger a file download: current tab must NOT be blanked out, the list must appear.
 	tab.navigate(srv.URL+"/archive.zip", true)
 	settle(t, win)
 
@@ -153,29 +152,26 @@ func TestGomiumDownloadsAndViewersIntegration(t *testing.T) {
 	if savedName != "bundle.zip" || string(savedData) != "PK\x03\x04dummy-zip-payload" {
 		t.Errorf("saved download = (%q, %q), unexpected", savedName, string(savedData))
 	}
-	wantToast := "Saved bundle.zip (21 B) -> /Volumes/GODEEPDATA/Downloads/bundle.zip"
-	if got := tab.DownloadToastMessage(); got != wantToast {
-		t.Errorf("DownloadToastMessage() = %q, want %q", got, wantToast)
+	loads := &win.loads
+	if len(loads.rows) != 1 || !loads.peek || loads.rows[0].name() != "bundle.zip" || loads.rows[0].status(nil, time.Now()) != "21 B • Done" {
+		t.Fatalf("the list has %d files", len(loads.rows))
 	}
 
-	// Render a full Gio frame with the toast visible, then dismiss it.
+	// Render a full Gio frame with the list visible, then close it.
 	shot(t, win, "download-toast", image.Pt(1000, 700))
-	tab.DismissDownloadToast()
-	if got := tab.DownloadToastMessage(); got != "" {
-		t.Errorf("expected empty toast after dismiss, got %q", got)
-	}
+	loads.shut()
 
-	// 2. Failed download shows error toast and still preserves current tab.
+	// 2. Failed download is in the list and still preserves current tab.
 	failDownload = true
 	tab.navigate(srv.URL+"/fail.bin", true)
 	settle(t, win)
 	if tab.web.page != origPage {
 		t.Fatalf("failed download replaced current tab page")
 	}
-	if got := tab.DownloadToastMessage(); !strings.Contains(got, "Download failed (fail.bin): disk full") {
-		t.Errorf("failed download toast = %q", got)
+	if r := loads.rows[0]; !loads.open || r.name() != "fail.bin" || r.status(nil, time.Now()) != "Download error" {
+		t.Errorf("a failed download: %q %q", r.name(), r.status(nil, time.Now()))
 	}
-	tab.DismissDownloadToast()
+	loads.shut()
 
 	// 3. Text and JSON are Chromium's text document: one <pre>, nothing run.
 	for path, want := range map[string]string{

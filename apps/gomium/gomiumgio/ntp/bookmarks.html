@@ -1,0 +1,344 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Bookmarks</title><style>
+{{with .C}}body{margin:0;height:100vh;overflow:hidden;background:{{.Page}};color:{{.Text}};font:13px/20px Roboto,"Segoe UI",system-ui,sans-serif;user-select:none}
+svg{flex:none;width:20px;height:20px;fill:currentColor}
+#bar{position:absolute;left:0;right:0;top:0;height:56px}
+#bar h1{position:absolute;left:67px;top:0;margin:0;font-size:22px;font-weight:500;line-height:58px}
+#bar label{position:absolute;left:50%;top:10px;display:flex;align-items:center;box-sizing:border-box;width:692px;max-width:calc(100% - 588px);min-width:240px;margin-left:max(-210px,calc(-50% + 246px));height:36px;padding:0 12px 0 10px;gap:4px;border-radius:18px;background:{{.Field}}}
+#search{flex:1;min-width:0;border:0;outline:0;background:transparent;color:{{.Text}};font:500 12px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+#search::placeholder{color:{{.Dim}}}
+#top{position:absolute;right:16px;top:12px}
+.icon{display:flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:16px;background:transparent;color:{{.Text}}}
+.icon:hover{background:{{.Rule}}}
+#picked{position:absolute;z-index:3;left:0;right:0;top:0;display:flex;align-items:center;box-sizing:border-box;height:56px;padding:0 24px 0 280px;gap:16px;background:{{.Field}}}
+#picked span{flex:1}
+#tree{position:absolute;left:1px;top:64px;bottom:0;width:255px;overflow:auto}
+.node{display:flex;align-items:center;height:40px;margin-right:3px;border-radius:0 20px 20px 0;color:{{.Text}};font-size:14px;font-weight:500;white-space:nowrap}
+.node.on{background:{{.Card}};color:{{.Accent}}}
+.node .turn{display:flex;justify-content:center;width:40px;height:40px;align-items:center}
+.node .turn svg{transform:rotate(-90deg)}
+.node.open .turn svg{transform:none}
+.node>svg{margin:0 8px 0 2px}
+#list{position:absolute;left:256px;right:0;top:56px;bottom:0;box-sizing:border-box;overflow:auto;padding:24px 32px}
+#card{max-width:960px;min-width:300px;margin:0 auto;padding:8px 0;border-radius:8px;background:{{.Card}};box-shadow:0 1px 2px #0004,0 1px 3px 1px #0002}
+.item{display:flex;align-items:center;height:40px;padding-left:20px}
+.item.on{background:{{.Rule}}}
+.item>i{flex:none;width:20px;height:20px;background:center/16px no-repeat}
+.item b{flex:1;min-width:0;margin-left:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}
+.item em{display:none;flex:1;min-width:100px;margin-left:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:{{.Dim}};font-style:normal}
+.item.on b{flex:0 1 auto}
+.item.on em{display:block}
+.item .icon{margin-right:12px}
+.before{box-shadow:0 -2px {{.Accent}}}
+.after{box-shadow:0 2px {{.Accent}}}
+.into{outline:2px solid {{.Accent}};outline-offset:-2px}
+#none{display:flex;align-items:center;justify-content:center;height:100%;color:{{.Dim}};font-size:14px;font-weight:500}
+#menu{position:fixed;z-index:4;padding:8px 0;border-radius:4px;background:{{.Page}};box-shadow:0 1px 2px #0004,0 2px 6px 2px #0003}
+#menu button{display:block;width:100%;height:36px;padding:0 24px;border:0;background:transparent;color:{{.Text}};font:inherit;text-align:left;white-space:nowrap}
+#menu button:disabled{opacity:.38}
+#menu button:not(:disabled):hover{background:{{.Rule}}}
+#menu hr{height:1px;margin:8px 0;border:0;background:{{.Rule}}}
+.button{box-sizing:border-box;height:36px;padding:0 16px;border:1px solid {{.Edge}};border-radius:18px;background:transparent;color:{{.Accent}};font:500 13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+.button.do{border-color:{{.Accent}};background:{{.Accent}};color:{{.OnKnob}}}
+#edit{position:fixed;z-index:5;inset:0;display:flex;align-items:center;justify-content:center;background:#0009}
+#edit form{box-sizing:border-box;width:512px;padding:20px;border-radius:12px;background:{{.Page}}}
+#edit h3{margin:0 0 16px;font-size:16px;font-weight:500;line-height:24px}
+#edit label{display:block;margin-bottom:16px;color:{{.Dim}};font-size:12px}
+#edit input{display:block;box-sizing:border-box;width:100%;height:36px;margin-top:4px;padding:0 10px;border:0;outline:0;border-radius:8px;background:{{.Field}};color:{{.Text}};font:13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+#edit input:focus{box-shadow:0 0 0 2px {{.Accent}}}
+#bad{color:#f2b8b5}
+#edit div{display:flex;justify-content:flex-end;gap:8px}
+#toast{position:fixed;z-index:6;left:24px;bottom:24px;display:flex;align-items:center;min-height:52px;padding:0 16px 0 24px;gap:16px;border-radius:4px;background:{{.Text}};color:{{.Page}}}
+#toast button{padding:8px;border:0;background:transparent;color:inherit;font:500 13px/20px Roboto,"Segoe UI",system-ui,sans-serif}
+[hidden]{display:none!important}
+{{end}}{{range $i, $at := .Icons}}.i{{$i}}{background-image:url("{{$at}}")!important}
+{{end}}</style></head><body>
+<div id="bar"><h1>Bookmarks</h1><label><svg viewBox="0 0 24 24"><path d="M9.602 15.602c-1.668 0-3.086-.586-4.25-1.75-1.168-1.168-1.75-2.586-1.75-4.25 0-1.668.582-3.086 1.75-4.25 1.164-1.168 2.582-1.75 4.25-1.75 1.664 0 3.082.582 4.25 1.75 1.164 1.164 1.75 2.582 1.75 4.25a5.75 5.75 0 0 1-.313 1.902 6.293 6.293 0 0 1-.863 1.644l5.347 5.352c.184.184.278.39.278.625a.862.862 0 0 1-.278.625.87.87 0 0 1-.636.273.87.87 0 0 1-.637-.273l-5.352-5.324c-.5.367-1.046.652-1.644.863a5.75 5.75 0 0 1-1.902.313Zm0-1.801c1.164 0 2.156-.41 2.972-1.227.817-.816 1.227-1.808 1.227-2.972 0-1.168-.41-2.16-1.227-2.977-.816-.816-1.808-1.227-2.972-1.227-1.168 0-2.16.41-2.977 1.227-.816.816-1.227 1.809-1.227 2.977 0 1.164.41 2.156 1.227 2.972.816.817 1.809 1.227 2.977 1.227Zm0 0"/></svg><input id="search" type="search" placeholder="Search bookmarks" aria-label="Search bookmarks"></label><button class="icon" id="top" title="Organize" aria-label="Organize"><svg viewBox="0 0 24 24"><path d="M11.996 19.2c-.496 0-.922-.177-1.27-.532a1.737 1.737 0 0 1-.527-1.273c0-.497.176-.918.531-1.27a1.734 1.734 0 0 1 1.274-.523c.496 0 .922.175 1.27.527.351.355.527.781.527 1.277 0 .496-.176.918-.531 1.27a1.749 1.749 0 0 1-1.274.523Zm0-5.4c-.496 0-.922-.175-1.27-.53a1.737 1.737 0 0 1-.527-1.274c0-.496.176-.922.531-1.27a1.737 1.737 0 0 1 1.274-.527c.496 0 .922.176 1.27.531.351.352.527.778.527 1.274s-.176.922-.531 1.27a1.737 1.737 0 0 1-1.274.527Zm0-5.402c-.496 0-.922-.175-1.27-.527a1.752 1.752 0 0 1-.527-1.277c0-.496.176-.918.531-1.27a1.749 1.749 0 0 1 1.274-.523c.496 0 .922.176 1.27.531.351.352.527.777.527 1.273 0 .497-.176.918-.531 1.27a1.734 1.734 0 0 1-1.274.523Zm0 0"/></svg></button></div>
+<div id="picked" hidden><button class="icon" id="unpick" title="Cancel" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="m12 13.273-4.102 4.102a.816.816 0 0 1-.625.262.91.91 0 0 1-.625-.285.879.879 0 0 1 0-1.278L10.727 12 6.625 7.898a.83.83 0 0 1-.262-.636.914.914 0 0 1 .285-.637.879.879 0 0 1 1.278 0L12 10.727l4.102-4.102a.87.87 0 0 1 .636-.273.87.87 0 0 1 .637.273.87.87 0 0 1 .273.637.87.87 0 0 1-.273.636L13.273 12l4.102 4.102c.184.183.273.39.273.625 0 .23-.09.441-.273.625a.87.87 0 0 1-.637.273.87.87 0 0 1-.636-.273Zm0 0"/></svg></button><span></span><button class="button" id="drop">Delete</button></div>
+<nav id="tree" role="tree" aria-label="Bookmark folder tree"></nav>
+<div id="list"><div id="card" role="grid" aria-label="Bookmark list"></div><div id="none" hidden></div></div>
+<div id="menu" role="menu" hidden></div>
+<div id="edit" hidden><form role="dialog"><h3></h3><label>Name<input id="name"></label><label id="at">URL<input id="url" spellcheck="false"><span id="bad" hidden>Invalid URL</span></label><div><button type="button" class="button" id="cancel">Cancel</button><button class="button do">Save</button></div></form></div>
+<div id="toast" hidden><span></span><button id="undo">Undo</button></div>
+<template id="t-node"><div class="node" role="treeitem"><span class="turn"><svg viewBox="0 0 24 24"><path d="m11.523 13.926-3.55-3.555a.47.47 0 0 1-.11-.16.393.393 0 0 1-.039-.172c0-.117.043-.219.125-.309a.43.43 0 0 1 .324-.128h7.454c.132 0 .242.043.324.132.082.09.125.196.125.317 0 .015-.051.12-.149.32l-3.55 3.555a.651.651 0 0 1-.227.148.636.636 0 0 1-.5 0 .651.651 0 0 1-.227-.148Zm0 0"/></svg></span><svg viewBox="0 0 24 24"><path d="M4.2 19.2c-.485 0-.903-.18-1.263-.536-.359-.36-.539-.781-.539-1.266V6.602c0-.497.18-.922.54-1.274.359-.351.777-.527 1.261-.527h4.64c.243 0 .47.039.684.125.22.082.418.215.602.398L12 7.2h7.8c.497 0 .919.176 1.27.531.352.352.532.774.532 1.27v8.398c0 .485-.18.907-.532 1.266a1.72 1.72 0 0 1-1.27.535Zm0-1.802h15.6V9h-8.55L8.852 6.602H4.199Zm0 0V6.602Zm0 0"/></svg><span class="name"></span></div></template>
+<template id="t-item"><div class="item" role="row"><i></i><b></b><em></em><button class="icon" title="More actions" aria-label="More actions"><svg viewBox="0 0 24 24"><path d="M11.996 19.2c-.496 0-.922-.177-1.27-.532a1.737 1.737 0 0 1-.527-1.273c0-.497.176-.918.531-1.27a1.734 1.734 0 0 1 1.274-.523c.496 0 .922.175 1.27.527.351.355.527.781.527 1.277 0 .496-.176.918-.531 1.27a1.749 1.749 0 0 1-1.274.523Zm0-5.4c-.496 0-.922-.175-1.27-.53a1.737 1.737 0 0 1-.527-1.274c0-.496.176-.922.531-1.27a1.737 1.737 0 0 1 1.274-.527c.496 0 .922.176 1.27.531.351.352.527.778.527 1.274s-.176.922-.531 1.27a1.737 1.737 0 0 1-1.274.527Zm0-5.402c-.496 0-.922-.175-1.27-.527a1.752 1.752 0 0 1-.527-1.277c0-.496.176-.918.531-1.27a1.749 1.749 0 0 1 1.274-.523c.496 0 .922.176 1.27.531.351.352.527.777.527 1.273 0 .497-.176.918-.531 1.27a1.734 1.734 0 0 1-1.274.523Zm0 0"/></svg></button></div></template>
+<template id="t-folder"><svg viewBox="0 0 24 24"><path d="M4.2 19.2c-.485 0-.903-.18-1.263-.536-.359-.36-.539-.781-.539-1.266V6.602c0-.497.18-.922.54-1.274.359-.351.777-.527 1.261-.527h4.64c.243 0 .47.039.684.125.22.082.418.215.602.398L12 7.2h7.8c.497 0 .919.176 1.27.531.352.352.532.774.532 1.27v8.398c0 .485-.18.907-.532 1.266a1.72 1.72 0 0 1-1.27.535Zm0-1.802h15.6V9h-8.55L8.852 6.602H4.199Zm0 0V6.602Zm0 0"/></svg></template>
+<script>
+// A node: id, t(itle), u (address; none for a folder), i(con), c(hildren).
+const id = (s) => document.getElementById(s), root = {{.Root}}, nodes = new Map(), up = new Map();
+const search = id("search"), list = id("list"), card = id("card"), menu = id("menu"), picked = id("picked"), edit = id("edit"), toast = id("toast");
+(function walk(n) { for (const c of n.c || []) { nodes.set(c.id, c); up.set(c.id, n); if (!c.u) { c.c ||= []; walk(c); } } })(root);
+const store = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(k)); sessionStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };
+let here = nodes.get(+new URLSearchParams(location.search).get("id")) || root.c[0];
+if (here.u) here = up.get(here.id);
+const open = new Set(store("open") || []), on = new Set();
+let last = 0, shown = [], cut = store("cut") || null, close = 0;
+const tell = (what, args) => { location.href = "chrome://bookmarks/" + what + "?" + new URLSearchParams(args); };
+const ids = (l) => l.map((n) => ["id", n.id]);
+const inside = (n, f) => { for (; n; n = up.get(n.id)) if (n === f) return true; return false; };
+
+const chosen = () => shown.filter((n) => on.has(n.id));
+const mark = () => {
+	for (const e of card.children) e.classList.toggle("on", on.has(+e.dataset.id));
+	picked.hidden = on.size < 2;
+	picked.querySelector("span").textContent = on.size + " selected";
+};
+const showTree = () => {
+	const tree = id("tree");
+	tree.textContent = "";
+	(function add(n, deep) {
+		for (const c of n.c) {
+			if (c.u) continue;
+			const e = id("t-node").content.cloneNode(true).firstChild, some = c.c.some((k) => !k.u);
+			e.dataset.id = c.id;
+			e.style.paddingLeft = deep * 15 + 4 + "px";
+			e.classList.toggle("on", c === here && !search.value);
+			e.classList.toggle("open", open.has(c.id));
+			e.querySelector(".turn").style.visibility = some ? "" : "hidden";
+			e.querySelector(".name").textContent = c.t;
+			tree.append(e);
+			if (some && open.has(c.id)) add(c, deep + 1);
+		}
+	})(root, 0);
+};
+const show = () => {
+	const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+	shown = words.length ? [...nodes.values()].filter((n) => up.get(n.id) !== root && words.every((w) => (n.t + " " + (n.u || "")).toLowerCase().includes(w))) : here.c;
+	for (const i of on) if (!shown.some((n) => n.id === i)) on.delete(i);
+	card.textContent = "";
+	for (const n of shown) {
+		const e = id("t-item").content.cloneNode(true).firstChild;
+		e.dataset.id = n.id;
+		if (n.u) e.querySelector("i").className = n.i; else e.querySelector("i").append(id("t-folder").content.cloneNode(true));
+		e.querySelector("b").textContent = n.t || n.u || "";
+		e.querySelector("b").title = n.t + (n.u ? "\n" + n.u : "");
+		e.querySelector("em").textContent = n.u || "";
+		card.append(e);
+	}
+	card.hidden = !shown.length;
+	id("none").hidden = !!shown.length;
+	id("none").textContent = words.length ? "No search results found" : nodes.size === 2 ? "To bookmark pages, click the star in the address bar" : "This folder is empty";
+	showTree();
+	mark();
+};
+const go = (f) => {
+	here = f;
+	for (let n = up.get(f.id); n && n !== root; n = up.get(n.id)) open.add(n.id);
+	store("open", [...open]);
+	search.value = "";
+	on.clear();
+	history.replaceState(null, "", "chrome://bookmarks/?id=" + f.id);
+	show();
+};
+
+const note = (text, undo) => {
+	toast.hidden = false;
+	toast.firstElementChild.textContent = text;
+	id("undo").hidden = !undo;
+	clearTimeout(close);
+	close = setTimeout(() => { toast.hidden = true; }, 10000);
+};
+const does = {
+	open(l, how) {
+		const f = l.length === 1 && !l[0].u && !how;
+		if (f) { go(l[0]); return; }
+		tell("open", [["how", how || "front"], ...ids(l.flatMap((n) => (n.u ? [n] : n.c.filter((c) => c.u))))]);
+	},
+	remove(l) {
+		l = l.filter((n) => up.get(n.id) !== root);
+		if (!l.length) return;
+		const say = l.length === 1 ? "'" + l[0].t + "' deleted" : l.length + " bookmarks deleted";
+		store("toast", say);
+		if (l.some((n) => inside(here, n))) go(up.get(l[0].id));
+		tell("remove", ids(l));
+	},
+	keep(l, moving) {
+		cut = { ids: l.map((n) => n.id), moving };
+		store("cut", cut);
+		const text = l.flatMap((n) => (n.u ? [n.u] : [])).join("\n");
+		if (text) navigator.clipboard?.writeText(text).catch(() => {});
+		note(l.length === 1 ? "'" + l[0].t + "' copied" : l.length + " items copied", false);
+	},
+	paste(f, at) {
+		if (!cut) return;
+		const l = cut.ids.map((i) => nodes.get(i)).filter((n) => n && !(cut.moving && inside(f, n)));
+		const what = cut.moving ? "move" : "copy";
+		if (cut.moving) { cut = null; store("cut", null); }
+		if (l.length) tell(what, [["in", f.id], ["at", at], ...ids(l)]);
+	},
+	undo() { toast.hidden = true; tell("undo", []); },
+	edit(n, f, folder) { // n is changed, or a new one put in f
+		folder = n ? !n.u : folder;
+		edit.hidden = false;
+		edit.querySelector("h3").textContent = n ? (folder ? "Rename folder" : "Edit bookmark") : folder ? "Add folder" : "Add bookmark";
+		id("name").value = n ? n.t : "";
+		id("url").value = n?.u || "";
+		id("at").hidden = folder;
+		id("bad").hidden = true;
+		id("name").focus();
+		id("name").select();
+		edit.querySelector("form").onsubmit = (ev) => {
+			ev.preventDefault();
+			let u = id("url").value.trim();
+			if (!folder) {
+				const good = (s) => { try { return new URL(s).href; } catch { return ""; } };
+				u = good(u) || (u && good("http://" + u));
+				if (!u) { id("bad").hidden = false; id("url").focus(); return; }
+			}
+			edit.hidden = true;
+			const args = [["title", id("name").value], ["url", folder ? "" : u]];
+			if (n) tell("edit", [["id", n.id], ...args]); else tell("add", [["in", f.id], ...args]);
+		};
+	},
+};
+
+const pop = (x, y, items) => {
+	menu.textContent = "";
+	for (const it of items) {
+		if (!it) { menu.append(document.createElement("hr")); continue; }
+		const b = document.createElement("button");
+		b.role = "menuitem";
+		b.textContent = it[0];
+		b.disabled = it[2] === false;
+		b.onclick = () => { menu.hidden = true; it[1](); };
+		menu.append(b);
+	}
+	menu.hidden = false;
+	menu.style.left = Math.max(0, Math.min(x, innerWidth - menu.offsetWidth)) + "px";
+	menu.style.top = Math.max(0, Math.min(y, innerHeight - menu.offsetHeight)) + "px";
+};
+const itemMenu = (l) => {
+	const one = l.length === 1, n = l[0], fixed = l.some((n) => up.get(n.id) === root), urls = l.flatMap((n) => (n.u ? [n] : n.c.filter((c) => c.u))).length;
+	const many = !one || !n.u, all = many ? "Open all" + (urls > 1 ? " (" + urls + ")" : "") : "Open";
+	return [
+		...(one ? [[n.u ? "Edit" : "Rename", () => does.edit(n), !fixed]] : []),
+		...(one && search.value ? [["Show in folder", () => { const f = up.get(n.id); go(f); on.add(n.id); mark(); }]] : []),
+		null,
+		["Cut", () => does.keep(l, true), !fixed], ["Copy", () => does.keep(l, false), !fixed],
+		["Paste", () => { if (one && !n.u) does.paste(n, -1); else does.paste(here, here.c.indexOf(n) + 1); }, !!cut && !search.value],
+		null, ["Delete", () => does.remove(l), !fixed], null,
+		[many ? all : "Open in new tab", () => does.open(l, "tab"), urls > 0],
+		[all + " in new window", () => does.open(l, "window"), urls > 0],
+	];
+};
+const topMenu = () => [
+	["Sort by name", () => tell("sort", [["in", here.id]]), !search.value && here.c.length > 1], null,
+	["Add new bookmark", () => does.edit(null, here, false), !search.value], ["Add new folder", () => does.edit(null, here, true), !search.value], null,
+	["Export bookmarks", () => tell("export", []), nodes.size > 2],
+];
+id("top").addEventListener("click", () => { const b = id("top").getBoundingClientRect(); pop(innerWidth, b.top, topMenu()); });
+document.addEventListener("mousedown", (ev) => { if (!menu.contains(ev.target)) menu.hidden = true; });
+
+const nodeOf = (ev) => { const e = ev.target.closest(".item, .node"); return e && nodes.get(+e.dataset.id); };
+const pick = (n, ev) => {
+	if (ev.shiftKey && last && shown.some((k) => k.id === last)) {
+		const a = shown.findIndex((k) => k.id === last), b = shown.indexOf(n);
+		if (!ev.ctrlKey) on.clear();
+		for (const k of shown.slice(Math.min(a, b), Math.max(a, b) + 1)) on.add(k.id);
+	} else if (ev.ctrlKey || ev.metaKey) {
+		if (on.has(n.id)) on.delete(n.id); else on.add(n.id);
+		last = n.id;
+	} else {
+		on.clear();
+		on.add(n.id);
+		last = n.id;
+	}
+	mark();
+};
+list.addEventListener("click", (ev) => {
+	const n = nodeOf(ev);
+	if (!n) { on.clear(); mark(); return; }
+	const b = ev.target.closest(".icon");
+	if (!b) { pick(n, ev); return; }
+	if (!on.has(n.id)) pick(n, {});
+	const r = b.getBoundingClientRect();
+	pop(r.right, r.top, itemMenu(chosen()));
+	menu.style.left = r.right - menu.offsetWidth + "px";
+});
+list.addEventListener("dblclick", (ev) => { const n = nodeOf(ev); if (n && !ev.target.closest(".icon")) does.open([n]); });
+list.addEventListener("auxclick", (ev) => { const n = nodeOf(ev); if (n && ev.button === 1) does.open([n], "tab"); });
+list.addEventListener("contextmenu", (ev) => {
+	ev.preventDefault();
+	const n = nodeOf(ev);
+	if (!n) { pop(ev.clientX, ev.clientY, topMenu()); return; }
+	if (!on.has(n.id)) pick(n, {});
+	pop(ev.clientX, ev.clientY, itemMenu(chosen()));
+});
+id("tree").addEventListener("click", (ev) => {
+	const n = nodeOf(ev);
+	if (!n) return;
+	if (ev.target.closest(".turn") && n.c.some((c) => !c.u)) {
+		if (open.has(n.id)) { open.delete(n.id); if (here !== n && inside(here, n)) go(n), open.delete(n.id); } else open.add(n.id);
+		store("open", [...open]);
+		showTree();
+	} else go(n);
+});
+id("tree").addEventListener("contextmenu", (ev) => { ev.preventDefault(); const n = nodeOf(ev); if (n) { go(n); pop(ev.clientX, ev.clientY, itemMenu([n])); } });
+search.addEventListener("input", show);
+id("unpick").addEventListener("click", () => { on.clear(); mark(); });
+id("drop").addEventListener("click", () => does.remove(chosen()));
+id("cancel").addEventListener("click", () => { edit.hidden = true; });
+id("undo").addEventListener("click", does.undo);
+
+// Dragging: onto a folder, or between two rows.
+let drag = null;
+const unmark = () => { for (const e of document.querySelectorAll(".before, .after, .into")) e.classList.remove("before", "after", "into"); };
+document.addEventListener("mousedown", (ev) => {
+	const n = ev.button === 0 && edit.hidden && !ev.target.closest("button, .turn, input") && nodeOf(ev);
+	if (n && up.get(n.id) !== root) drag = { n, x: ev.clientX, y: ev.clientY, to: null, moving: false };
+});
+document.addEventListener("mousemove", (ev) => {
+	if (!drag) return;
+	if (!drag.moving) {
+		if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5) return;
+		drag.moving = true;
+		drag.l = on.has(drag.n.id) ? chosen() : [drag.n];
+	}
+	unmark();
+	drag.to = null;
+	const e = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".item, .node"), n = e && nodes.get(+e.dataset.id);
+	if (!n) return;
+	const r = e.getBoundingClientRect(), part = (ev.clientY - r.top) / r.height, fixed = up.get(n.id) === root;
+	const into = !n.u && (fixed || part > .25 && part < .75), f = into ? n : up.get(n.id);
+	if (!into && (search.value || fixed) || drag.l.some((k) => !k.u && inside(f, k))) return;
+	const after = part >= .5;
+	drag.to = into ? [n, -1] : [f, f.c.indexOf(n) + (after ? 1 : 0)];
+	e.classList.add(into ? "into" : after ? "after" : "before");
+});
+document.addEventListener("mouseup", () => {
+	const d = drag;
+	drag = null;
+	unmark();
+	if (d?.moving && d.to) tell("move", [["in", d.to[0].id], ["at", d.to[1]], ...ids(d.l)]);
+});
+document.addEventListener("keydown", (ev) => {
+	if (ev.key === "Escape") {
+		drag = null;
+		unmark();
+		if (!menu.hidden) menu.hidden = true; else if (!edit.hidden) edit.hidden = true; else { on.clear(); mark(); }
+		return;
+	}
+	if (!edit.hidden || ev.target === search) return;
+	const l = chosen(), cmd = ev.ctrlKey || ev.metaKey, k = ev.key.toLowerCase();
+	const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key];
+	if (step && shown.length) {
+		const i = shown.findIndex((n) => n.id === last), to = shown[Math.max(0, Math.min(shown.length - 1, i < 0 ? 0 : i + step))];
+		pick(to, {});
+		card.children[shown.indexOf(to)].scrollIntoView({ block: "nearest" });
+	} else if (cmd && k === "a") { for (const n of shown) on.add(n.id); mark(); }
+	else if (cmd && k === "z") does.undo();
+	else if (cmd && k === "v" && !search.value) does.paste(here, l.length ? here.c.indexOf(l.at(-1)) + 1 : -1);
+	else if (!l.length) return;
+	else if (cmd && k === "x") does.keep(l, true);
+	else if (cmd && k === "c") does.keep(l, false);
+	else if (ev.key === "Delete") does.remove(l);
+	else if (ev.key === "Enter") does.open(l);
+	else if (ev.key === "F2" && l.length === 1) does.edit(l[0]);
+	else return;
+	ev.preventDefault();
+});
+show();
+const said = store("toast");
+if (said) { store("toast", null); note(said, true); }
+</script>
+</body></html>

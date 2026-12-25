@@ -534,16 +534,20 @@ func (s *Store) WebHistoryExpire(ctx context.Context, before time.Time) (forgot 
 	return forgot, err
 }
 
-// WebHistoryDelete removes one URL from web_history.
-func (s *Store) WebHistoryDelete(ctx context.Context, rawURL string) error {
+// WebHistoryDelete removes urls from web_history, and which icons they have if
+// they have no bookmark.
+func (s *Store) WebHistoryDelete(ctx context.Context, urls ...string) error {
 	return s.tx(ctx, true, func(db *sqlite3.Conn) error {
-		st, _, err := db.Prepare(`DELETE FROM web_history WHERE url = ?`)
-		if err != nil {
-			return err
+		for _, u := range urls {
+			u = strings.TrimSpace(u)
+			if err := exec(db, `DELETE FROM web_history WHERE url = ?`, u); err != nil {
+				return err
+			}
+			if err := exec(db, `DELETE FROM web_icon_pages WHERE page = ?1 AND page NOT IN (SELECT url FROM web_bookmarks)`, u); err != nil {
+				return err
+			}
 		}
-		defer st.Close()
-		st.BindText(1, strings.TrimSpace(rawURL))
-		return st.Exec()
+		return nil
 	})
 }
 

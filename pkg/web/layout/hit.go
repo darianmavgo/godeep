@@ -52,7 +52,7 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 	}
 	y := pageY - off
 	inside := b.contains(x, y)
-	visible := b.Style == nil || (b.Style.Visibility != "hidden" && b.Style.Visibility != "collapse" && b.Style.PointerEvents != "none")
+	visible := b.Style == nil || takesMouse(b.Style)
 	if inside || !b.Clips() {
 		if n := b.hitFlow(x, pageY, off, visible, v); n != nil {
 			return n
@@ -63,10 +63,29 @@ func (b *Box) hit(x, pageY, off float64, v View) *dom.Node {
 			return n
 		}
 	}
+	if inside && b.Node != nil && b.Node.Tag == "svg" && !b.Anon {
+		w, h := b.W-b.BorderW[1]-b.BorderW[3]-b.Pad[1]-b.Pad[3], b.H-b.BorderW[0]-b.BorderW[2]-b.Pad[0]-b.Pad[2]
+		if n := v.part(b.Node, x-b.X-b.BorderW[3]-b.Pad[3], y-b.Y-b.BorderW[0]-b.Pad[0], w, h); n != nil {
+			return n
+		}
+	}
 	if inside && visible {
 		return b.Node
 	}
 	return nil
+}
+
+// takesMouse reports whether what has the style st can be under the mouse.
+func takesMouse(st *css.Style) bool {
+	return st.Visibility != "hidden" && st.Visibility != "collapse" && st.PointerEvents != "none"
+}
+
+// part is what of the drawing n, which is w by h, is at x, y of it.
+func (v *View) part(n *dom.Node, x, y, w, h float64) *dom.Node {
+	if v.Part == nil || x < 0 || y < 0 || x >= w || y >= h {
+		return nil
+	}
+	return v.Part(n, x, y, w, h)
 }
 
 func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
@@ -77,15 +96,30 @@ func (b *Box) hitFlow(x, pageY, off float64, visible bool, v View) *dom.Node {
 			}
 		}
 	}
-	if !visible {
-		return nil
-	}
 	y := pageY - off
 	for _, ln := range b.Lines {
-		if y < ln.Y || y >= ln.Y+ln.H {
+		for i := range ln.Runs { // a picture has its own style, and may be higher than the line
+			r := &ln.Runs[i]
+			if r.Box != nil || r.Node == nil || !r.picture() || x < r.X || x >= r.X+r.ImgW || y < r.Y || y >= r.Y+r.ImgH {
+				continue
+			}
+			if r.Node.Tag == "svg" {
+				if n := v.part(r.Node, x-r.X, y-r.Y, r.ImgW, r.ImgH); n != nil {
+					return n
+				}
+			}
+			if st := r.Style; st == nil && visible || st != nil && takesMouse(st) {
+				return r.Node
+			}
+		}
+		if !visible || y < ln.Y || y >= ln.Y+ln.H {
 			continue
 		}
-		for _, r := range ln.Runs {
+		for i := range ln.Runs {
+			r := &ln.Runs[i]
+			if r.Box == nil && r.picture() {
+				continue
+			}
 			if r.Box != nil {
 				if !r.Box.Layer {
 					if n := r.Box.hit(x, pageY, off, v); n != nil {

@@ -50,6 +50,8 @@ type deviceUse struct {
 type siteInfo struct {
 	open      bool
 	site      string
+	chip      chip   // before the address when it was opened
+	page      string // the address then
 	rows      []siteRow
 	btn, sign widget.Clickable
 	closeBtn  widget.Clickable
@@ -166,8 +168,9 @@ func (w *Window) state(ctx context.Context, site, kind string) string {
 // showInfo opens the list for the page that is shown.
 func (w *Tab) showInfo() {
 	i := &w.info
-	i.site = siteOf(w.currentURL())
-	i.open = i.site != ""
+	i.page = w.currentURL()
+	i.site, i.chip = siteOf(i.page), chipOf(i.page, w.err)
+	i.open = i.chip.icon != "search"
 	i.closeBtn, i.reset = widget.Clickable{}, widget.Clickable{}
 	w.readInfo()
 }
@@ -207,13 +210,10 @@ func (w *Tab) readInfo() {
 // infoShown handles the list's buttons.
 func (w *Tab) infoShown(gtx layout.Context) bool {
 	i := &w.info
-	if (i.btn.Clicked(gtx) || i.sign.Clicked(gtx)) && !i.open && gtx.Now.Sub(i.shut) > 300*time.Millisecond {
-		w.showInfo()
-	}
 	if !i.open {
 		return false
 	}
-	if i.closeBtn.Clicked(gtx) || w.asked.shown != nil || siteOf(w.currentURL()) != i.site {
+	if i.closeBtn.Clicked(gtx) || w.asked.shown != nil || siteOf(w.currentURL()) != i.site || chipOf(w.currentURL(), w.err) != i.chip {
 		i.open = false
 		return false
 	}
@@ -253,8 +253,26 @@ func (w *Tab) infoOverlay(gtx layout.Context) {
 	}()
 	box := w.bubble(gtx, &i.at, 320, func(gtx layout.Context, width int, at map[string]image.Rectangle) int {
 		pad, x0 := gtx.Dp(16), gtx.Dp(28)
-		y := pad + w.wrapped(gtx, siteShown(i.site), 16, image.Pt(pad, pad), width-2*pad-x0) + gtx.Dp(12)
+		icon, says, more := connection(i.page, w.err)
+		name := siteShown(i.site)
+		if i.site == "" { // nothing can be allowed or refused there
+			name = says
+		}
+		y := pad + w.wrapped(gtx, name, 16, image.Pt(pad, pad), width-2*pad-x0) + gtx.Dp(12)
 		w.win.iconButton(gtx, &i.closeBtn, image.Rect(width-gtx.Dp(12)-x0, gtx.Dp(12), width-gtx.Dp(12), gtx.Dp(12)+x0), "close", 16, x0/2, color.NRGBA{}, w.pal.icon, true)
+		if i.site == "" {
+			return y + pad - gtx.Dp(12)
+		}
+		col := w.pal.icon
+		if i.chip.danger {
+			col = w.pal.danger()
+		}
+		drawIcon(gtx, icon, image.Pt(pad+gtx.Dp(10), y+gtx.Dp(9)), gtx.Dp(20), col)
+		y += w.wrapped(gtx, says, 13, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
+		if more != "" {
+			y += w.wrapped(gtx, more, 12, image.Pt(pad+gtx.Dp(28), y), width-2*pad-gtx.Dp(28))
+		}
+		y += gtx.Dp(12)
 		if len(i.rows) == 0 {
 			return y + w.wrapped(gtx, "No permissions set", 13, image.Pt(pad, y), width-2*pad) + pad
 		}
@@ -269,7 +287,7 @@ func (w *Tab) infoOverlay(gtx layout.Context) {
 			at[r.kind] = t
 			y += h + gtx.Dp(12)
 		}
-		name := "Reset permissions"
+		name = "Reset permissions"
 		if len(i.rows) == 1 {
 			name = "Reset permission"
 		}

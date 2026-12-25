@@ -541,6 +541,61 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		d.attrChanged(n, k)
 		return nil, nil
+	case "setChecked":
+		n.SetChecked(arg(1) == true)
+		d.attrChanged(n, "checked")
+		return nil, nil
+	case "onInGroup": // the radio button that n turns off
+		return d.ID(n.OnInGroup()), nil
+	case "form":
+		return d.ID(n.Form()), nil
+	case "selectOf": // an option
+		return d.ID(dom.SelectOf(n)), nil
+	case "labels":
+		return d.idList(n.Labels()), nil
+	case "listed": // the fields in a fieldset
+		var l []*dom.Node
+		d.walk(n, func(c *dom.Node) bool {
+			if c.Listed() {
+				l = append(l, c)
+			}
+			return true
+		})
+		return d.idList(l), nil
+	case "controls": // of a form
+		return d.idList(n.Controls()), nil
+	case "called", "calledIn": // the fields of a form with a name or id, or else the pictures
+		name := toStr(arg(1))
+		l := n.Controls()
+		not := func(c *dom.Node) bool { return name == "" || c.Get("id") != name && c.Get("name") != name }
+		l = slices.DeleteFunc(l, not)
+		if len(l) == 0 && op == "called" {
+			n.Root().Walk(func(c *dom.Node) {
+				if c.Type == dom.TypeElement && c.NS == "" && c.Tag == "img" && !not(c) && c.Form() == n {
+					l = append(l, c)
+				}
+			})
+		}
+		return d.idList(l), nil
+	case "optionText":
+		return dom.OptionText(n), nil
+	case "options":
+		return d.idList(n.Options()), nil
+	case "chosen":
+		return d.idList(slices.DeleteFunc(n.Options(), func(o *dom.Node) bool { return !o.HasAttr("selected") })), nil
+	case "choose": // the option arg(1) of a select, or none
+		n.Choose(node(1))
+		d.attrChanged(n, "selected")
+		return nil, nil
+	case "startSelected":
+		n.Start(arg(1) == true)
+		return nil, nil
+	case "mixed":
+		return n.State&dom.Mixed != 0, nil
+	case "setSelected":
+		n.SetSelected(arg(1) == true)
+		d.attrChanged(n, "selected")
+		return nil, nil
 	case "markedText":
 		return n.MarkedText(), nil
 	case "setMarkedText":
@@ -607,10 +662,31 @@ func (d *DOM) call(a []any) (res any, err error) {
 		}
 		return nil, nil
 	case "fieldValue": // of an input, without what doesn't fit its type
-		if host, ok := d.host.(interface{ FieldValue(*dom.Node) string }); ok && n != nil {
-			return host.FieldValue(n), nil
+		return forms.Value(n), nil
+	case "inputType":
+		return forms.Type(n), nil
+	case "fieldNumber": // as a number, or null
+		if v, ok := forms.AsNumber(n); ok {
+			return v, nil
 		}
-		return n.Get("value"), nil
+		return nil, nil
+	case "fieldDate": // in milliseconds since 1970, or null
+		if v, ok := forms.AsDate(n); ok {
+			return v, nil
+		}
+		return nil, nil
+	case "numberText": // the value for a number, or with true for a date
+		v := toFloat(arg(1))
+		return forms.NumberText(n, v, arg(2) == true), nil
+	case "step": // the value that many steps on, null for none, or false if the field has no steps
+		if forms.RangeOf(n).Any {
+			return false, nil
+		}
+		by := toFloat(arg(1))
+		if v, same := forms.Moved(n, by); !same {
+			return v, nil
+		}
+		return nil, nil
 	case "fieldSelection", "setFieldSelection": // [from, to, backward] of the text of a field
 		host, ok := d.host.(interface {
 			FieldSelection(*dom.Node) (from, to int, back bool)
@@ -663,6 +739,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "is" {
 			n.FixIs()
 		}
+		if together(n, k) {
+			d.give(n, k, v, true)
+			return nil, nil
+		}
 		if n.SetMarked(k, v, true) {
 			return nil, nil
 		}
@@ -692,12 +772,17 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "removeAttr":
 		k := attrKey(n, toStr(arg(1)))
 		if k == "is" {
 			n.FixIs()
+		}
+		if together(n, k) {
+			d.give(n, k, "", false)
+			return nil, nil
 		}
 		if n.SetMarked(k, "", false) {
 			return nil, nil
@@ -713,6 +798,7 @@ func (d *DOM) call(a []any) (res any, err error) {
 		if k == "id" || k == "class" {
 			d.invalidateIdx()
 		}
+		d.also(n, k)
 		d.attrChanged(n, k)
 		return nil, nil
 	case "classOp": // id, op("add"|"remove"|"toggle"), token
@@ -1313,6 +1399,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
 		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "toPx": // a length of a part of a drawing in pixels; percentages are of the third argument
+		if host, ok := d.host.(interface {
+			LengthToPx(n *dom.Node, v string, of float64) (float64, bool)
+		}); ok {
+			if px, ok := host.LengthToPx(n, toStr(arg(1)), toFloat(arg(2))); ok {
+				return px, nil
+			}
+		}
+		return nil, nil
+	case "svgFrame": // how a drawing stands in the window, and its size, nil if it is not shown
+		if host, ok := d.host.(interface {
+			SVGFrame(*dom.Node) ([8]float64, bool)
+		}); ok {
+			if f, ok := host.SVGFrame(n); ok {
+				return []any{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]}, nil
+			}
+		}
+		return nil, nil
+	case "svgLaid": // whether a part of a drawing has a box
+		host, ok := d.host.(interface{ SVGLaid(*dom.Node) bool })
+		return ok && d.shown(n) && host.SVGLaid(n), nil
 	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
 		if host, ok := d.host.(interface {
 			SVGTurn(*dom.Node) ([6]float64, bool)
@@ -1374,10 +1481,10 @@ func (d *DOM) call(a []any) (res any, err error) {
 		w, h := d.scrollSize(n)
 		return []any{w, h}, nil
 	case "flaws": // whether a control is checked, what is wrong with it, the message and a second line
-		if !forms.Checked(n) {
-			return []any{false, 0, "", ""}, nil
-		}
 		f := forms.Flaws(n)
+		if !forms.Checked(n) {
+			return []any{false, int(f), "", ""}, nil
+		}
 		text, sub := forms.Message(n, f)
 		return []any{true, int(f), text, sub}, nil
 	case "setCustom":
@@ -1401,8 +1508,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			_, _, cw, ch := d.client(root)
-			w, h := d.scrollSize(root)
+			cw, ch, _, _ := d.host.Viewport()
+			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
 		}
 		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
@@ -1411,6 +1518,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.host.ScrollTo(x, y)
 		}
 		return nil, nil
+	case "scroller": // of the document n: what stands for its window as something is scrolled
+		return d.ID(d.scroller(n)), nil
 	case "scrolled":
 		x, y := d.scrolled(n)
 		return []any{x, y}, nil
@@ -1490,7 +1599,7 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 // is inside its borders. Something in a line has none, and the page's is the
 // window.
 func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
-	if n.Tag == "html" && n.NS == "" {
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == firstBody(n.Document())) {
 		w, h, _, _ = d.host.Viewport()
 		return 0, 0, w, h
 	}
@@ -1509,18 +1618,13 @@ func (d *DOM) boxed(n *dom.Node) bool {
 
 // scrollSize is the size of what is in n, shown or not.
 func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
-	_, _, w, h = d.client(n)
-	if n.Tag == "html" && n.NS == "" {
-		_, _, rw, rh, _ := d.flat(n)
-		w, h = max(w, rw), max(h, rh)
-		if s, ok := d.host.(interface {
-			ScrollSize(*dom.Node) (w, h float64, ok bool)
-		}); ok && w+h > 0 {
-			sw, sh, _ := s.ScrollSize(n)
-			w, h = max(w, sw), max(h, sh)
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == d.scroller(n.Document())) {
+		if n.Tag == "body" {
+			n = n.Parent
 		}
-		return w, h
+		return d.contents(n)
 	}
+	_, _, w, h = d.client(n)
 	if s, ok := d.host.(interface {
 		ScrollSize(*dom.Node) (w, h float64, ok bool)
 	}); ok && w+h > 0 {
@@ -1529,6 +1633,82 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 		}
 	}
 	return w, h
+}
+
+// contents is the size of the page, whose root element is root: at least that of
+// the window.
+func (d *DOM) contents(root *dom.Node) (w, h float64) {
+	w, h, _, _ = d.host.Viewport()
+	_, _, rw, rh, _ := d.flat(root)
+	w, h = max(w, rw), max(h, rh)
+	if s, ok := d.host.(interface {
+		ScrollSize(*dom.Node) (w, h float64, ok bool)
+	}); ok && w+h > 0 {
+		sw, sh, _ := s.ScrollSize(root)
+		w, h = max(w, sw), max(h, sh)
+	}
+	return w, h
+}
+
+// firstBody is the element body of doc, or nil.
+func firstBody(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	for _, root := range doc.Children {
+		if root.Type != dom.TypeElement {
+			continue
+		}
+		if root.Tag != "html" || root.NS != "" {
+			return nil
+		}
+		for _, c := range root.Children {
+			if c.Type == dom.TypeElement && c.Tag == "body" && c.NS == "" {
+				return c
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// scroller is document.scrollingElement (CSSOM View 5): the root element, or in quirks
+// mode the body, if that isn't scrolled itself.
+func (d *DOM) scroller(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	if !doc.Quirks() {
+		for _, c := range doc.Children {
+			if c.Type == dom.TypeElement {
+				return c
+			}
+		}
+		return nil
+	}
+	body := firstBody(doc)
+	if body == nil || !d.shown(body) || d.host == nil {
+		return body
+	}
+	if show := d.host.ComputedStyle(body, "display"); show == "none" || show == "contents" || show == "inline" {
+		return body
+	}
+	// What the root element leaves as visible, the window takes from the body.
+	if d.overflow(body.Parent) != "visible" {
+		if o := d.overflow(body); o != "visible" && o != "clip" {
+			return nil
+		}
+	}
+	return body
+}
+
+// overflow is what n does with what doesn't fit in it. A table isn't scrolled.
+func (d *DOM) overflow(n *dom.Node) string {
+	o := d.host.ComputedStyle(n, "overflow-x")
+	if o == "" || (o == "scroll" || o == "auto") && strings.HasSuffix(d.host.ComputedStyle(n, "display"), "table") {
+		return "visible"
+	}
+	return o
 }
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.
@@ -1722,6 +1902,60 @@ func (d *DOM) renames(n *dom.Node, k string) func() {
 }
 
 // attrChanged notes that attribute k of n has changed.
+// also does what else follows from a new or removed attribute k of n.
+func (d *DOM) also(n *dom.Node, k string) {
+	if n.NS != "" {
+		return
+	}
+	switch k {
+	case "name", "form":
+		if n.Tag == "input" {
+			n.JoinGroup()
+		}
+	case "disabled":
+		switch n.Tag {
+		case "option", "optgroup":
+			if !n.HasAttr(k) {
+				n.Freed()
+			}
+		}
+		switch n.Tag {
+		case "optgroup", "select", "fieldset": // and what is in it
+			n.Walk(func(c *dom.Node) {
+				if c.Listed() || c.Tag == "option" || c.Tag == "optgroup" {
+					c.MarkStyle(dom.StyleAttr)
+				}
+			})
+		}
+	}
+}
+
+func (d *DOM) give(n *dom.Node, k, v string, on bool) {
+	if k != "type" {
+		n.Give(k, v, on)
+	} else if forms.Retype(n, v, on) {
+		_, _ = d.call([]any{"setFieldSelection", d.ID(n), 0, 0, false})
+	}
+	d.attrChanged(n, k)
+}
+
+// together reports whether the attribute k of n also changes what other controls
+// hold, or what n does.
+func together(n *dom.Node, k string) bool {
+	if n.NS != "" {
+		return false
+	}
+	switch n.Tag {
+	case "input":
+		return k == "checked" || k == "type"
+	case "option":
+		return k == "selected"
+	case "select":
+		return k == "multiple" || k == "size"
+	}
+	return false
+}
+
 func (d *DOM) attrChanged(n *dom.Node, k string) {
 	if !d.shown(n) {
 		d.elsewhere(n)

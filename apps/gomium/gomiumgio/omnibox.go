@@ -288,20 +288,27 @@ func (w *Tab) sentOn() {
 }
 
 // shownAddress is how the address of the page is written while nobody works on
-// it: as in Chrome without https:// and www., the site apart from what follows
-// it, which is dimmed. It is "" when the field shows its text as it is. That
-// http:// stays is how a page that isn't encrypted is told apart.
+// it: as in Chrome without the scheme and www., the site apart from what follows
+// it, which is dimmed. It is "" when the field shows its text as it is. What the
+// scheme says is in the chip before it (chipOf).
 func (w *Tab) shownAddress(focused bool) (host, rest string) {
 	if focused || w.typed {
 		return "", ""
 	}
 	s := w.bar.Text()
-	after, secure := strings.CutPrefix(s, "https://")
-	if secure {
-		after = strings.TrimPrefix(after, "www.")
-	} else if after, secure = strings.CutPrefix(s, "http://"); !secure {
-		return "", ""
+	if file, ok := strings.CutPrefix(s, "file://"); ok {
+		if len(file) > 2 && file[0] == '/' && file[2] == ':' {
+			file = file[1:]
+		}
+		return file, ""
 	}
+	after, secure := strings.CutPrefix(s, "https://")
+	if !secure {
+		if after, secure = strings.CutPrefix(s, "http://"); !secure {
+			return "", ""
+		}
+	}
+	after = strings.TrimPrefix(after, "www.") // what is not encrypted says so before the address
 	n := strings.IndexAny(after, "/?#")
 	if n < 0 {
 		n = len(after)
@@ -311,9 +318,6 @@ func (w *Tab) shownAddress(focused bool) (host, rest string) {
 	}
 	if after[n:] == "/" {
 		after = after[:n]
-	}
-	if strings.HasPrefix(s, "http://") {
-		after, n = "http://"+after, n+len("http://")
 	}
 	return after[:n], after[n:]
 }

@@ -139,7 +139,7 @@ func (p *Page) videoCodec(c string) (by string, n videoName, known bool) {
 	n, known = parseVideoName(c)
 	switch {
 	case !known || p.barred(c):
-	case n.codec == "vp8", n.codec == "vp9" && n.profile%2 == 0, n.codec == "av1" && n.profile == 0:
+	case n.codec == "vp8", n.codec == "vp9", n.codec == "av1":
 		by = "software"
 	case n.codec == "avc" && p.videoDecoder != nil:
 		by = "hardware"
@@ -234,9 +234,9 @@ func (p *Page) openRawVideo(c codecConfig, say func(...any)) (*rawVideo, error) 
 		case "vp9": // libvpx has a border of 32 around whole blocks of 8
 			w = ((w+7)&^7 + 2*32 + 31) &^ 31
 		}
-		b, err := i420(im, w, h)
+		format, b, err := planar(im, w, h)
 		if err == nil {
-			say("output", im.At.Microseconds(), b, w, h, im.Width, im.Height, colors[0], colors[1], colors[2], colors[3])
+			say("output", im.At.Microseconds(), format, b, w, h, im.Width, im.Height, colors[0], colors[1], colors[2], colors[3])
 		}
 		return err
 	}
@@ -252,9 +252,11 @@ func (p *Page) openRawVideo(c codecConfig, say func(...any)) (*rawVideo, error) 
 		r.d = &vp8Decoder{show: show}
 	case n.codec == "vp9":
 		r.helpers = startDrawers(p.spawn)
-		r.d = newVP9Decoder(r.helpers.strips, show)
+		d := newVP9Decoder(r.helpers.strips, show)
+		d.deep, r.d = true, d
 	case n.codec == "av1":
-		r.d = newAV1Decoder(show)
+		d := newAV1Decoder(show)
+		d.deep, r.d = true, d
 	}
 	if p.mediaLog != nil {
 		p.mediaLog("a page's VideoDecoder decodes " + c.codec + " in " + by)
@@ -288,38 +290,58 @@ func (r *rawVideo) close() {
 	}
 }
 
-// i420 is a copy of im with its chroma in two planes, 8 bits a sample, at the
-// top left of a picture of codedW and codedH.
-func i420(im *yuv.Image, codedW, codedH int) ([]byte, error) {
-	w, h, step := im.Width, im.Height, 1
-	cw, ch := (w+1)/2, (h+1)/2
+// planar is a copy of im with its chroma in two planes, at the top left of a
+// picture of codedW and codedH, and the format that WebCodecs calls it.
+func planar(im *yuv.Image, codedW, codedH int) (format string, out []byte, err error) {
+	w, h, size := im.Width, im.Height, 1
 	if im.Depth > 8 {
-		step = 2 // the upper byte of each has the value
+		size = 2
 	}
-	if w <= 0 || h <= 0 || im.Stride < step*w || len(im.Y) < im.Stride*(h-1)+step*w || im.Stride < 2*step*cw || len(im.CbCr) < im.Stride*(ch-1)+2*step*cw {
-		return nil, errors.New("video: a picture without all its samples")
+	stride, cw, ch := im.ChromaStride(), im.ChromaColumns(), im.ChromaRows()
+	if w <= 0 || h <= 0 || codedW < w || codedH < h || im.Stride < size*w || len(im.Y) < im.Stride*(h-1)+size*w || stride < 2*size*cw || len(im.CbCr) < stride*(ch-1)+2*size*cw {
+		return "", nil, errors.New("video: a picture without all its samples")
 	}
-	codedCW, codedCH := (codedW+1)/2, (codedH+1)/2
-	out := make([]byte, codedW*codedH+2*codedCW*codedCH)
+	format, codedCW, codedCH, again := "I420", (codedW+1)/2, (codedH+1)/2, 1
+	switch {
+	case im.Wide: // 4:4:0 has no name, so its rows are there twice
+		if format, codedCW, codedCH = "I444", codedW, codedH; !im.Tall {
+			again = 2
+		}
+	case im.Tall:
+		format, codedCH = "I422", codedH
+	}
+	if size == 2 {
+		format += "P" + strconv.Itoa(im.Depth)
+	}
+	out = make([]byte, size*(codedW*codedH+2*codedCW*codedCH))
+	// take copies the samples from in, step apart, whose value is in the upper bits.
+	take := func(to, in []byte, n, step int) {
+		if size == 1 {
+			for x := range n {
+				to[x] = in[x*step]
+			}
+			return
+		}
+		for x := range n {
+			binary.LittleEndian.PutUint16(to[2*x:], binary.LittleEndian.Uint16(in[2*x*step:])>>(16-im.Depth))
+		}
+	}
 	for y := range h {
-		in, to := im.Y[y*im.Stride:], out[y*codedW:][:w]
-		if step == 1 {
+		in, to := im.Y[y*im.Stride:], out[y*codedW*size:][:w*size]
+		if size == 1 {
 			copy(to, in)
-			continue
-		}
-		for x := range to {
-			to[x] = in[2*x+1]
+		} else {
+			take(to, in, w, 1)
 		}
 	}
-	cb := out[codedW*codedH:]
-	cr := cb[codedCW*codedCH:]
-	for y := range ch {
-		in := im.CbCr[y*im.Stride:]
-		for x := range cw {
-			cb[y*codedCW+x], cr[y*codedCW+x] = in[(2*x+1)*step-1], in[(2*x+2)*step-1]
-		}
+	cb := out[size*codedW*codedH:]
+	cr := cb[size*codedCW*codedCH:]
+	for y := range min(ch*again, codedCH) {
+		in := im.CbCr[y/again*stride:]
+		take(cb[y*codedCW*size:], in, cw, 2)
+		take(cr[y*codedCW*size:], in[size:], cw, 2)
 	}
-	return out, nil
+	return format, out, nil
 }
 
 // frameSamples are a VideoFrame's, or the rectangle r of them.
@@ -459,6 +481,14 @@ func (s frameSamples) picture(premultiplied bool) *image.RGBA {
 					u, v = sample(cb, x/x2)>>(depth-8), sample(cr, x/x2)>>(depth-8)
 				}
 				l := uint32(sample(luma, x))
+				if s.matrix == "rgb" { // green, blue and red
+					p := to[4*x:][:4]
+					p[0], p[1], p[2], p[3] = s.level(v), s.level(int32(l>>(depth-8))), s.level(u), 255
+					if alpha {
+						p[3] = byte(sample(see, x) >> (depth - 8))
+					}
+					continue
+				}
 				// 16 bits, the lowest again from the top
 				l = l<<(16-depth) | l>>(2*depth-16)
 				c := int32(l*uint32(m.yg)>>16) + m.yb
@@ -481,6 +511,14 @@ func (s frameSamples) picture(premultiplied bool) *image.RGBA {
 		}
 	}
 	return out
+}
+
+// level is the colour of a sample that is one.
+func (s frameSamples) level(v int32) byte {
+	if s.full {
+		return byte(v)
+	}
+	return byte(min(max((v-16)*255+109, 0)/219, 255))
 }
 
 func level(v int32) byte { return byte(min(max(v>>6, 0), 255)) }

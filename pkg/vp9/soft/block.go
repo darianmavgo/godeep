@@ -23,8 +23,9 @@ type info struct {
 	filter    uint8 // 3 for intra
 	segment   uint8
 	skip      bool
-	predicted bool // its segment
-	small     bool // less than 8x8
+	predicted bool  // its segment
+	small     bool  // less than 8x8
+	size      uint8 // log2 of the 8x8 blocks across, and from bit 2 on down
 }
 
 // tile decodes a column of tiles.
@@ -132,7 +133,10 @@ func (t *tile[T]) block(row, col, w, h int) {
 	}
 
 	b := &t.b
-	*b = info{small: small}
+	*b = info{small: small, size: uint8(max(w, 1) - 1 | (max(h, 1)-1)<<2)}
+	if !small && (e.subX[1] > e.subY[1] && w < h || e.subX[1] < e.subY[1] && w > h) {
+		panic(damaged("a block whose chroma has no size")) // as libvpx sees it
+	}
 	t.segment(at, cols, rows, above, left)
 	seg := &f.Seg
 	on := func(feature int) bool { return seg.Enabled && seg.On[b.segment][feature] }
@@ -198,13 +202,13 @@ func (t *tile[T]) block(row, col, w, h int) {
 	quant := &e.quants[b.segment]
 	uvTX := 0
 	if !small {
-		uvTX = min(int(b.tx), min(w, h)-1)
+		uvTX = min(int(b.tx), w-e.subX[1], h-e.subY[1])
 	}
 	if b.skip {
 		for plane := range 3 {
-			sub := min(plane, 1)
-			clear(e.aboveSome[plane][col*2>>sub:][:bw*2>>sub])
-			clear(t.leftSome[plane][(row&7)*2>>sub:][:bh*2>>sub])
+			sx, sy := e.subX[plane], e.subY[plane]
+			clear(e.aboveSome[plane][col*2>>sx:][:bw*2>>sx])
+			clear(t.leftSome[plane][(row&7)*2>>sy:][:bh*2>>sy])
 		}
 	}
 	if inter {
@@ -218,9 +222,10 @@ func (t *tile[T]) block(row, col, w, h int) {
 			if plane > 0 {
 				tx, mode = uvTX, uv
 			}
-			n4w, n4h := bw*2>>sub, bh*2>>sub // in 4x4 blocks
-			maxW, maxH := min(n4w, (e.miCols-col)*2>>sub), min(n4h, (e.miRows-row)*2>>sub)
-			x0, y0 := col*8>>sub, row*8>>sub
+			sx, sy := e.subX[plane], e.subY[plane]
+			n4w, n4h := bw*2>>sx, bh*2>>sy // in 4x4 blocks
+			maxW, maxH := min(n4w, (e.miCols-col)*2>>sx), min(n4h, (e.miRows-row)*2>>sy)
+			x0, y0 := col*8>>sx, row*8>>sy
 			stride := e.pic.stride[plane]
 			p := e.pic.p[plane]
 			step := 1 << tx
@@ -245,7 +250,7 @@ func (t *tile[T]) block(row, col, w, h int) {
 					if b.skip {
 						continue
 					}
-					if n := t.residual(plane, tx, kind, b2i(inter), x0>>2+x, y0>>2&(15>>sub)+y, maxW-x, maxH-y, &quant[sub]); n > 0 {
+					if n := t.residual(plane, tx, kind, b2i(inter), x0>>2+x, y0>>2&(15>>sy)+y, maxW-x, maxH-y, &quant[sub]); n > 0 {
 						some = true
 						if e.lossless {
 							addLossless(p[at:], stride, &t.coef, t.top)
@@ -446,24 +451,37 @@ func (t *tile[T]) predictInter(w, h int) {
 		ref := int(b.ref[i]) - 1
 		scaled := e.scales[ref].on
 		for plane := range 3 {
-			sub := min(plane, 1)
-			x, y := t.col*8>>sub, t.row*8>>sub
-			bw, bh := max(4<<w, 8)>>sub, max(4<<h, 8)>>sub
+			sx, sy := e.subX[plane], e.subY[plane]
+			x, y := t.col*8>>sx, t.row*8>>sy
+			bw, bh := max(4<<w, 8)>>sx, max(4<<h, 8)>>sy
 			switch {
 			case !b.small && scaled:
 				t.scaledBlock(plane, ref, x, y, bw, bh, 0, 0, bw, bh, b.move[i], k, i > 0)
 			case !b.small:
 				t.interBlock(plane, ref, x, y, bw, bh, b.move[i], k, i > 0)
-			case plane == 0 && !scaled:
+			case sx+sy == 0 && !scaled:
 				for j := 0; j < 4; j++ {
 					if w > 0 && j&1 != 0 || h > 0 && j&2 != 0 {
 						continue
 					}
 					t.interBlock(plane, ref, x+j&1*4, y+j>>1*4, 4<<w, 4<<h, t.moves[j][i], k, i > 0)
 				}
-			case plane == 0:
+			case sx+sy == 0:
 				for j := 0; j < 4; j++ {
 					t.scaledBlock(plane, ref, x, y, bw, bh, j&1*4, j>>1*4, 4, 4, t.moves[j][i], k, i > 0)
+				}
+			case sx+sy == 1:
+				// Two blocks of 4x4, each with the mean of two vectors. That the
+				// second of 4:2:2 has the second and third's is libvpx's way.
+				for j := range 2 {
+					a, b := t.moves[j][i], t.moves[j+1+sy][i]
+					m := vector{halved(int(a.y) + int(b.y)), halved(int(a.x) + int(b.x))}
+					dx, dy := 4*j*sy, 4*j*sx
+					if scaled {
+						t.scaledBlock(plane, ref, x, y, bw, bh, dx, dy, 4, 4, m, k, i > 0)
+					} else {
+						t.interBlock(plane, ref, x+dx, y+dy, 4, 4, m, k, i > 0)
+					}
 				}
 			default: // the mean of the four
 				var sx, sy int
@@ -485,4 +503,12 @@ func (t *tile[T]) predictInter(w, h int) {
 			}
 		}
 	}
+}
+
+// halved is half of v, rounded away from zero.
+func halved(v int) int16 {
+	if v < 0 {
+		return int16((v - 1) / 2)
+	}
+	return int16((v + 1) / 2)
 }

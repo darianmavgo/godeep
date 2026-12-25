@@ -523,6 +523,10 @@
     if (u.protocol === "chrome-native:" || u.protocol === "chrome-error:") return "null";
     return isSpecial(u.protocol) ? u.protocol + "//" + hostOf(u) : "null";
   };
+  // ownOrigin is the origin of the page, which for a frame without an address is
+  // that of the page around it, and for a sandboxed one none.
+  const ownOrigin = () => (!g.location ? "null" : g.location.protocol !== "file:" && host("origin") || g.location.origin);
+  _int.__ownOrigin = ownOrigin;
   const recordFor = (what, raw, base) => {
     raw = String(raw);
     if (base !== undefined) base = String(base);
@@ -638,7 +642,7 @@
       if (!(obj instanceof Blob) && !(obj instanceof MediaStream)) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': " + (arguments.length ? "Overload resolution failed." : "1 argument required, but only 0 present."));
       }
-      const id = "blob:" + (g.location ? g.location.origin : "null") + "/" + uuid();
+      const id = "blob:" + ownOrigin() + "/" + uuid();
       objectURLs.set(id, obj);
       return id;
     }
@@ -902,7 +906,11 @@
     enumerable: true, configurable: host("worker", "inside") === true,
   });
   _int.__navTiming({ name: g.location.href.split("#")[0] });
-  define(g, "origin", g.location.origin);
+  Object.defineProperty(g, "origin", {
+    get: function origin() { return ownOrigin(); },
+    set: function origin(v) { Object.defineProperty(g, "origin", { value: v, writable: true, enumerable: true, configurable: true }); },
+    enumerable: true, configurable: true,
+  });
 
   let scrollRestorationMode = "auto";
   // historyURL is where a script may say that the page is: at its own site.
@@ -1439,7 +1447,7 @@
       if (off) return Promise.reject(new TypeError("Failed to execute 'query' on 'Permissions': " + off + " is not enabled."));
       const st = Object.create(PermissionStatus.prototype);
       define(st, "_name", String(desc.name));
-      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
+      define(st, "_state", _int.__insecure ? (String(desc.name) === "storage-access" ? "prompt" : "denied") : String(desc.name) === "storage-access" && g.self === g.top ? "granted" : (mode.allowed || {})[String(desc.name)] || (/^(camera|microphone|clipboard-read)$|network/.test(String(desc.name)) ? host("permissionState", String(desc.name)) || "prompt" : "prompt"));
       return Promise.resolve(st);
     }
   }
@@ -1451,10 +1459,58 @@
     get saveData() { return false; }
   }
   _int.__defineHandlers(NetworkInformation.prototype, ["onchange"]);
+  // What a script puts on the clipboard: types and, for each, a Blob, a text or a
+  // promise of one.
+  const inItem = new WeakMap();
+  const clipTypes = new Set(["text/plain", "text/html", "image/png", "image/svg+xml"]);
+  class ClipboardItem {
+    constructor(items, options) {
+      const what = "Failed to construct 'ClipboardItem': ";
+      if (arguments.length === 0) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (items === null || typeof items !== "object" && typeof items !== "function") throw new TypeError(what + "The provided value is not of type 'record<DOMString, Promise<(Blob or DOMString)>>'.");
+      const of = new Map(Object.keys(items).map((k) => [k, Promise.resolve(items[k])]));
+      if (!of.size) throw new TypeError(what + "Empty dictionary argument");
+      for (const p of of.values()) p.catch(() => {}); // who asks for it hears of it
+      inItem.set(this, { of, types: Object.freeze([...of.keys()]) });
+    }
+    get types() { return inItem.get(this).types; }
+    async getType(type) {
+      const p = inItem.get(this).of.get(String(type));
+      if (!p) throw new DOMException("Failed to execute 'getType' on 'ClipboardItem': The type was not found", "NotFoundError");
+      const v = await p;
+      return v instanceof g.Blob ? v : new g.Blob([String(v)], { type: String(type) });
+    }
+    static supports(type) { type = String(type); return clipTypes.has(type) || /^web [^\s\/]+\/[^\s\/]+$/.test(type); }
+  }
+  define(g, "ClipboardItem", ClipboardItem);
   class Clipboard extends EventTarget {
     constructor() { throw new TypeError("Illegal constructor"); }
     readText() { return Promise.resolve(""); }
-    writeText() { return Promise.resolve(); }
+    // The machine's clipboard has text only: of an item it takes text/plain.
+    async write(data) {
+      const what = "Failed to execute 'write' on 'Clipboard': ";
+      const no = (why) => new DOMException(what + why, "NotAllowedError");
+      if (arguments.length === 0) throw new TypeError(what + "1 argument required, but only 0 present.");
+      if (data === null || typeof data !== "object" || typeof data[Symbol.iterator] !== "function") throw new TypeError(what + "The provided value cannot be converted to a sequence.");
+      const items = [...data];
+      if (items.some((x) => !inItem.has(x))) throw new TypeError(what + "Failed to convert value to 'ClipboardItem'.");
+      if (!items.length) return;
+      if (items.length > 1) throw no("Support for multiple ClipboardItems is not implemented.");
+      if (!g.document.hasFocus()) throw no("Document is not focused.");
+      const { of, types } = inItem.get(items[0]);
+      const bad = types.find((t) => !ClipboardItem.supports(t));
+      if (bad !== undefined) throw no("Type " + bad + " not supported on write.");
+      if (!of.has("text/plain")) throw no("Write permission denied.");
+      const v = await of.get("text/plain");
+      if (!host("clipboardWrite", v instanceof g.Blob ? await v.text() : String(v))) throw no("Write permission denied.");
+    }
+    writeText(text) {
+      const no = (why) => Promise.reject(new DOMException("Failed to execute 'writeText' on 'Clipboard': " + why, "NotAllowedError"));
+      if (arguments.length === 0) return Promise.reject(new TypeError("Failed to execute 'writeText' on 'Clipboard': 1 argument required, but only 0 present."));
+      text = String(text);
+      if (!g.document.hasFocus()) return no("Document is not focused.");
+      return host("clipboardWrite", text) ? Promise.resolve() : no("The Clipboard API has been blocked because of a permissions policy applied to the current document. See https://crbug.com/414348233 for more details.");
+    }
   }
   const usage = (name) => {
     const d = host("storageUsage");
@@ -1931,39 +1987,16 @@
     for (const o of [FileReader, FileReader.prototype]) Object.defineProperty(o, name, { value: i, enumerable: true });
   }
   _int.__defineHandlers(FileReader.prototype, ["onloadstart", "onprogress", "onload", "onabort", "onerror", "onloadend"]);
+  let entriesFor = null; // what the next one gets, from __formData
   class FormData {
-    constructor(form, submitter) {
-      this._entries = [];
-      if (form && form.elements) {
-        for (const el of form.elements) {
-          if (!el || el.disabled) continue;
-          const name = el.getAttribute && el.getAttribute("name");
-          if (!name) continue;
-          const tag = el.localName;
-          if (tag === "input") {
-            const t = (el.getAttribute("type") || "text").toLowerCase();
-            if (t === "checkbox" || t === "radio") {
-              if (!el.checked) continue;
-              this._entries.push([name, el.hasAttribute("value") ? el.value : "on"]);
-            } else if (t === "submit" || t === "image") {
-              if (el === submitter) this._entries.push([name, el.value]);
-            } else if (t === "button" || t === "reset") {
-              continue;
-            } else if (t === "file") {
-              const l = Array.from(el.files);
-              for (const f of l.length ? l : [new File([], "", { type: "application/octet-stream" })]) this._entries.push([name, f]);
-            } else {
-              this._entries.push([name, el.value]);
-            }
-          } else if (tag === "button") {
-            if (el === submitter) this._entries.push([name, el.value]);
-          } else if (tag === "select") {
-            for (const o of el.selectedOptions) if (!o.disabled) this._entries.push([name, o.value]);
-          } else if (tag === "textarea") {
-            this._entries.push([name, el.value]);
-          }
-        }
-      }
+    constructor(form, submitter = null) {
+      this._entries = entriesFor || [];
+      if (entriesFor || form === undefined) return;
+      const what = "construct 'FormData'";
+      if (!(form instanceof g.HTMLFormElement)) throw new TypeError("Failed to " + what + ": parameter 1 is not of type 'HTMLFormElement'.");
+      if (submitter !== null) _int.__needSubmit(form, submitter, what);
+      this._entries = _int.__entries(form, submitter);
+      if (!this._entries) throw new DOMException("Failed to " + what + ": The form is constructing entry list.", "InvalidStateError");
     }
     append(k, v, filename) {
       if (v instanceof Blob) {
@@ -1989,6 +2022,7 @@
   define(g, "FileReader", FileReader);
   const formWalk = _int.__walks("FormData Iterator", (f) => f._entries);
   define(g, "FormData", FormData);
+  _int.__formData = (l) => { entriesFor = l; try { return new FormData(); } finally { entriesFor = null; } };
 
   // Streams, Headers, Request, Response, fetch and XMLHttpRequest are in
   // 40_streams.js, which takes these with it.

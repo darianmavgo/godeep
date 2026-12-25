@@ -72,7 +72,7 @@ func TestVideoDecoder(t *testing.T) {
 	for name, samples := range codecVideos(t) {
 		sum, pictures := sha256.New(), 0
 		d := openTestVideo(name, func(im *yuv.Image) error {
-			b, err := i420(im, im.Width, im.Height)
+			_, b, err := planar(im, im.Width, im.Height)
 			sum.Write(b)
 			pictures++
 			return err
@@ -176,7 +176,7 @@ func FuzzRawVideo(f *testing.F) {
 		name := names[int(kind)%len(names)]
 		n, _ := parseVideoName(name)
 		show := func(im *yuv.Image) error {
-			b, err := i420(im, im.Width, im.Height)
+			_, b, err := planar(im, im.Width, im.Height)
 			if w, h := im.Width, im.Height; err == nil && len(b) != w*h+2*((w+1)/2)*((h+1)/2) {
 				t.Fatalf("%d bytes for %d x %d", len(b), w, h)
 			}
@@ -224,4 +224,78 @@ func FuzzVideoName(f *testing.F) {
 			t.Fatal(n)
 		}
 	})
+}
+
+// Pictures that aren't 4:2:0 of 8 bits, from streams that Chromium tests with
+// (media/test/data). The sums are of what Chromium 162's VideoDecoder gives.
+func TestVideoDecoderChroma(t *testing.T) {
+	for _, c := range []struct{ file, name, want string }{
+		{"../../vp9/soft/testdata/444.ivf", "vp09.01.10.08.03", "I444 384 bt709 915d4eb7dc7d 4c1d7f28c5f4 8a142f9b3d29 f2c40d6ad04a 5605041e2f8b ddcc55ab43f5 079d2bfd9acb ff563927d850 208 213 208"},
+		{"../../vp9/soft/testdata/422.ivf", "vp09.01.10.08.02", "I422 384 bt709 60f9b9db3ef7 d1a060b6e1bb f6ea534f2222 9fccd03d7043 863b88cb2ae0 7161579ef8a2 3fb6eb680305 7f850f6a2233 38 44 49"},
+		{"../../vp9/soft/testdata/422-10.ivf", "vp09.03.10.10.02", "I422P10 384 bt709 f63de6ee9e74 7ea9746fc745 11f38ac5e992 6b58cc319829 d43ba3a20a67 74598c83bed6 6b0e80081ab6 1553d172b0f2 33 42 44"},
+		{"../../vp9/soft/testdata/420-12.ivf", "vp09.02.10.12", "I420P12 384 bt709 40c759f59e6d da78596c7dd7 346e902febd5 4666c621d7ea 64d556bfa434 37348d6dbe72 40 44 54"},
+		{"../../vp9/soft/testdata/rgb.ivf", "vp09.01.10.08.03.01.13.00.01", "I444 384 null 2b07acf58e4d 255 255 0"},
+		{"testdata/av1-444.ivf", "av01.1.04M.08", "I444 240 bt709 c9dd17e9d1ef 237 237 237"},
+	} {
+		var chunks []string
+		for b := testFile(t, c.file)[32:]; len(b) > 12; {
+			n := binary.LittleEndian.Uint32(b)
+			chunks = append(chunks, base64.StdEncoding.EncodeToString(b[12:][:n]))
+			b = b[12+n:]
+		}
+		list, _ := json.Marshal(chunks)
+		got := codecPage(t, fmt.Sprintf(`
+			const all = [];
+			const d = new VideoDecoder({ error: (e) => all.push(e), output: (f) => all.push(f) });
+			d.configure({ codec: %q });
+			%s.forEach((c, i) => d.decode(new EncodedVideoChunk({ type: i ? "delta" : "key", timestamp: i, data: b64(c) })));
+			await d.flush();
+			const say = [all[0].format, all[0].codedWidth, all[0].colorSpace.matrix ?? "null"];
+			for (const f of all) {
+				const b = new Uint8Array(f.allocationSize());
+				await f.copyTo(b);
+				say.push(new Uint8Array(await crypto.subtle.digest("SHA-256", b)).toHex().slice(0, 12));
+			}
+			const x = new OffscreenCanvas(all[0].displayWidth, all[0].displayHeight).getContext("2d");
+			x.drawImage(all[0], 0, 0);
+			say.push(...x.getImageData(x.canvas.width / 2, x.canvas.height / 2, 1, 1).data.slice(0, 3));
+			out = say.join(" ");`, c.name, list), Options{Fetcher: inMode(t, "chromium162")})
+		if got != c.want {
+			t.Errorf("%s: %s\nwant %s", c.file, got, c.want)
+		}
+	}
+}
+
+// planar takes pictures that are smaller than they say for damaged.
+func TestPlanarShort(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		for _, tall := range []bool{false, true} {
+			for _, depth := range []int{8, 10, 12} {
+				var im yuv.Image
+				im.Make(5, 3, depth, wide, tall)
+				format, b, err := planar(&im, 8, 4)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := map[[2]bool]string{{false, false}: "I420", {false, true}: "I422"}[[2]bool{wide, tall}]
+				if want == "" {
+					want = "I444"
+				}
+				n := map[string]int{"I420": 48, "I422": 64, "I444": 96}[want]
+				if depth > 8 {
+					want, n = fmt.Sprintf("%sP%d", want, depth), 2*n
+				}
+				if format != want || len(b) != n {
+					t.Errorf("%v %v %d: %s of %d bytes, want %s of %d", wide, tall, depth, format, len(b), want, n)
+				}
+				if _, _, err := planar(&im, 4, 4); err == nil {
+					t.Error("a picture larger than its memory was taken")
+				}
+				im.CbCr = im.CbCr[:len(im.CbCr)-2*im.Stride/4]
+				if _, _, err := planar(&im, 8, 4); err == nil {
+					t.Errorf("%v %v %d: a picture without all its chroma was taken", wide, tall, depth)
+				}
+			}
+		}
+	}
 }
