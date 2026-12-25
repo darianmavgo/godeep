@@ -82,7 +82,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 		}
 	}
 	v := p.styler.Computed(n, "", st, name, used)
-	if strings.HasPrefix(name, "cursor") || strings.HasPrefix(name, "marker") || strings.HasSuffix(name, "filter") {
+	if strings.Contains(v, `url("`) {
 		v = p.wholeURLs(v)
 	}
 	switch name {

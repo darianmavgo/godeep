@@ -127,7 +127,7 @@ func (p *Page) checkAttrs(k *dom.Node) {
 		}
 		p.InlineStyle(n)
 		for _, name := range n.AttrNames() {
-			if strings.HasPrefix(name, "on") {
+			if strings.HasPrefix(name, "on") && name == dom.AttrName(name) {
 				p.handlerGiven(n, name, n.Attr[name], p.policiesFor(n))
 			}
 		}

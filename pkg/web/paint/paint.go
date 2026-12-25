@@ -216,7 +216,7 @@ func (p painter) object(st *css.Style, n *dom.Node, x0, y0, x1, y1 float64, img 
 	}
 	size := img.Bounds().Size()
 	iw, ih := float64(size.X), float64(size.Y)
-	if n != nil && n.IsPicture() {
+	if n != nil && layout.Pictured(n) {
 		iw, ih = skia.NaturalOf(img, float64(n.Density)).Size()
 	}
 	x, y, w, h := st.FitObject(x1-x0, y1-y0, iw, ih)

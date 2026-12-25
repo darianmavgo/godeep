@@ -31,7 +31,7 @@ func noPicture(n *dom.Node) bool {
 // showsAlt reports whether the img n is laid out as its text: its picture
 // failed, and it has a text or no size.
 func (e *engine) showsAlt(n *dom.Node) bool {
-	if !n.IsPicture() || !noPicture(n) {
+	if !n.IsPicture() || !noPicture(n) || e.contentPic(n) != nil {
 		return false
 	}
 	st := e.style(n)

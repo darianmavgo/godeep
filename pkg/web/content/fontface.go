@@ -73,7 +73,7 @@ func (p *Page) fontHost(op string, a []any) any {
 		switch {
 		case n >= 0 && n < len(p.webFonts):
 			p.fonts.Want(n)
-			p.loadWebFonts()
+			p.loadWanted()
 		case f != nil && !f.asked:
 			f.asked = true
 			p.getFont(webFontSrc{FontFace: f.face, script: key}, -1)

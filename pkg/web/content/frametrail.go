@@ -1,6 +1,7 @@
 package content
 
 import (
+	"cmp"
 	"slices"
 
 	"godeep/pkg/web/dom"
@@ -146,12 +147,13 @@ func (p *Page) step(s HistoryStep) {
 
 // frameSteps takes the steps that the page of f in n has made.
 func (p *Page) frameSteps(n *dom.Node, f *frame, page *Page) {
-	if f.page != page {
+	if f.page != page && (f.page != nil || p.frames[n] != f || page.holder != p) {
 		return // it is loading yet
 	}
+	shown := f.page
 	t := &f.name.trail
 	for _, s := range page.TakeSteps() {
-		if len(t.steps) == 0 || f.page != page {
+		if len(t.steps) == 0 || f.page != shown {
 			return
 		}
 		now := &t.steps[t.at]
@@ -228,7 +230,7 @@ func (p *Page) leaveBlank(n *dom.Node) {
 	}
 	if t := &f.name.trail; len(t.steps) > 0 {
 		was := t.at
-		if t.lands(aboutBlank, p.origin, f.asked || f.page != nil && !f.page.loaded) {
+		if t.lands(cmp.Or(blankOf(n), aboutBlank), p.origin, f.asked || f.page != nil && !f.page.loaded) {
 			p.joint.push(jointStep{p, n, was, was + 1})
 		}
 	}
@@ -280,6 +282,22 @@ func (p *Page) frameLeads(n *dom.Node, f *frame, page *Page) {
 			return
 		}
 		p.goFrameFrom(n, page.URL, page.Referral(page.URL, nil))
+	}
+}
+
+// stop is window.stop: the page goes nowhere, nor do the frames in it, and has
+// no load event if it is still loading.
+func (p *Page) stop() {
+	p.leadsAnew()
+	p.halted = !p.loaded
+	if n := len(p.sending); n > 0 {
+		p.sending = nil
+		p.Runtime.Post(func() { p.holdLoad(-n) })
+	}
+	for _, f := range p.frames {
+		if f.page != nil && f.bridge != nil {
+			f.page.stop()
+		}
 	}
 }
 
