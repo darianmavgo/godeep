@@ -213,6 +213,7 @@ type Page struct {
 	press             press
 	other             press // of the middle or right button
 	sel               selection
+	lights            lights
 	edits             byNode[*edit]
 	key               keyNow
 	blobs             map[string]bool                   // the addresses scripts made for blobs and still hold

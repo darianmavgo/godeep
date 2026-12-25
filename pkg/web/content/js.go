@@ -770,6 +770,9 @@ func (p *Page) refreshStyles() {
 	p.Styles = p.styler.Styles
 	p.stylesDirty = false
 	p.tellSheets()
+	if p.lights.any && res.Elements > 0 {
+		p.LightsChanged()
+	}
 	p.motions.follow.styled = p.motions.follow.styled || res.Elements > 0
 	turned := slices.ContainsFunc(res.Turned, func(mv css.Move) bool { // by a style, not by an animation
 		return p.motions.of[mover{mv.Node, ""}] == nil
@@ -2166,6 +2169,7 @@ func (p *Page) laidOut() {
 	p.placeBubble()
 	p.boxDirty = false
 	p.sel.stale = p.sel.stale || p.sel.marked || p.sel.anchor != p.sel.focus || p.lastFocused != nil
+	p.lights.stale = p.lights.stale || p.lights.any
 	p.showFirst()
 	p.findSnapping()
 	p.loadWebFonts()
@@ -2400,6 +2404,9 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 	var st *css.Style
 	if p.styler != nil {
 		st = p.styler.PartStyle(n, pseudo)
+	}
+	if st == nil && strings.HasPrefix(pseudo, "::highlight") {
+		return ""
 	}
 	if st == nil {
 		st = css.Initial()

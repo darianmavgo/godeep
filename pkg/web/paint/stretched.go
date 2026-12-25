@@ -75,7 +75,7 @@ func (p painter) flatPictures(pics []flatPicture, b *layout.Box, opacity float64
 	if b.Image != nil {
 		img, ok := skia.Raw(b.Image).(*image.NRGBA)
 		if !ok || b.Node == nil || b.Node.Tag != "canvas" && b.Node.Tag != "img" || img.Rect.Empty() ||
-			b.Focused || b.Marked != nil || hasBorder(b) || st.HasBG && st.Background.A > 0 || st.Pictured() || len(st.BoxShadows) > 0 || st.Outline.Width > 0 ||
+			b.Focused || b.Marked != nil || b.Lit != nil || hasBorder(b) || st.HasBG && st.Background.A > 0 || st.Pictured() || len(st.BoxShadows) > 0 || st.Outline.Width > 0 ||
 			boxRadius(b).Max() > 0 || st.ObjectFit != "" && st.ObjectFit != "fill" || b.ContentW <= 0 || b.ContentH <= 0 || len(b.Children)+len(b.Layers) > 0 {
 			return pics, false
 		}
