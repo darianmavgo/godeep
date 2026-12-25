@@ -1557,13 +1557,10 @@ func nodeValue(n *dom.Node) string {
 	if n == nil {
 		return ""
 	}
-	if v := n.Get("value"); v != "" || n.HasAttr("value") {
-		return v
-	}
 	if n.Tag == "textarea" {
-		return n.TextContent()
+		return n.AreaText()
 	}
-	return ""
+	return n.Get("value")
 }
 
 func setNodeValue(n *dom.Node, v string) {
@@ -1571,10 +1568,4 @@ func setNodeValue(n *dom.Node, v string) {
 		return
 	}
 	n.SetLive("value", v, true)
-	if n.Tag == "textarea" {
-		n.ReplaceChildren(nil)
-		if v != "" {
-			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
-		}
-	}
 }
