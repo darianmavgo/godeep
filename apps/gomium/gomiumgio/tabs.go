@@ -64,6 +64,7 @@ type Window struct {
 	kept      tabKeeper
 	marks     markBar
 	card      tabCard
+	loads     loadList
 	shows     int // how often a tab was shown, see Tab.shown
 	full      fullState
 	view      atomic.Pointer[viewSize]

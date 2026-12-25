@@ -32,6 +32,7 @@ type Profile struct {
 	signIns   *gomium.SignInLog      // nil: none is kept
 	forgets   forgetting
 	marks     marking
+	unlisted  unlisted
 	run       func(name string, fn func())
 	own       bool // the fetcher was made here
 

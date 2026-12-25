@@ -307,9 +307,18 @@ func (w *Tab) topBar(gtx layout.Context) layout.Dimensions {
 	}
 	button(&w.accountBtn, width-gtx.Dp(23+toolPitch), "account", true)
 	button(&w.menuBtn, width-gtx.Dp(23), "more", true)
+	end := gtx.Dp(fieldRight)
+	if l := &w.win.loads; l.buttonShown(gtx) {
+		cx := width - gtx.Dp(23+2*toolPitch)
+		end += gtx.Dp(toolPitch)
+		button(&l.btn, cx, "menudownload", true)
+		if l.active(gtx) { // PinnedActionToolbarButton's line under the icon
+			fillAt(gtx, w.pal.accent, image.Rect(cx-gtx.Dp(8), mid+gtx.Dp(14), cx+gtx.Dp(8), mid+gtx.Dp(16)))
+		}
+	}
 	x := gtx.Dp(next + fieldLeft - 23 - 2*toolPitch)
 	origin := image.Pt(x, mid-gtx.Dp(fieldH)/2)
-	sz := image.Pt(max(gtx.Dp(80), width-x-gtx.Dp(fieldRight)), gtx.Dp(fieldH))
+	sz := image.Pt(max(gtx.Dp(80), width-x-end), gtx.Dp(fieldH))
 	w.omni.rect = image.Rectangle{Min: origin, Max: origin.Add(sz)}
 	st := op.Offset(origin).Push(gtx.Ops)
 	w.field(gtx, sz)

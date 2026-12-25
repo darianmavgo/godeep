@@ -48,7 +48,7 @@ in detail is in [SettingsMap.md](SettingsMap.md) and counts here as one row for 
 | 38 | Address bar | suggestions from the search engine | built, off | source |
 | 39 | Address bar | hints on buttons when the mouse rests on them | none | source |
 | 40 | Star | a bubble with name and folder after a click | a short message | source |
-| 41 | Downloads | a button in the toolbar with progress and a bubble | a short message at the edge | source |
+| 41 | Downloads | a button in the toolbar with progress and a bubble | the same button and list; files on their way are not in it yet, nor those another window saved | partly |
 | 42 | Downloads page | pause, resume, cancel, retry | none | source |
 | 43 | Toolbar | side panel, extensions, pinned buttons | none | source |
 | 44 | Back and Forward | a list of pages when the button is held | none | source |
