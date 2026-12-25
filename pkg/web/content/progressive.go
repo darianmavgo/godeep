@@ -694,7 +694,7 @@ func (p *Page) loadPicture(n *dom.Node, arrived, quiet bool) {
 	src := p.choosePicture(n)
 	if src == "" && !arrived && p.Runtime != nil {
 		p.clearPicture(n)
-		if _, said := n.Attr["src"]; said || n.Get("srcset") != "" { // but nothing that could be loaded
+		if _, said := n.Attr["src"]; said || n.Get("srcset") != "" || isSVGPicture(n) && (n.HasAttr("href") || n.HasAttr("xlink:href")) { // but nothing that could be loaded
 			over, rt := p.imageEvents.begin(n), p.Runtime
 			rt.Begin()
 			p.spawn(func(context.Context) {
@@ -1008,7 +1008,7 @@ func (p *Page) ApplyAsyncImages() bool {
 				if p.picture(n) != nil {
 					continue // JS or an <img> claimed it meanwhile
 				}
-			} else if n.Tag == "img" && p.imageSrc(n) != j.ref {
+			} else if showsPicture(n) && p.imageSrc(n) != j.ref {
 				continue // JS changed the src; js.go loads the new one
 			}
 			p.setPicture(n, j.img)

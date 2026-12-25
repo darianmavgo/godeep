@@ -308,7 +308,7 @@ func matchPseudo(p *Pseudo, n, scope *dom.Node) bool {
 			return n.Get("placeholder") != "" && n.Get("value") == "" && n.Suggested == ""
 		}
 		if n.Tag == "textarea" {
-			return n.Get("placeholder") != "" && n.TextContent() == ""
+			return n.Get("placeholder") != "" && n.AreaText() == ""
 		}
 		return false
 	case "required":

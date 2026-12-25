@@ -136,7 +136,7 @@ func (p *Page) computedStyle(n *dom.Node, prop string, laid bool) string {
 			}
 		}
 	case "unicode-bidi":
-		if v == "normal" && css.Isolates(n) {
+		if st.Bidi == "" && css.Isolates(n) {
 			return "isolate"
 		}
 	case "min-width", "min-height":

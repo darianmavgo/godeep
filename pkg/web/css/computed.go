@@ -164,13 +164,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		}
 		return or(v, "none")
 	case "stroke-width":
-		w := or(st.SVG.Get(prop), "1px")
-		if _, err := strconv.ParseFloat(w, 64); err == nil {
-			w += "px"
-		}
-		return w
+		return st.svgText(prop, "1px")
 	case "fill-opacity", "stroke-opacity":
-		return or(st.SVG.Get(prop), "1")
+		return st.svgText(prop, "1")
 	case "stroke-linecap":
 		return or(st.SVG.Get(prop), "butt")
 	case "stroke-linejoin":
@@ -178,15 +174,15 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 	case "stroke-miterlimit":
 		return or(st.SVG.Get(prop), "4")
 	case "stroke-dasharray":
-		return or(st.SVG.Get(prop), "none")
+		return st.svgText(prop, "none")
 	case "stroke-dashoffset":
-		if v := or(st.SVG.Get(prop), "0px"); numberLen(v) == len(v) {
-			return v + "px"
-		}
-		return st.SVG.Get(prop)
+		return st.svgText(prop, "0px")
 	case "fill-rule":
 		return or(st.SVG.Get(prop), "nonzero")
 	case "color-scheme":
+		if rest, ok := strings.CutPrefix(st.ColorScheme, "only "); ok {
+			return rest + " only"
+		}
 		return or(st.ColorScheme, "normal")
 	case "opacity":
 		return cssNumber(st.Opacity)
@@ -393,7 +389,9 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 	case "container-name":
 		return or(st.ContainerName, "none")
 	case "object-position":
-		return withUnits(positionWords(or(st.ObjectPosition, "50% 50%")))
+		x, y := bgPosition(or(st.ObjectPosition, "50% 50%"))
+		at := BGPlace{X: x.at, Right: x.end, Y: y.at, Bottom: y.end}
+		return at.positionText(st, true) + " " + at.positionText(st, false)
 	case "border-horizontal-spacing":
 		return cssPx(st.BorderSpacing[0])
 	case "border-vertical-spacing":
@@ -416,14 +414,10 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 		if st.IndentEach {
 			how += " each-line"
 		}
-		if st.TextIndent.Unit == UnitPercent {
-			return cssNumber(st.TextIndent.Value) + "%" + how
-		}
-		px, _ := st.px(st.TextIndent, 0)
-		return cssPx(px) + how
+		return st.length(st.TextIndent, -1, "0px") + how
 	case "text-wrap", "text-wrap-style":
 		if prop == "text-wrap" && (st.WhiteSpace == "nowrap" || st.WhiteSpace == "pre") {
-			return "nowrap"
+			return said("nowrap", notUsual(or(st.TextWrap, "auto"), "auto"))
 		}
 		if prop == "text-wrap" && or(st.TextWrap, "auto") == "auto" {
 			return "wrap"
@@ -455,6 +449,13 @@ func (st *Style) zoomedText(prop string, used *Used) string {
 			return or(st.TransformOrigin, "50% 50%")
 		}
 		x, y := st.Origin(used.W, used.H)
+		if at := topFields(st.TransformOrigin); len(at) == 3 {
+			if l, ok := parseLen(at[2]); ok {
+				if z, _ := st.px(l, 0); z != 0 {
+					return cssPx(x) + " " + cssPx(y) + " " + cssPx(z)
+				}
+			}
+		}
 		return cssPx(x) + " " + cssPx(y)
 	case "aspect-ratio":
 		if st.AspectRatio > 0 {
@@ -640,6 +641,14 @@ func (st *Style) corner(i int) string {
 
 // length gives l in pixels, or as it is written if it is a percentage and
 // base is -1.
+// svgText is the property prop of a drawing, whose usual value is usual.
+func (st *Style) svgText(prop, usual string) string {
+	if v, ok := st.valueOf(prop, or(st.SVG.Get(prop), usual)); ok {
+		return v
+	}
+	return usual
+}
+
 func (st *Style) length(l Length, base float64, auto string) string {
 	switch {
 	case l.Unit == UnitAuto:

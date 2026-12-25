@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -86,7 +87,6 @@ func (n *Node) Namespace(prefix string) (string, bool) {
 	}
 	return "", prefix == ""
 }
-
 
 // ParseXML makes a document from XML. If s has an error, the document has what
 // comes before it and a parsererror element that says what is wrong, as in
@@ -287,8 +287,25 @@ func (n *Node) writeXML(b *strings.Builder, ns string, known []string) {
 			b.WriteString(" " + p + `="` + xmlAttrEscaper.Replace(LongNS(n.NS)) + `"`)
 			known = append(known[:len(known):len(known)], p)
 		}
+		spaces := 0
 		for _, k := range n.AttrNames() {
-			b.WriteString(" " + k + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
+			name := AttrName(k)
+			if space := n.AttrSpace(k); space != "" && space != xmlnsURI {
+				p, _, has := strings.Cut(name, ":")
+				switch {
+				case space == xmlNS:
+					p = "xml"
+				case !has: // no name of it says so
+					spaces++
+					p = "ns" + strconv.Itoa(spaces)
+				}
+				if d := "xmlns:" + p; p != "xml" && !n.HasAttr(d) && !contains(known, d) {
+					b.WriteString(" " + d + `="` + xmlAttrEscaper.Replace(space) + `"`)
+					known = append(known[:len(known):len(known)], d)
+				}
+				name = p + ":" + name[strings.IndexByte(name, ':')+1:]
+			}
+			b.WriteString(" " + name + `="` + xmlAttrEscaper.Replace(n.Attr[k]) + `"`)
 			if strings.HasPrefix(k, "xmlns:") {
 				known = append(known[:len(known):len(known)], k)
 			} else if k == "xmlns" {

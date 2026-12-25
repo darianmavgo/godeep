@@ -470,12 +470,20 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 			case "file":
 				p.chooseFiles(cur)
 				return res
-			case "button", "range":
+			case "button":
+				byLabel = true // a label around it isn't meant, but a link is
+				continue
+			case "range":
 				return res
 			}
 		}
 		if cur.Tag == "button" {
 			bt := strings.ToLower(strings.TrimSpace(cur.Get("type")))
+			// One that has nothing to do leaves the click to the link around it.
+			if !css.Disabled(cur) && (bt == "button" || associatedForm(p.Doc, cur) == nil) && !cur.HasAttr("popovertarget") && !cur.HasAttr("commandfor") {
+				byLabel = true // a label isn't meant
+				continue
+			}
 			if bt == "" || bt == "submit" {
 				if form := associatedForm(p.Doc, cur); form != nil {
 					p.activateFormSubmit(form, cur, &res)
@@ -506,6 +514,9 @@ func (p *Page) activate(target *dom.Node, docX, docY float64, currentFocus *dom.
 				return res
 			}
 			if isJavaScript(rawHref) {
+				if !p.NewTab && p.elsewhere(cur, "", rawHref, nil) {
+					return res
+				}
 				p.RunAddress(rawHref, false)
 				if p.ConsumeDOMChanged() {
 					res.Changed = true
@@ -796,13 +807,7 @@ func (p *Page) Tick() (dirty bool, nextWait time.Duration, wantsFrame bool) {
 		return imgs || !p.motions.shown && p.moving.moved, left, false
 	}
 	p.tellResized()
-	if p.scrollY != p.tickScrollY {
-		p.seen.closed = true
-		p.tickScrollY = p.scrollY
-		_, _ = p.Runtime.Call("__dispatchEventByID", p.JSDOM.ID(p.Doc), "scroll", true)
-		_, _ = p.Runtime.Call("__scheduleObserverCheck")
-	}
-	p.tellScrolled()
+	left = minWait(left, p.tellScrolled(time.Now()))
 	p.follow()
 	p.readMail()
 	p.tellViolations()
@@ -1346,7 +1351,7 @@ func (p *Page) queueFormSubmit(form, submitter *dom.Node) {
 		at = post.URL
 	}
 	if isJavaScript(at) {
-		if p.Runtime != nil {
+		if p.EnsureJS() == nil && !p.elsewhere(form, target, at, nil) {
 			p.Runtime.Post(func() { p.RunAddress(at, false) })
 		}
 		return
@@ -1557,13 +1562,10 @@ func nodeValue(n *dom.Node) string {
 	if n == nil {
 		return ""
 	}
-	if v := n.Get("value"); v != "" || n.HasAttr("value") {
-		return v
-	}
 	if n.Tag == "textarea" {
-		return n.TextContent()
+		return n.AreaText()
 	}
-	return ""
+	return n.Get("value")
 }
 
 func setNodeValue(n *dom.Node, v string) {
@@ -1571,10 +1573,4 @@ func setNodeValue(n *dom.Node, v string) {
 		return
 	}
 	n.SetLive("value", v, true)
-	if n.Tag == "textarea" {
-		n.ReplaceChildren(nil)
-		if v != "" {
-			_ = n.InsertBefore(&dom.Node{Type: dom.TypeText, Text: v, Owner: n.Document()}, nil)
-		}
-	}
 }

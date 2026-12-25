@@ -42,7 +42,13 @@
     get cancelable() { checkEvent(this); return this[X].cancelable; }
     get composed() { checkEvent(this); return this[X].composed; }
     get defaultPrevented() { checkEvent(this); return this[X].canceled; }
-    get timeStamp() { checkEvent(this); return this[X].timeStamp; }
+    get timeStamp() {
+      if (this && !this[X] && _int.__isFar(this)) { // the getter of one page, for an event of another
+        const to = {};
+        _int.__farCall("__stamp", this, to);
+        if (to.at !== undefined) return to.at;
+      }
+      checkEvent(this); return this[X].timeStamp; }
     get returnValue() { checkEvent(this); return !this[X].canceled; }
     set returnValue(v) { checkEvent(this); if (!v) this.preventDefault(); }
     get cancelBubble() { checkEvent(this); return this[X].stop; }
@@ -298,6 +304,15 @@
       this[X].data = String(data);
     },
   });
+  let texting = false;
+  more(sub("TextEvent", UIEvent, { data: "" }, null, () => { if (!texting) throw new TypeError("Illegal constructor"); }).prototype, {
+    initTextEvent(type, bubbles = false, cancelable = false, view = null, data = "undefined") {
+      if (this[X].dispatching) return;
+      this.initUIEvent(type, bubbles, cancelable, view, 0);
+      this[X].data = String(data);
+    },
+  });
+  _int.__textEvent = () => { texting = true; try { return new g.TextEvent(""); } finally { texting = false; } };
   const spots = { identifier: 0, target: null, screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, radiusX: 0, radiusY: 0, rotationAngle: 0, force: 0 };
   class Touch {
     constructor(init) {
@@ -407,7 +422,10 @@
   // passedOn: it is the click from on its label.
   const sendTimed = _int.__sendTimed = (el, ev, passedOn = false) => {
     const done = _int.__timeEvent?.(el, ev, passedOn);
-    try { return _int.__dispatchTo(el, ev); } finally { done?.(ev[X].target); }
+    try { return _int.__dispatchTo(el, ev); } finally {
+      const at = ev[X].first;
+      done?.(at?.nodeType && _int.__inShadow?.(at) ? null : at);
+    }
   };
   define(_int, "__userEvent", userEvent);
   // __userInput dispatches one trusted event and reports whether it was
@@ -421,7 +439,8 @@
   // changed. With gone, what the pointer was over was taken out of the page:
   // oldEl, which it was in, hears of no pointerout.
   define(_int, "__userHover", (oldEl, newEl, init, button = -1, was = init, gone = false) => {
-    const chain = (n) => { const a = []; for (let c = n; c && c.nodeType === 1; c = c.parentNode) a.push(c); return a; };
+    // The document is one of them, and so are slots and the hosts of shadow trees.
+    const chain = (n) => { const a = []; for (let c = n?.isConnected ? n : null; c?.nodeType; c = _int.__eventParent(c)) if (c.nodeType !== 11) a.push(c); return a; };
     const oldC = chain(oldEl), newC = chain(newEl);
     const left = oldC.filter((n) => !newC.includes(n)), entered = newC.filter((n) => !oldC.includes(n)).reverse();
     for (const kind of ["pointer", "mouse"]) {
@@ -516,6 +535,7 @@
         const C = g[ev[Symbol.toStringTag]], copy = new (typeof C === "function" && C.prototype instanceof Event ? C : Event)(ev.type, ev);
         const ok = dispatch(self, copy);
         if (!ok) ev.preventDefault();
+        _int.__farCall("__sent", ev, self);
         return ok;
       }
       if (!(ev instanceof Event)) throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
@@ -551,15 +571,40 @@
     ev[X].type = type;
   }
 
-  // window.event is what a listener is hearing now. An event in a shadow tree
-  // isn't told of. A page may have an event of its own.
-  let now = null;
+  // window.event is what a listener is hearing now. One in a shadow tree changes
+  // nothing about it, and one of another page is that page's. A page may have an
+  // event of its own.
+  let now;
+  const call = (cb, target, ev) => {
+    if (typeof cb === "function") { cb.call(target, ev); return; }
+    const f = cb.handleEvent;
+    if (typeof f === "function") f.call(cb, ev); // Chromium says nothing about another
+  };
+  // __hear calls a listener that is of this page, for an event of another one.
+  // What it throws is this page's to tell.
+  _int.__hear = (cb, target, ev, shown) => {
+    if (_int.__gone) return;
+    const was = now;
+    if (shown) now = ev;
+    try { call(cb, target, ev); } catch (e) {
+      // V8 throws this where the call is made.
+      if (_int.__isFar(e) && /on a proxy that has been revoked$/.test(e.message)) e = new TypeError(e.message);
+      _int.__reportErrorOf(cb, e);
+    }
+    now = was;
+  };
+  // A handler of this page may be another page's to call.
+  const outer = [];
+  _int.__nowHears = (_, ev) => { if (ev) { outer.push(now); now = ev; } else now = outer.pop(); };
+  _int.__stamp = (ev, to) => { if (ev?.[X]) to.at = ev[X].timeStamp; };
+  // __sent is for an event of this page that another page's target has got.
+  _int.__sent = (ev, target) => { if (ev?.[X]) ev[X].target = target; };
   Object.defineProperty(g, "event", { configurable: true, enumerable: true,
-    get() { return now === null || now[X].current?.nodeType === 1 && _int.__inShadow?.(now[X].current) ? undefined : now; },
+    get() { return now; },
     set(v) { Object.defineProperty(g, "event", { value: v, writable: true, configurable: true, enumerable: true }); } });
 
   // invokeType calls the listeners of target that are for capturing, or those
-  // that are not, and reports whether there is one.
+  // that are not, or all of them (null), and reports whether there is one.
   function invokeType(target, ev, phase, capture) {
     let found = false;
     if (_int.__gone) return false; // a frame that is no longer there
@@ -573,26 +618,27 @@
     ev[X].current = target;
     ev[X].phase = phase;
     if (list && list.length) {
-      const was = now;
-      now = ev;
+      const hidden = ev[X].across?.hidden[ev[X].at];
       for (const l of list.slice()) {
         if (l.removed || _int.__gone) continue;
-        if (l.capture !== capture) continue;
+        if (moved !== null && moved.get(target)?.ownerDocument?.defaultView === null) break; // it is of a frame now that is gone
+        if (l.capture !== capture && capture !== null) continue;
         found = true;
         if (l.once) target.removeEventListener(ev[X].type, l.cb, { capture: l.capture });
         ev[X].passive = l.passive;
-        try {
-          if (typeof l.cb === "function") l.cb.call(target, ev);
-          else {
-            const f = l.cb.handleEvent;
-            if (typeof f !== "function") throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': The provided callback is not callable.");
-            f.call(l.cb, ev);
-          }
-        } catch (e) { _int.__reportErrorOf(l.cb, e); }
+        const was = now;
+        if (_int.__isFar(l.cb)) _int.__farCall("__hear", l.cb, target, ev, !hidden);
+        else {
+          const f = hidden ? undefined : l.cb[F]?.v, far = f && _int.__isFar(f);
+          if (far) _int.__farCall("__nowHears", f, ev); else if (!hidden) now = ev;
+          try { call(l.cb, target, ev); } catch (e) { _int.__reportErrorOf(far ? f : l.cb, e); }
+          if (far) _int.__farCall("__nowHears", f, null);
+        }
+        if (ev[X].trusted) _int.__checkpoint(); // promises go on before the next listener
+        now = was;
         ev[X].passive = false;
         if (ev[X].stopNow) break;
       }
-      now = was;
     }
     return found;
   }
@@ -602,7 +648,7 @@
   const scripted = (self, ev) => {
     ev[X].trusted = false;
     const ok = dispatch(self, ev);
-    if (ok && ev[X].type === "click" && ev instanceof MouseEvent && _int.__activate) _int.__activate(self, ev);
+    if (ok && !stopped(ev) && ev[X].type === "click" && ev instanceof MouseEvent && _int.__activate) _int.__activate(self, ev);
     return ok;
   };
   define(_int, "__scripted", scripted);
@@ -613,8 +659,10 @@
   _int.__dispatchTo = (target, ev) => {
     if (moved?.get(target) || !(ev instanceof Event)) return target.dispatchEvent(ev); // of another page
     ev[X].trusted = true;
-    return dispatch(target, ev);
+    return dispatch(target, ev) && !stopped(ev);
   };
+  // stopped is whether a click has been cancelled by its other name.
+  const stopped = (ev) => ev[X].type === "click" && ev[X].handled && !ev[X].box;
 
   // dispatch is Chromium's EventDispatcher: listeners for capturing from the
   // window down, the others from the target up. In a shadow tree and at its host
@@ -626,7 +674,15 @@
     x.target = x.first = target;
     const path = [target];
     for (let p = _int.__eventParent(target, ev, target); p; p = _int.__eventParent(p, ev, target)) path.push(p);
-    const across = _int.__across(path, x.relatedTarget ?? null);
+    // The source of a command and the like has the path end where a related
+    // target would, but not at the target itself.
+    let rel = x.relatedTarget ?? null;
+    if (rel === null) {
+      rel = x.from ?? x.submitter ?? (x.type === "interest" || x.type === "loseinterest" ? x.source : null) ?? null;
+      if (rel !== null && (rel.nodeType !== 1 || rel.ownerDocument !== target.ownerDocument)) rel = null;
+      if (rel !== null && _int.__retarget(rel, target) === target) rel = target;
+    }
+    const across = _int.__across(path, rel);
     x.path = x.was = path; // was stays for what comes after the dispatch
     x.across = across;
     if (across?.none) { // it comes from inside of target
@@ -640,9 +696,13 @@
       const phase = i === 0 || across !== null && across.targets[i] === path[i] ? 2 : capture ? 1 : 3;
       if (phase !== 3 || x.bubbles) invoke(path[i], ev, phase, capture);
     };
-    for (let i = path.length - 1; i >= 0 && !x.stop; i--) at(i, true);
+    // A target that isn't a node has its listeners called in the order they
+    // were added, whichever phase they are for.
+    const node = target.nodeType !== undefined;
+    for (let i = path.length - 1; i >= (node ? 0 : 1) && !x.stop; i--) at(i, true);
+    if (!node && !x.stop) at(0, null);
     const up = x.bubbles || across !== null ? path.length : 1;
-    for (let i = 0; i < up && !x.stop; i++) at(i, false);
+    for (let i = node ? 0 : 1; i < up && !x.stop; i++) at(i, false);
     if (across !== null) {
       x.target = across.clear ? null : across.targets[path.length - 1];
       if (x.relatedTarget) x.relatedTarget = across.clear ? null : across.related[path.length - 1];
@@ -652,8 +712,17 @@
     ev[X].current = null;
     ev[X].phase = 0;
     ev[X].stop = false; ev[X].stopNow = false;
-    if (done) done(ev[X].canceled);
-    return !ev[X].canceled;
+    x.handled = x.box = false;
+    if (done && (x.canceled || !done.late)) { done(x.canceled); x.handled = x.box = true; }
+    else if (x.type === "click" && !x.canceled && ev instanceof MouseEvent && target.nodeType === 1) {
+      // The old name of the activation, which can stop it.
+      const old = new UIEvent("DOMActivate", { bubbles: x.bubbles, cancelable: true, composed: x.composed, view: g, detail: x.detail });
+      old[X].trusted = x.trusted;
+      dispatch(target, old);
+      x.handled = old[X].canceled;
+      if (done && !x.handled) done(false);
+    }
+    return !x.canceled;
   }
   define(_int, "__dispatch", dispatch);
   define(_int, "__eventParent", () => null);
@@ -670,6 +739,7 @@
   // Text is an attribute's, of which a function is made when it is first needed.
   // If that fails there is no handler, but its place is kept.
   class Text { constructor(src) { this.src = src; } }
+  const F = _int.__secret("handler");
   const nameOf = (type) => "on" + (type.startsWith("webkit") ? type.toLowerCase() : type);
   const handler = (o, type) => {
     const h = o[H]?.[type];
@@ -693,7 +763,7 @@
       return;
     }
     if (h.cb) return;
-    hear.call(o, type, h.cb = function (ev) {
+    h.cb = function (ev) {
       const f = handler(o, type);
       if (typeof f !== "function") return;
       if (type === "error" && o === g && ev instanceof g.ErrorEvent) {
@@ -706,7 +776,9 @@
         ev.preventDefault();
         if (ev[X].text === "") ev[X].text = String(r);
       } else if (r === false) ev.preventDefault();
-    });
+    };
+    h.cb[F] = h;
+    hear.call(o, type, h.cb);
     const list = first && o[L]?.get(type);
     if (list) list.unshift(list.pop());
   };

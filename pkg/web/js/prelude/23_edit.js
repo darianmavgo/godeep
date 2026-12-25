@@ -11,6 +11,7 @@
   const doc = g.document, selection = g.getSelection();
   // ownStyle sets the attribute style, also where the policy of the page is against it.
   const ownStyle = _int.__ownStyle;
+  const T = _int.__tt;
   const setAttr = (el, name, v) => (name === "style" ? ownStyle(el, v) : el.setAttribute(name, v));
   const Text = g.Text, Range = g.Range;
 
@@ -794,7 +795,7 @@
   };
   const insertHTML = (host, html) => {
     cutSelected(host);
-    const f = selection.getRangeAt(0).createContextualFragment(html), all = Array.from(f.childNodes);
+    const f = T.contextual(selection.getRangeAt(0), html), all = Array.from(f.childNodes);
     if (!all.length) return;
     const n = selection.focusNode, o = selection.focusOffset, block = blockOf(n, host);
     const hold = !isText(n) && n.childNodes[o];
@@ -874,7 +875,7 @@
     if (e && selection.rangeCount && !selection.focusNode.isConnected) _int.__focusedArea(e);
     return selection.rangeCount ? hostOf(selection.focusNode) : null;
   };
-  const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo" };
+  const fields = { inserttext: "insertText", delete: "delete", forwarddelete: "forwardDelete", selectall: "selectAll", undo: "undo", redo: "redo", inserthtml: "insertHTML", insertparagraph: "insertParagraph", insertlinebreak: "insertLineBreak" };
   const P = g.Document.prototype;
   const method = (name, f) => Object.defineProperty(P, name, { value: f, writable: true, enumerable: true, configurable: true });
   // __userClip tells of what the user copies, cuts or pastes. It gives "own " and
@@ -890,7 +891,7 @@
     if (this !== doc) return false;
     name = String(name).toLowerCase();
     if (name !== "copy" && _int.__context()) return name === "cut" || name === "paste";
-    value = value === undefined || value === null ? "" : String(value);
+    value = value === undefined || value === null ? "" : name === "inserthtml" ? T.text("TrustedHTML", value, "Failed to execute 'execCommand' on 'Document': ", "Document execCommand") : String(value);
     if (name in clip) {
       const e = field(), s = e ? e.value.slice(e.selectionStart, e.selectionEnd) : String(selection);
       const data = _int.__transfer("writable");
@@ -903,6 +904,7 @@
       return true;
     }
     const e = field();
+    if (e && name === "inserthtml") { const t = doc.createElement("template"); t.innerHTML = value; value = t.content.textContent; }
     if (e && name in fields) return rawD("fieldCommand", idOf(e), fields[name], value) === true;
     const h = target();
     if (h && styling.test(name) && plain(h)) return false;

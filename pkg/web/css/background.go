@@ -116,7 +116,7 @@ func (b *BGPlace) setX(v string) {
 }
 
 func (b *BGPlace) setY(v string) {
-	f := strings.Fields(v)
+	f := tokenize(v)
 	x, y := bgPosition(v)
 	if l, ok := parseLen(v); ok && len(f) == 1 {
 		x.at, y = l, bgSpot{at: l}

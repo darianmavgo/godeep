@@ -64,6 +64,16 @@ func (e *engine) wraps(n *dom.Node) bool {
 	return st == nil || st.WhiteSpace != "nowrap" && st.WhiteSpace != "pre"
 }
 
+// startsBefore reports whether there is an element's start right before atoms[i].
+func startsBefore(atoms []atom, i int) bool {
+	for i--; i >= 0 && (atoms[i].kind == atomGap || atoms[i].kind == atomFloat); i-- {
+		if atoms[i].kind == atomGap && !atoms[i].shuts {
+			return true
+		}
+	}
+	return false
+}
+
 // canBreak reports whether a line can end before atoms[i].
 func canBreak(atoms []atom, i int) bool {
 	if i == 0 {
@@ -73,11 +83,28 @@ func canBreak(atoms []atom, i int) bool {
 	if a.kind == atomFloat {
 		return false
 	}
+	next := i
 	i--
 	for i > 0 && atoms[i].kind == atomFloat {
 		i--
 	}
 	p := &atoms[i]
+	// An element that starts here goes to the next line with what is in it.
+	if a.kind == atomGap && !a.shuts && p.kind != atomSpace && p.kind != atomChance && p.kind != atomBreak {
+		if startsBefore(atoms, next) {
+			return false
+		}
+		for next++; next < len(atoms) && (atoms[next].kind == atomGap || atoms[next].kind == atomFloat); next++ {
+		}
+		if next == len(atoms) {
+			return false
+		}
+		if n := &atoms[next]; (n.brk && !n.shy) || n.apart || n.kind == atomImage || n.kind == atomBox {
+			a = n
+		}
+	} else if a.kind != atomGap && !a.shy && startsBefore(atoms, next) {
+		return false
+	}
 	switch {
 	case p.kind == atomBreak || a.apart:
 		return true

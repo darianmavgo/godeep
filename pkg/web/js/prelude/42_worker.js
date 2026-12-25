@@ -53,7 +53,10 @@
     else name = "#<" + ((x.constructor && x.constructor.name) || "Object") + ">";
     return new DOMException(what + name + " could not be cloned.", "DataCloneError");
   };
-  const take = (value, moved, side, what, stored) => {
+  // An object of another page is packed by that one, unless it is a plain one
+  // or an array: only is for that, and has take give nothing for those.
+  const { __isFar: isFar, __packFar: packFar } = _int;
+  const take = (value, moved, side, what, stored, only) => {
     const seen = new Map();
     const names = (x, keys) => {
       const out = [];
@@ -70,6 +73,14 @@
       }
       if (x === null) return null;
       if (seen.has(x)) return ["r", seen.get(x)];
+      if (isFar?.(x)) {
+        const packed = packFar(x, what, !!stored);
+        if (packed) {
+          if (packed[0] === "!") throw new DOMException(packed.slice(1), "DataCloneError");
+          seen.set(x, seen.size);
+          return ["Z", packed.slice(1)];
+        }
+      }
       if (_int.__isShared(x) || x instanceof WebAssembly.Memory && _int.__isShared(x.buffer)) throw new DOMException(what + "SharedArrayBuffer transfer requires self.crossOriginIsolated.", "DataCloneError");
       if (isBuffer(x)) {
         seen.set(x, seen.size);
@@ -100,6 +111,7 @@
       if (x instanceof MessagePort) throw new DOMException(what + "A MessagePort could not be cloned because it was not transferred.", "DataCloneError");
       seen.set(x, seen.size);
       if (Array.isArray(x)) {
+        if (only && seen.size === 1) return undefined;
         const keys = Object.keys(x);
         if (keys.length !== x.length) return ["a", x.length, names(x, keys)];
         const out = new Array(x.length);
@@ -140,6 +152,7 @@
         throw cannot(what, x);
       }
       if (x instanceof WeakMap || x instanceof WeakSet || x instanceof Promise || x.nodeType && x instanceof EventTarget) throw cannot(what, x);
+      if (only && seen.size === 1) return undefined;
       return ["O", names(x, Object.keys(x))];
     };
     const bytes = (b) => {
@@ -194,6 +207,7 @@
           return out;
         }
         case "S": out = new Set(); seen.push(out); for (const v of t[1]) out.add(walk(v)); return out;
+        case "Z": out = got(t[1])[0]; break;
         case "D": out = new Date(walk(t[1])); break;
         case "R": out = new RegExp(t[1], t[2]); break;
         case "w": out = Object(walk(t[1])); break;
@@ -372,6 +386,12 @@
     }
   };
   define(_int, "__pack", (what, value, transfer, stored) => sent(what, value, transfer, true, undefined, stored));
+  define(_int, "__packOwn", (x, what, stored) => {
+    try {
+      const tree = take(x, new Map(), null, what, stored, true);
+      return tree && "=\u0001" + JSON.stringify([tree, [], 0]);
+    } catch (e) { return "!" + (e instanceof DOMException ? e.message : what + String(e)); }
+  });
   define(_int, "__unpack", (m, more) => eventOf(m, more));
   define(_int, "__unpackValue", (m) => got(m)[0]);
 
@@ -548,7 +568,7 @@
       if (!arguments.length) throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
       super();
       const o = options ?? {};
-      this.#id = start("dedicated", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      this.#id = start("dedicated", this, _int.__tt.text("TrustedScriptURL", url, "Failed to construct 'Worker': ", "Worker constructor"), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
       workers.set(this.#id, this);
     }
     postMessage(message, transfer) {
@@ -565,7 +585,7 @@
       if (!arguments.length) throw new TypeError("Failed to construct 'SharedWorker': 1 argument required, but only 0 present.");
       super();
       const o = options === null || options === undefined ? {} : typeof options === "object" ? options : { name: String(options) };
-      const id = start("shared", this, String(url), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
+      const id = start("shared", this, _int.__tt.text("TrustedScriptURL", url, "Failed to construct 'SharedWorker': ", "SharedWorker constructor"), String(o.type ?? "classic"), String(o.name ?? ""), String(o.credentials ?? "same-origin"));
       const { port1, port2 } = new MessageChannel();
       this.#port = port1;
       workers.set(id, this);
@@ -636,7 +656,12 @@
     return C;
   };
   define(_int, "__portLeave", leave);
+  const Violation = g.SecurityPolicyViolationEvent;
   _int.__becomeWorker = (kind, name, href, type) => {
+    _int.__violation = (directive, blocked, text, only, sourceFile, lineNumber, columnNumber, sample) => {
+      _int.__dispatchTo(g, new Violation("securitypolicyviolation", { bubbles: true, composed: true, documentURI: href,
+        violatedDirective: directive, effectiveDirective: directive, blockedURI: blocked, originalPolicy: text, disposition: only ? "report" : "enforce", statusCode: 200, sourceFile, lineNumber, columnNumber, sample }));
+    };
     delete _int.__becomeWorker;
     if (kind === "worklet") { // name is an object to give the tools of audioworklet.js to
       for (const k of Object.getOwnPropertyNames(g)) {
@@ -699,10 +724,12 @@
       const [message, filename, line, col] = info || ["Script error.", "", 0, 0];
       return host("worker", "error", message, filename, line, col) === true;
     };
+    const T = _int.__tt;
     const methods = {
       importScripts(...urls) {
         const what = "Failed to execute 'importScripts' on 'WorkerGlobalScope': ";
         if (type === "module") throw new TypeError(what + "Module scripts don't support importScripts().");
+        urls = urls.map((u) => T.text("TrustedScriptURL", u, what, "WorkerGlobalScope importScripts"));
         const list = urls.map((u) => { try { return new URL(String(u), at.href); } catch (_) { throw new DOMException(what + "The URL '" + u + "' is invalid.", "SyntaxError"); } });
         for (const u of list) {
           const src = host("worker", "import", u.href);
