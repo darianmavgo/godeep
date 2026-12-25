@@ -382,6 +382,7 @@ type Page struct {
 	retexted            []*dom.Node // what TextChanged was told of since the last styles
 	shifted             float64     // TakeShift
 	svgCache            map[*dom.Node]svgState
+	svgHits             svgHits // see svgPart
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since

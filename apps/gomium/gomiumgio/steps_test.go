@@ -183,7 +183,7 @@ func TestStoppedLoadKeepsForward(t *testing.T) {
 	w.goBack(-1)
 	b.title("pop false / null 2")
 	w.navigate("https://app.test/file", true)
-	if !b.wait(5*time.Second, func() bool { return w.downloadToast.visible }) {
+	if !b.wait(5*time.Second, func() bool { return len(b.win.loads.rows) > 0 }) {
 		t.Fatal("no download")
 	}
 	if len(w.history) != 2 || w.at != 0 || !w.can(1) {

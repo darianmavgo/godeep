@@ -1693,9 +1693,11 @@
   const extra = new WeakMap(); // per-element JS state: classList, style, dataset, shadow, values
   const ex = (el) => { checkNode(el); let e = extra.get(el); if (!e) extra.set(el, (e = {})); return e; };
 
-  // Scrolling. The root element stands for the window.
+  // Scrolling. The root element stands for the window, in quirks mode the body.
   const num = (v) => { v = Number(v); return Number.isFinite(v) ? v : 0; };
-  const isWindow = (el) => el === g.document.documentElement;
+  const isWindow = (el) => { const n = el[LN]; return (n === "html" || n === "body" || el === g.document.documentElement) && el === g.document.scrollingElement; };
+  // still is the root element where the body stands for the window: it stays where it is.
+  const still = (el) => el === g.document.documentElement && el !== g.document.scrollingElement;
   const scrollAt = (el) => {
     if (!isWindow(el)) return call("scrolled", checkNode(el));
     const v = call("viewport");
@@ -1709,7 +1711,7 @@
       const at = scrollAt(el);
       x ??= at[0]; y ??= at[1];
     }
-    if (isWindow(el)) g.scrollTo(num(x), num(y)); else call("scrollElement", id, num(x), num(y));
+    if (isWindow(el)) g.scrollTo(num(x), num(y)); else if (!still(el)) call("scrollElement", id, num(x), num(y));
   };
   // intoView scrolls all that el is in until it can be seen.
   // focus: what can be seen in part goes to the nearest edge, and only up or
@@ -1724,9 +1726,9 @@
       if (a >= lo && b <= hi || a < lo && b > hi) return 0;
       return (a < lo) === (b - a <= hi - lo) ? a - lo : b - hi;
     };
-    const root = g.document.documentElement;
+    const root = g.document.documentElement, view = g.document.scrollingElement;
     for (let p = el.parentNode; p; p = p.parentNode || p.host) {
-      if (p.nodeType !== 1 || p === root) continue;
+      if (p.nodeType !== 1 || p === root || p === view) continue;
       if (p.scrollHeight <= p.clientHeight && p.scrollWidth <= p.clientWidth) continue;
       const r = el.getBoundingClientRect(), q = p.getBoundingClientRect();
       const x = q.left + p.clientLeft, y = q.top + p.clientTop;
@@ -4331,7 +4333,7 @@
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
     get pointerLockElement() { return null; }
-    get scrollingElement() { return this.documentElement; }
+    get scrollingElement() { return wrap(rawD("scroller", this[ID])); }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
       if (this[IMPL]) return this[IMPL];

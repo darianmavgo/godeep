@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/io/key"
 	"gioui.org/io/pointer"
 )
@@ -44,7 +45,14 @@ func TestContextMenu(t *testing.T) {
 		done <- name
 		return name, nil
 	}
-	w.win.tab().opt = w.opt
+	var windows []*Window
+	w.opt.CopiesPictures = true
+	w.opt.NewWindow = func(target string, made func(*Window)) {
+		to := New(theme(), Options{Close: func() {}}, target)
+		made(to)
+		windows = append(windows, to)
+	}
+	w.win.tab().opt, w.win.opt = w.opt, w.opt
 	r := newRig(image.Pt(1000, 900))
 	run := func(n int) {
 		for range n {
@@ -94,10 +102,10 @@ func TestContextMenu(t *testing.T) {
 	}
 	for _, c := range []struct{ at, pick, want string }{
 		{"page", "", "[Back], [Forward], Reload, | Save as..., | View page source, Inspect,"},
-		{"link", "", "Open link in new tab, | Save link as..., Copy link address, | Inspect,"},
-		{"mail", "", "Open link in new tab, | [Save link as...], Copy email address, | Inspect,"},
-		{"img", "", "Open image in new tab, Save image as..., Copy image address, | Inspect,"},
-		{"both", "", "Open link in new tab, | Save link as..., Copy link address, | Open image in new tab, Save image as..., Copy image address, | Inspect,"},
+		{"link", "", "Open link in new tab, Open link in new window, | Save link as..., Copy link address, | Inspect,"},
+		{"mail", "", "Open link in new tab, Open link in new window, | [Save link as...], Copy email address, | Inspect,"},
+		{"img", "", "Open image in new tab, Save image as..., Copy image, Copy image address, | Inspect,"},
+		{"both", "", "Open link in new tab, Open link in new window, | Save link as..., Copy link address, | Open image in new tab, Save image as..., Copy image, Copy image address, | Inspect,"},
 		{"field", "", "[Undo], [Redo], | [Cut], [Copy], Paste, Paste as plain text, Select all, | Inspect,"},
 		{"empty", "", "[Undo], [Redo], | [Cut], [Copy], Paste, Paste as plain text, [Select all], | Inspect,"},
 		{"fixed", "", "[Back], [Forward], Reload, | Save as..., | View page source, Inspect,"},
@@ -105,7 +113,7 @@ func TestContextMenu(t *testing.T) {
 		{"text", "text", "Copy, Search Google for “selected words are here”, | Inspect,"},
 		{"page", "text", "[Back], [Forward], Reload, | Save as..., | View page source, Inspect,"},
 		{"address", "address", "Copy, Go to www.example.org/there, | Inspect,"},
-		{"canvas", "", "Save image as..., | Inspect,"},
+		{"canvas", "", "Save image as..., Copy image, | Inspect,"},
 		{"own", "", ""},
 	} {
 		eval(`pick("` + c.pick + `")`)
@@ -170,6 +178,47 @@ func TestContextMenu(t *testing.T) {
 	press("T")
 	if n := len(w.win.tabs); n != 2 || w.win.cur != 0 {
 		t.Errorf("Open link in new tab: %d tabs, tab %d shown", n, w.win.cur)
+	}
+
+	// A window of its own, by the menu and by Shift and a click.
+	right("link")
+	press("W")
+	if len(windows) != 1 || windows[0].Tabs() != 1 || windows[0].tab().currentURL() != "https://example.org/a?b=1&c=2" || windows[0].tab().can(-1) {
+		t.Fatalf("Open link in new window: %d windows", len(windows))
+	}
+	for _, kind := range []pointer.Kind{pointer.Move, pointer.Press, pointer.Release} {
+		e := pointer.Event{Kind: kind, Source: pointer.Mouse, Modifiers: key.ModShift, Position: f32.Pt(30, y["link"])}
+		if kind == pointer.Press {
+			e.Buttons = pointer.ButtonPrimary
+		}
+		r.router.Queue(e)
+		run(3)
+	}
+	if len(windows) != 2 || windows[1].tab().currentURL() != "https://example.org/a?b=1&c=2" || len(w.win.tabs) != 2 {
+		t.Errorf("Shift and a click: %d windows, %d tabs", len(windows), len(w.win.tabs))
+	}
+	for _, to := range windows {
+		to.Closed()
+	}
+
+	// The clipboard, which has the text that was cut.
+	r.router.WriteClipboard()
+	right("canvas")
+	press("Y")
+	for range 100 {
+		run(1)
+		if mime, file, ok := r.router.WriteClipboard(); ok {
+			img, err := png.Decode(bytes.NewReader(file))
+			if mime != "image/png" || err != nil || img.Bounds().Size() != image.Pt(40, 5) {
+				t.Errorf("Copy image: %s, %v", mime, err)
+			}
+			saved["copied"] = file
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if saved["copied"] == nil {
+		t.Error("Copy image copies nothing")
 	}
 
 	// Files.

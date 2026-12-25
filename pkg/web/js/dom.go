@@ -1311,6 +1311,27 @@ func (d *DOM) call(a []any) (res any, err error) {
 		return out, nil
 	case "meet": // the root, a rectangle, the two margins, whether to look for what hides it
 		return d.meet(n, arg(1), arg(2), arg(3), arg(4), arg(5) == true), nil
+	case "toPx": // a length of a part of a drawing in pixels; percentages are of the third argument
+		if host, ok := d.host.(interface {
+			LengthToPx(n *dom.Node, v string, of float64) (float64, bool)
+		}); ok {
+			if px, ok := host.LengthToPx(n, toStr(arg(1)), toFloat(arg(2))); ok {
+				return px, nil
+			}
+		}
+		return nil, nil
+	case "svgFrame": // how a drawing stands in the window, and its size, nil if it is not shown
+		if host, ok := d.host.(interface {
+			SVGFrame(*dom.Node) ([8]float64, bool)
+		}); ok {
+			if f, ok := host.SVGFrame(n); ok {
+				return []any{f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]}, nil
+			}
+		}
+		return nil, nil
+	case "svgLaid": // whether a part of a drawing has a box
+		host, ok := d.host.(interface{ SVGLaid(*dom.Node) bool })
+		return ok && d.shown(n) && host.SVGLaid(n), nil
 	case "svgTurn": // what the CSS transform of a part of a drawing does, nil if it has none
 		if host, ok := d.host.(interface {
 			SVGTurn(*dom.Node) ([6]float64, bool)
@@ -1399,8 +1420,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 	case "scrollTo":
 		x, y := toFloat(arg(0)), toFloat(arg(1))
 		if root := d.doc.First("html"); root != nil && x+y > 0 {
-			_, _, cw, ch := d.client(root)
-			w, h := d.scrollSize(root)
+			cw, ch, _, _ := d.host.Viewport()
+			w, h := d.contents(root)
 			x, y = min(x, max(0, w-cw)), min(y, max(0, h-ch))
 		}
 		if s, ok := d.host.(interface{ ScrollWindow(x, y float64) }); ok {
@@ -1409,6 +1430,8 @@ func (d *DOM) call(a []any) (res any, err error) {
 			d.host.ScrollTo(x, y)
 		}
 		return nil, nil
+	case "scroller": // of the document n: what stands for its window as something is scrolled
+		return d.ID(d.scroller(n)), nil
 	case "scrolled":
 		x, y := d.scrolled(n)
 		return []any{x, y}, nil
@@ -1488,7 +1511,7 @@ func (d *DOM) offset(n *dom.Node) (x, y float64, parent *dom.Node) {
 // is inside its borders. Something in a line has none, and the page's is the
 // window.
 func (d *DOM) client(n *dom.Node) (x, y, w, h float64) {
-	if n.Tag == "html" && n.NS == "" {
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == firstBody(n.Document())) {
 		w, h, _, _ = d.host.Viewport()
 		return 0, 0, w, h
 	}
@@ -1507,18 +1530,13 @@ func (d *DOM) boxed(n *dom.Node) bool {
 
 // scrollSize is the size of what is in n, shown or not.
 func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
-	_, _, w, h = d.client(n)
-	if n.Tag == "html" && n.NS == "" {
-		_, _, rw, rh, _ := d.flat(n)
-		w, h = max(w, rw), max(h, rh)
-		if s, ok := d.host.(interface {
-			ScrollSize(*dom.Node) (w, h float64, ok bool)
-		}); ok && w+h > 0 {
-			sw, sh, _ := s.ScrollSize(n)
-			w, h = max(w, sw), max(h, sh)
+	if n.NS == "" && (n.Tag == "html" && !n.Quirks() || n.Tag == "body" && n.Quirks() && n == d.scroller(n.Document())) {
+		if n.Tag == "body" {
+			n = n.Parent
 		}
-		return w, h
+		return d.contents(n)
 	}
+	_, _, w, h = d.client(n)
 	if s, ok := d.host.(interface {
 		ScrollSize(*dom.Node) (w, h float64, ok bool)
 	}); ok && w+h > 0 {
@@ -1527,6 +1545,82 @@ func (d *DOM) scrollSize(n *dom.Node) (w, h float64) {
 		}
 	}
 	return w, h
+}
+
+// contents is the size of the page, whose root element is root: at least that of
+// the window.
+func (d *DOM) contents(root *dom.Node) (w, h float64) {
+	w, h, _, _ = d.host.Viewport()
+	_, _, rw, rh, _ := d.flat(root)
+	w, h = max(w, rw), max(h, rh)
+	if s, ok := d.host.(interface {
+		ScrollSize(*dom.Node) (w, h float64, ok bool)
+	}); ok && w+h > 0 {
+		sw, sh, _ := s.ScrollSize(root)
+		w, h = max(w, sw), max(h, sh)
+	}
+	return w, h
+}
+
+// firstBody is the element body of doc, or nil.
+func firstBody(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	for _, root := range doc.Children {
+		if root.Type != dom.TypeElement {
+			continue
+		}
+		if root.Tag != "html" || root.NS != "" {
+			return nil
+		}
+		for _, c := range root.Children {
+			if c.Type == dom.TypeElement && c.Tag == "body" && c.NS == "" {
+				return c
+			}
+		}
+		return nil
+	}
+	return nil
+}
+
+// scroller is document.scrollingElement (CSSOM View 5): the root element, or in quirks
+// mode the body, if that isn't scrolled itself.
+func (d *DOM) scroller(doc *dom.Node) *dom.Node {
+	if doc == nil {
+		return nil
+	}
+	if !doc.Quirks() {
+		for _, c := range doc.Children {
+			if c.Type == dom.TypeElement {
+				return c
+			}
+		}
+		return nil
+	}
+	body := firstBody(doc)
+	if body == nil || !d.shown(body) || d.host == nil {
+		return body
+	}
+	if show := d.host.ComputedStyle(body, "display"); show == "none" || show == "contents" || show == "inline" {
+		return body
+	}
+	// What the root element leaves as visible, the window takes from the body.
+	if d.overflow(body.Parent) != "visible" {
+		if o := d.overflow(body); o != "visible" && o != "clip" {
+			return nil
+		}
+	}
+	return body
+}
+
+// overflow is what n does with what doesn't fit in it. A table isn't scrolled.
+func (d *DOM) overflow(n *dom.Node) string {
+	o := d.host.ComputedStyle(n, "overflow-x")
+	if o == "" || (o == "scroll" || o == "auto") && strings.HasSuffix(d.host.ComputedStyle(n, "display"), "table") {
+		return "visible"
+	}
+	return o
 }
 
 // attrKey lowercases attribute names on HTML elements, as the DOM does.

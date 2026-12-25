@@ -214,7 +214,7 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		return target, false
 	}
 	where := "chrome://" + u.Host + u.Path
-	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) {
+	if where != goURL && where != shortcutURL && where != customizeURL && where != engineURL && where != setURL && where != clearURL && !strings.HasPrefix(where, downloadsDo) && !strings.HasPrefix(where, passwordsDo) && (!strings.HasPrefix(where, historyDo) || where == historyDo) && (!strings.HasPrefix(where, marksDo) || where == marksDo) {
 		return target, false
 	}
 	if !isBuiltInURL(w.currentURL()) {
@@ -227,6 +227,20 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 		}
 		w.downloadsDoes(what, q)
 		return DownloadsURL, what == "open" || what == "show"
+	}
+	if what, ok := strings.CutPrefix(where, marksDo); ok {
+		if !isBookmarks(w.currentURL()) {
+			return HomeURL, false
+		}
+		w.marksDoes(what, q)
+		return "", true
+	}
+	if what, ok := strings.CutPrefix(where, historyDo); ok {
+		if _, is := historyQuery(w.currentURL()); !is {
+			return HomeURL, false
+		}
+		w.historyDoes(what, q["url"])
+		return "", true
 	}
 	if what, ok := strings.CutPrefix(where, passwordsDo); ok {
 		if !isPasswords(w.currentURL()) {
@@ -284,6 +298,13 @@ func (w *Tab) startPageAction(target string) (string, bool) {
 func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetch.Fetcher, st *settings.Store, fallbackBM []settings.WebBookmark, fallbackHist []settings.WebHistoryEntry, light bool, onUpdate func(), spawn func(func(context.Context)), seat *content.Window, files *FileManager) (*content.Page, int, error) {
 	pageURL := cmp.Or(builtInURL(target), HomeURL)
 	var markup string
+	query, isHistory := historyQuery(pageURL)
+	switch {
+	case isHistory:
+		pageURL = HistoryURL
+	case isBookmarks(pageURL):
+		pageURL = BookmarksURL
+	}
 	if isPasswords(pageURL) {
 		var (
 			all   []settings.WebLogin
@@ -312,21 +333,17 @@ func loadBuiltInPage(ctx context.Context, target string, vw, vh float64, f *fetc
 	}
 	switch pageURL {
 	case BookmarksURL:
-		items := fallbackBM
-		if st != nil {
-			if bms, err := st.WebBookmarks(ctx); err == nil {
-				items = bms
-			}
+		var err error
+		if markup, err = loadBookmarksPage(ctx, st, light); err != nil {
+			return nil, 0, err
 		}
-		markup = bookmarksPageHTML(items)
+		pageURL = builtInURL(target)
 	case HistoryURL:
-		items := fallbackHist
-		if st != nil {
-			if hist, err := st.WebHistoryList(ctx, 200); err == nil {
-				items = hist
-			}
+		var err error
+		if markup, err = loadHistoryPage(ctx, st, fallbackHist, fallbackBM, query, light); err != nil {
+			return nil, 0, err
 		}
-		markup = historyPageHTML(items)
+		pageURL = builtInURL(target)
 	case DownloadsURL:
 		var list []settings.WebDownload
 		if st != nil {

@@ -71,10 +71,19 @@ func socket(ctx context.Context, net string, family, sotype, proto int, _ bool, 
 		return
 	}
 
-	switch fd.c.(type) {
-	case Listener, PacketConn, Conn:
+	// What the stack chose: laddr may have been port 0, or no address at all.
+	var local Addr
+	switch c := fd.c.(type) {
+	case Listener:
+		local = c.Addr()
+	case interface{ LocalAddr() Addr }: // PacketConn, Conn
+		local = c.LocalAddr()
 	default:
 		return nil, syscall.EINVAL
+	}
+	switch local.(type) {
+	case *TCPAddr, *UDPAddr:
+		fd.laddr = local
 	}
 
 	return
