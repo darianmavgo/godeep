@@ -30,7 +30,7 @@ func readVorbisSetup(ident, setup []byte) (v vorbisSetup, err error) {
 	}
 	v.channels, v.rate = int(ident[11]), int(binary.LittleEndian.Uint32(ident[12:]))
 	v.blocks = [2]int{1 << (ident[28] & 15), 1 << (ident[28] >> 4)}
-	if v.channels < 1 || v.channels > 8 || v.rate < 1000 || v.rate > 384000 || v.blocks[0] < 64 || v.blocks[1] < v.blocks[0] || v.blocks[1] > 8192 {
+	if v.channels < 1 || v.channels > 32 || v.rate < 1000 || v.rate > 384000 || v.blocks[0] < 64 || v.blocks[1] < v.blocks[0] || v.blocks[1] > 8192 {
 		return v, errVorbis
 	}
 	r := &vorbisBits{b: setup[7:]}

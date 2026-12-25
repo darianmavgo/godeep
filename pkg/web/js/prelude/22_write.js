@@ -1,8 +1,11 @@
-// document.open, write and close. What is written is parsed again from its
-// start each time, up to the last tag that is whole, and what is new in the
-// result goes into the page. So a script can use what it has written, also in
-// pieces such as "<div>" and "</div>".
+// document.open, write and close. A document that a script has opened gets a parser
+// of its own, which takes what is written as far as it is certain and stops behind
+// each script (Written). What a script writes while the page itself is parsed is
+// parsed again from its start each time, up to the last tag that is whole, and what
+// is new in the result goes into the page (Stream). So a script can use what it has
+// written, also in pieces such as "<div>" and "</div>".
 "use strict";
+
 (function () {
   const g = globalThis;
   const _int = g.__internal;
@@ -110,7 +113,7 @@
   let anyBody = null; // what is written is parsed for, while the page has no body
 
   class Stream {
-    // at is the script that writes, or null for all of the page.
+    // at is the script that writes.
     constructor(at) { this.at = at; this.text = ""; this.upto = 0; this.old = null; this.made = new Map(); this.inBody = false; }
     write(s) { this.text += s; this.flush(whole(this.text, this.upto)); }
     end() { this.flush(this.text.length); }
@@ -118,14 +121,10 @@
       if (upto <= this.upto) return;
       this.upto = upto;
       const text = this.text.slice(0, upto), old = this.old, made = this.made = new Map(this.made);
-      const now = this.old = this.at ? wrap(rawD("parseFragment", idOf(g.document.body || (anyBody ||= g.document.createElement("body"))), text)) : wrap(rawD("parseDocument", text));
+      const now = this.old = wrap(rawD("parseFragment", idOf(g.document.body || (anyBody ||= g.document.createElement("body"))), text));
       writing++;
       try {
-        if (!this.at) {
-          add(old ? old.childNodes : [], now.childNodes, made, (n) => g.document.appendChild(n));
-        } else {
-          add(old ? old.childNodes : [], now.childNodes, made, (n, last) => this.put(n, last));
-        }
+        add(old ? old.childNodes : [], now.childNodes, made, (n, last) => this.put(n, last));
       } finally { writing--; }
     }
     // put adds a node behind the script, or at the start of the page if it is
@@ -149,7 +148,51 @@
     }
   }
 
-  let page = null; // what an open document is written to
+  // A Written is the parser of the document d, which was opened.
+  class Written {
+    constructor(d) {
+      this.d = d;
+      this.busy = 0;      // how many calls of feed are at work: a script that it runs may write too
+      this.ends = false;  // close was called
+      this.over = false;  // the document was opened again since
+      rawD("writeOpen", idOf(d));
+    }
+    // feed parses text, which goes before anything that is still to come.
+    feed(text, last) {
+      this.busy++;
+      try {
+        for (;;) {
+          const out = rawD("writePart", idOf(this.d), text, !!last);
+          if (!out) break;
+          for (let i = 1; i < out.length && !this.over; i++) this.put(out[i]);
+          if (this.over || !(text = out[0])) break;
+        }
+      } finally { this.busy--; }
+      if (this.ends && !this.busy && !this.over && !last) end(this);
+    }
+    put([to, what, before, shadow]) {
+      to = wrap(to);
+      if (typeof what === "string") { to.appendData(what); return; }
+      if (typeof what[0] === "string") {
+        for (let i = 0; i < what.length; i += 2) if (!to.hasAttribute(what[i])) to.setAttribute(what[i], what[i + 1]);
+        return;
+      }
+      before = before ? wrap(before) : null;
+      if (before && before.parentNode !== to) before = null;
+      const own = this.d === g.document;
+      if (own) writing++;
+      try {
+        for (const id of what) {
+          to.insertBefore(wrap(id), before);
+          if (this.over) return;
+        }
+      } finally { if (own) writing--; }
+      if (shadow) rawD("attachRoots", idOf(to));
+    }
+  }
+  const opened = new WeakMap(); // the Written of each open document
+  let page = null; // the one of g.document
+  let parsed = false; // g.document was opened once: the page's parser is done with it
   const streams = new WeakMap(); // by script
   const setScript = _int.__setCurrentScript;
   _int.__setCurrentScript = (id) => {
@@ -161,24 +204,39 @@
     setScript(id);
   };
 
-  function open() {
-    const d = g.document;
-    page = new Stream(null);
+  function open(d) {
+    const was = opened.get(d);
+    if (was) was.over = true;
     while (d.lastChild) d.removeChild(d.lastChild);
     _int.__dropListeners(d);
-    _int.__dropListeners(g);
-    _int.__readyState = "loading";
+    const w = new Written(d);
+    opened.set(d, w);
+    if (d === g.document) {
+      page = w;
+      parsed = true;
+      _int.__dropListeners(g);
+      const url = __host("opened");
+      if (url) _int.__goTo(url);
+      _int.__readyState = "loading";
+    }
+    return w;
   }
+  const isXML = (d) => { if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'open' on 'Document': Only HTML documents support open().", "InvalidStateError"); };
   // canWrite reports whether the script that runs now is one that the parser
   // waits for.
   const waitsFor = (s) => written.has(s) || !s.src || _int.__readyState === "loading" && !s.async && !s.defer;
 
-  _int.__documentOpen = () => {
-    const s = _int.__currentScript;
-    if (s && _int.__readyState === "loading" || page) return; // the parser is at work
-    open();
+  _int.__documentOpen = (d) => {
+    isXML(d);
+    const w = opened.get(d);
+    if (w && w.busy) return; // the parser is at work
+    if (d === g.document && !w && _int.__currentScript && _int.__readyState === "loading") return;
+    open(d);
   };
-  _int.__documentWrite = (text) => {
+  _int.__documentWrite = (d, text) => {
+    if (d.contentType !== "text/html") throw new g.DOMException("Failed to execute 'write' on 'Document': Only HTML documents support write().", "InvalidStateError");
+    let w = opened.get(d);
+    if (w && w.busy || d !== g.document) { (w || open(d)).feed(text); return; }
     const s = _int.__currentScript;
     if (s && s.isConnected) {
       if (!waitsFor(s)) {
@@ -193,32 +251,55 @@
       }
     }
     if (!page) {
-      if (_int.__readyState === "loading") { // a timer while the page loads
+      if (_int.__readyState === "loading" && !parsed) { // a timer while the page loads
         if (!g.document.body) __host("openBody");
         const b = g.document.body;
         if (b) b.insertAdjacentHTML("beforeend", text);
         return;
       }
-      open();
+      w = open(d);
     }
-    page.write(text);
+    w.feed(text);
   };
-  let firing = false;
-  _int.__documentClose = () => {
-    if (!page) return;
-    const p = page;
+  _int.__documentClose = (d) => {
+    const w = opened.get(d);
+    if (!w) return;
+    if (w.busy) { w.ends = true; return; }
+    end(w);
+  };
+  function end(w) {
+    w.feed("", true);
+    if (w.over) return;
+    opened.delete(w.d);
+    if (w.d !== g.document) return;
     page = null;
-    p.end();
-    if (!g.document.documentElement) { p.text += " "; p.end(); }
-    __host("written"); // calls __writtenDone after the scripts
-  };
+    if (__host("written") === true) _int.__writtenDone(); // else it's called after the scripts
+  }
   _int.__writtenDone = () => {
     if (page || _int.__readyState !== "loading") return;
+    const d = g.document;
     _int.__domReady();
-    _int.__loadDone();
+    if (opened.has(d)) return; // a script has begun again
+    _int.__documentComplete();
+    if (opened.has(d)) return;
+    // The load event waits for the pictures.
+    let waits = 1;
+    const one = () => { if (--waits === 0 && !opened.has(d)) loaded(); };
+    for (const i of d.images) if (!i.complete && i.loading !== "lazy") {
+      waits++;
+      let told = false;
+      const once = () => { if (!told) { told = true; one(); } };
+      i.addEventListener("load", once);
+      i.addEventListener("error", once);
+    }
+    one();
+  };
+  let firing = false;
+  function loaded() {
+    _int.__documentLoad();
     const frame = _int.__frame; // a script may have a frameElement of its own
     if (!frame?.ownerDocument || firing) return; // the page around it may be gone
     firing = true;
     try { _int.__dispatchTo(frame, new frame.ownerDocument.defaultView.Event("load")); } finally { firing = false; }
-  };
+  }
 })();

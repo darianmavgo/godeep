@@ -100,6 +100,11 @@ type Options struct {
 	// NewWindow opens one more window of this browser on target. made, if it is
 	// set, is called with it before its first frame.
 	NewWindow func(target string, made func(*Window))
+	// OpenFloat opens the small window of a video, over all others; nil: pages have
+	// no picture in picture.
+	OpenFloat func(*Floating)
+	// Raise brings this window to the front.
+	Raise func()
 	// Files is for the files that are saved; nil: they are only named.
 	Files *FileManager
 }

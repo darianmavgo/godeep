@@ -25,7 +25,7 @@ var idlText string
 type idlIface struct {
 	name   string
 	parent string
-	node   bool // Node, or inherits from it
+	known  bool // all its objects inherit from its prototype, as Node and what inherits from it
 	sigs   []*v8.Signature
 }
 
@@ -97,7 +97,7 @@ func parseIDL() (l []*idlIface) {
 	}
 	for _, f := range l {
 		for n := f.name; n != ""; n = parent[n] {
-			f.node = f.node || n == "Node"
+			f.known = f.known || n == "Node" || n == "AudioNode" || n == "BaseAudioContext" || n == "AudioParam" || n == "AudioBuffer" || n == "AudioListener"
 		}
 	}
 	return l
@@ -107,9 +107,12 @@ func parseIDL() (l []*idlIface) {
 // so that calls of their functions are checked too.
 func (r *Runtime) Added(ifaces ...string) {
 	only := map[string]bool{}
+	var names []value.Value
 	for _, n := range ifaces {
 		only[n] = true
+		names = append(names, value.FromString(n))
 	}
+	r.callInternal("__markClasses", names...)
 	r.HideSecure()
 	r.guardFunctions(only)
 }
@@ -171,7 +174,7 @@ func (r *Runtime) guardFunctions(only map[string]bool) {
 			}
 			proto, class = single.Obj(), single.Obj()
 		}
-		if f.node {
+		if f.known {
 			r.v8iso.GuardClass(f.name, proto)
 		}
 		made := false

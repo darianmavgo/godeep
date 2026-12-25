@@ -16,6 +16,7 @@ packages need one (and cgo for windows). Gio's `layout`, `widget`,
 | `io/key/mod_godeepos.go` (new), `io/key/mod.go` (build tag) | On godeep `key.ModShortcut` is Command, as on darwin: it runs on Apple keyboards. Not named `mod_godeep.go`: a host toolchain that doesn't know GOOS godeep would build it everywhere |
 | `op/paint` `ImageOp.Changed`, `internal/ops/image.go` (new) | An image says which part of it changed, or which parts, so `cpurender` `Damage` is those and not the whole image (a spinner in a page) |
 | `widget/editor.go` `Editor.PaintSelected` | Selected text in a color of its own, as in browsers |
+| `app` `Aside`, `FrameEvent.Unseen`, `shape.go` (new) | A window in the corner of the screen that keeps its shape and does not take the focus (picture in picture); and frames, undrawn, for a window of Windows that is minimized, so that its pages go on |
 | `flake.nix`, `flake.lock` removed | Nix files of upstream's own development |
 
 The window side is godeep's `pkg/gioapp` (input, resize, present). Upgrading

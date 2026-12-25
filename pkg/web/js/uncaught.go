@@ -127,3 +127,11 @@ func (r *Runtime) tellRejections(unhandled, handled []*value.JSPromise) {
 		}
 	}
 }
+
+// Uncaught is what an ErrorEvent says of err: what was thrown and where.
+func (r *Runtime) Uncaught(err error) (text, script string, line, col int) {
+	ctx, cancel := r.taskCtx()
+	defer cancel()
+	script, line, col = r.v8iso.Where(err)
+	return r.errorText(ctx, err), script, line, col
+}

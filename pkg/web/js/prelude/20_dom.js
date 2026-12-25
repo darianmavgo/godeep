@@ -82,12 +82,12 @@
     return Object.assign({}, init, { offsetX: init.clientX - r.left - el.clientLeft, offsetY: init.clientY - r.top - el.clientTop });
   };
   const place = (init) => (catcher && catcher.isConnected ? from(catcher, init) : init);
-  const hoverTo = (el, init, button) => {
+  const hoverTo = (el, init, button, gone) => {
     diverted = !!catcher;
-    if (told === el) return;
+    if (told === el && !gone) return;
     const was = told;
     told = el;
-    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init);
+    _int.__userHover(was, el, init, button, was && was.isConnected ? from(was, init) : init, gone);
   };
   const idOf = (n) => (n == null ? 0 : n[ID] || 0);
   // take makes a node of a frame, which is to be put somewhere here, this page's.
@@ -890,7 +890,7 @@
     }
     return true;
   };
-  _int.__onMedia = (fn) => { onMedia = fn; _int.__mediaHandles(fn.handles); };
+  _int.__onMedia = (fn) => { onMedia = fn; fn.trust?.(_int.__dispatchTo); _int.__mediaHandles(fn.handles); };
   const hasData = (t) => t === 3 || t === 8 || t === 7 || t === 4;
   const plays = (e) => e[LN] === "video" || e[LN] === "audio";
   const noChild = (op) => new DOMException("Failed to execute '" + op + "' on 'Node': Nodes of type '#attribute' may not be inserted inside nodes of this type.", "HierarchyRequestError");
@@ -1241,9 +1241,9 @@
     constructor(data = "") { return made(g.document.createComment(String(data)), new.target); }
   }
   class DocumentType extends Node {
-    get name() { return rawD("doctype", checkNode(this))[0]; }
-    get publicId() { return rawD("doctype", checkNode(this))[1]; }
-    get systemId() { return rawD("doctype", checkNode(this))[2]; }
+    get name() { return rawD("info", checkNode(this))[1]; }
+    get publicId() { return rawD("getAttr", checkNode(this), "public") ?? ""; }
+    get systemId() { return rawD("getAttr", this[ID], "system") ?? ""; }
   }
   mix(DocumentType, childNode);
   class DocumentFragment extends Node {
@@ -4537,7 +4537,7 @@
     get visibilityState() { return unseen || this !== g.document ? "hidden" : "visible"; }
     get hidden() { return unseen || this !== g.document; }
     get webkitHidden() { return unseen; }
-    get compatMode() { return rawD("quirks", checkNode(this)) ? "BackCompat" : "CSS1Compat"; }
+    get compatMode() { return rawD("mode", this[ID]) === 3 ? "BackCompat" : "CSS1Compat"; }
     get characterSet() { return this === g.document ? charset() : "UTF-8"; }
     get charset() { return this.characterSet; }
     get inputEncoding() { return this.characterSet; }
@@ -4579,7 +4579,6 @@
     get fullscreenElement() { return this === g.document ? _int.__fullElement() : null; }
     get fullscreenEnabled() { return this === g.document && _int.__canFull(); }
     get pointerLockElement() { return null; }
-    get pictureInPictureElement() { return null; }
     get scrollingElement() { return this.documentElement; }
     get timeline() { return { currentTime: __now() }; }
     get implementation() {
@@ -4594,16 +4593,16 @@
     exitPointerLock() {}
     open(...a) {
       if (a.length > 2) return g.open(...a);
-      if (this === g.document) _int.__documentOpen();
+      _int.__documentOpen(this);
       return this;
     }
-    close() { if (this === g.document) _int.__documentClose(); }
+    close() { _int.__documentClose(this); }
     write(...s) {
-      const text = s.join("");
-      if (this === g.document) _int.__documentWrite(text);
-      else if (this.body) this.body.insertAdjacentHTML("beforeend", text);
+      let text = "";
+      for (const x of s) text += x;
+      _int.__documentWrite(this, text);
     }
-    writeln(...s) { this.write(s.join("") + "\n"); }
+    writeln(...s) { this.write(...s, "\n"); }
     startViewTransition(cb) { const p = Promise.resolve().then(() => cb && cb()); return _int.__as("ViewTransition", { finished: p, ready: p, updateCallbackDone: p, skipTransition() {} }); }
     hasStorageAccess() { return Promise.resolve(true); }
     requestStorageAccess() { return Promise.resolve(); }
@@ -4622,7 +4621,6 @@
     createExpression(s, resolver = null) { return _int.__xpath.expression(s, resolver); }
     createNSResolver(n) { return n; }
     evaluate(s, node, resolver = null, type = 0) { return _int.__xpath.evaluate(s, node, resolver, type); }
-    exitPictureInPicture() { return Promise.reject(new DOMException("There is no Picture-in-Picture element in this document.", "InvalidStateError")); }
     getBoxQuads() { return []; }
     convertPointFromNode(pt) { return new DOMPoint(pt && pt.x || 0, pt && pt.y || 0, pt && pt.z || 0, pt && pt.w || 1); }
     convertQuadFromNode(q) { return q || { p1: new DOMPoint(), p2: new DOMPoint(), p3: new DOMPoint(), p4: new DOMPoint() }; }
@@ -4637,7 +4635,6 @@
     webkitExitFullscreen() { _int.__exitFullscreen().catch(() => {}); }
     ariaNotify() {}
     get activeViewTransition() { return null; }
-    get pictureInPictureEnabled() { return false; }
     get prerendering() { return false; }
     get rootElement() { return null; }
     get wasDiscarded() { return false; }
@@ -4851,12 +4848,17 @@
     _int.__navNow("domContentLoadedEventEnd");
     _int.__autofocus();
   };
-  _int.__loadDone = () => {
+  _int.__loadDone = () => { _int.__documentComplete(); _int.__documentLoad(); };
+  _int.__documentComplete = () => {
     _int.__readyState = "complete";
     _int.__loadFires = true;
     _int.__navNow("domComplete");
     _int.__autofocus(); // for what scripts have added since
     _int.__dispatchTo(g.document, new Event("readystatechange"));
+    _int.__loadFires = false;
+  };
+  _int.__documentLoad = () => {
+    _int.__loadFires = true;
     _int.__navNow("loadEventStart");
     _int.__dispatchTo(g, new Event("load"));
     _int.__navNow("loadEventEnd");
@@ -4932,11 +4934,11 @@
     const el = wrap(id);
     _int.__dispatchTo(g, _int.__unpack(dataJSON, { origin, source: el ? el.contentWindow : null }));
   };
-  _int.__interactHover = (oldId, newId, initJSON) => {
+  _int.__interactHover = (oldId, newId, initJSON, gone) => {
     const init = JSON.parse(initJSON);
     if (!diverted) told = oldId ? wrap(oldId) : null;
     capture({ ...init, button: -1, which: 0 });
-    hoverTo(caught(newId ? wrap(newId) : null), place(init));
+    hoverTo(caught(newId ? wrap(newId) : null), place(init), undefined, gone && !catcher);
   };
   _int.__interactMove = (id, initJSON) => {
     const el = id ? wrap(id) : null;

@@ -209,6 +209,9 @@ func (w *Tab) pageOptions(ctx, load context.Context, view viewSize, f *fetch.Fet
 		Passwords:      w.passwords(),
 		Dialog:         w.showDialog,
 	}
+	if w.opt.OpenFloat != nil {
+		o.Float = w.float
+	}
 	if !w.opt.FreeSound {
 		o.Engaged = func(u *url.URL) bool { return w.engaged(ctx, u) }
 	}
@@ -1779,6 +1782,7 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		gtx.Execute(op.InvalidateCmd{At: due})
 		return
 	}
+	moved := m.moved
 	m.moved, m.since = false, time.Time{}
 	ws.moveAt = gtx.Now
 	// A selection that is dragged past an edge scrolls the page.
@@ -1800,10 +1804,12 @@ func (w *Tab) followMouse(gtx layout.Context, scale float64) {
 		return
 	}
 	ws.inner.bar, ws.inner.shown = ws.page.ScrollBarAt(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
-	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY)
+	w.updateWebHover(float64(m.at.X)/scale, float64(m.at.Y)/scale+ws.scrollY, moved)
 }
 
-func (w *Tab) updateWebHover(docX, docY float64) {
+// updateWebHover tells the page that the mouse is there: that it has moved, or
+// that the page has.
+func (w *Tab) updateWebHover(docX, docY float64, moved bool) {
 	ws := &w.web
 	if ws.page == nil {
 		w.clearWebHover()
@@ -1817,6 +1823,9 @@ func (w *Tab) updateWebHover(docX, docY float64) {
 	keys := ws.mouse.held
 	w.script(func(p *content.Page, _ *dom.Node) content.ClickResult {
 		p.Held = keys
+		if !moved {
+			return content.ClickResult{Changed: p.MouseRests(docX, docY)}
+		}
 		return content.ClickResult{Changed: p.MouseMove(docX, docY)}
 	}, func(content.ClickResult) { w.showHover(docX, docY) })
 }

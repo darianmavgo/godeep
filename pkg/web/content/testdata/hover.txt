@@ -1,0 +1,117 @@
+0 start	pointerover p from null 10,10 m0,0 b0 true
+0 start	pointerenter p from null 10,10 m0,0 b0 true
+0 start	mouseover p from null 10,10 m0,0 b0 true
+0 start	mouseenter p from null 10,10 m0,0 b0 true
+0 start	pointermove p from null 10,10 m0,0 b0 true
+0 start	mousemove p from null 10,10 m0,0 b0 true
+0 start	pointerout p from b 50,270 m0,0 b0 true
+0 start	pointerover b from p 50,270 m0,0 b0 true
+0 start	pointerenter c from p 50,270 m0,0 b0 true
+0 start	pointerenter b from p 50,270 m0,0 b0 true
+0 start	mouseout p from b 50,270 m0,0 b0 true
+0 start	mouseover b from p 50,270 m0,0 b0 true
+0 start	mouseenter c from p 50,270 m0,0 b0 true
+0 start	mouseenter b from p 50,270 m0,0 b0 true
+0 start	pointermove b from null 50,270 m40,260 b0 true
+0 start	mousemove b from null 50,270 m40,260 b0 true
+1 display none	sync true
+1 display none	pointerout b from p 50,270 m0,0 b0 true
+1 display none	pointerleave b from p 50,270 m0,0 b0 true
+1 display none	pointerleave c from p 50,270 m0,0 b0 true
+1 display none	pointerover p from b 50,270 m0,0 b0 true
+1 display none	mouseout b from p 50,270 m0,0 b0 true
+1 display none	mouseleave b from p 50,270 m0,0 b0 true
+1 display none	mouseleave c from p 50,270 m0,0 b0 true
+1 display none	mouseover p from b 50,270 m0,0 b0 true
+1 display none	hover HTML,BODY,p
+2 shown again	sync false
+2 shown again	pointerout p from b 50,270 m0,0 b0 true
+2 shown again	pointerover b from p 50,270 m0,0 b0 true
+2 shown again	pointerenter c from p 50,270 m0,0 b0 true
+2 shown again	pointerenter b from p 50,270 m0,0 b0 true
+2 shown again	mouseout p from b 50,270 m0,0 b0 true
+2 shown again	mouseover b from p 50,270 m0,0 b0 true
+2 shown again	mouseenter c from p 50,270 m0,0 b0 true
+2 shown again	mouseenter b from p 50,270 m0,0 b0 true
+2 shown again	hover HTML,BODY,p,c,b
+3 moved away	sync true
+3 moved away	pointerout b from c 50,270 m0,0 b0 true
+3 moved away	pointerleave b from c 50,270 m0,0 b0 true
+3 moved away	pointerover c from b 50,270 m0,0 b0 true
+3 moved away	mouseout b from c 50,270 m0,0 b0 true
+3 moved away	mouseleave b from c 50,270 m0,0 b0 true
+3 moved away	mouseover c from b 50,270 m0,0 b0 true
+3 moved away	hover HTML,BODY,p,c
+4 moved back	sync false
+4 moved back	pointerout c from b 50,270 m0,0 b0 true
+4 moved back	pointerover b from c 50,270 m0,0 b0 true
+4 moved back	pointerenter b from c 50,270 m0,0 b0 true
+4 moved back	mouseout c from b 50,270 m0,0 b0 true
+4 moved back	mouseover b from c 50,270 m0,0 b0 true
+4 moved back	mouseenter b from c 50,270 m0,0 b0 true
+4 moved back	hover HTML,BODY,p,c,b
+5 pointer-events none	sync true
+5 pointer-events none	hover HTML,BODY,p,c,b
+6 pointer-events back	sync true
+6 pointer-events back	hover HTML,BODY,p,c,b
+7 opacity 0	sync true
+7 opacity 0	hover HTML,BODY,p,c,b
+9 all back	sync true
+9 all back	hover HTML,BODY,p,c,b
+10 removed	sync false
+10 removed	pointerover c from c 50,270 m0,0 b0 true
+10 removed	mouseover c from c 50,270 m0,0 b0 true
+10 removed	hover HTML,BODY,p,c
+11 inserted	sync false
+11 inserted	pointerout c from b 50,270 m0,0 b0 true
+11 inserted	pointerover b from c 50,270 m0,0 b0 true
+11 inserted	pointerenter b from c 50,270 m0,0 b0 true
+11 inserted	mouseout c from b 50,270 m0,0 b0 true
+11 inserted	mouseover b from c 50,270 m0,0 b0 true
+11 inserted	mouseenter b from c 50,270 m0,0 b0 true
+11 inserted	hover HTML,BODY,p,c,b
+12 transform away	sync true
+12 transform away	pointerout b from c 50,270 m0,0 b0 true
+12 transform away	pointerleave b from c 50,270 m0,0 b0 true
+12 transform away	pointerover c from b 50,270 m0,0 b0 true
+12 transform away	mouseout b from c 50,270 m0,0 b0 true
+12 transform away	mouseleave b from c 50,270 m0,0 b0 true
+12 transform away	mouseover c from b 50,270 m0,0 b0 true
+12 transform away	hover HTML,BODY,p,c
+13 transform back	sync false
+13 transform back	pointerout c from b 50,270 m0,0 b0 true
+13 transform back	pointerover b from c 50,270 m0,0 b0 true
+13 transform back	pointerenter b from c 50,270 m0,0 b0 true
+13 transform back	mouseout c from b 50,270 m0,0 b0 true
+13 transform back	mouseover b from c 50,270 m0,0 b0 true
+13 transform back	mouseenter b from c 50,270 m0,0 b0 true
+13 transform back	hover HTML,BODY,p,c,b
+14 covered	sync true
+14 covered	pointerout b from n 50,270 m0,0 b0 true
+14 covered	pointerleave b from n 50,270 m0,0 b0 true
+14 covered	pointerleave c from n 50,270 m0,0 b0 true
+14 covered	pointerover n from b 50,270 m0,0 b0 true
+14 covered	mouseout b from n 50,270 m0,0 b0 true
+14 covered	mouseleave b from n 50,270 m0,0 b0 true
+14 covered	mouseleave c from n 50,270 m0,0 b0 true
+14 covered	mouseover n from b 50,270 m0,0 b0 true
+14 covered	hover HTML,BODY,p,n
+15 uncovered	sync false
+15 uncovered	pointerover b from p 50,270 m0,0 b0 true
+15 uncovered	pointerenter c from p 50,270 m0,0 b0 true
+15 uncovered	pointerenter b from p 50,270 m0,0 b0 true
+15 uncovered	mouseover b from p 50,270 m0,0 b0 true
+15 uncovered	mouseenter c from p 50,270 m0,0 b0 true
+15 uncovered	mouseenter b from p 50,270 m0,0 b0 true
+15 uncovered	hover HTML,BODY,p,c,b
+16 replaced	sync false
+16 replaced	pointerover b from c 50,270 m0,0 b0 true
+16 replaced	pointerenter b from c 50,270 m0,0 b0 true
+16 replaced	mouseover b from c 50,270 m0,0 b0 true
+16 replaced	mouseenter b from c 50,270 m0,0 b0 true
+16 replaced	hover HTML,BODY,p,c,b
+17 color only	sync true
+17 color only	hover HTML,BODY,p,c,b
+18 animated away	sync true
+18 animated away	hover HTML,BODY,p,c,b
+DONE

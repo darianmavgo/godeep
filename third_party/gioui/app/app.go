@@ -57,6 +57,9 @@ type FrameEvent struct {
 	Frame func(frame *op.Ops)
 	// Source is the interface between the window and widgets.
 	Source input.Source
+	// Unseen is that the window is minimized: nothing of the frame is drawn, and
+	// its operations only keep the handlers they have.
+	Unseen bool
 }
 
 // URLEvent is generated for external requests to open a URL. Unlike window specific events,

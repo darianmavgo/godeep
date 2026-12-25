@@ -22,6 +22,6 @@ func waitLikeTheWindow(t *testing.T) {
 
 // hoverWeb moves the mouse over the page and waits for the page's scripts.
 func hoverWeb(w *Tab, docX, docY float64) {
-	w.updateWebHover(docX, docY)
+	w.updateWebHover(docX, docY, true)
 	w.takeBack(-1)
 }

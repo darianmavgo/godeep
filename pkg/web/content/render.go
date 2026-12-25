@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,11 +26,13 @@ import (
 	"godeep/pkg/web/css"
 	"godeep/pkg/web/dom"
 	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/html"
 	"godeep/pkg/web/idb"
 	"godeep/pkg/web/js"
 	"godeep/pkg/web/layout"
 	"godeep/pkg/web/paint"
 	"godeep/pkg/web/raster"
+	"godeep/pkg/web/v8/value"
 	"godeep/pkg/web/webrtc"
 )
 
@@ -65,6 +68,8 @@ type Options struct {
 	NoVP9          bool                                                              // VideoDecoder is not to have VP9: software decodes it, and sites are told to stream H.264
 	ChooseFiles    ChooseFilesFunc                                                   // has the person choose files for a form; nil: nothing opens
 	Fullscreen     bool                                                              // the window can show an element on the full screen
+	Float          func(*Float) bool                                                 // optional: opens a small window for a video, over all others
+	noFloat        bool                                                              // the page around it doesn't let it have one
 	// For a frame: its document asks for the full screen, or gives it back.
 	// It reports whether the page around it knows its size.
 	onFull              func(on bool) bool
@@ -254,6 +259,11 @@ type Page struct {
 	unseen              atomic.Bool                // hidden, for other goroutines
 	rtc                 *webrtc.Manager
 	sound               SoundFunc
+	fed                 map[*dom.Node]*elementFeed // the media elements that an AudioContext plays
+	openFloat           func(*Float) bool          // Options.Float
+	noFloat             bool
+	float, nextFloat    *Float // the small window, and one that is being opened (float.go)
+	floatJS             value.Value
 	soundDelay          time.Duration
 	soundClock          func() time.Duration
 	videoDecoder        VideoDecoderFunc
@@ -365,6 +375,8 @@ type Page struct {
 	lastBox             *layout.Box
 	fitted              *layout.Box // what the containers have their room from
 	refit               bool        // it changed since
+	underStale          bool        // and since lookUnder
+	underNew            bool        // it found something else under the mouse
 	roomTry             int         // how often layoutPage has begun again for them
 	lastWidth           float64
 	lastFocused         *dom.Node
@@ -525,7 +537,7 @@ func LoadWithOptions(ctx context.Context, raw string, opt Options) (*Page, error
 		return nil, err
 	}
 	if abs == "about:blank" {
-		return LoadHTMLWithOptions(ctx, abs, "<!doctype html>", opt)
+		return LoadHTMLWithOptions(ctx, abs, "", opt)
 	}
 	f := opt.Fetcher
 	if f == nil {
@@ -752,6 +764,9 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 	if err != nil {
 		return nil, fmt.Errorf("content: parse: %w", err)
 	}
+	if opt.srcdoc && doc.Mode == html.ModeQuirks && !slices.ContainsFunc(doc.Children, func(n *dom.Node) bool { return n.Type == dom.TypeDoctype }) {
+		doc.Mode = html.ModeNoQuirks
+	}
 	doc.AttachShadowRoots()
 	base := u
 	if opt.base != nil {
@@ -828,6 +843,8 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		filePicker:          opt.ChooseFiles,
 		noVP9:               opt.NoVP9,
 		canFull:             opt.Fullscreen,
+		openFloat:           opt.Float,
+		noFloat:             opt.noFloat,
 		fullUp:              opt.onFull,
 		mediaLog:            opt.MediaLog,
 		media:               opt.Media,
@@ -984,7 +1001,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 				as := strings.ToLower(strings.TrimSpace(n.Get("as")))
 				target := href
 				if target == "" && as == "image" {
-					target = pick(parseSrcset(n.Get("imagesrcset")), slotSize(n.Get("imagesizes"), out.screen()), out.PixelRatio(), nil).src
+					target = pick(parseSrcset(n.Get("imagesrcset")), out.screen().Sizes(n.Get("imagesizes")), out.PixelRatio(), nil).src
 				}
 				if target != "" && (as == "style" || as == "script" || as == "image" || as == "font") {
 					preloadItems = append(preloadItems, preloadItem{node: n, href: target, as: as})
