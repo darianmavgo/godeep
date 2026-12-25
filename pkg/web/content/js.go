@@ -2245,7 +2245,12 @@ func (p *Page) ComputedPart(n *dom.Node, pseudo, prop string) string {
 		used = &css.Used{W: b.W, H: b.H, Pad: b.Pad, Border: b.BorderW, Margin: b.Margin}
 	}
 	say := func(one string) string { return p.styler.Computed(n, pseudo, st, one, used) }
-	if v, ok := css.ComputedShorthand(strings.ToLower(prop), say); ok {
+	prop = strings.ToLower(prop)
+	if v, ok := css.OldComputed(prop, say); ok {
+		return v
+	}
+	prop = css.Unaliased(prop)
+	if v, ok := css.ComputedShorthand(prop, say); ok {
 		return v
 	}
 	return say(prop)

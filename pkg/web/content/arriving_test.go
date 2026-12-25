@@ -58,7 +58,10 @@ func loadParts(t *testing.T, u string, opt Options) (p *Page, parts bool) {
 	t.Helper()
 	opt.ViewportWidth, opt.ViewportHeight, opt.Settle = 320, 240, 10*time.Millisecond
 	opt.Fetcher, opt.AsyncImages = fetch.New(), true
-	in := NewIncoming()
+	in := opt.Incoming
+	if opt.Incoming = nil; in == nil {
+		in = NewIncoming()
+	}
 	ctx := t.Context()
 	if opt.Load != nil {
 		ctx = opt.Load
@@ -123,8 +126,27 @@ saw: BODY P#last
 text: P#last last & so
 ready: last & sointeractive
 load: true`
-	srv := partServer(t, func(*http.Request, int) { time.Sleep(60 * time.Millisecond) })
-	p, parts := loadParts(t, srv.URL+"/parts.html", Options{})
+	doc, err := os.ReadFile("testdata/parts.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, sent := NewIncoming(), strings.Split(string(doc), "<!--PART-->")
+	srv := partServer(t, func(r *http.Request, part int) {
+		size := len(strings.Join(sent[:part], ""))
+		for end := time.Now().Add(20 * time.Second); r.Context().Err() == nil; time.Sleep(time.Millisecond) {
+			in.mu.Lock()
+			seen := in.seen
+			in.mu.Unlock()
+			if seen == size { // the page waits for this part
+				return
+			}
+			if time.Now().After(end) {
+				t.Errorf("the page had done with %d bytes, not %d, before part %d", seen, size, part)
+				return
+			}
+		}
+	})
+	p, parts := loadParts(t, srv.URL+"/parts.html", Options{Incoming: in})
 	if !parts {
 		t.Error("the page waited for all of the document")
 	}
