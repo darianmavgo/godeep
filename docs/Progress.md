@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1052 capabilities of 167 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1053 capabilities of 168 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1375,6 +1375,12 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 |---|---|---|---|---|
 | debug log of the browser | 2026-12-24 10:40 |  |  | gomium --debug-log=FILE logs requests, cookies, caching, storage, scripts, loading and the console; off by default and without private values unless --debug-log-secrets. Seen working on Windows 11, not run in godeep on Parallels or the Mac yet. |
 | uncaught errors, messages and workers | 2026-12-24 16:11 |  |  | The log has each uncaught error with place, type, name, message, stack and keys, each message between windows with its fate, and the start of workers; the console shows errors of frames. Members that a page asks for and Gomium lacks aren't logged. Host tests only. |
+
+## `pkg/web/dom`
+
+| Capability | Started | Parallels | Native | Notes |
+|---|---|---|---|---|
+| documents with templates | 2026-12-24 22:05 |  |  | DOMParser and Document.parseHTMLUnsafe on markup with a template and a script no longer end the browser: marking the scripts as ones that don't run followed the document of the templates, which has itself, without end. Checked by a host test of pkg/web/dom. |
 
 ## `pkg/web/fetch`
 
