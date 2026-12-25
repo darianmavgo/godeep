@@ -184,9 +184,14 @@ func TestDOMStorage(t *testing.T) {
 // TestApplicationPanel opens the panel in the frontend and goes to the tables.
 func TestApplicationPanel(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/sw.js" {
+			w.Header().Set("Content-Type", "text/javascript")
+			_, _ = w.Write([]byte(`onactivate = (e) => e.waitUntil(clients.claim()); onfetch = () => {};`))
+			return
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Add("Set-Cookie", "biscuit=crumbs; HttpOnly; SameSite=Strict")
-		_, _ = w.Write([]byte(`<title>One</title><script>localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
+		_, _ = w.Write([]byte(`<title>One</title><script>navigator.serviceWorker.register("/sw.js"); localStorage.setItem("shelf", "books"); indexedDB.open("cupboard", 2).onupgradeneeded = (e) => e.target.result.createObjectStore("jars", { autoIncrement: true }).createIndex("by lid", "lid"); caches.open("pantry").then((c) => c.put("/jam", new Response("plum", { headers: { "X-Lid": "red" } })))</script>`))
 	}))
 	defer s.Close()
 	b := newTab(t, "")
@@ -230,6 +235,10 @@ func TestApplicationPanel(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	open("Service workers", "Enter")
+	until("activated and is running")
+	until("Periodic sync")
+	shot(t, f.Page, "application-workers")
 	open("Storage", "Enter")
 	until("storage quota")
 	until("Clear selected")

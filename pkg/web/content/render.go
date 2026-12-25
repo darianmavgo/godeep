@@ -119,6 +119,7 @@ type Options struct {
 	leaveHeard          *atomic.Bool             // see Page.leaveHeard
 	Opaque              bool                     // a sandbox whose origin is no other's
 	IframeDepth         int                      // how many pages it is in
+	frameIn             *Page                    // the nearest of them
 	around              []string                 // their addresses
 	ancestors           []string                 // their origins, the nearest first
 	maker               *url.URL                 // see clientURL
@@ -501,6 +502,7 @@ type Page struct {
 	aheadTurn                             *turn               // of the last link that prefetches
 	parentPostMessage                     func(dataJSON, targetOrigin string)
 	iframeDepth                           int
+	frameIn                               *Page // the page around it, if it is in a frame
 	around                                []string
 	ancestors                             []string // the origins of the pages around it, the nearest first
 	maker                                 *url.URL // where the page around it came from
@@ -936,6 +938,7 @@ func LoadHTMLWithOptions(ctx context.Context, pageURL, markup string, opt Option
 		darkModeSet:         opt.DarkMode,
 		parentPostMessage:   opt.ParentPostMessage,
 		iframeDepth:         opt.IframeDepth,
+		frameIn:             opt.frameIn,
 		around:              opt.around,
 		ancestors:           opt.ancestors,
 		maker:               opt.maker,

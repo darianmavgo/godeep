@@ -141,11 +141,16 @@ func (h *swHub) document(ctx context.Context, req fetch.Request, client string, 
 		return send(ctx, req)
 	}
 	u = at(u).fetcher.Secured(u)
+	renewed := false
 	for came.redirects <= at(u).fetcher.Mode().Int("request.max_redirects") {
 		p := at(u)
 		req.URL = u.String()
 		var to *url.URL
 		method := req.Method
+		if h.renews.Load() && !renewed {
+			renewed = true
+			h.renewed(ctx, p, u)
+		}
 		if reg, v := h.workerOf(p, u); v != nil {
 			came.worker = true
 			res, ok, err := h.answered(ctx, p, reg, v, req, client, nav, came)

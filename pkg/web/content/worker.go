@@ -408,6 +408,9 @@ func (w *worker) end() {
 	}
 	maps.DeleteFunc(w.hub.media, func(_ int, of *worker) bool { return of == w })
 	w.hub.mu.Unlock()
+	if w.sw != nil {
+		w.swHub.stops(w)
+	}
 	w.each(func(p *Page, id int) {
 		p.post(func() {
 			delete(p.workers, id)
@@ -500,6 +503,8 @@ func (p *Page) workerHost(a []any) (any, error) {
 		if w := p.self; w != nil {
 			msg, file, line, col := str(1), str(2), num(3), num(4)
 			if w.sw != nil {
+				w.swHub.informOfError(w.sw, msg, file, line, col)
+				w.swHub.informOfError(w.sw, msg, file, line, -1) // that of its console
 				w.boss.addConsole("error", fmt.Sprintf("%s (%s:%d)", msg, file, line), msg)
 			}
 			w.each(func(p *Page, id int) {

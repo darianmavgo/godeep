@@ -418,7 +418,7 @@ func (e *engine) stretch(b *Box, by float64) {
 		e.layoutAgain(b, b.H+by, -1) // what is in it has taken some of that room already, as with contain: size
 		return
 	}
-	if by > 0 && linesOfParts(b) || e.old && by >= 0 && !b.Anon && deepParts(b) {
+	if by > 0 && (linesOfParts(b) || !b.Anon && b.Node != nil && b.Style != nil && alignsBlock(b.Node, b.Style)) || e.old && by >= 0 && !b.Anon && deepParts(b) {
 		e.layoutAgain(b, b.H+by, -1)
 		return
 	}
@@ -701,4 +701,14 @@ func alignBaselines(items []*Box, st *css.Style) float64 {
 		}
 	}
 	return up + down
+}
+
+// alignsBlock reports whether align-content places what is in the block n. An item of a
+// flex box or grid is one too, though its style may say inline.
+func alignsBlock(n *dom.Node, st *css.Style) bool {
+	switch st.Display {
+	case "block", "inline", "inline-block", "list-item":
+		return st.AlignContent != "" && st.AlignContent != "normal" && n.Tag != "button" && !inColumns(st)
+	}
+	return false
 }

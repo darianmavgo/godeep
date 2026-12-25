@@ -91,6 +91,9 @@ func (p *Page) addConsole(level, text, log string) {
 	if p == nil {
 		return
 	}
+	if p.self != nil && p.self.sw != nil && level == "error" && text != "" {
+		p.self.swHub.informOfError(p.self.sw, text, p.self.url, 0, -1)
+	}
 	if p.boss != nil || p.hosts != nil {
 		p.tells().addConsole(level, text, log)
 		return

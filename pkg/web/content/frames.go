@@ -508,6 +508,7 @@ func (p *Page) frameOptions(n *dom.Node, f *frame, w, h float64) Options {
 		DarkMode:       dark && p.darkModeSet,
 		Settle:         150 * time.Millisecond,
 		IframeDepth:    p.iframeDepth + 1,
+		frameIn:        p,
 		around:         p.addresses(),
 		ancestors:      append([]string{own}, p.ancestors...),
 		maker:          p.clientURL(),
