@@ -1,457 +1,267 @@
 package content
 
 import (
-	"context"
-	"crypto/rand"
-	"fmt"
-	"net/url"
-	"slices"
-	"sync"
+	"math"
+	"strconv"
+	"strings"
 
 	"godeep/pkg/web/dom"
-	"godeep/pkg/web/fetch"
+	"godeep/pkg/web/layout"
 )
 
-// What developer tools attach to besides a page itself, each as a target of its
-// own: its workers and worklets, the frames of other sites in it, and the service
-// workers of its sites. As in Chromium, frames of the page's own site belong to the
-// page, with their workers, and a frame of another site has its own.
+// What the developer tools (package devtools) ask of a page.
 
-// Watcher is told of what comes and goes in a page. Its functions are called from
-// any goroutine, must not wait for any page, and must not call Page.Watch.
-type Watcher struct {
-	Wait bool // what comes is held, before its first script, until Inspected.Resume
-	// Came reports whether the watcher takes t. If t is held it owes a Resume then.
-	Came    func(t *Inspected, held bool) bool
-	Changed func(t *Inspected) // another page is in the frame t
-	Went    func(t *Inspected)
-}
-
-// Inspected is a worker, or a frame of another site.
-type Inspected struct {
-	id, kind string
-	origin   string // of a service worker's registration
-	frame    string // that a worker is of: Page.FrameID
-	in       *targets
-	watch    fetch.Watch
-
-	mu        sync.Mutex
-	url, name string
-	page      *Page
-	queue     []func(*Page)
-	wake      func() // has drain run on the goroutine that has page; nil: it will by itself
-	signal    chan struct{}
-	holds     int  // the watchers it waits for
-	users     int  // the watchers that took it
-	draining  bool // on some goroutine
-	shown     bool // page is on the goroutine of the page around it
-	gone      bool
-}
-
-func newInspected(id, kind string, in *targets) *Inspected {
-	return &Inspected{id: id, kind: kind, in: in, signal: make(chan struct{}, 1)}
-}
-
-func newTargetID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	return fmt.Sprintf("%X", b)
-}
-
-// FrameID names the frame that p is in, whatever page is there, and that a worker is
-// of. It is empty for the page of a tab. A frame that is a target has it as its ID.
-func (p *Page) FrameID() string {
-	for p.self != nil && p.boss != nil {
-		p = p.boss
+// FramePage is the page that the frame n of p shows, nil if it has none.
+func (p *Page) FramePage(n *dom.Node) *Page {
+	f := p.frames[n]
+	switch {
+	case f == nil:
+		return nil
+	case f.page != nil:
+		return f.page
 	}
-	if p.frameName == nil {
-		return ""
-	}
-	return p.frameName.frameID()
+	return f.live
 }
 
-func (n *frameName) frameID() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.id == "" {
-		n.id = newTargetID()
+// Frames calls fn for the frames of p that show a page, in no order.
+func (p *Page) Frames(fn func(n *dom.Node, sub *Page)) {
+	for n := range p.frames {
+		if sub := p.FramePage(n); sub != nil {
+			fn(n, sub)
+		}
 	}
-	return n.id
 }
 
-// inspectedURL is the address that developer tools show for p.
-func (p *Page) inspectedURL() string {
-	if p.srcdoc {
-		return aboutSrcdoc
+// BaseURL is what addresses in the document are relative to.
+func (p *Page) BaseURL() string {
+	if p.Base != nil {
+		return p.Base.String()
 	}
 	return p.URL
 }
 
-// ID names t for as long as it lives.
-func (t *Inspected) ID() string { return t.id }
+// Parts are the pseudo-elements that n has now, in the order of the tree.
+func (p *Page) Parts(n *dom.Node) (tags []string) {
+	p.settleStyles(n)
+	st := p.Styles[n]
+	if st == nil {
+		return nil
+	}
+	if st.Before != nil {
+		tags = append(tags, "::before")
+	}
+	if st.After != nil {
+		tags = append(tags, "::after")
+	}
+	if layout.HasMarker(st) {
+		tags = append(tags, "::marker")
+	}
+	if st.Behind != nil && n.Top != 0 {
+		tags = append(tags, "::backdrop")
+	}
+	return tags
+}
 
-// FrameID is the frame that a worker is of, empty if that is the tab's page.
-func (t *Inspected) FrameID() string { return t.frame }
-
-// Kind is the type of the target in the protocol: worker, shared_worker,
-// service_worker, worklet or iframe.
-func (t *Inspected) Kind() string { return t.kind }
-
-// Describe gives the address and the title.
-func (t *Inspected) Describe() (address, title string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+// Address is the document's URL, as scripts see it.
+func (p *Page) Address() string {
 	switch {
-	case t.kind == "service_worker":
-		return t.url, "Service Worker " + t.url
-	case t.kind == "shared_worker" || t.name != "":
-		return t.url, t.name
+	case p.srcdoc:
+		return aboutSrcdoc
+	case p.blank:
+		return aboutBlank
 	}
-	return t.url, t.url
+	return p.URL
 }
 
-// Do has fn run on the goroutine that has the page of t, in order; once t is gone
-// it is run at once, without a page. Any goroutine may call it.
-func (t *Inspected) Do(fn func(*Page)) {
-	t.mu.Lock()
-	t.queue = append(t.queue, fn)
-	gone, wake := t.gone, t.wake
-	t.mu.Unlock()
-	if gone {
-		t.drain()
-	} else if wake != nil {
-		wake()
+// Scrolls reports whether the person can scroll n, a box or the document.
+func (p *Page) Scrolls(n *dom.Node) bool {
+	x, y := true, true
+	if n == p.Doc {
+		p.boxIndex()
+		x, y = p.windowScrolls()
+	} else if n.Type != dom.TypeElement {
+		return false
+	} else if _, x, y = p.boxIndex().Box(n).Scrollable(); !x && !y {
+		return false
 	}
+	_, can, ok := p.scrolledTo(n)
+	return ok && (x && can[1][0] > can[0][0] || y && can[1][1] > can[0][1])
 }
 
-// Watch is what the requests of t are told to, instead of the page's around it. The
-// one for the script of a worker is the page's: the worker isn't there yet.
-func (t *Inspected) Watch() *fetch.Watch { return &t.watch }
-
-// Resume lets t go on that was held for a watcher.
-func (t *Inspected) Resume() {
-	t.mu.Lock()
-	t.holds--
-	t.mu.Unlock()
-	t.nudge()
-}
-
-func (t *Inspected) nudge() {
-	select {
-	case t.signal <- struct{}{}:
-	default:
-	}
-}
-
-func (t *Inspected) used() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.users > 0
-}
-
-func (t *Inspected) drain() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.draining {
-		return
-	}
-	t.draining = true
-	defer func() { t.draining = false }()
-	for len(t.queue) > 0 {
-		fn, p := t.queue[0], t.page
-		t.queue[0] = nil // else its session stays in memory
-		t.queue = t.queue[1:]
-		func() {
-			t.mu.Unlock()
-			defer t.mu.Lock()
-			fn(p)
-		}()
-	}
-}
-
-// begins is called on the goroutine that has p before the first script of p runs.
-// It returns once no watcher holds t any more.
-func (t *Inspected) begins(ctx context.Context, p *Page) {
-	t.mu.Lock()
-	if t.shown { // it was shown without scripts, and now one wants to have it
-		t.mu.Unlock()
-		return
-	}
-	t.page, t.url, t.wake = p, p.inspectedURL(), t.nudge
-	t.mu.Unlock()
-	t.in.add(t, !p.srcdoc) // Chromium attaches to that one when it is there
-	for {
-		t.drain()
-		t.mu.Lock()
-		held := t.holds > 0 && !t.gone
-		if !held {
-			t.wake = nil
+// windowScrolls reports whether the person may scroll the window each way: the root
+// element or the body can be against it.
+func (p *Page) windowScrolls() (x, y bool) {
+	x, y = true, true
+	for _, n := range []*dom.Node{p.Doc.First("html"), p.Doc.First("body")} {
+		st := p.Styles[n]
+		if n == nil || st == nil {
+			continue
 		}
-		t.mu.Unlock()
-		if !held {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			t.runs(nil)
-			return
-		case <-t.signal:
-		case fn := <-p.Runtime.Posted():
-			p.Runtime.RunPosted(fn)
+		if st.OverflowX != "visible" && st.OverflowX != "" || st.OverflowY != "visible" && st.OverflowY != "" {
+			no := func(v string) bool { return v == "hidden" || v == "clip" }
+			return !no(st.OverflowX), !no(st.OverflowY)
 		}
 	}
+	return x, y
 }
 
-// runs sets how drain comes to the goroutine that has the page from now on.
-func (t *Inspected) runs(wake func()) {
-	t.mu.Lock()
-	t.wake = wake
-	waits := len(t.queue) > 0
-	t.mu.Unlock()
-	if waits && wake != nil {
-		wake()
-	}
-}
-
-// shows says that p, in a frame of the page around, belongs to that one's goroutine now.
-func (t *Inspected) shows(around, p *Page) {
-	t.mu.Lock()
-	t.page, t.url, t.shown = p, p.inspectedURL(), true
-	t.mu.Unlock()
-	t.in.add(t, false)
-	t.runs(func() { around.post(t.drain) })
-}
-
-// empties says that the page of the frame is about to close. Another may come.
-func (t *Inspected) empties() {
-	if t == nil {
+// Watch has fn called when the page may have become another: its tree, its styles or
+// what its frames show. fn is called often and on the goroutine that has the page, in the
+// middle of its work, so it must only note that. Each key has one fn; nil ends it.
+func (p *Page) Watch(key any, fn func()) {
+	if fn == nil {
+		delete(p.watchers, key)
 		return
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.page, t.wake, t.shown = nil, nil, false
+	if p.watchers == nil {
+		p.watchers = map[any]func(){}
+	}
+	p.watchers[key] = fn
 }
 
-// leaves ends t. here: the caller is the goroutine that has its page.
-func (t *Inspected) leaves(here bool) {
-	if t == nil {
-		return
-	}
-	t.mu.Lock()
-	if !here && !t.shown {
-		t.page = nil
-	}
-	t.gone = true
-	t.mu.Unlock()
-	t.nudge()
-	t.in.remove(t)
-	t.drain()
-	t.mu.Lock()
-	t.page, t.wake = nil, nil
-	t.mu.Unlock()
-}
-
-// targets are those of a page and the frames of its site, or of a worker.
-type targets struct {
-	mu   sync.Mutex // held while watchers are told: they hear of all in one order
-	list []*Inspected
-	by   []*watch
-
-	top   *targets // of the tab's page; nil: this is it
-	sites struct { // of the top one: whose service workers belong to the tab
-		mu      sync.Mutex
-		origins map[string]bool
-		look    map[*watch]func() // called when there is another
+func (p *Page) tellWatchers() {
+	for _, fn := range p.watchers {
+		fn()
 	}
 }
 
-type watch struct {
-	*Watcher
-	fits func(*Inspected) bool
-	has  map[*Inspected]bool
+// Quads are where the parts of n's box are shown in the page's window: the corners of
+// each, from the top left on and clockwise, as x and y.
+type Quads struct {
+	Content, Padding, Border, Margin [8]float64
+	Width, Height                    float64 // of the border box, before transforms
 }
 
-func (r *targets) offer(w *watch, t *Inspected, hold bool) {
-	if w.has[t] || w.fits != nil && !w.fits(t) {
-		return
-	}
-	hold = hold && w.Wait
-	count := func(by int) {
-		t.mu.Lock()
-		t.users += by
-		if hold {
-			t.holds += by
+// boxed is the node that has the box of n in the layout, which is another one than n if
+// that stands for a pseudo-element.
+func (p *Page) boxed(n *dom.Node) *dom.Node {
+	if strings.HasPrefix(n.Tag, "::") && n.Parent != nil {
+		if in := p.boxIndex().Pseudo(n.Parent, n.Tag); in != nil {
+			return in
 		}
-		t.mu.Unlock()
 	}
-	count(1) // before Came: who takes it may let it go at once
-	if !w.Came(t, hold) {
-		count(-1)
-		return
-	}
-	w.has[t] = true
+	return n
 }
 
-func (r *targets) add(t *Inspected, hold bool) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	t.mu.Lock()
-	gone := t.gone
-	t.mu.Unlock()
-	if gone {
-		return
+// corners are where the rectangle is shown that is in the layout of n.
+func (p *Page) corners(n *dom.Node, x, y, w, h float64) (q [8]float64) {
+	ix := p.boxIndex()
+	down := ix.ShownAt(n, p.view())
+	for i, c := range [4][2]float64{{x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}} {
+		cx, cy := ix.At(n, c[0], c[1])
+		q[2*i], q[2*i+1] = cx-p.scrollX, cy+down-p.scrollY
 	}
-	if slices.Contains(r.list, t) {
-		for _, w := range r.by {
-			if w.has[t] {
-				w.Changed(t)
+	return q
+}
+
+// QuadsOf tells the boxes of n, an element, a text or the document. ok is false if it has none.
+func (p *Page) QuadsOf(n *dom.Node) (q Quads, ok bool) {
+	if n == p.Doc {
+		p.ensureBox()
+		w, h, _, _ := p.Viewport()
+		all := [8]float64{0, 0, w, 0, w, h, 0, h}
+		return Quads{all, all, all, all, w, h}, true
+	}
+	if p.boxless(n) {
+		return q, false
+	}
+	if n.Type == dom.TypeText {
+		l := p.ContentQuads(n)
+		if len(l) == 0 {
+			return q, false
+		}
+		all := l[0]
+		for _, r := range l[1:] {
+			x0, y0, x1, y1 := min(all[0], r[0]), min(all[1], r[1]), max(all[4], r[4]), max(all[5], r[5])
+			all = [8]float64{x0, y0, x1, y0, x1, y1, x0, y1}
+		}
+		return Quads{all, all, all, all, all[4] - all[0], all[5] - all[1]}, true
+	}
+	n = p.boxed(n)
+	ix := p.boxIndex()
+	x, y, w, h, ok := ix.NodeRect(n)
+	if !ok {
+		return q, false
+	}
+	var border, pad, margin [4]float64
+	if b := ix.Box(n); b != nil {
+		border, pad, margin = b.BorderW, b.Pad, b.Margin
+	} else if n.Type == dom.TypeElement && n.NS == "" {
+		px := func(prop string) [4]float64 {
+			var v [4]float64
+			for i, side := range [4]string{"top", "right", "bottom", "left"} {
+				v[i], _ = strconv.ParseFloat(strings.TrimSuffix(p.ComputedStyle(n, strings.Replace(prop, "*", side, 1)), "px"), 64)
 			}
+			return v
 		}
-		return
+		w = math.Ceil((x+w)*64)/64 - x // lines are in 64ths
+		border, pad, margin = px("border-*-width"), px("padding-*"), px("margin-*")
+		margin[0], margin[2] = 0, 0
 	}
-	r.list = append(r.list, t)
-	for _, w := range r.by {
-		r.offer(w, t, hold)
-	}
-}
-
-func (r *targets) remove(t *Inspected) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.list = slices.DeleteFunc(r.list, func(o *Inspected) bool { return o == t })
-	for _, w := range r.by {
-		if w.has[t] {
-			delete(w.has, t)
-			w.Went(t)
+	in := func(by ...[4]float64) [8]float64 {
+		x, y, w, h := x, y, w, h
+		for _, b := range by {
+			x, y, w, h = x+b[3], y+b[0], max(0, w-b[1]-b[3]), max(0, h-b[0]-b[2])
 		}
+		return p.corners(n, x, y, w, h)
 	}
+	return Quads{Content: in(border, pad), Padding: in(border), Border: in(), Margin: in([4]float64{-margin[0], -margin[1], -margin[2], -margin[3]}), Width: w, Height: h}, true
 }
 
-// watch tells w of all there are, and of those to come until stop.
-func (r *targets) watch(to *Watcher, fits func(*Inspected) bool) (w *watch, stop func()) {
-	w = &watch{Watcher: to, fits: fits, has: map[*Inspected]bool{}}
-	r.mu.Lock()
-	r.by = append(r.by, w)
-	r.mu.Unlock()
-	r.look(w)
-	return w, func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		r.by = slices.DeleteFunc(r.by, func(o *watch) bool { return o == w })
-		for t := range w.has {
-			t.mu.Lock()
-			t.users--
-			t.mu.Unlock()
+// ContentQuads are where n is shown: those of its box, or of its parts if it is inline.
+func (p *Page) ContentQuads(n *dom.Node) (l [][8]float64) {
+	p.ensureBox()
+	ix := p.boxIndex()
+	if n != p.Doc && ix.Box(n) == nil && n.Type == dom.TypeElement && n.NS == "" && len(n.Children) > 0 {
+		for _, c := range n.Children {
+			l = append(l, p.ContentQuads(c)...)
 		}
-		clear(w.has)
+		return l
 	}
+	if n == p.Doc {
+		q, _ := p.QuadsOf(n)
+		return [][8]float64{q.Border}
+	}
+	if n.Type == dom.TypeText {
+		r := p.TextRects(n, 0, len(n.Text))
+		for i := 0; i+3 < len(r); i += 4 {
+			x, y, w, h := r[i], r[i+1], math.Ceil((r[i]+r[i+2])*64)/64-r[i], r[i+3]
+			l = append(l, [8]float64{x, y, x + w, y, x + w, y + h, x, y + h})
+		}
+		return l
+	}
+	n = p.boxed(n)
+	for _, r := range ix.Pieces(n) {
+		l = append(l, p.corners(n, r[0], r[1], r[2], r[3]))
+	}
+	return l
 }
 
-func (r *targets) look(w *watch) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, t := range r.list {
-		r.offer(w, t, false)
+// FrameAt is where the inside of the frame n of p begins in the window of p, and how
+// much larger it is shown than it is.
+func (p *Page) FrameAt(n *dom.Node) (x, y, zoom float64) {
+	if p.ensureBox() == nil {
+		return 0, 0, 1
 	}
+	x, y, _, _ = p.frameRect(n)
+	return x - p.scrollX, y + p.boxIndex().ShownAt(n, p.view()) - p.scrollY, p.Zoomed(n)
 }
 
-// visits notes that a page of origin is in the tab.
-func (r *targets) visits(origin string) {
-	if r.top != nil {
-		r = r.top
-	}
-	s := &r.sites
-	s.mu.Lock()
-	if origin == "" || s.origins[origin] {
-		s.mu.Unlock()
-		return
-	}
-	if s.origins == nil {
-		s.origins = map[string]bool{}
-	}
-	s.origins[origin] = true
-	var tell []func()
-	for _, f := range s.look {
-		tell = append(tell, f)
-	}
-	s.mu.Unlock()
-	for _, f := range tell {
-		f()
-	}
+// InView reports whether a point of the document is in the window.
+func (p *Page) InView(docX, docY float64) bool {
+	w, h, _, _ := p.Viewport()
+	x, y := docX-p.scrollX, docY-p.scrollY
+	return x >= 0 && y >= 0 && x < w && y < h
 }
 
-func (r *targets) has(origin string) bool {
-	r.sites.mu.Lock()
-	defer r.sites.mu.Unlock()
-	return r.sites.origins[origin]
-}
-
-// Watch tells w of what p has, before it returns, and of what comes and goes until
-// stop is called, which w isn't told of. Only p's goroutine may call it.
-func (p *Page) Watch(w *Watcher) (stop func()) {
-	r := p.targets
-	if r == nil {
-		return func() {}
+// NodeAt is what is shown at a point of the document, in a frame if there is one.
+func (p *Page) NodeAt(docX, docY float64) *dom.Node {
+	if _, f, x, y := p.frameAt(docX, docY); f != nil {
+		return f.page.NodeAt(x, y)
 	}
-	_, stop = r.watch(w, nil)
-	if r.top != nil || p.self != nil || p.broadcast == nil {
-		return stop
+	n := p.HitTest(docX, docY)
+	if n == nil {
+		return p.Doc.First("html")
 	}
-	workers := p.broadcast.serviceWorkers().targets
-	fits := func(t *Inspected) bool { return r.has(t.origin) }
-	of, end := workers.watch(w, fits)
-	s := &r.sites
-	s.mu.Lock()
-	if s.look == nil {
-		s.look = map[*watch]func(){}
-	}
-	s.look[of] = func() { workers.look(of) }
-	s.mu.Unlock()
-	workers.look(of) // for an origin that came in between
-	first := stop
-	return func() {
-		first()
-		end()
-		s.mu.Lock()
-		delete(s.look, of)
-		s.mu.Unlock()
-	}
-}
-
-// inspected makes the target of w, which runs in sub.
-func (w *worker) inspected(sub *Page) *Inspected {
-	kind, in := "worker", sub.boss.targets
-	switch {
-	case w.audio != nil:
-		kind = "worklet"
-	case w.sw != nil:
-		kind, in = "service_worker", w.swHub.targets
-	case w.shared: // Chromium doesn't attach it to the tools of a page
-		return nil
-	}
-	if in == nil {
-		return nil
-	}
-	t := newInspected(newTargetID(), kind, in)
-	t.name, t.frame = w.name, sub.FrameID()
-	if w.sw != nil {
-		t.origin = siteOf(w.sw.reg.origin).Origin
-	}
-	return t
-}
-
-// isApart reports whether src, in the iframe n of p, is of another site, or of an
-// origin of its own by its sandbox. Chromium has another process for it then.
-func (p *Page) isApart(n *dom.Node, src frameSource) bool {
-	if sandboxed(n) && !p.opaque {
-		return true
-	}
-	if src.inherits {
-		return false
-	}
-	u, err := url.Parse(src.url)
-	if err != nil || u.Scheme != "http" && u.Scheme != "https" {
-		return false
-	}
-	return !fetch.SameSite(p.documentURL(), u)
+	return n
 }

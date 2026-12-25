@@ -482,6 +482,7 @@ type Page struct {
 	answer                                *fetch.Response // see Options.Answer
 	incoming                              *Incoming       // see Options.Incoming
 	baseFrom                              *url.URL        // the base address without an element base
+	watchers                              map[any]func()  // see Watch
 	ports                                 *portHub        // see hub
 	inbox                                 inbox
 	idb                                   *idb.Hub     // what indexedDB asks, see idbHub
@@ -504,7 +505,7 @@ type Page struct {
 	place                                 *tabWindow
 	onConsole                             func(level, text string) // is told of each line of the console
 	prepare                               func(*Page) error        // see Options.Prepare
-	targets                               *targets                 // see inspect.go; nil in a page that is never shown
+	targets                               *targets                 // see targets.go; nil in a page that is never shown
 	inspected                             *Inspected               // the frame it is in, if that is of another site
 	request                               string                   // see Request
 	manifest                              string                   // the web app manifest that was asked for, as its link has it

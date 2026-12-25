@@ -13,7 +13,7 @@ import (
 // Target: the workers of a page, the service workers of its sites and the frames of
 // other sites in it are targets of their own, each with a session on the client's one
 // connection (attach in session.go). They are attached by themselves once the client
-// asks for that. content/inspect.go says what there is; the rules are those of
+// asks for that. content/targets.go says what there is; the rules are those of
 // Chromium (content/browser/devtools/protocol/target_handler.cc). A shared worker
 // is not among them: there only the browser's own target attaches it.
 
@@ -176,7 +176,7 @@ func (t *targets) watch() {
 	t.turn++
 	if t.s.page != nil && (t.filter != nil || t.discover != nil) {
 		turn, filter, discover := t.turn, t.filter, t.discover
-		t.stop = t.s.page.Watch(&content.Watcher{
+		t.stop = t.s.page.WatchTargets(&content.Watcher{
 			Wait: t.wait && filter != nil,
 			Came: func(i *content.Inspected, held bool) bool { return t.came(i, held, turn, filter, discover) },
 			Changed: func(i *content.Inspected) {
@@ -342,7 +342,7 @@ func (t *targets) there() (l []map[string]any) {
 	if t.s.page == nil {
 		return nil
 	}
-	t.s.page.Watch(&content.Watcher{
+	t.s.page.WatchTargets(&content.Watcher{
 		Came: func(i *content.Inspected, _ bool) bool {
 			t.mu.Lock()
 			on := t.attached[i] != nil

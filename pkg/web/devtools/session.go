@@ -134,6 +134,7 @@ const (
 	invalidRequest = -32600
 	notFound       = -32601
 	invalidParams  = -32602
+	internalError  = -32603
 	serverError    = -32000
 	noSession      = -32001
 )
@@ -154,6 +155,7 @@ type Session struct {
 	send   func(message []byte)
 	page   *content.Page
 	parts  map[string]Part
+	nodes  *Nodes
 	over   bool
 
 	// One connection has the sessions of several targets (see target.go). The first
