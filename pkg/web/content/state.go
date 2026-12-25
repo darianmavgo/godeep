@@ -30,22 +30,52 @@ func (p *Page) pointedAlong(n *dom.Node) []*dom.Node {
 	return up
 }
 
-// setFocusState is setHover for the focus. It shows (:focus-visible) in a
-// field to type in, and where the keyboard put it.
+// focusRing is what decides whether the focus shows (:focus-visible).
+type focusRing struct {
+	keys  bool // a key has been pressed since the mouse moved the focus
+	mouse bool // the person's last way to move it was the mouse
+	said  bool // the script that moved it said
+	shown bool // whether it shows
+}
+
+// setFocusState is setHover for the focus.
 func (p *Page) setFocusState(n *dom.Node) {
 	if p.bubble != nil && p.bubble.at != n {
 		p.closeBubble()
 	}
-	var one, shown []*dom.Node
+	var one []*dom.Node
 	if n != nil && n.Tag != "iframe" { // which only has it within
 		one = []*dom.Node{n}
-		if p.keyFocus || TakesText(n) {
-			shown = one
-		}
 	}
 	p.focusOn = p.setState(dom.Focus, p.focusOn, one)
-	p.focusShown = p.setState(dom.FocusVisible, p.focusShown, shown)
+	p.showFocus()
 	p.focusIn = p.setState(dom.FocusWithin, p.focusIn, chain(n))
+}
+
+// showFocus has the focus show as Chromium does (SelectorChecker::
+// MatchesFocusVisiblePseudoClass): in a field to type in, where the mouse didn't
+// put it, after a key, and as a script asks.
+func (p *Page) showFocus() {
+	var shown []*dom.Node
+	r := p.ring
+	for _, n := range p.focusOn {
+		if r.said && r.shown || !r.said && (r.keys || !r.mouse || TakesText(n)) {
+			shown = append(shown, n)
+		}
+	}
+	p.focusShown = p.setState(dom.FocusVisible, p.focusShown, shown)
+}
+
+// userFocus notes that the person moves the focus, with the mouse unless a key
+// was the last thing.
+func (p *Page) userFocus() { p.ring.mouse, p.ring.said = !p.ring.keys, false }
+
+// keyed notes that a key was pressed, which shows where the focus is.
+func (p *Page) keyed(ev KeyInputEvent) {
+	if h := ev.Held; !p.ring.keys && !h.Ctrl && !h.Alt && !h.Meta && !ev.Word {
+		p.ring.keys = true
+		p.showFocus()
+	}
 }
 
 // chain is n and what it is in, out of shadow trees too.

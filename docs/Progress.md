@@ -4,7 +4,7 @@ Generated from `docs/progress.db` by `godev progress md`. **Don't edit this file
 
 Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. **Parallels**: first seen working on Parallels. **Native**: confirmed by a native boot of the Mac (a log, a photo, ssh). `n/a`: it can't run there. Empty: not yet.
 
-1094 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
+1095 capabilities of 170 drivers and subsystems: 271 confirmed native, 10 seen on Parallels.
 
 ## `.claude/skills`
 
@@ -1199,6 +1199,7 @@ Times are local (`YYYY-MM-DD HH:MM`, or a day). **Started**: work on it began. *
 | Capability | Started | Parallels | Native | Notes |
 |---|---|---|---|---|
 | :active and controls under the mouse | 2026-12-25 00:38 |  |  | What the mouse button is held on matches :active with what it is in and the field of its label; the browser's own controls have Chromium 162's shades under the mouse and pressed, light and dark. Not seen on the Mac; left: :active by the space bar, dark shades not compared by picture |
+| :focus-visible | 2026-12-25 01:03 |  |  | the focus shows by Chromium 162's rule: a script's focus, after a key, never after the mouse outside fields, and as focus({focusVisible}) asks; 29 cases and pictures of ten focused controls agree. Left: the rule in frames is each document's own |
 | CSS animations in a newly opened window | 2026-12-23 22:18 | n/a | 2026-12-23 23:36 | Animations of a page with scripts begin in a window that was there while it loaded: the first picture was styled before the scripts had a runtime, and those animations were lost until a resize (seen on the Mac, 1 frame a second). They begin after the page's own scripts, which hear animationstart, once. Transitions had no such gap. Window test that draws from the start, as the Mac does. Mac, 6e2afb83: the animation moved at once in a new window that was not resized. |
 | CSS stylesheet Referer, mask-image CORS & HTML preload scanner | 2026-12-22 14:14 |  |  | Tracked external stylesheet source URLs so CSS url(...) assets send stylesheet Referer under stylesheet Referrer-Policy (Wikipedia 0 Referer/Origin mismatches, 39/44 hops matched; HN 6/7 matched, 0 matched-hop diffs); added HTML preload scanner + URL-matched webref netdiff; verified by go test and nofakes |
 | Changed text repaints only its part | 2026-12-24 03:56 |  |  | A script that writes other text into an element, such as a video player's time four times a second, has only what is around it laid out and painted again, if the rest of the page keeps its place. Before, the whole page was laid out and painted, 11-16 ms each time on the M1 Pro with a video open. 400 random pages give the same layout and picture as a full one. Seen on the PC only; not measured on the Mac. |
