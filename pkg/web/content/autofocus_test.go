@@ -48,7 +48,7 @@ func TestFocusLeaves(t *testing.T) {
 		if got := eval(t, p, c.do+`; document.activeElement.id`); got != c.now {
 			t.Errorf("%s: %q at once, want %q", c.do, got, c.now)
 		}
-		_, _ = p.Runtime.Call("__fireFrames", 0.0)
+		_, _ = p.Runtime.Call("__endFrames")
 		if got := eval(t, p, `document.activeElement.id`); got != c.then {
 			t.Errorf("%s: %q later, want %q", c.do, got, c.then)
 		}

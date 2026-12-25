@@ -498,6 +498,7 @@ func (p *Page) EnsureJS() error {
 	if err != nil {
 		return err
 	}
+	rt.DocumentURL = p.URL
 	if p.wallClock {
 		rt.TaskTimeout = 0 // as in Chromium: who sees the page can end it
 	}

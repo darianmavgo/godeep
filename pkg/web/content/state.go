@@ -4,11 +4,31 @@ import (
 	"slices"
 
 	"godeep/pkg/web/dom"
+	"godeep/pkg/web/paint"
 )
 
 // setHover tells the styles which element the mouse is over: it and what it
 // is in match :hover. nil is none.
-func (p *Page) setHover(n *dom.Node) { p.hovered = p.setState(dom.Hover, p.hovered, chain(n)) }
+func (p *Page) setHover(n *dom.Node) { p.hovered = p.setState(dom.Hover, p.hovered, p.pointedAlong(n)) }
+
+// setActive is setHover for what the mouse button is held on.
+func (p *Page) setActive(n *dom.Node) {
+	p.pressed = p.setState(dom.Active, p.pressed, p.pointedAlong(n))
+}
+
+// pointedAlong is chain with the fields of the labels in it, which look as if
+// the mouse were on them.
+func (p *Page) pointedAlong(n *dom.Node) []*dom.Node {
+	up := chain(n)
+	for _, l := range up {
+		if l.Tag == "label" {
+			if to := p.labelTarget(l); to != nil && !slices.Contains(up, to) {
+				up = append(up, to)
+			}
+		}
+	}
+	return up
+}
 
 // setFocusState is setHover for the focus. It shows (:focus-visible) in a
 // field to type in, and where the keyboard put it.
@@ -53,6 +73,9 @@ func (p *Page) setState(s dom.State, was, is []*dom.Node) []*dom.Node {
 		if p.styler != nil && p.styler.Uses(s) {
 			n.MarkStyle(dom.StyleAttr)
 			changed = true
+		}
+		if s&(dom.Hover|dom.Active) != 0 && paint.Shades(n, p.Styles[n]) && !p.boxDirty && !p.frameDirty && !p.redrawn(n) {
+			p.frameDirty = true
 		}
 	}
 	for _, n := range was {

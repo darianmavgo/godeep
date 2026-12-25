@@ -478,6 +478,7 @@ type Page struct {
 	scriptPrefetch                        map[*dom.Node]*scriptFetch // during runDocumentScripts
 	scriptImports                         map[*dom.Node]*moduleWalk  // of modules, as above
 	hovered, focusOn, focusShown, focusIn []*dom.Node                // what has these states
+	pressed                               []*dom.Node                // what the mouse button is held on, and what that is in
 	keyFocus                              bool                       // the keyboard moved the focus last
 	saidFocus, showFocus                  bool                       // a script has said with focusVisible whether to show it
 	pointer                               pointerState               // native mouse position and hover target
